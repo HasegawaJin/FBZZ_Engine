@@ -181,22 +181,9 @@ math::Matrix4 ToColumnMajor(const math::Matrix4& rowMajor)
 
 math::Ray ScreenRayFromMouse(const EditorContext& ctx, const ImVec2& viewportMin)
 {
-    ImVec2 mouse = ImGui::GetMousePos();
-    float nx = ((mouse.x - viewportMin.x) / ctx.viewportWidth)  * 2.0f - 1.0f;
-    float ny = 1.0f - ((mouse.y - viewportMin.y) / ctx.viewportHeight) * 2.0f;
-
-    const math::Matrix4 invVP = math::Matrix4::Inverse(
-        ctx.editorCamera->GetProjectionMatrix() * ctx.editorCamera->GetViewMatrix());
-
-    // 正投影の視線は平行でカメラ位置を通らない。Ray::FromNDC は原点をカメラに固定するので、原点をカーソル下の近平面上へ置き直す。
-    if (ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic) {
-        math::Vector4 nearWorld = invVP * math::Vector4{ nx, ny, 0.0f, 1.0f };
-        if (std::fabs(nearWorld.w) > 1e-6f) {
-            nearWorld = nearWorld * (1.0f / nearWorld.w);
-        }
-        return { { nearWorld.x, nearWorld.y, nearWorld.z }, ctx.editorCamera->GetForward() };
-    }
-    return math::Ray::FromNDC(nx, ny, ctx.editorCamera->m_position, invVP);
+    const ImVec2 mouse = ImGui::GetMousePos();
+    return ctx.editorCamera->MakeScreenRay(
+        {mouse.x - viewportMin.x, mouse.y - viewportMin.y}, {ctx.viewportWidth, ctx.viewportHeight});
 }
 
 

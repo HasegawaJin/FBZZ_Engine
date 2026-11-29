@@ -1031,12 +1031,8 @@ bool TerrainTool::RaycastTerrain(
     scene::GameObject*&     outGO) const
 {
     const ImVec2 mouse = ImGui::GetMousePos();
-    const float ndcX = ((mouse.x - viewportMin.x) / viewportSize.x) * 2.0f - 1.0f;
-    const float ndcY = 1.0f - ((mouse.y - viewportMin.y) / viewportSize.y) * 2.0f;
-
-    const math::Matrix4 invVP = math::Matrix4::Inverse(
-        camera.GetProjectionMatrix() * camera.GetViewMatrix());
-    const math::Ray ray = math::Ray::FromNDC(ndcX, ndcY, camera.m_position, invVP);
+    const math::Ray ray = camera.MakeScreenRay(
+        {mouse.x - viewportMin.x, mouse.y - viewportMin.y}, {viewportSize.x, viewportSize.y});
 
     float bestT = 1e30f;
     scene::GameObject* bestGO = nullptr;

@@ -12,6 +12,11 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>
 
+namespace fbzz::math {
+struct Ray;
+struct Vector2;
+}
+
 namespace fbzz::renderer {
 
 /// @brief 何も描かれていない画素の色。HDR レンダーターゲットのクリア値。
@@ -66,6 +71,13 @@ public:
     /// @see https://docs.unity3d.com/ScriptReference/GL.GetGPUProjectionMatrix.html (Unity, GL.GetGPUProjectionMatrix)
     FBZZ_GRAPHICS_API math::Matrix4 GetGpuProjectionMatrix() const;
     FBZZ_GRAPHICS_API math::Matrix4 GetGpuViewProjection()   const;
+
+    /// @brief ビューポート内のピクセルを通るワールド空間の選択レイを作る。
+    /// @param[in] pixel ビューポート左上からの座標 [px]。右と下が正。
+    /// @param[in] viewportSize 描画領域の幅と高さ [px]。どちらも正であること。
+    /// @return 正規化した方向を持つレイ。透視投影ではカメラ位置、正投影では指定ピクセルの近平面上を始点とする。
+    [[nodiscard]] FBZZ_GRAPHICS_API math::Ray MakeScreenRay(
+        const math::Vector2& pixel, const math::Vector2& viewportSize) const;
 
     FBZZ_GRAPHICS_API math::Vector3 GetForward() const;
     FBZZ_GRAPHICS_API math::Vector3 GetRight()   const;

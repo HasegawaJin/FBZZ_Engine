@@ -367,6 +367,47 @@ TEST_F(TerrainToolAuthoringTest, BrushRayPassesThroughHoleToNegativeHeightTerrai
     EXPECT_NEAR(hit.y, -10.0f, 0.001f);
 }
 
+/// @brief 正投影で画面中央から離れた地形の位置をブラシが拾う。
+TEST_F(TerrainToolAuthoringTest, OrthographicBrushRayFollowsPointerAcrossTerrain)
+{
+    constexpr int TERRAIN_VERTICES_PER_SIDE = 5;
+    constexpr float CAMERA_X = 8.0f;
+    constexpr float CAMERA_HEIGHT = 30.0f;
+    constexpr float CENTER_GROUND_Z = 8.0f;
+    constexpr float VISIBLE_HEIGHT = 20.0f;
+    constexpr float POINTER_RIGHT_OFFSET_PIXELS = 280.0f;
+    constexpr float EXPECTED_RIGHT_OFFSET_METERS = 4.0f;
+    constexpr float POSITION_TOLERANCE = 0.001f;
+    constexpr float VIEWPORT_LEFT = 20.0f;
+    constexpr float VIEWPORT_TOP = 30.0f;
+    constexpr float VIEWPORT_CENTER_FRACTION = 0.5f;
+    const ImVec2 viewportOrigin{VIEWPORT_LEFT, VIEWPORT_TOP};
+    const ImVec2 viewportSize = ImGui::GetIO().DisplaySize;
+
+    const auto id = AddTerrain("Flat terrain", TERRAIN_VERTICES_PER_SIDE, TERRAIN_VERTICES_PER_SIDE);
+    renderer::Camera camera;
+    camera.m_position = {CAMERA_X, CAMERA_HEIGHT, 0.0f};
+    camera.m_aspect = viewportSize.x / viewportSize.y;
+    camera.m_orthoHeight = VISIBLE_HEIGHT;
+    camera.m_projection = renderer::ProjectionMode::Orthographic;
+    camera.LookAt({CAMERA_X, 0.0f, CENTER_GROUND_Z});
+
+    // 縦 1400 px が 20 m に対応するので、中央から右へ 280 px 動かすと地面で 4 m ずれる。
+    ImGui::GetIO().AddMousePosEvent(
+        viewportOrigin.x + viewportSize.x * VIEWPORT_CENTER_FRACTION + POINTER_RIGHT_OFFSET_PIXELS,
+        viewportOrigin.y + viewportSize.y * VIEWPORT_CENTER_FRACTION);
+    ImGui::NewFrame();
+    math::Vector3 hit;
+    scene::GameObject* target = nullptr;
+    const bool picked = m_tool.RaycastTerrain(*AttachedScene(), camera, viewportOrigin, viewportSize, hit, target);
+    ImGui::EndFrame();
+
+    ASSERT_TRUE(picked);
+    EXPECT_EQ(target, AttachedScene()->GetGameObject(id));
+    const math::Vector3 expectedHit{CAMERA_X + EXPECTED_RIGHT_OFFSET_METERS, 0.0f, CENTER_GROUND_Z};
+    EXPECT_VEC3_NEAR(hit, expectedHit, POSITION_TOLERANCE);
+}
+
 /// @brief Checks brush ray hits small cells at shallow angle.
 TEST_F(TerrainToolAuthoringTest, BrushRayHitsSmallCellsAtShallowAngle)
 {

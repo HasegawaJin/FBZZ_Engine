@@ -53,19 +53,6 @@ void ClearStroke(FiberPaintTool& tool)
     tool.targets.clear();
     tool.transaction = {};
 }
-math::Ray ScreenRay(EditorContext& ctx, const ImVec2& min, const ImVec2& size, float x, float y)
-{
-    const float nx = (x-min.x)/size.x*2-1, ny = 1-(y-min.y)/size.y*2;
-    const auto inverse = math::Matrix4::Inverse(ctx.editorCamera->GetProjectionMatrix()*ctx.editorCamera->GetViewMatrix());
-    if (ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic) {
-        auto p = inverse*math::Vector4{nx,ny,0,1};
-        if (std::abs(p.w) > 1.0e-6f) {
-            p = p*(1/p.w);
-        }
-        return {{p.x,p.y,p.z},ctx.editorCamera->GetForward()};
-    }
-    return math::Ray::FromNDC(nx,ny,ctx.editorCamera->m_position,inverse);
-}
 bool Sample(EditorContext& ctx, FiberPaintTool& tool, const math::Ray& ray, math::Vector3& point)
 {
     float distance = 1000000.0f;
@@ -239,7 +226,12 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         for (int i = 1; i <= steps; ++i) {
             const float t = static_cast<float>(i)/static_cast<float>(steps);
             math::Vector3 point;
-            (void)Sample(ctx,tool,ScreenRay(ctx,min,size,tool.lastMouseX+dx*t,tool.lastMouseY+dy*t),point);
+            const math::Vector2 pixel{
+                tool.lastMouseX + dx * t - min.x,
+                tool.lastMouseY + dy * t - min.y,
+            };
+            const auto ray = ctx.editorCamera->MakeScreenRay(pixel, {size.x, size.y});
+            (void)Sample(ctx, tool, ray, point);
         }
         tool.lastMouseX = mouse.x;
         tool.lastMouseY = mouse.y;
@@ -251,7 +243,7 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         tool.hasLastHit = false;
     }
     if (canPaint) {
-        const auto ray = ScreenRay(ctx,min,size,mouse.x,mouse.y);
+        const auto ray = ctx.editorCamera->MakeScreenRay({mouse.x - min.x, mouse.y - min.y}, {size.x, size.y});
         float distance = 1000000;
         uint32_t triangle = 0;
         auto* hit = FiberPaintRaycast(ctx,ray.origin,ray.direction,distance,triangle);

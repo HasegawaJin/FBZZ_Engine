@@ -391,8 +391,8 @@ void TerrainTool::UpdateInstanceSelection(EditorContext& context,const renderer:
         }ImGuizmo::PopID();
     }
     if(hovered&&!over&&!m_instanceDragging&&!ImGui::GetIO().KeyAlt&&ImGui::IsMouseClicked(ImGuiMouseButton_Left)&&context.resources){
-        const auto mouse=ImGui::GetMousePos();
-        const auto ray=math::Ray::FromNDC((mouse.x-origin.x)/size.x*2-1,1-(mouse.y-origin.y)/size.y*2,camera.m_position,math::Matrix4::Inverse(camera.GetViewProjection()));
+        const auto mouse = ImGui::GetMousePos();
+        const auto ray = camera.MakeScreenRay({mouse.x - origin.x, mouse.y - origin.y}, {size.x, size.y});
         float nearest=std::numeric_limits<float>::max();
         std::string picked;
         uint32_t pickedId=0;
