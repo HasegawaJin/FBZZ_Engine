@@ -93,15 +93,10 @@ PCH は include の書き忘れも通してしまうので、
 `-DFBZZ_USE_PCH=OFF` でビルドすれば include 漏れがエラーとして出る。
 PCH 起因が疑われるリンクエラーが出たときも、まずこれで切り分ける。
 
-> **PCH と `WINDOWS_EXPORT_ALL_SYMBOLS` は素では共存できない。**
-> `/Yc` は既定で `__@@_PchSym_@00@<符号化パス>` という参照シンボルを
-> `cmake_pch.obj` へ埋める。`WINDOWS_EXPORT_ALL_SYMBOLS` はリンク前に全
-> オブジェクトを bindexplib で走査して `exports.def` を作るが、この '@' 混じりの
-> 装飾名を解釈できず `__` という壊れたエントリを吐く。ThirdParty の
-> `DirectXTex.lib` も同種のシンボルを持つため「unique match が見つからない」
-> (LNK4022) となり、最終的に「外部シンボル `__` は未解決」(LNK2001) で落ちる。
-> `fbzz_use_std_pch()` が `/Yl-` を付けて参照の注入を止めている。
-> **`WINDOWS_EXPORT_ALL_SYMBOLS` を `FBZZ_API` へ置き換えれば、この回避策ごと不要になる** (§4-1)。
+FBZZ の共有ライブラリは API マクロでシンボルを明示的にエクスポートする。MSVC が生成する
+既定の PCH 参照を維持し、リンク時に静的ライブラリから型情報を取り込む。
+Development は /Z7 で各オブジェクトにデバッグ情報を埋め込み、/DEBUG:FULL で PDB を生成する。
+[MSVC の PCH 参照](https://learn.microsoft.com/cpp/build/reference/yl-inject-pch-reference-for-debug-library)
 
 ### 重いサードパーティをヘッダーに載せない
 

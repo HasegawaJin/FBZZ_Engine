@@ -154,10 +154,10 @@
             "name": "Sandbox (Development)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Development/Binaries/Development/Sandbox/Sandbox.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Development/Sandbox/Sandbox.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Development/Binaries/Development/Sandbox",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Development/Sandbox",
             "environment": [
                 { "name": "FBZZ_ENGINE_ASSET_ROOT", "value": "${workspaceFolder}/Assets" },
                 { "name": "FBZZ_SKIP_ENGINE_REBUILD", "value": "1" }
@@ -171,10 +171,10 @@
             "name": "Sandbox (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Sandbox/Sandbox.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Sandbox/Sandbox.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Sandbox",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Sandbox",
             "environment": [
                 { "name": "FBZZ_ENGINE_ASSET_ROOT", "value": "${workspaceFolder}/Assets" },
                 { "name": "FBZZ_SKIP_ENGINE_REBUILD", "value": "1" }
@@ -190,12 +190,12 @@
             "name": "Tests: Core Auto (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests/FBZZTestsCoreAuto.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests/FBZZTestsCoreAuto.exe",
             "args": [
                 "${input:gtestFilter}"
             ],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests",
             "environment": [],
             "console": "integratedTerminal",
             "requireExactSource": false,
@@ -206,12 +206,12 @@
             "name": "Tests: Math Auto (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests/FBZZTestsMathAuto.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests/FBZZTestsMathAuto.exe",
             "args": [
                 "${input:gtestFilter}"
             ],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests",
             "environment": [],
             "console": "integratedTerminal",
             "requireExactSource": false,
@@ -222,12 +222,12 @@
             "name": "Tests: Physics Auto (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests/FBZZTestsPhysicsAuto.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests/FBZZTestsPhysicsAuto.exe",
             "args": [
                 "${input:gtestFilter}"
             ],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests",
             "environment": [],
             "console": "integratedTerminal",
             "requireExactSource": false,
@@ -238,12 +238,12 @@
             "name": "Tests: Engine Auto (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests/FBZZTestsEngineAuto.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests/FBZZTestsEngineAuto.exe",
             "args": [
                 "${input:gtestFilter}"
             ],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests",
             "environment": [],
             "console": "integratedTerminal",
             "requireExactSource": false,
@@ -256,10 +256,10 @@
             "name": "Tests: Core Manual (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests/FBZZTestsCoreManual.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests/FBZZTestsCoreManual.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests",
             "environment": [],
             "console": "integratedTerminal",
             "requireExactSource": false,
@@ -272,10 +272,10 @@
             "name": "Bench: Visual (Development)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Development/Binaries/Development/Tests/FBZZTestBench.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Development/Tests/FBZZTestBench.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Development/Binaries/Development/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Development/Tests",
             "environment": [
                 { "name": "FBZZ_ENGINE_ASSET_ROOT", "value": "${workspaceFolder}/Assets" },
                 { "name": "FBZZ_SKIP_ENGINE_REBUILD", "value": "1" }
@@ -289,10 +289,10 @@
             "name": "Bench: Visual (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests/FBZZTestBench.exe",
+            "program": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests/FBZZTestBench.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug/Binaries/Debug/Tests",
+            "cwd": "${workspaceFolder}/build/VisualStudio/Binaries/Debug/Tests",
             "environment": [
                 { "name": "FBZZ_ENGINE_ASSET_ROOT", "value": "${workspaceFolder}/Assets" },
                 { "name": "FBZZ_SKIP_ENGINE_REBUILD", "value": "1" }

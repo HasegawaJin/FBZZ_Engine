@@ -122,11 +122,11 @@ Projects/Tests/
 
 ### 成果物の置き場
 
-ビルドツリーは構成ごとに分かれる（`build/Debug` / `build/Development` / `build/Release`）。
+Visual Studio のビルドツリーは `build/VisualStudio/` にあり、実行ファイルは構成ごとに分かれる。
 その中の `Binaries/` は次のレイアウトで、**exe は必ずサブディレクトリに出る**。
 
 ```
-build/<Preset>/Binaries/<Config>/
+build/VisualStudio/Binaries/<Config>/
 ├── FBZZEngine.dll ...            共有 DLL だけ。exe は置かない
 ├── Editor/     FBZZEditor.exe    ターゲット名は FBZZEditorLauncher（OUTPUT_NAME で改名）
 ├── Sandbox/    Sandbox.exe / SandboxStandalone.exe
@@ -527,10 +527,10 @@ CTest のケース一覧は exe のリンク後に更新されるため、config
 ### CTest（CI / 既定スイートの確認）
 
 ```bash
-ctest --test-dir build/Debug --output-on-failure -C Debug
-ctest --test-dir build/Debug -C Debug -L '^Graphics$' --output-on-failure --no-tests=error
-ctest --test-dir build/Debug -C Debug -L '^Physics$' --output-on-failure --no-tests=error
-ctest --test-dir build/Debug -C Debug -L '^Managed$' --output-on-failure --no-tests=error
+ctest --test-dir build/VisualStudio --output-on-failure -C Debug
+ctest --test-dir build/VisualStudio -C Debug -L '^Graphics$' --output-on-failure --no-tests=error
+ctest --test-dir build/VisualStudio -C Debug -L '^Physics$' --output-on-failure --no-tests=error
+ctest --test-dir build/VisualStudio -C Debug -L '^Managed$' --output-on-failure --no-tests=error
 ```
 
 `Managed` ラベルの `FBZZManagedTests` は、ビルド済みの Host・generator 検査 runner を一つの CTest ケースとして実行する。EngineAuto / EditorAuto または `FBZZManagedTests` target のビルドで runner と fixture を用意する。Debug / Development は managed Debug、Release は managed Release を使い、ビルドの作業ディレクトリを `Projects/Managed` に固定して同じ `global.json` を適用する。
@@ -541,7 +541,7 @@ ctest --test-dir build/Debug -C Debug -L '^Managed$' --output-on-failure --no-te
 `Editor` / `Graphics` / `Managed`。`-R` は領域ではなくテスト名を絞る。
 GraphicsStandalone と RayTracing の 2 スイートは未登録なので、`-L` / `-R` では実行できない。
 
-`--test-dir` は CMakePresets の `binaryDir`（構成ごとに `build/<Preset>`）を指す。
+`--test-dir` に共有ビルドツリーを指定し、`-C` で検証する構成を選ぶ。
 `build` を渡しても `CTestTestfile.cmake` が無く「テスト 0 件」で成功扱いになる。
 
 ### 1 件で止まっても最後まで走ること
@@ -573,7 +573,7 @@ FBZZTestsPhysicsAuto.exe --gtest_break_on_failure
 ```
 
 RayTracing は専用 Build タスクでビルドした後、
-`build/Debug/Binaries/Debug/Tests/FBZZTestsRayTracing.exe` と
+`build/VisualStudio/Binaries/Debug/Tests/FBZZTestsRayTracing.exe` と
 `FBZZTestsRayTracingEngine.exe` を直接実行する。`--gtest_filter` も使用できる。
 この経路では CTest の 1 ケース 30 秒という制限は適用されない。
 

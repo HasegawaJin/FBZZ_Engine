@@ -99,7 +99,7 @@ CMake の `FBZZManagedHost` は Host / API / generator を各構成の `Managed/
 ~~~powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 build FBZZManagedHost -Preset debug
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 managed-test
-powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 managed-build GreenWare/GreenWare.Scripts.csproj -Preset debug -ManagedApiPath build/Debug/Binaries/Debug/Managed/Fbzz.ScriptApi.dll
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 managed-build GreenWare/GreenWare.Scripts.csproj -Preset debug -ManagedApiPath build/VisualStudio/Binaries/Debug/Managed/Fbzz.ScriptApi.dll
 ~~~
 
 ゲーム側はプロジェクト直下の `<Project>.Scripts.csproj` と `Assets/Scripts/**/*.cs` を使う。AssemblyName は csproj のファイル名から拡張子を除いた名前へ揃える。[ソースなしSDKの導入手順](../../Docs/csharp-start.md)とAuthoring/ManagedStarterを最小構成の正本とし、GameHubのC#選択も選択SDK内の同じ雛形を使う。API の配置を変える場合は managed-build の ManagedApiPath で Fbzz.ScriptApi.dll を指定し、同じディレクトリの Fbzz.ScriptGenerator.dll を Analyzer として参照する。ChecksumAlgorithm=SHA256 と CompilerVisibleProperty の MSBuildProjectDirectory も必要。

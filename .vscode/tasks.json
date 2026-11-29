@@ -85,24 +85,12 @@
             "problemMatcher": []
         },
 
-        // @note CMake Configure
+        // @note Visual Studio の Debug / Development / Release は共通のソリューションを使う。
         // @note 通常は不要。CMakePresets.json やキャッシュ変数を変えた後に明示的に作り直すときだけ使う。
         {
-            "label": "CMake: Configure (Debug)",
+            "label": "CMake: Configure (Visual Studio)",
             "type": "shell",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" configure debug",
-            "problemMatcher": "$msCompile"
-        },
-        {
-            "label": "CMake: Configure (Development)",
-            "type": "shell",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" configure development",
-            "problemMatcher": "$msCompile"
-        },
-        {
-            "label": "CMake: Configure (Release)",
-            "type": "shell",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" configure release",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" configure vs2026",
             "problemMatcher": "$msCompile"
         },
 
@@ -382,7 +370,7 @@
             // @note 計測対象と出力先は Tools/Coverage/RunCoverage.ps1 が持つ (CI と共通)。
             "label": "Tests: Coverage (Debug)",
             "type": "shell",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\Coverage\\RunCoverage.ps1\" -BuildDir build/Debug -Config Debug",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\Coverage\\RunCoverage.ps1\" -Config Debug",
             "dependsOn": "CMake: Build Tests (Debug)",
             "group": "test",
             "problemMatcher": []
@@ -395,7 +383,7 @@
             "problemMatcher": "$msCompile"
         },
         {
-            // @note build/Coverage へ分ける。build/Debug と共有すると計装済みと素のオブジェクトが混ざり、数字が再ビルド条件で変わる。
+            // @note 計装済みオブジェクトは build/Coverage に置き、通常の開発ビルドと分ける。
             "label": "Coverage: Build (clang-cl)",
             "type": "shell",
             "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" build coverage coverage --target FBZZTestsMathAuto --target FBZZTestsCoreAuto --target FBZZTestsPhysicsAuto --target FBZZTestsFluidAuto --target FBZZTestsEngineAuto --target FBZZTestsEditorAuto --target FBZZTestsGraphicsAuto",

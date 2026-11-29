@@ -6,10 +6,10 @@
 # @note tasks.json に VS のパスを書かない。VS の場所を知るのは VsEnvironment.ps1 経由のこの入口だけにする。
 # @note .bat にしない。cmd.exe はバイトオフセットで seek するため、マルチバイトのコメントで構文が壊れる。
 
-# @note configure <configurePreset>
-# @note build <configurePreset> <buildPreset> [追加の cmake 引数...]
-# @note test <configurePreset> [追加の ctest 引数...]
-# @note run <configurePreset> <exe 名> [追加の実行時引数...]
+# @note configure <preset> (vs2026 または coverage)
+# @note build <preset> <buildPreset> [追加の cmake 引数...]
+# @note test <preset> [追加の ctest 引数...]
+# @note run <preset> <exe 名> [追加の実行時引数...]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -39,22 +39,27 @@ chcp 65001 | Out-Null
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 
 # @name CMakePresets.json との対応表
-# @note binaryDir は初回 configure の判定と ctest の実行先に要る。preset を足したらここと AgentBuild.ps1 へも足す。
+# @note binaryDir は初回 configure の判定と ctest の実行先に使う。Visual Studio は 3 構成で共有する。
 # @note coverage は Ninja の単一構成で CMAKE_BUILD_TYPE=Debug のため、出力は Binaries/Debug/ になる。
 $PresetLayout = @{
-    'debug'       = @{ BinaryDir = 'build/Debug';       Configuration = 'Debug' }
-    'release'     = @{ BinaryDir = 'build/Release';     Configuration = 'Release' }
-    'development' = @{ BinaryDir = 'build/Development'; Configuration = 'Development' }
-    'coverage'    = @{ BinaryDir = 'build/Coverage';    Configuration = 'Debug' }
+    'debug'       = @{ Configure = 'vs2026'; BinaryDir = 'build/VisualStudio'; Configuration = 'Debug' }
+    'release'     = @{ Configure = 'vs2026'; BinaryDir = 'build/VisualStudio'; Configuration = 'Release' }
+    'development' = @{ Configure = 'vs2026'; BinaryDir = 'build/VisualStudio'; Configuration = 'Development' }
+    'coverage'    = @{ Configure = 'coverage'; BinaryDir = 'build/Coverage'; Configuration = 'Debug' }
 }
 
 $PresetKey = $ConfigurePreset.ToLowerInvariant()
+# @note configure だけを実行する場合は共有 CMake preset の名前も受け付ける。
+if ($Verb -eq 'configure' -and $PresetKey -eq 'vs2026') {
+    $PresetKey = 'development'
+}
 if (-not $PresetLayout.ContainsKey($PresetKey)) {
     Write-Host "[VcBuild] 未知の configure preset: $ConfigurePreset" -ForegroundColor Red
     Write-Host "[VcBuild] 既知の preset: $($PresetLayout.Keys -join ', ')"
     Write-Host "[VcBuild] CMakePresets.json へ追加した preset は Tools/VcBuild.ps1 の対応表にも登録してください。"
     exit 1
 }
+$CMakeConfigurePreset = $PresetLayout[$PresetKey].Configure
 $BinaryDirectory = Join-Path $RepositoryRoot $PresetLayout[$PresetKey].BinaryDir
 $Configuration = $PresetLayout[$PresetKey].Configuration
 
@@ -98,15 +103,15 @@ if ($Verb -ne 'run') {
 try {
 switch ($Verb) {
     'configure' {
-        & cmake --preset $ConfigurePreset
+        & cmake --preset $CMakeConfigurePreset
         exit $LASTEXITCODE
     }
 
     'build' {
         # @note 再構成は ZERO_CHECK が自動で行う。明示の configure が要るのは未 configure のときだけ。
         if (-not (Test-Path -LiteralPath (Join-Path $BinaryDirectory 'CMakeCache.txt'))) {
-            Write-Host "[VcBuild] 未 configure のため初回 configure を実行します: $ConfigurePreset" -ForegroundColor Cyan
-            & cmake --preset $ConfigurePreset
+            Write-Host "[VcBuild] 未 configure のため初回 configure を実行します: $CMakeConfigurePreset" -ForegroundColor Cyan
+            & cmake --preset $CMakeConfigurePreset
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
 

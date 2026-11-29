@@ -44,6 +44,9 @@ CMakeUserPresets.json
 # @note Visual Studio
 .vs/
 *.sln
+# C# エンジン開発用のソリューションは共有する。
+*.slnx
+!/Projects/Managed/FBZZManaged.slnx
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user

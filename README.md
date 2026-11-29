@@ -28,7 +28,7 @@
 | 起動や外部連携を追う | [GameHub](Projects/GameHub/) · [EditorLauncher](Projects/EditorLauncher/) · [EditorMcp](Projects/EditorMcp/) · [Sandbox](Projects/Sandbox/) |
 | 基盤、ビルド、テストを調べる | [Core](Projects/Core/) · [Math](Projects/Math/) · [CMake](CMake/) · [実行手順とスクリプト](Tools/README.md) · [開発用プログラム](Projects/DevTools/README.md) · [テスト](Projects/Tests/) · [外部依存](ThirdParty/) |
 
-`Assets/` はエンジン共通アセットと作例のソース。`SDK/<version>/` は公開処理の出力先で、通常起動する Editor は `SDK/<version>/tools/<Config>/Editor/` にある。`build/<Config>/` は中間出力とテスト、`Scratch/` は一時作業に使う。 [SDK の公開と起動](#sdk-publish-とスタンドアロン)
+`Assets/` はエンジン共通アセットと作例のソース。`SDK/<version>/` は公開処理の出力先で、通常起動する Editor は `SDK/<version>/tools/<Config>/Editor/` にある。`build/VisualStudio/` は通常ビルドの中間出力とテスト、`Scratch/` は一時作業に使う。 [SDK の公開と起動](#sdk-publish-とスタンドアロン)
 
 実行順を追うときは [ソースコードの読み順](Docs/source-reading-guide.md)、機能の契約を調べるときは [Docs の索引](Docs/README.md) を参照。
 
@@ -663,7 +663,7 @@ Unity Hub に相当する Electron / React / TypeScript 製プロジェクト管
 
 エンジンは**版ごとの SDK** として `SDK/<version>/` へ publish し、ゲームプロジェクトは CMake の IMPORTED package として参照する。VS Code タスクの `Distribution: Assemble` が、実行ファイル・`Library/Baked`・EngineAssets・DXC ランタイム (`dxcompiler` / `dxil`) を含むスタンドアロンパッケージを組み立てる。
 
-Editor の通常起動も SDK を正本にする。VS Code の Build Editor は同構成の SDK を公開し、Build All も全体ビルドの成功後に公開する。VS Code と GameHub は `SDK/<version>/tools/<Config>/Editor/FBZZEditor.exe` を起動し、ゲーム DLL と EngineAssets も同じ SDK を参照する。`build/<Config>/` は中間成果物とテストの作業場所として残す。更新と構成の契約は [共有 Engine SDK](Docs/design/shared-engine-sdk.md) を参照。
+Editor の通常起動も SDK を正本にする。VS Code の Build Editor は同構成の SDK を公開し、Build All も全体ビルドの成功後に公開する。VS Code と GameHub は `SDK/<version>/tools/<Config>/Editor/FBZZEditor.exe` を起動し、ゲーム DLL と EngineAssets も同じ SDK を参照する。更新と構成の契約は [共有 Engine SDK](Docs/design/shared-engine-sdk.md) を参照。
 
 ---
 
@@ -701,7 +701,7 @@ SDK 0.9.1 で制作した二刀の剣戟ボスアクション。C++ Script の�
 |---|---|
 | OS | Windows 10 / 11 |
 | Visual Studio | 同梱プリセットは Visual Studio 18 2026 / x64 |
-| CMake | 同梱プリセットは 3.25 以上 (schema version 6) |
+| CMake | Visual Studio 18 2026 generator に対応する 4.2 以上 |
 | Windows SDK | 同梱プリセットは 10.0.26100.0、DXC が必要 |
 | Node.js | GameHub / EditorMcp をビルドする場合のみ |
 
@@ -712,12 +712,12 @@ git clone https://github.com/HasegawaJin/FBZZ_Engine.git
 cd FBZZ_Engine
 ```
 
-VS Code または Visual Studio で開き、CMake の構成プリセット (`debug` / `development` / `release` / `coverage`) を選んでビルドする。
-VS Code なら `Ctrl+Shift+P` → `Tasks: Run Task` から `CMake: Configure (Debug)` → `CMake: Build All (Debug)`。
+通常ビルドは構成プリセット `vs2026` を使い、ビルドプリセットで `debug`、`development`、`release` を選ぶ。生成先は `build/VisualStudio/`、実行ファイルの出力は `Binaries/<Config>/` で構成ごとに分かれる。カバレッジの計装ビルドは `coverage` を選ぶ。
+VS Code なら `Ctrl+Shift+P` → `Tasks: Run Task` から `CMake: Build All (Debug)` などを実行すると、初回に自動で Configure される。再構成には `CMake: Configure (Visual Studio)` を使う。
 
-Visual Studio で C++ をステップ実行するには、`debug` の Configure 後に `build/Debug/FBZZEngine.slnx` を開き、`Debug | x64` で F5 を押す。既定の起動プロジェクト `Sandbox` がサンプルプロジェクトをエディターで開く。以前に別の起動プロジェクトを選んでいる場合は、ソリューション直下の `Sandbox` を右クリックして「スタートアップ プロジェクトに設定」を選ぶ。
+Visual Studio で C++ をステップ実行するには、`build/VisualStudio/FBZZEngine.slnx` を開き、ツールバーで `Debug | x64` などの構成を選んで F5 を押す。既定の起動プロジェクト `Sandbox` がサンプルプロジェクトをエディターで開く。以前に別の起動プロジェクトを選んでいる場合は、ソリューション直下の `Sandbox` を右クリックして「スタートアップ プロジェクトに設定」を選ぶ。
 
-エディターのソースは `Editor/FBZZEditor`、エンジンのソースは `Engine` と `Engine/Modules` にある。主要な C++ プロジェクトでは、`src` と `include` をディスク上と同じ階層で辿れる。テストは `Tests`、シェーダー生成などの補助ターゲットは `Build` にまとまっている。生成済みのソリューションに構成変更を反映するには、そのプリセットで Configure し直す。
+エディターのソースは `Editor/FBZZEditor`、エンジンのソースは `Engine` と `Engine/Modules` にある。主要な C++ プロジェクトでは、`src` と `include` をディスク上と同じ階層で辿れる。テストは `Tests`、シェーダー生成などの補助ターゲットは `Build` にまとまっている。
 
 シェーダーはエディターと CMake が自動収集し、`Assets/Shaders/compile_shaders.ps1` が include 依存を含む差分だけをコンパイルする。
 
@@ -735,7 +735,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 test -F
 
 ### VS 更新後に Configure が失敗する場合
 
-`CMAKE_CXX_COMPILER` のフルパスがキャッシュに残るため、MSVC ツールセットを更新すると古いパスを参照して落ちる。`build/Debug/` と `build/Release/` を削除して再 Configure する (VS Code CMake Tools なら `...` → **Delete Cache and Reconfigure**)。
+`CMAKE_CXX_COMPILER` のフルパスがキャッシュに残るため、MSVC ツールセットを更新すると古いパスを参照して落ちる。VS Code CMake Tools の **Delete Cache and Reconfigure** で `build/VisualStudio/` のキャッシュを作り直す。
 
 ---
 
@@ -783,11 +783,11 @@ VS Code から `Ctrl+Shift+P` → `Tasks: Run Task`：
 | `Bench: Build & Run (Debug)` | ビジュアル検証ベンチ |
 
 ```powershell
-ctest --test-dir build/Debug -C Debug --output-on-failure
-ctest --test-dir build/Debug -C Debug -R Physics          # 名前で絞る
+ctest --test-dir build/VisualStudio -C Debug --output-on-failure
+ctest --test-dir build/VisualStudio -C Debug -R Physics          # 名前で絞る
 
 # 実行順に依存したテストの炙り出し (定期的に回す)
-.\build\Debug\Binaries\Debug\Tests\FBZZTestsPhysicsAuto.exe --gtest_shuffle --gtest_repeat=10
+.\build\VisualStudio\Binaries\Debug\Tests\FBZZTestsPhysicsAuto.exe --gtest_shuffle --gtest_repeat=10
 ```
 
 デバッガーを付けるときは `F5` から `Physics — GJK / EPA / Collider / AABB / BVH / XPBD` 等を選ぶ (`--gtest_filter` を対話入力)。exe を直接起動した場合、結果のコンソールは**終了時に自動で閉じない**。文字サイズは画面の DPI に合わせて調整され、`FBZZ_CONSOLE_FONT_SIZE` で上書きできる。

@@ -4,6 +4,7 @@
 /// @date    2026-10-24
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Psapi.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -294,7 +295,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     const bool retireFirst = name == "static4-retired";
     const int views = name == "static1" ? 1 : (name == "static4" || retireFirst) ? 4 : 2;
     const bool ray = name == "ray2";
-    renderer::Camera camera; renderer::RenderSettings settings; scene::RenderPassHandles handles;
+    renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
     if (ray) settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     scene::RenderFrameGeometryCache cache;
     std::array<std::shared_ptr<const renderer::RenderScene>, 4> held;

@@ -2,40 +2,14 @@
     "version": 6,
     "configurePresets": [
         {
-            "name": "debug",
-            "displayName": "Debug",
+            "name": "vs2026",
+            "displayName": "Visual Studio 2026 (x64)",
             "generator": "Visual Studio 18 2026",
             "architecture": "x64",
-            "binaryDir": "${sourceDir}/build/Debug",
+            "binaryDir": "${sourceDir}/build/VisualStudio",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
                 "CMAKE_SYSTEM_VERSION": "10.0.26100.0",
                 "FBZZ_BUILD_TESTS": "ON",
-                "FBZZ_ENABLE_SOURCE_REBUILD": "ON"
-            }
-        },
-        {
-            "name": "release",
-            "displayName": "Release",
-            "generator": "Visual Studio 18 2026",
-            "architecture": "x64",
-            "binaryDir": "${sourceDir}/build/Release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_SYSTEM_VERSION": "10.0.26100.0",
-                "FBZZ_ENABLE_SOURCE_REBUILD": "OFF"
-            }
-        },
-        {
-            "name": "development",
-            "displayName": "Development",
-            "generator": "Visual Studio 18 2026",
-            "architecture": "x64",
-            "binaryDir": "${sourceDir}/build/Development",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Development",
-                "CMAKE_SYSTEM_VERSION": "10.0.26100.0",
                 "FBZZ_ENABLE_SOURCE_REBUILD": "ON"
             }
         },
@@ -61,17 +35,17 @@
     "buildPresets": [
         {
             "name": "debug",
-            "configurePreset": "debug",
+            "configurePreset": "vs2026",
             "configuration": "Debug"
         },
         {
             "name": "release",
-            "configurePreset": "release",
+            "configurePreset": "vs2026",
             "configuration": "Release"
         },
         {
             "name": "development",
-            "configurePreset": "development",
+            "configurePreset": "vs2026",
             "configuration": "Development"
         },
         {

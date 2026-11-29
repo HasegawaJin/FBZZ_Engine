@@ -4,7 +4,7 @@
 # @date    2026-10-28
 # @note 手元でカバレッジを取る。CI と同じ計測対象・同じ要約を出す。
 
-# @note .\Tools\Coverage\RunCoverage.ps1                     # build/Debug を計測
+# @note .\Tools\Coverage\RunCoverage.ps1                     # build/VisualStudio の Debug 構成を計測
 # @note .\Tools\Coverage\RunCoverage.ps1 -BuildDir build/ci  # 別のビルドディレクトリ
 
 # @note 事前に OpenCppCoverage が要る:  winget install OpenCppCoverage.OpenCppCoverage
@@ -12,7 +12,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$BuildDir  = 'build/Debug',
+    [string]$BuildDir  = 'build/VisualStudio',
     [string]$Config    = 'Debug',
     [string]$OutputDir = 'Artifacts/Coverage'
 )

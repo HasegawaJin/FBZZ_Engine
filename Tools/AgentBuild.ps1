@@ -24,7 +24,7 @@ param(
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
     [string[]] $Items = @(),
 
-    # @note 省略時は development → debug → release の順で configure 済みのツリーを使う。
+    # @note 省略時は Visual Studio ビルドツリーの Development 構成を使う。
     [string] $Preset = '',
 
     # @note build のみ。リポジトリ内の構成済み Visual Studio consumer のビルド先を指定する。
@@ -62,11 +62,11 @@ $env:VSLANG = '1033'
 $env:DOTNET_CLI_UI_LANGUAGE = 'en'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
-# @note VcBuild.ps1 の対応表と同じ。preset を足したら両方へ足す。
-$PresetLayout = [ordered]@{
-    'development' = @{ BinaryDir = 'build/Development'; Configuration = 'Development' }
-    'debug'       = @{ BinaryDir = 'build/Debug';       Configuration = 'Debug' }
-    'release'     = @{ BinaryDir = 'build/Release';     Configuration = 'Release' }
+# @note CMakePresets.json の build preset に対応する。configure は 3 構成で共有する。
+$BuildConfigurations = @{
+    'development' = 'Development'
+    'debug'       = 'Debug'
+    'release'     = 'Release'
 }
 
 function Write-Line([string] $text) { [Console]::Out.WriteLine($text) }
@@ -113,26 +113,21 @@ function Resolve-RepositoryDirectory([string] $path, [ref] $reason) {
 
 # @brief 使う preset を決める。明示された preset が未知なら exit 2。
 function Resolve-Preset {
-    if (-not [string]::IsNullOrWhiteSpace($Preset)) {
-        $key = $Preset.ToLowerInvariant()
-        if (-not $PresetLayout.Contains($key)) {
-            Write-Line "RESULT env-error unknown preset '$Preset' (known: $($PresetLayout.Keys -join ', '))"
-            exit 2
-        }
-        return $key
+    if ([string]::IsNullOrWhiteSpace($Preset)) {
+        return 'development'
     }
-    foreach ($key in $PresetLayout.Keys) {
-        if (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($PresetLayout[$key].BinaryDir)/CMakeCache.txt")) {
-            return $key
-        }
+
+    $key = $Preset.ToLowerInvariant()
+    if (-not $BuildConfigurations.ContainsKey($key)) {
+        Write-Line "RESULT env-error unknown preset '$Preset' (known: $($BuildConfigurations.Keys -join ', '))"
+        exit 2
     }
-    # @note どのツリーも無ければ日常のエディタービルドと同じ development を作る。
-    return 'development'
+    return $key
 }
 
 $PresetKey = Resolve-Preset
-$BinaryDirectory = Join-Path $RepositoryRoot $PresetLayout[$PresetKey].BinaryDir
-$Configuration = $PresetLayout[$PresetKey].Configuration
+$BinaryDirectory = Join-Path $RepositoryRoot 'build/VisualStudio'
+$Configuration = $BuildConfigurations[$PresetKey]
 
 # @note consumer の指定は既存キャッシュの検査だけで受理し、Engine の自動 configure へ流さない。
 $UsesBuildDirectory = $PSBoundParameters.ContainsKey('BuildDirectory')
@@ -384,7 +379,7 @@ function Invoke-Logged([string] $exe, [string[]] $arguments) {
 
 function Invoke-Configure {
     Write-Line "[AgentBuild] configure preset=$PresetKey"
-    return (Invoke-Logged 'cmake' @('--preset', $PresetKey))
+    return (Invoke-Logged 'cmake' @('--preset', 'vs2026'))
 }
 
 # @brief 収集した診断と HINT を出し、最後に RESULT 行を 1 行出す。

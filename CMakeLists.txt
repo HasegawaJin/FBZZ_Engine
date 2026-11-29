@@ -26,7 +26,13 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 if(CMAKE_GENERATOR MATCHES "Visual Studio")
     set(CMAKE_CONFIGURATION_TYPES "Debug;Release;Development" CACHE STRING "Build configurations" FORCE)
 endif()
-set(CMAKE_CXX_FLAGS_DEVELOPMENT "/Zi /O2 /Ob2 /FS" CACHE STRING "Development CXX flags" FORCE)
+set(CMAKE_CXX_FLAGS_DEVELOPMENT "/O2 /Ob2" CACHE STRING "Development CXX flags" FORCE)
+
+# @note Development はデバッグ情報を .obj に埋め込み、並列コンパイル中の PDB サーバーを使わない。
+# @note 実行ファイルと DLL の PDB はリンク時に /DEBUG:FULL で生成する。
+# @see https://cmake.org/cmake/help/latest/variable/CMAKE_MSVC_DEBUG_INFORMATION_FORMAT.html CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+    "$<$<CONFIG:Development>:Embedded>$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>")
 
 # @note MSVC 19.51 (VS 18) で /DEBUG:FASTLINK は削除され、指定すると LNK4315 で FULL へ倒れる。使えるのは FULL だけ。
 # @note キャッシュに FASTLINK が残った build ツリーを再構成だけで直すため、Debug も FORCE で明示する。

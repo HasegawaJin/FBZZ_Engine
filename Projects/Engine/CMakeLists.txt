@@ -168,7 +168,7 @@ function(fbzz_engine_remove_unused_optimized_comdats TARGET)
     endif()
 endfunction()
 
-# @name FBZZEnginePlatform
+# @name プラットフォーム実装（FBZZEnginePlatform）
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     src/Core/*.cpp src/Core/*.hpp
     src/Util/*.cpp src/Util/*.hpp

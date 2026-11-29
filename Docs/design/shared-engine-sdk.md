@@ -11,7 +11,7 @@
 
 `SDK/<PROJECT_VERSION>/` を利用側の正本とする。Debug、Development、Release は同じ SDK の構成であり、Editor とゲーム DLL は同じ構成を使う。公開済みとは、schema 2 manifest の構成が `validated=true` で共通 runtime fingerprint と一致し、必要なファイルと SHA256 の検査を通過した状態をいう。
 
-`build/<Preset>/` は CMake cache、オブジェクト、リンクとテストの作業場所として残す。そこにある Editor は公開元であり、通常の Editor 起動先にはしない。二重保存の削除や出力先の移動は今回の範囲に含めない。
+`build/VisualStudio/` は CMake キャッシュ、オブジェクト、リンクとテストの作業場所。SDK に公開する Editor はその中の `Binaries/<Config>/Editor/` に出力する。
 
 ## ビルドと公開
 
@@ -19,7 +19,7 @@
 
 Editor のビルド入口は同じ構成の `FBZZSDK` とする。SDK target が Engine、各 DLL、EditorLauncher をビルドし、install、配置、検証を順に実行する。VS Code の Build Editor はこの target を使い、Build All は通常の全体ビルド成功後に同じ preset の SDK を直列公開する。テスト、ベンチ、compile check だけの入口へ SDK 公開は追加しない。
 
-配布変更を正式ストアへ公開せず検証する場合は `Tools/AgentBuild.ps1 build FBZZSDKPreview -Preset debug` を使う。同じnative/managed依存をビルドし、公式SDKと共通のinstall・Stage・Validateを `build/<Preset>/SDKPreview/<version>/` だけへ実行する。正式 `SDK/` の公開・旧世代pruneは行わない。既存symlink / junctionによる出力先や子要素の転送は、書き込み前のREAL_PATH検査で拒否する。全体ビルドと直列に実行し、Previewの成功は正式ストアへの公開完了を意味しない。
+配布変更をプレビューする場合は `Tools/AgentBuild.ps1 build FBZZSDKPreview -Preset debug` を使う。公式 SDK と同じ依存をビルドし、install・Stage・Validate を `build/VisualStudio/SDKPreview/<version>/` で実行する。構成ごとのプレビューは同じ版ディレクトリに保存する。書き込み前に実パスを検証し、既存の symlink や junction による出力先の転送を防ぐ。プレビューも他のビルドと直列に実行する。
 
 SDK Editor の DLL は `SDK/bin/<Config>/` に install 済みの一式から同期する。source Editor の POST_BUILD が実行されたかどうかに依存しない。Engine、Math、Physics、Fluid、Core、Graphics と runtime DLL は公開 SDK の同構成と一致させ、manifest と validator でも確認する。Editor 内部だけの変更でも Editor EXE を公開する。失敗した公開は有効な構成として扱わない。
 

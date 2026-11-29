@@ -40,8 +40,6 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 $BenchRoot = Join-Path $RepositoryRoot 'build/bench'
-# @note AgentBuild の development preset の出力先。TestBench と、その隣に配置される DLL 一式がここに揃う。
-$TestsOutput = 'build/Development/Binaries/Development/Tests'
 
 function Write-Line([string] $text) { [Console]::Out.WriteLine($text) }
 
@@ -60,6 +58,15 @@ function Invoke-Git([string[]] $arguments) {
 function Build-Bench([string] $sourceRoot, [string] $destination) {
     $agentBuild = Join-Path $sourceRoot 'Tools/AgentBuild.ps1'
     if (-not (Test-Path -LiteralPath $agentBuild)) { Stop-WithCode 2 "AgentBuild.ps1 が無い: $sourceRoot" }
+
+    # 比較元のコミットでも、その時点のビルドツリーからテスト実行ファイルと DLL を取得する。
+    $presetsPath = Join-Path $sourceRoot 'CMakePresets.json'
+    $presets = Get-Content -LiteralPath $presetsPath -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $buildPreset = $presets.buildPresets | Where-Object name -eq 'development'
+    $configurePreset = $presets.configurePresets | Where-Object name -eq $buildPreset.configurePreset
+    $binaryDir = $configurePreset.binaryDir.Replace('${sourceDir}', $sourceRoot)
+    $testsOutput = Join-Path $binaryDir "Binaries/$($buildPreset.configuration)/Tests"
+
     Write-Line "[BenchCompare] build FBZZTestBench in $sourceRoot"
     $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $agentBuild build FBZZTestBench -Preset development 2>&1
     $result = $output | Where-Object { "$_" -like 'RESULT *' } | Select-Object -Last 1
@@ -68,7 +75,7 @@ function Build-Bench([string] $sourceRoot, [string] $destination) {
 
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction Stop }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) -ErrorAction Stop | Out-Null
-    Copy-Item -LiteralPath (Join-Path $sourceRoot $TestsOutput) -Destination $destination -Recurse -ErrorAction Stop
+    Copy-Item -LiteralPath $testsOutput -Destination $destination -Recurse -ErrorAction Stop
 }
 
 # @brief コミットの TestBench を用意する。キャッシュが無ければ worktree で取り出してビルドする。
