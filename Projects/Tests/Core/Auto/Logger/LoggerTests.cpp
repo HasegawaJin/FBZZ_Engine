@@ -10,7 +10,10 @@
 #include <Engine/Core/Diagnostics/ILogSink.hpp>
 #include <Engine/Core/Diagnostics/Logger.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
+#include <Core/Util/HResult.hpp>
 
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
 #include <string>
 #include <thread>
 
@@ -35,6 +38,42 @@ protected:
 };
 
 /// @name 配送内容
+
+namespace {
+/// @brief 2 回目は成功する式を検査し、失敗時の意図したブレークポイントだけをテスト内で受ける。
+/// @param[in] firstResult 最初の評価で返す HRESULT。
+/// @param[in,out] calls 式を評価するたびに加算する回数。
+bool CheckFirstHResult(HRESULT firstResult, int& calls)
+{
+    __try {
+        FBZZ_HR_CHECK(++calls == 1 ? firstResult : S_OK);
+        return true;
+    } __except (GetExceptionCode() == EXCEPTION_BREAKPOINT ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return false;
+    }
+}
+}
+
+/// @brief 失敗した呼び出しを再実行せず、最初に返されたエラーコードを記録する。
+TEST_F(LoggerTest, HResultCheckEvaluatesOnceAndLogsTheOriginalFailure)
+{
+    testkit::ScopedLogSink scoped(&sink);
+    int calls = 0;
+    EXPECT_FALSE(CheckFirstHResult(E_FAIL, calls));
+    EXPECT_EQ(calls, 1);
+    EXPECT_THAT(sink.entries, ::testing::ElementsAre(
+        Field(&core::LogEntry::message, ::testing::HasSubstr("0x80004005"))));
+}
+
+/// @brief S_FALSE も成功として扱い、エラーログを送らない。
+TEST_F(LoggerTest, HResultCheckAcceptsPositiveSuccessOnce)
+{
+    testkit::ScopedLogSink scoped(&sink);
+    int calls = 0;
+    EXPECT_TRUE(CheckFirstHResult(S_FALSE, calls));
+    EXPECT_EQ(calls, 1);
+    EXPECT_TRUE(sink.entries.empty());
+}
 
 /// @brief Delivers formatted entries to registered sink.
 TEST_F(LoggerTest, DeliversFormattedEntriesToRegisteredSink)
