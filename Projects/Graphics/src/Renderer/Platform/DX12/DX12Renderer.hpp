@@ -204,6 +204,7 @@ private:
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTextureFromDataMipsAsync(const TextureMipData*, uint32_t,
                                                                    uint64_t& outUploadToken) override;
     FBZZ_GRAPHICS_API bool IsUploadComplete(uint64_t uploadToken) const override;
+    FBZZ_GRAPHICS_API UploadStatus GetUploadStatus(uint64_t uploadToken) const override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTextureFromRenderTarget(IRenderTarget&, uint32_t, RenderTargetTextureKind) override;
     FBZZ_GRAPHICS_API std::unique_ptr<IPipelineState> CreateNativePipelineState(const PipelineStateDesc&) override;
@@ -227,7 +228,6 @@ private:
     std::vector<ID3D12Resource*> m_computeBatchWrittenResources; ///< 独立 Dispatch 群が書いた UAV。バッチ末尾のバリアへまとめる。
     bool m_computeBatchActive = false; ///< UAV バリアをまとめる Compute バッチの記録中か。
     /// @see Docs/design/async-compute.md
-    bool m_asyncComputeActive = false; ///< true の間は Dispatch をコンピュートキュー用のリストに記録する。
     /// @brief いま記録すべきコマンドリスト。非同期区間ではコンピュートリストを返す。
     /// @note Submit / SetRenderTarget は常に描画リストを使う。区間の中で描画は呼ばない契約。
     [[nodiscard]] FBZZ_GRAPHICS_API ID3D12GraphicsCommandList* RecordingList() const;

@@ -25,9 +25,12 @@
 #include <cstdio>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include "../../../../Graphics/src/Renderer/Platform/DX12/DX12Context.hpp"
 #include <objbase.h>
 #pragma comment(lib, "ole32.lib")
 #include <algorithm>
+#include <atomic>
+#include <d3dcommon.h>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -36,6 +39,296 @@
 namespace fbzz::tests {
 namespace {
 class GraphicsStandaloneTest : public testkit::Fixture {};
+
+class DX12RecordingTest : public testkit::Fixture {
+protected:
+    static constexpr uint32_t WINDOW_SIZE = 32;
+    void SetUp() override
+    {
+        testkit::Fixture::SetUp();
+        m_window = CreateWindowExW(0, L"STATIC", L"Recording phase", WS_POPUP,
+            0, 0, WINDOW_SIZE, WINDOW_SIZE, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        ASSERT_NE(m_window, nullptr);
+    }
+    void TearDown() override
+    {
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        testkit::Fixture::TearDown();
+    }
+    HWND m_window = nullptr; ///< このテストでスワップチェーンを作成するウィンドウ。
+};
+
+/// @brief デバイス削除を表すフェンス値で非同期テクスチャを公開しない。
+TEST_F(DX12RecordingTest, RemovedFenceDoesNotCompleteTextureUpload)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    auto* fence = context.GetFrameRetirementFence();
+    const auto previous = fence->GetCompletedValue();
+    ASSERT_TRUE(SUCCEEDED(fence->Signal(UINT64_MAX)));
+    EXPECT_FALSE(context.IsFenceComplete(1));
+    ASSERT_TRUE(SUCCEEDED(fence->Signal(previous)));
+}
+
+/// @brief 同期登録も専用コピーキューのフェンスを通り、無効時は描画キューで登録できる。
+TEST_F(DX12RecordingTest, SynchronousTextureRegistrationPrefersCopyQueue)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.SetUseCopyQueue(true);
+    if (!context.UsesCopyQueue()) {
+        GTEST_SKIP() << "専用コピーキューを利用できません";
+    }
+    const std::array<uint8_t, 4> pixel{17, 31, 63, 255};
+    const renderer::DX12Context::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
+    const std::span levels(&mip, 1);
+    Microsoft::WRL::ComPtr<ID3D12Resource> first;
+    Microsoft::WRL::ComPtr<ID3D12Resource> immediate;
+    Microsoft::WRL::ComPtr<ID3D12Resource> last;
+    uint64_t before = 0;
+    uint64_t after = 0;
+    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, first, before));
+    ASSERT_NE(before & renderer::DX12Context::kCopyQueueTokenBit, 0u);
+    ASSERT_TRUE(context.UploadTexture2DMips(levels, immediate));
+    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, last, after));
+    EXPECT_GT(after - before, 1u);
+    context.SetUseCopyQueue(false);
+    ASSERT_TRUE(context.UploadTexture2DMips(levels, immediate));
+}
+
+/// @brief フレーム開始後に終わったコピーは、同じフレーム内で未遷移のまま公開しない。
+TEST_F(DX12RecordingTest, CompletedCopyBecomesPublishableAtFrameBoundary)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.SetUseCopyQueue(true);
+    if (!context.UsesCopyQueue()) {
+        GTEST_SKIP() << "専用コピーキューを利用できません";
+    }
+    context.SetRenderWhenOccluded(true);
+    ASSERT_TRUE(context.BeginFrame());
+
+    const std::array<uint8_t, 4> pixel{17, 31, 63, 255};
+    const renderer::DX12Context::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
+    const std::span levels(&mip, 1);
+    Microsoft::WRL::ComPtr<ID3D12Resource> streamed;
+    Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
+    uint64_t token = 0;
+    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, streamed, token));
+    ASSERT_TRUE(context.UploadTexture2DMips(levels, synchronous));
+    EXPECT_EQ(context.GetUploadStatus(token), renderer::UploadStatus::PENDING);
+    ASSERT_GT(context.EndFrame(), 0u);
+    EXPECT_EQ(context.GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
+    ASSERT_TRUE(context.BeginFrame());
+    EXPECT_EQ(context.GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
+    ASSERT_GT(context.EndFrame(), 0u);
+}
+
+void CALLBACK MarkTextureDestroyed(void* data)
+{
+    static_cast<std::atomic_bool*>(data)->store(true);
+}
+
+/// @brief ハンドルを手放しても、読み取り遷移を提出した DIRECT フレームが終わるまで転送先を生かす。
+TEST_F(DX12RecordingTest, DiscardedCopySurvivesItsGraphicsFrame)
+{
+    std::atomic_bool destroyed = false;
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.SetUseCopyQueue(true);
+    if (!context.UsesCopyQueue()) {
+        GTEST_SKIP() << "専用コピーキューを利用できません";
+    }
+    context.SetRenderWhenOccluded(true);
+
+    const std::array<uint8_t, 4> pixel{17, 31, 63, 255};
+    const renderer::DX12Context::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
+    const std::span levels(&mip, 1);
+    Microsoft::WRL::ComPtr<ID3D12Resource> streamed;
+    Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
+    uint64_t token = 0;
+    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, streamed, token));
+    ASSERT_TRUE(context.UploadTexture2DMips(levels, synchronous));
+    Microsoft::WRL::ComPtr<ID3DDestructionNotifier> notifier;
+    ASSERT_TRUE(SUCCEEDED(streamed.As(&notifier)));
+    UINT registration = 0;
+    ASSERT_TRUE(SUCCEEDED(notifier->RegisterDestructionCallback(MarkTextureDestroyed, &destroyed, &registration)));
+    notifier.Reset();
+    streamed.Reset();
+
+    // GPU の描画を止めたまま、CPU だけ次のフレームの退役処理まで進める。
+    struct QueueGate {
+        Microsoft::WRL::ComPtr<ID3D12Fence> fence; ///< テスト終了時は必ず GPU の待ちを解除する。
+        ~QueueGate()
+        {
+            if (fence) {
+                (void)fence->Signal(1);
+            }
+        }
+    } gate;
+    ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence))));
+    ASSERT_TRUE(SUCCEEDED(context.GetCommandQueue()->Wait(gate.fence.Get(), 1)));
+    ASSERT_TRUE(context.BeginFrame());
+    ASSERT_GT(context.EndFrame(), 0u);
+    ASSERT_TRUE(context.BeginFrame());
+    EXPECT_FALSE(destroyed.load());
+    ASSERT_TRUE(SUCCEEDED(gate.fence->Signal(1)));
+    ASSERT_GT(context.EndFrame(), 0u);
+    context.Flush();
+}
+
+/// @brief 行・深度方向に余白がある 3D 入力を両方のキューで転送し、GPU から各画素を読み戻す。
+TEST_F(DX12RecordingTest, TextureUploadPreservesPaddedVolumeRowsOnBothQueues)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.SetRenderWhenOccluded(true);
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+    desc.Width = 3;
+    desc.Height = 2;
+    desc.DepthOrArraySize = 2;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_R8_UNORM;
+    desc.SampleDesc.Count = 1;
+    constexpr size_t SOURCE_ROW_PITCH = 5;
+    constexpr size_t SOURCE_SLICE_PITCH = 9;
+    std::array<uint8_t, SOURCE_SLICE_PITCH * 2> pixels{};
+    for (size_t index = 0; index < pixels.size(); ++index) {
+        pixels[index] = static_cast<uint8_t>(index + 1);
+    }
+    const D3D12_SUBRESOURCE_DATA source{pixels.data(), SOURCE_ROW_PITCH, SOURCE_SLICE_PITCH};
+
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
+    UINT64 size = 0;
+    context.GetDevice()->GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &size);
+    D3D12_RESOURCE_DESC buffer{};
+    buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buffer.Width = size;
+    buffer.Height = 1;
+    buffer.DepthOrArraySize = 1;
+    buffer.MipLevels = 1;
+    buffer.SampleDesc.Count = 1;
+    buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+    ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
+        &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))));
+
+    for (const bool useCopyQueue : {true, false}) {
+        SCOPED_TRACE(useCopyQueue);
+        context.SetUseCopyQueue(useCopyQueue);
+        ASSERT_TRUE(context.BeginFrame());
+        Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+        ASSERT_TRUE(context.UploadTextureSubresources(desc, std::span(&source, 1), texture));
+
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {texture.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                              D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE};
+        auto* commands = context.GetCommandList();
+        commands->ResourceBarrier(1, &barrier);
+        D3D12_TEXTURE_COPY_LOCATION from{};
+        from.pResource = texture.Get();
+        from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        D3D12_TEXTURE_COPY_LOCATION to{};
+        to.pResource = readback.Get();
+        to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        to.PlacedFootprint = layout;
+        commands->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+        const auto frame = context.EndFrame();
+        ASSERT_GT(frame, 0u);
+        context.Flush();
+        ASSERT_TRUE(context.IsFenceComplete(frame));
+
+        void* mapped = nullptr;
+        ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));
+        const auto* result = static_cast<const uint8_t*>(mapped);
+        for (size_t slice = 0; slice < desc.DepthOrArraySize; ++slice) {
+            for (size_t row = 0; row < desc.Height; ++row) {
+                const auto* expected = pixels.data() + slice * SOURCE_SLICE_PITCH + row * SOURCE_ROW_PITCH;
+                const auto* actual = result + layout.Offset + (slice * desc.Height + row) * layout.Footprint.RowPitch;
+                EXPECT_TRUE(std::equal(expected, expected + desc.Width, actual));
+            }
+        }
+        const D3D12_RANGE noWrite{0, 0};
+        readback->Unmap(0, &noWrite);
+    }
+}
+
+/// @brief ベイク用キューの各フェンスを待ってから、4 枚の DDS を読み戻せる。
+TEST_F(DX12RecordingTest, HdriBakeWritesAllOutputsAfterBothSubmissions)
+{
+    auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, m_window, WINDOW_SIZE, WINDOW_SIZE);
+    ASSERT_NE(bundle.renderer, nullptr);
+    auto baker = bundle.renderer->CreateIblBaker();
+    ASSERT_NE(baker, nullptr);
+    testkit::TempDir outputDir{"dx12-hdri-fence"};
+    std::array<float, 4 * 2 * 4> pixels{};
+    pixels.fill(1.0f);
+
+    renderer::IblBakeInput input;
+    input.pixels = pixels.data();
+    input.equirectW = 4;
+    input.equirectH = 2;
+    input.envCubemapSize = 4;
+    input.irradianceSize = 2;
+    input.prefilteredSize = 4;
+    input.prefilteredMipCount = 2;
+    constexpr uint32_t BAKE_SAMPLE_COUNT = 8;
+    input.sampleCount = BAKE_SAMPLE_COUNT;
+    input.brdfLutSize = 4;
+    const std::filesystem::path shaders = FBZZ_GRAPHICS_SHADER_ROOT;
+    input.compiledShadersDir = (shaders / "compiled_dx12").generic_string() + "/";
+
+    renderer::IblBakeOutput output;
+    ASSERT_TRUE(baker->Bake(input, outputDir.Path().generic_string(), "tiny", output));
+    for (const auto& file : {output.envCubemapPath, output.irradiancePath, output.prefilteredPath, output.brdfLutPath}) {
+        EXPECT_TRUE(std::filesystem::is_regular_file(file)) << file;
+    }
+}
+
+/// @brief Compute 投入前の拒否は描画記録とその提出を妨げない。
+TEST_F(DX12RecordingTest, ComputeUnavailableKeepsGraphicsRecording)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.SetRenderWhenOccluded(true);
+    context.SetUseAsyncCompute(false);
+    ASSERT_TRUE(context.BeginFrame());
+    EXPECT_EQ(context.BeginComputeList(0), nullptr);
+    EXPECT_FALSE(context.IsComputeListOpen());
+    ASSERT_TRUE(context.IsFrameOpen());
+    EXPECT_GT(context.EndFrame(), 0u);
+    EXPECT_FALSE(context.IsFrameOpen());
+    ASSERT_TRUE(context.BeginFrame());
+    EXPECT_GT(context.EndFrame(), 0u);
+}
+
+/// @brief 未終了の Compute を含むフレームを中断した後は、次の記録を開始できない。
+TEST_F(DX12RecordingTest, AbortedComputeFrameRejectsNewRecording)
+{
+    auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, m_window, WINDOW_SIZE, WINDOW_SIZE);
+    ASSERT_NE(bundle.renderer, nullptr);
+    auto& device = *bundle.renderer;
+    renderer::ResourceManager resources(device);
+    device.SetRenderWhenOccluded(true);
+    EXPECT_FALSE(device.BeginAsyncCompute(resources));
+    device.BeginFrame();
+    if (!device.BeginAsyncCompute(resources)) {
+        // 専用キューがない場合は描画キューでフレームを正常終了できる。
+        device.EndFrame();
+        return;
+    }
+
+    device.EndFrame();
+    EXPECT_FALSE(device.BeginAsyncCompute(resources));
+    device.BeginFrame();
+    EXPECT_FALSE(device.BeginAsyncCompute(resources));
+}
 
 /// @brief Embedded error shaders draw without external files and respect skinning.
 TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRespectSkinning)
@@ -485,7 +778,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         const auto hdrB = viewB.hdr;
         const auto exposureA = viewA.exposureResult;
         const auto cbA = viewA.advancedGraphicsCB;
-        viewA.taaHistoryValid = true;
+        viewA.taa.valid = true;
         viewA.taaFrameIndex = 5;
         viewA.exposureResetGeneration = 7;
         viewA.prevViewProjection.m[0][0] = 2.0f;
@@ -501,7 +794,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         EXPECT_EQ(viewA.advancedGraphicsCB, cbA);
         EXPECT_EQ(viewA.exposureResetGeneration, 7u);
         EXPECT_EQ(viewA.taaFrameIndex, 5u);
-        EXPECT_FALSE(viewA.taaHistoryValid);
+        EXPECT_FALSE(viewA.taa.valid);
         EXPECT_FLOAT_EQ(viewA.prevViewProjection.m[0][0], 2.0f);
 
         // ホスト拡張の挿入順と露出・ポスト処理の順序は移設で変えない。
@@ -625,9 +918,9 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
 
         renderer::ResourceManager otherResources(device);
         EXPECT_NE(&resources.Rendering(), &otherResources.Rendering());
-        resources.Rendering().View(3).taaHistoryValid = true;
+        resources.Rendering().View(3).taa.valid = true;
         resources.Reset();
-        EXPECT_FALSE(resources.Rendering().View(3).taaHistoryValid);
+        EXPECT_FALSE(resources.Rendering().View(3).taa.valid);
         EXPECT_FALSE(resources.Rendering().View(3).hdr.IsValid());
     }
     bundle.imguiRenderer.reset();

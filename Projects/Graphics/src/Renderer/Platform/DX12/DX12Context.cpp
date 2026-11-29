@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Context.hpp"
+#include "Commands/DX12FenceCompletion.hpp"
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 
@@ -27,13 +28,127 @@ namespace fbzz::renderer {
 
 namespace {
 
+/// @brief CPU 側の各ミップを検査し、矩形画像の端数を含めて D3D12 の段数・行幅に合わせる。
+bool DescribeTextureMips(std::span<const DX12Context::TextureMip> mips, D3D12_RESOURCE_DESC& desc,
+                         std::vector<D3D12_SUBRESOURCE_DATA>& sources)
+{
+    if (mips.empty() || mips.size() > D3D12_REQ_MIP_LEVELS) {
+        return false;
+    }
+    uint32_t width = mips.front().width;
+    uint32_t height = mips.front().height;
+    if (!width || !height || width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+        return false;
+    }
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = width;
+    desc.Height = height;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = static_cast<UINT16>(mips.size());
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+
+    sources.reserve(mips.size());
+    for (const auto& mip : mips) {
+        if (!mip.rgba || mip.width != width || mip.height != height || mip.rowPitch < static_cast<size_t>(width) * 4
+            || mip.rowPitch > static_cast<size_t>(INTPTR_MAX) / height) {
+            return false;
+        }
+        sources.push_back({mip.rgba, static_cast<LONG_PTR>(mip.rowPitch), static_cast<LONG_PTR>(mip.rowPitch * height)});
+        width = (std::max)(1u, width / 2);
+        height = (std::max)(1u, height / 2);
+    }
+    return true;
+}
+
+void CopyTextureRows(uint8_t* base, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& layout, UINT rows,
+                     size_t rowBytes, const D3D12_SUBRESOURCE_DATA& source)
+{
+    const auto* pixels = static_cast<const uint8_t*>(source.pData);
+    const size_t destinationSlicePitch = static_cast<size_t>(layout.Footprint.RowPitch) * rows;
+    for (UINT slice = 0; slice < layout.Footprint.Depth; ++slice) {
+        auto* destination = base + layout.Offset + slice * destinationSlicePitch;
+        const auto* sourceSlice = pixels + slice * source.SlicePitch;
+        for (UINT row = 0; row < rows; ++row) {
+            std::memcpy(destination + static_cast<size_t>(row) * layout.Footprint.RowPitch,
+                        sourceSlice + row * source.RowPitch, rowBytes);
+        }
+    }
+}
+
+/// @brief 元画像の行幅を検査し、GPU がコピーできる配置に行・深度スライスを詰める。
+bool StageTextureSubresources(ID3D12Device& device, const D3D12_RESOURCE_DESC& textureDesc,
+    std::span<const D3D12_SUBRESOURCE_DATA> sources, std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>& footprints,
+    Microsoft::WRL::ComPtr<ID3D12Resource>& upload)
+{
+    const auto count = static_cast<UINT>(sources.size());
+    footprints.resize(count);
+    std::vector<UINT> rowCounts(count);
+    std::vector<UINT64> rowSizes(count);
+    UINT64 uploadSize = 0;
+    device.GetCopyableFootprints(&textureDesc, 0, count, 0, footprints.data(), rowCounts.data(),
+                                    rowSizes.data(), &uploadSize);
+    if (uploadSize == 0 || uploadSize == UINT64_MAX) {
+        return false;
+    }
+    for (UINT index = 0; index < count; ++index) {
+        const auto& source = sources[index];
+        if (!source.pData || source.RowPitch <= 0 || source.SlicePitch <= 0 || rowCounts[index] == 0) {
+            return false;
+        }
+        // 最終行の末尾に余白は不要。除算で確認し、行数とピッチの積のオーバーフローも避ける。
+        const auto rowPitch = static_cast<UINT64>(source.RowPitch);
+        const auto slicePitch = static_cast<UINT64>(source.SlicePitch);
+        const auto rowBytes = rowSizes[index];
+        if (rowBytes > rowPitch || rowBytes > slicePitch || rowCounts[index] - 1 > (slicePitch - rowBytes) / rowPitch) {
+            return false;
+        }
+    }
+
+    D3D12_HEAP_PROPERTIES uploadHeap{};
+    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_RESOURCE_DESC uploadDesc{};
+    uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    uploadDesc.Width = uploadSize;
+    uploadDesc.Height = 1;
+    uploadDesc.DepthOrArraySize = 1;
+    uploadDesc.MipLevels = 1;
+    uploadDesc.SampleDesc.Count = 1;
+    uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (FAILED(device.CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
+        return false;
+    }
+    void* mapped = nullptr;
+    if (FAILED(upload->Map(0, nullptr, &mapped))) {
+        return false;
+    }
+    for (UINT index = 0; index < count; ++index) {
+        CopyTextureRows(static_cast<uint8_t*>(mapped), footprints[index], rowCounts[index],
+                        static_cast<size_t>(rowSizes[index]), sources[index]);
+    }
+    upload->Unmap(0, nullptr);
+    return true;
+}
+
+D3D12_RESOURCE_BARRIER TextureReadBarrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before)
+{
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    return barrier;
+}
+
 /// @note 遮蔽検知の Present-test は実 Present を行わないため、常に同期無しで投げる。
 constexpr UINT kPresentSyncIntervalNoVsync = 0;
 
 /// @note 描画用定数の容量を圧迫しないよう、バッファ転送の常駐枠を分ける。
 constexpr size_t BUFFER_COPY_ARENA_BYTES_PER_FRAME = 4u * 1024u * 1024u;
 
-/// @note GPU overloads also emit CPU scopes; adding separate CPU events would duplicate the stack.
+/// @note GPU 用のオーバーロードは CPU スコープも記録する。CPU イベントを別に足すとスタックで重複する。
 /// @see https://devblogs.microsoft.com/pix/winpixeventruntime/ Official CPU/GPU event pairing.
 void EmitPixEvent(ID3D12GraphicsCommandList* commands, bool begin,
                   uint64_t color, const std::string& name)
@@ -91,7 +206,7 @@ DX12Context::~DX12Context()
 
 void DX12Context::RetainPreparedSkinning(std::shared_ptr<const PreparedSkinningTicket> ticket)
 {
-    if (m_frameOpen && ticket) {
+    if (IsFrameOpen() && ticket) {
         auto& owners = m_frames[m_frameIndex].preparedSkinning;
         if (owners.empty() || owners.back() != ticket) {
             owners.push_back(std::move(ticket));
@@ -108,10 +223,10 @@ uint64_t DX12Context::BeginPixEvent(ID3D12GraphicsCommandList* commands,
     const auto emit = [commands](bool begin, uint64_t eventColor, const std::string& eventName) {
         EmitPixEvent(commands, begin, eventColor, eventName);
     };
-    if (commands == m_computeList.Get() && m_computeListOpen) {
+    if (commands == m_computeList.Get() && IsComputeListOpen()) {
         return m_computePixEvents.Begin(name, color, emit);
     }
-    if (commands == m_commandList.Get() && m_frameOpen) {
+    if (commands == m_commandList.Get() && IsFrameOpen()) {
         return m_graphicsPixEvents.Begin(name, color, emit);
     }
     return 0;
@@ -516,7 +631,9 @@ bool DX12Context::CreateCommandsAndFence()
             m_frames[0].allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList)), "CommandList の生成")) {
         return false;
     }
-    m_commandList->Close();
+    if (!CheckResult(m_commandList->Close(), "CommandList::Close (初期化)")) {
+        return false;
+    }
     if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "Fence の生成")) {
         return false;
     }
@@ -572,9 +689,9 @@ bool DX12Context::CreateCommandsAndFence()
         computeReady = SUCCEEDED(m_device->CreateCommandList(
             0, D3D12_COMMAND_LIST_TYPE_COMPUTE, m_computeAllocators[0].Get(), nullptr,
             IID_PPV_ARGS(&m_computeList)));
-        if (computeReady) {
-            m_computeList->Close();
-        }
+    }
+    if (computeReady) {
+        computeReady = CheckResult(m_computeList->Close(), "ComputeList::Close (初期化)");
     }
     if (computeReady) {
         wchar_t value[8]{};
@@ -597,13 +714,13 @@ bool DX12Context::CreateCommandsAndFence()
 
 uint64_t DX12Context::SplitGraphicsList()
 {
-    if (!m_frameOpen || m_computeListOpen) {
+    if (m_recordingPhase != RecordingPhase::GRAPHICS) {
         return 0;
     }
     const auto emit = [this](bool begin, uint64_t color, const std::string& name) {
         EmitPixEvent(m_commandList.Get(), begin, color, name);
     };
-    // PIX GPU scopes may not span lists; only logical names survive a successful Reset.
+    // PIX の GPU スコープはリストをまたげないため、Reset 後は論理名からスコープを開き直す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-close Command-list recording boundary.
     m_graphicsPixEvents.Suspend(emit);
     if (!CheckResult(m_commandList->Close(), "CommandList::Close (分割)")) {
@@ -636,7 +753,7 @@ uint64_t DX12Context::SplitGraphicsList()
 
 ID3D12GraphicsCommandList* DX12Context::BeginComputeList(uint64_t waitGraphicsFenceValue)
 {
-    if (!SupportsAsyncCompute() || m_computeListOpen || !m_frameOpen) {
+    if (!SupportsAsyncCompute() || m_recordingPhase != RecordingPhase::GRAPHICS) {
         return nullptr;
     }
     if (!CheckResult(m_computeList->Reset(m_computeAllocators[m_frameIndex].Get(), nullptr),
@@ -649,7 +766,7 @@ ID3D12GraphicsCommandList* DX12Context::BeginComputeList(uint64_t waitGraphicsFe
         (void)CheckResult(m_computeList->Close(), "ComputeList::Close (wait failed)");
         return nullptr;
     }
-    m_computeListOpen = true;
+    m_recordingPhase = RecordingPhase::ASYNC_COMPUTE;
     m_computePixEvents.Resume([this](bool begin, uint64_t color, const std::string& name) {
         EmitPixEvent(m_computeList.Get(), begin, color, name);
     });
@@ -658,13 +775,12 @@ ID3D12GraphicsCommandList* DX12Context::BeginComputeList(uint64_t waitGraphicsFe
 
 void DX12Context::EndComputeList()
 {
-    if (!m_computeListOpen) {
+    if (!IsComputeListOpen()) {
         return;
     }
     m_computePixEvents.Discard([this](bool begin, uint64_t color, const std::string& name) {
         EmitPixEvent(m_computeList.Get(), begin, color, name);
     });
-    m_computeListOpen = false;
     if (!CheckResult(m_computeList->Close(), "ComputeList::Close")) {
         AbortFrameRecording();
         (void)SignalFrameFence();
@@ -676,7 +792,9 @@ void DX12Context::EndComputeList()
     m_computeSubmissionPending = true;
     if (!JoinSubmittedCompute()) {
         AbortFrameRecording();
+        return;
     }
+    m_recordingPhase = RecordingPhase::GRAPHICS;
 }
 
 bool DX12Context::JoinSubmittedCompute()
@@ -712,22 +830,20 @@ void DX12Context::AbortFrameRecording()
     m_graphicsPixEvents.Discard([this](bool begin, uint64_t color, const std::string& name) {
         EmitPixEvent(m_commandList.Get(), begin, color, name);
     });
-    if (m_computeListOpen) {
+    if (IsComputeListOpen()) {
         m_computePixEvents.Discard([this](bool begin, uint64_t color, const std::string& name) {
             EmitPixEvent(m_computeList.Get(), begin, color, name);
         });
-        m_computeListOpen = false;
     }
 
     // 捨てたリストの遷移が CPU 側の追跡に残るため、同じコンテキストでの記録再開を止める。
-    m_frameOpen = false;
-    m_frameSubmissionFailed = true;
+    m_recordingPhase = RecordingPhase::FAILED;
 }
 
 bool DX12Context::BeginFrame()
 {
     FBZZ_PROFILE_SCOPE("DX12Frame::Begin");
-    if (m_frameOpen || m_frameSubmissionFailed || !m_swapChain || m_suspended) {
+    if (m_recordingPhase != RecordingPhase::IDLE || !m_swapChain || m_suspended) {
         return false;
     }
     // 通常は遮蔽中の記録を止める。バッチの画面外出力では Present-test を迂回して処理を続ける。
@@ -766,7 +882,7 @@ bool DX12Context::BeginFrame()
         || !CheckResult(m_commandList->Reset(frame.allocator.Get(), nullptr), "CommandList::Reset")) {
         return false;
     }
-    m_transientUploads[m_frameIndex].clear();
+    m_frameResources[m_frameIndex].clear();
     m_bufferCopyArena.BeginFrame(m_frameIndex);
     frame.preparedSkinning.clear();
     ++m_graphicsCommandListSerial;
@@ -782,7 +898,7 @@ bool DX12Context::BeginFrame()
     D3D12_RECT scissor{0, 0, static_cast<LONG>(m_width), static_cast<LONG>(m_height)};
     m_commandList->RSSetViewports(1, &viewport);
     m_commandList->RSSetScissorRects(1, &scissor);
-    m_frameOpen = true;
+    m_recordingPhase = RecordingPhase::GRAPHICS;
     m_graphicsPixEvents.Resume([this](bool begin, uint64_t color, const std::string& name) {
         EmitPixEvent(m_commandList.Get(), begin, color, name);
     });
@@ -792,10 +908,10 @@ bool DX12Context::BeginFrame()
 uint64_t DX12Context::EndFrame()
 {
     FBZZ_PROFILE_SCOPE("DX12Frame::End");
-    if (!m_frameOpen) {
+    if (!IsFrameOpen()) {
         return 0;
     }
-    if (m_computeListOpen) {
+    if (IsComputeListOpen()) {
         FBZZ_LOG_ERROR("DX12Context: コンピュートの記録を閉じる前にフレームが終了しました");
         AbortFrameRecording();
         (void)SignalFrameFence();
@@ -821,7 +937,7 @@ uint64_t DX12Context::EndFrame()
         AbortFrameRecording();
         return 0;
     }
-    m_frameOpen = false;
+    m_recordingPhase = RecordingPhase::IDLE;
     // 画面外出力を継続する呼び手では、表示更新のないフレームも GPU 送信とフェンス更新は完了させる。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present Present submits the next image for display.
     if (m_renderWhenOccluded && !m_backBufferWritten) {
@@ -870,7 +986,7 @@ void DX12Context::Resize(uint32_t width, uint32_t height)
         m_resizePending = false;
         return;
     }
-    if (m_frameOpen) {
+    if (IsFrameOpen()) {
         m_resizePending = true;
         m_pendingWidth = width;
         m_pendingHeight = height;
@@ -882,7 +998,7 @@ void DX12Context::Resize(uint32_t width, uint32_t height)
 
 bool DX12Context::ApplyResize(uint32_t width, uint32_t height)
 {
-    if (!m_swapChain || m_frameSubmissionFailed || width == 0 || height == 0) {
+    if (!m_swapChain || m_recordingPhase == RecordingPhase::FAILED || width == 0 || height == 0) {
         return false;
     }
     if (!TryFlush()) {
@@ -912,13 +1028,13 @@ bool DX12Context::TryFlush()
     if (!m_commandQueue || !m_fence) {
         return false;
     }
-    // The open list is unsubmitted; completing its reserved retirement value would release recorded resources early.
-    if (m_frameOpen) {
+    // 記録中のリストは未提出。退役用に予約した値を完了扱いにすると、記録済みコマンドが使う資源を早く解放してしまう。
+    if (IsFrameOpen()) {
         return WaitForSynchronousQueue();
     }
 
     // 同期に失敗したフレームの破棄時も、投入済みコンピュートを描画フェンスで待てるようにする。
-    if (m_frameSubmissionFailed) {
+    if (m_recordingPhase == RecordingPhase::FAILED) {
         if (!JoinSubmittedCompute()) {
             return false;
         }
@@ -938,7 +1054,6 @@ void DX12Context::Shutdown()
     m_graphicsPixEvents.Discard([this](bool begin, uint64_t color, const std::string& name) {
         EmitPixEvent(m_commandList.Get(), begin, color, name);
     });
-    m_computeListOpen = false;
     if (m_commandQueue) {
         Flush();
     }
@@ -954,8 +1069,7 @@ void DX12Context::Shutdown()
         CloseHandle(m_synchronousFenceEvent);
         m_synchronousFenceEvent = nullptr;
     }
-    m_frameOpen = false;
-    m_frameSubmissionFailed = false;
+    m_recordingPhase = RecordingPhase::IDLE;
     m_computeSubmissionPending = false;
     m_depthBuffer.Reset();
     m_dispatchMeshCommandSignature.Reset();
@@ -978,7 +1092,7 @@ void DX12Context::Shutdown()
         frame.allocator.Reset();
         frame.fenceValue = 0;
     }
-    for (auto& uploads : m_transientUploads) {
+    for (auto& uploads : m_frameResources) {
         uploads.clear();
     }
     m_bufferCopyArena.Shutdown();
@@ -1055,7 +1169,7 @@ bool DX12Context::WaitForSynchronousQueue()
             "Synchronous Fence::Signal")) {
         return false;
     }
-    // Signal follows submitted upload lists on this queue; it does not include the still-recording graphics list.
+    // Signal はこのキューに提出済みのアップロードリストの後に並ぶ。記録中の描画リストはその対象外。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12commandqueue-signal ID3D12CommandQueue::Signal.
     uint64_t completed = m_synchronousFence->GetCompletedValue();
     if (completed != UINT64_MAX && completed >= value) {
@@ -1205,7 +1319,7 @@ void DX12Context::FreeBindlessSlot(uint32_t index)
     // 直前まで記録したコマンドリストがこの添字を読む可能性があるため、フェンスを
     // 通過するまで再利用させない。寿命規則は `DeferRelease` と完全に揃える
     // (フレーム記録中は次に Signal される値、フレーム外は最後に Signal 済みの値)。
-    const uint64_t fenceValue = m_frameOpen ? m_nextFenceValue
+    const uint64_t fenceValue = IsFrameOpen() ? m_nextFenceValue
         : (m_nextFenceValue > 0 ? m_nextFenceValue - 1 : 0);
     m_bindlessPendingFrees.push_back({index, fenceValue});
 }
@@ -1244,17 +1358,70 @@ bool DX12Context::UploadTexture2D(const uint8_t* rgba, uint32_t width, uint32_t 
 bool DX12Context::UploadTexture2DMips(std::span<const TextureMip> mips,
                                       Microsoft::WRL::ComPtr<ID3D12Resource>& texture)
 {
-    PendingUpload upload;
-    if (!SubmitTexture2DUpload(mips, texture, upload, false)) {
+    D3D12_RESOURCE_DESC description{};
+    std::vector<D3D12_SUBRESOURCE_DATA> sources;
+    if (!DescribeTextureMips(mips, description, sources)) {
+        texture.Reset();
         return false;
     }
-    if (!WaitForSynchronousQueue()) {
-        // A failed wait cannot prove GPU completion; retain submitted resources until a later frame fence or Shutdown.
-        upload.fenceValue = m_nextFenceValue;
+    return UploadTextureSubresources(description, sources, texture);
+}
+
+bool DX12Context::UploadTextureSubresources(const D3D12_RESOURCE_DESC& description,
+    std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture)
+{
+    PendingUpload upload;
+    if (!SubmitPreferredTextureUpload(description, sources, texture, upload)) {
+        return false;
+    }
+
+    // 描画中の登録でも、呼び出し元が直後の Draw で読める状態まで進める。
+    PendingUpload transition;
+    if (upload.onCopyQueue && !SubmitTextureReadBarrier(upload, transition)) {
         m_pendingUploads.push_back(std::move(upload));
         texture.Reset();
         return false;
     }
+    if (WaitForSynchronousQueue()) {
+        return true;
+    }
+
+    // 提出済みのコマンドが使う所有物は、対応するキューの後続フェンスまで返さない。
+    if (!upload.onCopyQueue) {
+        upload.fenceValue = m_nextFenceValue;
+    }
+    m_pendingUploads.push_back(std::move(upload));
+    if (transition.list) {
+        transition.fenceValue = m_nextFenceValue;
+        m_pendingUploads.push_back(std::move(transition));
+    }
+    texture.Reset();
+    return false;
+}
+
+bool DX12Context::SubmitTextureReadBarrier(const PendingUpload& copy, PendingUpload& transition)
+{
+    if (!CheckResult(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+            IID_PPV_ARGS(&transition.allocator)), "CreateCommandAllocator (texture transition)")) {
+        return false;
+    }
+    if (!CheckResult(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, transition.allocator.Get(),
+            nullptr, IID_PPV_ARGS(&transition.list)), "CreateCommandList (texture transition)")) {
+        return false;
+    }
+    const auto barrier = TextureReadBarrier(copy.destination.Get(), D3D12_RESOURCE_STATE_COMMON);
+    transition.list->ResourceBarrier(1, &barrier);
+    if (!CheckResult(transition.list->Close(), "Close (texture transition)")) {
+        return false;
+    }
+
+    // COPY の完了と DIRECT の遷移を GPU 上で順序付ける。CPU は最後の描画側フェンスだけを待つ。
+    if (!CheckResult(m_commandQueue->Wait(m_copyFence.Get(), copy.fenceValue), "Wait (texture copy)")) {
+        return false;
+    }
+    transition.destination = copy.destination;
+    ID3D12CommandList* lists[] = {transition.list.Get()};
+    m_commandQueue->ExecuteCommandLists(1, lists);
     return true;
 }
 
@@ -1264,47 +1431,57 @@ void DX12Context::FlushCopyQueue()
         return;
     }
     const uint64_t value = m_nextCopyFenceValue++;
-    if (FAILED(m_copyQueue->Signal(m_copyFence.Get(), value))) {
-        return;
-    }
-    if (m_copyFence->GetCompletedValue() >= value) {
-        return;
-    }
-    if (SUCCEEDED(m_copyFence->SetEventOnCompletion(value, m_fenceEvent))) {
-        WaitForSingleObject(m_fenceEvent, INFINITE);
+    if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), value), "Signal (copy flush)")) {
+        (void)WaitForSubmittedFence(*m_copyFence.Get(), value);
     }
 }
 
 void DX12Context::RecordPostCopyBarriers()
 {
-    // コピーキューで書き終えた転送先を PIXEL_SHADER_RESOURCE へ移す。フレームの頭に置くので、
-    // その後の描画は遷移済みの状態で読む。公開 (Pump) はフェンス通過を見てから行うので、
-    // 公開済みのテクスチャは必ずここで遷移している。
-    const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : 0;
+    if (m_pendingPostCopyBarriers.empty()) {
+        return;
+    }
+    const uint64_t completed = m_copyFence->GetCompletedValue();
+    if (completed == UINT64_MAX) {
+        return;
+    }
+
+    // COPY の Signal 順に登録しているため、完了した先頭部分だけを取り出す。
+    // 生ポインターを記録する前に所有権をこのフレームへ移し、描画完了まで保持する。
     std::vector<D3D12_RESOURCE_BARRIER> barriers;
-    const auto firstPending = std::remove_if(
-        m_pendingPostCopyBarriers.begin(), m_pendingPostCopyBarriers.end(),
-        [&](const PostCopyBarrier& entry) {
-            if (entry.copyFenceValue > completed) {
-                return false;
-            }
-            D3D12_RESOURCE_BARRIER barrier{};
-            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            barrier.Transition.pResource = entry.resource.Get();
-            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
-            barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-            barriers.push_back(barrier);
-            return true;
-        });
+    auto pending = m_pendingPostCopyBarriers.begin();
+    while (pending != m_pendingPostCopyBarriers.end() && pending->copyFenceValue <= completed) {
+        barriers.push_back(TextureReadBarrier(pending->resource.Get(), D3D12_RESOURCE_STATE_COMMON));
+        m_frameResources[m_frameIndex].push_back(std::move(pending->resource));
+        ++pending;
+    }
+    m_pendingPostCopyBarriers.erase(m_pendingPostCopyBarriers.begin(), pending);
     if (!barriers.empty()) {
         m_commandList->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
     }
-    // 遷移を記録したフレームが終わるまで転送先を生かす (記録したコマンドがまだ指している)。
-    for (auto it = firstPending; it != m_pendingPostCopyBarriers.end(); ++it) {
-        DeferRelease(it->resource);
+}
+
+bool DX12Context::SubmitPreferredTextureUpload(
+    const D3D12_RESOURCE_DESC& textureDesc, std::span<const D3D12_SUBRESOURCE_DATA> sources,
+    Microsoft::WRL::ComPtr<ID3D12Resource>& texture, PendingUpload& upload)
+{
+    texture.Reset();
+    if (UsesCopyQueue() && SubmitTextureUpload(textureDesc, sources, texture, upload, true)) {
+        upload.fenceValue = m_nextCopyFenceValue++;
+        if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), upload.fenceValue), "Signal (texture copy)")) {
+            return true;
+        }
+        // コピーはすでに投入済み。同じキューの後続 Signal かデバイス破棄まで資源を保持する。
+        m_pendingUploads.push_back(std::move(upload));
+        texture.Reset();
+        return false;
     }
-    m_pendingPostCopyBarriers.erase(firstPending, m_pendingPostCopyBarriers.end());
+    texture.Reset();
+    if (SubmitTextureUpload(textureDesc, sources, texture, upload, false)) {
+        return true;
+    }
+    texture.Reset();
+    return false;
 }
 
 bool DX12Context::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
@@ -1312,65 +1489,71 @@ bool DX12Context::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
                                            uint64_t& outFenceValue)
 {
     outFenceValue = 0;
-    PendingUpload upload;
-    // 専用コピーキューがあればそちらへ流す。描画キューのフレームと並んで走り、描画を待たせない。
-    if (m_copyQueue && m_useCopyQueue && SubmitTexture2DUpload(mips, texture, upload, true)) {
-        upload.fenceValue = m_nextCopyFenceValue++;
-        if (FAILED(m_copyQueue->Signal(m_copyFence.Get(), upload.fenceValue))) {
-            FlushCopyQueue();
-            m_pendingPostCopyBarriers.push_back({ texture, 0 });
-            return true;
-        }
-        m_pendingPostCopyBarriers.push_back({ texture, upload.fenceValue });
-        outFenceValue = upload.fenceValue | kCopyQueueTokenBit;
-        m_pendingUploads.push_back(std::move(upload));
-        return true;
-    }
-    texture.Reset();
-    if (!SubmitTexture2DUpload(mips, texture, upload, false)) {
+    D3D12_RESOURCE_DESC description{};
+    std::vector<D3D12_SUBRESOURCE_DATA> sources;
+    if (!DescribeTextureMips(mips, description, sources)) {
+        texture.Reset();
         return false;
     }
-    // フレーム記録中は新しい値を Signal しない。DeferRelease / FreeBindlessSlot は記録中の
-    // m_nextFenceValue を «このフレームの終わり» とみなしているため、途中で値を消費すると
-    // まだ記録中のコマンドが読む資源を早く返してしまう。転送は同じキューで先に実行されるので、
-    // フレーム末尾の値を待てば転送完了も保証される。
-    if (m_frameOpen) {
+    PendingUpload upload;
+    if (!SubmitPreferredTextureUpload(description, sources, texture, upload)) {
+        return false;
+    }
+
+    if (upload.onCopyQueue) {
+        m_pendingPostCopyBarriers.push_back({texture, upload.fenceValue});
+        outFenceValue = upload.fenceValue | kCopyQueueTokenBit;
+    } else if (IsFrameOpen()) {
+        // 記録中の描画が使う資源を早期に退役させないよう、フレーム末尾の Signal を共有する。
         upload.fenceValue = m_nextFenceValue;
+        outFenceValue = upload.fenceValue;
     } else {
         upload.fenceValue = m_nextFenceValue++;
-        if (FAILED(m_commandQueue->Signal(m_fence.Get(), upload.fenceValue))) {
-            // Signal できなければ完了を知る手段が無い。待って同期転送へ倒す。
-            Flush();
-            outFenceValue = 0;
-            return true;
+        if (!CheckResult(m_commandQueue->Signal(m_fence.Get(), upload.fenceValue), "Signal (texture upload)")) {
+            m_pendingUploads.push_back(std::move(upload));
+            texture.Reset();
+            return false;
         }
+        outFenceValue = upload.fenceValue;
     }
-    outFenceValue = upload.fenceValue;
     m_pendingUploads.push_back(std::move(upload));
     return true;
 }
 
 bool DX12Context::IsFenceComplete(uint64_t fenceValue) const
 {
-    // デバイス削除後の GetCompletedValue は UINT64_MAX を返すので、ロスト中も待ち続けない。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12fence-getcompletedvalue ID3D12Fence::GetCompletedValue
-    if (fenceValue == 0) {
-        return true;
-    }
-    if ((fenceValue & kCopyQueueTokenBit) != 0) {
-        // コピーキューのフェンスで判定する。描画側の遷移は、公開 (フレーム外の Pump) の後に来る
-        // BeginFrame の頭で RecordPostCopyBarriers が記録するので、公開済みの描画は遷移の後に並ぶ。
-        const uint64_t copyValue = fenceValue & ~kCopyQueueTokenBit;
-        return m_copyFence && m_copyFence->GetCompletedValue() >= copyValue;
-    }
-    return GetCompletedFenceValue() >= fenceValue;
+    return GetUploadStatus(fenceValue) == UploadStatus::COMPLETE;
 }
 
-bool DX12Context::SubmitTexture2DUpload(std::span<const TextureMip> mips,
-                                        Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
-                                        PendingUpload& outUpload, bool onCopyQueue)
+UploadStatus DX12Context::GetUploadStatus(uint64_t token) const
 {
-    if (mips.empty() || !mips[0].rgba || mips[0].width == 0 || mips[0].height == 0 || !m_device || !m_commandQueue) {
+    if (token == 0) {
+        return UploadStatus::COMPLETE;
+    }
+    const bool onCopyQueue = (token & kCopyQueueTokenBit) != 0;
+    auto* fence = onCopyQueue ? m_copyFence.Get() : m_fence.Get();
+    if (!fence) {
+        return UploadStatus::FAILED;
+    }
+    const uint64_t value = token & ~kCopyQueueTokenBit;
+    const auto status = ClassifyFenceValue(fence->GetCompletedValue(), value);
+    if (status != UploadStatus::COMPLETE) {
+        return status;
+    }
+
+    // フレーム途中でコピーが終わっても、そのフレームの先頭にはまだ読み取り遷移がない。
+    // フレーム外での公開は、次の BeginFrame が最初の Draw より前に遷移を記録する。
+    const bool needsFrameBarrier = onCopyQueue && IsFrameOpen() && !m_pendingPostCopyBarriers.empty()
+        && m_pendingPostCopyBarriers.front().copyFenceValue <= value;
+    return needsFrameBarrier ? UploadStatus::PENDING : UploadStatus::COMPLETE;
+}
+
+bool DX12Context::SubmitTextureUpload(
+    const D3D12_RESOURCE_DESC& textureDesc, std::span<const D3D12_SUBRESOURCE_DATA> sources,
+    Microsoft::WRL::ComPtr<ID3D12Resource>& texture, PendingUpload& outUpload, bool onCopyQueue)
+{
+    const size_t arraySize = textureDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : textureDesc.DepthOrArraySize;
+    if (sources.empty() || sources.size() != arraySize * textureDesc.MipLevels || !m_device || !m_commandQueue) {
         return false;
     }
     if (onCopyQueue && !m_copyQueue) {
@@ -1381,59 +1564,19 @@ bool DX12Context::SubmitTexture2DUpload(std::span<const TextureMip> mips,
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12 «Implicit state transitions»
     const D3D12_COMMAND_LIST_TYPE listType = onCopyQueue ? D3D12_COMMAND_LIST_TYPE_COPY : D3D12_COMMAND_LIST_TYPE_DIRECT;
     const D3D12_RESOURCE_STATES initialState = onCopyQueue ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
-    const UINT mipCount = static_cast<UINT>(mips.size());
+    const UINT count = static_cast<UINT>(sources.size());
     D3D12_HEAP_PROPERTIES defaultHeap{};
     defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC textureDesc{};
-    textureDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    textureDesc.Width = mips[0].width;
-    textureDesc.Height = mips[0].height;
-    textureDesc.DepthOrArraySize = 1;
-    textureDesc.MipLevels = static_cast<UINT16>(mipCount);
-    textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    textureDesc.SampleDesc.Count = 1;
-    textureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
             initialState, nullptr, IID_PPV_ARGS(&texture)))) {
         return false;
     }
 
-    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(mipCount);
-    std::vector<UINT> rowCounts(mipCount);
-    std::vector<UINT64> rowSizes(mipCount);
-    UINT64 uploadSize = 0;
-    m_device->GetCopyableFootprints(&textureDesc, 0, mipCount, 0, footprints.data(), rowCounts.data(),
-                                    rowSizes.data(), &uploadSize);
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC uploadDesc{};
-    uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    uploadDesc.Width = uploadSize;
-    uploadDesc.Height = 1;
-    uploadDesc.DepthOrArraySize = 1;
-    uploadDesc.MipLevels = 1;
-    uploadDesc.SampleDesc.Count = 1;
-    uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
     Microsoft::WRL::ComPtr<ID3D12Resource> upload;
-    if (FAILED(m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
+    if (!StageTextureSubresources(*m_device.Get(), textureDesc, sources, footprints, upload)) {
         return false;
     }
-    void* mapped = nullptr;
-    if (FAILED(upload->Map(0, nullptr, &mapped))) {
-        return false;
-    }
-    for (UINT level = 0; level < mipCount; ++level) {
-        const TextureMip& mip = mips[level];
-        auto* destination = static_cast<uint8_t*>(mapped) + footprints[level].Offset;
-        const std::size_t rowBytes = (std::min)(static_cast<std::size_t>(rowSizes[level]),
-                                                static_cast<std::size_t>(mip.width) * 4);
-        for (UINT row = 0; row < rowCounts[level]; ++row) {
-            std::memcpy(destination + static_cast<std::size_t>(row) * footprints[level].Footprint.RowPitch,
-                        mip.rgba + static_cast<std::size_t>(row) * mip.rowPitch, rowBytes);
-        }
-    }
-    upload->Unmap(0, nullptr);
 
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
@@ -1441,7 +1584,7 @@ bool DX12Context::SubmitTexture2DUpload(std::span<const TextureMip> mips,
         || FAILED(m_device->CreateCommandList(0, listType, allocator.Get(), nullptr, IID_PPV_ARGS(&list)))) {
         return false;
     }
-    for (UINT level = 0; level < mipCount; ++level) {
+    for (UINT level = 0; level < count; ++level) {
         D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
         destinationLocation.pResource = texture.Get();
         destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -1453,12 +1596,7 @@ bool DX12Context::SubmitTexture2DUpload(std::span<const TextureMip> mips,
         list->CopyTextureRegion(&destinationLocation, 0, 0, 0, &sourceLocation, nullptr);
     }
     if (!onCopyQueue) {
-        D3D12_RESOURCE_BARRIER barrier{};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = texture.Get();
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        const auto barrier = TextureReadBarrier(texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
         list->ResourceBarrier(1, &barrier);
     }
     if (FAILED(list->Close())) {
@@ -1545,7 +1683,7 @@ bool DX12Context::CreateDefaultBuffer(
 bool DX12Context::StageBufferCopy(
     ID3D12Resource* destination, const void* data, size_t sizeBytes, size_t destinationOffset)
 {
-    if (!m_frameOpen || !destination || !data || sizeBytes == 0) {
+    if (!IsFrameOpen() || !destination || !data || sizeBytes == 0) {
         return false;
     }
     if (m_bufferCopyArena.TryStageCopy(*m_commandList.Get(), *destination, destinationOffset, data, sizeBytes)) {
@@ -1583,7 +1721,7 @@ bool DX12Context::StageBufferCopy(
     upload->Unmap(0, nullptr);
     m_commandList->CopyBufferRegion(destination, destinationOffset, upload.Get(), 0, sizeBytes);
     // GPU 実行完了まで Upload リソースをフレームスロットに保持する。
-    m_transientUploads[m_frameIndex].push_back(std::move(upload));
+    m_frameResources[m_frameIndex].push_back(std::move(upload));
     return true;
 }
 
@@ -1594,7 +1732,7 @@ void DX12Context::DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resource)
     }
     // フレーム記録中は次に Signal される Fence まで GPU 参照が残る。
     // フレーム外では最後に Signal 済みの Fence を待てば安全に解放できる。
-    const uint64_t fenceValue = m_frameOpen ? m_nextFenceValue
+    const uint64_t fenceValue = IsFrameOpen() ? m_nextFenceValue
         : (m_nextFenceValue > 0 ? m_nextFenceValue - 1 : 0);
     m_deferredResources.push_back({std::move(resource), fenceValue});
 }
@@ -1611,7 +1749,8 @@ void DX12Context::CollectDeferredReleases()
     const auto firstUploading = std::remove_if(
         m_pendingUploads.begin(), m_pendingUploads.end(),
         [completed, copyCompleted](const PendingUpload& entry) {
-            return entry.fenceValue <= (entry.onCopyQueue ? copyCompleted : completed);
+            const uint64_t reached = entry.onCopyQueue ? copyCompleted : completed;
+            return ClassifyFenceValue(reached, entry.fenceValue) == UploadStatus::COMPLETE;
         });
     m_pendingUploads.erase(firstUploading, m_pendingUploads.end());
 

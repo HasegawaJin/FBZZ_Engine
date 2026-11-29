@@ -5,6 +5,7 @@
 /// @note IRenderer の非公開生成 API を呼べる唯一の窓口。
 /// @note 実体は ResourcePool が unique_ptr で単独所有し、上位システムは ResourceHandle だけを持つ。
 #pragma once
+#include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include <Graphics/Api.hpp>
 #include <Core/Memory/Diagnostics/AllocationInfo.hpp>
 #include <Graphics/Renderer/Resources/Format.hpp>
@@ -165,6 +166,8 @@ public:
                                                   Where where = Where::current());
     /// @brief BeginTextureUpload の転送が GPU 上で終わったか。CPU は待たない。
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsUploadComplete(uint64_t uploadToken) const;
+    /// @brief 転送中・正常完了・失敗を待機せずに調べる。
+    [[nodiscard]] FBZZ_GRAPHICS_API UploadStatus GetUploadStatus(uint64_t uploadToken) const;
     /// @brief パスキャッシュに載っているテクスチャを引く。読み込みはしない。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindCachedTexture(std::string_view path,
                                                                 bool flipGreen = false) const;

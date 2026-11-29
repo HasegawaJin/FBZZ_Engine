@@ -8,6 +8,7 @@
 /// @see Docs/design/asset-streaming.md
 #pragma once
 #include <Engine/Api.hpp>
+#include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -143,12 +144,12 @@ public:
     /// @return 外せない (同期 Load が固定している・GPU 実体が他で使われている) なら false。
     [[nodiscard]] virtual bool Evict(RawAssetHandle handle, const std::string& key) = 0;
     /// @brief 公開中の実体が占めるバイト数の見積もり。非同期で作った実体は台帳が CPU 成果物の大きさで数える。
-    /// @note handle
+    /// @note 資源を照合するハンドル。
     [[nodiscard]] virtual std::uint64_t EstimateResidentBytes(RawAssetHandle ) const { return 0; }
     /// @brief 予約中のスロットをこの場で同期ロードして埋める。待機を許した箇所 (ロード画面など) だけが使う。
     /// @return 経路が同期ロードを持たない、または失敗したら false。
-    /// @note key
-    /// @note handle
+    /// @note ストリーミング対象のキー。
+    /// @note 失効させる資源のハンドル。
     [[nodiscard]] virtual bool LoadImmediately(RawAssetHandle , const std::string& ) { return false; }
     /// @}
 
@@ -175,8 +176,14 @@ public:
     /// @return 失敗なら nullptr と理由。
     [[nodiscard]] virtual std::unique_ptr<IAssetCandidate> BeginUpload(
         IDecodedAsset& decoded, std::uint64_t& outToken, std::string& outError) = 0;
-    /// @note token
+    /// @note 公開対象を識別するトークン。
     [[nodiscard]] virtual bool IsUploadComplete(std::uint64_t ) const { return true; }
+
+    /// @brief 完了した候補だけを公開する。失敗した候補は破棄する。
+    [[nodiscard]] virtual renderer::UploadStatus GetUploadStatus(std::uint64_t token) const
+    {
+        return IsUploadComplete(token) ? renderer::UploadStatus::COMPLETE : renderer::UploadStatus::PENDING;
+    }
     /// @brief 完成した候補をスロットへ入れる。旧実体はここで置き換わる。
     /// @return スロットが既に無効なら false (候補は Discard される)。
     [[nodiscard]] virtual bool Publish(RawAssetHandle handle, IAssetCandidate& candidate) = 0;

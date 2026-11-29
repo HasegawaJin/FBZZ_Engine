@@ -43,6 +43,17 @@ constexpr uint32_t PIX_CUBE_CAPTURE_COLOR = 0xff65b891u;
 constexpr uint32_t PIX_COMPUTE_COLOR = 0xff9d78c9u;
 constexpr uint32_t PIX_VIEW_COLOR = 0xff589cb4u;
 
+/// @brief 指定スロットの範囲に同じ世代・所有者の資源がすでに束縛されているか調べる。
+bool ContainsBinding(const auto& bindings, const auto& target)
+{
+    for (const auto& binding : bindings) {
+        if (binding == target) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// @brief 同じコマンドリスト内で、先行 Dispatch の UAV 書き込みを後続のアクセスより前に確定する。
 void RecordUavBarriers(ID3D12GraphicsCommandList& commands, std::span<ID3D12Resource* const> writtenResources)
 {
@@ -290,7 +301,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> DX12Renderer::PrepareCaptu
     std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices)
 {
     auto& renderer = static_cast<DX12Renderer&>(native);
-    if (renderer.m_asyncComputeActive) {
+    if (renderer.m_context.IsComputeListOpen()) {
         return {};
     }
     if (!renderer.m_preparedSkinningPool) {
@@ -1014,11 +1025,11 @@ bool DX12Renderer::ValidateIndirectDraw(const DrawCall& call, ResourceManager& r
     }
 
     // 引数バッファを同じ描画の SRV にも束縛すると、間接引数用の状態と競合する。
-    const auto readsArgumentBuffer = [&](const auto& handles) {
-        return std::find(handles.begin(), handles.end(), call.indirectArguments) != handles.end();
-    };
-    const bool alsoReadsArgumentsAsSrv = call.instanceBuffer == call.indirectArguments || readsArgumentBuffer(call.vsBuffers)
-        || readsArgumentBuffer(call.psBuffers) || readsArgumentBuffer(call.auxiliaryPsBuffers);
+    const auto arguments = call.indirectArguments;
+    const bool alsoReadsArgumentsAsSrv = call.instanceBuffer == arguments
+        || ContainsBinding(call.vsBuffers, arguments)
+        || ContainsBinding(call.psBuffers, arguments)
+        || ContainsBinding(call.auxiliaryPsBuffers, arguments);
     if (alsoReadsArgumentsAsSrv) {
         FBZZ_LOG_ERROR("DX12Renderer::Submit: indirect argument buffer cannot be shader-readable in the same draw");
         return false;
@@ -1231,7 +1242,7 @@ void DX12Renderer::QueueDrawVertexReads(const DrawCall& call, ResourceManager& r
         }
         if (auto* bufferBase = resources.Get(handle)) {
             auto* buffer = static_cast<DX12Buffer*>(bufferBase);
-            // Upload-heap snapshots are already GENERIC_READ; GPU-written DEFAULT resources need an explicit SRV transition.
+            // アップロードヒープのスナップショットは GENERIC_READ のまま読める。GPU が書いた DEFAULT ヒープの資源は SRV へ明示的に遷移させる。
             if (buffer->IsGpuWritable()) {
                 m_stateTracker.QueueTransition(buffer->GetSrvResource(),
                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -1437,7 +1448,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     std::memcpy(indicesBlock.cpu, &indices, sizeof(indices));
     commands->SetComputeRootConstantBufferView(kBindlessIndicesRootParam, indicesBlock.gpu);
 
-    const std::string computeEventName = (m_asyncComputeActive ? "ComputeQueue " : "ComputeDirect ")
+    const std::string computeEventName = (m_context.IsComputeListOpen() ? "ComputeQueue " : "ComputeDirect ")
         + m_pixViewName + " shader=" + shader->GetPath();
     DX12ScopedPixEvent computeEvent(m_context, commands, computeEventName, PIX_COMPUTE_COLOR);
     // 読み書きに必要な遷移をまとめて記録してから Dispatch する。
@@ -1446,7 +1457,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     ++m_recordedDispatches;
 
     // 描画キュー上で書き込む頂点バッファを通知し、後続アクセスと UAV の書き込みを同期する。
-    if (auto* output = resources.Get(call.uavVertexBuffer); output && !m_asyncComputeActive) {
+    if (auto* output = resources.Get(call.uavVertexBuffer); output && !m_context.IsComputeListOpen()) {
         output->NotifyGpuWrite();
     }
     for (const auto handle : call.indirectWriteVertexBuffers) {
@@ -1509,7 +1520,7 @@ bool DX12Renderer::ValidateComputeRawRead(ResourceHandle<BufferTag> handle,
     ResourceHandle<BufferTag> vertexOutput, ResourceManager& resources) const
 {
     const auto* buffer = resources.Get(handle);
-    const bool canReadBuffer = !m_asyncComputeActive && buffer && handle != vertexOutput;
+    const bool canReadBuffer = !m_context.IsComputeListOpen() && buffer && handle != vertexOutput;
     const bool hasSrv = canReadBuffer && buffer->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
     if (!hasSrv) {
         FBZZ_LOG_ERROR("DX12Renderer: invalid or stale raw buffer dispatch binding");
@@ -1526,7 +1537,7 @@ bool DX12Renderer::ValidateComputeRayBindings(const ComputeCall& call, ResourceM
             continue;
         }
         const auto* structure = resources.Get(handle);
-        const bool canQueryRays = !m_asyncComputeActive && m_context.SupportsInlineRaytracing();
+        const bool canQueryRays = !m_context.IsComputeListOpen() && m_context.SupportsInlineRaytracing();
         const bool isBuiltTlas = structure && structure->IsBuilt()
             && structure->GetKind() == AccelerationStructureKind::TOP_LEVEL;
         const bool slotAlreadyUsed = call.srvInputs[slot].IsValid() || call.srvBuffers[slot].IsValid()
@@ -1546,16 +1557,16 @@ bool DX12Renderer::ValidateComputeIndirectResources(const ComputeCall& call, Res
     for (auto current = writeBuffers.begin(); current != writeBuffers.end(); ++current) {
         const auto handle = *current;
         const auto* buffer = static_cast<const DX12Buffer*>(resources.Get(handle));
-        const bool canWriteOnThisQueue = !m_asyncComputeActive && m_context.SupportsBindless();
+        const bool canWriteOnThisQueue = !m_context.IsComputeListOpen() && m_context.SupportsBindless();
         // ディスクリプタは遅延発行される。使用できるキュー・バッファを確かめてから引く。
         const bool hasWritableDescriptor = canWriteOnThisQueue && buffer && buffer->IsGpuWritable()
             && buffer->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX;
         const auto& indirectReads = call.indirectReadBuffers;
         const auto& boundRawReads = call.srvRawBuffers;
         const bool alreadyBound = handle == call.uavVertexBuffer
-            || std::find(indirectReads.begin(), indirectReads.end(), handle) != indirectReads.end()
-            || std::find(boundRawReads.begin(), boundRawReads.end(), handle) != boundRawReads.end();
-        const bool duplicateWrite = std::find(writeBuffers.begin(), current, handle) != current;
+            || ContainsBinding(indirectReads, handle)
+            || ContainsBinding(boundRawReads, handle);
+        const bool duplicateWrite = ContainsBinding(std::span(writeBuffers.begin(), current), handle);
         if (!hasWritableDescriptor || alreadyBound || duplicateWrite) {
             FBZZ_LOG_ERROR("DX12Renderer: invalid, aliased or duplicate indirect vertex UAV");
             return false;
@@ -1563,8 +1574,8 @@ bool DX12Renderer::ValidateComputeIndirectResources(const ComputeCall& call, Res
     }
     for (const auto handle : call.indirectReadTextures) {
         const auto* texture = resources.Get(handle);
-        if (m_asyncComputeActive || !texture || texture->GetBindlessIndex() == INVALID_BINDLESS_INDEX
-            || std::find(call.uavOutputs.begin(), call.uavOutputs.end(), handle) != call.uavOutputs.end()) {
+        if (m_context.IsComputeListOpen() || !texture || texture->GetBindlessIndex() == INVALID_BINDLESS_INDEX
+            || ContainsBinding(call.uavOutputs, handle)) {
             FBZZ_LOG_ERROR("DX12Renderer: invalid, stale or writable indirect texture dispatch binding");
             return false;
         }
@@ -1745,7 +1756,7 @@ bool DX12Renderer::BuildAccelerationStructure(
     ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources)
 {
     auto* structure = static_cast<DX12AccelerationStructure*>(resources.Get(handle));
-    if (!m_context.IsFrameOpen() || m_asyncComputeActive || m_computeBatchActive
+    if (!m_context.IsFrameOpen() || m_context.IsComputeListOpen() || m_computeBatchActive
         || !m_context.SupportsInlineRaytracing() || !structure || structure->IsBuilt()) {
         FBZZ_LOG_ERROR("DX12Renderer: acceleration structure build rejected");
         return false;
@@ -1802,7 +1813,10 @@ void DX12Renderer::EndComputeBatch()
 
 ID3D12GraphicsCommandList* DX12Renderer::RecordingList() const
 {
-    if (m_asyncComputeActive && m_context.IsComputeListOpen()) {
+    if (!m_context.IsFrameOpen()) {
+        return nullptr;
+    }
+    if (m_context.IsComputeListOpen()) {
         return m_context.GetComputeList();
     }
     return m_context.GetCommandList();
@@ -1879,7 +1893,7 @@ void DX12Renderer::BindDrawTargetViews(ID3D12GraphicsCommandList& commands, cons
 
 bool DX12Renderer::BeginAsyncCompute(ResourceManager& resources)
 {
-    if (m_asyncComputeActive) {
+    if (m_context.IsComputeListOpen()) {
         return true;
     }
     if (!m_context.IsFrameOpen() || !m_context.SupportsAsyncCompute()) {
@@ -1902,19 +1916,14 @@ bool DX12Renderer::BeginAsyncCompute(ResourceManager& resources)
     InvalidateRootCbvCache();
     RestoreGraphicsTargetState(resources);
 
-    if (!m_context.BeginComputeList(waitValue)) {
-        return false;
-    }
-    m_asyncComputeActive = true;
-    return true;
+    return m_context.BeginComputeList(waitValue) != nullptr;
 }
 
 void DX12Renderer::EndAsyncCompute()
 {
-    if (!m_asyncComputeActive) {
+    if (!m_context.IsComputeListOpen()) {
         return;
     }
-    m_asyncComputeActive = false;
     m_context.EndComputeList();
     // コンピュート側で束縛したルートシグネチャ・ヒープは描画リストには載っていない。
     // 区間の前後で記憶が食い違わないよう、ここでも捨てる。
@@ -1966,7 +1975,7 @@ void DX12Renderer::SetRenderTarget(ResourceHandle<RenderTargetTag> handle, Resou
 
 bool DX12Renderer::SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
 {
-    const bool graphicsRecording = m_context.IsFrameOpen() && !m_asyncComputeActive;
+    const bool graphicsRecording = m_context.IsFrameOpen() && !m_context.IsComputeListOpen();
     if (!graphicsRecording) {
         return false;
     }
@@ -2294,7 +2303,11 @@ std::unique_ptr<ITexture> DX12Renderer::CreateNativeTextureFromDataMipsAsync(
 }
 bool DX12Renderer::IsUploadComplete(uint64_t uploadToken) const
 {
-    return m_context.IsFenceComplete(uploadToken);
+    return GetUploadStatus(uploadToken) == UploadStatus::COMPLETE;
+}
+UploadStatus DX12Renderer::GetUploadStatus(uint64_t uploadToken) const
+{
+    return m_context.GetUploadStatus(uploadToken);
 }
 std::unique_ptr<ITexture> DX12Renderer::CreateNativeTexture3DFromData(
     const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t depth)

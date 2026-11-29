@@ -60,7 +60,7 @@ private:
         uint32_t index = INVALID_BINDLESS_INDEX;
     };
 
-    /// @note 一度だけ構築する device レベルのリソース (コマンドリスト・フェンス・ヒープ・CB アップロード)。
+    /// @note 一度だけ構築する device レベルのリソース (キュー・アロケーター・フェンス・ヒープ・CB アップロード)。
     FBZZ_GRAPHICS_API bool EnsureCommon();
     /// @note input.compiledShadersDir が変わった場合のみ 4 つの Compute PSO を再ロードする。
     FBZZ_GRAPHICS_API bool EnsurePipelines(const std::string& compiledShadersDir);
@@ -68,7 +68,7 @@ private:
 
     /// @note フェーズ境界。BeginRecording でアロケーターとリング (ヒープ / CB) をリセットし、
     /// @note ExecuteAndWait で submit → フェンス完全待機する。
-    FBZZ_GRAPHICS_API void BeginRecording();
+    FBZZ_GRAPHICS_API bool BeginRecording();
     FBZZ_GRAPHICS_API bool ExecuteAndWait();
 
     /// @note shader-visible CBV/SRV/UAV ヒープからの線形割当。
@@ -117,7 +117,6 @@ private:
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator>    m_allocator;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
     Microsoft::WRL::ComPtr<ID3D12Fence>               m_fence;
-    HANDLE   m_fenceEvent = nullptr;
     uint64_t m_fenceValue = 0;
 
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_descriptorHeap;

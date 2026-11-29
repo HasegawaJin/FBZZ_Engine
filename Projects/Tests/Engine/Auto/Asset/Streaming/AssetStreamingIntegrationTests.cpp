@@ -19,7 +19,7 @@
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
-#include "../../../../../Engine/src/Rendering/Passes/Geometry/GeometryPasses.hpp"
+#include "../../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <functional>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/MatAssetImporter.hpp>

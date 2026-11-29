@@ -56,6 +56,7 @@ public:
     std::unordered_map<std::string, Script> scripts;
     /// true なら BeginUpload が非 0 のトークンを返し、completedTokens に入るまで完了しない。
     bool                    asyncUpload = false;
+    bool uploadFailed = false; ///< 投入後に GPU が転送を完了できなくなる条件。
     std::set<std::uint64_t> completedTokens;
     std::uint64_t           deviceEpoch = 1;
     bool                    qualitySupported = false;
@@ -134,6 +135,14 @@ public:
     [[nodiscard]] bool IsUploadComplete(std::uint64_t token) const override
     {
         return token == 0 || completedTokens.count(token) != 0;
+    }
+
+    [[nodiscard]] renderer::UploadStatus GetUploadStatus(std::uint64_t token) const override
+    {
+        if (uploadFailed) {
+            return renderer::UploadStatus::FAILED;
+        }
+        return IAssetStreamChannel::GetUploadStatus(token);
     }
 
     void Discard(asset::IAssetCandidate&, bool deviceStillValid) override
@@ -534,6 +543,22 @@ TEST_F(AssetStreamingTest, PublishesOnlyAfterTheUploadCompletes)
     m_channel->completedTokens.insert(1);
     m_streamer->Pump();
     EXPECT_EQ(StateOf(lease), AssetLoadState::Ready);
+}
+
+/// @brief 完了を通知できない GPU 候補を捨て、待機を終了する。
+TEST_F(AssetStreamingTest, FailedUploadDiscardsCandidateWithoutPublishing)
+{
+    m_channel->asyncUpload = true;
+    const auto lease = m_streamer->Request<StreamTestAsset>("A");
+    m_streamer->Pump();
+    RunAllJobs();
+    m_streamer->Pump();
+    ASSERT_EQ(StateOf(lease), AssetLoadState::Uploading);
+
+    m_channel->uploadFailed = true;
+    m_streamer->Pump();
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Failed);
+    EXPECT_EQ(m_channel->discards, 1);
 }
 
 /// @brief Device reset during upload reuploads from CPU data.

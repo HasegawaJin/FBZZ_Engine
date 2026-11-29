@@ -85,7 +85,7 @@ public:
     FBZZ_GRAPHICS_API void TransitionForPixelRead(ID3D12GraphicsCommandList* commands);
 
 private:
-    /// @note Native format, all six faces and DDS mips remain unchanged; synchronous upload owns its staging memory until the graphics fence completes.
+    /// @note ネイティブ形式、6 面、DDS の全 mip を保持する。同期アップロードは描画フェンスの完了まで転送用メモリを保持する。
     FBZZ_GRAPHICS_API bool InitDdsCube(DX12Context* context, const std::string& path);
     FBZZ_GRAPHICS_API bool CreateSrv(DX12Context* context, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM);
     /// @note 矩形ぶんのアップロードバッファを作って CopyTextureRegion する共通処理。

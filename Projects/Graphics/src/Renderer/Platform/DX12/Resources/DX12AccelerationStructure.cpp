@@ -1,5 +1,5 @@
 /// @file    DX12AccelerationStructure.cpp
-/// @brief   Validate static DXR inputs, preserve AS state and defer GPU storage retirement.
+/// @brief   静的 DXR の入力を検証し、加速構造の状態と GPU メモリの遅延解放を管理する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include "DX12AccelerationStructure.hpp"
@@ -176,7 +176,7 @@ bool DX12AccelerationStructure::ResolveInstances(ResourceManager& resources,
             return false;
         }
         D3D12_RAYTRACING_INSTANCE_DESC target{};
-        // Math already stores the column-vector affine transform as three row-major float4 rows.
+        // 列ベクトルに適用するアフィン変換は、Math の行列と同じ行優先の float4 3 行で渡せる。
         /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_raytracing_instance_desc Transform layout
         std::memcpy(target.Transform, source.transform.m, sizeof(target.Transform));
         target.InstanceID = source.instanceId;

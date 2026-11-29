@@ -31,8 +31,8 @@ public:
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine Thread specific data structures.
 class RenderThread final {
 public:
-    /// @brief A move-only reservation owns the existing idle-slot mutex without publishing input.
-    /// @note Dropping an unpublished reservation leaves serial, frame and busy state unchanged.
+    /// @brief 入力の公開前に空きスロットを確保する、ムーブ専用の予約。予約中はスロットのミューテックスを保持する。
+    /// @note 未公開の予約を破棄しても、連番、フレーム、稼働状態は変化しない。
     class SubmissionReservation final {
     public:
         SubmissionReservation() = default;
@@ -41,9 +41,9 @@ public:
         SubmissionReservation(const SubmissionReservation&) = delete;
         SubmissionReservation& operator=(const SubmissionReservation&) = delete;
         [[nodiscard]] bool IsValid() const { return m_owner && m_lock.owns_lock(); }
-        /// @pre This is a valid reservation, its executor remains alive, and publication stays on the reserving thread.
-        /// @pre Frame owns all worker inputs.
-        /// @note Publishes before notification; no wait, callback, or producer-side execution occurs.
+        /// @pre 有効な予約と生存中の実行器を使い、予約したスレッドで公開すること。
+        /// @pre フレームがワーカーの全入力を所有していること。
+        /// @note 通知の前に公開する。待機、コールバック、提出側でのフレーム実行は行わない。
         [[nodiscard]] FBZZ_GRAPHICS_API bool Publish(std::unique_ptr<IRenderFrame> frame);
     private:
         friend class RenderThread;
@@ -54,9 +54,9 @@ public:
         std::unique_lock<std::mutex> m_lock;
     };
 
-    /// @return Invalid if the mutex/slot is busy, stopping, worker-owned, or serial is not increasing.
-    /// @pre Caller holds no reservation from this executor.
-    /// @note Uses try-lock only; input construction and serial commitment occur after success.
+    /// @return ミューテックスまたはスロットが使用中、停止処理中、ワーカー側からの呼び出し、または連番が増加していなければ無効な予約。
+    /// @pre 呼び出し元はこの実行器の予約を保持していないこと。
+    /// @note try-lock だけで判定し、成功後に入力の組み立てと連番の確定を行う。
     [[nodiscard]] FBZZ_GRAPHICS_API SubmissionReservation TryReserveSubmission(uint64_t serial);
 
     FBZZ_GRAPHICS_API RenderThread();
@@ -77,9 +77,9 @@ public:
     /// @pre Render Thread 自身から呼ばないこと。
     FBZZ_GRAPHICS_API void WaitIdle();
 
-    /// @return True only after accepting the mutex with no queued or executing input, including its destruction.
-    /// @pre Caller holds no reservation from this executor.
-    /// @note Worker calls and a busy mutex return false without waiting or pumping; true is an observation, not a reservation.
+    /// @return ミューテックスを取得でき、待ち行列に入力がなく、実行と入力の破棄も完了していれば true。
+    /// @pre 呼び出し元はこの実行器の予約を保持していないこと。
+    /// @note ワーカーからの呼び出しやロック取得失敗時は、待機や処理の進行を行わず false を返す。true は確認時点の状態を示す。
     [[nodiscard]] FBZZ_GRAPHICS_API bool TryIsIdle();
 
     /// @pre producer から呼ぶ。Stop 同士を並行実行せず、Render Thread 自身から呼ばないこと。

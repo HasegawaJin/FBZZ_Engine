@@ -643,8 +643,7 @@ bool DX12Shader::Init(const std::string& path)
     if (path.ends_with(".ms.hlsl")) {
         const std::string msPath = base + ".cso";
         const std::string psPath = base + ".ps.cso";
-        // The renderer's VS/PS/CS path currently requires SM 6.8; keep MS on that profile so
-        // ResourceDescriptorHeap bindings are available to geometry and pixel stages alike.
+        // ジオメトリ処理とピクセル処理の両方で ResourceDescriptorHeap を使えるよう、MS も VS・PS・CS と同じ SM 6.8 でコンパイルする。
         /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader DXIL pipeline.
         const bool msStale = shader_dependency::IsBinaryStale(path, msPath)
             || !HasCompilerSignature(msPath, "MSMain", "ms_6_8");

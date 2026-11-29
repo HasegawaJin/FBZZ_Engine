@@ -8,6 +8,7 @@
 #include "../Geometry/PreparedSkinningBackend.hpp"
 #include "../Visibility/GpuCullDrawQueue.hpp"
 #include "QueuedComputeComposite.hpp"
+#include "ThreadedRendererResources.hpp"
 #include <Graphics/Renderer/Commands/RenderThread.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
@@ -164,6 +165,24 @@ public:
 private:
     bool& m_active;
     bool m_previous;
+};
+
+/// @brief 遅延実行する描画。キューが引数を所有し、実行先と資源管理者はキューの消化まで借用する。
+struct SubmitCommand {
+    IRenderer& renderer; ///< このキューを消化するネイティブ描画先。
+    ResourceManager& resources; ///< 描画ハンドルを解決する作成元。
+    DrawCall call; ///< 記録時点の描画引数。
+
+    void operator()() const { renderer.Submit(call, resources); }
+};
+
+/// @brief 遅延実行する計算。記録側が引数を書き換えても投入済みの内容を維持する。
+struct DispatchCommand {
+    IRenderer& renderer; ///< このキューを消化するネイティブ描画先。
+    ResourceManager& resources; ///< 計算ハンドルを解決する作成元。
+    ComputeCall call; ///< 記録時点のディスパッチ引数。
+
+    void operator()() const { renderer.Dispatch(call, resources); }
 };
 
 using CommandList = std::vector<std::function<void()>>;
@@ -330,10 +349,10 @@ std::shared_ptr<T> AcquireGuiSnapshot(std::vector<std::shared_ptr<T>>& pool)
 
 } // namespace
 
-class ThreadedRenderer final : public IRenderer {
+class ThreadedRenderer final : public ThreadedRendererResources {
 public:
     explicit ThreadedRenderer(std::unique_ptr<IRenderer> native)
-        : m_native(std::move(native)), m_capabilities(m_native->GetCapabilities()),
+        : ThreadedRendererResources(*this, std::move(native)), m_capabilities(m_native->GetCapabilities()),
           m_supportsIndirectDraw(m_native->SupportsIndirectDraw()),
           m_supportsMeshShaders(m_native->SupportsMeshShaders()),
           m_width(m_native->GetWidth()), m_height(m_native->GetHeight()), m_vsync(m_native->GetVSync())
@@ -587,7 +606,7 @@ public:
     void Clear(const math::Vector4& color) override { Record([this, color] { m_native->Clear(color); }); }
     void Submit(const DrawCall& call, ResourceManager& resources) override
     {
-        Record([this, call, &resources] { m_native->Submit(call, resources); });
+        Record(SubmitCommand{*m_native, resources, call});
     }
     void CullDraw(const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback,
         ResourceManager& resources, const ComputeCall* setup)
@@ -599,7 +618,7 @@ public:
     }
     void Dispatch(const ComputeCall& call, ResourceManager& resources) override
     {
-        Record([this, call, &resources] { m_native->Dispatch(call, resources); });
+        Record(DispatchCommand{*m_native, resources, call});
     }
     void ComputeComposite(const ComputeCall& compute, ResourceHandle<RenderTargetTag> target,
         const DrawCall& composite, ResourceManager& resources)
@@ -748,24 +767,6 @@ public:
         m_gpuSnapshot = m_completedGpuSnapshot;
         return m_gpuSnapshot;
     }
-    bool BakeSkyLight(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
-        uint32_t size, uint32_t irradianceSize, uint32_t prefilterSize, uint32_t mips,
-        std::unique_ptr<ITexture>& irradiance, std::unique_ptr<ITexture>& prefilter) override
-    {
-        return Sync([&] { return m_native->BakeSkyLight(target, resources, size, irradianceSize, prefilterSize, mips, irradiance, prefilter); });
-    }
-    std::unique_ptr<IIblBaker> CreateIblBaker() override;
-    bool CaptureRenderTargetToPng(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
-        std::vector<uint8_t>& data, uint32_t& width, uint32_t& height) override
-    {
-        return Sync([&] { return m_native->CaptureRenderTargetToPng(target, resources, data, width, height); });
-    }
-    bool CaptureRenderTargetToLinearRGBA(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
-        std::vector<float>& data, uint32_t& width, uint32_t& height) override
-    {
-        return Sync([&] { return m_native->CaptureRenderTargetToLinearRGBA(target, resources, data, width, height); });
-    }
-
 private:
     void CloseRecordedGpuViews()
     {
@@ -868,55 +869,6 @@ private:
         }
     }
 
-    std::unique_ptr<IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
-    { return Sync([&] { return m_native->CreateNativeVertexBuffer(data, bytes, stride); }); }
-    std::unique_ptr<IBuffer> CreateNativeGpuWritableVertexBuffer(size_t bytes, uint32_t stride) override
-    { return Sync([&] { return m_native->CreateNativeGpuWritableVertexBuffer(bytes, stride); }); }
-    std::unique_ptr<IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
-    { return Sync([&] { return m_native->CreateNativeIndexBuffer(data, count); }); }
-    std::unique_ptr<IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
-    { return Sync([&] { return m_native->CreateNativeConstantBuffer(bytes); }); }
-    std::unique_ptr<IShader> CreateNativeShader(const std::string& path) override
-    { return Sync([&] { return m_native->CreateNativeShader(path); }); }
-    std::unique_ptr<ITexture> CreateNativeTexture(const std::string& path) override
-    { return Sync([&] { return m_native->CreateNativeTexture(path); }); }
-    std::unique_ptr<ITexture> CreateNativeTextureFromData(const uint8_t* data, uint32_t width, uint32_t height) override
-    { return Sync([&] { return m_native->CreateNativeTextureFromData(data, width, height); }); }
-    std::unique_ptr<ITexture> CreateNativeTextureFromDataMips(const TextureMipData* data, uint32_t count) override
-    { return Sync([&] { return m_native->CreateNativeTextureFromDataMips(data, count); }); }
-    std::unique_ptr<ITexture> CreateNativeTextureFromDataMipsAsync(const TextureMipData* data, uint32_t count, uint64_t& token) override
-    { return Sync([&] { return m_native->CreateNativeTextureFromDataMipsAsync(data, count, token); }); }
-    bool IsUploadComplete(uint64_t token) const override
-    { return const_cast<ThreadedRenderer*>(this)->Sync([&] { return m_native->IsUploadComplete(token); }); }
-    std::unique_ptr<ITexture> CreateNativeTexture3DFromData(const uint8_t* data, uint32_t width, uint32_t height, uint32_t depth) override
-    { return Sync([&] { return m_native->CreateNativeTexture3DFromData(data, width, height, depth); }); }
-    std::unique_ptr<ITexture> CreateNativeTextureFromRenderTarget(IRenderTarget& target, uint32_t index, RenderTargetTextureKind kind) override
-    { return Sync([&] { return m_native->CreateNativeTextureFromRenderTarget(target, index, kind); }); }
-    std::unique_ptr<IPipelineState> CreateNativePipelineState(const PipelineStateDesc& desc) override
-    { return Sync([&] { return m_native->CreateNativePipelineState(desc); }); }
-    std::unique_ptr<IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const RenderTargetDesc& desc) override
-    { return Sync([&] { return m_native->CreateNativeRenderTarget(width, height, desc); }); }
-    std::unique_ptr<IRenderTarget> CreateNativeCubemapRenderTarget(uint32_t size, uint32_t mips) override
-    { return Sync([&] { return m_native->CreateNativeCubemapRenderTarget(size, mips); }); }
-    std::unique_ptr<ITexture> CreateNativeCubeTextureFromRenderTarget(IRenderTarget& target) override
-    { return Sync([&] { return m_native->CreateNativeCubeTextureFromRenderTarget(target); }); }
-    std::unique_ptr<ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) override
-    { return Sync([&] { return m_native->CreateNativeComputeTexture(width, height); }); }
-    std::unique_ptr<ITexture> CreateNativeComputeTexture3D(uint32_t width, uint32_t height, uint32_t depth) override
-    { return Sync([&] { return m_native->CreateNativeComputeTexture3D(width, height, depth); }); }
-    std::unique_ptr<ITexture> CreateNativeDynamicTexture(uint32_t width, uint32_t height, DynamicTextureFormat format) override
-    { return Sync([&] { return m_native->CreateNativeDynamicTexture(width, height, format); }); }
-    std::unique_ptr<IStructuredBuffer> CreateNativeStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
-    { return Sync([&] { return m_native->CreateNativeStructuredBuffer(data, count, stride); }); }
-    std::unique_ptr<IStructuredBuffer> CreateNativeGpuLocalStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
-    { return Sync([&] { return m_native->CreateNativeGpuLocalStructuredBuffer(data, count, stride); }); }
-    std::unique_ptr<IStructuredBuffer> CreateNativeRWStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
-    { return Sync([&] { return m_native->CreateNativeRWStructuredBuffer(data, count, stride); }); }
-    bool PrepareShaderReload() override { return Sync([this] { return m_native->PrepareShaderReload(); }); }
-    std::unique_ptr<IAccelerationStructure> CreateNativeAccelerationStructure(const AccelerationStructureDesc& desc, ResourceManager& resources) override
-    { return Sync([&] { return m_native->CreateNativeAccelerationStructure(desc, resources); }); }
-
-    std::unique_ptr<IRenderer> m_native;
     /// @note 宣言順により worker の Stop/join が storage 破棄より先になる。
     CommandStoragePool m_commandStorage;
     RenderThread m_thread;
@@ -947,6 +899,15 @@ private:
     mutable GpuProfilerSnapshot m_gpuSnapshot;
     mutable std::vector<GpuPassProfile> m_gpuResults;
 };
+
+template<typename Method, typename... Args>
+std::invoke_result_t<Method, IRenderer&, Args&...> ThreadedRendererResources::Call(
+    Method method, Where caller, Args&... args) const
+{
+    return m_executor.Sync([this, method, &args...] {
+        return std::invoke(method, *m_native, args...);
+    }, caller);
+}
 
 namespace {
 
@@ -1214,11 +1175,6 @@ private:
 };
 
 } // namespace
-
-std::unique_ptr<IIblBaker> ThreadedRenderer::CreateIblBaker()
-{
-    return Sync([this] { return m_native->CreateIblBaker(); });
-}
 
 void gpu_cull_detail::SubmitCullDraw(IRenderer& renderer, ResourceManager& resources,
     const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback, const ComputeCall* setup)

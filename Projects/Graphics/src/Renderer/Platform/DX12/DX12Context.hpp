@@ -8,6 +8,7 @@
 #include <span>
 #include <memory>
 
+#include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include <array>
 #include <cstdint>
 #include <d3d12.h>
@@ -55,7 +56,7 @@ public:
     ID3D12GraphicsCommandList* GetCommandList() const { return m_commandList.Get(); }
     /// @note GPU timestamp の区間が同一 DIRECT command list 内にあるか検証する Reset 世代。
     uint64_t GetGraphicsCommandListSerial() const { return m_graphicsCommandListSerial; }
-    /// @note Scopes belong to a recording list and reopen only after a successful split Reset.
+    /// @note 各スコープは記録中のリストに属する。分割後の Reset が成功したときだけ開き直す。
     /// @see https://devblogs.microsoft.com/pix/winpixeventruntime/ Official SDK GPU event overloads.
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t BeginPixEvent(ID3D12GraphicsCommandList* commands,
         std::string_view name, uint64_t color = 0xff4d9de0u);
@@ -71,11 +72,17 @@ public:
     uint32_t GetImGuiDescriptorCapacity() const { return IMGUI_DESCRIPTOR_CAPACITY; }
     /// @note 転送する 1 段ぶん。rowPitch は rgba の 1 行のバイト数。
     struct TextureMip {
-        const uint8_t* rgba = nullptr;
-        uint32_t width = 0;
-        uint32_t height = 0;
-        std::size_t rowPitch = 0;
+        const uint8_t* rgba = nullptr; ///< 呼び出し中だけ借用する、この段の先頭画素。
+        uint32_t width = 0; ///< この段の横幅 [px]。
+        uint32_t height = 0; ///< この段の高さ [px]。
+        std::size_t rowPitch = 0; ///< 入力の隣接する行の先頭間隔 [byte]。
     };
+    /// @brief 静的なミップ・配列面・深度スライスを GPU に転送し、シェーダーから読める状態で返す。
+    /// @param[in] description 転送先のサイズ・形式・ミップ数。
+    /// @param[in] sources D3D12 のサブリソース順に並ぶ CPU 側のデータ。
+    /// @param[out] texture 所有権を渡す転送先。失敗時は空。
+    FBZZ_GRAPHICS_API bool UploadTextureSubresources(const D3D12_RESOURCE_DESC& description,
+        std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture);
     /// @note 0 段目から並べたミップの列を RGBA8 の 2D テクスチャとして同期転送する。
     FBZZ_GRAPHICS_API bool UploadTexture2DMips(std::span<const TextureMip> mips, Microsoft::WRL::ComPtr<ID3D12Resource>& texture);
     FBZZ_GRAPHICS_API bool UploadTexture2D(const uint8_t* rgba, uint32_t width, uint32_t height,
@@ -87,12 +94,14 @@ public:
     FBZZ_GRAPHICS_API bool UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
                                   Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
                                   uint64_t& outFenceValue);
-    /// @brief フェンス値を GPU が通過したか。0 は常に true。CPU は待たない。
+    /// @brief 転送した資源を描画に公開できるか。0 は常に true。CPU は待たない。
     /// @note kCopyQueueTokenBit の立った値はコピーキューのフェンスとして見る。
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsFenceComplete(uint64_t fenceValue) const;
+    /// @brief デバイス削除を失敗として返す。フレームの途中は読み取り遷移が記録済みになるまで保留する。
+    [[nodiscard]] FBZZ_GRAPHICS_API UploadStatus GetUploadStatus(uint64_t token) const;
     /// @note UploadTexture2DMipsAsync が返す値のうち、コピーキューで転送したことを表す印。
     static constexpr uint64_t kCopyQueueTokenBit = 1ull << 63;
-    /// @brief 非同期転送に専用コピーキューを使うか。無効ならこれまでどおり描画キューで転送する。
+    /// @brief 静的テクスチャの同期・非同期転送に専用コピーキューを使うか。無効ならこれまでどおり描画キューで転送する。
     void SetUseCopyQueue(bool enabled) { m_useCopyQueue = enabled; }
     [[nodiscard]] bool UsesCopyQueue() const { return m_copyQueue && m_useCopyQueue; }
 
@@ -120,7 +129,7 @@ public:
     /// @note 描画キューへの Wait はこの後に投入される描画にだけ効く。区間を抜けた後の描画が
     /// @note       結果を読むので、これで順序は足りる。
     FBZZ_GRAPHICS_API void EndComputeList();
-    [[nodiscard]] bool IsComputeListOpen() const { return m_computeListOpen; }
+    [[nodiscard]] bool IsComputeListOpen() const { return m_recordingPhase == RecordingPhase::ASYNC_COMPUTE; }
     [[nodiscard]] ID3D12GraphicsCommandList* GetComputeList() const { return m_computeList.Get(); }
     /// @}
     FBZZ_GRAPHICS_API bool CreateDefaultBuffer(const void* data, size_t sizeBytes,
@@ -131,7 +140,10 @@ public:
     uint32_t GetHeight() const { return m_height; }
     uint32_t GetFrameIndex() const { return m_frameIndex; }
     uint32_t GetSrvDescriptorIncrement() const { return m_srvIncrement; }
-    bool IsFrameOpen() const { return m_frameOpen; }
+    [[nodiscard]] bool IsFrameOpen() const
+    {
+        return m_recordingPhase == RecordingPhase::GRAPHICS || IsComputeListOpen();
+    }
     void SetRenderWhenOccluded(bool enabled) { m_renderWhenOccluded = enabled; }
     void MarkBackBufferWritten() { m_backBufferWritten = true; }
 
@@ -158,7 +170,7 @@ public:
     /// @brief DXGI Options7 で取得した Mesh Shader Tier。
     D3D12_MESH_SHADER_TIER GetMeshShaderTier() const { return m_meshShaderTier; }
     /// @brief Mesh Shader pipeline と bindless geometry bindings を使えるか。
-    /// @note This renderer reads geometry through ResourceDescriptorHeap, which requires SM 6.6 and binding tier 3.
+    /// @note ジオメトリを ResourceDescriptorHeap 経由で読むため、Shader Model 6.6 とリソースバインディング Tier 3 が必要。
     bool SupportsMeshShaders() const {
         return m_meshShaderTier >= D3D12_MESH_SHADER_TIER_1
             && m_highestShaderModel >= D3D_SHADER_MODEL_6_6
@@ -266,7 +278,7 @@ private:
     /// @param[in] value Signal に成功した値。0 はこのスロットに投入がないことを表す。
     /// @return デバイスが有効で、待機が完了した場合は true。
     [[nodiscard]] bool WaitForFence(uint64_t value);
-    /// @brief Wait for already submitted DIRECT work without completing the recording frame's retirement fence.
+    /// @brief 提出済みの DIRECT キューの処理を待つ。記録中のフレームに予約した退役フェンス値は完了させない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization Fences: one progress timeline per fence.
     FBZZ_GRAPHICS_API bool WaitForSynchronousQueue();
     FBZZ_GRAPHICS_API void TransitionBackBuffer(D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
@@ -278,26 +290,30 @@ private:
     };
     /// @note 投入済みで GPU がまだ読んでいるかもしれないテクスチャ転送 1 件。
     struct PendingUpload {
-        Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
-        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
-        Microsoft::WRL::ComPtr<ID3D12Resource> upload;
-        /// @note 転送先。コピーキューが書き終えるまで実体を消させない。
-        Microsoft::WRL::ComPtr<ID3D12Resource> destination;
-        uint64_t fenceValue = 0;
-        /// @note fenceValue がコピーキューのフェンスの値か。
-        bool onCopyQueue = false;
+        Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator; ///< この提出で使ったコマンド用メモリ。
+        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list; ///< GPU に提出したコマンド列。
+        Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< GPU が画素を読み取るステージングバッファ。
+        Microsoft::WRL::ComPtr<ID3D12Resource> destination; ///< 転送または読み取り遷移の完了まで保持する転送先。
+        uint64_t fenceValue = 0; ///< 選択したキューでこの提出を回収できる最小の値。
+        bool onCopyQueue = false; ///< コピーキューに提出した場合に true。
     };
-    /// @note コピーキューで書き終えた転送先に、描画キューで記録する COMMON → PIXEL_SHADER_RESOURCE の遷移。
+    /// @brief コピー完了後に描画側で読み取り状態へ移すテクスチャ。
     struct PostCopyBarrier {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-        uint64_t copyFenceValue = 0;
+        Microsoft::WRL::ComPtr<ID3D12Resource> resource; ///< 遷移を記録するフレームへ所有権を渡す転送先。
+        uint64_t copyFenceValue = 0; ///< 描画側で遷移を記録できるコピー完了値。
     };
     /// @brief 転送を記録してキューへ投入する。待機もフェンスの Signal もしない。
     /// @param[in] onCopyQueue true ならコピーキューへ (遷移は記録しない)。コピーキューが無ければ失敗する。
-    FBZZ_GRAPHICS_API bool SubmitTexture2DUpload(std::span<const TextureMip> mips,
-                               Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
-                               PendingUpload& outUpload, bool onCopyQueue);
-    FBZZ_GRAPHICS_API void FlushCopyQueue();
+    bool SubmitTextureUpload(const D3D12_RESOURCE_DESC& textureDesc,
+        std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
+        PendingUpload& outUpload, bool onCopyQueue);
+    /// @brief 専用コピーキューを優先し、投入前に利用できなかった場合のみ描画キューで転送する。
+    bool SubmitPreferredTextureUpload(const D3D12_RESOURCE_DESC& textureDesc,
+        std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
+        PendingUpload& upload);
+    /// @brief 同期登録用。コピーを GPU 上で待ち、読み取り状態への遷移を描画キューへ提出する。
+    bool SubmitTextureReadBarrier(const PendingUpload& copy, PendingUpload& transition);
+    void FlushCopyQueue();
     /// @brief フレーム用コマンドリストの頭で、コピーを終えた転送先を PIXEL_SHADER_RESOURCE へ遷移させる。
     FBZZ_GRAPHICS_API void RecordPostCopyBarriers();
 
@@ -308,7 +324,7 @@ private:
     Microsoft::WRL::ComPtr<IDXGISwapChain3> m_swapChain;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
     Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
-    /// @note Upload waits must not signal the fence value reserved by DeferRelease for an unsubmitted frame.
+    /// @note アップロード待機では、未提出フレームの DeferRelease 用に予約したフェンス値を通知しない。
     Microsoft::WRL::ComPtr<ID3D12Fence> m_synchronousFence;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
@@ -335,10 +351,10 @@ private:
     };
     std::vector<PendingBindlessFree> m_bindlessPendingFrees;
     DX12UploadArena m_bufferCopyArena;
-    std::array<std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>, FRAME_COUNT> m_transientUploads;
+    std::array<std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>, FRAME_COUNT> m_frameResources; ///< 転送または遷移を記録したフレームの描画完了まで保持する資源。
     std::vector<DeferredResource> m_deferredResources;
     std::vector<PendingUpload> m_pendingUploads;
-    /// @note 非同期テクスチャ転送専用のコピーキュー。作れない機械では null で、描画キューへ倒す。
+    /// @note 静的テクスチャ転送用のコピーキュー。作れない機械では null で、描画キューへ倒す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization «Asynchronous compute and graphics example» (キュー間の同期)
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_copyQueue;
     Microsoft::WRL::ComPtr<ID3D12Fence> m_copyFence;
@@ -355,15 +371,14 @@ private:
     uint64_t m_nextComputeFenceValue = 1;
     /// @note 機械が持っているか (作れたか + 強制停止していないか)。«使うか» は RenderSettings。
     bool m_useAsyncCompute = true;
-    bool m_computeListOpen = false;
+    enum class RecordingPhase { IDLE, GRAPHICS, ASYNC_COMPUTE, FAILED };
+    RecordingPhase m_recordingPhase = RecordingPhase::IDLE; ///< 次の記録先。中断後は再初期化まで FAILED を保つ。
     bool m_computeSubmissionPending = false; ///< 投入済みで、描画キューに完了待機を積めていないコンピュートがあるか。
     std::vector<PostCopyBarrier> m_pendingPostCopyBarriers;
     uint32_t m_width = 0;
     uint32_t m_height = 0;
     bool m_allowTearing = false;
     bool m_vsync = false;
-    bool m_frameOpen = false;
-    bool m_frameSubmissionFailed = false; ///< 記録・同期の失敗後、コンテキストを再作成するまでフレーム開始を止める。
     bool m_backBufferWritten = false;
     DX12PixEventStack m_graphicsPixEvents;
     DX12PixEventStack m_computePixEvents;
@@ -383,7 +398,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12CommandSignature> m_dispatchMeshCommandSignature;
 };
 
-/// @note Uses context tokens rather than SDK RAII so split, failed Reset, and Shutdown retire safely.
+/// @note コンテキストのトークンで管理し、リスト分割、Reset 失敗、Shutdown 時にスコープを安全に閉じられるようにする。
 class DX12ScopedPixEvent final {
 public:
     DX12ScopedPixEvent(DX12Context& context, ID3D12GraphicsCommandList* commands,

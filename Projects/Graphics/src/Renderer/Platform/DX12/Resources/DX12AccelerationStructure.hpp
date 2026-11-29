@@ -1,5 +1,5 @@
 /// @file    DX12AccelerationStructure.hpp
-/// @brief   Immutable DXR storage and DIRECT-queue build recording.
+/// @brief   不変の DXR 加速構造を保持し、DIRECT キューに構築を記録する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #pragma once

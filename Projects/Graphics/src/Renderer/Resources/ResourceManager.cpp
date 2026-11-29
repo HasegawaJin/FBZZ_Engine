@@ -386,7 +386,12 @@ ResourceHandle<TextureTag> ResourceManager::BeginTextureUpload(
 
 bool ResourceManager::IsUploadComplete(uint64_t uploadToken) const
 {
-    return uploadToken == 0 || m_renderer.IsUploadComplete(uploadToken);
+    return GetUploadStatus(uploadToken) == UploadStatus::COMPLETE;
+}
+
+UploadStatus ResourceManager::GetUploadStatus(uint64_t uploadToken) const
+{
+    return uploadToken == 0 ? UploadStatus::COMPLETE : m_renderer.GetUploadStatus(uploadToken);
 }
 
 ResourceHandle<TextureTag> ResourceManager::FindCachedTexture(std::string_view path, bool flipGreen) const

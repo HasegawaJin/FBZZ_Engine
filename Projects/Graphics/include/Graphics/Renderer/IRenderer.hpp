@@ -5,6 +5,7 @@
 /// @note 上位レイヤーはバックエンド具象を直接参照せず、このインターフェースだけを使う。
 /// @note リソース生成は ResourceManager に閉じ、描画 API は Submit / Dispatch に集約する。
 #pragma once
+#include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -189,7 +190,7 @@ public:
 
 private:
     friend class ResourceManager;
-    friend class ThreadedRenderer;
+    friend class ThreadedRendererResources;
 
     virtual std::unique_ptr<IBuffer> CreateNativeVertexBuffer(const void* data, size_t sizeBytes, uint32_t stride) = 0;
     /// @note CS が書き込み、IA が頂点として読むバッファ。コンピュートスキニングの出力先。
@@ -220,6 +221,11 @@ private:
     }
     /// @note 非同期転送が GPU 上で完了したか。CPU は待たない。
     virtual bool IsUploadComplete(uint64_t) const { return true; }
+    /// @brief 同期バックエンドは即時完了。非同期バックエンドはデバイス削除などの失敗も返す。
+    virtual UploadStatus GetUploadStatus(uint64_t token) const
+    {
+        return IsUploadComplete(token) ? UploadStatus::COMPLETE : UploadStatus::PENDING;
+    }
     virtual std::unique_ptr<ITexture> CreateNativeTexture3DFromData(
         const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t depth) = 0;
     virtual std::unique_ptr<ITexture> CreateNativeTextureFromRenderTarget(
@@ -262,8 +268,8 @@ public:
     /// @note 既存の仮想関数の順序を変えないため、資源生成を含む宣言の末尾へ追加する。
     [[nodiscard]] virtual GraphicsCapabilities GetCapabilities() const { return {}; }
 
-    /// @note Record once on the DIRECT queue inside a frame, outside async compute and compute batches.
-    /// @return False for invalid inputs, unsupported hardware or an already-built structure; no build is recorded.
+    /// @note フレーム内の DIRECT キューに 1 回だけ記録する。非同期コンピュート中やコンピュートバッチ内では呼ばない。
+    /// @return 入力が無効、ハードウェアが未対応、または構造が構築済みの場合は false を返し、構築を記録しない。
     virtual bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag>, ResourceManager&) { return false; }
 
 private:

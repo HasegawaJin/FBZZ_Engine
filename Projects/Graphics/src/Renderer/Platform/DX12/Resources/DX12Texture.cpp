@@ -147,86 +147,24 @@ bool DX12Texture::InitDdsCube(DX12Context* context, const std::string& path)
         || (support.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) == 0) {
         return false;
     }
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC description{};
     description.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    description.Width = metadata.width; description.Height = static_cast<UINT>(metadata.height);
-    description.DepthOrArraySize = 6; description.MipLevels = static_cast<UINT16>(metadata.mipLevels);
-    description.Format = metadata.format; description.SampleDesc.Count = 1;
+    description.Width = metadata.width;
+    description.Height = static_cast<UINT>(metadata.height);
+    description.DepthOrArraySize = 6;
+    description.MipLevels = static_cast<UINT16>(metadata.mipLevels);
+    description.Format = metadata.format;
+    description.SampleDesc.Count = 1;
+
+    // DirectXTex の面・ミップ順と元形式を保ち、通常の静的テクスチャと同じ経路で転送する。
+    std::vector<D3D12_SUBRESOURCE_DATA> sources;
+    if (FAILED(DirectX::PrepareUpload(device, image.GetImages(), image.GetImageCount(), metadata, sources))) {
+        return false;
+    }
     Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &description,
-        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture)))) {
+    if (!context->UploadTextureSubresources(description, sources, texture)) {
         return false;
     }
-    const UINT count = static_cast<UINT>(metadata.mipLevels * 6);
-    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts(count);
-    std::vector<UINT> rows(count);
-    std::vector<UINT64> rowBytes(count);
-    UINT64 bytes = 0;
-    device->GetCopyableFootprints(&description, 0, count, 0, layouts.data(), rows.data(), rowBytes.data(), &bytes);
-    if (bytes == 0 || bytes == UINT64_MAX) {
-        return false;
-    }
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC uploadDescription{};
-    uploadDescription.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    uploadDescription.Width = bytes; uploadDescription.Height = 1; uploadDescription.DepthOrArraySize = 1;
-    uploadDescription.MipLevels = 1; uploadDescription.SampleDesc.Count = 1;
-    uploadDescription.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    Microsoft::WRL::ComPtr<ID3D12Resource> upload;
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &uploadDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
-        return false;
-    }
-    for (UINT subresource = 0; subresource < count; ++subresource) {
-        const auto* source = image.GetImage(subresource % metadata.mipLevels, subresource / metadata.mipLevels, 0);
-        if (!source || source->rowPitch == 0 || source->rowPitch < rowBytes[subresource]
-            || source->slicePitch / source->rowPitch < rows[subresource]) {
-            return false;
-        }
-    }
-    void* mapped = nullptr;
-    if (FAILED(upload->Map(0, nullptr, &mapped))) {
-        return false;
-    }
-    auto* destination = static_cast<uint8_t*>(mapped);
-    for (UINT subresource = 0; subresource < count; ++subresource) {
-        const auto* source = image.GetImage(subresource % metadata.mipLevels, subresource / metadata.mipLevels, 0);
-        for (UINT row = 0; row < rows[subresource]; ++row) {
-            std::memcpy(destination + layouts[subresource].Offset + static_cast<size_t>(row) * layouts[subresource].Footprint.RowPitch,
-                source->pixels + static_cast<size_t>(row) * source->rowPitch, static_cast<size_t>(rowBytes[subresource]));
-        }
-    }
-    upload->Unmap(0, nullptr);
-    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commands;
-    if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))
-        || FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
-            IID_PPV_ARGS(&commands)))) {
-        return false;
-    }
-    for (UINT subresource = 0; subresource < count; ++subresource) {
-        D3D12_TEXTURE_COPY_LOCATION target{};
-        target.pResource = texture.Get(); target.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        target.SubresourceIndex = subresource;
-        D3D12_TEXTURE_COPY_LOCATION source{};
-        source.pResource = upload.Get(); source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        source.PlacedFootprint = layouts[subresource];
-        commands->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
-    }
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = texture.Get(); barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    commands->ResourceBarrier(1, &barrier);
-    if (FAILED(commands->Close())) {
-        return false;
-    }
-    ID3D12CommandList* lists[] = {commands.Get()};
-    context->GetCommandQueue()->ExecuteCommandLists(1, lists);
-    context->Flush();
     if (!InitCubeFromResource(context, texture.Get(), metadata.format,
         static_cast<uint32_t>(metadata.width), static_cast<uint32_t>(metadata.mipLevels))) {
         return false;
@@ -327,9 +265,10 @@ bool DX12Texture::InitFromData3D(
         return false;
     }
 
-    // R8G8B8A8_UNORM の 3D テクスチャを DEFAULT ヒープに作り、COPY_DEST で開始する。
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    if (width > D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION || height > D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION
+        || depth > D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION) {
+        return false;
+    }
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
     desc.Width = width;
@@ -338,82 +277,12 @@ bool DX12Texture::InitFromData3D(
     desc.MipLevels = 1;
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     desc.SampleDesc.Count = 1;
-    if (FAILED(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&m_resource)))) {
-        FBZZ_LOG_ERROR("DX12Texture: 3D テクスチャ生成失敗 (%ux%ux%u)", width, height, depth);
-        return false;
-    }
 
-    // アップロードバッファへ「深度スライス × 行」を GPU 要求ピッチ (256B) に合わせて詰める。
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
-    UINT rowCount = 0;
-    UINT64 rowSize = 0;
-    UINT64 uploadSize = 0;
-    device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, &rowCount, &rowSize, &uploadSize);
-
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC uploadDesc{};
-    uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    uploadDesc.Width = uploadSize;
-    uploadDesc.Height = 1;
-    uploadDesc.DepthOrArraySize = 1;
-    uploadDesc.MipLevels = 1;
-    uploadDesc.SampleDesc.Count = 1;
-    uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    Microsoft::WRL::ComPtr<ID3D12Resource> upload;
-    if (FAILED(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
+    const auto rowPitch = static_cast<LONG_PTR>(width) * 4;
+    const D3D12_SUBRESOURCE_DATA source{rgba, rowPitch, rowPitch * height};
+    if (!context->UploadTextureSubresources(desc, std::span(&source, 1), m_resource)) {
         return false;
     }
-    void* mappedData = nullptr;
-    if (FAILED(upload->Map(0, nullptr, &mappedData))) {
-        return false;
-    }
-    auto* mapped = static_cast<uint8_t*>(mappedData);
-    // RGBA8
-    const size_t sourceRowPitch = static_cast<size_t>(width) * 4u;
-    for (uint32_t z = 0; z < depth; ++z) {
-        for (uint32_t y = 0; y < rowCount; ++y) {
-            std::memcpy(
-                mapped + footprint.Offset
-                    + (static_cast<size_t>(z) * rowCount + y) * footprint.Footprint.RowPitch,
-                rgba + (static_cast<size_t>(z) * height + y) * sourceRowPitch,
-                sourceRowPitch);
-        }
-    }
-    upload->Unmap(0, nullptr);
-
-    // 専用コマンドリストで同期コピー → PIXEL_SHADER_RESOURCE へ遷移 (DX11 の即時 Immutable 相当)。
-    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
-    if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))
-        || FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
-                                            IID_PPV_ARGS(&list)))) {
-        return false;
-    }
-    D3D12_TEXTURE_COPY_LOCATION dst{};
-    dst.pResource = m_resource.Get();
-    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    dst.SubresourceIndex = 0;
-    D3D12_TEXTURE_COPY_LOCATION src{};
-    src.pResource = upload.Get();
-    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    src.PlacedFootprint = footprint;
-    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = m_resource.Get();
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    list->ResourceBarrier(1, &barrier);
-    if (FAILED(list->Close())) {
-        return false;
-    }
-    ID3D12CommandList* lists[] = {list.Get()};
-    context->GetCommandQueue()->ExecuteCommandLists(1, lists);
-    context->Flush();
 
     m_width = width;
     m_height = height;

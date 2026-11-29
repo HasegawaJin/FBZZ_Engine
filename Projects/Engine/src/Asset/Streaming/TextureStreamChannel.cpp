@@ -248,6 +248,11 @@ public:
         return m_resources.IsUploadComplete(token);
     }
 
+    [[nodiscard]] renderer::UploadStatus GetUploadStatus(std::uint64_t token) const override
+    {
+        return m_resources.GetUploadStatus(token);
+    }
+
     [[nodiscard]] bool Publish(RawAssetHandle handle, IAssetCandidate& candidate) override
     {
         auto& texture = static_cast<TextureCandidate&>(candidate);

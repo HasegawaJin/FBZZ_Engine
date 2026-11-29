@@ -2,7 +2,7 @@
 /// @brief   IIblBaker の DX12 実装 — HDRI equirect → 4 DDS + .ibl をフレーム非依存で同期ベイクする。
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
-/// @note 処理フロー (DX11IblBaker と同じ CS 資産 = SM5.0 DXBC を流用):
+/// @note 処理フロー (compiled_dx12 の bindless 対応シェーダーを使用):
 /// @note [Phase 1]  equirect float* → GPU 2D → EquirectToCubemap CS × 6 面 → Env Cubemap mip0
 /// @note → CaptureTexture で読み戻し → DirectXTex GenerateMipMaps で mip 連鎖生成
 /// @note → *_env.dds 保存 + GPU へ mip 付きで再アップロード
@@ -18,6 +18,7 @@
 
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "DX12HdriBaker.hpp"
+#include "../Commands/DX12FenceCompletion.hpp"
 
 #include <Graphics/Renderer/Resources/BindlessIndices.hpp>
 
@@ -93,9 +94,6 @@ DX12HdriBaker::~DX12HdriBaker()
     if (m_constantUpload && m_constantMapped) {
         m_constantUpload->Unmap(0, nullptr);
     }
-    if (m_fenceEvent) {
-        CloseHandle(m_fenceEvent);
-    }
 }
 
 /// @note メインエントリー
@@ -134,7 +132,9 @@ bool DX12HdriBaker::Bake(
         return false;
     }
 
-    BeginRecording();
+    if (!BeginRecording()) {
+        return false;
+    }
     if (!UploadEquirect(input.pixels, input.equirectW, input.equirectH, equirectTex, equirectUpload)) {
         return false;
     }
@@ -205,7 +205,7 @@ bool DX12HdriBaker::Bake(
         return false;
     }
 
-    // Phase 2: Irradiance / Prefilter / BRDF LUT
+    // 環境キューブから拡散照度、粗さ別の反射マップ、BRDF LUT を作る。
     Resource irradianceCube = CreateCubemap(input.irradianceSize, 1);
     Resource prefilterCube  = CreateCubemap(input.prefilteredSize, input.prefilteredMipCount);
     Resource brdfLut        = CreateLut(input.brdfLutSize);
@@ -215,7 +215,9 @@ bool DX12HdriBaker::Bake(
 
     // env の subresource upload バッファ (GPU 完了まで生存)
     Resource envUpload;
-    BeginRecording();
+    if (!BeginRecording()) {
+        return false;
+    }
     // env cube は CreateCubemap が UAV 状態で作るので、アップロードのため COPY_DEST へ戻す。
     Transition(envCube.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
     if (!RecordUpload(envCube.Get(), envSubresources.data(),
@@ -308,7 +310,7 @@ bool DX12HdriBaker::Bake(
 bool DX12HdriBaker::EnsureCommon()
 {
     // 構築済み
-    if (m_commandList) {
+    if (m_constantMapped) {
         return true;
     }
 
@@ -325,25 +327,10 @@ bool DX12HdriBaker::EnsureCommon()
         FBZZ_LOG_ERROR("DX12HdriBaker: コマンドアロケーター生成失敗");
         return false;
     }
-    if (FAILED(m_device->CreateCommandList(
-            0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_allocator.Get(), nullptr,
-            IID_PPV_ARGS(&m_commandList)))) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: コマンドリスト生成失敗");
-        return false;
-    }
-    // 記録は BeginRecording で開始する
-    m_commandList->Close();
-
     if (FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)))) {
         FBZZ_LOG_ERROR("DX12HdriBaker: フェンス生成失敗");
         return false;
     }
-    m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!m_fenceEvent) {
-        FBZZ_LOG_ERROR("DX12HdriBaker: フェンスイベント生成失敗");
-        return false;
-    }
-
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     heapDesc.NumDescriptors = DESCRIPTOR_CAPACITY;
@@ -416,15 +403,23 @@ ComPtr<ID3D12PipelineState> DX12HdriBaker::LoadComputePso(const std::string& cso
 
 /// @note フェーズ制御
 
-void DX12HdriBaker::BeginRecording()
+bool DX12HdriBaker::BeginRecording()
 {
-    m_allocator->Reset();
-    m_commandList->Reset(m_allocator.Get(), nullptr);
+    // 前回のベイクが記録途中で中断していても、未提出のリストを破棄して新しく記録できる。
+    m_commandList.Reset();
+    if (FAILED(m_allocator->Reset())) {
+        return false;
+    }
+    if (FAILED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_allocator.Get(),
+            nullptr, IID_PPV_ARGS(&m_commandList)))) {
+        return false;
+    }
     ID3D12DescriptorHeap* heaps[] = {m_descriptorHeap.Get()};
     m_commandList->SetDescriptorHeaps(1, heaps);
     m_commandList->SetComputeRootSignature(m_rootSignature.Get());
     m_descriptorOffset = 0;
     m_constantOffset = 0;
+    return true;
 }
 
 bool DX12HdriBaker::ExecuteAndWait()
@@ -441,11 +436,7 @@ bool DX12HdriBaker::ExecuteAndWait()
         FBZZ_LOG_ERROR("DX12HdriBaker: フェンス Signal 失敗");
         return false;
     }
-    if (m_fence->GetCompletedValue() < value) {
-        m_fence->SetEventOnCompletion(value, m_fenceEvent);
-        WaitForSingleObject(m_fenceEvent, INFINITE);
-    }
-    return true;
+    return WaitForSubmittedFence(*m_fence.Get(), value);
 }
 
 /// @note ヘルパ

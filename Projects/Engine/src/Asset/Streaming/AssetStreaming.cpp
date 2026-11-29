@@ -671,7 +671,12 @@ struct AssetStreamer::Impl {
                 entry->phase = Phase::UploadQueued;
                 continue;
             }
-            if (!entry->channel->IsUploadComplete(entry->uploadToken)) {
+            const auto status = entry->channel->GetUploadStatus(entry->uploadToken);
+            if (status == renderer::UploadStatus::FAILED) {
+                Fail(*entry, AssetLoadError::UploadFailed, "GPU 転送を完了できませんでした");
+                continue;
+            }
+            if (status == renderer::UploadStatus::PENDING) {
                 continue;
             }
 
