@@ -430,6 +430,15 @@ void DebugDraw::Circle(IRenderer&, const math::Vector3& center, const math::Vect
     AddCircle(center, right, up, radius, color);
 }
 
+void DebugDraw::Orbit(IRenderer& renderer, const DebugOrbit& orbit)
+{
+    Circle(renderer, orbit.center, orbit.normal, orbit.radius, orbit.guideColor);
+    Line(renderer, orbit.center, orbit.target, orbit.targetColor);
+    if (orbit.markerRadius > 0.0f) {
+        Sphere(renderer, orbit.target, orbit.markerRadius, orbit.targetColor);
+    }
+}
+
 void DebugDraw::Arc(IRenderer&, const math::Vector3& center, const math::Vector3& normal,
                     const math::Vector3& fromDirection, float radius, float angleRadians,
                     const math::Vector4& color)

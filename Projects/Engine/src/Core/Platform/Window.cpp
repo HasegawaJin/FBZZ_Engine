@@ -242,7 +242,7 @@ namespace
             return target;
         }
 
-        /// @note IUnknown
+        /// @note COM オブジェクト共通の IUnknown。
         HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override
         {
             if (riid == IID_IUnknown || riid == IID_IDropTarget) {
@@ -263,7 +263,7 @@ namespace
             return r;
         }
 
-        /// @note IDropTarget
+        /// @note ドラッグ＆ドロップ受け取り側の IDropTarget。
         HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL pt, DWORD* effect) override
         {
             m_hasFiles = m_window && !m_window->IsLoading() && DataHasFiles(data);

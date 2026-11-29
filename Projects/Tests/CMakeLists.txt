@@ -53,6 +53,10 @@ add_test(NAME SandboxProjectPreservation
         -P "${CMAKE_CURRENT_SOURCE_DIR}/CMake/SandboxProjectPreservation.cmake")
 set_tests_properties(SandboxProjectPreservation PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 30 LABELS "Build")
+add_test(NAME SandboxExamples COMMAND $<TARGET_FILE:Sandbox> --verify)
+set_tests_properties(SandboxExamples PROPERTIES
+    PASS_REGULAR_EXPRESSION "Sandbox examples verified"
+    TIMEOUT 15 LABELS "Build")
 
 # @note --- Math -------------------------------------------------------------------
 fbzz_add_test_suite(MathAuto

@@ -74,6 +74,13 @@ private:
     FBZZ_ENGINE_API Application();
     FBZZ_ENGINE_API ~Application();
 
+    /// @brief CPU フレームを開始し、入力を評価する。
+    /// @param[in] module 入力ポーリング後に通知するモジュール。モジュールなしの実行では nullptr。
+    /// @return ウィンドウを閉じる場合はフレームを取り消し、false を返す。
+    [[nodiscard]] bool BeginInputFrame(IModule* module);
+    /// @brief 正常に実行したフレームの計測とメモリ追跡を締める。
+    void EndFrame();
+
     bool m_isRunning = true;
     uint64_t m_resourceOwner = 0;
     std::unique_ptr<Window>                   m_window;

@@ -2,12 +2,7 @@
 # @brief   ビルドと実行時配置の構成。
 # @author  Hasegawa Jin
 # @date    2026-09-21
-file(GLOB_RECURSE SANDBOX_SOURCES
-    src/*.cpp
-    src/*.hpp
-)
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${SANDBOX_SOURCES})
-add_executable(Sandbox ${SANDBOX_SOURCES})
+add_executable(Sandbox src/main.cpp)
 
 
 # @note DPI 認識をプロセス起動時に確定させる (未適用だと高 DPI 環境で UI 全体が滲む)。
@@ -40,12 +35,8 @@ add_custom_target(SyncSandboxAssets ALL
 # @note Sandbox の実行ファイルと共通 Assets の配置を同じ依存先で完了させる。
 add_dependencies(SyncSandboxAssets Sandbox)
 
-set(SANDBOX_STANDALONE_SOURCES ${SANDBOX_SOURCES})
-
-# @note RuntimeBuild 用の配布 exe。FBZZ_STANDALONE_TARGET ではEditorAppをコンパイルしないため、
-# @note Build Settings からゲーム本体だけを再コンパイルできる。
-add_executable(SandboxStandalone ${SANDBOX_STANDALONE_SOURCES})
-target_compile_definitions(SandboxStandalone PRIVATE FBZZ_STANDALONE_TARGET)
+# @note RuntimeBuild 用の配布 exe。実習用の main.cpp は配布側に含めない。
+add_executable(SandboxStandalone src/StandaloneMain.cpp src/LaunchArgs.cpp src/LaunchArgs.hpp)
 
 # @note DPI 認識をプロセス起動時に確定させる (配布 exe も Editor と同じ挙動にする)。
 fbzz_apply_app_manifest(SandboxStandalone)
@@ -93,10 +84,12 @@ target_include_directories(Sandbox PRIVATE
 )
 target_link_libraries(Sandbox
     PRIVATE
-        FBZZEditor
         FBZZEngine
+        FBZZGraphics
         FBZZPhysics
         FBZZFluid
+        FBZZMath
+        FBZZCore
         TomlPlusPlus
         user32
         dwmapi
@@ -134,13 +127,6 @@ add_custom_command(TARGET Sandbox POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/Assets"
         "$<TARGET_FILE_DIR:Sandbox>/Assets"
-    COMMAND ${CMAKE_COMMAND}
-        -D "SOURCE_DIR=${SANDBOX_PROJECT_TEMPLATE_DIR}"
-        -D "DEST_DIR=${SANDBOX_DEFAULT_PROJECT_DIR}"
-        -D "BUILD_DIR=${CMAKE_BINARY_DIR}"
-        -D "MANAGED_STARTER_DIR=${SANDBOX_MANAGED_STARTER_DIR}"
-        -D "ENGINE_ASSET_DIR=${CMAKE_SOURCE_DIR}/Assets"
-        -P "${SANDBOX_ENSURE_PROJECT_SCRIPT}"
 )
 
 add_custom_command(TARGET SandboxStandalone POST_BUILD
@@ -159,6 +145,13 @@ add_custom_command(TARGET SandboxStandalone POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/Assets"
         "$<TARGET_FILE_DIR:SandboxStandalone>/Assets"
+    COMMAND ${CMAKE_COMMAND}
+        -D "SOURCE_DIR=${SANDBOX_PROJECT_TEMPLATE_DIR}"
+        -D "DEST_DIR=${SANDBOX_DEFAULT_PROJECT_DIR}"
+        -D "BUILD_DIR=${CMAKE_BINARY_DIR}"
+        -D "MANAGED_STARTER_DIR=${SANDBOX_MANAGED_STARTER_DIR}"
+        -D "ENGINE_ASSET_DIR=${CMAKE_SOURCE_DIR}/Assets"
+        -P "${SANDBOX_ENSURE_PROJECT_SCRIPT}"
 )
 
 # @note dxcompiler.dll は LoadLibraryW で exe 隣から解決される。Engine の POST_BUILD が置くのは

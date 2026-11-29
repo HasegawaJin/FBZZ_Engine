@@ -45,6 +45,17 @@ struct DebugDrawCapture {
     }
 };
 
+/// @brief 円軌道のガイドと、軌道を調べる対象の現在位置。
+struct DebugOrbit {
+    math::Vector3 center{}; ///< ガイド円の中心のワールド座標 [m]。
+    math::Vector3 target{}; ///< 対象の現在のワールド座標 [m]。
+    math::Vector3 normal{0, 1, 0}; ///< 軌道面のワールド法線。正規化不要。
+    float radius = 1.0f; ///< ガイド円の半径 [m]。0 以下なら円を省略する。
+    math::Vector4 guideColor{1, 1, 1, 1}; ///< ガイド円の色。
+    math::Vector4 targetColor{1, 1, 1, 1}; ///< 対象への線と目印の色。
+    float markerRadius = 0.0f; ///< 対象位置を示すワイヤー球の半径 [m]。0 以下なら省略する。
+};
+
 /// @brief 線分・箱・球などをフレーム内バッチへ集め、Flush で LINE_LIST としてまとめて描く。
 /// @note 描画命令は BeginFrame〜Flush の区間 (または BeginCapture〜EndCapture) でだけ有効。
 /// @note バッチが満杯になると自動で Flush してから積む。呼び出し側の見積もりは不要。
@@ -105,6 +116,11 @@ public:
     /// @param[in] normal 長さ 0 のときは描かない。
     FBZZ_GRAPHICS_API static void Circle(IRenderer& r, const math::Vector3& center, const math::Vector3& normal,
                        float radius, const math::Vector4& color = {1,1,1,1});
+    /// @brief 円軌道のガイド、中心から現在位置への線と目印を積む。
+    /// @param[in,out] renderer 描画に使うレンダラーへの借用。
+    /// @param[in] orbit 円の位置と対象の現在位置。座標・法線・半径には有限値を渡す。
+    /// @note 法線の長さがほぼ 0 ならガイド円を省略する。現在位置はワールド座標のまま線の終点に使う。
+    FBZZ_GRAPHICS_API static void Orbit(IRenderer& renderer, const DebugOrbit& orbit);
     /// @brief normal まわりに fromDirection から angleRadians だけ回る円弧 (右手系で正方向)。
     /// @param[in] fromDirection normal に射影して使う。平行なら描かない。
     FBZZ_GRAPHICS_API static void Arc(IRenderer& r, const math::Vector3& center, const math::Vector3& normal,

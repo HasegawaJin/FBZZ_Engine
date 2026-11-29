@@ -73,10 +73,6 @@ LaunchArgs LaunchArgs::Parse()
                 ++argumentIndex;
                 args.projectPath = arguments[argumentIndex];
             }
-            continue;
-        }
-        if (argument == L"--standalone") {
-            args.standalone = true;
         }
     }
     LocalFree(arguments);
@@ -89,11 +85,10 @@ LaunchArgs LaunchArgs::Parse()
     const std::filesystem::path executableDirectory = FileSystem::GetExecutableDirectory();
     if (FileSystem::Exists(executableDirectory / L".fbzz_proj")) {
         args.projectPath = executableDirectory;
-        args.standalone = true;
         return args;
     }
 
-    // 開発時は明示された起動モードを保ち、探索したサンプルを使用する。
+    // 開発時は探索したサンプルを使用する。
     args.projectPath = FindDefaultSandboxProjectPath(executableDirectory);
     return args;
 }

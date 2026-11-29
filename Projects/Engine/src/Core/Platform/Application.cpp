@@ -257,54 +257,80 @@ void Application::Shutdown() {
     timeEndPeriod(1);
 }
 
-void Application::Run() {
+bool Application::BeginInputFrame(IModule* module)
+{
+    Time::Tick();
+    {
+        auto timelineContext = profiler::frame_timeline::CurrentContext();
+        timelineContext.detail = 1;
+        const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL, timelineContext);
+        m_renderer->BeginCpuFrame(Time::frameCount);
+        if (auto* resources = GetResourceManager()) {
+            resources->AdvanceFrame();
+        }
+        m_memorySystem.BeginFrame();
+    }
+    profiler::BeginApplicationProfileFrame(GetResourceManager());
+
+    {
+        FBZZ_PROFILE_SCOPE("Input::Update");
+        const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT);
+        input::Input::Update();
+    }
+
+    {
+        FBZZ_PROFILE_SCOPE("Window::PollEvents");
+        const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::WINDOW_EVENTS);
+        m_window->PollEvents();
+    }
+
+    // 注入はアクション層の評価より前。後に置くと注入した入力がアクションへ届くのが 1 フレーム遅れる。
+    if (module) {
+        const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT_CALLBACKS);
+        module->OnInputPolled();
+    }
+
+    // PollEvents の後に置くのは、Input::Update() がフレーム先頭で前フレーム状態を
+    // 退避するだけで、キーボード/マウスの現在状態は PollEvents 内の Win32 メッセージで
+    // 更新されるため。その前で評価すると常に 1 フレーム古い入力を見ることになる。
+    {
+        FBZZ_PROFILE_SCOPE("InputActionMap::Update");
+        const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT_ACTIONS);
+        Cursor::SampleLockedMouseDelta();
+        // 入力の平滑化はプレイヤーの操作感であり、スローモーション演出 (TimeScale)
+        // に引きずられて鈍くなるべきではないため unscaledDeltaTime を使う。
+        input::InputActionMap::Update(Time::unscaledDeltaTime);
+    }
+    if (m_window->ShouldClose()) {
+        m_renderer->CancelCpuFrame();
+        profiler::detail::MarkApplicationFrameElapsedAborted();
+        // BeginFrame() 済みの Profiler / MemorySystem を必ず対で閉じる。
+        // break 前に EndFrame() することで終了フレームでも診断状態を壊さない。
+        profiler::EndApplicationProfileFrame();
+        m_memorySystem.EndFrame();
+        Quit();
+        return false;
+    }
+    return true;
+}
+
+void Application::EndFrame()
+{
+    profiler::EndApplicationProfileFrame();
+    {
+        const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL);
+        m_memorySystem.EndFrame();
+    }
+}
+
+void Application::Run()
+{
     if (!Init()) {
         return;
     }
 
     while (m_isRunning) {
-        Time::Tick();
-        {
-            auto timelineContext = profiler::frame_timeline::CurrentContext();
-            timelineContext.detail = 1;
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL, timelineContext);
-            m_renderer->BeginCpuFrame(Time::frameCount);
-            if (auto* resources = GetResourceManager()) {
-                resources->AdvanceFrame();
-            }
-            m_memorySystem.BeginFrame();
-        }
-        profiler::BeginApplicationProfileFrame(GetResourceManager());
-
-        {
-            FBZZ_PROFILE_SCOPE("Input::Update");
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT);
-            input::Input::Update();
-        }
-
-        {
-            FBZZ_PROFILE_SCOPE("Window::PollEvents");
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::WINDOW_EVENTS);
-            m_window->PollEvents();
-        }
-
-        // PollEvents の後に置くのは、Input::Update() がフレーム先頭で前フレーム状態を
-        // 退避するだけで、キーボード/マウスの現在状態は PollEvents 内の Win32 メッセージで
-        // 更新されるため。その前で評価すると常に 1 フレーム古い入力を見ることになる。
-        {
-            FBZZ_PROFILE_SCOPE("InputActionMap::Update");
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT_ACTIONS);
-            Cursor::SampleLockedMouseDelta();
-            // 入力の平滑化はプレイヤーの操作感であり、スローモーション演出 (TimeScale)
-            // に引きずられて鈍くなるべきではないため unscaledDeltaTime を使う。
-            input::InputActionMap::Update(Time::unscaledDeltaTime);
-        }
-        if (m_window->ShouldClose()) {
-            m_renderer->CancelCpuFrame();
-            profiler::detail::MarkApplicationFrameElapsedAborted();
-            profiler::EndApplicationProfileFrame();
-            m_memorySystem.EndFrame();
-            Quit();
+        if (!BeginInputFrame(nullptr)) {
             break;
         }
 
@@ -316,11 +342,7 @@ void Application::Run() {
             m_renderer->EndFrame();
         }
 
-        profiler::EndApplicationProfileFrame();
-        {
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL);
-            m_memorySystem.EndFrame();
-        }
+        EndFrame();
     }
 
     Shutdown();
@@ -337,56 +359,7 @@ void Application::Run(IModule& module) {
     }
 
     while (m_isRunning) {
-        Time::Tick();
-        {
-            auto timelineContext = profiler::frame_timeline::CurrentContext();
-            timelineContext.detail = 1;
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL, timelineContext);
-            m_renderer->BeginCpuFrame(Time::frameCount);
-            if (auto* resources = GetResourceManager()) {
-                resources->AdvanceFrame();
-            }
-            m_memorySystem.BeginFrame();
-        }
-        profiler::BeginApplicationProfileFrame(GetResourceManager());
-
-        {
-            FBZZ_PROFILE_SCOPE("Input::Update");
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT);
-            input::Input::Update();
-        }
-
-        {
-            FBZZ_PROFILE_SCOPE("Window::PollEvents");
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::WINDOW_EVENTS);
-            m_window->PollEvents();
-        }
-
-        // 注入はアクション層の評価より前。後に置くと注入した入力がアクションへ届くのが 1 フレーム遅れる。
-        {
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT_CALLBACKS);
-            module.OnInputPolled();
-        }
-
-        // PollEvents の後に置くのは、Input::Update() がフレーム先頭で前フレーム状態を
-        // 退避するだけで、キーボード/マウスの現在状態は PollEvents 内の Win32 メッセージで
-        // 更新されるため。その前で評価すると常に 1 フレーム古い入力を見ることになる。
-        {
-            FBZZ_PROFILE_SCOPE("InputActionMap::Update");
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::INPUT_ACTIONS);
-            Cursor::SampleLockedMouseDelta();
-            // 入力の平滑化はプレイヤーの操作感であり、スローモーション演出 (TimeScale)
-            // に引きずられて鈍くなるべきではないため unscaledDeltaTime を使う。
-            input::InputActionMap::Update(Time::unscaledDeltaTime);
-        }
-        if (m_window->ShouldClose()) {
-            m_renderer->CancelCpuFrame();
-            profiler::detail::MarkApplicationFrameElapsedAborted();
-            // BeginFrame() 済みの Profiler / MemorySystem を必ず対で閉じる。
-            // break 前に EndFrame() することで終了フレームでも診断状態を壊さない。
-            profiler::EndApplicationProfileFrame();
-            m_memorySystem.EndFrame();
-            Quit();
+        if (!BeginInputFrame(&module)) {
             break;
         }
 
@@ -423,11 +396,7 @@ void Application::Run(IModule& module) {
             module.OnRender();
         }
 
-        profiler::EndApplicationProfileFrame();
-        {
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL);
-            m_memorySystem.EndFrame();
-        }
+        EndFrame();
     }
 
     m_renderer->WaitForCpuFrame();

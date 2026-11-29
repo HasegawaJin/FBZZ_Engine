@@ -35,7 +35,7 @@ constexpr const wchar_t* kDevConfigName = L"engine-rebuild.config";
 /// @note `build/<Tree>/Binaries/<Config>/Editor/FBZZEngine.dll` から `build/<Tree>` までが 4 段。
 constexpr int kDevConfigSearchDepth = 4;
 
-constexpr const char* kBuildConfig = FBZZ_CMAKE_CONFIG; ///< Debug / Development
+constexpr const char* kBuildConfig = FBZZ_CMAKE_CONFIG; ///< Debug または Development 構成。
 
 /// @brief engine-rebuild.config の中身。
 struct DevBuildInfo

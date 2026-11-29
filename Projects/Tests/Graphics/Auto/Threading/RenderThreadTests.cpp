@@ -1265,6 +1265,64 @@ TEST_F(ThreadedRhiTest, CircleCapturePreservesNonAxisNormalAndPerCallTransform)
     ExpectCapturedCircle(capture.overlayLines, 48, secondCenter, secondRadius, secondNormal, secondColor);
 }
 
+/// @brief 軌道平面にガイドを描き、現在のワールド位置へ線と目印を積む。
+TEST_F(ThreadedRhiTest, OrbitCapturePreservesGuideAndTarget)
+{
+    const renderer::DebugOrbit orbit{
+        .center = {1.25f, -2.5f, 3.75f},
+        .target = {2.5f, 0.5f, 4.25f},
+        .normal = {1.0f, 2.0f, -3.0f},
+        .radius = 1.5f,
+        .guideColor = {0.2f, 0.5f, 0.8f, 1.0f},
+        .targetColor = {0.9f, 0.4f, 0.2f, 1.0f},
+        .markerRadius = 0.25f,
+    };
+    renderer::DebugDrawCapture capture;
+    renderer::DebugDraw::BeginCapture(capture);
+    renderer::DebugDraw::Orbit(*m_bundle.renderer, orbit);
+    renderer::DebugDraw::EndCapture();
+
+    // ガイド円・中心から対象への線・対象位置のワイヤー球を順に検証する。
+    constexpr size_t CIRCLE_VERTICES = 48;
+    constexpr size_t LINK_VERTICES = 2;
+    constexpr size_t MARKER_START = CIRCLE_VERTICES + LINK_VERTICES;
+    const auto& vertices = capture.overlayLines;
+    ASSERT_EQ(vertices.size(), MARKER_START + 3 * CIRCLE_VERTICES);
+    EXPECT_TRUE(capture.depthLines.empty());
+    EXPECT_TRUE(capture.triangles.empty());
+    ExpectCapturedCircle(vertices, 0, orbit.center, orbit.radius, orbit.normal, orbit.guideColor);
+    EXPECT_VEC3_NEAR(vertices[CIRCLE_VERTICES].position, orbit.center, 1.0e-6f);
+    EXPECT_VEC3_NEAR(vertices[CIRCLE_VERTICES + 1].position, orbit.target, 1.0e-6f);
+    EXPECT_EQ(vertices[CIRCLE_VERTICES].color, orbit.targetColor);
+    EXPECT_EQ(vertices[CIRCLE_VERTICES + 1].color, orbit.targetColor);
+    ExpectCapturedCircle(vertices, MARKER_START, orbit.target, orbit.markerRadius, {0, 0, 1}, orbit.targetColor);
+    ExpectCapturedCircle(vertices, MARKER_START + CIRCLE_VERTICES, orbit.target, orbit.markerRadius,
+                         {0, 1, 0}, orbit.targetColor);
+    ExpectCapturedCircle(vertices, MARKER_START + 2 * CIRCLE_VERTICES, orbit.target, orbit.markerRadius,
+                         {1, 0, 0}, orbit.targetColor);
+}
+
+/// @brief 軌道ガイドと目印が不要な場合も、深度テスト付きの線を積める。
+TEST_F(ThreadedRhiTest, OrbitCaptureKeepsDepthTestedLinkWithoutRingOrMarker)
+{
+    const renderer::DebugOrbit orbit{
+        .center = {1.0f, 2.0f, 3.0f},
+        .target = {4.0f, 5.0f, 6.0f},
+        .radius = 0.0f,
+    };
+    renderer::DebugDrawCapture capture;
+    renderer::DebugDraw::BeginCapture(capture);
+    renderer::DebugDraw::SetDepthTest(true);
+    renderer::DebugDraw::Orbit(*m_bundle.renderer, orbit);
+    renderer::DebugDraw::EndCapture();
+
+    EXPECT_TRUE(capture.overlayLines.empty());
+    EXPECT_TRUE(capture.triangles.empty());
+    ASSERT_EQ(capture.depthLines.size(), 2u);
+    EXPECT_VEC3_NEAR(capture.depthLines[0].position, orbit.center, 1.0e-6f);
+    EXPECT_VEC3_NEAR(capture.depthLines[1].position, orbit.target, 1.0e-6f);
+}
+
 /// @brief Arc and capsule keep their existing segment counts.
 TEST_F(ThreadedRhiTest, ArcAndCapsuleKeepTheirExistingSegmentCounts)
 {
