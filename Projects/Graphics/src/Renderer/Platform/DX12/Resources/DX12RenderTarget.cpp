@@ -212,23 +212,24 @@ bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
         return true;
     }
     m_reversedZ = desc.reversedZ;
+    m_withStencil = desc.withStencil;
 
     D3D12_RESOURCE_DESC depthDesc = colorDesc;
-    depthDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+    depthDesc.Format = m_withStencil ? DXGI_FORMAT_R32G8X24_TYPELESS : DXGI_FORMAT_R32_TYPELESS;
     depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
     D3D12_CLEAR_VALUE depthClear{};
-    depthClear.Format = DXGI_FORMAT_D32_FLOAT;
+    depthClear.Format = m_withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DXGI_FORMAT_D32_FLOAT;
     depthClear.DepthStencil.Depth = FarDepth(m_reversedZ);
     if (FAILED(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &depthDesc,
             D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(&m_depth)))) {
         return false;
     }
     D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
-    dsv.Format = DXGI_FORMAT_D32_FLOAT;
+    dsv.Format = depthClear.Format;
     dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
     device->CreateDepthStencilView(m_depth.Get(), &dsv, GetDsv());
     D3D12_SHADER_RESOURCE_VIEW_DESC depthSrv{};
-    depthSrv.Format = DXGI_FORMAT_R32_FLOAT;
+    depthSrv.Format = GetDepthSrvFormat();
     depthSrv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     depthSrv.Texture2D.MipLevels = 1;

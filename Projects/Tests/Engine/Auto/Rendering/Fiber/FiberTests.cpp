@@ -13,7 +13,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
-#include <Engine/Rendering/Passes/Geometry/FiberRenderPass.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
 #include <cstring>
 #include <limits>
@@ -479,8 +479,8 @@ TEST_F(FiberTest, DistanceLodIsBoundedAndMonotonic)
 /// @brief Contact counts stop at the last slot that can still bend.
 TEST_F(FiberTest, ContactCountsStopAtTheLastSlotThatCanStillBend)
 {
-    scene::FiberContactCB data;
-    scene::UpdateFiberContactCounts(data, 10.0f);
+    renderer::FiberContactCB data;
+    renderer::UpdateFiberContactCounts(data, 10.0f);
     EXPECT_EQ(data.m_count, 0u) << "接触が無いシーンでは頂点ごとの走査を 1 回もしない";
     EXPECT_EQ(data.m_previousCount, 0u);
 
@@ -493,13 +493,13 @@ TEST_F(FiberTest, ContactCountsStopAtTheLastSlotThatCanStillBend)
     data.m_times[5] = { 11.0f, 1.0f, 2.0f, 0 };
     data.m_centers[32 + 7] = { 0, 0, 0, 1 };
     data.m_times[32 + 7] = { 0.0f, 1.0f, 0.05f, 0 };
-    scene::UpdateFiberContactCounts(data, 10.0f);
+    renderer::UpdateFiberContactCounts(data, 10.0f);
     EXPECT_EQ(data.m_count, 3u);
     // 前フレームは評価時刻が履歴でずれるので、回復済みでも半径を持つ枠までは走査する。
     EXPECT_EQ(data.m_previousCount, 8u);
 
     data.m_times[2].x = 7.0f;
-    scene::UpdateFiberContactCounts(data, 10.0f);
+    renderer::UpdateFiberContactCounts(data, 10.0f);
     EXPECT_EQ(data.m_count, 0u) << "回復しきった枠だけなら走査しない";
 }
 

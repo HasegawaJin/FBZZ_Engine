@@ -7,10 +7,96 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/View/ViewPreparation.hpp>
+#include "../../Pipeline/View/TaaDepthWitness.hpp"
+#include "PostProcessGraphPasses.hpp"
 #include <array>
 #include <span>
 
 namespace fbzz::renderer {
+namespace {
+
+uint32_t TaaHistoryPhase(const RenderPassContext& context)
+{
+    return static_cast<uint32_t>(context.frameStamp % std::size(context.handles.taaRawHistory));
+}
+
+bool SameTaaCamera(const math::Matrix4& previous, const math::Matrix4& current)
+{
+    for (uint32_t row = 0; row < 4u; ++row) {
+        for (uint32_t column = 0; column < 4u; ++column) {
+            if (previous.m[row][column] != current.m[row][column]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool PrepareTaaStaticView(RenderPassContext& context, RenderViewResources& view)
+{
+    if (!view.taa.valid) {
+        view.taa.previousDepthInputs.clear();
+        view.taa.currentDepthInputs.clear();
+    }
+    if (!taa_depth_detail::BuildDepthWitness(context, view.taa.currentDepthInputs)) {
+        view.taa.previousDepthInputs.clear();
+        view.taa.currentDepthInputs.clear();
+        return false;
+    }
+    const bool cameraUnchanged = view.advancedGraphicsSnapshotValid
+        && SameTaaCamera(view.advancedGraphicsSnapshot.prevViewProjection, context.camera.GetGpuViewProjection());
+    const bool staticView = cameraUnchanged && !view.taa.previousDepthInputs.empty()
+        && view.taa.previousDepthInputs == view.taa.currentDepthInputs;
+    view.taa.previousDepthInputs.swap(view.taa.currentDepthInputs);
+    view.taa.currentDepthInputs.clear();
+    return staticView;
+}
+
+} // namespace
+
+void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
+{
+    // HDR の深度を、速度の無い画素での再投影に使う。
+    builder.ReadWrite("LDR").Read("HDR");
+    const auto& settings = context.settings;
+    if (settings.UsesGBuffer() && !settings.IsUnlit() && !settings.IsWireframe()) {
+        builder.Read("GBuffer");
+    }
+    if (m_readsVelocity) {
+        builder.Read("Velocity");
+    }
+    if (m_phaseHistoryRegistered) {
+        const uint32_t writePhase = TaaHistoryPhase(context);
+        for (uint32_t phase = 0; phase < std::size(context.handles.taaRawHistory); ++phase) {
+            const auto name = TaaRawHistoryName(phase);
+            if (phase == writePhase) {
+                builder.Write(name);
+            } else {
+                builder.Read(name);
+            }
+        }
+    }
+}
+
+void TaaPass::Execute(PassResources&, RenderPassContext& context)
+{
+    PrepareTaaProviderHistory(context, m_view);
+    const bool staticView = PrepareTaaStaticView(context, m_view);
+    m_view.taa.valid = ExecuteTAAPass(context, staticView);
+    if (!m_view.taa.valid) {
+        m_view.taa.previousDepthInputs.clear();
+        m_view.taa.currentDepthInputs.clear();
+        return;
+    }
+
+    // ExecuteTAAPass が反転したフラグから、今書いた履歴を最新 LDR として公開する。
+    auto& handles = context.handles;
+    const auto output = handles.taaFlip ? handles.taaHistoryB : handles.taaHistoryA;
+    handles.fxaaInput = context.resources.GetColorTexture(output, 0);
+    handles.postProcessInput = handles.fxaaInput;
+    context.resourceRegistry.BindTarget("LDR", output);
+}
 
 bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
 {
@@ -29,7 +115,7 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
     auto& historyWrite = h.taaFlip ? h.taaHistoryA : h.taaHistoryB;
 
     TaaCycleCB cycle;
-    cycle.phaseIndex = static_cast<uint32_t>(ctx.frameStamp % 8u);
+    cycle.phaseIndex = TaaHistoryPhase(ctx);
     bool cycleReady = h.taaCycleCB.IsValid();
     for (const auto target : h.taaRawHistory) {
         cycleReady = cycleReady && resources.Get(target) != nullptr;

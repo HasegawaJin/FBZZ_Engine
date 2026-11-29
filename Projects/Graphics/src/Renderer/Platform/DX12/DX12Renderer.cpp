@@ -539,7 +539,7 @@ void DX12Renderer::Clear(const math::Vector4& color)
         // 残すと前の値のまま深度比較が全滅する。
         if (target->HasDepth()) {
             m_context.GetCommandList()->ClearDepthStencilView(
-                target->GetDsv(), D3D12_CLEAR_FLAG_DEPTH, FarDepth(target->IsReversedZ()), 0, 0, nullptr);
+                target->GetDsv(), target->GetDepthClearFlags(), FarDepth(target->IsReversedZ()), 0, 0, nullptr);
         }
     } else {
         m_context.MarkBackBufferWritten();
@@ -589,7 +589,8 @@ void DX12Renderer::ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint
                             static_cast<LONG>(x + width), static_cast<LONG>(y + height)};
     const bool partial = width != 0 && height != 0;
     m_context.GetCommandList()->ClearDepthStencilView(
-        depthView, D3D12_CLEAR_FLAG_DEPTH, farDepth, 0, partial ? 1u : 0u, partial ? &region : nullptr);
+        depthView, target ? target->GetDepthClearFlags() : D3D12_CLEAR_FLAG_DEPTH, farDepth, 0,
+        partial ? 1u : 0u, partial ? &region : nullptr);
 }
 
 DX12RenderTarget* DX12Renderer::ResolveCurrentRenderTarget(ResourceManager* resources) const
@@ -1084,10 +1085,14 @@ ID3D12PipelineState* DX12Renderer::ResolveDrawPipeline(const DrawCall& call, con
         colorCount = target ? target->GetColorCount() : 1;
     }
     const bool reversedZ = m_currentColorAttachmentCount == 0 && target && target->IsReversedZ();
-    if (call.meshGroupCountX > 0) {
-        return m_psoCache.GetOrCreateMesh(shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ);
+    const bool withStencil = m_currentColorAttachmentCount == 0 && target && target->HasStencil();
+    if (state.GetDesc().stencil != StencilMode::OFF && !withStencil) {
+        return nullptr;
     }
-    return m_psoCache.GetOrCreate(shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ);
+    if (call.meshGroupCountX > 0) {
+        return m_psoCache.GetOrCreateMesh(shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ, withStencil);
+    }
+    return m_psoCache.GetOrCreate(shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ, withStencil);
 }
 
 void DX12Renderer::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline)
@@ -1122,6 +1127,7 @@ void DX12Renderer::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12P
     }
     if (m_lastPipelineState != &pipeline) {
         commands.SetPipelineState(&pipeline);
+        commands.OMSetStencilRef(0);
         m_lastPipelineState = &pipeline;
     }
 }
@@ -2101,7 +2107,7 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
     }
     if (!m_psoCache.GetOrCreate(*previewShader, previewState->GetDesc(), call.topology,
                                previewTarget->GetColorFormat(), previewTarget->GetColorCount(),
-                               previewTarget->IsReversedZ())) {
+                               previewTarget->IsReversedZ(), previewTarget->HasStencil())) {
         return false;
     }
     const auto previous = m_currentRenderTargetHandle;
@@ -2326,7 +2332,7 @@ std::unique_ptr<ITexture> DX12Renderer::CreateNativeTextureFromRenderTarget(
     ID3D12Resource* resource = kind == RenderTargetTextureKind::Depth
         ? target.GetDepthResource() : target.GetColorResource(index);
     const DXGI_FORMAT format = kind == RenderTargetTextureKind::Depth
-        ? DXGI_FORMAT_R32_FLOAT : target.GetColorFormat();
+        ? target.GetDepthSrvFormat() : target.GetColorFormat();
     auto texture = std::make_unique<DX12Texture>();
     if (!texture->InitFromResource(&m_context, resource, format,
                                    target.GetWidth(), target.GetHeight())) {

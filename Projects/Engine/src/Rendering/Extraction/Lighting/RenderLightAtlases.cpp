@@ -4,6 +4,8 @@
 /// @date    2026-11-21
 
 #include "RenderLightExtraction.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Renderer/View/CubemapFaces.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <algorithm>
 #include <cmath>
@@ -11,10 +13,11 @@
 namespace fbzz::scene::light_extraction_detail {
 
 void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandidates,
-    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output)
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported)
 {
     // キューブ 1 面ぶんの半画角 (= 90 度の半分)。Point シャドウの 6 面で使う。
     constexpr float CUBE_FACE_HALF_FOV = 3.14159265f / 4.0f;
+    constexpr int CUBE_FACE_COUNT = static_cast<int>(renderer::CUBEMAP_FACE_BASES.size());
     auto& punctualLights = output.punctualLights;
 
     // Spot / Point シャドウのスロット割り当てと行列の組み立て
@@ -28,27 +31,13 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
     // アトラスは 4x4 = kMaxPunctualShadows タイル。Spot が 1 枚、Point が 6 枚を使う。
     constexpr uint32_t PUNCTUAL_TILES_PER_SIDE = 4u;
     static_assert(PUNCTUAL_TILES_PER_SIDE * PUNCTUAL_TILES_PER_SIDE
-                      == static_cast<uint32_t>(kMaxPunctualShadows),
+                      == static_cast<uint32_t>(renderer::kMaxPunctualShadows),
                   "punctual shadow atlas tiling must cover exactly kMaxPunctualShadows tiles");
     const uint32_t punctualTileSize =
         (std::max)(atlasResolution / PUNCTUAL_TILES_PER_SIDE, 1u);
     const float    atlasResolutionFloat = static_cast<float>(atlasResolution);
     const float    punctualUvScale   =
         static_cast<float>(punctualTileSize) / atlasResolutionFloat;
-
-    // キューブ 6 面の向きと up。順序は PunctualShadow.hlsli の FBZZ_CubeFaceIndex と
-    // 一致させること (+X, -X, +Y, -Y, +Z, -Z)。
-    // up は描く行列と引く行列が同じなら何でもよい (両方ここで作った 1 本を使う)。
-    static constexpr math::Vector3 CUBE_FACE_DIRECTIONS[6] = {
-        {  1.0f,  0.0f,  0.0f }, { -1.0f,  0.0f,  0.0f },
-        {  0.0f,  1.0f,  0.0f }, {  0.0f, -1.0f,  0.0f },
-        {  0.0f,  0.0f,  1.0f }, {  0.0f,  0.0f, -1.0f },
-    };
-    static constexpr math::Vector3 CUBE_FACE_UP[6] = {
-        { 0.0f, 1.0f,  0.0f }, { 0.0f, 1.0f, 0.0f },
-        { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f },
-        { 0.0f, 1.0f,  0.0f }, { 0.0f, 1.0f, 0.0f },
-    };
 
     auto& punctualViews = output.punctualShadowViews;
     auto& punctualViewCount = output.punctualShadowViewCount;
@@ -65,7 +54,7 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
         [&](int slot, const math::Vector3& lightPosition, const math::Vector3& direction,
             const math::Vector3& up, float halfFovRad, float nearDepth, float farDepth,
             float biasScale, float strength, float sourceRadius) {
-        PunctualShadowView& view = punctualViews[slot];
+        renderer::PunctualShadowView& view = punctualViews[slot];
         view.view           = math::Matrix4::LookAt(lightPosition, lightPosition + direction, up);
         view.viewProjection =
             math::Matrix4::Perspective(halfFovRad * 2.0f, 1.0f, nearDepth, farDepth) * view.view;
@@ -109,10 +98,22 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
 
     if (settings.shadowEnabled) {
         for (const PunctualShadowCandidate& shadowCandidate : shadowCandidates) {
-            const int requiredTiles = shadowCandidate.needsCube ? 6 : 1;
+            // ビューに一番近い指定点光源だけにステンシルを割り当て、残りは従来のアトラスを使う。
+            if (shadowCandidate.stencilVolume && stencilSupported && settings.UsesGBuffer() && output.stencilLight.w == 0.0f) {
+                const auto& position = shadowCandidate.position;
+                output.stencilLight = {position.x, position.y, position.z, shadowCandidate.strength};
+                output.stencilLightRange = shadowCandidate.range;
+                punctualLights[shadowCandidate.punctualIndex].shadowIndex = renderer::STENCIL_SHADOW_INDEX;
+                if (shadowCandidate.legacySlot >= 0) {
+                    legacyShadowSlots[shadowCandidate.legacySlot] = renderer::STENCIL_SHADOW_INDEX;
+                }
+                continue;
+            }
+
+            const int requiredTiles = shadowCandidate.needsCube ? CUBE_FACE_COUNT : 1;
             // break ではなく continue。全方位のライトが入らなかっただけで、後ろに続く
             // Spot / Area は 1 枚で収まる可能性がある。
-            if (punctualViewCount + requiredTiles > kMaxPunctualShadows) {
+            if (punctualViewCount + requiredTiles > renderer::kMaxPunctualShadows) {
                 continue;
             }
             if (shadowCandidate.needsCube && shadowedCubeCount >= settings.shadow.maxShadowedPointLights) {
@@ -126,13 +127,14 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
 
             const int baseSlot = punctualViewCount;
             if (shadowCandidate.needsCube) {
-                for (int face = 0; face < 6; ++face) {
+                for (int face = 0; face < CUBE_FACE_COUNT; ++face) {
+                    const auto& basis = renderer::CUBEMAP_FACE_BASES[face];
                     buildPunctualView(baseSlot + face, shadowCandidate.position,
-                                      CUBE_FACE_DIRECTIONS[face], CUBE_FACE_UP[face],
+                                      basis.forward, basis.up,
                                       CUBE_FACE_HALF_FOV, nearDepth, farDepth, shadowCandidate.bias, shadowCandidate.strength,
                                       shadowCandidate.sourceRadius);
                 }
-                punctualViewCount += 6;
+                punctualViewCount += CUBE_FACE_COUNT;
                 ++shadowedCubeCount;
             } else {
                 // 錐台は円錐へ外接させる。outerCone は半角なので画角はその 2 倍。
@@ -152,7 +154,7 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
             // クラスタ経路はライト構造体から、レガシー経路は b12 の対応表から番号を引く。
             // どちらの経路でも同じスロットを指すよう、ここで両方へ書く。
             punctualLights[shadowCandidate.punctualIndex].shadowIndex = baseSlot;
-            if (shadowCandidate.legacySlot >= 0 && shadowCandidate.legacySlot < kMaxLegacyPunctualLights) {
+            if (shadowCandidate.legacySlot >= 0 && shadowCandidate.legacySlot < renderer::kMaxLegacyPunctualLights) {
                 legacyShadowSlots[shadowCandidate.legacySlot] = baseSlot;
             }
         }
@@ -178,12 +180,12 @@ void BuildLightCookieAtlas(std::vector<LightCookieCandidate>& cookieCandidates, 
     }
 
     for (const LightCookieCandidate& cookieCandidate : cookieCandidates) {
-        if (cookieViewCount >= kMaxLightCookies) {
+        if (cookieViewCount >= renderer::kMaxLightCookies) {
             break;
         }
 
         const int slot = cookieViewCount++;
-        LightCookieView& view = cookieViews[slot];
+        renderer::LightCookieView& view = cookieViews[slot];
 
         // 投影は影と同じ「スポットの円錐に外接する透視錐台」。
         // 影の行列を流用しないのは、Cookie が影を落とさないライトにも付くため。
@@ -200,21 +202,21 @@ void BuildLightCookieAtlas(std::vector<LightCookieCandidate>& cookieCandidates, 
         view.viewProjection =
             math::Matrix4::Perspective(halfFov * 2.0f, 1.0f, nearDepth, farDepth) * cookieView;
 
-        const uint32_t tileX = static_cast<uint32_t>(slot) % kLightCookieAtlasCols;
-        const uint32_t tileY = static_cast<uint32_t>(slot) / kLightCookieAtlasCols;
-        view.viewportX = tileX * kLightCookieTileSize;
-        view.viewportY = tileY * kLightCookieTileSize;
+        const uint32_t tileX = static_cast<uint32_t>(slot) % renderer::kLightCookieAtlasCols;
+        const uint32_t tileY = static_cast<uint32_t>(slot) / renderer::kLightCookieAtlasCols;
+        view.viewportX = tileX * renderer::kLightCookieTileSize;
+        view.viewportY = tileY * renderer::kLightCookieTileSize;
         view.atlasRect = {
-            static_cast<float>(view.viewportX) / static_cast<float>(kLightCookieAtlasWidth),
-            static_cast<float>(view.viewportY) / static_cast<float>(kLightCookieAtlasHeight),
-            static_cast<float>(kLightCookieTileSize) / static_cast<float>(kLightCookieAtlasWidth),
-            static_cast<float>(kLightCookieTileSize) / static_cast<float>(kLightCookieAtlasHeight)
+            static_cast<float>(view.viewportX) / static_cast<float>(renderer::kLightCookieAtlasWidth),
+            static_cast<float>(view.viewportY) / static_cast<float>(renderer::kLightCookieAtlasHeight),
+            static_cast<float>(renderer::kLightCookieTileSize) / static_cast<float>(renderer::kLightCookieAtlasWidth),
+            static_cast<float>(renderer::kLightCookieTileSize) / static_cast<float>(renderer::kLightCookieAtlasHeight)
         };
         view.sourcePath  = cookieCandidate.path;
         view.rotationRad = cookieCandidate.rotationRad;
 
         punctualLights[cookieCandidate.punctualIndex].cookieIndex = slot;
-        if (cookieCandidate.legacySlot >= 0 && cookieCandidate.legacySlot < kMaxLegacyPunctualLights) {
+        if (cookieCandidate.legacySlot >= 0 && cookieCandidate.legacySlot < renderer::kMaxLegacyPunctualLights) {
             legacyCookieSlots[cookieCandidate.legacySlot] = slot;
         }
     }

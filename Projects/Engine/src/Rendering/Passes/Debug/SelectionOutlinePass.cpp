@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include "SelectionPasses.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -19,13 +20,14 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     const auto& rs = ctx.settings;
-    // Outline は FXAA へ中継するときだけ申告される。終端へ直書きするときは参照しない。
-    const auto output = rs.postProcess.fxaaEnabled ? res.Target("Outline") : ctx.chainOutputRT;
-    if (rs.postProcess.fxaaEnabled && !output.IsValid()) {
+    // FXAA がグラフ上でも有効な場合だけ中継へ描く。
+    const bool writesIntermediate = rs.postProcess.fxaaEnabled && rs.IsPassEnabled("FXAA");
+    const auto output = writesIntermediate ? res.Target("Outline") : ctx.chainOutputRT;
+    if (writesIntermediate && !output.IsValid()) {
         return;
     }
 
-    OutlineCB outlineData{};
+    renderer::OutlineCB outlineData{};
     outlineData.color = {
         rs.outlineColor[0],
         rs.outlineColor[1],
@@ -37,11 +39,11 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
     const float renderToOutput = ctx.outputWidth > 0u
         ? static_cast<float>(ctx.width) / static_cast<float>(ctx.outputWidth) : 1.0f;
     outlineData.width = rs.outlineWidth * renderToOutput;
-    resources.Update(h.outlineCB, &outlineData, sizeof(OutlineCB));
+    resources.Update(h.outlineCB, &outlineData, sizeof(renderer::OutlineCB));
 
     // `SelectionOutline.hlsl` はマスク探索の 1 タップ幅を b5 の texelSize で決める。直前に b5 を書いたパス頼みだと、ポストプロセスチェーンの構成次第で輪郭幅が変わる。
-    const PostProcCB outlinePostData = MakeScreenPostProcCB(ctx.width, ctx.height);
-    resources.Update(h.postprocCB, &outlinePostData, sizeof(PostProcCB));
+    const renderer::PostProcCB outlinePostData = renderer::MakeScreenPostProcCB(ctx.width, ctx.height);
+    resources.Update(h.postprocCB, &outlinePostData, sizeof(renderer::PostProcCB));
 
     r.SetRenderTarget(output, resources);
 

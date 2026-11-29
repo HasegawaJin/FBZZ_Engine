@@ -4,12 +4,38 @@
 /// @date    2026-09-21
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace fbzz::renderer {
 namespace {
 constexpr float CACHED_SHADOW_PADDING = 0.125f;
+
+float HaltonRadicalInverse(uint32_t index, uint32_t base)
+{
+    const float inverseBase = 1.0f / static_cast<float>(base);
+    float result = 0.0f;
+    float fraction = inverseBase;
+    while (index > 0u) {
+        result += static_cast<float>(index % base) * fraction;
+        index /= base;
+        fraction *= inverseBase;
+    }
+    return result;
+}
+
+ClusterLightMode ResolvePunctualLightMode(const RenderPassContext& context, const ResolvedRenderPlan& plan,
+    bool buffersReady)
+{
+    if (!buffersReady || context.settings.IsUnlit()) {
+        return ClusterLightMode::Legacy;
+    }
+    if (!plan.clusteredLighting) {
+        return ClusterLightMode::Linear;
+    }
+    return context.settings.clustered.manyLights ? ClusterLightMode::SAMPLED : ClusterLightMode::Clustered;
+}
 /// @note 視錐台スライス [nearZ, farZ] の外接球。centerDistance はカメラ前方への距離。
 /// @note 8 頂点へ合わせるとカメラの回転で箱の大きさが変わり、影の精細度が脈動する。
 /// @note 外接球の半径は向きに依存しない。
@@ -79,6 +105,95 @@ void ComputeCascadeSplits(float nearZ, float shadowDistance, int cascadeCount,
     outSplits[cascadeCount - 1] = shadowDistance;
 }
 }
+void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
+{
+    if (!context.settings.IsTaaActive() || view.width == 0u || view.height == 0u) {
+        context.taaJitterNdcX = 0.0f;
+        context.taaJitterNdcY = 0.0f;
+        view.taaFrameIndex = 0u;
+        view.taa.valid = false;
+        return;
+    }
+
+    // 8 フレーム周期の Halton(2, 3) を ±0.5 ピクセルに写し、上向きの NDC へ変換する。
+    constexpr uint32_t JITTER_PERIOD = 8;
+    constexpr uint32_t VERTICAL_HALTON_BASE = 3;
+    constexpr float PIXEL_CENTER_OFFSET = 0.5f;
+    constexpr float NDC_SPAN = 2.0f;
+    const uint32_t sampleIndex = view.taaFrameIndex % JITTER_PERIOD + 1u;
+    const float offsetX = HaltonRadicalInverse(sampleIndex, 2u) - PIXEL_CENTER_OFFSET;
+    const float offsetY = HaltonRadicalInverse(sampleIndex, VERTICAL_HALTON_BASE) - PIXEL_CENTER_OFFSET;
+    context.taaJitterNdcX = NDC_SPAN * offsetX / static_cast<float>(view.width);
+    context.taaJitterNdcY = -NDC_SPAN * offsetY / static_cast<float>(view.height);
+    ++view.taaFrameIndex;
+}
+
+void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRenderPlan& plan, uint64_t applicationFrame)
+{
+    // 構造化バッファを使えないパスは固定長配列から形状ライトを読む。
+    context.legacyShapedLightCount = 0;
+    for (const auto& light : context.punctualLights) {
+        if (context.legacyShapedLightCount >= kMaxLegacyShapedLights) {
+            break;
+        }
+        const auto type = static_cast<PunctualLightType>(light.type);
+        if (type == PunctualLightType::Area || type == PunctualLightType::Sphere || type == PunctualLightType::Tube) {
+            context.legacyShapedLights[context.legacyShapedLightCount++] = light;
+        }
+    }
+
+    const auto& handles = context.handles;
+    const bool buffersReady = handles.punctualLightBuffer.IsValid() && handles.clusterCB.IsValid();
+    const auto mode = ResolvePunctualLightMode(context, plan, buffersReady);
+    const auto& settings = context.settings;
+    context.clusterLightMode = mode;
+    context.clusterDebugHeatmap = UsesClusterLightIndices(mode) && settings.clustered.debugHeatmap;
+    if (!buffersReady) {
+        return;
+    }
+
+    FBZZ_PROFILE_SCOPE("RenderSystem::LightBufferUpload");
+    auto& resources = context.resources;
+    const auto& lights = context.punctualLights;
+    if (!lights.empty()) {
+        resources.Update(handles.punctualLightBuffer, lights.data(), lights.size() * sizeof(PunctualLightGPU));
+    }
+
+    // log(viewZ) を線形変換し、近面を 0、クラスタ遠面を GridZ へ写す。
+    constexpr float MIN_CLUSTER_NEAR_Z = 0.01f;
+    constexpr float MIN_FAR_TO_NEAR_RATIO = 2.0f;
+    const float nearZ = (std::max)(context.camera.m_near, MIN_CLUSTER_NEAR_Z);
+    const float farZ = (std::max)((std::min)(context.camera.m_far, settings.clustered.maxDistance),
+        nearZ * MIN_FAR_TO_NEAR_RATIO);
+    const float logRatio = std::log(farZ / nearZ);
+    ClusterConstantsCB constants{};
+    constants.clusterTilePx[0] = static_cast<float>(context.width) / static_cast<float>(kClusterGridX);
+    constants.clusterTilePx[1] = static_cast<float>(context.height) / static_cast<float>(kClusterGridY);
+    constants.clusterSliceScale = static_cast<float>(kClusterGridZ) / logRatio;
+    constants.clusterSliceBias = -static_cast<float>(kClusterGridZ) * std::log(nearZ) / logRatio;
+    constants.clusterLightMode = static_cast<uint32_t>(mode);
+    constants.punctualLightCount = static_cast<uint32_t>(lights.size());
+    constants.clusterDebugMode = context.clusterDebugHeatmap ? 1u : 0u;
+    if (mode == ClusterLightMode::SAMPLED) {
+        // HLSL は下位 6 ビットをサンプル数、残りをフレームシードとして読む。
+        constexpr uint32_t SAMPLE_COUNT_BITS = 6;
+        constexpr uint32_t FRAME_SEED_MASK = UINT32_MAX >> SAMPLE_COUNT_BITS;
+        constexpr int MAX_LIGHT_SAMPLES = 32;
+        const uint32_t phase = settings.IsTaaActive() ? static_cast<uint32_t>(applicationFrame) & FRAME_SEED_MASK : 0u;
+        const auto samples = static_cast<uint32_t>(std::clamp(settings.clustered.manyLightSamples, 1, MAX_LIGHT_SAMPLES));
+        constants.manyLightControl = (phase << SAMPLE_COUNT_BITS) | samples;
+    }
+    resources.Update(handles.clusterCB, &constants, sizeof(constants));
+
+    // 反射や捕捉の別視点には、メインカメラのクラスタ割り当てを使わず全数を走査する。
+    ClusterConstantsCB linearConstants = constants;
+    linearConstants.clusterLightMode = static_cast<uint32_t>(
+        mode == ClusterLightMode::Legacy ? ClusterLightMode::Legacy : ClusterLightMode::Linear);
+    linearConstants.clusterDebugMode = 0u;
+    linearConstants.manyLightControl = 0u;
+    resources.Update(handles.clusterLinearCB, &linearConstants, sizeof(linearConstants));
+}
+
 PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
     const ShadowBounds& shadowBounds, const math::Vector3& lightDir,
     float dirShadowDistance, float dirShadowBias)
@@ -327,7 +442,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
     agData.autoExposureMinEV        = rs.autoExposure.minExposureEV;
     agData.autoExposureMaxEV        = (std::max)(rs.autoExposure.maxExposureEV,
                                                  rs.autoExposure.minExposureEV);
-        agData.taaFeedback           = viewTargets.taaHistoryValid ? rs.taa.feedback : 0.0f;
+        agData.taaFeedback           = viewTargets.taa.valid ? rs.taa.feedback : 0.0f;
         agData.taaJitterX            = passCtx.taaJitterNdcX;
         agData.taaJitterY            = passCtx.taaJitterNdcY;
         agData.motionBlurStrength    = rs.motionBlur.enabled ? rs.motionBlur.strength : 0.0f;
@@ -383,14 +498,14 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
 
 void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& view)
 {
-    auto& history = view.taaProviderHistory;
+    auto& history = view.taa.provider;
     const bool changed = !history.valid || history.mode != view.renderPlan.effectiveMode
         || history.reflectionActive != context.rayReflectionPassActive
         || history.reflectionResolveActive != context.hybridReflectionResolveActive
         || history.screenReflectionActive != context.ssrContributionSubmitted
         || context.frameStamp <= history.frameStamp || context.frameStamp - history.frameStamp != 1;
     if (changed) {
-        view.taaHistoryValid = false;
+        view.taa.valid = false;
         ++history.epoch;
     }
     history.mode = view.renderPlan.effectiveMode;
@@ -400,7 +515,7 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
     history.frameStamp = context.frameStamp;
     history.valid = true;
     if (view.advancedGraphicsSnapshotValid) {
-        view.advancedGraphicsSnapshot.taaFeedback = view.taaHistoryValid ? context.settings.taa.feedback : 0;
+        view.advancedGraphicsSnapshot.taaFeedback = view.taa.valid ? context.settings.taa.feedback : 0;
         context.resources.Update(view.advancedGraphicsCB, &view.advancedGraphicsSnapshot, sizeof(AdvancedGraphicsCB));
     }
 }

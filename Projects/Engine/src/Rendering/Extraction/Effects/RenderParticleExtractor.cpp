@@ -4,11 +4,14 @@
 /// @date    2026-06-18
 
 #include "RenderParticleExtraction.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitterSpace.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
@@ -104,7 +107,7 @@ void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::Resource
 {
     if (emitter.settings.trail.trailRibbon && !resources.Get(emitter.runtime.trailRibbonCB)) {
         renderer::ReleaseOwnedResource(emitter.runtime.trailRibbonCB);
-        emitter.runtime.trailRibbonCB = resources.CreateConstantBuffer(sizeof(TrailCB));
+        emitter.runtime.trailRibbonCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
     }
     input.runtime.texture = emitter.runtime.texture;
     input.runtime.distortionTexture = emitter.runtime.distortionTexture;
@@ -124,6 +127,81 @@ void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::Resource
     input.runtime.material.distortion = emitter.runtime.material.distortion;
     input.runtime.material.punctualLighting = emitter.runtime.material.punctualLighting;
     input.runtime.material.selfShadowStrength = emitter.runtime.material.selfShadowStrength;
+}
+
+void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& remainingBudget,
+    RenderPassContext& context, renderer::RenderParticleInput& input)
+{
+    const std::size_t availableCount = input.gpu
+        ? static_cast<std::size_t>((std::max)(input.settings.maxParticles, 0))
+        : emitter.runtime.particles.size();
+    const std::size_t drawCapacity = input.gpu
+        ? availableCount : (std::min)(availableCount, static_cast<std::size_t>(renderer::kMaxParticleDraw));
+    const int drawCount = static_cast<int>(budgetLimited
+        ? (std::min)(drawCapacity, static_cast<std::size_t>(remainingBudget)) : drawCapacity);
+
+    input.drawCount = drawCount;
+    emitter.runtime.visibleParticleCount = drawCount;
+    if (budgetLimited) {
+        remainingBudget -= drawCount;
+    }
+    if (availableCount > static_cast<std::size_t>(drawCount)) {
+        ++context.statsParticleBudgetDropped;
+    }
+    context.statsParticleVisible += drawCount;
+}
+
+bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float deltaTime, float time,
+    const std::vector<ActiveFlowField>& flowFields, RenderPassContext& context, renderer::RenderParticleInput& input)
+{
+    if (input.settings.maxParticles <= 0) {
+        return false;
+    }
+
+    // ソートの対象は GPU プール全域。描画予算が尽きてもシミュレーションは進める。
+    uint32_t sortCapacity = 0;
+    const MeshRenderer* meshRenderer = nullptr;
+    if (input.drawCount > 0) {
+        sortCapacity = renderer::GetGpuParticleSortCapacity(input.settings.sortMode,
+            input.settings.maxParticles, context.handles);
+        input.constants = BuildParticleRenderConstants(emitter, context.resources, input.settings.maxParticles,
+            context.width, context.height, sortCapacity != 0);
+        if (input.settings.meshParticle) {
+            meshRenderer = owner.GetComponent<MeshRenderer>();
+        }
+    }
+    PrepareGpuEmitter(emitter, owner.transform, FindParticleAnimator(owner), deltaTime, time,
+        emitter.runtime.emitThisFrame, flowFields, meshRenderer, sortCapacity, context, input);
+    return input.drawCount > 0 || input.simulate;
+}
+
+bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transform, RenderPassContext& context,
+    renderer::RenderParticleInput& input)
+{
+    if (input.drawCount == 0) {
+        return false;
+    }
+    input.constants = BuildParticleRenderConstants(
+        emitter, context.resources, input.drawCount, context.width, context.height);
+
+    // カメラごとの並べ替えには全候補が要る。入力順で描く場合は予算内の要素だけを渡す。
+    const auto& particles = emitter.runtime.particles;
+    const auto copyCount = emitter.settings.sortMode == ParticleSortMode::BackToFront
+        ? particles.size() : static_cast<std::size_t>(input.drawCount);
+    input.runtime.particles.assign(particles.begin(), particles.begin() + copyCount);
+    if (emitter.settings.simulationSpace != ParticleSimulationSpace::Local) {
+        return true;
+    }
+    for (auto& particle : input.runtime.particles) {
+        particle.position = TransformEmitterPoint(transform, particle.position);
+        particle.velocity = TransformEmitterVector(transform, particle.velocity);
+        const auto historyCount =
+            (std::min)(particle.trailPoints.size(), static_cast<std::size_t>(particle.trailCount));
+        for (std::size_t index = 0; index < historyCount; ++index) {
+            particle.trailPoints[index] = TransformEmitterPoint(transform, particle.trailPoints[index]);
+        }
+    }
+    return true;
 }
 
 }
@@ -175,7 +253,6 @@ void ExtractRenderParticles(RenderPassContext& context, renderer::RenderScene& o
     for (GameObject* emitterObject : sortedEmitters) {
         GameObject& ownerObject = *emitterObject;
         auto* emitter = ownerObject.GetComponent<ParticleEmitter>();
-        const auto* animator = FindParticleAnimator(ownerObject);
         const Transform& transform = ownerObject.transform;
         ++context.statsParticleEmitters;
 
@@ -189,76 +266,31 @@ void ExtractRenderParticles(RenderPassContext& context, renderer::RenderScene& o
         // Physics Query、Local Space、厳密な透過ソートはCPU側で解決し、見た目の正しさを優先する。
         const bool isGpuMode = CanUseGpuSimulation(emitter->settings, &emitter->runtime.material);
 
-        const bool canEmit = emitter->runtime.emitThisFrame;
-
         renderer::RenderParticleInput input;
-        input.layer = static_cast<uint32_t>(ownerObject.layer); input.position = transform.worldPosition;
+        input.layer = static_cast<uint32_t>(ownerObject.layer);
+        input.position = transform.worldPosition;
         input.boundsCenter = emitter->runtime.boundsCenter;
         input.boundsRadius = emitter->runtime.boundsRadius;
-        input.priority = emitter->settings.renderPriority; input.gpu = isGpuMode;
+        input.priority = emitter->settings.renderPriority;
+        input.gpu = isGpuMode;
         input.settings.sortMode = emitter->settings.sortMode;
         input.settings.trail = emitter->settings.trail;
-        input.settings.colorStart = emitter->settings.colorStart; input.settings.colorEnd = emitter->settings.colorEnd;
+        input.settings.colorStart = emitter->settings.colorStart;
+        input.settings.colorEnd = emitter->settings.colorEnd;
         input.settings.meshParticle = !emitter->settings.meshParticlePath.empty();
         input.settings.maxParticles = emitter->settings.maxParticles;
         if (!isGpuMode && input.settings.meshParticle) {
             emitter->runtime.visibleParticleCount = 0;
             continue;
         }
-        const auto availableCount = isGpuMode
-            ? static_cast<std::size_t>((std::max)(input.settings.maxParticles, 0)) : emitter->runtime.particles.size();
-        const auto drawCapacity = isGpuMode
-            ? availableCount : (std::min)(availableCount, static_cast<std::size_t>(kMaxParticleDraw));
-        const int drawCount = static_cast<int>(budgetLimited
-            ? (std::min)(drawCapacity, static_cast<std::size_t>(remainingBudget)) : drawCapacity);
-        input.drawCount = drawCount;
-        emitter->runtime.visibleParticleCount = drawCount;
-        if (budgetLimited) {
-            remainingBudget -= drawCount;
+        ApplyParticleDrawBudget(*emitter, budgetLimited, remainingBudget, context, input);
+        const bool hasWork = isGpuMode
+            ? PrepareGpuParticleInput(ownerObject, *emitter, emitterDeltaTime, time, flowFields, context, input)
+            : PrepareCpuParticleInput(*emitter, transform, context, input);
+        if (!hasWork) {
+            continue;
         }
-        if (availableCount > static_cast<std::size_t>(drawCount)) {
-            ++context.statsParticleBudgetDropped;
-        }
-        context.statsParticleVisible += drawCount;
-
-        if (isGpuMode) {
-            if (availableCount == 0) {
-                continue;
-            }
-            // ソート後の参照先は GPU プール全域に及ぶ。定数の上限は描画数と分ける。
-            if (drawCount > 0) {
-                input.constants = BuildParticleRenderConstants(*emitter, resources, input.settings.maxParticles,
-                    context.width, context.height, ShouldSortGpuParticles(*emitter, handles));
-            }
-            const auto* meshRenderer = input.settings.meshParticle && drawCount > 0
-                ? ownerObject.GetComponent<MeshRenderer>() : nullptr;
-            PrepareGpuEmitter(*emitter, transform, animator, emitterDeltaTime, time, canEmit, flowFields, meshRenderer, context, input);
-            if (drawCount == 0 && !input.simulate) {
-                continue;
-            }
-        } else {
-            if (drawCount == 0) {
-                continue;
-            }
-            input.constants = BuildParticleRenderConstants(*emitter, resources, drawCount, context.width, context.height);
-            // ソートする入力は別カメラでの再評価に全候補が必要。入力順の描画は予算分だけ保持する。
-            const auto& particles = emitter->runtime.particles;
-            const auto copyCount = emitter->settings.sortMode == ParticleSortMode::BackToFront
-                ? particles.size() : static_cast<std::size_t>(drawCount);
-            input.runtime.particles.assign(particles.begin(), particles.begin() + copyCount);
-            if (emitter->settings.simulationSpace == ParticleSimulationSpace::Local) {
-                for (auto& particle : input.runtime.particles) {
-                    particle.position = TransformEmitterPoint(transform, particle.position);
-                    particle.velocity = TransformEmitterVector(transform, particle.velocity);
-                    const auto historyCount = (std::min)(particle.trailPoints.size(),
-                        static_cast<std::size_t>(particle.trailCount));
-                    for (std::size_t index = 0; index < historyCount; ++index) {
-                        particle.trailPoints[index] = TransformEmitterPoint(transform, particle.trailPoints[index]);
-                    }
-                }
-            }
-        }
-        if (drawCount > 0) {
+        if (input.drawCount > 0) {
             PublishParticleRenderResources(*emitter, resources, input);
         }
         output.particles.push_back(std::move(input));

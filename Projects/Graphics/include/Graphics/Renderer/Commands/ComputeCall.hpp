@@ -48,9 +48,8 @@ struct ComputeCall {
     /// @note       BufferTag (頂点バッファ) 側で確保し、バインド口だけここに分けて持つ。
     ResourceHandle<BufferTag>                         uavVertexBuffer  = {}; ///< u4 に束縛する GPU 書き込み先の頂点バッファ。
 
-    /// @note TLAS shares the t0-t31 namespace; each slot must have exactly one resource type.
-    /// @note Initial ray dispatches run on DIRECT only; the backend rejects stale or unbuilt TLAS handles.
-    std::array<ResourceHandle<AccelerationStructureTag>, bindingCount::PIXEL_SRVS> accelerationStructures = {}; ///< レイ照会用の TLAS。SRV の同じ番号に別の資源を指定しない。
+    /// @note レイ照会は DIRECT キュー専用。失効したハンドルや未構築の TLAS はバックエンドが拒否する。
+    std::array<ResourceHandle<AccelerationStructureTag>, bindingCount::PIXEL_SRVS> accelerationStructures = {}; ///< レイ照会用の TLAS。t0〜t31 の同じ番号には別の資源型を指定しない。
 
     uint32_t dispatchX = 1; ///< X 方向のスレッドグループ数。
     uint32_t dispatchY = 1; ///< Y 方向のスレッドグループ数。
@@ -61,9 +60,9 @@ struct ComputeCall {
     /// @note GPU table の添字から間接的に読む全 Buffer。スロットを消費せず backend の状態と寿命追跡へ渡す。
     /// @note 初期実装は DIRECT queue 限定。table は各 Buffer の現在の内容版と SRV 添字に一致させること。
     std::vector<ResourceHandle<BufferTag>> indirectReadBuffers; ///< GPU テーブルから間接的に読むバッファの全件。状態と寿命の追跡に使う。
-    /// @note DIRECT-only bindless UAV destinations; backend validates every handle and publishes every successful write.
+    /// @note バックエンドが全ハンドルを検証し、記録できた書き込みを公開する。
     std::vector<ResourceHandle<BufferTag>> indirectWriteVertexBuffers; ///< DIRECT キューで bindless UAV として書く頂点バッファの全件。
-    /// @note Every TextureTag indexed through a GPU material table; consumes no t-slot but requires graph declaration and DIRECT queue tracking.
+    /// @note t スロットは使わず、各ハンドルをグラフと DIRECT キューの追跡対象に登録する。
     std::vector<ResourceHandle<TextureTag>> indirectReadTextures; ///< GPU 材質テーブルから読むテクスチャの全件。グラフ申告と DIRECT キューの状態追跡に使う。
 };
 

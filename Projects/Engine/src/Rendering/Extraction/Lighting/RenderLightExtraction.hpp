@@ -18,6 +18,7 @@ inline constexpr float DEGREES_TO_RADIANS = 3.14159265f / 180.0f;
 struct PunctualShadowCandidate {
     size_t        punctualIndex; ///< punctualLights 内の位置
     int           legacySlot; ///< b3 側の位置 (点 0-7 / スポット 8-11)。-1 = b3 に入らない
+    bool          stencilVolume; ///< 点光源がステンシルボリュームを要求したか。
     bool          needsCube; ///< 全方位のライトはキューブ 6 面 = 6 タイルを使う。Spot / Area は 1 タイル。
     math::Vector3 position;
     math::Vector3 direction; ///< 1 タイル側の照射方向 (キューブでは未使用)
@@ -46,7 +47,7 @@ struct LightCookieCandidate {
 };
 
 void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandidates,
-    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output);
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported);
 void BuildLightCookieAtlas(std::vector<LightCookieCandidate>& cookieCandidates, RenderLightExtraction& output);
 void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output);
 void ApplySkyLighting(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output);

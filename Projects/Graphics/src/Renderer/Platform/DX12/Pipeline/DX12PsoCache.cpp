@@ -74,6 +74,27 @@ struct alignas(void*) MeshPipelineSubobject {
     Value value{};
 };
 
+/// @brief 深度テストに失敗した閉じた体積の出入りを数え、影内の照明を描いた画素は 0 に戻す。
+/// @see https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_depth_stencilop_desc D3D12_DEPTH_STENCILOP_DESC
+void ConfigureStencil(D3D12_DEPTH_STENCIL_DESC& depth, StencilMode mode)
+{
+    depth.StencilEnable = mode != StencilMode::OFF;
+    depth.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
+    depth.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
+    depth.FrontFace = {D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP,
+                       D3D12_STENCIL_OP_KEEP, D3D12_COMPARISON_FUNC_ALWAYS};
+    depth.BackFace = depth.FrontFace;
+    if (mode == StencilMode::COUNT_DEPTH_FAIL) {
+        depth.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_DECR;
+        depth.BackFace.StencilDepthFailOp = D3D12_STENCIL_OP_INCR;
+    }
+    if (mode == StencilMode::SHADE_NONZERO) {
+        depth.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_NOT_EQUAL;
+        depth.FrontFace.StencilPassOp = D3D12_STENCIL_OP_ZERO;
+        depth.BackFace = depth.FrontFace;
+    }
+}
+
 struct alignas(void*) MeshPipelineStream {
     MeshPipelineSubobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, ID3D12RootSignature*> rootSignature;
     MeshPipelineSubobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, D3D12_SHADER_BYTECODE> meshShader;
@@ -103,6 +124,8 @@ size_t DX12PsoCache::KeyHash::operator()(const Key& key) const
     hash ^= static_cast<size_t>(key.reversedZ) << 30;
     hash ^= std::hash<int32_t>{}(key.depthBias) * 31u;
     hash ^= std::hash<float>{}(key.depthBiasSlope) * 131u;
+    hash ^= static_cast<size_t>(key.stencil) * 193u;
+    hash ^= static_cast<size_t>(key.withStencil) * 389u;
     return hash;
 }
 
@@ -255,11 +278,11 @@ bool DX12PsoCache::CreateRootSignature()
 
 ID3D12PipelineState* DX12PsoCache::GetOrCreate(
     const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
-    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ)
+    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
 {
     const Key key{shader.GetCacheIdentity(), state.rasterizer, state.blend, state.depth, topology,
                   renderTargetFormat, renderTargetCount, reversedZ,
-                  state.depthBias, state.depthBiasSlope};
+                  state.depthBias, state.depthBiasSlope, withStencil, state.stencil};
     if (const auto found = m_cache.find(key); found != m_cache.end()) {
         return found->second.Get();
     }
@@ -277,7 +300,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         desc.RTVFormats[index] = renderTargetFormat;
     }
-    desc.DSVFormat = DX12Context::DEPTH_FORMAT;
+    desc.DSVFormat = withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DX12Context::DEPTH_FORMAT;
     desc.PrimitiveTopologyType = topology == PrimitiveTopology::LINE_LIST
         ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_index_buffer_strip_cut_value D3D12_INDEX_BUFFER_STRIP_CUT_VALUE.
@@ -294,7 +317,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
         ? D3D12_CULL_MODE_NONE : state.rasterizer == RasterizerMode::SOLID_FRONT_CULL
         ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
     desc.RasterizerState.FrontCounterClockwise = FALSE;
-    desc.RasterizerState.DepthClipEnable = TRUE;
+    desc.RasterizerState.DepthClipEnable = state.stencil != StencilMode::COUNT_DEPTH_FAIL;
     // PipelineStateDesc のバイアスは «正で手前»。手前ほど深度が大きい Reversed-Z ではそのまま、通常の Z では符号を裏返す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_rasterizer_desc (D3D12_RASTERIZER_DESC)
     desc.RasterizerState.DepthBias = reversedZ ? state.depthBias : -state.depthBias;
@@ -304,7 +327,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
     // WriteMask=0 なので、RT0 だけ設定すると Deferred Lighting 入力が消える。
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         auto& blend = desc.BlendState.RenderTarget[index];
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        blend.RenderTargetWriteMask = state.stencil == StencilMode::COUNT_DEPTH_FAIL ? 0 : D3D12_COLOR_WRITE_ENABLE_ALL;
         if (state.blend != BlendMode::OPAQUE_BLEND) {
             blend.BlendEnable = TRUE;
             // 方程式は RenderState.hpp の BlendMode が正本。ここはその翻訳でしかない。
@@ -346,7 +369,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
         desc.DepthStencilState.DepthFunc = state.depth == DepthMode::DEPTH_SKY
             ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS;
     }
-    desc.DepthStencilState.StencilEnable = FALSE;
+    ConfigureStencil(desc.DepthStencilState, state.stencil);
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
     const HRESULT createResult = m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pso));
@@ -366,7 +389,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
 
 ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
     const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
-    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ)
+    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
 {
     if (!shader.IsMeshShader() || renderTargetCount > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) {
         FBZZ_LOG_ERROR("DX12PsoCache: invalid Mesh Shader stage or render target count (%u)",
@@ -375,12 +398,12 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
     }
     const Key key{shader.GetCacheIdentity(), state.rasterizer, state.blend, state.depth, topology,
                   renderTargetFormat, renderTargetCount, reversedZ,
-                  state.depthBias, state.depthBiasSlope};
+                  state.depthBias, state.depthBiasSlope, withStencil, state.stencil};
     if (const auto found = m_meshCache.find(key); found != m_meshCache.end()) {
         return found->second.Get();
     }
 
-    // Mesh PSOs omit VS and input layout; the mesh stage declares its output topology in HLSL.
+    // メッシュシェーダー用 PSO は VS と入力レイアウトを持たない。出力のトポロジーは HLSL で宣言する。
     /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader, CreatePipelineState.
     MeshPipelineStream stream{};
     stream.rootSignature.value = m_rootSignature.Get();
@@ -389,7 +412,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
     stream.sampleMask.value = UINT_MAX;
     stream.primitiveTopology.value = topology == PrimitiveTopology::LINE_LIST
         ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    stream.depthFormat.value = DX12Context::DEPTH_FORMAT;
+    stream.depthFormat.value = withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DX12Context::DEPTH_FORMAT;
     stream.sampleDesc.value.Count = 1;
     stream.renderTargets.value.NumRenderTargets = renderTargetCount;
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
@@ -404,7 +427,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
         || state.rasterizer == RasterizerMode::WIREFRAME_NOCULL)
         ? D3D12_CULL_MODE_NONE : state.rasterizer == RasterizerMode::SOLID_FRONT_CULL
         ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
-    rasterizer.DepthClipEnable = TRUE;
+    rasterizer.DepthClipEnable = state.stencil != StencilMode::COUNT_DEPTH_FAIL;
     rasterizer.DepthBias = reversedZ ? state.depthBias : -state.depthBias;
     rasterizer.SlopeScaledDepthBias = reversedZ ? state.depthBiasSlope : -state.depthBiasSlope;
 
@@ -412,7 +435,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
     blendState.IndependentBlendEnable = renderTargetCount > 1;
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         auto& blend = blendState.RenderTarget[index];
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        blend.RenderTargetWriteMask = state.stencil == StencilMode::COUNT_DEPTH_FAIL ? 0 : D3D12_COLOR_WRITE_ENABLE_ALL;
         blend.SrcBlend = D3D12_BLEND_ONE;
         blend.DestBlend = D3D12_BLEND_ZERO;
         blend.BlendOp = D3D12_BLEND_OP_ADD;
@@ -444,13 +467,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
     depth.DepthFunc = reversedZ
         ? (state.depth == DepthMode::DEPTH_SKY ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_GREATER)
         : (state.depth == DepthMode::DEPTH_SKY ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS);
-    depth.StencilReadMask = D3D12_DEFAULT_STENCIL_READ_MASK;
-    depth.StencilWriteMask = D3D12_DEFAULT_STENCIL_WRITE_MASK;
-    depth.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
-    depth.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
-    depth.FrontFace.StencilPassOp = D3D12_STENCIL_OP_KEEP;
-    depth.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-    depth.BackFace = depth.FrontFace;
+    ConfigureStencil(depth, state.stencil);
 
     Microsoft::WRL::ComPtr<ID3D12Device2> device;
     if (FAILED(m_device.As(&device))) {

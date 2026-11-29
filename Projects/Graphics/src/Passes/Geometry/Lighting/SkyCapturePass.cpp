@@ -9,7 +9,8 @@
 /// @note Skydome.hlsl は色を「オブジェクト空間のレイ方向 (= ドーム頂点)」から計算し、view/projection は
 /// @note ドームを画面のどこに置くかにしか使わない。面ごとの view (回転) + 90° 射影を差し替えるだけで
 /// @note 各面の大気へ SkyCloudCapture が同じワールド空間の雲を重ねる。
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include "CubemapCapture.hpp"
+#include "../../SkyAtmosphereConstants.hpp"
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include <Math/Scalar/MathUtils.hpp>
@@ -20,28 +21,6 @@
 #include <chrono>
 
 namespace fbzz::renderer {
-
-namespace {
-
-/// @note D3D11 キューブマップ 6 面のカメラ基準 (forward, up)。
-/// @note 順序は D3D11_TEXTURECUBE_FACE (+X,-X,+Y,-Y,+Z,-Z) / DX11RenderTarget::InitCubemap の面順に一致させること。
-struct CubeFaceBasis { math::Vector3 forward; math::Vector3 up; };
-constexpr CubeFaceBasis kCubeFaces[6] = {
-    /// @note +X
-    {{ 1.0f,  0.0f,  0.0f}, { 0.0f, 1.0f,  0.0f}},
-    /// @note -X
-    {{-1.0f,  0.0f,  0.0f}, { 0.0f, 1.0f,  0.0f}},
-    /// @note +Y
-    {{ 0.0f,  1.0f,  0.0f}, { 0.0f, 0.0f, -1.0f}},
-    /// @note -Y
-    {{ 0.0f, -1.0f,  0.0f}, { 0.0f, 0.0f,  1.0f}},
-    /// @note +Z
-    {{ 0.0f,  0.0f,  1.0f}, { 0.0f, 1.0f,  0.0f}},
-    /// @note -Z
-    {{ 0.0f,  0.0f, -1.0f}, { 0.0f, 1.0f,  0.0f}},
-};
-
-} // namespace
 
 void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
 {
@@ -103,59 +82,22 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     skyPostData.time     = ctx.time;
     resources.Update(h.postprocCB, &skyPostData, sizeof(PostProcCB));
 
-    AtmosphereCB atmData{};
-    atmData.rayleighScattering[0] = sky->rayleighScattering.x;
-    atmData.rayleighScattering[1] = sky->rayleighScattering.y;
-    atmData.rayleighScattering[2] = sky->rayleighScattering.z;
-    atmData.mieScattering         = sky->mieScattering;
-    atmData.planetRadius          = sky->planetRadius;
-    atmData.atmosphereRadius      = sky->atmosphereRadius;
-    atmData.sunIntensity          = sky->skyScatterIntensity;
-    atmData.mieG                  = sky->mieG;
-    resources.Update(h.atmosphereCB, &atmData, sizeof(AtmosphereCB));
+    const AtmosphereCB atmosphere = MakeSkyAtmosphereConstants(sky);
+    resources.Update(h.atmosphereCB, &atmosphere, sizeof(atmosphere));
     if (captureClouds) {
         resources.Update(h.volumetricCloudCB, &ctx.environment.cloud, sizeof(ctx.environment.cloud));
     }
 
     // 雲の視線復元も行うため、90°・アスペクト 1 の Reversed-Z 射影と雲の最大距離を使う。
     const float captureFar = captureClouds ? (std::max)(ctx.environment.cloud.cloudNoise.w, 10.0f) : 10.0f;
-    const math::Matrix4 proj = math::Matrix4::PerspectiveReversedZ(math::ToRad(90.0f), 1.0f, 0.1f, captureFar);
+    constexpr float CAPTURE_NEAR = 0.1f;
+    const auto projection = math::Matrix4::PerspectiveReversedZ(
+        math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, CAPTURE_NEAR, captureFar);
 
-    for (uint32_t face = 0; face < 6; ++face) {
-        // 実カメラの雲柱を捕捉する。大気ドームは回転だけを読み、雲は位置も読む。
-        const math::Matrix4 faceView = math::Matrix4::LookAt(
-            capturePosition, capturePosition + kCubeFaces[face].forward, kCubeFaces[face].up);
-
-        PerFrameCB faceFrame{};
-        faceFrame.view              = faceView;
-        faceFrame.projection        = proj;
-        // GetViewProjection と同じ proj*view 規約
-        faceFrame.viewProjection    = proj * faceView;
-        faceFrame.invViewProjection = math::Matrix4::Inverse(faceFrame.viewProjection);
-        faceFrame.cameraPos         = capturePosition;
-        faceFrame.nearZ             = 0.1f;
-        faceFrame.farZ              = captureFar;
-        resources.Update(h.skyCaptureFrameCB, &faceFrame, sizeof(PerFrameCB));
-
-        // 当該面 (mip0) を描画先にバインドし、スカイドームを 1 回描く。
-        renderer.SetRenderTargetFace(h.skyEnvCubeRT, face, 0, resources);
-        renderer.ClearDepth();
-
-        renderer::DrawCall dc;
-        dc.vertexBuffer       = h.skyVB;
-        dc.indexBuffer        = h.skyIB;
-        dc.indexCount         = h.skyIndexCount;
-        dc.shader             = h.skyShader;
-        dc.pipelineState      = h.skyPSO;
-        // b0: 面ごとの view/projection
-        dc.constantBuffers[cb::CAMERA] = h.skyCaptureFrameCB;
-        // b3: 太陽方向・色・強度
-        dc.constantBuffers[cb::LIGHT] = h.lightCB;
-        // b5: time
-        dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
-        // b6: 散乱パラメータ
-        dc.constantBuffers[cb::ATMOSPHERE] = h.atmosphereCB;
-        renderer.Submit(dc, resources);
+    for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
+        // 大気ドームと雲に同じ捕捉面の定数を渡す。雲は実カメラの位置も使う。
+        const auto faceFrame = MakeCubemapFaceFrame(capturePosition, face, projection, CAPTURE_NEAR, captureFar);
+        DrawSkyCubemapFace(ctx, h.skyEnvCubeRT, face, faceFrame);
         if (captureClouds) {
             renderer::DrawCall cloudDraw;
             cloudDraw.shader = h.skyCloudCaptureShader;

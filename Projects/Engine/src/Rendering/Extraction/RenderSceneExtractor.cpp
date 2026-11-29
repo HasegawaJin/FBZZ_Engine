@@ -6,7 +6,7 @@
 #include "RenderSceneMaterialDemand.hpp"
 #include "RenderSceneMaterialResolver.hpp"
 #include "../Passes/Debug/SelectionPasses.hpp"
-#include "../Passes/Geometry/GeometryPasses.hpp"
+#include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Core/Timing/Time.hpp>

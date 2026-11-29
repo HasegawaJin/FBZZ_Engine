@@ -539,7 +539,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         const auto hdrB = viewB.hdr;
         const auto exposureA = viewA.exposureResult;
         const auto cbA = viewA.advancedGraphicsCB;
-        viewA.taaHistoryValid = true;
+        viewA.taa.valid = true;
         viewA.taaFrameIndex = 5;
         viewA.exposureResetGeneration = 7;
         viewA.prevViewProjection.m[0][0] = 2.0f;
@@ -560,7 +560,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         EXPECT_EQ(viewA.advancedGraphicsCB, cbA);
         EXPECT_EQ(viewA.exposureResetGeneration, 7u);
         EXPECT_EQ(viewA.taaFrameIndex, 5u);
-        EXPECT_FALSE(viewA.taaHistoryValid);
+        EXPECT_FALSE(viewA.taa.valid);
         EXPECT_FLOAT_EQ(viewA.prevViewProjection.m[0][0], 2.0f);
 
         renderer::Camera camera;
@@ -796,9 +796,9 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
 
         renderer::ResourceManager otherResources(device);
         EXPECT_NE(&resources.Rendering(), &otherResources.Rendering());
-        resources.Rendering().View(3).taaHistoryValid = true;
+        resources.Rendering().View(3).taa.valid = true;
         resources.Reset();
-        EXPECT_FALSE(resources.Rendering().View(3).taaHistoryValid);
+        EXPECT_FALSE(resources.Rendering().View(3).taa.valid);
         EXPECT_FALSE(resources.Rendering().View(3).hdr.IsValid());
     }
     bundle.imguiRenderer.reset();

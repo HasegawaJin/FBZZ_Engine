@@ -6,7 +6,7 @@
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
-#include <Engine/Rendering/Passes/RenderPipeline.hpp>
+#include <Graphics/Pipeline/RenderPipeline.hpp>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -167,7 +167,7 @@ TEST_F(GeometryPipelineTest, RegistrationPreservesTheExistingPassOrderForEveryPa
     for (const auto path : { OpaqueRenderPath::FORWARD, OpaqueRenderPath::FORWARD_DEPTH_NORMAL,
                              OpaqueRenderPath::DEFERRED }) {
         for (const bool clustered : { false, true }) {
-            scene::RenderPipeline pipeline;
+            renderer::RenderPipeline pipeline;
             pipeline.BeginBuild();
             renderer::BuildGeometryPreparation(pipeline, clustered);
             renderer::BuildGeometryPipeline(pipeline, OpaqueRenderPlan{ path });
@@ -197,7 +197,7 @@ TEST_F(GeometryPipelineTest, RegistrationPreservesTheExistingPassOrderForEveryPa
 /// @brief Checks hybrid screen first freezes baseline before tracing and resolves before transparency.
 TEST_F(GeometryPipelineTest, HybridScreenFirstFreezesBaselineBeforeTracingAndResolvesBeforeTransparency)
 {
-    scene::RenderPipeline pipeline;
+    renderer::RenderPipeline pipeline;
     renderer::BuildGeometryPipeline(pipeline, { OpaqueRenderPath::DEFERRED }, [&]() {
         pipeline.AddRawPass("RayReflection", {}, {}, []() {});
     }, true);
@@ -219,7 +219,7 @@ TEST_F(GeometryPipelineTest, HybridScreenFirstFreezesBaselineBeforeTracingAndRes
 /// @brief Switching technique rebuilds without leaving the previous path.
 TEST_F(GeometryPipelineTest, SwitchingTechniqueRebuildsWithoutLeavingThePreviousPath)
 {
-    scene::RenderPipeline pipeline;
+    renderer::RenderPipeline pipeline;
     pipeline.BeginBuild();
     renderer::BuildGeometryPipeline(pipeline, { OpaqueRenderPath::DEFERRED });
     pipeline.BeginBuild();

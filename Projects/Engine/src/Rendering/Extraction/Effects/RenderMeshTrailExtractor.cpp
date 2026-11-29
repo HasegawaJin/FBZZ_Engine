@@ -3,11 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 
+#include "../ActiveRenderComponents.hpp"
 #include "RenderMeshTrailExtraction.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderMeshTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -205,29 +206,17 @@ void ExtractRenderMeshTrails(RenderPassContext& context, renderer::RenderScene& 
     auto& cache = BeginMeshTrailMaterialPass(context.scene, resources);
 
     const float currentTime = Time::time;
-    if (context.scene.GetEntities<MeshTrailComponent>().empty()) {
-        return;
-    }
 
-    for (auto& owner : context.scene.GameObjects()) {
-        if (!owner.activeInHierarchy()) {
+    for (auto [owner, trail] : detail::ActiveRenderComponents<MeshTrailComponent>(context.scene)) {
+        if (!trail.enabled && trail.clearOnDisable) {
+            ClearMeshTrailSamples(trail);
+            trail.clearRequested = false;
             continue;
         }
 
-        auto* trail = owner.GetComponent<MeshTrailComponent>();
-        if (!trail) {
-            continue;
-        }
-
-        if (!trail->enabled && trail->clearOnDisable) {
-            ClearMeshTrailSamples(*trail);
-            trail->clearRequested = false;
-            continue;
-        }
-
-        if (trail->clearRequested) {
-            ClearMeshTrailSamples(*trail);
-            trail->clearRequested = false;
+        if (trail.clearRequested) {
+            ClearMeshTrailSamples(trail);
+            trail.clearRequested = false;
         }
 
         const bool hasStaticMesh = owner.GetComponent<MeshRenderer>() != nullptr;
@@ -236,24 +225,24 @@ void ExtractRenderMeshTrails(RenderPassContext& context, renderer::RenderScene& 
             continue;
         }
 
-        PrepareMeshTrailSampleStorage(*trail);
-        PrepareMeshTrailAppearance(*trail, resources);
+        PrepareMeshTrailSampleStorage(trail);
+        PrepareMeshTrailAppearance(trail, resources);
         const TrailMaterialBinding* material =
-            ResolveTrailMaterialBinding(cache, resources, trail->materialPath);
+            ResolveTrailMaterialBinding(cache, resources, trail.materialPath);
         if (auto* emitter = owner.GetComponent<ParticleEmitter>();
             emitter != nullptr && !emitter->settings.meshParticlePath.empty()) {
-            ExtractMeshParticleSamples(owner, *trail, *emitter, context, currentTime, material, output);
+            ExtractMeshParticleSamples(owner, trail, *emitter, context, currentTime, material, output);
             continue;
         }
-        UpdateMeshTrailSamples(owner, *trail, currentTime);
+        UpdateMeshTrailSamples(owner, trail, currentTime);
 
-        for (int sampleIndex = 0; sampleIndex < trail->sampleCount; ++sampleIndex) {
-            auto& sample = ReadMeshTrailSample(*trail, sampleIndex);
+        for (int sampleIndex = 0; sampleIndex < trail.sampleCount; ++sampleIndex) {
+            auto& sample = ReadMeshTrailSample(trail, sampleIndex);
             if (auto* meshRenderer = owner.GetComponent<MeshRenderer>()) {
-                ExtractStaticSample(*trail, sample, *meshRenderer, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
+                ExtractStaticSample(trail, sample, *meshRenderer, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
             }
             if (auto* skinnedRenderer = owner.GetComponent<SkinnedMeshRenderer>()) {
-                ExtractSkinnedSample(*trail, sample, *skinnedRenderer, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
+                ExtractSkinnedSample(trail, sample, *skinnedRenderer, context, currentTime, material, output, static_cast<uint32_t>(owner.layer));
             }
         }
     }

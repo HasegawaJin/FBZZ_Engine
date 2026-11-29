@@ -4,6 +4,8 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
+#include "Lighting/StencilShadowVolume.hpp"
+#include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
@@ -342,6 +344,12 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     dc.textures[srv::LIGHT_PROBE_SH_OUTER]       = h.lightProbeSH[1];
     dc.indirectReadTextures = { h.lightProbeVisibility[0], h.lightProbeVisibility[1] };
     renderer.Submit(dc, resources);
+    if (ctx.stencilLight.w > 0.0f && DrawStencilShadowVolumes(ctx)) {
+        lightingPostData.stencilShadowStrength = ctx.stencilLight.w;
+        resources.Update(h.postprocCB, &lightingPostData, sizeof(lightingPostData));
+        dc.pipelineState = ctx.resources.Rendering().Shared().stencilShadePso;
+        renderer.Submit(dc, resources);
+    }
     if (reflectionSsrActive) {
         ctx.ssrContributionSubmitted = true;
     }

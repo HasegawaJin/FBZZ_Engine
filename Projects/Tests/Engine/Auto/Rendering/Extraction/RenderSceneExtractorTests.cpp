@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
@@ -1400,7 +1401,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     handles.selectionMaskSkinnedShader = resources.LoadShader("SkinnedMask.hlsl");
     handles.selectionMaskParticleShader = resources.LoadShader("ParticleMask.hlsl");
     handles.selectionMaskPSO = resources.CreatePipelineState({});
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(scene::PerObjectCB));
+    handles.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
     const uint32_t indices[]{0, 1, 2, 2, 1, 3};
     handles.particleIB = resources.CreateIndexBuffer(indices, 6);
     const uint8_t white[]{255, 255, 255, 255};
@@ -1410,7 +1411,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         auto& emitter = object.AddComponent<scene::ParticleEmitter>();
         emitter.runtime.particles.emplace_back();
         emitter.runtime.texture = texture;
-        emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(scene::ParticleRenderCB));
+        emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
         return object;
     };
     auto& first = createParticle("First");
@@ -1468,9 +1469,9 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         ASSERT_EQ(draws.size(), meshCount + 2);
         if (meshCount == 2) EXPECT_EQ(draws[0].shader, handles.selectionMaskShader);
         EXPECT_EQ(draws[meshCount - 1].shader, handles.selectionMaskSkinnedShader);
-        EXPECT_EQ(draws[meshCount].constantBuffers[scene::kParticleConstantSlot],
+        EXPECT_EQ(draws[meshCount].constantBuffers[renderer::kParticleConstantSlot],
             first.GetComponent<scene::ParticleEmitter>()->runtime.renderCB.Get());
-        EXPECT_EQ(draws[meshCount + 1].constantBuffers[scene::kParticleConstantSlot],
+        EXPECT_EQ(draws[meshCount + 1].constantBuffers[renderer::kParticleConstantSlot],
             last.GetComponent<scene::ParticleEmitter>()->runtime.renderCB.Get());
     }
 }

@@ -4,13 +4,14 @@
 /// @date    2026-11-21
 
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include "RenderDecalMaterials.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Asset/Material/MaterialParamBinding.hpp>
+#include "EffectMaterialBinding.hpp"
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Core/Diagnostics/Logger.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
@@ -143,39 +144,13 @@ DecalMaterialBinding* ResolveDecalMaterial(renderer::ResourceManager& resources,
     binding.resolvedPass = s_decalPassSerial;
     binding.resolvedOk   = false;
 
-    renderer::Material& material  = binding.material;
-    material.shaderPath = authoring->shaderPath;
-    material.shader     = resources.LoadShader(authoring->shaderPath);
-    if (!material.shader.IsValid()) {
+    auto& material = binding.material;
+    if (!BindEffectMaterial(resources, *authoring, material, binding.descriptor)) {
         if (WarnDecalMaterialOnce(decal.materialPath))
             FBZZ_LOG_WARN("Decal material '%s' shader '%s' failed to load -> falling back.",
                           decal.materialPath.c_str(), authoring->shaderPath.c_str());
         return nullptr;
     }
-
-    // 記述子は値ごと持つ。シェーダーはホットリロードで差し替わりうるので、
-    // ポインタで持つと解決時の中身と食い違う瞬間ができる。
-    binding.descriptor = {};
-    if (auto* shader = resources.Get(material.shader)) {
-        binding.descriptor = shader->GetDescriptor();
-    }
-
-    material.paramData.assign(binding.descriptor.cbufferSize, 0u);
-    if (binding.descriptor.IsValid()) {
-        asset::InitDefaultMaterialParams(binding.descriptor, material.paramData);
-        asset::ApplyMaterialAssetParams(*authoring, binding.descriptor, material.paramData);
-    }
-
-    const auto texturePaths = asset::ResolveMaterialTexturePaths(*authoring);
-    material.textures.resize(texturePaths.size());
-    for (size_t textureSlot = 0; textureSlot < texturePaths.size(); ++textureSlot) {
-        material.textures[textureSlot] = texturePaths[textureSlot].empty()
-            ? renderer::ResourceHandle<renderer::TextureTag>{}
-            : asset::StreamedTextureResolver::Engine().ResolveGpu(resources, texturePaths[textureSlot]);
-    }
-
-    material.Init(resources, binding.descriptor.cbufferSize);
-    material.Upload(resources, binding.descriptor);
 
     if (binding.overrideScratch.size() != material.paramData.size()) {
         binding.overrideScratch.resize(material.paramData.size());
@@ -220,7 +195,7 @@ void BindCustomDecalMaterial(renderer::ResourceManager& resources, DecalMaterial
     ApplyDecalMaterialOverrides(resources, binding, decal, drawCall, input.materialParameters);
 }
 
-void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const RenderPassHandles& handles,
+void BindBuiltInDecalMaterial(renderer::ResourceManager& resources, const renderer::RenderPassHandles& handles,
     const DecalComponent& decal, renderer::RenderDecalInput& input)
 {
     auto& drawCall = input.binding;

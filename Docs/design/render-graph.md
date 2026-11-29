@@ -72,9 +72,9 @@ DX12 の `DX12StateTracker` がリソースごとの状態を追跡する。束�
 
 **到達不可能なので目指さない。** `UserRenderPassDesc::execute` は
 `std::function<void(RenderPassContext&)>` で、スクリプトが登録するパスは永久にラムダ経路。
-ポストプロセス連鎖（Composite / TAA / FXAA / Upscale / SelectionOutline）も
-`ppCurrent` / `chainOutRes` という **実行時に決まる ping-pong 名** を申告するため、
-クラスの `Setup()` には書けない。
+選択輪郭やユーザーシェーダーの登録では、ホストから渡された処理や効果ごとの名前をこの経路へ渡す。
+Composite や FXAA などの型付きパスには、組み立て時に確定したリソース名を渡し、`Setup()` で申告する。
+LDR チェーンは、上書きで無効になった効果を外したあとに中継先と最終の書き手を決める。
 
 `LambdaPass` は移行中の足場ではなく **恒久的な第 2 の登録形式**。
 

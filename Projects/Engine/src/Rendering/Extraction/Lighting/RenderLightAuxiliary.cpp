@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderLightExtraction.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
@@ -43,7 +44,7 @@ void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtra
         output.rayLights.push_back(ray);
     }
     for (EntityID id : scene.GetEntities<ParticleEmitter>()) {
-        if (punctualLights.size() >= kMaxPunctualLights) {
+        if (punctualLights.size() >= renderer::kMaxPunctualLights) {
             break;
         }
         GameObject*      ownerObject      = scene.GetGameObject(id);
@@ -54,16 +55,16 @@ void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtra
             continue;
         }
         SelectParticleLights(emitter->settings.light, emitter->runtime.particles,
-                             kMaxPunctualLights - punctualLights.size(), particleLights);
+                             renderer::kMaxPunctualLights - punctualLights.size(), particleLights);
         const bool localSpace = emitter->settings.simulationSpace == ParticleSimulationSpace::Local;
         for (const ParticleLightEmission& emission : particleLights) {
-            PunctualLightGPU& particleLight = punctualLights.emplace_back();
+            renderer::PunctualLightGPU& particleLight = punctualLights.emplace_back();
             particleLight.position  = localSpace ? TransformEmitterPoint(ownerObject->transform, emission.position) : emission.position;
             particleLight.range     = emission.range;
             particleLight.color     = emission.color;
             particleLight.intensity = emission.intensity;
             particleLight.direction = { 0.0f, -1.0f, 0.0f };
-            particleLight.type      = static_cast<uint32_t>(PunctualLightType::Point);
+            particleLight.type      = static_cast<uint32_t>(renderer::PunctualLightType::Point);
         }
     }
 }

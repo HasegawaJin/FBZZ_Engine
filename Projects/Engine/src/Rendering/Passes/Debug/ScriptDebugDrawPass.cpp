@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-10
 #include "DebugPasses.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
@@ -149,7 +150,7 @@ void ScriptGizmoPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     // 深度付きは TAA 前の HDR、Overlay は TAA 後の画素中心へ描く。
     const auto viewProjection = m_layer == renderer::DebugDrawLayer::DepthTested
-        ? MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY)
+        ? renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY)
         : ctx.camera.GetGpuViewProjection();
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, viewProjection);
     renderer::DebugDraw::Replay(ctx.renderer, m_capture, m_layer);

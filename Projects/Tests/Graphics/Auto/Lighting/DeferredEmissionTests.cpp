@@ -82,6 +82,145 @@ struct GBufferMaterialCB {
 };
 static_assert(sizeof(GBufferMaterialCB) == 96);
 
+/// @brief 点光源だけを動かすと影が受光面の反対側へ移り、影の内側にも発光が残る。
+TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves)
+{
+    namespace r = renderer;
+    constexpr uint32_t EXTENT = 64;
+    auto bundle = r::CreateRenderer(r::RendererBackend::DX12, m_window, EXTENT, EXTENT);
+    ASSERT_NE(bundle.renderer, nullptr);
+    auto& device = *bundle.renderer;
+    ASSERT_TRUE(device.GetCapabilities().bindless);
+    device.SetRenderWhenOccluded(true);
+    r::ResourceManager resources(device);
+
+    // 深度と三つの GBuffer 面を用意し、実際の DepthCopy と DeferredLighting を通す。
+    const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
+    r::RenderPassHandles handles;
+    handles.depthCopyShader = resources.LoadShader((root / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
+    handles.deferredLightingShader = resources.LoadShader((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+    resources.Rendering().Shared().stencilVolumeShader = resources.LoadShader((root / "Pipeline/Shadow/StencilVolume.hlsl").generic_string());
+    const auto geometryShader = resources.LoadShader((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    handles.defaultPSO = resources.CreatePipelineState({.rasterizer = r::RasterizerMode::SOLID_NOCULL});
+    handles.postprocPSO = resources.CreatePipelineState({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});
+    auto hdrDesc = r::CameraDepthTargetDesc(1);
+    hdrDesc.withStencil = true;
+    const auto hdr = resources.CreateRenderTarget(EXTENT, EXTENT, hdrDesc);
+    const auto gbuffer = resources.CreateRenderTarget(EXTENT, EXTENT, r::CameraDepthTargetDesc(r::GBUFFER_COLOR_COUNT));
+    const r::Vertex panel[] = {
+        {{-1,-1,4}, {0,0,-1}, {1,0,0}, {0,1}}, {{-1,1,4}, {0,0,-1}, {1,0,0}, {0,0}},
+        {{1,1,4}, {0,0,-1}, {1,0,0}, {1,0}}, {{1,-1,4}, {0,0,-1}, {1,0,0}, {1,1}}};
+    const uint32_t indices[]{0,1,2,0,2,3};
+    const math::Vector3 plate[]{{-.13f,-.4f,2}, {-.13f,.4f,2}, {.13f,.4f,2}, {.13f,-.4f,2}};
+    const auto receiver = resources.CreateVertexBuffer(panel, sizeof(panel), sizeof(r::Vertex));
+    const auto occluder = resources.CreateVertexBuffer(plate, sizeof(plate), sizeof(math::Vector3));
+    const auto indexBuffer = resources.CreateIndexBuffer(indices, static_cast<uint32_t>(std::size(indices)));
+    ASSERT_TRUE(hdr && gbuffer && geometryShader && receiver && occluder && indexBuffer);
+
+    r::Camera camera;
+    camera.m_position = {};
+    camera.LookAt({0,0,1});
+    camera.m_projection = r::ProjectionMode::Orthographic;
+    camera.m_orthoHeight = 2;
+    camera.m_aspect = 1;
+    camera.m_far = 12;
+    r::PerFrameCB frame{};
+    frame.view = camera.GetViewMatrix();
+    frame.projection = camera.GetGpuProjectionMatrix();
+    frame.viewProjection = frame.projection * frame.view;
+    frame.invViewProjection = math::Matrix4::Inverse(frame.viewProjection);
+    frame.nearZ = camera.m_near;
+    frame.farZ = camera.m_far;
+    frame.isOrthographic = 1;
+    r::PerObjectCB object{};
+    object.world = object.worldInvTranspose = math::Matrix4::Identity();
+    GBufferMaterialCB material;
+    material.albedo = {.7f,.7f,.7f,1};
+    material.emissiveColor = {.05f,.05f,.05f};
+    material.emissiveScale = 1;
+    r::LightConstantsCB lights{};
+    lights.lightIntensity = 0;
+    lights.pointLightCount = 1;
+    r::PunctualShadowConstantsCB slots{};
+    slots.legacyPunctualSlots[0] = {static_cast<float>(r::STENCIL_SHADOW_INDEX), -1, 0, 0};
+    handles.frameCB = resources.CreateConstantBuffer(sizeof(frame));
+    handles.objectCB = resources.CreateConstantBuffer(sizeof(object));
+    handles.lightCB = resources.CreateConstantBuffer(sizeof(lights));
+    handles.shadowCB = resources.CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
+    handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
+    handles.punctualShadowCB = resources.CreateConstantBuffer(sizeof(slots));
+    handles.postprocCB = resources.CreateConstantBuffer(sizeof(r::PostProcCB));
+    const auto surface = resources.CreateConstantBuffer(sizeof(material));
+    auto scene = std::make_shared<r::RenderScene>();
+    scene->geometry.EditObjects().emplace_back().colorEligible = true;
+    auto& item = scene->items.emplace_back();
+    item.vertexBuffer = occluder;
+    item.indexBuffer = indexBuffer;
+    item.vertexCount = 4;
+    item.indexCount = 6;
+    r::RenderSettings settings;
+    r::RenderPassContext context{{}, device, resources, camera, settings, hdr, ~0u, handles};
+    context.renderScene = scene;
+    context.width = context.height = EXTENT;
+    context.stencilLightRange = 10;
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("GBuffer", gbuffer);
+
+    // 左右に同じ距離だけ動かし、同じフレームの明部と影部を HDR の画素値で比較する。
+    float clearAtShadow = 0.0f;
+    float clearAtLit = 0.0f;
+    for (const auto positionAndStrength : {math::Vector2{-.5f,0}, {-.5f,1}, {.5f,0}, {.5f,1}}) {
+        const float lightX = positionAndStrength.x;
+        context.stencilLight = {lightX,0,0,positionAndStrength.y};
+        lights.pointLights[0] = {{lightX,0,0},10,{1,1,1},18};
+        resources.AdvanceFrame();
+        device.BeginFrame();
+        resources.Update(handles.frameCB, &frame, sizeof(frame));
+        resources.Update(handles.objectCB, &object, sizeof(object));
+        resources.Update(handles.punctualShadowCB, &slots, sizeof(slots));
+        resources.Update(handles.lightCB, &lights, sizeof(lights));
+        const r::ShadowConstantsCB shadow{};
+        const r::AdvancedGraphicsCB advanced{};
+        resources.Update(handles.shadowCB, &shadow, sizeof(shadow));
+        resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(surface, &material, sizeof(material));
+        device.SetRenderTarget(gbuffer, resources);
+        device.Clear({});
+        r::DrawCall draw;
+        draw.shader = geometryShader;
+        draw.pipelineState = handles.defaultPSO;
+        draw.vertexBuffer = receiver;
+        draw.indexBuffer = indexBuffer;
+        draw.indexCount = 6;
+        draw.vertexCount = 4;
+        draw.constantBuffers[r::cb::CAMERA] = handles.frameCB;
+        draw.constantBuffers[r::cb::OBJECT] = handles.objectCB;
+        draw.constantBuffers[r::cb::MATERIAL] = surface;
+        draw.constantBuffers[r::cb::ADVANCED_GRAPHICS] = handles.advancedGraphicsCB;
+        device.Submit(draw, resources);
+        r::ExecuteDeferredDepthCopyPass(context);
+        r::ExecuteDeferredLightingPass(context);
+        device.SetRenderTarget({}, resources);
+        device.EndFrame();
+        uint32_t width = 0, height = 0;
+        std::vector<float> pixels;
+        ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pixels, width, height));
+        ASSERT_EQ(pixels.size(), EXTENT * EXTENT * 4u);
+        const uint32_t shadowX = lightX < 0 ? 48u : 16u;
+        const float shaded = pixels[(32u * EXTENT + shadowX) * 4u];
+        const float lit = pixels[(32u * EXTENT + EXTENT - shadowX) * 4u];
+        if (positionAndStrength.y == 0) {
+            clearAtShadow = shaded;
+            clearAtLit = lit;
+            continue;
+        }
+        EXPECT_GT(shaded, .04f);
+        EXPECT_GT(clearAtShadow, shaded + .08f);
+        EXPECT_NEAR(lit, clearAtLit, .005f);
+    }
+    resources.Reset();
+}
+
 /// @brief Forward 専用の背景を半透明の前景より先に合成する。
 TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentForeground)
 {

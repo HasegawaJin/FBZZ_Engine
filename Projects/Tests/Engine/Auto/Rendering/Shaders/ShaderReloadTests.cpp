@@ -25,7 +25,8 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <functional>
 #include <utility>
-#include "../../../../../Engine/src/Rendering/Passes/Geometry/GeometryPasses.hpp"
+#include "../../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -685,8 +686,8 @@ TEST_F(ShaderReloadTest, WireframePreservesMaterialSidednessBlendAndDepthBias)
     EditMaterialAuthoring(slot, [&](auto& values) { values.hasDoubleSidedOverride = true; });
     EditMaterialAuthoring(slot, [&](auto& values) { values.doubleSidedOverride = true; });
     for (const auto blend : {r::BlendMode::OPAQUE_BLEND, r::BlendMode::ALPHA_BLEND, r::BlendMode::ADDITIVE}) {
-        const auto solid = scene::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f);
-        const auto wire = scene::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f, true);
+        const auto solid = renderer::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f);
+        const auto wire = renderer::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f, true);
         ASSERT_NE(resources.Get(solid), nullptr);
         ASSERT_NE(resources.Get(wire), nullptr);
         EXPECT_NE(solid, wire);
@@ -698,7 +699,7 @@ TEST_F(ShaderReloadTest, WireframePreservesMaterialSidednessBlendAndDepthBias)
         EXPECT_EQ(after.depth, before.depth);
         EXPECT_EQ(after.depthBias, before.depthBias);
         EXPECT_FLOAT_EQ(after.depthBiasSlope, before.depthBiasSlope);
-        EXPECT_EQ(solid, scene::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f));
+        EXPECT_EQ(solid, renderer::GetOrCreateMaterialPSO(resources, blend, true, 3, 1.5f));
     }
     auto wire = scene::GetOrCreateMaterialPSO(resources, slot, true);
     ASSERT_NE(resources.Get(wire), nullptr);
@@ -1539,6 +1540,48 @@ protected:
         scene::RenderSystem(m_scene, m_backend, *m_resources, camera, {}, &settings, mask);
     }
 };
+
+/// @brief 複数ビューで、登録時のコールバックをそのビュー内だけで実行・破棄する。
+TEST_F(ShadowPreparationRenderTest, UserPassCallbacksBelongToOneView)
+{
+    class ViewScript final : public scene::Script {
+    public:
+        std::vector<r::ResourceHandle<r::RenderTargetTag>> targets; ///< 実行されたビューの出力順。
+        std::weak_ptr<int> registration; ///< 登録が残っていれば生存する確認用トークン。
+
+        void OnSetupRenderPasses(scene::RenderPipeline&, scene::RenderPassContext& context) override
+        {
+            EXPECT_TRUE(registration.expired());
+            auto token = std::make_shared<int>(0);
+            registration = token;
+            scene::UserRenderPassDesc pass;
+            pass.name = "ObserveView";
+            pass.allowCulling = false;
+            pass.execute = [this, token](scene::RenderPassContext& view) {
+                EXPECT_EQ(++*token, 1);
+                targets.push_back(view.outputRT);
+            };
+            context.scene.QueueUserRenderPass(std::move(pass));
+        }
+    };
+
+    auto script = std::make_unique<ViewScript>();
+    auto& observer = *script;
+    auto& owner = m_scene.CreateGameObject("Per-view registration");
+    owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script = std::move(script);
+    const auto first = m_resources->CreateRenderTarget(32, 32);
+    const auto second = m_resources->CreateRenderTarget(64, 64);
+    ASSERT_TRUE(first && second);
+    r::Camera camera;
+    r::RenderSettings settings;
+    for (const auto target : {first, second, first}) {
+        scene::RenderSystem(m_scene, m_backend, *m_resources, camera, target, &settings);
+        EXPECT_TRUE(observer.registration.expired());
+        EXPECT_TRUE(m_scene.GetUserRenderPasses().empty());
+    }
+    const std::vector expected{first, second, first};
+    EXPECT_EQ(observer.targets, expected);
+}
 
 /// @brief 描画レイヤーが空のビューでは境界計算を省き、レイヤーを戻すと再開する。
 TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)

@@ -34,15 +34,15 @@ public:
     /// @param[in] reversedZ 束縛中の RT の深度が Reversed-Z か。深度比較の向き (GREATER / LESS) を決める。
     FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreate(const DX12Shader& shader, const PipelineStateDesc& state,
                                     PrimitiveTopology topology, DXGI_FORMAT renderTargetFormat,
-                                    uint32_t renderTargetCount, bool reversedZ);
+                                    uint32_t renderTargetCount, bool reversedZ, bool withStencil = false);
     FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreateMesh(const DX12Shader& shader, const PipelineStateDesc& state,
                                         PrimitiveTopology topology, DXGI_FORMAT renderTargetFormat,
-                                        uint32_t renderTargetCount, bool reversedZ);
+                                        uint32_t renderTargetCount, bool reversedZ, bool withStencil = false);
     FBZZ_GRAPHICS_API ID3D12PipelineState* GetOrCreateCompute(const DX12Shader& shader);
 
 private:
     struct Key {
-        /// @note Shader allocation addresses are reusable after resource reset; bytecode generation is the identity instead.
+        /// @note 資源の再作成後はシェーダーのアドレスが再利用され得るため、バイトコードの世代で識別する。
         uint64_t shaderIdentity = 0;
         RasterizerMode rasterizer{};
         BlendMode blend{};
@@ -53,6 +53,8 @@ private:
         bool reversedZ = false;
         int32_t depthBias = 0;
         float depthBiasSlope = 0.0f;
+        bool withStencil = false; ///< 束縛先の DSV が S8 を持つか。
+        StencilMode stencil = StencilMode::OFF; ///< この描画で使うステンシル演算。
         bool operator==(const Key&) const = default;
     };
     struct KeyHash {

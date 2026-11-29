@@ -7,44 +7,76 @@
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <type_traits>
+#include <utility>
+
 namespace fbzz::scene {
-using renderer::LambdaPass;
-class RenderPipeline : public renderer::RenderPipeline {
-    template<typename T> class HostPass final : public renderer::IRenderPass {
+
+/// @brief ひとつのビューへパスを登録し、ビューの終了時にフレーム固有の参照を破棄する。
+class RenderPipeline final {
+    template<typename T>
+    class HostPass final : public renderer::IRenderPass {
     public:
-        template<typename... Args> HostPass(RenderPassContext*& context, Args&&... args)
+        template<typename... Args>
+        HostPass(RenderPassContext& context, Args&&... args)
             : m_context(context), m_pass(std::forward<Args>(args)...) {}
+
         std::string_view Name() const override { return m_pass.Name(); }
-        void Setup(renderer::PassBuilder& builder, const renderer::RenderPassContext&) const override { m_pass.Setup(builder, *m_context); }
-        bool IsEnabled(const renderer::RenderPassContext&) const override { return m_pass.IsEnabled(*m_context); }
         bool AllowCulling() const override { return m_pass.AllowCulling(); }
-        void Execute(renderer::PassResources& resources, renderer::RenderPassContext&) override { m_pass.Execute(resources, *m_context); }
+        bool IsEnabled(const renderer::RenderPassContext&) const override { return m_pass.IsEnabled(m_context); }
+
+        void Setup(renderer::PassBuilder& builder, const renderer::RenderPassContext&) const override
+        {
+            m_pass.Setup(builder, m_context);
+        }
+
+        void Execute(renderer::PassResources& resources, renderer::RenderPassContext&) override
+        {
+            m_pass.Execute(resources, m_context);
+        }
+
     private:
-        RenderPassContext*& m_context;
-        T m_pass;
+        RenderPassContext& m_context; ///< このビューの登録から実行完了まで有効な Scene 文脈。
+        T m_pass; ///< Scene 側の描画処理を所有する。
     };
+
 public:
-    RenderPipeline() = default;
-    /// @note Graphics のビューが持つ Plan/RT キャッシュを当該フレームだけ借りる。
-    explicit RenderPipeline(renderer::RenderPipeline&& state)
-        : renderer::RenderPipeline(std::move(state)) {}
-    template<typename T, typename... Args> void AddPass(Args&&... args) {
+    /// @param[in,out] pipeline ビューが所有するパイプライン。Plan と描画先のキャッシュを保持する。
+    /// @param[in,out] context 登録したパスが使う文脈。この登録スコープより長く生存すること。
+    RenderPipeline(renderer::RenderPipeline& pipeline, RenderPassContext& context)
+        : m_pipeline(pipeline), m_context(context) {}
+    FBZZ_ENGINE_API ~RenderPipeline();
+    RenderPipeline(const RenderPipeline&) = delete;
+    RenderPipeline& operator=(const RenderPipeline&) = delete;
+
+    /// @brief Graphics パスは直接登録し、Scene パスには現在のビューの文脈を結び付ける。
+    template<typename T, typename... Args>
+    void AddPass(Args&&... args)
+    {
         if constexpr (std::is_base_of_v<renderer::IRenderPass, T>) {
-            renderer::RenderPipeline::AddPass<T>(std::forward<Args>(args)...);
-        }
-        else {
-            renderer::RenderPipeline::AddPass<HostPass<T>>(m_context, std::forward<Args>(args)...);
+            m_pipeline.AddPass<T>(std::forward<Args>(args)...);
+        } else {
+            m_pipeline.AddPass<HostPass<T>>(m_context, std::forward<Args>(args)...);
         }
     }
-    bool Execute(RenderPassContext& context, renderer::RenderPassCapture* capture = nullptr,
-                 const renderer::GpuProfilerViewMetadata* gpuView = nullptr,
-                 const renderer::ResolvedRenderPlan* gpuPlan = nullptr) {
-        m_context = &context;
-        const bool result = renderer::RenderPipeline::Execute(context, capture, gpuView, gpuPlan);
-        m_context = nullptr;
-        return result;
+
+    /// @brief 動的な名前と資源宣言を使う拡張パスを登録する。
+    template<typename Fn>
+    void AddRawPass(std::string_view name, std::vector<renderer::RenderResourceAccess> accesses,
+                    Fn&& execute, bool allowCulling = true)
+    {
+        m_pipeline.AddRawPass(name, std::move(accesses), std::forward<Fn>(execute), allowCulling);
     }
+
+    template<typename Fn>
+    void AddRawPass(std::string_view name, std::initializer_list<std::string_view> reads,
+                    std::initializer_list<std::string_view> writes, Fn&& execute, bool allowCulling = true)
+    {
+        m_pipeline.AddRawPass(name, reads, writes, std::forward<Fn>(execute), allowCulling);
+    }
+
 private:
-    RenderPassContext* m_context = nullptr;
+    renderer::RenderPipeline& m_pipeline; ///< ビューの永続パイプライン。登録したパスのみスコープ終了時に破棄する。
+    RenderPassContext& m_context; ///< このビューでスクリプトと描画パスが参照する文脈。
 };
-}
+
+} // namespace fbzz::scene

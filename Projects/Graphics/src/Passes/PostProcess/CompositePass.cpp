@@ -8,12 +8,25 @@
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include "../SkyAtmosphereConstants.hpp"
 #include "UnderwaterPassHelpers.hpp"
+#include "PostProcessGraphPasses.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
 namespace fbzz::renderer {
 namespace {
+
+bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOpticalWater, bool sharedWaterOptics)
+{
+    if (!context.settings.IsVolumetricLightActive() || !context.resourceRegistry.Texture("VolumetricResult").IsValid()) {
+        return false;
+    }
+    if (sceneHasOpticalWater) {
+        return sharedWaterOptics && HasOpticalWaterMedium(*context.renderScene, true);
+    }
+    const auto& underwater = context.environment.underwater;
+    return UsesOpticalUnderwater(underwater) && underwater.lightStrength > 0.0f;
+}
 
 /// @brief 当該ビューに一定水深矩形があれば、画素ごとの証明で共通積分を特殊化する。
 /// @note 一般経路と同じowner判定を双方のshaderで使い、適合しない画素はcomplement passが描く。
@@ -59,6 +72,42 @@ bool CanUseWaterRectangleComposite(const RenderPassContext& ctx)
     return false;
 }
 
+} // namespace
+
+void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context) const
+{
+    builder.Read("HDR").Write(m_output);
+    if (context.settings.postProcess.bloom.enabled) {
+        builder.Read("Bloom");
+    }
+    if (context.rayPathViewActive) {
+        return;
+    }
+
+    // 水域と体積光は、生成されるグラフ資源だけを読み取る。
+    const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderScene
+        && HasOpticalWaterMedium(*context.renderScene);
+    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPassActive
+        && context.waterInterfacePassActive && context.resourceRegistry.Target("WaterMediumAtlas").IsValid()
+        && context.resourceRegistry.Target("WaterInterface").IsValid();
+    if (sharedWaterOptics) {
+        builder.Read("WaterMediumAtlas").Read("WaterInterface");
+    }
+    if (ReadsVolumetricResult(context, sceneHasOpticalWater, sharedWaterOptics)) {
+        builder.Read("VolumetricResult");
+    }
+    if (context.rayReflectionPassActive) {
+        builder.Read("RayReflectionResult");
+    }
+    if (context.rayReflectionReconstructionPrepared) {
+        builder.Read("RayReflectionRaw");
+    }
+}
+
+void CompositePass::Execute(PassResources& resources, RenderPassContext& context)
+{
+    context.compositeOutputRT = resources.Target(m_output);
+    ExecuteCompositePass(context);
 }
 
 void ExecuteCompositePass(RenderPassContext& ctx)

@@ -7,7 +7,7 @@
 #include <TestKit/TestKit.hpp>
 
 #include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Engine/Rendering/Passes/RenderPipeline.hpp>
+#include <Graphics/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Pipeline/Resources/PassResources.hpp>
 
 #include <string>
@@ -16,7 +16,7 @@
 namespace fbzz::tests {
 namespace {
 
-using Pipeline = scene::RenderPipeline;
+using Pipeline = renderer::RenderPipeline;
 using RG       = renderer::RenderGraph;
 
 /// @brief 項目ごとの差分比較に使う記述を返す。

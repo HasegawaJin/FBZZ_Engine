@@ -11,11 +11,12 @@
 #include <Graphics/Passes/Geometry/Effects/MeshTrailRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Effects/TrailRenderPass.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Logger/Logger.hpp>
-#include "../../Passes/PostProcess/UnderwaterPassHelpers.hpp"
+#include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"
 #include "../../Renderer/Resources/Buffers/BufferStateReadScope.hpp"
 #include "TaaDepthWitness.hpp"
 #include <algorithm>
@@ -23,7 +24,9 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <string_view>
+#include <utility>
 
 namespace fbzz::renderer {
 namespace {
@@ -47,18 +50,6 @@ bool AppendTaaWorld(std::vector<uint64_t>& witness, const math::Matrix4& matrix)
                 return false;
             }
             AppendTaaFloat(witness, value);
-        }
-    }
-    return true;
-}
-
-bool SameTaaCamera(const math::Matrix4& previous, const math::Matrix4& current)
-{
-    for (uint32_t row = 0; row < 4u; ++row) {
-        for (uint32_t column = 0; column < 4u; ++column) {
-            if (previous.m[row][column] != current.m[row][column]) {
-                return false;
-            }
         }
     }
     return true;
@@ -272,27 +263,444 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
 
 }
 namespace {
-bool PrepareTaaStaticView(RenderPassContext& context, RenderViewResources& view)
+
+constexpr std::array<std::string_view, 2> CUSTOM_POST_TARGETS{"CustomPostProcess0", "CustomPostProcess1"};
+
+bool HasDisabledPassOverride(const RenderSettings& settings, std::string_view name)
 {
-    if (!view.taaHistoryValid) {
-        view.taaStaticViewPrevious.clear();
-        view.taaStaticViewCurrent.clear();
-    }
-    if (!taa_depth_detail::BuildDepthWitness(context, view.taaStaticViewCurrent)) {
-        view.taaStaticViewPrevious.clear();
-        view.taaStaticViewCurrent.clear();
-        return false;
-    }
-    const bool cameraUnchanged = view.advancedGraphicsSnapshotValid
-        && SameTaaCamera(view.advancedGraphicsSnapshot.prevViewProjection, context.camera.GetGpuViewProjection());
-    const bool staticView = cameraUnchanged && !view.taaStaticViewPrevious.empty()
-        && view.taaStaticViewPrevious == view.taaStaticViewCurrent;
-    view.taaStaticViewPrevious.swap(view.taaStaticViewCurrent);
-    view.taaStaticViewCurrent.clear();
-    return staticView;
+    return std::any_of(settings.passOverrides.begin(), settings.passOverrides.end(),
+        [&](const RenderPassOverride& entry) { return entry.name == name && !entry.enabled; });
 }
 
+void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, std::string_view name,
+    ResourceHandle<RenderTargetTag> handle, RenderGraph::ResourceDesc desc = {})
+{
+    // 実体を読み、解像度や MRT の面数を登録側で再計算しない。
+    desc.kind = RenderGraph::ResourceKind::RenderTarget;
+    if (const auto* target = resources.Get(handle)) {
+        desc.width = target->GetWidth();
+        desc.height = target->GetHeight();
+        desc.colorCount = target->GetColorCount();
+        desc.withDepth = resources.GetDepthTexture(handle).IsValid();
+    } else {
+        desc.allowAliasing = false;
+    }
+    pipeline.DeclareTarget(name, handle, desc);
 }
+
+void DeclareViewComputeTexture(RenderPipeline& pipeline, ResourceManager& resources, std::string_view name,
+    ResourceHandle<TextureTag> handle)
+{
+    // CreateComputeTexture で生成する 2D UAV は RGBA16F。未確保でも論理名は残す。
+    RenderGraph::ResourceDesc desc{.kind = RenderGraph::ResourceKind::Texture, .format = Format::RGBA16F};
+    if (const auto* texture = resources.Get(handle)) {
+        desc.width = texture->GetWidth();
+        desc.height = texture->GetHeight();
+    } else {
+        desc.allowAliasing = false;
+    }
+    pipeline.DeclareTexture(name, handle, desc);
+}
+
+void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderPassContext& context, RenderViewResources& view)
+{
+    const auto& settings = context.settings;
+    const bool occlusionPassesEnabled = !HasDisabledPassOverride(settings, DEPTH_PREPASS)
+        && !HasDisabledPassOverride(settings, BUILD_OCCLUSION_HIZ)
+        && !HasDisabledPassOverride(settings, CULL_OCCLUDED_MESHES);
+    if (!occlusionPassesEnabled || !SupportsViewGpuOcclusion(context)) {
+        return;
+    }
+    auto& resources = context.resources;
+    view.occluderDepth.Ensure(resources, view.width, view.height, CameraDepthTargetDesc(0));
+    if (!view.occluderDepth.IsValid()) {
+        return;
+    }
+
+    DeclareViewTarget(pipeline, resources, OCCLUDER_DEPTH, view.occluderDepth.Handle());
+    RenderGraph::ResourceDesc buffer{.stride = sizeof(float), .allowAliasing = false};
+    pipeline.DeclareStructuredBuffer(OCCLUSION_HIZ, {}, buffer);
+    buffer.stride = OCCLUSION_DRAW_ARGUMENT_STRIDE;
+    pipeline.DeclareStructuredBuffer(OCCLUSION_DRAW_ARGUMENTS, {}, buffer);
+}
+
+bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderPassContext& context)
+{
+    auto& resources = context.resources;
+    const auto& handles = context.handles;
+    if (!context.settings.IsTaaActive() || !resources.Get(handles.taaCycleCB)) {
+        return false;
+    }
+    if (!std::all_of(std::begin(handles.taaRawHistory), std::end(handles.taaRawHistory),
+            [&](auto target) { return resources.Get(target) != nullptr; })) {
+        return false;
+    }
+
+    // 履歴は前フレームから供給され、グラフの一時資源と共有しない。
+    for (uint32_t phase = 0; phase < std::size(handles.taaRawHistory); ++phase) {
+        DeclareViewTarget(pipeline, resources, TaaRawHistoryName(phase), handles.taaRawHistory[phase],
+            {.external = true, .transient = false});
+    }
+    return true;
+}
+
+bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContext& context,
+    RenderViewResources& view, const RenderSharedResources& shared, bool screenSpaceReady, bool upscaleActive)
+{
+    auto& resources = context.resources;
+    // バックバッファを描画先にする場合はハンドルが無いので、出力ビューの寸法で申告する。
+    DeclareViewTarget(pipeline, resources, "Output", context.outputRT,
+        {.width = context.outputWidth, .height = context.outputHeight, .withDepth = true, .external = true, .transient = false});
+    DeclareViewTarget(pipeline, resources, "ShadowMap", shared.shadowMapRT.Handle(), {.transient = false});
+    if (context.staticShadowCache.atlas.IsValid()) {
+        DeclareViewTarget(pipeline, resources, "StaticShadowMap", context.staticShadowCache.atlas, {.transient = false});
+    }
+    DeclareViewTarget(pipeline, resources, "PunctualShadowMap", shared.punctualShadowRT, {.transient = false});
+    DeclareViewTarget(pipeline, resources, "LightCookieAtlas", shared.lightCookieRT, {.transient = false});
+
+    DeclareViewTarget(pipeline, resources, "HDR", view.hdr);
+    DeclareGpuOcclusionResources(pipeline, context, view);
+    DeclareViewTarget(pipeline, resources, "LDR", view.ldr);
+    DeclareViewTarget(pipeline, resources, "SelectionMask", view.selectionMask);
+    DeclareViewTarget(pipeline, resources, "Outline", view.outline);
+    DeclareViewTarget(pipeline, resources, "ObjectMask", view.objectMask);
+    DeclareViewTarget(pipeline, resources, "Velocity", view.velocity);
+    for (size_t slot = 0; slot < CUSTOM_POST_TARGETS.size(); ++slot) {
+        DeclareViewTarget(pipeline, resources, CUSTOM_POST_TARGETS[slot], view.customPostProcess[slot]);
+    }
+    const bool phaseHistoryRegistered = DeclareTaaPhaseHistory(pipeline, context);
+    if (upscaleActive) {
+        DeclareViewTarget(pipeline, resources, "UpscaleSrc", view.upscaleSrc);
+    }
+
+    DeclareViewComputeTexture(pipeline, resources, "Bloom", view.bloomFull);
+    DeclareViewComputeTexture(pipeline, resources, "SSRResult", view.ssrResult);
+    DeclareViewComputeTexture(pipeline, resources, "MotionBlurResult", view.motionBlurResult);
+    DeclareViewComputeTexture(pipeline, resources, "VolumetricResult", view.volumetricResult);
+    DeclareViewComputeTexture(pipeline, resources, "VolumetricRaw", view.volumetricRaw);
+
+    if (context.waterMediumPassActive && view.waterMediumAtlasRT.IsValid()) {
+        DeclareViewTarget(pipeline, resources, "WaterMediumAtlas", view.waterMediumAtlasRT, {.format = Format::RGBA32F});
+    }
+    if (context.waterInterfacePassActive && view.waterInterfaceRT.IsValid()) {
+        DeclareViewTarget(pipeline, resources, "WaterInterface", view.waterInterfaceRT, {.format = Format::RGBA32F});
+    }
+    // Forward でも画面空間効果のプリパスが GBuffer に書く。
+    if (screenSpaceReady) {
+        DeclareViewTarget(pipeline, resources, "GBuffer", view.gbuffer, {.transient = false});
+    }
+    DeclareViewComputeTexture(pipeline, resources, "LensFlareSource", view.bloomHalf);
+    if (context.ssaoEnabled) {
+        DeclareViewComputeTexture(pipeline, resources, "SSAO", view.ssaoBlur);
+    }
+    if (screenSpaceReady && context.settings.IsGtaoActive()) {
+        DeclareViewComputeTexture(pipeline, resources, "GTAOResult", view.gtaoBlur);
+    }
+    if (screenSpaceReady && context.settings.contactShadow.enabled) {
+        DeclareViewComputeTexture(pipeline, resources, "ContactShadowResult", view.contactShadowResult);
+    }
+    pipeline.SetOutputs({"Output"});
+    return phaseHistoryRegistered;
+}
+
+template<typename Execute>
+void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::string_view input,
+    std::string_view output, bool readsObjectMask, Execute&& execute)
+{
+    using Usage = RenderGraph::ResourceUsage;
+    std::vector<RenderGraph::ResourceAccess> accesses;
+    accesses.reserve(readsObjectMask ? 3u : 2u);
+    accesses.push_back({std::string(input), Usage::Read});
+    if (readsObjectMask) {
+        accesses.push_back({"ObjectMask", Usage::Read});
+    }
+    accesses.push_back({std::string(output), Usage::Write});
+    pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
+}
+
+void AddCustomHdrPasses(RenderPipeline& pipeline, RenderPassContext& context, std::string_view prefix,
+    const std::vector<uint32_t>& indices)
+{
+    // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
+    for (size_t position = 0; position < indices.size(); ++position) {
+        const auto name = std::string(prefix) + std::to_string(position);
+        AddCustomColorPass(pipeline, name, "HDR", "HDR", context.objectMaskEnabled,
+            [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
+    }
+}
+
+struct CustomLdrEffect {
+    std::string name; ///< 無効にした効果があっても変わらないパス上書き用の名前。
+    uint32_t index; ///< ビューのカスタム効果リストと描画入力に共通する添字。
+};
+
+std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderPassContext& context,
+    const RenderViewResources& view, const std::vector<uint32_t>& indices)
+{
+    if (!view.customPostProcess[0].IsValid() || !view.customPostProcess[1].IsValid()) {
+        return {};
+    }
+
+    std::vector<CustomLdrEffect> effects;
+    effects.reserve(indices.size());
+    for (size_t position = 0; position < indices.size(); ++position) {
+        std::string name = "CustomPostProcess" + std::to_string(position);
+        if (context.settings.IsPassEnabled(name)) {
+            effects.push_back({std::move(name), indices[position]});
+        }
+    }
+    return effects;
+}
+
+std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
+    const std::vector<CustomLdrEffect>& effects, std::string_view current, std::string_view output, bool hasNextEffect)
+{
+    // 残った効果だけで中間ターゲットを交互に使う。末尾の効果はチェーン終端へ直接描く。
+    constexpr uint32_t OUTPUT_SLOT = static_cast<uint32_t>(CUSTOM_POST_TARGETS.size());
+    for (size_t position = 0; position < effects.size(); ++position) {
+        const auto& effect = effects[position];
+        const bool writesOutput = position + 1u == effects.size() && !hasNextEffect;
+        const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % CUSTOM_POST_TARGETS.size());
+        const auto next = writesOutput ? output : CUSTOM_POST_TARGETS[outputSlot];
+        AddCustomColorPass(pipeline, effect.name, current, next, context.objectMaskEnabled,
+            [&context, effectIndex = effect.index, outputSlot] {
+                ExecuteCustomPostProcessPass(context, effectIndex, outputSlot);
+            });
+        current = next;
+    }
+    return current;
+}
+
+void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+    const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
+    std::string_view output, bool phaseHistoryRegistered)
+{
+    const auto& settings = context.settings;
+    const bool taaEnabled = settings.IsTaaActive();
+    const bool motionBlurEnabled = settings.motionBlur.enabled;
+    const bool velocityNeeded = view.velocity.IsValid() && settings.IsPassEnabled("Velocity")
+        && (motionBlurEnabled || taaEnabled);
+    if (velocityNeeded) {
+        pipeline.AddPass<VelocityPass>();
+    }
+    if (motionBlurEnabled) {
+        pipeline.AddPass<MotionBlurPass>(velocityNeeded);
+    }
+    // レンズフレアを足した HDR から Bloom を生成する。
+    pipeline.AddPass<LensFlarePass>();
+    pipeline.AddPass<BloomPass>();
+
+    // 上書きで外れたパスを除いてから Composite の出力と中継先を決める。
+    const auto customEffects = CollectCustomLdrEffects(context, view, options.customPostProcessIndices);
+    const bool fxaaEnabled = settings.postProcess.fxaaEnabled && settings.IsPassEnabled("FXAA");
+    const bool outlineEnabled = context.selectionOutlineEnabled && extensions.selectionOutline
+        && settings.IsPassEnabled("SelectionOutline");
+    const bool needsLdr = taaEnabled || !customEffects.empty() || outlineEnabled || fxaaEnabled;
+    std::string_view current = needsLdr ? "LDR" : output;
+    pipeline.AddPass<CompositePass>(current);
+
+    if (taaEnabled) {
+        pipeline.AddPass<TaaPass>(view, velocityNeeded, phaseHistoryRegistered);
+    }
+    current = AddCustomLdrPasses(pipeline, context, customEffects, current, output, outlineEnabled || fxaaEnabled);
+    if (outlineEnabled) {
+        const std::string_view outlineOutput = fxaaEnabled ? "Outline" : output;
+        pipeline.AddRawPass("SelectionOutline", {current, "SelectionMask", "HDR"}, {outlineOutput},
+            extensions.selectionOutline);
+        current = outlineOutput;
+    }
+
+    // TAA が最後なら、履歴に残した最新 LDR を等倍で終端へ届ける。
+    if (fxaaEnabled) {
+        pipeline.AddPass<PostProcessOutputPass>(current, output, PostProcessOutputPass::Filter::FXAA);
+    } else if (current != output) {
+        pipeline.AddPass<PostProcessOutputPass>(current, output, PostProcessOutputPass::Filter::COPY);
+    }
+}
+
+void ResetPerBuildPassFlags(RenderPassContext& context)
+{
+    context.rayPathViewActive = false;
+    context.ssrPassPlanned = false;
+    context.ssrDispatchRecorded = false;
+    context.ssrContributionSubmitted = false;
+    context.velocityWritten = false;
+    context.underwaterLightPassActive = false;
+    context.hybridReflectionResolveActive = false;
+    context.hybridReflectionSourcePass = false;
+}
+
+void ClearWaterMediumInputs(RenderPassContext& context)
+{
+    auto& handles = context.handles;
+    context.waterMediumPassActive = false;
+    context.waterInterfacePassActive = false;
+    handles.waterMediumTable = {};
+    handles.waterMediumBodyCount = 0;
+    handles.waterMediumTileResolution = 0;
+    handles.waterMediumBodies.clear();
+}
+
+void ResetWaterAndTaaState(RenderPassContext& context, RenderViewResources& view)
+{
+    ClearWaterMediumInputs(context);
+    context.waterMediumQualityLimited = false;
+    context.handles.waterMediumAtlasRT = &view.waterMediumAtlasRT;
+    context.handles.waterInterfaceRT = &view.waterInterfaceRT;
+    context.handles.waterMediumDisabledOwnerKeys.clear();
+    context.handles.waterMediumQualityLimitedOwnerKeys.clear();
+
+    if (context.settings.IsTaaActive()) {
+        return;
+    }
+    view.taa.Invalidate();
+    view.taa.previousDepthInputs.clear();
+    view.taa.currentDepthInputs.clear();
+}
+
+struct PreparedRayView {
+    ResolvedRenderPlan plan; ///< レイ描画の準備結果を反映した最終ビュー構成。
+    bool debugReady = false; ///< 診断表示のパスを登録できる状態か。
+    bool pathReady = false; ///< パストレーシングを実行できる状態か。
+};
+
+PreparedRayView PrepareRayView(RenderPassContext& context, RenderViewResources& view,
+    RenderSharedResources& shared, const ResolvedRenderPlan& initialPlan)
+{
+    const auto scope = profiler::Profiler::BeginScope(
+        profiler::ProfilerMarker("RenderSystem::RayViewPreparation", "Rendering"));
+    PreparedRayView prepared;
+    prepared.debugReady = PrepareRayDebugView(context, view, shared);
+    const bool reflectionReady = PrepareRayReflectionView(context, view, shared, initialPlan.rasterPlan);
+    prepared.pathReady = PrepareRayPathView(context, view, shared);
+    const auto& settings = context.settings;
+    prepared.plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
+        context.experimentalRayTracingEnabled);
+    profiler::Profiler::EndScope(scope);
+
+    // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
+    context.rayReflectionPassActive = reflectionReady && prepared.plan.reflection.enabled;
+    context.hybridReflectionResolveActive = context.experimentalRayTracingEnabled
+        && settings.modeRequest.mode == RenderMode::HYBRID && prepared.plan.rasterPlan.UsesDeferredLighting()
+        && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
+    if (!context.rayReflectionPassActive) {
+        view.rayReflection.reconstruction.historyValid = false;
+        view.rayReflection.reconstruction.prepared = false;
+        context.rayReflectionReconstructionPrepared = false;
+    }
+    return prepared;
+}
+
+void ApplyWaterPassOverrides(RenderPassContext& context)
+{
+    const auto& settings = context.settings;
+    if (HasDisabledPassOverride(settings, "WaterInterface")) {
+        context.waterInterfacePassActive = false;
+    }
+    if (!HasDisabledPassOverride(settings, "WaterMediumAtlas")) {
+        return;
+    }
+
+    // アトラスを止めたビューでも、無効になった水域を後続パスに伝える。
+    if (context.renderScene) {
+        const auto& water = context.renderScene->water;
+        auto& disabledOwners = context.handles.waterMediumDisabledOwnerKeys;
+        for (const auto& body : context.handles.waterMediumBodies) {
+            if (body.waterInputIndex >= water.size()) {
+                continue;
+            }
+            const uint64_t owner = water[body.waterInputIndex].medium.stableOwnerKey;
+            if (std::find(disabledOwners.begin(), disabledOwners.end(), owner) == disabledOwners.end()) {
+                disabledOwners.push_back(owner);
+            }
+        }
+    }
+    ClearWaterMediumInputs(context);
+}
+
+bool IsSsrPlanned(const RenderPassContext& context, const RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
+{
+    const auto& settings = context.settings;
+    if (!settings.ssr.enabled || !opaquePlan.HasScreenSpaceInputs() || !settings.IsPassEnabled("SSR")) {
+        return false;
+    }
+
+    // 永続 GBuffer や HDR が生きていても、今フレームの書き手が無ければ SSR は使わない。
+    const bool writesScreenSpaceInputs = opaquePlan.UsesDeferredLighting()
+        ? settings.IsPassEnabled("DeferredGBuffer") && settings.IsPassEnabled("DeferredDepthCopy")
+            && settings.IsPassEnabled("DeferredLighting")
+        : settings.IsPassEnabled("DepthNormalPrepass") && settings.IsPassEnabled("ForwardOpaque");
+    if (!writesScreenSpaceInputs) {
+        return false;
+    }
+
+    const auto& handles = context.handles;
+    auto& resources = context.resources;
+    const bool readsReflection = context.hybridReflectionResolveActive
+        ? settings.IsPassEnabled("ReflectionSourceLighting")
+        : settings.IsPassEnabled("SSRResolve") && resources.Get(handles.ssrResolveShader) && resources.Get(handles.causticsPSO);
+    return readsReflection && resources.Get(handles.ssrShader)
+        && resources.Get(view.ssrResult) && resources.Get(view.gbuffer) && resources.Get(view.hdr);
+}
+
+void AddTransparentPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+    const OpaqueRenderPlan& opaquePlan)
+{
+    BuildGeometryTransparency(pipeline, opaquePlan);
+    BuildWaterComposition(pipeline);
+
+    // デカールには不透明と水面の合成後の深度を渡す。
+    DeclareViewTarget(pipeline, context.resources, "DecalDepth", view.decalDepth);
+    pipeline.AddPass<DecalDepthCopyPass>();
+    pipeline.AddPass<DecalPass>();
+
+    pipeline.AddPass<MeshTrailRenderPass>();
+    pipeline.AddPass<TrailRenderPass>();
+
+    // 粒子は同じフレームの霧を読み、直後の可視化と TAA 反応マスクが粒子の描画記録を使う。
+    pipeline.AddPass<FroxelFogPass>();
+    pipeline.AddPass<ParticlePass>();
+    pipeline.AddPass<ParticleOverdrawPass>();
+    pipeline.AddPass<ParticleReactivePass>();
+}
+
+void AddSceneHdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
+    const std::vector<uint32_t>& customEffects, const ViewPipelineExtensions& extensions)
+{
+    if (extensions.selectionMask) {
+        extensions.selectionMask();
+    }
+
+    // 全ジオメトリを描き終えた HDR にユーザー効果を重ねてから測光する。
+    // 診断線とレンズフレアは測光より後に合成し、Scene View の露出へ影響させない。
+    AddCustomHdrPasses(pipeline, context, "CustomSceneHDR", customEffects);
+    pipeline.AddPass<AutoExposurePass>();
+    if (extensions.depthDebug) {
+        extensions.depthDebug();
+    }
+}
+
+void AddPresentationPasses(RenderPipeline& pipeline, ResourceManager& resources, RenderViewResources& view,
+    RenderSharedResources& shared, const ViewPipelineExtensions& extensions, const char* source, bool rayDebugReady)
+{
+    // 深度を使わない診断線はトーンマップ後の内部解像度へ描く。
+    if (rayDebugReady) {
+        BuildRayDebugPipeline(pipeline, view, shared, resources, source);
+    }
+    if (extensions.overlayDebug) {
+        extensions.overlayDebug(source);
+    }
+
+    // 内部解像度から出力の実寸へ戻したあとに UI を重ねる。
+    if (std::string_view(source) == "UpscaleSrc") {
+        pipeline.AddPass<UpscalePass>();
+    }
+    if (extensions.ui) {
+        extensions.ui();
+    }
+}
+
+} // namespace
 
 void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     RenderViewResources& viewTargets, RenderSharedResources& shared,
@@ -301,262 +709,32 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     const profiler::ProfileScope buildPipelineScope(
         profiler::ProfilerMarker("RenderSystem::BuildPipeline", "Rendering"));
     pipeline.BeginBuild();
-    passCtx.rayPathViewActive = false;
-    passCtx.ssrPassPlanned = false;
-    passCtx.ssrDispatchRecorded = false;
-    passCtx.ssrContributionSubmitted = false;
-    passCtx.velocityWritten = false;
-    passCtx.underwaterLightPassActive = false;
-    passCtx.hybridReflectionResolveActive = false;
-    passCtx.hybridReflectionSourcePass = false;
+    ResetPerBuildPassFlags(passCtx);
     if (!options.renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("ViewPipeline: 実行できない描画構成です");
         return;
     }
-    auto& resources = passCtx.resources;
-    auto& passHandles = passCtx.handles;
-    const auto& rs = passCtx.settings;
-    passCtx.waterMediumPassActive = false;
-    passCtx.waterInterfacePassActive = false;
-    passCtx.waterMediumQualityLimited = false;
-    passHandles.waterMediumAtlasRT = &viewTargets.waterMediumAtlasRT;
-    passHandles.waterInterfaceRT = &viewTargets.waterInterfaceRT;
-    passHandles.waterMediumTable = {};
-    passHandles.waterMediumBodyCount = 0;
-    passHandles.waterMediumTileResolution = 0;
-    passHandles.waterMediumBodies.clear();
-    passHandles.waterMediumDisabledOwnerKeys.clear();
-    passHandles.waterMediumQualityLimitedOwnerKeys.clear();
-    if (!rs.IsTaaActive()) {
-        viewTargets.taaHistoryValid = false;
-        viewTargets.taaProviderHistory.valid = false;
-        viewTargets.taaStaticViewPrevious.clear();
-        viewTargets.taaStaticViewCurrent.clear();
-    }
-    const auto rayViewPreparationToken = profiler::Profiler::BeginScope(
-        profiler::ProfilerMarker("RenderSystem::RayViewPreparation", "Rendering"));
-    const bool rayDebugReady = PrepareRayDebugView(passCtx, viewTargets, shared);
-    const bool rayReflectionReady = PrepareRayReflectionView(passCtx, viewTargets, shared,
-        options.renderPlan.rasterPlan);
-    const bool rayPathReady = PrepareRayPathView(passCtx, viewTargets, shared);
-    const auto renderPlan = PrepareViewRenderPlan(resources, passCtx.renderer, rs, viewTargets, shared, passHandles,
-        passCtx.experimentalRayTracingEnabled);
-    profiler::Profiler::EndScope(rayViewPreparationToken);
-    passCtx.rayReflectionPassActive = rayReflectionReady && renderPlan.reflection.enabled;
-    // RT の縮退理由は保持し、使える Deferred 表面の SSR / IBL まで旧 HDR 合成へ戻さない。
-    passCtx.hybridReflectionResolveActive = passCtx.experimentalRayTracingEnabled
-        && rs.modeRequest.mode == RenderMode::HYBRID
-        && renderPlan.rasterPlan.UsesDeferredLighting() && !rs.IsUnlit() && !rs.IsWireframe()
-        && !IsRayDebugView(rs.viewMode);
-    if (!passCtx.rayReflectionPassActive) {
-        viewTargets.rayReflection.reconstruction.historyValid = false;
-        viewTargets.rayReflection.reconstruction.prepared = false;
-        passCtx.rayReflectionReconstructionPrepared = false;
-    }
-    if (!renderPlan.IsValid()) {
+    ResetWaterAndTaaState(passCtx, viewTargets);
+    const auto ray = PrepareRayView(passCtx, viewTargets, shared, options.renderPlan);
+    if (!ray.plan.IsValid()) {
         return;
     }
-    if (rayPathReady && renderPlan.effectiveMode == RenderMode::PATH_TRACING) {
+    if (ray.pathReady && ray.plan.effectiveMode == RenderMode::PATH_TRACING) {
         BuildRayPathViewPipeline(pipeline, passCtx, viewTargets, shared, extensions);
         return;
     }
     viewTargets.rayPath.history.Reset();
     PrepareWaterMediumResources(passCtx, viewTargets);
-    const auto passOverriddenOff = [&](std::string_view name) {
-        return std::any_of(rs.passOverrides.begin(), rs.passOverrides.end(),
-            [&](const RenderPassOverride& override) { return override.name == name && !override.enabled; });
-    };
-    if (passOverriddenOff("WaterMediumAtlas")) {
-        for (const auto& body : passHandles.waterMediumBodies) {
-            if (passCtx.renderScene && body.waterInputIndex < passCtx.renderScene->water.size()) {
-                const uint64_t ownerKey = passCtx.renderScene->water[body.waterInputIndex].medium.stableOwnerKey;
-                if (std::find(passHandles.waterMediumDisabledOwnerKeys.begin(),
-                              passHandles.waterMediumDisabledOwnerKeys.end(), ownerKey)
-                    == passHandles.waterMediumDisabledOwnerKeys.end()) {
-                    passHandles.waterMediumDisabledOwnerKeys.push_back(ownerKey);
-                }
-            }
-        }
-        passCtx.waterMediumPassActive = false;
-        passCtx.waterInterfacePassActive = false;
-        passHandles.waterMediumTable = {};
-        passHandles.waterMediumBodyCount = 0;
-        passHandles.waterMediumTileResolution = 0;
-        passHandles.waterMediumBodies.clear();
-    }
-    if (passOverriddenOff("WaterInterface")) {
-        passCtx.waterInterfacePassActive = false;
-    }
-    const auto outputRT = passCtx.outputRT;
-    const uint32_t nativeW = passCtx.outputWidth;
-    const uint32_t nativeH = passCtx.outputHeight;
-    const bool needsUpscale = viewTargets.needsUpscale;
-    const auto& opaquePlan = renderPlan.rasterPlan;
-    const bool screenSpaceReady = opaquePlan.HasScreenSpaceInputs();
-    // 永続 GBuffer や HDR のハンドルが有効でも、生成パスを無効にしたビューは旧内容を参照しない。
-    const bool ssrInputsPlanned = opaquePlan.UsesDeferredLighting()
-        ? rs.IsPassEnabled("DeferredGBuffer") && rs.IsPassEnabled("DeferredDepthCopy")
-            && rs.IsPassEnabled("DeferredLighting")
-        : rs.IsPassEnabled("DepthNormalPrepass") && rs.IsPassEnabled("ForwardOpaque");
-    const bool ssrConsumerPlanned = passCtx.hybridReflectionResolveActive
-        ? rs.IsPassEnabled("ReflectionSourceLighting")
-        : rs.IsPassEnabled("SSRResolve") && resources.Get(passHandles.ssrResolveShader)
-            && resources.Get(passHandles.causticsPSO);
-    passCtx.ssrPassPlanned = rs.ssr.enabled && screenSpaceReady && rs.IsPassEnabled("SSR")
-        && ssrInputsPlanned && ssrConsumerPlanned && resources.Get(passHandles.ssrShader)
-        && resources.Get(viewTargets.ssrResult) && resources.Get(viewTargets.gbuffer) && resources.Get(viewTargets.hdr);
-    const bool ssaoEnabled = passCtx.ssaoEnabled;
-    const bool selectionOutlineEnabled = passCtx.selectionOutlineEnabled;
-    const bool objectMaskEnabled = passCtx.objectMaskEnabled;
-    const bool clusteredEnabled = renderPlan.clusteredLighting;
-    const auto& customAfterOpaqueIndices = options.customAfterOpaqueIndices;
-    const auto& customSceneHdrIndices = options.customSceneHdrIndices;
-    const auto& customPostProcessIndices = options.customPostProcessIndices;
-    const uint32_t punctualShadowRes = passCtx.punctualShadowResolution;
-    auto& hdrRT                   = viewTargets.hdr;
-    auto& ldrRT                   = viewTargets.ldr;
-    auto& selectionMaskRT         = viewTargets.selectionMask;
-    auto& outlineRT               = viewTargets.outline;
-    auto& objectMaskRT           = viewTargets.objectMask;
-    auto& customPostProcessRT     = viewTargets.customPostProcess;
-    auto& upscaleSrcRT            = viewTargets.upscaleSrc;
-    auto& gbufferRT               = viewTargets.gbuffer;
-    auto& velocityRT              = viewTargets.velocity;
-    auto& decalDepthRT            = viewTargets.decalDepth;
-    auto& bloomHalf               = viewTargets.bloomHalf;
-    auto& bloomFull               = viewTargets.bloomFull;
-    auto& ssaoBlur                = viewTargets.ssaoBlur;
-    auto& ssrResult               = viewTargets.ssrResult;
-    auto& volumetricResult        = viewTargets.volumetricResult;
-    auto& motionBlurResult        = viewTargets.motionBlurResult;
-    auto& gtaoBlur                = viewTargets.gtaoBlur;
-    auto& contactShadowResult     = viewTargets.contactShadowResult;
-    uint32_t& sHdrW               = viewTargets.width;
-    uint32_t& sHdrH               = viewTargets.height;
-    const auto shadowMapRT = shared.shadowMapRT.Handle();
-    auto& punctualShadowRT = shared.punctualShadowRT;
-    auto& lightCookieRT = shared.lightCookieRT;
+    ApplyWaterPassOverrides(passCtx);
+    const auto& opaquePlan = ray.plan.rasterPlan;
+    passCtx.ssrPassPlanned = IsSsrPlanned(passCtx, viewTargets, opaquePlan);
+    const auto& rs = passCtx.settings;
     // エディターが編集した «このパスは載せない / これを待つ» をこのフレームへ効かせる。
     pipeline.SetPassOverrides(rs.passOverrides);
     pipeline.SetSchedulePolicy(rs.schedulePolicy);
-    // 申告を条件で組み立てるパス用。initializer_list には if を書けないので、
-    // 読むものが構成で変わるパスは vector を渡す。
-    using RA = renderer::RenderGraph::ResourceAccess;
-    using RU = renderer::RenderGraph::ResourceUsage;
-    // 申告 (依存解析に使う «形») と実体 (名前 → ハンドル) を同じ 1 行で渡す。宣言と登録を
-    // 分けると、片方だけ足しても Plan が通り «申告したのに実体が無い» が静かに成立してしまう。
-    // 登録簿は RenderPipeline がここから組み立てる。
-    using RK = renderer::RenderGraph::ResourceKind;
-    constexpr auto kResFormat = renderer::Format::RGBA16F;
-
-    // 内部解像度・フレーム内だけ生きる RT。違うのは MRT 枚数と深度の有無だけ。
-    const auto declareViewTarget = [&](const char* name,
-                                       renderer::ResourceHandle<renderer::RenderTargetTag> handle,
-                                       uint32_t colorCount, bool withDepth) {
-        pipeline.DeclareTarget(name, handle,
-            { RK::RenderTarget, sHdrW, sHdrH, kResFormat, colorCount, withDepth, false, true });
-    };
-    // CS 出力のテクスチャ。解像度以外の «形» は全部同じ。
-    const auto declareViewTexture = [&](const char* name,
-                                        renderer::ResourceHandle<renderer::TextureTag> handle,
-                                        uint32_t width, uint32_t height) {
-        pipeline.DeclareTexture(name, handle,
-            { RK::Texture, width, height, kResFormat, 1, false, false, true });
-    };
-
-    // Output だけは出力先そのものなので実寸で申告する (中間 RT は内部解像度)。
-    pipeline.DeclareTarget("Output", outputRT,
-        { RK::RenderTarget, nativeW, nativeH, kResFormat, 1, true, true, false });
-    pipeline.DeclareTarget("ShadowMap", shadowMapRT,
-        { RK::RenderTarget, rs.shadow.mapResolution, rs.shadow.mapResolution, kResFormat, 0, true, false, false });
-    if (passCtx.staticShadowCache.atlas.IsValid()) {
-        pipeline.DeclareTarget("StaticShadowMap", passCtx.staticShadowCache.atlas,
-            { RK::RenderTarget, rs.shadow.mapResolution, rs.shadow.mapResolution, kResFormat, 0, true, false, false });
-    }
-    pipeline.DeclareTarget("PunctualShadowMap", punctualShadowRT,
-        { RK::RenderTarget, punctualShadowRes, punctualShadowRes, kResFormat, 0, true, false, false });
-    pipeline.DeclareTarget("LightCookieAtlas", lightCookieRT,
-        { RK::RenderTarget, kLightCookieAtlasWidth, kLightCookieAtlasHeight, kResFormat, 1, true, false, false });
-
-    declareViewTarget("HDR",                hdrRT,                  1, true);
-    if (SupportsViewGpuOcclusion(passCtx) && !passOverriddenOff(DEPTH_PREPASS)
-        && !passOverriddenOff(BUILD_OCCLUSION_HIZ) && !passOverriddenOff(CULL_OCCLUDED_MESHES)) {
-        viewTargets.occluderDepth.Ensure(resources, sHdrW, sHdrH, CameraDepthTargetDesc(0));
-        if (viewTargets.occluderDepth.IsValid()) {
-            declareViewTarget(OCCLUDER_DEPTH.data(), viewTargets.occluderDepth.Handle(), 0, true);
-            RenderGraph::ResourceDesc buffer;
-            buffer.allowAliasing = false;
-            buffer.stride = sizeof(float);
-            pipeline.DeclareStructuredBuffer(OCCLUSION_HIZ, {}, buffer);
-            buffer.stride = OCCLUSION_DRAW_ARGUMENT_STRIDE;
-            pipeline.DeclareStructuredBuffer(OCCLUSION_DRAW_ARGUMENTS, {}, buffer);
-        }
-    }
-    declareViewTarget("LDR",                ldrRT,                  1, false);
-    declareViewTarget("SelectionMask",      selectionMaskRT,        1, true);
-    declareViewTarget("Outline",            outlineRT,              1, false);
-    declareViewTarget("ObjectMask",         objectMaskRT,           1, true);
-    declareViewTarget("Velocity",           velocityRT,             1, true);
-    declareViewTarget("CustomPostProcess0", customPostProcessRT[0], 1, false);
-    declareViewTarget("CustomPostProcess1", customPostProcessRT[1], 1, false);
-
-    const bool taaRawHistoryReady = rs.IsTaaActive() && resources.Get(passHandles.taaCycleCB)
-        && std::all_of(passHandles.taaRawHistory, passHandles.taaRawHistory + 8,
-            [&](const auto history) { return resources.Get(history) != nullptr; });
-    if (taaRawHistoryReady) {
-        // 各位相は前フレーム以前の外部履歴。未初期化の画素は TAA の有効長で拒否し、transient として貸し回さない。
-        for (uint32_t phase = 0; phase < 8u; ++phase) {
-            pipeline.DeclareTarget("TaaRawHistory" + std::to_string(phase), passHandles.taaRawHistory[phase],
-                { RK::RenderTarget, sHdrW, sHdrH, kResFormat, 1, false, true, false });
-        }
-    }
-
-    // 実体は upscaleSrcRT。等倍のフレームは誰も触らないので申告もしない。
-    const bool upscaleActive = needsUpscale && upscaleSrcRT.IsValid();
-    if (upscaleActive) {
-        declareViewTarget("UpscaleSrc", upscaleSrcRT, 1, false);
-    }
-
-    declareViewTexture("Bloom",            bloomFull,        sHdrW, sHdrH);
-    declareViewTexture("SSRResult",        ssrResult,        sHdrW, sHdrH);
-    declareViewTexture("MotionBlurResult", motionBlurResult, sHdrW, sHdrH);
-    declareViewTexture("VolumetricResult", volumetricResult, sHdrW, sHdrH);
-    declareViewTexture("VolumetricRaw", viewTargets.volumetricRaw, (sHdrW + 1u) / 2u, (sHdrH + 1u) / 2u);
-
-    if (passCtx.waterMediumPassActive && viewTargets.waterMediumAtlasRT.IsValid()) {
-        pipeline.DeclareTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT,
-            { RK::RenderTarget, viewTargets.waterMediumAtlasRT.Width(), viewTargets.waterMediumAtlasRT.Height(),
-              renderer::Format::RGBA32F, 1, true, false, true });
-    }
-    if (passCtx.waterInterfacePassActive && viewTargets.waterInterfaceRT.IsValid()) {
-        pipeline.DeclareTarget("WaterInterface", viewTargets.waterInterfaceRT,
-            { RK::RenderTarget, sHdrW, sHdrH, renderer::Format::RGBA32F, 1, true, false, true });
-    }
-
-    // Forward もプリパスで GBuffer へ描くので、ここを Deferred 限定にすると
-    // 「宣言されていないリソース」への書き込みになり RenderGraph の検証が落ちる。
-    if (screenSpaceReady) {
-        pipeline.DeclareTarget("GBuffer", gbufferRT,
-            { RK::RenderTarget, sHdrW, sHdrH, kResFormat, GBUFFER_COLOR_COUNT, true, false, false });
-    }
-
-    // AO と接触影は半解像度で持つ (実体は curW/2 x curH/2)。ここをフル解像度で
-    // 申告していると、エイリアシングが全画面 RT と同じ枠を貸してしまう。
-    const uint32_t halfW = (std::max)(1u, sHdrW / 2);
-    const uint32_t halfH = (std::max)(1u, sHdrH / 2);
-    declareViewTexture("LensFlareSource", bloomHalf, halfW, halfH);
-    if (ssaoEnabled) {
-        declareViewTexture("SSAO", ssaoBlur, halfW, halfH);
-    }
-    // GTAO / ContactShadows は GBuffer を読んで独自の UAV へ書く。専用名で宣言しないと
-    // GBuffer への偽書き込みとみなされ、DeferredLighting との依存順が崩れる。
-    if (screenSpaceReady && rs.IsGtaoActive()) {
-        declareViewTexture("GTAOResult", gtaoBlur, halfW, halfH);
-    }
-    if (screenSpaceReady && rs.contactShadow.enabled) {
-        declareViewTexture("ContactShadowResult", contactShadowResult, halfW, halfH);
-    }
-    pipeline.SetOutputs({ "Output" });
+    const bool upscaleActive = viewTargets.needsUpscale && viewTargets.upscaleSrc.IsValid();
+    const bool taaPhaseHistoryRegistered =
+        DeclareRasterViewResources(pipeline, passCtx, viewTargets, shared, opaquePlan.HasScreenSpaceInputs(), upscaleActive);
 
     // IBL BRDF LUT 焼き付け。512x512 の積分テーブルはシーンにも設定にも依存しない定数なので、
     // 毎フレーム呼ぶが実処理は世代追跡で初回のみ走る。
@@ -566,26 +744,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
         extensions.begin();
     }
 
-    // HDR の段 (AfterOpaque / SceneHDR) のカスタムパスを積む。どちらも hdrRT を
-    // 読んで書くので、違うのは «パイプラインのどこへ挿すか» だけ。
-    // マスクを reads に入れないと、グラフは «マスクを描く前に» このパスを走らせてよいことになる。
-    // 読む宣言をしていない効果でも同じ段に読む効果が混ざれば順序は共有されるので、
-    // 有無で分けずまとめて宣言する。
-    auto appendCustomHdrPasses = [&](const char* label, const std::vector<uint32_t>& indices) {
-        for (uint32_t i = 0; i < static_cast<uint32_t>(indices.size()); ++i) {
-            const uint32_t customIndex = indices[i];
-            const auto body = [&, customIndex]() { ExecuteCustomHdrPass(passCtx, customIndex); };
-            const std::string name = label + std::to_string(i);
-            if (objectMaskEnabled) {
-                pipeline.AddRawPass(name, { "HDR", "ObjectMask" }, { "HDR" }, body);
-            }
-            else {
-                pipeline.AddRawPass(name, { "HDR" }, { "HDR" }, body);
-            }
-        }
-    };
-
-    BuildGeometryPreparation(pipeline, clusteredEnabled);
+    BuildGeometryPreparation(pipeline, ray.plan.clusteredLighting);
     BuildGeometryPipeline(pipeline, opaquePlan, [&]() {
         if (passCtx.rayReflectionPassActive) {
             BuildRayReflectionPipeline(pipeline, viewTargets, shared, passCtx);
@@ -610,273 +769,21 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     // 背景だけが描かれていて、デカール・トレイル・パーティクル・半透明はまだ乗っていない。
     // 画面を歪める効果をこの後 (SceneHDR) に置くと、既に描かれたパーティクルごと曲がって
     // «エフェクトだけ別の場所に居る» 絵になる。
-    appendCustomHdrPasses("CustomAfterOpaque", customAfterOpaqueIndices);
+    AddCustomHdrPasses(pipeline, passCtx, "CustomAfterOpaque", options.customAfterOpaqueIndices);
 
-    BuildGeometryTransparency(pipeline, opaquePlan);
-    BuildWaterComposition(pipeline);
-    // 深度専用 RT (colorCount = 0)。カラーを持つ RT と貸し回してはいけない。
-    declareViewTarget("DecalDepth", decalDepthRT, 0, true);
-    pipeline.AddPass<DecalDepthCopyPass>();
-    pipeline.AddPass<DecalPass>();
-
-    pipeline.AddPass<MeshTrailRenderPass>();
-    pipeline.AddPass<TrailRenderPass>();
-
-    // ShadowMap は粒子の自己影が読む (t8)。申告していないと影より前に走れてしまう。
-    // 粒子より前に登録するのは、粒子が同じフレームの霧を読んで «自分の奥行きの霧» を逆算する
-    // (ParticleLighting.hlsli の ApplyParticleFog) ため。依存を申告しあわない 2 パスは登録順に並ぶ。
-    pipeline.AddPass<FroxelFogPass>();
-
-    // PunctualShadowMap / LightCookieAtlas は «点光源を受ける» .mat の粒子が読む (ParticleLighting.hlsli)。
-    pipeline.AddPass<ParticlePass>();
-
-    // Overdraw 可視化は診断表示。有効なときだけ Particle の直後に HDR を上書きする。
-    // GPU 時間を Particle パスの実測値と混ぜないよう、別パスとして計測させる。
-    pipeline.AddPass<ParticleOverdrawPass>();
-
-    // TAA の反応マスク。HDR へは書かないが、Particle の後・Composite (→ TAA) の前に並べるために
-    // HDR の書き手として申告する (Overdraw と同じ申告の仕方)。
-    pipeline.AddPass<ParticleReactivePass>();
+    AddTransparentPasses(pipeline, passCtx, viewTargets, opaquePlan);
 
     if (extensions.userPasses) {
         extensions.userPasses(UserRenderPassInjectionPoint::AfterTransparent);
     }
-    if (extensions.selectionMask) {
-        extensions.selectionMask();
-    }
-
-    // SceneHDR 段のユーザーシェーダー
-    // 絵が出揃っていて、まだブルームにも露出にも触れていない唯一の場所。
-    // Bloom より後ろへ置くと «光っているのに滲まない»、AutoExposure より後ろへ
-    // 置くと «明るくしたのに露出が反応しない» という、段を選べる意味が消える並びになる。
-    // デバッグ描画より前なのは、ギズモを効果で歪ませないため。
-    appendCustomHdrPasses("CustomSceneHDR", customSceneHdrIndices);
-
-    // 自動露出はデバッグ描画より前。測るのは «シーンの明るさ» で、グリッド・ギズモ・
-    // コライダー・NavMesh は Scene View にしか無い。後ろへ置くと Scene View だけ露出が
-    // Game View と食い違う (RenderGraph は登録順より前の書き手を読み手の世代とする)。
-    // MotionBlur / LensFlare より前なのは、フレアを測光へ入れると «明るい→露出が下がる→
-    // フレアが弱る» の輪ができるため。Bloom は HDR を書かないので位置に関わらず同じ。
-    // 出力は StructuredBuffer (Composite が t29 で読む) で論理リソースに乗らないため、
-    // FroxelFog と同じ理由でカリング対象から外す。
-    pipeline.AddPass<AutoExposurePass>();
-
-    if (extensions.depthDebug) {
-        extensions.depthDebug();
-    }
+    AddSceneHdrPasses(pipeline, passCtx, options.customSceneHdrIndices, extensions);
 
     if (extensions.userPasses) {
         extensions.userPasses(UserRenderPassInjectionPoint::BeforePostProcess);
     }
-    // TAA とモーションブラーは深度再投影だけでは「カメラの動き」しか復元できない。
-    // 不透明ジオメトリの実際の移動量を専用 RT へ描いて両者へ供給する。
-    // 消費側が 1 つも無いフレームは丸ごと省く (不透明をもう一度ラスタライズするため)。
-    const bool velocityNeeded =
-        velocityRT.IsValid() && rs.IsPassEnabled("Velocity")
-        && (rs.motionBlur.enabled || rs.IsTaaActive());
-    if (velocityNeeded) {
-        pipeline.AddPass<VelocityPass>();
-    }
-    // MotionBlur CS — HDR 空間で計算し motionBlurResult へ書く (Composite が hdrRT の代わりに読む)。
-    // Bloom の前に走らせるので blur 後の輝度が Bloom に乗る。
-    if (rs.motionBlur.enabled) {
-        // Velocity は誰も書かないフレームがある。書かれないものを読むと申告した瞬間に
-        // «producer が居ない» で Plan が落ちるので、要るときだけ足す。
-        std::vector<RA> motionBlurAccesses = { { "MotionBlurResult", RU::Write }, { "HDR", RU::ReadWrite } };
-        if (velocityNeeded) {
-            motionBlurAccesses.push_back({ "Velocity", RU::Read });
-        }
-        pipeline.AddRawPass("MotionBlur", std::move(motionBlurAccesses), [&]() {
-            ExecuteMotionBlurPass(passCtx);
-        });
-    }
-    // LensFlare PS — 輝度抽出した光源を ADDITIVE で HDR へ合成する。
-    // Bloom の前に置くのでフレアも Bloom に乗るが、その順序では bloomHalf に今フレームの
-    // 輝点がまだ無い。パス自身が bloomHalf へ焼いてから読む (LensFlareSource がこの出力)。
-    pipeline.AddPass<LensFlarePass>();
-    pipeline.AddPass<BloomPass>();
-
-    // フロクセル霧。シャドウマップを読むので Shadow より後、Composite より前。
-    // 霧はライトとシャドウだけから作るので HDR の完成を待つ必要はない。
-    // 無効でも積むのは、パス側が b13 へ「無効」を書き戻さないと前フレームの定数が残り
-    // 画面が真っ黒になるため (FroxelFogPass 参照)。
-    // 出力先の 3D ボリュームは論理リソースに乗らないので、writes が空でもカリングさせない。
-
-    const bool customPostProcessEnabled =
-        !customPostProcessIndices.empty() &&
-        customPostProcessRT[0].IsValid() &&
-        customPostProcessRT[1].IsValid();
-    // hasPostCompositeEffects: Composite の出力先が "LDR" かチェーン終端かを決める。
-    // このフラグが true なら Composite は ldrRT に書き、後続エフェクトがチェーンを形成する。
-    const bool hasPostCompositeEffects =
-        rs.IsTaaActive() || customPostProcessEnabled || selectionOutlineEnabled || rs.postProcess.fxaaEnabled;
-
-    // ここが «Composite がどこへ書くか» の唯一の正本。グラフへの申告 (下の writes) と
-    // パスが実際に束縛するハンドルを、同じ 1 つの判定から配る。
-    passCtx.compositeOutputRT = hasPostCompositeEffects ? ldrRT : passCtx.chainOutputRT;
-
-    // LDR チェーンの終端リソース。passCtx.chainOutputRT の «グラフ側の名前» で、
-    // 実寸へ引き伸ばすのは UpscalePass だけという対応を保つ。
     const char* const chainOutRes = upscaleActive ? "UpscaleSrc" : "Output";
+    AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, chainOutRes, taaPhaseHistoryRegistered);
 
-    {
-        // Bloom を読むのは bloom.enabled のときだけ (CompositePass の bloomWritten と同条件)。
-        std::vector<RA> compositeAccesses = {
-            { "HDR", RU::Read },
-            { hasPostCompositeEffects ? "LDR" : chainOutRes, RU::Write },
-        };
-        if (rs.postProcess.bloom.enabled) {
-            compositeAccesses.push_back({ "Bloom", RU::Read });
-        }
-        const auto& underwater = passCtx.environment.underwater;
-        const bool sceneHasOpticalWater = !passCtx.rayPathViewActive && passCtx.renderScene
-            && HasOpticalWaterMedium(*passCtx.renderScene);
-        const bool sharedWaterOptics = sceneHasOpticalWater && passCtx.waterMediumPassActive
-            && passCtx.waterInterfacePassActive
-            && viewTargets.waterMediumAtlasRT.IsValid()
-            && viewTargets.waterInterfaceRT.IsValid();
-        if (sharedWaterOptics) {
-            compositeAccesses.push_back({ "WaterMediumAtlas", RU::Read });
-            compositeAccesses.push_back({ "WaterInterface", RU::Read });
-        }
-        const bool sharedVolumeNeeded = sharedWaterOptics
-            && HasOpticalWaterMedium(*passCtx.renderScene, true) && rs.IsVolumetricLightActive()
-            && viewTargets.volumetricResult.IsValid();
-        const bool legacyVolumeNeeded = !sceneHasOpticalWater && UsesOpticalUnderwater(underwater)
-            && underwater.lightStrength > 0.0f && rs.IsVolumetricLightActive()
-            && viewTargets.volumetricResult.IsValid();
-        // 光を切った構成では一時結果の書き手が存在せず、未生成のread宣言がグラフ全体を無効にする。
-        if (sharedVolumeNeeded || legacyVolumeNeeded) {
-            compositeAccesses.push_back({ "VolumetricResult", RU::Read });
-        }
-        if (passCtx.rayReflectionPassActive) {
-            compositeAccesses.push_back({ "RayReflectionResult", RU::Read });
-        }
-        if (passCtx.rayReflectionReconstructionPrepared) {
-            compositeAccesses.push_back({ "RayReflectionRaw", RU::Read });
-        }
-        pipeline.AddRawPass("Composite", std::move(compositeAccesses), [&]() {
-            ExecuteCompositePass(passCtx);
-        });
-    }
-    // ppCurrent は「LDR 空間の最新フレームを持つリソース名」。これを進めるだけで
-    // TAA/CustomPP/SelectionOutline/FXAA の任意の組み合わせが 1 本の直列チェーンになる。
-    std::string ppCurrent  = hasPostCompositeEffects ? "LDR" : chainOutRes;
-    int         ppPingPong = 0;
-
-    // TAA — 最初に適用することで後続の CustomPP/SelectionOutline が TAA 済み映像に乗る。
-    // 登録順が RenderGraph のタイブレークになる (Kahn's algorithm)。
-    if (rs.IsTaaActive()) {
-        const auto taaBody = [&]() {
-            PrepareTaaProviderHistory(passCtx, viewTargets);
-            const bool staticView = PrepareTaaStaticView(passCtx, viewTargets);
-            if (!ExecuteTAAPass(passCtx, staticView)) {
-                viewTargets.taaHistoryValid = false;
-                viewTargets.taaStaticViewPrevious.clear();
-                viewTargets.taaStaticViewCurrent.clear();
-                return;
-            }
-            viewTargets.taaHistoryValid = true;
-            // taaFlip は ExecuteTAAPass 内で反転済み — 反転後のフラグで「書いた方」を特定する。
-            auto& taaOut = passHandles.taaFlip ? passHandles.taaHistoryB : passHandles.taaHistoryA;
-            passHandles.fxaaInput = resources.GetColorTexture(taaOut, 0);
-            // TAA 後は履歴バッファが最新フレーム。更新しないと後続が TAA 前の ldrRT を読む。
-            passHandles.postProcessInput = passHandles.fxaaInput;
-            // LDR の論理的な最新世代は履歴 RT に移る。診断も後続パスも同じ実体を引く。
-            passCtx.resourceRegistry.BindTarget("LDR", taaOut);
-        };
-        // MotionBlur と同じ理由で Velocity は要るときだけ足す。
-        // HDR は深度 (t7) を読むための申告。速度の無い画素の再投影に使う。
-        std::vector<RA> taaAccesses = { { ppCurrent, RU::ReadWrite }, { "HDR", RU::Read } };
-        if (rs.UsesGBuffer() && !rs.IsUnlit() && !rs.IsWireframe()) {
-            taaAccesses.push_back({ "GBuffer", RU::Read });
-        }
-        if (velocityNeeded) {
-            taaAccesses.push_back({ "Velocity", RU::Read });
-        }
-        if (taaRawHistoryReady) {
-            const auto writePhase = static_cast<uint32_t>(passCtx.frameStamp % 8u);
-            for (uint32_t phase = 0; phase < 8u; ++phase) {
-                taaAccesses.push_back({ "TaaRawHistory" + std::to_string(phase),
-                    phase == writePhase ? RU::Write : RU::Read });
-            }
-        }
-        pipeline.AddRawPass("TAA", std::move(taaAccesses), taaBody);
-    }
-    for (uint32_t i = 0; i < static_cast<uint32_t>(customPostProcessIndices.size()); ++i) {
-        const uint32_t customIndex  = customPostProcessIndices[i];
-        const bool     isLastEffect = (i + 1 == static_cast<uint32_t>(customPostProcessIndices.size()))
-                                       && !selectionOutlineEnabled
-                                       && !rs.postProcess.fxaaEnabled;
-        // outputIndex == 2 → ExecuteCustomPostProcessPass が ctx.outputRT に直書きする規約
-        const uint32_t    outputIndex = isLastEffect ? 2u : static_cast<uint32_t>(ppPingPong % 2);
-        const std::string outRes      = isLastEffect
-            ? chainOutRes
-            : ("CustomPostProcess" + std::to_string(outputIndex));
-        const auto customBody = [&, customIndex, outputIndex]() {
-            ExecuteCustomPostProcessPass(passCtx, customIndex, outputIndex);
-        };
-        // 輪郭マスクはユーザーシェーダーの入力になりうる。読むと宣言しないと、
-        // グラフはマスクを描く前にこのパスを走らせてよいことになる (reads が
-        // initializer_list なので MotionBlur と同じく 2 通りに分ける)。
-        if (objectMaskEnabled) {
-            pipeline.AddRawPass(
-                "CustomPostProcess" + std::to_string(i),
-                { ppCurrent, "ObjectMask" }, { outRes }, customBody);
-        } else {
-            pipeline.AddRawPass(
-                "CustomPostProcess" + std::to_string(i),
-                { ppCurrent }, { outRes }, customBody);
-        }
-        ppCurrent = outRes;
-        ++ppPingPong;
-    }
-    if (selectionOutlineEnabled) {
-        const bool        isLastEffect = !rs.postProcess.fxaaEnabled;
-        const std::string outRes       = isLastEffect ? chainOutRes : "Outline";
-        // HDR は輪郭の深度比較が読む (t7)。
-        pipeline.AddRawPass("SelectionOutline",
-            { ppCurrent, "SelectionMask", "HDR" },
-            { outRes },
-            [execute = extensions.selectionOutline](PassResources& res) { if (execute) execute(res); });
-        ppCurrent = outRes;
-    }
-    if (rs.postProcess.fxaaEnabled) {
-        pipeline.AddRawPass("FXAA", { ppCurrent }, { chainOutRes }, [&]() { ExecuteFxaaPass(passCtx); });
-        ppCurrent = chainOutRes;
-    }
-
-    // TAA_Blit — TAA は ping-pong 履歴にしか書かないので、後続エフェクトが 1 つも無いときは
-    // ppCurrent が "LDR" のまま残る。ここでチェーン終端へ届ける。
-    if (ppCurrent != chainOutRes) {
-        pipeline.AddRawPass("TAA_Blit", { ppCurrent }, { chainOutRes }, [&]() {
-            ExecuteTAABlitPass(passCtx);
-        });
-        ppCurrent = chainOutRes;
-    }
-
-    // デバッグ線 (深度なし) は LDR チェーンの終端へ、Upscale より前に内部解像度で重ねる。
-    // HDR に描くと MotionBlur / Bloom / LensFlare / 露出 / トーンマップ / TAA で線の色と形が変わる。
-    // 終端 RT はシーン深度を持たないので、深度テストが要る線は上の HDR 段に残してある。
-    // 同じ描き先を ReadWrite するので登録順がそのまま描画順。コライダーは破線で最後に描き、
-    // 同じ形のスクリプト Gizmo (実線) と重なっても両方読めるようにする。
-    if (rayDebugReady) {
-        BuildRayDebugPipeline(pipeline, viewTargets, shared, resources, chainOutRes);
-    }
-    if (extensions.overlayDebug) {
-        extensions.overlayDebug(chainOutRes);
-    }
-
-    // Upscale — 内部解像度で仕上がった絵を出力先の実寸へ解像する。
-    // UI より «前» に置くのが要点。後ろに回すと UI まで引き伸ばされて滲む。
-    if (upscaleActive) {
-        pipeline.AddRawPass("Upscale", { ppCurrent }, { "Output" }, [&]() {
-            ExecuteUpscalePass(passCtx);
-        });
-    }
-
-    if (extensions.ui) {
-        extensions.ui();
-    }
+    AddPresentationPasses(pipeline, passCtx.resources, viewTargets, shared, extensions, chainOutRes, ray.debugReady);
 }
 }

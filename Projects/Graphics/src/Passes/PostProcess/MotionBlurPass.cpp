@@ -11,6 +11,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include "PostProcessGraphPasses.hpp"
 
 namespace fbzz::renderer {
 
@@ -52,6 +53,20 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     mbDC.dispatchY          = (ctx.height + 7) / 8;
     mbDC.dispatchZ          = 1;
     r.Dispatch(mbDC, resources);
+}
+
+void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+{
+    builder.Write("MotionBlurResult").ReadWrite("HDR");
+    // 速度の生成を省くビューでは深度再投影を使う。
+    if (m_readsVelocity) {
+        builder.Read("Velocity");
+    }
+}
+
+void MotionBlurPass::Execute(PassResources&, RenderPassContext& context)
+{
+    ExecuteMotionBlurPass(context);
 }
 
 } // namespace fbzz::renderer

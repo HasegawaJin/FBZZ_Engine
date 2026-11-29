@@ -33,7 +33,7 @@ struct WaterSurfaceCluster {
     uint32_t indexCount = 0; ///< startIndex から描画するインデックス数。
 };
 
-/// @note Index ranges are relative to the generated index stream. Protected vertices retain their complete incident topology.
+/// @note インデックス範囲は生成したインデックス列を基準とする。保護頂点に接する辺と面の接続は全て維持する。
 [[nodiscard]] FBZZ_GRAPHICS_API bool BuildWaterSurfaceClusters(std::span<const WaterVertex> vertices,
     std::span<const uint32_t> indices, std::span<const uint8_t> protectedVertices,
     std::vector<WaterSurfaceCluster>& outClusters, std::vector<uint32_t>& outIndices);

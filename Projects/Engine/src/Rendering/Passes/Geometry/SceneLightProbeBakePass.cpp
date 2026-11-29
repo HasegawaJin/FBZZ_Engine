@@ -6,26 +6,33 @@
 /// @note 面は深度付きの 2D RT。キューブ RT は深度を持たず、壁の向こうの物体が描画順しだいで手前に出て空の遮蔽が崩れるため使わない。
 /// @note 射影 CS は生のボリュームへ書き、膨張 CS が壁に埋まったプローブを周りで埋めて描画用ボリュームを作る。
 /// @see Docs/design/light-probe-gi.md
-#include "GeometryPasses.hpp"
+#include "SceneGeometryPasses.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/Scene/RenderProbeInput.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
-#include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Math/Geometry/Frustum.hpp>
-#include <Math/Scalar/MathUtils.hpp>
-#include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <vector>
 
 namespace fbzz::scene {
 namespace {
 
-constexpr int kSHSlices = 7;
+constexpr int SH_SLICES = 7;
+constexpr int MIN_FACE_SIZE = 8;
+constexpr int MAX_FACE_SIZE = 128;
+constexpr int MAX_BOUNCES = 8;
+constexpr int MAX_PROBES_PER_FRAME = 256;
+constexpr float MIN_BOX_EXTENT = 0.01f;
+constexpr float BOX_CHANGE_DISTANCE_SQ = 1.0e-6f;
+
+struct ProbeBounds {
+    math::Vector3 min; ///< ワールド空間で各軸の座標が最小になる角 [m]。
+    math::Vector3 size; ///< ワールド空間で各軸に沿った箱の幅 [m]。
+};
+
 void RestartBake(LightProbeVolumeComponent& volume)
 {
     volume.runtimeCursor = 0;
@@ -39,8 +46,8 @@ uint64_t SettingsKey(const LightProbeVolumeComponent& volume)
     const auto quantize = [](float v) {
         return static_cast<uint64_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 1000.0f));
     };
-    uint64_t key = static_cast<uint64_t>(std::clamp(volume.captureResolution, 8, 128));
-    key = key * 16u + static_cast<uint64_t>(std::clamp(volume.bounces, 1, 8));
+    uint64_t key = static_cast<uint64_t>(std::clamp(volume.captureResolution, MIN_FACE_SIZE, MAX_FACE_SIZE));
+    key = key * 16u + static_cast<uint64_t>(std::clamp(volume.bounces, 1, MAX_BOUNCES));
     key = key * 1024u + quantize(volume.deringing);
     key = key * 2u + (volume.rejectInsideGeometry ? 1u : 0u);
     return key + 1u;
@@ -59,7 +66,7 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
             }
             *texture = resources.CreateComputeTexture3D(
                 static_cast<uint32_t>(grid[0]), static_cast<uint32_t>(grid[1]),
-                static_cast<uint32_t>(grid[2] * kSHSlices));
+                static_cast<uint32_t>(grid[2] * SH_SLICES));
         }
         if (volume.runtimeVisibility.IsValid()) {
             resources.Release(volume.runtimeVisibility);
@@ -72,7 +79,7 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
         volume.runtimeReady = false;
         RestartBake(volume);
     }
-    const int faceSize = std::clamp(volume.captureResolution, 8, 128);
+    const int faceSize = std::clamp(volume.captureResolution, MIN_FACE_SIZE, MAX_FACE_SIZE);
     const auto missing = [](const auto& faces) {
         return std::any_of(faces.begin(), faces.end(), [](const auto& face) { return !face.IsValid(); });
     };
@@ -91,17 +98,14 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
         && !missing(volume.runtimeFaces) && !missing(volume.runtimeFacing);
 }
 
-math::Vector3 BoxMin(const GameObject& owner, const LightProbeVolumeComponent& volume)
+ProbeBounds GetProbeBounds(const GameObject& owner, const LightProbeVolumeComponent& volume)
 {
-    const math::Vector3 extents{ std::max(volume.boxExtents.x, 0.01f), std::max(volume.boxExtents.y, 0.01f),
-                                 std::max(volume.boxExtents.z, 0.01f) };
-    return owner.transform.worldPosition - extents;
-}
-
-math::Vector3 BoxSize(const LightProbeVolumeComponent& volume)
-{
-    return { std::max(volume.boxExtents.x, 0.01f) * 2.0f, std::max(volume.boxExtents.y, 0.01f) * 2.0f,
-             std::max(volume.boxExtents.z, 0.01f) * 2.0f };
+    const math::Vector3 extents{
+        std::max(volume.boxExtents.x, MIN_BOX_EXTENT),
+        std::max(volume.boxExtents.y, MIN_BOX_EXTENT),
+        std::max(volume.boxExtents.z, MIN_BOX_EXTENT),
+    };
+    return {owner.transform.worldPosition - extents, extents * 2.0f};
 }
 
 /// @brief 箱までの距離の二乗。中なら 0。
@@ -113,15 +117,131 @@ float DistanceSqToBox(const math::Vector3& point, const math::Vector3& boxMin, c
     return dx * dx + dy * dy + dz * dz;
 }
 
+/// @note 箱や設定が変わっても、公開済みのボリュームは資源を再作成するまで保持する。
+void RestartBakeIfNeeded(LightProbeVolumeComponent& volume, const ProbeBounds& bounds, bool boxChanged)
+{
+    const bool manualRequest = volume.bakeRequested;
+    if (manualRequest) {
+        volume.bakeRequested = false;
+        volume.runtimeForceBake = true;
+    }
+    if (boxChanged) {
+        volume.runtimeBoxMin = bounds.min;
+        volume.runtimeBoxSize = bounds.size;
+    }
+    const uint64_t key = SettingsKey(volume);
+    if (manualRequest || boxChanged || key != volume.runtimeSettingsKey) {
+        volume.runtimeSettingsKey = key;
+        RestartBake(volume);
+    }
+}
+
+renderer::RenderLightProbeInput MakeProbeInput(EntityID owner, const LightProbeVolumeComponent& volume,
+    const ProbeBounds& bounds)
+{
+    renderer::RenderLightProbeInput input;
+    input.sourceIndex = owner.index;
+    input.sourceGeneration = owner.generation;
+    input.boxMin = bounds.min;
+    input.boxSize = bounds.size;
+    input.runtimeGrid = volume.runtimeGrid;
+    for (size_t face = 0; face < input.runtimeFaces.size(); ++face) {
+        input.runtimeFaces[face] = volume.runtimeFaces[face].Get();
+        input.runtimeFacing[face] = volume.runtimeFacing[face].Get();
+    }
+    input.runtimeRawVolume = volume.runtimeRawVolume;
+    input.runtimeVolume = volume.runtimeVolume;
+    input.runtimeVisibility = volume.runtimeVisibility;
+    input.runtimeFaceSize = volume.runtimeFaceSize;
+    input.rejectInsideGeometry = volume.rejectInsideGeometry;
+    input.deringing = volume.deringing;
+    return input;
+}
+
+void BakeVolumeProbes(RenderPassContext& context, const GameObject& owner, LightProbeVolumeComponent& volume,
+    const ProbeBounds& bounds, const renderer::AdvancedGraphicsCB& mainData)
+{
+    auto& resources = context.resources;
+    const auto& handles = context.handles;
+
+    // IBL と天候は主ビューから引き継ぎ、主カメラの画素に依存する AO と接触影を切る。
+    renderer::AdvancedGraphicsCB capture = mainData;
+    capture.screenAoStrength = 0.0f;
+    capture.screenContactShadowStrength = 0.0f;
+    std::fill(std::begin(capture.probeVolumes), std::end(capture.probeVolumes), renderer::ProbeVolumeParamsCB{});
+    std::fill(std::begin(capture.probeVisibilityIndices), std::end(capture.probeVisibilityIndices),
+        renderer::INVALID_BINDLESS_INDEX);
+    capture.probeSpecularOcclusion = std::clamp(volume.specularOcclusion, 0.0f, 1.0f);
+
+    // 2 周目以降は前の周の間接光を読み、反射を 1 回ずつ増やす。
+    renderer::ResourceHandle<renderer::TextureTag> previousVolume;
+    if (volume.bounces > 1 && volume.runtimeReady && volume.runtimePass > 0) {
+        FillLightProbeVolumeConstants(owner, volume, capture.probeVolumes[0]);
+        capture.probeVisibilityIndices[0] = resources.Get(volume.runtimeVisibility)->GetBindlessIndex();
+        previousVolume = volume.runtimeVolume.Get();
+    }
+    resources.Update(handles.lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
+    resources.Update(handles.lightCB, &context.lightData, sizeof(context.lightData));
+
+    // 今フレームの予算まで焼き、無効なプローブを近傍から補う。
+    const auto input = MakeProbeInput(owner.GetID(), volume, bounds);
+    const int probeCount = volume.ProbeCount();
+    const int budget = std::clamp(volume.probesPerFrame, 1, MAX_PROBES_PER_FRAME);
+    for (int baked = 0; baked < budget && volume.runtimeCursor < probeCount; ++baked) {
+        renderer::BakeLightProbe(context, input, volume.runtimeCursor++, previousVolume);
+    }
+    renderer::DilateLightProbeVolume(context, input);
+
+    // 格子全体が揃ったら公開し、常時更新では反射回数を上限に保って次の周へ進む。
+    if (volume.runtimeCursor < probeCount) {
+        return;
+    }
+    volume.runtimeCursor = 0;
+    volume.runtimeReady = true;
+    ++volume.runtimePass;
+    const int bounceLimit = std::clamp(volume.bounces, 1, MAX_BOUNCES);
+    if (volume.runtimePass >= bounceLimit) {
+        volume.runtimeBaking = volume.realtimeUpdate;
+        volume.runtimeForceBake = false;
+        volume.runtimePass = bounceLimit;
+    }
+}
+
+/// @return ライティングがこのフレームで使えるボリュームがあれば true。
+bool PrepareVolumeForLighting(RenderPassContext& context, const GameObject& owner, LightProbeVolumeComponent& volume,
+    const ProbeBounds& bounds, float distanceSq, const renderer::AdvancedGraphicsCB& mainData)
+{
+    const bool boxChanged = (bounds.min - volume.runtimeBoxMin).LengthSq() > BOX_CHANGE_DISTANCE_SQ
+        || (bounds.size - volume.runtimeBoxSize).LengthSq() > BOX_CHANGE_DISTANCE_SQ;
+    const float maxBakeDistance = volume.maxBakeDistance;
+    const bool canCapture = volume.bakeRequested || volume.runtimeForceBake || !(maxBakeDistance > 0.0f)
+        || distanceSq <= maxBakeDistance * maxBakeDistance;
+
+    // 範囲外ではキャプチャを休止し、箱と格子が一致する既存の結果だけを照明に使う。
+    auto& resources = context.resources;
+    if (!canCapture) {
+        return volume.runtimeReady && !boxChanged && volume.runtimeGrid == volume.ClampedGrid()
+            && resources.Get(volume.runtimeVolume) && resources.Get(volume.runtimeVisibility);
+    }
+    if (!EnsureRuntime(resources, volume)) {
+        return false;
+    }
+    RestartBakeIfNeeded(volume, bounds, boxChanged);
+    if (volume.runtimeBaking) {
+        BakeVolumeProbes(context, owner, volume, bounds, mainData);
+    }
+    return volume.runtimeReady;
+}
+
 }
 
 void FillLightProbeVolumeConstants(const GameObject& owner, const LightProbeVolumeComponent& volume,
-                                   ProbeVolumeParamsCB& data)
+                                   renderer::ProbeVolumeParamsCB& data)
 {
-    const math::Vector3 boxSize = BoxSize(volume);
-    data.boxMin     = BoxMin(owner, volume);
+    const auto bounds = GetProbeBounds(owner, volume);
+    data.boxMin     = bounds.min;
     data.intensity  = std::max(volume.intensity, 0.0f);
-    data.invSize    = { 1.0f / boxSize.x, 1.0f / boxSize.y, 1.0f / boxSize.z };
+    data.invSize    = { 1.0f / bounds.size.x, 1.0f / bounds.size.y, 1.0f / bounds.size.z };
     data.fade       = std::max(volume.edgeFade, 0.0f);
     for (int axis = 0; axis < 3; ++axis) {
         data.grid[axis] = static_cast<uint32_t>(volume.runtimeGrid[axis]);
@@ -129,119 +249,36 @@ void FillLightProbeVolumeConstants(const GameObject& owner, const LightProbeVolu
     data.normalBias = std::max(volume.normalBias, 0.0f);
 }
 
-LightProbeVolumeSelection ExecuteLightProbeBakePass(RenderPassContext& ctx, const AdvancedGraphicsCB& mainData)
+LightProbeVolumeSelection ExecuteLightProbeBakePass(RenderPassContext& ctx, const renderer::AdvancedGraphicsCB& mainData)
 {
     // 有効なプローブがなければ、ベイク・公開を省き、キャプチャ資源を変更しない。
     if (ctx.scene.GetEntities<LightProbeVolumeComponent>().empty()) {
         return {};
     }
-    auto& h = ctx.handles;
-    auto& resources = ctx.resources;
-    const bool canBake = h.lightProbeProjectCS.IsValid() && h.lightProbeProjectCB.IsValid()
-        && h.lightProbeCaptureFrameCB.IsValid() && h.lightProbeCaptureAdvancedCB.IsValid();
+    const auto& handles = ctx.handles;
+    const bool canBake = handles.lightProbeProjectCS.IsValid() && handles.lightProbeProjectCB.IsValid()
+        && handles.lightProbeCaptureFrameCB.IsValid() && handles.lightProbeCaptureAdvancedCB.IsValid();
+    if (!canBake) {
+        return {};
+    }
 
-    struct Candidate { LightProbeVolumeSelection::Entry entry; float distanceSq; float volumeSize; };
+    struct Candidate {
+        LightProbeVolumeSelection::Entry entry; ///< 照明に渡す所有オブジェクトとボリュームの非所有参照。
+        float distanceSq; ///< カメラから箱の最近接点までの距離の二乗 [m²]。
+        float volumeSize; ///< 箱の体積 [m³]。距離が同じ候補の比較と内外の決定に使う。
+    };
     std::vector<Candidate> ready;
 
     for (auto& go : ctx.scene.GameObjects()) {
         auto* volume = go.GetComponent<LightProbeVolumeComponent>();
-        if (!volume || !volume->enabled || !go.activeInHierarchy() || !canBake) {
+        if (!volume || !volume->enabled || !go.activeInHierarchy()) {
             continue;
         }
-        const math::Vector3 boxMin = BoxMin(go, *volume);
-        const math::Vector3 boxSize = BoxSize(*volume);
-        const float distanceSq = DistanceSqToBox(ctx.camera.m_position, boxMin, boxSize);
-        const float maxBakeDistance = volume->maxBakeDistance;
-        const bool boxChanged = (boxMin - volume->runtimeBoxMin).LengthSq() > 1.0e-6f
-            || (boxSize - volume->runtimeBoxSize).LengthSq() > 1.0e-6f;
-        const bool canCapture = volume->bakeRequested || volume->runtimeForceBake || !(maxBakeDistance > 0.0f)
-            || distanceSq <= maxBakeDistance * maxBakeDistance;
-        if (!canCapture) {
-            if (volume->runtimeReady && !boxChanged && volume->runtimeGrid == volume->ClampedGrid()
-                && resources.Get(volume->runtimeVolume) && resources.Get(volume->runtimeVisibility)) {
-                ready.push_back({{&go, volume}, distanceSq, boxSize.x * boxSize.y * boxSize.z});
-            }
-            continue;
+        const auto bounds = GetProbeBounds(go, *volume);
+        const float distanceSq = DistanceSqToBox(ctx.camera.m_position, bounds.min, bounds.size);
+        if (PrepareVolumeForLighting(ctx, go, *volume, bounds, distanceSq, mainData)) {
+            ready.push_back({{&go, volume}, distanceSq, bounds.size.x * bounds.size.y * bounds.size.z});
         }
-        if (!EnsureRuntime(resources, *volume)) {
-            continue;
-        }
-        if (volume->bakeRequested) {
-            volume->bakeRequested = false;
-            volume->runtimeForceBake = true;
-            RestartBake(*volume);
-        }
-        // 箱が動いた・大きさが変わった・焼きの設定が変わったら焼き直す。古い結果は焼き上がるまで使う。
-        if (boxChanged) {
-            volume->runtimeBoxMin = boxMin;
-            volume->runtimeBoxSize = boxSize;
-            RestartBake(*volume);
-        }
-        if (const uint64_t key = SettingsKey(*volume); key != volume->runtimeSettingsKey) {
-            volume->runtimeSettingsKey = key;
-            RestartBake(*volume);
-        }
-
-        if (volume->runtimeBaking) {
-            // 捕捉で描く面は、メインビューと同じ IBL・天候を受けつつ «メインカメラの画面» に依存する項を切る。
-            // 画面空間 AO / 接触影は別視点の画素を読むことになり、面に無関係な黒が焼き込まれる。
-            AdvancedGraphicsCB capture = mainData;
-            capture.screenAoStrength = 0.0f;
-            capture.screenContactShadowStrength = 0.0f;
-            capture.probeVolumes[0] = {};
-            capture.probeVolumes[1] = {};
-            capture.probeVisibilityIndices[0] = renderer::INVALID_BINDLESS_INDEX;
-            capture.probeVisibilityIndices[1] = renderer::INVALID_BINDLESS_INDEX;
-            capture.probeSpecularOcclusion = std::clamp(volume->specularOcclusion, 0.0f, 1.0f);
-            // 2 回目以降は前回の結果を受けた面を描くので、反射が 1 回ずつ増える (同じボリュームを読み書きしながら進めるので、途中は新旧が混ざる)。
-            const bool multiBounce = volume->bounces > 1 && volume->runtimeReady && volume->runtimePass > 0;
-            if (multiBounce) {
-                FillLightProbeVolumeConstants(go, *volume, capture.probeVolumes[0]);
-                capture.probeVisibilityIndices[0] = resources.Get(volume->runtimeVisibility)->GetBindlessIndex();
-            }
-            resources.Update(h.lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
-            resources.Update(h.lightCB, &ctx.lightData, sizeof(ctx.lightData));
-
-            const auto probeInput = multiBounce ? volume->runtimeVolume.Get()
-                                                : renderer::ResourceHandle<renderer::TextureTag>{};
-            renderer::RenderLightProbeInput input;
-            input.sourceIndex = go.GetID().index;
-            input.sourceGeneration = go.GetID().generation;
-            input.boxMin = boxMin; input.boxSize = boxSize;
-            input.runtimeGrid = volume->runtimeGrid;
-            for (size_t face = 0; face < input.runtimeFaces.size(); ++face) {
-                input.runtimeFaces[face] = volume->runtimeFaces[face].Get();
-                input.runtimeFacing[face] = volume->runtimeFacing[face].Get();
-            }
-            input.runtimeRawVolume = volume->runtimeRawVolume; input.runtimeVolume = volume->runtimeVolume;
-            input.runtimeVisibility = volume->runtimeVisibility;
-            input.runtimeFaceSize = volume->runtimeFaceSize;
-            input.rejectInsideGeometry = volume->rejectInsideGeometry; input.deringing = volume->deringing;
-            const int probeCount = volume->ProbeCount();
-            const int budget = std::clamp(volume->probesPerFrame, 1, 256);
-            for (int n = 0; n < budget && volume->runtimeCursor < probeCount; ++n) {
-                renderer::BakeLightProbe(ctx, input, volume->runtimeCursor++, probeInput);
-            }
-            renderer::DilateLightProbeVolume(ctx, input);
-
-            if (volume->runtimeCursor >= probeCount) {
-                volume->runtimeCursor = 0;
-                volume->runtimeReady = true;
-                ++volume->runtimePass;
-                if (volume->runtimePass >= std::clamp(volume->bounces, 1, 8)) {
-                    // 常時更新は «前回の結果を受けて焼く» を回し続ける。反射の回数は収束した値に落ち着く。
-                    volume->runtimeBaking = volume->realtimeUpdate;
-                    volume->runtimeForceBake = false;
-                    volume->runtimePass = std::clamp(volume->bounces, 1, 8);
-                }
-            }
-        }
-
-        if (!volume->runtimeReady) {
-            continue;
-        }
-        ready.push_back({ { &go, volume }, distanceSq,
-                          boxSize.x * boxSize.y * boxSize.z });
     }
 
     // 画素ごとに引けるのは 2 つまで。カメラに近い 2 つを選び、小さい箱を内側 (上に重ねる側) にする。

@@ -10,36 +10,79 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <cmath>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
 namespace {
-/// @note 各Rendererのハンドルを分離し、Reset後も呼出側が持つMeshのアドレスを保つ。
-struct PrimitiveMeshCache {
-    struct Entry { std::unique_ptr<Mesh> mesh; uint64_t reset=0; };
-    std::unordered_map<uint64_t,Entry> entries;
+/// @brief CPU 側の形状から、この管理者で使う GPU バッファを作る。
+/// @param[in] resources バッファを登録する管理者。
+/// @param[in,out] mesh CPU 頂点と添字を保持し、作成結果のハンドルを受け取るメッシュ。
+void UploadPrimitiveMesh(ResourceManager& resources, Mesh& mesh)
+{
+    mesh.vertexBuffer = resources.CreateVertexBuffer(
+        mesh.cpuVertices.data(), mesh.cpuVertices.size() * sizeof(Vertex), sizeof(Vertex));
+    mesh.indexBuffer = resources.CreateIndexBuffer(
+        mesh.cpuIndices.data(), static_cast<uint32_t>(mesh.cpuIndices.size()));
+}
+
+/// @note 管理者ごとに GPU ハンドルを分離し、Reset をまたいで Mesh のアドレスを保つ。
+class PrimitiveMeshCache {
+public:
     std::unique_ptr<Mesh>& For(ResourceManager& resources)
     {
-        auto& entry=entries[resources.GetInstanceId()];
-        if(entry.mesh&&entry.reset!=resources.GetResetVersion()){
-            auto& mesh=*entry.mesh;
-            mesh.vertexBuffer=resources.CreateVertexBuffer(mesh.cpuVertices.data(),mesh.cpuVertices.size()*sizeof(Vertex),sizeof(Vertex));
-            mesh.indexBuffer=resources.CreateIndexBuffer(mesh.cpuIndices.data(),static_cast<uint32_t>(mesh.cpuIndices.size()));
+        auto& entry = m_entries[resources.GetInstanceId()];
+        if (entry.mesh && entry.resetVersion != resources.GetResetVersion()) {
+            UploadPrimitiveMesh(resources, *entry.mesh);
         }
-        entry.reset=resources.GetResetVersion();return entry.mesh;
+        entry.resetVersion = resources.GetResetVersion();
+        return entry.mesh;
     }
+
+private:
+    struct Entry {
+        std::unique_ptr<Mesh> mesh; ///< 管理者に対応するメッシュの単独所有。
+        uint64_t resetVersion = 0; ///< バッファを最後に取得した管理者の世代。
+    };
+
+    std::unordered_map<uint64_t, Entry> m_entries; ///< ResourceManager のインスタンス ID で引くメッシュ。
 };
+
+/// @brief 初回の GPU 転送と境界計算を行ってキャッシュに格納する。
+/// @param[in,out] cachedMesh 生成結果を所有するキャッシュの格納先。CPU メッシュを確保できない場合は未変更。
+/// @param[in] resources GPU バッファを登録する管理者。
+/// @param[in] vertices ローカル座標の頂点列。
+/// @param[in] indices 頂点列に対する三角形の添字列。
+/// @return キャッシュ所有のメッシュを指す借用ポインター。CPU メッシュを確保できなければ null。
+Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& resources,
+                         std::span<const Vertex> vertices, std::span<const uint32_t> indices)
+{
+    auto mesh = core::MakeUnique<Mesh>();
+    if (!mesh) {
+        return nullptr;
+    }
+
+    mesh->vertexCount = static_cast<uint32_t>(vertices.size());
+    mesh->indexCount = static_cast<uint32_t>(indices.size());
+    mesh->cpuVertices.assign(vertices.begin(), vertices.end());
+    mesh->cpuIndices.assign(indices.begin(), indices.end());
+    UploadPrimitiveMesh(resources, *mesh);
+    mesh->ComputeBounds();
+
+    cachedMesh = std::move(mesh);
+    return cachedMesh.get();
+}
 } // namespace
 
 
 Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
 {
     static PrimitiveMeshCache s_cache;
-    auto& s_mesh=s_cache.For(resources);
-    if (s_mesh) {
-        return s_mesh.get();
+    auto& cachedMesh = s_cache.For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
     }
     // 6面 × 4頂点 = 24頂点。面ごとに法線が異なるため頂点共有なし
     // tangent は面の U 軸方向 (法線マップ対応。現在は旧シェーダーで未使用)
@@ -93,25 +136,17 @@ Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
         20, 21, 22,  20, 22, 23,
     };
 
-    s_mesh = core::MakeUnique<Mesh>();
-    if (!s_mesh) {
-        return nullptr;
-    }
-    s_mesh->vertexBuffer = resources.CreateVertexBuffer(verts, sizeof(verts), sizeof(Vertex));
-    s_mesh->indexBuffer  = resources.CreateIndexBuffer(idx, 36);
-    s_mesh->vertexCount  = 24;
-    s_mesh->indexCount   = 36;
-    s_mesh->cpuVertices.assign(std::begin(verts), std::end(verts));
-    s_mesh->cpuIndices.assign(std::begin(idx), std::end(idx));
-    s_mesh->ComputeBounds();
-    return s_mesh.get();
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
 {
     static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& stored=s_cache[segments].For(resources);
-    if(stored)return stored.get();
+    auto& cachedMesh = s_cache[segments].For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
+    }
+
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
 
@@ -153,29 +188,15 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
         }
     }
 
-    auto mesh = core::MakeUnique<Mesh>();
-    if (!mesh) {
-        return nullptr;
-    }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
-        verts.data(), verts.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh->indexBuffer  = resources.CreateIndexBuffer(idx.data(), static_cast<uint32_t>(idx.size()));
-    mesh->vertexCount  = static_cast<uint32_t>(verts.size());
-    mesh->indexCount   = static_cast<uint32_t>(idx.size());
-    mesh->cpuVertices  = verts;
-    mesh->cpuIndices   = idx;
-    mesh->ComputeBounds();
-    Mesh* result = mesh.get();
-    stored = std::move(mesh);
-    return result;
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
 {
     static PrimitiveMeshCache s_cache;
-    auto& s_mesh=s_cache.For(resources);
-    if (s_mesh) {
-        return s_mesh.get();
+    auto& cachedMesh = s_cache.For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
     }
 
     const Vertex verts[] = {
@@ -186,26 +207,15 @@ Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
     };
     const uint32_t idx[] = { 0, 1, 2,  0, 2, 3 };
 
-    s_mesh = core::MakeUnique<Mesh>();
-    if (!s_mesh) {
-        return nullptr;
-    }
-    s_mesh->vertexBuffer = resources.CreateVertexBuffer(verts, sizeof(verts), sizeof(Vertex));
-    s_mesh->indexBuffer  = resources.CreateIndexBuffer(idx, 6);
-    s_mesh->vertexCount  = 4;
-    s_mesh->indexCount   = 6;
-    s_mesh->cpuVertices.assign(std::begin(verts), std::end(verts));
-    s_mesh->cpuIndices.assign(std::begin(idx), std::end(idx));
-    s_mesh->ComputeBounds();
-    return s_mesh.get();
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
 {
     static PrimitiveMeshCache s_cache;
-    auto& s_mesh=s_cache.For(resources);
-    if (s_mesh) {
-        return s_mesh.get();
+    auto& cachedMesh = s_cache.For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
     }
 
     const Vertex verts[] = {
@@ -216,25 +226,17 @@ Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
     };
     const uint32_t idx[] = { 0, 1, 2,  0, 2, 3 };
 
-    s_mesh = core::MakeUnique<Mesh>();
-    if (!s_mesh) {
-        return nullptr;
-    }
-    s_mesh->vertexBuffer = resources.CreateVertexBuffer(verts, sizeof(verts), sizeof(Vertex));
-    s_mesh->indexBuffer  = resources.CreateIndexBuffer(idx, 6);
-    s_mesh->vertexCount  = 4;
-    s_mesh->indexCount   = 6;
-    s_mesh->cpuVertices.assign(std::begin(verts), std::end(verts));
-    s_mesh->cpuIndices.assign(std::begin(idx), std::end(idx));
-    s_mesh->ComputeBounds();
-    return s_mesh.get();
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
 {
     static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& stored=s_cache[segments].For(resources);
-    if(stored)return stored.get();
+    auto& cachedMesh = s_cache[segments].For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
+    }
+
 
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
@@ -296,28 +298,17 @@ Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
         idx.push_back(T0); idx.push_back(T1); idx.push_back(B1);
     }
 
-    auto mesh = core::MakeUnique<Mesh>();
-    if (!mesh) {
-        return nullptr;
-    }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
-        verts.data(), verts.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh->indexBuffer  = resources.CreateIndexBuffer(idx.data(), (uint32_t)idx.size());
-    mesh->vertexCount  = (uint32_t)verts.size();
-    mesh->indexCount   = (uint32_t)idx.size();
-    mesh->cpuVertices  = verts;
-    mesh->cpuIndices   = idx;
-    mesh->ComputeBounds();
-    Mesh* result = mesh.get();
-    stored = std::move(mesh);
-    return result;
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 {
     static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& stored=s_cache[segments].For(resources);
-    if(stored)return stored.get();
+    auto& cachedMesh = s_cache[segments].For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
+    }
+
 
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
@@ -365,28 +356,17 @@ Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
         idx.push_back(botRing + (s + 1) % segments);
     }
 
-    auto mesh = core::MakeUnique<Mesh>();
-    if (!mesh) {
-        return nullptr;
-    }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
-        verts.data(), verts.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh->indexBuffer  = resources.CreateIndexBuffer(idx.data(), (uint32_t)idx.size());
-    mesh->vertexCount  = (uint32_t)verts.size();
-    mesh->indexCount   = (uint32_t)idx.size();
-    mesh->cpuVertices  = verts;
-    mesh->cpuIndices   = idx;
-    mesh->ComputeBounds();
-    Mesh* result = mesh.get();
-    stored = std::move(mesh);
-    return result;
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
 {
     static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& stored=s_cache[segments].For(resources);
-    if(stored)return stored.get();
+    auto& cachedMesh = s_cache[segments].For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
+    }
+
 
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
@@ -429,28 +409,17 @@ Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
         }
     }
 
-    auto mesh = core::MakeUnique<Mesh>();
-    if (!mesh) {
-        return nullptr;
-    }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
-        verts.data(), verts.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh->indexBuffer  = resources.CreateIndexBuffer(idx.data(), (uint32_t)idx.size());
-    mesh->vertexCount  = (uint32_t)verts.size();
-    mesh->indexCount   = (uint32_t)idx.size();
-    mesh->cpuVertices  = verts;
-    mesh->cpuIndices   = idx;
-    mesh->ComputeBounds();
-    Mesh* result = mesh.get();
-    stored = std::move(mesh);
-    return result;
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
 {
     static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& stored=s_cache[segments].For(resources);
-    if(stored)return stored.get();
+    auto& cachedMesh = s_cache[segments].For(resources);
+    if (cachedMesh) {
+        return cachedMesh.get();
+    }
+
 
     std::vector<Vertex>   verts;
     std::vector<uint32_t> idx;
@@ -576,21 +545,7 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
         idx.push_back(b);     idx.push_back(b + 1); idx.push_back(a);
     }
 
-    auto mesh = core::MakeUnique<Mesh>();
-    if (!mesh) {
-        return nullptr;
-    }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
-        verts.data(), verts.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh->indexBuffer  = resources.CreateIndexBuffer(idx.data(), (uint32_t)idx.size());
-    mesh->vertexCount  = (uint32_t)verts.size();
-    mesh->indexCount   = (uint32_t)idx.size();
-    mesh->cpuVertices  = verts;
-    mesh->cpuIndices   = idx;
-    mesh->ComputeBounds();
-    Mesh* result = mesh.get();
-    stored = std::move(mesh);
-    return result;
+    return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }
 
 } // namespace fbzz::renderer

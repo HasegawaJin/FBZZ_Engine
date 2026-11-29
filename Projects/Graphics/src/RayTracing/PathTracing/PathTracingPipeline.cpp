@@ -12,6 +12,7 @@
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Math/Scalar/MathUtils.hpp>
+#include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -462,7 +463,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     context.ssrContributionSubmitted = false;
     context.taaJitterNdcX = 0;
     context.taaJitterNdcY = 0;
-    view.taaHistoryValid = false;
+    view.taa.valid = false;
     view.taaFrameIndex = 0;
     if (extensions.begin) {
         extensions.begin();
@@ -470,7 +471,6 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     const bool upscale = view.needsUpscale && view.upscaleSrc.IsValid();
     const char* chain = upscale ? "UpscaleSrc" : "Output";
     context.chainOutputRT = upscale ? view.upscaleSrc : context.outputRT;
-    context.compositeOutputRT = context.chainOutputRT;
     pipeline.DeclareTarget("Output", context.outputRT,
         {Kind::RenderTarget, context.outputWidth, context.outputHeight, Format::RGBA16F, 1, true, true, false});
     if (upscale) {
@@ -599,16 +599,12 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         pipeline.AddPass<BloomPass>();
     }
     pipeline.AddPass<AutoExposurePass>();
-    std::vector<RenderGraph::ResourceAccess> composite{{"HDR", Usage::Read}, {chain, Usage::Write}};
-    if (context.settings.postProcess.bloom.enabled) {
-        composite.push_back({"Bloom", Usage::Read});
-    }
-    pipeline.AddRawPass("Composite", std::move(composite), [&context]() { ExecuteCompositePass(context); });
+    pipeline.AddPass<CompositePass>(chain);
     if (extensions.overlayDebug) {
         extensions.overlayDebug(chain);
     }
     if (upscale) {
-        pipeline.AddRawPass("Upscale", {chain}, {"Output"}, [&context]() { ExecuteUpscalePass(context); });
+        pipeline.AddPass<UpscalePass>();
     }
     if (extensions.ui) {
         extensions.ui();

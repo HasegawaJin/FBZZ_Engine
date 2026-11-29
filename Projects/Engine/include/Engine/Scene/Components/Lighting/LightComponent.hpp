@@ -13,7 +13,7 @@ namespace fbzz::scene {
 
 struct LightComponent {
     enum class Type { Directional, Point, Spot, Area, Sphere, Tube };
-    enum class ShadowMode : std::uint8_t { REALTIME, AUTO_BAKE, CACHED_FAR_CASCADE };
+    enum class ShadowMode : std::uint8_t { REALTIME, AUTO_BAKE, CACHED_FAR_CASCADE, STENCIL_VOLUME };
 
     Type          type      = Type::Directional;
     math::Vector3 color     = { 1.0f, 1.0f, 1.0f };
@@ -156,12 +156,12 @@ struct LightComponent {
         r.Field("areaTwoSided", areaTwoSided);
         r.Field("castShadows",    castShadows);
         {
-            static constexpr const char* kShadowModes[]{"Realtime", "Auto Bake", "Cached Far Cascade"};
+            static constexpr const char* kShadowModes[]{"Realtime", "Auto Bake", "Cached Far Cascade", "Stencil Volume"};
             int mode = static_cast<int>(shadowMode);
             r.BeginField("shadowMode", "Shadow Mode");
             r.Enum("Shadow Mode", mode, kShadowModes);
             r.EndField();
-            shadowMode = mode >= 0 && mode <= static_cast<int>(ShadowMode::CACHED_FAR_CASCADE)
+            shadowMode = mode >= 0 && mode <= static_cast<int>(ShadowMode::STENCIL_VOLUME)
                 ? static_cast<ShadowMode>(mode) : ShadowMode::REALTIME;
         }
         r.Field("shadowBakeDayDirection", shadowBakeDayDirection);

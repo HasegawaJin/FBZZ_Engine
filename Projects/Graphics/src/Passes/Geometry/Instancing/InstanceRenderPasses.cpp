@@ -958,14 +958,62 @@ struct InstanceSetSelection {
     uint32_t firstArgument=0;
     VegetationCandidates vegetation;
 };
+/// @brief 1 回の描画で共通のパス設定。対象の選別方法と、そのビューで必要な入力を組にする。
+struct InstancePassPlan {
+    using AcceptInput = bool (*)(const RenderInstanceInput&, bool, uint64_t);
+
+    InstancePass pass; ///< シェーダーと描画状態を選ぶパス種別。
+    AcceptInput acceptInput; ///< 構造検査済みの入力をこのパスで描くか決める。
+    const GpuHiZ* hierarchy = nullptr; ///< カメラの遮蔽判定用の深度階層。
+    const math::Frustum* lightFrustum = nullptr; ///< 影描画に使うライトの視錐台。
+    ResourceHandle<ConstantBufferTag> lightFrame; ///< ライト視点で描くときのカメラ定数。
+    const InstanceShadowView* shadowView = nullptr; ///< バッチ化した影ビューの LOD と投影条件。
+    uint64_t excludedOwner = 0; ///< キャプチャに写り込ませない所有者の世代付き ID。
+    bool enableGpu = true; ///< このビューで GPU カリングを試みてよいか。
+
+    bool UsesForwardShader() const
+    {
+        return pass == InstancePass::FORWARD || pass == InstancePass::CAPTURE;
+    }
+
+    ResourceHandle<ConstantBufferTag> CameraBuffer(const RenderPassContext& context) const
+    {
+        return pass == InstancePass::SHADOW ? lightFrame : context.handles.frameCB;
+    }
+
+    static bool All(const RenderInstanceInput&, bool, uint64_t) { return true; }
+    static bool Selected(const RenderInstanceInput& input, bool, uint64_t) { return input.selected; }
+    static bool ShadowCaster(const RenderInstanceInput& input, bool, uint64_t) { return input.castShadows; }
+    static bool OutsideCaptureOwner(const RenderInstanceInput& input, bool, uint64_t owner)
+    {
+        return input.identity[1] != owner;
+    }
+    static bool Forward(const RenderInstanceInput& input, bool deferred, uint64_t)
+    {
+        if (!deferred) {
+            return true;
+        }
+        // GBuffer に入らなかった部品が一つでもあれば Forward で処理する。
+        for (const auto& part : input.parts) {
+            if (!part.mesh.material.shaderCapabilities.SupportsGBuffer()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static InstancePassPlan Shadow(const math::Frustum& frustum, ResourceHandle<ConstantBufferTag> frame)
+    {
+        return {.pass = InstancePass::SHADOW, .acceptInput = ShadowCaster, .lightFrustum = &frustum, .lightFrame = frame};
+    }
+};
+
 struct InstanceSubmission {
-    RenderPassContext& ctx;
-    InstanceResources& cache;
-    InstancePass pass;
-    const math::Frustum& frustum;
-    ResourceHandle<ConstantBufferTag> lightFrame;
-    bool countStatistics;
-    const InstanceShadowView* shadowView = nullptr;
+    RenderPassContext& ctx; ///< このビューの描画先と設定。
+    InstanceResources& cache; ///< 現在の資源世代のインスタンスキャッシュ。
+    const InstancePassPlan& plan; ///< この送信の間有効な描画方針。
+    const math::Frustum& frustum; ///< カメラまたはライトの視錐台。
+    bool countStatistics; ///< 主描画ビューの可視性統計を加算するか。
 };
 
 ResourceHandle<ShaderTag> ForwardInstanceShader(ResourceManager& resources, InstanceResources& cache,
@@ -995,8 +1043,10 @@ ResourceHandle<ShaderTag> ForwardInstanceShader(ResourceManager& resources, Inst
 void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& input,InstanceSource& source,
     const InstanceView& view,const InstanceSetSelection* selection,OcclusionCuller* occlusion)
 {
-    auto& [ctx,cache,pass,frustum,lightFrame,countStatistics,shadowView]=submission;
-    const bool forwardPass=pass==InstancePass::FORWARD || pass==InstancePass::CAPTURE;
+    auto& [ctx, cache, plan, frustum, countStatistics] = submission;
+    const auto pass = plan.pass;
+    const auto* shadowView = plan.shadowView;
+    const bool forwardPass = plan.UsesForwardShader();
     float cardWireframe = 0.0f;
     if (pass == InstancePass::FORWARD && ctx.settings.IsWireframe()) {
         cardWireframe = ctx.settings.IsUnlit() ? 2.0f : 1.0f;
@@ -1167,7 +1217,7 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
         draw.pipelineState=pass==InstancePass::SHADOW || pass==InstancePass::CAPTURE
             ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,false)
             : MaterialPipeline(ctx,material);
-        draw.constantBuffers[cb::CAMERA]=pass==InstancePass::SHADOW ? lightFrame : ctx.handles.frameCB;
+        draw.constantBuffers[cb::CAMERA] = plan.CameraBuffer(ctx);
         draw.constantBuffers[cb::OBJECT]=ctx.handles.objectCB; draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.handles.advancedGraphicsCB;
         draw.constantBuffers[cb::POSTPROC]=cache.windFrame;
         PerObjectCB identity{};
@@ -1297,10 +1347,9 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
         }
     }
 }
-void Execute(RenderPassContext& ctx,InstancePass pass,const math::Frustum* lightFrustum=nullptr,ResourceHandle<ConstantBufferTag> lightFrame={},
-    uint64_t excludedOwner=UINT64_MAX,const GpuHiZ* hierarchy=nullptr,bool enableGpu=true,
-    const InstanceShadowView* shadowView=nullptr)
+void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
 {
+    const InstancePass pass = plan.pass;
     const auto scene=ctx.renderScene;
     if (!scene || scene->instances.empty()) {
         return;
@@ -1315,13 +1364,13 @@ void Execute(RenderPassContext& ctx,InstancePass pass,const math::Frustum* light
     };
     UpdateWindFrame(ctx,cache);
     auto frame=MakeCameraFrameCB(ctx.camera,ctx.taaJitterNdcX,ctx.taaJitterNdcY);
-    const bool forwardPass=pass==InstancePass::FORWARD || pass==InstancePass::CAPTURE;
+    const bool forwardPass = plan.UsesForwardShader();
     if (pass==InstancePass::CAPTURE) {
         frame.projection=ctx.camera.GetProjectionMatrix();frame.viewProjection=frame.projection*frame.view;
         frame.invViewProjection=math::Matrix4::Inverse(frame.viewProjection);
     }
     const auto cameraFrustum=math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
-    const auto& frustum=lightFrustum ? *lightFrustum : cameraFrustum;
+    const auto& frustum=plan.lightFrustum ? *plan.lightFrustum : cameraFrustum;
     const bool countStatistics=pass==InstancePass::GBUFFER || (pass==InstancePass::FORWARD && !ctx.isDeferred);
     const auto* preparedCuller=ctx.occlusionPreparedCuller;
     const auto cullerVersion=ctx.occlusionPreparedCullerVersion;
@@ -1336,7 +1385,7 @@ void Execute(RenderPassContext& ctx,InstancePass pass,const math::Frustum* light
     if (pass!=InstancePass::SHADOW) {
         ctx.resources.Update(ctx.handles.frameCB,&frame,sizeof(frame));
     }
-    const InstanceSubmission submission{ctx,cache,pass,frustum,lightFrame,countStatistics,shadowView};
+    const InstanceSubmission submission{ctx, cache, plan, frustum, countStatistics};
     const auto submit=[&](const RenderInstanceInput& input,InstanceSource& source,const InstanceView& view,
         const ComputeCall* selection,const VegetationCandidates& vegetation) {
         if (selection) {
@@ -1406,21 +1455,10 @@ void Execute(RenderPassContext& ctx,InstancePass pass,const math::Frustum* light
         if (input.selectionOnly && pass != InstancePass::SELECTION) {
             continue;
         }
-        if (pass==InstancePass::CAPTURE && input.identity[1]==excludedOwner) {
+        if (!HasValidInput(ctx, input)) {
             continue;
         }
-        if (!HasValidInput(ctx,input)) {
-            continue;
-        }
-        if (pass==InstancePass::SHADOW && !input.castShadows) {
-            continue;
-        }
-        if (pass==InstancePass::SELECTION && !input.selected) {
-            continue;
-        }
-        // Deferred already consumed these parts; reject before preparing rows or synchronizing GPU visibility dispatches.
-        if (pass==InstancePass::FORWARD && ctx.isDeferred && std::all_of(input.parts.begin(),input.parts.end(),
-            [](const auto& part) { return part.mesh.material.shaderCapabilities.SupportsGBuffer(); })) {
+        if (!plan.acceptInput(input, ctx.isDeferred, plan.excludedOwner)) {
             continue;
         }
         if (!resourcesCurrent()) {
@@ -1442,8 +1480,8 @@ void Execute(RenderPassContext& ctx,InstancePass pass,const math::Frustum* light
             continue;
         }
         auto view=View(ctx,input,frustum,pass==InstancePass::SHADOW);
-        if (shadowView) {
-            ConfigureShadowLod(view, *shadowView, input.vegetationBudget.enabled);
+        if (plan.shadowView) {
+            ConfigureShadowLod(view, *plan.shadowView, input.vegetationBudget.enabled);
         }
         if (pass==InstancePass::SELECTION) {
             view.culling.w=0;
@@ -1489,8 +1527,8 @@ void Execute(RenderPassContext& ctx,InstancePass pass,const math::Frustum* light
             residentShaders = residentShaders && ctx.resources.Get(cache.shaders[shaderSlot]);
         }
         VegetationCandidates vegetation;
-        auto selection=enableGpu && residentShaders
-            ? PrepareGpu(ctx,cache,input,source,view,frustum,hierarchy,scene.get(),frame.viewProjection,vegetation) : std::nullopt;
+        auto selection=plan.enableGpu && residentShaders
+            ? PrepareGpu(ctx,cache,input,source,view,frustum,plan.hierarchy,scene.get(),frame.viewProjection,vegetation) : std::nullopt;
         if (selection) {
             pending.push_back({&input,&source,view,dispatches.size(),vegetation});
             dispatches.push_back(std::move(*selection));
@@ -1785,13 +1823,15 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
     }
     const auto& state=*batch.m_state;
     const auto& view=state.views[viewIndex];
+    auto plan = InstancePassPlan::Shadow(view.input.frustum, lightFrame);
+    plan.shadowView = &view.input;
     if (state.cpuReplay || ctx.renderScene.get()!=state.scene.get()
         || state.policy!=PreparedInstanceShadowBatch::State::CapturePolicy(ctx)) {
-        Execute(ctx,InstancePass::SHADOW,&view.input.frustum,lightFrame,UINT64_MAX,nullptr,false,
-            &view.input);
+        plan.enableGpu = false;
+        Execute(ctx, plan);
         return;
     }
-    const InstanceSubmission submission{ctx,*state.cache,InstancePass::SHADOW,view.input.frustum,lightFrame,false,&view.input};
+    const InstanceSubmission submission{ctx, *state.cache, plan, view.input.frustum, false};
     for (const auto& work : view.sets) {
         if (!state.ResourcesCurrent(ctx.resources)) {
             return;
@@ -1816,18 +1856,41 @@ bool HasTerrainHiZInstanceCandidates(const RenderPassContext& ctx)
         return HasValidInput(ctx,input) && IsTerrainHiZCandidate(input);
     });
 }
-void ExecuteInstanceGBuffer(RenderPassContext& ctx) { Execute(ctx,InstancePass::GBUFFER); }
-void ExecuteInstanceForward(RenderPassContext& ctx) { Execute(ctx,InstancePass::FORWARD); }
-void ExecuteInstanceGBuffer(RenderPassContext& ctx,const GpuHiZ& hierarchy) { Execute(ctx,InstancePass::GBUFFER,nullptr,{},UINT64_MAX,&hierarchy); }
-void ExecuteInstanceForward(RenderPassContext& ctx,const GpuHiZ& hierarchy) { Execute(ctx,InstancePass::FORWARD,nullptr,{},UINT64_MAX,&hierarchy); }
-void ExecuteInstanceSelection(RenderPassContext& ctx) { Execute(ctx,InstancePass::SELECTION); }
-void ExecuteInstanceVelocity(RenderPassContext& ctx) { Execute(ctx,InstancePass::VELOCITY); }
+void ExecuteInstanceGBuffer(RenderPassContext& ctx)
+{
+    Execute(ctx, {.pass = InstancePass::GBUFFER, .acceptInput = InstancePassPlan::All});
+}
+void ExecuteInstanceForward(RenderPassContext& ctx)
+{
+    Execute(ctx, {.pass = InstancePass::FORWARD, .acceptInput = InstancePassPlan::Forward});
+}
+void ExecuteInstanceGBuffer(RenderPassContext& ctx,const GpuHiZ& hierarchy)
+{
+    Execute(ctx, {.pass = InstancePass::GBUFFER, .acceptInput = InstancePassPlan::All, .hierarchy = &hierarchy});
+}
+void ExecuteInstanceForward(RenderPassContext& ctx,const GpuHiZ& hierarchy)
+{
+    Execute(ctx, {.pass = InstancePass::FORWARD, .acceptInput = InstancePassPlan::Forward, .hierarchy = &hierarchy});
+}
+void ExecuteInstanceSelection(RenderPassContext& ctx)
+{
+    Execute(ctx, {.pass = InstancePass::SELECTION, .acceptInput = InstancePassPlan::Selected});
+}
+void ExecuteInstanceVelocity(RenderPassContext& ctx)
+{
+    Execute(ctx, {.pass = InstancePass::VELOCITY, .acceptInput = InstancePassPlan::All});
+}
 void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,uint32_t excludedGeneration)
 {
     RenderPassContext capture{static_cast<const RenderLightingInput&>(ctx),ctx.renderer,ctx.resources,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles};
     capture.renderScene=ctx.renderScene;capture.resourceRegistry=ctx.resourceRegistry;capture.width=capture.height=resolution;
     capture.time=ctx.time;capture.frameStamp=ctx.frameStamp;
-    Execute(capture,InstancePass::CAPTURE,nullptr,{},(static_cast<uint64_t>(excludedGeneration)<<32)|excludedIndex);
+    const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
+    Execute(capture, {.pass = InstancePass::CAPTURE, .acceptInput = InstancePassPlan::OutsideCaptureOwner,
+                      .excludedOwner = owner});
 }
-void SubmitInstanceShadows(RenderPassContext& ctx,const math::Frustum& frustum,ResourceHandle<ConstantBufferTag> frame) { Execute(ctx,InstancePass::SHADOW,&frustum,frame); }
+void SubmitInstanceShadows(RenderPassContext& ctx,const math::Frustum& frustum,ResourceHandle<ConstantBufferTag> frame)
+{
+    Execute(ctx, InstancePassPlan::Shadow(frustum, frame));
+}
 } // namespace fbzz::renderer

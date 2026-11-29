@@ -21,6 +21,7 @@ public:
     size_t m_pipelinesAlive = 0; ///< 現在生存しているパイプライン状態の数。
     size_t m_targetsAlive = 0; ///< 現在生存しているレンダーターゲット数。
     size_t m_dispatches = 0; ///< Dispatch を受け取った累計回数。
+    int m_failTargetAfter = -1; ///< 失敗させるまでに許すレンダーターゲット生成回数。負値なら無制限。
     int m_failConstantAfter = -1; ///< 失敗させるまでに許す定数バッファ生成回数。負値なら無制限。
     int m_failVertexAfter = -1; ///< 失敗させるまでに許す頂点バッファ生成回数。負値なら無制限。
     int m_failIndexAfter = -1; ///< 失敗させるまでに許す添字バッファ生成回数。負値なら無制限。
@@ -269,7 +270,15 @@ private:
     std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc& desc) override
     { return std::make_unique<Pipeline>(desc, m_pipelinesAlive); }
     std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const renderer::RenderTargetDesc&) override
-    { return std::make_unique<Target>(width, height, m_targetsAlive); }
+    {
+        if (m_failTargetAfter == 0) {
+            return {};
+        }
+        if (m_failTargetAfter > 0) {
+            --m_failTargetAfter;
+        }
+        return std::make_unique<Target>(width, height, m_targetsAlive);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture3D(uint32_t width, uint32_t height, uint32_t depth) override
     {

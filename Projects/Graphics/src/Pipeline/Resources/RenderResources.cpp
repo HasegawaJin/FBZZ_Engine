@@ -262,20 +262,6 @@ void ReleaseRenderViewResources(RenderViewResources& targets, renderer::Resource
     if (targets.volumetricResult.IsValid()) {
         resources.Release(targets.volumetricResult);
     }
-    if (targets.taaHistoryA.IsValid()) {
-        resources.Release(targets.taaHistoryA);
-    }
-    if (targets.taaHistoryB.IsValid()) {
-        resources.Release(targets.taaHistoryB);
-    }
-    for (auto& history : targets.taaRawHistory) {
-        if (history.IsValid()) {
-            resources.Release(history);
-        }
-    }
-    if (targets.taaCycleCB.IsValid()) {
-        resources.Release(targets.taaCycleCB);
-    }
     if (targets.motionBlurResult.IsValid()) {
         resources.Release(targets.motionBlurResult);
     }
@@ -349,6 +335,106 @@ void ReleaseRenderViewResources(RenderViewResources& targets, renderer::Resource
 }
 
 }
+void TaaHistoryResources::Prepare(ResourceManager& resources, uint32_t width, uint32_t height)
+{
+    // 個別に準備する利用元でも、解像度変更時には位相の確保を改めて試す。
+    const auto* previous = resources.Get(m_colorA.Get());
+    if (previous && (previous->GetWidth() != width || previous->GetHeight() != height)) {
+        Disable();
+    }
+
+    if (!PrepareColorHistory(resources, width, height)) {
+        return;
+    }
+    if (m_phaseAllocationFailed) {
+        return;
+    }
+    if (!resources.Get(m_cycle.Get())) {
+        m_cycle.Reset(resources.CreateConstantBuffer(sizeof(TaaCycleCB)));
+    }
+    bool ready = resources.Get(m_cycle.Get()) != nullptr;
+    for (const auto& phase : m_phases) {
+        ready = ready && resources.Get(phase.Get()) != nullptr;
+    }
+    if (ready) {
+        return;
+    }
+
+    // 途中までの位相履歴はローカル所有のまま返却し、基本の TAA に戻す。
+    Invalidate();
+    m_phases = {};
+    if (TryCreatePhases(resources, width, height)) {
+        return;
+    }
+    m_phaseAllocationFailed = true;
+    FBZZ_LOG_WARN("TAA: phase history allocation failed; using the previous temporal resolve");
+}
+
+bool TaaHistoryResources::PrepareColorHistory(ResourceManager& resources, uint32_t width, uint32_t height)
+{
+    if (resources.Get(m_colorA.Get()) && resources.Get(m_colorB.Get())) {
+        return true;
+    }
+    m_colorA.Reset();
+    m_colorB.Reset();
+    Invalidate();
+    flip = false;
+
+    // 色と深度は常に 2 組揃えて公開する。失敗時は途中までの資源を戻し、次のフレームで再試行する。
+    constexpr RenderTargetDesc HISTORY_DESC{2, Format::RGBA16F, false};
+    OwnedResource<RenderTargetTag> first = resources.CreateRenderTarget(width, height, HISTORY_DESC);
+    if (!resources.Get(first.Get())) {
+        return false;
+    }
+    OwnedResource<RenderTargetTag> second = resources.CreateRenderTarget(width, height, HISTORY_DESC);
+    if (!resources.Get(second.Get())) {
+        return false;
+    }
+    m_colorA = std::move(first);
+    m_colorB = std::move(second);
+    return true;
+}
+
+bool TaaHistoryResources::TryCreatePhases(ResourceManager& resources, uint32_t width, uint32_t height)
+{
+    if (!resources.Get(m_cycle.Get())) {
+        return false;
+    }
+    decltype(m_phases) pending;
+    for (auto& phase : pending) {
+        phase.Reset(resources.CreateRenderTarget(width, height, {1, Format::RGBA16F, false}));
+        if (!resources.Get(phase.Get())) {
+            return false;
+        }
+    }
+    m_phases = std::move(pending);
+    return true;
+}
+
+void TaaHistoryResources::Disable()
+{
+    m_colorA.Reset();
+    m_colorB.Reset();
+    m_phases = {};
+    m_cycle.Reset();
+    m_phaseAllocationFailed = false;
+    flip = false;
+    Invalidate();
+    previousDepthInputs.clear();
+    currentDepthInputs.clear();
+}
+
+void TaaHistoryResources::Bind(RenderPassHandles& handles) const
+{
+    handles.taaHistoryA = m_colorA.Get();
+    handles.taaHistoryB = m_colorB.Get();
+    for (size_t phase = 0; phase < m_phases.size(); ++phase) {
+        handles.taaRawHistory[phase] = m_phases[phase].Get();
+    }
+    handles.taaCycleCB = m_cycle.Get();
+    handles.taaFlip = flip;
+}
+
 void RenderSharedResources::Initialize(ResourceManager& resources)
 {
     // シャドウアトラスは «解像度が動く» リソース (画質プリセットとエディタの Play/Stop)。
@@ -755,7 +841,7 @@ void RenderResources::SetExperimentalRayTracingEnabled(bool enabled)
 }
 RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
 bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& renderer,
-    ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& rs)
+    ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& rs, bool needsStencil)
 {
     viewTargets.output = outputRT;
     viewTargets.renderPlan = {};
@@ -793,8 +879,6 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
     auto& ssrResult               = viewTargets.ssrResult;
     auto& volumetricRaw           = viewTargets.volumetricRaw;
     auto& volumetricResult        = viewTargets.volumetricResult;
-    auto& taaHistoryA             = viewTargets.taaHistoryA;
-    auto& taaHistoryB             = viewTargets.taaHistoryB;
     auto& motionBlurResult        = viewTargets.motionBlurResult;
     auto& gtaoRaw                 = viewTargets.gtaoRaw;
     auto& gtaoBlur                = viewTargets.gtaoBlur;
@@ -855,7 +939,9 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             const auto cameraDepthRT = renderer::CameraDepthTargetDesc;
 
             ReleaseRenderViewResources(viewTargets, resources);
-            hdrRT           = resources.CreateRenderTarget(curW, curH, cameraDepthRT(1));
+            auto hdrDescription = cameraDepthRT(1);
+            hdrDescription.withStencil = needsStencil;
+            hdrRT = resources.CreateRenderTarget(curW, curH, hdrDescription);
             // 選択マスクと輪郭マスクはジオメトリを描き、深度も読まれる。
             selectionMaskRT = resources.CreateRenderTarget(curW, curH, cameraDepthRT(1));
             outlineRT       = resources.CreateRenderTarget(curW, curH, kPostChainRT);
@@ -879,23 +965,37 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             }
             bloomHalf       = viewTargets.bloomChain[0];
             bloomFull       = resources.CreateComputeTexture(curW, curH);
-            // AO / 接触影は低周波なので半解像度 (コスト約 1/4)。消費側が linear サンプルで戻す。
-            // SSR は鏡面が崩れるためフル解像度のまま。
-            ssaoRaw         = resources.CreateComputeTexture((std::max)(1u, curW / 2), (std::max)(1u, curH / 2));
-            ssaoBlur        = resources.CreateComputeTexture((std::max)(1u, curW / 2), (std::max)(1u, curH / 2));
-    // Advanced Graphics per-view テクスチャ
+
+            // スクリーン空間の反射とモーションブラーは描画解像度で出力する。
             ssrResult           = resources.CreateComputeTexture(curW, curH);
             motionBlurResult    = resources.CreateComputeTexture(curW, curH);
-            // 半解像度 AO
-            gtaoRaw             = resources.CreateComputeTexture((std::max)(1u, curW / 2), (std::max)(1u, curH / 2));
-            // 半解像度 AO
-            gtaoBlur            = resources.CreateComputeTexture((std::max)(1u, curW / 2), (std::max)(1u, curH / 2));
-            // 半解像度 接触影
-            contactShadowResult = resources.CreateComputeTexture((std::max)(1u, curW / 2), (std::max)(1u, curH / 2));
+
+            // AO と接触影は半解像度で確保し、描画解像度のパスで線形補間する。
+            constexpr uint32_t AO_RESOLUTION_DIVISOR = 2;
+            const uint32_t halfWidth = (std::max)(1u, curW / AO_RESOLUTION_DIVISOR);
+            const uint32_t halfHeight = (std::max)(1u, curH / AO_RESOLUTION_DIVISOR);
+            ssaoRaw         = resources.CreateComputeTexture(halfWidth, halfHeight);
+            ssaoBlur        = resources.CreateComputeTexture(halfWidth, halfHeight);
+            gtaoRaw         = resources.CreateComputeTexture(halfWidth, halfHeight);
+            gtaoBlur        = resources.CreateComputeTexture(halfWidth, halfHeight);
+            contactShadowResult = resources.CreateComputeTexture(halfWidth, halfHeight);
+
             sHdrW = curW;
             sHdrH = curH;
         }
 
+        // 同じ解像度で点光源を有効にした場合は HDR だけを昇格し、他の履歴を保つ。
+        const auto* hdrTarget = resources.Get(hdrRT);
+        if (needsStencil && hdrTarget && !hdrTarget->HasStencil()) {
+            auto description = CameraDepthTargetDesc(1);
+            description.withStencil = true;
+            const auto replacement = resources.CreateRenderTarget(curW, curH, description);
+            if (!replacement.IsValid()) {
+                return false;
+            }
+            resources.Release(hdrRT);
+            hdrRT = replacement;
+        }
         const bool sampledTaa = rs.IsTaaActive() && rs.UsesClusteredLighting()
             && rs.clustered.manyLights && !rs.clustered.forceAllLights;
         const uint32_t compositeColorCount = sampledTaa ? 2u : 1u;
@@ -907,8 +1007,7 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             // 確率照明の TAA だけ露出済み HDR 面を追加し、通常描画には追加面を持たせない。
             ldrRT = resources.CreateRenderTarget(curW, curH,
                 {compositeColorCount, renderer::Format::RGBA16F, false});
-            viewTargets.taaHistoryValid = false;
-            viewTargets.taaProviderHistory.valid = false;
+            viewTargets.taa.Invalidate();
         }
         const uint32_t volumeDivisor = rs.UsesClusteredLighting() && rs.clustered.manyLights
             && !rs.clustered.forceAllLights ? 4u : 2u;
@@ -941,84 +1040,10 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             volumetricResult = {};
         }
         // FXAA や AA 無効時は TAA の色・深度履歴を持たない。切替時は未初期化履歴を採用しない。
-        const bool taaRequested = rs.IsTaaActive();
-        if (taaRequested) {
-            if (!resources.Get(taaHistoryA) || !resources.Get(taaHistoryB)) {
-                if (taaHistoryA.IsValid()) {
-                    resources.Release(taaHistoryA);
-                }
-                if (taaHistoryB.IsValid()) {
-                    resources.Release(taaHistoryB);
-                }
-                constexpr renderer::RenderTargetDesc taaHistoryDesc{ 2, renderer::Format::RGBA16F, false };
-                taaHistoryA = resources.CreateRenderTarget(curW, curH, taaHistoryDesc);
-                taaHistoryB = resources.CreateRenderTarget(curW, curH, taaHistoryDesc);
-                viewTargets.taaHistoryValid = false;
-                viewTargets.taaProviderHistory.valid = false;
-                viewTargets.taaFlip = false;
-            }
-            if (!resources.Get(viewTargets.taaCycleCB) && !viewTargets.taaRawHistoryAllocationFailed) {
-                viewTargets.taaCycleCB = resources.CreateConstantBuffer(sizeof(TaaCycleCB));
-            }
-            const bool rawHistoryReady = std::all_of(viewTargets.taaRawHistory, viewTargets.taaRawHistory + 8,
-                [&](const auto history) { return resources.Get(history) != nullptr; });
-            if (!rawHistoryReady && !viewTargets.taaRawHistoryAllocationFailed) {
-                // 一部だけの位相履歴を公開しない。確保失敗時は色・深度の既存 TAA へ戻す。
-                for (auto& history : viewTargets.taaRawHistory) {
-                    if (history.IsValid()) {
-                        resources.Release(history);
-                    }
-                    history = {};
-                }
-                ResourceHandle<RenderTargetTag> pendingHistory[8]{};
-                bool complete = resources.Get(viewTargets.taaCycleCB) != nullptr;
-                for (auto& history : pendingHistory) {
-                    if (!complete) {
-                        break;
-                    }
-                    history = resources.CreateRenderTarget(curW, curH, { 1, renderer::Format::RGBA16F, false });
-                    complete = resources.Get(history) != nullptr;
-                }
-                if (complete) {
-                    for (uint32_t phase = 0; phase < 8u; ++phase) {
-                        viewTargets.taaRawHistory[phase] = pendingHistory[phase];
-                    }
-                } else {
-                    for (auto& history : pendingHistory) {
-                        if (history.IsValid()) {
-                            resources.Release(history);
-                        }
-                    }
-                    viewTargets.taaRawHistoryAllocationFailed = true;
-                    FBZZ_LOG_WARN("TAA: phase history allocation failed; using the previous temporal resolve");
-                }
-                viewTargets.taaHistoryValid = false;
-                viewTargets.taaProviderHistory.valid = false;
-            }
+        if (rs.IsTaaActive()) {
+            viewTargets.taa.Prepare(resources, curW, curH);
         } else {
-            if (taaHistoryA.IsValid()) {
-                resources.Release(taaHistoryA);
-            }
-            if (taaHistoryB.IsValid()) {
-                resources.Release(taaHistoryB);
-            }
-            taaHistoryA = {}; taaHistoryB = {};
-            for (auto& history : viewTargets.taaRawHistory) {
-                if (history.IsValid()) {
-                    resources.Release(history);
-                }
-                history = {};
-            }
-            if (viewTargets.taaCycleCB.IsValid()) {
-                resources.Release(viewTargets.taaCycleCB);
-            }
-            viewTargets.taaCycleCB = {};
-            viewTargets.taaRawHistoryAllocationFailed = false;
-            viewTargets.taaHistoryValid = false;
-            viewTargets.taaProviderHistory.valid = false;
-            viewTargets.taaFlip = false;
-            viewTargets.taaStaticViewPrevious.clear();
-            viewTargets.taaStaticViewCurrent.clear();
+            viewTargets.taa.Disable();
         }
         // アップスケール元。等倍のときは 1 枚まるごと無駄なので持たない。
         // 上のリサイズ判定とは別に見る: 内部解像度は kMinRenderWidth で床に張り付くので、
@@ -1137,8 +1162,6 @@ void RenderResources::BindPassHandles(RenderViewResources& viewTargets, RenderPa
     auto& ssaoBlur                = viewTargets.ssaoBlur;
     auto& ssrResult               = viewTargets.ssrResult;
     auto& volumetricResult        = viewTargets.volumetricResult;
-    auto& taaHistoryA             = viewTargets.taaHistoryA;
-    auto& taaHistoryB             = viewTargets.taaHistoryB;
     auto& motionBlurResult        = viewTargets.motionBlurResult;
     auto& gtaoRaw                 = viewTargets.gtaoRaw;
     auto& gtaoBlur                = viewTargets.gtaoBlur;
@@ -1328,13 +1351,7 @@ void RenderResources::BindPassHandles(RenderViewResources& viewTargets, RenderPa
     passHandles.volumetricResult     = volumetricResult;
     passHandles.volumetricShader     = shared.volumetricShader;
     // TAA (ping-pong)
-    passHandles.taaHistoryA          = taaHistoryA;
-    passHandles.taaHistoryB          = taaHistoryB;
-    for (uint32_t phase = 0; phase < 8u; ++phase) {
-        passHandles.taaRawHistory[phase] = viewTargets.taaRawHistory[phase];
-    }
-    passHandles.taaCycleCB           = viewTargets.taaCycleCB;
-    passHandles.taaFlip              = viewTargets.taaFlip;
+    viewTargets.taa.Bind(passHandles);
     passHandles.taaShader            = shared.taaShader;
     passHandles.taaPSO               = shared.taaPSO;
     // Motion Blur

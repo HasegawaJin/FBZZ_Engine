@@ -16,6 +16,18 @@ namespace fbzz::renderer {
     const RenderSharedResources& shared, const RenderPassHandles& handles,
     bool experimentalRayTracingEnabled = false);
 
+/// @brief このビューの TAA サンプルを選び、カメラのジッターを設定する。
+/// @param[in,out] context TAA の設定を読み、NDC のジッター量を更新する。
+/// @param[in,out] view 描画寸法を読み、サンプル番号を進める。TAA 無効時は番号と履歴をリセットする。
+FBZZ_GRAPHICS_API void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view);
+
+/// @brief 抽出済みの点・スポット・形状ライトを、描画パスの照明経路へ接続する。
+/// @param[in,out] context ライトとビューの設定を読み、照明モードと定数バッファを更新する。
+/// @param[in] plan レンダーグラフで実行できる照明経路を確定したビュー構成。
+/// @param[in] applicationFrame 時間方向サンプリングに使うアプリケーションのフレーム番号。
+FBZZ_GRAPHICS_API void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRenderPlan& plan,
+    uint64_t applicationFrame);
+
 struct ShadowBounds {
     math::Vector3 center = math::Vector3::ZERO; ///< 影の描画候補を包む球の中心（ワールド座標）。
     float radius = 0.0f; ///< 影の描画候補を包む球の半径（ワールド単位）。

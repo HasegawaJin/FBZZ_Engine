@@ -3,9 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneSkinningGeometry.hpp"
-#include "../Passes/Geometry/GeometryPasses.hpp"
+#include "../Passes/Geometry/SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -87,11 +89,24 @@ float BakedSkinClusterDisplacement(const SkinnedMeshRenderer& skin, float poseRa
 
 }
 
+renderer::ResourceHandle<renderer::ConstantBufferTag> ResolveSkinningCB(
+    const renderer::ResourceHandle<renderer::ConstantBufferTag>& animatorPalette, const asset::Model* model,
+    const renderer::ResourceHandle<renderer::ConstantBufferTag>& identityFallback)
+{
+    if (animatorPalette.IsValid()) {
+        return animatorPalette;
+    }
+    if (model && model->referencePoseCB.IsValid()) {
+        return model->referencePoseCB;
+    }
+    return identityFallback;
+}
+
 void ExtractSkinnedPose(GameObject& owner, const SkinnedMeshRenderer& skin,
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette,
     const renderer::ResourceManager* resources, renderer::RenderObject& object)
 {
-    WorldBounds bounds{};
+    renderer::WorldBounds bounds{};
     if (ComputeSkinnedWorldBounds(owner, skin, bounds)) {
         object.boundsCenter = bounds.center;
         object.boundsRadius = bounds.radius;

@@ -56,8 +56,8 @@ struct UIVertex2D {
 /// @note エディターの UI マテリアルプレビューもこの定数バッファのレイアウトを使う。
 struct UIConstantsCB {
     math::Matrix4 ortho; ///< Canvas 空間 → clip 空間
-    math::Vector4 color;  ///< @note UIImage.color / UIText.color
-    math::Vector4 uvRect; ///< @note xy = uvMin, zw = uvMax
+    math::Vector4 color;  ///< @note 画像では UIImage.color、文字では UIText.color を使う。
+    math::Vector4 uvRect; ///< @note xy は UV の最小値、zw は最大値。
     /// @note xy = この矩形の Canvas ピクセル寸法, zw = 予約。
     /// @note 角丸・枠線・影は「何ピクセルぶん」で決まる。UV だけだと縦横比で角の形が変わる。
     math::Vector4 rect;
@@ -190,7 +190,7 @@ FBZZ_ENGINE_API bool UICopySceneDepth(renderer::IRenderer& renderer, renderer::R
 /// @note (実体はもう無く、ハンドルだけが残っている)。
 FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& ctx, renderer::ResourceManager* resources);
 
-/// @note cameraWorldPos / cameraWorldRot:
+/// @note カメラのワールド位置 cameraWorldPos とワールド回転 cameraWorldRot。
 /// @note WorldSpace ヒット判定と ScreenSpaceCamera モードのためのカメラ姿勢。
 /// @note WorldSpace / ScreenSpaceCamera を使わない場合はデフォルト値でよい。
 /// @note viewProjection: WorldSpace / ScreenSpaceCamera canvas 用のカメラ VP 行列。

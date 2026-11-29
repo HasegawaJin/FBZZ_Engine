@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderFiberExtraction.hpp"
+#include "../RenderSceneSkinningGeometry.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
@@ -46,13 +47,13 @@ void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float 
     }
     if (auto* skinnedRenderer=owner.GetComponent<SkinnedMeshRenderer>(); skinnedRenderer && skinnedRenderer->enabled && skinnedRenderer->lodVisible && skinnedRenderer->model) {
         auto* animator=FindAnimator(owner);
-        const auto skin=ResolveSkinningCB(animator ? animator->skinningBuffer.Get() : renderer::ResourceHandle<renderer::ConstantBufferTag>{},
+        const auto skin=render_extraction_detail::ResolveSkinningCB(animator ? animator->skinningBuffer.Get() : renderer::ResourceHandle<renderer::ConstantBufferTag>{},
             skinnedRenderer->model,context.handles.bindPoseSkinningCB);
         const bool hasPreviousSkin=animator && animator->prevBoneMatricesValid && animator->prevSkinningBuffer.IsValid();
         const auto previousSkin=hasPreviousSkin ? animator->prevSkinningBuffer.Get() : skin;
         const auto* baseMaterial=owner.GetComponent<MaterialComponent>();
         // 骨の今の広がりから作る球 (Animator が焼く)。以前はスキンをカリングせず、画面外でも全カスケードへ全層を描いていた。
-        WorldBounds skinBounds{};
+        renderer::WorldBounds skinBounds{};
         const bool hasSkinBounds=ComputeSkinnedWorldBounds(owner,*skinnedRenderer,skinBounds,fiberPadding);
         for (size_t submeshSlot=0;submeshSlot<skinnedRenderer->SubmeshCount();++submeshSlot) {
             auto* mesh=skinnedRenderer->SubmeshMesh(submeshSlot);

@@ -96,11 +96,10 @@ protected:
         auto& device = *m_bundle.renderer;
         if (!view.advancedGraphicsCB) {
             view.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-            view.taaHistoryA = resources.CreateRenderTarget(3, 3, {2, renderer::Format::RGBA16F, false});
-            view.taaHistoryB = resources.CreateRenderTarget(3, 3, {2, renderer::Format::RGBA16F, false});
+            view.taa.Prepare(resources, 3, 3);
         }
         view.width = view.height = 3;
-        view.taaHistoryValid = true;
+        view.taa.valid = true;
         view.renderPlan.effectiveMode = mode;
         view.renderPlan.failureReason = renderer::RenderPlanReason::NONE;
         renderer::RenderSettings settings;
@@ -117,8 +116,8 @@ protected:
         handles.advancedGraphicsCB = view.advancedGraphicsCB;
         handles.taaShader = m_taaShader;
         handles.taaPSO = m_state;
-        handles.taaHistoryA = view.taaHistoryA;
-        handles.taaHistoryB = view.taaHistoryB;
+        handles.taaHistoryA = view.taa.ColorA();
+        handles.taaHistoryB = view.taa.ColorB();
         renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
         context.experimentalRayTracingEnabled = true;
         context.frameStamp = frameStamp;
@@ -133,10 +132,10 @@ protected:
         m_frameOpen = true;
         resources.Update(m_frameCB, &cameraFrame, sizeof(cameraFrame));
         Copy(m_source, m_current);
-        Copy(view.taaHistoryA, m_previous);
-        Copy(view.taaHistoryB, m_previous);
-        ClearHistorySkyDepth(view.taaHistoryA);
-        ClearHistorySkyDepth(view.taaHistoryB);
+        Copy(view.taa.ColorA(), m_previous);
+        Copy(view.taa.ColorB(), m_previous);
+        ClearHistorySkyDepth(view.taa.ColorA());
+        ClearHistorySkyDepth(view.taa.ColorB());
         device.SetRenderTarget(m_depth, resources);
         device.ClearDepth();
         device.SetRenderTarget(m_before, resources);
@@ -148,8 +147,8 @@ protected:
         before.constantBuffers[5] = m_postCB;
         before.constantBuffers[8] = view.advancedGraphicsCB;
         before.textures[5] = resources.GetColorTexture(m_source, 0);
-        before.textures[6] = resources.GetColorTexture(view.taaHistoryA, 1);
-        before.textures[21] = resources.GetColorTexture(view.taaHistoryA, 0);
+        before.textures[6] = resources.GetColorTexture(view.taa.ColorA(), 1);
+        before.textures[21] = resources.GetColorTexture(view.taa.ColorA(), 0);
         before.textures[7] = resources.GetDepthTexture(m_depth);
         device.Submit(before, resources);
         // TAA 直前の b8 更新は、先行 Submit の 0.8 feedback snapshot を書き換えてはならない。
@@ -164,11 +163,11 @@ protected:
         context.passResources = &passResources;
         renderer::ExecuteTAAPass(context);
         context.passResources = nullptr;
-        view.taaHistoryValid = true;
+        view.taa.valid = true;
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         m_frameOpen = false;
-        return {Center(m_before), Center(view.taaHistoryB)};
+        return {Center(m_before), Center(view.taa.ColorB())};
     }
 
     void Stop(renderer::RenderViewResources& view, bool passOverride)
@@ -185,8 +184,8 @@ protected:
         renderer::ResolvedRenderPlan plan;
         plan.failureReason = renderer::RenderPlanReason::NONE;
         renderer::BuildViewPipeline(view.pipeline, context, view, shared, {plan}, {});
-        EXPECT_FALSE(view.taaHistoryValid);
-        EXPECT_FALSE(view.taaProviderHistory.valid);
+        EXPECT_FALSE(view.taa.valid);
+        EXPECT_FALSE(view.taa.provider.valid);
     }
 
     void ExpectCurrent(const math::Vector3& color)
@@ -303,13 +302,13 @@ TEST_F(HybridHistoryTest, ProviderChangesAndRejectedReflectionResetGpuFeedbackWi
     renderer::RenderViewResources view;
     auto pixels = Render(view, renderer::RenderMode::HYBRID, true, 10);
     ExpectBlended(pixels.before); ExpectCurrent(pixels.after);
-    const auto initialEpoch = view.taaProviderHistory.epoch;
+    const auto initialEpoch = view.taa.provider.epoch;
     pixels = Render(view, renderer::RenderMode::HYBRID, true, 11);
     ExpectBlended(pixels.before); ExpectBlended(pixels.after);
-    EXPECT_EQ(view.taaProviderHistory.epoch, initialEpoch);
+    EXPECT_EQ(view.taa.provider.epoch, initialEpoch);
     pixels = Render(view, renderer::RenderMode::HYBRID, false, 12);
     ExpectBlended(pixels.before); ExpectCurrent(pixels.after);
-    EXPECT_GT(view.taaProviderHistory.epoch, initialEpoch);
+    EXPECT_GT(view.taa.provider.epoch, initialEpoch);
     pixels = Render(view, renderer::RenderMode::RASTER, false, 13);
     ExpectBlended(pixels.before); ExpectCurrent(pixels.after);
     pixels = Render(view, renderer::RenderMode::RASTER, false, 14);
@@ -342,16 +341,16 @@ TEST_F(HybridHistoryTest, ScreenResolveAndActualSsrChangesResetFeedbackDuringRas
         ExpectBlended(pixels.before);
         if (changed) {
             ExpectCurrent(pixels.after);
-            EXPECT_GT(view.taaProviderHistory.epoch, previousEpoch);
+            EXPECT_GT(view.taa.provider.epoch, previousEpoch);
         } else {
             ExpectBlended(pixels.after);
-            EXPECT_EQ(view.taaProviderHistory.epoch, previousEpoch);
+            EXPECT_EQ(view.taa.provider.epoch, previousEpoch);
         }
-        EXPECT_EQ(view.taaProviderHistory.mode, renderer::RenderMode::RASTER);
-        EXPECT_FALSE(view.taaProviderHistory.reflectionActive);
-        EXPECT_EQ(view.taaProviderHistory.reflectionResolveActive, resolve);
-        EXPECT_EQ(view.taaProviderHistory.screenReflectionActive, screen);
-        previousEpoch = view.taaProviderHistory.epoch;
+        EXPECT_EQ(view.taa.provider.mode, renderer::RenderMode::RASTER);
+        EXPECT_FALSE(view.taa.provider.reflectionActive);
+        EXPECT_EQ(view.taa.provider.reflectionResolveActive, resolve);
+        EXPECT_EQ(view.taa.provider.screenReflectionActive, screen);
+        previousEpoch = view.taa.provider.epoch;
     };
     frame(10, false, false, true);
     frame(11, true, true, true);

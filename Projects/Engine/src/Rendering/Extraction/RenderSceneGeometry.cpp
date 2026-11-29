@@ -5,7 +5,7 @@
 #include "RenderSceneExtraction.hpp"
 #include "RenderSceneGeometryCache.hpp"
 #include "RenderSceneSkinningGeometry.hpp"
-#include "../Passes/Geometry/GeometryPasses.hpp"
+#include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetManager.hpp>

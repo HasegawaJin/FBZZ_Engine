@@ -7,7 +7,7 @@
 #pragma once
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 #include <Engine/Reflection/Reflection.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Scene/ReflectionProbeResources.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
 #include <string>
@@ -25,21 +25,8 @@ enum class ReflectionProbeCaptureMode : uint8_t {
 };
 
 /// @note GPU 所有権と再確保用キャッシュは Component の値コピーへ含めない。
-struct ReflectionProbeComponentGpuState {
-    /// @note ランタイム GPU リソース。Scene / Prefab には保存しない。
-    /// @note 動的プローブは Scene の瞬間値であり、GPU ハンドルを Scene / Prefab へ保存しない。
-    /// @note RenderSystem が解像度変更時に再生成し、更新時に畳み込み結果を差し替える。
-    renderer::OwnedResource<renderer::RenderTargetTag> runtimeCubeRT;
-    renderer::OwnedResource<renderer::TextureTag> runtimeIrradiance;
-    renderer::OwnedResource<renderer::TextureTag> runtimePrefilter;
-    uint32_t runtimeResolution = 0;
-    uint32_t runtimePrefilterMipCount = 0;
-    const renderer::ResourceManager* runtimePublicationOwner = nullptr; ///< キャプチャ成功時に、以後書き換えない新規テクスチャを公開する。無効化は設定値を変えずにキャプチャ済みの証跡を消す。
-    renderer::ResourceHandle<renderer::TextureTag> runtimePublishedIrradiance, runtimePublishedPrefilter;
-    uint64_t runtimePublicationEpoch = 0;
-    bool runtimeImmutablePublished = false;
-    float    lastCaptureTime = -1.0e30f;
-
+struct ReflectionProbeComponentGpuState : renderer::ReflectionProbeResources {
+    float lastCaptureTime = -1.0e30f; ///< 最後に反射を公開したゲーム内時刻（秒）。
 };
 
 struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuState> {

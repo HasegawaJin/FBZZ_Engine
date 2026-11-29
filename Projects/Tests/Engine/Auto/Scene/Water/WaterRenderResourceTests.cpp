@@ -28,7 +28,7 @@
 #include <Engine/Scene/Systems/Water/WaterInteractionSystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Engine/Rendering/Passes/Geometry/WaterRenderPass.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>

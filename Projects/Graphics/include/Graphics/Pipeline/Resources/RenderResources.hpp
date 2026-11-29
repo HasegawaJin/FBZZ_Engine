@@ -4,6 +4,8 @@
 /// @date    2026-09-21
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <array>
 #include <Graphics/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
@@ -30,6 +32,44 @@ struct TaaProviderHistory {
     bool valid = false; ///< 前回フレームの方式と連続性を比較できるか。
     uint64_t frameStamp = 0; ///< 履歴の生成元の描画フレーム番号。
     uint64_t epoch = 0; ///< 履歴が属する資源世代。
+};
+
+/// @brief ビューごとに TAA の履歴を所有し、パスには非所有のハンドルだけを渡す。
+struct TaaHistoryResources {
+    /// @brief 現在の解像度で履歴を用意する。位相履歴の確保に失敗した場合は基本の色・深度履歴を使う。
+    /// @param[in,out] resources 作成先の資源管理者。
+    /// @param[in] width 内部描画の幅（ピクセル）。
+    /// @param[in] height 内部描画の高さ（ピクセル）。
+    FBZZ_GRAPHICS_API void Prepare(ResourceManager& resources, uint32_t width, uint32_t height);
+    /// @brief TAA 無効化時に GPU 資源を返却し、再有効化時に確保を再試行できるようにする。
+    FBZZ_GRAPHICS_API void Disable();
+    /// @brief 既存の履歴内容と照明方式の連続性を失効させる。
+    void Invalidate()
+    {
+        valid = false;
+        provider.valid = false;
+    }
+    /// @param[in,out] handles このフレームの TAA スロットに非所有ハンドルを設定する。
+    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
+
+    ResourceHandle<RenderTargetTag> ColorA() const { return m_colorA.Get(); }
+    ResourceHandle<RenderTargetTag> ColorB() const { return m_colorB.Get(); }
+
+    bool flip = false; ///< 次の描画で履歴 B を読み取るか。
+    bool valid = false; ///< 前フレームの色・深度にフィードバックを適用できるか。
+    TaaProviderHistory provider; ///< 照明・反射の方式と前フレームとの連続性。
+    std::vector<uint64_t> previousDepthInputs; ///< 直前の不透明深度入力との比較に使う記録。
+    std::vector<uint64_t> currentDepthInputs; ///< 今回の不透明深度入力を集める作業領域。
+
+private:
+    bool PrepareColorHistory(ResourceManager& resources, uint32_t width, uint32_t height);
+    bool TryCreatePhases(ResourceManager& resources, uint32_t width, uint32_t height);
+
+    OwnedResource<RenderTargetTag> m_colorA; ///< 交互に読み書きする色・深度の組の一方。
+    OwnedResource<RenderTargetTag> m_colorB; ///< 交互に読み書きする色・深度の組のもう一方。
+    std::array<OwnedResource<RenderTargetTag>, TaaCycleCB::PHASE_COUNT> m_phases; ///< 全位相を確保できた場合に公開する履歴。
+    OwnedResource<ConstantBufferTag> m_cycle; ///< シェーダーに位相を渡す定数バッファ。
+    bool m_phaseAllocationFailed = false; ///< 無効化またはリサイズまで位相履歴の再確保を抑える。
 };
 
 struct FarShadowCacheKey {
@@ -97,17 +137,7 @@ struct RenderViewResources {
     renderer::ResourceHandle<renderer::TextureTag>        ssrResult;           ///< SSR CS 出力
     renderer::ResourceHandle<renderer::TextureTag>        volumetricRaw;       ///< 半解像度の散乱 RGB / 正規化した視空間深度 A (空は -1)
     renderer::ResourceHandle<renderer::TextureTag>        volumetricResult;    ///< Volumetric CS 出力
-    renderer::ResourceHandle<renderer::RenderTargetTag>   taaHistoryA;         ///< TAA ping-pong A
-    renderer::ResourceHandle<renderer::RenderTargetTag>   taaHistoryB;         ///< TAA ping-pong B
-    /// @note 8 位相の未蓄積色と画素別の履歴有効長。解像度変更と TAA 無効化で破棄する。
-    renderer::ResourceHandle<renderer::RenderTargetTag>   taaRawHistory[8]{};
-    renderer::ResourceHandle<renderer::ConstantBufferTag> taaCycleCB; ///< TAA のサンプリング位相の更新に使う定数バッファのハンドル。
-    /// @note 確保失敗後は次のリサイズか TAA 切替まで再試行せず、既存履歴の EMA を継続する。
-    bool taaRawHistoryAllocationFailed = false;
-    /// @note TAA の ping-pong の向き。RenderPassHandles はフレームごとに作り直すので、
-    /// @note ここに持たないと毎フレーム false から始まり «A を読んで B に書く» しか起きない。
-    /// @note A は一度も書かれず、履歴は最初の中身のまま固定される。
-    bool taaFlip = false;
+    TaaHistoryResources taa; ///< このビューだけが所有する色・深度と位相別の履歴。
     renderer::ResourceHandle<renderer::TextureTag>        motionBlurResult;    ///< Motion Blur CS 出力
     renderer::ResourceHandle<renderer::TextureTag>        gtaoRaw;             ///< GTAO RAW CS 出力
     renderer::ResourceHandle<renderer::TextureTag>        gtaoBlur;            ///< GTAO Blur CS 出力
@@ -158,14 +188,6 @@ struct RenderViewResources {
     /// @note TAA ジッター列の現在位置。ビュー別に持たないと SceneView と GameView が
     /// @note 同じ番号を取り合って、どちらもサンプル点が飛び飛びになる。
     uint32_t taaFrameIndex = 0;
-    /// @brief TAA 履歴 (taaHistoryA/B) に «前のフレームの絵» が入っているか。
-    /// @note 作り直した直後と TAA を切っていた後は中身が未定義か古い絵。false の間は taaFeedback を 0 にし、
-    /// @note 今のフレームだけで履歴を作り直す。リサイズでは保存・復元しないので false に戻る。
-    bool taaHistoryValid = false;
-    TaaProviderHistory taaProviderHistory;
-    /// @note 前回と今回の不透明深度入力を値で完全比較する。GPU 実体や Scene の所有権は保持しない。
-    std::vector<uint64_t> taaStaticViewPrevious;
-    std::vector<uint64_t> taaStaticViewCurrent;
     uint32_t width = 0;
     uint32_t height = 0;
     /// @note 当該ビューで最後に準備した構成。PrepareView の開始時に無効へ戻す。
@@ -286,6 +308,9 @@ struct RenderSharedResources {
     ResourceHandle<ShaderTag> gbufferInstancedShader{}; ///< インスタンスをまとめた G-buffer 描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> gbufferSkinnedShader{}; ///< スキニングした形状の G-buffer 描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> deferredLightingShader{}; ///< G-buffer に記録した面のライティングに使うシェーダーのハンドル。
+    ResourceHandle<ShaderTag> stencilVolumeShader{}; ///< 閉じた影ボリュームを頂点 ID から作るシェーダー。
+    ResourceHandle<PipelineStateTag> stencilCountPso{}; ///< 深度失敗時に表裏を数える状態。
+    ResourceHandle<PipelineStateTag> stencilShadePso{}; ///< 影の画素に照明を書いてステンシルを戻す状態。
     ResourceHandle<ShaderTag> depthCopyShader{}; ///< 後続パスが参照する深度のコピーに使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> clusterCullCS{}; ///< クラスターごとの局所光源の選別に使うコンピュートシェーダーのハンドル。
     DynamicStructuredBufferPool punctualLightPool{};
@@ -402,7 +427,7 @@ public:
         return found == m_views.end() ? nullptr : &found->second;
     }
     FBZZ_GRAPHICS_API bool PrepareView(RenderViewResources& view, IRenderer& renderer,
-                     ResourceHandle<RenderTargetTag> output, const RenderSettings& settings);
+                     ResourceHandle<RenderTargetTag> output, const RenderSettings& settings, bool needsStencil = false);
     /// @note ビュー所有者の破棄時に呼ぶ。共有シェーダーや他ビューの履歴は解放しない。
     FBZZ_GRAPHICS_API void ReleaseView(uint32_t key);
     FBZZ_GRAPHICS_API void ReleaseOutput(ResourceHandle<RenderTargetTag> output);

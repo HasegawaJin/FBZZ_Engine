@@ -232,6 +232,7 @@ inline PerFrameCB MakeCameraFrameCB(const renderer::Camera& camera,
 
 /// @note b2 は TAA 専用。位相は連続した資源フレーム番号の剰余で、ビューのジッター位置と固定対応する。
 struct alignas(16) TaaCycleCB {
+    static constexpr size_t PHASE_COUNT = 8; ///< TAA シェーダーと共有するサンプリング位相数。
     uint32_t phaseIndex = 0; ///< 現在のフレームに対応する TAA サンプリング位相。
     uint32_t enabled = 0; ///< 位相ごとの色履歴を使うときに立てるフラグ。
     uint32_t reserved[2]{}; ///< HLSL 側の定数配置に合わせて確保する予約領域。
@@ -478,7 +479,7 @@ struct ClusterConstantsCB {
     uint32_t clusterLightMode;   ///< ClusterLightMode
     uint32_t punctualLightCount;
     uint32_t clusterDebugMode;   ///< 0=通常, 1=クラスタあたりライト数のヒートマップ
-    /// @note Low six bits are the 1..32 evaluation budget; upper bits seed temporal sampling. Zero retains exact lighting.
+    /// @note 下位 6 ビットは評価する光源数の上限 (1〜32)、上位ビットは時間方向サンプリングのシード。0 なら全数を評価する。
     uint32_t manyLightControl = 0;
 };
 static_assert(sizeof(ClusterConstantsCB) == 32,
@@ -572,7 +573,7 @@ struct AdvancedGraphicsCB {
     float ssrThickness; ///< 深度画像で反射光線と面の交差を認める厚み。
     int ssrSteps; ///< スクリーン空間の反射光線を追跡するステップ数。
     float ssrIntensity; ///< スクリーン空間反射の合成強度。
-    /// @note Volumetric
+    /// @note ボリューム照明。
     float volLightIntensity; ///< 体積光の散乱結果に掛ける倍率。
     float volScattering; ///< 体積光の散乱を評価する係数。
     int volSteps; ///< 体積光を視線に沿って積分するステップ数。
@@ -582,7 +583,7 @@ struct AdvancedGraphicsCB {
     float taaJitterX; ///< TAA の射影を横方向へずらす量。
     float taaJitterY; ///< TAA の射影を縦方向へずらす量。
     float taaPreviousOrthographic = 0.0f; ///< TAA の履歴が正射影で記録されたことを示す値。
-    /// @note Motion Blur
+    /// @note モーションブラー。
     /// @note screenWidth/screenHeight は MotionBlur CS が b5 非バインド下で screenSize の代替として参照する
     float motionBlurStrength; ///< 画面上の速度をブラーの長さに反映する倍率。
     int motionBlurSamples; ///< 速度方向に参照するカラー画像のサンプル数。
@@ -593,12 +594,12 @@ struct AdvancedGraphicsCB {
     float gtaoRadius; ///< GTAO で面の周囲を調べる半径。
     int gtaoSlices; ///< GTAO の遮蔽を調べる断面の数。
     int gtaoStepsPerSlice; ///< 一つの断面で深度を調べるステップ数。
-    /// @note Contact Shadows
+    /// @note 接触影。
     float contactShadowStrength; ///< 接触影による暗化の強さ。
     float contactShadowRayLen; ///< 接触影を調べる光線の長さ。
     int contactShadowSteps; ///< 接触影の深度を調べるステップ数。
     float contactShadowThick; ///< 画面深度との交差を接触影として扱う厚み。
-    /// @note Lens Flare
+    /// @note レンズフレア。
     float lensFlareIntensity; ///< レンズフレアをシーンに加える強さ。
     int lensFlareGhostCount; ///< フレアに含めるゴースト像の数。
     float lensFlareHaloWidth; ///< フレアの光輪の幅。
@@ -652,7 +653,7 @@ static_assert(sizeof(AdvancedGraphicsCB) == 464,
 /// @note 増やすほど広がるが、画面全体がぼんやりする方向へ倒れる。
 inline constexpr uint32_t kBloomMipCount = 5;
 
-/// @note Stored as float in the existing PostProcCB field; source and final resolve must not share boolean semantics.
+/// @note 既存の PostProcCB フィールドへ float で格納する。反射元の生成と最終合成には別の値を割り当てる。
 enum class ReflectionResolveStage : uint32_t { LEGACY = 0, FINAL = 1, SOURCE = 2 };
 
 struct PostProcCB {
@@ -704,7 +705,7 @@ struct PostProcCB {
     float shadowLift; ///< カラー補正で暗部の明るさを持ち上げる量。
     float highlightCompression; ///< カラー補正で明部の階調を圧縮する量。
     float colorFilterIntensity; ///< RGB フィルター色を画面に反映する強さ。
-    float _qualityPad0; ///< HLSL 側の定数配置に合わせて確保する予約領域。
+    float stencilShadowStrength = 0.0f; ///< ステンシル内の点光源の直接光を減らす割合。
     float colorFilter[3]; ///< カラーグレーディングに掛ける RGB フィルター色。
     /// @note Option の「明るさ」。colorFilter の 4 成分目の空きを使うのでレイアウトは変わらない。
     /// @note 1.0 で無加工。PostProcCB を zero-init する場所では 0 (= 真っ黒) になるので、
@@ -760,7 +761,7 @@ struct PostProcCB {
     float shockRingAmplitude; ///< 衝撃波の帯で画像をずらす振幅。
     /// @note 今フレーム生成したレイ反射を読むときだけ 1。既定 0 は未束縛 SRV を参照しない。
     float rayReflectionEnabled = 0.0f;
-    /// @note ReflectionResolveStage: legacy0 / final1 / baseline source2. Primary glass replaces full surface radiance only in final.
+    /// @note ReflectionResolveStage は 0 が従来経路、1 が最終合成、2 が基準の反射元。主レイが当たるガラスの放射輝度の置き換えは最終合成で行う。
     float reflectionResolveEnabled = 0.0f;
     /// @note このビューで SSR の記録に成功したときだけ読み、有効性と材質応答を分離する。
     float reflectionSsrEnabled = 0.0f;
@@ -785,7 +786,7 @@ struct PostProcCB {
     float underwaterLightSteps = 48.0f; ///< 水中散乱光を積分するサンプル数。
     /// @note 当該ビューで今フレームの水中散乱を記録した場合だけSRVを読む。
     float underwaterLightReady = 0.0f;
-    /// @note Two 16-bit rows per word. Set bits certify tiles outside all optical water.
+    /// @note 1 ワードに 16 ビットの行を 2 つ格納する。1 のビットは、光学計算の対象となる全水域の外にあるタイルを表す。
     std::array<uint32_t, 8> waterOpticalDryTiles{};
 };
 /// @note HLSL 側 (Common/Constants.hlsli の PostProcConstants) は複数コピーある。サイズがずれたら全コピーを直す。
@@ -1037,11 +1038,6 @@ struct TrailCB {
 /// @note Trail.hlsl の gTrailFlags と一致させること。
 inline constexpr std::uint32_t kTrailFlagSrgbTexture = 1u;
 
-/// @note テクスチャが sRGB でエンコードされているかを .meta から引く。
-/// @note このエンジンは _SRGB フォーマットの SRV を作らず「シェーダーが自分で
-/// @note SRGBToLinear する」規約で統一されているため、素材ごとに判定が要る
-/// @note (手描きは sRGB、ProceduralVFXTextures はリニアで焼くため一律に決められない)。
-[[nodiscard]] FBZZ_GRAPHICS_API bool IsEffectTextureSrgb(const std::string& texturePath);
 static_assert(sizeof(TrailCB) == 224, "TrailCB layout mismatch");
 
 /// @brief Terrain シェーダーの b1。
@@ -1104,9 +1100,9 @@ struct WaterVertex {
     math::Vector2 uv;
     /// @note x=スプラインの水深 [m]、yz=ワールド XZ 流速 [m/s]、w=スプライン頂点なら 1。
     math::Vector4 splineData{};
-    /// @note Two packed triangle profile index triples, corner plus one, and source weight.
+    /// @note 三角形のプロファイル添字 3 個を詰めた値を 2 組と、頂点番号に 1 を足した値、供給元の重みを保持する。
     math::Vector4 zoneMaterial{};
-    math::Vector2 riverTravelTimes{}; ///< Signed fundamental and short-band travel times [s].
+    math::Vector2 riverTravelTimes{}; ///< 基本波と短波帯の符号付き伝播時間 [s]。
 };
 static_assert(sizeof(WaterVertex) == 60, "WaterVertex size mismatch");
 
@@ -1198,18 +1194,18 @@ struct WaterCB {
     math::Vector4 horizonPatchDomain{};
     /// @note xy=Terrain 域の中心、zw=寸法。Water 軸へ投影した world m。0 寸法は著者設定の矩形。
     math::Vector4 terrainDomain{};
-    /// @note River cap xy=world XZ, z=blend radius [m], w=receiving sea level [m]. Zero radius disables a cap.
+    /// @note 河口の xy はワールド XZ、z はブレンド半径 [m]、w は接続先の海面高 [m]。半径が 0 なら無効。
     math::Vector4 riverHorizonCaps[2]{};
-    /// @note xy=world XZ, z=flat radius [m], w=outer fade radius [m]. A negative first w pins the whole water surface.
+    /// @note xy はワールド XZ、z は平坦部の半径 [m]、w は外側の減衰半径 [m]。先頭要素の w が負なら水面全体を固定する。
     std::array<math::Vector4, 4> waterfallSeams{};
-    /// @note xy = endpoint XZ, zw = common flat/fade radii [m].
+    /// @note xy は端点の XZ、zw は両端で共通の平坦部と減衰範囲の半径 [m]。
     math::Vector4 materialBlendMouth{};
     std::array<math::Vector4, 4> horizonWaveSeams{};
     math::Vector4 horizonLinkedRiverMedia{};
     WaterMaterialBlendTarget materialBlendTarget{};
-    /// @note x=fundamental period [s], y=packed rock count, zw=representative fundamental and short wavelengths [m].
+    /// @note x は基本波の周期 [s]、y は詰め込んだ岩の個数、zw は基本波と短波の代表波長 [m]。
     math::Vector4 riverWaveParams{};
-    /// @note Row pairs contain center XYZ with radius [m], followed by half height [m] in x.
+    /// @note 2 行 1 組で、先頭行は中心 XYZ と半径 [m]、次の行の x は高さの半分 [m]。
     std::array<math::Vector4, 2u * WATER_RIVER_WAVE_ROCK_COUNT> riverWaveRocks{};
 };
 static_assert(sizeof(WaterCB) == 2656, "WaterCB size mismatch");
@@ -1287,10 +1283,7 @@ struct RenderPassHandles {
     renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB; ///< ビューとカメラのフレーム定数の転送に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> objectCB; ///< オブジェクトごとの変換と描画設定の転送に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> lightCB; ///< 光源情報の転送に使う定数バッファのハンドル。
-    /// @note 最終フォールバックの単位行列パレット。スケルトンが解決できない場合のみ使う。
-    /// @note 通常は Model::referencePoseCB (リファレンスポーズ) が優先される。
-    /// @note ResolveSkinningCB() を必ず経由すること。
-    renderer::ResourceHandle<renderer::ConstantBufferTag> bindPoseSkinningCB; ///< バインドポーズ基準のスキニングに使う定数バッファのハンドル。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> bindPoseSkinningCB; ///< 現在の姿勢とバインド姿勢の両方が未解決のときに使う単位行列パレット。
     renderer::ResourceHandle<renderer::ConstantBufferTag> postprocCB; ///< ポストプロセスによる画面効果の合成に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> outlineCB; ///< マスクからの輪郭描画に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> objectMaskCB; ///< ランタイム輪郭用のオブジェクトマスクの生成に使う定数バッファのハンドル。
@@ -1377,14 +1370,14 @@ struct RenderPassHandles {
     /// @note 水面が 1 つも見えないフレームでは確保しない。
     renderer::SizedRenderTarget* waterSceneColorRT = nullptr; ///< 水面の屈折で参照するシーン色の保持に使う描画ターゲットとその寸法への非所有参照。
     renderer::SizedRenderTarget* waterSceneDepthRT = nullptr; ///< 水面の下にあるシーン深度の保持に使う描画ターゲットとその寸法への非所有参照。
-    /// @note Water Medium atlas and nearest visible water interface are view-owned graph targets.
+    /// @note 水中アトラスと最前面の可視水面は、各ビューが所有するグラフの描画先。
     renderer::SizedRenderTarget* waterMediumAtlasRT = nullptr; ///< 水中の媒体情報のアトラスへの記録に使う描画ターゲットとその寸法への非所有参照。
     renderer::SizedRenderTarget* waterInterfaceRT = nullptr; ///< 水面境界の記録に使う描画ターゲットとその寸法への非所有参照。
-    /// @note PS t14. The atlas texture is bound at t15 by passes that consume water-medium data.
+    /// @note 水中データを読むパスでは、この表をピクセルシェーダーの t14 に、水中アトラスを t15 に束縛する。
     renderer::ResourceHandle<renderer::StructuredBufferTag> waterMediumTable;
     uint32_t waterMediumBodyCount = 0;
     uint32_t waterMediumTileResolution = 0;
-    /// @note The table row and atlas tile share this body order for one immutable RenderScene snapshot.
+    /// @note 1 つの不変な RenderScene スナップショット内で、表の行とアトラスタイルに同じ水域順を使う。
     struct WaterMediumViewBody {
         uint32_t waterInputIndex = 0;
         uint32_t tileX = 0;
@@ -1392,9 +1385,9 @@ struct RenderPassHandles {
         math::Vector4 worldBoundsXZ{};
     };
     std::vector<WaterMediumViewBody> waterMediumBodies;
-    /// @note Owners omitted by view resource limits fail closed in color, selection, and interface passes.
+    /// @note ビューの資源上限で省いた水域は、カラー、選択、水面境界の各パスでも描かない。
     std::vector<uint64_t> waterMediumDisabledOwnerKeys;
-    /// @note Owners assigned a reduced atlas tile are listed for per-owner quality diagnostics.
+    /// @note 水域ごとの品質診断用に、縮小タイルを割り当てた水域を記録する。
     std::vector<uint64_t> waterMediumQualityLimitedOwnerKeys;
     /// @}
 
@@ -1515,13 +1508,13 @@ struct RenderPassHandles {
     renderer::ResourceHandle<renderer::ConstantBufferTag>   clusterLinearCB; ///< 線形の深度分割を使うクラスター照明に使う定数バッファのハンドル。
     /// @}
 
-    /// @name Advanced Graphics
+    /// @name 描画効果の共通設定
     /// @{
 
     /// @note AdvancedGraphics 共用定数バッファ (b8)
     renderer::ResourceHandle<renderer::ConstantBufferTag> advancedGraphicsCB; ///< ビュー単位の描画効果の設定に使う定数バッファのハンドル。
 
-    /// @note IBL (Image-Based Lighting)
+    /// @note 画像ベース照明 (IBL)。
     /// @note テクスチャハンドルは ResourceManager から取得した静的リソースで、
     /// @note シーンのスカイドームが変わるまで再ロード不要。
     renderer::ResourceHandle<renderer::TextureTag>        iblIrradiance;   ///< Diffuse irradiance cubemap
@@ -1530,14 +1523,14 @@ struct RenderPassHandles {
     renderer::ResourceHandle<renderer::ShaderTag>         iblBrdfBakeShader; ///< CS: BRDF LUT をスタートアップ時に焼く
     renderer::ResourceHandle<renderer::RenderTargetTag>   iblBrdfLutRT;    ///< BRDF LUT bake 用 RT (静的)
 
-    /// @note SSR (Screen Space Reflections)
+    /// @note スクリーンスペース反射 (SSR)。
     renderer::ResourceHandle<renderer::TextureTag>        ssrResult;       ///< SSR Compute 出力テクスチャ
     renderer::ResourceHandle<renderer::ShaderTag>         ssrShader;       ///< CS
     renderer::ResourceHandle<renderer::ShaderTag>         ssrResolveShader; ///< スクリーン空間の反射結果の解決に使うシェーダーのハンドル。
     /// @note a=1 は重み付け済み鏡面間接光、a=2 はガラスの全放射輝度。a=0 は従来反射へ戻す。
     renderer::ResourceHandle<renderer::TextureTag>        rayReflectionResult;
 
-    /// @note Volumetric Lighting
+    /// @note ボリューム照明。
     renderer::ResourceHandle<renderer::TextureTag>        volumetricResult;
     renderer::ResourceHandle<renderer::ShaderTag>         volumetricShader; ///< ビューに沿った体積光の描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag>         volumetricCloudShader; ///< 雲の体積散乱の評価に使うシェーダーのハンドル。
@@ -1551,13 +1544,13 @@ struct RenderPassHandles {
     renderer::ResourceHandle<renderer::TextureTag>        cloudShapeTex;
     renderer::ResourceHandle<renderer::TextureTag>        cloudDetailTex;
 
-    /// @note TAA (Temporal Anti-Aliasing)
+    /// @note 時間方向アンチエイリアシング (TAA)。
     /// @note taaHistory は前フレームの TAA 出力を保持する永続 RT。解像度変更時のみ
     /// @note 再生成し、毎フレーム ping-pong で入れ替える。
     renderer::ResourceHandle<renderer::RenderTargetTag>   taaHistoryA;     ///< ping-pong バッファ A
     renderer::ResourceHandle<renderer::RenderTargetTag>   taaHistoryB;     ///< ping-pong バッファ B
     /// @note 各位相の未蓄積色と画素別の履歴有効長。既存の色・深度履歴と同じビュー寿命で保持する。
-    renderer::ResourceHandle<renderer::RenderTargetTag>   taaRawHistory[8]{};
+    renderer::ResourceHandle<renderer::RenderTargetTag>   taaRawHistory[TaaCycleCB::PHASE_COUNT]{};
     renderer::ResourceHandle<renderer::ConstantBufferTag> taaCycleCB; ///< TAA のサンプリング位相の更新に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag>         taaShader;       ///< VS+PS
     renderer::ResourceHandle<renderer::PipelineStateTag>  taaPSO; ///< 履歴を用いた時間方向のアンチエイリアスに使うパイプライン状態のハンドル。
@@ -1565,25 +1558,25 @@ struct RenderPassHandles {
     /// @note 正本はビュー側 (RenderSystem の ViewRenderTargets) が持ち、ここへは複写して渡す。
     bool                                                  taaFlip = false;
 
-    /// @note Motion Blur
+    /// @note モーションブラー。
     renderer::ResourceHandle<renderer::TextureTag>        motionBlurResult;
     renderer::ResourceHandle<renderer::ShaderTag>         motionBlurShader; ///< 速度画像を使ったモーションブラーの合成に使うシェーダーのハンドル。
 
-    /// @note GTAO (Ground Truth Ambient Occlusion)
+    /// @note 画面空間の環境遮蔽 (GTAO)。
     renderer::ResourceHandle<renderer::TextureTag>        gtaoRaw;
     renderer::ResourceHandle<renderer::ShaderTag>         gtaoShader; ///< 画面深度からの GTAO の算出に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag>         gtaoBlurShader; ///< GTAO で求めた遮蔽量の平滑化に使うシェーダーのハンドル。
 
-    /// @note Contact Shadows
+    /// @note 接触影。
     renderer::ResourceHandle<renderer::ShaderTag>         contactShadowShader; ///< 深度を使ったスクリーン空間の接触影の計算に使うシェーダーのハンドル。
 
-    /// @note Lens Flare
+    /// @note レンズフレア。
     renderer::ResourceHandle<renderer::ShaderTag>         lensFlareShader; ///< 光源のレンズフレア描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::PipelineStateTag>  lensFlarePSO;    ///< ADDITIVE ブレンド
     /// @note CPU生成32^3 RGBA8 LUT。外部DDSに依存せずCompositeのTexture3D(t22)へ束縛する。
     renderer::ResourceHandle<renderer::TextureTag>        proceduralColorLut;
 
-    /// @name Light Probe Volume
+    /// @name 照明プローブボリューム
     /// @{
     /// @note このフレームのライティングが引く SH ボリューム。[0] = 内側 (t22)、[1] = 外側 (t21)。無効ハンドルなら束縛しない。
     renderer::ResourceHandle<renderer::TextureTag>        lightProbeSH[2];
@@ -1602,7 +1595,7 @@ struct RenderPassHandles {
     renderer::ResourceHandle<renderer::ConstantBufferTag> lightProbeCaptureAdvancedCB; ///< 照明プローブのベイク時の描画効果の設定に使う定数バッファのハンドル。
     /// @}
     /// @}
-    /// @note View-owned normalized GBuffer draw snapshots; numeric handles from a different ResourceManager may collide.
+    /// @note ビューが所有する、描画用に正規化済みの GBuffer スナップショット。ResourceManager が異なると同一の数値が別のハンドルを指し得る。
     renderer::ResourceHandle<renderer::ConstantBufferTag> gbufferMaterialCB; ///< G-buffer に格納する材質の指定に使う定数バッファのハンドル。
     /// @note ReflectionProbe 捕捉専用。主ビューの b4/b12 を変更せず、camera-dependent shadow/cookie は unavailable。
     renderer::ResourceHandle<renderer::ConstantBufferTag> reflectionProbeCaptureShadowCB; ///< 反射プローブの撮影時の影の設定に使う定数バッファのハンドル。

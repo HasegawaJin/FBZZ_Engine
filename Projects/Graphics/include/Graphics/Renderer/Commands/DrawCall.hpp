@@ -26,18 +26,15 @@ struct DrawCall {
     /// @note 原 snapshot の出力 lease。通常 handle の退役後も捕捉済み native 頂点を保持する。
     std::shared_ptr<const PreparedSkinningTicket> preparedSkinning; ///< 元のスナップショットの変形頂点を保持するチケット。通常ハンドルの退役後も描画に使う。
     uint32_t preparedSkinningRow = 0; ///< preparedSkinning が保持する変形出力の添字。
-    /// @note Original immutable mesh identity used only by automatic batching of distinct deformed outputs.
-    ResourceHandle<BufferTag> deformationSource; ///< 変形出力の自動バッチ化で同じ元メッシュを識別する不変のハンドル。
-    /// @note Every raw vertex buffer indexed by instance rows; DIRECT queue validation and transitions cover the whole list.
-    std::vector<ResourceHandle<BufferTag>> indirectReadBuffers; ///< インスタンス行が読む raw 頂点バッファの全件。DIRECT キューの検証と状態遷移に使う。
+    ResourceHandle<BufferTag> deformationSource; ///< 異なる変形出力の自動バッチ化で元メッシュを識別する、不変のハンドル。
+    std::vector<ResourceHandle<BufferTag>> indirectReadBuffers; ///< インスタンス行が読む raw 頂点バッファの全件。DIRECT キューの検証と状態遷移の対象。
     ResourceHandle<BufferTag> vertexBuffer; ///< 頂点入力に使う非所有ハンドル。
     ResourceHandle<BufferTag> indexBuffer; ///< インデックス付き描画で使う非所有ハンドル。
     ResourceHandle<ShaderTag> shader; ///< 使用する描画プログラムの非所有ハンドル。
     ResourceHandle<PipelineStateTag> pipelineState; ///< ブレンド、深度、ラスタライザ状態の非所有ハンドル。
 
-    /// @brief 定数バッファ (b0〜b13)。両バックエンドで共通契約とし、DX12 は root CBV へ Submit 時
-    /// @note        の GPU VA を記録する。
-    /// @note       [5]=PostProcConstants(b5) [6]=AtmosphereConstants(b6) [7]=SkinningConstants(b7)
+    /// @note DX12 は Submit 時に定数バッファの GPU 仮想アドレスを root CBV に記録する。
+    /// @note b5 はポストプロセス、b6 は大気、b7 はスキニングの定数。
     std::array<ResourceHandle<ConstantBufferTag>, bindingCount::CONSTANT_BUFFERS> constantBuffers = {}; ///< 定数バッファ。添字は b レジスタ番号。
 
     /// @brief テクスチャ (t0〜t31)。
@@ -57,21 +54,18 @@ struct DrawCall {
     uint32_t instanceCount = 1; ///< この要求が描くインスタンス数。
     ResourceHandle<StructuredBufferTag> instanceBuffer; ///< SV_InstanceID で参照するインスタンス別の入力。
 
-    /// @brief VS-readable StructuredBuffer (t14〜t15)。GPU パーティクル等の頂点データを渡す。
+    /// @brief 頂点シェーダーが t14〜t15 から読む構造化バッファ。GPU パーティクルなどの頂点データを渡す。
     /// @note SV_VertexID ベースの描画は頂点バッファを持たず、StructuredBuffer から取り出す。
     /// @note       t14 を使うのはテクスチャ SRV (t0〜t13) と重複しないため。
     std::array<ResourceHandle<StructuredBufferTag>, bindingCount::BUFFER_RANGE> vsBuffers = {}; ///< 頂点シェーダーが読む構造化バッファ。添字 0 は SRV t14。
 
-    /// @brief VS/MS-readable raw Buffer SRV (t14〜t15)。Mesh Shader が既存 VB/IB を読む用途にも使う。
+    /// @brief 頂点・メッシュシェーダーが t14〜t15 から読む raw バッファ。既存の頂点・インデックスバッファの参照にも使う。
     /// @note 同じ slot の vsBuffers と同時指定しない。両方を指定した場合、DX12 は描画を記録しない。
     std::array<ResourceHandle<BufferTag>, bindingCount::BUFFER_RANGE> vsRawBuffers = {}; ///< 頂点・メッシュシェーダーが読む raw バッファ。添字 0 は SRV t14。
-    /// @note Mesh stage reads compacted candidate IDs in bindless vertex slot 3.
     ResourceHandle<StructuredBufferTag> meshletSelection; ///< 選別後のメッシュレット ID 列。メッシュシェーダーが bindless 頂点スロット 3 から読む。
-    /// @note Bindless meshlet page table references these SRVs through descriptor indices.
     std::vector<ResourceHandle<StructuredBufferTag>> meshletPages; ///< bindless メッシュレットページ表から記述子添字で参照される SRV の全件。
 
-    /// @brief PS-readable StructuredBuffer (t29〜t30)。クラスタライティングのライト配列と
-    /// @note        インデックスリスト。
+    /// @brief クラスタライティングのライト配列とインデックス列をピクセルシェーダーの t29〜t30 に渡す。
     /// @note vsBuffers / vsRawBuffers は VS/MS の t14/t15 専用で、DX12 側はピクセル SRV
     /// @note       テーブル (t0〜t31) の空き 2 枠へ差し込むだけでルートシグネチャの変更は不要。
     std::array<ResourceHandle<StructuredBufferTag>, bindingCount::BUFFER_RANGE> psBuffers = {}; ///< ピクセルシェーダーが読むクラスタ照明表。添字 0 は SRV t29。

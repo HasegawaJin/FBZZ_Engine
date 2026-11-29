@@ -4,7 +4,8 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Engine/Rendering/Passes/Geometry/FiberRenderPass.hpp>
+#include <Engine/Rendering/Extraction/Effects/RenderFiberMask.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
@@ -14,7 +15,8 @@
 #include "../../Passes/Geometry/FiberContacts.hpp"
 #include "../../Passes/Geometry/FiberPlacementResources.hpp"
 #include "../../Passes/Geometry/FiberAppearanceResources.hpp"
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <array>
 #include <limits>
 #include <map>
@@ -50,14 +52,14 @@ struct FiberMaterialEntry {
 };
 
 /// @note シーンに置いた FlowField を 1 フレーム 1 回だけ詰め、前フレームの一覧を velocity 用に後ろへ連結する。
-/// @note 環境流は FiberFrameCB の風が持つため含めない (FlowFieldFrame::sceneFieldCount で切る)。
+/// @note 環境流は renderer::FiberFrameCB の風が持つため含めない (FlowFieldFrame::sceneFieldCount で切る)。
 struct FiberFlowCache {
     uint64_t m_frame = (std::numeric_limits<uint64_t>::max)();
     std::vector<ActiveFlowField> m_current; ///< 物体ごとの交差判定用。前フレームの vectorField は解放済みかもしれないので null にして持つ。
     std::vector<ActiveFlowField> m_previous;
-    std::vector<GpuFlowField> m_currentPacked;
-    std::vector<GpuFlowField> m_previousPacked;
-    std::vector<GpuFlowField> m_upload;
+    std::vector<renderer::GpuFlowField> m_currentPacked;
+    std::vector<renderer::GpuFlowField> m_previousPacked;
+    std::vector<renderer::GpuFlowField> m_upload;
     renderer::ResourceHandle<renderer::StructuredBufferTag> m_buffer;
 };
 
@@ -91,7 +93,7 @@ struct FiberSurface {
     std::shared_ptr<renderer::PreparedSkinningTicket> preparedSkinning;
     uint32_t preparedSkinningWrite = UINT32_MAX;
     bool hasSkinBounds=false; ///< スキンの今の姿勢のワールド球 (毛丈込み)。得られないときは false で、カリングせずに描く。
-    WorldBounds skinBounds{};
+    renderer::WorldBounds skinBounds{};
     bool terrain = false;
 };
 

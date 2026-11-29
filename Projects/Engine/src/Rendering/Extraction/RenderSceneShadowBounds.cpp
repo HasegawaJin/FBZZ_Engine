@@ -6,7 +6,8 @@
 #include "RenderCandidateLease.hpp"
 #include <Engine/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include "../Passes/Geometry/GeometryPasses.hpp"
+#include "../Passes/Geometry/SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -27,7 +28,7 @@ namespace {
 
 using SceneShadowBounds = renderer::ShadowBounds;
 
-void AccumulateBounds(SceneShadowBounds& aggregate, const WorldBounds& bounds)
+void AccumulateBounds(SceneShadowBounds& aggregate, const renderer::WorldBounds& bounds)
 {
     if (bounds.radius <= 0.0f) {
         return;
@@ -117,7 +118,7 @@ std::pair<float, float> TerrainHeightExtents(const std::vector<float>& heights)
     return {*minimum, *maximum};
 }
 
-bool ComputeTerrainWorldBounds(const Transform& transform, const TerrainComponent& terrain, WorldBounds& outBounds)
+bool ComputeTerrainWorldBounds(const Transform& transform, const TerrainComponent& terrain, renderer::WorldBounds& outBounds)
 {
     if (!terrain.enabled || terrain.heightData.empty() || terrain.columns < 2 || terrain.rows < 2) {
         return false;
@@ -164,14 +165,14 @@ void AddDynamicShadowBounds(
     GameObject& object, EntityID id, uint64_t& terrainRevision, AddBounds&& add)
 {
     if (auto* skin = object.GetComponent<SkinnedMeshRenderer>(); skin && skin->enabled && skin->model) {
-        WorldBounds bounds{};
+        renderer::WorldBounds bounds{};
         if (ComputeSkinnedWorldBounds(object, *skin, bounds)) {
             add(bounds);
         }
     }
 
     if (auto* terrain = object.GetComponent<TerrainComponent>()) {
-        WorldBounds bounds{};
+        renderer::WorldBounds bounds{};
         if (ComputeTerrainWorldBounds(object.transform, *terrain, bounds)) {
             add(bounds);
             terrainRevision = terrainRevision * 1099511628211ull + id.index;
@@ -183,7 +184,7 @@ void AddDynamicShadowBounds(
 #if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
 struct StaticShadowEntry {
     std::array<float, 14> inputs;
-    WorldBounds bounds;
+    renderer::WorldBounds bounds;
     bool reusable = false;
     bool contributes = false;
 };
@@ -266,7 +267,7 @@ SceneShadowBounds ComputeBoundsWithStaticReuse(Scene& scene, fbzz::LayerMask cul
             AccumulateBounds(result, entry.bounds);
         }
     };
-    const auto addDynamic = [&](const WorldBounds& bounds) {
+    const auto addDynamic = [&](const renderer::WorldBounds& bounds) {
         if (!recomputingAggregate) {
             startAggregate();
             // 先行部分を復元した後、この Entity の静的な球をスキン・地形より先に合成する。
@@ -329,7 +330,7 @@ SceneShadowBounds ComputeUncachedBounds(Scene& scene, fbzz::LayerMask cullingMas
             AccumulateBounds(result, ComputeWorldBounds(go.transform, *mesh));
         }
         AddDynamicShadowBounds(go, id, result.terrainRevision,
-            [&](const WorldBounds& bounds) { AccumulateBounds(result, bounds); });
+            [&](const renderer::WorldBounds& bounds) { AccumulateBounds(result, bounds); });
     }
     return result;
 }

@@ -221,10 +221,7 @@ struct PreviewState {
     bool showRootMotion = false; ///< 移動量 / 速度グラフ / ループ整合 / 足滑り
     int  selectedBoneNode = -1; ///< クリックで選択中のスケルトンノード index
 
-    /// @note ラベル間引き設定。100+ ボーンモデルで全名を出すと潰れるため、
-    /// @note label mode で「選択+ホバー / アニメ有 / 全部」を切り替える。
-    /// @note 0=Selected/Hovered only, 1=Animated bones, 2=All
-    int labelMode = 1;
+    int labelMode = 1; ///< ボーン名の表示範囲。0 は選択・ホバー中のみ、1 はアニメーション対象、2 は全ボーン。
     /// @note オニオンスキンの前後フレームオフセット (秒)。0 = タイムライン長依存の自動。
     float ghostOffsetSeconds = 0.0f;
 
@@ -391,7 +388,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect);
 void AdvancePlayback();
 void ComputeModelBounds(const asset::Model& model, PreviewBounds& out);
 
-/// @note Avatar Mask (AnimationPreviewCore.cpp)
+/// @note アバターマスクの編集は AnimationPreviewCore.cpp に実装する。
 std::string MaskPathForModelNode(const asset::Model& model, int nodeIndex);
 ImVec4 MaskWeightColor(float weight);
 ImU32  MaskWeightColorU32(float weight, int alpha = 235);

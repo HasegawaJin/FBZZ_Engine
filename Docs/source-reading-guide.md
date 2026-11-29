@@ -29,7 +29,7 @@
 | マテリアルプレビュー | [MaterialPreview.hpp](../Projects/Editor/include/Editor/Panels/Preview/MaterialPreview.hpp) | [MaterialPreview.cpp](../Projects/Editor/src/Panels/Preview/MaterialPreview.cpp) | [MaterialPreviewCacheTests.cpp](../Projects/Tests/Editor/Auto/Panels/Preview/MaterialPreviewCacheTests.cpp) |
 | Hi-Z カリング | [GpuHiZ.hpp](../Projects/Graphics/include/Graphics/Pipeline/Culling/GpuHiZ.hpp) | [GpuHiZ.cpp](../Projects/Graphics/src/Pipeline/Culling/GpuHiZ.cpp) | [OcclusionCullerTests.cpp](../Projects/Tests/Graphics/Auto/Geometry/OcclusionCullerTests.cpp) |
 
-Editor の起動入口は [EditorApp.cpp](../Projects/Editor/src/EditorApp.cpp) にあり、補助実装は `Editor/src/App/`、操作の登録は `Editor/src/Op/` に置く。GPU バックエンドは `Graphics/src/Renderer/Platform/`、流体ソルバーの実装は `Fluid/src/Gas/` と `Fluid/src/Liquid/` にある。
+Editor の起動入口は [EditorApp.cpp](../Projects/Editor/src/EditorApp.cpp) にあり、補助実装は `Editor/src/App/`、操作の登録は `Editor/src/Op/` に置く。流体ソルバーの実装は `Fluid/src/Gas/` と `Fluid/src/Liquid/` にある。
 
 ## 機能からコードを探す
 
@@ -59,6 +59,19 @@ Editor の起動入口は [EditorApp.cpp](../Projects/Editor/src/EditorApp.cpp) 
 | 水面の形・波と描画結果 | [WaterSystem.cpp](../Projects/Engine/src/Scene/Systems/Water/WaterSystem.cpp) | [RenderWaterExtractor.cpp](../Projects/Engine/src/Rendering/Extraction/Water/RenderWaterExtractor.cpp) · [WaterRenderPass::Execute](../Projects/Graphics/src/Passes/Geometry/Surfaces/WaterRenderPass.cpp#L1051) | [WaterRenderSyncTests](../Projects/Tests/Graphics/Auto/Water/WaterRenderSyncTests.cpp) |
 | 流体アセットのベイクと気体・液体の計算 | [BakeFluid](../Projects/Engine/src/Asset/Fluid/Baking/FluidBaker.cpp#L754) | [FluidGasSolver::Step](../Projects/Fluid/src/Gas/FluidGasSolver.cpp#L133) · [FluidLiquidSolver::Step](../Projects/Fluid/src/Liquid/FluidLiquidStep.cpp#L78) | [FluidSolverTests](../Projects/Tests/Engine/Auto/Asset/Fluid/FluidSolverTests.cpp) · [Fluid ライブラリの境界](design/fluid-library.md) |
 | 描画スレッドと GPU 資源の解放 | [ThreadedRenderer の提出処理](../Projects/Graphics/src/Renderer/Commands/ThreadedRenderer.cpp#L683) | [DX12Context::DeferRelease](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.cpp#L1323) | [RenderThreadTests](../Projects/Tests/Graphics/Auto/Threading/RenderThreadTests.cpp) · [描画スレッドの契約](design/render-thread.md) |
+
+### DirectX 12 バックエンド
+
+上位の描画コードは [IRenderer](../Projects/Graphics/include/Graphics/Renderer/IRenderer.hpp) を使う。DX12 固有のクラス宣言と実装は [Graphics/src/Renderer/Platform/DX12](../Projects/Graphics/src/Renderer/Platform/DX12/) にまとまっている。[Graphics/CMakeLists.txt](../Projects/Graphics/CMakeLists.txt) が既定でこれらを FBZZGraphics に組み込み、Direct3D のヘッダーを非公開のビルド依存として扱う。
+
+| 調べたいこと | 開く場所 |
+| --- | --- |
+| バックエンドの選択・生成 | [CreateRenderer](../Projects/Graphics/src/Renderer/RendererFactory.cpp#L12) → [CreateDX12Backend](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Backend.cpp#L16) |
+| Draw・Dispatch のコマンド記録 | [DX12Renderer のクラス定義](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Renderer.hpp#L26) · [Submit](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Renderer.cpp#L685) · [Dispatch](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Renderer.cpp#L1377) |
+| デバイス、キュー、スワップチェーン、フェンス | [DX12Context のクラス定義](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.hpp#L27) · [Initialize](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.cpp#L136) · [EndFrame での提出と Present](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.cpp#L792) |
+| テクスチャ、バッファ、レンダーターゲット | [DX12/Resources](../Projects/Graphics/src/Renderer/Platform/DX12/Resources/) |
+| リソース状態と一時アップロード | [DX12StateTracker](../Projects/Graphics/src/Renderer/Platform/DX12/Commands/DX12StateTracker.hpp) · [DX12UploadArena](../Projects/Graphics/src/Renderer/Platform/DX12/Commands/DX12UploadArena.hpp) |
+| シェーダーとパイプラインステート | [DX12Shader](../Projects/Graphics/src/Renderer/Platform/DX12/Pipeline/DX12Shader.hpp) · [DX12PsoCache](../Projects/Graphics/src/Renderer/Platform/DX12/Pipeline/DX12PsoCache.hpp) |
 
 ### アセット・C#・Editor
 

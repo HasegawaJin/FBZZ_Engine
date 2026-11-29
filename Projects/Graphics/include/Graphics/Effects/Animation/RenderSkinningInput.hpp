@@ -12,21 +12,18 @@ struct RenderSkinningInput {
     ResourceHandle<StructuredBufferTag> bonePalette;
     ResourceHandle<BufferTag> outputVertices;
     uint32_t vertexCount = 0;
-    /// @note Packed matrices are view-owned; zero boneCount retains the standalone palette contract.
-    uint32_t boneOffset = 0;
-    uint32_t boneCount = 0;
-    /// @note External GPU palette uses boneOffset/boneCount without a CPU matrix upload; zero preserves existing callers.
-    bool gpuBonePalette = false;
+    uint32_t boneOffset = 0; ///< ビューが所有する骨行列の連続バッファで、この骨パレットが始まる添字。
+    uint32_t boneCount = 0; ///< 範囲内の骨行列数。0 なら独立した骨パレットを使う。
+    bool gpuBonePalette = false; ///< true なら外部 GPU パレットの指定範囲を読み、CPU からの行列転送を省く。
 };
-/// @note Versions describe completed CPU recording of DIRECT writes, never GPU fence completion or accepted CPU updates.
+/// @note バージョンが示すのは、DIRECT キュー向けの書き込みを CPU が記録し終えたこと。GPU フェンスの完了や CPU 更新の受理とは独立する。
 struct RenderSkinningWriteReceipt {
     ResourceHandle<BufferTag> output;
     uint64_t previousVersion = 0, resultingVersion = 0;
     bool recorded = false;
-    /// @note Set by the first ordered Add lookup for a live GPU-writable output in this view.
-    bool deformedInstancingReady = false;
+    bool deformedInstancingReady = false; ///< このビューで、GPU 書き込み可能な有効出力を最初に順序付きの Add が解決したときに立つ。
 };
-/// @note Owned results are consumed only by the matching resource instance/epoch and the caller's current scene owner.
+/// @note 資源管理インスタンス、資源の世代、呼び出し元の現在のシーン所有者が一致した場合だけ、所有経路の結果を使う。
 struct RenderSkinningBatchReceipt {
     uint64_t resourceInstance = 0, resourceEpoch = 0, resourceFrame = 0;
     bool ownedPath = false;

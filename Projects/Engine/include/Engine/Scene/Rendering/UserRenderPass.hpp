@@ -12,13 +12,12 @@
 namespace fbzz::scene {
 
 struct RenderPassContext;
-using renderer::UserRenderPassInjectionPoint;
 
 /// @brief Scene から追加する描画パスの宣言。
 /// @note callback は描画記録スレッドでフレーム内に実行し、Scene の構造を変更しない。
 struct UserRenderPassDesc {
     std::string name;
-    UserRenderPassInjectionPoint injectionPoint = UserRenderPassInjectionPoint::AfterTransparent;
+    renderer::UserRenderPassInjectionPoint injectionPoint = renderer::UserRenderPassInjectionPoint::AfterTransparent; ///< パスを挿入する描画段階。
     std::vector<renderer::RenderResourceAccess> accesses;
     std::function<void(RenderPassContext&)> execute;
     bool allowCulling = true;

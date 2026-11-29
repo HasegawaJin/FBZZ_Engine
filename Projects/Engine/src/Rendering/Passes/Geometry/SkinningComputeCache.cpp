@@ -4,9 +4,10 @@
 /// @date    2026-11-21
 #include "SkinningComputeCache.hpp"
 #include "BoneBakeSkinning.hpp"
-#include "GeometryPasses.hpp"
+#include "SceneGeometryPasses.hpp"
 #include "../../../Scene/Systems/Animation/AnimationWorkTrace.hpp"
 
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>

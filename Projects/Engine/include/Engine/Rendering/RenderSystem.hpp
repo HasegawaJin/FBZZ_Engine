@@ -28,8 +28,6 @@ namespace fbzz::renderer {
 
 namespace fbzz::scene {
 
-using renderer::RenderPassCapture;
-
 /// @note 編集プレビュー専用。Scene・シリアライズ・物理・共有ジオメトリキャッシュの対象外。
 struct RenderInstancePreview {
     std::string definition; ///< プレビューに使うインスタンス定義へのアセット参照。

@@ -1,0 +1,115 @@
+/// @file    StencilShadowVolume.cpp
+/// @brief   静的頂点形式の遮蔽物から、点光源の Z-fail ステンシルを作る。
+/// @author  Hasegawa Jin
+/// @date    2026-11-29
+#include "StencilShadowVolume.hpp"
+#include "../RenderScenePassHelpers.hpp"
+#include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
+#include <limits>
+
+namespace fbzz::renderer {
+namespace {
+constexpr uint32_t TRIANGLE_VERTICES = 3;
+constexpr uint32_t PRISM_VERTICES = 24;
+
+struct VolumeConstants {
+    math::Matrix4 world; ///< 遮蔽物のローカル頂点からワールド座標への変換。
+    math::Vector4 light; ///< xyz は点光源のワールド位置、w は照射半径 [m]。
+    uint32_t stride; ///< 頂点バッファ内の 1 頂点の間隔 [byte]。
+    uint32_t positionOffset; ///< 頂点先頭から位置までの距離 [byte]。
+    uint32_t vertexCount; ///< このサブメッシュが読み取り可能な頂点数。
+    uint32_t padding = 0; ///< 定数バッファの 16 バイト境界。
+};
+static_assert(sizeof(VolumeConstants) <= sizeof(PerObjectCB));
+
+bool PrepareVolumeResources(ResourceManager& resources, RenderSharedResources& shared)
+{
+    if (!resources.Get(shared.stencilVolumeShader)) {
+        shared.stencilVolumeShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/StencilVolume.hlsl");
+    }
+    if (!resources.Get(shared.stencilCountPso)) {
+        shared.stencilCountPso = resources.CreatePipelineState({
+            .rasterizer = RasterizerMode::SOLID_NOCULL, .depth = DepthMode::DEPTH_READ,
+            .stencil = StencilMode::COUNT_DEPTH_FAIL});
+    }
+    if (!resources.Get(shared.stencilShadePso)) {
+        shared.stencilShadePso = resources.CreatePipelineState({
+            .rasterizer = RasterizerMode::SOLID_NOCULL, .depth = DepthMode::DEPTH_OFF,
+            .stencil = StencilMode::SHADE_NONZERO});
+    }
+    return resources.Get(shared.stencilVolumeShader) && resources.Get(shared.stencilCountPso)
+        && resources.Get(shared.stencilShadePso);
+}
+
+bool DrawCaster(RenderPassContext& context, const RenderObject& object, const RenderMeshItem& item,
+    const RenderSharedResources& shared)
+{
+    const auto opacity = item.material.rayCapabilities.opacity;
+    if (!item.visible || !item.slotVisible || item.material.capabilities.blend != BlendMode::OPAQUE_BLEND
+        || opacity == RayOpacity::ALPHA_TEST || opacity == RayOpacity::EMPTY) {
+        return false;
+    }
+    const uint32_t triangles = item.indexCount / TRIANGLE_VERTICES;
+    if (triangles == 0 || triangles > (std::numeric_limits<uint32_t>::max)() / PRISM_VERTICES) {
+        return false;
+    }
+    const auto* vertices = context.resources.Get(item.vertexBuffer);
+    const auto* indices = context.resources.Get(item.indexBuffer);
+    if (!vertices || !indices || vertices->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX
+        || indices->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
+        return false;
+    }
+
+    // GPU へ元の三角形と現在姿勢を渡す。カメラの外にある物体も画面内へ影を落とす。
+    const math::Vector4 light{context.stencilLight.x, context.stencilLight.y, context.stencilLight.z, context.stencilLightRange};
+    const VolumeConstants constants{object.world, light, vertices->GetStride(),
+        item.vertexPositionOffset, item.vertexCount};
+    context.resources.Update(context.handles.objectCB, &constants, sizeof(constants));
+    DrawCall draw;
+    draw.shader = shared.stencilVolumeShader;
+    draw.pipelineState = shared.stencilCountPso;
+    draw.constantBuffers[cb::CAMERA] = context.handles.frameCB;
+    draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
+    draw.vsRawBuffers = {item.vertexBuffer, item.indexBuffer};
+    draw.vertexCount = triangles * PRISM_VERTICES;
+    context.renderer.Submit(draw, context.resources);
+    return true;
+}
+}
+
+bool DrawStencilShadowVolumes(RenderPassContext& context)
+{
+    const auto* target = context.resources.Get(context.Res().Target("HDR"));
+    if (!context.renderScene || !target || !target->HasStencil()) {
+        return false;
+    }
+    auto& shared = context.resources.Rendering().Shared();
+    if (!PrepareVolumeResources(context.resources, shared)) {
+        return false;
+    }
+
+    // 照射球と描画レイヤーで絞る。スキニングやインスタンス専用の頂点形式は対象外。
+    const math::Vector3 light{context.stencilLight.x, context.stencilLight.y, context.stencilLight.z};
+    bool submitted = false;
+    const auto objects = context.renderScene->Objects();
+    for (const auto& item : context.renderScene->items) {
+        if (item.objectIndex >= objects.size()) {
+            continue;
+        }
+        const auto& object = objects[item.objectIndex];
+        if (!object.castShadows || !object.colorEligible || object.skinned || !MatchesView(context, object)) {
+            continue;
+        }
+        const float reach = context.stencilLightRange + item.boundsRadius;
+        if (item.boundsRadius > 0.0f && (item.boundsCenter - light).LengthSq() > reach * reach) {
+            continue;
+        }
+        if (DrawCaster(context, object, item, shared)) {
+            submitted = true;
+        }
+    }
+    return submitted;
+}
+}

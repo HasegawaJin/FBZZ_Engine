@@ -5,6 +5,7 @@
 ///
 /// @see Docs/design/pipeline-boundary.md
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
+#include <Graphics/Renderer/Geometry/GeometryRoute.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -92,7 +93,7 @@ renderer::GeometryMaterialInput ExtractGeometryMaterial(
     return input;
 }
 
-GeometryRoute ResolveGeometryRoute(const MaterialSlot& slot, bool gbufferPipeline)
+renderer::GeometryRoute ResolveGeometryRoute(const MaterialSlot& slot, bool gbufferPipeline)
 {
     return renderer::ResolveGeometryRoute(ExtractGeometryMaterial(slot), gbufferPipeline);
 }

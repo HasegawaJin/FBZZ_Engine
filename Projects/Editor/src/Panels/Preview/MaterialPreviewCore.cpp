@@ -18,8 +18,8 @@
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
 #include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
-#include <Engine/Rendering/Passes/Geometry/FiberRenderPass.hpp>
-#include <Engine/Rendering/Passes/Geometry/TerrainRenderPass.hpp>
+#include <Engine/Rendering/Extraction/Effects/RenderFiberMask.hpp>
+#include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -30,8 +30,8 @@
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
-#include <Engine/Rendering/Passes/Geometry/WaterRenderPass.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
@@ -80,18 +80,8 @@ std::string Lower(std::string value)
     return value;
 }
 
-/// @note エンジンが埋める定数バッファ (Terrain / Water / Particle / Trail / Decal / UI) は
-/// @note すべて scene:: の公開レイアウトをそのまま使う。プレビュー専用の写しは持たない。
-using scene::DecalCB;
-using scene::ParticleRenderCB;
-using scene::ParticleVertex;
-using scene::PostProcCB;
-using scene::TerrainObjectCB;
-using scene::TrailCB;
-using scene::TrailVertex;
+/// @note UI プレビューは Engine の UI 合成と同じ定数バッファを使う。
 using scene::UIConstantsCB;
-using scene::WaterCB;
-using scene::WaterVertex;
 
 struct SkinningCB {
     math::Matrix4 boneMatrices[128];
@@ -100,9 +90,9 @@ struct SkinningCB {
 /// @note LAYOUT: Assets/Shaders/Debug/MaterialChannel.hlsl の MaterialChannelConstants。
 struct ChannelCB {
     math::Vector4 baseColor;
-    math::Vector4 pbr;      ///< x=metallic y=roughness z=occlusionStrength w=normalStrength
-    math::Vector4 uv;       ///< xy=tiling zw=offset
-    math::Vector4 emissive; ///< rgb=emissiveColor a=emissiveScale
+    math::Vector4 pbr;      ///< x は金属度、y は粗さ、z は遮蔽の強さ、w は法線マップの強さ。
+    math::Vector4 uv;       ///< xy は UV の繰り返し倍率、zw は UV のオフセット。
+    math::Vector4 emissive; ///< rgb は発光色、a は発光強度の倍率。
     std::uint32_t textureMask = 0;
     std::uint32_t mode = 0;
     float         parallaxDepth = 0.0f;
@@ -508,7 +498,7 @@ renderer::Mesh* WaterGrid(renderer::ResourceManager& resources, int segments)
         return nullptr;
     }
 
-    std::vector<WaterVertex> vertices;
+    std::vector<renderer::WaterVertex> vertices;
     vertices.reserve(surface->cpuVertices.size());
     for (const auto& source : surface->cpuVertices) {
         vertices.push_back({ source.position * WATER_PREVIEW_EXTENT, source.uv });
@@ -519,7 +509,7 @@ renderer::Mesh* WaterGrid(renderer::ResourceManager& resources, int segments)
         return nullptr;
     }
     mesh->vertexBuffer = resources.CreateVertexBuffer(
-        vertices.data(), vertices.size() * sizeof(WaterVertex), sizeof(WaterVertex));
+        vertices.data(), vertices.size() * sizeof(renderer::WaterVertex), sizeof(renderer::WaterVertex));
     mesh->indexBuffer = resources.CreateIndexBuffer(
         surface->cpuIndices.data(), static_cast<std::uint32_t>(surface->cpuIndices.size()));
     mesh->vertexCount = static_cast<std::uint32_t>(vertices.size());
@@ -670,7 +660,7 @@ renderer::ResourceHandle<renderer::TextureTag> DefaultTextureForSlot(Flavor flav
 
 bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
 {
-    // Numeric GPU handles cannot be reused after manager replacement or a device-resource reset.
+    // 資源管理インスタンスの交代やデバイス資源の再作成後は、同じ数値でも別のハンドルとして扱う。
     static PreviewResourceLifetime lifetime{0, UINT64_MAX};
     const auto current = PreviewResourceLifetime::Read(resources);
     if (lifetime != current) {
@@ -693,35 +683,35 @@ bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
             renderer::DepthMode::DEPTH_ON });
     }
     if (!g_shared.frameCB.IsValid()) {
-        g_shared.frameCB = resources.CreateConstantBuffer(sizeof(scene::PerFrameCB));
+        g_shared.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
     }
     if (!g_shared.objectCB.IsValid()) {
-        g_shared.objectCB = resources.CreateConstantBuffer(sizeof(scene::PerObjectCB));
+        g_shared.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
     }
     if (!g_shared.lightCB.IsValid()) {
         g_shared.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
     }
     if (!g_shared.advancedCB.IsValid()) {
-        g_shared.advancedCB = resources.CreateConstantBuffer(sizeof(scene::AdvancedGraphicsCB));
-        const scene::AdvancedGraphicsCB isolated{};
+        g_shared.advancedCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+        const renderer::AdvancedGraphicsCB isolated{};
         resources.Update(g_shared.advancedCB, &isolated, sizeof(isolated));
     }
     if (!g_shared.shadowCB.IsValid()) {
-        g_shared.shadowCB = resources.CreateConstantBuffer(sizeof(scene::ShadowConstantsCB));
+        g_shared.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
     }
     if (needFallbackShader && !g_shared.fallbackMaterialCB.IsValid()) {
         g_shared.fallbackMaterialCB = resources.CreateConstantBuffer(sizeof(FallbackMaterialCB));
     }
     if (!g_shared.punctualShadowCB.IsValid()) {
         g_shared.punctualShadowCB =
-            resources.CreateConstantBuffer(sizeof(scene::PunctualShadowConstantsCB));
-        const scene::PunctualShadowConstantsCB empty{};
+            resources.CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
+        const renderer::PunctualShadowConstantsCB empty{};
         resources.Update(g_shared.punctualShadowCB, &empty, sizeof(empty));
     }
     if (!g_shared.clusterCB.IsValid()) {
-        g_shared.clusterCB = resources.CreateConstantBuffer(sizeof(scene::ClusterConstantsCB));
-        // clusterLightMode = 0 = LEGACY
-        const scene::ClusterConstantsCB legacy{};
+        g_shared.clusterCB = resources.CreateConstantBuffer(sizeof(renderer::ClusterConstantsCB));
+        // プレビューではクラスタを作らず、従来の照明経路を使う。
+        const renderer::ClusterConstantsCB legacy{};
         resources.Update(g_shared.clusterCB, &legacy, sizeof(legacy));
     }
 
@@ -738,7 +728,7 @@ bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
 /// @note 旧形式の «layer0_diffuse» のような接頭辞付きキーを持つ .mat は、続く番号がある限り層を並べる。
 /// @return 層配列を置けなかったら false。
 bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialAssetAuthoring* material,
-                    const math::Matrix4& viewProjection, TerrainObjectCB& outCb)
+                    const math::Matrix4& viewProjection, renderer::TerrainObjectCB& outCb)
 {
     if (!g_shared.terrainFallback.IsValid()) {
         g_shared.terrainFallback = scene::CreateTerrainFallbackTextures(resources);
@@ -766,15 +756,15 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
             }
         return false;
     };
-    std::vector<scene::TerrainLayerGpu> layers;
+    std::vector<renderer::TerrainLayerGpu> layers;
     for (int i = 0; hasPrefix("layer" + std::to_string(i) + "_"); ++i) {
         const std::string prefix = "layer" + std::to_string(i) + "_";
-        scene::TerrainLayerGpu layer = scene::ReadTerrainLayerParams(*material, prefix);
+        renderer::TerrainLayerGpu layer = scene::ReadTerrainLayerParams(*material, prefix);
         scene::FillTerrainLayerTextureIndices(resources, *material, prefix, g_shared.terrainFallback, layer);
         layers.push_back(layer);
     }
     if (layers.empty()) {
-        scene::TerrainLayerGpu layer = material ? scene::ReadTerrainLayerParams(*material)
+        renderer::TerrainLayerGpu layer = material ? scene::ReadTerrainLayerParams(*material)
             : scene::ReadTerrainLayerParams(static_cast<const asset::MaterialAsset*>(nullptr));
         if (material) {
             scene::FillTerrainLayerTextureIndices(resources, *material, {}, g_shared.terrainFallback, layer);
@@ -785,11 +775,11 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
     }
 
     const std::uint32_t count = static_cast<std::uint32_t>(layers.size());
-    const std::size_t bytes = layers.size() * sizeof(scene::TerrainLayerGpu);
+    const std::size_t bytes = layers.size() * sizeof(renderer::TerrainLayerGpu);
     if (!g_shared.terrainLayerBuffer.IsValid() || g_shared.terrainLayerCount != count) {
         resources.Release(g_shared.terrainLayerBuffer);
         g_shared.terrainLayerBuffer = resources.CreateStructuredBuffer(
-            layers.data(), count, static_cast<std::uint32_t>(sizeof(scene::TerrainLayerGpu)));
+            layers.data(), count, static_cast<std::uint32_t>(sizeof(renderer::TerrainLayerGpu)));
         g_shared.terrainLayerCount = count;
     } else {
         resources.Update(g_shared.terrainLayerBuffer, layers.data(), bytes);
@@ -805,7 +795,7 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
     }
 
     // GridMesh は 1 × 1 のローカル平面。三方向投影の «1 m あたり» の換算もこの寸法で行う。
-    outCb = TerrainObjectCB{};
+    outCb = renderer::TerrainObjectCB{};
     outCb.worldMatrix      = math::Matrix4::Identity();
     outCb.wvpMatrix        = viewProjection;
     outCb.terrainParams    = { 1.0f, 1.0f, 0.2f, anyAutoBlend ? 1.0f : 0.0f };
@@ -816,12 +806,12 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
     return true;
 }
 
-WaterCB BuildWaterCB(const asset::MaterialAssetAuthoring* material,
+renderer::WaterCB BuildWaterCB(const asset::MaterialAssetAuthoring* material,
                            const math::Matrix4& viewProjection,
                            float time,
-                           const scene::WaterDetailNoise& detailNoise)
+                           const renderer::WaterDetailNoise& detailNoise)
 {
-    WaterCB cb{};
+    renderer::WaterCB cb{};
     cb.worldMatrix = math::Matrix4::Identity();
     cb.wvpMatrix = viewProjection;
     const math::Vector3 shallow = ParamFloat3(material, "shallowColor", { 0.20f, 0.60f, 0.70f });
@@ -860,13 +850,13 @@ WaterCB BuildWaterCB(const asset::MaterialAssetAuthoring* material,
                         ParamFloat(material, "smoothness", 0.92f) };
     const math::Vector3 sss = ParamFloat3(material, "sssColor", { 0.12f, 0.50f, 0.46f });
     cb.sssParams = { sss.x, sss.y, sss.z, ParamFloat(material, "sssStrength", 0.6f) };
-    // The preview has no scene IBL cube; the water shader retains its analytic sky fallback.
+    // シーンの IBL キューブを持たないため、水面はシェーダー内の空の近似色を使う。
     cb.reflectParams = { ParamFloat(material, "skyReflection", 1.0f), 0.0f, 0.0f, 0.0f };
     cb.flowParams    = { 1.0f, 0.0f,
                          (std::max)(ParamFloat(material, "detailAnisotropy", 2.0f), 1.0f),
                          (std::max)(ParamFloat(material, "detailWarp",       0.5f), 0.0f) };
 
-    // Use the runtime material resolver so Flat and authored waves remain distinguishable in thumbnails.
+    // Flat と設定済みの波をサムネイルでも見分けられるよう、実行時と同じ材質解決を使う。
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/single-layer-water-shading-model-in-unreal-engine Water material parameters.
     scene::WaterComponent water;
     if (material) {
@@ -952,7 +942,7 @@ ChannelCB BuildChannelCB(const asset::MaterialAssetAuthoring* material, const Gp
 
 struct FrameState {
     renderer::Camera  camera;
-    scene::PerFrameCB frame{};
+    renderer::PerFrameCB frame{};
     math::Vector3     center{};
     float             radius = 0.5f;
 };
@@ -981,14 +971,7 @@ FrameState UploadFrame(renderer::ResourceManager& resources,
     state.camera.m_far    = std::max(10.0f, distance + state.radius * 6.0f);
     state.camera.LookAt(center);
 
-    state.frame.view              = state.camera.GetViewMatrix();
-    // 描画先 RT は Reversed-Z (CameraDepthTargetDesc)。本編と同じシェーダーが深度を読むので行列も揃える。
-    state.frame.projection        = state.camera.GetGpuProjectionMatrix();
-    state.frame.viewProjection    = state.camera.GetGpuViewProjection();
-    state.frame.invViewProjection = math::Matrix4::Inverse(state.frame.viewProjection);
-    state.frame.cameraPos         = state.camera.m_position;
-    state.frame.nearZ             = state.camera.m_near;
-    state.frame.farZ              = state.camera.m_far;
+    state.frame = renderer::MakeCameraFrameCB(state.camera, 0.0f, 0.0f);
     resources.Update(g_shared.frameCB, &state.frame, sizeof(state.frame));
     return state;
 }
@@ -1037,7 +1020,7 @@ void UploadRig(renderer::ResourceManager& resources, const Rig& rig, const Frame
     lightData.spotLightCount = 0;
     resources.Update(g_shared.lightCB, &lightData, sizeof(lightData));
 
-    scene::ShadowConstantsCB shadowData{};
+    renderer::ShadowConstantsCB shadowData{};
     shadowData.lightViewProjection = math::Matrix4::Translate({ 16.0f, 16.0f, 0.0f });
     shadowData.shadowMapTexelSize[0] = 0.0f;
     shadowData.shadowMapTexelSize[1] = 0.0f;
@@ -1079,7 +1062,7 @@ void DrawNeutralMesh(renderer::IRenderer& renderer,
 
 void UploadObjectCB(renderer::ResourceManager& resources, const math::Matrix4& world)
 {
-    scene::PerObjectCB objectData{};
+    renderer::PerObjectCB objectData{};
     objectData.world = world;
     objectData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
     resources.Update(g_shared.objectCB, &objectData, sizeof(objectData));
@@ -1223,7 +1206,7 @@ bool EnsureParticleGeometry(renderer::ResourceManager& resources)
         return true;
     }
 
-    std::vector<ParticleVertex> vertices;
+    std::vector<renderer::ParticleVertex> vertices;
     std::vector<std::uint32_t>  indices;
     vertices.reserve(kPreviewParticles.size() * 4);
     indices.reserve(kPreviewParticles.size() * 6);
@@ -1231,7 +1214,7 @@ bool EnsureParticleGeometry(renderer::ResourceManager& resources)
         const auto base = static_cast<std::uint32_t>(vertices.size());
         constexpr float kCornerUv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
         for (const auto& uv : kCornerUv) {
-            ParticleVertex vertex{};
+            renderer::ParticleVertex vertex{};
             vertex.center[0] = particle.center.x;
             vertex.center[1] = particle.center.y;
             vertex.center[2] = particle.center.z;
@@ -1250,7 +1233,7 @@ bool EnsureParticleGeometry(renderer::ResourceManager& resources)
     }
 
     g_shared.particleVertexBuffer = resources.CreateVertexBuffer(
-        vertices.data(), vertices.size() * sizeof(ParticleVertex), sizeof(ParticleVertex));
+        vertices.data(), vertices.size() * sizeof(renderer::ParticleVertex), sizeof(renderer::ParticleVertex));
     g_shared.particleIndexBuffer = resources.CreateIndexBuffer(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
     return g_shared.particleVertexBuffer.IsValid() && g_shared.particleIndexBuffer.IsValid();
@@ -1267,7 +1250,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.particleCB.IsValid()) {
-        g_shared.particleCB = resources.CreateConstantBuffer(sizeof(ParticleRenderCB));
+        g_shared.particleCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
     }
     if (!g_shared.particleCB.IsValid()) {
         return false;
@@ -1280,7 +1263,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
     const renderer::BlendMode blend = desc.material
         ? desc.material->blendMode : renderer::BlendMode::ALPHA_BLEND;
 
-    ParticleRenderCB particleData{};
+    renderer::ParticleRenderCB particleData{};
     particleData.maxParticles = static_cast<std::uint32_t>(kPreviewParticles.size());
     particleData.screenWidth  = static_cast<float>(kEffectRtSize);
     particleData.screenHeight = static_cast<float>(kEffectRtSize);
@@ -1291,18 +1274,18 @@ bool RenderParticle(renderer::IRenderer& renderer,
     particleData.selfShadowStrength = 0.0f;
     particleData.effectsFlags = 0;
     if (blend == renderer::BlendMode::ADDITIVE) {
-        particleData.effectsFlags |= scene::kParticleFxAdditive;
+        particleData.effectsFlags |= renderer::kParticleFxAdditive;
     }
     if (blend == renderer::BlendMode::PREMULTIPLIED) {
-        particleData.effectsFlags |= scene::kParticleFxPremultiplied;
+        particleData.effectsFlags |= renderer::kParticleFxPremultiplied;
     }
     if (desc.material) {
         const auto& settings = desc.material->particle;
-        particleData.effectsFlags |= (settings.sixWayLighting ? scene::kParticleFxSixWay : 0u)
-            | (settings.punctualLighting ? scene::kParticleFxPunctual : 0u)
-            | (settings.volumetric ? scene::kParticleFxVolumetric : 0u)
-            | ((static_cast<std::uint32_t>(settings.alphaSource) & scene::kParticleAlphaMask)
-               << scene::kParticleAlphaShift);
+        particleData.effectsFlags |= (settings.sixWayLighting ? renderer::kParticleFxSixWay : 0u)
+            | (settings.punctualLighting ? renderer::kParticleFxPunctual : 0u)
+            | (settings.volumetric ? renderer::kParticleFxVolumetric : 0u)
+            | ((static_cast<std::uint32_t>(settings.alphaSource) & renderer::kParticleAlphaMask)
+               << renderer::kParticleAlphaShift);
         particleData.emissiveScale = (std::max)(settings.emissiveScale, 0.0f);
         particleData.lightingStrength = (std::max)(settings.lightingStrength, 0.0f);
         particleData.smokeWrap = math::Clamp01(settings.smokeWrap);
@@ -1317,7 +1300,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
         if (auto it = desc.material->textures.find("albedo");
             it != desc.material->textures.end() && !it->second.empty() &&
             scene::IsEffectTextureSrgb(it->second)) {
-            particleData.effectsFlags |= scene::kParticleFxSrgbTexture;
+            particleData.effectsFlags |= renderer::kParticleFxSrgbTexture;
         }
         particleData.tintColor = AlbedoColor(*desc.material);
     }
@@ -1343,7 +1326,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
     drawCall.constantBuffers[renderer::cb::SHADOW]  = g_shared.shadowCB;
     drawCall.constantBuffers[renderer::cb::CLUSTER]  = g_shared.clusterCB;
     drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = g_shared.punctualShadowCB;
-    drawCall.constantBuffers[scene::kParticleConstantSlot] = g_shared.particleCB;
+    drawCall.constantBuffers[renderer::kParticleConstantSlot] = g_shared.particleCB;
     const std::size_t count = std::min(drawCall.textures.size(), desc.gpu->textures.size());
     for (std::size_t i = 0; i < count; ++i) {
         drawCall.textures[i] = desc.gpu->textures[i];
@@ -1370,7 +1353,7 @@ bool EnsureTrailGeometry(renderer::ResourceManager& resources)
     }
 
     // XZ 平面の弧。既定カメラが斜め上から見るので、帯の «面» がそのまま見える。
-    std::vector<TrailVertex> vertices;
+    std::vector<renderer::TrailVertex> vertices;
     std::vector<std::uint32_t> indices;
     vertices.reserve((kTrailSegments + 1) * 2);
     for (int i = 0; i <= kTrailSegments; ++i) {
@@ -1391,7 +1374,7 @@ bool EnsureTrailGeometry(renderer::ResourceManager& resources)
     }
 
     g_shared.trailVertexBuffer = resources.CreateVertexBuffer(
-        vertices.data(), vertices.size() * sizeof(TrailVertex), sizeof(TrailVertex));
+        vertices.data(), vertices.size() * sizeof(renderer::TrailVertex), sizeof(renderer::TrailVertex));
     g_shared.trailIndexBuffer = resources.CreateIndexBuffer(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
     return g_shared.trailVertexBuffer.IsValid() && g_shared.trailIndexBuffer.IsValid();
@@ -1423,7 +1406,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.trailCB.IsValid()) {
-        g_shared.trailCB = resources.CreateConstantBuffer(sizeof(TrailCB));
+        g_shared.trailCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
     }
     if (!g_shared.trailCB.IsValid()) {
         return false;
@@ -1433,7 +1416,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
     UploadRig(resources, desc.rig, frameState);
     UploadIdentityObjectCB(resources);
 
-    TrailCB trailData{};
+    renderer::TrailCB trailData{};
     // 帯の色は TrailComponent が持つ値で、.mat には無いことが多い。
     // 同名の [params] があればそれを使い、無ければ «白 → 透明» の既定で形を見せる。
     trailData.colorStart = TrailParamColor(desc.material.get(), "colorStart", { 1.0f, 1.0f, 1.0f, 1.0f });
@@ -1445,7 +1428,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
         if (auto it = desc.material->textures.find("albedo");
             it != desc.material->textures.end() && !it->second.empty() &&
             scene::IsEffectTextureSrgb(it->second)) {
-            trailData.flags |= scene::kTrailFlagSrgbTexture;
+            trailData.flags |= renderer::kTrailFlagSrgbTexture;
         }
     }
     resources.Update(g_shared.trailCB, &trailData, sizeof(trailData));
@@ -1504,7 +1487,7 @@ bool RenderDecal(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.decalCB.IsValid()) {
-        g_shared.decalCB = resources.CreateConstantBuffer(sizeof(DecalCB));
+        g_shared.decalCB = resources.CreateConstantBuffer(sizeof(renderer::DecalCB));
     }
     if (!g_shared.decalCB.IsValid()) {
         return false;
@@ -1541,7 +1524,7 @@ bool RenderDecal(renderer::IRenderer& renderer,
 
     // 投影ボリュームは受け面 (1x1 の平面) をちょうど覆う立方体。
     // デカールローカルは [-0.5, 0.5]^3 で、+Y が投影軸・+X/+Z が UV 軸。
-    DecalCB decalData{};
+    renderer::DecalCB decalData{};
     decalData.invDecalWorld     = math::Matrix4::Identity();
     decalData.decalTangent      = { 1.0f, 0.0f, 0.0f };
     decalData.decalBitangent    = { 0.0f, 0.0f, 1.0f };
@@ -1590,7 +1573,7 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.postProcCB.IsValid()) {
-        g_shared.postProcCB = resources.CreateConstantBuffer(sizeof(PostProcCB));
+        g_shared.postProcCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
     }
     if (!g_shared.postProcCB.IsValid()) {
         return false;
@@ -1610,7 +1593,7 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
     renderer.ClearDepth();
     DrawNeutralMesh(renderer, resources, *subject, { 0.62f, 0.66f, 0.72f, 1.0f });
 
-    PostProcCB postProcData = scene::MakeScreenPostProcCB(kEffectRtSize, kEffectRtSize);
+    renderer::PostProcCB postProcData = renderer::MakeScreenPostProcCB(kEffectRtSize, kEffectRtSize);
     postProcData.time            = desc.time;
     postProcData.exposure        = 1.0f;
     postProcData.customIntensity = 1.0f;
@@ -1707,17 +1690,17 @@ bool EnsureFiberShared(renderer::ResourceManager& resources)
         g_fiber.materialCB = resources.CreateConstantBuffer(sizeof(asset::FiberMaterialSettings));
     }
     if (!g_fiber.frameCB.IsValid()) {
-        g_fiber.frameCB = resources.CreateConstantBuffer(sizeof(scene::FiberFrameCB));
+        g_fiber.frameCB = resources.CreateConstantBuffer(sizeof(renderer::FiberFrameCB));
     }
     if (!g_fiber.contactCB.IsValid()) {
-        g_fiber.contactCB = resources.CreateConstantBuffer(sizeof(scene::FiberContactCB));
-        const scene::FiberContactCB none{};
+        g_fiber.contactCB = resources.CreateConstantBuffer(sizeof(renderer::FiberContactCB));
+        const renderer::FiberContactCB none{};
         if (g_fiber.contactCB.IsValid()) {
             resources.Update(g_fiber.contactCB, &none, sizeof(none));
         }
     }
     if (!g_fiber.emptyFlow.IsValid()) {
-        const scene::GpuFlowField none{};
+        const renderer::GpuFlowField none{};
         g_fiber.emptyFlow = resources.CreateGpuLocalStructuredBuffer(&none, 1, sizeof(none));
     }
     return g_fiber.materialCB.IsValid() && g_fiber.frameCB.IsValid()
@@ -1929,7 +1912,7 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
     DrawNeutralMesh(renderer, resources, mesh, { rootColor.x * 0.7f, rootColor.y * 0.7f, rootColor.z * 0.7f, 1.0f });
     UploadIdentityObjectCB(resources);
 
-    scene::FiberFrameCB frame;
+    renderer::FiberFrameCB frame;
     frame.m_time = std::isfinite(desc.time) ? desc.time : 0.0f;
     const float wind = std::isfinite(desc.fiberWind) ? std::clamp(desc.fiberWind, 0.0f, 50.0f) : 0.0f;
     frame.m_wind = { wind, 0.0f, 0.0f };
@@ -2294,7 +2277,7 @@ bool BuildGpuData(GpuData& gpu,
 
     if (DetectFlavor(*renderAsset) == Flavor::Water
         && !asset::ResolveShaderCapabilities(renderAsset->shaderPath).SupportsWaterGeometry()) {
-        // The builtin descriptor rebuilds b2 and texture bindings; an unsupported project's layout must not leak into shared Water.
+        // 共通水面シェーダーに互換性のない材質レイアウトを渡さないよう、組み込み定義で b2 とテクスチャ束縛を作り直す。
         fallbackAsset = *renderAsset;
         fallbackAsset.shaderPath = "Assets/Shaders/Water/Water.hlsl";
         renderAsset = &fallbackAsset;
@@ -2487,18 +2470,18 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         orbit.distance *= 0.72f;
     }
     const FrameState frameState = UploadFrame(resources, orbit, center, radius);
-    const scene::PerFrameCB& frameData = frameState.frame;
+    const renderer::PerFrameCB& frameData = frameState.frame;
 
     // b1: Flavor ごとに別の ObjectCB を差す
     renderer::ResourceHandle<renderer::ConstantBufferTag> objectCBForDraw = g_shared.objectCB;
     if (desc.flavor == Flavor::Terrain && !channelReady) {
         if (!g_shared.terrainCB.IsValid()) {
-            g_shared.terrainCB = resources.CreateConstantBuffer(sizeof(TerrainObjectCB));
+            g_shared.terrainCB = resources.CreateConstantBuffer(sizeof(renderer::TerrainObjectCB));
         }
         if (!g_shared.terrainCB.IsValid()) {
             return false;
         }
-        TerrainObjectCB terrainData{};
+        renderer::TerrainObjectCB terrainData{};
         if (!BuildTerrainCB(resources, desc.material.get(), frameData.viewProjection, terrainData)) {
             return false;
         }
@@ -2506,13 +2489,13 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         objectCBForDraw = g_shared.terrainCB;
     } else if (desc.flavor == Flavor::Water && !channelReady) {
         if (!g_shared.waterCB.IsValid()) {
-            g_shared.waterCB = resources.CreateConstantBuffer(sizeof(WaterCB));
+            g_shared.waterCB = resources.CreateConstantBuffer(sizeof(renderer::WaterCB));
         }
         if (!g_shared.waterCB.IsValid()) {
             return false;
         }
-        const WaterCB waterData = BuildWaterCB(desc.material.get(), frameData.viewProjection, desc.time,
-                                               scene::GetWaterDetailNoise(resources));
+        const renderer::WaterCB waterData = BuildWaterCB(desc.material.get(), frameData.viewProjection, desc.time,
+                                               renderer::GetWaterDetailNoise(resources));
         resources.Update(g_shared.waterCB, &waterData, sizeof(waterData));
         objectCBForDraw = g_shared.waterCB;
     } else {
@@ -2548,7 +2531,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     } else if (useMaterial) {
         materialCBForDraw = desc.gpu->materialCB;
         if (!desc.showParallax && desc.gpu->parallaxDepthOffset != UINT32_MAX) {
-            // Use a separate buffer so cached materials and subsequent thumbnail draws keep the authored depth.
+            // キャッシュ済みの材質と後続のサムネイルで設定済みの深度が維持されるよう、専用バッファへ転送する。
             auto bytes = desc.gpu->paramData;
             const float disabled = 0.0f;
             std::memcpy(bytes.data() + desc.gpu->parallaxDepthOffset, &disabled, sizeof(disabled));
@@ -2579,7 +2562,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     UploadRig(resources, desc.rig, frameState);
 
     if (desc.flavor == Flavor::Water && !channelReady) {
-        // Water samples a real opaque floor and its reversed depth; a 1x1 white depth describes the near plane.
+        // 水面は不透明な床の色と逆 Z 深度を読む。白い 1×1 テクスチャでは近クリップ面の深度になる。
         if (!EnsureSceneRT(resources)) {
             return false;
         }
@@ -2642,7 +2625,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         if (desc.flavor == Flavor::Water && !channelReady) {
             drawCall.textures[renderer::srv::WATER_SCENE_DEPTH] = resources.GetDepthTexture(g_shared.sceneRT);
             drawCall.textures[renderer::srv::WATER_SCENE_COLOR] = resources.GetColorTexture(g_shared.sceneRT);
-            const auto& detailNoise = scene::GetWaterDetailNoise(resources);
+            const auto& detailNoise = renderer::GetWaterDetailNoise(resources);
             if (detailNoise.texture.IsValid()) {
                 drawCall.textures[renderer::srv::WATER_DETAIL_NOISE] = detailNoise.texture;
             }

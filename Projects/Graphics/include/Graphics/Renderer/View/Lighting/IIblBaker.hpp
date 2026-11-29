@@ -5,7 +5,7 @@
 /// @note HDRI float ピクセルデータを受け取り、4 枚の DDS ファイルを outputDir に GPU Compute
 /// @note       Shader で生成する。Runtime は生成済み DDS を LoadTexture で読むだけ。
 /// @note IRenderer::CreateIblBaker(compiledShadersDir) でバックエンド実装を得る。
-/// @note       compiledShadersDir は Assets/Shaders/compiled/ の絶対パス。
+/// @note       compiledShadersDir は選択したバックエンドのコンパイル済みシェーダーディレクトリ。
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -32,7 +32,7 @@ struct IblBakeInput {
     /// @}
 
     /// @brief コンパイル済みシェーダー (.cso) ディレクトリの絶対パス。
-    /// @note 例: "C:/proj/Assets/Shaders/compiled/"
+    /// @note DX12 の例: "C:/proj/Assets/Shaders/compiled_dx12/"
     std::string compiledShadersDir;
 
     /// @note ベイクの作業スレッドから進捗率 0..100 を通知する。出力開始前に false を返すと中止する。

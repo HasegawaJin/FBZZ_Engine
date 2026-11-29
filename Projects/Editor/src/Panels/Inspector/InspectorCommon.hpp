@@ -1776,6 +1776,15 @@ inline void DrawLightFields(scene::GameObject& go, scene::LightComponent& lc,
                                   "0 にすると描画設定の Shadow Distance を使います。");
             }
         } else {
+            if (lc.type == scene::LightComponent::Type::Point) {
+                bool stencil = lc.shadowMode == scene::LightComponent::ShadowMode::STENCIL_VOLUME;
+                if (property::Checkbox("Stencil Shadow Volume", &stencil)) {
+                    lc.shadowMode = stencil ? scene::LightComponent::ShadowMode::STENCIL_VOLUME : scene::LightComponent::ShadowMode::REALTIME;
+                }
+                if (stencil) {
+                    ImGui::TextDisabled("Deferred / Deferred+ : rigid opaque mesh casters");
+                }
+            }
             property::DragFloat("Shadow Near Plane", &lc.shadowNearPlane,
                              0.01f, 0.01f, 10.0f, "%.2f m");
             // タイルの取り合いは «置いたのに影が出ない» の唯一の原因なので、

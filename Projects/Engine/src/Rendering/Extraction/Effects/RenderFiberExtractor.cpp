@@ -24,10 +24,10 @@ namespace {
 
 using namespace fiber_extraction_detail;
 
-FiberFrameCB BuildFiberFrame(const AmbientWind& wind)
+renderer::FiberFrameCB BuildFiberFrame(const AmbientWind& wind)
 {
     // 風・時刻はパス内で共通。物体・面ごとに検証し直さない。
-    FiberFrameCB frameBase;
+    renderer::FiberFrameCB frameBase;
     frameBase.m_time = std::isfinite(Time::time) ? Time::time : 0.0f;
     if (wind.active && std::isfinite(wind.direction.x) && std::isfinite(wind.direction.y)
         && std::isfinite(wind.direction.z) && std::isfinite(wind.speed)) {

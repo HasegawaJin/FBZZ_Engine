@@ -1,5 +1,5 @@
 /// @file    BakedBoneReplay.hpp
-/// @brief   Scene-independent resident bone bake upload and GPU palette replay.
+/// @brief   ベイク済みの骨姿勢を GPU に保持し、シーンに依存せず骨パレットを再生する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #pragma once
@@ -17,8 +17,8 @@ struct RenderPassContext;
 
 enum class BoneReplayStatus : uint8_t { OK, UNSUPPORTED, INVALID_SOURCE, INVALID_ROW, RESOURCE_FAILED, DISPATCH_FAILED };
 
-/// @pre Payload was validated by the owning asset layer: transform stride 48, node stride 16, binding stride 80.
-/// @note Graphics receives immutable bytes and typed resource handles; asset paths and scene pointers stay in Engine.
+/// @pre アセット層で検証済みであること。変換、ノード、骨の対応付けのストライドは順に 48、16、80 バイト。
+/// @note Graphics が受け取るのは不変のバイト列と型付きハンドル。アセットパスとシーンへの参照は Engine が管理する。
 struct BoneReplaySource {
     std::span<const std::byte> samples;
     std::span<const std::byte> nodes;
@@ -28,7 +28,7 @@ struct BoneReplaySource {
     math::Matrix4 rootInverse = math::Matrix4::Identity();
 };
 
-/// @note Frame offsets are absolute indices of the first node in a sample; target may refer to another clip in the same atlas.
+/// @note フレームのオフセットは、サンプルの先頭ノードを指す絶対添字。ブレンド先は同じアトラス内の別クリップでもよい。
 struct BoneReplayRow {
     uint32_t first = 0, second = 0;
     float alpha = 0.0f;
@@ -38,7 +38,7 @@ struct BoneReplayRow {
 };
 static_assert(sizeof(BoneReplayRow) == 32);
 
-/// @note Single owner of GPU resources; release uses ResourceManager's normal GPU-fence retirement.
+/// @note GPU 資源を単独所有し、通常の ResourceManager の GPU フェンスに従って解放する。
 struct BoneReplayGpuAsset {
     BoneReplayGpuAsset() = default;
     BoneReplayGpuAsset(const BoneReplayGpuAsset&) = delete;
@@ -60,9 +60,9 @@ struct BoneReplayResult {
     uint32_t dispatchCount = 0;
 };
 
-/// @note Render-thread only. Palette belongs to the existing three-lane dynamic buffer pool and must not be released by callers.
+/// @note 描画スレッド専用。骨パレットは 3 レーンの動的バッファプールが所有し、呼び出し元からは解放しない。
 /// @param[in] shaderOverride 呼び出し元が所有するプログラムの任意指定。テストではエンジンのシェーダーを絶対パスから読み込める。
-/// @return Failure publishes no palette; caller keeps its current CPU/VS skinning fallback and history.
+/// @return 失敗時は骨パレットを公開せず、呼び出し元が CPU または頂点シェーダーの代替経路と履歴を維持する。
 FBZZ_GRAPHICS_API BoneReplayResult ReplayBakedBones(RenderPassContext& context, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride = {});
 FBZZ_GRAPHICS_API void ReleaseBakedBoneReplayCaches(ResourceManager& resources);

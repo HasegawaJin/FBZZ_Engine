@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-23
 
+#include "../ActiveRenderComponents.hpp"
 #include "RenderDecalMaterials.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -118,45 +119,36 @@ void ExtractRenderDecals(RenderPassContext& context, renderer::RenderScene& outp
     auto& resources = context.resources;
     auto& handles = context.handles;
     BeginDecalMaterialPass();
-    if (context.scene.GetEntities<DecalComponent>().empty()) {
-        return;
-    }
     const float deltaTime = Time::deltaTime;
     std::vector<EntityID> expiredDecals;
-    for (auto& owner : context.scene.GameObjects()) {
-        if (!owner.activeInHierarchy()) {
+    for (auto [owner, decal] : detail::ActiveRenderComponents<DecalComponent>(context.scene)) {
+        if (!decal.enabled) {
             continue;
         }
-
-        auto* decal = owner.GetComponent<DecalComponent>();
-        if (!decal || !decal->enabled) {
-            continue;
-        }
-
-        if (decal->lastExtractionFrame != resources.FrameStamp()) {
-            decal->lastExtractionFrame = resources.FrameStamp();
-            if (DecalNeedsAge(*decal)) {
-                decal->age += deltaTime;
+        if (decal.lastExtractionFrame != resources.FrameStamp()) {
+            decal.lastExtractionFrame = resources.FrameStamp();
+            if (DecalNeedsAge(decal)) {
+                decal.age += deltaTime;
             }
         }
-        if (decal->lifetime >= 0.0f && decal->age >= decal->lifetime) {
-            decal->enabled = false;
+        if (decal.lifetime >= 0.0f && decal.age >= decal.lifetime) {
+            decal.enabled = false;
             expiredDecals.push_back(owner.GetID());
             continue;
         }
 
-        const float fade = ComputeDecalFade(*decal);
+        const float fade = ComputeDecalFade(decal);
         if (fade < 0.001f) {
             continue;
         }
-        auto* binding = ResolveDecalMaterial(resources, *decal);
+        auto* binding = ResolveDecalMaterial(resources, decal);
         renderer::RenderDecalInput input;
-        SetDecalProjection(owner, *decal, fade, binding != nullptr, input);
+        SetDecalProjection(owner, decal, fade, binding != nullptr, input);
         if (binding) {
-            BindCustomDecalMaterial(resources, *binding, *decal, input);
+            BindCustomDecalMaterial(resources, *binding, decal, input);
         }
         else {
-            BindBuiltInDecalMaterial(resources, handles, *decal, input);
+            BindBuiltInDecalMaterial(resources, handles, decal, input);
         }
         output.decals.push_back(std::move(input));
     }

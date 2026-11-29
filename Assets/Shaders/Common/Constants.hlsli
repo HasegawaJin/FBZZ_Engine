@@ -163,7 +163,7 @@ cbuffer PostProcConstants : register(CB_POSTPROC)
     float  shadowLift;
     float  highlightCompression;
     float  colorFilterIntensity;
-    float  _qualityPad0;
+    float  stencilShadowStrength;
     float3 colorFilter;
     /// @note Option の「明るさ」。float3 colorFilter の 4 成分目にあたる空きスロットを流用するため、
     /// @note cbuffer のレイアウトは変わらない。1.0 で無加工。Composite だけが読む。

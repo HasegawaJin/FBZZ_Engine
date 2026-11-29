@@ -5,14 +5,14 @@
 /// @note /// UI は «最終フレームへの合成» なので、どの分岐が最後に Output を書いたかに
 /// @note 依存してはいけない。Output を ReadWrite するパスとして登録し、ここで明示的に
 /// @note outputRT を束縛する。
-#include "PostProcessPasses.hpp"
+#include "UIPass.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 
 namespace fbzz::scene {
 
-void ExecuteUIPass(RenderPassContext& ctx)
+void UIPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     const RenderSystemUIOptions* ui = ctx.uiOptions;
     if (!ui || !ui->enabled || !ui->context) {

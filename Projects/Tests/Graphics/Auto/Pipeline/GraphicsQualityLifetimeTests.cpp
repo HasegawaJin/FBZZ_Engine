@@ -2,6 +2,7 @@
 /// @brief   AA 切替の履歴退役と複数 Manager 間の地形描画を本番入口で検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
+#include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Fixtures/GraphicsQualityFixture.hpp"
 #include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
@@ -10,7 +11,7 @@
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
-#include "../../../../Engine/src/Rendering/Passes/Geometry/GeometryPasses.hpp"
+#include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -21,9 +22,14 @@
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/State/IPipelineState.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
+#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
+#include <algorithm>
+#include <array>
 #include <map>
+#include <optional>
+#include <utility>
 namespace fbzz::tests {
 namespace {
 struct GBufferParameterTrace {
@@ -428,6 +434,54 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
     r::ReleaseInstanceBatchCaches(*m_resources);
 }
 
+class TaaHistoryLifetimeTest : public testkit::Fixture {};
+
+/// @brief 色の片側だけの場合は再試行し、位相履歴が途中で尽きた場合は基本の TAA に戻す。
+TEST_F(TaaHistoryLifetimeTest, PartialAllocationsRetireAndRecoverAtTheExpectedBoundary)
+{
+    testkit::ResourceTrackingRenderer device;
+    r::ResourceManager resources(device);
+    r::RenderPassHandles handles;
+    {
+        r::TaaHistoryResources history;
+        device.m_failTargetAfter = 1;
+        history.Prepare(resources, 8, 8);
+        history.Bind(handles);
+        EXPECT_FALSE(handles.taaHistoryA.IsValid());
+        EXPECT_FALSE(handles.taaHistoryB.IsValid());
+        EXPECT_EQ(device.m_targetsAlive, 0u);
+
+        // 2 枚の基本履歴と最初の位相だけ成功させ、途中までの位相を公開しないことを調べる。
+        device.m_failTargetAfter = 3;
+        history.Prepare(resources, 8, 8);
+        history.Bind(handles);
+        ASSERT_TRUE(resources.Get(handles.taaHistoryA));
+        ASSERT_TRUE(resources.Get(handles.taaHistoryB));
+        EXPECT_EQ(device.m_targetsAlive, 2u);
+        for (const auto phase : handles.taaRawHistory) {
+            EXPECT_FALSE(phase.IsValid());
+        }
+        device.m_failTargetAfter = -1;
+        history.Prepare(resources, 8, 8);
+        history.Bind(handles);
+        EXPECT_FALSE(handles.taaRawHistory[0].IsValid());
+
+        // 解像度変更で失敗状態を解除し、再確保した全ハンドルをビューとともに解放する。
+        history.Prepare(resources, 16, 16);
+        EXPECT_FALSE(resources.Get(handles.taaHistoryA));
+        history.Bind(handles);
+        for (const auto phase : handles.taaRawHistory) {
+            ASSERT_TRUE(resources.Get(phase));
+        }
+    }
+    EXPECT_FALSE(resources.Get(handles.taaHistoryB));
+    EXPECT_FALSE(resources.Get(handles.taaCycleCB));
+    EXPECT_EQ(device.m_targetsAlive, 0u);
+    for (const auto phase : handles.taaRawHistory) {
+        EXPECT_FALSE(resources.Get(phase));
+    }
+}
+
 /// @brief TAA 資源を遅延退役させ、古い履歴なしで再作成する。
 TEST_F(GraphicsQualityShaderTest, TaaResourcesAreLazyRetiredAndRecreatedWithoutOldHistory)
 {
@@ -435,26 +489,26 @@ TEST_F(GraphicsQualityShaderTest, TaaResourcesAreLazyRetiredAndRecreatedWithoutO
     auto& view = rendering.View(91);
     r::RenderSettings settings;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    EXPECT_FALSE(view.taaHistoryA.IsValid()); EXPECT_FALSE(view.taaHistoryB.IsValid());
+    EXPECT_FALSE(view.taa.ColorA().IsValid()); EXPECT_FALSE(view.taa.ColorB().IsValid());
     settings.postProcess.fxaaEnabled = false; settings.taa.enabled = true;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    const auto oldA = view.taaHistoryA, oldB = view.taaHistoryB;
+    const auto oldA = view.taa.ColorA(), oldB = view.taa.ColorB();
     ASSERT_TRUE(m_resources->Get(oldA)); ASSERT_TRUE(m_resources->Get(oldB));
     EXPECT_EQ(m_resources->Get(oldA)->GetColorCount(), 2u);
     settings.passOverrides.push_back({"TAA", false});
     EXPECT_FALSE(settings.IsTaaActive());
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(oldA), nullptr); EXPECT_EQ(m_resources->Get(oldB), nullptr);
-    EXPECT_FALSE(view.taaHistoryValid);
+    EXPECT_FALSE(view.taa.valid);
     settings.passOverrides.clear();
     EXPECT_TRUE(settings.IsTaaActive());
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    EXPECT_NE(view.taaHistoryA, oldA); EXPECT_FALSE(view.taaHistoryValid);
-    const auto newA = view.taaHistoryA;
+    EXPECT_NE(view.taa.ColorA(), oldA); EXPECT_FALSE(view.taa.valid);
+    const auto newA = view.taa.ColorA();
     settings.taa.enabled = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(newA), nullptr);
-    EXPECT_FALSE(view.taaHistoryA.IsValid()); EXPECT_FALSE(view.taaHistoryB.IsValid());
+    EXPECT_FALSE(view.taa.ColorA().IsValid()); EXPECT_FALSE(view.taa.ColorB().IsValid());
 }
 /// @brief サンプリングする HDR 合成資源は遅延作成し、モード切り替え時に以前の履歴を拒否する。
 TEST_F(GraphicsQualityShaderTest, SampledHdrCompositeIsLazyAndSwitchingModesRejectsOldHistory)
@@ -468,20 +522,20 @@ TEST_F(GraphicsQualityShaderTest, SampledHdrCompositeIsLazyAndSwitchingModesReje
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 2u);
     const auto hdr = view.hdr, sampledLdr = view.ldr;
-    view.taaHistoryValid = view.taaProviderHistory.valid = true;
+    view.taa.valid = view.taa.provider.valid = true;
     settings.clustered.forceAllLights = true;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 1u);
     EXPECT_EQ(m_resources->Get(sampledLdr), nullptr);
     EXPECT_EQ(view.hdr, hdr);
-    EXPECT_FALSE(view.taaHistoryValid); EXPECT_FALSE(view.taaProviderHistory.valid);
+    EXPECT_FALSE(view.taa.valid); EXPECT_FALSE(view.taa.provider.valid);
     settings.clustered.forceAllLights = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 2u);
     settings.taa.enabled = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
     EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 1u);
-    EXPECT_FALSE(view.taaHistoryA.IsValid());
+    EXPECT_FALSE(view.taa.ColorA().IsValid());
 }
 /// @brief 資源管理者を交互に使い、一方をリセットしても地形を描画する。
 TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneResets)
@@ -816,6 +870,141 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
     EXPECT_FALSE(context.velocityWritten);
 }
 
+/// @brief 確率照明の切替で、LDR の面数と体積光の寸法が実体と同じ値で登録される。
+TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLighting)
+{
+    auto& rendering = m_resources->Rendering();
+    constexpr uint32_t VIEW_ID = 97;
+    auto& view = rendering.View(VIEW_ID);
+    auto& shared = rendering.Shared();
+    r::RenderSettings settings;
+    settings.pipeline = r::RenderingPipeline::ForwardPlus;
+    settings.clustered.enabled = true;
+    settings.clustered.forceAllLights = false;
+    settings.taa.enabled = true;
+    settings.volumetricLight.enabled = true;
+    settings.shadowEnabled = settings.ibl.enabled = settings.autoExposure.enabled = false;
+    settings.postProcess.fxaaEnabled = settings.postProcess.bloom.enabled = false;
+
+    shared.frameCB = m_frame;
+    shared.postprocCB = m_post;
+    shared.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
+    shared.lightCB = m_resources->CreateConstantBuffer(sizeof(r::LightConstantsCB));
+    shared.shadowCB = m_resources->CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
+    shared.defaultPSO = shared.postprocPSO = shared.taaPSO = m_opaque;
+    shared.copyColorShader = m_resources->LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    shared.compositeShader = shared.copyColorShader;
+    shared.taaShader = m_taa;
+
+    // LDR のカラー面数、体積光の幅、体積光の高さを、確保した実体とグラフの両方から読む。
+    using Layout = std::array<uint32_t, 3>;
+    using Layouts = std::pair<Layout, Layout>;
+    const auto readViewLayouts = [&](bool sampledLighting) -> std::optional<Layouts> {
+        settings.clustered.manyLights = sampledLighting;
+        if (!rendering.PrepareView(view, *m_bundle.renderer, m_output, settings)) {
+            return {};
+        }
+        const auto* colorTarget = m_resources->Get(view.ldr);
+        const auto* volumeTexture = m_resources->Get(view.volumetricRaw);
+        if (!colorTarget || !volumeTexture) {
+            return {};
+        }
+
+        r::RenderPassHandles handles{};
+        rendering.BindPassHandles(view, handles);
+        r::RenderPassContext context{{}, *m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles};
+        context.width = view.width;
+        context.height = view.height;
+        context.outputWidth = view.nativeWidth;
+        context.outputHeight = view.nativeHeight;
+        context.chainOutputRT = m_output;
+        context.renderScene = std::make_shared<r::RenderScene>();
+        const auto plan = r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles);
+        r::BuildViewPipeline(view.pipeline, context, view, shared, {plan});
+
+        Begin();
+        const bool executed = view.pipeline.Execute(context);
+        End();
+        if (!executed) {
+            return {};
+        }
+        const auto& lifetimes = view.pipeline.LastReport().lifetimes;
+        const auto findResource = [&](std::string_view name) {
+            return std::find_if(lifetimes.begin(), lifetimes.end(), [name](const auto& item) { return item.name == name; });
+        };
+        const auto color = findResource("LDR");
+        const auto volume = findResource("VolumetricRaw");
+        if (color == lifetimes.end() || volume == lifetimes.end()) {
+            return {};
+        }
+        const Layout allocated{colorTarget->GetColorCount(), volumeTexture->GetWidth(), volumeTexture->GetHeight()};
+        const Layout declared{color->desc.colorCount, volume->desc.width, volume->desc.height};
+        return Layouts{allocated, declared};
+    };
+
+    constexpr Layout LINEAR_LIGHTING{1u, 4u, 4u};
+    constexpr Layout SAMPLED_LIGHTING{2u, 2u, 2u};
+    const std::optional<Layouts> linear{Layouts{LINEAR_LIGHTING, LINEAR_LIGHTING}};
+    const std::optional<Layouts> sampled{Layouts{SAMPLED_LIGHTING, SAMPLED_LIGHTING}};
+    const std::array expected{linear, sampled, linear};
+    const std::array observed{readViewLayouts(false), readViewLayouts(true), readViewLayouts(false)};
+    EXPECT_EQ(observed, expected);
+}
+
+/// @brief 最終効果を無効にしても Composite がビューの出力に描画する。
+TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverriddenOff)
+{
+    auto& rendering = m_resources->Rendering();
+    constexpr uint32_t VIEW_ID = 99;
+    auto& view = rendering.View(VIEW_ID);
+    auto& shared = rendering.Shared();
+    shared.frameCB = m_frame;
+    shared.postprocCB = m_post;
+    shared.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
+    shared.lightCB = m_resources->CreateConstantBuffer(sizeof(r::LightConstantsCB));
+    shared.shadowCB = m_resources->CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
+    shared.defaultPSO = shared.postprocPSO = m_opaque;
+    shared.copyColorShader = m_resources->LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    shared.compositeShader = shared.copyColorShader;
+
+    const auto writesOutput = [&](std::string_view disabledPass) {
+        r::RenderSettings settings;
+        settings.pipeline = r::RenderingPipeline::Forward;
+        settings.taa.enabled = settings.postProcess.bloom.enabled = false;
+        settings.shadowEnabled = settings.autoExposure.enabled = false;
+        settings.postProcess.fxaaEnabled = disabledPass == "FXAA";
+        settings.passOverrides.push_back({std::string(disabledPass), false});
+        if (!rendering.PrepareView(view, *m_bundle.renderer, m_output, settings)) {
+            return false;
+        }
+        r::RenderPassHandles handles{};
+        rendering.BindPassHandles(view, handles);
+        r::RenderPassContext context{{}, *m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles};
+        context.width = context.outputWidth = view.width;
+        context.height = context.outputHeight = view.height;
+        context.chainOutputRT = m_output;
+        context.renderScene = std::make_shared<r::RenderScene>();
+        context.selectionOutlineEnabled = disabledPass == "SelectionOutline";
+        r::ViewPipelineOptions options;
+        options.renderPlan = r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles);
+        if (disabledPass == "CustomPostProcess0") {
+            options.customPostProcessIndices.push_back(0);
+        }
+        r::ViewPipelineExtensions extensions;
+        extensions.selectionOutline = [](r::PassResources&) {};
+        r::BuildViewPipeline(view.pipeline, context, view, shared, options, extensions);
+
+        Begin();
+        const bool executed = view.pipeline.Execute(context);
+        End();
+        return executed && context.compositeOutputRT == m_output;
+    };
+
+    const std::array written{writesOutput("FXAA"), writesOutput("SelectionOutline"), writesOutput("CustomPostProcess0")};
+    const std::array expected{true, true, true};
+    EXPECT_EQ(written, expected);
+}
+
 /// @brief SSR の合成や入力が無効なビューでは TAA が前フレームの反射を引き継がない。
 TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
 {
@@ -872,10 +1061,10 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
 
         const bool composed = !*disabledPass;
         EXPECT_EQ(context.ssrDispatchRecorded, composed);
-        ASSERT_TRUE(view.taaProviderHistory.valid);
-        EXPECT_EQ(view.taaProviderHistory.screenReflectionActive, composed);
-        EXPECT_EQ(view.taaProviderHistory.epoch, previousEpoch + (std::string_view(disabledPass) == "DepthNormalPrepass" ? 0u : 1u));
-        previousEpoch = view.taaProviderHistory.epoch;
+        ASSERT_TRUE(view.taa.provider.valid);
+        EXPECT_EQ(view.taa.provider.screenReflectionActive, composed);
+        EXPECT_EQ(view.taa.provider.epoch, previousEpoch + (std::string_view(disabledPass) == "DepthNormalPrepass" ? 0u : 1u));
+        previousEpoch = view.taa.provider.epoch;
     }
 }
 

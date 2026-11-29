@@ -82,7 +82,7 @@ GameObject* FindDescendantByName(GameObject& base, const std::string& name)
 
 } // namespace
 
-/// @name IK
+/// @name 逆運動学の表示
 
 std::string_view IKDebugPass::Name() const { return "IKDebug"; }
 
@@ -147,7 +147,7 @@ void IKDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     renderer::DebugDraw::Flush();
 }
 
-/// @name SpringBone
+/// @name ばねボーンの表示
 
 std::string_view SpringBoneDebugPass::Name() const { return "SpringBoneDebug"; }
 
@@ -216,7 +216,7 @@ void SpringBoneDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
     renderer::DebugDraw::Flush();
 }
 
-/// @name Socket / TransformConstraint
+/// @name ソケットと変換制約
 
 std::string_view AttachmentDebugPass::Name() const { return "AttachmentDebug"; }
 

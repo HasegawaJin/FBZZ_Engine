@@ -5,6 +5,7 @@
 #include "DebugPasses.hpp"
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +17,38 @@ constexpr int   kCircleSegments = 32;
 constexpr float kTwoPi          = 6.28318530f;
 
 } // namespace
+
+void RegisterDepthDebugPasses(RenderPipeline& pipeline, const renderer::DebugDrawCapture& capture)
+{
+    pipeline.AddPass<GridDebugPass>();
+    pipeline.AddPass<NavMeshDebugPass>();
+    pipeline.AddPass<ScriptGizmoPass>("HDR", "ScriptGizmosDepth", renderer::DebugDrawLayer::DepthTested, capture);
+}
+
+void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view output,
+    const renderer::DebugDrawCapture& capture)
+{
+    pipeline.AddPass<ConstraintDebugPass>(output);
+    pipeline.AddPass<RagdollDebugPass>(output);
+    pipeline.AddPass<RigidBodyDebugPass>(output);
+    pipeline.AddPass<AnimatorDebugPass>(output);
+    pipeline.AddPass<IKDebugPass>(output);
+    pipeline.AddPass<SpringBoneDebugPass>(output);
+    pipeline.AddPass<AttachmentDebugPass>(output);
+    pipeline.AddPass<LightRangeDebugPass>(output);
+    pipeline.AddPass<VFXGizmoDebugPass>(output);
+    pipeline.AddPass<FlowFieldDebugPass>(output);
+    pipeline.AddPass<FlowSampleDebugPass>(output);
+    pipeline.AddPass<PhysicsVolumeDebugPass>(output);
+    pipeline.AddPass<WaterFlowDebugPass>(output);
+    pipeline.AddPass<VFXPathDebugPass>(output);
+    pipeline.AddPass<BoundsDebugPass>(output);
+    pipeline.AddPass<TerrainCollisionDebugPass>(output);
+    pipeline.AddPass<DecalDebugPass>(output);
+    pipeline.AddPass<ScriptGizmoPass>(output, "ScriptGizmos", renderer::DebugDrawLayer::Overlay, capture);
+    // 実線ギズモと同じ形の場合も、後から破線を描いてコライダーの位置を示す。
+    pipeline.AddPass<DebugCollidersPass>(output);
+}
 
 void DebugOverlayPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
 {

@@ -16,10 +16,23 @@ namespace fbzz::scene {
 
 struct RenderPassContext;
 class GameObject;
+class RenderPipeline;
+
+/// @brief HDR の深度を利用する診断パスを描画順に登録する。
+/// @param[in,out] pipeline ビューのパスを追加する登録先。
+/// @param[in] capture 描画パスの実行終了まで生存するスクリプトのギズモ記録。
+void RegisterDepthDebugPasses(RenderPipeline& pipeline, const renderer::DebugDrawCapture& capture);
+
+/// @brief トーンマップ後の出力へ重ねる診断パスを描画順に登録する。
+/// @param[in,out] pipeline ビューのパスを追加する登録先。
+/// @param[in] output ビューの LDR チェーン終端の論理名。
+/// @param[in] capture 描画パスの実行終了まで生存するスクリプトのギズモ記録。
+void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view output,
+    const renderer::DebugDrawCapture& capture);
 
 /// @brief 描き先 1 枚へ ReadWrite で線を重ねるデバッグパスの共通部。
 /// @note 表示の入り切りは IsEnabled に置く。Execute の早期 return ではグラフに依存が残る。
-/// @see RenderSystem.cpp のデバッグパス登録
+/// @see RegisterOverlayDebugPasses
 class DebugOverlayPass : public IRenderPass {
 public:
     /// @brief 描画グラフ上の出力を指定する。

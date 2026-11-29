@@ -55,6 +55,8 @@ namespace fbzz::renderer {
         TRIANGLE_STRIP, ///< 32 ビットインデックスの 0xFFFFFFFF でストリップを再開する。
     };
 
+    enum class StencilMode { OFF, COUNT_DEPTH_FAIL, SHADE_NONZERO };
+
     struct PipelineStateDesc {
         RasterizerMode rasterizer = RasterizerMode::SOLID; ///< 面の塗り方と正面・背面のカリング方式。
         BlendMode      blend      = BlendMode::OPAQUE_BLEND; ///< 出力色を既存のレンダーターゲットと合成する方式。
@@ -62,7 +64,8 @@ namespace fbzz::renderer {
         /// @note 単位は D32_FLOAT の 1 ULP (プリミティブ内の最大深度の指数で決まる)。符号は束縛中の RT の向きでバックエンドが裏返す。
         /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias (Depth Bias)
         int32_t        depthBias      = 0; ///< 深度バイアスの定数項。正値はカメラ側へ寄せる。
-        float          depthBiasSlope = 0.0f; ///< 最大深度勾配に掛ける深度バイアス係数。正値はカメラ側へ寄せる。
+        float          depthBiasSlope = 0.0f; ///< 最大深度勾配に掛ける深度バイアス係数。
+        StencilMode stencil = StencilMode::OFF; ///< 深度失敗面の集計、または影内の画素への照明を選ぶ。正値はカメラ側へ寄せる。
     };
 
 } // namespace fbzz::renderer

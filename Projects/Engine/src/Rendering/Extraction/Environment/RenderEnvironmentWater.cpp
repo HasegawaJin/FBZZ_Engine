@@ -15,7 +15,7 @@
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Util/Math/Mathf.hpp>
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>

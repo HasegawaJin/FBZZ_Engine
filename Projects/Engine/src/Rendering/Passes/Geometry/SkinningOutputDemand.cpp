@@ -5,7 +5,8 @@
 #include "SkinningOutputDemand.hpp"
 #include "SkinningPreparedOutput.hpp"
 #include "SkinningComputeCache.hpp"
-#include "GeometryPasses.hpp"
+#include "SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -57,7 +58,7 @@ bool SafeWorldTransform(const Transform& transform)
     // Matrix4::TRS は四元数を正規化するため、ゼロ長で契約違反になる前に除外する。
     return std::isfinite(squared) && squared>math::EPSILON*math::EPSILON;
 }
-bool StoredPoseBounds(GameObject& object,const SkinnedMeshRenderer& skin,WorldBounds& bounds)
+bool StoredPoseBounds(GameObject& object,const SkinnedMeshRenderer& skin,renderer::WorldBounds& bounds)
 {
     const AnimatorComponent* animator=nullptr;
     GameObject* owner=nullptr;
@@ -317,7 +318,7 @@ Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& o
         }
     color &= visibleSlot;
     if(color) {
-        WorldBounds bounds{};
+        renderer::WorldBounds bounds{};
         if(!FiniteCullingView(context) || !StoredPoseBounds(object,skin,bounds)) {
             result.reasons|=Bit(Reason::UNPROVEN_BOUNDS);
         }
@@ -477,7 +478,7 @@ bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
         }
     }
 
-    WorldBounds bounds;
+    renderer::WorldBounds bounds;
     if (!StoredPoseBounds(object, skin, bounds)) {
         return true;
     }

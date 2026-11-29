@@ -1,5 +1,5 @@
 /// @file    RenderInstanceInput.hpp
-/// @brief   Immutable placement data and resolved mesh/LOD parts shared by trees and details.
+/// @brief   樹木とディテールが共有する不変の配置データと、解決済みのメッシュ・LOD。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #pragma once
@@ -17,7 +17,7 @@ struct InstancePlacement {
     math::Vector3 scale{1,1,1};
     bool active = true;
 };
-/// @note Parent revision and dirty slots allow a GPU cache to apply edits without copying unchanged placements.
+/// @note 変更前のリビジョンと変更スロットを使い、GPU キャッシュへ編集箇所だけを反映する。
 struct InstanceSetData {
     uint64_t revision = 1, parentRevision = 0;
     std::vector<InstancePlacement> placements;

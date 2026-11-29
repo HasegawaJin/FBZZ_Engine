@@ -15,7 +15,7 @@
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include "../RenderExtractionPhases.hpp"
 #include <algorithm>
 

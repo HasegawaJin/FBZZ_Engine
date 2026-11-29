@@ -4,10 +4,11 @@
 /// @date    2026-06-18
 
 #include "../RenderCandidateLease.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include "../RenderExtractionPhases.hpp"
 #include "RenderTerrainExtraction.hpp"
 #include "../../Passes/Debug/SelectionPasses.hpp"
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -181,7 +182,7 @@ void ExtractRenderTerrains(RenderPassContext& context, renderer::RenderScene& ou
         }
 
         const math::Matrix4 terrainToWorld = transform.GetWorldMatrix();
-        TerrainObjectCB constants{};
+        renderer::TerrainObjectCB constants{};
         constants.worldMatrix = terrainToWorld;
         constants.worldInvTranspose = math::Matrix4::InverseTransposeAffine(terrainToWorld);
         constants.wvpMatrix   = terrainToWorld;

@@ -164,6 +164,11 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
     FBZZ_PUNCTUAL_BEGIN_PBR(worldPos, p.svPosition.xy, N, V, col, met, rough)
         const float3 sourceTransmittance = Lighting_WaterPunctualTransmittance(
             worldPos, _fbzzLight, ps, receiverInWater, receiverMedium, receiverContext);
+        // アトラス外のステンシル専用光源だけを減光し、発光・環境光・他の光源を保持する。
+        static const int STENCIL_SHADOW_INDEX = -2;
+        if (_fbzzLight.shadowIndex == STENCIL_SHADOW_INDEX) {
+            ps.intensity *= 1.0f - stencilShadowStrength;
+        }
         result += Lighting_PBR_Direct(N, V, ps.L, col, met, saturate(rough + ps.roughnessBias),
             ps.color * sourceTransmittance, ps.intensity);
     FBZZ_PUNCTUAL_END

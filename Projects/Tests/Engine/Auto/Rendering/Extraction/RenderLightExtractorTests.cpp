@@ -13,6 +13,33 @@ namespace fbzz::tests {
 namespace {
 class RenderLightExtractorTest : public testkit::EngineFixture {};
 
+/// @brief Deferred のステンシル点光源は直接光を保ち、同じ光源のキューブ影を重ねない。
+TEST_F(RenderLightExtractorTest, StencilPointLightKeepsItsIdentityOutsideShadowAtlas)
+{
+    scene::Scene source;
+    auto& owner = source.CreateGameObject("Eclipse");
+    auto& light = owner.AddComponent<scene::LightComponent>();
+    light.type = scene::LightComponent::Type::Point;
+    light.shadowMode = scene::LightComponent::ShadowMode::STENCIL_VOLUME;
+    light.shadowStrength = 0.75f;
+    owner.transform.worldPosition = {2, 3, 4};
+    renderer::RenderSettings settings;
+    settings.pipeline = renderer::RenderingPipeline::Deferred;
+    renderer::Camera camera;
+    const auto input = scene::ExtractRenderLights(source, camera, settings, 1024);
+    ASSERT_EQ(input.punctualLights.size(), 1u);
+    EXPECT_EQ(input.punctualShadowViewCount, 0);
+    EXPECT_EQ(input.punctualLights.front().shadowIndex, renderer::STENCIL_SHADOW_INDEX);
+    EXPECT_EQ(input.legacyShadowSlots[0], renderer::STENCIL_SHADOW_INDEX);
+    EXPECT_FLOAT_EQ(input.stencilLight.w, 0.75f);
+    EXPECT_VEC3_NEAR(input.punctualLights.front().position, (math::Vector3{2, 3, 4}), testkit::kTolerance);
+
+    settings.shadowEnabled = false;
+    const auto disabled = scene::ExtractRenderLights(source, camera, settings, 1024);
+    EXPECT_FLOAT_EQ(disabled.stencilLight.w, 0.0f);
+    EXPECT_EQ(disabled.punctualLights.front().shadowIndex, -1);
+}
+
 /// @brief Copies world position and temperature without keeping component references.
 TEST_F(RenderLightExtractorTest, CopiesWorldPositionAndTemperatureWithoutKeepingComponentReferences)
 {

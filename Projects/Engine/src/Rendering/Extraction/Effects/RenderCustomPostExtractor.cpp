@@ -10,14 +10,12 @@
 /// @note 描き戻す)。加算は入力を読まないので 1 パスで済む。縮小・反復は途中経過を置く RT が
 /// @note 要り、HDR 段の ping-pong 用 2 枚は借りられるが PostProcess 段はその 2 枚を入出力に
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
-#include "../../Passes/PostProcess/PostProcessPasses.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Asset/Material/MaterialParamBinding.hpp>
+#include "EffectMaterialBinding.hpp"
 #include <Engine/Core/Diagnostics/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -105,39 +103,12 @@ CustomMaterialBinding* CustomPostMaterialCache::Resolve(renderer::ResourceManage
     binding.resolvedFrame = resources.FrameStamp();
     binding.resolved            = false;
 
-    renderer::Material& material = binding.material;
-    material.shaderPath = authoring->shaderPath;
-    material.shader     = resources.LoadShader(authoring->shaderPath);
-    if (!material.shader.IsValid()) {
+    if (!BindEffectMaterial(resources, *authoring, binding.material, binding.descriptor)) {
         if (WarnOnce(path))
             FBZZ_LOG_WARN("Custom pass material '%s' shader '%s' failed to load -> falling back.",
                           path.c_str(), authoring->shaderPath.c_str());
         return nullptr;
     }
-
-    // 記述子は値ごと持つ。シェーダーはホットリロードで差し替わりうるので、
-    // ポインタで持つと解決時の中身と食い違う瞬間ができる。
-    binding.descriptor = {};
-    if (auto* shader = resources.Get(material.shader)) {
-        binding.descriptor = shader->GetDescriptor();
-    }
-
-    material.paramData.assign(binding.descriptor.cbufferSize, 0u);
-    if (binding.descriptor.IsValid()) {
-        asset::InitDefaultMaterialParams(binding.descriptor, material.paramData);
-        asset::ApplyMaterialAssetParams(*authoring, binding.descriptor, material.paramData);
-    }
-
-    const auto texturePaths = asset::ResolveMaterialTexturePaths(*authoring);
-    material.textures.resize(texturePaths.size());
-    for (size_t textureSlot = 0; textureSlot < texturePaths.size(); ++textureSlot) {
-        material.textures[textureSlot] = texturePaths[textureSlot].empty()
-            ? renderer::ResourceHandle<renderer::TextureTag>{}
-            : asset::StreamedTextureResolver::Engine().ResolveGpu(resources, texturePaths[textureSlot]);
-    }
-
-    material.Init(resources, binding.descriptor.cbufferSize);
-    material.Upload(resources, binding.descriptor);
 
     binding.blendMode = authoring->blendMode;
     binding.resolved        = true;

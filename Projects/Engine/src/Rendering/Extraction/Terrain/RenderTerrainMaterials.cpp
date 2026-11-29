@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderTerrainExtraction.hpp"
+#include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>
 #include "../../../Asset/Streaming/CacheableLoadedReference.hpp"
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -65,11 +66,11 @@ static std::string ReadLayerTexturePath(const asset::MaterialAssetAuthoring* mat
     return {};
 }
 
-static TerrainLayerGpu ReadTerrainLayerParamsImpl(const asset::MaterialAssetAuthoring* material, std::string_view keyPrefix)
+static renderer::TerrainLayerGpu ReadTerrainLayerParamsImpl(const asset::MaterialAssetAuthoring* material, std::string_view keyPrefix)
 {
     const std::string prefix(keyPrefix);
     const auto get = [&](const char* key, float fallback) { return ReadLayerFloat(material, prefix + key, fallback); };
-    TerrainLayerGpu layer;
+    renderer::TerrainLayerGpu layer;
     layer.tilingX            = get("tilingX", 8.0f);
     layer.tilingZ            = get("tilingZ", 8.0f);
     layer.normalStrength     = get("normalStrength", 1.0f);
@@ -93,12 +94,12 @@ static TerrainLayerGpu ReadTerrainLayerParamsImpl(const asset::MaterialAssetAuth
     return layer;
 }
 
-TerrainLayerGpu ReadTerrainLayerParams(const asset::MaterialAssetAuthoring& material, std::string_view keyPrefix)
+renderer::TerrainLayerGpu ReadTerrainLayerParams(const asset::MaterialAssetAuthoring& material, std::string_view keyPrefix)
 {
     return ReadTerrainLayerParamsImpl(&material, keyPrefix);
 }
 
-TerrainLayerGpu ReadTerrainLayerParams(const asset::MaterialAsset* material, std::string_view keyPrefix)
+renderer::TerrainLayerGpu ReadTerrainLayerParams(const asset::MaterialAsset* material, std::string_view keyPrefix)
 {
     const auto snapshot = material ? material->ReadAuthoring() : asset::MaterialAsset::AuthoringSnapshotPtr{};
     return ReadTerrainLayerParamsImpl(snapshot ? &snapshot->Data() : nullptr, keyPrefix);
@@ -153,7 +154,7 @@ static void FillTerrainLayerTextureIndicesImpl(renderer::ResourceManager& resour
                                     const asset::MaterialAssetAuthoring* material,
                                     std::string_view keyPrefix,
                                     const TerrainFallbackTextures& fallback,
-                                    TerrainLayerGpu& layer)
+                                    renderer::TerrainLayerGpu& layer)
 {
     const std::string prefix(keyPrefix);
     const auto load = [&](const char* key) {
@@ -170,7 +171,7 @@ void FillTerrainLayerTextureIndices(renderer::ResourceManager& resources,
                                     const asset::MaterialAssetAuthoring& material,
                                     std::string_view keyPrefix,
                                     const TerrainFallbackTextures& fallback,
-                                    TerrainLayerGpu& layer)
+                                    renderer::TerrainLayerGpu& layer)
 {
     FillTerrainLayerTextureIndicesImpl(resources, &material, keyPrefix, fallback, layer);
 }
@@ -179,7 +180,7 @@ void FillTerrainLayerTextureIndices(renderer::ResourceManager& resources,
                                     const asset::MaterialAsset* material,
                                     std::string_view keyPrefix,
                                     const TerrainFallbackTextures& fallback,
-                                    TerrainLayerGpu& layer)
+                                    renderer::TerrainLayerGpu& layer)
 {
     const auto snapshot = material ? material->ReadAuthoring() : asset::MaterialAsset::AuthoringSnapshotPtr{};
     FillTerrainLayerTextureIndicesImpl(resources, snapshot ? &snapshot->Data() : nullptr, keyPrefix, fallback, layer);
@@ -188,15 +189,15 @@ void FillTerrainLayerTextureIndices(renderer::ResourceManager& resources,
 namespace terrain_extraction_detail {
 
 /// @brief 層配列を StructuredBuffer へ置く。層数が変わったら作り直し、内容が同じなら転送しない。
-static void UploadLayerBuffer(TerrainGpuState& state, const std::vector<TerrainLayerGpu>& layers,
+static void UploadLayerBuffer(TerrainGpuState& state, const std::vector<renderer::TerrainLayerGpu>& layers,
                               renderer::ResourceManager& resources)
 {
     const uint32_t count = static_cast<uint32_t>(layers.size());
-    const size_t bytes = layers.size() * sizeof(TerrainLayerGpu);
+    const size_t bytes = layers.size() * sizeof(renderer::TerrainLayerGpu);
     if (!state.layerBuffer.IsValid() || state.layerCapacity != count) {
         resources.Release(state.layerBuffer);
         state.layerBuffer = resources.CreateStructuredBuffer(layers.data(), count,
-                                                             static_cast<uint32_t>(sizeof(TerrainLayerGpu)));
+                                                             static_cast<uint32_t>(sizeof(renderer::TerrainLayerGpu)));
         state.layerCapacity = count;
         state.uploadedLayers = layers;
         return;
@@ -214,20 +215,20 @@ TerrainLayerBinding PrepareTerrainLayers(TerrainRenderCache& cache, TerrainGpuSt
 {
     // 地形の dirty に依存せず現 authoring を毎回読む。索引付きの読込済み参照だけ handle を再利用する。
     // bindless 添字も毎フレーム引く。差し替え・ホットリロードで変わるため (Material::Upload と同じ方針)。
-    std::vector<TerrainLayerGpu> layers;
+    std::vector<renderer::TerrainLayerGpu> layers;
     layers.reserve(static_cast<size_t>((std::max)(terrain.LayerCount(), 1)));
     bool usesAutoBlend = false;
     for (const std::string& path : terrain.layerMaterials) {
         const auto materialAuthoringSnapshot = ReadTerrainMaterial(cache, path);
         const auto* material = materialAuthoringSnapshot ? &materialAuthoringSnapshot->Data() : nullptr;
-        TerrainLayerGpu layer = ReadTerrainLayerParamsImpl(material, {});
+        renderer::TerrainLayerGpu layer = ReadTerrainLayerParamsImpl(material, {});
         FillTerrainLayerTextureIndicesImpl(resources, material, {}, cache.fallback, layer);
         usesAutoBlend |= layer.autoBlendEnabled > 0.0f && layer.autoBlendStrength > 0.0f;
         layers.push_back(layer);
     }
     if (layers.empty()) {
         // 層 0 枚の地形は白い既定層 1 枚で描く。シェーダーは layerCount >= 1 を前提にする。
-        TerrainLayerGpu layer;
+        renderer::TerrainLayerGpu layer;
         FillTerrainLayerTextureIndices(resources, nullptr, {}, cache.fallback, layer);
         layers.push_back(layer);
     }

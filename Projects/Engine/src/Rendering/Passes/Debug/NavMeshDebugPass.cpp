@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -318,7 +319,7 @@ bool NavMeshDebugPass::IsEnabled(const RenderPassContext& ctx) const
 void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     // TAA 前の HDR 深度と同じ射影を使い、遮蔽と履歴の標本位置を揃える。
-    const auto viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    const auto viewProjection = renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, viewProjection);
 
     if (ctx.settings.showNavMesh) {

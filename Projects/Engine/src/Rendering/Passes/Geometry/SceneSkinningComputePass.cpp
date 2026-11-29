@@ -4,7 +4,8 @@
 /// @date    2026-08-14
 
 /// @note 静的頂点と同じレイアウトを共有し、入力や GPU 書き込みが未対応なら頂点シェーダーへ戻す。
-#include "GeometryPasses.hpp"
+#include "SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include "BoneBakeSkinning.hpp"
 #include "SkinningSignatureScratch.hpp"
 #include "SkinningOutputDemand.hpp"

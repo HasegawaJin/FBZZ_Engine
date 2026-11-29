@@ -23,11 +23,11 @@ struct WaterDetailNoise {
 /// @see Docs/design/water-waves.md
 [[nodiscard]] FBZZ_GRAPHICS_API const WaterDetailNoise& GetWaterDetailNoise(renderer::ResourceManager& resources);
 
-/// @brief Ensure the atlas and interface shader resources exist before the view graph declares their targets.
+/// @brief ビューのグラフが描画先を宣言する前に、水中アトラスと水面境界のシェーダー資源を用意する。
 [[nodiscard]] FBZZ_GRAPHICS_API bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources);
 
-/// @pre Called once while building each view, before declaring graph targets.
-/// @return True when the current view has valid water-medium inputs and resources.
+/// @pre ビューごとにグラフを作る際、描画先の宣言前に 1 回呼ぶ。
+/// @return 現在のビューに水中描画の有効な入力と資源が揃っていれば true。
 FBZZ_GRAPHICS_API bool PrepareWaterMediumResources(RenderPassContext& ctx, RenderViewResources& viewTargets);
 
 /// @return Horizon の水面と水中アトラスが共有する local XZ 範囲。無効設定なら false。
@@ -46,7 +46,7 @@ public:
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
-/// @note Writes the shared water wave/depth surface data into the view-local RGBA32F atlas.
+/// @note 水面の波と深度の共通データを、ビュー専用の RGBA32F アトラスに書き込む。
 class WaterMediumAtlasPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "WaterMediumAtlas"; }
@@ -54,7 +54,7 @@ public:
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
-/// @note Captures the nearest visible water surface using the same mesh and view constants as WaterForward.
+/// @note WaterForward と同じメッシュとビュー定数を使い、画素ごとに手前の可視水面を記録する。
 class WaterInterfacePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "WaterInterface"; }

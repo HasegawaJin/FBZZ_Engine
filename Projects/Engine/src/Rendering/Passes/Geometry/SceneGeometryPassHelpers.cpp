@@ -2,7 +2,9 @@
 /// @brief   ジオメトリパス共有ヘルパー関数。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
-#include "GeometryPasses.hpp"
+#include "SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/State/IPipelineState.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
@@ -18,6 +20,7 @@
 #include "Engine/Scene/Components/Geometry/MaterialComponent.hpp"
 #include "Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp"
 #include "Engine/Scene/Components/Environment/WeatherComponent.hpp"
+#include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
 #include "Graphics/Renderer/Materials/Material.hpp"
 #include "Graphics/Renderer/Shaders/IShader.hpp"
 #include "Graphics/Renderer/Resources/Textures/ITexture.hpp"
@@ -564,7 +567,7 @@ float EstimateScreenPixels(const RenderPassContext& ctx, const GameObject& go, c
     if (ctx.cullProjScaleY <= 0.0f || ctx.height == 0 || mesh.boundsRadius <= 0.0f) {
         return 0.0f;
     }
-    const WorldBounds bounds = ComputeWorldBounds(go.transform, mesh);
+    const renderer::WorldBounds bounds = ComputeWorldBounds(go.transform, mesh);
     // 投影半径 (NDC) = r * P[1][1] / 距離。NDC の縦 [-1, 1] が height px なので直径は r*P11/d*height。
     // カメラが球の中へ入ったら画面いっぱいとして扱う。
     const float distance = (bounds.center - ctx.camera.m_position).Length();
@@ -582,7 +585,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
     const MaterialSlot&        slot,
     bool                      wireframe)
 {
-    return GetOrCreateMaterialPSO(resources, slot.GetBlendMode(), slot.IsDoubleSided(),
+    return renderer::GetOrCreateMaterialPSO(resources, slot.GetBlendMode(), slot.IsDoubleSided(),
                                   slot.GetDepthBias(), slot.GetDepthBiasSlope(), wireframe);
 }
 
@@ -631,7 +634,7 @@ bool IsReliableOccluder(const renderer::Mesh& mesh)
     return minExtent / mesh.boundsRadius >= kMinFillRatio;
 }
 
-WorldBounds ComputeWorldBounds(const Transform& tf, const renderer::Mesh& mesh, float padding)
+renderer::WorldBounds ComputeWorldBounds(const Transform& tf, const renderer::Mesh& mesh, float padding)
 {
     const math::Matrix4 world = tf.GetWorldMatrix();
     return ComputeWorldBounds(world, ComputeWorldBoundsScale(world), mesh, padding);
@@ -696,7 +699,7 @@ float ComputeLeafWindBoundsPadding(const GameObject& go, size_t slotCount)
     return std::isfinite(padding) ? padding : -1.0f;
 }
 
-WorldBounds ComputeWorldBounds(const math::Matrix4& world, float maximumScale,
+renderer::WorldBounds ComputeWorldBounds(const math::Matrix4& world, float maximumScale,
                                const renderer::Mesh& mesh, float padding)
 {
 
@@ -717,7 +720,7 @@ WorldBounds ComputeWorldBounds(const math::Matrix4& world, float maximumScale,
 
 bool ComputeSkinnedWorldBounds(const GameObject& go,
                                const SkinnedMeshRenderer& smr,
-                               WorldBounds& outBounds,
+                               renderer::WorldBounds& outBounds,
                                float padding)
 {
     if (!smr.model) {
@@ -781,7 +784,7 @@ bool ComputeSkinnedWorldBounds(const GameObject& go,
             continue;
         }
         if (!hasBounds) { world = tf.GetWorldMatrix(); maximumScale = ComputeWorldBoundsScale(world); }
-        const WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
+        const renderer::WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
         const float weight = (std::max)(bounds.radius, 0.001f);
         weightedCenter = weightedCenter + bounds.center * weight;
         totalWeight += weight;
@@ -800,7 +803,7 @@ bool ComputeSkinnedWorldBounds(const GameObject& go,
         if (!meshPtr || meshPtr->boundsRadius <= 0.0f) {
             continue;
         }
-        const WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
+        const renderer::WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
         const math::Vector3 delta = bounds.center - outBounds.center;
         outBounds.radius = (std::max)(outBounds.radius, delta.Length() + bounds.radius);
     }
@@ -840,7 +843,7 @@ renderer::RenderCullingView ExtractCullingView(const RenderPassContext& ctx)
     return view;
 }
 
-bool TestBoundsVisible(RenderPassContext& ctx, const GameObject& go, const WorldBounds& bounds)
+bool TestBoundsVisible(RenderPassContext& ctx, const GameObject& go, const renderer::WorldBounds& bounds)
 {
     const renderer::RenderCullingItem item{
         bounds.center, bounds.radius, ResolveCullDistance(ctx, go.layer)
@@ -874,7 +877,7 @@ bool IsMeshVisible(RenderPassContext& ctx,
     if (windPadding < 0.0f) {
         return true;
     }
-    const WorldBounds bounds =
+    const renderer::WorldBounds bounds =
         ComputeWorldBounds(go.transform, mesh, (std::max)(ctx.cullingBoundsPadding, 0.0f) + windPadding);
     return TestBoundsVisible(ctx, go, bounds);
 }
@@ -883,7 +886,7 @@ bool IsSkinnedVisible(RenderPassContext& ctx,
                       const GameObject& go,
                       const SkinnedMeshRenderer& smr)
 {
-    WorldBounds bounds{};
+    renderer::WorldBounds bounds{};
     // bounds を作れない (CPU 頂点未生成など) 場合は安全側に倒して描く。
     if (!ComputeSkinnedWorldBounds(go, smr, bounds, ctx.cullingBoundsPadding)) {
         return true;
@@ -893,7 +896,7 @@ bool IsSkinnedVisible(RenderPassContext& ctx,
 
 bool IsWithinCullDistance(const RenderPassContext& ctx,
                           const GameObject& go,
-                          const WorldBounds& bounds)
+                          const renderer::WorldBounds& bounds)
 {
     return renderer::IsWithinDrawDistance(ExtractCullingView(ctx), {
         bounds.center, bounds.radius, ResolveCullDistance(ctx, go.layer)

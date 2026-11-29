@@ -55,6 +55,26 @@ protected:
     float m_previousDeltaTime = 0.0f;
 };
 
+/// @brief コンポーネントを後付けしても、有効なデカールをシーンの所有順に抽出する。
+TEST_F(RenderEffectExtractionTest, DecalsFollowSceneOrderAcrossInactiveAndExpiredOwners)
+{
+    auto& first = m_scene.CreateGameObject("First");
+    auto& inactive = m_scene.CreateGameObject("Inactive");
+    auto& expired = m_scene.CreateGameObject("Expired");
+    auto& last = m_scene.CreateGameObject("Last");
+
+    last.AddComponent<scene::DecalComponent>().sortOrder = 20;
+    expired.AddComponent<scene::DecalComponent>().lifetime = 0.0f;
+    inactive.AddComponent<scene::DecalComponent>();
+    inactive.SetActive(false);
+    first.AddComponent<scene::DecalComponent>().sortOrder = 10;
+
+    const auto output = Extract(scene::ExtractRenderDecals);
+    ASSERT_EQ(output.decals.size(), 2u);
+    EXPECT_EQ(output.decals[0].sortOrder, 10);
+    EXPECT_EQ(output.decals[1].sortOrder, 20);
+}
+
 /// @brief 同じフレームでは全ビューが同じデカールのコマとフェード値を受け取る。
 TEST_F(RenderEffectExtractionTest, DecalAgeAndAtlasFrameAdvanceOncePerFrame)
 {

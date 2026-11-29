@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneExtraction.hpp"
-#include "../Passes/Geometry/GeometryPasses.hpp"
+#include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Core/Timing/Time.hpp>

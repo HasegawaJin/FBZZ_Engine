@@ -32,6 +32,7 @@ struct RenderTargetDesc {
     /// @note       束縛中の RT のこの値から決まる。カメラ視点の深度だけ true にし、影マップ等は false のまま。
     /// @see https://developer.nvidia.com/content/depth-precision-visualized (NVIDIA, "Depth Precision Visualized")
     bool     reversedZ = false; ///< 深度面を near = 1、far = 0 で扱うかどうか。深度面がある場合に使う。
+    bool withStencil = false; ///< 深度と同じ解像度で 8 ビットのステンシル面を確保する。
 };
 
 /// @brief 深度バッファの «何も無い» 値 (最遠)。クリア値と空の判定に使う。

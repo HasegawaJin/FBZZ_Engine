@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include "Engine/Rendering/RenderSystem.hpp"
+#include <Graphics/Pipeline/Passes/RenderPassInjectionPoint.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include "Engine/Scene/Hierarchy/SceneUtils.hpp"
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
@@ -15,7 +17,7 @@
 #include "Graphics/Renderer/Diagnostics/DebugDraw.hpp"
 #include "Passes/Debug/DebugPasses.hpp"
 #include <Physics/World/World.hpp>
-#include "Passes/Geometry/GeometryPasses.hpp"
+#include "Passes/Geometry/SceneGeometryPasses.hpp"
 #include "Passes/Geometry/SkinningOutputDemand.hpp"
 #include <Core/Profiler/FrameTimeline.hpp>
 #include "Extraction/MaterialDemandTrace.hpp"
@@ -24,7 +26,10 @@
 #include "RenderViewSettings.hpp"
 #include "Extraction/Lighting/RenderDirectionalShadowBake.hpp"
 #include "../Scene/Systems/UI/CanvasGeometryGuard.hpp"
-#include "Passes/PostProcess/PostProcessPasses.hpp"
+#include "Passes/PostProcess/UIPass.hpp"
+#include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
+#include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
+#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
@@ -98,20 +103,6 @@ bool CanShareFrameGeometry(Scene& scene)
     if (diagnostics) canvasProfile.emplace(
         profiler::ProfilerMarker("RenderSystem::FrameGeometry::CanvasGuard", "Rendering"));
     return canvas_geometry_detail::CanShareCanvasFrameGeometry(scene);
-}
-
-/// @note 少数の TAA サンプルを均等に分散させるため、指定した基数の桁を反転する。
-float HaltonRadicalInverse(uint32_t index, uint32_t base)
-{
-    const float invBase = 1.0f / static_cast<float>(base);
-    float result   = 0.0f;
-    float fraction = invBase;
-    while (index > 0u) {
-        result   += static_cast<float>(index % base) * fraction;
-        index    /= base;
-        fraction *= invBase;
-    }
-    return result;
 }
 
 struct ViewShadowPreparation {
@@ -228,8 +219,8 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
     // Unlit の消灯済み skyDimmer を共有キューブへ焼くと、別の Lit ビューも黒い照明を読む。
     /// @see Assets/Shaders/Material/Sky/Skydome.hlsl PSMain の skyDimmer。
     if (!rs.IsUnlit() && activeIblSource == IblSource::DynamicSky) {
-        ExecuteSkyCapturePass(passCtx, Script::IsInPlayMode());
-        ExecuteSkyLightBakePass(passCtx);
+        renderer::ExecuteSkyCapturePass(passCtx, Script::IsInPlayMode());
+        renderer::ExecuteSkyLightBakePass(passCtx);
         if (environmentResources.HasBakedTextures()) {
             passHandles.iblIrradiance = environmentResources.skyIrradiance;
             passHandles.iblPrefilter  = environmentResources.skyPrefilter;
@@ -272,7 +263,7 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
         { dynamicIblReady, reflectionProbeIntensity, dynamicIblMipCount,
           screenAoStrength, screenContactShadowStrength,
           weather.wetness, weather.darkening, weather.puddleAmount, reflectionProbeSelected },
-        [&](AdvancedGraphicsCB& agData) {
+        [&](renderer::AdvancedGraphicsCB& agData) {
             FBZZ_PROFILE_SCOPE("RenderSystem::LightProbeBake");
             material_demand_detail::CompleteBindings(passCtx);
             const LightProbeVolumeSelection gi = ExecuteLightProbeBakePass(passCtx, agData);
@@ -299,75 +290,111 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
 }
 
 /// @pre パイプラインの実行が終わるまで passCtx と scriptGizmoCapture は有効であること。
+const char* ObjectMaskDisabledReason(const renderer::RenderViewResources& view,
+    const renderer::RenderSharedResources& shared, const renderer::RenderSettings& settings)
+{
+    if (!view.objectMask.IsValid()) {
+        return "objectMaskRT 未作成";
+    }
+    if (!shared.selectionMaskPso.IsValid()) {
+        return "selectionMaskPso 未作成";
+    }
+    if (!shared.objectMaskShader.IsValid() && !shared.objectMaskSkinnedShader.IsValid()) {
+        return "Pipeline/Mask のシェーダーが両方とも読めない";
+    }
+    if (settings.objectMaskRequests.empty()) {
+        return "申告が 1 件も届いていない (RenderSettings の実体違い)";
+    }
+    for (const auto& request : settings.objectMaskRequests) {
+        if (renderer::IsObjectMaskRequestLive(request, Time::frameCount)) {
+            return nullptr;
+        }
+    }
+    return "申告はあるが全部フレーム落ち (提出が描画より後)";
+}
+
+void AppendUISelectionMask(RenderPassContext& context)
+{
+    const auto& ui = *context.uiOptions;
+    const auto width = ui.viewportWidth > 0.0f ? ui.viewportWidth : static_cast<float>(context.outputWidth);
+    const auto height = ui.viewportHeight > 0.0f ? ui.viewportHeight : static_cast<float>(context.outputHeight);
+    const RenderSelectionLookup selection(context.settings.selectedObjects);
+    const auto& camera = context.camera;
+    UISelectionMaskSystem(context.scene, context.renderer, context.resources, *ui.context, width, height,
+        [&selection](GameObject& object) { return selection.Contains(object.GetID()); },
+        camera.m_position, camera.m_rotation, camera.GetViewProjection(), ui.targetView);
+}
+
+/// @brief ユーザーの申告とコールバックを登録時にコピーし、描画時に当該ビューの文脈で実行する。
+class UserRenderPass final : public IRenderPass {
+public:
+    explicit UserRenderPass(const UserRenderPassDesc& description) : m_description(description) {}
+    std::string_view Name() const override { return m_description.name; }
+    bool AllowCulling() const override { return m_description.allowCulling; }
+
+    void Setup(renderer::PassBuilder& builder, const RenderPassContext&) const override
+    {
+        for (const auto& access : m_description.accesses) {
+            builder.Declare(access);
+        }
+    }
+
+    void Execute(renderer::PassResources&, RenderPassContext& context) override
+    {
+        if (m_description.execute) {
+            m_description.execute(context);
+        }
+    }
+
+private:
+    UserRenderPassDesc m_description; ///< Scene 側の登録簿が変化しても有効な、このパスの実行内容。
+};
+
+void RegisterUserPasses(RenderPipeline& pipeline, Scene& scene, renderer::UserRenderPassInjectionPoint point)
+{
+    for (const auto& description : scene.GetUserRenderPasses()) {
+        if (description.injectionPoint == point) {
+            assert(!description.name.empty());
+            pipeline.AddPass<UserRenderPass>(description);
+        }
+    }
+}
+
+void SetupScriptPasses(RenderPipeline& pipeline, RenderPassContext& context)
+{
+    material_demand_detail::CompleteBindings(context);
+    ForEachActiveRenderScript(context.scene, [&pipeline, &context](Script& script) {
+        script.ExecuteProfiledCallback(&Script::OnSetupRenderPasses, pipeline, context,
+            ScriptCallbackKind::SETUP_RENDER_PASSES, "OnSetupRenderPasses");
+    });
+}
+
 renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
-    RenderPipeline& pipeline, RenderPassContext& passCtx, renderer::DebugDrawCapture& scriptGizmoCapture,
+    RenderPipeline& pipeline, RenderPassContext& context, renderer::DebugDrawCapture& gizmos,
     const RenderSystemUIOptions* uiOptions)
 {
-    auto& scene = passCtx.scene;
+    auto& scene = context.scene;
     renderer::ViewPipelineExtensions extensions;
-    extensions.selectionMask = [&]() { pipeline.AddPass<SelectionMaskPass>(); };
-    extensions.selectionOutline = [&](renderer::PassResources& res) { ExecuteSelectionOutlinePass(res, passCtx); };
-    extensions.begin = [&]() { scene.ClearUserRenderPasses(); };
-    extensions.setup = [&]() {
-        material_demand_detail::CompleteBindings(passCtx);
-        ForEachActiveRenderScript(scene, [&](Script& script) {
-            script.ExecuteProfiledCallback(&Script::OnSetupRenderPasses, pipeline, passCtx,
-                ScriptCallbackKind::SETUP_RENDER_PASSES, "OnSetupRenderPasses");
-        });
+    extensions.selectionMask = [&pipeline] { pipeline.AddPass<SelectionMaskPass>(); };
+    extensions.selectionOutline = [&context](renderer::PassResources& resources) {
+        ExecuteSelectionOutlinePass(resources, context);
     };
-    extensions.userPasses = [&](UserRenderPassInjectionPoint injectionPoint) {
-        for (const auto& desc : scene.GetUserRenderPasses()) {
-            if (desc.injectionPoint != injectionPoint) {
-                continue;
-            }
-            assert(!desc.name.empty() && "UserRenderPassDesc.name is required");
-            auto execute = desc.execute;
-            pipeline.AddRawPass(desc.name, desc.accesses, [&passCtx, execute]() {
-                if (execute) {
-                    execute(passCtx);
-                }
-            }, desc.allowCulling);
-        }
+    extensions.begin = [&scene] { scene.ClearUserRenderPasses(); };
+    extensions.setup = [&pipeline, &context] { SetupScriptPasses(pipeline, context); };
+    extensions.userPasses = [&pipeline, &scene](renderer::UserRenderPassInjectionPoint point) {
+        RegisterUserPasses(pipeline, scene, point);
     };
-    extensions.depthDebug = [&]() {
-        scene.TickScriptDebugDrawCommands(Time::deltaTime);
-        CaptureScriptGizmos(passCtx, scriptGizmoCapture);
-        pipeline.AddPass<GridDebugPass>();
-        pipeline.AddPass<NavMeshDebugPass>();
-        pipeline.AddPass<ScriptGizmoPass>("HDR", "ScriptGizmosDepth",
-                                          renderer::DebugDrawLayer::DepthTested, scriptGizmoCapture);
+    extensions.depthDebug = [&pipeline, &context, &gizmos] {
+        context.scene.TickScriptDebugDrawCommands(Time::deltaTime);
+        CaptureScriptGizmos(context, gizmos);
+        RegisterDepthDebugPasses(pipeline, gizmos);
     };
-    extensions.overlayDebug = [&](const char* chainOutRes) {
-        pipeline.AddPass<ConstraintDebugPass>(chainOutRes);
-        pipeline.AddPass<RagdollDebugPass>(chainOutRes);
-        pipeline.AddPass<RigidBodyDebugPass>(chainOutRes);
-        pipeline.AddPass<AnimatorDebugPass>(chainOutRes);
-        pipeline.AddPass<IKDebugPass>(chainOutRes);
-        pipeline.AddPass<SpringBoneDebugPass>(chainOutRes);
-        pipeline.AddPass<AttachmentDebugPass>(chainOutRes);
-        pipeline.AddPass<LightRangeDebugPass>(chainOutRes);
-        pipeline.AddPass<VFXGizmoDebugPass>(chainOutRes);
-        pipeline.AddPass<FlowFieldDebugPass>(chainOutRes);
-        pipeline.AddPass<FlowSampleDebugPass>(chainOutRes);
-        pipeline.AddPass<PhysicsVolumeDebugPass>(chainOutRes);
-        pipeline.AddPass<WaterFlowDebugPass>(chainOutRes);
-        pipeline.AddPass<VFXPathDebugPass>(chainOutRes);
-        pipeline.AddPass<BoundsDebugPass>(chainOutRes);
-        pipeline.AddPass<TerrainCollisionDebugPass>(chainOutRes);
-        pipeline.AddPass<DecalDebugPass>(chainOutRes);
-        pipeline.AddPass<ScriptGizmoPass>(chainOutRes, "ScriptGizmos",
-                                          renderer::DebugDrawLayer::Overlay, scriptGizmoCapture);
-        pipeline.AddPass<DebugCollidersPass>(chainOutRes);
+    extensions.overlayDebug = [&pipeline, &gizmos](const char* output) {
+        RegisterOverlayDebugPasses(pipeline, output, gizmos);
     };
-    extensions.ui = [&pipeline, &passCtx, uiOptions]() {
-        if (uiOptions && uiOptions->enabled && uiOptions->context) {
-            pipeline.AddRawPass(
-                "UIPass",
-                { { "Output", renderer::RenderGraph::ResourceUsage::ReadWrite },
-                  { "HDR", renderer::RenderGraph::ResourceUsage::Read } },
-                [&passCtx]() { ExecuteUIPass(passCtx); });
-        }
-    };
+    if (uiOptions && uiOptions->enabled && uiOptions->context) {
+        extensions.ui = [&pipeline] { pipeline.AddPass<UIPass>(); };
+    }
     return extensions;
 }
 
@@ -436,7 +463,7 @@ void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resour
 /// @pre effects はビュー設定の所有するコピーで、シェーダー読込中のコールバックでも生存する。
 void PrepareCustomPostProcessing(renderer::ResourceManager& resources,
     const std::vector<renderer::CustomPostProcessSettings>& effects,
-    RenderPassHandles& passHandles, renderer::ViewPipelineOptions& options)
+    renderer::RenderPassHandles& passHandles, renderer::ViewPipelineOptions& options)
 {
     const profiler::ProfileScope profile(profiler::ProfilerMarker("RenderSystem::CustomPostProcessSetup", "Rendering"));
     passHandles.customPostProcessShaders.resize(effects.size());
@@ -483,7 +510,7 @@ void PrepareCustomPostProcessing(renderer::ResourceManager& resources,
     }
 }
 
-void PublishDebugSnapshot(const RenderPipeline& pipeline, const RenderPassContext& passCtx,
+void PublishDebugSnapshot(const renderer::RenderPipeline& pipeline, const RenderPassContext& passCtx,
     const renderer::RenderViewResources& viewTargets, bool graphExecuted, bool passViewerEnabled)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
@@ -545,6 +572,12 @@ void PublishDebugSnapshot(const RenderPipeline& pipeline, const RenderPassContex
     renderer::RenderDebugOverlay::UpdateSnapshot(dbgSnap, passViewerEnabled);
 }
 
+}
+
+RenderPipeline::~RenderPipeline()
+{
+    m_pipeline.BeginBuild();
+    m_context.scene.ClearUserRenderPasses();
 }
 
 void RenderSystem(Scene& scene,
@@ -619,7 +652,10 @@ void RenderSystem(Scene& scene,
 
     const auto viewResourcesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ViewResourceSetup", "Rendering"));
-    const bool viewResourcesReady = renderResources.PrepareView(viewTargets, renderer, outputRT, rs);
+    const uint32_t punctualShadowRes = (std::max)(rs.shadow.punctualMapResolution, 64u);
+    auto lighting = ExtractRenderLights(scene, camera, rs, punctualShadowRes, experimentalRayTracingEnabled,
+        renderer.GetCapabilities().bindless);
+    const bool viewResourcesReady = renderResources.PrepareView(viewTargets, renderer, outputRT, rs, lighting.stencilLight.w > 0.0f);
     profiler::Profiler::EndScope(viewResourcesProfile);
     if (!viewResourcesReady) {
         const auto failedPlan = renderer::PrepareViewRenderPlan(resources, renderer, rs,
@@ -630,51 +666,23 @@ void RenderSystem(Scene& scene,
     const uint32_t nativeW = viewTargets.nativeWidth;
     const uint32_t nativeH = viewTargets.nativeHeight;
     const bool needsUpscale = viewTargets.needsUpscale;
-    const uint32_t punctualShadowRes = (std::max)(rs.shadow.punctualMapResolution, 64u);
     auto& upscaleSrcRT            = viewTargets.upscaleSrc;
     auto& gtaoBlur                = viewTargets.gtaoBlur;
     auto& contactShadowResult     = viewTargets.contactShadowResult;
     ValidateReferencePoseBuffers(scene, resources);
-    auto& clusterCB = shared.clusterCB;
-    auto& clusterLinearCB = shared.clusterLinearCB;
 
     // ライト収集とシャドウ範囲計算はシーン全体を走査するため、独立して計測する。
     profiler::Profiler::BeginSample(
         profiler::ProfilerMarker("RenderSystem::LightingSetup", "Rendering"));
 
-    auto lighting = ExtractRenderLights(scene, camera, rs, punctualShadowRes, experimentalRayTracingEnabled);
-    auto& lightData = lighting.lightData;
-    auto& dirCastShadows = lighting.dirCastShadows;
-    auto& dirShadowBias = lighting.dirShadowBias;
-    auto& dirShadowStrength = lighting.shadowStrength;
-    auto& punctualLights = lighting.punctualLights;
-    auto& legacySourceRadius = lighting.legacySourceRadius;
-    auto& punctualViews = lighting.punctualShadowViews;
-    auto& punctualViewCount = lighting.punctualShadowViewCount;
-    auto& legacyShadowSlots = lighting.legacyShadowSlots;
-    auto& cookieViews = lighting.lightCookieViews;
-    auto& cookieViewCount = lighting.lightCookieViewCount;
-    auto& legacyCookieSlots = lighting.legacyCookieSlots;
-    auto& skyCloudShadowStrength = lighting.cloudShadowStrength;
-    auto& skyCloudShadowCoverage = lighting.cloudShadowCoverage;
-    auto& skyCloudShadowScale = lighting.cloudShadowScale;
-    auto& skyCloudShadowSpeed = lighting.cloudShadowSpeed;
-    math::Vector3 lightDir = lightData.lightDir.Normalized();
+    const math::Vector3 lightDir = lighting.lightData.lightDir.Normalized();
     const auto shadowPreparation = PrepareViewShadows(scene, renderer, resources, camera, rs,
         shared, viewTargets, lighting, lightDir, cullingMask);
-    const auto& shadowBounds = shadowPreparation.bounds;
     const auto& shadows = shadowPreparation.shadows;
     auto& shadowAtlas = viewTargets.staticShadowAtlas;
     auto& shadowCaches = viewTargets.shadowCascadeCaches;
-    const uint32_t staticShadowCascadeMask = shadowPreparation.staticMask;
-    const uint32_t reuseShadowCascadeMask = shadowPreparation.reuseMask;
-    const auto& cascades = shadows.cascades;
-    const int cascadeCount = shadows.count;
-    const auto& lightVP = shadows.lightVP;
-    const auto& lightView = shadows.lightView;
-    const auto& lightPos = shadows.lightPos;
 
-    RenderPassHandles passHandles{};
+    renderer::RenderPassHandles passHandles{};
     renderResources.BindPassHandles(viewTargets, passHandles);
     renderer::ViewPipelineOptions pipelineOptions;
     pipelineOptions.renderPlan = renderer::PrepareViewRenderPlan(
@@ -704,23 +712,8 @@ void RenderSystem(Scene& scene,
         shared.selectionOutlineShader.IsValid();
 
     // 要求のないビューでは全画面クリアを省き、無効化の理由を診断に残す。
-    const char* objectMaskOffReason = nullptr;
-    const bool objectMaskEnabled = [&]() {
-        if (!viewTargets.objectMask.IsValid())      { objectMaskOffReason = "objectMaskRT 未作成"; return false; }
-        if (!shared.selectionMaskPso.IsValid())  { objectMaskOffReason = "selectionMaskPso 未作成"; return false; }
-        if (!shared.objectMaskShader.IsValid() && !shared.objectMaskSkinnedShader.IsValid()) {
-            objectMaskOffReason = "Pipeline/Mask のシェーダーが両方とも読めない";
-            return false;
-        }
-        for (const renderer::RenderObjectMaskRequest& request : rs.objectMaskRequests)
-            if (renderer::IsObjectMaskRequestLive(request, Time::frameCount)) {
-                return true;
-            }
-        objectMaskOffReason = rs.objectMaskRequests.empty()
-            ? "申告が 1 件も届いていない (RenderSettings の実体違い)"
-            : "申告はあるが全部フレーム落ち (提出が描画より後)";
-        return false;
-    }();
+    const char* objectMaskOffReason = ObjectMaskDisabledReason(viewTargets, shared, rs);
+    const bool objectMaskEnabled = objectMaskOffReason == nullptr;
     {
         static const char* sLastReason = "";
         const char* reason = objectMaskEnabled ? "(有効)" : objectMaskOffReason;
@@ -773,7 +766,7 @@ void RenderSystem(Scene& scene,
     // Reversed-Z の遠平面は z 行から直接抽出できる。通常 Z では w 行との差で遠距離の精度が落ちる。
     /// @see Docs/design/view-culling.md
     const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(camera.GetGpuViewProjection());
-    const math::Frustum lightFrustum  = math::Frustum::FromViewProjection(lightVP);
+    const math::Frustum lightFrustum  = math::Frustum::FromViewProjection(shadows.lightVP);
     renderer::OcclusionCuller occlusionCuller;
 
     RenderPassContext passCtx{
@@ -809,52 +802,34 @@ void RenderSystem(Scene& scene,
     passCtx.uiOptions               = uiOptions;
     passCtx.directionalShadowBakeEnabled = rs.shadowEnabled && lighting.dirShadowBakeLight != EntityID::INVALID;
     passCtx.staticShadowCache.atlas = shadowAtlas.Handle();
-    passCtx.staticShadowCache.cascadeMask = staticShadowCascadeMask;
-    passCtx.staticShadowCache.reuseMask = reuseShadowCascadeMask;
-    for (int index = 0; index < cascadeCount; ++index) {
+    passCtx.staticShadowCache.cascadeMask = shadowPreparation.staticMask;
+    passCtx.staticShadowCache.reuseMask = shadowPreparation.reuseMask;
+    for (int index = 0; index < shadows.count; ++index) {
         passCtx.staticShadowCache.contentKeys[index] = shadowCaches[index].contentKey;
     }
     passCtx.outputWidth             = nativeW;
     passCtx.outputHeight            = nativeH;
     passCtx.chainOutputRT           = (needsUpscale && upscaleSrcRT.IsValid()) ? upscaleSrcRT : outputRT;
-    // 8 フレーム周期の Halton(2, 3) を ±0.5 ピクセルに写し、無効時はジッターを適用しない。
-    if (rs.IsTaaActive() && viewTargets.width > 0u && viewTargets.height > 0u) {
-        constexpr uint32_t kTaaJitterPeriod = 8u;
-        const uint32_t sampleIndex = viewTargets.taaFrameIndex % kTaaJitterPeriod + 1u;
-        const float offsetPxX = HaltonRadicalInverse(sampleIndex, 2u) - 0.5f;
-        const float offsetPxY = HaltonRadicalInverse(sampleIndex, 3u) - 0.5f;
-        // ピクセル → NDC。NDC の Y は上向きなので符号を反転する。
-        passCtx.taaJitterNdcX =  2.0f * offsetPxX / static_cast<float>(viewTargets.width);
-        passCtx.taaJitterNdcY = -2.0f * offsetPxY / static_cast<float>(viewTargets.height);
-        ++viewTargets.taaFrameIndex;
-    } else {
-        viewTargets.taaFrameIndex = 0u;
-        viewTargets.taaHistoryValid = false;
-    }
+    renderer::PrepareViewJitter(passCtx, viewTargets);
     passCtx.selectionOutlineEnabled = selectionOutlineEnabled;
     passCtx.objectMaskEnabled      = objectMaskEnabled;
     // UI と 3D で選択マスクを共有し、UI の座標は出力先の実寸でクリップ空間へ変換する。
     if (selectionOutlineEnabled && uiOptions && uiOptions->enabled && uiOptions->context) {
-        passCtx.appendUISelectionMask = [&]() {
-            const float uiWidth = uiOptions->viewportWidth > 0.0f
-                ? uiOptions->viewportWidth
-                : static_cast<float>(nativeW);
-            const float uiHeight = uiOptions->viewportHeight > 0.0f
-                ? uiOptions->viewportHeight
-                : static_cast<float>(nativeH);
-            const RenderSelectionLookup selection(passCtx.settings.selectedObjects);
-            UISelectionMaskSystem(
-                scene, renderer, resources, *uiOptions->context,
-                uiWidth, uiHeight,
-                [&](GameObject& go) { return selection.Contains(go.GetID()); },
-                camera.m_position, camera.m_rotation, camera.GetViewProjection(),
-                uiOptions->targetView);
-        };
+        passCtx.appendUISelectionMask = [&passCtx] { AppendUISelectionMask(passCtx); };
     }
-    passCtx.lightData               = lightData;
-    passCtx.lightVP                 = lightVP;
-    passCtx.lightView               = lightView;
-    passCtx.lightEyePos             = lightPos;
+    // Scene から解決済みのライト・影・Cookie をまとめて描画入力へ渡す。
+    lighting.lightVP = shadows.lightVP;
+    lighting.lightView = shadows.lightView;
+    lighting.lightEyePos = shadows.lightPos;
+    lighting.shadowStrength = rs.shadowEnabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
+    lighting.shadowBiasNDC = shadows.cascades[0].biasNDC;
+    lighting.shadowCascadeCount = shadows.count;
+    std::copy_n(shadows.cascades, shadows.count, lighting.shadowCascades);
+    lighting.punctualShadowResolution = punctualShadowRes;
+    lighting.cloudShadowTime = Time::time;
+    auto& lightingInput = static_cast<renderer::RenderLightingInput&>(lighting);
+    static_cast<renderer::RenderLightingInput&>(passCtx) = std::move(lightingInput);
+    renderer::PrepareViewPunctualLighting(passCtx, renderPlan, Time::frameCount);
     passCtx.isDeferred              = opaquePlan.UsesDeferredLighting();
     passCtx.ssaoEnabled             = ssaoEnabled;
     passCtx.gbufferDepthReady       = screenSpaceReady;
@@ -878,112 +853,12 @@ void RenderSystem(Scene& scene,
         screenContactShadowStrength = 1.0f;
     }
 
-    // 点・スポットライト数に上限があるレガシー経路は、資源確保失敗やプレビュー時に使う。
-    const bool punctualBufferReady =
-        passHandles.punctualLightBuffer.IsValid() && clusterCB.IsValid();
-    const bool canCullClusters = renderPlan.clusteredLighting;
-
-    ClusterLightMode clusterMode = ClusterLightMode::Legacy;
-    if (punctualBufferReady && !rs.IsUnlit()) {
-        clusterMode = canCullClusters ? (rs.clustered.manyLights ? ClusterLightMode::SAMPLED : ClusterLightMode::Clustered)
-                                      : ClusterLightMode::Linear;
-    }
-    const bool clusteredEnabled = UsesClusterLightIndices(clusterMode);
-
-    passCtx.punctualLights    = std::move(punctualLights);
-    passCtx.rayLights = std::move(lighting.rayLights);
-    passCtx.rayLightsComplete = lighting.rayLightsComplete;
-    passCtx.clusterLightMode  = clusterMode;
-    // 霧のフレーム間状態は描画中のビューが持つ (SceneView / GameView で混ざらないように)。
-    passCtx.froxelFogState    = &viewTargets.froxelState;
-    passCtx.clusterDebugHeatmap = clusteredEnabled && rs.clustered.debugHeatmap;
-
-    if (punctualBufferReady) {
-        FBZZ_PROFILE_SCOPE("RenderSystem::LightBufferUpload");
-        if (!passCtx.punctualLights.empty()) {
-            resources.Update(passHandles.punctualLightBuffer, passCtx.punctualLights.data(),
-                             passCtx.punctualLights.size() * sizeof(PunctualLightGPU));
-        }
-
-        // log(viewZ) を線形変換して近面を 0、クラスタ遠面を GridZ に写し、手前の深度を細かく分割する。
-        const float nearZ = (std::max)(camera.m_near, 0.01f);
-        const float farZ  = (std::max)((std::min)(camera.m_far, rs.clustered.maxDistance), nearZ * 2.0f);
-        const float logRatio = std::log(farZ / nearZ);
-
-        ClusterConstantsCB clusterData{};
-        clusterData.clusterTilePx[0] = static_cast<float>(viewTargets.width) / static_cast<float>(kClusterGridX);
-        clusterData.clusterTilePx[1] = static_cast<float>(viewTargets.height) / static_cast<float>(kClusterGridY);
-        clusterData.clusterSliceScale = static_cast<float>(kClusterGridZ) / logRatio;
-        clusterData.clusterSliceBias  = -static_cast<float>(kClusterGridZ) * std::log(nearZ) / logRatio;
-        clusterData.clusterLightMode  = static_cast<uint32_t>(clusterMode);
-        clusterData.punctualLightCount = static_cast<uint32_t>(passCtx.punctualLights.size());
-        clusterData.clusterDebugMode  = passCtx.clusterDebugHeatmap ? 1u : 0u;
-        if (clusterMode == ClusterLightMode::SAMPLED) {
-            const uint32_t phase = rs.IsTaaActive() ? static_cast<uint32_t>(Time::frameCount) & 0x03FFFFFFu : 0u;
-            clusterData.manyLightControl = (phase << 6u) | static_cast<uint32_t>(std::clamp(rs.clustered.manyLightSamples, 1, 32));
-        }
-        resources.Update(clusterCB, &clusterData, sizeof(ClusterConstantsCB));
-
-        // 別視点にはメインカメラのクラスタ割り当てを使わず、ライトバッファがある場合だけ全数走査する。
-        ClusterConstantsCB linearData = clusterData;
-        if (clusterMode != ClusterLightMode::Legacy) {
-            linearData.clusterLightMode = static_cast<uint32_t>(ClusterLightMode::Linear);
-        }
-        linearData.clusterDebugMode = 0u;
-        linearData.manyLightControl = 0u;
-        resources.Update(clusterLinearCB, &linearData, sizeof(ClusterConstantsCB));
-    }
-    passCtx.cameraFrustum           = &cameraFrustum;
-    passCtx.lightFrustum            = &lightFrustum;
-    passCtx.occlusionCuller         = &occlusionCuller;
-    passCtx.physicsWorld  = physicsWorld;
+    passCtx.cameraFrustum = &cameraFrustum;
+    passCtx.lightFrustum = &lightFrustum;
+    passCtx.occlusionCuller = &occlusionCuller;
+    passCtx.physicsWorld = physicsWorld;
     passCtx.environmentResources = &shared.sEnvironmentResources;
-    passCtx.cloudShadowStrength = skyCloudShadowStrength;
-    passCtx.cloudShadowCoverage = skyCloudShadowCoverage;
-    passCtx.cloudShadowScale    = skyCloudShadowScale;
-    passCtx.cloudShadowSpeed    = skyCloudShadowSpeed;
-    passCtx.cloudShadowTime     = Time::time;
-    // 影を無効にした場合は、シェーダーの PCF 処理も省く。
-    passCtx.shadowStrength =
-        (rs.shadowEnabled && dirCastShadows) ? dirShadowStrength : 0.0f;
-    // 単一カスケード相当のバイアス。カスケードごとの値は ShadowCascade::biasNDC が持つ。
-    passCtx.shadowBiasNDC  = cascades[0].biasNDC;
-    passCtx.shadowCascadeCount = cascadeCount;
-    for (int i = 0; i < cascadeCount; ++i) {
-        passCtx.shadowCascades[i] = cascades[i];
-    }
-
-    passCtx.punctualShadowViewCount  = punctualViewCount;
-    passCtx.punctualShadowResolution = punctualShadowRes;
-    for (int i = 0; i < punctualViewCount; ++i) {
-        passCtx.punctualShadowViews[i] = punctualViews[i];
-    }
-    for (int i = 0; i < kMaxLegacyPunctualLights; ++i) {
-        passCtx.legacyShadowSlots[i] = legacyShadowSlots[i];
-        passCtx.legacyCookieSlots[i] = legacyCookieSlots[i];
-    }
-
-    passCtx.lightCookieViewCount = cookieViewCount;
-    for (int i = 0; i < cookieViewCount; ++i) {
-        passCtx.lightCookieViews[i] = cookieViews[i];
-    }
-
-    passCtx.legacyShapedLightCount = 0;
-    for (const PunctualLightGPU& light : passCtx.punctualLights) {
-        if (passCtx.legacyShapedLightCount >= kMaxLegacyShapedLights) {
-            break;
-        }
-        const bool shaped = light.type == static_cast<uint32_t>(PunctualLightType::Area)
-                         || light.type == static_cast<uint32_t>(PunctualLightType::Sphere)
-                         || light.type == static_cast<uint32_t>(PunctualLightType::Tube);
-        if (!shaped) {
-            continue;
-        }
-        passCtx.legacyShapedLights[passCtx.legacyShapedLightCount++] = light;
-    }
-    for (int i = 0; i < kMaxLegacyPunctualLights; ++i) {
-        passCtx.legacySourceRadius[i] = legacySourceRadius[i];
-    }
+    passCtx.froxelFogState = &viewTargets.froxelState;
     profiler::Profiler::EndScope(passContextProfile);
 
     // プローブも同じ入力を読むため、グラフ外の捕捉より前に変形と抽出を完了する。
@@ -1010,8 +885,8 @@ void RenderSystem(Scene& scene,
         ExtractRenderScene(passCtx, reusableGeometry);
     }
     if (passCtx.directionalShadowBakeEnabled) {
-        PrepareDirectionalShadowBakeForRender(passCtx, lighting.dirShadowBakeLight, shadowBounds, lightDir,
-            dirShadowBias, shadows);
+        PrepareDirectionalShadowBakeForRender(passCtx, lighting.dirShadowBakeLight, shadowPreparation.bounds, lightDir,
+            lighting.dirShadowBias, shadows);
     }
     cpuTrace.SetPhase(cpu_trace::Phase::ENVIRONMENT_PIPELINE);
 
@@ -1019,9 +894,10 @@ void RenderSystem(Scene& scene,
 
     const auto pipelineExtensionsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::PipelineExtensions", "Rendering"));
-    RenderPipeline pipeline(std::move(viewTargets.pipeline));
+    auto& pipeline = viewTargets.pipeline;
     renderer::DebugDrawCapture scriptGizmoCapture;
-    const auto extensions = MakeViewPipelineExtensions(pipeline, passCtx, scriptGizmoCapture, uiOptions);
+    RenderPipeline registration(pipeline, passCtx);
+    const auto extensions = MakeViewPipelineExtensions(registration, passCtx, scriptGizmoCapture, uiOptions);
     profiler::Profiler::EndScope(pipelineExtensionsProfile);
     renderer::BuildViewPipeline(pipeline, passCtx, viewTargets, shared, pipelineOptions, extensions);
     material_demand_detail::CompleteBindings(passCtx);
@@ -1077,7 +953,7 @@ void RenderSystem(Scene& scene,
         }
     }
     // TAA が今回書いた履歴と、自動露出が処理したリセット世代を次の描画へ引き継ぐ。
-    viewTargets.taaFlip                 = passHandles.taaFlip;
+    viewTargets.taa.flip                 = passHandles.taaFlip;
     viewTargets.exposureResetGeneration = passHandles.exposureResetGeneration;
 
     {
@@ -1089,9 +965,6 @@ void RenderSystem(Scene& scene,
 
     PublishDebugSnapshot(pipeline, passCtx, viewTargets, graphExecuted, rs.passViewerEnabled);
     cleanupProfile.emplace(profiler::ProfilerMarker("RenderSystem::Cleanup", "Rendering"));
-    scene.ClearUserRenderPasses();
-    pipeline.BeginBuild();
-    viewTargets.pipeline = std::move(static_cast<renderer::RenderPipeline&>(pipeline));
 
 }
 

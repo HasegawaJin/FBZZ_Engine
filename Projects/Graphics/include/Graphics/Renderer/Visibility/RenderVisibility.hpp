@@ -11,6 +11,12 @@ namespace fbzz::math { struct Frustum; }
 
 namespace fbzz::renderer {
 
+/// @brief 可視性と影の判定で使うワールド空間の境界球。
+struct WorldBounds {
+    math::Vector3 center; ///< ワールド空間での球の中心。
+    float radius; ///< 球の半径 [ワールド単位]。0 以下なら境界は未確定。
+};
+
 struct RenderCullingView {
     math::Vector3 position{};
     math::Vector3 forward{ 0.0f, 0.0f, 1.0f };

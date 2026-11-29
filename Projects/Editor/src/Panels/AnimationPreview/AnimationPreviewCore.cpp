@@ -29,7 +29,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
 #include <Engine/Util/Text/StringUtils.hpp>
 #include <algorithm>
@@ -424,7 +424,7 @@ bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
         return true;
     }
 
-    // Transition / AnyStateTransition
+    // 選択種別に応じて、プレビューで再生する遷移を取得する。
     const scene::AnimationTransition* transition = nullptr;
     const scene::AnimationState* fromState = nullptr;
     if (selection.type == Type::Transition) {
@@ -534,10 +534,10 @@ bool EnsurePreviewGpu(renderer::ResourceManager& resources)
         });
     }
     if (!g_gpu.frameCB.IsValid()) {
-        g_gpu.frameCB = resources.CreateConstantBuffer(sizeof(scene::PerFrameCB));
+        g_gpu.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
     }
     if (!g_gpu.objectCB.IsValid()) {
-        g_gpu.objectCB = resources.CreateConstantBuffer(sizeof(scene::PerObjectCB));
+        g_gpu.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
     }
     if (!g_gpu.materialCB.IsValid()) {
         g_gpu.materialCB = resources.CreateConstantBuffer(sizeof(PreviewMaterialCB));
@@ -546,19 +546,19 @@ bool EnsurePreviewGpu(renderer::ResourceManager& resources)
         g_gpu.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
     }
     if (!g_gpu.shadowCB.IsValid()) {
-        g_gpu.shadowCB = resources.CreateConstantBuffer(sizeof(scene::ShadowConstantsCB));
+        g_gpu.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
     }
     if (!g_gpu.punctualShadowCB.IsValid()) {
         g_gpu.punctualShadowCB =
-            resources.CreateConstantBuffer(sizeof(scene::PunctualShadowConstantsCB));
-        const scene::PunctualShadowConstantsCB emptyPunctual{};
+            resources.CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
+        const renderer::PunctualShadowConstantsCB emptyPunctual{};
         resources.Update(g_gpu.punctualShadowCB, &emptyPunctual, sizeof(emptyPunctual));
     }
 
     if (!g_gpu.clusterCB.IsValid()) {
-        g_gpu.clusterCB = resources.CreateConstantBuffer(sizeof(scene::ClusterConstantsCB));
-        // clusterLightMode = 0 = LEGACY
-        const scene::ClusterConstantsCB legacyCluster{};
+        g_gpu.clusterCB = resources.CreateConstantBuffer(sizeof(renderer::ClusterConstantsCB));
+        // プレビューではクラスタを作らず、従来の照明経路を使う。
+        const renderer::ClusterConstantsCB legacyCluster{};
         resources.Update(g_gpu.clusterCB, &legacyCluster, sizeof(legacyCluster));
     }
 
@@ -2049,20 +2049,12 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     camera.m_far = (std::max)(50.0f, g_state.distance + bounds.radius * 8.0f);
     camera.LookAt(g_state.focus);
 
-    scene::PerFrameCB frameData{};
-    frameData.view = camera.GetViewMatrix();
-    // 描画先 RT は Reversed-Z (CameraDepthTargetDesc)。xy と w は CPU 用の射影と同じ。
-    frameData.projection = camera.GetGpuProjectionMatrix();
-    frameData.viewProjection = camera.GetGpuViewProjection();
-    frameData.invViewProjection = math::Matrix4::Inverse(frameData.viewProjection);
-    frameData.cameraPos = camera.m_position;
-    frameData.nearZ = camera.m_near;
-    frameData.farZ = camera.m_far;
+    const auto frameData = renderer::MakeCameraFrameCB(camera, 0.0f, 0.0f);
     resources.Update(g_gpu.frameCB, &frameData, sizeof(frameData));
     // オーバーレイ (ボーン線など) が CPU 側で同じ射影を使えるように保持する。
     g_state.debugViewProjection = frameData.viewProjection;
 
-    scene::PerObjectCB objectData{};
+    renderer::PerObjectCB objectData{};
     objectData.world = math::Matrix4::Identity();
     objectData.worldInvTranspose = math::Matrix4::Identity();
 
@@ -2111,7 +2103,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     resources.Update(g_gpu.lightCB, &lightData, sizeof(lightData));
 
     // シャドウは bias=1.0 で常時ライティング扱いにして無効化する (サムネイルと同じ手法)。
-    scene::ShadowConstantsCB shadowData{};
+    renderer::ShadowConstantsCB shadowData{};
     shadowData.lightViewProjection = math::Matrix4::Translate({ 16.0f, 16.0f, 0.0f });
     shadowData.shadowMapTexelSize[0] = 0.0f;
     shadowData.shadowMapTexelSize[1] = 0.0f;

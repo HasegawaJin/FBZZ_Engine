@@ -1,5 +1,5 @@
 /// @file    RenderGraph.hpp
-/// @brief   Render pass dependency graph with scheduling, culling, lifetime analysis and profiling hooks.
+/// @brief   描画パスの依存順序、不要パスの除外、資源寿命と計測を管理するグラフ。
 /// @author  Hasegawa Jin
 /// @date    2026-05-26
 /// @note 実行順は «申告された依存» から導く。登録順は 2 つの役目しか持たない。

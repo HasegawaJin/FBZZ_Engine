@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <TestKit/TestKit.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <TestKit/Support/TempDir.hpp>
@@ -318,7 +319,7 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
     handles.selectionMaskParticleShader = resources.LoadShader("ParticleSelection.hlsl");
     const auto pso = resources.CreatePipelineState({});
     handles.particlePSO = handles.particleAlphaPSO = handles.particlePremultipliedPSO = handles.selectionMaskPSO = pso;
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(scene::PerObjectCB));
+    handles.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
     std::vector<uint32_t> indices;
     constexpr auto QUAD_LIMIT = static_cast<uint32_t>(renderer::kMaxParticleDraw);
     indices.reserve(QUAD_LIMIT * 6);

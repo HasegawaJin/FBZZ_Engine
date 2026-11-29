@@ -6,6 +6,9 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Scene/Scene.hpp>
+#include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
+#include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Scene/RenderProbeInput.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
@@ -317,6 +320,75 @@ private:
     }
     uint32_t m_validationFailures = 0;
 };
+
+constexpr uint32_t INITIAL_PROBE_SIZE = 32;
+constexpr uint32_t RESIZED_PROBE_SIZE = 64;
+
+/// @brief 空の入力を失っても、一つ前の解像度で公開した反射を選択できる。
+TEST_F(ReflectionProbeCaptureTest, FailedResizePreservesPublishedProbe)
+{
+    scene::Scene world;
+    auto& probe = world.CreateGameObject("Probe").AddComponent<scene::ReflectionProbeComponent>();
+    probe.captureMode = scene::ReflectionProbeCaptureMode::DynamicSky;
+    probe.runtimeResolution = INITIAL_PROBE_SIZE;
+    probe.captureResolution = RESIZED_PROBE_SIZE;
+    probe.runtimeCubeRT = m_resources->CreateCubemapRenderTarget(probe.runtimeResolution);
+    const uint8_t pixel[] = {255, 255, 255, 255};
+    probe.runtimeIrradiance = m_resources->CreateTexture(pixel, 1, 1);
+    probe.runtimePrefilter = m_resources->CreateTexture(pixel, 1, 1);
+    const auto target = probe.runtimeCubeRT.Get();
+    const auto irradiance = probe.runtimeIrradiance.Get();
+    const auto prefilter = probe.runtimePrefilter.Get();
+    ASSERT_TRUE(target && irradiance && prefilter);
+
+    // 描画継続を検証するカメラはプローブの影響範囲内に置く。
+    m_camera.m_position = {};
+    scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, m_camera,
+        m_settings, m_output, ~0u, m_handles);
+    EXPECT_EQ(scene::ExecuteReflectionProbeCapturePass(context), &probe);
+    EXPECT_EQ(probe.runtimeResolution, INITIAL_PROBE_SIZE);
+    EXPECT_EQ(probe.runtimeCubeRT.Get(), target);
+    EXPECT_NE(m_resources->Get(irradiance), nullptr);
+    EXPECT_NE(m_resources->Get(prefilter), nullptr);
+    EXPECT_TRUE(probe.refreshRequested);
+}
+
+/// @brief 新しい解像度の描画先を用意した後に失敗しても、次の成功まで旧資源を保持する。
+TEST_F(ReflectionProbeCaptureTest, PublishesReplacementOnlyAfterSuccessfulRetry)
+{
+    auto context = Context();
+    r::ReflectionProbeResources published;
+    r::RenderReflectionProbeInput input;
+    input.resolution = INITIAL_PROBE_SIZE;
+    Begin();
+    ASSERT_TRUE(published.Update(context, input));
+    End();
+    const auto oldTarget = published.runtimeCubeRT.Get();
+    const auto oldDiffuse = published.runtimeIrradiance.Get();
+    const auto oldSpecular = published.runtimePrefilter.Get();
+
+    // シーン捕捉に必要な定数を外し、仮確保と公開の間で失敗させる。
+    input.resolution = RESIZED_PROBE_SIZE;
+    input.captureScene = true;
+    m_handles.reflectionProbeCaptureShadowCB = {};
+    Begin();
+    EXPECT_FALSE(published.Update(context, input));
+    End();
+    EXPECT_EQ(published.runtimeCubeRT.Get(), oldTarget);
+    EXPECT_EQ(published.runtimePublishedIrradiance, oldDiffuse);
+    EXPECT_EQ(published.runtimePublishedPrefilter, oldSpecular);
+    ASSERT_NE(m_resources->Get(oldDiffuse), nullptr);
+
+    input.captureScene = false;
+    Begin();
+    ASSERT_TRUE(published.Update(context, input));
+    End();
+    EXPECT_EQ(published.runtimeResolution, RESIZED_PROBE_SIZE);
+    EXPECT_NE(published.runtimeCubeRT.Get(), oldTarget);
+    EXPECT_EQ(m_resources->Get(oldTarget), nullptr);
+    EXPECT_EQ(m_resources->Get(oldDiffuse), nullptr);
+    EXPECT_EQ(m_resources->Get(oldSpecular), nullptr);
+}
 
 /// @brief 前のカメラの入力を使わず、メインビューの定数を変更しない。
 TEST_F(ReflectionProbeCaptureTest, IgnoresPreviousCameraProvidersAndKeepsMainConstantsUnchanged)

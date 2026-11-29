@@ -6,60 +6,59 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include "PostProcessGraphPasses.hpp"
 
 namespace fbzz::renderer {
 
-void ExecuteFxaaPass(RenderPassContext& ctx)
+namespace {
+
+void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTargetTag> output,
+    ResourceHandle<ShaderTag> shader)
 {
-    auto& h = ctx.handles;
-    const auto& rs = ctx.settings;
-
-    // CustomPP / Outline 後は LDR ではなく、グラフが申告した直前の出力を読む。
-    if (rs.postProcess.fxaaEnabled && h.fxaaShader.IsValid() && h.fxaaInput.IsValid())
-    {
-        ctx.renderer.SetRenderTarget(ctx.chainOutputRT, ctx.resources);
-
-        // FXAA.hlsl はサンプル間隔を b5 の texelSize だけで決めるため、ここで自前で
-        // 入れる。直前に b5 を書いたのが Composite か CustomPostProcess かでたまたま
-        // 正しい値が残っていただけの依存だと、チェーンの構成が変われば静かに壊れる。
-        const PostProcCB fxaaData = MakeScreenPostProcCB(ctx.width, ctx.height);
-        ctx.resources.Update(h.postprocCB, &fxaaData, sizeof(PostProcCB));
-
-        renderer::DrawCall fxaaDC;
-        fxaaDC.shader = h.fxaaShader;
-        fxaaDC.pipelineState = h.postprocPSO;
-        fxaaDC.vertexCount = 3;
-        fxaaDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-        fxaaDC.textures[srv::POST_COLOR] = h.fxaaInput;
-        ctx.renderer.Submit(fxaaDC, ctx.resources);
-    }
-}
-
-void ExecuteTAABlitPass(RenderPassContext& ctx)
-{
-    auto& h = ctx.handles;
-
-    // TAA 出力 (fxaaInput = taaHistoryA or B) を OutputRT に blit する。TAA は
-    // ping-pong 履歴バッファにのみ書き OutputRT には書かないため、後続に FXAA が
-    // ない場合 OutputRT が更新されず viewport が黒になる。
-    // 素通しのコピーにする。FXAA を流用すると、FXAA を切っていても TAA の絵がもう一段ぼける。
-    if (!h.copyColorShader.IsValid() || !h.fxaaInput.IsValid()) {
+    const auto& handles = context.handles;
+    if (!shader.IsValid() || !handles.fxaaInput.IsValid()) {
         return;
     }
 
-    ctx.renderer.SetRenderTarget(ctx.chainOutputRT, ctx.resources);
+    context.renderer.SetRenderTarget(output, context.resources);
 
-    const PostProcCB blitData = MakeScreenPostProcCB(ctx.width, ctx.height);
-    ctx.resources.Update(h.postprocCB, &blitData, sizeof(PostProcCB));
+    // FXAA は内部解像度からサンプル間隔を求める。手前のパスが設定した定数は使い回さない。
+    const auto constants = MakeScreenPostProcCB(context.width, context.height);
+    context.resources.Update(handles.postprocCB, &constants, sizeof(constants));
 
-    renderer::DrawCall blitDC;
-    blitDC.shader             = h.copyColorShader;
-    blitDC.pipelineState      = h.postprocPSO;
-    blitDC.vertexCount        = 3;
-    blitDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    // TAA 出力 (taaHistoryA or B)
-    blitDC.textures[srv::POST_COLOR]        = h.fxaaInput;
-    ctx.renderer.Submit(blitDC, ctx.resources);
+    constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3;
+    DrawCall draw;
+    draw.shader = shader;
+    draw.pipelineState = handles.postprocPSO;
+    draw.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
+    draw.constantBuffers[cb::POSTPROC] = handles.postprocCB;
+    draw.textures[srv::POST_COLOR] = handles.fxaaInput;
+    context.renderer.Submit(draw, context.resources);
+}
+
+} // namespace
+
+void ExecuteFxaaPass(RenderPassContext& context)
+{
+    if (context.settings.postProcess.fxaaEnabled) {
+        DrawPostProcessOutput(context, context.chainOutputRT, context.handles.fxaaShader);
+    }
+}
+
+void ExecuteTAABlitPass(RenderPassContext& context)
+{
+    DrawPostProcessOutput(context, context.chainOutputRT, context.handles.copyColorShader);
+}
+
+void PostProcessOutputPass::Setup(PassBuilder& builder, const RenderPassContext&) const
+{
+    builder.Read(m_input).Write(m_output);
+}
+
+void PostProcessOutputPass::Execute(PassResources& resources, RenderPassContext& context)
+{
+    const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;
+    DrawPostProcessOutput(context, resources.Target(m_output), shader);
 }
 
 } // namespace fbzz::renderer

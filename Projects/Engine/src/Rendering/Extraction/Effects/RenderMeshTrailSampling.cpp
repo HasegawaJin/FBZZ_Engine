@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderMeshTrailExtraction.hpp"
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>

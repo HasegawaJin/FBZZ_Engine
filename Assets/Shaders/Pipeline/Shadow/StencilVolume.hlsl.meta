@@ -1,0 +1,6 @@
+# @file    StencilVolume.hlsl.meta
+# @brief   ステンシル影の頂点・ピクセルシェーダーを識別する。
+# @author  Hasegawa Jin
+# @date    2026-11-29
+[meta]
+guid = 'c4cd431233b1450c8013f902a6acc681'

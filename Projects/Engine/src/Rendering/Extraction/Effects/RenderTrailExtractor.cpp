@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 
+#include "../ActiveRenderComponents.hpp"
 #include "RenderTrailSampling.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -35,7 +37,7 @@ void PrepareTrailResources(TrailComponent& trail, RenderPassContext& context)
     }
 
     if (!trail.trailCB.IsValid()) {
-        trail.trailCB = resources.CreateConstantBuffer(sizeof(TrailCB));
+        trail.trailCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
     }
 
     // materialPath が設定されている場合: .mat の albedo テクスチャを優先する。
@@ -100,33 +102,21 @@ renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailC
 
 void ExtractRenderTrails(RenderPassContext& context, renderer::RenderScene& output)
 {
-    if (context.scene.GetEntities<TrailComponent>().empty()) {
-        return;
-    }
     const float currentTime = Time::time;
-    for (auto& owner : context.scene.GameObjects()) {
-        if (!owner.activeInHierarchy()) {
+    for (auto [owner, trail] : detail::ActiveRenderComponents<TrailComponent>(context.scene)) {
+        if (!trail.enabled && trail.clearOnDisable) {
+            trail_extraction_detail::ClearTrailSamples(trail);
             continue;
         }
 
-        auto* trail = owner.GetComponent<TrailComponent>();
-        if (!trail) {
+        PrepareTrailResources(trail, context);
+
+        trail_extraction_detail::AdvanceTrailSamples(context.scene, owner, trail, currentTime, context.resources.FrameStamp());
+        if (trail.ringCount < 2) {
             continue;
         }
 
-        if (!trail->enabled && trail->clearOnDisable) {
-            trail_extraction_detail::ClearTrailSamples(*trail);
-            continue;
-        }
-
-        PrepareTrailResources(*trail, context);
-
-        trail_extraction_detail::AdvanceTrailSamples(context.scene, owner, *trail, currentTime, context.resources.FrameStamp());
-        if (trail->ringCount < 2) {
-            continue;
-        }
-
-        output.trails.push_back(BuildTrailInput(owner, *trail));
+        output.trails.push_back(BuildTrailInput(owner, trail));
     }
 }
 

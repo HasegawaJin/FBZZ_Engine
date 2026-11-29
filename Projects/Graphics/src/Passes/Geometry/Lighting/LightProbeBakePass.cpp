@@ -6,7 +6,7 @@
 /// @note 面は深度付きの 2D RT。キューブ RT は深度を持たず、壁の向こうの物体が描画順しだいで手前に出て空の遮蔽が崩れるため使わない。
 /// @note 射影 CS は生のボリュームへ書き、膨張 CS が壁に埋まったプローブを周りで埋めて描画用ボリュームを作る。
 /// @see Docs/design/light-probe-gi.md
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include "CubemapCapture.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Scene/RenderProbeInput.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
@@ -61,17 +61,6 @@ constexpr float kBackfaceLimit        = 0.25f;
 constexpr float kValidLimit           = 0.5f;
 constexpr float kCaptureNear = 0.05f;
 constexpr float kCaptureFar  = 300.0f;
-
-struct CubeFaceBasis { math::Vector3 forward; math::Vector3 up; };
-/// @note ReflectionProbeCapturePass と同じ 6 方向。面の中身は CS が逆 ViewProjection から方向を復元して読むので、D3D のキューブ面の並びに合わせる必要は無い。
-constexpr CubeFaceBasis kCubeFaces[6] = {
-    {{ 1.0f,  0.0f,  0.0f}, { 0.0f, 1.0f,  0.0f}},
-    {{-1.0f,  0.0f,  0.0f}, { 0.0f, 1.0f,  0.0f}},
-    {{ 0.0f,  1.0f,  0.0f}, { 0.0f, 0.0f, -1.0f}},
-    {{ 0.0f, -1.0f,  0.0f}, { 0.0f, 0.0f,  1.0f}},
-    {{ 0.0f,  0.0f,  1.0f}, { 0.0f, 1.0f,  0.0f}},
-    {{ 0.0f,  0.0f, -1.0f}, { 0.0f, 1.0f,  0.0f}},
-};
 
 math::Vector3 ProbePosition(const math::Vector3& boxMin, const math::Vector3& boxSize,
                             const std::array<int, 3>& grid, int x, int y, int z)
@@ -135,16 +124,9 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
 {
     auto& h = ctx.handles;
     auto& resources = ctx.resources;
-    const math::Matrix4 projection = math::Matrix4::Perspective(math::ToRad(90.0f), 1.0f, kCaptureNear, kCaptureFar);
-    const math::Matrix4 view = math::Matrix4::LookAt(position, position + kCubeFaces[face].forward, kCubeFaces[face].up);
-    PerFrameCB frame{};
-    frame.view = view;
-    frame.projection = projection;
-    frame.viewProjection = projection * view;
-    frame.invViewProjection = math::Matrix4::Inverse(frame.viewProjection);
-    frame.cameraPos = position;
-    frame.nearZ = kCaptureNear;
-    frame.farZ = kCaptureFar;
+    const auto projection = math::Matrix4::Perspective(
+        math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, kCaptureNear, kCaptureFar);
+    const auto frame = MakeCubemapFaceFrame(position, face, projection, kCaptureNear, kCaptureFar);
     resources.Update(h.lightProbeCaptureFrameCB, &frame, sizeof(frame));
 
     CollectCaptureItems(ctx, volume, math::Frustum::FromViewProjection(frame.viewProjection), items);
@@ -218,7 +200,7 @@ void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int 
     const math::Vector3 position = ProbePosition(volume.boxMin, volume.boxSize, grid, x, y, z);
 
     LightProbeProjectCB project{};
-    for (uint32_t face = 0; face < 6; ++face) {
+    for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         project.faceInvViewProj[face] = RenderFace(ctx, volume, position, face, probeInput, items);
     }
     ctx.renderer.SetRenderTarget({}, resources);
@@ -243,7 +225,7 @@ void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int 
     renderer::ComputeCall call;
     call.shader = h.lightProbeProjectCS;
     call.constantBuffers[cb::LIGHT_PROBE_PROJECT] = h.lightProbeProjectCB;
-    for (uint32_t face = 0; face < 6; ++face) {
+    for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         call.srvInputs[kFaceColorSlot + face] = resources.GetColorTexture(volume.runtimeFaces[face], 0);
         call.srvInputs[kFaceDepthSlot + face] = resources.GetDepthTexture(volume.runtimeFaces[face]);
         if (useFacing) {

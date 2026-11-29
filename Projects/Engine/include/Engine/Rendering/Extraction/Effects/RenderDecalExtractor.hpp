@@ -5,4 +5,12 @@
 #pragma once
 #include <Engine/Api.hpp>
 namespace fbzz::renderer { struct RenderScene; }
-namespace fbzz::scene { struct RenderPassContext; FBZZ_ENGINE_API void ExtractRenderDecals(RenderPassContext& ctx, renderer::RenderScene& output); }
+namespace fbzz::scene {
+
+struct RenderPassContext;
+FBZZ_ENGINE_API void ExtractRenderDecals(RenderPassContext& ctx, renderer::RenderScene& output);
+
+/// @brief アセットセッション終了時にデカールの材質キャッシュを空にする。
+FBZZ_ENGINE_API void ReleaseDecalMaterialCache();
+
+} // namespace fbzz::scene

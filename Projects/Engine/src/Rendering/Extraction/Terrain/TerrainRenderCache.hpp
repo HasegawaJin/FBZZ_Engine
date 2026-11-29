@@ -6,7 +6,7 @@
 #include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
-#include <Engine/Rendering/Passes/Geometry/TerrainRenderPass.hpp>
+#include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>
 #include <Graphics/Scene/RenderScene.hpp>
 #include <array>
 #include <optional>
@@ -49,7 +49,7 @@ struct TerrainGpuState {
     renderer::ResourceHandle<renderer::StructuredBufferTag> layerBuffer; ///< 所有
     uint32_t layerCapacity = 0;
     bool splatDynamic = false;
-    std::vector<TerrainLayerGpu> uploadedLayers; ///< 直前に転送したバイト列。同じなら Update を省く。
+    std::vector<renderer::TerrainLayerGpu> uploadedLayers; ///< 直前に転送したバイト列。同じなら Update を省く。
     renderer::ResourceHandle<renderer::StructuredBufferTag> heights, patches;
     renderer::ResourceHandle<renderer::BufferTag> indices;
     std::vector<decltype(renderer::RenderTerrainPatch::gpuStartIndexLOD)> indexStarts;
@@ -63,7 +63,7 @@ struct TerrainGpuState {
     uint64_t shadowBakeGeometryHash = 0;
     renderer::ResourceHandle<renderer::StructuredBufferTag> surfaceLayerBuffer;
     renderer::ResourceHandle<renderer::TextureTag> surfaceSplatIndices, surfaceSplatWeights;
-    std::optional<TerrainLayerGpu> uploadedSurfaceLayer;
+    std::optional<renderer::TerrainLayerGpu> uploadedSurfaceLayer;
 };
 
 

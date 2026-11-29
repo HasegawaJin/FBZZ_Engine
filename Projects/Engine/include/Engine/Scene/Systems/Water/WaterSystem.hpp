@@ -100,7 +100,7 @@ FBZZ_ENGINE_API void ResolveWaterWaves(WaterComponent& water, const asset::Mater
 [[nodiscard]] FBZZ_ENGINE_API math::Vector2 ResolveWaterCellSize(const WaterComponent& water, const Transform& transform);
 
 /// @note ワールド座標に着水の波紋を 1 つ置く。大きさはメートルで決め、水面の広さに依らず揃える。
-/// @param[in] strength [0,1]
+/// @param[in] strength 影響の強さ。0〜1。
 /// @note 輪の正本は water.ripples (ワールド座標)。描画パスはそれを読んで焼くだけなので、
 /// @note       ここで両方へ積む必要はない。
 FBZZ_ENGINE_API void EmitWaterRipple(WaterComponent& water, const Transform& transform,

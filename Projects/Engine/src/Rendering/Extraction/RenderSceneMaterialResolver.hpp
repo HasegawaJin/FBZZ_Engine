@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include "../Passes/Geometry/GeometryPasses.hpp"
+#include "../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>

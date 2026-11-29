@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderFiberExtraction.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Core/Diagnostics/Logger.hpp>
@@ -201,9 +202,9 @@ FiberFlowCache& UpdateFiberFlows(FiberResources& cache, Scene& scene, renderer::
     flowCache.m_upload.insert(flowCache.m_upload.end(), flowCache.m_previousPacked.begin(), flowCache.m_previousPacked.end());
     // 0 本でも 1 要素は借りる。未束縛の SRV を VS が静的に参照しないようにする。
     flowCache.m_buffer = cache.m_flowBuffers.Acquire(resources, (std::max)(flowCache.m_upload.size(), size_t{ 1 }),
-                                                static_cast<uint32_t>(sizeof(GpuFlowField)));
+                                                static_cast<uint32_t>(sizeof(renderer::GpuFlowField)));
     if (flowCache.m_buffer.IsValid() && !flowCache.m_upload.empty()) {
-        resources.Update(flowCache.m_buffer, flowCache.m_upload.data(), flowCache.m_upload.size() * sizeof(GpuFlowField));
+        resources.Update(flowCache.m_buffer, flowCache.m_upload.data(), flowCache.m_upload.size() * sizeof(renderer::GpuFlowField));
     }
     return flowCache;
 }

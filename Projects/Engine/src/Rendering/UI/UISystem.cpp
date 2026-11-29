@@ -39,7 +39,7 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
 {
     CanvasRuntimeState state{};
 
-    // WorldSpace
+    // ワールド空間のキャンバス。
     if (canvas.renderMode == UIRenderMode::WorldSpace) {
         const float worldUnitsPerPixel = canvas.worldScale;
 
@@ -65,7 +65,7 @@ CanvasRuntimeState BuildCanvasRuntimeState(const UICanvas& canvas,
         return state;
     }
 
-    // ScreenSpaceCamera
+    // 指定カメラへ投影するスクリーン空間のキャンバス。
     if (canvas.renderMode == UIRenderMode::ScreenSpaceCamera) {
         // Canvas をカメラ前方 planeDistance に置いてカメラ向きで固定する。
         // Overlay と同じスクリーン UI に深度テストを足す用途。マウス座標系は Overlay と同じ。

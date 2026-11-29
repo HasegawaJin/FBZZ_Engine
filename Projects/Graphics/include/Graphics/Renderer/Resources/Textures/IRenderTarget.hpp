@@ -16,6 +16,8 @@ namespace fbzz::renderer {
         virtual uint32_t GetWidth()      const = 0;
         virtual uint32_t GetHeight()     const = 0;
         virtual uint32_t GetColorCount() const = 0;
+        /// @return 深度面と同じ解像度でステンシルテストを実行できるか。
+        virtual bool HasStencil() const { return false; }
         /// @note 深度を持たない描画先と従来のバックバッファは通常 Z として扱う。
         virtual bool IsReversedZ() const { return false; }
 

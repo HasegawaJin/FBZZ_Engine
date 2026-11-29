@@ -5,7 +5,8 @@
 #pragma once
 #include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
-#include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Fluid/Fields/VectorFieldAsset.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <bit>
 
 namespace fbzz::scene {
@@ -14,9 +15,9 @@ namespace fbzz::scene {
 /// @note 焼いた場はアトラスへ常駐させてタイル番号で指す。常駐できなければ tile < 0 の «無効» として送り、本数をずらさない。
 /// @note fieldTile.z は channels のビット列。GPU は asuint で読み、float として演算しない。
 /// @see Docs/design/flow-field.md
-[[nodiscard]] inline GpuFlowField PackGpuFlowField(const ActiveFlowField& field, renderer::ResourceManager& resources)
+[[nodiscard]] inline renderer::GpuFlowField PackGpuFlowField(const ActiveFlowField& field, renderer::ResourceManager& resources)
 {
-    GpuFlowField packed{};
+    renderer::GpuFlowField packed{};
     packed.posRadius = { field.position.x, field.position.y, field.position.z, field.radius };
     packed.dirStrength = { field.direction.x, field.direction.y, field.direction.z, field.strength };
     packed.params = { static_cast<float>(field.type), field.falloffPower, field.noiseFrequency, field.noiseSpeed };

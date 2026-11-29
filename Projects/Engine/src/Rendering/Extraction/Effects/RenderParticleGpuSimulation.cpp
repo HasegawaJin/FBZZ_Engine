@@ -4,10 +4,12 @@
 /// @date    2026-11-21
 
 #include "RenderParticleExtraction.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include "../../Passes/Geometry/FlowFieldGpu.hpp"
-#include "../../Passes/Geometry/GeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -21,6 +23,7 @@
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -35,22 +38,22 @@ using namespace particle_simulation_detail;
 /// @note エミッターに 1 本ずつ持たせず、シミュレーションのたびにプールから借りる。DX12 の
 /// @note 読み取り専用 StructuredBuffer は Upload ヒープへの直 memcpy のため、1 本を毎フレーム
 /// @note 書き直すと GPU がまだ読んでいる前フレームの内容を上書きする (詳細は `DynamicBufferPool.hpp`)。
-renderer::DynamicStructuredBufferPool s_forceBuffers;
-renderer::DynamicStructuredBufferPool s_spawnBuffers;
+renderer::DynamicStructuredBufferPool forceBuffers;
+renderer::DynamicStructuredBufferPool spawnBuffers;
 
 /// @brief 力場バッファを借りて今フレームの内容を書き込む。
 void AcquireGpuForceBuffer(ParticleEmitter& emitter,
-                           const std::vector<GpuFlowField>& forces,
+                           const std::vector<renderer::GpuFlowField>& forces,
                            renderer::ResourceManager& resources)
 {
     // 0 本でも 1 要素は借りる。要素数 0 の StructuredBuffer は作れず、
     // 未束縛の SRV は DX12 で null ディスクリプタの次元不一致になる。
     const size_t required = (std::max)(forces.size(), size_t{ 1 });
     emitter.runtime.gpuForceBuffer =
-        s_forceBuffers.Acquire(resources, required, static_cast<uint32_t>(sizeof(GpuFlowField)));
+        forceBuffers.Acquire(resources, required, static_cast<uint32_t>(sizeof(renderer::GpuFlowField)));
     if (!forces.empty() && emitter.runtime.gpuForceBuffer.IsValid()) {
         resources.Update(emitter.runtime.gpuForceBuffer, forces.data(),
-                         forces.size() * sizeof(GpuFlowField));
+                         forces.size() * sizeof(renderer::GpuFlowField));
     }
 }
 
@@ -80,7 +83,7 @@ void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, r
         emitter.runtime.gpuParticleBuffer = resources.CreateRWStructuredBuffer(
             initialParticles.data(), static_cast<uint32_t>(particleCapacity), sizeof(GpuParticle));
 
-        emitter.runtime.gpuEmitterCB = resources.CreateConstantBuffer(sizeof(GpuParticleEmitterCB));
+        emitter.runtime.gpuEmitterCB = resources.CreateConstantBuffer(sizeof(renderer::GpuParticleEmitterCB));
         emitter.runtime.gpuWriteHead     = 0;
         emitter.runtime.gpuSpawnCount    = 0;
         emitter.runtime.gpuResetVersion  = resources.GetResetVersion();
@@ -89,8 +92,8 @@ void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, r
     }
 }
 
-void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
-    bool canEmit, float deltaTime, int particleCapacity, renderer::ResourceManager& resources)
+std::vector<GpuSpawnEntry> CollectGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform,
+    const AnimatorComponent* animator, bool canEmit, float deltaTime, int particleCapacity)
 {
     // SubEmitter からの «発火元つき» スポーンは GPU 経路では出せない (InitGpuSpawnEntry は
     // 位置と速度の上書きを持たない)。捨てないと、GPU のエミッターを SubEmitter に指した
@@ -98,35 +101,38 @@ void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform
     emitter.runtime.injectedSpawns.clear();
     // 今フレームのスポーンエントリを構築
     std::vector<GpuSpawnEntry> spawns;
-    if (canEmit || emitter.runtime.burstPending > 0)
-    {
-        const int burstCount = (std::max)(emitter.runtime.burstPending, 0);
-        emitter.runtime.burstPending = 0;
-        for (int burstIndex = 0; burstIndex < burstCount && static_cast<int>(spawns.size()) < particleCapacity; ++burstIndex)
-        {
-            GpuSpawnEntry spawn;
-            InitGpuSpawnEntry(spawn, emitter, transform, animator);
-            spawns.push_back(spawn);
-        }
-        if (canEmit)
-        {
-            // lodRateScale は CPU 経路と同じく発生レートへ掛ける。掛け忘れると
-            // 遠距離のエミッターが GPU のときだけ間引かれない。
-            emitter.runtime.emitAccum += emitter.settings.emitRate * emitter.runtime.lodRateScale
-                * EmitRateCurveScale(emitter) * deltaTime;
-            while (emitter.runtime.emitAccum >= 1.0f && static_cast<int>(spawns.size()) < particleCapacity)
-            {
-                emitter.runtime.emitAccum -= 1.0f;
-                GpuSpawnEntry spawn;
-                InitGpuSpawnEntry(spawn, emitter, transform, animator);
-                spawns.push_back(spawn);
-            }
-        }
-    }
-    else
-    {
+    if (!canEmit && emitter.runtime.burstPending <= 0) {
         emitter.runtime.emitAccum = 0.0f;
+        return spawns;
     }
+
+    const int burstCount = (std::min)((std::max)(emitter.runtime.burstPending, 0), particleCapacity);
+    emitter.runtime.burstPending = 0;
+    for (int burstIndex = 0; burstIndex < burstCount; ++burstIndex) {
+        GpuSpawnEntry spawn;
+        InitGpuSpawnEntry(spawn, emitter, transform, animator);
+        spawns.push_back(spawn);
+    }
+    if (!canEmit) {
+        return spawns;
+    }
+
+    // CPU 経路と同じ LOD 係数を連続の発生レートへ掛ける。
+    emitter.runtime.emitAccum += emitter.settings.emitRate * emitter.runtime.lodRateScale
+        * EmitRateCurveScale(emitter) * deltaTime;
+    while (emitter.runtime.emitAccum >= 1.0f && static_cast<int>(spawns.size()) < particleCapacity) {
+        emitter.runtime.emitAccum -= 1.0f;
+        GpuSpawnEntry spawn;
+        InitGpuSpawnEntry(spawn, emitter, transform, animator);
+        spawns.push_back(spawn);
+    }
+    return spawns;
+}
+
+void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
+    bool canEmit, float deltaTime, int particleCapacity, renderer::ResourceManager& resources)
+{
+    const auto spawns = CollectGpuParticleSpawns(emitter, transform, animator, canEmit, deltaTime, particleCapacity);
 
     // 前回の移動上限で膨らませた球を引き継ぎ、今回の実スポーンを追加する。
     if (emitter.runtime.flowMinimumAge >= emitter.runtime.flowMaxLifetime) {
@@ -146,7 +152,7 @@ void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform
     emitter.runtime.gpuSpawnCount = static_cast<uint32_t>(spawns.size());
 
     // スポーンバッファを借りて CPU → GPU 転送する。0 件でも 1 要素は借りる (t15 を空にしない)。
-    emitter.runtime.gpuSpawnBuffer = s_spawnBuffers.Acquire(
+    emitter.runtime.gpuSpawnBuffer = spawnBuffers.Acquire(
         resources, (std::max)(spawns.size(), size_t{ 1 }), static_cast<uint32_t>(sizeof(GpuSpawnEntry)));
     if (!emitter.runtime.gpuSpawnBuffer.IsValid()) {
         emitter.runtime.gpuSpawnCount = 0;
@@ -157,12 +163,28 @@ void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform
     }
 }
 
+/// @brief カーブを GPU 定数へ詰める。有効キーより先は最終キーの時刻と値で埋める。
+auto PackParticleSimulationCurve(const ParticleCurve& curve)
+{
+    constexpr size_t KEYS_PER_VECTOR = 2;
+    std::array<math::Vector4, kMaxParticleCurveKeys / KEYS_PER_VECTOR> packed;
+    const size_t last = static_cast<size_t>(
+        (std::max)(1u, (std::min)(curve.keyCount, kMaxParticleCurveKeys)) - 1u);
+    for (size_t group = 0; group < packed.size(); ++group) {
+        const size_t first = group * KEYS_PER_VECTOR;
+        const auto& firstKey = curve.keys[(std::min)(first, last)];
+        const auto& secondKey = curve.keys[(std::min)(first + 1u, last)];
+        packed[group] = {firstKey.time, firstKey.value, secondKey.time, secondKey.value};
+    }
+    return packed;
+}
+
 renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emitter, const Transform& transform,
     float deltaTime, float time, int particleCapacity, const std::vector<ActiveFlowField>& flowFields, RenderPassContext& context)
 {
     auto& resources = context.resources;
     // CS 用定数バッファ更新
-    GpuParticleEmitterCB constants{};
+    renderer::GpuParticleEmitterCB constants{};
     constants.emitterPos      = TransformEmitterPoint(transform, emitter.settings.emitPosition);
     constants.deltaTime       = deltaTime;
     // 乱流・周回・放射は専用スロットではなく gFlowFields へ入る。
@@ -190,7 +212,8 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
     constants.time           = time;
     // 乱流は gParticleForces 側へ
     constants.noiseStrength  = 0.0f;
-    constants.noiseFrequency = 0.5f;
+    constexpr float LEGACY_NOISE_FREQUENCY = 0.5f;
+    constants.noiseFrequency = LEGACY_NOISE_FREQUENCY;
     constants.noiseSpeed     = 1.0f;
     constants.flipbookMode = static_cast<uint32_t>(emitter.runtime.material.flipbook.flipbookMode);
     constants.flipbookFramesPerSecond = (std::max)(emitter.runtime.material.flipbook.flipbookFramesPerSecond, 0.0f);
@@ -204,19 +227,23 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
         flowSpeedBound += FlowSpeedBound(field);
     }
     // 緩和は凸結合なので、重力後の速さと合成流速の大きい方が次の速さの上限になる。
+    constexpr float FLOW_SPEED_ROUNDING_MARGIN = 1.00001f;
+    constexpr float FLOW_RADIUS_ROUNDING_MARGIN = 1.0e-4f;
     emitter.runtime.flowSpeedBound = (std::max)(
-        emitter.runtime.flowSpeedBound + emitter.settings.gravity.Length() * std::abs(deltaTime), flowSpeedBound) * 1.00001f;
+        emitter.runtime.flowSpeedBound + emitter.settings.gravity.Length() * std::abs(deltaTime), flowSpeedBound)
+        * FLOW_SPEED_ROUNDING_MARGIN;
     // 任意の速度カーブの上限が未確定ならカリングを無効化して粒子を取りこぼさない。
     if (emitter.settings.useVelocityCurve) {
         emitter.runtime.flowBoundsRadius = std::numeric_limits<float>::infinity();
     }
     else {
-        emitter.runtime.flowBoundsRadius += emitter.runtime.flowSpeedBound * std::abs(deltaTime) + 1.0e-4f;
+        emitter.runtime.flowBoundsRadius += emitter.runtime.flowSpeedBound * std::abs(deltaTime)
+            + FLOW_RADIUS_ROUNDING_MARGIN;
     }
     // GPU と同じ加算で最小年齢を進める。残り寿命の減算では丸めが違い、早く球を捨て得る。
     emitter.runtime.flowMinimumAge += deltaTime;
 
-    std::vector<GpuFlowField> gpuForces;
+    std::vector<renderer::GpuFlowField> gpuForces;
     gpuForces.reserve(emitterForces.size());
     for (const ActiveFlowField& f : emitterForces) {
         gpuForces.push_back(PackGpuFlowField(f, context.resources));
@@ -229,29 +256,20 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
         emitter.settings.useColorGradient ? 1.0f : 0.0f,
         emitter.runtime.material.flipbook.flipbookFrameBlending ? 1.0f : 0.0f
     };
-    // カーブは float4 1 本へ 2 キー (time,value) ずつ詰める。有効キー数を超えた分は
-    // 最終キーで埋め、GPU 側が余分な区間を踏んでも CPU の Evaluate と同じ値になるようにする。
-    const auto packCurve = [](const ParticleCurve& curve, size_t first) {
-        const size_t last = static_cast<size_t>(
-            (std::max)(1u, (std::min)(curve.keyCount, kMaxParticleCurveKeys)) - 1u);
-        const auto& firstKey = curve.keys[(std::min)(first, last)];
-        const auto& secondKey = curve.keys[(std::min)(first + 1u, last)];
-        return math::Vector4{
-            firstKey.time, firstKey.value, secondKey.time, secondKey.value
-        };
-    };
     const auto curveKeyCount = [](const ParticleCurve& curve) {
         return static_cast<float>(
             (std::max)(1u, (std::min)(curve.keyCount, kMaxParticleCurveKeys)));
     };
-    constants.sizeCurveKeys01 = packCurve(emitter.settings.sizeCurve, 0);
-    constants.sizeCurveKeys23 = packCurve(emitter.settings.sizeCurve, 2);
-    constants.sizeCurveKeys45 = packCurve(emitter.settings.sizeCurve, 4);
-    constants.sizeCurveKeys67 = packCurve(emitter.settings.sizeCurve, 6);
-    constants.velocityCurveKeys01 = packCurve(emitter.settings.velocityCurve, 0);
-    constants.velocityCurveKeys23 = packCurve(emitter.settings.velocityCurve, 2);
-    constants.velocityCurveKeys45 = packCurve(emitter.settings.velocityCurve, 4);
-    constants.velocityCurveKeys67 = packCurve(emitter.settings.velocityCurve, 6);
+    const auto sizeKeys = PackParticleSimulationCurve(emitter.settings.sizeCurve);
+    constants.sizeCurveKeys01 = sizeKeys[0];
+    constants.sizeCurveKeys23 = sizeKeys[1];
+    constants.sizeCurveKeys45 = sizeKeys[2];
+    constants.sizeCurveKeys67 = sizeKeys[3];
+    const auto velocityKeys = PackParticleSimulationCurve(emitter.settings.velocityCurve);
+    constants.velocityCurveKeys01 = velocityKeys[0];
+    constants.velocityCurveKeys23 = velocityKeys[1];
+    constants.velocityCurveKeys45 = velocityKeys[2];
+    constants.velocityCurveKeys67 = velocityKeys[3];
     // 黒体モードを焼き込んだ実効グラデーションを渡す。CPU 経路も同じ runtimeGradient を見る。
     const auto& gradient = emitter.runtime.runtimeGradient;
     const size_t lastGradientKey = static_cast<size_t>(
@@ -259,12 +277,16 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
     const auto gradientTime = [&](size_t index) {
         return gradient.keys[(std::min)(index, lastGradientKey)].time;
     };
-    constants.gradientTimes  = { gradientTime(0), gradientTime(1), gradientTime(2), gradientTime(3) };
-    constants.gradientTimes47 = { gradientTime(4), gradientTime(5), gradientTime(6), gradientTime(7) };
-    for (size_t index = 0; index < 4; ++index) {
+    const auto packGradientTimes = [&gradientTime](size_t first) {
+        return math::Vector4{gradientTime(first), gradientTime(first + 1), gradientTime(first + 2), gradientTime(first + 3)};
+    };
+    constexpr size_t GRADIENT_KEYS_PER_GROUP = 4;
+    constants.gradientTimes = packGradientTimes(0);
+    constants.gradientTimes47 = packGradientTimes(GRADIENT_KEYS_PER_GROUP);
+    for (size_t index = 0; index < GRADIENT_KEYS_PER_GROUP; ++index) {
         constants.gradientColors[index] = gradient.keys[(std::min)(index, lastGradientKey)].color;
         constants.gradientColors47[index] =
-            gradient.keys[(std::min)(index + 4, lastGradientKey)].color;
+            gradient.keys[(std::min)(index + GRADIENT_KEYS_PER_GROUP, lastGradientKey)].color;
     }
     // z = 補間色空間 (ParticleColorSpace)。EvaluateGradient8 がこれを見て CPU と同じ空間で混ぜる。
     constants.gradientMeta = { static_cast<float>(lastGradientKey + 1),
@@ -272,10 +294,12 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
                         static_cast<float>(gradient.colorSpace), 0.0f };
     // 深度コリジョンは深度バッファを screen space で引くので、それを焼いたのと同じ
     // (TAA ジッター込みの) 行列で射影しないと当たり位置が半ピクセルずれる。
-    constants.viewProjection = MakeJitteredViewProjection(context.camera, context.taaJitterNdcX, context.taaJitterNdcY);
+    constants.viewProjection = renderer::MakeJitteredViewProjection(context.camera, context.taaJitterNdcX, context.taaJitterNdcY);
     constants.screenWidth = static_cast<float>(context.width);
     constants.screenHeight = static_cast<float>(context.height);
-    constants.depthThickness = (std::max)(0.001f, emitter.settings.collisionRadius * 0.002f);
+    constexpr float MIN_DEPTH_THICKNESS = 0.001f;
+    constexpr float DEPTH_THICKNESS_PER_RADIUS = 0.002f;
+    constants.depthThickness = (std::max)(MIN_DEPTH_THICKNESS, emitter.settings.collisionRadius * DEPTH_THICKNESS_PER_RADIUS);
     constants.depthBounciness = std::clamp(emitter.settings.collisionBounciness, 0.0f, 1.0f);
     constants.depthCollision = emitter.settings.collisionMode == ParticleCollisionMode::Depth ? 1u : 0u;
     constants.depthResponse = static_cast<std::uint32_t>(emitter.settings.collisionResponse);
@@ -286,14 +310,16 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
         emitter.settings.useDragCurve ? 1.0f : 0.0f,
         0.0f, 0.0f
     };
-    constants.rotationCurveKeys01 = packCurve(emitter.settings.rotationCurve, 0);
-    constants.rotationCurveKeys23 = packCurve(emitter.settings.rotationCurve, 2);
-    constants.rotationCurveKeys45 = packCurve(emitter.settings.rotationCurve, 4);
-    constants.rotationCurveKeys67 = packCurve(emitter.settings.rotationCurve, 6);
-    constants.dragCurveKeys01 = packCurve(emitter.settings.dragCurve, 0);
-    constants.dragCurveKeys23 = packCurve(emitter.settings.dragCurve, 2);
-    constants.dragCurveKeys45 = packCurve(emitter.settings.dragCurve, 4);
-    constants.dragCurveKeys67 = packCurve(emitter.settings.dragCurve, 6);
+    const auto rotationKeys = PackParticleSimulationCurve(emitter.settings.rotationCurve);
+    constants.rotationCurveKeys01 = rotationKeys[0];
+    constants.rotationCurveKeys23 = rotationKeys[1];
+    constants.rotationCurveKeys45 = rotationKeys[2];
+    constants.rotationCurveKeys67 = rotationKeys[3];
+    const auto dragKeys = PackParticleSimulationCurve(emitter.settings.dragCurve);
+    constants.dragCurveKeys01 = dragKeys[0];
+    constants.dragCurveKeys23 = dragKeys[1];
+    constants.dragCurveKeys45 = dragKeys[2];
+    constants.dragCurveKeys67 = dragKeys[3];
     // 4 本のカーブの有効キー数と補間モード。GPU 側はこれを見て CPU と同じ区間を選ぶ。
     constants.curveKeyCounts = {
         curveKeyCount(emitter.settings.sizeCurve), curveKeyCount(emitter.settings.velocityCurve),
@@ -315,45 +341,38 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
     return constants;
 }
 
-void PrepareGpuParticleSort(ParticleEmitter& emitter, const renderer::RenderPassHandles& handles,
-    int particleCapacity, renderer::ResourceManager& resources)
+void PrepareGpuParticleSort(ParticleEmitter& emitter, uint32_t sortCapacity, renderer::ResourceManager& resources)
 {
-    if (ShouldSortGpuParticles(emitter, handles)) {
-        uint32_t sortCapacity = kParticleSortBlock;
-        while (sortCapacity < static_cast<uint32_t>(particleCapacity)) {
-            sortCapacity <<= 1;
+    auto& runtime = emitter.runtime;
+    if (sortCapacity == 0) {
+        if (runtime.gpuSortBuffer.IsValid()) {
+            resources.Release(runtime.gpuSortBuffer);
+            runtime.gpuSortBuffer = {};
+            runtime.gpuSortCapacity = 0;
         }
-        if (!emitter.runtime.gpuSortBuffer.IsValid() || emitter.runtime.gpuSortCapacity != sortCapacity) {
-            if (emitter.runtime.gpuSortBuffer.IsValid()) {
-                resources.Release(emitter.runtime.gpuSortBuffer);
-            }
-            // 1 要素 = uint2 (key, particleIndex)。
-            emitter.runtime.gpuSortBuffer = resources.CreateRWStructuredBuffer(
-                nullptr, sortCapacity, static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
-            emitter.runtime.gpuSortCapacity = sortCapacity;
+        return;
+    }
+
+    // 容量が変わったら既存のバッファを返し、新しい容量でソートキーと粒子添字を確保する。
+    if (!runtime.gpuSortBuffer.IsValid() || runtime.gpuSortCapacity != sortCapacity) {
+        if (runtime.gpuSortBuffer.IsValid()) {
+            resources.Release(runtime.gpuSortBuffer);
         }
-        if (!emitter.runtime.gpuSortCB.IsValid()) {
-            emitter.runtime.gpuSortCB = resources.CreateConstantBuffer(sizeof(GpuParticleSortCB));
-        }
-    } else if (emitter.runtime.gpuSortBuffer.IsValid()) {
-        resources.Release(emitter.runtime.gpuSortBuffer);
-        emitter.runtime.gpuSortBuffer = {}; emitter.runtime.gpuSortCapacity = 0;
+        runtime.gpuSortBuffer = resources.CreateRWStructuredBuffer(
+            nullptr, sortCapacity, static_cast<uint32_t>(sizeof(uint32_t) * 2u));
+        runtime.gpuSortCapacity = sortCapacity;
+    }
+    if (!runtime.gpuSortCB.IsValid()) {
+        runtime.gpuSortCB = resources.CreateConstantBuffer(sizeof(renderer::GpuParticleSortCB));
     }
 }
 
 } // namespace
 
-bool ShouldSortGpuParticles(const ParticleEmitter& emitter, const renderer::RenderPassHandles& handles)
-{
-    return emitter.settings.sortMode != ParticleSortMode::None
-        && handles.particleGpuSortKeysCS.IsValid()
-        && handles.particleGpuSortStepCS.IsValid()
-        && handles.particleGpuSortLocalCS.IsValid();
-}
-
 void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, const AnimatorComponent* animator,
     float deltaTime, float time, bool canEmit, const std::vector<ActiveFlowField>& flowFields,
-    const MeshRenderer* meshParticleRenderer, RenderPassContext& context, renderer::RenderParticleInput& input)
+    const MeshRenderer* meshParticleRenderer, uint32_t sortCapacity, RenderPassContext& context,
+    renderer::RenderParticleInput& input)
 {
     auto& resources = context.resources;
     auto& handles         = context.handles;
@@ -386,7 +405,7 @@ void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, con
     if (input.drawCount == 0) {
         return;
     }
-    PrepareGpuParticleSort(emitter, handles, particleCapacity, resources);
+    PrepareGpuParticleSort(emitter, sortCapacity, resources);
     if (meshParticleRenderer && meshParticleRenderer->enabled && meshParticleRenderer->mesh && !meshParticleRenderer->mesh->isSkinned) {
         const auto& mesh = *meshParticleRenderer->mesh;
         input.meshVertices = mesh.vertexBuffer; input.meshIndices = mesh.indexBuffer;

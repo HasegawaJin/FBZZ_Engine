@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderParticleExtraction.hpp"
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -17,9 +18,9 @@ renderer::ParticleRenderCB BuildParticleRenderConstants(ParticleEmitter& emitter
 {
     if (!resources.Get(emitter.runtime.renderCB)) {
         renderer::ReleaseOwnedResource(emitter.runtime.renderCB);
-        emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(ParticleRenderCB));
+        emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
     }
-    ParticleRenderCB constants{};
+    renderer::ParticleRenderCB constants{};
     constants.renderMode = static_cast<uint32_t>(emitter.settings.renderMode);
     constants.stretchedVelocityScale = (std::max)(emitter.settings.stretchedVelocityScale, 0.0f);
     constants.stretchedLengthScale = (std::max)(emitter.settings.stretchedLengthScale, 0.0f);
@@ -27,24 +28,24 @@ renderer::ParticleRenderCB BuildParticleRenderConstants(ParticleEmitter& emitter
     constants.softParticles = emitter.runtime.material.softParticles ? 1u : 0u;
     constants.maxParticles = static_cast<uint32_t>((std::max)(maxParticles, 0));
     // ビット割り当ては Rendering/ParticleCommon.hlsli の FBZZ_PFX_* / FBZZ_PALPHA_* と一致させること。
-    constants.effectsFlags = (emitter.runtime.material.distortion ? kParticleFxDistortion : 0u)
-        | (emitter.runtime.material.sixWayLighting ? kParticleFxSixWay : 0u)
+    constants.effectsFlags = (emitter.runtime.material.distortion ? renderer::kParticleFxDistortion : 0u)
+        | (emitter.runtime.material.sixWayLighting ? renderer::kParticleFxSixWay : 0u)
         | (emitter.runtime.material.flipbook.motionVectorFlipbook && emitter.runtime.motionVectorTexture.IsValid()
-               ? kParticleFxMotionVector : 0u)
-        | (emitter.runtime.material.receiveShadows ? kParticleFxReceiveShadow : 0u)
-        | (emitter.runtime.material.volumetric ? kParticleFxVolumetric : 0u)
+               ? renderer::kParticleFxMotionVector : 0u)
+        | (emitter.runtime.material.receiveShadows ? renderer::kParticleFxReceiveShadow : 0u)
+        | (emitter.runtime.material.volumetric ? renderer::kParticleFxVolumetric : 0u)
         | (emitter.runtime.resolvedBlend == ParticleBlendMode::Premultiplied
-               ? kParticleFxPremultiplied : 0u)
-        | (emitter.runtime.textureIsSrgb ? kParticleFxSrgbTexture : 0u)
-        | (emitter.runtime.distortionTexture.IsValid() ? kParticleFxDistortionMap : 0u)
-        | (emitter.runtime.material.punctualLighting ? kParticleFxPunctual : 0u)
-        | (emitter.runtime.resolvedBlend == ParticleBlendMode::Additive ? kParticleFxAdditive : 0u)
+               ? renderer::kParticleFxPremultiplied : 0u)
+        | (emitter.runtime.textureIsSrgb ? renderer::kParticleFxSrgbTexture : 0u)
+        | (emitter.runtime.distortionTexture.IsValid() ? renderer::kParticleFxDistortionMap : 0u)
+        | (emitter.runtime.material.punctualLighting ? renderer::kParticleFxPunctual : 0u)
+        | (emitter.runtime.resolvedBlend == ParticleBlendMode::Additive ? renderer::kParticleFxAdditive : 0u)
         | (emitter.runtime.material.sixWayMaps && emitter.runtime.sixWayNegativeTexture.IsValid()
-               ? kParticleFxSixWayMaps : 0u)
+               ? renderer::kParticleFxSixWayMaps : 0u)
         | (emitter.runtime.material.sixWayMaps && emitter.runtime.sixWayAlbedoColorTexture.IsValid()
-               && emitter.runtime.sixWayEmissionColorTexture.IsValid() ? kParticleFxSixWayColorMaps : 0u)
-        | ((static_cast<std::uint32_t>(emitter.runtime.material.alphaSource) & kParticleAlphaMask)
-               << kParticleAlphaShift);
+               && emitter.runtime.sixWayEmissionColorTexture.IsValid() ? renderer::kParticleFxSixWayColorMaps : 0u)
+        | ((static_cast<std::uint32_t>(emitter.runtime.material.alphaSource) & renderer::kParticleAlphaMask)
+               << renderer::kParticleAlphaShift);
     constants.distortionStrength = (std::max)(emitter.runtime.material.distortionStrength, 0.0f);
     constants.distortionChromatic = (std::max)(emitter.runtime.material.distortionChromatic, 0.0f);
     constants.lightingStrength = (std::max)(emitter.runtime.material.lightingStrength, 0.0f);

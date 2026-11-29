@@ -6,7 +6,10 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/RayTracing/Scene/RayLightInput.hpp>
 namespace fbzz::renderer {
+inline constexpr int STENCIL_SHADOW_INDEX = -2; ///< アトラスの代わりにステンシルで評価する点光源。
 struct RenderLightingInput {
+    math::Vector4 stencilLight{}; ///< xyz はワールド光源位置、w は影の強さ。0 で無効。
+    float stencilLightRange = 0.0f; ///< この点光源の影を計算する半径 [m]。
     renderer::LightConstantsCB lightData;
     /// @note punctualLights は b3 の固定長配列 (点 8 / スポット 4) と並行して構築される。
     /// @note b3 は 20 以上のシェーダーが directional・ambient を読むために使っているので消せない。

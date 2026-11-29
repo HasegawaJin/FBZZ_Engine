@@ -1,0 +1,90 @@
+/// @file    PostProcessGraphPasses.hpp
+/// @brief   ビューのポスト処理チェーンを RenderGraph に登録する型付きパス。
+/// @author  Hasegawa Jin
+/// @date    2026-11-28
+#pragma once
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <cstdint>
+#include <string>
+
+namespace fbzz::renderer {
+
+struct RenderViewResources;
+
+/// @return 指定した TAA サンプル位相の履歴を登録・参照する論理名。
+[[nodiscard]] inline std::string TaaRawHistoryName(uint32_t phase)
+{
+    return "TaaRawHistory" + std::to_string(phase);
+}
+
+class MotionBlurPass final : public IRenderPass {
+public:
+    explicit MotionBlurPass(bool readsVelocity) : m_readsVelocity(readsVelocity) {}
+
+    std::string_view Name() const override { return "MotionBlur"; }
+    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
+    void Execute(PassResources& resources, RenderPassContext& context) override;
+
+private:
+    bool m_readsVelocity; ///< このビューに速度バッファを書くパスが登録されるか。
+};
+
+class CompositePass final : public IRenderPass {
+public:
+    explicit CompositePass(std::string_view output) : m_output(output) {}
+
+    std::string_view Name() const override { return "Composite"; }
+    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
+    void Execute(PassResources& resources, RenderPassContext& context) override;
+
+private:
+    std::string m_output; ///< 合成後のカラーを書き込む描画ターゲットの論理名。
+};
+
+class TaaPass final : public IRenderPass {
+public:
+    /// @param[in,out] view このパスの実行完了まで生存し、履歴を保持するビュー。
+    /// @param[in] readsVelocity このビューのグラフが速度バッファを生成するか。
+    /// @param[in] phaseHistoryRegistered 全位相分のカラー履歴がグラフに登録されたか。
+    TaaPass(RenderViewResources& view, bool readsVelocity, bool phaseHistoryRegistered)
+        : m_view(view), m_readsVelocity(readsVelocity), m_phaseHistoryRegistered(phaseHistoryRegistered) {}
+
+    std::string_view Name() const override { return "TAA"; }
+    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
+    void Execute(PassResources& resources, RenderPassContext& context) override;
+
+private:
+    RenderViewResources& m_view; ///< ビュー別の TAA 履歴を借用する。
+    bool m_readsVelocity; ///< このビューに速度バッファを書くパスが登録されるか。
+    bool m_phaseHistoryRegistered; ///< 全位相分のカラー履歴を依存関係として使えるか。
+};
+
+class UpscalePass final : public IRenderPass {
+public:
+    std::string_view Name() const override { return "Upscale"; }
+    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
+    void Execute(PassResources& resources, RenderPassContext& context) override;
+};
+
+/// @brief LDR の最新画像を FXAA または等倍コピーでチェーンの終端へ書く。
+class PostProcessOutputPass final : public IRenderPass {
+public:
+    enum class Filter { FXAA, COPY };
+
+    /// @param[in] input チェーンで一つ前の描画結果の論理名。
+    /// @param[in] output チェーン終端の論理名。
+    /// @param[in] filter 終端へ転写する際に使う画素フィルター。
+    PostProcessOutputPass(std::string_view input, std::string_view output, Filter filter)
+        : m_input(input), m_output(output), m_filter(filter) {}
+
+    std::string_view Name() const override { return m_filter == Filter::FXAA ? "FXAA" : "TAA_Blit"; }
+    void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
+    void Execute(PassResources& resources, RenderPassContext& context) override;
+
+private:
+    std::string m_input; ///< 読み取る最新 LDR の論理名。
+    std::string m_output; ///< 書き込み先の論理名。
+    Filter m_filter; ///< 転写に使うフィルター。
+};
+
+} // namespace fbzz::renderer

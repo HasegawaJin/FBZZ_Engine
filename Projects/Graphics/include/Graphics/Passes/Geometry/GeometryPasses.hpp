@@ -5,10 +5,12 @@
 #pragma once
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Api.hpp>
+#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <vector>
 #include <algorithm>
@@ -22,7 +24,7 @@ struct OcclusionPasses {
 /// @note 確定した実行計画の色・深度パスだけを登録する。影・別カメラへ深度を流用しない。
 FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes = {});
 FBZZ_GRAPHICS_API void RasterTerrainOccluders(RenderPassContext& ctx);
-/// @return false after a publication, camera, culling policy, pass override or resource epoch changes; CPU queries and GPU uploads must both fail open.
+/// @return 公開データ、カメラ、カリング方針、パスの上書き設定、資源の世代のいずれかが変われば false。CPU の照会と GPU への転送はともにカリングを省く。
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOcclusionCurrent(const RenderPassContext& ctx);
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOccluded(const RenderPassContext& ctx, const math::Vector3& center, float radius);
 /// @param[in] worldMargin ワールド空間の変形余白 [m]。ローカル AABB へ二重に加えない。
@@ -37,9 +39,9 @@ FBZZ_GRAPHICS_API void ExecuteDeferredSkinnedForwardPass(RenderPassContext& ctx)
 FBZZ_GRAPHICS_API void ExecuteDeferredForwardTransparentPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteForwardTransparentPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteSkinningRequests(RenderPassContext& ctx);
-/// @return Invalid when batching is disabled or the backend/program cannot consume bindless output rows.
+/// @return バッチ化が無効か、バックエンドまたはシェーダーが bindless 出力行を読めない場合は無効ハンドル。
 FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> ResolveSkinningBatchShader(RenderPassContext& ctx);
-/// @note Called after outstanding frame packets finish, before scene skinning caches are discarded.
+/// @note 提出済みのフレーム処理の完了後、シーンのスキニングキャッシュを破棄する前に呼ぶ。
 FBZZ_GRAPHICS_API void ReleaseSkinningRequestCaches(ResourceManager& resources);
 class SkinningComputePass final : public IRenderPass {
 public:
@@ -134,21 +136,6 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
 
 /// @note パーティクル最大描画数。RenderSystem の VB/IB 確保と ParticlePass で共有する。
 constexpr int kMaxParticleDraw = 10000;
-
-/// @note GPU パーティクルのソート用 CB (b0)。
-/// @note LAYOUT: Rendering/ParticleSortCommon.hlsli の GpuParticleSortCB と一致させること。
-struct GpuParticleSortCB {
-    math::Vector3 cameraPos{};
-    uint32_t aliveCount = 0;    ///< @brief = maxParticles。これ以上の index は 2 のべき乗への詰め物
-    uint32_t paddedCount = 0;   ///< @brief 2 のべき乗へ切り上げた総要素数
-    uint32_t backToFront = 0;   ///< @brief 1 = 遠い順に描く
-    uint32_t stageK = 0;        ///< @brief bitonic 外側ステージ幅
-    uint32_t stageJ = 0;        ///< @brief bitonic 比較距離
-};
-static_assert(sizeof(GpuParticleSortCB) == 32);
-
-/// @note LDS 段が 1 グループで扱う要素数。ParticleSortCommon.hlsli の PARTICLE_SORT_BLOCK と一致させること。
-inline constexpr std::uint32_t kParticleSortBlock = 256u;
 
 /// @brief リボン 1 点ぶんの法線 (帯の幅方向)。カメラへ正対する向きを返す。
 /// @note 帯は板なので、幅方向を進行方向とカメラ方向の両方に直交させないと視点によって「線」に潰れる。Trail ノードと粒子リボンで同じ式を使う。
@@ -255,7 +242,6 @@ FBZZ_GRAPHICS_API void UpdatePunctualShadowConstants(RenderPassContext& ctx);
 [[nodiscard]] FBZZ_GRAPHICS_API ShadowConstantsCB MakeShadowConstants(const RenderPassContext& ctx);
 /// @note b12 の光源形状と sourceRadius は影・cookie provider を外す捕捉でも維持する。
 [[nodiscard]] FBZZ_GRAPHICS_API PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderPassContext& ctx);
-struct WorldBounds { math::Vector3 center; float radius; };
 class SkyPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;

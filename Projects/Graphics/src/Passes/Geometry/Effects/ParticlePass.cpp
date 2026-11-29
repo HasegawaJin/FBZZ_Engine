@@ -7,16 +7,38 @@
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
 #include <Graphics/Effects/Particles/ParticleColorSpace.hpp>
+#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Graphics/Effects/Particles/ParticleOverdrawStats.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
+#include <bit>
+#include <limits>
 #include <numeric>
 #include <vector>
 namespace fbzz::renderer {
+
+uint32_t GetGpuParticleSortCapacity(ParticleSortMode mode, int particleCapacity, const RenderPassHandles& handles)
+{
+    if (mode == ParticleSortMode::None || particleCapacity <= 0) {
+        return 0;
+    }
+    const bool hasSortShaders = handles.particleGpuSortKeysCS.IsValid()
+        && handles.particleGpuSortStepCS.IsValid()
+        && handles.particleGpuSortLocalCS.IsValid();
+    if (!hasSortShaders) {
+        return 0;
+    }
+
+    // Bitonic ソートは 2 のべき乗で動き、ローカルソートは常に 1 グループを処理する。
+    return std::bit_ceil((std::max)(PARTICLE_SORT_BLOCK, static_cast<uint32_t>(particleCapacity)));
+}
+
 namespace {
+constexpr uint32_t BILLBOARD_TRIANGLE_VERTICES = 6u;
+
 void BindParticleLighting(renderer::DrawCall& dc, const RenderParticleInput& emitter, RenderPassContext& ctx)
 {
     auto& h = ctx.handles;
@@ -42,23 +64,16 @@ void BindParticleLighting(renderer::DrawCall& dc, const RenderParticleInput& emi
         dc.constantBuffers[cb::CLUSTER] = h.clusterCB;
         // t29
         dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = h.punctualLightBuffer;
-        if (UsesClusterLightIndices(ctx.clusterLightMode))
+        if (UsesClusterLightIndices(ctx.clusterLightMode)) {
             // t30
             dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = h.clusterIndexBuffer;
+        }
     }
     if (h.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
         dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("PunctualShadowMap"));
         dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
     }
-}
-
-bool ShouldSortGpuParticles(const RenderParticleInput& emitter, const RenderPassHandles& handles)
-{
-    return emitter.settings.sortMode != ParticleSortMode::None
-        && handles.particleGpuSortKeysCS.IsValid()
-        && handles.particleGpuSortStepCS.IsValid()
-        && handles.particleGpuSortLocalCS.IsValid();
 }
 
 bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedThisPass)
@@ -97,12 +112,92 @@ ParticleViewDraws::Bindings ReadParticleBindings(const RenderParticleInput& emit
     return {emitter.runtime.renderCB, emitter.runtime.texture, emitter.runtime.motionVectorTexture};
 }
 
+void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const RenderPassHandles& handles)
+{
+    draw.constantBuffers[cb::CAMERA] = handles.frameCB;
+    draw.constantBuffers[kParticleConstantSlot] = bindings.renderCB;
+    draw.textures[srv::ALBEDO] = bindings.texture;
+}
+
+DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, const RenderPassHandles& handles,
+    ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
+{
+    DrawCall draw;
+    draw.vertexBuffer = record.vertexBuffer;
+    draw.indexBuffer = handles.particleIB;
+    draw.indexCount = static_cast<uint32_t>(record.quadCount) * BILLBOARD_TRIANGLE_VERTICES;
+    draw.shader = shader;
+    draw.pipelineState = pipelineState;
+    BindParticleInputs(draw, record.bindings, handles);
+    return draw;
+}
+
+DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, const RenderPassHandles& handles,
+    ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
+{
+    DrawCall draw;
+    draw.shader = shader;
+    draw.pipelineState = pipelineState;
+    draw.vertexCount = static_cast<uint32_t>(record.drawCount) * BILLBOARD_TRIANGLE_VERTICES;
+    draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = record.particleBuffer;
+    draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = record.sortBuffer;
+    BindParticleInputs(draw, record.bindings, handles);
+    return draw;
+}
+
+void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
+    ResourceHandle<TextureTag> sceneColor, RenderPassContext& context)
+{
+    const auto& runtime = emitter.runtime;
+    auto& resources = context.resources;
+    draw.constantBuffers[cb::MATERIAL] = runtime.materialParamsCB;
+    draw.constantBuffers[cb::SHADOW] = context.handles.shadowCB;
+    draw.textures[srv::NORMAL] = runtime.distortionTexture;
+    draw.textures[srv::PARTICLE_SCENE_COLOR] = sceneColor;
+    draw.textures[srv::PARTICLE_MOTION] = runtime.motionVectorTexture;
+    draw.textures[srv::DEPTH] = resources.GetDepthTexture(context.Res().Target("DecalDepth"));
+    draw.textures[srv::SHADOW] = resources.GetDepthTexture(context.Res().Target("ShadowMap"));
+    BindParticleLighting(draw, emitter, context);
+}
+
 bool HasCurrentParticleDraws(const RenderPassContext& ctx)
 {
     const auto& draws = ctx.particleDraws;
     return ctx.renderScene && draws.snapshot.lock() == ctx.renderScene
         && draws.frame == ctx.resources.FrameStamp()
         && draws.resourceResetVersion == ctx.resources.GetResetVersion();
+}
+
+void ReplayParticleReactiveDraws(RenderPassContext& context,
+    ResourceHandle<ShaderTag> cpuShader, ResourceHandle<ShaderTag> gpuShader)
+{
+    if (!HasCurrentParticleDraws(context)) {
+        return;
+    }
+    const auto& handles = context.handles;
+    const auto sceneDepth = context.resources.GetDepthTexture(context.Res().Target("DecalDepth"));
+    const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
+        draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
+        draw.textures[srv::DEPTH] = sceneDepth;
+        context.renderer.Submit(draw, context.resources);
+    };
+
+    // 本番描画と同じ形を加算し、重なった粒子ほどマスクを濃くする。
+    for (const auto& record : context.particleDraws.billboards) {
+        if (!record.vertexBuffer.IsValid() || record.quadCount <= 0) {
+            continue;
+        }
+        submitMask(MakeParticleBillboardDraw(record, handles, cpuShader, handles.particlePSO), record.bindings);
+    }
+    if (!gpuShader.IsValid() || !handles.particleGpuPSO.IsValid()) {
+        return;
+    }
+    for (const auto& record : context.particleDraws.gpu) {
+        if (!record.particleBuffer.IsValid() || record.drawCount <= 0) {
+            continue;
+        }
+        submitMask(MakeGpuParticleBillboardDraw(record, handles, gpuShader, handles.particleGpuPSO), record.bindings);
+    }
 }
 
 /// @brief 1 エミッターぶんの密度を光源側 RT へ積む。
@@ -128,7 +223,7 @@ void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int
     renderer::DrawCall dc;
     dc.vertexBuffer = vertexBuffer;
     dc.indexBuffer  = h.particleIB;
-    dc.indexCount   = static_cast<uint32_t>(quadCount * 6);
+    dc.indexCount   = static_cast<uint32_t>(quadCount) * BILLBOARD_TRIANGLE_VERTICES;
     dc.shader       = h.particleSelfShadowShader;
     // ADDITIVE + DEPTH_READ。光源側 RT に深度は無いので比較も書き込みも起きない。
     dc.pipelineState = h.particlePSO;
@@ -288,108 +383,110 @@ renderer::ResourceHandle<renderer::PipelineStateTag> SelectParticlePSO(
     default:                               return additivePSO;
     }
 }
-void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor, RenderPassContext& ctx, bool drawVisible = true) {
-    auto& renderer = ctx.renderer;
+/// @brief 描画予算にかかわらず、GPU 上の粒子プールを進める。
+void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t particleCapacity, RenderPassContext& ctx)
+{
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
-    const int maxP = (std::max)(emitter.settings.maxParticles, 1);
-    if (emitter.simulate) {
-        auto constants = emitter.simulation;
-        constants.viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-        constants.screenWidth = static_cast<float>(ctx.width); constants.screenHeight = static_cast<float>(ctx.height);
-        resources.Update(emitter.runtime.gpuEmitterCB, &constants, sizeof(constants));
-    // 粒子更新の計算シェーダーを実行する。
-    renderer::ComputeCall cc;
-    cc.shader        = h.particleGpuSimCS;
-    cc.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
-    // t15
-    cc.srvBuffers[srv::GPU_SPAWN] = emitter.runtime.gpuSpawnBuffer;
-    // t29 (SB_PARTICLE_FORCES)
-    cc.srvBuffers[srv::PARTICLE_FORCES] = emitter.runtime.gpuForceBuffer;
-    cc.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
-    // 速度場アトラス。場が 1 枚も無くても **必ず束縛する** — DX12 の null ディスクリプタは
-    // Texture2D 固定で、Texture3D を宣言したスロットを空にすると次元が食い違う。
-    // t26
-    cc.srvInputs[srv::VELOCITY_FIELD] = emitter.velocityField;
-    // u2
-    cc.uavBuffers[StructuredUavIndex(uav::GPU_PARTICLES)] = emitter.runtime.gpuParticleBuffer;
-    cc.dispatchX = (static_cast<uint32_t>(maxP) + 63u) / 64u;
-    cc.dispatchY = 1;
-    cc.dispatchZ = 1;
-    renderer.Dispatch(cc, resources);
-    // Dispatch() は OM のレンダーターゲットをアンバインドする。
-    // 後続の Draw が正しい HDR RT へ出力されるよう再バインドする。
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    auto constants = emitter.simulation;
+    constants.viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    constants.screenWidth = static_cast<float>(ctx.width);
+    constants.screenHeight = static_cast<float>(ctx.height);
+    resources.Update(emitter.runtime.gpuEmitterCB, &constants, sizeof(constants));
+
+    // HLSL 側の ParticleGpuSim.cs.hlsl とスレッドグループ幅を揃える。
+    constexpr uint32_t SIMULATION_THREADS_PER_GROUP = 64;
+    ComputeCall call;
+    call.shader = ctx.handles.particleGpuSimCS;
+    call.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
+    call.srvBuffers[srv::GPU_SPAWN] = emitter.runtime.gpuSpawnBuffer;
+    call.srvBuffers[srv::PARTICLE_FORCES] = emitter.runtime.gpuForceBuffer;
+    call.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
+    // 速度場の Texture3D を束縛し、Texture2D の null ディスクリプタが入るのを防ぐ。
+    call.srvInputs[srv::VELOCITY_FIELD] = emitter.velocityField;
+    call.uavBuffers[StructuredUavIndex(uav::GPU_PARTICLES)] = emitter.runtime.gpuParticleBuffer;
+    call.dispatchX = (particleCapacity + SIMULATION_THREADS_PER_GROUP - 1u) / SIMULATION_THREADS_PER_GROUP;
+    call.dispatchY = 1;
+    call.dispatchZ = 1;
+    ctx.renderer.Dispatch(call, resources);
+    // Dispatch が解除した描画先を復元し、後続の Draw を HDR に出す。
+    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+}
+
+/// @brief ビューごとに、粒子本体を動かさずソートキーと添字を並べ替える。
+/// @return ソート用の結果バッファが必要だが存在しない場合は false。
+bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCapacity, RenderPassContext& ctx)
+{
+    const auto& handles = ctx.handles;
+    const uint32_t paddedCount = GetGpuParticleSortCapacity(emitter.settings.sortMode, particleCapacity, handles);
+    if (paddedCount == 0) {
+        return true;
+    }
+    if (!emitter.runtime.gpuSortBuffer.IsValid()) {
+        // 描画シェーダーはソート有効時に結果 SRV を参照する。未バインドで全粒子が 0 番を読むのを防ぐ。
+        return false;
+    }
+    if (!emitter.runtime.gpuSortCB.IsValid()) {
+        return true;
     }
 
-    // 予算や遮蔽で描画を省いてもシミュレーションはプール全体を更新する。
+    auto& resources = ctx.resources;
+    GpuParticleSortCB sortConstants{};
+    sortConstants.cameraPos = ctx.camera.m_position;
+    sortConstants.aliveCount = static_cast<uint32_t>(particleCapacity);
+    sortConstants.paddedCount = paddedCount;
+    sortConstants.backToFront = emitter.settings.sortMode == ParticleSortMode::BackToFront ? 1u : 0u;
+    const uint32_t groupCount = paddedCount / PARTICLE_SORT_BLOCK;
+    const auto dispatchSortStage = [&](ResourceHandle<ShaderTag> shader,
+                                       uint32_t stageWidth, uint32_t comparisonDistance, bool bindParticles) {
+        sortConstants.stageK = stageWidth;
+        sortConstants.stageJ = comparisonDistance;
+        resources.Update(emitter.runtime.gpuSortCB, &sortConstants, sizeof(sortConstants));
+        ComputeCall call;
+        call.shader = shader;
+        call.constantBuffers[cb::PARTICLE_SORT] = emitter.runtime.gpuSortCB;
+        if (bindParticles) {
+            call.srvBuffers[srv::GPU_PARTICLES] = emitter.runtime.gpuParticleBuffer;
+        }
+        call.uavBuffers[StructuredUavIndex(uav::GPU_SORT)] = emitter.runtime.gpuSortBuffer;
+        call.dispatchX = groupCount;
+        ctx.renderer.Dispatch(call, resources);
+    };
+
+    dispatchSortStage(handles.particleGpuSortKeysCS, 0u, 0u, true);
+    for (uint32_t stageWidth = 2u;; stageWidth <<= 1) {
+        for (uint32_t distance = stageWidth >> 1; distance > 0u; distance >>= 1) {
+            if (distance <= PARTICLE_SORT_BLOCK / 2u) {
+                // 比較対象が同じグループ内に収まったら、残った段をグループ共有メモリで処理する。
+                dispatchSortStage(handles.particleGpuSortLocalCS, stageWidth, distance, false);
+                break;
+            }
+            dispatchSortStage(handles.particleGpuSortStepCS, stageWidth, distance, false);
+        }
+        if (stageWidth == paddedCount) {
+            break;
+        }
+    }
+    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    return true;
+}
+
+void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor,
+    RenderPassContext& ctx, bool drawVisible = true)
+{
+    const int particleCapacity = (std::max)(emitter.settings.maxParticles, 1);
+    if (emitter.simulate) {
+        DispatchGpuParticleSimulation(emitter, static_cast<uint32_t>(particleCapacity), ctx);
+    }
+
     if (!drawVisible) {
         return;
     }
-    const int drawCount = (std::min)(emitter.drawCount, maxP);
-    // GPU ソート
-    // CPU へ読み戻して並べると毎フレーム同期待ちになるので GPU 側で並べ替える。
-    // 動かすのは (キー, 粒子 index) の対だけ。プールはスポーン用のリングバッファなので、
-    // 要素の位置が変わると gpuWriteHead の指す場所が意味を失う。
-    // simulateThisFrame の外に置く — 複数ビューでは正しい順序もビューごとに違う。
-    const bool wantSort = ShouldSortGpuParticles(emitter, h);
-    if (wantSort) {
-        // bitonic sort は要素数が 2 のべき乗である前提で組む。LDS 段が 1 グループ分を
-        // 丸ごと扱うため、下限も 1 ブロック (256) に揃える。
-        std::uint32_t padded = kParticleSortBlock;
-        while (padded < static_cast<std::uint32_t>(maxP)) {
-            padded <<= 1;
-        }
-
-        if (emitter.runtime.gpuSortBuffer.IsValid() && emitter.runtime.gpuSortCB.IsValid()) {
-            GpuParticleSortCB sortCb{};
-            sortCb.cameraPos   = ctx.camera.m_position;
-            sortCb.aliveCount  = static_cast<std::uint32_t>(maxP);
-            sortCb.paddedCount = padded;
-            sortCb.backToFront = emitter.settings.sortMode == ParticleSortMode::BackToFront ? 1u : 0u;
-            const std::uint32_t groups = padded / kParticleSortBlock;
-
-            const auto dispatchSortStage =
-                [&](renderer::ResourceHandle<renderer::ShaderTag> shader,
-                    std::uint32_t stageK, std::uint32_t stageJ, bool bindParticles) {
-                    sortCb.stageK = stageK;
-                    sortCb.stageJ = stageJ;
-                    resources.Update(emitter.runtime.gpuSortCB, &sortCb, sizeof(sortCb));
-                    renderer::ComputeCall call;
-                    call.shader = shader;
-                    call.constantBuffers[cb::PARTICLE_SORT] = emitter.runtime.gpuSortCB;
-                    // 粒子プールは SRV (t14) で読むだけ。ソート結果は別バッファ (u3) なので、
-                    // 同一リソースを SRV と UAV へ同時バインドするハザードにはならない。
-                    if (bindParticles) {
-                        call.srvBuffers[srv::GPU_PARTICLES] = emitter.runtime.gpuParticleBuffer;
-                    }
-                    // u3 = UAV_GPU_SORT
-                    call.uavBuffers[StructuredUavIndex(uav::GPU_SORT)] = emitter.runtime.gpuSortBuffer;
-                    call.dispatchX = groups;
-                    renderer.Dispatch(call, resources);
-                };
-
-            dispatchSortStage(h.particleGpuSortKeysCS, 0u, 0u, true);
-            for (std::uint32_t k = 2u; k <= padded; k <<= 1) {
-                for (std::uint32_t j = k >> 1; j > 0u; j >>= 1) {
-                    if (j <= kParticleSortBlock / 2u) {
-                        // 比較距離がグループ幅の半分以下になったら、残る全段はグループ内で閉じる。
-                        // LDS で j を 1 まで一気に下げ、グローバル往復を省く。
-                        dispatchSortStage(h.particleGpuSortLocalCS, k, j, false);
-                        break;
-                    }
-                    dispatchSortStage(h.particleGpuSortStepCS, k, j, false);
-                }
-            }
-            renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
-        }
-    }
-    // renderCB は「ソートする」と言っているのにバッファが無い状態では描かない。
-    // VS はソート有効なら必ず t15 を引き、未バインドの SRV は 0 を返すので
-    // 全インスタンスが粒子 0 番を指す絵になる。1 フレーム落とす方が原因を追いやすい。
-    if (wantSort && !emitter.runtime.gpuSortBuffer.IsValid()) {
+    if (!PrepareGpuParticleOrder(emitter, particleCapacity, ctx)) {
         return;
     }
+
+    const int drawCount = (std::min)(emitter.drawCount, particleCapacity);
+    const auto& h = ctx.handles;
 
     // メッシュパーティクル (インスタンス描画)
     // CPU 経路は粒子 1 個につき DrawCall 1 本だが、GPU では粒子データが既に
@@ -433,256 +530,279 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
         return;
     }
 
-    renderer::DrawCall dc;
-    dc.shader        = gpuShader;
-    dc.pipelineState = gpuPSO;
-    dc.constantBuffers[cb::CAMERA] = h.frameCB;
-    dc.constantBuffers[kParticleConstantSlot] = emitter.runtime.renderCB;
-    // b2: カスタムシェーダーの MaterialConstants (.mat の [params])。組み込みでは無効ハンドル。
-    dc.constantBuffers[cb::MATERIAL] = emitter.runtime.materialParamsCB;
-    dc.textures[srv::ALBEDO]        = emitter.runtime.texture;
-    // t1: 歪み専用マップ (未設定なら無効)
-    dc.textures[srv::NORMAL]        = emitter.runtime.distortionTexture;
-    dc.textures[srv::PARTICLE_SCENE_COLOR]        = sceneColor;
-    dc.textures[srv::PARTICLE_MOTION]        = emitter.runtime.motionVectorTexture;
-    dc.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
-    // 受け影: CPU 経路と同じ b4 / t8 / サンプラー 1 を使う。
-    dc.constantBuffers[cb::SHADOW] = h.shadowCB;
-    dc.textures[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
-    BindParticleLighting(dc, emitter, ctx);
-    // t14: `StructuredBuffer<GpuParticle>`
-    dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)]       = emitter.runtime.gpuParticleBuffer;
-    // t15: ソート済み (key, index)。無効時は何もバインドしない
-    // (VS は renderCB の gpuSortEnabled が 0 なら参照しない)。
-    dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)]       = emitter.runtime.gpuSortBuffer;
-    dc.vertexCount        = static_cast<uint32_t>(drawCount) * 6u;
-    SubmitCounted(ctx, dc);
-    ctx.particleDraws.gpu.push_back({ReadParticleBindings(emitter), emitter.runtime.gpuParticleBuffer, emitter.runtime.gpuSortBuffer, drawCount});
+    const ParticleViewDraws::Gpu record{
+        ReadParticleBindings(emitter), emitter.runtime.gpuParticleBuffer, emitter.runtime.gpuSortBuffer, drawCount,
+    };
+    auto draw = MakeGpuParticleBillboardDraw(record, h, gpuShader, gpuPSO);
+    BindParticleColorInputs(draw, emitter, sceneColor, ctx);
+    SubmitCounted(ctx, draw);
+    ctx.particleDraws.gpu.push_back(record);
 }
-}
-void ExecuteParticlePass(RenderPassContext& ctx)
-{
-    auto& renderer  = ctx.renderer;
-    auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
 
-    auto& draws = ctx.particleDraws;
+struct ParticlePassScratch {
+    std::vector<std::size_t> order; ///< 現ビューで並べ替えた粒子の添字。
+    std::vector<float> distanceSquared; ///< 粒子の元の添字ごとのカメラ距離の二乗 [m²]。
+    std::vector<ParticleVertex> vertices; ///< 現エミッターの頂点。GPU へ転送後は次のエミッターで再利用する。
+    ResourceHandle<TextureTag> sceneColor; ///< 歪みシェーダーへ渡す直近の HDR 退避画像。
+    int recaptureCount = 0; ///< 最初の退避後に HDR を取り直した回数。
+    bool selfShadowCleared = false; ///< このパスで自己影の密度 RT をクリアしたか。
+};
+
+ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
+{
+    auto& handles = context.handles;
+    if (!handles.particleSceneColorRT) {
+        return {};
+    }
+    auto& resources = context.resources;
+    auto& target = *handles.particleSceneColorRT;
+    auto& shader = resources.Rendering().Shared().copyColorShader;
+    if (!resources.Get(shader)) {
+        shader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    }
+    (void)target.Ensure(resources, context.width, context.height, 1);
+    if (!target.IsValid() || !shader.IsValid()) {
+        return {};
+    }
+
+    const auto hdrTarget = context.Res().Target("HDR");
+    context.renderer.SetRenderTarget(target, resources);
+    DrawCall copy;
+    copy.shader = shader;
+    copy.pipelineState = handles.postprocPSO;
+    constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
+    copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
+    copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.GetColorTexture(hdrTarget, 0);
+    context.renderer.Submit(copy, resources);
+    context.renderer.SetRenderTarget(hdrTarget, resources);
+    return resources.GetColorTexture(target, 0);
+}
+
+void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
+{
+    // 屈折元は描画直前までの HDR。全画面コピーの回数を制限して描画負荷を抑える。
+    constexpr int MAX_DISTORTION_RECAPTURES = 3;
+    if (!emitter.runtime.material.distortion || scratch.recaptureCount >= MAX_DISTORTION_RECAPTURES) {
+        return;
+    }
+    ++scratch.recaptureCount;
+    scratch.sceneColor = CaptureParticleSceneColor(context);
+}
+
+ParticleDrawRange SelectParticleDrawRange(
+    const RenderParticleInput& emitter, const math::Vector3& cameraPosition, ParticlePassScratch& scratch)
+{
+    const std::span<const Particle> particles = emitter.runtime.particles;
+    const auto count = (std::min)(static_cast<std::size_t>(emitter.drawCount), particles.size());
+    if (count == 0 || emitter.settings.sortMode != ParticleSortMode::BackToFront || particles.size() <= 1) {
+        return {particles.first(count), {}};
+    }
+
+    // 予算を適用する前に、このカメラから見た全候補の描画順を求める。
+    auto& order = scratch.order;
+    auto& distanceSquared = scratch.distanceSquared;
+    order.resize(particles.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    distanceSquared.resize(particles.size());
+    std::transform(particles.begin(), particles.end(), distanceSquared.begin(),
+        [cameraPosition](const Particle& particle) { return (particle.position - cameraPosition).LengthSq(); });
+    std::sort(order.begin(), order.end(), [&distanceSquared](std::size_t left, std::size_t right) {
+        return distanceSquared[left] > distanceSquared[right];
+    });
+    return {particles, std::span<const std::size_t>{order}.first(count)};
+}
+
+void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
+{
+    const ParticleDrawRange particles = SelectParticleDrawRange(emitter, context.camera.m_position, scratch);
+    if (particles.Size() == 0) {
+        return;
+    }
+
+    const auto& handles = context.handles;
+    const auto pipelineState = SelectParticlePSO(
+        emitter, handles.particlePSO, handles.particleAlphaPSO, handles.particlePremultipliedPSO);
+    if (!pipelineState.IsValid() || !emitter.runtime.texture.IsValid()) {
+        return;
+    }
+
+    const auto& trail = emitter.settings.trail;
+    const bool ribbonTrail = trail.trailEnabled && trail.trailRibbon;
+    const auto trailTint = trail.trailEnabled && !ribbonTrail
+        ? ParticleSrgbToLinear(trail.trailColorTint) : trail.trailColorTint;
+    auto& vertices = scratch.vertices;
+    const int quadCount = BuildParticleBillboards(particles, trail, trailTint, vertices);
+
+    // 頂点バッファをエミッターごとに借り、先行 Draw が参照する頂点を上書きしない。
+    auto& resources = context.resources;
+    const auto vertexBuffer = resources.Rendering().Shared().particleVertexPool.Acquire(
+        resources, vertices.size(), static_cast<uint32_t>(sizeof(ParticleVertex)));
+    if (!vertexBuffer.IsValid()) {
+        return;
+    }
+    resources.Update(vertexBuffer, vertices.data(), static_cast<uint32_t>(vertices.size() * sizeof(ParticleVertex)));
+
+    // 自己影には、色パスへ渡すのと同じ頂点を光源から描き直して使う。
+    RecaptureDistortionSource(emitter, context, scratch);
+    const bool selfShadowReady = emitter.runtime.material.selfShadowStrength > 0.0f
+        && PrepareParticleSelfShadowTarget(context, scratch.selfShadowCleared);
+    if (selfShadowReady) {
+        AccumulateParticleSelfShadowDensity(emitter, quadCount, vertexBuffer, context);
+    }
+
+    const auto shader = emitter.runtime.customShader.IsValid() ? emitter.runtime.customShader : handles.particleShader;
+    const ParticleViewDraws::Billboard record{ReadParticleBindings(emitter), vertexBuffer, quadCount};
+    auto draw = MakeParticleBillboardDraw(record, handles, shader, pipelineState);
+    BindParticleColorInputs(draw, emitter, scratch.sceneColor, context);
+    if (selfShadowReady) {
+        draw.textures[srv::PARTICLE_DENSITY] = resources.GetColorTexture(handles.particleSelfShadowRT, 0);
+    }
+    SubmitCounted(context, draw);
+    context.particleDraws.billboards.push_back(record);
+
+    // 面積の大きな帯は本体の後に合成する。
+    if (ribbonTrail) {
+        DrawParticleTrailRibbons(emitter, particles, context);
+    }
+}
+
+void DrawParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
+{
+    constexpr auto LAYER_MASK_BITS = std::numeric_limits<uint32_t>::digits;
+    if (emitter.layer >= LAYER_MASK_BITS || (context.cullingMask & (uint32_t{1} << emitter.layer)) == 0) {
+        return;
+    }
+    if (emitter.drawCount <= 0) {
+        if (emitter.gpu && emitter.simulate) {
+            TickGpuEmitter(emitter, {}, context, false);
+        }
+        return;
+    }
+
+    ++context.statsTotalObjects;
+    const float boundsRadius = emitter.boundsRadius > 0.0f
+        ? emitter.boundsRadius + (std::max)(context.cullingBoundsPadding, 0.0f) : 0.0f;
+    if (IsViewOccluded(context, emitter.boundsCenter, boundsRadius)) {
+        ++context.statsOcclusionCulled;
+        ++context.statsParticleCulled;
+        if (emitter.gpu) {
+            TickGpuEmitter(emitter, {}, context, false);
+        }
+        return;
+    }
+
+    auto constants = emitter.constants;
+    constants.screenWidth = static_cast<float>(context.width);
+    constants.screenHeight = static_cast<float>(context.height);
+    context.resources.Update(emitter.runtime.renderCB, &constants, sizeof(constants));
+
+    if (emitter.gpu) {
+        RecaptureDistortionSource(emitter, context, scratch);
+        TickGpuEmitter(emitter, scratch.sceneColor, context);
+        return;
+    }
+    DrawCpuParticleEmitter(emitter, context, scratch);
+}
+
+ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, ResourceHandle<RenderTargetTag> target)
+{
+    std::vector<float> counts;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    if (!context.renderer.CaptureRenderTargetToLinearRGBA(target, context.resources, counts, width, height)) {
+        return {};
+    }
+    if (width == 0 || height == 0) {
+        return {};
+    }
+
+    // 計数シェーダーは粒子が重なるたびに RGBA の R へ 1.0 を加える。
+    constexpr std::size_t CHANNELS_PER_PIXEL = 4;
+    constexpr float COVERED_LAYERS = 0.5f;
+    constexpr float HEAVY_LAYERS = 5.0f;
+    const auto pixelCount = static_cast<std::size_t>(width) * height;
+    double layerSum = 0.0;
+    std::size_t coveredCount = 0;
+    std::size_t heavyCount = 0;
+    float maxLayers = 0.0f;
+    for (std::size_t index = 0; index < pixelCount; ++index) {
+        const float layers = counts[index * CHANNELS_PER_PIXEL];
+        if (layers < COVERED_LAYERS) {
+            continue;
+        }
+        ++coveredCount;
+        layerSum += layers;
+        if (layers >= HEAVY_LAYERS) {
+            ++heavyCount;
+        }
+        maxLayers = (std::max)(maxLayers, layers);
+    }
+
+    const auto pixels = static_cast<double>(pixelCount);
+    ParticleOverdrawStats stats{};
+    stats.valid = true;
+    stats.frame = context.frameStamp;
+    stats.coveredRatio = static_cast<float>(static_cast<double>(coveredCount) / pixels);
+    stats.meanLayers = coveredCount > 0
+        ? static_cast<float>(layerSum / static_cast<double>(coveredCount)) : 0.0f;
+    stats.maxLayers = maxLayers;
+    stats.heavyRatio = static_cast<float>(static_cast<double>(heavyCount) / pixels);
+    stats.overdrawFactor = static_cast<float>(layerSum / pixels);
+    return stats;
+}
+
+} // namespace
+
+void ExecuteParticlePass(RenderPassContext& context)
+{
+    auto& draws = context.particleDraws;
     draws.billboards.clear();
     draws.gpu.clear();
-    const auto snapshot = ctx.renderScene;
+    const auto snapshot = context.renderScene;
     draws.snapshot = snapshot;
-    draws.frame = resources.FrameStamp();
-    draws.resourceResetVersion = resources.GetResetVersion();
-    if (!snapshot) {
+    draws.frame = context.resources.FrameStamp();
+    draws.resourceResetVersion = context.resources.GetResetVersion();
+    if (!snapshot || !context.handles.particleShader.IsValid() || !context.handles.particleIB.IsValid()) {
         return;
     }
+
     const auto& emitters = snapshot->particles;
-    if (!h.particleShader.IsValid() || !h.particleIB.IsValid()) {
-        return;
-    }
-    bool selfShadowClearedThisPass = false;
-    ResourceHandle<TextureTag> particleSceneColor;
-    const bool needsSceneColor = std::any_of(emitters.begin(), emitters.end(),
-        [](const auto& input) { return input.drawCount > 0 && input.runtime.material.distortion; });
-    // 現在の HDR を退避 RT へコピーし、そのテクスチャを返す。失敗時は無効ハンドル。
-    const auto captureSceneColor = [&]() -> renderer::ResourceHandle<renderer::TextureTag> {
-        // 退避先はビューが持つ (理由は `RenderPassHandles::particleSceneColorRT` のコメント参照)。
-        if (!h.particleSceneColorRT) {
-            return {};
-        }
-        renderer::SizedRenderTarget& sceneColorRT = *h.particleSceneColorRT;
-        auto& copyShader = resources.Rendering().Shared().copyColorShader;
-        if (!resources.Get(copyShader)) {
-            copyShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        }
-        (void)sceneColorRT.Ensure(resources, ctx.width, ctx.height, 1);
-        if (!sceneColorRT.IsValid() || !copyShader.IsValid()) {
-            return {};
-        }
-        renderer.SetRenderTarget(sceneColorRT, resources);
-        renderer::DrawCall copy;
-        copy.shader = copyShader; copy.pipelineState = h.postprocPSO; copy.vertexCount = 3;
-        copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
-        renderer.Submit(copy, resources);
-        renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
-        return resources.GetColorTexture(sceneColorRT, 0);
-    };
+    ParticlePassScratch scratch;
+    const bool needsSceneColor = std::any_of(emitters.begin(), emitters.end(), [](const auto& emitter) {
+        return emitter.drawCount > 0 && emitter.runtime.material.distortion;
+    });
     if (needsSceneColor) {
-        particleSceneColor = captureSceneColor();
+        scratch.sceneColor = CaptureParticleSceneColor(context);
     }
 
-    // 取り直す枚数を絞る。退避はフルスクリーンコピー (RT 切り替え 2 回 + 全画面描画) で、
-    // 同時に歪んでいるエミッターの数がそのままフレーム時間に乗る。先着数枚まで取り直せば
-    // 重なり順は十分に出るため、それ以降は屈折元が 1 世代古くても絵として気付かれない。
-    constexpr int kMaxDistortionRecaptures = 3;
-    int distortionRecaptures = 0;
-    const auto recaptureSceneColor = [&] {
-        if (!needsSceneColor || distortionRecaptures >= kMaxDistortionRecaptures) {
-            return;
+    // 現カメラでも順序が正しければ直接描く。別カメラで再生するときも同順位の入力順は保つ。
+    const auto cameraPosition = context.camera.m_position;
+    const auto emitterBefore = [cameraPosition](const RenderParticleInput& left, const RenderParticleInput& right) {
+        if (left.priority != right.priority) {
+            return left.priority < right.priority;
         }
-        ++distortionRecaptures;
-        particleSceneColor = captureSceneColor();
+        return (left.position - cameraPosition).LengthSq() > (right.position - cameraPosition).LengthSq();
     };
-    const auto cameraPosition = ctx.camera.m_position;
-    const auto emitterBefore = [cameraPosition](const RenderParticleInput& a, const RenderParticleInput& b) {
-        if (a.priority != b.priority) {
-            return a.priority < b.priority;
-        }
-        return (a.position - cameraPosition).LengthSq() > (b.position - cameraPosition).LengthSq();
-    };
-    std::vector<std::size_t> particleOrder;
-    std::vector<float> particleDistanceSquared;
-    const auto drawEmitter = [&](const RenderParticleInput& input) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
-            return;
-        }
-        if (input.drawCount <= 0) {
-            if (input.gpu && input.simulate) {
-                TickGpuEmitter(input, {}, ctx, false);
-            }
-            return;
-        }
-        ++ctx.statsTotalObjects;
-        if (IsViewOccluded(ctx, input.boundsCenter, input.boundsRadius > 0
-            ? input.boundsRadius + std::max(ctx.cullingBoundsPadding, 0.0f) : 0)) {
-            ++ctx.statsOcclusionCulled;
-            ++ctx.statsParticleCulled;
-            if (input.gpu) {
-                TickGpuEmitter(input, {}, ctx, false);
-            }
-            return;
-        }
-        auto* emitter = &input;
-        auto constants = input.constants;
-        constants.screenWidth = static_cast<float>(ctx.width); constants.screenHeight = static_cast<float>(ctx.height);
-        resources.Update(input.runtime.renderCB, &constants, sizeof(constants));
-        if (input.gpu) {
-            if (input.runtime.material.distortion) {
-                recaptureSceneColor();
-            }
-            TickGpuEmitter(input, particleSceneColor, ctx);
-            return;
-        }
-        const std::span<const Particle> particles = emitter->runtime.particles;
-        const auto count = (std::min)(static_cast<std::size_t>((std::max)(input.drawCount, 0)), particles.size());
-        if (count == 0) {
-            return;
-        }
-        ParticleDrawRange drawParticles{particles.first(count), {}};
-        // 描画予算は、現在のカメラで全候補を並べ替えた結果に適用する。
-        if (emitter->settings.sortMode == ParticleSortMode::BackToFront && particles.size() > 1) {
-            const auto cameraPos = ctx.camera.m_position;
-            particleOrder.resize(particles.size());
-            std::iota(particleOrder.begin(), particleOrder.end(), std::size_t{0});
-            particleDistanceSquared.resize(particles.size());
-            std::transform(particles.begin(), particles.end(), particleDistanceSquared.begin(),
-                [cameraPos](const Particle& particle) {
-                    const auto offset = particle.position - cameraPos;
-                    return math::Vector3::Dot(offset, offset);
-                });
-            std::sort(particleOrder.begin(), particleOrder.end(), [&](std::size_t a, std::size_t b) {
-                return particleDistanceSquared[a] > particleDistanceSquared[b];
-            });
-            drawParticles = {particles, std::span<const std::size_t>{particleOrder}.first(count)};
-        }
-
-        const auto& trail = emitter->settings.trail;
-        const bool ribbonTrail = trail.trailEnabled && trail.trailRibbon;
-        // リボンと同じリニア色空間で合成するため、履歴の色をエミッターにつき一度変換する。
-        const auto trailTint = trail.trailEnabled && !ribbonTrail
-            ? ParticleSrgbToLinear(trail.trailColorTint) : trail.trailColorTint;
-        std::vector<ParticleVertex> verts;
-        const int quadCount = BuildParticleBillboards(drawParticles, trail, trailTint, verts);
-
-        const auto particlePSO = SelectParticlePSO(*emitter, h.particlePSO, h.particleAlphaPSO,
-                                                   h.particlePremultipliedPSO);
-        if (!particlePSO.IsValid() || !emitter->runtime.texture.IsValid()) {
-            return;
-        }
-
-        // 頂点はエミッターごとに別バッファへ載せる (共有 1 本だと DX12 で先の Draw が壊れる)。
-        const auto particleVB = resources.Rendering().Shared().particleVertexPool.Acquire(
-            resources, verts.size(), static_cast<uint32_t>(sizeof(ParticleVertex)));
-        if (!particleVB.IsValid()) {
-            return;
-        }
-        resources.Update(particleVB, verts.data(),
-                         static_cast<uint32_t>(verts.size() * sizeof(ParticleVertex)));
-
-        // 歪みを使うエミッターは、その直前までに描いた絵を屈折させる。取り直さないと
-        // 歪みを重ねたときの前後関係が失われる。
-        if (emitter->runtime.material.distortion) {
-            recaptureSceneColor();
-        }
-
-        // 自己影: このエミッターの密度を光源側 RT へ積む。頂点バッファに今の形が
-        // 乗っている間しか測れないので、本番描画の直前に行う。
-        bool selfShadowReady = false;
-        if (emitter->runtime.material.selfShadowStrength > 0.0f
-            && PrepareParticleSelfShadowTarget(ctx, selfShadowClearedThisPass)) {
-            AccumulateParticleSelfShadowDensity(*emitter, quadCount, particleVB, ctx);
-            selfShadowReady = true;
-        }
-
-        renderer::DrawCall dc;
-        dc.vertexBuffer       = particleVB;
-        dc.indexBuffer        = h.particleIB;
-        // 粒子本体 + トレイルの合計クワッド数。count のままだと尾が描かれない。
-        dc.indexCount         = static_cast<uint32_t>(quadCount * 6);
-        // .mat がシェーダーを指していればそれで描く。未指定・ロード失敗なら組み込みへ落ちる。
-        dc.shader             = emitter->runtime.customShader.IsValid() ? emitter->runtime.customShader
-                                                                : h.particleShader;
-        dc.pipelineState      = particlePSO;
-        dc.constantBuffers[cb::CAMERA] = h.frameCB;
-        dc.constantBuffers[kParticleConstantSlot] = emitter->runtime.renderCB;
-        // b2: カスタムシェーダーの MaterialConstants (.mat の [params])。組み込みでは無効ハンドル。
-        dc.constantBuffers[cb::MATERIAL] = emitter->runtime.materialParamsCB;
-        // 受け影は Surface マテリアルと同じ b4 (ShadowConstants) / t8 (シャドウマップ) を使う。
-        // シェーダー側は常に宣言しているため、有効/無効に関わらずバインドしておく
-        // (未バインドの SRV を読むと環境によっては未定義値になる)。
-        dc.constantBuffers[cb::SHADOW] = h.shadowCB;
-        dc.textures[srv::ALBEDO]        = emitter->runtime.texture;
-        // t1: 歪み専用ノーマルマップ。未設定なら無効ハンドルのままで、
-        // PS は effectsFlags を見て albedo の RG へ縮退する。
-        dc.textures[srv::NORMAL]        = emitter->runtime.distortionTexture;
-        dc.textures[srv::PARTICLE_SCENE_COLOR]        = particleSceneColor;
-        dc.textures[srv::PARTICLE_MOTION]        = emitter->runtime.motionVectorTexture;
-        dc.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
-        dc.textures[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
-        BindParticleLighting(dc, *emitter, ctx);
-        // t9: 自己影の密度。有効でないときは何もバインドしない
-        // (シェーダーは selfShadowStrength が 0 なら参照しない)。
-        if (selfShadowReady) {
-            dc.textures[srv::PARTICLE_DENSITY] = resources.GetColorTexture(h.particleSelfShadowRT, 0);
-        }
-        SubmitCounted(ctx, dc);
-        draws.billboards.push_back({ReadParticleBindings(*emitter), particleVB, quadCount});
-
-        // 帯は本体の後に描く。帯の方が面積が大きく、先に描くと本体が沈んで見えるため。
-        if (ribbonTrail) {
-            DrawParticleTrailRibbons(*emitter, drawParticles, ctx);
-        }
-    };
-
-    // 現カメラでも順序が正しければ直接描き、再生時は同順位の入力順を維持して並べ替える。
     if (std::is_sorted(emitters.begin(), emitters.end(), emitterBefore)) {
         for (const auto& emitter : emitters) {
-            drawEmitter(emitter);
+            DrawParticleEmitter(emitter, context, scratch);
         }
-    } else {
-        std::vector<const RenderParticleInput*> order;
-        order.reserve(emitters.size());
-        for (const auto& emitter : emitters) {
-            order.push_back(&emitter);
-        }
-        std::stable_sort(order.begin(), order.end(), [&](const auto* left, const auto* right) {
-            return emitterBefore(*left, *right);
-        });
-        for (const auto* emitter : order) {
-            drawEmitter(*emitter);
-        }
+        return;
+    }
+
+    std::vector<const RenderParticleInput*> order;
+    order.reserve(emitters.size());
+    for (const auto& emitter : emitters) {
+        order.push_back(&emitter);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](const auto* left, const auto* right) {
+        return emitterBefore(*left, *right);
+    });
+    for (const auto* emitter : order) {
+        DrawParticleEmitter(*emitter, context, scratch);
     }
 }
+
 void ExecuteParticleReactivePass(RenderPassContext& ctx)
 {
     auto& renderer = ctx.renderer;
@@ -713,50 +833,7 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
 
     renderer.SetRenderTarget(reactiveRT, resources);
     renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
-    const auto sceneDepth = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
-    // 本番の描画と同じバッファ・同じクワッド数で描き直す (作り直すと «実際に描いた形» とずれる)。
-    // 加算で積むので、重なった粒子ほどマスクが濃くなる。
-    const auto billboardDraws = HasCurrentParticleDraws(ctx)
-        ? std::span<const ParticleViewDraws::Billboard>{ctx.particleDraws.billboards}
-        : std::span<const ParticleViewDraws::Billboard>{};
-    for (const auto& record : billboardDraws) {
-        if (!record.vertexBuffer.IsValid() || record.quadCount <= 0) {
-            continue;
-        }
-        renderer::DrawCall dc;
-        dc.vertexBuffer       = record.vertexBuffer;
-        dc.indexBuffer        = h.particleIB;
-        dc.indexCount         = static_cast<uint32_t>(record.quadCount * 6);
-        dc.shader             = cpuShader;
-        // ADDITIVE + DEPTH_READ
-        dc.pipelineState      = h.particlePSO;
-        dc.constantBuffers[cb::CAMERA] = h.frameCB;
-        dc.constantBuffers[kParticleConstantSlot] = record.bindings.renderCB;
-        dc.textures[srv::ALBEDO]        = record.bindings.texture;
-        dc.textures[srv::PARTICLE_MOTION]        = record.bindings.motionVectorTexture;
-        dc.textures[srv::DEPTH]        = sceneDepth;
-        renderer.Submit(dc, resources);
-    }
-    if (gpuShader.IsValid() && h.particleGpuPSO.IsValid() && HasCurrentParticleDraws(ctx)) {
-        for (const auto& record : ctx.particleDraws.gpu) {
-            if (!record.particleBuffer.IsValid() || record.drawCount <= 0) {
-                continue;
-            }
-            renderer::DrawCall dc;
-            dc.shader             = gpuShader;
-            // ADDITIVE
-            dc.pipelineState      = h.particleGpuPSO;
-            dc.constantBuffers[cb::CAMERA] = h.frameCB;
-            dc.constantBuffers[kParticleConstantSlot] = record.bindings.renderCB;
-            dc.textures[srv::ALBEDO]        = record.bindings.texture;
-            dc.textures[srv::PARTICLE_MOTION]        = record.bindings.motionVectorTexture;
-            dc.textures[srv::DEPTH]        = sceneDepth;
-            dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)]       = record.particleBuffer;
-            dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)]       = record.sortBuffer;
-            dc.vertexCount        = static_cast<uint32_t>(record.drawCount) * 6u;
-            renderer.Submit(dc, resources);
-        }
-    }
+    ReplayParticleReactiveDraws(ctx, cpuShader, gpuShader);
     // DX12 は別の RT へ切り替えたときに初めて、この RT を読み取り状態へ戻す。TAA はその状態を前提に読む。
     renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
     h.particleReactiveValid = true;
@@ -814,64 +891,16 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
             continue;
         }
 
-        renderer::DrawCall dc;
-        dc.vertexBuffer       = record.vertexBuffer;
-        dc.indexBuffer        = h.particleIB;
-        dc.indexCount         = static_cast<uint32_t>(record.quadCount * 6);
-        dc.shader             = countShader;
-        // ADDITIVE + DEPTH_READ
-        dc.pipelineState      = h.particlePSO;
-        dc.constantBuffers[cb::CAMERA] = h.frameCB;
-        dc.constantBuffers[kParticleConstantSlot] = record.bindings.renderCB;
-        dc.textures[srv::ALBEDO]        = record.bindings.texture;
-        renderer.Submit(dc, resources);
+        const auto draw = MakeParticleBillboardDraw(record, h, countShader, h.particlePSO);
+        renderer.Submit(draw, resources);
     }
 
     // ヒートマップ化して HDR へ上書きする。
     renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
 
-    // 要求があったフレームだけ、重なり枚数を数値として読み戻す。ヒートマップは目視用で
-    // 閾値を持てないため、「重なりすぎ」を機械的に判定するには枚数そのものが要る。
-    // 読み戻しは GPU 同期でフレームを止めるため常時は行わない。
-    //
-    // 読み戻しは RTV を外したあと (`SetRenderTarget(hdrRT)` の後) に行う。バインドしたまま
-    // CopyResource すると同一サブリソースのハザードになる。
+    // 要求があったフレームだけ、計数先を描画ターゲットから外して GPU から読み戻す。
     if (ctx.settings.particleOverdrawReadback) {
-        std::vector<float> counts;
-        std::uint32_t readWidth = 0;
-        std::uint32_t readHeight = 0;
-        ParticleOverdrawStats stats;
-        if (renderer.CaptureRenderTargetToLinearRGBA(overdrawRT, resources, counts, readWidth, readHeight)
-            && readWidth > 0 && readHeight > 0) {
-            const std::size_t pixelCount = static_cast<std::size_t>(readWidth) * readHeight;
-            double layerSum = 0.0;
-            std::size_t coveredCount = 0;
-            std::size_t heavyCount = 0;
-            float maxLayers = 0.0f;
-            for (std::size_t index = 0; index < pixelCount; ++index) {
-                // 計数シェーダーは 1 レイヤーにつき R へ 1.0 を加算する (ParticleOverdraw.hlsl)。
-                const float layers = counts[index * 4u];
-                if (layers < 0.5f) {
-                    continue;
-                }
-                ++coveredCount;
-                layerSum += layers;
-                if (layers >= 5.0f) {
-                    ++heavyCount;
-                }
-                maxLayers = (std::max)(maxLayers, layers);
-            }
-            const auto pixels = static_cast<double>(pixelCount);
-            stats.valid = true;
-            stats.frame = ctx.frameStamp;
-            stats.coveredRatio = static_cast<float>(static_cast<double>(coveredCount) / pixels);
-            stats.meanLayers = coveredCount > 0
-                ? static_cast<float>(layerSum / static_cast<double>(coveredCount)) : 0.0f;
-            stats.maxLayers = maxLayers;
-            stats.heavyRatio = static_cast<float>(static_cast<double>(heavyCount) / pixels);
-            stats.overdrawFactor = static_cast<float>(layerSum / pixels);
-        }
-        SetLastParticleOverdrawStats(stats);
+        SetLastParticleOverdrawStats(ReadParticleOverdrawStats(ctx, overdrawRT));
     }
 
     renderer::DrawCall heatmap;
