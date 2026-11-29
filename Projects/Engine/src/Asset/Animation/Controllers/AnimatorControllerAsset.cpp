@@ -4,6 +4,7 @@
 /// @date    2026-06-13
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Asset/Animation/Controllers/AnimatorControllerToml.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -73,85 +74,6 @@ std::vector<To> CopyControllerLayers(const std::vector<From>& source)
         result.push_back(std::move(converted));
     }
     return result;
-}
-
-toml::table WriteMotion(const scene::BlendTreeMotion& motion)
-{
-    toml::table table;
-    table.insert("threshold", static_cast<double>(motion.threshold));
-    table.insert("posX", static_cast<double>(motion.posX));
-    table.insert("posY", static_cast<double>(motion.posY));
-    table.insert("sourcePath", motion.sourcePath);
-    table.insert("clipName", motion.clipName);
-    table.insert("clipIndex", static_cast<int64_t>(motion.clipIndex));
-    table.insert("speed", static_cast<double>(motion.speed));
-    table.insert("ikWeight", static_cast<double>(motion.ikWeight));
-    return table;
-}
-
-toml::table WriteTransition(const scene::AnimationTransition& transition)
-{
-    toml::table table;
-    table.insert("toStateName", transition.toStateName);
-    table.insert("hasExitTime", transition.hasExitTime);
-    table.insert("exitTime", static_cast<double>(transition.exitTime));
-    table.insert("fixedDuration", transition.fixedDuration);
-    table.insert("transitionDuration", static_cast<double>(transition.transitionDuration));
-    if (transition.interruptActiveBlend) {
-        table.insert("interruptActiveBlend", true);
-    }
-    toml::array conditions;
-    for (const auto& condition : transition.conditions) {
-        toml::table conditionTable;
-        conditionTable.insert("paramName", condition.paramName);
-        conditionTable.insert("op", static_cast<int64_t>(condition.op));
-        conditionTable.insert("threshold", static_cast<double>(condition.threshold));
-        conditions.push_back(std::move(conditionTable));
-    }
-    table.insert("conditions", std::move(conditions));
-    return table;
-}
-
-scene::BlendTreeMotion ReadMotion(const toml::table& table)
-{
-    scene::BlendTreeMotion motion;
-    motion.threshold = static_cast<float>(table["threshold"].value_or(0.0));
-    motion.posX = static_cast<float>(table["posX"].value_or(0.0));
-    motion.posY = static_cast<float>(table["posY"].value_or(0.0));
-    motion.sourcePath = table["sourcePath"].value_or(std::string{});
-    motion.clipName = table["clipName"].value_or(std::string{});
-    motion.clipIndex = static_cast<int>(table["clipIndex"].value_or(int64_t{-1}));
-    motion.speed = static_cast<float>(table["speed"].value_or(1.0));
-    motion.ikWeight = static_cast<float>(table["ikWeight"].value_or(1.0));
-    return motion;
-}
-
-scene::AnimationTransition ReadTransition(const toml::table& table)
-{
-    scene::AnimationTransition transition;
-    transition.toStateName = table["toStateName"].value_or(std::string{});
-    transition.hasExitTime = table["hasExitTime"].value_or(false);
-    transition.exitTime = static_cast<float>(table["exitTime"].value_or(1.0));
-    transition.fixedDuration = table["fixedDuration"].value_or(true);
-    transition.transitionDuration =
-        static_cast<float>(table["transitionDuration"].value_or(0.25));
-    transition.interruptActiveBlend = table["interruptActiveBlend"].value_or(false);
-    if (const auto* conditions = table["conditions"].as_array()) {
-        for (const auto& element : *conditions) {
-            const auto* conditionTable = element.as_table();
-            if (!conditionTable) {
-                continue;
-            }
-            scene::AnimatorCondition condition;
-            condition.paramName = (*conditionTable)["paramName"].value_or(std::string{});
-            condition.op = static_cast<scene::ConditionOp>(
-                (*conditionTable)["op"].value_or(int64_t{4}));
-            condition.threshold =
-                static_cast<float>((*conditionTable)["threshold"].value_or(0.0));
-            transition.conditions.push_back(std::move(condition));
-        }
-    }
-    return transition;
 }
 
 toml::table WriteEditorLayout(const AnimatorGraphLayout& layout)
@@ -247,103 +169,6 @@ AnimatorGraphLayout ReadEditorLayout(const toml::table& table)
 }
 
 
-/// @brief AnimationState 1 件を TOML へ書き出す。
-/// @note Base Layer (asset.states) と各 AnimationLayer::states の両方が同じ形式を使うため、
-/// @note Save/Load へインライン展開せず 1 箇所に集約する。片方だけ直す事故を防ぐ。
-toml::table WriteState(const AnimationStateDefinition& state)
-{
-    toml::table stateTable;
-    stateTable.insert("name", state.name);
-    stateTable.insert("mode", static_cast<int64_t>(state.mode));
-    stateTable.insert("sourcePath", state.sourcePath);
-    stateTable.insert("clipName", state.clipName);
-    stateTable.insert("clipIndex", static_cast<int64_t>(state.clipIndex));
-    stateTable.insert("speed", static_cast<double>(state.speed));
-    stateTable.insert("loop", state.loop);
-    stateTable.insert("ikWeight", static_cast<double>(state.ikWeight));
-
-    toml::array transitions;
-    for (const auto& transition : state.transitions) {
-        transitions.push_back(WriteTransition(transition));
-    }
-    stateTable.insert("transitions", std::move(transitions));
-
-    toml::table blendTree1D;
-    blendTree1D.insert("paramName", state.blendTree1D.paramName);
-    blendTree1D.insert("dampTime", static_cast<double>(state.blendTree1D.dampTime));
-    blendTree1D.insert("syncNormalizedTime", state.blendTree1D.syncNormalizedTime);
-    toml::array motions1D;
-    for (const auto& motion : state.blendTree1D.motions) {
-        motions1D.push_back(WriteMotion(motion));
-    }
-    blendTree1D.insert("motions", std::move(motions1D));
-    stateTable.insert("blendTree1D", std::move(blendTree1D));
-
-    toml::table blendTree2D;
-    blendTree2D.insert("paramX", state.blendTree2D.paramX);
-    blendTree2D.insert("paramY", state.blendTree2D.paramY);
-    blendTree2D.insert("type", static_cast<int64_t>(state.blendTree2D.type));
-    blendTree2D.insert("dampTime", static_cast<double>(state.blendTree2D.dampTime));
-    blendTree2D.insert("syncNormalizedTime", state.blendTree2D.syncNormalizedTime);
-    toml::array motions2D;
-    for (const auto& motion : state.blendTree2D.motions) {
-        motions2D.push_back(WriteMotion(motion));
-    }
-    blendTree2D.insert("motions", std::move(motions2D));
-    stateTable.insert("blendTree2D", std::move(blendTree2D));
-    return stateTable;
-}
-
-/// @note TOML から AnimationState 1 件を読む。
-AnimationStateDefinition ReadState(const toml::table& stateTable)
-{
-    AnimationStateDefinition state;
-    state.name = stateTable["name"].value_or(std::string{});
-    state.mode = static_cast<scene::AnimationStateMode>(
-        stateTable["mode"].value_or(int64_t{0}));
-    state.sourcePath = stateTable["sourcePath"].value_or(std::string{});
-    state.clipName = stateTable["clipName"].value_or(std::string{});
-    state.clipIndex = static_cast<int>(stateTable["clipIndex"].value_or(int64_t{-1}));
-    state.speed = static_cast<float>(stateTable["speed"].value_or(1.0));
-    state.loop = stateTable["loop"].value_or(true);
-    state.ikWeight = static_cast<float>(stateTable["ikWeight"].value_or(1.0));
-
-    if (const auto* transitions = stateTable["transitions"].as_array())
-        for (const auto& transitionElement : *transitions)
-            if (const auto* transitionTable = transitionElement.as_table()) {
-                state.transitions.push_back(ReadTransition(*transitionTable));
-            }
-
-    if (const auto* blend1D = stateTable["blendTree1D"].as_table()) {
-        state.blendTree1D.paramName = (*blend1D)["paramName"].value_or(std::string{});
-        state.blendTree1D.dampTime =
-            static_cast<float>((*blend1D)["dampTime"].value_or(0.0));
-        state.blendTree1D.syncNormalizedTime =
-            (*blend1D)["syncNormalizedTime"].value_or(false);
-        if (const auto* motions = (*blend1D)["motions"].as_array())
-            for (const auto& motionElement : *motions)
-                if (const auto* motionTable = motionElement.as_table()) {
-                    state.blendTree1D.motions.push_back(ReadMotion(*motionTable));
-                }
-    }
-    if (const auto* blend2D = stateTable["blendTree2D"].as_table()) {
-        state.blendTree2D.paramX = (*blend2D)["paramX"].value_or(std::string{});
-        state.blendTree2D.paramY = (*blend2D)["paramY"].value_or(std::string{});
-        state.blendTree2D.type = static_cast<scene::BlendTree2DType>(
-            (*blend2D)["type"].value_or(int64_t{0}));
-        state.blendTree2D.dampTime =
-            static_cast<float>((*blend2D)["dampTime"].value_or(0.0));
-        state.blendTree2D.syncNormalizedTime =
-            (*blend2D)["syncNormalizedTime"].value_or(false);
-        if (const auto* motions = (*blend2D)["motions"].as_array())
-            for (const auto& motionElement : *motions)
-                if (const auto* motionTable = motionElement.as_table()) {
-                    state.blendTree2D.motions.push_back(ReadMotion(*motionTable));
-                }
-    }
-    return state;
-}
-
 } // namespace
 
 bool SaveAnimatorControllerAsset(const std::string& path,
@@ -355,15 +180,11 @@ bool SaveAnimatorControllerAsset(const std::string& path,
 
     toml::array states;
     for (const auto& state : asset.states) {
-        states.push_back(WriteState(state));
+        states.push_back(animator_toml::WriteState(state));
     }
     root.insert("states", std::move(states));
 
-    toml::array anyStateTransitions;
-    for (const auto& transition : asset.anyStateTransitions) {
-        anyStateTransitions.push_back(WriteTransition(transition));
-    }
-    root.insert("anyStateTransitions", std::move(anyStateTransitions));
+    root.insert("anyStateTransitions", animator_toml::WriteTransitions(asset.anyStateTransitions));
 
     toml::array parameters;
     for (const auto& parameter : asset.parameters) {
@@ -402,14 +223,10 @@ bool SaveAnimatorControllerAsset(const std::string& path,
         layerTable.insert("defaultStateName", layer.defaultStateName);
         toml::array layerStates;
         for (const auto& state : layer.states) {
-            layerStates.push_back(WriteState(state));
+            layerStates.push_back(animator_toml::WriteState(state));
         }
         layerTable.insert("states", std::move(layerStates));
-        toml::array layerAnyState;
-        for (const auto& transition : layer.anyStateTransitions) {
-            layerAnyState.push_back(WriteTransition(transition));
-        }
-        layerTable.insert("anyStateTransitions", std::move(layerAnyState));
+        layerTable.insert("anyStateTransitions", animator_toml::WriteTransitions(layer.anyStateTransitions));
 
         // Slot は「今この瞬間割り込んでいるモーション」であってレイヤー定義ではないため、
         // ランタイム状態 (active / time / weight) は保存しない。既定のフェード時間だけ残す。
@@ -472,16 +289,13 @@ bool LoadAnimatorControllerAsset(const std::string& path,
             if (!stateTable) {
                 continue;
             }
-            AnimationStateDefinition state = ReadState(*stateTable);
+            AnimationStateDefinition state = animator_toml::ReadState<AnimationStateDefinition>(
+                *stateTable, animator_toml::InvalidEnumValues::PRESERVE);
 
             loaded.states.push_back(std::move(state));
         }
     }
-    if (const auto* transitions = result["anyStateTransitions"].as_array())
-        for (const auto& element : *transitions)
-            if (const auto* transitionTable = element.as_table()) {
-                loaded.anyStateTransitions.push_back(ReadTransition(*transitionTable));
-            }
+    loaded.anyStateTransitions = animator_toml::ReadTransitions(result["anyStateTransitions"].as_array());
 
     if (const auto* parameters = result["parameters"].as_array()) {
         for (const auto& element : *parameters) {
@@ -526,13 +340,10 @@ bool LoadAnimatorControllerAsset(const std::string& path,
             if (const auto* layerStates = (*layerTable)["states"].as_array())
                 for (const auto& stateElement : *layerStates)
                     if (const auto* stateTable = stateElement.as_table()) {
-                        layer.states.push_back(ReadState(*stateTable));
+                        layer.states.push_back(animator_toml::ReadState<AnimationStateDefinition>(
+                            *stateTable, animator_toml::InvalidEnumValues::PRESERVE));
                     }
-            if (const auto* layerAnyState = (*layerTable)["anyStateTransitions"].as_array())
-                for (const auto& transitionElement : *layerAnyState)
-                    if (const auto* transitionTable = transitionElement.as_table()) {
-                        layer.anyStateTransitions.push_back(ReadTransition(*transitionTable));
-                    }
+            layer.anyStateTransitions = animator_toml::ReadTransitions((*layerTable)["anyStateTransitions"].as_array());
             if (const auto* slot = (*layerTable)["slot"].as_table()) {
                 layer.slot.fadeInDuration =
                     static_cast<float>((*slot)["fadeInDuration"].value_or(0.15));

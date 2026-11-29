@@ -100,7 +100,7 @@ struct MaterialAnalysis {
     std::string resolvedPath;
 
     std::string shaderPath;
-    std::string blendMode; ///< @note "Opaque" / "Alpha" / "Additive" / "Premultiplied"
+    std::string blendMode; ///< @note 不透明（Opaque）、半透明（Alpha）、加算（Additive）、乗算済みアルファ（Premultiplied）。
     /// @note "auto" / "deferred" / "forward" / "particle" / "trail"。particle 以外を ParticleEmitter へ
     /// @note 割り当てると描画パスが噛み合わない。
     std::string renderPath;

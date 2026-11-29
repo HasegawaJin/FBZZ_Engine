@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "SceneAnimationCodec.hpp"
+#include <Engine/Asset/Animation/Controllers/AnimatorControllerToml.hpp>
 
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -96,108 +97,11 @@ void WriteSkeletonAndAnimator(GameObject& go, toml::table& goTbl, Scene& scene)
         animTbl.insert("defaultStateName", anim->defaultStateName);
 
         toml::array statesArr;
-        for (const auto& st : anim->states) {
-            toml::table stTbl;
-            stTbl.insert("name",      st.name);
-            stTbl.insert("mode",      (int64_t)st.mode);
-            stTbl.insert("sourcePath", st.sourcePath);
-            stTbl.insert("clipName",  st.clipName);
-            stTbl.insert("clipIndex", (int64_t)st.clipIndex);
-            stTbl.insert("speed",     (double)st.speed);
-            stTbl.insert("loop",      st.loop);
-            stTbl.insert("ikWeight",  (double)st.ikWeight);
-            toml::array transArr;
-            for (const auto& tr : st.transitions) {
-                toml::table trTbl;
-                trTbl.insert("toStateName",        tr.toStateName);
-                trTbl.insert("hasExitTime",        tr.hasExitTime);
-                trTbl.insert("exitTime",           (double)tr.exitTime);
-                trTbl.insert("fixedDuration",      tr.fixedDuration);
-                trTbl.insert("transitionDuration", (double)tr.transitionDuration);
-                if (tr.interruptActiveBlend) {
-                    trTbl.insert("interruptActiveBlend", true);
-                }
-                toml::array condArr;
-                for (const auto& c : tr.conditions) {
-                    toml::table cTbl;
-                    cTbl.insert("paramName", c.paramName);
-                    cTbl.insert("op",        (int64_t)c.op);
-                    cTbl.insert("threshold", (double)c.threshold);
-                    condArr.push_back(std::move(cTbl));
-                }
-                trTbl.insert("conditions", std::move(condArr));
-                transArr.push_back(std::move(trTbl));
-            }
-            stTbl.insert("transitions", std::move(transArr));
-
-            toml::table blend1DTbl;
-            blend1DTbl.insert("paramName", st.blendTree1D.paramName);
-            blend1DTbl.insert("dampTime",  (double)st.blendTree1D.dampTime);
-            blend1DTbl.insert("syncNormalizedTime", st.blendTree1D.syncNormalizedTime);
-            toml::array motions1D;
-            for (const auto& motion : st.blendTree1D.motions) {
-                toml::table motionTbl;
-                motionTbl.insert("threshold", (double)motion.threshold);
-                motionTbl.insert("posX",      (double)motion.posX);
-                motionTbl.insert("posY",      (double)motion.posY);
-                motionTbl.insert("sourcePath", motion.sourcePath);
-                motionTbl.insert("clipName",  motion.clipName);
-                motionTbl.insert("clipIndex", (int64_t)motion.clipIndex);
-                motionTbl.insert("speed",     (double)motion.speed);
-                motionTbl.insert("ikWeight",  (double)motion.ikWeight);
-                motions1D.push_back(std::move(motionTbl));
-            }
-            blend1DTbl.insert("motions", std::move(motions1D));
-            stTbl.insert("blendTree1D", std::move(blend1DTbl));
-
-            toml::table blend2DTbl;
-            blend2DTbl.insert("paramX", st.blendTree2D.paramX);
-            blend2DTbl.insert("paramY", st.blendTree2D.paramY);
-            blend2DTbl.insert("type",   (int64_t)st.blendTree2D.type);
-            blend2DTbl.insert("dampTime", (double)st.blendTree2D.dampTime);
-            blend2DTbl.insert("syncNormalizedTime", st.blendTree2D.syncNormalizedTime);
-            toml::array motions2D;
-            for (const auto& motion : st.blendTree2D.motions) {
-                toml::table motionTbl;
-                motionTbl.insert("threshold", (double)motion.threshold);
-                motionTbl.insert("posX",      (double)motion.posX);
-                motionTbl.insert("posY",      (double)motion.posY);
-                motionTbl.insert("sourcePath", motion.sourcePath);
-                motionTbl.insert("clipName",  motion.clipName);
-                motionTbl.insert("clipIndex", (int64_t)motion.clipIndex);
-                motionTbl.insert("speed",     (double)motion.speed);
-                motionTbl.insert("ikWeight",  (double)motion.ikWeight);
-                motions2D.push_back(std::move(motionTbl));
-            }
-            blend2DTbl.insert("motions", std::move(motions2D));
-            stTbl.insert("blendTree2D", std::move(blend2DTbl));
-            statesArr.push_back(std::move(stTbl));
+        for (const auto& state : anim->states) {
+            statesArr.push_back(asset::animator_toml::WriteState(state));
         }
         animTbl.insert("states", std::move(statesArr));
-
-        toml::array anyStateArr;
-        for (const auto& tr : anim->anyStateTransitions) {
-            toml::table trTbl;
-            trTbl.insert("toStateName",        tr.toStateName);
-            trTbl.insert("hasExitTime",        tr.hasExitTime);
-            trTbl.insert("exitTime",           (double)tr.exitTime);
-            trTbl.insert("fixedDuration",      tr.fixedDuration);
-            trTbl.insert("transitionDuration", (double)tr.transitionDuration);
-            if (tr.interruptActiveBlend) {
-                trTbl.insert("interruptActiveBlend", true);
-            }
-            toml::array condArr;
-            for (const auto& c : tr.conditions) {
-                toml::table cTbl;
-                cTbl.insert("paramName", c.paramName);
-                cTbl.insert("op",        (int64_t)c.op);
-                cTbl.insert("threshold", (double)c.threshold);
-                condArr.push_back(std::move(cTbl));
-            }
-            trTbl.insert("conditions", std::move(condArr));
-            anyStateArr.push_back(std::move(trTbl));
-        }
-        animTbl.insert("anyStateTransitions", std::move(anyStateArr));
+        animTbl.insert("anyStateTransitions", asset::animator_toml::WriteTransitions(anim->anyStateTransitions));
 
         toml::array paramsArr;
         for (const auto& p : anim->parameters) {
@@ -341,137 +245,12 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
                 if (!stTbl) {
                     continue;
                 }
-                AnimationState st{};
-                st.name      = (*stTbl)["name"].value_or(std::string{});
-                const int64_t stateMode = (*stTbl)["mode"].value_or((int64_t)0);
-                st.mode = stateMode >= 0 && stateMode <= 2
-                    ? static_cast<AnimationStateMode>(stateMode)
-                    : AnimationStateMode::Clip;
-                st.sourcePath =
-                    (*stTbl)["sourcePath"].value_or(std::string{});
-                st.clipName  = (*stTbl)["clipName"].value_or(std::string{});
-                st.clipIndex = (int)(*stTbl)["clipIndex"].value_or((int64_t)-1);
-                st.speed     = (float)(*stTbl)["speed"].value_or(1.0);
-                st.loop      = (*stTbl)["loop"].value_or(true);
-                st.ikWeight  = (float)(*stTbl)["ikWeight"].value_or(1.0);
-                if (const auto* transArr = (*stTbl)["transitions"].as_array()) {
-                    for (const auto& trElem : *transArr) {
-                        const auto* trTbl = trElem.as_table();
-                        if (!trTbl) {
-                            continue;
-                        }
-                        AnimationTransition tr{};
-                        tr.toStateName        = (*trTbl)["toStateName"].value_or(std::string{});
-                        tr.hasExitTime        = (*trTbl)["hasExitTime"].value_or(false);
-                        tr.exitTime           = (float)(*trTbl)["exitTime"].value_or(1.0);
-                        // 旧シーンは秒指定のみなので true として読み込む。
-                        tr.fixedDuration      = (*trTbl)["fixedDuration"].value_or(true);
-                        tr.transitionDuration = (float)(*trTbl)["transitionDuration"].value_or(0.25);
-                        tr.interruptActiveBlend = (*trTbl)["interruptActiveBlend"].value_or(false);
-                        if (const auto* condArr = (*trTbl)["conditions"].as_array()) {
-                            for (const auto& cElem : *condArr) {
-                                const auto* cTbl = cElem.as_table();
-                                if (!cTbl) {
-                                    continue;
-                                }
-                                AnimatorCondition cond{};
-                                cond.paramName = (*cTbl)["paramName"].value_or(std::string{});
-                                cond.op        = (ConditionOp)(*cTbl)["op"].value_or((int64_t)4);
-                                cond.threshold = (float)(*cTbl)["threshold"].value_or(0.0);
-                                tr.conditions.push_back(std::move(cond));
-                            }
-                        }
-                        st.transitions.push_back(std::move(tr));
-                    }
-                }
-
-                auto readMotions = [](const toml::array* motionsArr,
-                                      std::vector<BlendTreeMotion>& motions) {
-                    if (!motionsArr) {
-                        return;
-                    }
-                    for (const auto& motionElem : *motionsArr) {
-                        const auto* motionTbl = motionElem.as_table();
-                        if (!motionTbl) {
-                            continue;
-                        }
-                        BlendTreeMotion motion{};
-                        motion.threshold = (float)(*motionTbl)["threshold"].value_or(0.0);
-                        motion.posX      = (float)(*motionTbl)["posX"].value_or(0.0);
-                        motion.posY      = (float)(*motionTbl)["posY"].value_or(0.0);
-                        motion.sourcePath =
-                            (*motionTbl)["sourcePath"].value_or(std::string{});
-                        motion.clipName  = (*motionTbl)["clipName"].value_or(std::string{});
-                        motion.clipIndex = (int)(*motionTbl)["clipIndex"].value_or((int64_t)-1);
-                        motion.speed     = (float)(*motionTbl)["speed"].value_or(1.0);
-                        motion.ikWeight  = (float)(*motionTbl)["ikWeight"].value_or(1.0);
-                        motions.push_back(std::move(motion));
-                    }
-                };
-                if (const auto* blend1DTbl = (*stTbl)["blendTree1D"].as_table()) {
-                    st.blendTree1D.paramName =
-                        (*blend1DTbl)["paramName"].value_or(std::string{});
-                    st.blendTree1D.dampTime =
-                        (float)(*blend1DTbl)["dampTime"].value_or(0.0);
-                    st.blendTree1D.syncNormalizedTime =
-                        (*blend1DTbl)["syncNormalizedTime"].value_or(false);
-                    readMotions((*blend1DTbl)["motions"].as_array(),
-                                st.blendTree1D.motions);
-                }
-                if (const auto* blend2DTbl = (*stTbl)["blendTree2D"].as_table()) {
-                    st.blendTree2D.paramX =
-                        (*blend2DTbl)["paramX"].value_or(std::string{});
-                    st.blendTree2D.paramY =
-                        (*blend2DTbl)["paramY"].value_or(std::string{});
-                    const int64_t blendType =
-                        (*blend2DTbl)["type"].value_or((int64_t)0);
-                    st.blendTree2D.type = blendType >= 0 && blendType <= 1
-                        ? static_cast<BlendTree2DType>(blendType)
-                        : BlendTree2DType::SimpleDirectional;
-                    st.blendTree2D.dampTime =
-                        (float)(*blend2DTbl)["dampTime"].value_or(0.0);
-                    st.blendTree2D.syncNormalizedTime =
-                        (*blend2DTbl)["syncNormalizedTime"].value_or(false);
-                    readMotions((*blend2DTbl)["motions"].as_array(),
-                                st.blendTree2D.motions);
-                }
-                anim.states.push_back(std::move(st));
+                anim.states.push_back(asset::animator_toml::ReadState<AnimationState>(
+                    *stTbl, asset::animator_toml::InvalidEnumValues::USE_DEFAULTS));
             }
         }
 
-        if (const auto* anyStateArr = (*animTbl)["anyStateTransitions"].as_array()) {
-            for (const auto& trElem : *anyStateArr) {
-                const auto* trTbl = trElem.as_table();
-                if (!trTbl) {
-                    continue;
-                }
-                AnimationTransition tr{};
-                tr.toStateName = (*trTbl)["toStateName"].value_or(std::string{});
-                tr.hasExitTime = (*trTbl)["hasExitTime"].value_or(false);
-                tr.exitTime = (float)(*trTbl)["exitTime"].value_or(1.0);
-                tr.fixedDuration = (*trTbl)["fixedDuration"].value_or(true);
-                tr.transitionDuration =
-                    (float)(*trTbl)["transitionDuration"].value_or(0.25);
-                tr.interruptActiveBlend = (*trTbl)["interruptActiveBlend"].value_or(false);
-                if (const auto* condArr = (*trTbl)["conditions"].as_array()) {
-                    for (const auto& cElem : *condArr) {
-                        const auto* cTbl = cElem.as_table();
-                        if (!cTbl) {
-                            continue;
-                        }
-                        AnimatorCondition cond{};
-                        cond.paramName =
-                            (*cTbl)["paramName"].value_or(std::string{});
-                        cond.op =
-                            (ConditionOp)(*cTbl)["op"].value_or((int64_t)4);
-                        cond.threshold =
-                            (float)(*cTbl)["threshold"].value_or(0.0);
-                        tr.conditions.push_back(std::move(cond));
-                    }
-                }
-                anim.anyStateTransitions.push_back(std::move(tr));
-            }
-        }
+        anim.anyStateTransitions = asset::animator_toml::ReadTransitions((*animTbl)["anyStateTransitions"].as_array());
 
         if (const auto* paramsArr = (*animTbl)["parameters"].as_array()) {
             for (const auto& pElem : *paramsArr) {

@@ -4,7 +4,7 @@
 /// @date    2026-09-19
 ///
 /// レイアウト:
-/// FzChunkFileHeader
+/// チャンク形式のファイルヘッダー FzChunkFileHeader
 /// FzChunkEntry[chunkCount] (索引)
 /// チャンク本体 (索引の offset が指す。各チャンクは他と独立に読める)
 #pragma once
@@ -18,7 +18,7 @@ constexpr uint32_t FZCHUNK_VERSION = 1;
 constexpr uint32_t FZCHUNK_FLAG_STORED = 0u;
 
 struct FzChunkFileHeader {
-    char     magic[4];     ///< "FZCK"
+    char     magic[4];     ///< チャンク形式の識別子 "FZCK"。
     uint32_t version;
     uint32_t chunkCount;
     uint32_t contentKind;  ///< 中身の種類 (FourCC)。読み手は自分の種類でなければ使わない
@@ -30,7 +30,7 @@ static_assert(sizeof(FzChunkFileHeader) == 32, "FzChunkFileHeader size mismatch"
 
 struct FzChunkEntry {
     uint32_t id;
-    uint32_t flags;        ///< FZCHUNK_FLAG_*
+    uint32_t flags;        ///< ファイルの属性を表す FZCHUNK_FLAG_*。
     uint64_t offset;       ///< ファイル先頭からのバイト位置
     uint64_t storedSize;   ///< ディスク上の大きさ
     uint64_t rawSize;      ///< 展開後の大きさ

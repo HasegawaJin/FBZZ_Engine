@@ -271,9 +271,9 @@ TextureType GuessTextureType(std::string_view filename)
         "_m", "_metal", "_metallic",
         "_ao", "_occlusion", "_occ",
         "_mask", "_opacity", "_alpha",
-        // displacement
+        // 変位のサフィックス。
         "_d",
-        // height
+        // 高さのサフィックス。
         "_h",
     };
     for (auto& suf : kDataSuffixes)

@@ -7,19 +7,19 @@
 /// 旧 FzAssetFormat.hpp の FZMH/FZSK 部分を置き換える。
 ///
 /// レイアウト:
-/// FzModelHeader
+/// ファイル全体のヘッダー FzModelHeader
 /// materialSlotNames: materialSlotCount × 64 バイト (null 終端)
-/// LOD[0..lodCount-1]:
-/// FzLodHeader
-/// FzSubmeshHeader[0..submeshCount-1]
+/// 各 LOD（0 から lodCount - 1）
+/// その LOD のヘッダー FzLodHeader
+/// 各サブメッシュのヘッダー FzSubmeshHeader（0 から submeshCount - 1）
 /// 頂点データ (Vertex or SkinnedVertex)
 /// インデックスデータ (uint32 × indexCount)
 /// スケルトン (SKINNED フラグ時):
-/// FzSkelHeader
+/// スケルトンのヘッダー FzSkelHeader
 /// FzSkeletonNodeData[] (各ノードの childCount × int32 が直後に続く)
-/// FzBoneData[]
+/// ボーン情報の配列 FzBoneData[]
 /// ノード階層 (v4 以降・NODES フラグ時):
-/// FzModelNodeChunkHeader
+/// ノードチャンクのヘッダー FzModelNodeChunkHeader
 /// FzModelNodeData[] (各ノードの meshCount × uint32 と childCount × int32 が直後に続く)
 #pragma once
 #include <Engine/Format/FzAssetFormat.hpp>

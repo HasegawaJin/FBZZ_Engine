@@ -8,9 +8,9 @@
 
 /// @note シェーダーへのバインド:
 /// @note IBL.hlsli の EvaluateIBL() が期待するスロットに合わせて Binding.hlsli で定義済み:
-/// @note TEX_IBL_IRRADIANCE  t16
-/// @note TEX_IBL_PREFILTER   t17
-/// @note TEX_IBL_BRDF_LUT    t18
+/// @note 拡散照度 TEX_IBL_IRRADIANCE は t16。
+/// @note 粗さ別の環境反射 TEX_IBL_PREFILTER は t17。
+/// @note BRDF の参照表 TEX_IBL_BRDF_LUT は t18。
 #pragma once
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>

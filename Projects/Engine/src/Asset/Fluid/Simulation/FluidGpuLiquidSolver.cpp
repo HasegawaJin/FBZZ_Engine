@@ -41,7 +41,6 @@ constexpr float kBoundsMaxY =  3.0f;
 constexpr float kBoundsMinZ = -1.6f;
 constexpr float kBoundsMaxZ =  1.6f;
 constexpr float kTensileStrength = 0.05f;
-constexpr float kEmitPacking = 2.0f;
 constexpr int kTextureEmitAttempts = 16;
 /// @note 湧かない枠 (粒子が 1 つも無いレシピでもバッファは 1 要素要る) の湧く時刻。
 constexpr float kNeverSpawn = 3.0e38f;
@@ -101,87 +100,6 @@ struct alignas(16) LiquidPassConstants {
     return lengthSq < 1.0e-12f ? fallback : v * (1.0f / std::sqrt(lengthSq));
 }
 
-/// @note 以下 3 つは FluidLiquidSolver.cpp の同名関数の 3D の枝の写し。式を変えるときは両方を直す。
-[[nodiscard]] float ShapeVolume(const fluid::FluidSource& source)
-{
-    const float sx = (std::max)(source.size.x, 0.0f);
-    const float sy = (std::max)(source.size.y, 0.0f);
-    const float sz = (std::max)(source.size.z, 0.0f);
-    switch (source.shape) {
-    case fluid::FluidSourceShape::Box:
-    case fluid::FluidSourceShape::Texture: return 8.0f * sx * sy * sz;
-    case fluid::FluidSourceShape::Cone:    return kPi * sx * sx * sy / 3.0f;
-    case fluid::FluidSourceShape::Ring:    return 2.0f * kPi * kPi * sx * sy * sy;
-    case fluid::FluidSourceShape::Cylinder: return 2.0f * kPi * sx * sx * sy;
-    // 両端の半球を合わせると球 1 つ。
-    case fluid::FluidSourceShape::Capsule: return 2.0f * kPi * sx * sx * sy + 4.0f / 3.0f * kPi * sx * sx * sx;
-    case fluid::FluidSourceShape::Sphere:
-    default:                        return 4.0f / 3.0f * kPi * sx * sx * sx;
-    }
-}
-
-[[nodiscard]] float ShapeWidthAlong(const fluid::FluidSource& source, const math::Vector3& direction)
-{
-    const float sx = (std::max)(source.size.x, 0.0f);
-    const float sy = (std::max)(source.size.y, 0.0f);
-    const float sz = (std::max)(source.size.z, 0.0f);
-    switch (source.shape) {
-    case fluid::FluidSourceShape::Box:
-        return 2.0f * (std::fabs(direction.x) * sx + std::fabs(direction.y) * sy + std::fabs(direction.z) * sz);
-    case fluid::FluidSourceShape::Texture: {
-        math::Vector3 right;
-        math::Vector3 up;
-        math::Vector3 normal;
-        fluid::FluidTextureSourceBasis(source, right, up, normal);
-        return 2.0f * (std::fabs(math::Vector3::Dot(direction, right)) * sx
-                       + std::fabs(math::Vector3::Dot(direction, up)) * sy
-                       + std::fabs(math::Vector3::Dot(direction, normal)) * sz);
-    }
-    case fluid::FluidSourceShape::Cone:
-    case fluid::FluidSourceShape::Ring: {
-        const math::Vector3 axis = NormalizeOr(source.direction, math::Vector3{ 0.0f, 1.0f, 0.0f });
-        const float along = direction.x * axis.x + direction.y * axis.y + direction.z * axis.z;
-        const float across = std::sqrt((std::max)(0.0f, 1.0f - along * along));
-        if (source.shape == fluid::FluidSourceShape::Ring) {
-            return 2.0f * (sx * across + sy);
-        }
-        return (std::max)(0.0f, sy * along + sx * across) + (std::max)(0.0f, -sy * along + sx * across);
-    }
-    case fluid::FluidSourceShape::Capsule:
-    case fluid::FluidSourceShape::Cylinder: {
-        const math::Vector3 axis = NormalizeOr(source.direction, math::Vector3{ 0.0f, 1.0f, 0.0f });
-        const float along = direction.x * axis.x + direction.y * axis.y + direction.z * axis.z;
-        if (source.shape == fluid::FluidSourceShape::Capsule) {
-            return 2.0f * (sy * std::fabs(along) + sx);
-        }
-        const float across = std::sqrt((std::max)(0.0f, 1.0f - along * along));
-        return 2.0f * (sy * std::fabs(along) + sx * across);
-    }
-    case fluid::FluidSourceShape::Sphere:
-    default:
-        return 2.0f * sx;
-    }
-}
-
-/// @note «同時に発生源の中に居る粒» が kEmitPacking まで詰めて収まるよう、形を中心から相似に広げる倍率。
-[[nodiscard]] float FittedEmitScale(const fluid::FluidSource& source, const math::Vector3& launch, float particleRadius)
-{
-    const float count = static_cast<float>((std::max)(source.count, 0));
-    const float speed = launch.Length();
-    const math::Vector3 direction = speed > 1.0e-6f ? launch * (1.0f / speed) : math::Vector3{ 0.0f, 1.0f, 0.0f };
-    const float width = ShapeWidthAlong(source, direction);
-    const float travel = speed * source.duration;
-    float inside = (source.duration <= 0.0f || travel <= width) ? count : count * width / travel;
-    inside /= kEmitPacking;
-    const float spacing = 2.0f * particleRadius;
-    const float needed = inside * spacing * spacing * spacing;
-    const float measure = ShapeVolume(source);
-    if (measure <= 1.0e-12f || needed <= measure) {
-        return 1.0f;
-    }
-    return std::cbrt(needed / measure);
-}
-
 /// @note FluidLiquidSolver::Reset と同じ «有効な発生源を先頭から上限まで» の絞り込み。
 [[nodiscard]] std::vector<fluid::FluidSource> PackedSources(const fluid::FluidRecipe& recipe)
 {
@@ -195,7 +113,7 @@ struct alignas(16) LiquidPassConstants {
 
 } // namespace
 
-/// @name FluidGpuLiquidPack.hpp
+/// @name 液体ソルバー用のデータ詰め替え
 
 float GpuLiquidParticleRadius(const fluid::FluidLiquidSettings& settings)
 {
@@ -287,7 +205,7 @@ std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& rec
     const float radius = GpuLiquidParticleRadius(recipe.liquid);
     std::vector<fluid::FluidSource> sources = PackedSources(recipe);
     // 粒子半径まで広げる (FluidLiquidSolver::Reset と同じ)。0 の軸が残ると形の体積が 0 になり、
-    // FittedEmitScale が詰まりすぎを広げられずに全粒を 1 点へ出してしまう。
+    // 発生源の寸法を測る処理と粒子の配置処理で同じ形を使う。
     for (fluid::FluidSource& source : sources) {
         source.size.x = (std::max)(source.size.x, radius);
         source.size.y = (std::max)(source.size.y, radius);
@@ -334,7 +252,8 @@ std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& rec
         const fluid::FluidOperatorPose pose = fluid::PoseFluidSource(source, event.time);
         const math::Vector3 launch = source.velocity + pose.motionVelocity;
         const float speed = launch.Length();
-        const float scale = FittedEmitScale(source, launch, radius);
+        // CPU ソルバーと同じ計算へ、この時刻の発生源の移動速度を含めて渡す。
+        const float scale = fluid::FluidLiquidEmitScale(source, recipe.liquid, /*volumetric=*/true, launch);
         const float jitterScale = Saturate(source.spread) * speed;
 
         math::Vector3 point = pose.center;
@@ -473,7 +392,7 @@ std::vector<GpuLiquidSortStage> BuildGpuLiquidSortStages(std::uint32_t sortCount
     return stages;
 }
 
-/// @name FluidGpuLiquidSolver
+/// @name GPU 液体ソルバー
 
 struct FluidGpuLiquidSolver::Impl {
     using TextureHandle = renderer::ResourceHandle<renderer::TextureTag>;

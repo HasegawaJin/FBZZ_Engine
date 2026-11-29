@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -69,16 +70,6 @@ template<class T>
 T ReadEnum(const toml::table& table, const char* key, T fallback, int maximum)
 {
     return static_cast<T>(std::clamp(ReadInt(table, key, static_cast<int>(fallback)), 0, maximum));
-}
-
-void WriteCurve(toml::table& table, const char* name, const scene::ParticleCurve& curve)
-{
-    table.insert(name, SerializeParticleCurve(curve));
-}
-
-void ReadCurve(const toml::table& table, const char* name, scene::ParticleCurve& curve)
-{
-    DeserializeParticleCurve(table, name, curve);
 }
 
 toml::table WriteForce(const scene::FlowFieldSettings& force)
@@ -333,86 +324,146 @@ void DeserializeParticleGradient(const toml::table& table, const char* key,
     }
 }
 
+namespace {
+
+/// @brief 保存と復元で共通の TOML キーと設定メンバーを対応付ける。
+template<class Settings, class Field>
+void VisitEmitterFields(Settings& emitter, Field field)
+{
+    field("velocitySpread", emitter.velocitySpread);
+    field("sizeStart", emitter.sizeStart);
+    field("sizeEnd", emitter.sizeEnd);
+    field("lifetime", emitter.lifetime);
+    field("lifetimeRandom", emitter.lifetimeRandom);
+    field("emitRate", emitter.emitRate);
+    field("maxParticles", emitter.maxParticles);
+    field("enabled", emitter.enabled);
+    field("playing", emitter.playing);
+    field("loop", emitter.loop);
+    field("duration", emitter.duration);
+    field("startDelay", emitter.startDelay);
+    field("clearOnStop", emitter.clearOnStop);
+    field("sphereRadius", emitter.sphereRadius);
+    field("coneAngleDegrees", emitter.coneAngleDegrees);
+    field("coneRadius", emitter.coneRadius);
+    field("meshShapePath", emitter.meshShapePath);
+    field("meshShapeIndex", emitter.meshShapeIndex);
+    field("meshShapeScale", emitter.meshShapeScale);
+    field("meshShapeFollowSkinnedAnimation", emitter.meshShapeFollowSkinnedAnimation);
+    field("meshShapeNormalVelocity", emitter.meshShapeNormalVelocity);
+    field("stretchedVelocityScale", emitter.stretchedVelocityScale);
+    field("stretchedLengthScale", emitter.stretchedLengthScale);
+    field("renderPriority", emitter.renderPriority);
+    field("collisionRadius", emitter.collisionRadius);
+    field("collisionBounciness", emitter.collisionBounciness);
+    field("collisionDamping", emitter.collisionDamping);
+    field("collisionPlaneY", emitter.collisionPlaneY);
+    field("materialPath", emitter.materialPath);
+    field("meshParticlePath", emitter.meshParticlePath);
+    field("colorVariation", emitter.colorVariation);
+    field("sizeCurvePower", emitter.sizeCurvePower);
+    field("colorCurvePower", emitter.colorCurvePower);
+    field("angularVelocityMin", emitter.angularVelocityMin);
+    field("angularVelocityMax", emitter.angularVelocityMax);
+    field("randomStartRotation", emitter.randomStartRotation);
+    field("useSizeCurve", emitter.useSizeCurve);
+    field("useVelocityCurve", emitter.useVelocityCurve);
+    field("useColorGradient", emitter.useColorGradient);
+    field("useEmitRateCurve", emitter.useEmitRateCurve);
+    field("speedRange", emitter.speedRange);
+    field("useSpeedSizeCurve", emitter.useSpeedSizeCurve);
+    field("useSpeedColorGradient", emitter.useSpeedColorGradient);
+    field("useRotationCurve", emitter.useRotationCurve);
+    field("useDragCurve", emitter.useDragCurve);
+    field("inheritVelocity", emitter.inheritVelocity);
+    field("rateOverDistance", emitter.rateOverDistance);
+    field("prewarm", emitter.prewarm);
+    field("birthSubEmitter", emitter.birthSubEmitter);
+    field("deathSubEmitter", emitter.deathSubEmitter);
+    field("collisionSubEmitter", emitter.collisionSubEmitter);
+    field("subEmitterBurstCount", emitter.subEmitterBurstCount);
+    field("subEmitterInheritVelocity", emitter.subEmitterInheritVelocity);
+    field("trailEnabled", emitter.trail.trailEnabled);
+    field("trailPointCount", emitter.trail.trailPointCount);
+    field("trailSampleInterval", emitter.trail.trailSampleInterval);
+    field("trailWidthScale", emitter.trail.trailWidthScale);
+    field("trailAlphaScale", emitter.trail.trailAlphaScale);
+    field("trailRibbon", emitter.trail.trailRibbon);
+    field("trailRibbonWidth", emitter.trail.trailRibbonWidth);
+    field("blackbodyEnabled", emitter.blackbodyEnabled);
+    field("blackbodyReferenceTemperature", emitter.blackbodyReferenceTemperature);
+    field("blackbodyIntensity", emitter.blackbodyIntensity);
+    field("cullingEnabled", emitter.culling.cullingEnabled);
+    field("cullingBoundsPadding", emitter.culling.cullingBoundsPadding);
+    field("lodEnabled", emitter.culling.lodEnabled);
+    field("lodNearDistance", emitter.culling.lodNearDistance);
+    field("lodFarDistance", emitter.culling.lodFarDistance);
+    field("lodNearRateScale", emitter.culling.lodNearRateScale);
+    field("lodFarRateScale", emitter.culling.lodFarRateScale);
+    field("screenCoverageThreshold", emitter.culling.screenCoverageThreshold);
+    field("pauseWhenCulled", emitter.culling.pauseWhenCulled);
+    field("lightEnabled", emitter.light.lightEnabled);
+    field("lightRatio", emitter.light.lightRatio);
+    field("lightMaxCount", emitter.light.lightMaxCount);
+    field("lightRange", emitter.light.lightRange);
+    field("lightRangeFromSize", emitter.light.lightRangeFromSize);
+    field("lightIntensity", emitter.light.lightIntensity);
+    field("lightUseParticleColor", emitter.light.lightUseParticleColor);
+    field("lightFadeWithAlpha", emitter.light.lightFadeWithAlpha);
+    field("receiveFlowFields", emitter.receiveFlowFields);
+    field("flowCoupling", emitter.flowCoupling);
+    field("emitPosition", emitter.emitPosition);
+    field("emitVelocity", emitter.emitVelocity);
+    field("colorStart", emitter.colorStart);
+    field("colorEnd", emitter.colorEnd);
+    field("gravity", emitter.gravity);
+    field("boxExtents", emitter.boxExtents);
+    field("sizeAxisScale", emitter.sizeAxisScale);
+    field("trailColorTint", emitter.trail.trailColorTint);
+    field("lightColor", emitter.light.lightColor);
+    field("sizeCurve", emitter.sizeCurve);
+    field("velocityCurve", emitter.velocityCurve);
+    field("rotationCurve", emitter.rotationCurve);
+    field("dragCurve", emitter.dragCurve);
+    field("temperatureCurve", emitter.temperatureCurve);
+    field("emitRateCurve", emitter.emitRateCurve);
+    field("speedSizeCurve", emitter.speedSizeCurve);
+    field("colorGradient", emitter.colorGradient);
+    field("speedColorGradient", emitter.speedColorGradient);
+}
+
+} // namespace
+
 toml::table SerializeParticleEmitterSettings(const scene::ParticleEmitterSettings& emitter)
 {
     toml::table table;
-#define FBZZ_VFX_FLOAT(name) table.insert(#name, emitter.name)
-#define FBZZ_VFX_INT(name) table.insert(#name, static_cast<std::int64_t>(emitter.name))
-#define FBZZ_VFX_BOOL(name) table.insert(#name, emitter.name)
-#define FBZZ_VFX_STRING(name) table.insert(#name, emitter.name)
-#define FBZZ_VFX_FLOAT_IN(module, name) table.insert(#name, emitter.module.name)
-#define FBZZ_VFX_INT_IN(module, name) table.insert(#name, static_cast<std::int64_t>(emitter.module.name))
-#define FBZZ_VFX_BOOL_IN(module, name) table.insert(#name, emitter.module.name)
-    table.insert("emitPosition", WriteVector3(emitter.emitPosition));
-    table.insert("emitVelocity", WriteVector3(emitter.emitVelocity));
-    table.insert("colorStart", WriteVector4(emitter.colorStart));
-    table.insert("colorEnd", WriteVector4(emitter.colorEnd));
-    table.insert("boxExtents", WriteVector3(emitter.boxExtents));
-    table.insert("sizeAxisScale", WriteVector3(emitter.sizeAxisScale));
-    FBZZ_VFX_FLOAT(velocitySpread); FBZZ_VFX_FLOAT(sizeStart); FBZZ_VFX_FLOAT(sizeEnd);
-    FBZZ_VFX_FLOAT(lifetime); FBZZ_VFX_FLOAT(lifetimeRandom); FBZZ_VFX_FLOAT(emitRate);
-    FBZZ_VFX_INT(maxParticles); FBZZ_VFX_INT(randomSeed); FBZZ_VFX_BOOL(enabled);
-    FBZZ_VFX_BOOL(playing); FBZZ_VFX_BOOL(loop); FBZZ_VFX_FLOAT(duration);
-    FBZZ_VFX_FLOAT(startDelay); FBZZ_VFX_BOOL(clearOnStop); FBZZ_VFX_INT(shape);
-    FBZZ_VFX_FLOAT(sphereRadius); FBZZ_VFX_FLOAT(coneAngleDegrees); FBZZ_VFX_FLOAT(coneRadius);
-    FBZZ_VFX_STRING(meshShapePath); FBZZ_VFX_INT(meshShapeIndex); FBZZ_VFX_FLOAT(meshShapeScale);
-    FBZZ_VFX_BOOL(meshShapeFollowSkinnedAnimation); FBZZ_VFX_FLOAT(meshShapeNormalVelocity);
-    FBZZ_VFX_INT(sortMode);
-    FBZZ_VFX_INT(simulationMode); FBZZ_VFX_INT(simulationSpace); FBZZ_VFX_INT(renderMode);
-    FBZZ_VFX_FLOAT(stretchedVelocityScale); FBZZ_VFX_FLOAT(stretchedLengthScale);
-    FBZZ_VFX_INT(renderPriority);
-    FBZZ_VFX_INT(collisionMode); FBZZ_VFX_INT(collisionResponse); FBZZ_VFX_FLOAT(collisionRadius);
-    FBZZ_VFX_FLOAT(collisionBounciness); FBZZ_VFX_FLOAT(collisionDamping); FBZZ_VFX_FLOAT(collisionPlaneY);
-    FBZZ_VFX_STRING(materialPath); FBZZ_VFX_STRING(meshParticlePath);
-    FBZZ_VFX_FLOAT(colorVariation);
-    FBZZ_VFX_FLOAT(sizeCurvePower); FBZZ_VFX_FLOAT(colorCurvePower);
-    FBZZ_VFX_FLOAT(angularVelocityMin); FBZZ_VFX_FLOAT(angularVelocityMax);
-    FBZZ_VFX_BOOL(randomStartRotation);
-    FBZZ_VFX_BOOL(useSizeCurve); FBZZ_VFX_BOOL(useVelocityCurve); FBZZ_VFX_BOOL(useColorGradient);
-    FBZZ_VFX_BOOL(useEmitRateCurve); FBZZ_VFX_FLOAT(speedRange);
-    FBZZ_VFX_BOOL(useSpeedSizeCurve); FBZZ_VFX_BOOL(useSpeedColorGradient);
-    FBZZ_VFX_BOOL(useRotationCurve); FBZZ_VFX_BOOL(useDragCurve);
-    FBZZ_VFX_FLOAT(inheritVelocity);
-    FBZZ_VFX_FLOAT(rateOverDistance); FBZZ_VFX_BOOL(prewarm); FBZZ_VFX_STRING(birthSubEmitter);
-    FBZZ_VFX_STRING(deathSubEmitter); FBZZ_VFX_STRING(collisionSubEmitter); FBZZ_VFX_INT(subEmitterBurstCount);
-    FBZZ_VFX_FLOAT(subEmitterInheritVelocity);
-    FBZZ_VFX_BOOL_IN(trail, trailEnabled); FBZZ_VFX_INT_IN(trail, trailPointCount);
-    FBZZ_VFX_FLOAT_IN(trail, trailSampleInterval); FBZZ_VFX_FLOAT_IN(trail, trailWidthScale);
-    FBZZ_VFX_FLOAT_IN(trail, trailAlphaScale);
-    FBZZ_VFX_BOOL_IN(trail, trailRibbon); FBZZ_VFX_FLOAT_IN(trail, trailRibbonWidth);
-    FBZZ_VFX_BOOL(blackbodyEnabled); FBZZ_VFX_FLOAT(blackbodyReferenceTemperature);
-    FBZZ_VFX_FLOAT(blackbodyIntensity);
-    FBZZ_VFX_BOOL_IN(culling, cullingEnabled); FBZZ_VFX_FLOAT_IN(culling, cullingBoundsPadding); FBZZ_VFX_BOOL_IN(culling, lodEnabled);
-    FBZZ_VFX_FLOAT_IN(culling, lodNearDistance); FBZZ_VFX_FLOAT_IN(culling, lodFarDistance); FBZZ_VFX_FLOAT_IN(culling, lodNearRateScale);
-    FBZZ_VFX_FLOAT_IN(culling, lodFarRateScale); FBZZ_VFX_FLOAT_IN(culling, screenCoverageThreshold); FBZZ_VFX_BOOL_IN(culling, pauseWhenCulled);
-    FBZZ_VFX_BOOL_IN(light, lightEnabled); FBZZ_VFX_FLOAT_IN(light, lightRatio); FBZZ_VFX_INT_IN(light, lightMaxCount);
-    FBZZ_VFX_FLOAT_IN(light, lightRange); FBZZ_VFX_BOOL_IN(light, lightRangeFromSize); FBZZ_VFX_FLOAT_IN(light, lightIntensity);
-    FBZZ_VFX_BOOL_IN(light, lightUseParticleColor); FBZZ_VFX_BOOL_IN(light, lightFadeWithAlpha);
-    FBZZ_VFX_BOOL(receiveFlowFields);
-    FBZZ_VFX_FLOAT(flowCoupling);
-#undef FBZZ_VFX_FLOAT
-#undef FBZZ_VFX_INT
-#undef FBZZ_VFX_BOOL
-#undef FBZZ_VFX_STRING
-#undef FBZZ_VFX_FLOAT_IN
-#undef FBZZ_VFX_INT_IN
-#undef FBZZ_VFX_BOOL_IN
+    VisitEmitterFields(emitter, [&table](const char* key, const auto& value) {
+        using Value = std::remove_cvref_t<decltype(value)>;
+        if constexpr (std::is_same_v<Value, math::Vector3>) {
+            table.insert(key, WriteVector3(value));
+        } else if constexpr (std::is_same_v<Value, math::Vector4>) {
+            table.insert(key, WriteVector4(value));
+        } else if constexpr (std::is_same_v<Value, scene::ParticleCurve>) {
+            table.insert(key, SerializeParticleCurve(value));
+        } else if constexpr (std::is_same_v<Value, scene::ParticleGradient>) {
+            table.insert(key, SerializeParticleGradient(value));
+        } else {
+            table.insert(key, value);
+        }
+    });
 
-    table.insert("gravity", WriteVector3(emitter.gravity));
-    // FBZZ_VFX_INT は int を経由するため 0xFFFFFFFF が符号付きで潰れる。マスクは別に書く。
+    // 列挙値、乱数シード、ビットマスクは整数表現で保存する。
+    table.insert("randomSeed", static_cast<std::int64_t>(emitter.randomSeed));
+    table.insert("shape", static_cast<std::int64_t>(emitter.shape));
+    table.insert("sortMode", static_cast<std::int64_t>(emitter.sortMode));
+    table.insert("simulationMode", static_cast<std::int64_t>(emitter.simulationMode));
+    table.insert("simulationSpace", static_cast<std::int64_t>(emitter.simulationSpace));
+    table.insert("renderMode", static_cast<std::int64_t>(emitter.renderMode));
+    table.insert("collisionMode", static_cast<std::int64_t>(emitter.collisionMode));
+    table.insert("collisionResponse", static_cast<std::int64_t>(emitter.collisionResponse));
     table.insert("flowFieldChannels", static_cast<std::int64_t>(emitter.flowFieldChannels));
     table.insert("collisionLayerMask", static_cast<std::int64_t>(emitter.collisionLayerMask));
-    table.insert("trailColorTint", WriteVector4(emitter.trail.trailColorTint));
-    table.insert("lightColor", WriteVector4(emitter.light.lightColor));
-    WriteCurve(table, "sizeCurve", emitter.sizeCurve);
-    WriteCurve(table, "velocityCurve", emitter.velocityCurve);
-    WriteCurve(table, "rotationCurve", emitter.rotationCurve);
-    WriteCurve(table, "dragCurve", emitter.dragCurve);
-    WriteCurve(table, "temperatureCurve", emitter.temperatureCurve);
-    WriteCurve(table, "emitRateCurve", emitter.emitRateCurve);
-    WriteCurve(table, "speedSizeCurve", emitter.speedSizeCurve);
-    table.insert("colorGradient", SerializeParticleGradient(emitter.colorGradient));
-    table.insert("speedColorGradient", SerializeParticleGradient(emitter.speedColorGradient));
+
     toml::array bursts;
     for (const auto& burst : emitter.bursts) {
         toml::table item;
@@ -473,99 +524,44 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
                                         scene::ParticleEmitterSettings& emitter)
 {
     WarnLegacyParticleLookKeys(table);
-#define FBZZ_VFX_FLOAT(name) emitter.name = ReadFloat(table, #name, emitter.name)
-#define FBZZ_VFX_INT(name) emitter.name = ReadInt(table, #name, emitter.name)
-#define FBZZ_VFX_BOOL(name) emitter.name = table[#name].value_or(emitter.name)
-#define FBZZ_VFX_STRING(name) emitter.name = table[#name].value_or(emitter.name)
-#define FBZZ_VFX_FLOAT_IN(module, name) emitter.module.name = ReadFloat(table, #name, emitter.module.name)
-#define FBZZ_VFX_INT_IN(module, name) emitter.module.name = ReadInt(table, #name, emitter.module.name)
-#define FBZZ_VFX_BOOL_IN(module, name) emitter.module.name = table[#name].value_or(emitter.module.name)
-    emitter.emitPosition = ReadVector3(table["emitPosition"], emitter.emitPosition);
-    emitter.emitVelocity = ReadVector3(table["emitVelocity"], emitter.emitVelocity);
-    emitter.colorStart = ReadVector4(table["colorStart"], emitter.colorStart);
-    emitter.colorEnd = ReadVector4(table["colorEnd"], emitter.colorEnd);
-    emitter.gravity = ReadVector3(table["gravity"], emitter.gravity);
-    emitter.boxExtents = ReadVector3(table["boxExtents"], emitter.boxExtents);
-    emitter.sizeAxisScale = ReadVector3(table["sizeAxisScale"], emitter.sizeAxisScale);
-    FBZZ_VFX_FLOAT(velocitySpread); FBZZ_VFX_FLOAT(sizeStart); FBZZ_VFX_FLOAT(sizeEnd);
-    FBZZ_VFX_FLOAT(lifetime); FBZZ_VFX_FLOAT(lifetimeRandom); FBZZ_VFX_FLOAT(emitRate);
-    FBZZ_VFX_INT(maxParticles);
+    // 旧キーを既定の入力にし、新キーがあれば優先する。flowCoupling も力の移行前に読む。
+    emitter.receiveFlowFields = table["receiveForceFields"].value_or(emitter.receiveFlowFields);
+    VisitEmitterFields(emitter, [&table](const char* key, auto& value) {
+        using Value = std::remove_cvref_t<decltype(value)>;
+        if constexpr (std::is_same_v<Value, float>) {
+            value = ReadFloat(table, key, value);
+        } else if constexpr (std::is_same_v<Value, int>) {
+            value = ReadInt(table, key, value);
+        } else if constexpr (std::is_same_v<Value, math::Vector3>) {
+            value = ReadVector3(table[key], value);
+        } else if constexpr (std::is_same_v<Value, math::Vector4>) {
+            value = ReadVector4(table[key], value);
+        } else if constexpr (std::is_same_v<Value, scene::ParticleCurve>) {
+            DeserializeParticleCurve(table, key, value);
+        } else if constexpr (std::is_same_v<Value, scene::ParticleGradient>) {
+            DeserializeParticleGradient(table, key, value);
+        } else {
+            static_assert(std::is_same_v<Value, bool> || std::is_same_v<Value, std::string>);
+            value = table[key].value_or(value);
+        }
+    });
+
+    // シードの下限と列挙値の範囲を保ち、旧マスクより新キーを優先する。
     emitter.randomSeed = static_cast<std::uint32_t>((std::max)(ReadInt(table, "randomSeed", 1), 1));
-    FBZZ_VFX_BOOL(enabled); FBZZ_VFX_BOOL(playing); FBZZ_VFX_BOOL(loop); FBZZ_VFX_FLOAT(duration);
-    FBZZ_VFX_FLOAT(startDelay); FBZZ_VFX_BOOL(clearOnStop);
     emitter.shape = ReadEnum(table, "shape", emitter.shape, 4);
-    FBZZ_VFX_FLOAT(sphereRadius); FBZZ_VFX_FLOAT(coneAngleDegrees); FBZZ_VFX_FLOAT(coneRadius);
-    FBZZ_VFX_STRING(meshShapePath); FBZZ_VFX_INT(meshShapeIndex); FBZZ_VFX_FLOAT(meshShapeScale);
-    FBZZ_VFX_BOOL(meshShapeFollowSkinnedAnimation); FBZZ_VFX_FLOAT(meshShapeNormalVelocity);
     emitter.sortMode = ReadEnum(table, "sortMode", emitter.sortMode, 1);
     emitter.simulationMode = ReadEnum(table, "simulationMode", emitter.simulationMode, 1);
     emitter.simulationSpace = ReadEnum(table, "simulationSpace", emitter.simulationSpace, 1);
     emitter.renderMode = ReadEnum(table, "renderMode", emitter.renderMode, 3);
-    FBZZ_VFX_FLOAT(stretchedVelocityScale); FBZZ_VFX_FLOAT(stretchedLengthScale);
-    FBZZ_VFX_INT(renderPriority);
     emitter.collisionMode = ReadEnum(table, "collisionMode", emitter.collisionMode, 3);
     emitter.collisionResponse = ReadEnum(table, "collisionResponse", emitter.collisionResponse, 2);
-    FBZZ_VFX_FLOAT(collisionRadius); FBZZ_VFX_FLOAT(collisionBounciness);
-    FBZZ_VFX_FLOAT(collisionDamping); FBZZ_VFX_FLOAT(collisionPlaneY);
-    FBZZ_VFX_STRING(materialPath); FBZZ_VFX_STRING(meshParticlePath);
-    FBZZ_VFX_FLOAT(colorVariation);
-    FBZZ_VFX_FLOAT(sizeCurvePower); FBZZ_VFX_FLOAT(colorCurvePower);
-    FBZZ_VFX_FLOAT(angularVelocityMin); FBZZ_VFX_FLOAT(angularVelocityMax);
-    FBZZ_VFX_BOOL(randomStartRotation);
-    FBZZ_VFX_BOOL(useSizeCurve); FBZZ_VFX_BOOL(useVelocityCurve); FBZZ_VFX_BOOL(useColorGradient);
-    FBZZ_VFX_BOOL(useEmitRateCurve); FBZZ_VFX_FLOAT(speedRange);
-    FBZZ_VFX_BOOL(useSpeedSizeCurve); FBZZ_VFX_BOOL(useSpeedColorGradient);
-    FBZZ_VFX_BOOL(useRotationCurve); FBZZ_VFX_BOOL(useDragCurve);
-    FBZZ_VFX_FLOAT(inheritVelocity);
-    FBZZ_VFX_FLOAT(rateOverDistance); FBZZ_VFX_BOOL(prewarm); FBZZ_VFX_STRING(birthSubEmitter);
-    FBZZ_VFX_STRING(deathSubEmitter); FBZZ_VFX_STRING(collisionSubEmitter); FBZZ_VFX_INT(subEmitterBurstCount);
-    FBZZ_VFX_FLOAT(subEmitterInheritVelocity);
-    FBZZ_VFX_BOOL_IN(trail, trailEnabled); FBZZ_VFX_INT_IN(trail, trailPointCount);
-    FBZZ_VFX_FLOAT_IN(trail, trailSampleInterval); FBZZ_VFX_FLOAT_IN(trail, trailWidthScale);
-    FBZZ_VFX_FLOAT_IN(trail, trailAlphaScale);
-    FBZZ_VFX_BOOL_IN(trail, trailRibbon); FBZZ_VFX_FLOAT_IN(trail, trailRibbonWidth);
-    FBZZ_VFX_BOOL(blackbodyEnabled); FBZZ_VFX_FLOAT(blackbodyReferenceTemperature);
-    FBZZ_VFX_FLOAT(blackbodyIntensity);
-    FBZZ_VFX_BOOL_IN(culling, cullingEnabled); FBZZ_VFX_FLOAT_IN(culling, cullingBoundsPadding); FBZZ_VFX_BOOL_IN(culling, lodEnabled);
-    FBZZ_VFX_FLOAT_IN(culling, lodNearDistance); FBZZ_VFX_FLOAT_IN(culling, lodFarDistance); FBZZ_VFX_FLOAT_IN(culling, lodNearRateScale);
-    FBZZ_VFX_FLOAT_IN(culling, lodFarRateScale); FBZZ_VFX_FLOAT_IN(culling, screenCoverageThreshold); FBZZ_VFX_BOOL_IN(culling, pauseWhenCulled);
-    FBZZ_VFX_BOOL_IN(light, lightEnabled); FBZZ_VFX_FLOAT_IN(light, lightRatio); FBZZ_VFX_INT_IN(light, lightMaxCount);
-    FBZZ_VFX_FLOAT_IN(light, lightRange); FBZZ_VFX_BOOL_IN(light, lightRangeFromSize); FBZZ_VFX_FLOAT_IN(light, lightIntensity);
-    FBZZ_VFX_BOOL_IN(light, lightUseParticleColor); FBZZ_VFX_BOOL_IN(light, lightFadeWithAlpha);
-    // 旧キー (receiveForceFields) を先に読み、新キーがあれば上書きする。
-    emitter.receiveFlowFields = table["receiveForceFields"].value_or(emitter.receiveFlowFields);
-    FBZZ_VFX_BOOL(receiveFlowFields);
-    // @note ここで先に読むのは、旧形式の分岐 (MigrateLegacyForces / MigrateLegacyForceUnits) が
-    // «今の値» を既定として使うため。後で読むと、明示的に書かれた 0 が既定 5 へ戻る。
-    FBZZ_VFX_FLOAT(flowCoupling);
-#undef FBZZ_VFX_FLOAT
-#undef FBZZ_VFX_INT
-#undef FBZZ_VFX_BOOL
-#undef FBZZ_VFX_STRING
-#undef FBZZ_VFX_FLOAT_IN
-#undef FBZZ_VFX_INT_IN
-#undef FBZZ_VFX_BOOL_IN
-
     emitter.flowFieldChannels = static_cast<std::uint32_t>(
-        table["forceFieldChannels"].value_or(
-            static_cast<std::int64_t>(emitter.flowFieldChannels)));
+        table["forceFieldChannels"].value_or(static_cast<std::int64_t>(emitter.flowFieldChannels)));
     emitter.flowFieldChannels = static_cast<std::uint32_t>(
-        table["flowFieldChannels"].value_or(
-            static_cast<std::int64_t>(emitter.flowFieldChannels)));
+        table["flowFieldChannels"].value_or(static_cast<std::int64_t>(emitter.flowFieldChannels)));
     emitter.collisionLayerMask = static_cast<std::uint32_t>(
-        table["collisionLayerMask"].value_or(
-            static_cast<std::int64_t>(emitter.collisionLayerMask)));
-    emitter.trail.trailColorTint = ReadVector4(table["trailColorTint"], emitter.trail.trailColorTint);
-    emitter.light.lightColor = ReadVector4(table["lightColor"], emitter.light.lightColor);
-    ReadCurve(table, "sizeCurve", emitter.sizeCurve);
-    ReadCurve(table, "velocityCurve", emitter.velocityCurve);
-    ReadCurve(table, "rotationCurve", emitter.rotationCurve);
-    ReadCurve(table, "dragCurve", emitter.dragCurve);
-    ReadCurve(table, "temperatureCurve", emitter.temperatureCurve);
-    ReadCurve(table, "emitRateCurve", emitter.emitRateCurve);
-    ReadCurve(table, "speedSizeCurve", emitter.speedSizeCurve);
-    DeserializeParticleGradient(table, "colorGradient", emitter.colorGradient);
-    DeserializeParticleGradient(table, "speedColorGradient", emitter.speedColorGradient);
+        table["collisionLayerMask"].value_or(static_cast<std::int64_t>(emitter.collisionLayerMask)));
+
     emitter.bursts.clear();
     if (const auto* bursts = table["bursts"].as_array()) {
         for (const auto& node : *bursts) {

@@ -58,10 +58,8 @@ void FluidLiquidSolver::Emit()
         }
         const float speed = launchVelocity.Length();
         // 詰まりすぎを避けて広げる倍率は FluidLiquidEmitScale が正本 (Inspector も同じ値を出す)。
-        // 撃ち出す速度に動きの速さを含めて測るため、その速度を持った写しを渡す。
-        FluidSource fitted = source;
-        fitted.velocity = launchVelocity;
-        const float scale = FluidLiquidEmitScale(fitted, m_settings, m_volumetric);
+        // 発生源の移動を含む初速で、粒が発生源を抜けるまでの時間を測る。
+        const float scale = FluidLiquidEmitScale(source, m_settings, m_volumetric, launchVelocity);
         const float jitterScale = Saturate(source.spread) * speed;
         while (m_emittedPerSource[sourceIndex] < target && m_particles.size() < limit) {
             Particle particle;

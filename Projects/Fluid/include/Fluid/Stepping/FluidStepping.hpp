@@ -17,7 +17,8 @@ namespace fbzz::fluid {
 
 /// @note 1 本のレシピを解く刻み。
 struct FluidStepPlan {
-    float frameDt = 1.0f / 24.0f; ///< コマ間隔 [秒] (= duration ÷ コマ数)。
+    static constexpr float DEFAULT_FRAMES_PER_SECOND = 24.0f; ///< レシピから計算する前の既定のコマ数 [コマ/秒]。
+    float frameDt = 1.0f / DEFAULT_FRAMES_PER_SECOND; ///< コマ間隔 [秒] (= duration ÷ コマ数)。
     int substeps = 2; ///< 1 コマを何回に分けて解くか。
     int warmupFrames = 0; ///< 焼き始めの前に進めるコマ数 (= ceil(warmup ÷ frameDt))。
     int frameCount = 1; ///< 焼くコマ数 (columns × rows)。
@@ -47,23 +48,40 @@ FBZZ_FLUID_API void NormalizeFluidOutput(FluidOutputSettings& output);
 /// @note レシピから刻みを組む (recipe は書き換えない)。
 [[nodiscard]] FBZZ_FLUID_API FluidStepPlan MakeFluidStepPlan(const FluidRecipe& recipe);
 
-/// @note 1 コマ進める。
-template <class Solver>
-void AdvanceFluidFrame(Solver& solver, const FluidStepPlan& plan)
+/// @brief 同じ刻みで指定したコマ数だけ進める。
+/// @param[in] plan コマ間隔とサブステップ数を指定する。
+/// @param[in] frames 進めるコマ数。0 以下なら advanceStep を呼ばない。
+/// @param[in,out] advanceStep 1 サブステップ分の秒数を受け取り、処理を続けられない場合は false を返す。
+/// @return 全サブステップが完了すれば true。false の場合は完了した分の状態更新が残る。
+template <class AdvanceStep>
+[[nodiscard]] bool TryAdvanceFluidFrames(const FluidStepPlan& plan, int frames, AdvanceStep&& advanceStep)
 {
     const float stepDt = plan.StepDt();
-    for (int step = 0; step < plan.substeps; ++step) {
-        solver.Advance(stepDt);
+    for (int frame = 0; frame < frames; ++frame) {
+        for (int step = 0; step < plan.substeps; ++step) {
+            if (!advanceStep(stepDt)) {
+                return false;
+            }
+        }
     }
+    return true;
 }
 
-/// @note frames コマ進める。
+/// @brief ソルバーを指定したコマ数だけ進める。
 template <class Solver>
 void AdvanceFluidFrames(Solver& solver, const FluidStepPlan& plan, int frames)
 {
-    for (int frame = 0; frame < frames; ++frame) {
-        AdvanceFluidFrame(solver, plan);
-    }
+    static_cast<void>(TryAdvanceFluidFrames(plan, frames, [&solver](float stepDt) {
+        solver.Advance(stepDt);
+        return true;
+    }));
+}
+
+/// @brief ソルバーを 1 コマ進める。
+template <class Solver>
+void AdvanceFluidFrame(Solver& solver, const FluidStepPlan& plan)
+{
+    AdvanceFluidFrames(solver, plan, 1);
 }
 
 /// @note Reset 直後の場を «焼き始め» の状態まで進める。

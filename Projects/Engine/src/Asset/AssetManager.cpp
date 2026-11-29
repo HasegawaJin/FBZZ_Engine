@@ -663,7 +663,7 @@ std::unique_ptr<Model> detail::BuildBundledModel(std::unique_ptr<ModelAsset> ass
     return BuildBundledModelImpl(std::move(asset));
 }
 
-/// @name Init / UnloadAll
+/// @name アセット管理の初期化と一括解放
 
 void AssetManager::Init(renderer::ResourceManager& resources, const std::string& basePath)
 {
@@ -721,7 +721,7 @@ void AssetManager::UnloadAll()
     AssetDatabase::Shutdown();
 }
 
-/// @name FlushFailed
+/// @name 読み込み失敗の記録を消去
 
 /// @brief ストアの null ハンドルエントリを削除してインポート再試行を可能にする
 template<typename T>

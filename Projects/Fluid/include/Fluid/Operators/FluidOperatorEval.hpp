@@ -105,6 +105,15 @@ FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vec
 [[nodiscard]] FBZZ_FLUID_API float FluidLiquidEmitScale(const FluidSource& source, const FluidLiquidSettings& liquid,
                                          bool volumetric);
 
+/// @brief 発生源の移動を含む速度から液体粒子を収める寸法の倍率を求める。
+/// @param[in] source 発生源の形状、粒子数と発生時間。
+/// @param[in] liquid 粒子半径を保持する液体設定。
+/// @param[in] volumetric 3D ソルバーの場合は true。2D の場合は速度の z 成分を無視する。
+/// @param[in] launchVelocity 発生源の移動分を加算した初速 [ワールド単位/秒]。
+/// @return 発生源を中心から相似に広げる倍率。拡大が不要な場合は 1。
+[[nodiscard]] FBZZ_FLUID_API float FluidLiquidEmitScale(const FluidSource& source, const FluidLiquidSettings& liquid,
+                                         bool volumetric, math::Vector3 launchVelocity);
+
 /// @note 障害物の time での姿・居るか (発生源と同じ規則)。
 [[nodiscard]] FBZZ_FLUID_API FluidOperatorPose PoseFluidCollider(const FluidCollider& collider, float time);
 [[nodiscard]] FBZZ_FLUID_API bool FluidColliderActive(const FluidCollider& collider, float time);

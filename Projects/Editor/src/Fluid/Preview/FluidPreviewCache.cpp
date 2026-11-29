@@ -395,10 +395,7 @@ struct Job {
     FluidKind kind = FluidKind::Gas;
     int grid = kDraftGrid;
     int imageSize = kBaseImage;
-    float frameDt = 0.0f;
-    int substeps = 1;
-    /// @note 焼き始めまでに進めるコマ数 (FluidWarmupFrames)。
-    int warmupFrames = 0;
+    fluid::FluidStepPlan stepPlan; ///< プレビューのコマ間隔・内部積分の分割数・ウォームアップのコマ数。
     std::uint64_t simEpoch = 0;
     std::uint64_t partEpoch = 0;
 
@@ -417,12 +414,12 @@ struct Job {
 
 void RenderWith(const fluid::FluidGasSolver& solver, const Job& job, asset::FluidFrameImage& out)
 {
-    asset::RenderFluidGasFrame(solver, job.recipe, job.imageSize, job.frameDt, out);
+    asset::RenderFluidGasFrame(solver, job.recipe, job.imageSize, job.stepPlan.frameDt, out);
 }
 
 void RenderWith(const fluid::FluidLiquidSolver& solver, const Job& job, asset::FluidFrameImage& out)
 {
-    asset::RenderFluidLiquidFrame(solver, job.recipe, job.imageSize, job.frameDt, out);
+    asset::RenderFluidLiquidFrame(solver, job.recipe, job.imageSize, job.stepPlan.frameDt, out);
 }
 
 /// @note プレビューは motion を使わない。持つ量が 2/3 になる。
@@ -432,77 +429,89 @@ void DropMotion(asset::FluidFrameImage& image)
 }
 
 template <class Solver>
+bool TryRestoreSolver(const Job& job, Solver& solver)
+{
+    if (!job.resumeFrom) {
+        return false;
+    }
+
+    // オペレーターの差し替えが失敗した場合、途中まで更新された状態を破棄する。
+    Solver restored;
+    if constexpr (std::is_same_v<Solver, fluid::FluidGasSolver>) {
+        restored = job.resumeFrom->gas;
+    } else {
+        restored = job.resumeFrom->liquid;
+    }
+    if (job.replaceOperators && !restored.ReplaceOperators(job.recipe)) {
+        return false;
+    }
+    solver = std::move(restored);
+    return true;
+}
+
+template <class Solver>
+void PublishSolvedFrame(const Solver& solver, const Job& job, int index, Channel& channel)
+{
+    const auto slot = static_cast<std::size_t>(index);
+    const bool render = job.render[slot] != 0;
+    const bool keep = job.keepSnapshot[slot] != 0;
+    if (!render && !keep) {
+        return;
+    }
+
+    Produced produced;
+    produced.index = index;
+    if (render) {
+        RenderWith(solver, job, produced.image);
+        DropMotion(produced.image);
+        produced.hasImage = true;
+    }
+    if (keep) {
+        auto snapshot = std::make_shared<SolverSnapshot>();
+        snapshot->simEpoch = job.simEpoch;
+        snapshot->partEpoch = job.partEpoch;
+        if constexpr (std::is_same_v<Solver, fluid::FluidGasSolver>) {
+            snapshot->gas = solver;
+        } else {
+            snapshot->liquid = solver;
+        }
+        produced.snapshot = std::move(snapshot);
+    }
+    channel.Push(std::move(produced));
+}
+
+template <class Solver>
 void SolveStage(const Job& job, Channel& channel)
 {
-    constexpr bool kGas = std::is_same_v<Solver, fluid::FluidGasSolver>;
     Solver solver;
-    int index = 0;
-    bool resumed = false;
-    if (job.resumeFrom != nullptr) {
-        // 別の入れ物へ復元する: 差し替えを断られたソルバーは部品を途中まで入れ替えた状態かもしれないため、そのまま Reset に回さず丸ごと捨てて空のソルバーから組み直す。
-        Solver restored;
-        if constexpr (kGas) {
-            restored = job.resumeFrom->gas;
-        } else {
-            restored = job.resumeFrom->liquid;
+    const bool resumed = TryRestoreSolver(job, solver);
+    int index = resumed ? job.resumeIndex : 0;
+    const auto advanceStep = [&solver, &channel](float stepDt) {
+        if (channel.Cancelled()) {
+            return false;
         }
-        if (!job.replaceOperators || restored.ReplaceOperators(job.recipe)) {
-            solver = std::move(restored);
-            index = job.resumeIndex;
-            resumed = true;
-        }
-    }
-    const float stepDt = job.frameDt / static_cast<float>(job.substeps);
+        solver.Advance(stepDt);
+        return true;
+    };
+
     if (!resumed) {
-        if constexpr (kGas) {
+        if constexpr (std::is_same_v<Solver, fluid::FluidGasSolver>) {
             solver.Reset(job.recipe, job.grid, job.grid, 1);
         } else {
             solver.Reset(job.recipe);
         }
-        // warmup も «普通のコマ» として解く (刻みの正本は FluidStepping)。
-        for (int i = 0; i < job.warmupFrames; ++i) {
-            for (int step = 0; step < job.substeps; ++step) {
-                if (channel.Cancelled()) {
-                    return;
-                }
-                solver.Advance(stepDt);
-            }
+        if (!fluid::TryAdvanceFluidFrames(job.stepPlan, job.stepPlan.warmupFrames, advanceStep)) {
+            return;
         }
     }
 
     for (;;) {
-        const auto slot = static_cast<std::size_t>(index);
-        const bool render = job.render[slot] != 0;
-        const bool keep = job.keepSnapshot[slot] != 0;
-        if (render || keep) {
-            Produced produced;
-            produced.index = index;
-            if (render) {
-                RenderWith(solver, job, produced.image);
-                DropMotion(produced.image);
-                produced.hasImage = true;
-            }
-            if (keep) {
-                std::shared_ptr<SolverSnapshot> snapshot = std::make_shared<SolverSnapshot>();
-                snapshot->simEpoch = job.simEpoch;
-                snapshot->partEpoch = job.partEpoch;
-                if constexpr (kGas) {
-                    snapshot->gas = solver;
-                } else {
-                    snapshot->liquid = solver;
-                }
-                produced.snapshot = std::move(snapshot);
-            }
-            channel.Push(std::move(produced));
-        }
+        PublishSolvedFrame(solver, job, index, channel);
         if (index >= job.lastIndex) {
             return;
         }
-        for (int step = 0; step < job.substeps; ++step) {
-            if (channel.Cancelled()) {
-                return;
-            }
-            solver.Advance(stepDt);
+        if (!fluid::TryAdvanceFluidFrames(job.stepPlan, 1, advanceStep)) {
+            return;
         }
         ++index;
     }
@@ -824,9 +833,9 @@ struct FluidPreviewCache::Impl {
         job.kind = preview.kind;
         job.grid = scale.grid;
         job.imageSize = scale.image;
-        job.frameDt = frameDt;
-        job.substeps = preview.output.substeps;
-        job.warmupFrames = fluid::FluidWarmupFrames(preview.output.warmup, frameDt);
+        job.stepPlan.frameDt = frameDt;
+        job.stepPlan.substeps = preview.output.substeps;
+        job.stepPlan.warmupFrames = fluid::FluidWarmupFrames(preview.output.warmup, frameDt);
         job.simEpoch = simEpoch;
         job.partEpoch = partEpoch;
 

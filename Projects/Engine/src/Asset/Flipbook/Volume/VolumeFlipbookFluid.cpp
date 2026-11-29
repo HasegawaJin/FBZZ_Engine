@@ -4,12 +4,60 @@
 /// @date    2026-09-11
 #include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 
 namespace fbzz::asset {
+
+namespace {
+
+constexpr int MIN_STREAM_RESOLUTION = 8;
+constexpr int MAX_STREAM_RESOLUTION = 128;
+constexpr float MIN_FRAME_SECONDS = 1.0e-4f;
+constexpr int MAX_STREAM_SUBSTEPS = 16;
+constexpr float MIN_TEMPERATURE_FOR_NORMALIZATION = 1.0e-4f;
+
+/// @brief 周囲のセルに粒子の量、色、速度を加算する。中心と半径はセル単位。
+void AccumulateLiquidParticle(const fluid::FluidLiquidSolver::Particle& particle, const math::Vector3& center,
+    float radius, float amount, PackedFluidVolume& volume, std::vector<float>& weights)
+{
+    const int resolution = volume.resolution;
+    const int minX = (std::max)(0, static_cast<int>(std::floor(center.x - radius)));
+    const int maxX = (std::min)(resolution - 1, static_cast<int>(std::ceil(center.x + radius)));
+    const int minY = (std::max)(0, static_cast<int>(std::floor(center.y - radius)));
+    const int maxY = (std::min)(resolution - 1, static_cast<int>(std::ceil(center.y + radius)));
+    const int minZ = (std::max)(0, static_cast<int>(std::floor(center.z - radius)));
+    const int maxZ = (std::min)(resolution - 1, static_cast<int>(std::ceil(center.z + radius)));
+    const float inverseRadius = 1.0f / radius;
+    for (int z = minZ; z <= maxZ; ++z) {
+        for (int y = minY; y <= maxY; ++y) {
+            for (int x = minX; x <= maxX; ++x) {
+                const float dx = (static_cast<float>(x) - center.x) * inverseRadius;
+                const float dy = (static_cast<float>(y) - center.y) * inverseRadius;
+                const float dz = (static_cast<float>(z) - center.z) * inverseRadius;
+                const float normalizedDistanceSquared = dx * dx + dy * dy + dz * dz;
+                if (normalizedDistanceSquared >= 1.0f) {
+                    continue;
+                }
+                const float kernel = 1.0f - normalizedDistanceSquared;
+                const float falloff = kernel * kernel * kernel * amount;
+                const std::size_t index = static_cast<std::size_t>(x)
+                    + static_cast<std::size_t>(resolution) * (static_cast<std::size_t>(y) + static_cast<std::size_t>(resolution) * z);
+                volume.medium[index].x += falloff;
+                volume.medium[index].z += falloff * particle.colorKey;
+                volume.velocity[index].x += falloff * particle.vx;
+                volume.velocity[index].y += falloff * particle.vy;
+                volume.velocity[index].z += falloff * particle.vz;
+                weights[index] += falloff;
+            }
+        }
+    }
+}
+
+} // namespace
 
 void PackFluidVolume(const fluid::FluidGasSolver& solver, const FluidVolumeScale& scale, PackedFluidVolume& out)
 {
@@ -44,7 +92,8 @@ void PackFluidVolume(const fluid::FluidGasSolver& solver, const FluidVolumeScale
 void PackLiquidVolume(const fluid::FluidLiquidSolver& solver, int resolution, float radiusScale, float lifetime,
                       PackedFluidVolume& out)
 {
-    const int n = std::clamp(resolution, 1, 256);
+    constexpr int MAX_LIQUID_VOLUME_RESOLUTION = 256;
+    const int n = std::clamp(resolution, 1, MAX_LIQUID_VOLUME_RESOLUTION);
     const std::size_t cells = static_cast<std::size_t>(n) * static_cast<std::size_t>(n) * static_cast<std::size_t>(n);
     out.resolution = n;
     out.medium.assign(cells, { 0.0f, 0.0f, 0.0f, 0.0f });
@@ -52,12 +101,15 @@ void PackLiquidVolume(const fluid::FluidLiquidSolver& solver, int resolution, fl
     std::vector<float> weights(cells, 0.0f);
 
     // bake 空間 [-1,1] の 1 辺を n セルに割る。セル中心は (i + 0.5) / n * 2 - 1。
-    const float cellsPerUnit = static_cast<float>(n) * 0.5f;
-    const float radius = solver.ParticleRadius() * (std::max)(radiusScale, 0.5f);
+    constexpr float INVERSE_BAKE_EXTENT = 0.5f;
+    constexpr float MIN_RADIUS_SCALE = 0.5f;
+    constexpr float CELL_CENTER_OFFSET = 0.5f;
+    const float cellsPerUnit = static_cast<float>(n) * INVERSE_BAKE_EXTENT;
+    const float radius = solver.ParticleRadius() * (std::max)(radiusScale, MIN_RADIUS_SCALE);
     // 低い解像度 (プレビューや 16³) では粒子がセルより小さく、そのまま塗ると 1 セルにも
     //       届かず液体が丸ごと消えるため、半径をセル 1 つ分弱まで広げ、広げた分だけ量を
     //       減らして体積を保つ。
-    constexpr float kMinSplatCells = 0.75f;
+    constexpr float MIN_SPLAT_CELLS = 0.75f;
     for (const fluid::FluidLiquidSolver::Particle& particle : solver.Particles()) {
         // 寿命がある飛沫は細りながら消える。いきなり消すとコマ間でポツポツ抜けて見える (2D と同じ)。
         const float life = lifetime > 0.0f ? std::clamp(1.0f - particle.age / lifetime, 0.0f, 1.0f) : 1.0f;
@@ -65,41 +117,15 @@ void PackLiquidVolume(const fluid::FluidLiquidSolver& solver, int resolution, fl
             continue;
         }
         const float trueRadius = radius * std::sqrt(life) * cellsPerUnit;
-        const float r = (std::max)(trueRadius, kMinSplatCells);
-        const float shrink = trueRadius / r;
+        const float splatRadius = (std::max)(trueRadius, MIN_SPLAT_CELLS);
+        const float shrink = trueRadius / splatRadius;
         const float amount = shrink * shrink * shrink;
-        const float cx = (particle.x + 1.0f) * cellsPerUnit - 0.5f;
-        const float cy = (particle.y + 1.0f) * cellsPerUnit - 0.5f;
-        const float cz = (particle.z + 1.0f) * cellsPerUnit - 0.5f;
-        const int x0 = (std::max)(0, static_cast<int>(std::floor(cx - r)));
-        const int x1 = (std::min)(n - 1, static_cast<int>(std::ceil(cx + r)));
-        const int y0 = (std::max)(0, static_cast<int>(std::floor(cy - r)));
-        const int y1 = (std::min)(n - 1, static_cast<int>(std::ceil(cy + r)));
-        const int z0 = (std::max)(0, static_cast<int>(std::floor(cz - r)));
-        const int z1 = (std::min)(n - 1, static_cast<int>(std::ceil(cz + r)));
-        const float inverseRadius = 1.0f / r;
-        for (int z = z0; z <= z1; ++z) {
-            for (int y = y0; y <= y1; ++y) {
-                for (int x = x0; x <= x1; ++x) {
-                    const float dx = (static_cast<float>(x) - cx) * inverseRadius;
-                    const float dy = (static_cast<float>(y) - cy) * inverseRadius;
-                    const float dz = (static_cast<float>(z) - cz) * inverseRadius;
-                    const float q2 = dx * dx + dy * dy + dz * dz;
-                    if (q2 >= 1.0f) {
-                        continue;
-                    }
-                    const float falloff = (1.0f - q2) * (1.0f - q2) * (1.0f - q2) * amount;
-                    const std::size_t i = static_cast<std::size_t>(x)
-                        + static_cast<std::size_t>(n) * (static_cast<std::size_t>(y) + static_cast<std::size_t>(n) * z);
-                    out.medium[i].x += falloff;
-                    out.medium[i].z += falloff * particle.colorKey;
-                    out.velocity[i].x += falloff * particle.vx;
-                    out.velocity[i].y += falloff * particle.vy;
-                    out.velocity[i].z += falloff * particle.vz;
-                    weights[i] += falloff;
-                }
-            }
-        }
+        const math::Vector3 center{
+            (particle.x + 1.0f) * cellsPerUnit - CELL_CENTER_OFFSET,
+            (particle.y + 1.0f) * cellsPerUnit - CELL_CENTER_OFFSET,
+            (particle.z + 1.0f) * cellsPerUnit - CELL_CENTER_OFFSET,
+        };
+        AccumulateLiquidParticle(particle, center, splatRadius, amount, out, weights);
     }
     for (std::size_t i = 0; i < cells; ++i) {
         // 量を減らした粒の縁は重みが極小になる。閾値で切ると «密度はあるのに液体でないセル» ができる。
@@ -118,11 +144,12 @@ void PackLiquidVolume(const fluid::FluidLiquidSolver& solver, int resolution, fl
 float FluidRecipeTemperatureScale(const fluid::FluidRecipe& recipe)
 {
     float peak = 0.0f;
-    for (const fluid::FluidSource& source : recipe.sources)
+    for (const fluid::FluidSource& source : recipe.sources) {
         if (source.enabled) {
             peak = (std::max)(peak, source.temperature);
         }
-    return peak > 1.0e-4f ? 1.0f / peak : 1.0f;
+    }
+    return peak > MIN_TEMPERATURE_FOR_NORMALIZATION ? 1.0f / peak : 1.0f;
 }
 
 FluidVolumeStream::~FluidVolumeStream()
@@ -135,10 +162,10 @@ bool FluidVolumeStream::Open(const fluid::FluidRecipe& recipe, int resolution, f
 {
     Close();
     m_recipe = recipe;
-    m_resolution = std::clamp(resolution, 8, 128);
-    m_frameDt = (std::max)(frameDt, 1.0e-4f);
-    m_substeps = std::clamp(recipe.output.substeps, 1, 16);
-    m_warmupFrames = fluid::FluidWarmupFrames(recipe.output.warmup, m_frameDt);
+    m_resolution = std::clamp(resolution, MIN_STREAM_RESOLUTION, MAX_STREAM_RESOLUTION);
+    m_stepPlan.frameDt = (std::max)(frameDt, MIN_FRAME_SECONDS);
+    m_stepPlan.substeps = std::clamp(recipe.output.substeps, 1, MAX_STREAM_SUBSTEPS);
+    m_stepPlan.warmupFrames = fluid::FluidWarmupFrames(recipe.output.warmup, m_stepPlan.frameDt);
     m_scale.density = (std::max)(densityScale, 0.0f);
     m_scale.temperature = FluidRecipeTemperatureScale(recipe);
     if (recipe.kind == fluid::FluidKind::Liquid) {
@@ -185,56 +212,60 @@ bool FluidVolumeStream::Request(int frame)
     m_cancel = cancel;
     m_job = std::async(std::launch::async, [this, frame, restart, cancel]() {
         TaskSystem::ExternalWorkerScope workerScope(TaskSystem::ExternalWorkerCategory::VolumeFluid);
-        const auto cancelled = [&cancel]() { return cancel->load(std::memory_order_relaxed); };
-        const auto advance = [this](float dt) {
-            if (m_liquid) {
-                m_liquid->Advance(dt);
-            }
-            else {
-                m_solver->Advance(dt);
-            }
-        };
-        const float stepDt = m_frameDt / static_cast<float>(m_substeps);
-        if (restart) {
-            if (m_liquid) {
-                m_liquid->Reset(m_recipe, /*volumetric=*/true);
-            }
-            else {
-                m_solver->Reset(m_recipe, m_resolution, m_resolution, m_resolution);
-            }
-            // warmup も «普通のコマ» として解く (刻みの正本は FluidStepping)。
-            for (int i = 0; i < m_warmupFrames; ++i) {
-                for (int step = 0; step < m_substeps; ++step) {
-                    if (cancelled()) {
-                        return PackedFluidVolume{};
-                    }
-                    advance(stepDt);
-                }
-            }
-            m_advancedFrames = 0;
-        }
-        while (m_advancedFrames < frame + 1) {
-            for (int step = 0; step < m_substeps; ++step) {
-                if (cancelled()) {
-                    // 途中まで進めた場はどのコマでもない。続きの起点にせず、次の Request で頭から解き直す。
-                    m_advancedFrames = -1;
-                    return PackedFluidVolume{};
-                }
-                advance(stepDt);
-            }
-            ++m_advancedFrames;
-        }
-        PackedFluidVolume volume;
-        if (m_liquid) {
-            PackLiquidVolume(*m_liquid, m_resolution, m_liquidRadiusScale, m_liquidLifetime, volume);
-        }
-        else {
-            PackFluidVolume(*m_solver, m_scale, volume);
-        }
-        volume.frame = frame;
-        return volume;
+        return SolveFrame(frame, restart, *cancel);
     });
     return true;
+}
+
+void FluidVolumeStream::ResetSolver()
+{
+    m_advancedFrames = -1;
+    if (m_liquid) {
+        m_liquid->Reset(m_recipe, /*volumetric=*/true);
+        return;
+    }
+    m_solver->Reset(m_recipe, m_resolution, m_resolution, m_resolution);
+}
+
+PackedFluidVolume FluidVolumeStream::SolveFrame(int frame, bool restart, const std::atomic<bool>& cancelled)
+{
+    const auto advanceStep = [this, &cancelled](float stepDt) {
+        if (cancelled.load(std::memory_order_relaxed)) {
+            return false;
+        }
+        if (m_liquid) {
+            m_liquid->Advance(stepDt);
+        } else {
+            m_solver->Advance(stepDt);
+        }
+        return true;
+    };
+
+    if (restart) {
+        // 初期状態へ戻したら、ウォームアップを終えるまで再開点を確定しない。
+        ResetSolver();
+        if (!fluid::TryAdvanceFluidFrames(m_stepPlan, m_stepPlan.warmupFrames, advanceStep)) {
+            return {};
+        }
+        m_advancedFrames = 0;
+    }
+
+    // 要求したコマを解き切った場合だけ再開点を更新する。
+    const int targetFrames = frame + 1;
+    if (!fluid::TryAdvanceFluidFrames(m_stepPlan, targetFrames - m_advancedFrames, advanceStep)) {
+        m_advancedFrames = -1;
+        return {};
+    }
+    m_advancedFrames = targetFrames;
+
+    PackedFluidVolume volume;
+    if (m_liquid) {
+        PackLiquidVolume(*m_liquid, m_resolution, m_liquidRadiusScale, m_liquidLifetime, volume);
+    } else {
+        PackFluidVolume(*m_solver, m_scale, volume);
+    }
+    volume.frame = frame;
+    return volume;
 }
 
 bool FluidVolumeStream::Poll(PackedFluidVolume& out)

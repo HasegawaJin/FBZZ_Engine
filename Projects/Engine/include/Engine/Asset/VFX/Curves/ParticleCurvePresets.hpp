@@ -23,7 +23,7 @@ struct ParticleCurvePreset {
     std::string_view description; ///< AI がプリセットを選ぶための意味説明
     scene::ParticleCurveInterpolation interpolation;
     std::uint32_t keyCount;
-    float keys[scene::kMaxParticleCurveKeys][2]; ///< {time, normalizedValue}
+    float keys[scene::kMaxParticleCurveKeys][2]; ///< 時刻と正規化した値の組。
 };
 
 [[nodiscard]] inline std::span<const ParticleCurvePreset> ParticleCurvePresets()

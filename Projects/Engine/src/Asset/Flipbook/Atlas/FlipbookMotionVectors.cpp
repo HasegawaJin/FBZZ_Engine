@@ -9,10 +9,9 @@
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
 
 #include "FlipbookImageIO.hpp"
+#include "../../Texture/TextureAnalysisInput.hpp"
 
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectorEncoding.hpp>
-#include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
 
 #include <DirectXTex.h>
 #include <Windows.h>
@@ -20,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <utility>
 #include <vector>
 
 namespace fbzz::asset {
@@ -252,35 +252,13 @@ FlipbookMotionAnalysis AnalyzeFlipbookMotion(std::span<const float> rgba, std::u
 FlipbookMotionVectorResult GenerateFlipbookMotionVectors(
     const std::string& sourcePath, const FlipbookMotionVectorSettings& settings)
 {
-    std::string resolvedPath;
-    if (!TexDescSerializer::ResolveSourcePath(sourcePath, resolvedPath)) {
-        return Fail("テクスチャを解決できません: " + sourcePath);
+    detail::TextureAnalysisInput input;
+    if (auto error = detail::ReadTextureAnalysisInput(sourcePath, input); !error.empty()) {
+        return Fail(std::move(error));
     }
 
-    const std::wstring widePath = util::StringUtils::ToWide(resolvedPath);
-    DirectX::ScratchImage loaded;
-    HRESULT hr;
-    if (resolvedPath.ends_with(".dds") || resolvedPath.ends_with(".DDS")) {
-        hr = DirectX::LoadFromDDSFile(widePath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, loaded);
-    }
-    else if (resolvedPath.ends_with(".tga") || resolvedPath.ends_with(".TGA"))
-        hr = DirectX::LoadFromTGAFile(widePath.c_str(), nullptr, loaded);
-    else {
-        hr = DirectX::LoadFromWICFile(widePath.c_str(), DirectX::WIC_FLAGS_NONE, nullptr, loaded);
-    }
-    if (FAILED(hr)) {
-        return Fail("テクスチャを読み込めません: " + resolvedPath);
-    }
-
-    // 以降の解析は float で行う。8bit のまま差分を取ると量子化で動きが潰れる。
-    DirectX::ScratchImage converted;
-    hr = DirectX::Convert(*loaded.GetImage(0, 0, 0), DXGI_FORMAT_R32G32B32A32_FLOAT,
-                          DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted);
-    if (FAILED(hr)) {
-        return Fail("テクスチャを float へ変換できません");
-    }
-
-    const DirectX::Image& image = *converted.GetImage(0, 0, 0);
+    const std::string& resolvedPath = input.sourcePath;
+    const DirectX::Image& image = *input.image.GetImage(0, 0, 0);
     const auto width = static_cast<std::uint32_t>(image.width);
     const auto height = static_cast<std::uint32_t>(image.height);
     std::vector<float> rgba(static_cast<std::size_t>(width) * height * 4);

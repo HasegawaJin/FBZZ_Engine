@@ -94,13 +94,13 @@ struct SequenceTrack {
     bool              muted = false; ///< このトラックの評価と副作用の発行を抑えるか。
     bool              restoreOnStop = true; ///< 触った値を停止時に戻すか。Audio / VFX / Event は戻せないので無視される。
 
-    /// @name Animation
+    /// @name アニメーション
     /// @{
     std::string                        layerName = "Base"; ///< トラックのアニメーションを適用する Animator レイヤー名。
     std::vector<SequenceAnimationClip> animationClips; ///< start 昇順・重なりなし
     /// @}
 
-    /// @name Transform
+    /// @name 変換
     /// @{
     SequenceTransformSpace      space  = SequenceTransformSpace::Local; ///< 姿勢キーの値をローカルまたはワールドとして解釈する座標系。
     AnimInterp                  interp = AnimInterp::Cubic; ///< 姿勢キーの間を補う補間方式。
@@ -109,28 +109,28 @@ struct SequenceTrack {
     std::vector<VectorKey>      scales; ///< 対象の倍率を駆動するシーケンス時刻 [s] 順のキー列。
     /// @}
 
-    /// @name Property
+    /// @name プロパティ
     /// @{
     /// @note targetPath は使わず binding で解決する。それ以外は .anim と同じ意味。
     PropertyAnimationTrack property; ///< 対象コンポーネントまたは材質のプロパティを駆動するキーと型。
     /// @}
 
-    /// @name Activation
+    /// @name 有効状態
     /// @{
     std::vector<SequenceRange> ranges; ///< トラックの効果が有効になるシーケンス上の区間列。
     /// @}
 
-    /// @name Audio
+    /// @name 音声
     /// @{
     std::vector<SequenceAudioClip> audioClips; ///< 音声の開始時刻と再生設定の列。
     /// @}
 
-    /// @name VFX
+    /// @name 視覚効果
     /// @{
     std::vector<SequenceVfxClip> vfxClips; ///< VFX を発火する時刻と再生設定の列。
     /// @}
 
-    /// @name Event
+    /// @name イベント
     /// @{
     std::vector<SequenceEventKey> eventKeys; ///< 再生位置が通過したときに発行するイベント列。
     /// @}

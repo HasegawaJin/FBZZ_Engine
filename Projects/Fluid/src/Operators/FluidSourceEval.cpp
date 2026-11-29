@@ -77,13 +77,13 @@ constexpr float EMISSION_PACKING = 2.0f;
     case FluidSourceShape::Capsule:
     case FluidSourceShape::Cylinder: {
         const bool capped = source.shape == FluidSourceShape::Cylinder;
-        const SegmentFrame frame = MakeSegmentFrame(source.direction, size, 0.0f);
         if (isVolumetric) {
             const float tube = 2.0f * FLUID_PI * sx * sx * sy;
             return capped ? tube : tube + 4.0f / 3.0f * FLUID_PI * sx * sx * sx;
         }
         // 断面の半幅は閉じた式で書けるが、面積 (その積分) は «楕円を切った帯 + 端の円の一部» なので
         // 場合分けが要る。Ring と同じく刻んで足す (SampleSegment2D が撒く範囲とも同じ式になる)。
+        const SegmentFrame frame = MakeSegmentFrame(source.direction, size, 0.0f);
         const FlatSegment flat = MakeFlatSegment(frame, capped);
         if (flat.extent <= 0.0f || flat.extent >= UNBOUNDED_SECTION_EXTENT) {
             return 0.0f;
@@ -315,11 +315,16 @@ float FluidTextureSourceWeight(const FluidSource& source, const math::Vector3& c
 /// @note 発生直後に爆ぜて領域外へ飛び去る (Blood Burst は半径 0.06 に 650 粒 = 入る数の 30 倍だった)。
 float FluidLiquidEmitScale(const FluidSource& source, const FluidLiquidSettings& liquid, bool isVolumetric)
 {
+    return FluidLiquidEmitScale(source, liquid, isVolumetric, source.velocity);
+}
+
+float FluidLiquidEmitScale(const FluidSource& source, const FluidLiquidSettings& liquid, bool isVolumetric,
+                           math::Vector3 launchVelocity)
+{
     const float radius = std::clamp(liquid.particleRadius, 0.002f, 0.1f);
     // ソルバーが Reset で寸法を粒子半径まで広げるのと同じ形で測る (既に広げてあっても結果は変わらない)。
     const math::Vector3 size = { (std::max)(source.size.x, radius), (std::max)(source.size.y, radius),
                                  (std::max)(source.size.z, radius) };
-    math::Vector3 launchVelocity = source.velocity;
     if (!isVolumetric) {
         launchVelocity.z = 0.0f;
     }

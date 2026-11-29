@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 
-/// @note `AssetManager::Load<T>(path)` → `AssetHandle<T>`、`Get<T>(h)` → `T*`、`Unload<T>(path)`。
+/// @note Load<T>(path) でハンドルを得て、Get<T>(handle) で実体を参照し、Unload<T>(path) で解放する。
 /// @note 対応型: Model, ModelAsset, AnimationClip, TextureAsset, MaterialAsset,
-/// @note TerrainAsset, AnimatorControllerAsset, SequenceAsset
+/// @note 地形、Animator Controller、シーケンスのアセットもこの経路を使う。
 /// @note RegisterImporter<T>() で IAssetImporter<T> を登録してから使う (Init で実施)
 
 /// @note テクスチャの GPU 実体は ResourceManager::LoadTexture() が持つ。

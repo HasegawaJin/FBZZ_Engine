@@ -138,7 +138,7 @@ struct ParticleMaterialSettings {
     /// @note sixWayLighting (疑似法線) より優先する。規約は SixWayLighting.hpp。
     bool sixWayMaps = false;
     math::Vector3 sixWayEmissionColor = { 0.0f, 0.0f, 0.0f }; ///< Negative の A (発光マスク) に掛ける色 (リニア HDR)。炎の芯を影の中でも光らせる。
-    float sixWayEmissionScale = 1.0f; ///< 6-way emission color atlas に掛ける露出補正。
+    float sixWayEmissionScale = 1.0f; ///< 6 方向の発光色を持つアトラスに掛ける露出補正。
     /// @}
 
     /// @name ボリュメトリック煙
@@ -185,7 +185,7 @@ struct ParticleMaterialSettings {
 
 /// @note テクスチャ 1 枚に対応する Particle 用 .mat の **決まった名前**。
 
-/// @note "Assets/.../flame_03.png" + Additive → "Assets/Materials/Particles/Flame03_Additive.mat"
+/// @note 例として、`Assets/.../flame_03.png` に加算を選ぶと `Assets/Materials/Particles/Flame03_Additive.mat` になる。
 /// @note 決定的なので、同じテクスチャ・同じブレンドなら常に同じ .mat を指す。
 /// @note 実在するかは確かめない。作る側と探す側で «どこを見るか» を揃えるためだけの関数。
 [[nodiscard]] FBZZ_ENGINE_API std::string ParticleMaterialPathForTexture(std::string_view texturePath,

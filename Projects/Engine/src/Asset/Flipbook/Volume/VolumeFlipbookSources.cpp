@@ -37,7 +37,7 @@ float BakeDuration(const VolumeSourceSettings& settings)
     return static_cast<float>((std::max)(settings.frameCount, 1)) * (std::max)(settings.frameDt, 1.0e-4f);
 }
 
-/// @name Puff / Fireball
+/// @name 煙の塊と火球
 /// 一発ものはベイク全体の長さで正規化する。移動量・膨張・回転・冷却を «ベイクの始めから終わりまでに»
 /// どれだけ進むかで決めるので、コマ数や FPS を変えても構図が変わらず、箱からもはみ出さない。
 
@@ -95,7 +95,7 @@ std::vector<VolumePuff> BuildFireball(const VolumeSourceSettings& settings, cons
     return puffs;
 }
 
-/// @name RisingPlume
+/// @name 上昇する煙柱
 
 /// 上端が bake 空間の箱 (y = 1) に届かない寿命と上昇速度。届くと箱の面で煙の頭が切れる。
 /// 見積もり: -0.78 + (0.42 + 0.1)·2.2 + 0.2·e^{0.45·2.2}·1.1 ≈ 0.9
@@ -443,7 +443,7 @@ std::vector<VolumePuff> BuildEmitter(const VolumeSourceSettings& settings, const
     return puffs;
 }
 
-/// @name Look
+/// @name 外観の設定
 
 void ApplyTorchLook(VolumeFlipbookBakeSettings& settings)
 {

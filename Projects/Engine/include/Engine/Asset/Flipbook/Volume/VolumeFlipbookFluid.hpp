@@ -76,6 +76,15 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API bool Poll(PackedFluidVolume& out);
 
 private:
+    /// @brief 3D ソルバーをレシピの初期状態へ戻す。
+    void ResetSolver();
+    /// @brief 要求されたコマまで解き、ボリュームへ詰める。
+    /// @param[in] frame 焼き始めから数えたコマ番号。
+    /// @param[in] restart 初期状態からウォームアップをやり直すか。
+    /// @param[in] cancelled サブステップ前に確認する中止フラグ。
+    /// @return 中止時はコマ番号が無効な空のボリューム。
+    [[nodiscard]] PackedFluidVolume SolveFrame(int frame, bool restart, const std::atomic<bool>& cancelled);
+
     fluid::FluidRecipe m_recipe; ///< CPU 流体計算とベイク校正に用いるレシピの写し。
     std::unique_ptr<fluid::FluidGasSolver> m_solver; ///< 気体レシピの格子状態を所有して進める CPU ソルバー。
     std::unique_ptr<fluid::FluidLiquidSolver> m_liquid; ///< 液体レシピの粒子状態を所有して進める CPU ソルバー。
@@ -83,9 +92,7 @@ private:
     float m_liquidLifetime = 0.0f; ///< 液体の格子変換が参照するレシピの粒子寿命 [s]。
     FluidVolumeScale m_scale; ///< シミュレーション結果を描画チャンネルへ変換する校正値。
     int m_resolution = 0; ///< 出力ボリューム格子の一辺のセル数。
-    float m_frameDt = 1.0f / 24.0f; ///< 隣接するベイクコマ間のシミュレーション時間 [s]。
-    int m_substeps = 1; ///< 出力コマ間の計算で行う内部積分ステップ数。
-    int m_warmupFrames = 0; ///< 焼き始めの前に進めるコマ数 (FluidWarmupFrames)。warmup も普通のコマとして解く。
+    fluid::FluidStepPlan m_stepPlan; ///< 3D ベイクに合わせたコマ間隔・内部積分の分割数・ウォームアップのコマ数。
     /// @note warmup の後に進めたコマ数 (frame コマ目は frame + 1 回進めた状態)。-1 = まだ Reset していない。
     /// @note 解いている間は別スレッドだけが触る (Request は Busy の間は何もしない)。
     int m_advancedFrames = -1; ///< 現在のソルバーが計算済みのコマ番号。初期状態では -1。

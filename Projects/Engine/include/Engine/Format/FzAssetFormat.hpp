@@ -9,7 +9,7 @@
 
 namespace fbzz::asset {
 
-/// @name .mesh
+/// @name メッシュ形式（.mesh）
 /// ヘッダー | 頂点配列 | インデックス配列。頂点型は flags で切り替え (静的: Vertex / スキン: SkinnedVertex)。
 /// @{
 
@@ -27,7 +27,7 @@ struct FzVertexV1 {
 static_assert(sizeof(FzVertexV1) == 44, "FzVertexV1 must match the pre-color renderer::Vertex");
 
 struct FzMeshHeader {
-    char     magic[4];        ///< "FZMH"
+    char     magic[4];        ///< メッシュデータの識別子 "FZMH"。
     uint32_t version;
     uint32_t flags;           ///< FZMESH_FLAG_SKINNED など
     uint32_t vertexCount;
@@ -38,14 +38,14 @@ struct FzMeshHeader {
 static_assert(sizeof(FzMeshHeader) == 36, "FzMeshHeader size mismatch");
 /// @}
 
-/// @name .skel
+/// @name スケルトン形式（.skel）
 /// ヘッダー | FzSkeletonNodeData × nodeCount | FzBoneData × boneCount。各 SkeletonNode の children は childCount 個の int32_t が末尾に続く可変長エントリ。
 /// @{
 
 constexpr uint32_t FZSKEL_VERSION = 1;
 
 struct FzSkelHeader {
-    char     magic[4];        ///< "FZSK"
+    char     magic[4];        ///< スケルトンデータの識別子 "FZSK"。
     uint32_t version;
     int32_t  rootNodeIndex;
     uint32_t nodeCount;
@@ -77,14 +77,14 @@ struct FzBoneData {
 static_assert(sizeof(FzBoneData) == 136, "FzBoneData size mismatch");
 /// @}
 
-/// @name .anim
+/// @name アニメーションクリップ形式（.anim）
 /// ヘッダー | FzAnimTrackHeader × trackCount | 各トラックの keyframe 配列。
 /// @{
 
 constexpr uint32_t FZANIM_VERSION = 3;
 
 struct FzAnimHeader {
-    char     magic[4];        ///< "FZAN"
+    char     magic[4];        ///< アニメーションデータの識別子 "FZAN"。
     uint32_t version;
     char     name[128];
     double   durationTicks;
@@ -126,8 +126,8 @@ static_assert(sizeof(FzQuaternionKey) == 24, "FzQuaternionKey size mismatch");
 constexpr uint32_t FZIBL_VERSION = 1;
 
 struct FzIblHeader {
-    char     magic[6];               ///< "FZIBL\0"
-    uint16_t version;                ///< FZIBL_VERSION
+    char     magic[6];               ///< IBL データの識別子 "FZIBL\0"。
+    uint16_t version;                ///< IBL 形式の版番号 FZIBL_VERSION。
     uint32_t prefilteredMipCount;    ///< Prefiltered Cubemap の mip 数
     uint32_t _pad;
     char     envCubemapPath[256];    ///< Environment Cubemap DDS の相対パス
@@ -135,7 +135,7 @@ struct FzIblHeader {
     char     prefilteredPath[256];   ///< Prefiltered Cubemap DDS の相対パス
     char     brdfLutPath[256];       ///< BRDF LUT DDS の相対パス
 };
-/// @note 6+2+4+4+256×4 = 1040 bytes
+/// @note 6 + 2 + 4 + 4 + 256 × 4 = 1040 バイト。
 static_assert(sizeof(FzIblHeader) == 1040, "FzIblHeader size mismatch");
 /// @}
 

@@ -73,7 +73,7 @@ struct VolumeSourceSettings {
 /// @note ソースへ渡す、焼く時間範囲。
 struct VolumeSourceRange {
     float start = 0.0f; ///< 0 コマ目の時刻。
-    /// @note frameCount·frameDt。
+    /// @note 全フレームの長さは frameCount × frameDt。
     float duration = 1.0f; ///< ソースを撮影する時間範囲の長さ [s]。
 };
 

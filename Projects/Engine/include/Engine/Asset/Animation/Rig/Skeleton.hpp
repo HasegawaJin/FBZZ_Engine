@@ -55,7 +55,7 @@ struct Skeleton {
 };
 
 /// @note nodes のバインド TRS を辿って referencePose を構築する。
-/// @note palette[boneIndex] = rootInverseTransform · globalBind · offsetMatrix
+/// @note ボーンごとの行列は palette[boneIndex] = rootInverseTransform · globalBind · offsetMatrix で求める。
 FBZZ_ENGINE_API void BuildReferencePose(Skeleton& skeleton);
 
 } // namespace fbzz::asset

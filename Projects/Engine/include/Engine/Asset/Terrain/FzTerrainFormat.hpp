@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 ///
 /// @note v2 のレイアウト: FzTerrainHeader → layerCount × FZTERRAIN_PATH_LEN (null 終端パス)
-///       → columns × rows × float (heightData) → columns × rows × 4 (splatIndices)
+///       → 高さ columns × rows 個の float（heightData）→ スプラットの添字 columns × rows × 4 個（splatIndices）
 ///       → columns × rows × 4 (splatWeights) → holeCount × uint32 (穴セルの添字)。
 /// @note v1 はパスと高さの後に columns × rows × layerCount の密な重み
 ///       (index = (z * columns + x) * layerCount + 層) が続き、穴は無い。
@@ -19,7 +19,7 @@ constexpr uint32_t FZTERRAIN_VERSION  = 3;
 constexpr uint32_t FZTERRAIN_PATH_LEN = 256;
 
 struct FzTerrainHeader {
-    char     magic[4];          ///< "FZTN"
+    char     magic[4];          ///< 地形データの識別子 "FZTN"。
     uint32_t version;
     uint32_t columns;
     uint32_t rows;

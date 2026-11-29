@@ -12,6 +12,7 @@
 #pragma comment(lib, "ole32.lib")
 
 #include <Engine/Asset/Texture/TextureAnalysis.hpp>
+#include "TextureAnalysisInput.hpp"
 
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
@@ -23,6 +24,7 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fbzz::asset {
@@ -40,7 +42,7 @@ TextureAnalysis Fail(std::string message)
 struct Pixels {
     int width = 0;
     int height = 0;
-    std::vector<float> rgba; ///< width * height * 4
+    std::vector<float> rgba; ///< 幅 × 高さ × 4 チャンネル。
 
     [[nodiscard]] const float* At(int x, int y) const
     {
@@ -444,11 +446,11 @@ void BuildRecommendations(TextureAnalysis& out)
 
 } // namespace
 
-TextureAnalysis AnalyzeTexture(const std::string& sourcePath, int maxSampleDimension)
+std::string detail::ReadTextureAnalysisInput(const std::string& sourcePath, TextureAnalysisInput& output)
 {
     std::string resolvedPath;
     if (!TexDescSerializer::ResolveSourcePath(sourcePath, resolvedPath)) {
-        return Fail("テクスチャを解決できません: " + sourcePath);
+        return "テクスチャを解決できません: " + sourcePath;
     }
 
     const std::wstring widePath = util::StringUtils::ToWide(resolvedPath);
@@ -457,13 +459,14 @@ TextureAnalysis AnalyzeTexture(const std::string& sourcePath, int maxSampleDimen
     if (resolvedPath.ends_with(".dds") || resolvedPath.ends_with(".DDS")) {
         hr = DirectX::LoadFromDDSFile(widePath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, loaded);
     }
-    else if (resolvedPath.ends_with(".tga") || resolvedPath.ends_with(".TGA"))
+    else if (resolvedPath.ends_with(".tga") || resolvedPath.ends_with(".TGA")) {
         hr = DirectX::LoadFromTGAFile(widePath.c_str(), nullptr, loaded);
+    }
     else {
         hr = DirectX::LoadFromWICFile(widePath.c_str(), DirectX::WIC_FLAGS_NONE, nullptr, loaded);
     }
     if (FAILED(hr)) {
-        return Fail("テクスチャを読み込めません: " + resolvedPath);
+        return "テクスチャを読み込めません: " + resolvedPath;
     }
 
     const DirectX::TexMetadata& metadata = loaded.GetMetadata();
@@ -471,12 +474,26 @@ TextureAnalysis AnalyzeTexture(const std::string& sourcePath, int maxSampleDimen
     hr = DirectX::Convert(*loaded.GetImage(0, 0, 0), DXGI_FORMAT_R32G32B32A32_FLOAT,
                           DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted);
     if (FAILED(hr)) {
-        return Fail("テクスチャを float へ変換できません");
+        return "テクスチャを float へ変換できません";
     }
 
+    output.image = std::move(converted);
+    output.sourceMetadata = metadata;
+    output.sourcePath = std::move(resolvedPath);
+    return {};
+}
+
+TextureAnalysis AnalyzeTexture(const std::string& sourcePath, int maxSampleDimension)
+{
+    detail::TextureAnalysisInput input;
+    if (auto error = detail::ReadTextureAnalysisInput(sourcePath, input); !error.empty()) {
+        return Fail(std::move(error));
+    }
+
+    const auto& metadata = input.sourceMetadata;
     TextureAnalysis result;
     result.success = true;
-    result.resolvedPath = resolvedPath;
+    result.resolvedPath = std::move(input.sourcePath);
     result.width = static_cast<int>(metadata.width);
     result.height = static_cast<int>(metadata.height);
     result.powerOfTwo = result.width > 0 && result.height > 0
@@ -488,7 +505,7 @@ TextureAnalysis AnalyzeTexture(const std::string& sourcePath, int maxSampleDimen
     //       統計を取り終えた後に上書きする (declaredAlphaMode で分岐する)。
     const DirectX::TEX_ALPHA_MODE declaredAlphaMode = metadata.GetAlphaMode();
 
-    const Pixels full = ToPixels(*converted.GetImage(0, 0, 0));
+    const Pixels full = ToPixels(*input.image.GetImage(0, 0, 0));
     // コマ割りの判定は原寸で行う。縮小すると境界の不連続が平均化されて消える。
     result.flipbookCandidates = DetectFlipbook(full);
     // 統計は縮小して取る。4K を原寸で何周も走査するとエディター操作としては遅すぎる。
