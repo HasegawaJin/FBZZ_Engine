@@ -1161,7 +1161,7 @@ void ScriptDecalProxy::ClearMaterialOverrides() const
     d->materialTextureOverrides.clear();
 }
 
-/// @brief ScriptVolumeProxy
+/// @brief スクリプトからボリューム効果を操作する。
 
 void ScriptVolumeProxy::SetEnabled(bool enabled) const
 {
@@ -1236,7 +1236,7 @@ float ScriptVolumeProxy::GetElapsed() const
     return v ? v->elapsed : 0.0f;
 }
 
-/// @brief ScriptReflectionProbeProxy
+/// @brief スクリプトから反射プローブを操作する。
 
 void ScriptReflectionProbeProxy::SetEnabled(bool enabled) const
 {

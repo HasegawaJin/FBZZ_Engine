@@ -264,7 +264,7 @@ public:
     /// @note ティックを抜けてから実際に畳む。
     FBZZ_ENGINE_API void StopAllCoroutines();
 
-    /// @note QueueRenderPass / GetShaderDescriptor
+    /// @note 描画パスの登録とシェーダー記述子の取得。
     FBZZ_ENGINE_API void QueueRenderPass(UserRenderPassDesc desc) const;
     FBZZ_ENGINE_API const renderer::ShaderDescriptor* GetShaderDescriptor(std::string_view shaderPath) const;
 
@@ -436,7 +436,7 @@ inline GameObject* Ref<T>::object() const
     if (!owner) {
         return nullptr;
     }
-    // EntityRef::Resolve(const ScriptSceneProxy&)
+    // スクリプトのシーン参照から EntityRef を解決する。
     return ref.Resolve(owner->scene);
 }
 

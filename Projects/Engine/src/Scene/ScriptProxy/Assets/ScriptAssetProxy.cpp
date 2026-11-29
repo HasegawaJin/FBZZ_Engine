@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace fbzz::scene {
-/// @name ScriptAssetProxy
+/// @name スクリプトのアセット参照
 
 namespace {
 
@@ -55,7 +55,7 @@ asset::AssetLoadState OwnedRequestState(const ScriptAssetProxy* proxy, std::uint
     return asset::AssetStreamer::Engine().GetLeaseStatus(request).state;
 }
 
-} ///< @note namespace
+} // namespace
 
 ScriptAssetProxy::ScriptAssetProxy(Script* owner) : script(owner)
 {

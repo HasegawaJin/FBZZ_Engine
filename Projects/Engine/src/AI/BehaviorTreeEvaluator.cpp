@@ -14,7 +14,7 @@
 
 namespace fbzz::ai {
 
-/// @name BTInstanceState
+/// @name 行動ツリーの実行状態（BTInstanceState）
 
 void BTInstanceState::Resize(std::size_t nodeCount)
 {

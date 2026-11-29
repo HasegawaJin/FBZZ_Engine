@@ -193,7 +193,7 @@ void ProcessGO(GameObject& go, float dt)
     }
 }
 
-} ///< @note namespace
+} // namespace
 
 ComponentAccess UIAnimatorSystem::GetAccess() const
 {
@@ -219,4 +219,4 @@ void UIAnimatorSystem::Update(SystemContext& ctx)
     }
 }
 
-} ///< @note namespace fbzz::scene
+} // namespace fbzz::scene

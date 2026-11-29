@@ -4,7 +4,7 @@
 /// @date    2026-10-05
 #include "ManagedAuthoringServices.hpp"
 #include "../ManagedServicesBridge.hpp"
-#include "../../Interop/ManagedIntegerParsing.hpp"
+#include <Engine/Util/Text/NumberParsing.hpp>
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
@@ -104,7 +104,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         auto& currentRow = component->RawSlotAt(slot);
         if (request.index == 40) {
             int queue = 0;
-            if (!p.empty() || t.size() != 1 || !ParseInteger(t[0], queue)) {
+            if (!p.empty() || t.size() != 1 || !util::ParseInteger(t[0], queue)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             out.integer = instance.SetRenderQueue(queue);
@@ -186,9 +186,9 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
     case 6: { float value = 0; out.integer = instance.TryGetFloat(property, value); if (out.integer) out.values = {value}; break; }
     case 7: out.integer = instance.SetFloat(property, p[0]); break;
     case 8: { int value = 0; const bool ok = instance.TryGetInt(property, value); out.values = {ok ? 1.f : 0.f}; out.integer = value; break; }
-    case 9: { int value = 0; if (!ParseInteger(t[1], value)) return ManagedBridgeStatus::INVALID_ARGUMENT; out.integer = instance.SetInt(property, value); break; }
+    case 9: { int value = 0; if (!util::ParseInteger(t[1], value)) return ManagedBridgeStatus::INVALID_ARGUMENT; out.integer = instance.SetInt(property, value); break; }
     case 10: { uint32_t value = 0; const bool ok = instance.TryGetUInt(property, value); out.values = {ok ? 1.f : 0.f}; out.integer = value; break; }
-    case 11: { uint32_t value = 0; if (!ParseInteger(t[1], value)) return ManagedBridgeStatus::INVALID_ARGUMENT; out.integer = instance.SetUInt(property, value); break; }
+    case 11: { uint32_t value = 0; if (!util::ParseInteger(t[1], value)) return ManagedBridgeStatus::INVALID_ARGUMENT; out.integer = instance.SetUInt(property, value); break; }
     case 12: { bool value = false; out.integer = instance.TryGetBool(property, value); if (out.integer) out.values = {value ? 1.f : 0.f}; break; }
     case 13: if (p[0] != 0 && p[0] != 1) return ManagedBridgeStatus::INVALID_ARGUMENT; out.integer = instance.SetBool(property, p[0] != 0); break;
     case 14: { math::Vector2 value; out.integer = instance.TryGetVector2(property, value); if (out.integer) out.values = {value.x, value.y}; break; }

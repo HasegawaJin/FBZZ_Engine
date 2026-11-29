@@ -485,7 +485,7 @@ void ScriptMeshProxy::SetProceduralMaterial(std::string_view path) const
     procedural->materialPath = std::string(path);
 }
 
-/// @brief ScriptIKProxy
+/// @brief スクリプトから IK を操作する。
 
 void ScriptGraphicsProxy::SetBrightness(float value) const
 {
@@ -747,7 +747,7 @@ bool ScriptGraphicsProxy::GetContactShadow() const
     return RenderSettingsForRead().contactShadow.enabled;
 }
 
-/// @name ScriptEventProxy
+/// @name スクリプトのイベント
 /// @brief Subscribe / Publish はテンプレートなのでヘッダ側。ここは非テンプレート分だけ。
 
 
@@ -779,6 +779,6 @@ void ScriptObjectMaskProxy::Clear(GameObject& target) const
     WithdrawObjectMaskRequest(&target);
 }
 
-/// @brief ScriptSpringBoneProxy
+/// @brief スクリプトからばねボーンを操作する。
 
 } // namespace fbzz::scene

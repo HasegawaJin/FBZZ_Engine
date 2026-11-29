@@ -43,7 +43,7 @@ enum class BTNodeType : std::uint16_t {
     TimeLimit,            ///< @note N 秒を超えたら Failure で打ち切る
     /// @}
 
-    /// @name Leaf: Action
+    /// @name 葉ノードの行動
     /// @{
     MoveTo,
     Patrol,
@@ -55,7 +55,7 @@ enum class BTNodeType : std::uint16_t {
     RunScript,
     /// @}
 
-    /// @name Leaf: Condition
+    /// @name 葉ノードの条件
     /// @{
     HasTarget,
     IsTargetInRange,

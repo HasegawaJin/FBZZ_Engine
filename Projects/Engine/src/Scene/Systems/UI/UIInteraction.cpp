@@ -154,7 +154,7 @@ void UITextSizeSystem(const std::vector<CanvasEntry>& canvases,
         UpdateTextSizesRecursive(*entry.go, ctx, entry.theme ? &*entry.theme : nullptr);
     }
 }
-/// @name UILayoutGroup
+/// @name UI のレイアウトグループ
 /// @note containerSize は go 自身の矩形。引数で受けるのは、Canvas が自分の矩形を持たず
 /// @note UIElementSize(go) だと 1x1 の箱としてはみ出し警告を出し続けるため。
 /// @note 揃えの余りをどれだけずらすかへ直す。
@@ -219,7 +219,7 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
     const float innerW = containerSize.x - layout.paddingLeft - layout.paddingRight;
     const float innerH = containerSize.y - layout.paddingTop  - layout.paddingBottom;
 
-    // Grid
+    // 格子配置。
     if (layout.axis == UILayoutAxis::Grid) {
         // マス目の大きさ。0 の軸は「その列で最も大きい子」ではなく最初の子に
         // 合わせる ─ マス目が子ごとに変わると格子に見えなくなるため。
@@ -276,7 +276,7 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
         return;
     }
 
-    // Horizontal / Vertical
+    // 横並びと縦並び。
     const bool horizontal = layout.axis == UILayoutAxis::Horizontal;
     const float mainInner  = horizontal ? innerW : innerH;
     const float crossInner = horizontal ? innerH : innerW;
@@ -1321,7 +1321,7 @@ void UIEventSystem(Scene& scene,
             continue;
         }
 
-        // ScreenSpace (Overlay / ScreenSpaceCamera)
+        // スクリーン空間のキャンバス（オーバーレイまたはカメラ投影）。
         // BuildCanvasRuntimeState を呼ばず直接計算する (cameraWorldRot 不要)
         const UIInputView inputView{viewportWidth, viewportHeight, rawMouseInViewport,
             viewProjection, cameraWorldPos, cameraWorldRot};

@@ -116,7 +116,7 @@ struct ScriptAnimatorProxy {
     FBZZ_ENGINE_API bool             IsRootMotionAppliedByEngine() const;
 
     /// @brief ルートモーションの受け取り方を実行時に切り替える。
-    /// @param[in] mode 0=None / 1=ApplyToTransform / 2=ExtractOnly / 3=ApplyToRigidBody
+    /// @param[in] mode 0 は無効、1 は Transform へ適用、2 は抽出のみ、3 は剛体へ適用。
     /// @note 「通常移動はスクリプト制御、攻撃中だけルートモーションに任せる」という
     /// @note 切り替えは Inspector の固定設定では表現できないため実行時 API がある。
     FBZZ_ENGINE_API void  SetRootMotionMode(int mode) const;

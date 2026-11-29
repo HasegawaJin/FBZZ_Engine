@@ -17,9 +17,9 @@ namespace fbzz::input {
 enum class BindingSource : uint8_t {
     KEY = 0,        ///< code = KeyCode (Win32 仮想キーコード)
     MOUSE_BUTTON,   ///< code = 0:左 / 1:右 / 2:中
-    GAMEPAD_BUTTON, ///< code = GamepadButton
-    GAMEPAD_AXIS,   ///< code = GamepadAxis
-    MOUSE_AXIS,     ///< code = MouseAxis
+    GAMEPAD_BUTTON, ///< code はゲームパッドのボタン（GamepadButton）。
+    GAMEPAD_AXIS,   ///< code はゲームパッドの軸（GamepadAxis）。
+    MOUSE_AXIS,     ///< code はマウスの軸（MouseAxis）。
 };
 
 /// マウスの移動量を軸として扱うためのソース。

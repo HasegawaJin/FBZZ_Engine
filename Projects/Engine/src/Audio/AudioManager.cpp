@@ -669,7 +669,7 @@ bool AudioManager::IsVoicePlaying(uint32_t voiceId)
     return false;
 }
 
-/// @name BGM / SE
+/// @name BGM と効果音
 
 void AudioManager::PlayBGM(const std::string& path, bool loop, float fadeSeconds)
 {

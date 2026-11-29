@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Environment/WeatherComponent.hpp>
 #include <Engine/Scene/Systems/Gameplay/GameplayComponentSystems.hpp>
 #include <Engine/Scene/Systems/Environment/WeatherSystem.hpp>
-#include "Rendering/Passes/Geometry/GeometryPasses.hpp"
+#include "Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Physics/World/World.hpp>
 
 namespace fbzz::tests {

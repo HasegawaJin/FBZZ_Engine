@@ -305,7 +305,7 @@ GameObject* FindMainCamera(Scene& scene)
     return nullptr;
 }
 
-} ///< @note namespace
+} // namespace
 
 ComponentAccess ConstraintSystem::GetAccess() const
 {
@@ -1008,4 +1008,4 @@ void PresentationSystem::Update(SystemContext& ctx)
     }
 }
 
-} ///< @note namespace fbzz::scene
+} // namespace fbzz::scene

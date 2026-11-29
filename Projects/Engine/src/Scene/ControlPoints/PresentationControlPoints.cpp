@@ -2,83 +2,42 @@
 /// @brief   Line と MotionWarp の TargetPoint 参照を実行時の数値入力に変換する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
+#include "ControlPointInternals.hpp"
 #include <Engine/Scene/Components/Animation/MotionWarpComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
 #include <string>
-#include <type_traits>
 #include <unordered_set>
 #include <utility>
 
 namespace fbzz::scene {
 namespace {
 
-constexpr std::uint64_t FNV_OFFSET = 14695981039346656037ull;
-constexpr std::uint64_t FNV_PRIME = 1099511628211ull;
+using control_point_detail::FNV_OFFSET;
+using control_point_detail::HashFloat;
+using control_point_detail::HashString;
+using control_point_detail::HashValue;
+using control_point_detail::HashVector;
+using control_point_detail::IsFinite;
+using control_point_detail::IsKnownRuntimeMode;
+using control_point_detail::IsKnownSourceMode;
+using control_point_detail::ReflectRows;
+
 constexpr std::size_t MAX_LINE_CONTROL_POINTS = MAX_CONTROL_POINT_BINDINGS;
-
-void HashBytes(std::uint64_t& hash, const void* bytes, std::size_t size)
-{
-    const auto* values = static_cast<const std::uint8_t*>(bytes);
-    for (std::size_t index = 0; index < size; ++index) {
-        hash = (hash ^ values[index]) * FNV_PRIME;
-    }
-}
-
-template<typename T>
-void HashValue(std::uint64_t& hash, const T& value)
-{
-    static_assert(std::is_trivially_copyable_v<T>);
-    HashBytes(hash, &value, sizeof(value));
-}
-
-void HashFloat(std::uint64_t& hash, float value)
-{
-    HashValue(hash, std::bit_cast<std::uint32_t>(value));
-}
-
-void HashVector(std::uint64_t& hash, const math::Vector3& value)
-{
-    HashFloat(hash, value.x);
-    HashFloat(hash, value.y);
-    HashFloat(hash, value.z);
-}
-
-void HashString(std::uint64_t& hash, const std::string& value)
-{
-    HashValue(hash, static_cast<std::uint64_t>(value.size()));
-    HashBytes(hash, value.data(), value.size());
-}
-
-bool IsFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 
 bool IsSelfOrDescendantTarget(Scene& scene, EntityID ownerId, EntityID targetId)
 {
     auto* owner = scene.GetGameObject(ownerId);
     auto* target = scene.GetGameObject(targetId);
     return !owner || !target || target->GetID() == ownerId || target->IsDescendantOf(*owner);
-}
-
-bool IsKnownSourceMode(ControlPointSourceMode mode)
-{
-    return mode == ControlPointSourceMode::INLINE || mode == ControlPointSourceMode::POINT_OBJECTS;
-}
-
-bool IsKnownRuntimeMode(ControlPointRuntimeMode mode)
-{
-    return mode == ControlPointRuntimeMode::LIVE || mode == ControlPointRuntimeMode::BAKED_STATIC;
 }
 
 std::uint64_t RawLineSignature(const LineRendererComponent& line,
@@ -156,32 +115,6 @@ bool MatchesBakedPoints(const LineRendererComponent& line,
     return true;
 }
 
-template<typename T, typename ReflectRow>
-void ReflectRows(IReflector& reflector, const char* fieldName,
-    std::vector<T>& values, ReflectRow reflectRow)
-{
-    const std::size_t requested = reflector.BeginObjectList(fieldName, values.size());
-    if (requested != values.size()) {
-        values.resize((std::min)(requested, MAX_LINE_CONTROL_POINTS + 1));
-    }
-    for (std::size_t index = 0; index < values.size(); ++index) {
-        reflector.BeginObjectElement(index);
-        reflectRow(values[index]);
-        reflector.EndObjectElement();
-    }
-    const std::size_t removed = reflector.EndObjectList();
-    if (removed < values.size()) {
-        values.erase(values.begin() + static_cast<std::ptrdiff_t>(removed));
-    }
-    std::size_t from = 0;
-    std::size_t to = 0;
-    if (reflector.ObjectListMove(from, to) && from < values.size() && to < values.size() && from != to) {
-        T moved = std::move(values[from]);
-        values.erase(values.begin() + static_cast<std::ptrdiff_t>(from));
-        values.insert(values.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
-    }
-}
-
 void FailResolution(LineControlPointSnapshot& snapshot,
     const LineRendererComponent& line, ControlPointRuntimeMode runtimeMode)
 {
@@ -219,14 +152,14 @@ void LineControlPointValue::Reflect(IReflector& reflector)
 void ReflectLineControlPointBindings(IReflector& reflector,
     std::vector<LineControlPointBinding>& bindings)
 {
-    ReflectRows(reflector, "pointBindings", bindings,
+    ReflectRows(reflector, "pointBindings", bindings, MAX_LINE_CONTROL_POINTS,
         [&reflector](LineControlPointBinding& binding) { binding.Reflect(reflector); });
 }
 
 void ReflectLineControlPointValues(IReflector& reflector, const char* fieldName,
     std::vector<LineControlPointValue>& points)
 {
-    ReflectRows(reflector, fieldName, points,
+    ReflectRows(reflector, fieldName, points, MAX_LINE_CONTROL_POINTS,
         [&reflector](LineControlPointValue& point) { point.Reflect(reflector); });
 }
 

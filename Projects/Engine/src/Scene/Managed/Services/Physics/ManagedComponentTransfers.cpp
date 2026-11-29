@@ -4,45 +4,23 @@
 /// @date    2026-10-06
 #include "ManagedComponentTransfers.hpp"
 #include "../ManagedServicesBridge.hpp"
-#include "../../Interop/ManagedIntegerParsing.hpp"
+#include "../../Interop/ManagedUtf8.hpp"
+#include <Engine/Util/Text/NumberParsing.hpp>
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Components/Physics/RagdollComponent.hpp>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 namespace fbzz::scene::managed_detail {
 namespace {
 
-/// @note ManagedStoreTransfers と同じ strict UTF8 条件で chunk は codepoint 境界を要求する。
-bool Utf8(const std::string& text)
+/// @note 骨名の各チャンクは U+0000 を含まず、符号位置の境界で終わること。
+bool IsBoneNameChunk(std::string_view text)
 {
-    uint32_t point = 0, minimum = 0, remaining = 0;
-    for (unsigned char byte : text) {
-        if (!remaining) {
-            if (!byte) {
-                return false;
-            }
-            if (byte < 0x80) {
-                continue;
-            }
-            if (byte >= 0xC2 && byte <= 0xDF) { point = byte & 0x1F; minimum = 0x80; remaining = 1; }
-            else if (byte >= 0xE0 && byte <= 0xEF) { point = byte & 0x0F; minimum = 0x800; remaining = 2; }
-            else if (byte >= 0xF0 && byte <= 0xF4) { point = byte & 7; minimum = 0x10000; remaining = 3; }
-            else {
-                return false;
-            }
-        } else {
-            if ((byte & 0xC0) != 0x80) {
-                return false;
-            }
-            point = (point << 6) | (byte & 0x3F);
-            if (!--remaining && (point < minimum || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF))) {
-                return false;
-            }
-        }
-    }
-    return remaining == 0;
+    ManagedUtf8Validator validator;
+    return text.find('\0') == std::string_view::npos && validator.Push(text) && validator.IsComplete();
 }
 } // namespace
 struct ManagedComponentTransfers::Impl {
@@ -74,7 +52,7 @@ ManagedBridgeStatus ManagedComponentTransfers::Run(Scene& scene, GameObject& tar
     }
     if (request.index == 40) {
         uint64_t count = 0;
-        if (integer < 0 || integer > INT32_MAX || p.size() != 1 || (p[0] != 0 && p[0] != 1) || t.size() != 1 || !ParseInteger(t[0], count)
+        if (integer < 0 || integer > INT32_MAX || p.size() != 1 || (p[0] != 0 && p[0] != 1) || t.size() != 1 || !util::ParseInteger(t[0], count)
             || count > std::vector<std::string>{}.max_size()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -115,9 +93,9 @@ ManagedBridgeStatus ManagedComponentTransfers::Run(Scene& scene, GameObject& tar
     }
     if (request.index == 41) {
         uint64_t index = 0, offset = 0;
-        if (p.size() != 1 || (p[0] != 0 && p[0] != 1) || t.size() != 3 || !ParseInteger(t[0], index) || !ParseInteger(t[1], offset)
+        if (p.size() != 1 || (p[0] != 0 && p[0] != 1) || t.size() != 3 || !util::ParseInteger(t[0], index) || !util::ParseInteger(t[1], offset)
             || index != record.names.size() || index >= record.expected || offset != record.pendingName.size() || t[2].empty()
-            || t[2].size() > 32768 || !Utf8(t[2]) || t[2].size() > record.pendingName.max_size() - record.pendingName.size()) {
+            || t[2].size() > 32768 || !IsBoneNameChunk(t[2]) || t[2].size() > record.pendingName.max_size() - record.pendingName.size()) {
             return invalid();
         }
         record.pendingName.append(t[2]);

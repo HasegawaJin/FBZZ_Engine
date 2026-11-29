@@ -145,7 +145,7 @@ struct ScriptUIProxy {
     /// @note クリック通知やフォーカスは変えない。ゲーム入力を処理する前に問い合わせる。
     [[nodiscard]] FBZZ_ENGINE_API bool IsPointerOverUI() const;
 
-    /// @name UISlider
+    /// @name スライダー
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API float GetSliderValue(GameObject* go) const;
     FBZZ_ENGINE_API void SetSliderValue(GameObject* go, float value) const;
@@ -155,7 +155,7 @@ struct ScriptUIProxy {
     FBZZ_ENGINE_API void SetSliderInteractable(GameObject* go, bool interactable) const;
     /// @}
 
-    /// @name UIToggle
+    /// @name トグル
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API bool IsToggleOn(GameObject* go) const;
     FBZZ_ENGINE_API void SetToggleOn(GameObject* go, bool isOn) const;
@@ -163,7 +163,7 @@ struct ScriptUIProxy {
     FBZZ_ENGINE_API void SetToggleInteractable(GameObject* go, bool interactable) const;
     /// @}
 
-    /// @name UIScrollView
+    /// @name スクロールビュー
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API math::Vector2 GetScrollPosition(GameObject* go) const;
     FBZZ_ENGINE_API void SetScrollPosition(GameObject* go, const math::Vector2& position) const;
@@ -171,7 +171,7 @@ struct ScriptUIProxy {
     [[nodiscard]] FBZZ_ENGINE_API bool WasScrollChanged(GameObject* go) const;
     /// @}
 
-    /// @name UIInputField
+    /// @name 入力欄
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API std::string GetFieldText(GameObject* go) const;
     FBZZ_ENGINE_API void SetFieldText(GameObject* go, std::string_view text) const;
@@ -182,7 +182,7 @@ struct ScriptUIProxy {
     FBZZ_ENGINE_API void SetFieldFocused(GameObject* go, bool focused) const;
     /// @}
 
-    /// @name UICanvasGroup
+    /// @name キャンバスグループ
     /// @note 画面まるごとのフェードと入力の遮断。要素ごとに色を書いて回らずに済む。
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API float GetGroupAlpha(GameObject* go) const;

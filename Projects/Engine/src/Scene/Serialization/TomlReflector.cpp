@@ -359,7 +359,7 @@ void TomlReadReflector::ReferenceField(const char* name, scene::ScriptSerialized
     }
 }
 
-/// @name TomlWriteReflector
+/// @name 反射フィールドから TOML への書き出し
 
 void TomlWriteReflector::Field(const char* name, scene::ParticleCurve& v)
 {
@@ -460,7 +460,7 @@ std::size_t TomlWriteReflector::EndObjectList()
     return NO_REMOVE;
 }
 
-/// @name TomlReadReflector
+/// @name TOML から反射フィールドへの読み戻し
 
 const toml::node* TomlReadReflector::FindNode(const char* fallback) const
 {

@@ -1,5 +1,5 @@
 /// @file    WorldPcg.cpp
-/// @brief   World-anchored biome sampling, stable placement keys and atomic profile persistence.
+/// @brief   ワールド座標を基準にバイオームを評価し、安定した配置キーを割り当て、設定を原子的に保存する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <Engine/Scene/World/WorldPcg.hpp>
@@ -351,7 +351,7 @@ float ReliefDensity(const WorldPcgRule& rule, float height, float slope)
 bool Inside(const WorldCellBounds& box,const math::Vector3& p)
 { return p.x>=box.min.x&&p.x<=box.max.x&&p.y>=box.min.y&&p.y<=box.max.y&&p.z>=box.min.z&&p.z<=box.max.z; }
 
-/// @note Exclusion checks are boolean and their traversal order does not influence candidate rank or rejection counts.
+/// @note 除外判定は真偽値だけを返すため、走査の順序に依存せず候補の順位と除外数が決まる。
 class PlacementExclusions {
 public:
     explicit PlacementExclusions(std::span<const WorldCellBounds> boxes) : m_boxes(boxes)

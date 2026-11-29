@@ -36,7 +36,7 @@ namespace {
 /// @note 半開区間 (tPrev, t] の下端を、再生開始時に「時刻 0 のキーも入る」よう少しだけ下げる。
 constexpr double kEventEpsilon = 1.0e-6;
 
-/// @name binding
+/// @name バインディングの解決
 
 GameObject* ResolveBinding(Scene& scene,
                            GameObject& owner,
@@ -82,7 +82,7 @@ GameObject* ResolveTrackTarget(Scene& scene,
     return nullptr;
 }
 
-/// @name Transform
+/// @name 変換
 
 math::Vector3 DivideComponents(const math::Vector3& value, const math::Vector3& divisor)
 {
@@ -176,7 +176,7 @@ void ApplyTransformTrack(const asset::SequenceTrack& track,
     }
 }
 
-/// @name Animation
+/// @name アニメーション
 
 
 
@@ -332,7 +332,7 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
     layer->slot.weight = std::clamp(weight, 0.0f, 1.0f);
 }
 
-/// @name Audio
+/// @name 音声
 
 void PushOneShot(AudioSourceComponent& source, const asset::SequenceAudioClip& clip)
 {

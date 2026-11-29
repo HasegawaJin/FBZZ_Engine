@@ -8,15 +8,15 @@
 namespace fbzz {
 
 enum class Phase : uint8_t {
-    PreScript   = 0,   ///< [EditorOnly] TransformEditorPreview → NavMeshBake
-    Script,            ///< ScriptSystem
+    PreScript   = 0,   ///< Editor 専用。変換のプレビューに続けて NavMesh を生成する。
+    Script,            ///< スクリプトを更新する ScriptSystem。
     PrePhysics,        ///< TransformSystem (Physics 前同期)
     Physics,           ///< PhysicsSystem (固定ステップ)
     PostPhysics,       ///< TransformSystem (Physics 書き戻し)
-    Navigation,        ///< NavMeshSensor → NavMeshPatrol → Navigation
-    LateScript,        ///< LateScriptSystem
-    Cleanup,           ///< LifetimeSystem → FlushDestroyQueueSystem
-    LateUpdate,        ///< TransformSystem, AnimatorSystem, IKSystem
+    Navigation,        ///< NavMesh のセンサー、巡回、移動の順に更新する。
+    LateScript,        ///< スクリプトの後段更新を行う LateScriptSystem。
+    Cleanup,           ///< 寿命を更新してから破棄要求を処理する。
+    LateUpdate,        ///< 変換、アニメーション、IK を更新する。
     Count
 };
 

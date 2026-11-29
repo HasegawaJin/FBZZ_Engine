@@ -2,6 +2,7 @@
 /// @brief   Water と Spline の制御点入力を不変な owner-local 数値列へ解決する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
+#include "ControlPointInternals.hpp"
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
@@ -14,7 +15,6 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Core/Diagnostics/Logger.hpp>
 #include <algorithm>
-#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -22,41 +22,22 @@
 #include <limits>
 #include <span>
 #include <string>
-#include <type_traits>
 #include <unordered_set>
 
 namespace fbzz::scene {
 namespace {
 
-constexpr std::uint64_t FNV_OFFSET = 14695981039346656037ull;
-constexpr std::uint64_t FNV_PRIME = 1099511628211ull;
+using control_point_detail::FNV_OFFSET;
+using control_point_detail::HashByte;
+using control_point_detail::HashFloat;
+using control_point_detail::HashValue;
+using control_point_detail::HashVector;
+using control_point_detail::IsFinite;
+using control_point_detail::IsKnownRuntimeMode;
+using control_point_detail::IsKnownSourceMode;
+using control_point_detail::ReflectRows;
+
 constexpr float LAKE_PLANE_TOLERANCE = 1.0e-4f;
-
-void HashByte(std::uint64_t& hash, std::uint8_t value)
-{
-    hash = (hash ^ value) * FNV_PRIME;
-}
-
-template<typename T>
-void HashValue(std::uint64_t& hash, const T& value)
-{
-    static_assert(std::is_trivially_copyable_v<T>);
-    for (const std::byte valueByte : std::as_bytes(std::span{&value, std::size_t{1}})) {
-        HashByte(hash, std::to_integer<std::uint8_t>(valueByte));
-    }
-}
-
-void HashFloat(std::uint64_t& hash, float value)
-{
-    HashValue(hash, std::bit_cast<std::uint32_t>(value));
-}
-
-void HashVector(std::uint64_t& hash, const math::Vector3& value)
-{
-    HashFloat(hash, value.x);
-    HashFloat(hash, value.y);
-    HashFloat(hash, value.z);
-}
 
 void HashMode(std::uint64_t& hash, ControlPointSourceMode sourceMode,
     ControlPointRuntimeMode runtimeMode)
@@ -64,21 +45,6 @@ void HashMode(std::uint64_t& hash, ControlPointSourceMode sourceMode,
     HashValue(hash, sourceMode);
     HashValue(hash, runtimeMode);
     HashValue(hash, CONTROL_POINT_ADAPTER_VERSION);
-}
-
-bool IsKnownSourceMode(ControlPointSourceMode mode)
-{
-    return mode == ControlPointSourceMode::INLINE || mode == ControlPointSourceMode::POINT_OBJECTS;
-}
-
-bool IsKnownRuntimeMode(ControlPointRuntimeMode mode)
-{
-    return mode == ControlPointRuntimeMode::LIVE || mode == ControlPointRuntimeMode::BAKED_STATIC;
-}
-
-bool IsFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
 std::uint64_t WaterRawSignature(const WaterComponent& water,
@@ -135,32 +101,6 @@ std::uint64_t SplineRawSignature(const SplineComponent& spline,
         }
     }
     return hash == 0 ? 1 : hash;
-}
-
-template<typename T, typename ReflectRow>
-void ReflectRows(IReflector& reflector, const char* fieldName,
-    std::vector<T>& values, std::size_t maximum, ReflectRow reflectRow)
-{
-    const std::size_t requested = reflector.BeginObjectList(fieldName, values.size());
-    if (requested != values.size()) {
-        values.resize((std::min)(requested, maximum + 1));
-    }
-    for (std::size_t index = 0; index < values.size(); ++index) {
-        reflector.BeginObjectElement(index);
-        reflectRow(values[index]);
-        reflector.EndObjectElement();
-    }
-    const std::size_t removed = reflector.EndObjectList();
-    if (removed < values.size()) {
-        values.erase(values.begin() + static_cast<std::ptrdiff_t>(removed));
-    }
-    std::size_t from = 0;
-    std::size_t to = 0;
-    if (reflector.ObjectListMove(from, to) && from < values.size() && to < values.size() && from != to) {
-        T moved = std::move(values[from]);
-        values.erase(values.begin() + static_cast<std::ptrdiff_t>(from));
-        values.insert(values.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
-    }
 }
 
 void ReflectSignature(IReflector& reflector, const char* fieldName, std::uint64_t& signature)

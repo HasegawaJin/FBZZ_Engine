@@ -13,7 +13,7 @@ namespace fbzz::util {
 struct Easing {
     static constexpr float PI = 3.14159265358979323846f;
 
-    /// @name Linear
+    /// @name 線形
     /// @{
     static inline float Linear(float t) { return t; }
     /// @}
@@ -57,14 +57,14 @@ struct Easing {
     }
     /// @}
 
-    /// @name Sine
+    /// @name 正弦
     /// @{
     static inline float EaseInSine   (float t) { return 1.0f - std::cos(t * HALF_PI); }
     static inline float EaseOutSine  (float t) { return std::sin(t * HALF_PI); }
     static inline float EaseInOutSine(float t) { return -(std::cos(PI * t) - 1.0f) * 0.5f; }
     /// @}
 
-    /// @name Expo
+    /// @name 指数
     /// @{
     static inline float EaseInExpo   (float t) { return (t == 0.0f) ? 0.0f : std::pow(2.0f, 10.0f * t - 10.0f); }
     static inline float EaseOutExpo  (float t) { return (t == 1.0f) ? 1.0f : 1.0f - std::pow(2.0f, -10.0f * t); }
@@ -80,7 +80,7 @@ struct Easing {
     }
     /// @}
 
-    /// @name Circ
+    /// @name 円弧
     /// @{
     static inline float EaseInCirc   (float t) { return 1.0f - std::sqrt(1.0f - t * t); }
     static inline float EaseOutCirc  (float t) { return std::sqrt(1.0f - (t - 1.0f) * (t - 1.0f)); }
@@ -142,7 +142,7 @@ struct Easing {
     }
     /// @}
 
-    /// @name Bounce
+    /// @name 跳ね返り
     /// @{
     static inline float EaseOutBounce(float t) {
         constexpr float n = 7.5625f, d = 2.75f;

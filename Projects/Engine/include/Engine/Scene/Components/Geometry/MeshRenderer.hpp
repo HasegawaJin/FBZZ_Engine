@@ -31,7 +31,7 @@ struct MeshRenderer {
     bool castShadows = true;
     bool bakeStaticShadow = false; ///< 不変な不透明メッシュだけを方向ライトの静的影ベイクに含める。
 
-    /// @note "primitive:cube" / "primitive:sphere" / "models/foo.fbx:0"
+    /// @note 指定例は `primitive:cube`、`primitive:sphere`、`models/foo.fbx:0`。
     std::string meshPath;
 
     /// @note meshPath を書き換えたので mesh を引き直してほしい、という要求。

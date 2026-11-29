@@ -297,6 +297,37 @@ void PruneRootMotionSamples(AnimatorComponent& animator, std::uint64_t frame)
         animator.rootMotionSamples.end());
 }
 
+/// @note 頂点形式ごとのベース形状をコピーし、ボーン情報などモーフ対象外の属性も維持する。
+template<class Vertex, class Buffer>
+void UploadMorphedVertices(const renderer::Mesh& mesh, const SkinnedMeshRenderer& renderer,
+    std::vector<Vertex> vertices, Buffer& buffer, renderer::ResourceManager& resources)
+{
+    for (const auto& target : mesh.morphTargets) {
+        const auto weight = renderer.morphWeights.find(target.name);
+        if (weight == renderer.morphWeights.end()) {
+            continue;
+        }
+        const auto count = (std::min)(vertices.size(), target.positionDeltas.size());
+        for (size_t index = 0; index < count; ++index) {
+            vertices[index].position += target.positionDeltas[index] * weight->second;
+            vertices[index].normal += target.normalDeltas[index] * weight->second;
+            vertices[index].tangent += target.tangentDeltas[index] * weight->second;
+        }
+    }
+
+    // デルタで基底の向きが消えた頂点を、既定軸へ戻してから転送する。
+    for (auto& vertex : vertices) {
+        vertex.normal = vertex.normal.NormalizedOr(math::Vector3::UP);
+        vertex.tangent = vertex.tangent.NormalizedOr(math::Vector3::RIGHT);
+    }
+    const auto byteSize = vertices.size() * sizeof(Vertex);
+    if (buffer.IsValid()) {
+        resources.Update(buffer, vertices.data(), byteSize);
+    } else {
+        buffer = resources.CreateVertexBuffer(vertices.data(), byteSize, sizeof(Vertex));
+    }
+}
+
 void UpdateMorphVertexBuffers(SkinnedMeshRenderer& smr,
                               renderer::ResourceManager& resources)
 {
@@ -314,65 +345,11 @@ void UpdateMorphVertexBuffers(SkinnedMeshRenderer& smr,
             continue;
         }
 
+        auto& buffer = smr.morphVertexBuffers[meshIndex];
         if (mesh->isSkinned) {
-            auto vertices = mesh->cpuSkinnedVertices;
-            for (const auto& target : mesh->morphTargets) {
-                const auto weightIt = smr.morphWeights.find(target.name);
-                if (weightIt == smr.morphWeights.end()) {
-                    continue;
-                }
-                const float weight = weightIt->second;
-                const size_t count = (std::min)(vertices.size(), target.positionDeltas.size());
-                for (size_t i = 0; i < count; ++i) {
-                    vertices[i].position += target.positionDeltas[i] * weight;
-                    vertices[i].normal += target.normalDeltas[i] * weight;
-                    vertices[i].tangent += target.tangentDeltas[i] * weight;
-                }
-            }
-            // 接線なしのモデルやデルタが向きを打ち消した頂点はゼロになるので、既定の軸へ逃がす。
-            for (auto& vertex : vertices) {
-                vertex.normal = vertex.normal.NormalizedOr(math::Vector3::UP);
-                vertex.tangent = vertex.tangent.NormalizedOr(math::Vector3::RIGHT);
-            }
-            auto& buffer = smr.morphVertexBuffers[meshIndex];
-            if (!buffer.IsValid()) {
-                buffer = resources.CreateVertexBuffer(
-                    vertices.data(), vertices.size() * sizeof(renderer::SkinnedVertex),
-                    sizeof(renderer::SkinnedVertex));
-            }
-            else {
-                resources.Update(buffer, vertices.data(),
-                                 vertices.size() * sizeof(renderer::SkinnedVertex));
-            }
+            UploadMorphedVertices(*mesh, smr, mesh->cpuSkinnedVertices, buffer, resources);
         } else {
-            auto vertices = mesh->cpuVertices;
-            for (const auto& target : mesh->morphTargets) {
-                const auto weightIt = smr.morphWeights.find(target.name);
-                if (weightIt == smr.morphWeights.end()) {
-                    continue;
-                }
-                const float weight = weightIt->second;
-                const size_t count = (std::min)(vertices.size(), target.positionDeltas.size());
-                for (size_t i = 0; i < count; ++i) {
-                    vertices[i].position += target.positionDeltas[i] * weight;
-                    vertices[i].normal += target.normalDeltas[i] * weight;
-                    vertices[i].tangent += target.tangentDeltas[i] * weight;
-                }
-            }
-            for (auto& vertex : vertices) {
-                vertex.normal = vertex.normal.NormalizedOr(math::Vector3::UP);
-                vertex.tangent = vertex.tangent.NormalizedOr(math::Vector3::RIGHT);
-            }
-            auto& buffer = smr.morphVertexBuffers[meshIndex];
-            if (!buffer.IsValid()) {
-                buffer = resources.CreateVertexBuffer(
-                    vertices.data(), vertices.size() * sizeof(renderer::Vertex),
-                    sizeof(renderer::Vertex));
-            }
-            else {
-                resources.Update(buffer, vertices.data(),
-                                 vertices.size() * sizeof(renderer::Vertex));
-            }
+            UploadMorphedVertices(*mesh, smr, mesh->cpuVertices, buffer, resources);
         }
     }
     smr.appliedMorphWeights = smr.morphWeights;

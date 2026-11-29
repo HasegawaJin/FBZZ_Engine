@@ -17,7 +17,7 @@ class Script;
 struct ScriptEnvironmentProxy {
     Script* script = nullptr; ///< 環境操作で実行スコープを照合する、非所有の Script 参照。
 
-    /// @name EnvironmentLightComponent (IBL)
+    /// @name 環境照明（IBL）
     /// @{
     FBZZ_ENGINE_API void SetIBLEnabled(bool enabled)       const;
     FBZZ_ENGINE_API void SetIBLIntensity(float intensity)  const;

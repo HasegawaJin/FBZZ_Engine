@@ -81,36 +81,10 @@ public:
     /// @note XZ 内包を優先し、同条件なら元のポリゴン順で選ぶ。
     FBZZ_ENGINE_API int FindNearestPolygon(const math::Vector3& pos, float distanceLimit) const;
 
-    /// @note XZ 位置から NavMesh 面上の Y をサンプリングする (バリセントリック補間)。
-    /// @note 見つからなければ -1e7f を返す。
-    float SampleHeight(const math::Vector3& pos) const
-    {
-        const int best = FindNearestPolygon(pos, 1e30f);
-        if (best < 0) {
-            return -1e7f;
-        }
-        const NavMeshPolygon& poly = m_polygons[static_cast<size_t>(best)];
-        const size_t n = poly.vertices.size();
-        for (size_t i = 1; i + 1 < n; ++i) {
-            const math::Vector3& a = poly.vertices[0];
-            const math::Vector3& b = poly.vertices[i];
-            const math::Vector3& c = poly.vertices[i + 1];
-            const float d1 = (pos.x - b.x) * (a.z - b.z) - (a.x - b.x) * (pos.z - b.z);
-            const float d2 = (pos.x - c.x) * (b.z - c.z) - (b.x - c.x) * (pos.z - c.z);
-            const float d3 = (pos.x - a.x) * (c.z - a.z) - (c.x - a.x) * (pos.z - a.z);
-            if (((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0))) {
-                continue;
-            }
-            const float denom = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
-            if (std::abs(denom) < 1e-6f) {
-                continue;
-            }
-            const float wa = ((b.z - c.z) * (pos.x - c.x) + (c.x - b.x) * (pos.z - c.z)) / denom;
-            const float wb = ((c.z - a.z) * (pos.x - c.x) + (a.x - c.x) * (pos.z - c.z)) / denom;
-            return a.y * wa + b.y * wb + c.y * (1.0f - wa - wb);
-        }
-        return poly.Center().y;
-    }
+    /// @brief ワールド座標の XZ 位置から NavMesh 上の高さを補間する。
+    /// @param[in] pos サンプリング位置 [m]。高さの探索は XZ 平面で行う。
+    /// @return NavMesh 上の高さ [m]。面が見つからなければ -1e7f を返す。
+    FBZZ_ENGINE_API float SampleHeight(const math::Vector3& pos) const;
 
 private:
     struct PolygonNode {

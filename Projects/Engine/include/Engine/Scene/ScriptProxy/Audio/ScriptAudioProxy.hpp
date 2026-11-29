@@ -125,7 +125,7 @@ struct ScriptAudioProxy {
                          float volume = 1.0f) const;
     /// @}
 
-    /// @name BGM
+    /// @name 背景音楽
     /// @note  常に 1 本だけ鳴る専用スロット。AudioSource を経由しないので
     /// @note  シーンにオブジェクトを置かなくても切り替えられる。
     /// @{

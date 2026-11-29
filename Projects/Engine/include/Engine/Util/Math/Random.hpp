@@ -93,7 +93,7 @@ struct RandomStream {
         return value < max ? value : std::nextafter(max, min);
     }
 
-    /// @pre min <= max。
+    /// @pre 下限 min は上限 max 以下であること。
     /// @return [min, max]。int の全範囲を支持し、同値の端点は乱数を消費しない。
     /// @note 非ゼロ出力域の末尾を棄却し、実周期 UINT64_MAX を span で均等に分割する。
     /// @note 逆順端点は契約違反を報告して min を返し、state を変更しない。

@@ -75,7 +75,7 @@ NavMeshAgentComponent* SelfNavAgent(const Script* script)
 {
     return SelfComponent<NavMeshAgentComponent>(script);
 }
-} ///< @note namespace
+} // namespace
 
 
 void ScriptNavigationProxy::SetDestination(const math::Vector3& worldPos) const
@@ -507,7 +507,7 @@ bool ScriptPatrolProxy::GetWaypoint(size_t index, math::Vector3& position) const
     return true;
 }
 
-/// @brief ScriptWindProxy
+/// @brief スクリプトから風を操作する。
 /// @brief 環境風はシーン設定 (SceneEnvironment) になった。スクリプトから見た «風» の語彙は
 /// @brief そのままで、触る先だけを差し替えてある。
 /// @note この GameObject に FlowField が付いているかは関係しない。環境風は場所を持たない。

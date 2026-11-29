@@ -419,7 +419,7 @@ void ScriptTerrainProxy::RequestRebuild() const
     }
 }
 
-/// @brief ScriptEnvironmentProxy
+/// @brief スクリプトから環境設定を操作する。
 
 void ScriptEnvironmentProxy::SetIBLEnabled(bool enabled) const
 {
@@ -516,7 +516,7 @@ float ScriptEnvironmentProxy::GetIBLSpecularScale() const
 }
 
 
-/// @brief ScriptDecalProxy
+/// @brief スクリプトからデカールを操作する。
 
 void ScriptFlowFieldProxy::SetEnabled(bool enabled) const
 {
@@ -608,7 +608,7 @@ uint32_t ScriptFlowFieldProxy::GetChannels() const
     return force ? force->channels : 0u;
 }
 
-/// @brief ScriptCloudProxy
+/// @brief スクリプトから雲の設定を操作する。
 
 void ScriptCloudProxy::SetEnabled(bool enabled) const
 {
@@ -660,7 +660,7 @@ void ScriptCloudProxy::SetQuality(int stepCount, float maxDistance) const
     }
 }
 
-/// @brief ScriptSunMoonProxy
+/// @brief スクリプトから太陽と月の設定を操作する。
 
 void ScriptSunMoonProxy::SetEnabled(bool enabled) const
 {
@@ -688,7 +688,7 @@ void ScriptSunMoonProxy::SetMoon(bool enabled, float size, float brightness,
     }
 }
 
-/// @brief ScriptPatrolProxy
+/// @brief スクリプトから巡回経路を操作する。
 
 void ScriptWindProxy::SetEnabled(bool enabled) const
 {

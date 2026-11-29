@@ -2,13 +2,13 @@
 /// @brief   ControlPoint 参照の owner-relative 数値解決。
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
+#include "ControlPointInternals.hpp"
 #include <Engine/Scene/ControlPoints/ControlPointResolver.hpp>
 
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -21,21 +21,21 @@
 namespace fbzz::scene {
 namespace {
 
+using control_point_detail::FNV_OFFSET;
+using control_point_detail::HashFloat;
+using control_point_detail::HashString;
+using control_point_detail::HashValue;
+using control_point_detail::HashVector;
+using control_point_detail::IsFinite;
+
 constexpr double MIN_ABS_SCALE = 1.0e-6;
 constexpr double QUATERNION_LENGTH_TOLERANCE = 1.0e-3;
-constexpr uint64_t FNV_OFFSET = 14695981039346656037ull;
-constexpr uint64_t FNV_PRIME = 1099511628211ull;
 
 struct Double3 {
     double x = 0.0;
     double y = 0.0;
     double z = 0.0;
 };
-
-bool IsFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 
 bool IsFinite(const math::Quaternion& value)
 {
@@ -169,40 +169,12 @@ bool OwnerLocalPosition(const GameObject& owner, const GameObject& target, math:
                       rotated.z / owner.transform.worldScale.z}, out);
 }
 
-void HashBytes(uint64_t& hash, const void* bytes, std::size_t size)
-{
-    const auto* values = static_cast<const uint8_t*>(bytes);
-    for (std::size_t index = 0; index < size; ++index) {
-        hash ^= values[index];
-        hash *= FNV_PRIME;
-    }
-}
-
-template<typename T>
-void HashValue(uint64_t& hash, const T& value)
-{
-    HashBytes(hash, &value, sizeof(value));
-}
-
-void HashString(uint64_t& hash, const std::string& value)
-{
-    HashValue(hash, static_cast<uint64_t>(value.size()));
-    HashBytes(hash, value.data(), value.size());
-}
-
-void HashVector(uint64_t& hash, const math::Vector3& value)
-{
-    HashValue(hash, std::bit_cast<uint32_t>(value.x));
-    HashValue(hash, std::bit_cast<uint32_t>(value.y));
-    HashValue(hash, std::bit_cast<uint32_t>(value.z));
-}
-
 void HashQuaternion(uint64_t& hash, const math::Quaternion& value)
 {
-    HashValue(hash, std::bit_cast<uint32_t>(value.x));
-    HashValue(hash, std::bit_cast<uint32_t>(value.y));
-    HashValue(hash, std::bit_cast<uint32_t>(value.z));
-    HashValue(hash, std::bit_cast<uint32_t>(value.w));
+    HashFloat(hash, value.x);
+    HashFloat(hash, value.y);
+    HashFloat(hash, value.z);
+    HashFloat(hash, value.w);
 }
 
 }

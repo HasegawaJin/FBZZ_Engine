@@ -34,6 +34,34 @@ std::string AuthoringInput(std::string_view fields, const std::vector<std::strin
     }
     result.append("]}"); return result;
 }
+
+/// @return 配列を復元できない場合は false。元の転送データと変更フラグを保つ。
+template<class T>
+bool ReflectList(IReflector& reflector, const char* name, std::string& text, bool& changed)
+{
+    std::vector<T> values;
+    if (!managed_detail::DecodeArray(text, values)) {
+        return false;
+    }
+    reflector.ListField(name, values);
+    std::string edited = managed_detail::EncodeArray(values);
+    changed = edited != text;
+    text = std::move(edited);
+    return true;
+}
+
+bool ReflectPrimitiveList(ManagedValueKind kind, IReflector& reflector, const char* name,
+    std::string& text, bool& changed)
+{
+    switch (kind) {
+    case ManagedValueKind::FLOAT_ARRAY: return ReflectList<float>(reflector, name, text, changed);
+    case ManagedValueKind::INT_ARRAY: return ReflectList<int>(reflector, name, text, changed);
+    case ManagedValueKind::BOOL_ARRAY: return ReflectList<bool>(reflector, name, text, changed);
+    case ManagedValueKind::STRING_ARRAY: return ReflectList<std::string>(reflector, name, text, changed);
+    case ManagedValueKind::VECTOR3_ARRAY: return ReflectList<math::Vector3>(reflector, name, text, changed);
+    default: return false;
+    }
+}
 } // namespace
 
 ManagedScriptAdapter::ManagedScriptAdapter(ManagedScriptRuntime& runtime, std::string typeName,
@@ -585,76 +613,18 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             }
             break;
         }
-        case ManagedValueKind::FLOAT_ARRAY: {
-            std::vector<float> values;
-            if (!managed_detail::DecodeArray(text, values)) {
+        case ManagedValueKind::FLOAT_ARRAY:
+        case ManagedValueKind::INT_ARRAY:
+        case ManagedValueKind::BOOL_ARRAY:
+        case ManagedValueKind::STRING_ARRAY:
+        case ManagedValueKind::VECTOR3_ARRAY:
+            if (!ReflectPrimitiveList(field.kind, reflector, field.name.c_str(), text, changed)) {
                 if (diagnostic && setting) {
                     return fail(field.name.c_str(), "Array payload is invalid.");
                 }
                 continue;
             }
-            reflector.ListField(field.name.c_str(), values);
-            const std::string edited = managed_detail::EncodeArray(values);
-            changed = edited != text;
-            text = edited;
             break;
-        }
-        case ManagedValueKind::INT_ARRAY: {
-            std::vector<int> values;
-            if (!managed_detail::DecodeArray(text, values)) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array payload is invalid.");
-                }
-                continue;
-            }
-            reflector.ListField(field.name.c_str(), values);
-            const std::string edited = managed_detail::EncodeArray(values);
-            changed = edited != text;
-            text = edited;
-            break;
-        }
-        case ManagedValueKind::BOOL_ARRAY: {
-            std::vector<bool> values;
-            if (!managed_detail::DecodeArray(text, values)) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array payload is invalid.");
-                }
-                continue;
-            }
-            reflector.ListField(field.name.c_str(), values);
-            const std::string edited = managed_detail::EncodeArray(values);
-            changed = edited != text;
-            text = edited;
-            break;
-        }
-        case ManagedValueKind::STRING_ARRAY: {
-            std::vector<std::string> values;
-            if (!managed_detail::DecodeArray(text, values)) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array payload is invalid.");
-                }
-                continue;
-            }
-            reflector.ListField(field.name.c_str(), values);
-            const std::string edited = managed_detail::EncodeArray(values);
-            changed = edited != text;
-            text = edited;
-            break;
-        }
-        case ManagedValueKind::VECTOR3_ARRAY: {
-            std::vector<math::Vector3> values;
-            if (!managed_detail::DecodeArray(text, values)) {
-                if (diagnostic && setting) {
-                    return fail(field.name.c_str(), "Array payload is invalid.");
-                }
-                continue;
-            }
-            reflector.ListField(field.name.c_str(), values);
-            const std::string edited = managed_detail::EncodeArray(values);
-            changed = edited != text;
-            text = edited;
-            break;
-        }
         case ManagedValueKind::GAME_OBJECT_ARRAY: {
             std::vector<ScriptObjectReference> values;
             if (!managed_detail::DecodeArray(text, values)) {

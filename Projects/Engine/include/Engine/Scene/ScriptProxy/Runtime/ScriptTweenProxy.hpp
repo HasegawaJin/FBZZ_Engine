@@ -43,7 +43,7 @@ enum class TweenClock {
 struct ScriptTweenProxy {
     Script* script = nullptr; ///< 補間操作で実行スコープを照合する、非所有の Script 参照。
 
-    /// @name Transform
+    /// @name 変換の補間
     /// @{
     /// @note すべてローカル空間。duration <= 0 なら即座に終値へ飛ぶ。
     [[nodiscard]] FBZZ_ENGINE_API Coroutine MoveTo(math::Vector3 target, float duration,

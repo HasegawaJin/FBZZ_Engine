@@ -21,7 +21,7 @@ namespace fbzz::scene {
 struct BehaviorTreeComponent {
     /// @name 永続化されるフィールド (Reflect に載せる)
     /// @{
-    std::string treePath;              ///< @note "Assets/AI/Guard.behaviortree"
+    std::string treePath;              ///< @note 参照パスの例は `Assets/AI/Guard.behaviortree`。
     bool  enabled     = true;
     /// @note 評価間隔 [s]。0 で毎フレーム。
     ///

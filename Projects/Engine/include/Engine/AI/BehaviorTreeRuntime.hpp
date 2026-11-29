@@ -19,7 +19,7 @@ namespace fbzz::ai {
 
 /// @brief 走査時に触る最小限。8 バイト。
 struct BTNode {
-    BTNodeType     type       = BTNodeType::Sequence;  ///< @note uint16
+    BTNodeType     type       = BTNodeType::Sequence;  ///< @note 16 ビットの符号なし整数。
     std::uint16_t  firstChild = 0; ///< 最初の直接の子。次の兄弟は subtreeEnd[child]。
     std::uint16_t  childCount = 0;
     std::uint16_t  paramIndex = 0; ///< params[] への添字
@@ -80,7 +80,7 @@ struct BehaviorTreeRuntime {
     std::vector<BTNode>       nodes; ///< DFS pre-order。nodes[0] がルート
     std::vector<BTNodeParams> params;
 
-    std::vector<std::uint16_t> parent;      ///< @note parent[0] == kInvalidNode
+    std::vector<std::uint16_t> parent;      ///< @note 根の親を表す parent[0] には kInvalidNode を入れる。
     std::vector<std::uint16_t> subtreeEnd; ///< 部分木は [i, subtreeEnd[i])
 
     std::vector<BlackboardDef> blackboard;
@@ -88,7 +88,7 @@ struct BehaviorTreeRuntime {
 
     std::vector<BTAbortCandidate> abortCandidates; ///< node index 昇順 = 優先度の高い順。
 
-    std::vector<int> authoringIdOf;   ///< @note nodeIndex -> BTNodeDef::id
+    std::vector<int> authoringIdOf;   ///< @note ノードの配列添字 nodeIndex から BTNodeDef::id を引く。
 
     std::vector<std::string> compileWarnings; ///< コンパイル時に解決できなかった keyName など。保存は通っているが実行時に効かない。
 

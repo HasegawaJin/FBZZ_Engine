@@ -4,6 +4,7 @@
 /// @date    2026-10-05
 #include "ManagedStoreTransfers.hpp"
 #include "../../Interop/ManagedPacketRead.hpp"
+#include "../../Interop/ManagedUtf8.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -15,40 +16,8 @@
 
 namespace fbzz::scene::managed_detail {
 namespace {
-template<typename T> bool ReadTransfer(std::string_view bytes, size_t& position, T& value)
-{
-    return ReadManagedValue(bytes, position, value);
-}
 util::SaveStore& Store(ManagedBridgeOp operation)
 { auto& app = core::Application::Get(); return operation == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore(); }
-struct Utf8State {
-    uint32_t point = 0, minimum = 0, remaining = 0;
-    bool Push(std::string_view bytes)
-    {
-        for (unsigned char byte : bytes) {
-            if (!remaining) {
-                if (byte < 0x80) {
-                    continue;
-                }
-                if (byte >= 0xC2 && byte <= 0xDF) { point = byte & 0x1F; minimum = 0x80; remaining = 1; }
-                else if (byte >= 0xE0 && byte <= 0xEF) { point = byte & 0x0F; minimum = 0x800; remaining = 2; }
-                else if (byte >= 0xF0 && byte <= 0xF4) { point = byte & 7; minimum = 0x10000; remaining = 3; }
-                else {
-                    return false;
-                }
-            } else {
-                if ((byte & 0xC0) != 0x80) {
-                    return false;
-                }
-                point = (point << 6) | (byte & 0x3F);
-                if (!--remaining && (point < minimum || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-};
 } // namespace
 struct ManagedStoreTransfers::Impl {
     struct Reception {
@@ -56,7 +25,7 @@ struct ManagedStoreTransfers::Impl {
         uint64_t generation, instance, owner, call, scene, revision, expected;
         EntityID entity;
         std::string key, path, bytes, type, schema;
-        Utf8State utf8;
+        ManagedUtf8Validator utf8; ///< 保存文字列をチャンク間で連続して検証する状態。
     };
     uint64_t next = 1;
     std::unordered_map<uint64_t, Reception> receptions;
@@ -99,7 +68,7 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     std::string_view bytes(request.input, request.inputBytes); size_t position = 0; uint64_t token = 0;
-    if (!ReadTransfer(bytes, position, token)) {
+    if (!ReadManagedValue(bytes, position, token)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const auto found = m_impl->receptions.find(token);
@@ -124,7 +93,7 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
     }
     if (request.index == 23) {
         uint64_t offset = 0; uint32_t count = 0, reserved = 0;
-        if (!ReadTransfer(bytes, position, offset) || !ReadTransfer(bytes, position, count) || !ReadTransfer(bytes, position, reserved)
+        if (!ReadManagedValue(bytes, position, offset) || !ReadManagedValue(bytes, position, count) || !ReadManagedValue(bytes, position, reserved)
             || reserved || !count || count > 65536U - 24U || bytes.size() - position != count || offset != reception.bytes.size()
             || offset > reception.expected || count > reception.expected - offset) {
             m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -137,7 +106,7 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
     if (request.index != 24 || bytes.size() != 8) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (reception.bytes.size() != reception.expected || reception.utf8.remaining) {
+    if (reception.bytes.size() != reception.expected || !reception.utf8.IsComplete()) {
         m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const bool committed = reception.type.empty()

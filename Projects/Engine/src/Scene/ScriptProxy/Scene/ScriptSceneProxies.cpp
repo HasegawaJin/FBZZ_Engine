@@ -510,7 +510,7 @@ GameObject* ScriptSceneProxy::ResolveReference(const EntityRef& reference) const
     return script && script->m_scene ? reference.Resolve(*script->m_scene) : nullptr;
 }
 
-/// @brief ScriptCharacterProxy
+/// @brief スクリプトからキャラクターを操作する。
 
 void ScriptLifetimeProxy::SetRemaining(float seconds) const
 {
@@ -551,7 +551,7 @@ void ScriptLifetimeProxy::Kill() const
     }
 }
 
-/// @brief ScriptFlowFieldProxy
+/// @brief スクリプトから流れ場を操作する。
 /// @brief 場は «1 本» から «リスト» になった。スクリプト API は 1 本を触る形のままで、
 /// @brief 対象は **先頭の流れ**。
 /// @note 先頭なのは、このプロキシを使うスクリプトが «この GameObject の流れ» を 1 つだと
@@ -908,7 +908,7 @@ bool ScriptGameplayProxy::SetAudioMixerSend(std::string_view busName, float leve
     return true;
 }
 
-/// @name ScriptStoreProxyBase (save / config)
+/// @name セーブデータと設定の共通操作
 /// @brief util::SaveStore へそのまま転送する。スクリプトに Engine 実装を include させないための層。
 /// @brief save と config の違いは Store() が返すストアだけなので、実装はここ 1 つに閉じる。
 

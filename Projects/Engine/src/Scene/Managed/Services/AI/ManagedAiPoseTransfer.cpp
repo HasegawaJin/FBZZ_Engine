@@ -1,5 +1,5 @@
 /// @file    ManagedAiPoseTransfer.cpp
-/// @brief   Validate borrowed AI pose packets and stage hierarchy math before publication.
+/// @brief   借用した AI ポーズの入力を検証し、階層の変換計算を公開前に済ませる。
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include "ManagedAiPoseTransfer.hpp"
@@ -132,7 +132,7 @@ bool ManagedAiPoseTransfer::Update(GameObject& object)
         return false;
     }
     // 保持した階層順は、検証済みの祖先を子より先に処理できる。コールバックの呼び出しと対象の入れ子はない。
-    // Parent world finiteness and quaternion normalizability were already established by that successful Update.
+    // 親のワールド変換が有限で、回転を正規化できることは、直前に成功した Update で検証済み。
     math::Quaternion worldRotation;
     float rotationLength = 0.0f;
     if (parentTransform) {

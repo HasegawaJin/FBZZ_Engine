@@ -794,6 +794,6 @@ bool ScriptCharacterProxy::IsEnabled() const
     return cc && cc->enabled;
 }
 
-/// @brief ScriptMeshProxy
+/// @brief スクリプトからメッシュを操作する。
 
 } // namespace fbzz::scene

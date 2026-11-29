@@ -568,7 +568,7 @@ void Script::ResetLifecycleState()
 
 
 
-/// @name Unity: Object.Destroy
+/// @name Unity の Object.Destroy に対応する破棄処理
 
 
 /// @name Animator ショートハンド
@@ -599,7 +599,7 @@ const renderer::ShaderDescriptor* Script::GetShaderDescriptor(std::string_view s
     return nullptr;
 }
 
-/// @name PostProcess
+/// @name ポストプロセス
 
 renderer::PostProcessSettings& Script::GetRuntimePostProcessSettings()
 {

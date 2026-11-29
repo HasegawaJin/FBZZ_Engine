@@ -2,6 +2,7 @@
 /// @brief   ナビゲーションの制御点設定と静的ベイク入力を解決する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
+#include "ControlPointInternals.hpp"
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
@@ -11,7 +12,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -21,42 +21,16 @@
 namespace fbzz::scene {
 namespace {
 
-constexpr std::uint64_t FNV_OFFSET = 14695981039346656037ull;
-constexpr std::uint64_t FNV_PRIME = 1099511628211ull;
+using control_point_detail::FNV_OFFSET;
+using control_point_detail::HashFloat;
+using control_point_detail::HashString;
+using control_point_detail::HashValue;
+using control_point_detail::HashVector;
+using control_point_detail::IsFinite;
+using control_point_detail::IsKnownRuntimeMode;
+using control_point_detail::IsKnownSourceMode;
+
 constexpr std::uint32_t OFF_MESH_LINK_ADAPTER_VERSION = 1;
-
-void HashBytes(std::uint64_t& hash, const void* data, std::size_t size)
-{
-    const auto* bytes = static_cast<const std::uint8_t*>(data);
-    for (std::size_t index = 0; index < size; ++index) {
-        hash ^= bytes[index];
-        hash *= FNV_PRIME;
-    }
-}
-
-template<typename T>
-void HashValue(std::uint64_t& hash, const T& value)
-{
-    HashBytes(hash, &value, sizeof(value));
-}
-
-void HashString(std::uint64_t& hash, const std::string& value)
-{
-    HashValue(hash, static_cast<std::uint64_t>(value.size()));
-    HashBytes(hash, value.data(), value.size());
-}
-
-void HashFloat(std::uint64_t& hash, float value)
-{
-    HashValue(hash, std::bit_cast<std::uint32_t>(value));
-}
-
-void HashVector(std::uint64_t& hash, const math::Vector3& value)
-{
-    HashFloat(hash, value.x);
-    HashFloat(hash, value.y);
-    HashFloat(hash, value.z);
-}
 
 void HashMode(std::uint64_t& hash, ControlPointSourceMode sourceMode,
     ControlPointRuntimeMode runtimeMode)
@@ -74,27 +48,10 @@ void HashPatrolValue(std::uint64_t& hash, const NavMeshPatrolPointValue& point)
     HashFloat(hash, point.speed);
 }
 
-bool IsFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool IsFinite(const NavMeshPatrolPointValue& value)
 {
     return value.stableId != 0 && IsFinite(value.worldPosition)
         && std::isfinite(value.waitTime) && std::isfinite(value.speed);
-}
-
-bool IsKnownSourceMode(ControlPointSourceMode mode)
-{
-    return mode == ControlPointSourceMode::INLINE
-        || mode == ControlPointSourceMode::POINT_OBJECTS;
-}
-
-bool IsKnownRuntimeMode(ControlPointRuntimeMode mode)
-{
-    return mode == ControlPointRuntimeMode::LIVE
-        || mode == ControlPointRuntimeMode::BAKED_STATIC;
 }
 
 std::uint64_t RawPatrolSignature(const NavMeshPatrolComponent& patrol,

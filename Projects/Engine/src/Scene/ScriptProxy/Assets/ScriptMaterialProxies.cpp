@@ -100,6 +100,45 @@ asset::MaterialAsset::AuthoringSnapshotPtr ResolveSharedMaterial(const MaterialR
 }
 
 
+/// @note 最初に見つかった値を検証する。上書き値が無効でも、下位の既定値へ切り替えない。
+template<class Read>
+bool ReadStoredMaterialValues(const MaterialSlot& material, const renderer::ShaderVarDesc& variable,
+    const std::string& key, Read read)
+{
+    const auto readValidated = [&](const auto& stored) {
+        using Value = typename std::decay_t<decltype(stored)>::value_type;
+        if (!asset::ValidateMaterialValues(variable, std::span<const Value>(stored))) {
+            return false;
+        }
+        read(stored);
+        return true;
+    };
+
+    // 個体の上書き、表示用の既定値、共有アセットの順に参照する。
+    const auto& local = material.Authoring();
+    if (const auto it = local.integerParamOverrides.find(key); it != local.integerParamOverrides.end()) {
+        return readValidated(it->second);
+    }
+    if (const auto it = local.paramOverrides.find(key); it != local.paramOverrides.end()) {
+        return readValidated(it->second);
+    }
+    if (const auto it = local.presentationParamDefaults.find(key); it != local.presentationParamDefaults.end()) {
+        return readValidated(it->second);
+    }
+    const auto* shared = asset::AssetManager::Get<asset::MaterialAsset>(material.GetMaterialAsset());
+    if (!shared) {
+        return false;
+    }
+    const auto& defaults = shared->Authoring();
+    if (const auto it = defaults.integerParams.find(key); it != defaults.integerParams.end()) {
+        return readValidated(it->second);
+    }
+    if (const auto it = defaults.params.find(key); it != defaults.params.end()) {
+        return readValidated(it->second);
+    }
+    return false;
+}
+
 } // namespace
 MaterialComponent* MaterialInstance::ResolveOwner(bool ensure) const
 {
@@ -144,17 +183,46 @@ bool MaterialInstance::IsValid() const
 }
 
 
-bool MaterialInstance::HasProperty(MaterialPropertyId property) const
+struct MaterialInstance::ReflectedSlot {
+    MaterialSlot* material = nullptr; ///< 反射取得後に再確認した材質スロットの非所有参照。
+    const renderer::ShaderDescriptor* descriptor = nullptr; ///< シェーダーが提供する反射情報の非所有参照。
+    std::string shaderPath; ///< 照合したシェーダーのパス。反射情報を取得できない場合の診断に使う。
+};
+
+MaterialSlot* MaterialInstance::ResolveAssetSlot(MaterialPropertyId property) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || !property.IsValid()) {
-        return false;
+    if (!property.IsValid() || !ResolveComponent(false)) {
+        return nullptr;
     }
     auto* owner = ResolveOwner(false);
     if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
-        return false;
+        return nullptr;
     }
+    // アセットの読み込み中に所有者の状態が変わり得るため、スロットを取得し直す。
+    return static_cast<MaterialSlot*>(ResolveComponent(false));
+}
+
+MaterialInstance::ReflectedSlot MaterialInstance::ResolveReflectedSlot(MaterialPropertyId property) const
+{
+    auto* material = ResolveAssetSlot(property);
+    if (!material) {
+        return {};
+    }
+    const auto ownerSnapshot = material->ReadAuthoring();
+    std::string shaderPath = material->GetShaderPath();
+    const auto* descriptor = m_script ? m_script->GetShaderDescriptor(shaderPath) : nullptr;
+
+    // シェーダーを解決する間に別の材質へ切り替わった場合は、古い反射情報を使わない。
     material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    if (!material || material->ReadAuthoring() != ownerSnapshot) {
+        return {};
+    }
+    return {material, descriptor, std::move(shaderPath)};
+}
+
+bool MaterialInstance::HasProperty(MaterialPropertyId property) const
+{
+    const auto* material = ResolveAssetSlot(property);
     if (!material) {
         return false;
     }
@@ -222,27 +290,14 @@ const std::string& MaterialInstance::ResolvePropertyName(
 
 bool MaterialInstance::ValidateProperty(MaterialPropertyId property, PropertyKind kind) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || !property.IsValid()) {
-        return false;
-    }
-    auto* owner = ResolveOwner(false);
-    if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
-        return false;
-    }
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    const auto resolved = ResolveReflectedSlot(property);
+    auto* material = resolved.material;
     if (!material) {
         return false;
     }
-    const auto ownerSnapshot = material->ReadAuthoring();
-    const std::string shaderPath = material->GetShaderPath();
-    const auto* descriptor = m_script ? m_script->GetShaderDescriptor(shaderPath) : nullptr;
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || material->ReadAuthoring() != ownerSnapshot) {
-        return false;
-    }
+    const auto* descriptor = resolved.descriptor;
     if (!descriptor) {
-        FBZZ_LOG_WARN("Material reflection unavailable: %s", shaderPath.c_str());
+        FBZZ_LOG_WARN("Material reflection unavailable: %s", resolved.shaderPath.c_str());
         return false;
     }
     if (kind == PropertyKind::TEXTURE) {
@@ -285,25 +340,12 @@ bool MaterialInstance::ValidateProperty(MaterialPropertyId property, PropertyKin
 
 bool MaterialInstance::SetValues(MaterialPropertyId property, std::span<const double> values) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || !property.IsValid()) {
-        return false;
-    }
-    auto* owner = ResolveOwner(false);
-    if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
-        return false;
-    }
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    const auto resolved = ResolveReflectedSlot(property);
+    auto* material = resolved.material;
     if (!material) {
         return false;
     }
-    const auto ownerSnapshot = material->ReadAuthoring();
-    const std::string shaderPath = material->GetShaderPath();
-    const auto* descriptor = m_script ? m_script->GetShaderDescriptor(shaderPath) : nullptr;
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || material->ReadAuthoring() != ownerSnapshot) {
-        return false;
-    }
+    const auto* descriptor = resolved.descriptor;
     const auto* variable = descriptor ? FindCompatibleMaterialVariable(*descriptor, property.name) : nullptr;
     if (!variable || !asset::ValidateMaterialValues(*variable, values)) {
         FBZZ_LOG_WARN("Material property rejected (reflection/type/count/range): %.*s",
@@ -332,112 +374,41 @@ bool MaterialInstance::SetValues(MaterialPropertyId property, std::span<const do
 
 bool MaterialInstance::TryGetValueCount(MaterialPropertyId property, size_t& count) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || !property.IsValid()) {
-        return false;
-    }
-    auto* owner = ResolveOwner(false);
-    if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
-        return false;
-    }
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    const auto resolved = ResolveReflectedSlot(property);
+    auto* material = resolved.material;
     if (!material) {
         return false;
     }
-    const auto ownerSnapshot = material->ReadAuthoring();
-    const std::string shaderPath = material->GetShaderPath();
-    const auto* descriptor = m_script ? m_script->GetShaderDescriptor(shaderPath) : nullptr;
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || material->ReadAuthoring() != ownerSnapshot) {
-        return false;
-    }
+    const auto* descriptor = resolved.descriptor;
     const auto* variable = descriptor ? FindCompatibleMaterialVariable(*descriptor, property.name) : nullptr;
     if (!variable) {
         return false;
     }
     const auto& key = ResolvePropertyName(material, property);
-    const auto validate = [&](const auto& stored) {
-        using Value = typename std::decay_t<decltype(stored)>::value_type;
-        if (!asset::ValidateMaterialValues(*variable, std::span<const Value>(stored))) {
-            return false;
-        }
-        count = stored.size(); return true;
-    };
-    if (const auto it = material->Authoring().integerParamOverrides.find(key); it != material->Authoring().integerParamOverrides.end()) {
-        return validate(it->second);
-    }
-    if (const auto it = material->Authoring().paramOverrides.find(key); it != material->Authoring().paramOverrides.end()) {
-        return validate(it->second);
-    }
-    if (const auto it = material->Authoring().presentationParamDefaults.find(key); it != material->Authoring().presentationParamDefaults.end()) {
-        return validate(it->second);
-    }
-    if (const auto* shared = asset::AssetManager::Get<asset::MaterialAsset>(material->GetMaterialAsset())) {
-        if (const auto it = shared->Authoring().integerParams.find(key); it != shared->Authoring().integerParams.end()) {
-            return validate(it->second);
-        }
-        if (const auto it = shared->Authoring().params.find(key); it != shared->Authoring().params.end()) {
-            return validate(it->second);
-        }
-    }
-    return false;
+    return ReadStoredMaterialValues(*material, *variable, key, [&count](const auto& stored) {
+        count = stored.size();
+    });
 }
 
 
 bool MaterialInstance::TryGetValues(MaterialPropertyId property, std::vector<double>& values) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || !property.IsValid()) {
-        return false;
-    }
-    auto* owner = ResolveOwner(false);
-    if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
-        return false;
-    }
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    const auto resolved = ResolveReflectedSlot(property);
+    auto* material = resolved.material;
     if (!material) {
         return false;
     }
-    const auto ownerSnapshot = material->ReadAuthoring();
-    const std::string shaderPath = material->GetShaderPath();
-    const auto* descriptor = m_script ? m_script->GetShaderDescriptor(shaderPath) : nullptr;
-    material = static_cast<MaterialSlot*>(ResolveComponent(false));
-    if (!material || material->ReadAuthoring() != ownerSnapshot) {
-        return false;
-    }
+    const auto* descriptor = resolved.descriptor;
     const auto* variable = descriptor ? FindCompatibleMaterialVariable(*descriptor, property.name) : nullptr;
     if (!variable) {
         return false;
     }
     const auto& key = ResolvePropertyName(material, property);
-    std::vector<double> result;
-    if (const auto it = material->Authoring().integerParamOverrides.find(key); it != material->Authoring().integerParamOverrides.end())
-        for (const auto value : it->second) {
-            result.push_back(static_cast<double>(value));
-        }
-    else if (const auto it = material->Authoring().paramOverrides.find(key); it != material->Authoring().paramOverrides.end())
-        for (const auto value : it->second) {
-            result.push_back(static_cast<double>(value));
-        }
-    else if (const auto it = material->Authoring().presentationParamDefaults.find(key); it != material->Authoring().presentationParamDefaults.end())
-        for (const auto value : it->second) {
-            result.push_back(static_cast<double>(value));
-        }
-    else if (const auto* shared = asset::AssetManager::Get<asset::MaterialAsset>(material->GetMaterialAsset())) {
-        if (const auto it = shared->Authoring().integerParams.find(key); it != shared->Authoring().integerParams.end())
-            for (const auto value : it->second) {
-                result.push_back(static_cast<double>(value));
-            }
-        else if (const auto it = shared->Authoring().params.find(key); it != shared->Authoring().params.end())
-            for (const auto value : it->second) {
-                result.push_back(static_cast<double>(value));
-            }
-    }
-    if (!asset::ValidateMaterialValues(*variable, result)) {
-        return false;
-    }
-    values = std::move(result);
-    return true;
+    return ReadStoredMaterialValues(*material, *variable, key, [&values](const auto& stored) {
+        values.resize(stored.size());
+        std::transform(stored.begin(), stored.end(), values.begin(),
+            [](auto value) { return static_cast<double>(value); });
+    });
 }
 
 

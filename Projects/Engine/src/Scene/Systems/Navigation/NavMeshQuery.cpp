@@ -365,12 +365,18 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
     return result;
 }
 
-float SampleNavMeshHeight(const NavMesh& navMesh, const math::Vector3& pos)
+namespace {
+
+float SampleHeightWithin(const NavMesh& navMesh, const math::Vector3& pos, float distanceLimit)
 {
-    const int polyIdx = FindNearestPolygon(navMesh, pos);
+    constexpr float NO_HEIGHT = -1e7f;
+    constexpr float MIN_TRIANGLE_AREA = 1e-6f;
+    const int polyIdx = navMesh.FindNearestPolygon(pos, distanceLimit);
     if (polyIdx < 0) {
-        return -1e7f;
+        return NO_HEIGHT;
     }
+
+    // 凸ポリゴンを三角形へ分け、点を含む面の頂点から高さを補間する。
     const NavMeshPolygon& poly = navMesh.Polygons()[static_cast<size_t>(polyIdx)];
     const size_t n = poly.vertices.size();
     for (size_t i = 1; i + 1 < n; ++i) {
@@ -380,11 +386,13 @@ float SampleNavMeshHeight(const NavMesh& navMesh, const math::Vector3& pos)
         const float d1 = (pos.x - b.x) * (a.z - b.z) - (a.x - b.x) * (pos.z - b.z);
         const float d2 = (pos.x - c.x) * (b.z - c.z) - (b.x - c.x) * (pos.z - c.z);
         const float d3 = (pos.x - a.x) * (c.z - a.z) - (c.x - a.x) * (pos.z - a.z);
-        if (((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0))) {
+        const bool hasNegativeSide = d1 < 0.0f || d2 < 0.0f || d3 < 0.0f;
+        const bool hasPositiveSide = d1 > 0.0f || d2 > 0.0f || d3 > 0.0f;
+        if (hasNegativeSide && hasPositiveSide) {
             continue;
         }
         const float denom = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
-        if (std::abs(denom) < 1e-6f) {
+        if (std::abs(denom) < MIN_TRIANGLE_AREA) {
             continue;
         }
         const float wa = ((b.z - c.z) * (pos.x - c.x) + (c.x - b.x) * (pos.z - c.z)) / denom;
@@ -392,6 +400,19 @@ float SampleNavMeshHeight(const NavMesh& navMesh, const math::Vector3& pos)
         return a.y * wa + b.y * wb + c.y * (1.0f - wa - wb);
     }
     return poly.Center().y;
+}
+
+} // namespace
+
+float NavMesh::SampleHeight(const math::Vector3& pos) const
+{
+    constexpr float SAMPLE_DISTANCE_LIMIT = 1e30f;
+    return SampleHeightWithin(*this, pos, SAMPLE_DISTANCE_LIMIT);
+}
+
+float SampleNavMeshHeight(const NavMesh& navMesh, const math::Vector3& pos)
+{
+    return SampleHeightWithin(navMesh, pos, FLT_MAX);
 }
 
 } // namespace fbzz::scene

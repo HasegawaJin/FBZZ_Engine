@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 /// @note /// レイヤー構成:
-/// @note Script / Game
-/// @note ↓ GetAction("Jump") / GetAxis2D("MoveX","MoveY")
+/// @note スクリプト・ゲーム側の呼び出し。
+/// @note ↓ `GetAction("Jump")` でボタン、`GetAxis2D("MoveX","MoveY")` で二軸の値を得る。
 /// @note InputActionMap   ← このファイル
-/// @note ↓ Input::KeyHeld / Gamepad::ButtonHeld / Gamepad::Axis
+/// @note ↓ キー、ゲームパッドのボタン、軸の値を入力機器から読む。
 /// @note Input / Gamepad (デバイス層)
 /// @note /// @note 入力はプロセス唯一のグローバル状態のため、既存の Input / Gamepad と同じ静的クラス様式に揃える。
 #pragma once

@@ -48,7 +48,7 @@ math::Vector3 ComponentScale(const math::Vector3& a, const math::Vector3& b)
     return { a.x * b.x, a.y * b.y, a.z * b.z };
 }
 
-/// @name Obstacle
+/// @name 障害物
 
 struct Obstacle {
     bool             isBox = false;
@@ -129,7 +129,7 @@ bool PointInObstacle(const math::Vector3& point, const Obstacle& obs)
            point.z >= obs.aabbMin.z && point.z <= obs.aabbMax.z;
 }
 
-/// @name WalkableSurface
+/// @name 歩行可能な面
 
 struct WalkableSurface {
     math::Vector3    center;
@@ -958,7 +958,7 @@ uint64_t HashNavMeshBakeSources(Scene& scene, EntityID surfaceId)
     return h;
 }
 
-/// @name NavMeshBakeSystem
+/// @name ナビゲーションメッシュの生成
 
 ComponentAccess NavMeshBakeSystem::GetAccess() const
 {

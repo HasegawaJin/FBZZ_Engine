@@ -177,7 +177,7 @@ bool ScriptStoreProxyBase::IsDirty() const
     return StoreOf(kind).IsDirty();
 }
 
-/// @name ScriptDisplayProxy
+/// @name スクリプトの画面設定
 
 
 } // namespace fbzz::scene

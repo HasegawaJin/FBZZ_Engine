@@ -63,14 +63,14 @@ void SceneManager::BuildScheduler()
     // 同じ Phase の明示順は OrderingHints が決め、順序のない競合は下記の登録順で解く。
     m_scheduler.ConfigurePhase(Phase::Physics, { .fixedStep = true, .hz = 60, .maxCatchUp = 8.0f });
 
-    // PreScript
+    // スクリプト前の更新。
     m_scheduler.AddSystem<TransformEditorPreview>();
     m_scheduler.AddSystem<NavMeshBakeSystem>();
 
-    // Script
+    // スクリプトの更新。
     m_scheduler.AddSystem<ScriptSystem>();
 
-    // PrePhysics
+    // 物理前の更新。
     m_scheduler.AddSystem<TransformPrePhysics>();
     // ワールド姿勢が確定した直後に流れを集め、物理が読む前に確定させる。
     m_scheduler.AddSystem<FlowFieldSystem>();
@@ -80,7 +80,7 @@ void SceneManager::BuildScheduler()
     m_scheduler.AddSystem<PhysicsSystem>();
     m_scheduler.AddSystem<ClothSystem>();
 
-    // PostPhysics
+    // 物理後の更新。
     m_scheduler.AddSystem<TransformPostPhysics>();
     m_scheduler.AddSystem<WaterSystem>();
 
@@ -102,7 +102,7 @@ void SceneManager::BuildScheduler()
     m_scheduler.AddSystem<UIAudioSystem>();
     m_scheduler.AddSystem<AudioSystem>();
 
-    // Cleanup
+    // 後始末。
     m_scheduler.AddSystem<LifetimeSystem>();
     m_scheduler.AddSystem<WaterInteractionSystem>();
     m_scheduler.AddSystem<FlushDestroyQueueSystem>();

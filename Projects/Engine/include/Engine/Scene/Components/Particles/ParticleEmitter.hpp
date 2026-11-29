@@ -167,7 +167,7 @@ struct ParticleRuntimeGpuState {
     /// @brief 頂点バッファは描画側の DynamicVertexBufferPool から借りる。帯はビューごとに形が
     /// @brief 変わるので、エミッターに 1 本持たせると後のビューが先のビューの Draw を書き替える。
     renderer::OwnedResource<renderer::ConstantBufferTag>   trailRibbonCB; ///< このエミッターの連続リボンを描く際に使用する定数バッファ。
-    renderer::OwnedResource<renderer::StructuredBufferTag> gpuSortBuffer;     ///< @brief `RWStructuredBuffer<uint2>`
+    renderer::OwnedResource<renderer::StructuredBufferTag> gpuSortBuffer;     ///< @brief 粒子ごとの値を持つ読み書き可能なバッファ `RWStructuredBuffer<uint2>`。
     renderer::OwnedResource<renderer::ConstantBufferTag>   gpuSortCB; ///< bitonic の (k, j) を段ごとに更新
     uint32_t gpuSortCapacity = 0; ///< gpuSortBuffer の要素数 (2 のべき乗、maxParticles 以上)
     uint32_t gpuWriteHead    = 0; ///< gpuSpawnBuffer の次書き込み位置 (リングバッファインデックス)

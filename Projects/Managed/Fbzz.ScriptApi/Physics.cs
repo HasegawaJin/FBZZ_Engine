@@ -255,6 +255,21 @@ public abstract class Collider : NativeComponent
     }
     protected static void NonNegative(float value)
     { if (!float.IsFinite(value) || value < 0f) throw new ArgumentOutOfRangeException(nameof(value)); }
+
+    private protected void WriteBoxSize(Vector3 value)
+    {
+        if (!value.IsFinite || value.X <= 0f || value.Y <= 0f || value.Z <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(value));
+        Write(3, [value.X, value.Y, value.Z]);
+    }
+
+    private protected void WriteRadiusAndHalfHeight(float radius, float halfHeight)
+    {
+        NonNegative(radius);
+        NonNegative(halfHeight);
+        Write(3, [radius, halfHeight]);
+    }
+
     static void ValidateCombine(PhysicsMaterialCombine value)
     { if ((uint)value > 4) throw new ArgumentOutOfRangeException(nameof(value)); }
 }
@@ -267,7 +282,7 @@ public sealed class BoxCollider : Collider
     public Vector3 Size
     {
         get => Read(3).Vector3;
-        set { if (!value.IsFinite || value.X <= 0f || value.Y <= 0f || value.Z <= 0f) throw new ArgumentOutOfRangeException(nameof(value)); Write(3, [value.X, value.Y, value.Z]); }
+        set => WriteBoxSize(value);
     }
 }
 
@@ -286,7 +301,7 @@ public sealed class CapsuleCollider : Collider
     [ApiContract(Write = "fixed")]
     public float HalfHeight { get => Read(3).Value(1); set => SetShape(Radius, value); }
     [ApiContract(Call = "fixed")]
-    public void SetShape(float radius, float halfHeight) { NonNegative(radius); NonNegative(halfHeight); Write(3, [radius, halfHeight]); }
+    public void SetShape(float radius, float halfHeight) => WriteRadiusAndHalfHeight(radius, halfHeight);
 }
 
 public enum PhysicsMaterialCombine : uint { AVERAGE = 0, GEOMETRIC_MEAN = 1, MINIMUM = 2, MULTIPLY = 3, MAXIMUM = 4 }
@@ -298,7 +313,7 @@ public sealed class CylinderCollider : Collider
     [ApiContract(Write = "fixed")]
     public float HalfHeight { get => Read(3).Value(1); set => SetShape(Radius, value); }
     [ApiContract(Call = "fixed")]
-    public void SetShape(float radius, float halfHeight) { NonNegative(radius); NonNegative(halfHeight); Write(3, [radius, halfHeight]); }
+    public void SetShape(float radius, float halfHeight) => WriteRadiusAndHalfHeight(radius, halfHeight);
 }
 public sealed class AabbCollider : Collider
 {
@@ -307,7 +322,7 @@ public sealed class AabbCollider : Collider
     public Vector3 Size
     {
         get => Read(3).Vector3;
-        set { if (!value.IsFinite || value.X <= 0f || value.Y <= 0f || value.Z <= 0f) throw new ArgumentOutOfRangeException(nameof(value)); Write(3, [value.X, value.Y, value.Z]); }
+        set => WriteBoxSize(value);
     }
 }
 /// @note Mesh 変更は次回の PhysicsSystem 同期で自作 mesh collider を構築する。

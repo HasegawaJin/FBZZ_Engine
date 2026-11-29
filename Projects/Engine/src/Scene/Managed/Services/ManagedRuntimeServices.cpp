@@ -4,7 +4,7 @@
 /// @date    2026-10-05
 #include "ManagedRuntimeServices.hpp"
 #include "ManagedServicesBridge.hpp"
-#include "../Interop/ManagedIntegerParsing.hpp"
+#include <Engine/Util/Text/NumberParsing.hpp>
 #include "../Objects/ManagedObjectControls.hpp"
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
@@ -159,7 +159,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         }
         if (request.index == 0) {
             int priority = 0;
-            if (!Policy(p) || t.size() != 1 || !ParseInteger(t[0], priority) || std::bit_cast<uint64_t>(integer) != request.ownerId
+            if (!Policy(p) || t.size() != 1 || !util::ParseInteger(t[0], priority) || std::bit_cast<uint64_t>(integer) != request.ownerId
                 || !caller.scene.IsActiveAndEnabled() || caller.RequirementsBlocked()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }

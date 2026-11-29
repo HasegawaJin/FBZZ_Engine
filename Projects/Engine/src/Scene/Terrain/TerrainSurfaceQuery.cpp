@@ -598,7 +598,7 @@ bool SampleSurface(const TerrainComponent& terrain, const Transform& transform, 
         } else if (terrain.columns >= 2 && terrain.rows >= 2 && std::isfinite(terrain.cellSize) && terrain.cellSize > 0
             && std::isfinite(terrain.maxHeight) && terrain.heightData.size() == terrain.VertexCount()
             && (terrain.holeData.empty() || terrain.holeData.size() == terrain.CellCount())) {
-            // A rotated heightfield can fold across world vertical. Search each candidate to preserve floor/ceiling selection.
+            // 回転した高さ場ではワールドの鉛直線と複数回交差し得る。床と天井を選べるよう、候補を全て調べる。
             const auto vertex = [&](int x, int z) { return math::Vector3{x * terrain.cellSize,
                 terrain.heightData[static_cast<size_t>(z) * terrain.columns + x] * terrain.maxHeight, z * terrain.cellSize}; };
             for (int z = 0; z < terrain.rows - 1; ++z) for (int x = 0; x < terrain.columns - 1; ++x) {

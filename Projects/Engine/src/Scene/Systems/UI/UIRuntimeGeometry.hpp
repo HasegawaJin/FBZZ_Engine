@@ -163,7 +163,7 @@ inline Rect RectFromTransform(scene::GameObject& go, const UITransform2D& resolv
     return ResolveElementRect(resolved, UIElementSize(go), UIElementAnchoring(go));
 }
 
-/// @name Matrix4 × Vector4
+/// @name 4×4 行列と 4 次元ベクトルの積
 /// @note Matrix4 に operator*(Vector4) が無いので、WorldSpace のヒット判定用にここで持つ。
 inline static math::Vector4 MulMV(const math::Matrix4& m, const math::Vector4& v)
 {

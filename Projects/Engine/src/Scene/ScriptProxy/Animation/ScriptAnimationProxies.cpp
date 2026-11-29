@@ -841,7 +841,7 @@ bool ScriptIKProxy::IsEnabled() const
     return ik && ik->enabled;
 }
 
-/// @brief ScriptWaterProxy
+/// @brief スクリプトから水面の設定を操作する。
 
 void ScriptMotionWarpProxy::WarpTo(const math::Vector3& position, float duration) const
 {
@@ -989,7 +989,7 @@ float ScriptMotionWarpProxy::GetRemainingDistance() const
     return warp ? warp->runtimeRemainingDistance : 0.0f;
 }
 
-/// @brief ScriptLifetimeProxy
+/// @brief スクリプトからオブジェクトの寿命を操作する。
 
 void ScriptSequenceProxy::Play(std::string_view path) const
 {
@@ -1122,7 +1122,7 @@ void ScriptSequenceProxy::BindOn(GameObject& owner,
     BindSequenceKey(EnsureSequencePlayer(&owner), key, target);
 }
 
-/// @brief ScriptObjectMaskProxy
+/// @brief スクリプトから描画のオブジェクトマスクを操作する。
 /// @brief 触る先は ScriptGraphicsProxy と同じ「実行中の RenderSettings」。編集中は
 /// @brief 登録されていないので、ExecuteAlways の Script から呼んでも何も起きない。
 
@@ -1266,7 +1266,7 @@ bool ScriptSpringBoneProxy::IsEnabled() const
     return spring && spring->enabled;
 }
 
-/// @brief ScriptRagdollProxy
+/// @brief スクリプトからラグドールを操作する。
 
 void ScriptRagdollProxy::Begin(float holdSeconds, float maxWeight, float gravityScale) const
 {
@@ -1627,6 +1627,6 @@ bool ScriptRagdollProxy::IsEnabled() const
     return ragdoll && ragdoll->enabled;
 }
 
-/// @brief ScriptJointProxy
+/// @brief スクリプトから物理ジョイントを操作する。
 
 } // namespace fbzz::scene

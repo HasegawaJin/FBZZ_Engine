@@ -544,7 +544,7 @@ bool ScriptDisplayProxy::GetVSync() const
     return core::Application::Get().GetRenderer().GetVSync();
 }
 
-/// @name ScriptGraphicsProxy
+/// @name スクリプトの描画操作
 /// @brief 触る先は「実行中の RenderSettings」。Editor では Play 中しか登録されないので、
 /// @brief 編集中に呼ばれた場合は静かに何もしない (ProjectSettings.toml を汚さないため)。
 
@@ -554,7 +554,7 @@ void ScriptEventProxy::UnsubscribeAll() const
     ScriptEventBus::UnsubscribeOwner(script);
 }
 
-/// @name ScriptRandomProxy
+/// @name スクリプトの乱数
 
 
 float ScriptRandomProxy::Value() const
@@ -642,7 +642,7 @@ void ScriptRandomProxy::SetSeed(uint32_t seed) const
     util::Random::SetSeed(static_cast<unsigned int>(seed));
 }
 
-/// @name ScriptTweenProxy
+/// @name スクリプトの補間
 
 
 float ScriptTweenProxy::Evaluate(TweenEase ease, float t)
@@ -819,7 +819,7 @@ Coroutine ScriptTweenProxy::ShakePosition(float amplitude, float duration,
     });
 }
 
-/// @name ScriptSequenceProxy
+/// @name スクリプトのシーケンス操作
 
 
 } // namespace fbzz::scene

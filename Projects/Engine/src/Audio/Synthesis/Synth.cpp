@@ -408,7 +408,7 @@ std::vector<uint8_t> EncodeWav(const void* pcmData, size_t bytes, const WaveForm
     push("WAVE", 4);
     push("fmt ", 4);
     pushU32(16);
-    // WAVE_FORMAT_PCM
+    // 非圧縮 PCM（WAVE_FORMAT_PCM）。
     pushU16(1);
     pushU16(fmt.channels);
     pushU32(fmt.sampleRate);

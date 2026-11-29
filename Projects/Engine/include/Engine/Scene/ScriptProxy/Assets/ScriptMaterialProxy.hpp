@@ -21,6 +21,7 @@
 namespace fbzz::scene {
 
 class Script;
+struct MaterialSlot;
 struct ScriptMaterialProxy;
 struct UserRenderPassDesc;
 
@@ -113,6 +114,11 @@ private:
     [[nodiscard]] FBZZ_ENGINE_API void* ResolveComponent(bool ensure) const;
     /// @return スロットを所有する MaterialComponent。コンポーネント全体の操作に使う。
     [[nodiscard]] FBZZ_ENGINE_API struct MaterialComponent* ResolveOwner(bool ensure) const;
+    /// @return スロットと共有材質を解決できれば非所有ポインター。操作対象が無効なら nullptr。
+    [[nodiscard]] MaterialSlot* ResolveAssetSlot(MaterialPropertyId property) const;
+    struct ReflectedSlot;
+    /// @return シェーダー確認後も同じ材質を指すスロットと、その反射情報。
+    [[nodiscard]] ReflectedSlot ResolveReflectedSlot(MaterialPropertyId property) const;
     [[nodiscard]] FBZZ_ENGINE_API bool ValidateProperty(MaterialPropertyId property, PropertyKind kind) const;
     [[nodiscard]] FBZZ_ENGINE_API const std::string& ResolvePropertyName(void* component,
                                                         MaterialPropertyId property) const;

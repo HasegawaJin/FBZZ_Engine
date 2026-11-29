@@ -32,19 +32,19 @@ struct BTNodeDef {
     AbortMode abortMode = AbortMode::None; ///< Validate が純粋条件でないノードへの付与を拒否する。
     /// @}
 
-    /// @name Repeat
+    /// @name 繰り返し（Repeat）
     /// @{
     int  repeatCount        = 0; ///< 0 = 無限
     bool repeatUntilFailure = false;
     /// @}
 
-    /// @name Cooldown / TimeLimit / Wait
+    /// @name 再実行間隔・制限時間・待機
     /// @{
     float duration = 1.0f;
     float durationRandom = 0.0f; ///< ±この秒数をランダムに加える。同時スポーンした敵の待機が同期して見えるのを崩す。
     /// @}
 
-    /// @name Parallel
+    /// @name 並行実行（Parallel）
     /// @{
     BTParallelPolicy successPolicy = BTParallelPolicy::RequireAll;
     /// @}
@@ -64,7 +64,7 @@ struct BTNodeDef {
     float withinSeconds = 0.0f; ///< 「N 秒以内に書かれた値か」も条件に加える。0 = 時間条件なし。
     /// @}
 
-    /// @name MoveTo
+    /// @name 目標地点への移動（MoveTo）
     /// @{
     std::string moveTargetKey; ///< Vector3 か Entity のキー。空なら valueVector3 を使う
     float       acceptanceRadius = 0.5f;
@@ -72,30 +72,30 @@ struct BTNodeDef {
     float       repathInterval   = 0.4f;
     /// @}
 
-    /// @name LookAt / IsTargetInRange
+    /// @name 対象への注視と距離判定
     /// @{
     float range        = 5.0f;
     float turnSpeedDeg = 360.0f;
     /// @}
 
-    /// @name PlayAnimation
+    /// @name アニメーション再生（PlayAnimation）
     /// @{
     std::string animatorTrigger;
     bool        waitForAnimation = false;
     /// @}
 
-    /// @name PlaySound
+    /// @name 効果音の再生（PlaySound）
     /// @{
     std::string soundPath;
     float       volume = 1.0f;
     /// @}
 
-    /// @name RunScript
+    /// @name スクリプトの実行（RunScript）
     /// @{
     std::string scriptMethod;
     /// @}
 
-    /// @name IsHealthBelow
+    /// @name 体力のしきい値判定（IsHealthBelow）
     /// @{
     float threshold01 = 0.3f;
     /// @}

@@ -25,7 +25,7 @@ FBZZ_MANAGED_CONST(uint64_t, ulong, kManagedBridgeSchemaHash, SCHEMA_HASH, 0x464
 /// @note 世代 0B では、保存した Script ID、GET_TYPE の型情報・要件・実行順、Component の寿命と Script の有無を共有する。
 
 /// @note 世代 0F は候補と Undo の完全値を保持し、外部 review の対象・変更・詳細だけを aggregate byte 予算でページ化する。
-/// @note 世代 0E は owned code generation lease を持ち、parked Edit/current Play/candidate の共存を保持する。
+/// @note 世代 0E は コード世代の利用権を保持し、待機中の Edit、実行中の Play、更新候補が共存できるようにする。
 /// @note 世代 0C は不変観測の OPEN/READ/CLOSE、READ_FIELD flags2 の非 snapshot summary、caller buffer と範囲転送を共有する。
 /// @note MANAGED_COMPONENTS flags1 は physical offset/index、reply index=written、integer=next offset、flags1=eof、出力は uint64 ID 列。
 /// @note SERVICE_READ flags257 は reserved0/1 の byte offset、reply generation=total bytes、flags1=eof、outputBytes=written。

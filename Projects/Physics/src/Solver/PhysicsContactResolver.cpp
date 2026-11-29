@@ -35,6 +35,46 @@ namespace fbzz::physics
 
     namespace
     {
+        /// @brief 角速度を含めた接触点の相対速度を求める。
+        /// @param[in] contact 接触している剛体の組。剛体がない側は静止とする。
+        /// @param[in] offsetA A の重心から接触点までのワールドベクトル [m]。
+        /// @param[in] offsetB B の重心から接触点までのワールドベクトル [m]。
+        /// @return A の接触点の速度から B の接触点の速度を引いた値 [m/s]。
+        math::Vector3 RelativeContactVelocity(const ContactPoint& contact,
+                                              const math::Vector3& offsetA, const math::Vector3& offsetB)
+        {
+            const RigidBody* bodyA = contact.bodyA;
+            const RigidBody* bodyB = contact.bodyB;
+            const auto linearA = bodyA ? bodyA->GetVelocity() : math::Vector3::ZERO;
+            const auto linearB = bodyB ? bodyB->GetVelocity() : math::Vector3::ZERO;
+            const auto angularA = bodyA ? bodyA->GetAngularVelocity() : math::Vector3::ZERO;
+            const auto angularB = bodyB ? bodyB->GetAngularVelocity() : math::Vector3::ZERO;
+            const auto velocityA = linearA + math::Vector3::Cross(angularA, offsetA);
+            const auto velocityB = linearB + math::Vector3::Cross(angularB, offsetB);
+            return velocityA - velocityB;
+        }
+
+        /// @brief 接触点での力積を A と B へ逆向きに加える。
+        /// @param[in,out] contact 速度を更新する剛体の組。
+        /// @param[in] offsetA A の重心から接触点までのワールドベクトル [m]。
+        /// @param[in] offsetB B の重心から接触点までのワールドベクトル [m]。
+        /// @param[in] invMassA 解決の開始時に取得した A の逆質量 [1/kg]。
+        /// @param[in] invMassB 解決の開始時に取得した B の逆質量 [1/kg]。
+        /// @param[in] impulse A に加えるワールド空間の力積 [N s]。
+        void ApplyContactImpulse(const ContactPoint& contact, const math::Vector3& offsetA,
+                                 const math::Vector3& offsetB, float invMassA, float invMassB,
+                                 const math::Vector3& impulse)
+        {
+            if (auto* bodyA = contact.bodyA) {
+                bodyA->SetVelocity(bodyA->GetVelocity() + impulse * invMassA);
+                bodyA->ApplyAngularImpulse(math::Vector3::Cross(offsetA, impulse));
+            }
+            if (auto* bodyB = contact.bodyB) {
+                bodyB->SetVelocity(bodyB->GetVelocity() - impulse * invMassB);
+                bodyB->ApplyAngularImpulse(-math::Vector3::Cross(offsetB, impulse));
+            }
+        }
+
         bool IsActiveContactBody(const RigidBody* body)
         {
             return body && !body->IsStatic() && !body->IsSleeping();
@@ -171,19 +211,9 @@ namespace fbzz::physics
         const RigidBody* bodyA = contact.bodyA;
         const RigidBody* bodyB = contact.bodyB;
 
-        const math::Vector3 vA = bodyA ? bodyA->GetVelocity()        : math::Vector3::ZERO;
-        const math::Vector3 vB = bodyB ? bodyB->GetVelocity()        : math::Vector3::ZERO;
-        const math::Vector3 wA = bodyA ? bodyA->GetAngularVelocity() : math::Vector3::ZERO;
-        const math::Vector3 wB = bodyB ? bodyB->GetAngularVelocity() : math::Vector3::ZERO;
-
-        const math::Vector3 offsetA = bodyA ? contact.point - bodyA->GetPosition() : math::Vector3::ZERO;
-        const math::Vector3 offsetB = bodyB ? contact.point - bodyB->GetPosition() : math::Vector3::ZERO;
-
-        // 角速度による接触点の速度も含める。回転しながらぶつかる物体では
-        // 重心速度だけを見ると実際の当たりの強さと合わない。
-        const math::Vector3 vAContact = vA + math::Vector3::Cross(wA, offsetA);
-        const math::Vector3 vBContact = vB + math::Vector3::Cross(wB, offsetB);
-        return vAContact - vBContact;
+        const auto offsetA = bodyA ? contact.point - bodyA->GetPosition() : math::Vector3::ZERO;
+        const auto offsetB = bodyB ? contact.point - bodyB->GetPosition() : math::Vector3::ZERO;
+        return RelativeContactVelocity(contact, offsetA, offsetB);
     }
 
     void PhysicsSolver::ResolveVelocity(ContactPoint& contact)
@@ -201,7 +231,7 @@ namespace fbzz::physics
         const math::Vector3 offsetA = bodyA ? contact.point - bodyA->GetPosition() : math::Vector3::ZERO;
         const math::Vector3 offsetB = bodyB ? contact.point - bodyB->GetPosition() : math::Vector3::ZERO;
 
-        const math::Vector3 relativeVelocity  = RelativeVelocityAt(contact);
+        const auto relativeVelocity = RelativeContactVelocity(contact, offsetA, offsetB);
         const float         normalSpeed = math::Vector3::Dot(relativeVelocity, contact.normal);
 
         // Warm Start の過去インパルスが強すぎると小さい Collider が大きい床上で微小な
@@ -249,17 +279,7 @@ namespace fbzz::physics
             contact.cachedNormalImpulse = newAccum;
         }
 
-        const math::Vector3 impulse = contact.normal * applyJ;
-        if (bodyA)
-        {
-            bodyA->SetVelocity(bodyA->GetVelocity() + impulse * invMassA);
-            bodyA->ApplyAngularImpulse(math::Vector3::Cross(offsetA, impulse));
-        }
-        if (bodyB)
-        {
-            bodyB->SetVelocity(bodyB->GetVelocity() - impulse * invMassB);
-            bodyB->ApplyAngularImpulse(-math::Vector3::Cross(offsetB, impulse));
-        }
+        ApplyContactImpulse(contact, offsetA, offsetB, invMassA, invMassB, contact.normal * applyJ);
     }
 
     /// @name ResolveFriction (PGS)
@@ -296,12 +316,7 @@ namespace fbzz::physics
         for (int tangentIndex = 0; tangentIndex < 2; ++tangentIndex)
         {
             // 先の接線で適用したインパルスを次の接線の PGS 計算が読むため、軸ごとに速度を取得する。
-            const math::Vector3 vA = bodyA ? bodyA->GetVelocity()        : math::Vector3::ZERO;
-            const math::Vector3 vB = bodyB ? bodyB->GetVelocity()        : math::Vector3::ZERO;
-            const math::Vector3 wA = bodyA ? bodyA->GetAngularVelocity() : math::Vector3::ZERO;
-            const math::Vector3 wB = bodyB ? bodyB->GetAngularVelocity() : math::Vector3::ZERO;
-            const math::Vector3 relativeVelocity = (vA + math::Vector3::Cross(wA, offsetA))
-                                     - (vB + math::Vector3::Cross(wB, offsetB));
+            const auto relativeVelocity = RelativeContactVelocity(contact, offsetA, offsetB);
             const math::Vector3& tangent = contact.tangent[tangentIndex];
             const float tangentSpeed = math::Vector3::Dot(relativeVelocity, tangent);
 
@@ -322,17 +337,8 @@ namespace fbzz::physics
             const float applyJt  = newAccum - oldAccum;
             contact.cachedTangentImpulse[tangentIndex] = newAccum;
 
-            const math::Vector3 impulse = tangent * applyJt;
-            if (bodyA)
-            {
-                bodyA->SetVelocity(bodyA->GetVelocity() + impulse * invMassA);
-                bodyA->ApplyAngularImpulse(math::Vector3::Cross(offsetA, impulse));
-            }
-            if (bodyB)
-            {
-                bodyB->SetVelocity(bodyB->GetVelocity() - impulse * invMassB);
-                bodyB->ApplyAngularImpulse(-math::Vector3::Cross(offsetB, impulse));
-            }
+            // 先の接線の力積で休止が解除されても、今回の解決で使う逆質量は揃える。
+            ApplyContactImpulse(contact, offsetA, offsetB, invMassA, invMassB, tangent * applyJt);
         }
     }
 
