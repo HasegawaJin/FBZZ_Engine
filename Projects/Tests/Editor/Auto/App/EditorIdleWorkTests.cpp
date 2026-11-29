@@ -21,7 +21,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
-#include "Panels/Inspector/InspectorTerrainWater.hpp"
+#include "Panels/Inspector/InspectorCommon.hpp"
 #include "Panels/Viewport/ViewportCommon.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>

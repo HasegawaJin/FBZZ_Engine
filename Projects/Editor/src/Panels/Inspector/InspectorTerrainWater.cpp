@@ -4,7 +4,7 @@
 /// @date    2026-06-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include "InspectorTerrainWater.hpp"
+#include "InspectorCommon.hpp"
 #include "InspectorUI.hpp"
 #include "../../Material/MaterialAuthoringEditing.hpp"
 #include <Tools/TerrainAuthoring.hpp>

@@ -6,7 +6,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
-#include "InspectorLighting.hpp"
+#include "InspectorCommon.hpp"
 
 namespace fbzz::editor {
 

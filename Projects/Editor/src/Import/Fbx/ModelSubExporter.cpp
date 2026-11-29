@@ -8,7 +8,8 @@
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Model/Format/FzModelFormat.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
-#include "AssimpNodeExport.hpp"
+#include "SkeletonExport.hpp"
+#include <assimp/scene.h>
 #include <assimp/mesh.h>
 #include <algorithm>
 #include <array>
@@ -22,8 +23,6 @@
 namespace fbzz::editor {
 
 namespace {
-using fbxexport::CopyMatrix;
-using fbxexport::TraverseNodes;
 
 /// @name 頂点レイアウト (renderer と同じビット列)
 struct Vertex {
@@ -341,21 +340,6 @@ bool WriteMorphTargets(std::ofstream& out,
     return out.good();
 }
 
-/// @name スケルトン書き出し
-struct NodeEntry {
-    std::string name;
-    int         parentIndex = -1;
-    int         boneIndex   = -1;
-    float       bindT[3]{}, bindR[4]{0,0,0,1}, bindS[3]{1,1,1};
-    float       localTransform[16]{};
-    std::vector<int> children;
-};
-struct BoneEntry {
-    std::string name;
-    int         nodeIndex = -1;
-    float       offsetMatrix[16]{};
-};
-
 std::unordered_map<std::string, uint32_t> CollectGlobalBoneIndices(const aiScene* scene)
 {
     std::unordered_map<std::string, uint32_t> boneMap;
@@ -386,14 +370,6 @@ void RotateInPlace(float v[3], const aiQuaternion& q)
     v[0] = r.x;
     v[1] = r.y;
     v[2] = r.z;
-}
-
-/// バインド回転 R の逆行列。offsetMatrix を offset·R⁻¹ へ補正するのに使う。
-aiMatrix4x4 InverseBakeMatrix(const float q[4])
-{
-    // 単位クォータニオンの共役
-    const aiQuaternion inv(q[3], -q[0], -q[1], -q[2]);
-    return aiMatrix4x4(inv.GetMatrix());
 }
 
 /// DCC のノード階層を FZND チャンクとして書き出す。
@@ -490,97 +466,6 @@ bool WriteModelNodes(std::ofstream& out,
             out.write(reinterpret_cast<const char*>(entry.children.data()),
                       static_cast<std::streamsize>(entry.children.size() * sizeof(int32_t)));
     }
-    return out.good();
-}
-
-bool WriteSkeleton(std::ofstream& out, const aiScene* scene, float us,
-                   const float bakeRotation[4])
-{
-    using namespace asset;
-    const aiMatrix4x4 bakeInv = InverseBakeMatrix(bakeRotation);
-
-    std::unordered_map<std::string,int> nodeIndexMap;
-    std::vector<NodeEntry> nodes;
-    nodes.reserve(128);
-    TraverseNodes(scene->mRootNode, -1, us, nodeIndexMap, nodes);
-
-    // ボーン収集 (全メッシュ分をマージ)
-    std::vector<BoneEntry> bones;
-    std::unordered_map<std::string, size_t> boneMap;
-    for (uint32_t mi=0; mi<scene->mNumMeshes; ++mi) {
-        const aiMesh* mesh = scene->mMeshes[mi];
-        for (uint32_t bi=0; bi<mesh->mNumBones; ++bi) {
-            const aiBone* bone = mesh->mBones[bi];
-            const std::string bname = bone->mName.C_Str();
-            if (boneMap.count(bname)) {
-                continue;
-            }
-            boneMap[bname] = bones.size();
-            BoneEntry be;
-            be.name = bname;
-            be.nodeIndex = nodeIndexMap.count(bname) ? nodeIndexMap.at(bname) : -1;
-            // offset·R⁻¹: 頂点側に焼いた R を打ち消し、アニメ結果を不変に保つ
-            CopyMatrix(bone->mOffsetMatrix * bakeInv, be.offsetMatrix, us);
-            bones.push_back(std::move(be));
-            if (be.nodeIndex >= 0) {
-                nodes[static_cast<size_t>(be.nodeIndex)].boneIndex = static_cast<int>(bones.size()-1);
-            }
-        }
-    }
-
-    // ルートノードを探す
-    // デフォルトは 0 番
-    int rootIdx = 0;
-    for (size_t ni=0; ni<nodes.size(); ++ni)
-        if (nodes[ni].parentIndex < 0) {
-            rootIdx = static_cast<int>(ni);
-            break;
-        }
-
-    // ルートの逆変換行列
-    aiMatrix4x4 rootInv = scene->mRootNode->mTransformation;
-    rootInv.Inverse();
-    float rootInvData[16];
-    // 回転のみなのでスケールしない
-    CopyMatrix(rootInv, rootInvData, 1.0f);
-
-    FzSkelHeader skelHdr{};
-    skelHdr.magic[0]='F';
-    skelHdr.magic[1]='Z';
-    skelHdr.magic[2]='S';
-    skelHdr.magic[3]='K';
-    skelHdr.version       = FZSKEL_VERSION;
-    skelHdr.rootNodeIndex = rootIdx;
-    skelHdr.nodeCount     = static_cast<uint32_t>(nodes.size());
-    skelHdr.boneCount     = static_cast<uint32_t>(bones.size());
-    std::memcpy(skelHdr.rootInverse, rootInvData, sizeof(rootInvData));
-    out.write(reinterpret_cast<const char*>(&skelHdr), sizeof(skelHdr));
-
-    for (const auto& n : nodes) {
-        FzSkeletonNodeData nd{};
-        const size_t nlen = std::min(n.name.size(), sizeof(nd.name)-1);
-        std::memcpy(nd.name, n.name.data(), nlen);
-        nd.parentIndex = n.parentIndex;
-        nd.boneIndex   = n.boneIndex;
-        std::memcpy(nd.bindTranslation,   n.bindT,         sizeof(nd.bindTranslation));
-        std::memcpy(nd.bindRotation,      n.bindR,         sizeof(nd.bindRotation));
-        std::memcpy(nd.bindScale,         n.bindS,         sizeof(nd.bindScale));
-        std::memcpy(nd.localBindTransform,n.localTransform,sizeof(nd.localBindTransform));
-        nd.childCount = static_cast<uint32_t>(n.children.size());
-        out.write(reinterpret_cast<const char*>(&nd), sizeof(nd));
-        out.write(reinterpret_cast<const char*>(n.children.data()),
-                  static_cast<std::streamsize>(n.children.size() * sizeof(int32_t)));
-    }
-
-    for (const auto& b : bones) {
-        FzBoneData bd{};
-        const size_t blen = std::min(b.name.size(), sizeof(bd.name)-1);
-        std::memcpy(bd.name, b.name.data(), blen);
-        bd.nodeIndex = b.nodeIndex;
-        std::memcpy(bd.offsetMatrix, b.offsetMatrix, sizeof(bd.offsetMatrix));
-        out.write(reinterpret_cast<const char*>(&bd), sizeof(bd));
-    }
-
     return out.good();
 }
 
@@ -981,7 +866,7 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
 
     // スケルトン
     if (skinned && ctx.scene) {
-        if (!WriteSkeleton(out, ctx.scene, ctx.unitScale, ctx.bindBakeRotation)) {
+        if (!fbxexport::WriteSkeleton(out, *ctx.scene, ctx.unitScale, ctx.bindBakeRotation)) {
             return false;
         }
     }

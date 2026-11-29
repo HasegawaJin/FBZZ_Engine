@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
-#include "InspectorRendering.hpp"
+#include "InspectorCommon.hpp"
 
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 

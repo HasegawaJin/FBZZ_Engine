@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include "InspectorMaterial.hpp"
+#include "InspectorCommon.hpp"
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include "../../Material/MaterialAuthoringEditing.hpp"
 

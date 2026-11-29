@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSensorComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
-#include "InspectorNavigation.hpp"
+#include "InspectorCommon.hpp"
 
 namespace fbzz::editor {
 

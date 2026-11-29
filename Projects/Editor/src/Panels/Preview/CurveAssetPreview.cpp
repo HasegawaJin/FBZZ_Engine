@@ -24,7 +24,7 @@ ImU32 ToImColor(const math::Vector4& color)
         std::clamp(FiniteOr(color.w, 0.0f), 0.0f, 1.0f) });
 }
 
-} /// @note anonymous namespace
+} // namespace
 
 void DrawCurve(ImDrawList* draw, const scene::ParticleCurve& curve, ImVec2 origin, ImVec2 size)
 {

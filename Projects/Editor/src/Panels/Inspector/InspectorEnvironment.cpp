@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
-#include "InspectorEnvironment.hpp"
+#include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
 
 namespace fbzz::editor {

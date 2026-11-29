@@ -9,7 +9,7 @@
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
-#include "InspectorPhysics.hpp"
+#include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
 #include <Engine/Core/Diagnostics/Logger.hpp>
 #include <algorithm>

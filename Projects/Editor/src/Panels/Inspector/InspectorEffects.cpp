@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
-#include "InspectorEffects.hpp"
+#include "InspectorCommon.hpp"
 
 #include <Editor/VFX/ParticleEditWidgets.hpp>
 #include <Editor/VFX/ParticleEmitterModules.hpp>

@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
-#include "InspectorAnimation.hpp"
+#include "InspectorCommon.hpp"
 #include "InspectorBoneBake.hpp"
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Engine/Asset/AssetManager.hpp>
