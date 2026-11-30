@@ -7,6 +7,7 @@
 #include "Core/Logger/Logger.hpp"
 #include "Core/Logger/ILogSink.hpp"
 #include <Core/Util/ExternalCallbackBoundary.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -78,9 +79,6 @@ void Logger::Log(LogLevel level, const char* fmt, va_list args)
     // 通知前の確定処理が描画ワーカーを待つことがあるため、ワーカーも使うログのロックを取る前に通知する。
     (void)NotifyBeforeExternalCallback();
 
-    static bool s_cpSet = (SetConsoleOutputCP(CP_UTF8), true);
-    (void)s_cpSet;
-
     const char* prefix = nullptr;
     switch (level) {
     case LogLevel::DEBUG:
@@ -103,14 +101,35 @@ void Logger::Log(LogLevel level, const char* fmt, va_list args)
     const std::lock_guard lock(LogMutex());
     std::string line = prefix;
     line += body;
-    line += '\n';
 
-    // デバッガ不在時は DBWIN の外部受信側に待たされず、標準出力だけへ送る。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-isdebuggerpresent IsDebuggerPresent によるデバッガ接続の判定。
-    if (IsDebuggerPresent()) {
-        OutputDebugStringA(line.c_str());
+    // コンソールとデバッガーには UTF-16 を送り、リダイレクト先には UTF-8 を送る。
+    const HANDLE standardOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD consoleMode = 0;
+    const bool hasConsoleOutput = GetConsoleMode(standardOutput, &consoleMode) != FALSE;
+    const bool hasDebugger = IsDebuggerPresent() != FALSE;
+    bool wroteToConsole = false;
+    if (hasConsoleOutput || hasDebugger) {
+        std::wstring wideLine = util::StringUtils::ToWide(line);
+        wideLine += L'\n';
+
+        // 接続中だけ通知し、デバッガー不在時に DBWIN の外部受信側を待たない。
+        /// @see https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-outputdebugstringw OutputDebugStringW
+        if (hasDebugger) {
+            OutputDebugStringW(wideLine.c_str());
+        }
+        /// @see https://learn.microsoft.com/en-us/windows/console/writeconsole WriteConsole
+        if (hasConsoleOutput) {
+            wideLine.insert(wideLine.size() - 1, 1, L'\r');
+            // CRT に残っている stdout を先に出し、コンソール上の表示順を守る。
+            std::fflush(stdout);
+            wroteToConsole = WriteConsoleW(standardOutput, wideLine.data(),
+                                          static_cast<DWORD>(wideLine.size()), nullptr, nullptr) != FALSE;
+        }
     }
-    printf("%s", line.c_str());
+    if (!wroteToConsole) {
+        line += '\n';
+        std::fputs(line.c_str(), stdout);
+    }
 
     LogEntry entry{ level, body };
     for (ILogSink* sink : s_sinks) {
