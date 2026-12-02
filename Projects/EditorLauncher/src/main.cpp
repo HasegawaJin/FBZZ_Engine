@@ -58,6 +58,7 @@ struct LaunchArgs {
     std::filesystem::path playLog; ///< Editor Play の起動診断と実行ログの出力先。
     std::filesystem::path batchScenario; ///< バッチで実行する Playtest シナリオ。空なら通常起動。
     std::filesystem::path batchReport; ///< バッチのレポートの出力先。
+    std::filesystem::path movieSettings; ///< 起動時に実行する映像書き出しの TOML 設定。
     bool updateBaselines = false; ///< Playtest の基準画像を更新するか。
     bool skipImages = false; ///< Playtest の画像比較を省くか。
     bool hidden = false; ///< バッチのウィンドウを表示せず起動するか。
@@ -130,6 +131,12 @@ LaunchArgs ParseArgs()
             }
         } else if (arg == L"--batch" && hasOperand) {
             args.batchScenario = FileSystem::MakeAbsolute(std::filesystem::path(argv[++i]));
+        } else if (arg == L"--movie-settings") {
+            if (!hasOperand) {
+                args.argumentError = "Missing --movie-settings path.";
+                continue;
+            }
+            args.movieSettings = FileSystem::MakeAbsolute(std::filesystem::path(argv[++i]));
         } else if (arg == L"--report" && hasOperand) {
             args.batchReport = FileSystem::MakeAbsolute(std::filesystem::path(argv[++i]));
         } else if (arg == L"--update-baselines") {
@@ -175,7 +182,7 @@ LaunchArgs ParseArgs()
 
     // Editor が起動した Play では、作業ディレクトリを変更してもシーンとログの参照先がぶれないようにする。
     if (args.editorPlay) {
-        const bool validPlayMode = args.standalone && args.batchScenario.empty() && !args.hidden
+        const bool validPlayMode = args.standalone && args.batchScenario.empty() && args.movieSettings.empty() && !args.hidden
             && !args.pixCapture.requested;
         const auto hasAbsolutePlayPaths = [&] {
             return args.projectPath.is_absolute() && args.playScene.is_absolute() && args.playLog.is_absolute();
@@ -190,6 +197,13 @@ LaunchArgs ParseArgs()
     // バッチは «エディターと同じ実装» で回すのが目的なので Standalone に倒さない。既定プロジェクトの補完より後に置く。
     if (!args.batchScenario.empty()) {
         args.standalone = false;
+    }
+    if (!args.movieSettings.empty()) {
+        if (!args.batchScenario.empty()) {
+            args.argumentError = "--movie-settings and --batch cannot run together.";
+        }
+        args.standalone = false;
+        args.enableViewports = false;
     }
     if (args.standalone && !args.enableViewports) {
         args.argumentError = "--no-viewports requires Editor mode.";
@@ -206,7 +220,7 @@ int Run()
     // 起動し直す。ウィンドウもプロジェクトも作る前なら、作り直しの副作用が無い。
     const LaunchArgs args = ParseArgs();
     // バッチは終了コードが結果そのもの。起動し直すと呼び出し側が受け取るのは «0 で抜けた親» の値になる。
-    const bool batch = !args.batchScenario.empty();
+    const bool batch = !args.batchScenario.empty() || !args.movieSettings.empty();
     if (args.hidden) {
         // CI はダイアログに応答できない。強制終了時も直前の診断を残す。
         /// @see Projects/Tests/TestKit/src/Output/Console.cpp SuppressBlockingErrorDialogs
@@ -373,7 +387,7 @@ int Run()
         }
 
         editor::EditorApp editorApp;
-        const int startupFailure = args.batchScenario.empty() ? 1 : 2;
+        const int startupFailure = batch ? 2 : 1;
         if (!editorApp.Init(renderer, imguiRenderer, resources, app.GetWindow(), args.enableViewports)) {
             return startupFailure;
         }
@@ -389,6 +403,9 @@ int Run()
             batch.playtest.updateBaselines = args.updateBaselines;
             batch.playtest.skipImages = args.skipImages;
             editorApp.ConfigureBatch(std::move(batch));
+        }
+        if (!args.movieSettings.empty() && !editorApp.ConfigureMovieExport(args.movieSettings)) {
+            return startupFailure;
         }
         app.Run(editorApp);
         const int exitCode = editorApp.BatchExitCode();

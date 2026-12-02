@@ -616,6 +616,8 @@ struct RenderPassOverride {
 };
 
 struct RenderSettings {
+    static constexpr uint32_t SEQUENCE_MOVIE_VIEW = 64; ///< 動画出力専用の描画資源を識別するビュー番号。
+    uint32_t sequenceMovieSamplesPerDispatch = 0; ///< 動画ビューの 1 ディスパッチあたりのサンプル数。0 は通常描画。
     bool projectRayQueryInputs = false; ///< Raster ビューでプロジェクトの照会パス用に材質と変形を抽出するフレームごとの要求。
     RenderingPipeline pipeline  = RenderingPipeline::Forward;
     ViewMode          viewMode  = ViewMode::Lit;

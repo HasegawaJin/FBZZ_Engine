@@ -426,6 +426,9 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     constants.deltaLightCount = static_cast<uint32_t>(state.pathScene.deltaLights.size());
     constants.shapeLightCount = static_cast<uint32_t>(state.pathScene.shapes.size());
     constants.sampleBase = state.history.GetSampleCount();
+    if (!state.gameProfile && context.settings.sequenceMovieSamplesPerDispatch) {
+        constants.samplesPerDispatch = context.settings.sequenceMovieSamplesPerDispatch;
+    }
     constants.maxBounces = integrator.maxBounces;
     constants.rouletteStart = integrator.rouletteStartBounce;
     constants.samplerSeed = integrator.seed;

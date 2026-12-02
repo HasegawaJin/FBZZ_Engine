@@ -5,6 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include "../SkyAtmosphereConstants.hpp"
 #include "UnderwaterPassHelpers.hpp"
@@ -254,6 +255,12 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     }
     compositeDC.pipelineState = h.postprocPSO;
     compositeDC.vertexCount = 3;
+    // ラスタのジオメトリパスを通らないビューでも、合成用のカメラと照明を設定する。
+    if (ctx.rayPathViewActive) {
+        const auto frame = MakeCameraFrameCB(ctx.camera, 0.0f, 0.0f);
+        resources.Update(h.frameCB, &frame, sizeof(frame));
+        resources.Update(h.lightCB, &ctx.lightData, sizeof(ctx.lightData));
+    }
     compositeDC.constantBuffers[cb::CAMERA] = h.frameCB;
     compositeDC.constantBuffers[cb::LIGHT] = h.lightCB;
     compositeDC.constantBuffers[cb::POSTPROC] = h.postprocCB;

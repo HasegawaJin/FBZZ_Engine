@@ -608,7 +608,10 @@ void RenderSystem(Scene& scene,
                   std::shared_ptr<renderer::SurfacePatchSelectionCacheOwner> surfacePatchPlans)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem");
-    const uint32_t viewKey = uiOptions ? static_cast<uint32_t>(uiOptions->targetView) + 1u : 0u;
+    uint32_t viewKey = uiOptions ? static_cast<uint32_t>(uiOptions->targetView) + 1u : 0u;
+    if (settings && settings->sequenceMovieSamplesPerDispatch) {
+        viewKey = renderer::RenderSettings::SEQUENCE_MOVIE_VIEW;
+    }
     auto timelineContext = profiler::frame_timeline::CurrentContext();
     timelineContext.viewId = viewKey;
     timelineContext.resourceFrameSerial = resources.FrameStamp();

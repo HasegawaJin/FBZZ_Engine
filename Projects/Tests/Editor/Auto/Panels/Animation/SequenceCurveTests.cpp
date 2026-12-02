@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Panels/Animation/SequencePanel.hpp>
+#include <Editor/Panels/Animation/SequenceMovieClock.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
@@ -36,6 +37,26 @@ asset::SequenceAsset MakeCurve(asset::AnimInterp interp = asset::AnimInterp::Cub
 } /// @note namespace
 
 class SequenceCurveTest : public testkit::EditorFixture {};
+
+/// @brief GPU の試行回数にかかわらず、保存が完了したフレームだけ時刻を進める。
+TEST_F(SequenceCurveTest, MovieClockKeepsTimeUntilFrameIsSaved)
+{
+    editor::SequenceMovieClock clock{90, 3, 60, 16};
+
+    EXPECT_DOUBLE_EQ(clock.TimeSeconds(), 1.5);
+    EXPECT_FALSE(clock.FrameReady(0));
+    EXPECT_FALSE(clock.FrameReady(15));
+    EXPECT_TRUE(clock.FrameReady(16));
+    EXPECT_DOUBLE_EQ(clock.TimeSeconds(), 1.5);
+
+    clock.FrameSaved();
+    EXPECT_DOUBLE_EQ(clock.TimeSeconds(), 91.0 / 60.0);
+    EXPECT_FALSE(clock.IsFinished());
+    clock.FrameSaved();
+    clock.FrameSaved();
+    EXPECT_TRUE(clock.IsFinished());
+    EXPECT_FALSE(clock.FrameReady(16));
+}
 
 /// @brief Cubic tangents are derivatives per second and endpoints clamp.
 TEST_F(SequenceCurveTest, CubicTangentsAreDerivativesPerSecondAndEndpointsClamp)

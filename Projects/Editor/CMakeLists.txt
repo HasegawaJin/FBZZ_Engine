@@ -65,7 +65,7 @@ target_include_directories(FBZZEditor
 )
 
 target_link_libraries(FBZZEditor
-    PRIVATE bcrypt ImPlot
+    PRIVATE bcrypt ImPlot mfplat mfreadwrite mfuuid
     PUBLIC
         FBZZEngine
         ImGui

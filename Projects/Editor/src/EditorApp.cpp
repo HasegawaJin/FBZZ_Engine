@@ -58,6 +58,7 @@
 #include <Editor/Panels/Animation/AnimationGraphPanel.hpp>
 #include <Editor/Panels/Graphs/BehaviorTreePanel.hpp>
 #include <Editor/Panels/Animation/SequencePanel.hpp>
+#include <Editor/Panels/Animation/SequenceMoviePanel.hpp>
 #include <Editor/Panels/Tools/VFXTimelinePanel.hpp>
 #include <Editor/Panels/Tools/SfxEditorPanel.hpp>
 #include <Editor/Panels/FluidEditor/FluidEditorPanel.hpp>
@@ -539,6 +540,11 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
             sequencePtr->RequestOpen(path);
         };
         m_panels.push_back(std::move(sequence));
+    }
+    {
+        auto movie = std::make_unique<SequenceMoviePanel>();
+        m_sequenceMoviePanel = movie.get();
+        m_panels.push_back(std::move(movie));
     }
     {
         // .fluid は asset.open が ctx.requestOpenFluidEditor に積み、パネル自身が読んで消す。
@@ -2204,8 +2210,25 @@ void EditorApp::TickPlaytest()
     }
 }
 
+bool EditorApp::ConfigureMovieExport(const std::filesystem::path& settings)
+{
+    StopAiCommandBus();
+    m_movieExportBatch = m_sequenceMoviePanel->StartFromSettings(m_ctx, settings);
+    if (!m_movieExportBatch) {
+        FBZZ_LOG_ERROR("[Sequence Movie] %s", m_sequenceMoviePanel->Message().c_str());
+    }
+    return m_movieExportBatch;
+}
+
 void EditorApp::OnUpdate(float dt)
 {
+    m_sequenceMoviePanel->CompleteFrame(m_ctx);
+    if (m_movieExportBatch && !m_sequenceMoviePanel->IsRunning()) {
+        m_batchExitCode = m_sequenceMoviePanel->Succeeded() ? 0 : 1;
+        FBZZ_LOG_INFO("[Sequence Movie] %s", m_sequenceMoviePanel->Message().c_str());
+        m_movieExportBatch = false;
+        core::Application::Get().Quit();
+    }
     CompleteAnimationPreviewRequests(m_ctx);
     TickStandalonePlay(dt);
     const uint64_t timelineEditor = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EDITOR_UPDATE);
@@ -2411,6 +2434,8 @@ void EditorApp::OnRender()
         panel->OnRenderFrame(m_ctx);
     }
 
+    // 書き出しビューへ描いたあとにバックバッファを再設定し、Editor UI を連番へ合成しない。
+    m_sequenceMoviePanel->RecordFrame(m_ctx);
     m_renderer->SetRenderTarget({}, *m_resources);
     m_renderer->Clear({ 0.02f, 0.02f, 0.02f, 1.0f });
 
@@ -2449,6 +2474,9 @@ void EditorApp::OnRender()
 
 void EditorApp::OnShutdown()
 {
+    if (m_sequenceMoviePanel) {
+        m_sequenceMoviePanel->OnShutdown();
+    }
     ResetSpatialDebugCapture();
     m_standalonePlay.Shutdown();
     m_ctx.undoStack = &m_undoStack;
@@ -2477,6 +2505,8 @@ void EditorApp::WarmupRenderResources()
     // RenderSystem は初回呼び出しで shader/PSO/shadow map/GBuffer などを lazy initialize
     // する。その負荷を最初の可視フレームに乗せると起動直後だけ FPS が大きく落ちるため、
     // メインループ開始前に 1 回描画してリソースを先行生成する。
+    // 起動時も通常フレームと同じ単位で描画命令を記録し、準備の完了を待ってから表示へ進む。
+    m_renderer->BeginCpuFrame(Time::frameCount);
     m_renderer->BeginFrame();
 
     const auto sceneRT = m_sceneViewportRT;
@@ -2544,6 +2574,7 @@ void EditorApp::WarmupRenderResources()
     m_renderer->SetRenderTarget({}, *m_resources);
     m_renderer->Clear({ 0.02f, 0.02f, 0.02f, 1.0f });
     m_renderer->EndFrame();
+    m_renderer->WaitForCpuFrame();
 }
 
 void EditorApp::UpdateFocusAnim(float dt)

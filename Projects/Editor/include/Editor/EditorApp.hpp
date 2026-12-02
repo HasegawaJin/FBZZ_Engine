@@ -67,6 +67,7 @@ class AssetMaintenancePanel;
 class NavigationPanel;
 class AiSettingsPanel;
 class ManagedScriptEditor;
+class SequenceMoviePanel;
 /// @note TerrainTool.hpp は imgui に依存するため前方宣言のみに留め、unique_ptr で所有して隠蔽する (EditorApp.hpp を imgui 非依存に保つ)。
 class TerrainTool;
 
@@ -93,6 +94,8 @@ public:
     void ConfigureBatch(BatchOptions options) { m_batch = std::move(options); }
     /// @return 0 = 全合格 / 1 = 不合格 / 2 = シナリオを読めない・開始できない。バッチでなければ 0。
     [[nodiscard]] int BatchExitCode() const { return m_batchExitCode; }
+    /// @brief Editor の描画ループで保存済みの映像設定を 1 回実行して終了する。
+    bool ConfigureMovieExport(const std::filesystem::path& settings);
 
     /// @brief IModule — app::Run() から呼ばれるライフサイクル
     [[nodiscard]] bool OnInit()               override;
@@ -336,6 +339,8 @@ private:
     EditorContext                        m_ctx; ///< パネルと操作が参照する現在の Editor 状態。
     std::unique_ptr<ImPlotContext, void (*)(ImPlotContext*)> m_implotContext; ///< 起動時に所有するプロット用 UI コンテキスト。初期化の途中で終了しても解放する。
     std::vector<std::unique_ptr<IPanel>> m_panels; ///< 毎フレーム更新・描画する Editor パネルの所有コンテナ。
+    SequenceMoviePanel* m_sequenceMoviePanel = nullptr; ///< 映像出力の記録と読み戻しを描画フレーム境界で進めるパネル。
+    bool m_movieExportBatch = false; ///< 保存済み映像設定で起動し、完了時に Editor を閉じるか。
     std::unique_ptr<StatusBar>           m_statusBar; ///< Editor ウィンドウ下部の操作と状態表示を担当する、所有するバー。
 
     UndoStack          m_undoStack; ///< 現在の編集操作を取り消し・再適用するための履歴。
