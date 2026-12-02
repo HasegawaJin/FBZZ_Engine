@@ -194,6 +194,8 @@ void ReleaseRenderViewResources(RenderViewResources& targets, renderer::Resource
     // transient RT も同じ Viewport 寿命に属するため、固定 RT より先に明示解放する。
     targets.pipeline.ReleaseViewResources(resources);
     targets.staticShadowAtlas.Release(resources);
+    targets.staticPunctualShadowAtlas.Release(resources);
+    targets.staticPunctualShadowReady = 0;
     ReleaseRayTracingViewResources(targets, resources);
     if (targets.hdr.IsValid()) {
         resources.Release(targets.hdr);

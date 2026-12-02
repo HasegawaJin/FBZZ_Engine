@@ -13,6 +13,7 @@
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -102,6 +103,10 @@ struct RenderViewResources {
     RenderPipeline pipeline;
     SizedRenderTarget staticShadowAtlas;
     std::array<ShadowCascadeCache, kMaxShadowCascades> shadowCascadeCaches;
+    SizedRenderTarget staticPunctualShadowAtlas; ///< 固定 Spot の静的深度のみを所有するビュー別アトラス。
+    PunctualShadowTileHistory punctualShadowTiles; ///< このビューの固定 Spot と物理タイルの対応。
+    std::array<uint64_t, kMaxPunctualShadows> staticPunctualShadowKeys{}; ///< 最後に公開したタイルの内容キー。
+    uint32_t staticPunctualShadowReady = 0; ///< 前回の描画で公開したタイルのビット集合。
     uint32_t nativeWidth = 0;
     uint32_t nativeHeight = 0;
     bool needsUpscale = false;

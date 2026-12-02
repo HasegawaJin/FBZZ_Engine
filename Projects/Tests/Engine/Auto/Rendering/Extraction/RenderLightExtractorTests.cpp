@@ -126,5 +126,110 @@ TEST_F(RenderLightExtractorTest, PunctualShadowFadesWithoutDroppingTheLight)
     EXPECT_FLOAT_EQ(outside.punctualLights[0].intensity, fading.punctualLights[0].intensity);
 }
 
+/// @brief 個別の影距離を使う Spot だけをフェードし、隣のライトと直接光には同じ制限を掛けない。
+TEST_F(RenderLightExtractorTest, PunctualShadowDistanceLimitsOnlyTheAuthoredLight)
+{
+    scene::Scene source;
+    auto& limited = source.CreateGameObject("Near shadow").AddComponent<scene::LightComponent>();
+    limited.type = scene::LightComponent::Type::Spot;
+    limited.range = 10.0f;
+    limited.intensity = 20.0f;
+    limited.shadowStrength = 0.8f;
+    limited.shadowDistance = 10.0f;
+    auto& inherited = source.CreateGameObject("Default shadow").AddComponent<scene::LightComponent>();
+    inherited.type = scene::LightComponent::Type::Spot;
+    inherited.range = 10.0f;
+    inherited.intensity = 40.0f;
+
+    renderer::Camera camera;
+    renderer::RenderSettings settings;
+    settings.shadow.punctualShadowDistance = 50.0f;
+    camera.m_position.z = -19.0f;
+    const auto fading = scene::ExtractRenderLights(source, camera, settings, 1024);
+    ASSERT_EQ(fading.punctualLights.size(), 2u);
+    ASSERT_EQ(fading.punctualShadowViewCount, 2);
+    const auto limitedSlot = fading.punctualLights[0].shadowIndex;
+    const auto inheritedSlot = fading.punctualLights[1].shadowIndex;
+    ASSERT_GE(limitedSlot, 0);
+    ASSERT_GE(inheritedSlot, 0);
+    EXPECT_FLOAT_EQ(fading.punctualShadowViews[limitedSlot].shadowStrength, 0.4f);
+    EXPECT_FLOAT_EQ(fading.punctualShadowViews[inheritedSlot].shadowStrength, 1.0f);
+
+    camera.m_position.z = -23.0f;
+    const auto beyond = scene::ExtractRenderLights(source, camera, settings, 1024);
+    ASSERT_EQ(beyond.punctualLights.size(), 2u);
+    EXPECT_EQ(beyond.punctualShadowViewCount, 1);
+    EXPECT_EQ(beyond.punctualLights[0].shadowIndex, -1);
+    EXPECT_EQ(beyond.punctualLights[1].shadowIndex, 0);
+    EXPECT_FLOAT_EQ(beyond.punctualLights[0].intensity, 20.0f);
+    EXPECT_FLOAT_EQ(beyond.punctualLights[1].intensity, 40.0f);
+}
+
+/// @brief 静的深度キャッシュは明示した Spot のタイルにだけ適用する。
+TEST_F(RenderLightExtractorTest, StaticShadowCacheIsOptInForSpotLights)
+{
+    scene::Scene source;
+    auto& spot = source.CreateGameObject("Cached spot").AddComponent<scene::LightComponent>();
+    spot.type = scene::LightComponent::Type::Spot;
+    spot.shadowMode = scene::LightComponent::ShadowMode::CACHED_STATIC;
+
+    renderer::Camera camera;
+    renderer::RenderSettings settings;
+    const auto cachedSpot = scene::ExtractRenderLights(source, camera, settings, 1024);
+    ASSERT_EQ(cachedSpot.punctualShadowViewCount, 1);
+    EXPECT_TRUE(cachedSpot.punctualShadowViews[0].cacheStaticDepth);
+
+    spot.shadowMode = scene::LightComponent::ShadowMode::REALTIME;
+    const auto liveSpot = scene::ExtractRenderLights(source, camera, settings, 1024);
+    ASSERT_EQ(liveSpot.punctualShadowViewCount, 1);
+    EXPECT_FALSE(liveSpot.punctualShadowViews[0].cacheStaticDepth);
+
+    spot.type = scene::LightComponent::Type::Point;
+    spot.shadowMode = scene::LightComponent::ShadowMode::CACHED_STATIC;
+    const auto point = scene::ExtractRenderLights(source, camera, settings, 1024);
+    ASSERT_GT(point.punctualShadowViewCount, 0);
+    for (int index = 0; index < point.punctualShadowViewCount; ++index) {
+        EXPECT_FALSE(point.punctualShadowViews[index].cacheStaticDepth);
+    }
+}
+
+/// @brief 近い順番が逆転しても、両方の固定 Spot は以前の深度タイルを使う。
+TEST_F(RenderLightExtractorTest, CachedSpotsKeepPhysicalTilesWhenCameraOrderChanges)
+{
+    scene::Scene source;
+    auto& firstOwner = source.CreateGameObject("First cached spot");
+    auto& first = firstOwner.AddComponent<scene::LightComponent>();
+    first.type = scene::LightComponent::Type::Spot;
+    first.shadowMode = scene::LightComponent::ShadowMode::CACHED_STATIC;
+    firstOwner.transform.worldPosition.x = -12.0f;
+    auto& secondOwner = source.CreateGameObject("Second cached spot");
+    auto& second = secondOwner.AddComponent<scene::LightComponent>();
+    second.type = scene::LightComponent::Type::Spot;
+    second.shadowMode = scene::LightComponent::ShadowMode::CACHED_STATIC;
+    secondOwner.transform.worldPosition.x = 12.0f;
+    renderer::Camera camera;
+    renderer::RenderSettings settings;
+    renderer::PunctualShadowTileHistory history;
+
+    camera.m_position.x = -10.0f;
+    const auto before = scene::ExtractRenderLights(source, camera, settings, 1024, false, true, &history);
+    camera.m_position.x = 10.0f;
+    const auto after = scene::ExtractRenderLights(source, camera, settings, 1024, false, true, &history);
+
+    ASSERT_EQ(before.punctualShadowViewCount, 2);
+    ASSERT_EQ(after.punctualShadowViewCount, 2);
+    ASSERT_EQ(before.punctualLights.size(), 2u);
+    ASSERT_EQ(after.punctualLights.size(), 2u);
+    for (size_t index = 0; index < before.punctualLights.size(); ++index) {
+        const auto original = before.punctualLights[index].shadowIndex;
+        const auto current = after.punctualLights[index].shadowIndex;
+        ASSERT_GE(original, 0);
+        ASSERT_GE(current, 0);
+        EXPECT_NE(original, current);
+        EXPECT_EQ(before.punctualShadowViews[original].viewportX, after.punctualShadowViews[current].viewportX);
+        EXPECT_EQ(before.punctualShadowViews[original].viewportY, after.punctualShadowViews[current].viewportY);
+    }
+}
+
 }
 }

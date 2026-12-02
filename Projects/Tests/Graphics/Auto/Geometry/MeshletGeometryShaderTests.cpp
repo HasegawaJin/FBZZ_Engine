@@ -1313,6 +1313,91 @@ TEST_F(MeshletGeometryShaderTest, TerrainStripPreservesGBufferAndShadowCoverage)
     profiler::Profiler::RequestCaptureFilter(previousFilter);
 }
 
+/// @brief 固定 Spot のキャッシュは静的形状を再利用し、移動する車両に相当する深度を毎フレーム描く。
+TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCasters)
+{
+    auto& resources = *m_resources;
+    auto& device = *m_bundle.renderer;
+    ASSERT_TRUE(device.GetCapabilities().depthRegionClear);
+    auto handles = MakeTerrainPassHandles();
+    handles.depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    const auto cacheAtlas = resources.CreateRenderTarget(EXTENT, EXTENT, {0, r::Format::RGBA16F, true, false});
+    ASSERT_TRUE(handles.depthCopyShader);
+    ASSERT_TRUE(cacheAtlas);
+    const auto mesh = Grid(6, 2.0f);
+    auto scene = std::make_shared<r::RenderScene>();
+    auto& objects = scene->geometry.EditObjects();
+    for (uint32_t index = 0; index < 2; ++index) {
+        auto item = MakeRenderItem(mesh, false);
+        item.objectIndex = index;
+        item.material.doubleSided = true;
+        scene->items.push_back(item);
+
+        r::RenderObject object;
+        object.firstItem = index;
+        object.itemCount = 1;
+        object.castShadows = true;
+        object.colorEligible = true;
+        object.shadowBakeStatic = (index == 0);
+        const float horizontal = index == 0 ? -0.9f : 0.9f;
+        object.world = math::Matrix4::Translate({horizontal, 0, 5.0f});
+        object.previousWorld = object.world;
+        objects.push_back(object);
+    }
+
+    auto camera = Camera();
+    camera.m_projection = r::ProjectionMode::Perspective;
+    r::RenderSettings settings;
+    settings.shadowEnabled = true;
+    r::StaticPunctualShadowCacheView cache;
+    const auto render = [&](bool useCache, bool expectUpdate, int* triangles = nullptr) {
+        r::RenderPassContext ctx{{}, device, resources, camera, settings, m_shadow, UINT32_MAX, handles};
+        ctx.renderScene = scene;
+        ctx.shadowStrength = 0.0f;
+        ctx.punctualShadowViewCount = 1;
+        auto& view = ctx.punctualShadowViews[0];
+        view.viewProjection = camera.GetViewProjection();
+        view.view = camera.GetViewMatrix();
+        view.eyePos = camera.m_position;
+        view.frustum = math::Frustum::FromViewProjection(view.viewProjection);
+        view.viewportSize = EXTENT;
+        view.cacheStaticDepth = useCache;
+        ctx.resourceRegistry.BindTarget("ShadowMap", m_shadowDepthOnly);
+        ctx.resourceRegistry.BindTarget("PunctualShadowMap", m_shadow);
+        if (useCache) {
+            cache.atlas = cacheAtlas;
+            ctx.staticPunctualShadowCache = cache;
+            ctx.resourceRegistry.BindTarget("StaticPunctualShadowMap", cacheAtlas);
+        }
+        Begin();
+        r::ExecuteShadowPass(ctx);
+        End();
+        if (useCache) {
+            cache = ctx.staticPunctualShadowCache;
+            EXPECT_EQ(cache.readyMask, 1u);
+            EXPECT_EQ(cache.updateMask, expectUpdate ? 1u : 0u);
+            cache.reuseMask = cache.readyMask;
+        }
+        if (triangles) {
+            *triangles = ctx.statsShadowTriangleCount;
+        }
+        MeshletImage image;
+        image.depth = ReadTexture(resources.GetDepthTexture(m_shadow), true);
+        return image;
+    };
+
+    ExpectSame(render(false, false), render(true, true), true);
+    objects[1].world = math::Matrix4::Translate({1.5f, 0, 4.0f});
+    int liveTriangles = 0;
+    int cachedTriangles = 0;
+    const auto live = render(false, false, &liveTriangles);
+    ExpectSame(live, render(true, false, &cachedTriangles), true);
+    EXPECT_LT(cachedTriangles, liveTriangles);
+
+    camera.m_position.x = 0.5f;
+    ExpectSame(render(false, false), render(true, true), true);
+}
+
 /// @brief Static cascade cache restores depth and draws moved casters on reuse.
 TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCastersOnReuse)
 {

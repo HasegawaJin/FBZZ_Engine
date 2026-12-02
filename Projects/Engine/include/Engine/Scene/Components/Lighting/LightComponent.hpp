@@ -13,7 +13,7 @@ namespace fbzz::scene {
 
 struct LightComponent {
     enum class Type { Directional, Point, Spot, Area, Sphere, Tube };
-    enum class ShadowMode : std::uint8_t { REALTIME, AUTO_BAKE, CACHED_FAR_CASCADE, STENCIL_VOLUME };
+    enum class ShadowMode : std::uint8_t { REALTIME, AUTO_BAKE, CACHED_FAR_CASCADE, STENCIL_VOLUME, CACHED_STATIC };
 
     Type          type      = Type::Directional;
     math::Vector3 color     = { 1.0f, 1.0f, 1.0f };
@@ -70,7 +70,8 @@ struct LightComponent {
     math::Vector3 shadowBakeEveningDirection{};
     float shadowBias     = 1.0f; ///< 基本バイアスへのスケール係数 (大きいほど Peter Panning が出やすい)
     float shadowStrength = 1.0f; ///< 影の濃さ: 0=影なし, 1=完全な影
-    float shadowDistance = 0.0f; ///< Directional の影の最大カメラ前方距離 [m]。0 は描画設定の距離を使う。
+    /// @note Directional はカメラ前方の最大距離 [m]。局所ライトは照射範囲の外側で影を描く距離の個別上限 [m]。
+    float shadowDistance = 0.0f; ///< 0 は描画設定の距離を使う。
     /// @note Directional 以外の透視投影 near 面 [m]。
     /// @note near が小さいほど深度分解能が near 側へ寄り遠い側でアクネが出る。大きくすると
     /// @note 手前の caster が near で切り取られ影が抜ける。壁・天井埋め込みだと既定では
@@ -156,12 +157,12 @@ struct LightComponent {
         r.Field("areaTwoSided", areaTwoSided);
         r.Field("castShadows",    castShadows);
         {
-            static constexpr const char* kShadowModes[]{"Realtime", "Auto Bake", "Cached Far Cascade", "Stencil Volume"};
+            static constexpr const char* kShadowModes[]{"Realtime", "Auto Bake", "Cached Far Cascade", "Stencil Volume", "Cached Static"};
             int mode = static_cast<int>(shadowMode);
             r.BeginField("shadowMode", "Shadow Mode");
             r.Enum("Shadow Mode", mode, kShadowModes);
             r.EndField();
-            shadowMode = mode >= 0 && mode <= static_cast<int>(ShadowMode::STENCIL_VOLUME)
+            shadowMode = mode >= 0 && mode <= static_cast<int>(ShadowMode::CACHED_STATIC)
                 ? static_cast<ShadowMode>(mode) : ShadowMode::REALTIME;
         }
         r.Field("shadowBakeDayDirection", shadowBakeDayDirection);

@@ -8,12 +8,15 @@
 #include <Graphics/Renderer/View/CubemapFaces.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 
 namespace fbzz::scene::light_extraction_detail {
 
 void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandidates,
-    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported)
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported,
+    renderer::PunctualShadowTileHistory* tileHistory)
 {
     // キューブ 1 面ぶんの半画角 (= 90 度の半分)。Point シャドウの 6 面で使う。
     constexpr float CUBE_FACE_HALF_FOV = 3.14159265f / 4.0f;
@@ -29,12 +32,8 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
               });
 
     // アトラスは 4x4 = kMaxPunctualShadows タイル。Spot が 1 枚、Point が 6 枚を使う。
-    constexpr uint32_t PUNCTUAL_TILES_PER_SIDE = 4u;
-    static_assert(PUNCTUAL_TILES_PER_SIDE * PUNCTUAL_TILES_PER_SIDE
-                      == static_cast<uint32_t>(renderer::kMaxPunctualShadows),
-                  "punctual shadow atlas tiling must cover exactly kMaxPunctualShadows tiles");
     const uint32_t punctualTileSize =
-        (std::max)(atlasResolution / PUNCTUAL_TILES_PER_SIDE, 1u);
+        (std::max)(atlasResolution / renderer::PUNCTUAL_SHADOW_TILES_PER_SIDE, 1u);
     const float    atlasResolutionFloat = static_cast<float>(atlasResolution);
     const float    punctualUvScale   =
         static_cast<float>(punctualTileSize) / atlasResolutionFloat;
@@ -51,7 +50,7 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
 
     // タイル 1 枚を組み立てる。halfFovRad はそのタイルの投影半画角。
     const auto buildPunctualView =
-        [&](int slot, const math::Vector3& lightPosition, const math::Vector3& direction,
+        [&](int slot, uint32_t tile, const math::Vector3& lightPosition, const math::Vector3& direction,
             const math::Vector3& up, float halfFovRad, float nearDepth, float farDepth,
             float biasScale, float strength, float sourceRadius) {
         renderer::PunctualShadowView& view = punctualViews[slot];
@@ -62,8 +61,8 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
         view.frustum        = math::Frustum::FromViewProjection(view.viewProjection);
         view.shadowStrength = strength;
 
-        const uint32_t tileX = static_cast<uint32_t>(slot) % PUNCTUAL_TILES_PER_SIDE;
-        const uint32_t tileY = static_cast<uint32_t>(slot) / PUNCTUAL_TILES_PER_SIDE;
+        const uint32_t tileX = tile % renderer::PUNCTUAL_SHADOW_TILES_PER_SIDE;
+        const uint32_t tileY = tile / renderer::PUNCTUAL_SHADOW_TILES_PER_SIDE;
         view.viewportX    = tileX * punctualTileSize;
         view.viewportY    = tileY * punctualTileSize;
         view.viewportSize = punctualTileSize;
@@ -96,6 +95,10 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
         view.penumbraTexels = (texelWorldSize > 0.0f) ? (sourceRadius / texelWorldSize) : 0.0f;
     };
 
+    // 影を持てるライトは従来どおり距離順とタイルの容量で決める。
+    std::array<const PunctualShadowCandidate*, renderer::kMaxPunctualShadows> selected{};
+    size_t selectedCount = 0;
+    int selectedTileCount = 0;
     if (settings.shadowEnabled) {
         for (const PunctualShadowCandidate& shadowCandidate : shadowCandidates) {
             // ビューに一番近い指定点光源だけにステンシルを割り当て、残りは従来のアトラスを使う。
@@ -113,50 +116,83 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
             const int requiredTiles = shadowCandidate.needsCube ? CUBE_FACE_COUNT : 1;
             // break ではなく continue。全方位のライトが入らなかっただけで、後ろに続く
             // Spot / Area は 1 枚で収まる可能性がある。
-            if (punctualViewCount + requiredTiles > renderer::kMaxPunctualShadows) {
+            if (selectedTileCount + requiredTiles > renderer::kMaxPunctualShadows) {
                 continue;
             }
             if (shadowCandidate.needsCube && shadowedCubeCount >= settings.shadow.maxShadowedPointLights) {
                 continue;
             }
 
-            // Inspector で range より大きい shadowNearPlane を入れられるので、
-            // ここで潰さないと Matrix4::Perspective の assert を踏む。
-            const float farDepth  = shadowCandidate.range;
-            const float nearDepth = (std::min)(shadowCandidate.nearPlane, farDepth * 0.5f);
-
-            const int baseSlot = punctualViewCount;
+            selected[selectedCount++] = &shadowCandidate;
+            selectedTileCount += requiredTiles;
             if (shadowCandidate.needsCube) {
-                for (int face = 0; face < CUBE_FACE_COUNT; ++face) {
-                    const auto& basis = renderer::CUBEMAP_FACE_BASES[face];
-                    buildPunctualView(baseSlot + face, shadowCandidate.position,
-                                      basis.forward, basis.up,
-                                      CUBE_FACE_HALF_FOV, nearDepth, farDepth, shadowCandidate.bias, shadowCandidate.strength,
-                                      shadowCandidate.sourceRadius);
-                }
-                punctualViewCount += CUBE_FACE_COUNT;
                 ++shadowedCubeCount;
-            } else {
-                // 錐台は円錐へ外接させる。outerCone は半角なので画角はその 2 倍。
-                // 少し広げるのは、ぴったり切ると PCF が縁ではみ出して影が欠けるため。
-                // Area はコーンを持たないので kAreaShadowOuterConeDeg が入っている。
-                const float halfFov = (std::min)(
-                    std::clamp(shadowCandidate.outerCone, 1.0f, 79.0f) * DEGREES_TO_RADIANS * 1.05f,
-                    CUBE_FACE_HALF_FOV * 1.9f);
-                const math::Vector3 up = (std::abs(shadowCandidate.direction.y) > 0.99f)
-                                         ? math::Vector3{ 1.0f, 0.0f, 0.0f }
-                                         : math::Vector3{ 0.0f, 1.0f, 0.0f };
-                buildPunctualView(baseSlot, shadowCandidate.position, shadowCandidate.direction, up,
-                                  halfFov, nearDepth, farDepth, shadowCandidate.bias, shadowCandidate.strength,
-                                  shadowCandidate.sourceRadius);
-                punctualViewCount += 1;
             }
-            // クラスタ経路はライト構造体から、レガシー経路は b12 の対応表から番号を引く。
-            // どちらの経路でも同じスロットを指すよう、ここで両方へ書く。
-            punctualLights[shadowCandidate.punctualIndex].shadowIndex = baseSlot;
-            if (shadowCandidate.legacySlot >= 0 && shadowCandidate.legacySlot < renderer::kMaxLegacyPunctualLights) {
-                legacyShadowSlots[shadowCandidate.legacySlot] = baseSlot;
+        }
+    }
+
+    // 選ばれ続ける固定 Spot の物理タイルを先に予約する。論理ビューと Point の面順は従来どおり。
+    constexpr int NO_TILE = -1;
+    std::array<int, renderer::kMaxPunctualShadows> reservedTiles;
+    reservedTiles.fill(NO_TILE);
+    uint32_t occupiedTiles = 0;
+    if (tileHistory) {
+        const auto& previousOwners = tileHistory->cachedSpotOwners;
+        for (size_t index = 0; index < selectedCount; ++index) {
+            const auto& candidate = *selected[index];
+            if (!candidate.cacheStaticDepth) {
+                continue;
             }
+            const auto previous = std::find(previousOwners.begin(), previousOwners.end(), candidate.ownerKey);
+            if (previous != previousOwners.end()) {
+                const auto tile = static_cast<int>(previous - previousOwners.begin());
+                reservedTiles[index] = tile;
+                occupiedTiles |= 1u << tile;
+            }
+        }
+        tileHistory->cachedSpotOwners.fill(0);
+    }
+
+    const auto claimFreeTile = [&occupiedTiles] {
+        const auto tile = static_cast<uint32_t>(std::countr_one(occupiedTiles));
+        occupiedTiles |= 1u << tile;
+        return tile;
+    };
+    for (size_t index = 0; index < selectedCount; ++index) {
+        const auto& candidate = *selected[index];
+        // 絞り込みの結果から論理ビューを詰めて発行し、物理タイルの位置を各ビューに付ける。
+        const float farDepth = candidate.range;
+        const float nearDepth = (std::min)(candidate.nearPlane, farDepth * 0.5f);
+        const int baseSlot = punctualViewCount;
+        if (candidate.needsCube) {
+            for (int face = 0; face < CUBE_FACE_COUNT; ++face) {
+                const auto& basis = renderer::CUBEMAP_FACE_BASES[face];
+                buildPunctualView(baseSlot + face, claimFreeTile(), candidate.position, basis.forward, basis.up,
+                    CUBE_FACE_HALF_FOV, nearDepth, farDepth, candidate.bias, candidate.strength, candidate.sourceRadius);
+            }
+            punctualViewCount += CUBE_FACE_COUNT;
+        } else {
+            // PCF の端が切れないように、錐台を Spot の円錐よりわずかに広げる。
+            const float halfFov = (std::min)(
+                std::clamp(candidate.outerCone, 1.0f, 79.0f) * DEGREES_TO_RADIANS * 1.05f,
+                CUBE_FACE_HALF_FOV * 1.9f);
+            const math::Vector3 up = (std::abs(candidate.direction.y) > 0.99f)
+                ? math::Vector3{ 1.0f, 0.0f, 0.0f } : math::Vector3{ 0.0f, 1.0f, 0.0f };
+            const uint32_t tile = reservedTiles[index] == NO_TILE
+                ? claimFreeTile() : static_cast<uint32_t>(reservedTiles[index]);
+            buildPunctualView(baseSlot, tile, candidate.position, candidate.direction, up,
+                halfFov, nearDepth, farDepth, candidate.bias, candidate.strength, candidate.sourceRadius);
+            punctualViews[baseSlot].cacheStaticDepth = candidate.cacheStaticDepth;
+            if (tileHistory && candidate.cacheStaticDepth) {
+                tileHistory->cachedSpotOwners[tile] = candidate.ownerKey;
+            }
+            ++punctualViewCount;
+        }
+
+        // クラスタ経路と b12 の対応表には同じ論理ビュー番号を出力する。
+        punctualLights[candidate.punctualIndex].shadowIndex = baseSlot;
+        if (candidate.legacySlot >= 0 && candidate.legacySlot < renderer::kMaxLegacyPunctualLights) {
+            legacyShadowSlots[candidate.legacySlot] = baseSlot;
         }
     }
 }

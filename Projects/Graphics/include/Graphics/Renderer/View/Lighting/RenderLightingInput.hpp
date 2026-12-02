@@ -5,8 +5,18 @@
 #pragma once
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/RayTracing/Scene/RayLightInput.hpp>
+#include <array>
 namespace fbzz::renderer {
 inline constexpr int STENCIL_SHADOW_INDEX = -2; ///< アトラスの代わりにステンシルで評価する点光源。
+inline constexpr uint32_t PUNCTUAL_SHADOW_TILES_PER_SIDE = 4; ///< 局所光源の影アトラスの一辺に並ぶタイル数。
+static_assert(PUNCTUAL_SHADOW_TILES_PER_SIDE * PUNCTUAL_SHADOW_TILES_PER_SIDE == kMaxPunctualShadows);
+
+/// @brief 一つのビューで直前に選ばれた固定 Spot の物理タイルを保持する。
+struct PunctualShadowTileHistory {
+    uint64_t sceneGeneration = 0; ///< ライトの識別子が属するシーン世代。
+    std::array<uint64_t, kMaxPunctualShadows> cachedSpotOwners{}; ///< 物理タイル順のライト識別子。0 は未使用。
+};
+
 struct RenderLightingInput {
     math::Vector4 stencilLight{}; ///< xyz はワールド光源位置、w は影の強さ。0 で無効。
     float stencilLightRange = 0.0f; ///< この点光源の影を計算する半径 [m]。
@@ -28,7 +38,7 @@ struct RenderLightingInput {
     int                         shadowCascadeCount = 1;
     PunctualShadowView          punctualShadowViews[kMaxPunctualShadows];
     /// @note 有効なのは先頭 punctualShadowViewCount 枚。Spot / Area は 1 枚、
-    /// @note Point / Sphere / Tube は連続する 6 枚 (キューブ面) を占める。
+    /// @note Point / Sphere / Tube は論理配列で連続する 6 面を占める。物理タイル座標は各要素が持つ。
     /// @note 0 のとき ShadowPass はアトラスをクリアするだけで戻る。
     int                         punctualShadowViewCount = 0;
     uint32_t                    punctualShadowResolution = 0;

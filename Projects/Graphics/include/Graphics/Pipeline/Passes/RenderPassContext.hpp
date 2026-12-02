@@ -29,6 +29,16 @@ struct StaticShadowCacheView {
     std::array<uint64_t, kMaxShadowCascades> contentKeys{}; ///< カスケード番号に対応するキャッシュ内容の照合キー。
 };
 
+/// @brief このビューの固定 Spot タイルを再利用し、描画成功後に次フレームへ公開する。
+struct StaticPunctualShadowCacheView {
+    ResourceHandle<RenderTargetTag> atlas; ///< ライトと同一座標で静的深度を保持する非所有ハンドル。
+    uint32_t reuseMask = 0; ///< 前フレームに有効だった物理タイルのビット集合。
+    uint32_t readyMask = 0; ///< 当該フレームに静的深度を復元する論理ビューのビット集合。
+    uint32_t publishedTileMask = 0; ///< 次フレームも使える物理タイルのビット集合。
+    uint32_t updateMask = 0; ///< 当該フレームに静的深度を作り直した物理タイルのビット集合。
+    std::array<uint64_t, kMaxPunctualShadows> contentKeys{}; ///< 物理タイル順の射影・キャスター内容キー。
+};
+
 /// @note 成功したベイクだけが、その後書き換えないテクスチャを公開できる。資源管理者・世代と正確なハンドルを照合する。
 struct RenderTexturePublication {
     ResourceHandle<TextureTag> texture;
@@ -92,6 +102,7 @@ struct RenderPassContext : RenderLightingInput {
     RenderSkinningBatchReceipt skinningBatchReceipt; ///< 借用ネイティブ資源を持たない、スキニングバッチの記録結果。
     uint64_t frameStamp = 0; ///< このビューが属する資源フレームの番号。
     StaticShadowCacheView staticShadowCache; ///< このビューが参照できる静的影キャッシュの状態。
+    StaticPunctualShadowCacheView staticPunctualShadowCache; ///< このビューの固定 Spot の静的影キャッシュ。
     float time = 0.0f; ///< 描画のアニメーションへ渡すシミュレーション経過時間 [s]。
     float deltaTime = 0.0f; ///< ゲーム時間での前回更新からの経過 [s]。
     float unscaledDeltaTime = 0.0f; ///< 時間倍率を適用しない前回更新からの経過 [s]。

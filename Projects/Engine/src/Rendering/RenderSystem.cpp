@@ -63,10 +63,12 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -653,8 +655,13 @@ void RenderSystem(Scene& scene,
     const auto viewResourcesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ViewResourceSetup", "Rendering"));
     const uint32_t punctualShadowRes = (std::max)(rs.shadow.punctualMapResolution, 64u);
+    // 比較時だけ、同じ描画設定で物理タイルを毎フレーム距離順に戻せる。
+    static const bool stablePunctualShadowTiles = [] {
+        const char* mode = std::getenv("FBZZ_PUNCTUAL_SHADOW_TILE_MODE");
+        return !mode || std::string_view{mode} != "legacy";
+    }();
     auto lighting = ExtractRenderLights(scene, camera, rs, punctualShadowRes, experimentalRayTracingEnabled,
-        renderer.GetCapabilities().bindless);
+        renderer.GetCapabilities().bindless, stablePunctualShadowTiles ? &viewTargets.punctualShadowTiles : nullptr);
     const bool viewResourcesReady = renderResources.PrepareView(viewTargets, renderer, outputRT, rs, lighting.stencilLight.w > 0.0f);
     profiler::Profiler::EndScope(viewResourcesProfile);
     if (!viewResourcesReady) {
@@ -807,6 +814,24 @@ void RenderSystem(Scene& scene,
     for (int index = 0; index < shadows.count; ++index) {
         passCtx.staticShadowCache.contentKeys[index] = shadowCaches[index].contentKey;
     }
+
+    // メッシュシェーダーではタイルごとに選ぶ簡略形状を維持する。通常の深度経路だけを静的キャッシュで再利用する。
+    auto& punctualCacheAtlas = viewTargets.staticPunctualShadowAtlas;
+    const auto localShadows = std::span{lighting.punctualShadowViews}.first(lighting.punctualShadowViewCount);
+    const bool wantsPunctualCache = renderer.GetCapabilities().depthRegionClear
+        && rs.geometryDrawMode != renderer::GeometryDrawMode::MESH_SHADER
+        && std::any_of(localShadows.begin(), localShadows.end(), [](const auto& view) { return view.cacheStaticDepth; });
+    if (wantsPunctualCache) {
+        if (punctualCacheAtlas.Ensure(resources, punctualShadowRes, punctualShadowRes, 0)) {
+            viewTargets.staticPunctualShadowReady = 0;
+        }
+        passCtx.staticPunctualShadowCache.atlas = punctualCacheAtlas.Handle();
+        passCtx.staticPunctualShadowCache.reuseMask = viewTargets.staticPunctualShadowReady;
+        passCtx.staticPunctualShadowCache.contentKeys = viewTargets.staticPunctualShadowKeys;
+    } else if (punctualCacheAtlas.IsValid()) {
+        punctualCacheAtlas.Release(resources);
+        viewTargets.staticPunctualShadowReady = 0;
+    }
     passCtx.outputWidth             = nativeW;
     passCtx.outputHeight            = nativeH;
     passCtx.chainOutputRT           = (needsUpscale && upscaleSrcRT.IsValid()) ? upscaleSrcRT : outputRT;
@@ -946,6 +971,10 @@ void RenderSystem(Scene& scene,
     }
     assert(graphExecuted);
     (void)graphExecuted;
+    if (punctualCacheAtlas.IsValid()) {
+        viewTargets.staticPunctualShadowReady = graphExecuted ? passCtx.staticPunctualShadowCache.publishedTileMask : 0;
+        viewTargets.staticPunctualShadowKeys = passCtx.staticPunctualShadowCache.contentKeys;
+    }
     if (shadowAtlas.IsValid()) {
         for (int index = 0; index < renderer::kMaxShadowCascades; ++index) {
             shadowCaches[index].valid = graphExecuted && (passCtx.staticShadowCache.readyMask & (1u << index));

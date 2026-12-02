@@ -80,6 +80,7 @@ struct ShadowCaster {
     const renderer::RenderMeshItem*                       item = nullptr;
     bool                                                  skinned = false;
     bool                                                  staticCache = false;
+    bool                                                  punctualCache = false; ///< 固定 Spot の静的深度へ入れられる形状か。
     renderer::ResourceHandle<renderer::ShaderTag>         shader;
     renderer::ResourceHandle<renderer::ConstantBufferTag> skinningCB; ///< 無効 = 静的メッシュ
     math::Matrix4                                         world;
@@ -152,10 +153,13 @@ void CollectMeshShadowCasters(RenderPassContext& ctx, uint32_t updateMask,
             caster.item = &item;
             caster.skinned = skinned;
             // A marked mesh that moves this frame must appear only in the live depth.
-            caster.staticCache = ctx.staticShadowCache.cascadeMask != 0
+            const bool cacheDirectional = ctx.staticShadowCache.cascadeMask != 0;
+            const bool cachePunctual = punctualMask != 0 && ctx.staticPunctualShadowCache.atlas.IsValid();
+            const bool canCache = (cacheDirectional || cachePunctual)
                 && IsDirectionalShadowBakeMesh(object, item)
-                && item.vertexContentVersion != 0 && item.indexContentVersion != 0
                 && std::memcmp(&object.world, &object.previousWorld, sizeof(object.world)) == 0;
+            caster.staticCache = cacheDirectional && canCache && item.vertexContentVersion != 0 && item.indexContentVersion != 0;
+            caster.punctualCache = cachePunctual && canCache;
             caster.world = object.world;
             if (hasBounds) {
                 caster.worldSphere = {bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius};
@@ -231,7 +235,8 @@ void EmitShadowCasters(RenderPassContext& ctx,
         if ((mask & viewBit) == 0) {
             continue;
         }
-        if (filter != ShadowCasterFilter::ALL && (filter == ShadowCasterFilter::STATIC_ONLY) != caster.staticCache) {
+        const bool cacheable = punctual ? caster.punctualCache : caster.staticCache;
+        if (filter != ShadowCasterFilter::ALL && (filter == ShadowCasterFilter::STATIC_ONLY) != cacheable) {
             continue;
         }
 
@@ -371,6 +376,16 @@ struct BakedDepthRestoreConstants {
 };
 static_assert(sizeof(BakedDepthRestoreConstants) == 80 && sizeof(BakedDepthRestoreConstants) <= sizeof(PerObjectCB));
 
+void RestoreCachedShadowDepth(RenderPassContext& ctx, ResourceHandle<TextureTag> depth)
+{
+    DrawCall restore;
+    restore.vertexCount = 3;
+    restore.shader = ctx.handles.depthCopyShader;
+    restore.pipelineState = ctx.handles.defaultPSO;
+    restore.textures[srv::DEPTH] = depth;
+    SubmitCountedShadow(ctx, restore);
+}
+
 /// @note RenderShadowCascade — カスケード 1 枚をアトラスの担当タイルへ描く。
 /// @note casters は全カスケード共通のソート済み配列。ここでは cascadeMask で絞って投げるだけ。
 void RenderShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade,
@@ -399,12 +414,7 @@ void RenderShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade,
     }
     if (staticDepth.IsValid() && phase != ShadowTilePhase::INSTANCES) {
         // 同じアトラス座標の深度を復元し、後続の動的キャスターと同じ深度テストに通す。
-        DrawCall restore;
-        restore.vertexCount = 3;
-        restore.shader = ctx.handles.depthCopyShader;
-        restore.pipelineState = ctx.handles.defaultPSO;
-        restore.textures[srv::DEPTH] = staticDepth;
-        SubmitCountedShadow(ctx, restore);
+        RestoreCachedShadowDepth(ctx, staticDepth);
     }
 
     // Auto Bake の代替描画と中・遠景のタイルでは葉を静止形状で描く。
@@ -436,7 +446,7 @@ void RenderShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade,
 /// @note カスケードとの違いはビューポートと行列の出どころだけで、提出の流れは同一。
 void RenderPunctualShadowView(RenderPassContext& ctx, const PunctualShadowView& view,
                               int viewIndex, size_t selectionIndex, const std::vector<ShadowCaster>& casters,
-                              const ShadowSelections& selections, ShadowTilePhase phase)
+                              const ShadowSelections& selections, ResourceHandle<TextureTag> staticDepth, ShadowTilePhase phase)
 {
     ctx.renderer.SetViewport(view.viewportX, view.viewportY,
                              view.viewportSize, view.viewportSize);
@@ -448,7 +458,11 @@ void RenderPunctualShadowView(RenderPassContext& ctx, const PunctualShadowView& 
     ctx.resources.Update(ctx.handles.frameCB, &lightFrameData, sizeof(PerFrameCB));
 
     if (phase != ShadowTilePhase::INSTANCES) {
-        EmitShadowCasters(ctx, casters, viewIndex, true, view.viewProjection, view.viewportSize);
+        if (staticDepth.IsValid()) {
+            RestoreCachedShadowDepth(ctx, staticDepth);
+        }
+        EmitShadowCasters(ctx, casters, viewIndex, true, view.viewProjection, view.viewportSize,
+            staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL);
         SubmitTerrainShadowBatchView(ctx, view.frustum, view.viewProjection, ctx.handles.shadowShader, ctx.handles.defaultPSO,
             ctx.handles.frameCB, ctx.handles.objectCB, selections.terrain, selectionIndex, selections.receipts, false);
     }
@@ -456,6 +470,130 @@ void RenderPunctualShadowView(RenderPassContext& ctx, const PunctualShadowView& 
         SubmitInstanceShadowBatchView(ctx, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
         SubmitFiberShadowCasters(ctx, lightFrameData, view.frustum);
     }
+}
+
+/// @brief 同じライト投影・同じ静的形状が入っているタイルだけを再利用する。
+ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
+    std::span<const PunctualShadowView> views, std::vector<ShadowCaster>& casters)
+{
+    auto& cache = ctx.staticPunctualShadowCache;
+    if (!cache.atlas.IsValid() || views.empty()) {
+        return {};
+    }
+    const auto atlas = ctx.Res().Target("StaticPunctualShadowMap");
+    auto& resources = ctx.resources;
+    const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target("PunctualShadowMap");
+    const auto depth = dedicatedAtlas ? resources.GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
+    if (!resources.Get(depth) || !resources.Get(ctx.handles.depthCopyShader) || !resources.Get(ctx.handles.defaultPSO)
+        || !resources.Get(ctx.handles.shadowShader) || !resources.Get(ctx.handles.frameCB)
+        || !resources.Get(ctx.handles.objectCB) || !ctx.renderer.GetCapabilities().depthRegionClear) {
+        return {};
+    }
+
+    // 範囲に入った静的キャスターの署名をタイルへ集約する。列挙順の変化では深度を作り直さない。
+    constexpr uint64_t HASH_OFFSET = 14695981039346656037ull;
+    constexpr uint64_t HASH_PRIME = 1099511628211ull;
+    const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * HASH_PRIME; };
+    const auto appendMatrix = [&append](uint64_t& key, const math::Matrix4& matrix) {
+        for (const auto& row : matrix.m) {
+            for (float value : row) {
+                append(key, std::bit_cast<uint32_t>(value));
+            }
+        }
+    };
+    uint32_t enabledMask = 0;
+    for (size_t index = 0; index < views.size(); ++index) {
+        if (views[index].cacheStaticDepth && views[index].viewportSize != 0) {
+            enabledMask |= 1u << index;
+        }
+    }
+    // ラスタ抽出はバッファ内容版を読まない。静的候補だけをまとめて照会し、RHI との同期を一度にする。
+    std::vector<ShadowCaster*> candidates;
+    std::vector<ResourceHandle<BufferTag>> buffers;
+    for (auto& caster : casters) {
+        if (caster.punctualCache && (caster.punctualMask & enabledMask) != 0) {
+            candidates.push_back(&caster);
+            buffers.push_back(caster.vertexBuffer);
+            buffers.push_back(caster.indexBuffer);
+        }
+    }
+    std::vector<BufferResourceState> states(buffers.size());
+    resources.GetBufferStates(buffers, states);
+
+    std::array<uint64_t, kMaxPunctualShadows> meshKeys{};
+    std::array<uint32_t, kMaxPunctualShadows> meshCounts{};
+    for (size_t candidateIndex = 0; candidateIndex < candidates.size(); ++candidateIndex) {
+        auto& caster = *candidates[candidateIndex];
+        const uint64_t vertexVersion = states[candidateIndex * 2].contentVersion;
+        const uint64_t indexVersion = states[candidateIndex * 2 + 1].contentVersion;
+        if (vertexVersion == 0 || indexVersion == 0) {
+            caster.punctualCache = false;
+            continue;
+        }
+        uint32_t mask = caster.punctualMask & enabledMask;
+        const auto& item = *caster.item;
+        uint64_t key = HASH_OFFSET;
+        for (const auto handle : {item.vertexBuffer, item.indexBuffer}) {
+            append(key, handle.id);
+            append(key, handle.gen);
+        }
+        append(key, vertexVersion);
+        append(key, indexVersion);
+        append(key, item.indexCount);
+        append(key, item.material.doubleSided);
+        append(key, static_cast<uint32_t>(item.material.depthBias));
+        append(key, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
+        appendMatrix(key, caster.world);
+        while (mask != 0) {
+            const auto index = std::countr_zero(mask);
+            meshKeys[index] += key;
+            ++meshCounts[index];
+            mask &= mask - 1;
+        }
+    }
+
+    // タイル再割当・資源の更新・キャスター変更を検知した場合は先に静的深度を描き直す。
+    for (size_t index = 0; index < views.size(); ++index) {
+        if (meshCounts[index] == 0) {
+            continue;
+        }
+        const auto& view = views[index];
+        const uint32_t tileX = view.viewportX / view.viewportSize;
+        const uint32_t tileY = view.viewportY / view.viewportSize;
+        if (tileX >= PUNCTUAL_SHADOW_TILES_PER_SIDE || tileY >= PUNCTUAL_SHADOW_TILES_PER_SIDE) {
+            continue;
+        }
+        const uint32_t physicalTile = tileY * PUNCTUAL_SHADOW_TILES_PER_SIDE + tileX;
+        const uint32_t tileBit = 1u << physicalTile;
+        uint64_t key = HASH_OFFSET;
+        append(key, ctx.renderScene ? ctx.renderScene->sceneGeneration : 0);
+        append(key, resources.GetShaderVersion());
+        append(key, view.viewportX);
+        append(key, view.viewportY);
+        append(key, view.viewportSize);
+        append(key, std::bit_cast<uint32_t>(view.texelAngularSize));
+        appendMatrix(key, view.viewProjection);
+        append(key, meshKeys[index]);
+        append(key, meshCounts[index]);
+        if ((cache.reuseMask & tileBit) == 0 || cache.contentKeys[physicalTile] != key) {
+            FBZZ_PROFILE_SCOPE("PunctualStaticShadowCache::Update");
+            ctx.renderer.SetRenderTarget(atlas, resources);
+            ctx.renderer.SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+            ctx.renderer.ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+            PerFrameCB lightFrame{};
+            lightFrame.viewProjection = view.viewProjection;
+            lightFrame.view = view.view;
+            lightFrame.cameraPos = view.eyePos;
+            resources.Update(ctx.handles.frameCB, &lightFrame, sizeof(lightFrame));
+            EmitShadowCasters(ctx, casters, static_cast<int>(index), true, view.viewProjection, view.viewportSize,
+                ShadowCasterFilter::STATIC_ONLY);
+            cache.updateMask |= tileBit;
+            cache.contentKeys[physicalTile] = key;
+        }
+        cache.readyMask |= 1u << index;
+        cache.publishedTileMask |= tileBit;
+    }
+    return depth;
 }
 
 } // namespace
@@ -525,6 +663,10 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& rs  = ctx.settings;
+
+    ctx.staticPunctualShadowCache.readyMask = 0;
+    ctx.staticPunctualShadowCache.publishedTileMask = 0;
+    ctx.staticPunctualShadowCache.updateMask = 0;
 
     const int punctualViewCount =
         std::clamp(ctx.punctualShadowViewCount, 0, kMaxPunctualShadows);
@@ -634,6 +776,8 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     }
 
     const int localViewCount = needPunctual ? punctualViewCount : 0;
+    const auto staticPunctualDepth = PrepareStaticPunctualDepth(ctx,
+        std::span{ctx.punctualShadowViews}.first(localViewCount), casters);
     std::array<int, kMaxShadowCascades> directionalIndices;
     std::array<ShadowCascade, kMaxShadowCascades> directionalViews;
     std::array<PunctualShadowView, kMaxPunctualShadows> punctualViews;
@@ -706,8 +850,10 @@ void ExecuteShadowPass(RenderPassContext& ctx)
             renderer.SetRenderTarget(punctualAtlas, resources);
             for (int i = 0; i < localViewCount; ++i) {
                 const int before = ctx.statsShadowDrawCalls;
+                const auto tileDepth = (ctx.staticPunctualShadowCache.readyMask & (1u << i)) != 0
+                    ? staticPunctualDepth : ResourceHandle<TextureTag>{};
                 RenderPunctualShadowView(ctx, punctualViews[i], i, static_cast<size_t>(directionalViewCount + i),
-                    casters, selections, phase);
+                    casters, selections, tileDepth, phase);
                 if (before != ctx.statsShadowDrawCalls) {
                     drawnMask |= 1u << i;
                 }
@@ -754,6 +900,9 @@ void ShadowPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
     builder.Write("ShadowMap").Write("PunctualShadowMap");
     if (ctx.staticShadowCache.atlas.IsValid()) {
         builder.ReadWrite("StaticShadowMap");
+    }
+    if (ctx.staticPunctualShadowCache.atlas.IsValid()) {
+        builder.ReadWrite("StaticPunctualShadowMap");
     }
 }
 

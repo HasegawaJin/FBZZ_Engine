@@ -20,6 +20,8 @@ struct PunctualShadowCandidate {
     int           legacySlot; ///< b3 側の位置 (点 0-7 / スポット 8-11)。-1 = b3 に入らない
     bool          stencilVolume; ///< 点光源がステンシルボリュームを要求したか。
     bool          needsCube; ///< 全方位のライトはキューブ 6 面 = 6 タイルを使う。Spot / Area は 1 タイル。
+    bool          cacheStaticDepth; ///< 固定 Spot の静的深度を再利用する設定。
+    uint64_t      ownerKey; ///< シーン内のライト個体と世代を結んだ識別子。0 は未使用。
     math::Vector3 position;
     math::Vector3 direction; ///< 1 タイル側の照射方向 (キューブでは未使用)
     float         range;
@@ -47,7 +49,8 @@ struct LightCookieCandidate {
 };
 
 void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandidates,
-    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported);
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported,
+    renderer::PunctualShadowTileHistory* tileHistory);
 void BuildLightCookieAtlas(std::vector<LightCookieCandidate>& cookieCandidates, RenderLightExtraction& output);
 void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output);
 void ApplySkyLighting(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output);

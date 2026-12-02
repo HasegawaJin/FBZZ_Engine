@@ -1656,6 +1656,7 @@ struct PunctualShadowView {
     /// @note 透視投影ではテクセルの覆うワールド距離が深度に比例するので固定値を持てない。
     /// @note 角度なら深度に依存せず、caster の「半径 / 距離」と直接比べられる。
     float         texelAngularSize = 0.0f;
+    bool          cacheStaticDepth = false; ///< 固定 Spot が静的キャスターの深度再利用を要求しているか。
 };
 
 /// @note LightCookieView — Cookie アトラスのタイル 1 枚。

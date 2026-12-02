@@ -170,20 +170,25 @@ void AppendCookieCandidate(std::vector<LightCookieCandidate>& candidates, const 
 
 void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, const Transform& transform,
     const LightComponent& component, float shadowDistance, size_t punctualIndex, int legacySlot,
-    float cameraDistanceSquared)
+    float cameraDistanceSquared, EntityID id)
 {
     const bool castsShadow = component.castShadows && component.shadowStrength > 0.0f;
     if (!castsShadow) {
         return;
     }
 
-    // カメラと光源の距離から照射範囲を引いた位置で、影の上限とフェードを判定する。
+    // 個別の上限は、カメラからライトの照射範囲までの余分な距離に適用する。
+    // 複数の街灯をそれぞれ独立に判定し、照射範囲内の影と直接光を保つ。
     constexpr float SHADOW_FADE_FRACTION = 0.2f;
-    const float limit = shadowDistance + component.range;
+    float effectiveShadowDistance = shadowDistance;
+    if (std::isfinite(component.shadowDistance) && component.shadowDistance > 0.0f) {
+        effectiveShadowDistance = (std::min)(effectiveShadowDistance, component.shadowDistance);
+    }
+    const float limit = effectiveShadowDistance + component.range;
     if (!(cameraDistanceSquared <= limit * limit)) {
         return;
     }
-    const float fadeWidth = shadowDistance * SHADOW_FADE_FRACTION;
+    const float fadeWidth = effectiveShadowDistance * SHADOW_FADE_FRACTION;
     const float fadeStart = limit - fadeWidth;
     float visibility = 1.0f;
     if (fadeWidth > 0.0f && cameraDistanceSquared > fadeStart * fadeStart) {
@@ -207,6 +212,8 @@ void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, con
         .legacySlot = legacySlot,
         .stencilVolume = component.type == LightType::Point && component.shadowMode == LightComponent::ShadowMode::STENCIL_VOLUME,
         .needsCube = needsCube,
+        .cacheStaticDepth = component.type == LightType::Spot && component.shadowMode == LightComponent::ShadowMode::CACHED_STATIC,
+        .ownerKey = (static_cast<uint64_t>(id.generation) << 32) | (static_cast<uint64_t>(id.index) + 1u),
         .position = transform.worldPosition,
         .direction = needsCube ? math::Vector3{0.0f, -1.0f, 0.0f}
             : transform.forward.NormalizedOr({0.0f, 0.0f, 1.0f}),
@@ -259,7 +266,7 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
         const float cameraDistanceSquared = (transform.worldPosition - camera.m_position).LengthSq();
         AppendCookieCandidate(cookieCandidates, transform, *component, punctualIndex, legacySlot, cameraDistanceSquared);
         AppendShadowCandidate(shadowCandidates, transform, *component, settings.shadow.punctualShadowDistance,
-            punctualIndex, legacySlot, cameraDistanceSquared);
+            punctualIndex, legacySlot, cameraDistanceSquared, id);
     }
 }
 
@@ -267,6 +274,13 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
 
 RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,
     const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalRayTracingEnabled, bool stencilSupported)
+{
+    return ExtractRenderLights(scene, camera, settings, atlasResolution, experimentalRayTracingEnabled, stencilSupported, nullptr);
+}
+
+RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalRayTracingEnabled,
+    bool stencilSupported, renderer::PunctualShadowTileHistory* tileHistory)
 {
     using namespace light_extraction_detail;
 
@@ -281,7 +295,11 @@ RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& 
     std::vector<LightCookieCandidate> cookieCandidates;
     CollectComponentLights(scene, camera, settings, experimentalRayTracingEnabled, output, shadowCandidates, cookieCandidates);
     AppendParticleLights(scene, experimentalRayTracingEnabled, output);
-    BuildPunctualShadowAtlas(shadowCandidates, settings, atlasResolution, output, stencilSupported);
+    if (tileHistory && tileHistory->sceneGeneration != scene.GetRenderSceneGeneration()) {
+        *tileHistory = {};
+        tileHistory->sceneGeneration = scene.GetRenderSceneGeneration();
+    }
+    BuildPunctualShadowAtlas(shadowCandidates, settings, atlasResolution, output, stencilSupported, tileHistory);
     BuildLightCookieAtlas(cookieCandidates, output);
     ApplySkyLighting(scene, experimentalRayTracingEnabled, output);
 

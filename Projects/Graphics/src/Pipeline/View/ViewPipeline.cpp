@@ -356,6 +356,9 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContex
         DeclareViewTarget(pipeline, resources, "StaticShadowMap", context.staticShadowCache.atlas, {.transient = false});
     }
     DeclareViewTarget(pipeline, resources, "PunctualShadowMap", shared.punctualShadowRT, {.transient = false});
+    if (context.staticPunctualShadowCache.atlas.IsValid()) {
+        DeclareViewTarget(pipeline, resources, "StaticPunctualShadowMap", context.staticPunctualShadowCache.atlas, {.transient = false});
+    }
     DeclareViewTarget(pipeline, resources, "LightCookieAtlas", shared.lightCookieRT, {.transient = false});
 
     DeclareViewTarget(pipeline, resources, "HDR", view.hdr);
