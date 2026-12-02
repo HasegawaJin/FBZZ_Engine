@@ -27,6 +27,11 @@ struct RayHitRecord {
 };
 static_assert(sizeof(RayHitRecord) == 48);
 
+enum class RaySceneUse : uint8_t {
+    BUILT_IN,
+    PROJECT
+};
+
 /// @note 非所有の公開結果。次の Prepare / Release まで CPU で参照し、GPU 退役は ResourceManager が保護する。
 struct RaySceneGpu {
     ResourceHandle<AccelerationStructureTag> topLevel; ///< 収集済みインスタンスを交差判定する構築済み TLAS の非所有ハンドル。
@@ -49,7 +54,11 @@ public:
     /// @pre フレーム内の DIRECT queue で、compute batch / 非同期区間の外から呼ぶ。
     /// @note 需要のあるビューだけが呼ぶ。新規 AS は共有準備 graph を実行してから公開する。
     /// @note TLAS inputs and each immutable table are compared independently; failed preparation never publishes prior handles as current.
-    [[nodiscard]] FBZZ_GRAPHICS_API RaySceneGpu Prepare(const RayScene& scene, RenderPassContext& context);
+    /// @param[in] scene 抽出済みの対象集合。
+    /// @param[in,out] context 資源と DIRECT キューを借用する描画文脈。
+    /// @param[in] use 同じグラフに共存する別の探索規則が TLAS・表を退役させないようにする用途。
+    [[nodiscard]] FBZZ_GRAPHICS_API RaySceneGpu Prepare(const RayScene& scene, RenderPassContext& context,
+        RaySceneUse use = RaySceneUse::BUILT_IN);
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
     void Trim(ResourceManager& resources, uint64_t frameStamp) { Prune(resources, frameStamp); }
     [[nodiscard]] uint32_t BottomLevelCount() const { return static_cast<uint32_t>(m_geometry.size()); }
@@ -62,6 +71,7 @@ private:
     struct SceneEntry {
         uint64_t sceneGeneration = 0; ///< この TLAS を構築したシーンの世代。
         uint32_t layerMask = 0; ///< この TLAS に収集した Engine レイヤーのビット集合。
+        RaySceneUse use = RaySceneUse::BUILT_IN; ///< TLAS と照会表を利用するパスの用途。
         std::vector<RayInstance> instances; ///< TLAS の再利用可否を照合するインスタンス入力。
         std::vector<RayHitRecord> records; ///< ヒット表の内容更新を判定する CPU 側レコード。
         std::vector<RaySurfaceRecord> surfaces; ///< 材質表の内容更新を判定する CPU 側レコード。

@@ -9,6 +9,17 @@
 
 namespace fbzz::renderer {
 namespace {
+
+template<typename Tag>
+void AppendReadResource(std::vector<ResourceHandle<Tag>>& reads, ResourceHandle<Tag> handle)
+{
+    const bool alreadyRegistered = std::any_of(reads.begin(), reads.end(), [handle](ResourceHandle<Tag> registered) {
+        return registered == handle;
+    });
+    if (!alreadyRegistered) {
+        reads.push_back(handle);
+    }
+}
 bool SameInstances(const std::vector<RayInstance>& left, const std::vector<RayInstance>& right)
 {
     if (left.size() != right.size()) {
@@ -53,7 +64,7 @@ RenderGraph::ResourceDesc AsDescription(bool external)
 }
 } // namespace
 
-RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& context)
+RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& context, RaySceneUse use)
 {
     RaySceneGpu result;
     auto& resources = context.resources;
@@ -170,11 +181,9 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         }
         bottomLevels.push_back(found->handle);
         bottomNames.push_back(bottomName);
-        if (std::find(result.readBuffers.begin(), result.readBuffers.end(), key.vertices) == result.readBuffers.end()) {
-            result.readBuffers.push_back(key.vertices);
-        }
-        if (key.indexCount && std::find(result.readBuffers.begin(), result.readBuffers.end(), key.indices) == result.readBuffers.end()) {
-            result.readBuffers.push_back(key.indices);
+        AppendReadResource(result.readBuffers, key.vertices);
+        if (key.indexCount) {
+            AppendReadResource(result.readBuffers, key.indices);
         }
     }
 
@@ -222,15 +231,13 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
                     return fail();
                 }
                 surface.textureSrv[slot] = texture->GetBindlessIndex();
-                if (std::find(result.readTextures.begin(), result.readTextures.end(), binding.texture) == result.readTextures.end()) {
-                    result.readTextures.push_back(binding.texture);
-                }
+                AppendReadResource(result.readTextures, binding.texture);
             }
         }
         surfaces.push_back(surface);
     }
     auto existing = std::find_if(m_scenes.begin(), m_scenes.end(), [&](const SceneEntry& entry) {
-        return entry.sceneGeneration == scene.sceneGeneration && entry.layerMask == scene.layerMask;
+        return entry.sceneGeneration == scene.sceneGeneration && entry.layerMask == scene.layerMask && entry.use == use;
     });
     const bool hasExisting = existing != m_scenes.end();
     const auto tableReady = [&](ResourceHandle<StructuredBufferTag> handle) {
@@ -289,9 +296,15 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         });
         // ビュー graph の import は準備 graph の生存判定に伝わらないため出力を明示する。
         m_preparation.SetOutputs({"RayTLAS"});
+        if (use == RaySceneUse::PROJECT) {
+            m_preparation.SetGpuProfilerHooks(
+                [&renderer](std::string_view name) { renderer.GpuProfBeginPass(name.data()); },
+                [&renderer](std::string_view name) { renderer.GpuProfEndPass(name.data()); });
+        }
         auto savedRegistry = std::move(context.resourceRegistry);
         const bool executed = m_preparation.Execute(context);
         context.resourceRegistry = std::move(savedRegistry);
+        m_preparation.SetGpuProfilerHooks({}, {});
         if (!executed || !buildSucceeded) {
             return fail();
         }
@@ -312,10 +325,10 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         if (!reuseSurfaceMaterials) {
             resources.Release(existing->gpu.surfaceMaterials);
         }
-        *existing = {scene.sceneGeneration, scene.layerMask, std::move(instances), std::move(records),
+        *existing = {scene.sceneGeneration, scene.layerMask, use, std::move(instances), std::move(records),
             std::move(surfaces), result, frameStamp};
     } else {
-        m_scenes.push_back({scene.sceneGeneration, scene.layerMask, std::move(instances), std::move(records),
+        m_scenes.push_back({scene.sceneGeneration, scene.layerMask, use, std::move(instances), std::move(records),
             std::move(surfaces), result, frameStamp});
     }
     return result;

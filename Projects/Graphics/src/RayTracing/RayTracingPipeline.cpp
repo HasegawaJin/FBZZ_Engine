@@ -4,6 +4,7 @@
 /// @date    2026-09-30
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionPass.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionReconstructionPass.hpp>
@@ -15,6 +16,146 @@
 #include <cmath>
 
 namespace fbzz::renderer {
+namespace {
+constexpr auto PROJECT_TLAS = "ProjectRayTLAS";
+constexpr auto PROJECT_HIT_RECORDS = "ProjectRayHitRecords";
+constexpr auto PROJECT_MATERIALS = "ProjectRaySurfaceMaterials";
+constexpr auto PROJECT_BUFFER_PREFIX = "ProjectRayBuffer";
+constexpr auto PROJECT_TEXTURE_PREFIX = "ProjectRayTexture";
+}
+
+bool NeedsRaySceneInputs(const RenderPassContext& context)
+{
+    if (!context.experimentalRayTracingEnabled) {
+        return false;
+    }
+    if (context.settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(context.settings.viewMode)) {
+        return true;
+    }
+    if (!context.settings.projectRayQueryInputs) {
+        return false;
+    }
+    const auto capabilities = context.renderer.GetCapabilities();
+    return capabilities.inlineRayQuery && capabilities.bindless;
+}
+
+ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, RenderSharedResources& shared, bool requested)
+{
+    ProjectRayQueryScene result;
+    if (!requested) {
+        return result;
+    }
+    const auto capabilities = context.renderer.GetCapabilities();
+    if (!capabilities.inlineRayQuery || !capabilities.bindless) {
+        result.status = ProjectRayQueryStatus::UNSUPPORTED;
+        return result;
+    }
+    if (!context.experimentalRayTracingEnabled) {
+        result.status = ProjectRayQueryStatus::DISABLED;
+        return result;
+    }
+    result.status = ProjectRayQueryStatus::PREPARATION_FAILED;
+    if (!context.renderScene) {
+        return result;
+    }
+
+    // レイヤーだけで対象を絞り、主カメラの視錐台や遮蔽による絞り込みは適用しない。
+    const auto scene = BuildRayScene(*context.renderScene, {context.cullingMask, true});
+    result.gpu = shared.rayGeometry.Prepare(scene, context, RaySceneUse::PROJECT);
+    if (result.gpu.ready) {
+        result.status = ProjectRayQueryStatus::READY;
+        const bool readableVertices = std::all_of(scene.geometries.begin(), scene.geometries.end(),
+            [](const RaySceneGeometry& geometry) {
+                return geometry.key.vertexStride == sizeof(Vertex) && geometry.key.positionOffset == offsetof(Vertex, position);
+            });
+        result.coverageComplete = scene.diagnostics.empty() && scene.surfaceDiagnostics.empty() && readableVertices;
+    }
+    return result;
+}
+
+void ProjectRayQueryScene::DeclareResources(RenderPipeline& pipeline, ResourceManager& resources) const
+{
+    if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
+        return;
+    }
+    RenderGraph::ResourceDesc imported;
+    imported.external = true;
+    imported.transient = false;
+    imported.allowAliasing = false;
+    pipeline.DeclareAccelerationStructure(PROJECT_TLAS, gpu.topLevel, imported);
+    imported.stride = sizeof(RayHitRecord);
+    imported.byteSize = static_cast<uint64_t>(gpu.instanceCount) * imported.stride;
+    pipeline.DeclareStructuredBuffer(PROJECT_HIT_RECORDS, gpu.hitRecords, imported);
+    imported.stride = sizeof(RaySurfaceRecord);
+    imported.byteSize = static_cast<uint64_t>(gpu.instanceCount) * imported.stride;
+    pipeline.DeclareStructuredBuffer(PROJECT_MATERIALS, gpu.surfaceMaterials, imported);
+
+    // 描画パスから直接見えない bindless 参照も、テーブルと一緒にグラフへ取り込む。
+    for (size_t index = 0; index < gpu.readBuffers.size(); ++index) {
+        const auto* buffer = resources.Get(gpu.readBuffers[index]);
+        imported.stride = buffer ? buffer->GetStride() : 0;
+        imported.byteSize = buffer ? buffer->GetSize() : 0;
+        pipeline.DeclareBuffer(PROJECT_BUFFER_PREFIX + std::to_string(index), gpu.readBuffers[index], imported);
+    }
+    imported.stride = 0;
+    imported.byteSize = 0;
+    for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
+        const auto* texture = resources.Get(gpu.readTextures[index]);
+        imported.width = texture ? texture->GetWidth() : 0;
+        imported.height = texture ? texture->GetHeight() : 0;
+        pipeline.DeclareTexture(PROJECT_TEXTURE_PREFIX + std::to_string(index), gpu.readTextures[index], imported);
+    }
+}
+
+void ProjectRayQueryScene::DeclareReads(PassBuilder& builder) const
+{
+    if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
+        return;
+    }
+    using Purpose = RenderGraph::ResourceAccessPurpose;
+    builder.Read(PROJECT_TLAS, Purpose::TRACE_READ);
+    builder.Read(PROJECT_HIT_RECORDS, Purpose::SHADER_READ);
+    builder.Read(PROJECT_MATERIALS, Purpose::SHADER_READ);
+    for (size_t index = 0; index < gpu.readBuffers.size(); ++index) {
+        builder.Read(PROJECT_BUFFER_PREFIX + std::to_string(index), Purpose::SHADER_READ);
+    }
+    for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
+        builder.Read(PROJECT_TEXTURE_PREFIX + std::to_string(index), Purpose::SHADER_READ);
+    }
+}
+
+bool ProjectRayQueryScene::Bind(const PassResources& resources, ComputeCall& call) const
+{
+    if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
+        return false;
+    }
+    const auto topLevel = resources.AccelerationStructure(PROJECT_TLAS);
+    const auto hitRecords = resources.StructuredBuffer(PROJECT_HIT_RECORDS);
+    const auto materials = resources.StructuredBuffer(PROJECT_MATERIALS);
+    if (topLevel != gpu.topLevel || hitRecords != gpu.hitRecords || materials != gpu.surfaceMaterials) {
+        return false;
+    }
+
+    // 読み取り申告の不足で誤ったディスクリプターを束縛しないよう、変更前に照合する。
+    for (size_t index = 0; index < gpu.readBuffers.size(); ++index) {
+        if (resources.Buffer(PROJECT_BUFFER_PREFIX + std::to_string(index)) != gpu.readBuffers[index]) {
+            return false;
+        }
+    }
+    for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
+        if (resources.Texture(PROJECT_TEXTURE_PREFIX + std::to_string(index)) != gpu.readTextures[index]) {
+            return false;
+        }
+    }
+
+    call.accelerationStructures[srv::RAY_SCENE] = topLevel;
+    call.srvBuffers[srv::RAY_HIT_RECORDS] = hitRecords;
+    call.srvBuffers[srv::RAY_MATERIALS] = materials;
+    call.indirectReadBuffers.insert(call.indirectReadBuffers.end(), gpu.readBuffers.begin(), gpu.readBuffers.end());
+    call.indirectReadTextures.insert(call.indirectReadTextures.end(), gpu.readTextures.begin(), gpu.readTextures.end());
+    return true;
+}
+
 bool IsRayDiffuseIndirectReady(const RenderPassContext& context, const RenderViewResources& view)
 {
     auto& resources = context.resources;

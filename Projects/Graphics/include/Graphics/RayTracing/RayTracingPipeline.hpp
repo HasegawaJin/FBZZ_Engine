@@ -14,6 +14,44 @@ struct RenderViewResources;
 struct RenderSharedResources;
 struct OpaqueRenderPlan;
 struct ViewPipelineExtensions;
+struct ComputeCall;
+
+enum class ProjectRayQueryStatus : uint8_t {
+    NOT_REQUESTED,
+    UNSUPPORTED,
+    DISABLED,
+    PREPARATION_FAILED,
+    READY
+};
+
+/// @brief プロジェクトの各パスが同じフレームに参照する Ray Scene の公開結果。
+/// @note ハンドルは借用。準備したビューの記録終了後に保持しない。
+struct ProjectRayQueryScene {
+    ProjectRayQueryStatus status = ProjectRayQueryStatus::NOT_REQUESTED; ///< 機能・許可・準備を区別する状態。
+    RaySceneGpu gpu; ///< 当該対象集合の TLAS と表、および間接参照資源。
+    bool coverageComplete = false; ///< レイヤー内の形状と標準 PBR 材質に未対応入力がなかったか。
+
+    /// @param[in,out] pipeline 当該ビューのグラフ。準備グラフで記録済みの資源を取り込む。
+    /// @param[in] resources GPU 資源を準備した管理器。
+    FBZZ_GRAPHICS_API void DeclareResources(RenderPipeline& pipeline, ResourceManager& resources) const;
+    /// @param[in,out] builder 照会を実行するプロジェクトパスの申告先。
+    FBZZ_GRAPHICS_API void DeclareReads(PassBuilder& builder) const;
+    /// @param[in] resources 同じパスで申告した資源の参照先。
+    /// @param[in,out] call 照会を実行する DIRECT キューの呼び出し。既存の出力や定数を保持する。
+    /// @return TLAS のある非空シーンの束縛に成功した場合だけ true。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool Bind(const PassResources& resources, ComputeCall& call) const;
+};
+
+/// @param[in,out] context 当該フレームの抽出済みシーンと照会対象のレイヤーを持つ描画文脈。
+/// @param[in,out] shared シーン間で BLAS/TLAS を再利用する GPU 資源の所有者。
+/// @param[in] requested 実際にレイ照会を行うパスを登録する場合に true。
+/// @return 準備状態と借用ハンドル。空集合は READY になり、TLAS の構築を省く。
+[[nodiscard]] FBZZ_GRAPHICS_API ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context,
+    RenderSharedResources& shared, bool requested);
+
+/// @param[in] context 描画方式・プロジェクトの要求・実験機能の許可を持つビュー。
+/// @return 当該ビューがレイ照会向けの変形・材質・LOD データを抽出するか。
+[[nodiscard]] FBZZ_GRAPHICS_API bool NeedsRaySceneInputs(const RenderPassContext& context);
 
 struct RayDebugViewResources {
     ResourceHandle<TextureTag> output; ///< レイの交差診断画像を受け取る、このビューのテクスチャ。

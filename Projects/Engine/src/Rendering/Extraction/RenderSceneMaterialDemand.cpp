@@ -233,8 +233,7 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
 
 bool CurrentRayMaterialInputs(const RenderPassContext& context)
 {
-    return context.experimentalRayTracingEnabled && (context.settings.modeRequest.mode != renderer::RenderMode::RASTER
-        || renderer::IsRayDebugView(context.settings.viewMode));
+    return renderer::NeedsRaySceneInputs(context);
 }
 
 void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderScene& snapshot,

@@ -207,8 +207,7 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
     }
     result.shadowRequested=context.settings.shadowEnabled
         && (context.shadowStrength>0 || context.settings.volumetricLight.enabled || context.punctualShadowViewCount>0);
-    result.rayRequested=context.experimentalRayTracingEnabled
-        && (context.settings.modeRequest.mode!=renderer::RenderMode::RASTER || renderer::IsRayDebugView(context.settings.viewMode));
+    result.rayRequested = renderer::NeedsRaySceneInputs(context);
     if(result.rayRequested) {
         result.globalReasons|=Bit(Reason::RAY);
     }

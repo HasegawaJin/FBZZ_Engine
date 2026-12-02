@@ -3,10 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ShaderPath.hpp>
 #include <Graphics/RayTracing/AccelerationStructure.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
+#include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
@@ -72,6 +74,7 @@ protected:
         if (m_bundle.renderer) m_bundle.renderer->Shutdown();
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
+        renderer::SetShaderPathResolver(nullptr);
         if (m_window) DestroyWindow(m_window);
         if (SUCCEEDED(m_comResult)) CoUninitialize();
     }
@@ -1048,6 +1051,155 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     EXPECT_FALSE(empty.builtTopLevel);
     EXPECT_EQ(empty.builtBottomLevels, 0u);
     EndFrame();
+}
+
+/// @brief Raster のまま、要求したときだけ当該フレームの Ray Scene を受け取る。
+TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
+{
+    auto& resources = *m_resources;
+    renderer::RenderSharedResources shared;
+    renderer::Camera camera;
+    renderer::RenderSettings settings;
+    renderer::RenderPassHandles handles;
+    renderer::RenderPassContext context{{}, *m_bundle.renderer, resources, camera, settings, {}, ~0u, handles};
+    auto source = std::make_shared<renderer::RenderScene>();
+    source->sceneGeneration = 42;
+    context.renderScene = source;
+    BeginFrame();
+
+    using Status = renderer::ProjectRayQueryStatus;
+    EXPECT_EQ(renderer::PrepareProjectRayQueryScene(context, shared, false).status, Status::NOT_REQUESTED);
+    EXPECT_EQ(renderer::PrepareProjectRayQueryScene(context, shared, true).status, Status::DISABLED);
+
+    context.experimentalRayTracingEnabled = true;
+    EXPECT_FALSE(renderer::NeedsRaySceneInputs(context));
+    settings.projectRayQueryInputs = true;
+    EXPECT_TRUE(renderer::NeedsRaySceneInputs(context));
+    const auto empty = renderer::PrepareProjectRayQueryScene(context, shared, true);
+    EXPECT_EQ(empty.status, Status::READY);
+    EXPECT_EQ(empty.gpu.instanceCount, 0u);
+    EXPECT_FALSE(empty.gpu.topLevel.IsValid());
+    EXPECT_EQ(shared.rayGeometry.BottomLevelCount(), 0u);
+    EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::RASTER);
+    EndFrame();
+}
+
+/// @brief アルファ抜き・除外・記録用マスクを実際のシェーダーと HDR 読み戻しで確認する。
+TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidates)
+{
+    auto& resources = *m_resources;
+    auto& device = *m_bundle.renderer;
+    const renderer::Vertex vertices[] = {
+        {{-1, -1, 0}, {0, 0, -1}, {1, 0, 0}, {0, 1}},
+        {{0, 1, 0}, {0, 0, -1}, {1, 0, 0}, {0.5f, 0}},
+        {{1, -1, 0}, {0, 0, -1}, {1, 0, 0}, {1, 1}}};
+    const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+    ASSERT_TRUE(vertexBuffer.IsValid());
+    auto source = std::make_shared<renderer::RenderScene>();
+    source->sceneGeneration = 42;
+    constexpr std::array objectIds{21u, 22u, 23u};
+    for (uint32_t index = 0; index < objectIds.size(); ++index) {
+        renderer::RenderObject object;
+        object.sourceIndex = objectIds[index];
+        object.sourceGeneration = 1;
+        object.firstItem = index;
+        object.itemCount = 1;
+        object.lodVisible = false;
+        object.world = math::Matrix4::TRS({0.0f, 0.0f, 2.0f * static_cast<float>(index + 1)}, {}, {1, 1, 1});
+        source->geometry.EditObjects().push_back(object);
+
+        renderer::RenderMeshItem item;
+        item.objectIndex = index;
+        item.visible = false;
+        item.vertexBuffer = vertexBuffer;
+        item.vertexCount = 3;
+        item.vertexStride = sizeof(renderer::Vertex);
+        item.vertexContentVersion = resources.Get(vertexBuffer)->GetContentVersion();
+        item.material.valid = true;
+        item.material.doubleSided = true;
+        item.material.rayCapabilities = {true, index == 0 ? renderer::RayOpacity::ALPHA_TEST : renderer::RayOpacity::OPAQUE_SURFACE};
+        item.material.surface.standardSurfaceSupported = true;
+        item.material.surface.issue = renderer::SurfaceMaterialIssue::NONE;
+        item.material.surface.baseColor = {static_cast<float>(index) * 0.25f, 0, 0, index == 0 ? 0.25f : 1.0f};
+        item.material.surface.alphaCutoff = index == 0 ? 0.5f : 0.0f;
+        source->items.push_back(item);
+    }
+
+    const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
+    renderer::SetShaderPathResolver([](const std::filesystem::path& requested) {
+        return testkit::ResolveShaderPath(requested, FBZZ_GRAPHICS_SHADER_ROOT);
+    });
+    const auto shader = resources.LoadShader((shaderRoot / "../../Projects/Tests/Graphics/Shaders/ProjectRayQuery.cs.hlsl")
+        .lexically_normal().generic_string());
+    const auto copy = resources.LoadShader((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto output = resources.CreateComputeTexture(4, 1);
+    const auto target = resources.CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
+    const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
+    ASSERT_TRUE(shader && copy && output && target && state);
+
+    renderer::RenderSharedResources shared;
+    renderer::Camera camera;
+    camera.m_position = {};
+    camera.LookAt({0, 0, -1});
+    renderer::RenderSettings settings;
+    renderer::RenderPassHandles handles;
+    renderer::RenderPassContext context{{}, device, resources, camera, settings, target, ~0u, handles};
+    context.experimentalRayTracingEnabled = true;
+    context.renderScene = source;
+    BeginFrame();
+
+    const auto scene = renderer::PrepareProjectRayQueryScene(context, shared, true);
+    ASSERT_EQ(scene.status, renderer::ProjectRayQueryStatus::READY);
+    ASSERT_EQ(scene.gpu.instanceCount, objectIds.size());
+    ASSERT_TRUE(scene.coverageComplete);
+
+    renderer::RenderPipeline pipeline;
+    scene.DeclareResources(pipeline, resources);
+    renderer::RenderGraph::ResourceDesc desc;
+    desc.width = 4;
+    desc.height = 1;
+    pipeline.DeclareTexture("TestRayOutput", output, desc);
+    pipeline.DeclareTarget("Output", target, desc);
+    renderer::PassBuilder setup;
+    setup.Write("TestRayOutput", renderer::RenderResourceAccessPurpose::UAV);
+    scene.DeclareReads(setup);
+    std::vector<renderer::RenderResourceAccess> accesses;
+    std::string autoTarget;
+    setup.MoveOut(accesses, autoTarget);
+    pipeline.AddRawPass("TestProjectQuery", std::move(accesses), [&](renderer::PassResources& input) {
+        renderer::ComputeCall call;
+        call.shader = shader;
+        call.uavOutputs[renderer::uav::RAY_RESULT] = input.Texture("TestRayOutput");
+        ASSERT_TRUE(scene.Bind(input, call));
+        device.Dispatch(call, resources);
+    });
+    pipeline.AddRawPass("CopyTestProjectQuery", {"TestRayOutput"}, {"Output"}, [&](renderer::PassResources& input) {
+        device.SetRenderTarget(input.Target("Output"), resources);
+        renderer::DrawCall draw;
+        draw.shader = copy;
+        draw.pipelineState = state;
+        draw.vertexCount = 3;
+        draw.textures[renderer::srv::POST_COLOR] = input.Texture("TestRayOutput");
+        device.Submit(draw, resources);
+    });
+    pipeline.SetOutputs({"Output"});
+    ASSERT_TRUE(pipeline.Execute(context));
+    EndFrame();
+
+    std::vector<float> pixels;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, pixels, width, height));
+    ASSERT_EQ(pixels.size(), 16u);
+    EXPECT_NEAR(pixels[0], 4.0f, 0.001f);
+    EXPECT_NEAR(pixels[1], 4.0f, 0.001f);
+    EXPECT_NEAR(pixels[2], 0.25f, 0.001f);
+    EXPECT_NEAR(pixels[4], 6.0f, 0.001f);
+    EXPECT_NEAR(pixels[6], 0.5f, 0.001f);
+    EXPECT_NEAR(pixels[8], 0.0f, 0.001f);
+    EXPECT_NEAR(pixels[12], 0.0f, 0.001f);
+    shared.rayGeometry.Release(resources);
 }
 
 } /// @note namespace

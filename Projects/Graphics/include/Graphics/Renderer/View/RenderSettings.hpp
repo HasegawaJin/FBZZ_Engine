@@ -616,6 +616,7 @@ struct RenderPassOverride {
 };
 
 struct RenderSettings {
+    bool projectRayQueryInputs = false; ///< Raster ビューでプロジェクトの照会パス用に材質と変形を抽出するフレームごとの要求。
     RenderingPipeline pipeline  = RenderingPipeline::Forward;
     ViewMode          viewMode  = ViewMode::Lit;
     bool shadowEnabled = true;

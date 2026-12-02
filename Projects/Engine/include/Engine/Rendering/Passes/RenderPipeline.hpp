@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #pragma once
 #include <Graphics/Pipeline/RenderPipeline.hpp>
+#include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <type_traits>
@@ -48,6 +49,11 @@ public:
     RenderPipeline(const RenderPipeline&) = delete;
     RenderPipeline& operator=(const RenderPipeline&) = delete;
 
+    /// @brief 登録中のビューで、レイ照会を行うパスに共有 Ray Scene を用意する。
+    /// @pre Raster で使う場合は、シーン抽出の前に RenderSettings::projectRayQueryInputs を有効にする。
+    /// @return このビューのグラフの実行終了まで参照できる準備状態。最初の要求だけがシーンを準備する。
+    [[nodiscard]] FBZZ_ENGINE_API const renderer::ProjectRayQueryScene& RequestRayQueryScene();
+
     /// @brief Graphics パスは直接登録し、Scene パスには現在のビューの文脈を結び付ける。
     template<typename T, typename... Args>
     void AddPass(Args&&... args)
@@ -77,6 +83,7 @@ public:
 private:
     renderer::RenderPipeline& m_pipeline; ///< ビューの永続パイプライン。登録したパスのみスコープ終了時に破棄する。
     RenderPassContext& m_context; ///< このビューでスクリプトと描画パスが参照する文脈。
+    renderer::ProjectRayQueryScene m_rayQueryScene; ///< 当該ビューに登録したパス間で共有する照会シーン。
 };
 
 } // namespace fbzz::scene

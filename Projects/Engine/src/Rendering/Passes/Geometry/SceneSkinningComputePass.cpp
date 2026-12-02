@@ -391,6 +391,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
     // Dispatch ごとに発行せず、このバッチを閉じる時点の 1 回へ集約する。
 
     RendererWorklistLease worklist(ctx.scene);
+    const bool rayDemand = renderer::NeedsRaySceneInputs(ctx);
     for (EntityID entity : worklist.Entities()) {
         auto* object = ctx.scene.GetGameObject(entity);
         if (!object) {
@@ -404,9 +405,6 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
         if(trace && smr) {
             ++trace->renderersVisited;
         }
-        const bool rayDemand = ctx.experimentalRayTracingEnabled
-            && (ctx.settings.modeRequest.mode != renderer::RenderMode::RASTER
-                || renderer::IsRayDebugView(ctx.settings.viewMode));
         if (!smr || !smr->enabled || (!smr->lodVisible && !rayDemand) || !smr->model) {
             continue;
         }

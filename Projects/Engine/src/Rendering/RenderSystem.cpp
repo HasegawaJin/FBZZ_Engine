@@ -582,6 +582,16 @@ RenderPipeline::~RenderPipeline()
     m_context.scene.ClearUserRenderPasses();
 }
 
+const renderer::ProjectRayQueryScene& RenderPipeline::RequestRayQueryScene()
+{
+    if (m_rayQueryScene.status == renderer::ProjectRayQueryStatus::NOT_REQUESTED) {
+        auto& shared = m_context.resources.Rendering().Shared();
+        m_rayQueryScene = renderer::PrepareProjectRayQueryScene(m_context, shared, true);
+        m_rayQueryScene.DeclareResources(m_pipeline, m_context.resources);
+    }
+    return m_rayQueryScene;
+}
+
 void RenderSystem(Scene& scene,
                   renderer::IRenderer& renderer,
                   renderer::ResourceManager& resources,
