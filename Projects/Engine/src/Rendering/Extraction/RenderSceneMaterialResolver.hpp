@@ -31,7 +31,7 @@ struct GBufferCopyPlan {
     void Copy(const std::vector<uint8_t>& source, std::array<uint8_t, 96>& output) const;
 };
 
-/// @note 一回の抽出だけで能力照会を共有し、次の抽出では変更・削除を再確認する。
+/// @note 材質原本の能力を共有し、スロット上書きと GPU のバインディングは現在のビューで解決する。
 class RenderMaterialResolver {
 public:
     explicit RenderMaterialResolver(const renderer::ResourceManager* resources = nullptr);
@@ -82,18 +82,20 @@ private:
         std::array<uint8_t, 96> params{};
         bool direct = false;
     };
-    struct CachedMaterial {
+    struct MaterialDefaults {
         PreparedMaterialParams prepared;
         std::optional<GBufferCopyPlan> copyPlan;
+        bool hasTextureRequests = false; ///< 既定のテクスチャに投影サイズの要求を発行するか。
+    };
+    struct CachedMaterial {
+        std::shared_ptr<const MaterialDefaults> defaults; ///< CPU の既定値と記述子。GPU の材質バインディングを含まない。
         std::vector<PackedVariant> packedVariants;
         std::vector<SynchronizedMaterial> synchronized;
-        bool hasTextureRequests = false;
     };
     const renderer::ResourceManager* m_resources = nullptr;
     uint64_t m_resourceOwner = 0, m_resetVersion = 0, m_shaderVersion = 0;
     int m_assetGeneration = -1;
     std::unordered_map<std::string, bool> m_shaderCapabilities;
-    std::unordered_map<asset::MaterialAsset::AuthoringSnapshotPtr, renderer::GeometryMaterialInput> m_geometryDefaults; ///< 追加ローブまたはブレンドにスロット固有の上書きがある場合は共有しない。
     std::unordered_map<asset::MaterialAsset::AuthoringSnapshotPtr, CachedMaterial> m_prepared; ///< 同一ハンドルへの差し替えを区別し、コールバックの間も既定値を所有する。
 };
 

@@ -64,3 +64,9 @@ NはScene全個体、Rは要求Renderer候補、Kは構造変更件数、Sは最
 各ComponentArrayとSceneへ構造tokenの保持を追加する。tokenは大小や経過時間ではなく同一性だけを比較し、move後に単調増加する番号とは仮定しない。反復変更は最後のtokenへ集約され、配送queueや購読者を追加しないが、K回の変更時の更新費O(K)は残る。FrameGeometryCacheには範囲認証用32bytesを追加し、同じバイナリ内のlegacy比較でも同じlayoutを使う。sidecarは従来の最大4Sceneを保持し、validate oracleだけ遅延確保する。個別Scene/キャッシュの容量はRに依存し、4Sceneをbyte上限とは扱わない。
 
 公開native layoutが変わるため、C++ SDK consumerは新しいheaderとDLLで再ビルドする。Scene/Materialの保存形式は変更しない。実測、P50/P95/P99、条件別の採否・限界は今回の検証報告を参照する。速度改善やGPUフレーム改善を件数やコンパイル成功だけで主張しない。
+
+## 材質の既定データのフレーム間再利用
+
+シェーダー記述子、アセット既定値を適用した定数の CPU バイト列と GBuffer コピー計画を、不変の材質原本ごとに再利用する。資源管理者、リセット世代、シェーダー版が一致する場合だけ使う。スロット固有の上書き、GPU の材質・定数バッファ、テクスチャの要求と束縛は、ビューごとの既存処理で現在値を使う。
+
+抽出スレッドごとに最大257件の既定データを保持し、競合するスロットは差し替える。同一プロセスの後続ビューまたはフレームでも同じ原本を再利用し、ホットリロードと編集では別の原本または資源版で作り直す。`FBZZ_MATERIAL_DEFAULTS_CACHE=0` で同一実行物の抽出内だけの共有に切り替えられる。`RenderSceneExtractor::MaterialDefaultsBuild` で実際の再構築を確認する。

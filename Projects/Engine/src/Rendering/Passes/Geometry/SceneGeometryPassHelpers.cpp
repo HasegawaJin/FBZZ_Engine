@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -649,6 +650,50 @@ float ComputeWorldBoundsScale(const math::Matrix4& world)
     return std::max({ sx, sy, sz });
 }
 
+namespace {
+
+/// @brief 材質の風強度を読み、設定がない場合と無効な値を区別せず空値に戻す。
+/// @param[in] parameters 材質原本またはスロット上書きのパラメーター。
+template<class ParameterMap>
+std::optional<float> ReadLeafWindStrength(const ParameterMap& parameters)
+{
+    const auto found = parameters.find("leafWindStrength");
+    if (found == parameters.end() || found->second.size() != 1) {
+        return std::nullopt;
+    }
+    const float strength = static_cast<float>(found->second.front());
+    if (!std::isfinite(strength)) {
+        return std::nullopt;
+    }
+    return strength;
+}
+
+/// @brief 同じ材質原本の風強度を形状抽出とコールバック後の境界確認で共有する。
+/// @param[in] source 読み取り中の有効な材質スナップショット。
+float GetDefaultLeafWindStrength(const asset::MaterialAsset::AuthoringSnapshotPtr& source)
+{
+    using Snapshot = asset::MaterialAsset::AuthoringSnapshotPtr;
+    struct CachedStrength {
+        std::weak_ptr<Snapshot::element_type> owner; ///< 元スナップショットの所有者識別。原本を延命しない。
+        float value = 0.0f; ///< 元材質の風強度。
+    };
+    constexpr size_t CACHE_CAPACITY = 257;
+    static thread_local std::array<CachedStrength, CACHE_CAPACITY> cache;
+    auto& entry = cache[std::hash<Snapshot>{}(source) % cache.size()];
+    if (!entry.owner.owner_before(source) && !source.owner_before(entry.owner)) {
+        return entry.value;
+    }
+
+    // 原本がホットリロードされれば同じハンドルでも所有者が変わる。
+    const auto& data = source->Data();
+    const auto strength = data.integerParams.contains("leafWindStrength")
+        ? ReadLeafWindStrength(data.integerParams) : ReadLeafWindStrength(data.params);
+    entry = {source, strength.value_or(0.0f)};
+    return entry.value;
+}
+
+} // namespace
+
 float ComputeLeafWindBoundsPadding(const GameObject& go, size_t slotCount)
 {
     const auto* component = const_cast<GameObject&>(go).GetComponent<MaterialComponent>();
@@ -662,27 +707,16 @@ float ComputeLeafWindBoundsPadding(const GameObject& go, size_t slotCount)
         const auto authoring = slot.ReadAuthoring();
         const auto& values = authoring->Data();
         bool known = source || (values.materialPath.empty() && !values.materialAsset.IsValid());
-        float strength = 0.0f;
+        float strength = source ? GetDefaultLeafWindStrength(source) : 0.0f;
+        // 車両材質や Editor の上書きは、そのフレームに公開された値で既定値を置き換える。
         const auto apply = [&](const auto& parameters) {
-            const auto found = parameters.find("leafWindStrength");
-            if (found == parameters.end() || found->second.size() != 1) {
-                return;
+            if (!parameters.empty()) {
+                if (const auto value = ReadLeafWindStrength(parameters)) {
+                    strength = *value;
+                    known = true;
+                }
             }
-            const float value = static_cast<float>(found->second.front());
-            if (!std::isfinite(value)) {
-                return;
-            }
-            strength = value; known = true;
         };
-        if (source) {
-            const auto& assetValues = source->Data();
-            if (assetValues.integerParams.contains("leafWindStrength")) {
-                apply(assetValues.integerParams);
-            }
-            else {
-                apply(assetValues.params);
-            }
-        }
         apply(values.presentationParamDefaults);
         apply(values.paramOverrides);
         apply(values.integerParamOverrides);

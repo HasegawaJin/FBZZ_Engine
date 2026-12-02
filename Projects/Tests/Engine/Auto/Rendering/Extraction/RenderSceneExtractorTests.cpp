@@ -1165,6 +1165,44 @@ TEST_F(RenderSceneExtractorMaterialTest, ResolvesEachShaderOnceWhilePreservingIn
     EXPECT_EQ(snapshot.items[3].material.capabilities.blend, renderer::BlendMode::OPAQUE_BLEND);
 }
 
+/// @brief フレーム間で材質の既定値を再利用し、原本を編集したときにだけ作り直す。
+TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAssetEdited)
+{
+    ASSERT_TRUE(WriteShader("StableDefaults.hlsl", true));
+    asset::MaterialAssetAuthoring authoring;
+    authoring.shaderPath = ShaderPath("StableDefaults.hlsl");
+    const auto handle = LoadMaterial("StableDefaults.mat", authoring);
+    ASSERT_TRUE(handle.IsValid());
+    AddMaterialObject(handle);
+
+    testkit::ResourceTrackingRenderer device;
+    device.m_shaderDescriptor.cbufferSize = sizeof(float);
+    renderer::ResourceManager resources(device);
+    renderer::RenderSettings settings;
+    renderer::Camera camera;
+    renderer::RenderPassHandles handles;
+    scene::RenderFrameGeometryCache cache;
+    const auto profileDefaults = [&](uint64_t frame) {
+        Time::frameCount = frame;
+        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        profiler::Profiler::BeginFrame();
+        scene::ExtractRenderScene(context, &cache);
+        profiler::Profiler::EndFrame();
+        EXPECT_EQ(context.renderScene->items.size(), 1u);
+        const auto& records = profiler::Profiler::GetLastFrameRecords();
+        return std::count_if(records.begin(), records.end(), [](const auto& record) {
+            return std::string_view(record.name) == "RenderSceneExtractor::MaterialDefaultsBuild";
+        });
+    };
+    EXPECT_EQ(profileDefaults(1), 1);
+    EXPECT_EQ(profileDefaults(2), 0);
+
+    auto* material = asset::AssetManager::Get<asset::MaterialAsset>(handle);
+    ASSERT_NE(material, nullptr);
+    EditMaterialAuthoring(*material, [](auto& values) { values.params["roughness"] = {0.27f}; });
+    EXPECT_EQ(profileDefaults(3), 1);
+}
+
 /// @brief Rechecks changed and removed shader metadata without advancing the render frame.
 TEST_F(RenderSceneExtractorMaterialTest, RechecksChangedAndRemovedShaderMetadataWithoutAdvancingTheRenderFrame)
 {
