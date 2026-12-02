@@ -20,6 +20,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry);
 void RegisterIntegrationOperators(OperatorRegistry& registry);
 void RegisterHistoryOperators(OperatorRegistry& registry);
 void RegisterFlipbookBakeOperators(OperatorRegistry& registry);
+void RegisterLightmapBakeOperators(OperatorRegistry& registry);
 void RegisterVectorFieldOperators(OperatorRegistry& registry);
 namespace {
 scene::GameObject* Resolve(OpContext& context, const OpArgs& args)
@@ -35,6 +36,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
     RegisterIntegrationOperators(registry);
     RegisterHistoryOperators(registry);
     RegisterFlipbookBakeOperators(registry);
+    RegisterLightmapBakeOperators(registry);
     RegisterVectorFieldOperators(registry);
     {
         EditorOperator op;

@@ -32,9 +32,10 @@ namespace fbzz::asset {
 ///       読み終えた後、フラグを見てから続きを読むだけでよい。
 /// v5: 静的サブメッシュの頂点に頂点カラー (float4) が付いた (FzVertexV1 → renderer::Vertex)。
 ///     スキンサブメッシュの SkinnedVertex は変わらない。
-constexpr uint32_t FZMODEL_VERSION      = 5;
+constexpr uint32_t FZMODEL_VERSION = 6; ///< 静的サブメッシュに UV2 を保持できる版。
 /// 頂点カラーを持たない静的頂点で書かれた版。読み込み時の分岐に使う。
 constexpr uint32_t FZMODEL_VERSION_PRE_VERTEX_COLOR = 4;
+constexpr uint32_t FZMESH_VERTEX_STATIC_UV2 = 2; ///< v6 の静的頂点形式。索引のあとに頂点順の float2 が続く。
 constexpr uint32_t FZMODEL_FLAG_SKINNED = 1u << 0;
 constexpr uint32_t FZMODEL_FLAG_LOD     = 1u << 1;
 /// ノード階層チャンクが存在する。メッシュを持たないモデルでは立たない。
@@ -67,7 +68,7 @@ static_assert(sizeof(FzLodHeader) == 8, "FzLodHeader size mismatch");
 
 struct FzSubmeshHeader {
     uint32_t materialSlotIndex; ///< このサブメッシュが使用するモデルの材質スロット番号。
-    uint32_t vertexFormat; ///< 頂点レコードの形式番号。0 は静的頂点、1 はスキンド頂点。
+    uint32_t vertexFormat; ///< 頂点レコードの形式番号。0 は静的、1 はスキンド、2 は UV2 付き静的。
     uint32_t vertexCount; ///< 対応するレコードに続く頂点データの要素数。
     uint32_t indexCount; ///< このサブメッシュに後続するインデックスの要素数。
     float    boundsCenter[3]; ///< 対象メッシュ集合を覆う境界球のモデル空間中心 XYZ。

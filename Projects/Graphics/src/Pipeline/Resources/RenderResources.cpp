@@ -559,6 +559,7 @@ void RenderSharedResources::Initialize(ResourceManager& resources)
     // スキンドを GBuffer へ入れる経路のフォールバック。@see Docs/design/pipeline-boundary.md
     gbufferSkinnedShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBufferSkinned.hlsl");
     deferredLightingShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl");
+    directLightmapShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DirectLightmap.hlsl");
     depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
 
     // クラスタライトカリング (Forward+ / Deferred+)。
@@ -611,6 +612,7 @@ void RenderSharedResources::Initialize(ResourceManager& resources)
     meshTrailShader = resources.LoadShader("Assets/Shaders/Material/Effects/MeshTrail.hlsl");
     skinnedMeshTrailShader = resources.LoadShader("Assets/Shaders/Material/Effects/SkinnedMeshTrail.hlsl");
     frameCB = resources.CreateConstantBuffer(sizeof(PerFrameCB));
+    directLightmapTileConstants.Reset(resources.CreateConstantBuffer(DIRECT_LIGHTMAP_MAX_TILES * sizeof(math::Vector4)));
     objectCB = resources.CreateConstantBuffer(sizeof(PerObjectCB));
     lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
     shadowCB = resources.CreateConstantBuffer(sizeof(ShadowConstantsCB));
@@ -716,6 +718,11 @@ void RenderSharedResources::Initialize(ResourceManager& resources)
         renderer::BlendMode::ADDITIVE,
         renderer::DepthMode::DEPTH_OFF
     });
+    directLightmapTwoSided.Reset(resources.CreatePipelineState({
+        renderer::RasterizerMode::SOLID_NOCULL,
+        renderer::BlendMode::ADDITIVE,
+        renderer::DepthMode::DEPTH_OFF
+    }));
     volumetricCloudPSO = resources.CreatePipelineState({
         renderer::RasterizerMode::SOLID,
         renderer::BlendMode::ALPHA_BLEND,

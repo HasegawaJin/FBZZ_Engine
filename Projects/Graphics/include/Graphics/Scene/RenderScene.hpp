@@ -53,6 +53,17 @@ struct RenderRayEffectSource {
 /// @note GameObject / Component / Model / Mesh / Material のポインターを保持しない。
 /// @note 通常 GPU ハンドルは非所有。preparedSkinning の出力だけは ticket が元入力と native lease を保持する。
 /// @note 公開後は変更しない。候補のレイヤー・LOD・視錐台・距離は各ビューが評価する。
+struct RenderDirectLightmap {
+    uint32_t objectIndex = 0; ///< 対象の静的メッシュの Objects() 内の添字。
+    uint32_t resolution = 0; ///< 照度アトラスのタイル一辺 [texel]。
+    uint32_t columns = 0; ///< アトラス内の横方向のタイル数。
+    uint32_t rows = 0; ///< アトラス内の縦方向のタイル数。
+    ResourceHandle<StructuredBufferTag> uv2; ///< オブジェクトの頂点順のセカンダリ UV。
+    std::vector<math::Vector4> lights; ///< 有効なライト識別子、タイル原点、元の光源強度。
+    ResourceHandle<TextureTag> atlas; ///< 材質適用前の照度を格納する線形 HDR テクスチャ。
+    std::shared_ptr<const void> owner; ///< 描画命令の生成まで GPU 入力を保つキャッシュ。
+};
+
 struct RenderScene {
     std::vector<uint32_t> waterfallObjects; ///< Objects() 内の滝の描画候補を指す添字列。
     std::vector<RenderCustomPostInput> customPost; ///< ビューに追加するカスタムポストプロセスの入力列。
@@ -74,6 +85,7 @@ struct RenderScene {
     RenderObjectStorage geometry; ///< Objects() が返す描画オブジェクト列の保持先。
     RenderObjectSelection selection; ///< ビューで選択されたオブジェクトの状態。
     std::vector<RenderMeshItem> items; ///< マテリアルスロット単位のメッシュ候補。
+    std::vector<RenderDirectLightmap> directLightmaps; ///< このビューで使用できる静的受光メッシュの照度入力。
     std::vector<RenderRayLodDiagnostic> rayLodDiagnostics; ///< レイ用の LOD0 を取得できなかった候補と発生元。
     std::vector<RenderMaskGroup> maskGroups; ///< 同じマスク値で描くオブジェクトのグループ列。
     uint32_t liveMaskRequests = 0; ///< このフレームで有効なマスク要求の数。

@@ -34,6 +34,20 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 60, "Vertex size mismatch with renderer::Vertex");
 
+bool HasLightmapUvs(const aiMesh& mesh)
+{
+    return !mesh.HasBones() && mesh.HasTextureCoords(1) && mesh.mNumUVComponents[1] >= 2;
+}
+
+void AppendLightmapUvs(const aiMesh& mesh, std::vector<std::array<float, 2>>& output)
+{
+    output.reserve(output.size() + mesh.mNumVertices);
+    for (uint32_t index = 0; index < mesh.mNumVertices; ++index) {
+        const auto& uv = mesh.mTextureCoords[1][index];
+        output.push_back({uv.x, uv.y});
+    }
+}
+
 struct SkinnedVertex {
     float    position[3];
     float    normal[3];
@@ -494,6 +508,8 @@ bool WriteMergedMesh(
 
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    std::vector<std::array<float, 2>> lightmapUvs;
+    bool hasCompleteLightmapUvs = true;
     vertices.reserve(4096);
     indices.reserve(8192);
 
@@ -503,6 +519,11 @@ bool WriteMergedMesh(
             continue;
         }
 
+        // 一部のメッシュにだけ UV2 がある場合は、結合結果全体を UV2 なしとして扱う。
+        hasCompleteLightmapUvs = hasCompleteLightmapUvs && HasLightmapUvs(*mesh);
+        if (hasCompleteLightmapUvs) {
+            AppendLightmapUvs(*mesh, lightmapUvs);
+        }
         const uint32_t baseVertex = static_cast<uint32_t>(vertices.size());
         const auto transformIt = meshTransforms ? meshTransforms->find(mi) : std::unordered_map<uint32_t, aiMatrix4x4>::const_iterator{};
         const bool applyNodeTransform = meshTransforms && transformIt != meshTransforms->end();
@@ -567,8 +588,8 @@ bool WriteMergedMesh(
     hdr.magic[1] = 'Z';
     hdr.magic[2] = 'M';
     hdr.magic[3] = 'H';
-    hdr.version = FZMESH_VERSION;
-    hdr.flags = 0u;
+    hdr.version = hasCompleteLightmapUvs ? FZMESH_VERSION : FZMESH_VERSION_VERTEX_COLOR;
+    hdr.flags = hasCompleteLightmapUvs ? FZMESH_FLAG_UV2 : 0u;
     hdr.vertexCount = static_cast<uint32_t>(vertices.size());
     hdr.indexCount = static_cast<uint32_t>(indices.size());
     ComputeBoundsV(vertices[0].position, vertices.size(), sizeof(Vertex) / sizeof(float),
@@ -579,6 +600,10 @@ bool WriteMergedMesh(
               static_cast<std::streamsize>(vertices.size() * sizeof(Vertex)));
     out.write(reinterpret_cast<const char*>(indices.data()),
               static_cast<std::streamsize>(indices.size() * sizeof(uint32_t)));
+    if (hasCompleteLightmapUvs) {
+        out.write(reinterpret_cast<const char*>(lightmapUvs.data()),
+                  static_cast<std::streamsize>(lightmapUvs.size() * sizeof(lightmapUvs.front())));
+    }
     if (!out.good()) {
         return false;
     }
@@ -779,8 +804,9 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
         const size_t meshNameLength = std::min(meshName.size(), sizeof(smExt.name) - 1);
         std::memcpy(smExt.name, meshName.data(), meshNameLength);
 
+        const bool hasLightmapUvs = HasLightmapUvs(*mesh);
         if (!skinned || !mesh->HasBones()) {
-            smHdr.vertexFormat = 0;
+            smHdr.vertexFormat = hasLightmapUvs ? FZMESH_VERTEX_STATIC_UV2 : 0u;
             std::vector<Vertex> verts(mesh->mNumVertices);
             const auto transformIt = staticMeshTransforms.find(mi);
             const bool applyNodeTransform = transformIt != staticMeshTransforms.end();
@@ -846,6 +872,12 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
         }
         out.write(reinterpret_cast<const char*>(indices.data()),
                   static_cast<std::streamsize>(indices.size() * sizeof(uint32_t)));
+        if (hasLightmapUvs) {
+            std::vector<std::array<float, 2>> lightmapUvs;
+            AppendLightmapUvs(*mesh, lightmapUvs);
+            out.write(reinterpret_cast<const char*>(lightmapUvs.data()),
+                      static_cast<std::streamsize>(lightmapUvs.size() * sizeof(lightmapUvs.front())));
+        }
         const auto transformIt = staticMeshTransforms.find(mi);
         const bool applyNodeTransform = transformIt != staticMeshTransforms.end();
         const aiMatrix4x4 transform = applyNodeTransform ? transformIt->second : aiMatrix4x4();

@@ -64,6 +64,7 @@ struct Mesh {
     uint32_t indexCapacity  = 0;
     bool isSkinned = false;
     std::vector<Vertex>        cpuVertices;
+    std::vector<math::Vector2>  cpuLightmapUvs; ///< 静的頂点順の UV2。未作成のメッシュでは空。
     std::vector<SkinnedVertex> cpuSkinnedVertices;
     std::vector<uint32_t>      cpuIndices;
     std::vector<MorphTarget>   morphTargets;

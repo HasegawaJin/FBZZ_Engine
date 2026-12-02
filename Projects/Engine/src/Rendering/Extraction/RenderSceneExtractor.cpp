@@ -5,6 +5,7 @@
 #include "RenderSceneExtraction.hpp"
 #include "RenderSceneMaterialDemand.hpp"
 #include "RenderSceneMaterialResolver.hpp"
+#include "Lighting/RenderDirectLightmaps.hpp"
 #include "../Passes/Debug/SelectionPasses.hpp"
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
@@ -166,6 +167,7 @@ void ExtractRenderScene(RenderPassContext& context, RenderFrameGeometryCache* fr
     RepairViewMaterialBindings(context, *snapshot, omittedItemIndices,
         resourceFrame, resourceResetVersion, materialDemandTrace);
     RefreshPreparedMeshOutputs(*snapshot, preparedItemIndices);
+    ExtractDirectLightmaps(context, *snapshot);
 
     if (!context.scene.GetEntities<WaterfallPart>().empty()) {
         const auto objects = snapshot->Objects();

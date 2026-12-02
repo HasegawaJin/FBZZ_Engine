@@ -55,6 +55,7 @@ std::uint64_t MeshBytes(const renderer::Mesh& mesh)
         }
     }
     return mesh.cpuVertices.size() * sizeof(renderer::Vertex)
+         + mesh.cpuLightmapUvs.size() * sizeof(math::Vector2)
          + mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex)
          + mesh.cpuIndices.size() * sizeof(uint32_t)
          + clusterBytes;

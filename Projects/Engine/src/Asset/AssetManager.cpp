@@ -184,14 +184,20 @@ std::unique_ptr<Model> LoadFzMeshModel(
                        hdr.version, hdr.vertexCount, hdr.indexCount, absPath.c_str());
         return nullptr;
     }
-    const bool hasVertexColor = hdr.version >= 2;
+    const bool hasVertexColor = hdr.version >= FZMESH_VERSION_VERTEX_COLOR;
+    const bool hasLightmapUvs = (hdr.flags & FZMESH_FLAG_UV2) != 0u;
+    const bool skinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
+    if (hasLightmapUvs && (skinned || hdr.version != FZMESH_VERSION)) {
+        FBZZ_LOG_ERROR("AssetManager: invalid .mesh UV2 header [%s]", absPath.c_str());
+        return nullptr;
+    }
 
     auto mesh = std::make_unique<renderer::Mesh>();
     mesh->vertexCount = hdr.vertexCount;
     mesh->indexCount = hdr.indexCount;
     mesh->boundsCenter = { hdr.boundsCenter[0], hdr.boundsCenter[1], hdr.boundsCenter[2] };
     mesh->boundsRadius = hdr.boundsRadius;
-    mesh->isSkinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
+    mesh->isSkinned = skinned;
 
     if (mesh->isSkinned) {
         mesh->cpuSkinnedVertices.resize(hdr.vertexCount);
@@ -219,6 +225,14 @@ std::unique_ptr<Model> LoadFzMeshModel(
     if (!reader.ReadBytes(mesh->cpuIndices.data(), hdr.indexCount * sizeof(uint32_t))) {
         FBZZ_LOG_ERROR("AssetManager: truncated .mesh indices [%s]", absPath.c_str());
         return nullptr;
+    }
+    // UV2 は別配列で保持し、既存の頂点ストライドと通常の材質 UV を保つ。
+    if (hasLightmapUvs) {
+        mesh->cpuLightmapUvs.resize(hdr.vertexCount);
+        if (!reader.ReadBytes(mesh->cpuLightmapUvs.data(), mesh->cpuLightmapUvs.size() * sizeof(math::Vector2))) {
+            FBZZ_LOG_WARN("AssetManager: truncated .mesh UV2, using the original material UV [%s]", absPath.c_str());
+            mesh->cpuLightmapUvs.clear();
+        }
     }
     mesh->indexBuffer = resources.CreateIndexBuffer(mesh->cpuIndices.data(), hdr.indexCount);
     // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。

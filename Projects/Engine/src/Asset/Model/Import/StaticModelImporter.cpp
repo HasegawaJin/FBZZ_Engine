@@ -34,6 +34,13 @@ std::unique_ptr<Model> ImportStaticModel(const aiScene* scene,
         mesh->indexCount  = static_cast<uint32_t>(indices.size());
         mesh->cpuVertices = vertices;
         mesh->cpuIndices  = indices;
+        if (src->HasTextureCoords(1) && src->mNumUVComponents[1] >= 2) {
+            mesh->cpuLightmapUvs.reserve(src->mNumVertices);
+            for (uint32_t vertexIndex = 0; vertexIndex < src->mNumVertices; ++vertexIndex) {
+                const auto& uv = src->mTextureCoords[1][vertexIndex];
+                mesh->cpuLightmapUvs.emplace_back(uv.x, uv.y);
+            }
+        }
         mesh->ComputeBounds();
         mesh->PublishCpuGeometry();
 

@@ -5,6 +5,8 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
+#include <Engine/Rendering/Extraction/Lighting/SceneLightmapInputs.hpp>
+#include <Engine/Asset/Model/LightmapBaker.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Graphics/Renderer/View/Lighting/ColorTemperature.hpp>
@@ -12,6 +14,77 @@
 namespace fbzz::tests {
 namespace {
 class RenderLightExtractorTest : public testkit::EngineFixture {};
+
+/// @brief シーンの正規化による照射方向の丸めは許し、光量と位置の編集で失効する。
+TEST_F(RenderLightExtractorTest, DirectLightmapAcceptsSceneRoundTripButRejectsLightEdits)
+{
+    asset::LightmapLight baked{};
+    baked.spot = true;
+    baked.position = {11.18f, 10.49f, 37.06967f};
+    baked.direction = {-0.7165452f, -0.6723220f, 0.1858660f};
+    baked.color = {0.96f, 0.98f, 1.0f};
+    baked.intensity = 335.0f;
+    const auto signature = scene::LightmapLightSignature(baked);
+
+    auto reloaded = baked;
+    reloaded.direction = {-0.7165451f, -0.6723219f, 0.1858666f};
+    EXPECT_TRUE(scene::MatchesLightmapLightSource(reloaded, baked.position, baked.direction, signature));
+    auto displaced = reloaded;
+    displaced.position.x += 0.01f;
+    EXPECT_FALSE(scene::MatchesLightmapLightSource(displaced, baked.position, baked.direction, signature));
+    reloaded.intensity += 1.0f;
+    EXPECT_FALSE(scene::MatchesLightmapLightSource(reloaded, baked.position, baked.direction, signature));
+}
+
+/// @brief UV2 の同じ面でも、遮られたライトの入射照度だけを減らす。
+TEST_F(RenderLightExtractorTest, DirectLightmapBakesEachLightWithItsOwnStaticVisibility)
+{
+    const std::array<asset::LightmapVertex, 4> surface{{
+        {{-1, 0, -1}, {0, 1, 0}, {0.125f, 0.125f}},
+        {{ 1, 0, -1}, {0, 1, 0}, {0.875f, 0.125f}},
+        {{ 1, 0,  1}, {0, 1, 0}, {0.875f, 0.875f}},
+        {{-1, 0,  1}, {0, 1, 0}, {0.125f, 0.875f}},
+    }};
+    const std::array<uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    std::array<asset::LightmapLight, 2> lights{};
+    lights[0].position = {-1, 3, 0};
+    lights[0].color = {1, 0, 0};
+    lights[0].intensity = 100;
+    lights[0].range = 10;
+    lights[0].shadowStrength = 1;
+    lights[1] = lights[0];
+    lights[1].position = {1, 3, 0};
+    lights[1].color = {0, 1, 0};
+    lights[1].spot = true;
+    lights[1].direction = {0, -1, 0};
+    lights[1].innerCos = 0.8f;
+    lights[1].outerCos = 0.6f;
+    const std::array blocker{
+        asset::LightmapTriangle{{math::Vector3{-2, 1.5f, -2}, math::Vector3{0, 1.5f, -2}, math::Vector3{0, 1.5f, 2}}},
+        asset::LightmapTriangle{{math::Vector3{-2, 1.5f, -2}, math::Vector3{0, 1.5f, 2}, math::Vector3{-2, 1.5f, 2}}},
+    };
+
+    const auto clear = asset::BakeDirectLightmap({surface, indices, lights, {}, 16, 1});
+    const auto shaded = asset::BakeDirectLightmap({surface, indices, lights, blocker, 16, 1});
+    ASSERT_EQ(clear.status, asset::LightmapBakeStatus::COMPLETE);
+    ASSERT_EQ(shaded.status, asset::LightmapBakeStatus::COMPLETE);
+    ASSERT_EQ(shaded.layers.size(), 2u);
+    constexpr size_t centre = 8 * 16 + 8;
+    EXPECT_GT(clear.layers[0][centre].x, 1.0f);
+    EXPECT_FLOAT_EQ(shaded.layers[0][centre].x, 0.0f);
+    EXPECT_FLOAT_EQ(shaded.layers[1][centre].y, clear.layers[1][centre].y);
+    EXPECT_GT(shaded.layers[1][centre].y, 1.0f);
+    EXPECT_EQ(shaded.layers[1][1 * 16 + 8], shaded.layers[1][2 * 16 + 8]);
+
+    const std::array<uint32_t, 6> overlapping{0, 1, 2, 2, 1, 0};
+    EXPECT_EQ(asset::BakeDirectLightmap({surface, overlapping, lights, {}, 16, 1}).status,
+        asset::LightmapBakeStatus::OVERLAPPING_UV2);
+
+    const auto cancelled = asset::BakeDirectLightmap({surface, indices, lights, {}, 16, 1},
+        [](float) { return false; });
+    EXPECT_EQ(cancelled.status, asset::LightmapBakeStatus::CANCELLED);
+    EXPECT_TRUE(cancelled.layers.empty());
+}
 
 /// @brief Deferred のステンシル点光源は直接光を保ち、同じ光源のキューブ影を重ねない。
 TEST_F(RenderLightExtractorTest, StencilPointLightKeepsItsIdentityOutsideShadowAtlas)

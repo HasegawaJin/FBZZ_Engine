@@ -23,6 +23,7 @@ namespace fbzz::renderer {
 inline constexpr int RENDER_SKINNING_BONES = 128;
 /// @note RGBA16F: albedo / roughness、normal / metallic、線形 HDR emission / typed glass marker。
 inline constexpr uint32_t GBUFFER_COLOR_COUNT = 3;
+inline constexpr uint32_t DIRECT_LIGHTMAP_MAX_TILES = 64; ///< 同じ受光メッシュに束縛できるライトの上限。
 
 /// @note 照明・反射合成方式と実記録・連続フレームを追跡する。画素別の反射 motion 履歴ではない。
 struct TaaProviderHistory {
@@ -313,6 +314,9 @@ struct RenderSharedResources {
     ResourceHandle<ShaderTag> gbufferInstancedShader{}; ///< インスタンスをまとめた G-buffer 描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> gbufferSkinnedShader{}; ///< スキニングした形状の G-buffer 描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> deferredLightingShader{}; ///< G-buffer に記録した面のライティングに使うシェーダーのハンドル。
+    ResourceHandle<ShaderTag> directLightmapShader{}; ///< 静的メッシュ表面で照度を置換するシェーダー。
+    OwnedResource<ConstantBufferTag> directLightmapTileConstants; ///< 受光面が参照するライトとアトラスタイルの対応。
+    OwnedResource<PipelineStateTag> directLightmapTwoSided; ///< 両面材質の表面が使う加算描画状態。
     ResourceHandle<ShaderTag> stencilVolumeShader{}; ///< 閉じた影ボリュームを頂点 ID から作るシェーダー。
     ResourceHandle<PipelineStateTag> stencilCountPso{}; ///< 深度失敗時に表裏を数える状態。
     ResourceHandle<PipelineStateTag> stencilShadePso{}; ///< 影の画素に照明を書いてステンシルを戻す状態。

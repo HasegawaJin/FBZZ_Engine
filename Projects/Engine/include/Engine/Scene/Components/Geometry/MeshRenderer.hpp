@@ -10,6 +10,7 @@
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 
 namespace fbzz::renderer {
@@ -17,6 +18,8 @@ struct Mesh;
 }
 
 namespace fbzz::scene {
+
+struct DirectLightmapRuntime;
 
 struct MeshRenderer {
     renderer::Mesh* mesh = nullptr;
@@ -33,6 +36,8 @@ struct MeshRenderer {
 
     /// @note 指定例は `primitive:cube`、`primitive:sphere`、`models/foo.fbx:0`。
     std::string meshPath;
+    std::string directLightmap; ///< 保存済みの直接照度アトラス対応表へのアセット参照。
+    std::shared_ptr<DirectLightmapRuntime> lightmapRuntime; ///< 抽出時に構成する GPU 入力と対応表のキャッシュ。
 
     /// @note meshPath を書き換えたので mesh を引き直してほしい、という要求。
     /// @note RuntimeMeshSystem が Phase::LateUpdate で処理して false へ戻す。シーンへは保存しない。
@@ -56,6 +61,7 @@ struct MeshRenderer {
         r.Field("castShadows", castShadows);
         r.Field("bakeStaticShadow", bakeStaticShadow);
         r.Field("meshPath",    meshPath);
+        r.Field("directLightmap", directLightmap);
     }
 };
 

@@ -252,7 +252,12 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
         }
 
         // 固定長 CB と構造化バッファは、それぞれの上限まで収める。
-        const auto light = MakePunctualLight(transform, *component, color);
+        auto light = MakePunctualLight(transform, *component, color);
+        const bool punctual = component->type == LightComponent::Type::Point || component->type == LightComponent::Type::Spot;
+        if (punctual && id.index < (1u << 24) - 1u) {
+            // Point / Spot が形状評価で使わない欄に、このスナップショット内の照合 ID を運ぶ。
+            light.halfHeight = static_cast<float>(id.index + 1u);
+        }
         const int legacySlot = AppendLegacyLight(output.lightData, component->type, light);
         const size_t punctualIndex = output.punctualLights.size();
         if (punctualIndex >= renderer::kMaxPunctualLights) {

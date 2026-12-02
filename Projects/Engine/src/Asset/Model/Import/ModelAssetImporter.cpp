@@ -145,7 +145,8 @@ bool SkipSubmeshPayload(BinaryReader& r, const FzSubmeshHeader& header,
     const std::size_t vertexStride = header.vertexFormat == 1
         ? sizeof(renderer::SkinnedVertex)
         : (hasVertexColor ? sizeof(renderer::Vertex) : sizeof(FzVertexV1));
-    if (!r.Skip(static_cast<std::size_t>(header.vertexCount) * vertexStride
+    const std::size_t uv2Stride = header.vertexFormat == FZMESH_VERTEX_STATIC_UV2 ? sizeof(math::Vector2) : 0;
+    if (!r.Skip(static_cast<std::size_t>(header.vertexCount) * (vertexStride + uv2Stride)
                 + static_cast<std::size_t>(header.indexCount) * sizeof(uint32_t))) {
         return false;
     }
@@ -296,6 +297,13 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
             entry.materialSlotIndex = smHdr.materialSlotIndex;
             entry.name = smExtV3.name;
 
+            const bool hasLightmapUvs = smHdr.vertexFormat == FZMESH_VERTEX_STATIC_UV2;
+            if (smHdr.vertexFormat > FZMESH_VERTEX_STATIC_UV2 || (hasLightmapUvs && hdr.version < FZMODEL_VERSION)) {
+                FBZZ_LOG_ERROR("ModelAssetImporter: unknown vertex format %u lod=%u submesh=%u [%s]",
+                               smHdr.vertexFormat, li, si, absPath.c_str());
+                return nullptr;
+            }
+
             if (li < firstResident) {
                 if (!SkipSubmeshPayload(r, smHdr, smExtV3, hasVertexColor)) {
                     FBZZ_LOG_ERROR("ModelAssetImporter: truncated submesh payload lod=%u submesh=%u [%s]",
@@ -310,11 +318,6 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
             mesh->indexCount   = smHdr.indexCount;
             mesh->boundsCenter = { smHdr.boundsCenter[0], smHdr.boundsCenter[1], smHdr.boundsCenter[2] };
             mesh->boundsRadius = smHdr.boundsRadius;
-            if (smHdr.vertexFormat > 1) {
-                FBZZ_LOG_ERROR("ModelAssetImporter: unknown vertex format %u lod=%u submesh=%u [%s]",
-                               smHdr.vertexFormat, li, si, absPath.c_str());
-                return nullptr;
-            }
             mesh->isSkinned    = (smHdr.vertexFormat == 1);
 
             if (!mesh->isSkinned) {
@@ -351,6 +354,13 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
                 FBZZ_LOG_ERROR("ModelAssetImporter: truncated indices lod=%u submesh=%u count=%u [%s]",
                                li, si, smHdr.indexCount, absPath.c_str());
                 return nullptr;
+            }
+            if (hasLightmapUvs) {
+                mesh->cpuLightmapUvs.resize(smHdr.vertexCount);
+                if (!r.ReadBytes(mesh->cpuLightmapUvs.data(), mesh->cpuLightmapUvs.size() * sizeof(math::Vector2))) {
+                    FBZZ_LOG_ERROR("ModelAssetImporter: truncated UV2 lod=%u submesh=%u [%s]", li, si, absPath.c_str());
+                    return nullptr;
+                }
             }
             // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
             mesh->ComputeBoundsExtents();

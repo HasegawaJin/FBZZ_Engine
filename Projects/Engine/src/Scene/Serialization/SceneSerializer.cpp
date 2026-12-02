@@ -1752,6 +1752,9 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
             mrTbl.insert("enabled",     mr->enabled);
             mrTbl.insert("castShadows", mr->castShadows);
             mrTbl.insert("bakeStaticShadow", mr->bakeStaticShadow);
+            if (!mr->directLightmap.empty()) {
+                mrTbl.insert("directLightmap", mr->directLightmap);
+            }
             goTbl.insert("MeshRenderer", std::move(mrTbl));
         }
 
@@ -2646,10 +2649,11 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, Scene& scen
         // 既存シーンにキーが無い場合は true (従来どおり全メッシュが影を落とす)。
         mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
         mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
+        mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
 
         if (!mr.meshPath.empty()) {
             mr.mesh = ResolveMesh(mr.meshPath, resources);
-            if (!mr.mesh)
+            if (resources && !mr.mesh)
                 FBZZ_LOG_WARN("SceneSerializer: failed to resolve mesh '%s'", mr.meshPath.c_str());
         }
         go.AddComponent<MeshRenderer>(std::move(mr));
@@ -3351,6 +3355,7 @@ bool SceneSerializer::AppendObjects(
             mr.enabled  = (*mrTbl)["enabled"].value_or(true);
             mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
             mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
+            mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
             if (!mr.meshPath.empty()) {
                 mr.mesh = ResolveMesh(mr.meshPath, resources);
                 if (!mr.mesh)

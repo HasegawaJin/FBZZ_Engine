@@ -29,6 +29,57 @@ struct MeshEntry {
     std::array<uint8_t, 96> params{};
 };
 
+void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting)
+{
+    if (!context.renderScene || context.renderScene->directLightmaps.empty()
+        || context.clusterLightMode == ClusterLightMode::Legacy
+        || context.settings.geometryDrawMode != GeometryDrawMode::CPU || context.rayReflectionPassActive) {
+        return;
+    }
+    const auto& snapshot = *context.renderScene;
+    const auto& shared = context.resources.Rendering().Shared();
+    if (!shared.directLightmapShader.IsValid() || !shared.directLightmapTileConstants.IsValid()
+        || !shared.causticsPSO.IsValid()) {
+        return;
+    }
+
+    // GBuffer と同じ姿勢で受光メッシュを描き、拡散直接光の差分だけを HDR に加算する。
+    DrawCall draw = lighting;
+    draw.shader = shared.directLightmapShader;
+    draw.vertexCount = 0;
+    draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
+    draw.constantBuffers[cb::MATERIAL] = shared.directLightmapTileConstants.Get();
+    const auto objects = snapshot.Objects();
+    std::array<math::Vector4, DIRECT_LIGHTMAP_MAX_TILES> tiles{};
+    for (const auto& lightmap : snapshot.directLightmaps) {
+        const auto& object = objects[lightmap.objectIndex];
+        const auto& item = snapshot.items[object.firstItem];
+        if (!object.colorEligible || !item.visible || !MatchesView(context, object)
+            || !IsRenderObjectVisible(context, object) || !item.indexBuffer.IsValid()
+            || ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer
+            || item.material.depthBias != 0 || item.material.depthBiasSlope != 0.0f) {
+            continue;
+        }
+        draw.pipelineState = item.material.doubleSided ? shared.directLightmapTwoSided.Get() : shared.causticsPSO;
+        if (!draw.pipelineState.IsValid()) {
+            continue;
+        }
+        const auto tileCount = (std::min)(lightmap.lights.size(), tiles.size());
+        std::copy_n(lightmap.lights.begin(), tileCount, tiles.begin());
+        context.resources.Update(draw.constantBuffers[cb::MATERIAL], tiles.data(), sizeof(tiles));
+        auto transform = ObjectConstants(object);
+        transform.objectParams = {static_cast<float>(lightmap.columns), static_cast<float>(lightmap.rows),
+            static_cast<float>(lightmap.resolution), static_cast<float>(tileCount)};
+        context.resources.Update(draw.constantBuffers[cb::OBJECT], &transform, sizeof(transform));
+        draw.vertexBuffer = item.vertexBuffer;
+        draw.indexBuffer = item.indexBuffer;
+        draw.indexCount = item.indexCount;
+        draw.vsBuffers[0] = lightmap.uv2;
+        draw.textures[srv::ALBEDO] = lightmap.atlas;
+        SubmitCounted(context, draw);
+    }
+}
+
 }
 
 /// @name GBuffer パス
@@ -350,6 +401,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
         dc.pipelineState = ctx.resources.Rendering().Shared().stencilShadePso;
         renderer.Submit(dc, resources);
     }
+    ApplyDirectLightmaps(ctx, dc);
     if (reflectionSsrActive) {
         ctx.ssrContributionSubmitted = true;
     }

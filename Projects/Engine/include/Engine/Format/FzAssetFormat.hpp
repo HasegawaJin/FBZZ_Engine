@@ -13,8 +13,10 @@ namespace fbzz::asset {
 /// ヘッダー | 頂点配列 | インデックス配列。頂点型は flags で切り替え (静的: Vertex / スキン: SkinnedVertex)。
 /// @{
 
-constexpr uint32_t FZMESH_VERSION      = 2;   ///< v2: 静的頂点の末尾に頂点カラー (float4) が付いた。スキン頂点は変わらない。
+constexpr uint32_t FZMESH_VERSION_VERTEX_COLOR = 2; ///< 静的頂点に頂点カラーを追加した版。
+constexpr uint32_t FZMESH_VERSION = 3; ///< 静的メッシュで索引のあとに任意の UV2 配列を追加できる版。
 constexpr uint32_t FZMESH_FLAG_SKINNED = 1u << 0;
+constexpr uint32_t FZMESH_FLAG_UV2 = 1u << 1; ///< 索引の直後に静的頂点順の float2 が続く。
 
 /// @brief v1 までの静的頂点。読み込み時の互換変換にだけ使う。
 /// @note 既に焼かれた .mesh/.fzasset を作り直させないため残す。読み手はバージョンを見てこちらで読み、色を白で埋めて renderer::Vertex へ広げる。書き手は常に新版。
