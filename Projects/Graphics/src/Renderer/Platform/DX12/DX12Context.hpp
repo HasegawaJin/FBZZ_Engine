@@ -177,6 +177,7 @@ public:
     /// @note DXIL / DXR パス選択に使う実機 capability。シェーダーマクロだけで対応可否を決めない。
     D3D_SHADER_MODEL GetHighestShaderModel() const { return m_highestShaderModel; }
     D3D12_RAYTRACING_TIER GetRaytracingTier() const { return m_raytracingTier; }
+    D3D12_VIEW_INSTANCING_TIER GetViewInstancingTier() const { return m_viewInstancingTier; }
     /// @brief DXGI Options7 で取得した Mesh Shader Tier。
     D3D12_MESH_SHADER_TIER GetMeshShaderTier() const { return m_meshShaderTier; }
     /// @brief Mesh Shader pipeline と bindless geometry bindings を使えるか。
@@ -406,6 +407,7 @@ private:
     uint32_t m_pendingHeight = 0;
     D3D_SHADER_MODEL m_highestShaderModel = D3D_SHADER_MODEL_5_1;
     D3D12_RAYTRACING_TIER m_raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
+    D3D12_VIEW_INSTANCING_TIER m_viewInstancingTier = D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED; ///< 初期化したアダプターのビューインスタンシング機能レベル。
     D3D12_RESOURCE_BINDING_TIER m_resourceBindingTier = D3D12_RESOURCE_BINDING_TIER_1;
     D3D12_MESH_SHADER_TIER m_meshShaderTier = D3D12_MESH_SHADER_TIER_NOT_SUPPORTED;
     Microsoft::WRL::ComPtr<ID3D12CommandSignature> m_drawIndexedCommandSignature;

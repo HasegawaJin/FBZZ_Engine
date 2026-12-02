@@ -9,13 +9,21 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/Scene/RenderProbeInput.hpp>
 #include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
+#include <Graphics/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
+#include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
+#include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
+#include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
+#include <Engine/Rendering/RenderSystem.hpp>
+#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace fbzz::scene {
@@ -23,6 +31,78 @@ namespace {
 
 constexpr uint32_t MIN_PROBE_RESOLUTION = 32;
 constexpr uint32_t MAX_PROBE_RESOLUTION = 1024;
+constexpr uint32_t SURFACE_RESOLUTION_STEP = 8;
+constexpr float SURFACE_NEAR = 0.02f;
+constexpr float SURFACE_FAR = 800.0f;
+
+struct SurfaceDimensions {
+    uint32_t width; ///< 補助カメラの描画幅 [px]。
+    uint32_t height; ///< 補助カメラの描画高さ [px]。
+};
+
+std::optional<SurfaceDimensions> GetProjectedSurfaceDimensions(const RenderPassContext& context,
+    const GameObject& owner, float aspect)
+{
+    const auto* component = context.scene.GetComponent<MeshRenderer>(owner.GetID());
+    if (!component || !component->enabled || !component->mesh || context.outputWidth == 0 || context.outputHeight == 0) {
+        return std::nullopt;
+    }
+    if (context.uiOptions && context.uiOptions->targetView != UIRenderTargetView::GameViewport) {
+        return std::nullopt;
+    }
+    if (!std::isfinite(aspect) || aspect <= 0.0f) {
+        return std::nullopt;
+    }
+
+    // 所有メッシュのローカル AABB をゲームカメラへ投影して必要な出力画素数を見積もる。
+    const auto& mesh = *component->mesh;
+    const auto toClip = context.camera.GetViewProjection() * owner.transform.GetWorldMatrix();
+    float minX = 1.0f, minY = 1.0f;
+    float maxX = -1.0f, maxY = -1.0f;
+    uint32_t frontCorners = 0;
+    for (uint32_t corner = 0; corner < 8; ++corner) {
+        const math::Vector3 local = mesh.boundsCenter + math::Vector3{
+            (corner & 1u) ? mesh.boundsExtents.x : -mesh.boundsExtents.x,
+            (corner & 2u) ? mesh.boundsExtents.y : -mesh.boundsExtents.y,
+            (corner & 4u) ? mesh.boundsExtents.z : -mesh.boundsExtents.z};
+        const auto clip = toClip * math::Vector4{local.x, local.y, local.z, 1.0f};
+        if (!std::isfinite(clip.x) || !std::isfinite(clip.y) || !std::isfinite(clip.z) || !std::isfinite(clip.w)) {
+            return std::nullopt;
+        }
+        if (clip.w <= 0.0f || clip.z < 0.0f) {
+            continue;
+        }
+        ++frontCorners;
+        const float x = std::clamp(clip.x / clip.w, -1.0f, 1.0f);
+        const float y = std::clamp(clip.y / clip.w, -1.0f, 1.0f);
+        minX = (std::min)(minX, x);
+        maxX = (std::max)(maxX, x);
+        minY = (std::min)(minY, y);
+        maxY = (std::max)(maxY, y);
+    }
+    if (frontCorners == 0) {
+        return std::nullopt;
+    }
+    // 手前クリップをまたぐ場合は端点だけでは投影範囲を証明できないため、描画を省かない。
+    if (frontCorners < 8) {
+        minX = minY = -1.0f;
+        maxX = maxY = 1.0f;
+    }
+    if (maxX <= minX || maxY <= minY) {
+        return std::nullopt;
+    }
+
+    // 光学 UV の縦横比を維持し、表示画素を満たす寸法を 8 px 単位に丸める。
+    const float screenWidth = (maxX - minX) * 0.5f * static_cast<float>(context.outputWidth);
+    const float screenHeight = (maxY - minY) * 0.5f * static_cast<float>(context.outputHeight);
+    const float requiredWidth = (std::max)(screenWidth, screenHeight * aspect);
+    const float rounded = std::ceil(requiredWidth / SURFACE_RESOLUTION_STEP) * SURFACE_RESOLUTION_STEP;
+    const auto width = static_cast<uint32_t>(std::clamp(rounded, static_cast<float>(MIN_PROBE_RESOLUTION),
+        static_cast<float>(MAX_PROBE_RESOLUTION)));
+    const auto height = static_cast<uint32_t>(std::clamp(std::ceil(static_cast<float>(width) / aspect),
+        1.0f, static_cast<float>(MAX_PROBE_RESOLUTION)));
+    return SurfaceDimensions{width, height};
+}
 
 bool IsInsideProbe(const ReflectionProbeComponent& probe, const math::Vector3& probePos,
                    const math::Vector3& cameraPos)
@@ -46,7 +126,60 @@ ReflectionProbeComponent* ActiveDynamicProbe(GameObject& owner)
     if (!probe || !probe->enabled || !owner.activeInHierarchy()) {
         return nullptr;
     }
-    return probe->captureMode == ReflectionProbeCaptureMode::Static ? nullptr : probe;
+    const bool cubemap = probe->captureMode == ReflectionProbeCaptureMode::DynamicSky
+        || probe->captureMode == ReflectionProbeCaptureMode::DynamicScene;
+    return cubemap ? probe : nullptr;
+}
+
+// 撮影中の他の鏡も除き、ターゲット自身の参照と鏡同士の再帰を防ぐ。
+std::vector<uint32_t> CaptureExclusions(Scene& scene, GameObject& owner, bool excludeFamily)
+{
+    std::vector<uint32_t> excluded;
+    for (const auto id : scene.GetEntities<ReflectionProbeComponent>()) {
+        const auto* probe = scene.GetComponent<ReflectionProbeComponent>(id);
+        if (probe && probe->IsSurfaceCamera()) {
+            excluded.push_back(id.index);
+        }
+    }
+    if (excludeFamily && owner.GetParent()) {
+        std::vector<GameObject*> pending{owner.GetParent()};
+        while (!pending.empty()) {
+            auto* member = pending.back();
+            pending.pop_back();
+            excluded.push_back(member->GetID().index);
+            for (int index = 0; index < member->GetChildCount(); ++index) {
+                if (auto* child = member->GetChild(index)) {
+                    pending.push_back(child);
+                }
+            }
+        }
+    }
+    std::sort(excluded.begin(), excluded.end());
+    excluded.erase(std::unique(excluded.begin(), excluded.end()), excluded.end());
+    return excluded;
+}
+
+renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderScene& scene)
+{
+    renderer::AtmosphereCB atmosphere;
+    if (const auto& sky = scene.environment.sky) {
+        atmosphere.rayleighScattering[0] = sky->rayleighScattering.x;
+        atmosphere.rayleighScattering[1] = sky->rayleighScattering.y;
+        atmosphere.rayleighScattering[2] = sky->rayleighScattering.z;
+        atmosphere.mieScattering = sky->mieScattering;
+        atmosphere.planetRadius = sky->planetRadius;
+        atmosphere.atmosphereRadius = sky->atmosphereRadius;
+        atmosphere.sunIntensity = sky->skyScatterIntensity;
+        atmosphere.mieG = sky->mieG;
+    }
+    return atmosphere;
+}
+
+void MarkSurfaceCaptured(ReflectionProbeComponent& probe, uint64_t frame)
+{
+    probe.lastSurfaceFrame = frame;
+    probe.lastCaptureTime = Time::time;
+    probe.refreshRequested = false;
 }
 
 bool CaptureAndBake(RenderPassContext& ctx, GameObject& owner, ReflectionProbeComponent& probe)
@@ -157,6 +290,144 @@ ReflectionProbeComponent* SelectPublishedProbe(RenderPassContext& context)
 }
 
 } // namespace
+
+void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
+{
+    auto& resources = context.resources;
+    for (const auto id : context.scene.GetEntities<ReflectionProbeComponent>()) {
+        auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id);
+        if (!probe) {
+            continue;
+        }
+        auto* owner = context.scene.GetGameObject(id);
+        auto* material = context.scene.GetComponent<MaterialComponent>(id);
+        const bool activeSurface = probe->IsSurfaceCamera() && probe->enabled && owner && owner->activeInHierarchy() && material;
+        if (!activeSurface) {
+            if (probe->surfaceTarget.IsValid()) {
+                if (material) {
+                    auto& overrides = material->SlotAt(0).runtimeTextureOverrides;
+                    const auto current = overrides.find("albedo");
+                    if (current != overrides.end() && current->second.texture == resources.GetColorTexture(probe->surfaceTarget.Get())) {
+                        overrides.erase(current);
+                    }
+                }
+                probe->surfaceTarget.Reset();
+                probe->lastSurfaceFrame = UINT64_MAX;
+            }
+            continue;
+        }
+
+        // 同じ鏡の色と深度だけを再利用する。画質変更・GPU の再初期化時は対で取り替える。
+        auto width = std::clamp(probe->captureResolution, MIN_PROBE_RESOLUTION, MAX_PROBE_RESOLUTION);
+        auto height = static_cast<uint32_t>(std::clamp(probe->surfaceHeight, 1, static_cast<int>(MAX_PROBE_RESOLUTION)));
+        if (probe->captureMode == ReflectionProbeCaptureMode::BATCHED_SURFACE_CAMERA) {
+            const auto projected = GetProjectedSurfaceDimensions(context, *owner, probe->surfaceAspect);
+            if (!projected) {
+                continue;
+            }
+            width = projected->width;
+            height = projected->height;
+            probe->surfaceDemandFrame = resources.FrameStamp();
+        }
+        const auto* target = resources.Get(probe->surfaceTarget.Get());
+        if (!target || target->GetWidth() != width || target->GetHeight() != height) {
+            probe->surfaceTarget.Reset(resources.CreateRenderTarget(width, height, 1));
+            probe->lastSurfaceFrame = UINT64_MAX;
+            probe->refreshRequested = true;
+        }
+        const auto texture = resources.GetColorTexture(probe->surfaceTarget.Get());
+        if (texture.IsValid()) {
+            material->SlotAt(0).runtimeTextureOverrides["albedo"] = {
+                texture, resources.GetInstanceId(), resources.GetResetVersion(), "texAlbedo"};
+        }
+    }
+}
+
+void ExecuteSurfaceCapturePass(RenderPassContext& context)
+{
+    if (!context.renderScene) {
+        return;
+    }
+    const auto atmosphere = ExtractCaptureAtmosphere(*context.renderScene);
+    const auto frame = context.resources.FrameStamp();
+    std::vector<renderer::AuxiliaryRenderView> auxiliaryViews;
+    std::vector<EntityID> batchedProbes;
+    for (const auto id : context.scene.GetEntities<ReflectionProbeComponent>()) {
+        auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id);
+        auto* owner = context.scene.GetGameObject(id);
+        if (!owner || !probe || !probe->enabled || !owner->activeInHierarchy()
+            || !probe->IsSurfaceCamera()) {
+            continue;
+        }
+        const auto* target = context.resources.Get(probe->surfaceTarget.Get());
+        if (!target || probe->lastSurfaceFrame == frame) {
+            continue;
+        }
+        const bool batched = probe->captureMode == ReflectionProbeCaptureMode::BATCHED_SURFACE_CAMERA;
+        if (batched && (probe->surfaceDemandFrame != frame
+            || (context.uiOptions && context.uiOptions->targetView != UIRenderTargetView::GameViewport))) {
+            continue;
+        }
+        if (!batched && !probe->refreshRequested && probe->updateInterval > 0.0f && Time::time >= probe->lastCaptureTime
+            && Time::time - probe->lastCaptureTime < probe->updateInterval) {
+            continue;
+        }
+
+        // 撮影原点・姿勢は親の回頭・ロールも合成したものを使用する。鏡面の反転は光学 UV が担当する。
+        renderer::Camera camera;
+        camera.m_position = owner->transform.worldPosition;
+        camera.m_rotation = owner->transform.worldRotation;
+        camera.m_aspect = static_cast<float>(target->GetWidth()) / static_cast<float>(target->GetHeight());
+        camera.m_fovY = std::clamp(probe->surfaceVerticalFov, 1.0f, 170.0f);
+        camera.m_near = SURFACE_NEAR;
+        camera.m_far = SURFACE_FAR;
+        auto excluded = CaptureExclusions(context.scene, *owner, probe->excludeParentHierarchy);
+        if (batched) {
+            camera.m_aspect = probe->surfaceAspect;
+            auxiliaryViews.push_back({"SurfaceCapture" + std::to_string(id.index), probe->surfaceTarget.Get(), camera,
+                std::move(excluded)});
+            batchedProbes.push_back(id);
+            continue;
+        }
+        renderer::RenderReflectionProbeInput input{};
+        input.sourceIndex = id.index;
+        input.sourceGeneration = id.generation;
+        input.resolution = target->GetHeight();
+        input.target = probe->surfaceTarget.Get();
+        input.atmosphere = atmosphere;
+        if (renderer::CaptureSurfaceView(context, input, camera, excluded)) {
+            MarkSurfaceCaptured(*probe, frame);
+        }
+    }
+    if (auxiliaryViews.empty()) {
+        return;
+    }
+
+    // 主ビューの材質はこの HDR 面を参照する。主ビューのグラフを実行する前にまとめて記録する。
+    renderer::RenderPipeline capture;
+    if (!renderer::AddAuxiliaryViewPass(capture, context.resources, "SurfaceCameraBatch",
+        std::move(auxiliaryViews), atmosphere, false)) {
+        return;
+    }
+    renderer::RenderPassContext captureContext{static_cast<const renderer::RenderLightingInput&>(context),
+        context.renderer, context.resources, context.camera, context.settings, {}, context.cullingMask, context.handles};
+    captureContext.renderScene = context.renderScene;
+    captureContext.environment = context.environment;
+    captureContext.frameStamp = context.frameStamp;
+    captureContext.time = context.time;
+    capture.SetGpuProfilerHooks(
+        [&context](std::string_view name) { context.renderer.GpuProfBeginPass(name.data()); },
+        [&context](std::string_view name) { context.renderer.GpuProfEndPass(name.data()); });
+    const bool captured = capture.Execute(captureContext);
+    if (!captured) {
+        return;
+    }
+    for (const auto id : batchedProbes) {
+        if (auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id)) {
+            MarkSurfaceCaptured(*probe, frame);
+        }
+    }
+}
 
 ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& context)
 {

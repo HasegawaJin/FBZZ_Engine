@@ -33,22 +33,14 @@ namespace fbzz::renderer {
     return frame;
 }
 
-/// @brief 指定したキューブ面の mip 0 にスカイドームを描く。
-/// @param[in,out] context アップロードと描画を記録するパスのコンテキスト。空の照明・大気定数は設定済みとする。
-/// @param[in] target 捕捉先のキューブマップ。
-/// @param[in] faceIndex 描画先のキューブ面の添字。
-/// @param[in] frame 捕捉面のカメラ定数。描画後も同じ面が束縛された状態で戻る。
-inline void DrawSkyCubemapFace(RenderPassContext& context, ResourceHandle<RenderTargetTag> target,
-                              uint32_t faceIndex, const PerFrameCB& frame)
+/// @brief 既に束縛した捕捉先へ、このカメラから見える空を描く。
+inline void DrawCaptureSky(RenderPassContext& context, const PerFrameCB& frame)
 {
     const auto& handles = context.handles;
     auto& resources = context.resources;
     auto& renderer = context.renderer;
 
-    // 当該面を設定し、空と後続の描画が共有する深度を初期化する。
     resources.Update(handles.skyCaptureFrameCB, &frame, sizeof(frame));
-    renderer.SetRenderTargetFace(target, faceIndex, 0, resources);
-    renderer.ClearDepth();
 
     DrawCall draw{};
     draw.vertexBuffer = handles.skyVB;
@@ -61,6 +53,15 @@ inline void DrawSkyCubemapFace(RenderPassContext& context, ResourceHandle<Render
     draw.constantBuffers[cb::POSTPROC] = handles.postprocCB;
     draw.constantBuffers[cb::ATMOSPHERE] = handles.atmosphereCB;
     renderer.Submit(draw, resources);
+}
+
+/// @brief 指定したキューブ面の mip 0 にスカイドームを描く。
+inline void DrawSkyCubemapFace(RenderPassContext& context, ResourceHandle<RenderTargetTag> target,
+                              uint32_t faceIndex, const PerFrameCB& frame)
+{
+    context.renderer.SetRenderTargetFace(target, faceIndex, 0, context.resources);
+    context.renderer.ClearDepth();
+    DrawCaptureSky(context, frame);
 }
 
 } // namespace fbzz::renderer

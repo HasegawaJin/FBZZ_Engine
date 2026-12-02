@@ -8,11 +8,16 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
+#include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
+#include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
+#include <Engine/Util/Files/FileSystem.hpp>
 #include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Scene/RenderProbeInput.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
+#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Scene/RenderScene.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -530,6 +535,219 @@ TEST_F(ReflectionProbeCaptureTest, CapturesLaterSubmeshWhenFirstMaterialIsInvali
     ASSERT_TRUE(Capture(context));
     End();
     EXPECT_GT(CubeColor().x, 0.05f);
+}
+
+/// @brief 独立した横長の鏡面には撮影方向の実物が映り、除外した車体は映らない。
+TEST_F(ReflectionProbeCaptureTest, SurfaceViewDrawsLiveGeometryWithItsOwnCameraAndExclusions)
+{
+    auto context = Context();
+    context.legacyShapedLightCount = 0;
+    r::Camera camera;
+    camera.m_position = {};
+    camera.m_aspect = 4.0f;
+    camera.m_fovY = 20.0f;
+    r::RenderReflectionProbeInput input{};
+    input.target = m_resources->CreateRenderTarget(64, 16, 1);
+    input.sourceIndex = 99;
+    input.resolution = 16;
+    const std::array<uint32_t, 1> ownChassis{7};
+    for (int view = 0; view < 3; ++view) {
+        SCOPED_TRACE(view);
+        // 同じ対象を前方、除外あり、後方から撮り、実際の出力中央を読み返す。
+        camera.LookAt({0, 0, view == 2 ? -1.0f : 1.0f});
+        const auto excluded = view == 1 ? std::span<const uint32_t>(ownChassis) : std::span<const uint32_t>();
+        Begin();
+        ProbeMaterialConstants material;
+        material.emission = {3, 0, 0};
+        material.emissionScale = 1;
+        m_resources->Update(m_material, &material, sizeof(material));
+        ASSERT_TRUE(r::CaptureSurfaceView(context, input, camera, excluded));
+        End();
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(input.target, *m_resources, pixels, width, height));
+        ASSERT_EQ(width, 64u);
+        ASSERT_EQ(height, 16u);
+        const auto center = ((height / 2) * width + width / 2) * 4;
+        EXPECT_EQ(pixels[center] > 2.0f, view == 0);
+    }
+}
+
+/// @brief ひとつのパスへ登録した補助ビューが、別々の視点・サイズ・除外条件で HDR を書く。
+TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTargets)
+{
+    auto context = Context();
+    context.legacyShapedLightCount = 0;
+    std::vector<r::AuxiliaryRenderView> views(2);
+    views[0].targetName = "LeftEye";
+    views[0].target = m_resources->CreateRenderTarget(64, 16, 1);
+    views[0].camera.m_aspect = 4.0f;
+    views[0].camera.m_fovY = 20.0f;
+    views[1].targetName = "RightEye";
+    views[1].target = m_resources->CreateRenderTarget(32, 16, 1);
+    views[1].camera.m_aspect = 2.0f;
+    views[1].camera.m_fovY = 20.0f;
+    views[1].excludedIndices = {7};
+
+    r::RenderPipeline pipeline;
+    auto duplicate = views;
+    duplicate[1].target = duplicate[0].target;
+    EXPECT_FALSE(r::AddAuxiliaryViewPass(pipeline, *m_resources, "RearViews", std::move(duplicate), {}));
+    ASSERT_TRUE(r::AddAuxiliaryViewPass(pipeline, *m_resources, "RearViews", views, {}));
+    pipeline.SetOutputs({"LeftEye", "RightEye"});
+    ASSERT_EQ(pipeline.RegisteredPassNames().size(), 1u);
+
+    Begin();
+    ProbeMaterialConstants emitter;
+    emitter.emission = {3, 0, 0};
+    emitter.emissionScale = 1;
+    m_resources->Update(m_material, &emitter, sizeof(emitter));
+    ASSERT_TRUE(pipeline.Execute(context));
+    End();
+
+    for (size_t side = 0; side < views.size(); ++side) {
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(views[side].target, *m_resources, pixels, width, height));
+        EXPECT_EQ(width, side == 0 ? 64u : 32u);
+        EXPECT_EQ(height, 16u);
+        EXPECT_EQ(pixels[((height / 2) * width + width / 2) * 4] > 2.0f, side == 0);
+    }
+}
+
+/// @brief 補助カメラの所有メッシュが実際に見える大きさで解像度を変え、画面外では撮影を省く。
+TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSkipOffscreenOwner)
+{
+    scene::Scene world;
+    r::Mesh surface;
+    surface.boundsExtents = {0.15f, 0.05f, 0.02f};
+    auto& node = world.CreateGameObject("Auxiliary camera surface");
+    const auto id = node.GetID();
+    node.transform.worldPosition = {0, 0, 1};
+    node.AddComponent<scene::MeshRenderer>().mesh = &surface;
+    node.AddComponent<scene::MaterialComponent>();
+    auto& probe = node.AddComponent<scene::ReflectionProbeComponent>();
+    probe.captureMode = scene::ReflectionProbeCaptureMode::BATCHED_SURFACE_CAMERA;
+    probe.surfaceAspect = 3.0f;
+    probe.updateInterval = 1000.0f;
+
+    r::Camera camera;
+    camera.m_position = {};
+    scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, camera, m_settings, m_output, ~0u, m_handles);
+    context.renderScene = m_scene;
+    context.outputWidth = 640;
+    context.outputHeight = 360;
+
+    Begin();
+    scene::PrepareSurfaceCaptureMaterials(context);
+    const auto* initial = m_resources->Get(probe.surfaceTarget.Get());
+    ASSERT_NE(initial, nullptr);
+    const auto initialWidth = initial->GetWidth();
+    scene::ExecuteSurfaceCapturePass(context);
+    EXPECT_EQ(probe.lastSurfaceFrame, m_resources->FrameStamp());
+    End();
+
+    Begin();
+    context.outputWidth *= 2;
+    context.outputHeight *= 2;
+    scene::PrepareSurfaceCaptureMaterials(context);
+    const auto* larger = m_resources->Get(probe.surfaceTarget.Get());
+    ASSERT_NE(larger, nullptr);
+    EXPECT_GT(larger->GetWidth(), initialWidth);
+    scene::ExecuteSurfaceCapturePass(context);
+    EXPECT_EQ(probe.lastSurfaceFrame, m_resources->FrameStamp());
+    End();
+
+    Begin();
+    scene::PrepareSurfaceCaptureMaterials(context);
+    scene::ExecuteSurfaceCapturePass(context);
+    const auto lastCaptureFrame = m_resources->FrameStamp();
+    EXPECT_EQ(probe.lastSurfaceFrame, lastCaptureFrame);
+    End();
+
+    Begin();
+    world.GetGameObject(id)->transform.worldPosition.x = 100.0f;
+    scene::PrepareSurfaceCaptureMaterials(context);
+    scene::ExecuteSurfaceCapturePass(context);
+    EXPECT_EQ(probe.lastSurfaceFrame, lastCaptureFrame);
+    End();
+}
+
+/// @brief 二つの独立した材質で毎フレーム撮影し、実際に液晶面へサンプリングした画素を比較する。
+TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAndReleaseOnDisable)
+{
+    const auto materialPath = m_assets.File("OpticalGlass.mat").generic_string();
+    const auto shaderPath = (std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT) / "Material/Surface/Unlit.hlsl").generic_string();
+    ASSERT_TRUE(util::FileSystem::WriteText(materialPath, "version=1\nshader='" + shaderPath
+        + "'\n[params]\nalbedo=[1.0,1.0,1.0,1.0]\nreceiveLighting=0\n"));
+    scene::Scene world;
+    const std::array<scene::EntityID, 2> eyes{world.CreateGameObject("Left").GetID(), world.CreateGameObject("Right").GetID()};
+    for (const auto id : eyes) {
+        auto& node = *world.GetGameObject(id);
+        auto& probe = node.AddComponent<scene::ReflectionProbeComponent>();
+        probe.captureMode = scene::ReflectionProbeCaptureMode::SURFACE_CAMERA;
+        probe.captureResolution = 64;
+        probe.surfaceHeight = 16;
+        probe.surfaceVerticalFov = 20;
+        probe.updateInterval = 0;
+        auto& glass = node.AddComponent<scene::MaterialComponent>();
+        glass.SetMaterialPath(materialPath);
+        ASSERT_TRUE(glass.EnsureMaterialAsset());
+    }
+    world.GetGameObject(eyes[1])->transform.worldRotation = math::Quaternion::LookRotation({0,0,-1}, {0,1,0});
+    scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles);
+    context.renderScene = m_scene;
+    const std::array outputs{m_output, m_resources->CreateRenderTarget(8,8,1)};
+    for (int tick = 0; tick < 2; ++tick) {
+        // カメラ間で対象を移動し、両方のカラー面を同一フレーム内で書き込みから読み取りへ切り替える。
+        Begin();
+        m_scene->geometry.EditObjects()[0].world.m[2][3] = tick == 0 ? 0.0f : -4.0f;
+        ProbeMaterialConstants emitter;
+        emitter.emission = {3,0,0};
+        emitter.emissionScale = 1;
+        m_resources->Update(m_material, &emitter, sizeof(emitter));
+        scene::PrepareSurfaceCaptureMaterials(context);
+        scene::ExecuteSurfaceCapturePass(context);
+        r::PerFrameCB view{};
+        r::Camera presentation;
+        presentation.m_position = {};
+        view.viewProjection = presentation.GetViewProjection();
+        m_resources->Update(m_handles.frameCB, &view, sizeof(view));
+        const r::PerObjectCB pose{math::Matrix4::Identity(), math::Matrix4::Identity(), {}};
+        m_resources->Update(m_handles.objectCB, &pose, sizeof(pose));
+        for (size_t side = 0; side < eyes.size(); ++side) {
+            auto& glass = *world.GetComponent<scene::MaterialComponent>(eyes[side]);
+            auto* bound = scene::SyncMaterial(glass, *m_resources);
+            ASSERT_NE(bound, nullptr);
+            ASSERT_FALSE(bound->textures.empty());
+            r::DrawCall draw{};
+            draw.shader = bound->shader;
+            draw.pipelineState = m_noDepth;
+            draw.vertexBuffer = m_vertex;
+            draw.indexBuffer = m_index;
+            draw.indexCount = 6;
+            draw.constantBuffers[0] = m_handles.frameCB;
+            draw.constantBuffers[1] = m_handles.objectCB;
+            draw.constantBuffers[2] = bound->paramsBuffer;
+            draw.textures[0] = bound->textures[0];
+            m_bundle.renderer->SetRenderTarget(outputs[side], *m_resources);
+            m_bundle.renderer->Clear({});
+            m_bundle.renderer->Submit(draw, *m_resources);
+        }
+        End();
+        for (size_t side = 0; side < eyes.size(); ++side) {
+            std::vector<float> pixels;
+            uint32_t width = 0, height = 0;
+            ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(outputs[side], *m_resources, pixels, width, height));
+            ASSERT_EQ(width, 8u);
+            ASSERT_EQ(height, 8u);
+            EXPECT_EQ(pixels[(4*8+4)*4] > 2.0f, side == static_cast<size_t>(tick));
+        }
+    }
+    world.GetGameObject(eyes[0])->SetActive(false);
+    scene::PrepareSurfaceCaptureMaterials(context);
+    EXPECT_FALSE(world.GetComponent<scene::ReflectionProbeComponent>(eyes[0])->surfaceTarget.IsValid());
+    EXPECT_TRUE(world.GetComponent<scene::ReflectionProbeComponent>(eyes[1])->surfaceTarget.IsValid());
 }
 
 /// @brief 非表示の材質スロットは後続の可視サブメッシュを遮蔽しない。

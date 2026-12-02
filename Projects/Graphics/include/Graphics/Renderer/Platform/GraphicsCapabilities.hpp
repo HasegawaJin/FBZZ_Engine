@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #pragma once
+#include <cstdint>
 
 namespace fbzz::renderer {
 
@@ -13,6 +14,7 @@ struct GraphicsCapabilities {
     bool inlineRayQuery = false;
     bool rayTracingPipeline = false;
     bool depthRegionClear = false;
+    uint8_t viewInstancingTier = 0; ///< ビューインスタンシングの機能レベル。0 は未対応。
 };
 
 }

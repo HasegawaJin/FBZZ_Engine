@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #pragma once
 #include <Graphics/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -53,6 +54,14 @@ public:
     /// @pre Raster で使う場合は、シーン抽出の前に RenderSettings::projectRayQueryInputs を有効にする。
     /// @return このビューのグラフの実行終了まで参照できる準備状態。最初の要求だけがシーンを準備する。
     [[nodiscard]] FBZZ_ENGINE_API const renderer::ProjectRayQueryScene& RequestRayQueryScene();
+
+    /// @brief このビューの Scene 抽出結果を使い、複数の補助ビューを同じパスに登録する。
+    [[nodiscard]] bool AddAuxiliaryViews(std::string name, std::vector<renderer::AuxiliaryRenderView> views,
+        const renderer::AtmosphereCB& atmosphere)
+    {
+        return renderer::AddAuxiliaryViewPass(m_pipeline, m_context.resources,
+            std::move(name), std::move(views), atmosphere);
+    }
 
     /// @brief Graphics パスは直接登録し、Scene パスには現在のビューの文脈を結び付ける。
     template<typename T, typename... Args>

@@ -105,7 +105,7 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
     }
     drawCall.indirectReadTextures = { ctx.handles.lightProbeVisibility[0], ctx.handles.lightProbeVisibility[1] };
 
-    if (ctx.handles.punctualShadowCB.IsValid()) {
+    if (!forceLinearLights && ctx.handles.punctualShadowCB.IsValid()) {
         // b12
         drawCall.constantBuffers[cb::PUNCTUAL_SHADOW] = ctx.handles.punctualShadowCB;
         drawCall.textures[srv::PUNCTUAL_SHADOW] =

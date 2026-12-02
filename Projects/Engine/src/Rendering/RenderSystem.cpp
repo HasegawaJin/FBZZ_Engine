@@ -239,6 +239,7 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
     const auto reflectionProbeProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ReflectionProbeCapture", "Rendering"));
     material_demand_detail::CompleteBindings(passCtx);
+    ExecuteSurfaceCapturePass(passCtx);
     if (auto* localProbe = rs.IsUnlit() ? nullptr : ExecuteReflectionProbeCapturePass(passCtx)) {
         reflectionProbeSelected = true;
         passHandles.iblIrradiance = localProbe->runtimeIrradiance;

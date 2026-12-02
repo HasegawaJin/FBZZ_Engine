@@ -215,7 +215,7 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
         const auto* object = context.scene.GetGameObject(id);
         const auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id);
         if (object && object->activeInHierarchy() && probe && probe->enabled
-            && probe->captureMode == ReflectionProbeCaptureMode::DynamicScene) {
+            && probe->CapturesSceneGeometry()) {
             view.reflectionProbePotential = true;
             break;
         }

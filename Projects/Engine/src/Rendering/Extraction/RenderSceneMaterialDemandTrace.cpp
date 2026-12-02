@@ -218,7 +218,7 @@ MaterialDemandTraceScope::MaterialDemandTraceScope(const RenderPassContext& cont
                 continue;
             }
             if (const auto* probe = object.GetComponent<ReflectionProbeComponent>(); probe && probe->enabled
-                && probe->captureMode == ReflectionProbeCaptureMode::DynamicScene) {
+                && probe->CapturesSceneGeometry()) {
                 ++row.activeReflectionProbes;
             }
             if (const auto* volume = object.GetComponent<LightProbeVolumeComponent>(); volume && volume->enabled) {

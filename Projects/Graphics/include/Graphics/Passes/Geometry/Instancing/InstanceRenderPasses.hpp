@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <span>
 namespace fbzz::renderer {
 struct GpuHiZ;
 /// @brief 現在のカラービューに、地形の深度で GPU 可視判定できる InstanceSet があるか調べる。
@@ -19,7 +20,7 @@ FBZZ_GRAPHICS_API void ExecuteInstanceSelection(RenderPassContext& context);
 FBZZ_GRAPHICS_API void ExecuteInstanceVelocity(RenderPassContext& context);
 /// @note 通常 Z のプローブキャプチャでは専用のカメラと影・ライトクッキーを使い、プローブの所有オブジェクトを除外する。
 FBZZ_GRAPHICS_API void ExecuteInstanceCapture(RenderPassContext& context,const Camera& captureCamera,uint32_t resolution,
-    uint32_t excludedIndex,uint32_t excludedGeneration);
+    uint32_t excludedIndex,uint32_t excludedGeneration,std::span<const uint32_t> excludedIndices = {});
 FBZZ_GRAPHICS_API void SubmitInstanceShadows(RenderPassContext& context,const math::Frustum& frustum,
     ResourceHandle<ConstantBufferTag> frameConstants);
 } // namespace fbzz::renderer

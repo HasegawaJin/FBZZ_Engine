@@ -21,12 +21,17 @@ namespace fbzz::scene {
 enum class ReflectionProbeCaptureMode : uint8_t {
     Static = 0,
     DynamicSky,
-    DynamicScene
+    DynamicScene,
+    SURFACE_CAMERA = 3, ///< 所有メッシュの albedo に、ローカル +Z 方向を撮影した単一の HDR 面を渡す。
+    BATCHED_SURFACE_CAMERA = 4 ///< 同時に表示される面をまとめて撮影し、毎フレーム HDR を更新する。
 };
 
 /// @note GPU 所有権と再確保用キャッシュは Component の値コピーへ含めない。
 struct ReflectionProbeComponentGpuState : renderer::ReflectionProbeResources {
     float lastCaptureTime = -1.0e30f; ///< 最後に反射を公開したゲーム内時刻（秒）。
+    renderer::OwnedResource<renderer::RenderTargetTag> surfaceTarget; ///< 鏡面専用のカラー・深度を所有する。
+    uint64_t lastSurfaceFrame = UINT64_MAX; ///< 同じ資源フレーム内の追加ビューからの二重描画を防ぐ。
+    uint64_t surfaceDemandFrame = UINT64_MAX; ///< 投影した表示面が撮影を必要とした資源フレーム番号。
 };
 
 struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuState> {
@@ -34,6 +39,10 @@ struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuS
     std::string   cubemapPath; ///< 静的環境キューブマップ (.dds)
     ReflectionProbeCaptureMode captureMode = ReflectionProbeCaptureMode::Static;
     uint32_t      captureResolution = 128; ///< 動的キューブマップの 1 面解像度 [px]
+    int           surfaceHeight = 64; ///< SURFACE_CAMERA での画像の高さ [px]。幅は captureResolution。
+    float         surfaceVerticalFov = 45.0f; ///< SURFACE_CAMERA の垂直画角 [度]。
+    float         surfaceAspect = 1.0f; ///< BATCHED_SURFACE_CAMERA の撮影幅と高さの比。
+    bool          excludeParentHierarchy = false; ///< 親とその全子孫を撮影から除外するか。
     float         updateInterval = 1.0f; ///< 動的キャプチャの最短更新間隔 [s]。0 なら毎フレーム
     bool          refreshRequested = true; ///< 次フレームの更新要求
     float         influenceRadius = 5.0f; ///< 球影響半径 [m]
@@ -42,6 +51,19 @@ struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuS
     math::Vector3 boxExtents      = { 1.0f, 1.0f, 1.0f }; ///< ボックス半径 [m]
 
     const char* GetTypeName() const { return "ReflectionProbe"; }
+
+    /// @return 所有メッシュへ補助ビューの HDR を渡すモードなら true。
+    bool IsSurfaceCamera() const
+    {
+        return captureMode == ReflectionProbeCaptureMode::SURFACE_CAMERA
+            || captureMode == ReflectionProbeCaptureMode::BATCHED_SURFACE_CAMERA;
+    }
+
+    /// @brief 主ビューの外のシーン形状・材質を要求する撮影か。
+    bool CapturesSceneGeometry() const
+    {
+        return captureMode == ReflectionProbeCaptureMode::DynamicScene || IsSurfaceCamera();
+    }
 
     void Reflect(IReflector& r)
     {
@@ -53,6 +75,10 @@ struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuS
         int captureResolutionValue = static_cast<int>(captureResolution);
         r.Field("captureResolution", captureResolutionValue);
         captureResolution = static_cast<uint32_t>(captureResolutionValue);
+        r.Field("surfaceHeight", surfaceHeight);
+        r.Field("surfaceVerticalFov", surfaceVerticalFov);
+        r.Field("surfaceAspect", surfaceAspect);
+        r.Field("excludeParentHierarchy", excludeParentHierarchy);
         r.Field("updateInterval",  updateInterval);
         r.Field("influenceRadius", influenceRadius);
         r.Field("intensity",       intensity);

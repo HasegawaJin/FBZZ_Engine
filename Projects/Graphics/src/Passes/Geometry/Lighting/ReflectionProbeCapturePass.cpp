@@ -8,64 +8,96 @@
 #include "CubemapCapture.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
+#include <Graphics/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
+#include <Math/Geometry/Frustum.hpp>
 #include <Graphics/Scene/RenderProbeInput.hpp>
 #include <Graphics/Scene/ReflectionProbeResources.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
+#include <cmath>
+#include <unordered_set>
 #include <vector>
 namespace fbzz::renderer {
 namespace {
 constexpr float CAPTURE_NEAR = 0.1f;
 constexpr float CAPTURE_FAR = 500.0f;
 
-void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& probeObject,
-                     const PerFrameCB& frame, const CubemapFaceBasis& faceBasis)
-{
-    // DynamicScene は MeshRenderer の不透明・半透明マテリアルを既存 MaterialComponent 経路で
-    // 描く。キャプチャ自身は反射へ混入させない。スキンドメッシュ・粒子・UI は時間依存でコストも
-    // 大きいため対象外とし、必要なら更新間隔を短くした専用プローブを配置する。
-    auto& h = ctx.handles;
-    auto& resources = ctx.resources;
-    const auto& position = frame.cameraPos;
-    resources.Update(h.frameCB, &frame, sizeof(frame));
+struct CaptureCandidate {
+    const RenderObject* object; ///< 借用した描画オブジェクト。シーン入力と同じ期間だけ有効。
+    const RenderMeshItem* mesh; ///< このオブジェクトの描画範囲とジオメトリ。
+    const RenderMaterial* material; ///< 補助ビューでバインドする Forward 材質。
+};
 
-    const auto& input = SceneInput(ctx);
-    struct CaptureItem {
-        const RenderObject* object;
-        const RenderMeshItem* mesh;
-        float depth;
-    };
-    std::vector<CaptureItem> items;
-    for (const auto& object : input.Objects()) {
-        if (object.skinned || !object.colorEligible || !MatchesView(ctx, object) ||
-            (object.sourceIndex == probeObject.sourceIndex && object.sourceGeneration == probeObject.sourceGeneration)) {
+struct VisibleCaptureItem {
+    const CaptureCandidate* candidate; ///< 共有候補列の要素への参照。
+    float depth; ///< 当該カメラの前方に沿った境界球中心の距離 [m]。
+};
+
+std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderPassContext& context, bool auxiliary)
+{
+    const auto& scene = SceneInput(context);
+    std::vector<CaptureCandidate> candidates;
+    for (const auto& object : scene.Objects()) {
+        if ((!auxiliary && object.skinned) || !object.colorEligible || !MatchesView(context, object)) {
             continue;
         }
-        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
-            const auto& item = input.items[i];
-            if (!item.visible || !item.slotVisible || !HasColorGeometry(item)
-                || !item.material.valid || !item.material.shader.IsValid()) {
+        for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
+            const auto& item = scene.items[index];
+            const auto& material = auxiliary && item.forwardMaterial.valid ? item.forwardMaterial : item.material;
+            if (!item.slotVisible || !HasColorGeometry(item) || !material.valid || !material.shader.IsValid()) {
                 continue;
             }
-            const auto offset = item.boundsCenter - position;
-            const auto& forward = faceBasis.forward;
-            items.push_back({ &object, &item, offset.x * forward.x + offset.y * forward.y + offset.z * forward.z });
+            if (object.skinned && !item.skinningVertexBuffer.IsValid()) {
+                continue;
+            }
+            candidates.push_back({&object, &item, &material});
         }
     }
-    // 捕捉面の視線で透明物を奥から並べる。主カメラの並びや Scene の登録順は使わない。
-    std::stable_sort(items.begin(), items.end(), [](const CaptureItem& a, const CaptureItem& b) {
-        const bool aTransparent = a.mesh->material.capabilities.blend != BlendMode::OPAQUE_BLEND;
-        const bool bTransparent = b.mesh->material.capabilities.blend != BlendMode::OPAQUE_BLEND;
+    return candidates;
+}
+
+void SelectVisibleCaptureItems(std::span<const CaptureCandidate> candidates, const RenderReflectionProbeInput& owner,
+    const PerFrameCB& frame, const CubemapFaceBasis& basis, bool useFrustum,
+    std::span<const uint32_t> excludedIndices, std::vector<VisibleCaptureItem>& visible)
+{
+    visible.clear();
+    const auto frustum = math::Frustum::FromViewProjection(frame.viewProjection);
+    for (const auto& candidate : candidates) {
+        const auto& object = *candidate.object;
+        if (object.sourceIndex == owner.sourceIndex && object.sourceGeneration == owner.sourceGeneration) {
+            continue;
+        }
+        if (std::binary_search(excludedIndices.begin(), excludedIndices.end(), object.sourceIndex)) {
+            continue;
+        }
+        const auto& item = *candidate.mesh;
+        if (useFrustum && !object.skinned && item.boundsRadius > 0.0f
+            && !frustum.IntersectsSphere(item.boundsCenter, item.boundsRadius)) {
+            continue;
+        }
+        const auto offset = item.boundsCenter - frame.cameraPos;
+        const auto& forward = basis.forward;
+        visible.push_back({&candidate, offset.x * forward.x + offset.y * forward.y + offset.z * forward.z});
+    }
+
+    // 各カメラの視線で透明物を奥から並べる。同値の順序は実体とスロット番号で固定する。
+    std::stable_sort(visible.begin(), visible.end(), [](const VisibleCaptureItem& first, const VisibleCaptureItem& second) {
+        const auto& a = *first.candidate;
+        const auto& b = *second.candidate;
+        const bool aTransparent = a.material->capabilities.blend != BlendMode::OPAQUE_BLEND;
+        const bool bTransparent = b.material->capabilities.blend != BlendMode::OPAQUE_BLEND;
         if (aTransparent != bTransparent) {
             return !aTransparent;
         }
-        if (a.mesh->material.renderQueue != b.mesh->material.renderQueue) {
-            return a.mesh->material.renderQueue < b.mesh->material.renderQueue;
+        if (a.material->renderQueue != b.material->renderQueue) {
+            return a.material->renderQueue < b.material->renderQueue;
         }
-        if (a.depth != b.depth) {
-            return aTransparent ? a.depth > b.depth : a.depth < b.depth;
+        if (first.depth != second.depth) {
+            return aTransparent ? first.depth > second.depth : first.depth < second.depth;
         }
         if (a.object->sourceIndex != b.object->sourceIndex) {
             return a.object->sourceIndex < b.object->sourceIndex;
@@ -75,8 +107,20 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         }
         return a.mesh->materialSlot < b.mesh->materialSlot;
     });
-    bool instancesDrawn=false;
-    const auto captureInstances=[&] {
+}
+
+void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& probeObject,
+                     const PerFrameCB& frame, const CubemapFaceBasis& faceBasis,
+                     std::span<const CaptureCandidate> candidates, std::vector<VisibleCaptureItem>& items,
+                     const Camera* surfaceCamera = nullptr, std::span<const uint32_t> excludedIndices = {})
+{
+    auto& h = ctx.handles;
+    auto& resources = ctx.resources;
+    const auto& position = frame.cameraPos;
+    resources.Update(h.frameCB, &frame, sizeof(frame));
+    SelectVisibleCaptureItems(candidates, probeObject, frame, faceBasis, surfaceCamera != nullptr, excludedIndices, items);
+    bool instancesDrawn = false;
+    const auto captureInstances = [&] {
         Camera camera;
         camera.m_position = position;
         camera.m_fovY = CUBEMAP_FACE_FOV_DEGREES;
@@ -84,22 +128,23 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         camera.m_near = CAPTURE_NEAR;
         camera.m_far = CAPTURE_FAR;
         camera.m_rotation = math::Quaternion::LookRotation(faceBasis.forward, faceBasis.up);
-        ExecuteInstanceCapture(ctx,camera,probeObject.resolution,probeObject.sourceIndex,probeObject.sourceGeneration);
-        resources.Update(h.frameCB,&frame,sizeof(frame));
-        instancesDrawn=true;
+        ExecuteInstanceCapture(ctx, surfaceCamera ? *surfaceCamera : camera, probeObject.resolution,
+            probeObject.sourceIndex, probeObject.sourceGeneration, excludedIndices);
+        resources.Update(h.frameCB, &frame, sizeof(frame));
+        instancesDrawn = true;
     };
     for (const auto& entry : items) {
-        if (!instancesDrawn && entry.mesh->material.capabilities.blend!=BlendMode::OPAQUE_BLEND) {
+        const auto& material = *entry.candidate->material;
+        if (!instancesDrawn && material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
             captureInstances();
         }
-        const auto& object = *entry.object;
-        const auto& item = *entry.mesh;
-        const auto& material = item.material;
+        const auto& object = *entry.candidate->object;
+        const auto& item = *entry.candidate->mesh;
         auto constants = ObjectConstants(object);
         constants.objectParams = {};
         resources.Update(h.objectCB, &constants, sizeof(constants));
         renderer::DrawCall draw{};
-        draw.vertexBuffer = item.vertexBuffer;
+        draw.vertexBuffer = object.skinned ? item.skinningVertexBuffer : item.vertexBuffer;
         draw.indexBuffer = item.indexBuffer;
         draw.indexCount = item.indexCount;
         draw.vertexCount = item.vertexCount;
@@ -110,6 +155,10 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         draw.constantBuffers[cb::OBJECT] = h.objectCB;
         draw.constantBuffers[cb::MATERIAL] = material.paramsBuffer;
         draw.constantBuffers[cb::LIGHT] = h.lightCB;
+        if (object.skinned) {
+            draw.constantBuffers[cb::SKINNING] = object.skinningPalette;
+            BindGpuBonePalette(draw, object);
+        }
         for (size_t i = 0; i < material.textures.size(); ++i) {
             draw.textures[i] = material.textures[i];
         }
@@ -168,11 +217,16 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
     resources.Update(h.atmosphereCB, &input.atmosphere, sizeof(input.atmosphere));
     const auto projection = math::Matrix4::Perspective(
         math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, CAPTURE_NEAR, CAPTURE_FAR);
+    std::vector<CaptureCandidate> candidates;
+    std::vector<VisibleCaptureItem> visible;
+    if (input.captureScene) {
+        candidates = CollectCaptureCandidates(ctx, false);
+    }
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
         DrawSkyCubemapFace(ctx, input.target, face, frame);
         if (input.captureScene) {
-            RenderSceneFace(ctx, input, frame, CUBEMAP_FACE_BASES[face]);
+            RenderSceneFace(ctx, input, frame, CUBEMAP_FACE_BASES[face], candidates, visible);
         }
     }
     ctx.renderer.SetRenderTarget({}, resources);
@@ -187,6 +241,164 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
         return false;
     }
     output = {diffuse.Release(), specular.Release(), 5, true};
+    return true;
+}
+
+namespace {
+
+bool PrepareSurfaceCaptureLighting(RenderPassContext& context, const AtmosphereCB& atmosphere)
+{
+    if (!context.renderScene || !PrepareProbeCaptureShadowConstants(context)) {
+        return false;
+    }
+
+    const auto& handles = context.handles;
+    auto& resources = context.resources;
+    resources.Update(handles.lightCB, &context.lightData, sizeof(context.lightData));
+    PostProcCB post{};
+    post.exposure = 1.0f;
+    post.time = context.time;
+    resources.Update(handles.postprocCB, &post, sizeof(post));
+    resources.Update(handles.atmosphereCB, &atmosphere, sizeof(atmosphere));
+    return true;
+}
+
+void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeInput& input, const Camera& camera,
+    std::span<const uint32_t> excludedIndices, std::span<const CaptureCandidate> candidates,
+    std::vector<VisibleCaptureItem>& visible)
+{
+    // 各描画先に通常 Z 用の行列を渡し、色と深度をそのビューだけで初期化する。
+    PerFrameCB frame{};
+    frame.view = camera.GetViewMatrix();
+    frame.projection = camera.GetProjectionMatrix();
+    frame.viewProjection = frame.projection * frame.view;
+    frame.invViewProjection = math::Matrix4::Inverse(frame.viewProjection);
+    frame.cameraPos = camera.m_position;
+    frame.nearZ = camera.m_near;
+    frame.farZ = camera.m_far;
+    context.renderer.SetRenderTarget(input.target, context.resources);
+    context.renderer.Clear(camera.m_backgroundColor);
+    context.renderer.ClearDepth();
+    const auto& handles = context.handles;
+    const bool skyReady = handles.skyShader.IsValid() && handles.skyVB.IsValid() && handles.skyIB.IsValid();
+    if (context.renderScene->environment.sky && skyReady) {
+        DrawCaptureSky(context, frame);
+    }
+    RenderSceneFace(context, input, frame, {camera.GetForward(), camera.GetUp()}, candidates, visible, &camera, excludedIndices);
+}
+
+class AuxiliaryViewPass final : public IRenderPass {
+public:
+    AuxiliaryViewPass(std::string name, std::vector<AuxiliaryRenderView> views,
+        const AtmosphereCB& atmosphere, bool allowCulling)
+        : m_name(std::move(name)), m_views(std::move(views)), m_atmosphere(atmosphere), m_allowCulling(allowCulling) {}
+
+    std::string_view Name() const override { return m_name; }
+    bool AllowCulling() const override { return m_allowCulling; }
+    bool IsEnabled(const RenderPassContext& context) const override { return context.renderScene != nullptr; }
+
+    void Setup(PassBuilder& builder, const RenderPassContext&) const override
+    {
+        for (const auto& view : m_views) {
+            builder.Write(view.targetName);
+        }
+    }
+
+    void Execute(PassResources& resources, RenderPassContext& context) override
+    {
+        if (!PrepareSurfaceCaptureLighting(context, m_atmosphere)) {
+            return;
+        }
+        const auto candidates = CollectCaptureCandidates(context, true);
+        std::vector<VisibleCaptureItem> visible;
+        for (const auto& view : m_views) {
+            const auto targetHandle = resources.Target(view.targetName);
+            const auto* target = context.resources.Get(targetHandle);
+            if (!target) {
+                continue;
+            }
+
+            RenderReflectionProbeInput input;
+            input.sourceIndex = UINT32_MAX;
+            input.target = targetHandle;
+            input.resolution = target->GetHeight();
+            DrawSurfaceCapture(context, input, view.camera, view.excludedIndices, candidates, visible);
+        }
+        context.renderer.SetRenderTarget({}, context.resources);
+    }
+
+private:
+    std::string m_name; ///< グラフと GPU プロファイラーで使うパス名。
+    std::vector<AuxiliaryRenderView> m_views; ///< このフレームの独立した投影と出力先。
+    AtmosphereCB m_atmosphere; ///< 各ビューの空と照明に共通する大気設定。
+    bool m_allowCulling; ///< すべての描画先が未使用の場合にグラフから省くか。
+};
+
+} // namespace
+
+bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeInput& input,
+                        const Camera& camera, std::span<const uint32_t> excludedIndices)
+{
+    if (!context.resources.Get(input.target) || !PrepareSurfaceCaptureLighting(context, input.atmosphere)) {
+        return false;
+    }
+    const auto candidates = CollectCaptureCandidates(context, false);
+    std::vector<VisibleCaptureItem> visible;
+    DrawSurfaceCapture(context, input, camera, excludedIndices, candidates, visible);
+    context.renderer.SetRenderTarget({}, context.resources);
+    return true;
+}
+
+bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, std::string passName,
+    std::vector<AuxiliaryRenderView> views, const AtmosphereCB& atmosphere, bool allowCulling)
+{
+    if (passName.empty() || views.empty()) {
+        return false;
+    }
+    std::unordered_set<std::string_view> names;
+    std::unordered_set<uint32_t> targets;
+    std::vector<RenderGraph::ResourceDesc> descriptions;
+    descriptions.reserve(views.size());
+
+    // すべての入力を確かめてから宣言する。無効なビューがあっても名前の一部を登録しない。
+    for (auto& view : views) {
+        const auto* target = resources.Get(view.target);
+        if (!target || target->IsReversedZ() || target->GetColorCount() != 1
+            || !resources.GetDepthTexture(view.target).IsValid()) {
+            return false;
+        }
+        if (view.targetName.empty() || !names.insert(view.targetName).second || !targets.insert(view.target.id).second) {
+            return false;
+        }
+        const auto& camera = view.camera;
+        const bool validClipRange = std::isfinite(camera.m_near) && std::isfinite(camera.m_far)
+            && camera.m_near > 0.0f && camera.m_far > camera.m_near;
+        if (!validClipRange || !std::isfinite(camera.m_aspect) || camera.m_aspect <= 0.0f) {
+            return false;
+        }
+        const bool validProjection = camera.m_projection == ProjectionMode::Orthographic
+            ? std::isfinite(camera.m_orthoHeight) && camera.m_orthoHeight > 0.0f
+            : std::isfinite(camera.m_fovY) && camera.m_fovY > 0.0f && camera.m_fovY < 180.0f;
+        if (!validProjection) {
+            return false;
+        }
+        std::sort(view.excludedIndices.begin(), view.excludedIndices.end());
+
+        RenderGraph::ResourceDesc description;
+        description.format = Format::RGBA16F;
+        description.width = target->GetWidth();
+        description.height = target->GetHeight();
+        description.colorCount = 1;
+        description.withDepth = true;
+        description.transient = false;
+        description.allowAliasing = false;
+        descriptions.push_back(description);
+    }
+
+    for (size_t index = 0; index < views.size(); ++index) {
+        pipeline.DeclareTarget(views[index].targetName, views[index].target, descriptions[index]);
+    }
+    pipeline.AddPass<AuxiliaryViewPass>(std::move(passName), std::move(views), atmosphere, allowCulling);
     return true;
 }
 

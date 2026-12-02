@@ -154,6 +154,7 @@ void ExtractRenderScene(RenderPassContext& context, RenderFrameGeometryCache* fr
 
     const uint64_t resourceResetVersion = context.resources.GetResetVersion();
     const bool rayTracingInputs = CurrentRayMaterialInputs(context);
+    PrepareSurfaceCaptureMaterials(context);
     // 同一フレームの姿勢はビュー間で共有できる。ビュー固有の材質・選択・変形入力は別に持つ。
     auto [snapshot, skinnedObjects] =
         AcquireFrameGeometry(context, frameGeometry, rayTracingInputs, resourceResetVersion);

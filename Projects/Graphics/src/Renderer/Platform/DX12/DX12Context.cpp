@@ -397,6 +397,13 @@ bool DX12Context::CreateFactoryAndDevice(HWND hwnd)
             break;
         }
     }
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options3 D3D12_FEATURE_DATA_D3D12_OPTIONS3。
+    D3D12_FEATURE_DATA_D3D12_OPTIONS3 viewOptions{};
+    m_viewInstancingTier = D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED;
+    if (SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &viewOptions, sizeof(viewOptions)))) {
+        m_viewInstancingTier = viewOptions.ViewInstancingTier;
+    }
+
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 raytracingOptions{};
     if (SUCCEEDED(m_device->CheckFeatureSupport(
             D3D12_FEATURE_D3D12_OPTIONS5, &raytracingOptions, sizeof(raytracingOptions)))) {

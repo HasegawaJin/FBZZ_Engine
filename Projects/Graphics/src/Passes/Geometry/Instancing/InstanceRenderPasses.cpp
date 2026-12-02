@@ -969,6 +969,7 @@ struct InstancePassPlan {
     ResourceHandle<ConstantBufferTag> lightFrame; ///< ライト視点で描くときのカメラ定数。
     const InstanceShadowView* shadowView = nullptr; ///< バッチ化した影ビューの LOD と投影条件。
     uint64_t excludedOwner = 0; ///< キャプチャに写り込ませない所有者の世代付き ID。
+    std::span<const uint32_t> excludedIndices{}; ///< 同じシーンの鏡面または撮影車体に属する所有者の添字（昇順）。
     bool enableGpu = true; ///< このビューで GPU カリングを試みてよいか。
 
     bool UsesForwardShader() const
@@ -1238,7 +1239,10 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
                     sourceShader ? sourceShader->GetPath().c_str() : "unavailable shader");
             }
             draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer; draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB; draw.constantBuffers[cb::SHADOW]=ctx.handles.shadowCB;
-            BindForwardShadingResources(draw,ctx); draw.textures[srv::SHADOW]=ctx.resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+            if (pass != InstancePass::CAPTURE) {
+                BindForwardShadingResources(draw, ctx);
+                draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+            }
             draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance; draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter; draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
             if (pass==InstancePass::CAPTURE) {
                 draw.constantBuffers[cb::SHADOW]=ctx.handles.reflectionProbeCaptureShadowCB;
@@ -1459,6 +1463,10 @@ void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
             continue;
         }
         if (!plan.acceptInput(input, ctx.isDeferred, plan.excludedOwner)) {
+            continue;
+        }
+        if (!plan.excludedIndices.empty() && std::binary_search(plan.excludedIndices.begin(), plan.excludedIndices.end(),
+            static_cast<uint32_t>(input.identity[1]))) {
             continue;
         }
         if (!resourcesCurrent()) {
@@ -1880,14 +1888,16 @@ void ExecuteInstanceVelocity(RenderPassContext& ctx)
 {
     Execute(ctx, {.pass = InstancePass::VELOCITY, .acceptInput = InstancePassPlan::All});
 }
-void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,uint32_t excludedGeneration)
+void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
+                            uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
     RenderPassContext capture{static_cast<const RenderLightingInput&>(ctx),ctx.renderer,ctx.resources,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles};
-    capture.renderScene=ctx.renderScene;capture.resourceRegistry=ctx.resourceRegistry;capture.width=capture.height=resolution;
+    capture.renderScene=ctx.renderScene;capture.resourceRegistry=ctx.resourceRegistry;capture.height=resolution;
+    capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
     capture.time=ctx.time;capture.frameStamp=ctx.frameStamp;
     const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
     Execute(capture, {.pass = InstancePass::CAPTURE, .acceptInput = InstancePassPlan::OutsideCaptureOwner,
-                      .excludedOwner = owner});
+                      .excludedOwner = owner, .excludedIndices = excludedIndices});
 }
 void SubmitInstanceShadows(RenderPassContext& ctx,const math::Frustum& frustum,ResourceHandle<ConstantBufferTag> frame)
 {
