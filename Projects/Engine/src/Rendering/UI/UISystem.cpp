@@ -4,6 +4,7 @@
 /// @date    2026-05-23
 
 #include "UIRendering.hpp"
+#include "UIVideo.hpp"
 #include "../../Scene/Systems/UI/UIRuntimeGeometry.hpp"
 
 #include <Graphics/Renderer/View/Camera.hpp>
@@ -342,8 +343,11 @@ void UISystem(Scene& scene,
     std::vector<CanvasEntry> canvases;
     CollectCanvases(scene, canvases);
 
+    BeginUIVideoFrame(context, scene.GetRenderSceneGeneration(),
+        targetView == UIRenderTargetView::GameViewport && context.gameplayInput);
     DrawCanvases(canvases, renderer, resources, context, viewportWidth, viewportHeight,
                    cameraWorldPos, cameraWorldRot, viewProjection, targetView);
+    EndUIVideoFrame(context);
 }
 
 void UISelectionMaskSystem(Scene& scene,

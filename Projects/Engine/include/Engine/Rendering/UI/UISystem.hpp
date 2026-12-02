@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -37,6 +38,11 @@ class GameObject;
 }
 
 namespace fbzz::scene {
+
+class UIVideoSet;
+struct UIVideoSetDeleter {
+    FBZZ_ENGINE_API void operator()(UIVideoSet* set) const;
+};
 
 
 /// @note 画像とテキストの描画、およびコンテキストの頂点作業領域で共有する。
@@ -112,6 +118,8 @@ struct UISystemContext : UIInteractionContext {
     /// @note RenderSettings を直接見ない理由: UISystem は Editor/Standalone/各 Viewport から
     /// @note 呼ばれる自由関数で設定の所有者を知らない。知っている側が渡せば Viewport ごとの
     /// @note 出し分けもできる。
+    std::unique_ptr<UIVideoSet, UIVideoSetDeleter> video; ///< 現在の Game View で使う動画と GPU テクスチャ。
+    uint64_t videoSceneGeneration = 0; ///< Play 中のシーン世代。0 の間はポスターだけを描画する。
     bool showRects = false;
     bool reversedDepth = false;
 

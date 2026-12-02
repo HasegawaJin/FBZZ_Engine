@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "UIRendering.hpp"
+#include "UIVideo.hpp"
 
 #include "../../Scene/Systems/UI/UIRuntimeGeometry.hpp"
 
@@ -588,6 +589,7 @@ void DrawImageElement(const CanvasDrawContext& canvas, GameObject& element, UIIm
 {
     ApplyButtonSpriteSwap(image, button);
     ResolveImageTexture(image, canvas.resources);
+    const auto videoTexture = ResolveUIVideoFrame(canvas.context, canvas.resources, image.videoPath);
 
     const Rect imageRect = RectFromTransform(element, transform);
     math::Vector4 tint = ResolveUIImageColor(image, theme);
@@ -614,7 +616,7 @@ void DrawImageElement(const CanvasDrawContext& canvas, GameObject& element, UIIm
             canvas,
             imageRect.pos, imageRect.size,
             std::cosf(transform.rotationZ), std::sinf(transform.rotationZ),
-            { tint, image.texture, materialBinding, &image }
+            { tint, videoTexture.IsValid() ? videoTexture : image.texture, materialBinding, &image }
         };
 
         // 塗り潰しは描画時にセルを削るだけで、transform.scale もレイアウトも

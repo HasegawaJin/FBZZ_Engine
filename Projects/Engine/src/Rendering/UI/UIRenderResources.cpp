@@ -332,6 +332,8 @@ void UISystemReleaseGpuResources(UISystemContext& context, renderer::ResourceMan
 
 void UISystemReleaseGpuResources(UISystemContext& context)
 {
+    context.video.reset();
+    context.videoSceneGeneration = 0;
     context.vertexPool.ReleaseAll();
     ui_render_detail::ReleaseUIHandle(context.constants);
     ui_render_detail::ReleaseUIHandle(context.pso);

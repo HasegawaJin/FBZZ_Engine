@@ -99,6 +99,7 @@ struct UIImage {
     /// @note メッシュ材質と共有し、render_path = "ui" で UI 用途を区別する。
     std::string   materialPath = ""; ///< 描画に使う UI マテリアルの参照パス。空なら組み込みの材質。
     std::string   texturePath = ""; ///< 描画するテクスチャまたはスプライトを読み込むための参照パス。
+    std::string   videoPath; ///< Play 中にループ再生する MP4。初回表示までは texturePath のポスターを使う。
     renderer::ResourceHandle<renderer::TextureTag> texture = {}; ///< 描画に使う解決済みテクスチャの非所有ハンドル。
     math::Vector4 color  = { 1.0f, 1.0f, 1.0f, 1.0f }; ///< 画像の各画素に乗算する RGBA 色。
     math::Vector2 uvMin  = { 0.0f, 0.0f }; ///< 通常描画で使うテクスチャ UV 矩形の最小端。
@@ -186,6 +187,7 @@ struct UIImage {
         r.Tooltip("UI マテリアル (.mat)。空欄で組み込みのスプライト描画。"
                   "render_path = \"ui\" のものだけが使えます");
         r.Field("texturePath", texturePath);
+        r.FileField("videoPath", videoPath, ".mp4", "Play 中にループ再生する背景動画");
         r.ColorField("color",       color);
         r.Field("uvMin",       uvMin);
         r.Field("uvMax",       uvMax);
