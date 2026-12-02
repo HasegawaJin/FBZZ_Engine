@@ -26,6 +26,7 @@ RenderSettings MakeEveryDiagnosticOn()
     RenderSettings settings;
     settings.viewMode                      = ViewMode::WireframeUnlit;
     settings.showColliders                 = true;
+    settings.showWheelColliders             = true;
     settings.showTerrainCollision          = true;
     settings.showDecalBounds               = true;
     settings.showNavMesh                   = true;
@@ -67,6 +68,7 @@ TEST_F(RenderSettingsTest, StripDebugVisualizationTurnsOffEveryDiagnosticView)
 
     EXPECT_TRUE(settings.viewMode == ViewMode::Lit);
     EXPECT_FALSE(settings.showColliders);
+    EXPECT_FALSE(settings.showWheelColliders);
     EXPECT_FALSE(settings.showTerrainCollision);
     EXPECT_FALSE(settings.showDecalBounds);
     EXPECT_FALSE(settings.showNavMesh);
@@ -94,6 +96,22 @@ TEST_F(RenderSettingsTest, StripDebugVisualizationTurnsOffEveryDiagnosticView)
     EXPECT_FALSE(settings.particleOverdrawReadback);
     EXPECT_FALSE(settings.shadow.debugVisualizeCascades);
     EXPECT_FALSE(settings.clustered.debugHeatmap);
+}
+
+/// @brief Play 中の Scene View にも車輪の表示切り替えを伝える。
+TEST_F(RenderSettingsTest, CopyDebugVisualizationFollowsWheelColliderOverlay)
+{
+    RenderSettings sceneSettings;
+    RenderSettings playSettings;
+    EXPECT_FALSE(sceneSettings.showWheelColliders);
+
+    sceneSettings.showWheelColliders = true;
+    playSettings.CopyDebugVisualizationFrom(sceneSettings);
+    EXPECT_TRUE(playSettings.showWheelColliders);
+
+    sceneSettings.showWheelColliders = false;
+    playSettings.CopyDebugVisualizationFrom(sceneSettings);
+    EXPECT_FALSE(playSettings.showWheelColliders);
 }
 
 /// @brief Strip debug visualization keeps UI rects.

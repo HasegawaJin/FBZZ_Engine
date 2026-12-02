@@ -48,6 +48,8 @@ constexpr OverlayToggle OVERLAY_TOGGLES[] = {
         [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showUIRects; }},
     {"colliders", "Colliders",
         [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showColliders; }},
+    {"wheelColliders", "Wheel Colliders",
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showWheelColliders; }},
     {"terrainCollision", "Terrain Collision",
         [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showTerrainCollision; }},
     {"constraints", "Constraints",
@@ -105,7 +107,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
         op.category = "Viewport";
         op.kind = configure ? OpKind::Action : OpKind::Query;
         op.dialog = OpDialog::NONE;
-        op.desc = "Scene View の Overlays (Colliders、Grid、Skeleton、NavMesh など) と"
+        op.desc = "Scene View の Overlays (Colliders、Wheel Colliders、Grid、Skeleton、NavMesh など) と"
                   "シーンアイコンの型別表示を照会・変更する。指定した項目だけ変更する。";
         if (configure) {
             for (const auto& toggle : OVERLAY_TOGGLES) {
@@ -779,7 +781,10 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
         ImGui::Separator();
         ImGui::TextDisabled("Physics");
         overlayCheckbox("Colliders",     render.showColliders,
-                        "緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠っている剛体 / 紫 = トリガー");
+                        "緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠っている剛体 / 紫 = トリガー / 水色 = 車輪");
+        overlayCheckbox("Wheel Colliders", render.showWheelColliders,
+                        "タイヤの半径・幅と、有効なサスペンションの接地レイを水色で描きます。\n"
+                        "車輪だけを表示するには Colliders をオフにします。");
         overlayCheckbox("Terrain Collision", render.showTerrainCollision, "地形の当たり判定 (HeightField) を描きます。");
         overlayCheckbox("Constraints",   ctx.showConstraints,
                         "物理拘束を描きます。編集中は JointComponent の設定値 (アンカー・軸・可動域) から描きます。");

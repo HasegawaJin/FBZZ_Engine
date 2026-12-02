@@ -132,4 +132,30 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
     EXPECT_FALSE(after.result.Find("data")->Find("colliders")->AsBool());
     EXPECT_TRUE(after.result.Find("data")->Find("skeleton")->AsBool());
 }
+
+/// @brief 車輪の表示は既定でオフで、通常のコライダーをオフにしたまま切り替えられる。
+TEST_F(RenderPassOperatorTest, ViewportOverlaysCanShowWheelCollidersOnTheirOwn)
+{
+    editor::RegisterRenderOperators(m_registry);
+
+    const auto before = Invoke("viewport.overlays.inspect");
+    ASSERT_TRUE(before.ok);
+    const auto* wheelColliders = before.data.Find("wheelColliders");
+    ASSERT_NE(wheelColliders, nullptr);
+    ASSERT_TRUE(wheelColliders->IsBool());
+    EXPECT_FALSE(wheelColliders->AsBool());
+
+    editor::OpArgs args;
+    args.Set("wheelColliders", true);
+    const auto enabled = Invoke("viewport.overlays.configure", args);
+    ASSERT_TRUE(enabled.ok);
+    EXPECT_TRUE(enabled.data.Find("wheelColliders")->AsBool());
+    EXPECT_FALSE(enabled.data.Find("colliders")->AsBool());
+
+    args.Set("wheelColliders", false);
+    ASSERT_TRUE(Invoke("viewport.overlays.configure", args).ok);
+    const auto after = Invoke("viewport.overlays.inspect");
+    ASSERT_TRUE(after.ok);
+    EXPECT_FALSE(after.data.Find("wheelColliders")->AsBool());
+}
 } /// @note namespace fbzz::tests

@@ -15,7 +15,7 @@ internal static class NativeComponentFactory
         typeof(AabbCollider), typeof(MeshCollider), typeof(ConvexHullCollider), typeof(TerrainCollider), typeof(Slider),
         typeof(Toggle), typeof(ScrollView), typeof(TextField), typeof(CanvasGroup), typeof(Draggable), typeof(DropTarget), typeof(Light), typeof(ParticleSystem), typeof(Material),
         typeof(VFX), typeof(SequencePlayer), typeof(Terrain), typeof(Water), typeof(Joint),
-        typeof(LineRenderer), typeof(SpriteRenderer), typeof(SortingGroup), typeof(TrailRenderer), typeof(MeshTrail), typeof(MeshRenderer), typeof(SkinnedMeshRenderer), typeof(MotionWarp), typeof(IKSolver), typeof(Ragdoll), typeof(SpringBone), typeof(UIAnimator), typeof(NavMeshPatrol), typeof(SplineFollower), typeof(CameraShake), typeof(VirtualCamera), typeof(AudioMixerSend), typeof(FlowField), typeof(InstancedMeshes)];
+        typeof(LineRenderer), typeof(SpriteRenderer), typeof(SortingGroup), typeof(TrailRenderer), typeof(MeshTrail), typeof(MeshRenderer), typeof(SkinnedMeshRenderer), typeof(MotionWarp), typeof(IKSolver), typeof(Ragdoll), typeof(SpringBone), typeof(UIAnimator), typeof(NavMeshPatrol), typeof(SplineFollower), typeof(CameraShake), typeof(VirtualCamera), typeof(AudioMixerSend), typeof(FlowField), typeof(InstancedMeshes), typeof(WheelCollider)];
     internal static Type? GetType(uint kind) => kind < s_types.Length ? s_types[kind] : null;
     internal static uint GetKind(Type type)
     {
@@ -68,6 +68,7 @@ internal static class NativeComponentFactory
         (uint)NativeComponentKind.AUDIO_MIXER_SEND => new AudioMixerSend(owner, token),
         (uint)NativeComponentKind.FLOW_FIELD => new FlowField(owner, token),
         (uint)NativeComponentKind.INSTANCED_MESH => new InstancedMeshes(owner, token),
+        (uint)NativeComponentKind.WHEEL_COLLIDER => new WheelCollider(owner, token),
         _ => null
     };
 }

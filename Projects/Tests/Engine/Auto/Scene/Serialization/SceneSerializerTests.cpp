@@ -22,13 +22,20 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
+#include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
+#include <Engine/Scene/Components/Physics/WheelColliderComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Core/Scheduler/SystemContext.hpp>
+#include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>
+#include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
 
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
+#include <Physics/World/World.hpp>
 
 #include <memory>
 #include <sstream>
@@ -65,6 +72,105 @@ private:
 };
 
 /// @name 骨格
+
+TEST_F(SceneSerializerTest, WheelColliderKeepsAuthoredDimensions)
+{
+    const auto source = scene::SceneSerializer::LoadDataFromText(R"(
+[[gameobjects]]
+name = 'Front wheel'
+[gameobjects.WheelColliderComponent]
+enabled = true
+radius = 0.36
+width = 0.305
+suspensionTravel = 0.13
+spring = 122000.0
+damper = 3250.0
+simulateSuspension = false
+)", ScenePath());
+    ASSERT_NE(source, nullptr);
+    const auto restored = RoundTrip(*source);
+    ASSERT_NE(restored, nullptr);
+
+    auto* wheelObject = restored->Find("Front wheel");
+    ASSERT_NE(wheelObject, nullptr);
+    const auto* wheel = wheelObject->GetComponent<scene::WheelColliderComponent>();
+    ASSERT_NE(wheel, nullptr);
+    EXPECT_TRUE(wheel->enabled);
+    EXPECT_FALSE(wheel->simulateSuspension);
+    EXPECT_FLOAT_EQ(wheel->radius, 0.36f);
+    EXPECT_FLOAT_EQ(wheel->width, 0.305f);
+    EXPECT_FLOAT_EQ(wheel->suspensionTravel, 0.13f);
+    EXPECT_FLOAT_EQ(wheel->spring, 122000.0f);
+    EXPECT_FLOAT_EQ(wheel->damper, 3250.0f);
+}
+
+TEST_F(SceneSerializerTest, WheelColliderSuspensionSupportsChassisAndIgnoresSelfAndTriggers)
+{
+    const auto source = scene::SceneSerializer::LoadDataFromText(R"(
+[[gameobjects]]
+name = 'Chassis'
+instanceId = 'a060d7d8-9c5b-40b1-a199-5f4051fc9cf9'
+[gameobjects.transform]
+position = [0.0, 0.65, 0.0]
+
+[[gameobjects]]
+name = 'Wheel mount'
+instanceId = '454d71df-db3e-435b-b588-587d8a3a409c'
+parent = 'Chassis'
+parentInstanceId = 'a060d7d8-9c5b-40b1-a199-5f4051fc9cf9'
+[gameobjects.WheelColliderComponent]
+radius = 0.35
+width = 0.25
+suspensionTravel = 0.5
+spring = 1000.0
+damper = 0.0
+)", ScenePath());
+    ASSERT_NE(source, nullptr);
+    auto* chassis = source->Find("Chassis");
+    ASSERT_NE(chassis, nullptr);
+    auto* wheelMount = source->Find("Wheel mount");
+    ASSERT_NE(wheelMount, nullptr);
+    ASSERT_EQ(wheelMount->GetParent(), chassis);
+    auto& chassisCollider = chassis->AddComponent<scene::BoxColliderComponent>();
+    chassisCollider.size = {0.1f, 0.04f, 0.1f};
+    chassisCollider.center = {0.0f, -0.12f, 0.0f};
+    auto& chassisBody = chassis->AddComponent<scene::RigidBodyComponent>();
+    chassisBody.rigidBody = std::make_unique<physics::RigidBody>();
+    chassisBody.rigidBody->SetMass(100.0f);
+
+    // レイ上のトリガーと車体自身を除外し、地面の高さから圧縮量 0.2 m を得る。
+    auto& trigger = source->CreateGameObject("Trigger");
+    auto& triggerCollider = trigger.AddComponent<scene::BoxColliderComponent>();
+    triggerCollider.size = {1.0f, 0.02f, 1.0f};
+    triggerCollider.center = {0.0f, 0.4f, 0.0f};
+    triggerCollider.isTrigger = true;
+
+    auto& ground = source->CreateGameObject("Ground");
+    auto& groundCollider = ground.AddComponent<scene::BoxColliderComponent>();
+    groundCollider.size = {5.0f, 1.0f, 5.0f};
+    groundCollider.center = {0.0f, -0.5f, 0.0f};
+
+    // Scheduler を介さず固定ステップを呼ぶため、先に親子のワールド姿勢を確定する。
+    scene::FlushWorldTransforms(*source);
+    ASSERT_FLOAT_EQ(wheelMount->transform.worldPosition.y, 0.65f);
+
+    physics::World world;
+    world.SetGravity(math::Vector3::ZERO);
+    world.SetSubsteps(4);
+    scene::PhysicsSystem physicsSystem;
+    constexpr float FIXED_DT = 0.01f;
+    SystemContext context{*source, world, nullptr, nullptr, FIXED_DT, FIXED_DT, true};
+    physicsSystem.Update(context);
+
+    auto& body = *chassis->GetComponent<scene::RigidBodyComponent>()->rigidBody;
+    EXPECT_NEAR(body.GetVelocity().y, 0.02f, 0.001f);
+
+    wheelMount->GetComponent<scene::WheelColliderComponent>()->simulateSuspension = false;
+    body.SetVelocity(math::Vector3::ZERO);
+    physicsSystem.Update(context);
+    EXPECT_FLOAT_EQ(body.GetVelocity().y, 0.0f);
+    scene::Script::SetPhysicsWorld(nullptr);
+}
 
 TEST_F(SceneSerializerTest, RestoresParticleGradientColorSpaceAndPlaybackThroughBothLoadPaths)
 {

@@ -638,6 +638,7 @@ struct RenderSettings {
     /// @name 診断表示 (StripDebugVisualization が落とす)
     /// @{
     bool showColliders        = false;
+    bool showWheelColliders   = false; ///< Scene View で車輪だけを表示する。Colliders がオンの場合も車輪を描く。
     bool showTerrainCollision = false;
     bool showDecalBounds      = false;
     bool showNavMesh          = true;
@@ -723,6 +724,7 @@ struct RenderSettings {
     {
         viewMode                      = ViewMode::Lit;
         showColliders                 = false;
+        showWheelColliders             = false;
         showTerrainCollision          = false;
         showDecalBounds               = false;
         showNavMesh                   = false;
@@ -757,6 +759,7 @@ struct RenderSettings {
     {
         viewMode                     = source.viewMode;
         showColliders                = source.showColliders;
+        showWheelColliders            = source.showWheelColliders;
         showTerrainCollision         = source.showTerrainCollision;
         showDecalBounds              = source.showDecalBounds;
         showNavMesh                  = source.showNavMesh;

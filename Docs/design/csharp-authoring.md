@@ -579,6 +579,8 @@ Raycast(origin, direction, maxDistance, out RaycastHit hit)、SphereCast(center,
 
 SphereCast は現行 native の形状近似を使用し、Point は掃引球の中心。native Collider の pointer を C# に渡さず、削除済み・別 Scene の古い World 登録は検索から除く。検索配列はその時点の結果で、対象の破棄に追従して配列を差し替えない。
 
+`WheelCollider` は `GetComponent<WheelCollider>()` と `AddComponent<WheelCollider>()` に対応する。Play の `FixedUpdate` で `Configure(radius, width, suspensionTravel, simulateSuspension)` を呼ぶと寸法 [m] と内蔵サスペンションの有効状態を設定できる。内蔵サスペンションは最大圧縮時のハブに置いた車輪から車体の剛体を支持する。独自ソルバーは `simulateSuspension: false` で設定し、`TryGetContact(origin, direction, options, out hit)` で接地点を取得できる。照会は渡されたワールド座標と伸長方向を使い、半径とストロークの合計距離まで、指定したレイヤー・トリガー条件で検索する。無効・非アクティブ・未接地の車輪では false と既定のヒットを返す。
+
 ~~~csharp
 protected override void OnCollisionEnter(Collision collision)
 {
@@ -636,6 +638,8 @@ Connect は初回 Start 成功後と、開始済み個体の再有効化で購�
 ワールド位置 [m] は `Transform.Position = destination` で設定する。`WorldPosition` は同じプロパティの明示名で、親座標で設定する場合は `LocalPosition` を使う。setter が入力を検証し、ローカル正本と対象・子孫のワールド姿勢を同期する。Transform 参照は保持でき、使うたびに現在の操作権限と対象の寿命を確認する。物理ボディの位置変更は Play の `FixedUpdate` で `RigidBody.Teleport` を使う。
 
 入力の観測値は一フレーム内で安定させる。Fixed が零回・複数回のフレームでも、ジャンプ等の一回性要求はロジック側でラッチして一度消費する。InputPressed を全 Fixed 呼び出しへそのままコピーする形式を標準例にしない。
+
+Play の `Update` や `FixedUpdate` では、例えば `Input.SetVibration(0.2f, 0.5f, 0.08f)` でパッドに80 msの振動を送る。第1、第2引数は低域・高域モーターの強さ（0～1）。任意の第4引数は接続スロット0～3で、既定の-1は最初の接続パッドを使う。次の要求で両モーターの強さと残り時間を更新でき、停止には `Input.StopVibration()` を使う。抜線・フォーカス喪失時の停止と実時間による期限はエンジンが管理する。
 
 入力名は実行中の InputActionMap を正本にする。ボタンは `Input.Button("Jump").Held / Pressed / Released`、軸は `Input.Axis("MoveX").Value` で読む。文字列の名前を受けるのは型付きハンドルを取得する窓口で、名前の大文字小文字とボタン・軸の種別を確認する。未知名は無入力の false / 0 として通さず、名前と種別、`GetButtonNames` / `GetAxisNames` による発見方法を含む例外で知らせる。ボタンが押されていない、または登録済みの軸が零でも取得は成功する。
 

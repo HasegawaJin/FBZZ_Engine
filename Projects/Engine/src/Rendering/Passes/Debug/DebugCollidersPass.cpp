@@ -9,9 +9,12 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
+#include <Engine/Scene/Components/Physics/WheelColliderComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
+#include <Physics/Collision/Shapes/CylinderCollider.hpp>
 #include <Physics/Debug/ColliderDebugGeometry.hpp>
 #include <Physics/Dynamics/RigidBody.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstddef>
 
@@ -38,6 +41,8 @@ constexpr math::Vector4 kDynamicColor  = { 1.00f, 0.85f, 0.20f, 1.0f };
 constexpr math::Vector4 kSleepingColor = { 0.55f, 0.50f, 0.30f, 1.0f };
 constexpr math::Vector4 kTriggerColor  = { 0.85f, 0.35f, 1.00f, 1.0f };
 ///@}
+
+constexpr math::Vector4 WHEEL_COLOR = { 0.25f, 0.8f, 1.0f, 1.0f }; ///< 車輪とサスペンションのワイヤー色。
 
 math::Vector4 CoarseColor(const math::Vector4& color)
 {
@@ -124,22 +129,49 @@ void DrawCollidersOfType(RenderPassContext& ctx, const physics::ColliderDebugVie
     }
 }
 
-} // namespace
-
-bool DebugCollidersPass::IsEnabled(const RenderPassContext& ctx) const
+/// @brief 車輪のタイヤ寸法と、有効なサスペンションのレイの範囲を描く。
+/// @param[in,out] ctx Scene View のシーンとデバッグ描画先。
+void DrawWheelColliders(RenderPassContext& ctx)
 {
-    return ctx.settings.showColliders;
+    // 円柱のローカル +Y を、タイヤの車軸であるローカル +X に向ける。
+    const auto axleRotation = math::Quaternion::FromAxisAngle(math::Vector3::FORWARD, -math::HALF_PI);
+    for (EntityID id : ctx.scene.GetEntities<WheelColliderComponent>()) {
+        const GameObject* object = ctx.scene.GetGameObject(id);
+        const auto* wheel = ctx.scene.GetComponent<WheelColliderComponent>(id);
+        if (!object || !object->activeInHierarchy() || !wheel || !wheel->enabled) {
+            continue;
+        }
+        if (!wheel->HasValidDimensions()) {
+            continue;
+        }
+
+        const Transform& transform = object->transform;
+        const float halfWidth = wheel->width / 2;
+        physics::CylinderCollider tyre(wheel->radius, halfWidth);
+        tyre.Update(transform.worldPosition, transform.worldRotation * axleRotation);
+        const auto geometry = physics::BuildColliderDebugGeometry(tyre);
+        for (const auto& line : geometry.lines) {
+            renderer::DebugDraw::Line(ctx.renderer, line.from, line.to, WHEEL_COLOR);
+        }
+
+        if (wheel->simulateSuspension && wheel->suspensionTravel > 0.0f) {
+            const auto rayEnd = transform.worldPosition
+                - transform.worldRotation * math::Vector3::UP * (wheel->radius + wheel->suspensionTravel);
+            renderer::DebugDraw::LineDashed(ctx.renderer, transform.worldPosition, rayEnd,
+                                            WHEEL_COLOR, DASH_LENGTH, DASH_MAX);
+        }
+    }
 }
 
-void DebugCollidersPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+/// @brief 車輪以外のコライダーを既存の表示設定に従って描く。
+/// @param[in,out] ctx Scene View のシーン、表示設定、デバッグ描画先。
+void DrawStandardColliders(RenderPassContext& ctx)
 {
     // この視点を見るのは BVH コライダー (Mesh / Terrain) だけ。
     physics::ColliderDebugView view;
     view.cameraPosition = ctx.camera.m_position;
     view.detailRadius   = DETAIL_RADIUS;
     view.enabled        = true;
-
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
 
     DrawCollidersOfType<AabbColliderComponent>(ctx, view);
     DrawCollidersOfType<BoxColliderComponent>(ctx, view);
@@ -152,6 +184,24 @@ void DebugCollidersPass::Execute(renderer::PassResources&, RenderPassContext& ct
     if (!ctx.settings.showTerrainCollision) {
         DrawCollidersOfType<TerrainColliderComponent>(ctx, view);
     }
+}
+
+} // namespace
+
+bool DebugCollidersPass::IsEnabled(const RenderPassContext& ctx) const
+{
+    return ctx.settings.showColliders || ctx.settings.showWheelColliders;
+}
+
+void DebugCollidersPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
+{
+    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+
+    if (ctx.settings.showColliders) {
+        DrawStandardColliders(ctx);
+    }
+    // 同じ場所に車体などのコライダーがあるときも、車輪の線が読めるように最後に描く。
+    DrawWheelColliders(ctx);
 
     renderer::DebugDraw::Flush();
 }

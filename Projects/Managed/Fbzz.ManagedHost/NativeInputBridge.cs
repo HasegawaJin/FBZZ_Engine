@@ -14,6 +14,16 @@ public static unsafe partial class EntryPoint
 {
     sealed partial class NativeBridge
     {
+        public void SetVibration(ScriptExecutionScope scope, float lowFrequency, float highFrequency, float durationSeconds, int pad)
+        {
+            BridgeRequest request = Request(scope, scope.OwnerId, BridgeOp.INPUT_VIBRATION);
+            request.Integer = pad;
+            request.X = lowFrequency;
+            request.Y = highFrequency;
+            request.Z = durationSeconds;
+            Call(ref request);
+        }
+
         public float ReadAction(ScriptExecutionScope scope, string action, uint state)
         {
             using NativeTransferBuffer storage = new(action, stackalloc byte[256]);

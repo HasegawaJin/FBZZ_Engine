@@ -66,6 +66,7 @@ internal static class ScriptAuthoringMetadata
             (uint)NativeComponentKind.AUDIO_MIXER_SEND => "AudioMixerSendComponent",
             (uint)NativeComponentKind.FLOW_FIELD => "FlowField",
             (uint)NativeComponentKind.INSTANCED_MESH => "InstancedMeshComponent",
+            (uint)NativeComponentKind.WHEEL_COLLIDER => "WheelColliderComponent",
             _ => null
     };
 }

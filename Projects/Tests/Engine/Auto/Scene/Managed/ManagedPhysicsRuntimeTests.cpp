@@ -7,6 +7,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
+#include <Engine/Scene/Components/Physics/WheelColliderComponent.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -205,6 +206,53 @@ TEST_F(ManagedPhysicsRuntimeTest, CastWireReturnsShapeHitsAndReferencesExpireWit
     EXPECT_FALSE(Flag("hitObjectAlive")); EXPECT_EQ(Field("hitObject", &hitGuid).integer != 0, true); EXPECT_EQ(hitGuid, guid);
     ASSERT_TRUE(Configure(R"({"operation":15,"origin":[0,0,0]})")); ASSERT_TRUE(Call(*m_adapter, scene::ScriptCallbackKind::UPDATE));
     EXPECT_FALSE(Flag("hitFound")); EXPECT_FALSE(m_adapter->IsRuntimeFaulted());
+}
+
+/// @brief 独自ソルバーは内蔵支持力を無効にした車輪で、サブステップの姿勢から接地を読める。
+TEST_F(ManagedPhysicsRuntimeTest, WheelColliderQueriesExplicitPoseAndUsesItsOwnReach)
+{
+    constexpr int ROAD_LAYER = 3;
+    constexpr float DISTANT_MOUNT_COORDINATE = 20.0f;
+    auto& mount = m_scene.CreateGameObject("WheelMount");
+    mount.transform.position = {DISTANT_MOUNT_COORDINATE, DISTANT_MOUNT_COORDINATE, DISTANT_MOUNT_COORDINATE};
+    auto& road = m_scene.CreateGameObject("Road");
+    road.layer = ROAD_LAYER;
+    auto& shape = road.AddComponent<scene::BoxColliderComponent>();
+    m_world.BeginSceneSync();
+    Sync(shape, {0, 0, 0});
+    m_world.EndSceneSync();
+
+    ASSERT_TRUE(Configure("{\"target\":\"" + mount.instanceId + "\",\"operation\":19,\"radius\":0.35,\"scalar\":0.65}"));
+    ASSERT_TRUE(Fixed());
+    auto* wheel = mount.GetComponent<scene::WheelColliderComponent>();
+    ASSERT_NE(wheel, nullptr);
+    EXPECT_FALSE(wheel->simulateSuspension);
+    EXPECT_FLOAT_EQ(wheel->radius, 0.35f);
+    ASSERT_TRUE(Configure(R"({"operation":20,"origin":[0,1.4,0],"direction":[0,-1,0],"layerA":3})"));
+    ASSERT_TRUE(Fixed());
+    EXPECT_TRUE(Flag("hitFound"));
+    EXPECT_TRUE(Flag("hitObjectAlive"));
+    EXPECT_VEC3_NEAR(Vector("hitPoint"), (math::Vector3{0, 0.5f, 0}), testkit::kTolerance);
+
+    road.layer = 4;
+    ASSERT_TRUE(Fixed());
+    EXPECT_FALSE(Flag("hitFound"));
+    road.layer = ROAD_LAYER;
+    const float configuredTravel = wheel->suspensionTravel;
+    wheel->suspensionTravel = 0.0f;
+    ASSERT_TRUE(Fixed());
+    EXPECT_FALSE(Flag("hitFound"));
+
+    wheel->suspensionTravel = configuredTravel;
+    wheel->enabled = false;
+    ASSERT_TRUE(Fixed());
+    EXPECT_FALSE(Flag("hitFound"));
+    EXPECT_VEC3_NEAR(Vector("hitPoint"), math::Vector3::ZERO, testkit::kTolerance);
+    wheel->enabled = true;
+    mount.RemoveComponent<scene::WheelColliderComponent>();
+    mount.AddComponent<scene::WheelColliderComponent>();
+    EXPECT_FALSE(Fixed());
+    EXPECT_TRUE(m_adapter->IsRuntimeFaulted());
 }
 
 /// @brief Checks update mutation and disabled body fault without partial native effects.

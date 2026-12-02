@@ -15,6 +15,7 @@
 #include "Engine/Scene/Hierarchy/Transform.hpp"
 #include "Engine/Scene/Components/Physics/CharacterControllerComponent.hpp"
 #include "Engine/Scene/Components/Physics/ColliderComponent.hpp"
+#include "Engine/Scene/Components/Physics/WheelColliderComponent.hpp"
 #include "Engine/Scene/Components/Physics/JointComponent.hpp"
 #include "Engine/Scene/Components/Geometry/MeshRenderer.hpp"
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
@@ -62,6 +63,112 @@ namespace fbzz::scene {
 using world_pose_detail::WriteWorldPoseToTransform;
 
 namespace {
+
+/// @brief 近い順に車輪を支えるシーン登録済みの剛体を探す。
+/// @param[in] wheelObject サスペンションの取付点を持つオブジェクト。
+/// @return 固定ステップ中だけ借用できる組み付け先。該当しなければ nullptr。
+physics::RigidBody* FindWheelBody(GameObject& wheelObject)
+{
+    for (GameObject* object = &wheelObject; object; object = object->GetParent()) {
+        auto* component = object->GetComponent<RigidBodyComponent>();
+        if (component && component->enabled && component->bodyHandle.IsValid()) {
+            return component->rigidBody.get();
+        }
+    }
+    return nullptr;
+}
+
+/// @brief 剛体の並進と回転を接地点での速度 [m/s] に合成する。
+/// @param[in] body 接地点に触れる剛体。静的な形状は nullptr 可。
+/// @param[in] point 速度を評価するワールド座標 [m]。
+math::Vector3 WheelPointVelocity(const physics::RigidBody* body, const math::Vector3& point)
+{
+    if (!body) {
+        return math::Vector3::ZERO;
+    }
+    return body->GetVelocity()
+        + math::Vector3::Cross(body->GetAngularVelocity(), point - body->GetPosition());
+}
+
+struct WheelSuspensionImpulse {
+    physics::RigidBody* chassis = nullptr; ///< 支持力を受ける車体。固定ステップ中だけ借用する。
+    physics::RigidBody* ground = nullptr; ///< 反力を受ける接地先。静的な形状の場合は nullptr 可。
+    math::Vector3 mount; ///< 車体側の作用点のワールド座標 [m]。
+    math::Vector3 contact; ///< 路面側の作用点のワールド座標 [m]。
+    math::Vector3 impulse; ///< 車体へ適用するワールド空間の力積 [N·s]。
+};
+
+/// @brief Scene 同期後の形状へレイを飛ばし、次の固定ステップで使う力積を集めて適用する。
+/// @param[in,out] scene 車輪と動的剛体の設定を保持するシーン。
+/// @param[in,out] world 同期済みの形状へ照会し、借用した剛体へ力積を加える。
+/// @param[in] fixedDt ばね力を力積に換算する固定ステップの長さ [s]。
+void ApplyWheelSuspension(Scene& scene, physics::World& world, float fixedDt)
+{
+    const auto wheelEntities = scene.GetEntities<WheelColliderComponent>();
+    if (wheelEntities.empty() || !std::isfinite(fixedDt) || fixedDt <= 0.0f) {
+        return;
+    }
+
+    // 全輪で同じ時点の剛体速度を使うため、照会中は速度を書き換えない。
+    static thread_local std::vector<WheelSuspensionImpulse> pendingImpulses;
+    pendingImpulses.clear();
+    for (EntityID id : wheelEntities) {
+        GameObject* object = scene.GetGameObject(id);
+        const auto* wheel = scene.GetComponent<WheelColliderComponent>(id);
+        if (!object || !object->activeInHierarchy() || !wheel || !wheel->enabled) {
+            continue;
+        }
+        if (!wheel->simulateSuspension || !wheel->HasValidDimensions() || wheel->suspensionTravel == 0.0f) {
+            continue;
+        }
+        const bool validSpring = std::isfinite(wheel->spring) && wheel->spring >= 0.0f;
+        const bool validDamper = std::isfinite(wheel->damper) && wheel->damper >= 0.0f;
+        if (!validSpring || !validDamper) {
+            continue;
+        }
+
+        auto* chassis = FindWheelBody(*object);
+        if (!chassis || chassis->IsStatic()) {
+            continue;
+        }
+
+        // 車体自身とトリガーを無視して、タイヤの接地面までの距離を求める。
+        const math::Vector3 mount = object->transform.worldPosition;
+        const math::Vector3 suspensionUp = object->transform.worldRotation * math::Vector3::UP;
+        const float rayLength = wheel->ContactDistance();
+        const auto isRoad = [chassis, wheelLayer = object->layer, &world](const physics::ColliderInstance& candidate) {
+            return !candidate.isTrigger && candidate.body != chassis
+                && world.LayersCollide(wheelLayer, candidate.layer);
+        };
+        physics::World::RaycastHit hit;
+        if (!world.Raycast(mount, -suspensionUp, rayLength, hit, isRoad)) {
+            continue;
+        }
+        if (math::Vector3::Dot(hit.normal, suspensionUp) <= 0.0f) {
+            continue;
+        }
+
+        // 地面を引っ張らないよう、ばねとダンパーを合算した支持力の下限は 0 とする。
+        const float compression = std::clamp(rayLength - hit.distance, 0.0f, wheel->suspensionTravel);
+        const math::Vector3 relativeVelocity =
+            WheelPointVelocity(chassis, mount) - WheelPointVelocity(hit.body, hit.point);
+        const float extensionSpeed = math::Vector3::Dot(relativeVelocity, suspensionUp);
+        const float force = wheel->spring * compression - wheel->damper * extensionSpeed;
+        const float impulse = force * fixedDt;
+        if (std::isfinite(impulse) && impulse > 0.0f) {
+            pendingImpulses.push_back({chassis, hit.body, mount, hit.point, suspensionUp * impulse});
+        }
+    }
+
+    // 固定ステップ全体の力積を一度適用し、World のサブステップ数による荷重差を防ぐ。
+    for (const WheelSuspensionImpulse& support : pendingImpulses) {
+        support.chassis->ApplyImpulseAtPoint(support.impulse, support.mount);
+        if (support.ground && !support.ground->IsStatic()) {
+            support.ground->ApplyImpulseAtPoint(-support.impulse, support.contact);
+        }
+    }
+    pendingImpulses.clear();
+}
 
 struct SpatialDebugRequestState {
     PhysicsSpatialDebugRequest request;
@@ -632,7 +739,7 @@ PhysicsSystem::GetSpatialDebugSnapshot(uint64_t sceneGeneration)
 ComponentAccess PhysicsSystem::GetAccess() const
 {
     return ComponentAccess{}
-        .Reads<ColliderComponent, RigidBodyComponent, TargetPointComponent, Transform>()
+        .Reads<ColliderComponent, RigidBodyComponent, TargetPointComponent, Transform, WheelColliderComponent>()
         .Writes<RigidBodyComponent, CharacterControllerComponent, VolumeComponent, WaterComponent,
                 WaterZoneComponent, WaterExclusionComponent, JointComponent>();
 }
@@ -785,6 +892,8 @@ void PhysicsSystem::Update(SystemContext& ctx)
         FBZZ_PROFILE_SCOPE("PhysicsSystem::SubmitSceneState");
         world.EndSceneSync();
     }
+    ApplyWheelSuspension(scene, world, dt);
+
     const auto spatialDebugRequest = ReadSpatialDebugRequest(scene.GetRenderSceneGeneration());
     if (spatialDebugRequest) {
         auto request = spatialDebugRequest->request.physics;

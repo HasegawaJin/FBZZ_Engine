@@ -49,6 +49,41 @@ public static unsafe partial class EntryPoint
             RaycastHit[] hits = Cast(scope, BridgeOp.PHYSICS_RAYCAST_FILTERED, origin, direction, maxDistance, 0f, options);
             hit = hits.Length == 0 ? default : hits[0]; return hits.Length != 0;
         }
+
+        public bool WheelContact(ScriptExecutionScope scope, ulong objectId, ulong lifetime, Vector3 origin,
+            Vector3 direction, PhysicsQueryOptions options, out RaycastHit hit)
+        {
+            // フィルター付きレイと同じ引数に、車輪 Component の寿命を続ける。
+            const int directionBytes = 12;
+            const int filteredRayBytes = 28;
+            const int packetBytes = filteredRayBytes + sizeof(ulong);
+            byte* input = stackalloc byte[packetBytes];
+            var packet = new Span<byte>(input, packetBytes);
+            BinaryPrimitives.WriteSingleLittleEndian(packet, direction.X);
+            BinaryPrimitives.WriteSingleLittleEndian(packet[4..], direction.Y);
+            BinaryPrimitives.WriteSingleLittleEndian(packet[8..], direction.Z);
+            WriteOptions(scope, packet[directionBytes..filteredRayBytes], options);
+            BinaryPrimitives.WriteUInt64LittleEndian(packet[filteredRayBytes..], lifetime);
+
+            BridgeRequest request = Request(scope, objectId, BridgeOp.PHYSICS_WHEEL_CONTACT);
+            request.Input = input;
+            request.InputBytes = packetBytes;
+            request.X = origin.X;
+            request.Y = origin.Y;
+            request.Z = origin.Z;
+            Span<byte> local = stackalloc byte[256];
+            NativeReadSnapshot snapshot = new(this, scope, ref request, local);
+            try
+            {
+                int count = PhysicsCount(ref snapshot, true);
+                if (count > 1) throw new InvalidDataException("A wheel contact query returned multiple hits.");
+                hit = count == 0 ? default : PhysicsHit(ref snapshot, scope, float.PositiveInfinity);
+                if (snapshot.Remaining != 0) throw new InvalidDataException("Wheel contact reply has trailing bytes.");
+                return count != 0;
+            }
+            finally { snapshot.Dispose(); }
+        }
+
         public bool SphereCastFiltered(ScriptExecutionScope scope, Vector3 center, float radius, Vector3 direction, float maxDistance, PhysicsQueryOptions options, out RaycastHit hit)
         {
             RaycastHit[] hits = Cast(scope, BridgeOp.PHYSICS_SPHERE_CAST_FILTERED, center, direction, maxDistance, radius, options);

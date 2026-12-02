@@ -45,6 +45,7 @@ public sealed class PhysicsComponent : Script
     public GameObject[] hits = [];
     public float[] distances = [];
     RigidBody m_cached;
+    WheelCollider m_wheel;
 
     protected override void Awake() { m_cached = (target != null ? target : GameObject).GetComponent<RigidBody>(); }
     protected override void Update() { if (runInUpdate) Run(); }
@@ -104,6 +105,19 @@ public sealed class PhysicsComponent : Script
             { hits[index] = result[index].GameObject; distances[index] = result[index].Distance; }
         }
         else if (operation == 18) hits = Physics.OverlapSphere(origin, radius);
+        else if (operation == 19)
+        {
+            m_wheel = owner.AddComponent<WheelCollider>();
+            m_wheel.Configure(radius, .3f, scalar, simulateSuspension: false);
+        }
+        else if (operation == 20)
+        {
+            var options = new PhysicsQueryOptions(1u << layerA, QueryTriggerMode.IGNORE);
+            hitFound = m_wheel.TryGetContact(origin, direction, options, out RaycastHit hit);
+            hitObject = hit.GameObject;
+            hitPoint = hit.Point;
+            hitDistance = hit.Distance;
+        }
         hitObjectAlive = hitObject != null && hitObject.IsAlive;
     }
 }

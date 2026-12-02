@@ -342,6 +342,46 @@ public sealed class ConvexHullCollider : MeshCollider { internal ConvexHullColli
 /// @note 同じ GameObject の Terrain データから PhysicsSystem が構築する。
 public sealed class TerrainCollider : Collider { internal TerrainCollider(GameObject owner, ulong lifetimeToken = 0) : base(owner, 19, lifetimeToken) { } }
 
+/// @note レイキャスト式の車輪。内蔵支持力を無効にしても、独自車両ソルバーから接地を照会できる。
+public sealed class WheelCollider : NativeComponent
+{
+    const uint KIND = (uint)NativeComponentKind.WHEEL_COLLIDER;
+    const uint READ = 150;
+    const uint WRITE = 151;
+    const uint ENABLED = 0;
+    const uint CONFIGURATION = 1;
+
+    internal WheelCollider(GameObject owner, ulong lifetimeToken) : base(owner, KIND, lifetimeToken) { }
+
+    [ApiContract(Write = "fixed")]
+    public bool Enabled
+    {
+        get => Invoke(READ, ENABLED, true, KIND).Flag;
+        set => Invoke(WRITE, ENABLED, false, KIND, [value ? 1f : 0f]);
+    }
+
+    /// @note 寸法はメートル。車体への内蔵支持力を有効にするなら、最大圧縮時のハブ位置に取り付ける。
+    [ApiContract(Call = "fixed", ParameterUnits = new[] { "radius=m", "width=m", "suspensionTravel=m" },
+        Summary = "Configures wheel dimensions and whether the native solver applies suspension force.")]
+    public void Configure(float radius, float width, float suspensionTravel, bool simulateSuspension)
+        => Invoke(WRITE, CONFIGURATION, false, KIND, [radius, width, suspensionTravel, simulateSuspension ? 1f : 0f]);
+
+    /// @note 呼び出し元が計算した、最大圧縮時のハブ位置と伸長方向で接地を調べる。車輪の Transform は参照しない。
+    [ApiContract(Call = "read", ParameterUnits = new[] { "origin=m" },
+        ParameterCoordinates = new[] { "origin=world", "direction=world", "hit=world" },
+        Summary = "Casts the wheel from the supplied hub pose for its radius plus suspension travel.",
+        Returns = "True for the nearest hit. A disabled, inactive, out-of-range or ungrounded wheel returns false and a default hit.",
+        Failure = "false_sets_hit_to_default_when_no_contact; invalid_scope_options_or_expired_component_throws")]
+    public bool TryGetContact(Vector3 origin, Vector3 direction, PhysicsQueryOptions options, out RaycastHit hit)
+    {
+        ScriptExecutionScope scope = ScriptApiRuntime.RequireScope();
+        if (GameObject.SceneLifetime != scope.SceneLifetime) throw new InvalidOperationException("The WheelCollider belongs to another scene.");
+        if (!origin.IsFinite) throw new ArgumentOutOfRangeException(nameof(origin));
+        if (!direction.IsFinite) throw new ArgumentOutOfRangeException(nameof(direction));
+        return scope.Bridge.WheelContact(scope, GameObject.ObjectId, LifetimeToken, origin, direction, options, out hit);
+    }
+}
+
 public enum QueryTriggerMode : uint { INCLUDE = 0, IGNORE = 1, ONLY = 2 }
 
 /// @note マスクは対象 GameObject の Layer に対して評価する。既定は全 Layer・Trigger 含む・除外なし。

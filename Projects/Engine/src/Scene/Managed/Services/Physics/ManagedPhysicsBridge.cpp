@@ -6,6 +6,7 @@
 #include "../ManagedServicesBridge.hpp"
 #include "Engine/Scene/Components/Physics/ColliderComponent.hpp"
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
+#include "Engine/Scene/Components/Physics/WheelColliderComponent.hpp"
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/Systems/Transform/TransformSystem.hpp"
 #include "Math/Scalar/MathUtils.hpp"
@@ -600,11 +601,72 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunRotation(GameObject& target, bool w
     return ManagedBridgeStatus::OK;
 }
 
+namespace {
+
+/// @brief WheelCollider の設定を読み取るか、検証済みの寸法と支持力の設定をまとめて反映する。
+/// @param[in,out] wheel 現在の車輪設定。書き込みに失敗した場合は変更しない。
+/// @param[in] property 0 は有効状態、1 は寸法と内蔵サスペンションの一括設定。
+/// @param[in] writing 設定を書き込む要求か。
+/// @param[in] values 書き込み値。寸法の単位はメートル。
+/// @param[out] result 読み出した有効状態。
+/// @param[in] fixedUpdate Play の固定更新中か。
+ManagedBridgeStatus WheelSettings(WheelColliderComponent& wheel, uint32_t property, bool writing,
+    std::span<const float> values, ManagedServiceResult& result, bool fixedUpdate)
+{
+    constexpr uint32_t ENABLED = 0;
+    constexpr uint32_t CONFIGURATION = 1;
+    if (!writing) {
+        if (property != ENABLED || !values.empty()) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        result.integer = wheel.enabled ? 1 : 0;
+        return ManagedBridgeStatus::OK;
+    }
+    if (!fixedUpdate) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+
+    const auto isFlag = [](float value) { return value == 0.0f || value == 1.0f; };
+    if (property == ENABLED) {
+        if (values.size() != 1 || !isFlag(values.front())) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        wheel.enabled = values.front() != 0.0f;
+        return ManagedBridgeStatus::OK;
+    }
+    if (property != CONFIGURATION || values.size() != 4 || !isFlag(values[3])) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+
+    WheelColliderComponent updated = wheel;
+    updated.radius = values[0];
+    updated.width = values[1];
+    updated.suspensionTravel = values[2];
+    updated.simulateSuspension = values[3] != 0.0f;
+    if (!updated.HasValidDimensions()) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    wheel = updated;
+    return ManagedBridgeStatus::OK;
+}
+
+} // namespace
+
 ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32_t kind, uint32_t property, bool writing,
     std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
 {
     if (!target.IsValid() || !target.GetScene()) {
         return ManagedBridgeStatus::NOT_FOUND;
+    }
+    if (kind == static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER)) {
+        auto* wheel = target.GetComponent<WheelColliderComponent>();
+        if (!wheel) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        if (!text.empty()) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        return WheelSettings(*wheel, property, writing, values, result, fixedUpdate);
     }
     ColliderComponent* component = SelectCollider(target, kind);
     if (!component) {

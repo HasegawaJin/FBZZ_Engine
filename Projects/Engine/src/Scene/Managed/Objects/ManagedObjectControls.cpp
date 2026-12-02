@@ -27,6 +27,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
+#include <Engine/Scene/Components/Physics/WheelColliderComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
@@ -224,6 +225,7 @@ ManagedBridgeStatus ManagedObjectControls::Component(GameObject& target, uint32_
     case static_cast<uint32_t>(ManagedNativeComponentKind::AUDIO_MIXER_SEND): return ComponentAccess<AudioMixerSendComponent>(target, op, exists, lifetime);
     case static_cast<uint32_t>(ManagedNativeComponentKind::FLOW_FIELD): return ComponentAccess<FlowField>(target, op, exists, lifetime);
     case static_cast<uint32_t>(ManagedNativeComponentKind::INSTANCED_MESH): return ComponentAccess<InstancedMeshComponent>(target, op, exists, lifetime);
+    case static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER): return ComponentAccess<WheelColliderComponent>(target, op, exists, lifetime);
     default: return ManagedBridgeStatus::UNSUPPORTED;
     }
 }
@@ -369,6 +371,7 @@ void ManagedObjectControls::FlushScriptRemovals(Scene& scene)
         remove.template operator()<AudioMixerSendComponent>(static_cast<uint32_t>(ManagedNativeComponentKind::AUDIO_MIXER_SEND));
         remove.template operator()<FlowField>(static_cast<uint32_t>(ManagedNativeComponentKind::FLOW_FIELD));
         remove.template operator()<InstancedMeshComponent>(static_cast<uint32_t>(ManagedNativeComponentKind::INSTANCED_MESH));
+        remove.template operator()<WheelColliderComponent>(static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER));
     }
     const auto entities = scene.GetEntities<ScriptComponent>();
     const std::vector<EntityID> snapshot(entities.begin(), entities.end());

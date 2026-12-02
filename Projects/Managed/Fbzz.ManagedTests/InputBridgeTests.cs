@@ -20,6 +20,7 @@ internal static unsafe class InputBridgeTests
     public static (string Name, Action Test)[] Cases =>
     [
         ("TypedInputAndCurrentNames", TypedInputAndCurrentNames),
+        ("TimedPadVibrationUsesOwnedScopeAndBothMotorChannels", TimedPadVibration),
         ("InputNamesDiagnoseTypoKindAndRemoval", NameDiagnostics),
         ("InputHandlesDoNotCaptureAuthority", CurrentAuthority),
         ("InputNameQueriesRejectMalformedReplies", InvalidNames),
@@ -54,6 +55,34 @@ internal static unsafe class InputBridgeTests
         s_failLaterPage = false;
         s_fastInput = false; s_failFastInput = false; s_reenterInput = null;
         s_buttons.Add("Fire", [true, false, true]); s_axes.Add("MoveX", 0f);
+    }
+
+    /// @brief パッド選択、低高二つの強さ、実時間の寿命、明示停止を同じ所有者の callback から送る。
+    static void TimedPadVibration()
+    {
+        using ApiFixture fixture = new();
+        Reset();
+        ScriptInput input = fixture.Script.Input;
+        input.SetVibration(.25f, .70f, .12f);
+        Program.Check(s_lastRequest.Op == BridgeOp.INPUT_VIBRATION && s_lastRequest.Integer == -1 &&
+            s_lastRequest.X == .25f && s_lastRequest.Y == .70f && s_lastRequest.Z == .12f && s_wireValid,
+            "Auto-select the first connected pad and send both distinct motors for the requested duration.");
+        input.StopVibration(2);
+        Program.Check(s_lastRequest.Integer == 2 && s_lastRequest.X == 0 && s_lastRequest.Y == 0 && s_lastRequest.Z == 0,
+            "Stopping an explicit pad must send zero on both motors without requiring game focus.");
+        int sent = s_dispatches;
+        Program.Throws<ArgumentOutOfRangeException>(() => input.SetVibration(float.NaN, 0f, .1f));
+        Program.Throws<ArgumentOutOfRangeException>(() => input.SetVibration(0f, float.PositiveInfinity, .1f));
+        Program.Throws<ArgumentOutOfRangeException>(() => input.SetVibration(0f, 0f, -1f));
+        Program.Throws<ArgumentOutOfRangeException>(() => input.StopVibration(4));
+        foreach (ScriptCallback callback in new[] { ScriptCallback.CONNECT, ScriptCallback.DRAW_GIZMOS })
+        {
+            ScriptApiRuntime.Current = new(fixture.Bridge, fixture, 7, 9, 101, 14, 42, callback);
+            ExpectInvalid(() => input.SetVibration(1f, 1f, .1f), "callback");
+        }
+        ScriptApiRuntime.Current = null;
+        ExpectInvalid(() => input.SetVibration(1f, 0f, .1f), "callback");
+        Program.Check(s_dispatches == sent, "Invalid motor parameters and expired scope must not reach the native device.");
     }
 
     /// @brief Typed input and current names.
@@ -259,6 +288,10 @@ internal static unsafe class InputBridgeTests
         s_wireValid &= request->AbiVersion == BridgeAbi.VERSION && request->Generation == scope.Generation
             && request->InstanceId == scope.InstanceId && request->OwnerId == scope.OwnerId && request->CallId == scope.CallId
             && (request->Op == BridgeOp.INPUT_QUERY ? request->Flags is 0 or 1 or 513 or 769 : request->Flags == 0);
+        if (request->Op == BridgeOp.INPUT_VIBRATION)
+        {
+            return 0;
+        }
         if (s_fastInput) {
             ReadOnlySpan<byte> input = new(request->Input, (int)request->InputBytes);
             s_wireValid &= input.SequenceEqual(s_fastName);

@@ -12,8 +12,10 @@
 
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Engine/Input/Gamepad.hpp>
 #include <Engine/Input/KeyCode.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
+#include <Engine/Scene/Components/Physics/WheelColliderComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptEvent.hpp>
@@ -29,6 +31,37 @@
 namespace fbzz::scene {
 
 namespace {
+
+/// @brief Play の有効なパッド振動要求を、入力フォーカスと寿命を管理する既存の入力系へ渡す。
+/// @param[in] request 低域・高域の強さ、実時間の秒数、パッド番号を格納した要求。
+/// @param[in] inputProxy この callback の所有者に結び付いた入力窓口。
+/// @return 不正な要求、または編集シーンでの呼び出しはモーター出力を変更しない。
+ManagedBridgeStatus SetPadVibration(const ManagedBridgeRequest& request, const ScriptInputProxy& inputProxy)
+{
+    if (!Script::IsInPlayMode()) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    if (request.integer < -1 || request.integer >= input::Gamepad::MAX_PADS) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    const auto validStrength = [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; };
+    if (!validStrength(request.x) || !validStrength(request.y)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!std::isfinite(request.z) || request.z < 0.0f) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+
+    // 停止だけはゲームの入力フォーカスが外れてもデバイスに届ける。
+    const int pad = static_cast<int>(request.integer);
+    const bool silent = request.x == 0.0f && request.y == 0.0f;
+    if (request.z == 0.0f || silent) {
+        inputProxy.StopVibration(pad);
+    } else {
+        inputProxy.SetVibration(request.x, request.y, request.z, pad);
+    }
+    return ManagedBridgeStatus::OK;
+}
 
 /// @note Connect はワールドの読み取りと自分が所有する処理の登録を許す。ワールドの変更と同期的な副作用の公開は禁止する。
 bool IsConnectionOperation(const ManagedBridgeRequest& request)
@@ -66,6 +99,7 @@ bool IsConnectionOperation(const ManagedBridgeRequest& request)
     case ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED:
     case ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED:
     case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED:
+    case ManagedBridgeOp::PHYSICS_WHEEL_CONTACT:
     case ManagedBridgeOp::COLLIDER_READ:
     case ManagedBridgeOp::READ_ASSET:
     case ManagedBridgeOp::REGISTER_DELAY:
@@ -1136,25 +1170,62 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
     case ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED:
     case ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED:
     case ManagedBridgeOp::PHYSICS_RAYCAST_ALL_FILTERED:
-    case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED: {
+    case ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED:
+    case ManagedBridgeOp::PHYSICS_WHEEL_CONTACT: {
         if (!Script::IsInPlayMode()) {
             return finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
+        const bool wheelContact = request->op == ManagedBridgeOp::PHYSICS_WHEEL_CONTACT;
         if (request->flags >> 8) {
             return finish(impl.batchTransfers.ReadSnapshot(scene, *request, *reply));
         }
         if (!Script::GetPhysicsWorld()) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        GameObject* ignored = nullptr;
-        if (request->op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && request->op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
-            const uint32_t base = request->op == ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED ? 16U
-                : request->op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED ? 0U : 12U;
-            if (request->inputBytes != base + 16U) {
+        constexpr uint32_t DIRECTION_BYTES = 3 * sizeof(float);
+        constexpr uint32_t FILTER_HEADER_BYTES = 2 * sizeof(uint32_t);
+        ManagedBridgeRequest query = *request;
+        bool skipWheelContact = false;
+        if (wheelContact) {
+            // 車輪の寿命を検証してから、共通フィルター付きレイに車輪の寸法を渡す。
+            constexpr uint32_t FILTERED_RAY_BYTES = DIRECTION_BYTES + FILTER_HEADER_BYTES + sizeof(uint64_t);
+            constexpr uint32_t WHEEL_KIND = static_cast<uint32_t>(ManagedNativeComponentKind::WHEEL_COLLIDER);
+            if (request->flags || request->index || request->inputBytes != FILTERED_RAY_BYTES + sizeof(uint64_t)) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
-            size_t offset = base + 8U; uint64_t token = 0;
-            if (!managed_detail::Read(std::string_view(request->input, request->inputBytes), offset, token)) {
+            if (!target || managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*target, WHEEL_KIND)) {
+                return finish(ManagedBridgeStatus::NOT_FOUND);
+            }
+            const auto* wheel = target->GetComponent<WheelColliderComponent>();
+            if (!wheel) {
+                return finish(ManagedBridgeStatus::NOT_FOUND);
+            }
+            uint64_t lifetime = 0;
+            std::memcpy(&lifetime, request->input + FILTERED_RAY_BYTES, sizeof(lifetime));
+            if (!lifetime || lifetime != scene.GetComponentLifetime<WheelColliderComponent>(target->GetID())) {
+                return finish(ManagedBridgeStatus::NOT_FOUND);
+            }
+            skipWheelContact = !target->activeInHierarchy() || !wheel->enabled || !wheel->HasValidDimensions();
+            query.op = ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED;
+            query.inputBytes = FILTERED_RAY_BYTES;
+            query.w = skipWheelContact ? 0.0f : wheel->ContactDistance();
+        }
+
+        GameObject* ignored = nullptr;
+        if (query.op >= ManagedBridgeOp::PHYSICS_RAYCAST_FILTERED && query.op <= ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
+            // 向きと半径の直後から、レイヤー、トリガー、除外オブジェクトを読む。
+            uint32_t optionsOffset = DIRECTION_BYTES;
+            if (query.op == ManagedBridgeOp::PHYSICS_SPHERE_CAST_FILTERED) {
+                optionsOffset += sizeof(float);
+            } else if (query.op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
+                optionsOffset = 0;
+            }
+            if (query.inputBytes != optionsOffset + FILTER_HEADER_BYTES + sizeof(uint64_t)) {
+                return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+            }
+            size_t ignoredIdOffset = optionsOffset + FILTER_HEADER_BYTES;
+            uint64_t token = 0;
+            if (!managed_detail::Read(std::string_view(query.input, query.inputBytes), ignoredIdOffset, token)) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
             const auto found = impl.objects.Find(token);
@@ -1167,9 +1238,11 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             }
         }
         std::vector<managed_detail::ManagedPhysicsHit> hits;
-        const auto status = impl.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), *request, hits, ignored);
-        if (status != ManagedBridgeStatus::OK) {
-            return finish(status);
+        if (!skipWheelContact) {
+            const auto status = impl.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), query, hits, ignored);
+            if (status != ManagedBridgeStatus::OK) {
+                return finish(status);
+            }
         }
         if (hits.size() > UINT32_MAX) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
@@ -1396,6 +1469,8 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             : request->index == static_cast<uint32_t>(ManagedInputValue::DOWN) ? adapter.input.GetKeyDown(key) : adapter.input.GetKeyUp(key);
         break;
     }
+    case ManagedBridgeOp::INPUT_VIBRATION:
+        return finish(SetPadVibration(*request, adapter.input));
     case ManagedBridgeOp::INPUT_ACTION: {
         if (request->flags) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);

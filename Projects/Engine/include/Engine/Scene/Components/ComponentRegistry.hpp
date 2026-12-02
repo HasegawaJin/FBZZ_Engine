@@ -11,6 +11,7 @@
 #include "Engine/Scene/Fields/FlowField.hpp"
 #include "Engine/Scene/Components/Environment/WeatherComponent.hpp"
 #include "Engine/Scene/Components/Physics/ColliderComponent.hpp"
+#include "Engine/Scene/Components/Physics/WheelColliderComponent.hpp"
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
 #include "Engine/Scene/Components/Physics/JointComponent.hpp"
 #include "Engine/Scene/Components/Physics/ClothComponent.hpp"
