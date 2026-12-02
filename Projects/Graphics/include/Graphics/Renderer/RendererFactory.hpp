@@ -14,6 +14,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include "Graphics/Renderer/UI/IImGuiRenderer.hpp"
@@ -67,5 +68,11 @@ private:
 /// @note Accepted transfers are committed; CancelCpuFrame discards only commands that remain pending.
 /// @note Unknown/native renderers, opaque commands, reentry and any busy lock/slot fail closed.
 [[nodiscard]] FBZZ_GRAPHICS_API bool TrySubmitPendingResourceUpdates(IRenderer& renderer);
+
+/// @brief 今のビューが待つ必要のない処理を、通常の描画命令の後で実行する。
+/// @param[in] renderer 記録先の描画スレッドのファサード。
+/// @param[in] operation 次の EndFrame まで入力を保持する処理。中断時は実行せず破棄する。
+/// @return 開いている CPU フレームに記録できた場合は true。単一スレッドやフレーム外は false。
+[[nodiscard]] FBZZ_GRAPHICS_API bool RecordFrameTailOperation(IRenderer& renderer, std::function<void()> operation);
 
 } // namespace fbzz::renderer

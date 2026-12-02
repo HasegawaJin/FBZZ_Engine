@@ -238,6 +238,7 @@ struct RhiResult {
     bool bufferTracksWrites = false;
     bool tryDispatchResult = false;
     bool blockFirstCompute = false;
+    unsigned skyBakeCount = 0; ///< ネイティブ側で実行した空の畳み込み回数。フレーム完了後に読む。
     std::vector<uint32_t> computeGroups;
     std::vector<uint32_t> submittedVertices;
     uint32_t compositeTargets = 0;
@@ -403,6 +404,20 @@ public:
         return m_result.tryDispatchResult;
     }
     void Resize(uint32_t, uint32_t) override {}
+    bool BakeSkyLight(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&,
+        uint32_t, uint32_t, uint32_t, uint32_t, std::unique_ptr<renderer::ITexture>& irradiance,
+        std::unique_ptr<renderer::ITexture>& prefilter) override
+    {
+        class SkyTexture final : public renderer::ITexture {
+        public:
+            uint32_t GetWidth() const override { return 1; }
+            uint32_t GetHeight() const override { return 1; }
+        };
+        ++m_result.skyBakeCount;
+        irradiance = std::make_unique<SkyTexture>();
+        prefilter = std::make_unique<SkyTexture>();
+        return true;
+    }
     uint32_t GetWidth() const override { return 1; }
     uint32_t GetHeight() const override { return 1; }
     void SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&) override { ++m_result.compositeTargets; }
@@ -666,6 +681,93 @@ protected:
     bool m_resumed = false;
     ImGuiContext* m_guiContext = nullptr;
 };
+
+/// @brief 空の畳み込みを描画命令として積み、完了までは現在の照明を使う。
+TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
+{
+    auto& renderer = *m_bundle.renderer;
+    renderer::Camera camera{};
+    renderer::RenderSettings settings{};
+    renderer::RenderPassHandles handles{};
+    handles.skyEnvCubeRT = {1, 1};
+    renderer::EnvironmentResources environment{};
+    renderer::RenderPassContext context{{}, renderer, *m_resources, camera, settings, {}, ~0u, handles};
+    context.environmentResources = &environment;
+
+    // 同じ空を二つのビューから使っても畳み込みは一度だけ記録する。
+    renderer.BeginCpuFrame(1);
+    renderer.BeginFrame();
+    environment.needsConvolution = true;
+    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(context);
+    // 後続パスの同期操作が空の畳み込みまで巻き込んで待たないことも確認する。
+    (void)renderer.TryDispatch({}, *m_resources);
+    EXPECT_EQ(m_result.skyBakeCount, 0u);
+    EXPECT_FALSE(environment.HasBakedTextures());
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
+
+    // 次のビューで対になった結果を公開する。次のベイク中も前の対は有効。
+    renderer.BeginCpuFrame(2);
+    renderer.BeginFrame();
+    renderer::ExecuteSkyLightBakePass(context);
+    EXPECT_EQ(m_result.skyBakeCount, 1u);
+    ASSERT_TRUE(environment.HasBakedTextures());
+    const auto oldIrradiance = environment.skyIrradiance;
+    const auto oldPrefilter = environment.skyPrefilter;
+    environment.needsConvolution = true;
+    renderer::ExecuteSkyLightBakePass(context);
+    EXPECT_EQ(environment.skyIrradiance, oldIrradiance);
+    EXPECT_EQ(environment.skyPrefilter, oldPrefilter);
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
+
+    // 差し替え後、以前に記録した描画を通してから前の対を退役させる。
+    renderer.BeginCpuFrame(3);
+    renderer.BeginFrame();
+    renderer::ExecuteSkyLightBakePass(context);
+    EXPECT_NE(environment.skyIrradiance, oldIrradiance);
+    EXPECT_NE(environment.skyPrefilter, oldPrefilter);
+    EXPECT_NE(m_resources->Get(environment.skyIrradiance), nullptr);
+    EXPECT_NE(m_resources->Get(environment.skyPrefilter), nullptr);
+    EXPECT_NE(m_resources->Get(oldIrradiance), nullptr);
+    environment.needsConvolution = true;
+    renderer::ExecuteSkyLightBakePass(context);
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
+    EXPECT_EQ(m_resources->Get(oldIrradiance), nullptr);
+    EXPECT_EQ(m_resources->Get(oldPrefilter), nullptr);
+}
+
+/// @brief 中断で未提出の命令が消えても、新しい空の状態を次のフレームで捕捉し直す。
+TEST_F(ThreadedRhiTest, CancelledSkyLightBakeCanCaptureAgain)
+{
+    auto& render = *m_bundle.renderer;
+    renderer::Camera camera{};
+    renderer::RenderSettings settings{};
+    renderer::RenderPassHandles handles{};
+    handles.skyEnvCubeRT = {1, 1};
+    renderer::EnvironmentResources environment{};
+    renderer::RenderPassContext context{{}, render, *m_resources, camera, settings, {}, ~0u, handles};
+    context.environmentResources = &environment;
+    renderer::EnvironmentResources::SkySignature signature;
+    ASSERT_TRUE(environment.ConsumeDirty(signature, 0.f, 1));
+
+    render.BeginCpuFrame(1);
+    render.BeginFrame();
+    environment.needsConvolution = true;
+    renderer::ExecuteSkyLightBakePass(context);
+    render.CancelCpuFrame();
+
+    render.BeginCpuFrame(2);
+    render.BeginFrame();
+    renderer::ExecuteSkyLightBakePass(context);
+    EXPECT_EQ(m_result.skyBakeCount, 0u);
+    EXPECT_FALSE(environment.HasBakedTextures());
+    EXPECT_TRUE(environment.ConsumeDirty(signature, 0.016f, 2));
+    render.EndFrame();
+    render.WaitForCpuFrame();
+}
 
 /// @brief Queued compute composite owns inputs and preserves transfer order without producer wait.
 TEST_F(ThreadedRhiTest, QueuedComputeCompositeOwnsInputsAndPreservesTransferOrderWithoutProducerWait)

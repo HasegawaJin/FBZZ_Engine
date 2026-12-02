@@ -247,6 +247,11 @@ public:
     /// @note 空連動 IBL の BakeSkyLight が畳み込んだキューブ SRV ラッパーを Lit パスへ束縛可能にする。
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> RegisterTexture(std::unique_ptr<ITexture> texture,
                                                Where where = Where::current());
+    /// @brief 描画スレッドが完成させた空の照明を、描画中の通常テクスチャ表に触れず登録する。
+    /// @param[in] texture 畳み込み済みの不変テクスチャ。管理器が所有権を引き取る。
+    /// @return 照明テクスチャの世代付きハンドル。空の入力は無効ハンドル。
+    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> RegisterSkyLightingTexture(std::unique_ptr<ITexture> texture,
+        Where where = Where::current());
     /// @note GPU Instancing 用 StructuredBuffer。elementCount 個・stride バイトの DYNAMIC バッファを作成する。
     FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateStructuredBuffer(const void* data, uint32_t elementCount, uint32_t stride,
                                                                Where where = Where::current());
@@ -375,6 +380,8 @@ private:
     /// @note 以下の型別プールが GPU 資源の実体を所有する。呼び出し側は型と世代を持つハンドルで参照する。
     ResourcePool<IShader, ShaderTag> m_shaders;
     ResourcePool<ITexture, TextureTag> m_textures;
+    ResourcePool<ITexture, TextureTag> m_skyLightingTextures; ///< 描画スレッドで登録・退役する空の不変照明。
+    mutable std::mutex m_skyLightingMutex; ///< 空の照明の索引を producer の照会と描画スレッドの更新から守る。
     ResourcePool<IBuffer, BufferTag> m_buffers;
     ResourcePool<IConstantBuffer, ConstantBufferTag> m_constantBuffers;
     ResourcePool<IPipelineState, PipelineStateTag> m_pipelineStates;

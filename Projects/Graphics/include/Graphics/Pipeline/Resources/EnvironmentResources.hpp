@@ -17,9 +17,11 @@
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
+#include <memory>
 
 namespace fbzz::renderer {
 class ResourceManager;
+struct SkyLightingBakeResult;
 
 class EnvironmentResources {
 public:
@@ -62,6 +64,9 @@ public:
     renderer::ResourceHandle<renderer::TextureTag> immutableIrradiance; ///< 最後に公開した拡散照明のキューブマップ。
     renderer::ResourceHandle<renderer::TextureTag> immutablePrefilter; ///< 最後に公開した鏡面照明用のフィルター済みキューブマップ。
     uint64_t immutableIblEpoch = 0; ///< 公開時の資源世代。管理器のリセットを検出する。
+    std::shared_ptr<SkyLightingBakeResult> pendingSkyLighting; ///< 描画スレッドの記録完了を待つ拡散光と反射の組。
+    ResourceHandle<TextureTag> retiredSkyIrradiance; ///< 次の空の畳み込みより前に退役させる拡散光。
+    ResourceHandle<TextureTag> retiredSkyPrefilter; ///< 次の空の畳み込みより前に退役させる鏡面反射。
 
     /// @note SkyCapture が空を焼き直したフレームに true を立て、SkyLightBake が畳み込み後に false に戻す。
     /// @note SkyCapture と SkyLightBake は別パスのため、「今フレーム焼いたから畳み込みも要る」を橋渡しする。

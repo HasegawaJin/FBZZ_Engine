@@ -1,73 +1,125 @@
 /// @file    SkyLightBakePass.cpp
-/// @brief   空連動 IBL (環境システム設計 Phase A) の「②SkyLightBake」パス。
+/// @brief   空キューブを畳み込み、記録済みの拡散光・鏡面反射を対で公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
-
-/// @note SkyCapture が焼いた "SkyEnvCube" を irradiance / prefilter キューブマップへ畳み込み、
-/// @note EnvironmentResources に動的 IBL テクスチャとして保持する。
-
-/// @note 畳み込み自体は DX11IblBaker が editor の DDS ベイクで実証済みのため、本パスは抽象
-/// @note `IRenderer::BakeSkyLight` を呼ぶだけで、DX11 側がその Compute (IBL.IrradianceConvolution /
-/// @note IBL.PrefilteredEnvMap) をキャプチャ済みキューブ SRV に対して走らせる。結果は
-/// @note `ResourceManager::RegisterTexture` で TextureTag 化する。
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
 namespace fbzz::renderer {
 
+struct SkyLightingBakeLifetime {};
+
+struct SkyLightingBakeResult {
+    ResourceHandle<TextureTag> irradiance; ///< 畳み込みで作った拡散光のキューブ。失敗時は無効。
+    ResourceHandle<TextureTag> prefilter; ///< 畳み込みで作った鏡面反射のキューブ。失敗時は無効。
+    std::atomic<bool> recorded{false}; ///< 両ハンドルを書き終えた描画スレッドが公開する完了フラグ。
+    std::weak_ptr<const SkyLightingBakeLifetime> lifetime; ///< 中断で未提出の命令が消えたことを検出する。
+};
+
+namespace {
+constexpr uint32_t IRRADIANCE_SIZE = 32;
+constexpr uint32_t PREFILTER_SIZE = 128;
+constexpr uint32_t PREFILTER_MIPS = 5;
+constexpr uint32_t SAMPLE_COUNT = 128;
+
+/// @brief 結果を待たずに照会し、完成した組だけを次の照明入力にする。
+/// @return 記録中の要求が残っていなければ true。
+bool PublishCompletedBake(EnvironmentResources& env, ResourceManager& resources)
+{
+    auto& pending = env.pendingSkyLighting;
+    if (!pending) {
+        return true;
+    }
+
+    if (!pending->recorded.load(std::memory_order_acquire)) {
+        if (!pending->lifetime.expired()) {
+            return false;
+        }
+        // フレーム中断で記録前の命令が消えたときは、消費した空の署名を再試行する。
+        // 最後の命令参照が完了直後に消える場合もあるため、完了フラグをもう一度読む。
+        if (!pending->recorded.load(std::memory_order_acquire)) {
+            pending.reset();
+            env.MarkDirty();
+            return true;
+        }
+    }
+
+    // 退役予定だった組は、このベイク命令の先頭で破棄済み。
+    env.retiredSkyIrradiance = {};
+    env.retiredSkyPrefilter = {};
+    if (pending->irradiance && pending->prefilter) {
+        env.retiredSkyIrradiance = env.skyIrradiance;
+        env.retiredSkyPrefilter = env.skyPrefilter;
+        env.skyIrradiance = pending->irradiance;
+        env.skyPrefilter = pending->prefilter;
+        env.prefilteredMipCount = PREFILTER_MIPS;
+        env.immutableIblOwner = &resources;
+        env.immutableIblEpoch = resources.GetResetVersion();
+        env.immutableIrradiance = env.skyIrradiance;
+        env.immutablePrefilter = env.skyPrefilter;
+    } else if (!env.HasBakedTextures()) {
+        env.MarkDirty();
+    }
+    pending.reset();
+    return true;
+}
+}
+
 void ExecuteSkyLightBakePass(RenderPassContext& ctx)
 {
     auto* env = ctx.environmentResources;
-    // SkyCapture が焼き直したフレームのみ
-    if (!env || !env->needsConvolution) {
+    if (!env) {
         return;
     }
-    if (!ctx.handles.skyEnvCubeRT.IsValid()) {
+    if (!PublishCompletedBake(*env, ctx.resources)) {
+        return;
+    }
+    const auto target = ctx.handles.skyEnvCubeRT;
+    if (!env->needsConvolution || !target) {
         return;
     }
 
-    // 畳み込み品質。irradiance は粗くて十分、prefilter は roughness を 5 mip に分割する。
-    constexpr uint32_t kIrradianceSize = 32;
-    constexpr uint32_t kPrefilterSize  = 128;
-    constexpr uint32_t kPrefilterMips  = 5;
-    // runtime 用に editor (1024) より控えめ
-    constexpr uint32_t kSampleCount    = 128;
-
-    std::unique_ptr<renderer::ITexture> irrTex, preTex;
-    const bool ok = ctx.renderer.BakeSkyLight(
-        ctx.handles.skyEnvCubeRT, ctx.resources,
-        kIrradianceSize, kPrefilterSize, kPrefilterMips, kSampleCount,
-        irrTex, preTex);
-
-    if (ok && irrTex && preTex) {
-        // 旧 IBL テクスチャを解放してから差し替える (dirty 毎に焼き直すためリークさせない)。
-        if (env->skyIrradiance.IsValid()) {
-            ctx.resources.Release(env->skyIrradiance);
-        }
-        if (env->skyPrefilter.IsValid()) {
-            ctx.resources.Release(env->skyPrefilter);
-        }
-        env->skyIrradiance       = ctx.resources.RegisterTexture(std::move(irrTex));
-        env->skyPrefilter        = ctx.resources.RegisterTexture(std::move(preTex));
-        env->prefilteredMipCount = kPrefilterMips;
-        env->immutableIblOwner = ctx.resources.Get(env->skyIrradiance) && ctx.resources.Get(env->skyPrefilter)
-            ? &ctx.resources : nullptr;
-        env->immutableIblEpoch = env->immutableIblOwner ? ctx.resources.GetResetVersion() : 0;
-        env->immutableIrradiance = env->skyIrradiance;
-        env->immutablePrefilter = env->skyPrefilter;
-    }
-
-    // 成否に関わらずフラグを消費する。失敗フレームを毎回リトライして固まらないようにし、
-    // 次に SkyCapture が dirty を検知したときに再度焼き直す。
+    // フレーム末尾へ記録し、走行ビューの同期操作と古い照明を使う描画を先に通す。
+    // 通常のテクスチャ表は変更せず、照明専用の表へ不変な新しい組を登録する。
+    auto pending = std::make_shared<SkyLightingBakeResult>();
+    auto lifetime = std::make_shared<const SkyLightingBakeLifetime>();
+    pending->lifetime = lifetime;
+    env->pendingSkyLighting = pending;
     env->needsConvolution = false;
-    // まだ一度も焼けていないのに失敗したら、次フレームの SkyCapture を強制 dirty にする。
-    // ConsumeDirty は SkyCapture の時点で署名を進めるため、ここで何もしないと太陽が 1.5°
-    // 動くか大気設定を触るまで再試行されず IBL が ambient 落ちのままになる。既に焼けた組が
-    // あるなら古い方を使い続ける方がましなので触らない。
-    if (!ok && !env->HasBakedTextures()) {
-        env->MarkDirty();
+    auto bake = [&renderer = ctx.renderer, &resources = ctx.resources, target, lifetime,
+        pendingResult = std::weak_ptr(pending), epoch = ctx.resources.GetResetVersion(),
+        retiredIrradiance = env->retiredSkyIrradiance, retiredPrefilter = env->retiredSkyPrefilter] {
+        FBZZ_PROFILE_SCOPE("SkyLightBake::Convolution");
+        (void)lifetime;
+        // 未提出の間に環境が破棄された場合は、その資源管理器を参照しない。
+        auto result = pendingResult.lock();
+        if (!result) {
+            return;
+        }
+        if (resources.GetResetVersion() != epoch) {
+            result->recorded.store(true, std::memory_order_release);
+            return;
+        }
+        resources.Release(retiredIrradiance);
+        resources.Release(retiredPrefilter);
+        std::unique_ptr<ITexture> irradiance;
+        std::unique_ptr<ITexture> prefilter;
+        if (renderer.BakeSkyLight(target, resources, IRRADIANCE_SIZE, PREFILTER_SIZE, PREFILTER_MIPS,
+                SAMPLE_COUNT, irradiance, prefilter) && irradiance && prefilter) {
+            result->irradiance = resources.RegisterSkyLightingTexture(std::move(irradiance));
+            result->prefilter = resources.RegisterSkyLightingTexture(std::move(prefilter));
+        }
+        result->recorded.store(true, std::memory_order_release);
+    };
+    if (!RecordFrameTailOperation(ctx.renderer, bake)) {
+        // 単一スレッド実装はその場で完了させ、同じビューでこれまでどおり結果を使う。
+        bake();
+        PublishCompletedBake(*env, ctx.resources);
     }
 }
 

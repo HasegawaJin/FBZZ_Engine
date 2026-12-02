@@ -38,6 +38,8 @@
 namespace fbzz::renderer {
 
 namespace {
+// 通常のテクスチャを引くたびにロックを取らないよう、空の照明だけ別の添字空間を使う。
+constexpr uint32_t SKY_LIGHTING_TEXTURE_BIT = 1u << 31;
 ResourceManager* s_activeResourceManager = nullptr;
 std::atomic<uint64_t> s_resourceManagerInstanceId{0};
 bool s_managerRegistryAlive = true;
@@ -107,6 +109,7 @@ ResourceManager::ResourceManager(IRenderer& renderer)
     assert(m_instanceId != 0 && "Resource manager identity exhausted");
     m_shaders.m_owner = m_instanceId;
     m_textures.m_owner = m_instanceId;
+    m_skyLightingTextures.m_owner = m_instanceId;
     m_buffers.m_owner = m_instanceId;
     m_constantBuffers.m_owner = m_instanceId;
     m_pipelineStates.m_owner = m_instanceId;
@@ -429,6 +432,12 @@ bool ResourceManager::EvictStreamedTexture(std::string_view path, bool flipGreen
 
 std::size_t ResourceManager::GetTextureBytes(ResourceHandle<TextureTag> handle) const
 {
+    if ((handle.id & SKY_LIGHTING_TEXTURE_BIT) != 0) {
+        handle.id &= ~SKY_LIGHTING_TEXTURE_BIT;
+        std::lock_guard lock(m_skyLightingMutex);
+        const ITexture* texture = m_skyLightingTextures.Get(handle);
+        return texture ? EstimateTextureBytes(*texture) * 6u : 0;
+    }
     const ITexture* texture = m_textures.Get(handle);
     return texture ? EstimateTextureBytes(*texture) : 0;
 }
@@ -629,6 +638,21 @@ ResourceHandle<TextureTag> ResourceManager::RegisterTexture(std::unique_ptr<ITex
     return m_textures.Insert(std::move(texture), bytes, "AdoptedTexture", where.file_name(), static_cast<int>(where.line()));
 }
 
+ResourceHandle<TextureTag> ResourceManager::RegisterSkyLightingTexture(std::unique_ptr<ITexture> texture, Where where)
+{
+    assert(m_renderer.IsRenderThread());
+    if (!texture) {
+        return {};
+    }
+
+    const auto bytes = EstimateTextureBytes(*texture) * 6u;
+    std::lock_guard lock(m_skyLightingMutex);
+    auto handle = m_skyLightingTextures.Insert(std::move(texture), bytes, "SkyLightingTexture",
+        where.file_name(), static_cast<int>(where.line()));
+    handle.id |= SKY_LIGHTING_TEXTURE_BIT;
+    return handle;
+}
+
 ResourceHandle<StructuredBufferTag> ResourceManager::CreateStructuredBuffer(const void* data, uint32_t elementCount, uint32_t stride,
                                                                             Where where)
 {
@@ -667,7 +691,16 @@ ResourceHandle<StructuredBufferTag> ResourceManager::CreateRWStructuredBuffer(co
 }
 
 IShader* ResourceManager::Get(ResourceHandle<ShaderTag> h) { return m_shaders.Get(h); }
-ITexture* ResourceManager::Get(ResourceHandle<TextureTag> h) { return m_textures.Get(h); }
+ITexture* ResourceManager::Get(ResourceHandle<TextureTag> h)
+{
+    if ((h.id & SKY_LIGHTING_TEXTURE_BIT) == 0) {
+        return m_textures.Get(h);
+    }
+
+    h.id &= ~SKY_LIGHTING_TEXTURE_BIT;
+    std::lock_guard lock(m_skyLightingMutex);
+    return m_skyLightingTextures.Get(h);
+}
 IBuffer* ResourceManager::Get(ResourceHandle<BufferTag> h)
 {
     const cpu_trace::SourceScope traceSource(cpu_trace::Source::BUFFER_GET, "ResourceManager::Get(Buffer)", true);
@@ -1113,6 +1146,18 @@ void ResourceManager::Release(ResourceHandle<ShaderTag> h)
 }
 void ResourceManager::Release(ResourceHandle<TextureTag> h)
 {
+    if ((h.id & SKY_LIGHTING_TEXTURE_BIT) != 0) {
+        h.id &= ~SKY_LIGHTING_TEXTURE_BIT;
+        ReleaseOnRenderThread(h, [&] {
+            // ハンドルだけをロック内で退役させ、native の破棄はロック外で行う。
+            std::unique_ptr<ITexture> retired;
+            {
+                std::lock_guard lock(m_skyLightingMutex);
+                retired = m_skyLightingTextures.Take(h);
+            }
+        });
+        return;
+    }
     ReleaseOnRenderThread(h, [&] { m_textures.Remove(h); });
 }
 void ResourceManager::Release(ResourceHandle<BufferTag> h)
@@ -1189,6 +1234,10 @@ void ResourceManager::ReleaseOwnedResourcesForShutdown()
     m_renderTargets.ReleaseOwnedForShutdown();
     m_accelerationStructures.ReleaseOwnedForShutdown();
     m_textures.ReleaseOwnedForShutdown();
+    {
+        std::lock_guard lock(m_skyLightingMutex);
+        m_skyLightingTextures.ReleaseOwnedForShutdown();
+    }
     m_buffers.ReleaseOwnedForShutdown();
     m_constantBuffers.ReleaseOwnedForShutdown();
     m_pipelineStates.ReleaseOwnedForShutdown();
@@ -1271,12 +1320,16 @@ auto ResourceManager::DebugResourcePools() const
 
 std::size_t ResourceManager::GetLiveDebugResourceBytes() const
 {
-    return std::apply([](const auto&... pools) { return (pools.GetLiveDebugBytes() + ...); }, DebugResourcePools());
+    const auto bytes = std::apply([](const auto&... pools) { return (pools.GetLiveDebugBytes() + ...); }, DebugResourcePools());
+    std::lock_guard lock(m_skyLightingMutex);
+    return bytes + m_skyLightingTextures.GetLiveDebugBytes();
 }
 
 std::size_t ResourceManager::GetLiveDebugResourceCount() const
 {
-    return std::apply([](const auto&... pools) { return (pools.GetLiveDebugCount() + ...); }, DebugResourcePools());
+    const auto count = std::apply([](const auto&... pools) { return (pools.GetLiveDebugCount() + ...); }, DebugResourcePools());
+    std::lock_guard lock(m_skyLightingMutex);
+    return count + m_skyLightingTextures.GetLiveDebugCount();
 }
 
 void ResourceManager::TickLeakWatchdog()
@@ -1332,6 +1385,8 @@ std::size_t ResourceManager::ReleaseMeshBuffers(Mesh& mesh)
 void ResourceManager::CollectLiveDebugResources(std::vector<core::AllocationInfo>& out) const
 {
     std::apply([&out](const auto&... pools) { (pools.CollectLiveDebugInfo(out), ...); }, DebugResourcePools());
+    std::lock_guard lock(m_skyLightingMutex);
+    m_skyLightingTextures.CollectLiveDebugInfo(out);
 }
 
 bool SizedRenderTarget::Ensure(ResourceManager& resources,

@@ -34,6 +34,10 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     if (!h.skyEnvCubeRT.IsValid() || !h.skyCaptureFrameCB.IsValid()) {
         return;
     }
+    if (ctx.environmentResources && ctx.environmentResources->pendingSkyLighting) {
+        // 未公開の要求は一件まで。次の空の署名を消費せず、完了後の最新値で撮り直す。
+        return;
+    }
 
     // 有効な SkyRenderer を 1 つ探す (SkyPass と同じ先着優先)。
     const auto* sky = ctx.environment.sky ? &*ctx.environment.sky : nullptr;

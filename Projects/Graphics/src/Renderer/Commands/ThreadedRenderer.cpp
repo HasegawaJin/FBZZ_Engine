@@ -422,7 +422,7 @@ public:
         m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
         cpu_trace::BeginFrame(&m_thread, serial);
         std::lock_guard lock(m_commandsMutex);
-        assert(!m_cpuFrameOpen && m_commands.empty());
+        assert(!m_cpuFrameOpen && m_commands.empty() && m_frameTailOperations.empty());
         m_resourceUpdatesOnly = true;
         m_skinningReadAheadSerial = 0;
         m_applicationSerial = serial;
@@ -451,7 +451,15 @@ public:
         }
         Flush();
     }
-    void CancelCpuFrame() override { m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed); std::lock_guard lock(m_commandsMutex); m_commands.clear(); m_resourceUpdatesOnly = true; m_cpuFrameOpen = false; }
+    void CancelCpuFrame() override
+    {
+        m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard lock(m_commandsMutex);
+        m_commands.clear();
+        m_frameTailOperations.clear();
+        m_resourceUpdatesOnly = true;
+        m_cpuFrameOpen = false;
+    }
     void SetRenderWaitPump(void (*pump)()) override { m_thread.SetWaitPump(pump); }
     bool IsRenderThread() const override { return m_thread.IsCurrentThread(); }
     bool SupportsPreparedSkinning() const noexcept { return prepared_skinning_detail::HasRegisteredBackend(*m_native); }
@@ -486,6 +494,18 @@ public:
             return false;
         }
         Record(std::move(operation), cpuShadowTransfer, OpaqueQueueOrigin::RESOURCE_UPDATE);
+        return true;
+    }
+    bool RecordFrameTail(std::function<void()> operation)
+    {
+        if (IsRenderThread()) {
+            return false;
+        }
+        std::lock_guard lock(m_commandsMutex);
+        if (!m_cpuFrameOpen) {
+            return false;
+        }
+        m_frameTailOperations.push_back(std::move(operation));
         return true;
     }
     /// @note Registry lifetime is borrowed by the caller; all existing synchronization uses the same execution mutex.
@@ -587,6 +607,17 @@ public:
     }
     void EndFrame() override
     {
+        {
+            std::lock_guard lock(m_commandsMutex);
+            // 結果が不要な処理はここまで、通常パスが行う同期・早期提出の対象にしない。
+            for (auto& operation : m_frameTailOperations) {
+                m_commands.push_back(std::move(operation));
+            }
+            if (!m_frameTailOperations.empty()) {
+                m_resourceUpdatesOnly = false;
+                m_frameTailOperations.clear();
+            }
+        }
         Record([this] {
             CloseRecordedGpuViews();
             m_native->EndFrame();
@@ -876,6 +907,7 @@ private:
     bool m_supportsIndirectDraw = false;
     bool m_supportsMeshShaders = false;
     std::vector<std::function<void()>> m_commands;
+    std::vector<std::function<void()>> m_frameTailOperations; ///< EndFrame まで同期操作へ渡さない遅延描画命令。
     uint64_t m_applicationSerial = 0;
     uint64_t m_workerFrameTimeline = 0;
     /// @note Worker-only state spans synchronous packet splits; failed nested views suppress only their own markers.
@@ -1335,6 +1367,12 @@ bool TryStartOwnedSkinningReadAhead(IRenderer& renderer)
         return entry.owner->TrySubmitPendingCommands(EarlySubmitKind::SKINNING_READ_AHEAD) == ResourceSubmitOutcome::SUCCESS;
     }
     return false;
+}
+
+bool RecordFrameTailOperation(IRenderer& renderer, std::function<void()> operation)
+{
+    auto* owner = FindRenderer(renderer);
+    return owner && owner->RecordFrameTail(std::move(operation));
 }
 
 void FinishOwnedSkinningReadAhead(IRenderer& renderer)
