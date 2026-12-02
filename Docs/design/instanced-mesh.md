@@ -53,6 +53,8 @@ Render extraction resolves loaded instance-set GUIDs through bounded canonical-k
 
 Dedicated `.meshinstances` / `.terrainpaint` GUIDs use a bounded cache of generational AssetManager handles. Every hit reacquires the current value through `Get`; unload and AssetDatabase revision changes reopen normal resolution. The dispatcher chooses the format from the indexed path without adding filesystem checks to the legacy warm path. Snapshot revisions remain unique across imported object replacements, and same-content native reloads retain the current snapshot for editing history.
 
+配置セットが `Assets/... .mesh` を直接参照する場合は、最初の解決に成功したモデルのハンドルとメッシュ添字を再利用する。ヒット時も AssetManager から現在のモデルと添字を照合する。資源のリセット、アセット索引の変更、アンロードがあれば通常の解決に戻る。比較時は `FBZZ_MESH_PATH_CACHE=0` で直接パスの再利用を切り替えられる。
+
 ## 配置全体の保守的カリング (2026-11-06)
 
 ### 植生の128mセル予算

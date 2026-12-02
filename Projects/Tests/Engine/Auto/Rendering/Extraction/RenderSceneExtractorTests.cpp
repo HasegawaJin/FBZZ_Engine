@@ -37,6 +37,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Util/Files/FileSystem.hpp>
@@ -2672,6 +2673,43 @@ TEST_F(GuidMeshResolutionTest, RepeatedGuidLoadsObserveExplicitUnloadAndCurrentM
     auto replacement = std::make_unique<renderer::Mesh>(); replacement->indexCount = 9;
     model->meshes[0] = std::move(replacement);
     auto* third = scene::ResolveMeshPath(reference, *m_resources); ASSERT_NE(third, nullptr); EXPECT_EQ(third->indexCount, 9u);
+}
+
+/// @brief GUID を持たない配置メッシュは通常のパスで読み、毎フレームのパス解決を省く。
+TEST_F(GuidMeshResolutionTest, RepeatedDirectMeshLoadsSkipPathResolutionAndObserveUnload)
+{
+    struct MeshFile {
+        asset::FzMeshHeader header{{'F', 'Z', 'M', 'H'}, 1u, 0u, 3u, 3u, {}, 1.0f}; ///< 頂点と索引の件数を指定するヘッダー。
+        std::array<asset::FzVertexV1, 3> vertices{}; ///< テスト用の静的頂点。
+        std::array<uint32_t, 6> indices{0, 1, 2, 2, 1, 0}; ///< 再ロード時の件数変更用に 2 三角形を保持する。
+    } file;
+    const auto meshFile = m_temp.File("placed.mesh");
+    ASSERT_TRUE(util::FileSystem::WriteBinary(meshFile, &file, sizeof(file)));
+    const std::string reference = "Assets/placed.mesh";
+    const auto* first = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->indexCount, 3u);
+
+    const bool wasEnabled = profiler::Profiler::IsEnabled();
+    profiler::Profiler::SetEnabled(true);
+    profiler::Profiler::BeginFrame();
+    const auto* second = scene::ResolveMeshPath(reference, *m_resources);
+    profiler::Profiler::EndFrame();
+    const auto& records = profiler::Profiler::GetLastFrameRecords();
+    const bool resolvedAgain = std::any_of(records.begin(), records.end(), [](const auto& record) {
+        return std::string_view(record.name) == "ResolveMeshPath::ResolveReference";
+    });
+    profiler::Profiler::SetEnabled(wasEnabled);
+    EXPECT_EQ(second, first);
+    EXPECT_FALSE(resolvedAgain);
+
+    // 明示的にアンロードした場合は古いメッシュを返さず、ディスクの現在値を読み直す。
+    asset::AssetManager::Unload<asset::Model>(reference);
+    file.header.indexCount = 6u;
+    ASSERT_TRUE(util::FileSystem::WriteBinary(meshFile, &file, sizeof(file)));
+    const auto* reloaded = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(reloaded, nullptr);
+    EXPECT_EQ(reloaded->indexCount, 6u);
 }
 
 /// @brief Stable GUID follows index moves and old path hints.

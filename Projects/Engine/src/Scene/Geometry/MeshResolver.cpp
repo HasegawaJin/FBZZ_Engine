@@ -10,17 +10,25 @@
 #include <unordered_map>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 
 #include <cctype>
+#include <cstdlib>
+#include <string_view>
 
 namespace fbzz::scene {
 namespace {
-/// @note 索引の版が変わるまで GUID の識別は維持できる。アンロードや再インポート後のハンドルは解決し直す。
-struct GuidMeshResolutionCache {
-    struct Entry { asset::AssetHandle<asset::Model> model; int meshIndex = 0; };
-    uint64_t resourceOwner = 0, resourceEpoch = 0, indexRevision = 0;
-    int assetGeneration = -1;
-    std::unordered_map<std::string, Entry> entries;
+/// @brief 同じ資源と索引の世代で解決したメッシュ参照を再利用する。
+struct MeshResolutionCache {
+    struct Entry {
+        asset::AssetHandle<asset::Model> model; ///< 現在値を読み出すモデルの非所有ハンドル。
+        int meshIndex = 0; ///< モデル内のメッシュ添字。
+    };
+    uint64_t resourceOwner = 0; ///< このキャッシュを作成した資源管理者の識別子。
+    uint64_t resourceEpoch = 0; ///< 資源をリセットした世代。
+    uint64_t indexRevision = 0; ///< パスの解決に使ったアセット索引の版。
+    int assetGeneration = -1; ///< アセットストアの世代。負値は未初期化。
+    std::unordered_map<std::string, Entry> entries; ///< 参照文字列ごとの解決結果。失敗は格納しない。
     bool Matches(const renderer::ResourceManager& resources) const
     {
         return resourceOwner == resources.GetInstanceId() && resourceEpoch == resources.GetResetVersion()
@@ -32,11 +40,14 @@ struct GuidMeshResolutionCache {
         if (Matches(resources)) {
             return;
         }
-        entries.clear(); resourceOwner = resources.GetInstanceId(); resourceEpoch = resources.GetResetVersion();
-        assetGeneration = asset::AssetManager::GetAssetGeneration(); indexRevision = asset::AssetDatabase::Revision();
+        entries.clear();
+        resourceOwner = resources.GetInstanceId();
+        resourceEpoch = resources.GetResetVersion();
+        assetGeneration = asset::AssetManager::GetAssetGeneration();
+        indexRevision = asset::AssetDatabase::Revision();
     }
 };
-thread_local GuidMeshResolutionCache s_guidMeshResolutionCache;
+thread_local MeshResolutionCache s_meshResolutionCache;
 }
 
 
@@ -74,14 +85,21 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
         return nullptr;
     }
 
-    // 相対パスと絶対パスはファイルシステム上の従来の優先順位で確認する。GUID の読み込み失敗はキャッシュしない。
-    const bool cacheGuid = asset::AssetDatabase::IsGuidRef(path);
-    auto& cache = s_guidMeshResolutionCache;
-    if (cacheGuid) {
+    // 配置セットは .mesh を通常のプロジェクト相対パスで参照する。初回だけ正規のローダーで解決する。
+    static const bool DIRECT_MESH_CACHE_ENABLED = [] {
+        const char* mode = std::getenv("FBZZ_MESH_PATH_CACHE");
+        return !mode || std::string_view{mode} != "0";
+    }();
+    const bool directProjectMesh = path.starts_with("Assets/") && path.ends_with(".mesh");
+    const bool cacheReference = asset::AssetDatabase::IsGuidRef(path)
+        || (DIRECT_MESH_CACHE_ENABLED && directProjectMesh);
+    auto& cache = s_meshResolutionCache;
+    if (cacheReference) {
         cache.Refresh(resources);
         const auto found = cache.entries.find(path);
         if (found != cache.entries.end()) {
             const auto entry = found->second;
+            // アンロードは無効なハンドルになり、同じハンドルへの再読込は新しいメッシュを返す。
             if (auto* model = asset::AssetManager::Get(entry.model)) {
                 if (entry.meshIndex >= 0 && entry.meshIndex < static_cast<int>(model->meshes.size())) {
                     return model->meshes[entry.meshIndex].get();
@@ -91,6 +109,7 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
         }
     }
 
+    FBZZ_PROFILE_SCOPE("ResolveMeshPath::ResolveReference");
     std::string filePath  = path;
     int         meshIndex = 0;
 
@@ -122,8 +141,9 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
         return nullptr;
     }
     // 保持するキー数には上限を設ける。Load 中の資源コールバックで検索世代が変わる可能性がある。
-    if (cacheGuid && cache.Matches(resources) && cache.entries.size() < 4096) {
-        cache.entries.insert_or_assign(path, GuidMeshResolutionCache::Entry{handle, meshIndex});
+    constexpr size_t MAX_CACHED_REFERENCES = 4096;
+    if (cacheReference && cache.Matches(resources) && cache.entries.size() < MAX_CACHED_REFERENCES) {
+        cache.entries.insert_or_assign(path, MeshResolutionCache::Entry{handle, meshIndex});
     }
     return model->meshes[meshIndex].get();
 }
