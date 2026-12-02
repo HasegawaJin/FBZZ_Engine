@@ -146,7 +146,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
     if (request.index == 51) {
         uint64_t offset = 0;
         const size_t stride = line ? 3U : 15U;
-        const size_t limit = line ? 126U : 120U;
+        const size_t limit = line ? 126U : MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY;
         const size_t written = line ? record.points.size() : record.vertices.size();
         if (text.size() != 1 || !Offset(text[0], offset) || offset != written || values.empty() || values.size() > limit
             || values.size() % stride || offset > record.expectedVertices || values.size() / stride > record.expectedVertices - offset

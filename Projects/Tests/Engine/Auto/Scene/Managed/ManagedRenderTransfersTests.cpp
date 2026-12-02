@@ -214,6 +214,31 @@ TEST_F(ManagedRenderTransfersTest, LargeMeshPagesCommitFullVertexRepresentationA
     EXPECT_TRUE(renderer->enabled); EXPECT_TRUE(procedural.enabled); EXPECT_TRUE(renderer->meshPath.empty()); EXPECT_FALSE(renderer->meshPathDirty);
 }
 
+/// @brief 128頂点のページを一度に受信し、確定までは描画用の形状を変えない。
+TEST_F(ManagedRenderTransfersTest, MeshAcceptsLargerVertexPagesWithoutPublishingPartialData)
+{
+    constexpr uint32_t PAGE_VERTICES = 128;
+    const std::array<std::string, 1> firstOffset{"0"};
+    const auto vertices = VertexPage(0, PAGE_VERTICES);
+    int64_t token = BeginMesh(PAGE_VERTICES, 3);
+
+    ASSERT_EQ(Run(RenderTransferOp::SERVICE_MESH, 51, token, vertices, firstOffset), RenderTransferStatus::OK);
+    EXPECT_EQ(m_result.integer, PAGE_VERTICES);
+    EXPECT_EQ(m_object->GetComponent<scene::ProceduralMeshComponent>(), nullptr);
+    StageIndices(token, 3, PAGE_VERTICES);
+    ASSERT_EQ(Run(RenderTransferOp::SERVICE_MESH, 53, token), RenderTransferStatus::OK);
+
+    const auto* procedural = m_object->GetComponent<scene::ProceduralMeshComponent>();
+    ASSERT_NE(procedural, nullptr);
+    ASSERT_EQ(procedural->builder.VertexCount(), PAGE_VERTICES);
+    EXPECT_FLOAT_EQ(procedural->builder.Vertices().back().position.x, PAGE_VERTICES - 1.f);
+
+    token = BeginMesh(PAGE_VERTICES + 1, 3);
+    const auto oversized = VertexPage(0, PAGE_VERTICES + 1);
+    EXPECT_EQ(Run(RenderTransferOp::SERVICE_MESH, 51, token, oversized, firstOffset), RenderTransferStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(procedural->builder.VertexCount(), PAGE_VERTICES);
+}
+
 /// @brief Malformed mesh indices and vertices never create procedural geometry.
 TEST_F(ManagedRenderTransfersTest, MalformedMeshIndicesAndVerticesNeverCreateProceduralGeometry)
 {

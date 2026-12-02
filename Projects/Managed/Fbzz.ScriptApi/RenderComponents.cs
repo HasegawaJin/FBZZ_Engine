@@ -116,6 +116,11 @@ public readonly struct MeshVertex
 }
 public sealed class MeshRenderer : RenderComponent
 {
+    private const int VERTEX_FLOAT_COUNT = 15; // 位置・法線・接線・UV・色を順に格納する1頂点の要素数。
+    private const int VERTEX_PAGE_VERTEX_COUNT = 128; // 1回のネイティブ要求で転送する頂点数の上限。
+    internal const int VERTEX_PAGE_FLOAT_CAPACITY = VERTEX_PAGE_VERTEX_COUNT * VERTEX_FLOAT_COUNT; // 頂点追記の値パケット容量。
+    internal const uint VERTEX_PAGE_SELECTOR = 51; // 頂点を未公開の候補へ追記する操作番号。
+
     internal MeshRenderer(GameObject owner, ulong token = 0) : base(owner, 40, (uint)ScriptServiceKind.SERVICE_MESH, token) { }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
     public bool Enabled { get => Read(0).Flag; set => Write(1, value ? 1 : 0); }
@@ -146,11 +151,16 @@ public sealed class MeshRenderer : RenderComponent
         long token = Write(50, counts, [update ? 1f : 0f]).Integer;
         if (token <= 0) throw new InvalidOperationException("Invalid mesh reception.");
         try {
-            Span<float> packet = stackalloc float[120];
+            // 連続した頂点をまとめて渡し、受信側では全ページが揃ってから形状を更新する。
+            Span<float> packet = stackalloc float[VERTEX_PAGE_FLOAT_CAPACITY];
             for (int offset = 0; offset < vertices.Length;) {
-                int count = Math.Min(8, vertices.Length - offset);
-                for (int index = 0; index < count; index++) vertices[offset + index].Encode(packet.Slice(index * 15, 15));
-                Write(51, token, packet[..(count * 15)], [Number(offset)]); offset += count;
+                int count = Math.Min(VERTEX_PAGE_VERTEX_COUNT, vertices.Length - offset);
+                for (int index = 0; index < count; index++)
+                {
+                    vertices[offset + index].Encode(packet.Slice(index * VERTEX_FLOAT_COUNT, VERTEX_FLOAT_COUNT));
+                }
+                Write(VERTEX_PAGE_SELECTOR, token, packet[..(count * VERTEX_FLOAT_COUNT)], [Number(offset)]);
+                offset += count;
             }
             string[] indexPacket = ArrayPool<string>.Shared.Rent(128);
             try {

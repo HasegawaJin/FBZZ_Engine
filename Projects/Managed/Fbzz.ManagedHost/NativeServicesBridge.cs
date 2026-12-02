@@ -116,8 +116,15 @@ public static unsafe partial class EntryPoint
         public NativeServiceResult InvokeService(ScriptExecutionScope scope, ulong objectId, uint service, uint method,
             long integer, ReadOnlySpan<float> values, ReadOnlySpan<string> text, GameObject? related, bool readOnly)
         {
-            int floatCapacity = service == (uint)BridgeOp.SERVICE_RAGDOLL && method == Ragdoll.APPLY_DRIVE_PROFILE_SELECTOR
-                ? 1 + Ragdoll.DRIVE_PROFILE_MAX_BODIES * Ragdoll.DRIVE_PROFILE_ENTRY_FLOATS : 128;
+            int floatCapacity = 128;
+            if (service == (uint)BridgeOp.SERVICE_RAGDOLL && method == Ragdoll.APPLY_DRIVE_PROFILE_SELECTOR)
+            {
+                floatCapacity = 1 + Ragdoll.DRIVE_PROFILE_MAX_BODIES * Ragdoll.DRIVE_PROFILE_ENTRY_FLOATS;
+            }
+            else if (service == (uint)BridgeOp.SERVICE_MESH && method == MeshRenderer.VERTEX_PAGE_SELECTOR)
+            {
+                floatCapacity = MeshRenderer.VERTEX_PAGE_FLOAT_CAPACITY;
+            }
             if (values.Length > floatCapacity || text.Length > 128) throw new ArgumentException("Service packet exceeds its declared capacity.");
             if (related is not null && (related.SceneLifetime != scope.SceneLifetime || related.ObjectId == 0))
                 throw new InvalidOperationException("Service reference is unresolved or belongs to another scene.");

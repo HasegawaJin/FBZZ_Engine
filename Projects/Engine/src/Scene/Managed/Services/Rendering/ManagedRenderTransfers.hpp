@@ -15,6 +15,9 @@ class GameObject;
 class Script;
 namespace managed_detail {
 struct ManagedServiceResult;
+inline constexpr uint32_t MANAGED_MESH_VERTEX_PAGE_SELECTOR = 51; ///< 手続き Mesh の頂点を候補へ追記する操作番号。
+inline constexpr uint32_t MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY = 128u * 15u; ///< 128頂点分の座標・法線・接線・UV・色の合計要素数。
+
 class ManagedRenderTransfers final {
 public:
     FBZZ_ENGINE_API ManagedRenderTransfers();

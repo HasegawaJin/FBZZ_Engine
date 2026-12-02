@@ -65,8 +65,12 @@ bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& argumen
     const std::string_view bytes(request.input, request.inputBytes);
     size_t offset = 0;
     uint32_t floats = 0, strings = 0;
-    const auto floatCapacity = request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index == APPLY_RAGDOLL_DRIVE_PROFILE
-        ? 1 + RAGDOLL_DRIVE_PROFILE_MAX_BODIES * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS : 128;
+    uint32_t floatCapacity = 128;
+    if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index == APPLY_RAGDOLL_DRIVE_PROFILE) {
+        floatCapacity = 1 + RAGDOLL_DRIVE_PROFILE_MAX_BODIES * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS;
+    } else if (request.op == ManagedBridgeOp::SERVICE_MESH && request.index == MANAGED_MESH_VERTEX_PAGE_SELECTOR) {
+        floatCapacity = MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY;
+    }
     if (!ReadManagedValue(bytes, offset, arguments.relatedId) || !ReadManagedValue(bytes, offset, arguments.integer)
         || !ReadManagedValue(bytes, offset, floats) || !ReadManagedValue(bytes, offset, strings) || floats > floatCapacity || strings > 128) {
         return false;
