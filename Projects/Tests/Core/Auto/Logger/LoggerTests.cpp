@@ -14,7 +14,9 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace fbzz::tests {
@@ -85,6 +87,37 @@ TEST_F(LoggerTest, DeliversFormattedEntriesToRegisteredSink)
     ASSERT_EQ(sink.entries.size(), 1u);
     EXPECT_EQ(sink.entries.front().level, core::LogLevel::INFO);
     EXPECT_NE(sink.entries.front().message.find("42"), std::string::npos);
+}
+
+/// @brief Windows コンソールの画面バッファに日本語を Unicode で出力する。
+TEST_F(LoggerTest, WritesJapaneseToWindowsConsole)
+{
+    if (GetConsoleOutputCP() == 0) {
+        GTEST_SKIP() << "Windows console is unavailable";
+    }
+
+    // 表示中の画面を汚さず、実際のコンソール出力を読み戻せるようにする。
+    const HANDLE originalOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    const HANDLE screenBuffer = CreateConsoleScreenBuffer(
+        GENERIC_READ | GENERIC_WRITE, 0, nullptr, CONSOLE_TEXTMODE_BUFFER, nullptr);
+    const bool hasScreenBuffer = screenBuffer != INVALID_HANDLE_VALUE;
+    const std::unique_ptr<void, decltype(&CloseHandle)> screenBufferOwner(
+        hasScreenBuffer ? screenBuffer : nullptr, &CloseHandle);
+    ASSERT_TRUE(hasScreenBuffer && SetStdHandle(STD_OUTPUT_HANDLE, screenBuffer));
+
+    core::Logger::Info("CSOを更新しました");
+    const bool restoredOutput = SetStdHandle(STD_OUTPUT_HANDLE, originalOutput) != FALSE;
+
+    // 最初の全角文字が読み取り範囲に収まるよう、後続セルも含めて読む。
+    constexpr std::wstring_view EXPECTED = L"[INFO]  CSOを";
+    constexpr DWORD BUFFER_CELLS = static_cast<DWORD>(EXPECTED.size() + 1);
+    wchar_t output[BUFFER_CELLS]{};
+    DWORD charactersRead = 0;
+    const bool readOutput = ReadConsoleOutputCharacterW(
+        screenBuffer, output, BUFFER_CELLS, {0, 0}, &charactersRead) != FALSE;
+    const std::wstring_view actual(output, charactersRead);
+    EXPECT_TRUE(restoredOutput && readOutput && actual.starts_with(EXPECTED))
+        << "restored=" << restoredOutput << " read=" << readOutput << " output=" << std::wstring(actual);
 }
 
 /// @brief Filters entries below the minimum level.
