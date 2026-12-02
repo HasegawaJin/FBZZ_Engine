@@ -1503,21 +1503,53 @@ bool DX12Context::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
     if (upload.onCopyQueue) {
         m_pendingPostCopyBarriers.push_back({texture, upload.fenceValue});
         outFenceValue = upload.fenceValue | kCopyQueueTokenBit;
-    } else if (IsFrameOpen()) {
-        // 記録中の描画が使う資源を早期に退役させないよう、フレーム末尾の Signal を共有する。
-        upload.fenceValue = m_nextFenceValue;
-        outFenceValue = upload.fenceValue;
-    } else {
-        upload.fenceValue = m_nextFenceValue++;
-        if (!CheckResult(m_commandQueue->Signal(m_fence.Get(), upload.fenceValue), "Signal (texture upload)")) {
-            m_pendingUploads.push_back(std::move(upload));
-            texture.Reset();
-            return false;
-        }
-        outFenceValue = upload.fenceValue;
+        m_pendingUploads.push_back(std::move(upload));
+        return true;
     }
-    m_pendingUploads.push_back(std::move(upload));
+
+    outFenceValue = RetainDirectTextureUpload(std::move(upload));
+    if (outFenceValue == 0) {
+        texture.Reset();
+        return false;
+    }
     return true;
+}
+
+bool DX12Context::SubmitTextureRegionUpload(Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator,
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list, Microsoft::WRL::ComPtr<ID3D12Resource> upload,
+    Microsoft::WRL::ComPtr<ID3D12Resource> destination)
+{
+    if (!m_commandQueue || !m_fence || m_recordingPhase == RecordingPhase::FAILED) {
+        return false;
+    }
+
+    // フレームが開かない間も、完了した転送を回収してから次の転送を投入する。
+    const bool frameOpen = IsFrameOpen();
+    if (!frameOpen) {
+        CollectDeferredReleases();
+    }
+    ID3D12CommandList* lists[] = {list.Get()};
+    m_commandQueue->ExecuteCommandLists(1, lists);
+    const uint64_t retirementFence = RetainDirectTextureUpload({std::move(allocator), std::move(list),
+        std::move(upload), std::move(destination)});
+    return retirementFence != 0 && (!frameOpen || WaitForSynchronousQueue());
+}
+
+uint64_t DX12Context::RetainDirectTextureUpload(PendingUpload upload)
+{
+    // 記録中の描画が使う資源を早期に退役させないよう、フレーム内では末尾の Signal を共有する。
+    upload.fenceValue = m_nextFenceValue;
+    uint64_t retirementFence = upload.fenceValue;
+    if (!IsFrameOpen()) {
+        ++m_nextFenceValue;
+        if (!CheckResult(m_commandQueue->Signal(m_fence.Get(), upload.fenceValue), "Signal (texture upload)")) {
+            retirementFence = 0;
+        }
+    }
+
+    // Signal に失敗しても、後続 Signal の通過かデバイス破棄まで投入済み資源を生かす。
+    m_pendingUploads.push_back(std::move(upload));
+    return retirementFence;
 }
 
 bool DX12Context::IsFenceComplete(uint64_t fenceValue) const

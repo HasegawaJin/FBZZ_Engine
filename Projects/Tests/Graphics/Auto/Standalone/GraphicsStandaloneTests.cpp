@@ -26,6 +26,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include "../../../../Graphics/src/Renderer/Platform/DX12/DX12Context.hpp"
+#include "../../../../Graphics/src/Renderer/Platform/DX12/Resources/DX12Texture.hpp"
 #include <objbase.h>
 #pragma comment(lib, "ole32.lib")
 #include <algorithm>
@@ -33,6 +34,7 @@
 #include <d3dcommon.h>
 #include <array>
 #include <filesystem>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -96,6 +98,79 @@ TEST_F(DX12RecordingTest, SynchronousTextureRegistrationPrefersCopyQueue)
     EXPECT_GT(after - before, 1u);
     context.SetUseCopyQueue(false);
     ASSERT_TRUE(context.UploadTexture2DMips(levels, immediate));
+}
+
+/// @brief フレーム外の矩形更新は描画キューが停止中でも返り、後続の GPU コマンドから更新値を読める。
+TEST_F(DX12RecordingTest, UpdatesDynamicTextureWithoutWaitingForEarlierGpuWork)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.SetRenderWhenOccluded(true);
+    renderer::DX12Texture texture;
+    ASSERT_TRUE(texture.InitDynamic(&context, nullptr, 2, 1, renderer::DynamicTextureFormat::R8));
+    context.Flush();
+
+    // 既存の GPU 作業をフェンスで止めたまま、CPU が連続更新を受け付けるか確認する。
+    Microsoft::WRL::ComPtr<ID3D12Fence> gate;
+    ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate))));
+    ASSERT_TRUE(SUCCEEDED(context.GetCommandQueue()->Wait(gate.Get(), 1)));
+    auto update = std::async(std::launch::async, [&texture] {
+        uint8_t pixel = 42;
+        const bool first = texture.UpdateRegion(1, 0, 1, 1, &pixel, 1);
+        pixel = 173;
+        const bool second = texture.UpdateRegion(1, 0, 1, 1, &pixel, 1);
+        return first && second;
+    });
+    // 上限は同期経路へ退行したテストを回収するためだけに使う。GPU の実行速度は測らない。
+    const auto updatedWhileBlocked = update.wait_for(std::chrono::seconds(5));
+    const HRESULT releaseGate = gate->Signal(1);
+    EXPECT_EQ(updatedWhileBlocked, std::future_status::ready);
+    ASSERT_TRUE(SUCCEEDED(releaseGate));
+    ASSERT_TRUE(update.get());
+
+    // 同じキューの次のフレームから、ゼロ初期化した左画素と最後に更新した右画素を読む。
+    const auto description = texture.GetResource()->GetDesc();
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
+    UINT64 size = 0;
+    context.GetDevice()->GetCopyableFootprints(&description, 0, 1, 0, &layout, nullptr, nullptr, &size);
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    D3D12_RESOURCE_DESC buffer{};
+    buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buffer.Width = size;
+    buffer.Height = 1;
+    buffer.DepthOrArraySize = 1;
+    buffer.MipLevels = 1;
+    buffer.SampleDesc.Count = 1;
+    buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+    ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
+        &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))));
+    ASSERT_TRUE(context.BeginFrame());
+    auto* commands = context.GetCommandList();
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition = {texture.GetResource(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE};
+    commands->ResourceBarrier(1, &barrier);
+    D3D12_TEXTURE_COPY_LOCATION source{};
+    source.pResource = texture.GetResource();
+    source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    D3D12_TEXTURE_COPY_LOCATION destination{};
+    destination.pResource = readback.Get();
+    destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    destination.PlacedFootprint = layout;
+    commands->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+    ASSERT_GT(context.EndFrame(), 0u);
+    context.Flush();
+
+    void* mapped = nullptr;
+    ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));
+    const auto* pixels = static_cast<const uint8_t*>(mapped) + layout.Offset;
+    EXPECT_EQ(pixels[0], 0);
+    EXPECT_EQ(pixels[1], 173);
+    const D3D12_RANGE noWrite{0, 0};
+    readback->Unmap(0, &noWrite);
 }
 
 /// @brief フレーム開始後に終わったコピーは、同じフレーム内で未遷移のまま公開しない。

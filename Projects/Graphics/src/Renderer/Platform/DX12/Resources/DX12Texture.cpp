@@ -608,9 +608,12 @@ bool DX12Texture::UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t 
         return false;
     }
 
-    // 通常運用時のリソース状態は PIXEL_SHADER_RESOURCE。そこから COPY_DEST へ落として戻す。
-    if (!UploadRegionInternal(x, y, width, height, pixels, srcRowPitch,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)) {
+    // 前のパスがコンピュートで読んだ場合も、実際に記録した状態から転送へ移行する。
+    auto currentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    if (m_tracker && !m_context->IsFrameOpen()) {
+        (void)m_tracker->ReadState(m_resource.Get(), currentState);
+    }
+    if (!UploadRegionInternal(x, y, width, height, pixels, srcRowPitch, currentState)) {
         return false;
     }
     ++m_contentVersion;
@@ -622,8 +625,7 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
                                        D3D12_RESOURCE_STATES currentState)
 {
     ID3D12Device* device = m_context->GetDevice();
-    ID3D12CommandQueue* queue = m_context->GetCommandQueue();
-    if (!device || !queue) {
+    if (!device) {
         return false;
     }
 
@@ -678,7 +680,7 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     }
     upload->Unmap(0, nullptr);
 
-    // In-frame updates preserve recorded draw/update/draw order without a CPU fence wait.
+    // 描画中の更新は同じリストへ記録し、前後の描画がそれぞれの時点の画素を読むようにする。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources Upload storage must outlive GPU consumption.
     if (m_context->IsFrameOpen() && !m_context->IsComputeListOpen() && m_tracker) {
         auto* commands = m_context->GetCommandList();
@@ -737,15 +739,13 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     if (FAILED(list->Close())) {
         return false;
     }
-    ID3D12CommandList* lists[] = { list.Get() };
-    queue->ExecuteCommandLists(1, lists);
 
-    // 同期 Flush。アップロードバッファをこの関数の寿命で解放するため GPU が読み終わるまで待つ。
-    // 呼び出しはフレームに 1 回以下 (DynamicFontSource がダーティ矩形をまとめてから流す) に
-    // 抑えられているため、既存の UploadTexture2D と同じ同期方式で十分と判断した。
-    m_context->Flush();
+    // ゲーム更新からの転送は同じ描画キューに積み、資源の寿命はフェンスで管理する。
+    if (!m_context->SubmitTextureRegionUpload(std::move(allocator), std::move(list), std::move(upload), m_resource)) {
+        return false;
+    }
 
-    // ステートトラッカーへ現在状態を伝え、以降のパスが二重遷移しないようにする。
+    // 後続コマンドが使う転送後の状態を登録する。
     if (m_tracker) {
         m_tracker->Register(m_resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }

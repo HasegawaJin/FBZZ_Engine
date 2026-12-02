@@ -37,3 +37,9 @@ The native path reuses `ResourceManager::CreateDynamicTexture` and dynamic
 R8/RGBA8 texture updates already used by the font atlas. This exposes resource
 creation, byte upload and binding; brush painting and UV rasterization remain
 ordinary game C# logic.
+
+DX12 records a frame-external update on the DIRECT queue before subsequent
+draws. `UpdateRegion` returns after native submission and fence signaling.
+The backend retains the upload buffer, command allocator, command list, and
+destination until that fence completes. Updates recorded in the active graphics
+list keep their order relative to surrounding draws.

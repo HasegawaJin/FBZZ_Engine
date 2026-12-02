@@ -135,6 +135,16 @@ public:
     FBZZ_GRAPHICS_API bool CreateDefaultBuffer(const void* data, size_t sizeBytes,
                              Microsoft::WRL::ComPtr<ID3D12Resource>& buffer);
     FBZZ_GRAPHICS_API bool StageBufferCopy(ID3D12Resource* destination, const void* data, size_t sizeBytes, size_t destinationOffset = 0);
+    /// @brief 別リストに記録した矩形転送を描画キューへ投入する。
+    /// @param[in] allocator 閉じたリストの記録メモリ。転送完了まで保持する。
+    /// @param[in] list 閉じた DIRECT リスト。後続描画より先に転送を実行する。
+    /// @param[in] upload 転送元のアップロードバッファ。
+    /// @param[in] destination 転送先のテクスチャ。
+    /// @return 転送を投入できた場合に true。フレーム外では退役用フェンスを投入した時点で戻る。
+    /// @note フレーム内で別リストを使う場合は、既に提出済みの転送を同期フェンスで待つ。
+    [[nodiscard]] bool SubmitTextureRegionUpload(Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator,
+        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list, Microsoft::WRL::ComPtr<ID3D12Resource> upload,
+        Microsoft::WRL::ComPtr<ID3D12Resource> destination);
     FBZZ_GRAPHICS_API void DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resource);
     uint32_t GetWidth() const { return m_width; }
     uint32_t GetHeight() const { return m_height; }
@@ -297,6 +307,10 @@ private:
         uint64_t fenceValue = 0; ///< 選択したキューでこの提出を回収できる最小の値。
         bool onCopyQueue = false; ///< コピーキューに提出した場合に true。
     };
+    /// @brief 投入済みの DIRECT 転送を描画フェンスで退役させる。
+    /// @param[in] upload GPU が参照する転送資源の所有権。Signal が失敗しても保持する。
+    /// @return 退役用フェンス値。Signal 失敗時は 0。
+    [[nodiscard]] uint64_t RetainDirectTextureUpload(PendingUpload upload);
     /// @brief コピー完了後に描画側で読み取り状態へ移すテクスチャ。
     struct PostCopyBarrier {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource; ///< 遷移を記録するフレームへ所有権を渡す転送先。
