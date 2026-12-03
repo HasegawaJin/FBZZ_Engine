@@ -20,7 +20,11 @@ FBZZ_TEX2D(gParticleTex, TEX_ALBEDO_SLOT);
 SamplerState gSampler     : register(SAMPLER_DEFAULT);
 
 // 実際の描画とまったく同じ形を測るため、ビルボード展開は共有実装をそのまま使う。
+#ifdef FBZZ_PARTICLE_CPU_INSTANCES
+ParticlePSIn VSMain(uint vertexId : SV_VertexID) { return ParticleCpuInstanceVS(vertexId); }
+#else
 ParticlePSIn VSMain(ParticleVSIn v) { return ParticleBillboardVS(v); }
+#endif
 
 float4 PSMain(ParticlePSIn p) : SV_Target0
 {

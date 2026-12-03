@@ -1,0 +1,14 @@
+# @file    ParticleCpuInstances.hlsl.meta
+# @brief   ビルボード描画用内部シェーダーの識別子。
+# @author  Hasegawa Jin
+# @date    2026-12-03
+[meta]
+guid = 'c826971b47e643aa839c8c096a009986'
+
+[shader]
+version = 1
+vertex = 'custom'
+surface = 'custom'
+opacity = 'custom'
+variants = 'none'
+preview = 'none'

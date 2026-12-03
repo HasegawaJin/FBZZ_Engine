@@ -1,0 +1,14 @@
+# @file    ParticleReactiveCpuInstances.hlsl.meta
+# @brief   CPU 粒子の反応マスク用内部シェーダーの識別子。
+# @author  Hasegawa Jin
+# @date    2026-12-03
+[meta]
+guid = 'a7b2fb274368456c8bb4dc37189a045d'
+
+[shader]
+version = 1
+vertex = 'custom'
+surface = 'custom'
+opacity = 'custom'
+variants = 'none'
+preview = 'none'

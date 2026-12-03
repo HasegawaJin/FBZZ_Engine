@@ -599,6 +599,9 @@ void RenderSharedResources::Initialize(ResourceManager& resources)
     decalMaskSkinnedShader = resources.LoadShader("Assets/Shaders/Material/Decal/DecalMaskSkinned.hlsl");
 
     particleShader = resources.LoadShader("Assets/Shaders/Material/Effects/Particle.hlsl");
+    particleCpuInstanceShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleCpuInstances.hlsl");
+    particleCpuInstanceReactiveShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactiveCpuInstances.hlsl");
+    particleCpuInstanceOverdrawShader = resources.LoadShader("Assets/Shaders/Debug/ParticleOverdrawCpuInstances.hlsl");
     particleGpuSimCS = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleGpuSim.cs.hlsl");
     particleGpuShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleGPU.hlsl");
     // GPU ソート 3 段 (キー生成 / グローバル段 / LDS 段)。sortMode != None のときだけ走る。

@@ -210,6 +210,8 @@ ParticlePSIn ParticleGpuBillboardVS(uint vertId)
 #ifndef FBZZ_PARTICLE_CUSTOM_VS
 #ifdef FBZZ_PARTICLE_GPU
 ParticlePSIn VSMain(uint vertId : SV_VertexID) { return ParticleGpuBillboardVS(vertId); }
+#elif defined(FBZZ_PARTICLE_CPU_INSTANCES)
+ParticlePSIn VSMain(uint vertexId : SV_VertexID) { return ParticleCpuInstanceVS(vertexId); }
 #else
 ParticlePSIn VSMain(ParticleVSIn v) { return ParticleBillboardVS(v); }
 #endif

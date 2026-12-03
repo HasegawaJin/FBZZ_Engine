@@ -218,6 +218,42 @@ ParticlePSIn ParticleBillboardVS(ParticleVSIn v)
     return o;
 }
 
+#ifdef FBZZ_PARTICLE_CPU_INSTANCES
+#include "Common/BindlessIndices.hlsli"
+
+/// @note Graphics/Effects/Particles/ParticleDrawTypes.hpp と同じ 84 B。UV の角だけは頂点 ID から求める。
+struct ParticleBillboardInstance
+{
+    float3 center;
+    float size;
+    float3 velocity;
+    float rotation;
+    float4 color;
+    float4 uvRect;
+    float4 nextUvRect;
+    float spriteBlend;
+};
+
+FBZZ_VS_SBUFFER(ParticleBillboardInstance, gCpuParticleInstances, VS_SB_BUFFER0_SLOT);
+
+ParticlePSIn ParticleCpuInstanceVS(uint vertexId)
+{
+    // インデックスバッファは 0,1,2 / 1,3,2 の順で、従来の頂点と同じ四隅を参照する。
+    ParticleBillboardInstance instance = gCpuParticleInstances[vertexId >> 2u];
+    ParticleVSIn vertex;
+    vertex.center = instance.center;
+    vertex.uv = float2(vertexId & 1u, (vertexId >> 1u) & 1u);
+    vertex.color = instance.color;
+    vertex.size = instance.size;
+    vertex.rotation = instance.rotation;
+    vertex.uvRect = instance.uvRect;
+    vertex.velocity = instance.velocity;
+    vertex.nextUvRect = instance.nextUvRect;
+    vertex.spriteBlend = instance.spriteBlend;
+    return ParticleBillboardVS(vertex);
+}
+#endif
+
 /// @note ── カメラ距離フェード ──
 /// @note カメラに寄った粒子を薄くする。煙へ突っ込んだときに 1 枚の板で画面全体が埋まるのを防ぐ。
 /// @note 引数はソフトパーティクルが使うのと同じ «線形化した粒子の深度» (= カメラからの距離)。

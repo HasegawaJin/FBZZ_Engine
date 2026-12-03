@@ -31,7 +31,11 @@ SamplerComparisonState gSampShadow : register(SAMPLER_SHADOW);
 /// @note ビルボード展開は Rendering/ParticleCommon.hlsli が持つ。
 /// @note WHY: 自己影・オーバードロー計測・選択マスクも同じ形を描かないと意味を持たないため、
 /// @note 式を 1 か所に置いて 4 つのパスで共有する。
+#ifdef FBZZ_PARTICLE_CPU_INSTANCES
+ParticlePSIn VSMain(uint vertexId : SV_VertexID) { return ParticleCpuInstanceVS(vertexId); }
+#else
 ParticlePSIn VSMain(ParticleVSIn v) { return ParticleBillboardVS(v); }
+#endif
 
 float4 PSMain(ParticlePSIn p) : SV_Target0
 {

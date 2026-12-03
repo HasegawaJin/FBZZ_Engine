@@ -59,8 +59,9 @@ struct ParticleViewDraws {
     };
     struct Billboard {
         Bindings bindings; ///< 色パスで粒子に使った定数とテクスチャの組。
-        ResourceHandle<BufferTag> vertexBuffer; ///< 色パスで生成したビルボード頂点の非所有ハンドル。
-        int quadCount = 0; ///< vertexBuffer に描画した四角形の数。
+        ResourceHandle<BufferTag> vertexBuffer; ///< 既存頂点入力が必要な経路で生成した四隅のデータ。
+        ResourceHandle<StructuredBufferTag> instances; ///< GPU で展開する場合の 1 枚 1 レコードの非所有ハンドル。
+        int quadCount = 0; ///< 有効なバッファから実際に描画した四角形の数。
     };
     struct Gpu {
         Bindings bindings; ///< 色パスで粒子に使った定数とテクスチャの組。

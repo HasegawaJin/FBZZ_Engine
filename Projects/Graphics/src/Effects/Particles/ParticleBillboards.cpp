@@ -1,5 +1,5 @@
 /// @file    ParticleBillboards.cpp
-/// @brief   粒子と履歴点を共有インデックスバッファに対応するクワッドへ変換する。
+/// @brief   粒子と履歴点を共有インデックスバッファに対応する描画入力へ変換する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-22
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
@@ -10,7 +10,7 @@
 namespace fbzz::renderer {
 namespace {
 
-void AppendParticleQuad(std::vector<ParticleVertex>& vertices, const math::Vector3& center,
+void AppendParticleBillboard(std::vector<ParticleVertex>& vertices, const math::Vector3& center,
     const math::Vector3& velocity, float size, const math::Vector4& color, const Particle& source)
 {
     constexpr float UV_CORNERS[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
@@ -32,9 +32,24 @@ void AppendParticleQuad(std::vector<ParticleVertex>& vertices, const math::Vecto
     }
 }
 
-template<bool LOCAL_SPACE>
+void AppendParticleBillboard(std::vector<ParticleBillboardInstance>& instances, const math::Vector3& center,
+    const math::Vector3& velocity, float size, const math::Vector4& color, const Particle& source)
+{
+    instances.push_back({
+        .center = center,
+        .size = size,
+        .velocity = velocity,
+        .rotation = source.rotation,
+        .color = color,
+        .uvRect = source.uvRect,
+        .nextUvRect = source.nextUvRect,
+        .spriteBlend = source.spriteBlend,
+    });
+}
+
+template<bool LOCAL_SPACE, class Output>
 int BuildParticleBillboardsInSpace(ParticleDrawRange particles, const ParticleTrailSettings& trail,
-    const math::Vector4& trailTint, int trailPoints, std::vector<ParticleVertex>& vertices,
+    const math::Vector4& trailTint, int trailPoints, Output& output,
     const ParticleBillboardTransform* localToWorld)
 {
     const auto transformPoint = [localToWorld](const math::Vector3& point) {
@@ -54,7 +69,7 @@ int BuildParticleBillboardsInSpace(ParticleDrawRange particles, const ParticleTr
         if constexpr (LOCAL_SPACE) {
             velocity = localToWorld->rotation * velocity;
         }
-        AppendParticleQuad(vertices, transformPoint(particle.position), velocity, particle.size, particle.color, particle);
+        AppendParticleBillboard(output, transformPoint(particle.position), velocity, particle.size, particle.color, particle);
         ++quadCount;
 
         const int usedTrail = (std::min)(static_cast<int>(particle.trailCount), trailPoints);
@@ -67,7 +82,7 @@ int BuildParticleBillboardsInSpace(ParticleDrawRange particles, const ParticleTr
                 particle.color.x * trailTint.x, particle.color.y * trailTint.y,
                 particle.color.z * trailTint.z, particle.color.w * trailTint.w * alpha,
             };
-            AppendParticleQuad(vertices, transformPoint(particle.trailPoints[static_cast<std::size_t>(index)]),
+            AppendParticleBillboard(output, transformPoint(particle.trailPoints[static_cast<std::size_t>(index)]),
                 velocity, particle.size * width, color, particle);
             ++quadCount;
         }
@@ -75,14 +90,19 @@ int BuildParticleBillboardsInSpace(ParticleDrawRange particles, const ParticleTr
     return quadCount;
 }
 
+/// @brief リボン用の点は別のパスが描くため、ビルボードへ変換する点だけを数える。
+int BillboardTrailPoints(const ParticleTrailSettings& trail)
+{
+    return trail.trailEnabled && !trail.trailRibbon
+        ? std::clamp(trail.trailPointCount, 1, kMaxParticleTrailPoints) : 0;
+}
+
 int BuildParticleBillboardsImpl(ParticleDrawRange particles, const ParticleTrailSettings& trail,
     const math::Vector4& trailTint, std::vector<ParticleVertex>& vertices, const ParticleBillboardTransform* localToWorld)
 {
     vertices.clear();
     vertices.reserve((std::min)(particles.Size(), static_cast<std::size_t>(kMaxParticleDraw)) * 4);
-    // リボンの尾は描画パスの別処理に任せ、履歴をビルボードにも出さない。
-    const int trailPoints = trail.trailEnabled && !trail.trailRibbon
-        ? std::clamp(trail.trailPointCount, 1, kMaxParticleTrailPoints) : 0;
+    const int trailPoints = BillboardTrailPoints(trail);
     if (localToWorld) {
         return BuildParticleBillboardsInSpace<true>(particles, trail, trailTint, trailPoints, vertices, localToWorld);
     }
@@ -101,6 +121,15 @@ int BuildParticleBillboards(ParticleDrawRange particles, const ParticleTrailSett
     const math::Vector4& trailTint, std::vector<ParticleVertex>& vertices)
 {
     return BuildParticleBillboardsImpl(particles, trail, trailTint, vertices, nullptr);
+}
+
+int BuildParticleBillboardInstances(ParticleDrawRange particles, const ParticleTrailSettings& trail,
+    const math::Vector4& trailTint, std::vector<ParticleBillboardInstance>& instances)
+{
+    instances.clear();
+    instances.reserve((std::min)(particles.Size(), static_cast<std::size_t>(kMaxParticleDraw)));
+    return BuildParticleBillboardsInSpace<false>(
+        particles, trail, trailTint, BillboardTrailPoints(trail), instances, nullptr);
 }
 
 }

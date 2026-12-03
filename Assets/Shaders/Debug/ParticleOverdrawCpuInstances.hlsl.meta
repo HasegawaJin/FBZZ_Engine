@@ -1,0 +1,14 @@
+# @file    ParticleOverdrawCpuInstances.hlsl.meta
+# @brief   粒子の重なり計数用内部シェーダーの識別子。
+# @author  Hasegawa Jin
+# @date    2026-12-03
+[meta]
+guid = '02bf7a691fc14ba9afd7c3e12dcc92cc'
+
+[shader]
+version = 1
+vertex = 'custom'
+surface = 'custom'
+opacity = 'custom'
+variants = 'none'
+preview = 'none'

@@ -6,6 +6,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 namespace fbzz::renderer {
 enum class ParticleBlendMode : uint8_t {
@@ -22,6 +23,23 @@ enum class ParticleSimulationSpace : uint8_t {
     World = 0,
     Local = 1,
 };
+
+/// @brief CPU で更新した 1 枚分の板を GPU で展開する描画入力。
+/// @note Rendering/ParticleCommon.hlsli の ParticleBillboardInstance と順序・サイズを揃える。
+struct ParticleBillboardInstance {
+    math::Vector3 center; ///< ビルボードのワールド中心 [m]。
+    float size; ///< 展開前のビルボードの一辺 [m]。
+    math::Vector3 velocity; ///< ストレッチに使うワールド速度 [m/s]。
+    float rotation; ///< 板の回転角 [rad]。
+    math::Vector4 color; ///< リニア RGB と不透明度。
+    math::Vector4 uvRect; ///< 現在のアトラス矩形の左上・右下 UV。
+    math::Vector4 nextUvRect; ///< 補間先のアトラス矩形の左上・右下 UV。
+    float spriteBlend; ///< 補間先のコマの重み。
+};
+
+inline constexpr std::size_t PARTICLE_BILLBOARD_INSTANCE_BYTES = 84; ///< HLSL の StructuredBuffer のストライド。
+static_assert(sizeof(ParticleBillboardInstance) == PARTICLE_BILLBOARD_INSTANCE_BYTES);
+
 /// @brief CS/VS 共通の GPU パーティクル 1 粒子レイアウト (96 bytes, 16-byte aligned)
 /// @brief `StructuredBuffer<GpuParticle>` に格納し、CS が lifetime/age を更新、VS が位置を読む。
 struct GpuParticle {

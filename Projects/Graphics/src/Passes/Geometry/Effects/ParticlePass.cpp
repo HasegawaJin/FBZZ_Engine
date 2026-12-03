@@ -123,7 +123,11 @@ DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, c
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
     DrawCall draw;
-    draw.vertexBuffer = record.vertexBuffer;
+    if (record.instances.IsValid()) {
+        draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = record.instances;
+    } else {
+        draw.vertexBuffer = record.vertexBuffer;
+    }
     draw.indexBuffer = handles.particleIB;
     draw.indexCount = static_cast<uint32_t>(record.quadCount) * BILLBOARD_TRIANGLE_VERTICES;
     draw.shader = shader;
@@ -175,6 +179,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
         return;
     }
     const auto& handles = context.handles;
+    const auto instanceShader = context.resources.Rendering().Shared().particleCpuInstanceReactiveShader;
     const auto sceneDepth = context.resources.GetDepthTexture(context.Res().Target("DecalDepth"));
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
@@ -184,10 +189,11 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
 
     // 本番描画と同じ形を加算し、重なった粒子ほどマスクを濃くする。
     for (const auto& record : context.particleDraws.billboards) {
-        if (!record.vertexBuffer.IsValid() || record.quadCount <= 0) {
+        const auto shader = record.instances.IsValid() ? instanceShader : cpuShader;
+        if (!shader.IsValid()) {
             continue;
         }
-        submitMask(MakeParticleBillboardDraw(record, handles, cpuShader, handles.particlePSO), record.bindings);
+        submitMask(MakeParticleBillboardDraw(record, handles, shader, handles.particlePSO), record.bindings);
     }
     if (!gpuShader.IsValid() || !handles.particleGpuPSO.IsValid()) {
         return;
@@ -543,6 +549,7 @@ struct ParticlePassScratch {
     std::vector<std::size_t> order; ///< 現ビューで並べ替えた粒子の添字。
     std::vector<float> distanceSquared; ///< 粒子の元の添字ごとのカメラ距離の二乗 [m²]。
     std::vector<ParticleVertex> vertices; ///< 現エミッターの頂点。GPU へ転送後は次のエミッターで再利用する。
+    std::vector<ParticleBillboardInstance> instances; ///< 同じ順で板 1 枚を 1 レコードにまとめる書き込み先。
     ResourceHandle<TextureTag> sceneColor; ///< 歪みシェーダーへ渡す直近の HDR 退避画像。
     int recaptureCount = 0; ///< 最初の退避後に HDR を取り直した回数。
     bool selfShadowCleared = false; ///< このパスで自己影の密度 RT をクリアしたか。
@@ -612,6 +619,43 @@ ParticleDrawRange SelectParticleDrawRange(
     return {particles, std::span<const std::size_t>{order}.first(count)};
 }
 
+/// @brief 描画順の板のデータを、色と後続パスが参照するバッファへ 1 回だけ転送する。
+/// @return 資源の確保に失敗した場合は空の描画記録。
+ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderPassContext& context,
+    const RenderParticleInput& emitter, ParticleDrawRange particles, const math::Vector4& trailTint,
+    ParticlePassScratch& scratch)
+{
+    auto& resources = context.resources;
+    auto& shared = resources.Rendering().Shared();
+    const auto& trail = emitter.settings.trail;
+    ParticleViewDraws::Billboard record{.bindings = ReadParticleBindings(emitter)};
+    const bool canDrawInstances = !emitter.runtime.customShader.IsValid()
+        && emitter.runtime.material.selfShadowStrength <= 0.0f
+        && shared.particleCpuInstanceShader.IsValid() && shared.particleCpuInstanceReactiveShader.IsValid()
+        && (!context.settings.particleOverdrawView || shared.particleCpuInstanceOverdrawShader.IsValid());
+    if (canDrawInstances) {
+        auto& instances = scratch.instances;
+        record.quadCount = BuildParticleBillboardInstances(particles, trail, trailTint, instances);
+        constexpr auto STRIDE = static_cast<uint32_t>(sizeof(ParticleBillboardInstance));
+        record.instances = shared.particleCpuInstancePool.Acquire(resources, instances.size(), STRIDE);
+        if (record.instances.IsValid()) {
+            resources.Update(record.instances, instances.data(), static_cast<uint32_t>(instances.size() * STRIDE));
+            return record;
+        }
+    }
+
+    // カスタム頂点や光源視点の密度描画は既存レイアウトを使う。レコード用の資源を借りられない場合もここへ戻る。
+    auto& vertices = scratch.vertices;
+    record.quadCount = BuildParticleBillboards(particles, trail, trailTint, vertices);
+    constexpr auto STRIDE = static_cast<uint32_t>(sizeof(ParticleVertex));
+    record.vertexBuffer = shared.particleVertexPool.Acquire(resources, vertices.size(), STRIDE);
+    if (!record.vertexBuffer.IsValid()) {
+        return {};
+    }
+    resources.Update(record.vertexBuffer, vertices.data(), static_cast<uint32_t>(vertices.size() * STRIDE));
+    return record;
+}
+
 void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
 {
     const ParticleDrawRange particles = SelectParticleDrawRange(emitter, context.camera.m_position, scratch);
@@ -630,32 +674,27 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContex
     const bool ribbonTrail = trail.trailEnabled && trail.trailRibbon;
     const auto trailTint = trail.trailEnabled && !ribbonTrail
         ? ParticleSrgbToLinear(trail.trailColorTint) : trail.trailColorTint;
-    auto& vertices = scratch.vertices;
-    const int quadCount = BuildParticleBillboards(particles, trail, trailTint, vertices);
-
-    // 頂点バッファをエミッターごとに借り、先行 Draw が参照する頂点を上書きしない。
-    auto& resources = context.resources;
-    const auto vertexBuffer = resources.Rendering().Shared().particleVertexPool.Acquire(
-        resources, vertices.size(), static_cast<uint32_t>(sizeof(ParticleVertex)));
-    if (!vertexBuffer.IsValid()) {
+    const auto record = UploadCpuParticleBillboards(context, emitter, particles, trailTint, scratch);
+    if (record.quadCount == 0) {
         return;
     }
-    resources.Update(vertexBuffer, vertices.data(), static_cast<uint32_t>(vertices.size() * sizeof(ParticleVertex)));
 
     // 自己影には、色パスへ渡すのと同じ頂点を光源から描き直して使う。
     RecaptureDistortionSource(emitter, context, scratch);
     const bool selfShadowReady = emitter.runtime.material.selfShadowStrength > 0.0f
         && PrepareParticleSelfShadowTarget(context, scratch.selfShadowCleared);
     if (selfShadowReady) {
-        AccumulateParticleSelfShadowDensity(emitter, quadCount, vertexBuffer, context);
+        AccumulateParticleSelfShadowDensity(emitter, record.quadCount, record.vertexBuffer, context);
     }
 
-    const auto shader = emitter.runtime.customShader.IsValid() ? emitter.runtime.customShader : handles.particleShader;
-    const ParticleViewDraws::Billboard record{ReadParticleBindings(emitter), vertexBuffer, quadCount};
+    auto shader = emitter.runtime.customShader.IsValid() ? emitter.runtime.customShader : handles.particleShader;
+    if (record.instances.IsValid()) {
+        shader = context.resources.Rendering().Shared().particleCpuInstanceShader;
+    }
     auto draw = MakeParticleBillboardDraw(record, handles, shader, pipelineState);
     BindParticleColorInputs(draw, emitter, scratch.sceneColor, context);
     if (selfShadowReady) {
-        draw.textures[srv::PARTICLE_DENSITY] = resources.GetColorTexture(handles.particleSelfShadowRT, 0);
+        draw.textures[srv::PARTICLE_DENSITY] = context.resources.GetColorTexture(handles.particleSelfShadowRT, 0);
     }
     SubmitCounted(context, draw);
     context.particleDraws.billboards.push_back(record);
@@ -882,16 +921,17 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
 
     // Particle パスが本番描画に使ったバッファとクワッド数をそのまま数え直す
     // (作り直すと「実際に描いた形」とずれて測る意味がなくなる)。
-    // 頂点バッファを持たない GPU シミュレーションとメッシュパーティクルは対象外。
+    // GPU シミュレーションとメッシュパーティクルは対象外。
     const auto billboardDraws = HasCurrentParticleDraws(ctx)
         ? std::span<const ParticleViewDraws::Billboard>{ctx.particleDraws.billboards}
         : std::span<const ParticleViewDraws::Billboard>{};
     for (const auto& record : billboardDraws) {
-        if (!record.vertexBuffer.IsValid() || record.quadCount <= 0) {
+        const auto shader = record.instances.IsValid() ? shared.particleCpuInstanceOverdrawShader : countShader;
+        if (!shader.IsValid()) {
             continue;
         }
 
-        const auto draw = MakeParticleBillboardDraw(record, h, countShader, h.particlePSO);
+        const auto draw = MakeParticleBillboardDraw(record, h, shader, h.particlePSO);
         renderer.Submit(draw, resources);
     }
 

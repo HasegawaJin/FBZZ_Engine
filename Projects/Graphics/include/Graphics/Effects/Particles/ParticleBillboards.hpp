@@ -41,4 +41,14 @@ struct ParticleDrawRange {
 [[nodiscard]] FBZZ_GRAPHICS_API int BuildParticleBillboards(ParticleDrawRange particles,
     const ParticleTrailSettings& trail, const math::Vector4& trailTint, std::vector<ParticleVertex>& vertices);
 
+/// @brief ソート済みのワールド空間の粒子から、板 1 枚あたり 1 レコードを作る。
+/// @param[in] particles ビューの描画順で参照する粒子とワールド位置の履歴。
+/// @param[in] trail 履歴の使用点数、幅と不透明度。リボンは呼び出し元で描く。
+/// @param[in] trailTint 履歴の色・不透明度の倍率。
+/// @param[out] instances 入力が空なら空にし、有効な板のレコード列で置き換える。
+/// @return 共有インデックスバッファの上限以内で書き込んだ板の数。
+[[nodiscard]] FBZZ_GRAPHICS_API int BuildParticleBillboardInstances(ParticleDrawRange particles,
+    const ParticleTrailSettings& trail, const math::Vector4& trailTint,
+    std::vector<ParticleBillboardInstance>& instances);
+
 }

@@ -407,8 +407,12 @@ struct RenderSharedResources {
     /// @note 遅延生成する粒子・カスタム合成資源も Manager の寿命に閉じる。
     ResourceHandle<ShaderTag> particleReactiveShader{}, particleReactiveGpuShader{}; ///< 粒子が時間方向の合成に与える影響の記録に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> particleOverdrawShader{}, particleHeatmapShader{}; ///< 粒子の重なりの診断表示に使うシェーダーのハンドル。
+    ResourceHandle<ShaderTag> particleCpuInstanceShader{}; ///< CPU 粒子の描画レコードを展開して色を描くシェーダー。
+    ResourceHandle<ShaderTag> particleCpuInstanceReactiveShader{}; ///< 同じレコードから反応マスクを描くシェーダー。
+    ResourceHandle<ShaderTag> particleCpuInstanceOverdrawShader{}; ///< 同じレコードから重なりを数えるシェーダー。
     ResourceHandle<PipelineStateTag> customPassPSO[4]{}; ///< ユーザー定義のポスト処理に使うパイプライン状態のハンドル。
     DynamicVertexBufferPool particleVertexPool{}, particleTrailVertexPool{};
+    DynamicStructuredBufferPool particleCpuInstancePool{}; ///< 後続パスが参照する板のレコードを描画ごとに貸し出す。
     /// @note 記録に成功した LUT だけを焼き済みとして扱う。
     ResourceHandle<TextureTag> bakedBrdfTarget{};
 
