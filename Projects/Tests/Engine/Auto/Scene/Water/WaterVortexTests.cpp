@@ -210,7 +210,7 @@ TEST_F(WaterVortexTest, MovingAVortexVerticallyWeakensAndRemovesItsDepression)
 {
     scene::WaterComponent water = FlatWater();
     scene::Transform transform = IdentityTransform();
-    transform.worldPosition.y = 12.0f;
+    transform.SetWorldPosition({transform.worldPosition.x, 12.0f, transform.worldPosition.z});
     scene::FlowFieldSettings settings;
     settings.fieldType = scene::FlowFieldType::Vortex;
     settings.direction = { 0.0f, 1.0f, 0.0f };
@@ -256,7 +256,7 @@ TEST_F(WaterVortexTest, VerticalAttenuationUsesTheWaterPlaneAndPreservesHorizont
     EXPECT_FLOAT_EQ(initial.center.x, 2.0f);
     EXPECT_FLOAT_EQ(initial.center.y, -3.0f);
 
-    transform.worldPosition.y += 20.0f;
+    transform.SetWorldPosition({transform.worldPosition.x, transform.worldPosition.y + (20.0f), transform.worldPosition.z});
     field.position.y += 20.0f;
     scene::ResolveWaterSurfaceFlows(water, transform, { field });
     ASSERT_EQ(water.surfaceFlowCount, 1);

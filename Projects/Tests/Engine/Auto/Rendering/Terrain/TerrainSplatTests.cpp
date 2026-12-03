@@ -928,8 +928,8 @@ TEST_F(TerrainSplatTest, PreservesHighIndexQueriesAt512And513SurfaceVertices)
         EXPECT_VEC3_NEAR(sample.position, math::Vector3(.5f,2,.5f), testkit::kTolerance);
         EXPECT_VEC3_NEAR(sample.normal, math::Vector3::UP, testkit::kTolerance);
 
-        pose.worldPosition.y = 5;
-        pose.worldScale.y = 3;
+        pose.SetWorldPosition({pose.worldPosition.x, 5, pose.worldPosition.z});
+        pose.SetWorldScale({pose.worldScale.x, 3, pose.worldScale.z});
         terrain.surfaceIndices = {a,c,b,a,c,b};
         ASSERT_TRUE(scene::TrySampleTerrainCeilingWorld(terrain, pose, {.5f,10,.5f}, 1, sample));
         EXPECT_VEC3_NEAR(sample.position, math::Vector3(.5f,11,.5f), testkit::kTolerance);
@@ -1015,7 +1015,7 @@ TEST_F(TerrainSplatTest, PreservesProjectionEpsilonAndDeterminantBoundariesAcros
     ExpectSurfaceBits(smallSample, sentinel);
     ExpectSurfaceBits(largeSample, sentinel);
 
-    pose.worldScale.x = 2e-6f;
+    pose.SetWorldScale({2e-6f, pose.worldScale.y, pose.worldScale.z});
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(small, pose, {.5e-6f,0,.25e-6f}, 0, smallSample));
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(large, pose, {.5e-6f,0,.25e-6f}, 0, largeSample));
     ExpectSurfaceBits(smallSample, largeSample);
@@ -1170,7 +1170,7 @@ TEST_F(TerrainSplatTest, RevalidatesSameSizeInvalidIndicesAndUnusedNanOnTheNextQ
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(terrain, {}, {.5f,4,.5f}, 4, sample));
     EXPECT_FLOAT_EQ(sample.position.y, 3);
     scene::Transform pose;
-    pose.worldPosition.y = 5;
+    pose.SetWorldPosition({pose.worldPosition.x, 5, pose.worldPosition.z});
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(terrain, pose, {.5f,10,.5f}, 10, sample));
     EXPECT_FLOAT_EQ(sample.position.y, 8);
     EXPECT_EQ(terrain.surfaceRevision, revision);

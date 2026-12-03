@@ -10,7 +10,7 @@
 namespace fbzz::scene { class Script; class Scene; }
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
-FBZZ_ENGINE_API ManagedBridgeStatus RunManagedRenderService(Script& proxy, const ManagedBridgeRequest& request,
+FBZZ_ENGINE_API ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result);
 FBZZ_ENGINE_API ManagedBridgeStatus RunManagedDisplayService(Scene& scene, Script& proxy, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result);

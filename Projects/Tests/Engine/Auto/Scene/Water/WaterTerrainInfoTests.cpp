@@ -126,7 +126,7 @@ TEST_F(WaterTerrainInfoTest, RespectsParentYawSignedScaleAndWaterUvWorldMapping)
     scene::Transform pose;
     pose.worldPosition = {point.x, 5.0f, point.z};
     pose.worldRotation = parent.transform.worldRotation;
-    pose.worldScale.x = -1.0f;
+    pose.SetWorldScale({-1.0f, pose.worldScale.y, pose.worldScale.z});
     scene::WaterTerrainBakeSettings settings;
     settings.width = settings.height = 2;
     scene::WaterTerrainInfoAtlas atlas;
@@ -191,7 +191,7 @@ TEST_F(WaterTerrainInfoTest, UpdatesSignaturesForConsumedDirtyContentGeometryPos
     ASSERT_TRUE(scene::TryComputeWaterTerrainInfoSignature(changed, water, pose, settings, replacement));
     EXPECT_NE(original, replacement);
     original = replacement;
-    pose.worldPosition.z = 5.0f;
+    pose.SetWorldPosition({pose.worldPosition.x, pose.worldPosition.y, 5.0f});
     ASSERT_TRUE(scene::TryComputeWaterTerrainInfoSignature(changed, water, pose, settings, replacement));
     EXPECT_NE(original, replacement);
     original = replacement;
@@ -257,7 +257,7 @@ TEST_F(WaterTerrainInfoTest, RotatedAtlasMatchesIndividualQueriesAcrossTerrainTi
     scene::Transform pose;
     pose.worldPosition = {4.0f, 0.2f, 4.0f};
     pose.worldRotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, math::ToRad(37.0f));
-    pose.worldScale.x = -1.0f;
+    pose.SetWorldScale({-1.0f, pose.worldScale.y, pose.worldScale.z});
     scene::WaterTerrainBakeSettings settings;
     settings.width = 65;
     settings.height = 45;
@@ -303,7 +303,7 @@ TEST_F(WaterTerrainInfoTest, RegionalHeightPreviewsMatchAFullAtlasRebake)
     scene::Transform pose;
     pose.worldPosition = {8.0f, 0.0f, 8.0f};
     pose.worldRotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, math::ToRad(15.0f));
-    pose.worldScale.x = -1.0f;
+    pose.SetWorldScale({-1.0f, pose.worldScale.y, pose.worldScale.z});
     scene::WaterTerrainBakeSettings settings;
     settings.width = settings.height = 33;
     scene::WaterTerrainInfoCache sourceCache;

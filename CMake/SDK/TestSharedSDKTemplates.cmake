@@ -279,7 +279,7 @@ function(RunFixtureStage SDK_DIRECTORY PIX_RUNTIME OUT_RESULT OUT_LOG)
     else()
         set(FIXTURE_ASSIMP assimp-vc145-mt.dll)
     endif()
-    execute_process(COMMAND "${CMAKE_COMMAND}"
+    execute_process(COMMAND ${FIXTURE_STAGE_WRAPPER} "${CMAKE_COMMAND}"
         "-DSDK_ROOT=${SDK_DIRECTORY}" "-DCONFIG=${FIXTURE_CONFIG}"
         "-DASSIMP_DLL=${FIXTURE_INPUT}/${FIXTURE_ASSIMP}" "-DEDITOR_DIR=${FIXTURE_EDITOR}"
         "-DPIX_RUNTIME_DLL=${PIX_RUNTIME}" "-DDX12_ENABLED=${FIXTURE_STAGE_DX12}"
@@ -376,6 +376,43 @@ RunFixtureStage("${FIXTURE_SDK}" "${FIXTURE_INPUT}/WinPixEventRuntime.dll" STAGE
 if(NOT "${STAGE_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "PIX fixture staging failed: ${STAGE_LOG}")
 endif()
+
+if(WIN32)
+    # @note 開発出力と公開先に同じ DLL があっても、時刻差で書き込み禁止の Core を上書きしない。
+    set(FIXTURE_BIN_AGILITY "${FIXTURE_SDK}/bin/${FIXTURE_CONFIG}/D3D12")
+    set(FIXTURE_EDITOR_AGILITY "${FIXTURE_SDK}/tools/${FIXTURE_CONFIG}/Editor/D3D12")
+    file(MAKE_DIRECTORY "${FIXTURE_EDITOR}/D3D12")
+    file(COPY_FILE "${FIXTURE_BIN_AGILITY}/D3D12Core.dll" "${FIXTURE_EDITOR}/D3D12/D3D12Core.dll")
+    file(WRITE "${FIXTURE_EDITOR}/D3D12/d3d12SDKLayers.dll" "development-only layers\n")
+    file(WRITE "${FIXTURE_BIN_AGILITY}/obsolete.pdb" "obsolete debug symbols\n")
+    file(WRITE "${FIXTURE_EDITOR_AGILITY}/d3d12SDKLayers.dll" "leftover release layers\n")
+    set(FIXTURE_LOCK_SCRIPT "${FIXTURE_ROOT}/StageWithLockedAgility.ps1")
+    file(WRITE "${FIXTURE_LOCK_SCRIPT}" [=[
+param($BuildCore, $BinCore, $EditorCore, $CMakeCommand)
+$ErrorActionPreference = 'Stop'
+[IO.File]::SetLastWriteTimeUtc($BuildCore, [IO.File]::GetLastWriteTimeUtc($EditorCore).AddDays(1))
+$binHandle = [IO.File]::Open($BinCore, 'Open', 'Read', 'Read')
+try {
+    $editorHandle = [IO.File]::Open($EditorCore, 'Open', 'Read', 'Read')
+    try {
+        & $CMakeCommand @args
+        exit $LASTEXITCODE
+    } finally { $editorHandle.Dispose() }
+} finally { $binHandle.Dispose() }
+]=])
+    set(FIXTURE_STAGE_WRAPPER powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${FIXTURE_LOCK_SCRIPT}"
+        "${FIXTURE_EDITOR}/D3D12/D3D12Core.dll"
+        "${FIXTURE_BIN_AGILITY}/D3D12Core.dll" "${FIXTURE_EDITOR_AGILITY}/D3D12Core.dll")
+    RunFixtureStage("${FIXTURE_SDK}" "${FIXTURE_INPUT}/WinPixEventRuntime.dll" STAGE_RESULT STAGE_LOG)
+    unset(FIXTURE_STAGE_WRAPPER)
+    if(NOT "${STAGE_RESULT}" STREQUAL "0")
+        message(FATAL_ERROR "Unchanged Agility DLLs must stage without write access: ${STAGE_LOG}")
+    endif()
+    if(EXISTS "${FIXTURE_BIN_AGILITY}/obsolete.pdb" OR EXISTS "${FIXTURE_EDITOR_AGILITY}/d3d12SDKLayers.dll")
+        message(FATAL_ERROR "Agility staging must remove obsolete SDK files and Release layers")
+    endif()
+endif()
+
 RunFixtureValidation(VALIDATE_RESULT VALIDATE_LOG)
 if(NOT "${VALIDATE_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "Complete PIX fixture was rejected: ${VALIDATE_LOG}")

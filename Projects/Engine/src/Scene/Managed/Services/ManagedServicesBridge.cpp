@@ -226,7 +226,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
         const ProxyBindingScope binding(m_impl->view, scene, target);
-        return RunManagedRenderService(m_impl->view, request, integer, p, t, result);
+        return RunManagedRenderService(scene, m_impl->view, request, integer, p, t, result);
     }
     if (request.op == ManagedBridgeOp::SERVICE_DISPLAY) {
         if (related || arguments.relatedId || caller.scene.Self() != &target) {

@@ -121,7 +121,8 @@ int Measure(int argc, char** argv)
                 entities[index] = create(index);
             }
             auto* object = scene.GetGameObject(entities[index]);
-            object->transform.position.z = object->transform.worldPosition.z = frame % 2 == 0 ? 0.125f : -0.125f;
+            object->transform.position.z = frame % 2 == 0 ? 0.125f : -0.125f;
+            object->transform.SetWorldPosition({object->transform.worldPosition.x, object->transform.worldPosition.y, object->transform.position.z});
             if (service) {
                 serviceView.SetContext(&scene, object);
                 valid = scene::managed_detail::RunRenderComponentServices(scene, serviceView, *object, nullptr,

@@ -183,10 +183,10 @@ TEST_F(PresentationGeometryTest, WorldPointsAndWidthSurviveRotatedNonuniformNega
 TEST_F(PresentationGeometryTest, SingularWorldPoseAndInvalidGeometryClearTheOutput)
 {
     auto line = Line(); line.space = scene::LineSpace::World;
-    m_vertices.resize(1); m_indices.push_back(42); m_transform.worldScale.y = 0;
+    m_vertices.resize(1); m_indices.push_back(42); m_transform.SetWorldScale({m_transform.worldScale.x, 0, m_transform.worldScale.z});
     EXPECT_FALSE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
     EXPECT_TRUE(m_vertices.empty()); EXPECT_TRUE(m_indices.empty());
-    m_transform.worldScale.y = 1; line.points[1].x = std::numeric_limits<float>::infinity();
+    m_transform.SetWorldScale({m_transform.worldScale.x, 1, m_transform.worldScale.z}); line.points[1].x = std::numeric_limits<float>::infinity();
     EXPECT_FALSE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
     EXPECT_TRUE(m_vertices.empty()); EXPECT_TRUE(m_indices.empty());
 }

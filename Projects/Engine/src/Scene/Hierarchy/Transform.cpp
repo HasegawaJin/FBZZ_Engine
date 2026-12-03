@@ -7,9 +7,17 @@
 /// 親子階層の再計算は TransformSystem が担当する。
 #include "Engine/Scene/Hierarchy/Transform.hpp"
 #include <Math/Scalar/MathUtils.hpp>
+#include <Engine/Scene/Scene.hpp>
 #include <cmath>
 
 namespace fbzz::scene {
+
+void Transform::NotifyShadowBoundsChanged(const GameObject& owner)
+{
+    if (auto* scene = owner.GetScene()) {
+        scene->NotifyStaticShadowInputsChanged();
+    }
+}
 
 math::Vector3 Transform::Forward() const { return worldRotation * math::Vector3::FORWARD; }
 math::Vector3 Transform::Up()      const { return worldRotation * math::Vector3::UP;      }

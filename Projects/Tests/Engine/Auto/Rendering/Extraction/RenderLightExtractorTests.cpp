@@ -274,12 +274,12 @@ TEST_F(RenderLightExtractorTest, CachedSpotsKeepPhysicalTilesWhenCameraOrderChan
     auto& first = firstOwner.AddComponent<scene::LightComponent>();
     first.type = scene::LightComponent::Type::Spot;
     first.shadowMode = scene::LightComponent::ShadowMode::CACHED_STATIC;
-    firstOwner.transform.worldPosition.x = -12.0f;
+    firstOwner.transform.SetWorldPosition({-12.0f, firstOwner.transform.worldPosition.y, firstOwner.transform.worldPosition.z});
     auto& secondOwner = source.CreateGameObject("Second cached spot");
     auto& second = secondOwner.AddComponent<scene::LightComponent>();
     second.type = scene::LightComponent::Type::Spot;
     second.shadowMode = scene::LightComponent::ShadowMode::CACHED_STATIC;
-    secondOwner.transform.worldPosition.x = 12.0f;
+    secondOwner.transform.SetWorldPosition({12.0f, secondOwner.transform.worldPosition.y, secondOwner.transform.worldPosition.z});
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::PunctualShadowTileHistory history;

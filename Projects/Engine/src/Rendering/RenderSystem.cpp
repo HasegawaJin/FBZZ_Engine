@@ -692,7 +692,7 @@ void RenderSystem(Scene& scene,
     auto& contactShadowResult     = viewTargets.contactShadowResult;
     ValidateReferencePoseBuffers(scene, resources);
 
-    // ライト収集とシャドウ範囲計算はシーン全体を走査するため、独立して計測する。
+    // ビューのシャドウ準備と描画プランの解決をまとめて計測する。
     profiler::Profiler::BeginSample(
         profiler::ProfilerMarker("RenderSystem::LightingSetup", "Rendering"));
 

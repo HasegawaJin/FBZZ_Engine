@@ -263,7 +263,7 @@ TEST_F(WaterZoneTest, RiverMouthBlendsAtItsEndpointAndBlendLengthAtDefaultPriori
     riverPoints[1] = {2, {10.0f, 0.0f, 0.0f}, 2.0f, 4.0f, 6.0f};
     riverPoints[2] = {3, {15.0f, 0.0f, 0.0f}, 2.0f, 4.0f, 6.0f};
     scene::Transform riverTransform;
-    riverTransform.worldPosition.y = 8.0f;
+    riverTransform.SetWorldPosition({riverTransform.worldPosition.x, 8.0f, riverTransform.worldPosition.z});
     scene::WaterSplineSnapshot riverSnapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
         riverPoints, 2, riverTransform, riverSnapshot, 10.0f, 1000.0f));
@@ -358,7 +358,7 @@ TEST_F(WaterZoneTest, RelativeSurfaceOffsetsSurviveLargeWorldHeightAndTranslated
     ASSERT_NE(member, nullptr);
     const auto sources = MakeSources(owner, 0, member, 5);
     scene::Transform ownerTransform;
-    ownerTransform.worldPosition.y = baseY;
+    ownerTransform.SetWorldPosition({ownerTransform.worldPosition.x, baseY, ownerTransform.worldPosition.z});
     scene::WaterZoneSnapshot tallZone;
     std::string diagnostic;
     ASSERT_TRUE(scene::BuildWaterZoneSnapshot(sources, {}, ownerTransform, 10.0f,
@@ -411,7 +411,7 @@ TEST_F(WaterZoneTest, SupportsSeparateRiverMouthsAtBothEndpoints)
     riverPoints[1] = {2, {0.0f, 0.0f, 0.0f}, 2.0f, 2.0f, 3.0f};
     riverPoints[2] = {3, {5.0f, 0.0f, 0.0f}, 2.0f, 2.0f, 3.0f};
     scene::Transform riverTransform;
-    riverTransform.worldPosition.y = 4.0f;
+    riverTransform.SetWorldPosition({riverTransform.worldPosition.x, 4.0f, riverTransform.worldPosition.z});
     scene::WaterSplineSnapshot riverSnapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
         riverPoints, 2, riverTransform, riverSnapshot, 10.0f, 1000.0f));

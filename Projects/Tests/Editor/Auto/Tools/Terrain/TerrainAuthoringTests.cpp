@@ -837,7 +837,7 @@ TEST_F(TerrainAuthoringTest, InvalidSettingsAndSingularTransformLeaveSplatUnchan
     settings.snowHeight = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(editor::BakeTerrainBiome(terrain, go.transform, settings));
     settings.snowHeight = 10.0f;
-    go.transform.worldScale.y = 0.0f;
+    go.transform.SetWorldScale({go.transform.worldScale.x, 0.0f, go.transform.worldScale.z});
     EXPECT_FALSE(editor::BakeTerrainBiome(terrain, go.transform, settings));
     EXPECT_EQ(terrain.splatIndices, indices);
     EXPECT_EQ(terrain.splatWeights, weights);
@@ -1207,7 +1207,7 @@ TEST_F(TerrainAuthoringTest, FailedAndNoOpStampsDoNotDirtyTerrainOrCreateHistory
     args.Set("width", -1.0f);
     EXPECT_FALSE(editor::InvokeOperator(Context(), "terrain.heightmap.stamp", args).ok);
     args.Set("width", 20.0f);
-    go.transform.worldScale.y = 0.0f;
+    go.transform.SetWorldScale({go.transform.worldScale.x, 0.0f, go.transform.worldScale.z});
     EXPECT_FALSE(editor::InvokeOperator(Context(), "terrain.heightmap.stamp", args).ok);
     EXPECT_EQ(terrain.heightData, before.heightData);
     EXPECT_EQ(terrain.surfaceRevision, before.surfaceRevision);

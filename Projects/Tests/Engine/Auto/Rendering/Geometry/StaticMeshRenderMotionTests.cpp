@@ -10,14 +10,14 @@ TEST_F(StaticMeshRenderReuseTest, KeepsMovingGeometryCurrentAndReentersReuseAfte
 {
     auto& owner = Object(m_scene);
     const auto retained = Extract(1);
-    owner.transform.worldPosition.x = 1;
+    owner.transform.SetWorldPosition({1, owner.transform.worldPosition.y, owner.transform.worldPosition.z});
     (void)Extract(2);
-    owner.transform.worldPosition.x = 2;
+    owner.transform.SetWorldPosition({2, owner.transform.worldPosition.y, owner.transform.worldPosition.z});
     const auto moving = Extract(3);
     EXPECT_EQ(SampleCount("RenderSceneExtractor::MovingGeometry"), 1u);
     EXPECT_FLOAT_EQ(moving.Objects()[0].world.m[0][3], 2);
     EXPECT_FLOAT_EQ(moving.Objects()[0].previousWorld.m[0][3], 1);
-    owner.transform.worldPosition.x = 3;
+    owner.transform.SetWorldPosition({3, owner.transform.worldPosition.y, owner.transform.worldPosition.z});
     const auto continued = Extract(4);
     EXPECT_EQ(SampleCount("RenderSceneExtractor::MovingGeometry"), 1u);
     EXPECT_FLOAT_EQ(continued.Objects()[0].world.m[0][3], 3);
@@ -54,7 +54,10 @@ TEST_F(StaticMeshRenderReuseTest, RechecksVolatileScenesWithinABoundedNumberOfBu
     for (auto& id : entities) id = Object(m_scene).GetID();
     (void)Extract(1);
     for (uint64_t frame = 2; frame <= 4; ++frame) {
-        for (auto id : entities) m_scene.GetGameObject(id)->transform.worldPosition.x = static_cast<float>(frame);
+        for (auto id : entities) {
+            auto& pose = m_scene.GetGameObject(id)->transform;
+            pose.SetWorldPosition({static_cast<float>(frame), pose.worldPosition.y, pose.worldPosition.z});
+        }
         const auto moving = Extract(frame);
         ASSERT_EQ(moving.Objects().size(), entities.size());
         EXPECT_FLOAT_EQ(moving.Objects().back().world.m[0][3], static_cast<float>(frame));

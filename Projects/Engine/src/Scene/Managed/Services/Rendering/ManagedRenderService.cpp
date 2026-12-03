@@ -13,10 +13,52 @@
 #include <Engine/Core/Platform/Window.hpp>
 #include <charconv>
 #include <cmath>
+#include <optional>
+#include <utility>
 namespace fbzz::scene::managed_detail {
-ManagedBridgeStatus RunManagedRenderService(Script& proxy, const ManagedBridgeRequest& request,
+namespace {
+constexpr uint32_t SET_CUSTOM_POST_PROCESS_PARAMETER = 35;
+constexpr uint32_t CLEAR_CUSTOM_POST_PROCESS_PARAMETER = 36;
+
+/// @brief Play 中のシーンへ、描画時に適用する一つのスロット値を渡す。
+/// @param[in,out] scene 呼び出し元スクリプトが属するシーン。
+/// @param[in] request 書き込みの種類と読み書きフラグを格納した要求。
+/// @param[in] parameterIndex シェーダーに渡すパラメーター配列の添字。
+/// @param[in] values 設定時は有限値 1 個、解除時は空。
+/// @param[in] text 大文字・小文字を区別する効果名 1 個。
+/// @param[out] result 成功時は空の応答。失敗時は未変更。
+ManagedBridgeStatus RunCustomPostProcessParameter(Scene& scene, const ManagedBridgeRequest& request,
+    int64_t parameterIndex, std::span<const float> values, std::span<const std::string> text,
+    ManagedServiceResult& result)
+{
+    const bool setting = request.index == SET_CUSTOM_POST_PROCESS_PARAMETER;
+    const size_t expectedValueCount = setting ? 1 : 0;
+    if (request.flags != 0 || text.size() != 1 || values.size() != expectedValueCount) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!std::in_range<size_t>(parameterIndex)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!Script::IsInPlayMode()) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+
+    const auto value = setting ? std::optional{values.front()} : std::nullopt;
+    if (!scene.SetRuntimeCustomPostProcessParameter(text.front(), static_cast<size_t>(parameterIndex), value)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    result = {};
+    return ManagedBridgeStatus::OK;
+}
+}
+
+ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
 {
+    if (request.index == SET_CUSTOM_POST_PROCESS_PARAMETER || request.index == CLEAR_CUSTOM_POST_PROCESS_PARAMETER) {
+        return RunCustomPostProcessParameter(scene, request, integer, values, text, result);
+    }
+
     const bool read = request.flags == 1;
     const bool expectedRead = request.index == 0 || (request.index & 1U) || request.index == 8;
     const bool integerWrite = !read && (request.index == 14 || request.index == 16);

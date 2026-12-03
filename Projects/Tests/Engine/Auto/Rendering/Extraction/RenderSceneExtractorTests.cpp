@@ -1050,14 +1050,14 @@ TEST_F(RenderSceneExtractorTest, ReferencePosePrecedesIdentityFallbackWithoutAni
 TEST_F(RenderSceneExtractorTest, PreviousWorldAdvancesOnceAcrossViewsAndResetsAfterGap)
 {
     auto& go = StaticObject();
-    go.transform.worldPosition.x = 1.0f;
+    go.transform.SetWorldPosition({1.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
     EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects()[0].previousWorld.m[0][3], 1.0f);
-    go.transform.worldPosition.x = 2.0f;
+    go.transform.SetWorldPosition({2.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
     const auto firstView = scene::ExtractRenderSceneGeometry(m_scene, 11);
     const auto secondView = scene::ExtractRenderSceneGeometry(m_scene, 11);
     EXPECT_FLOAT_EQ(firstView.Objects()[0].previousWorld.m[0][3], 1.0f);
     EXPECT_FLOAT_EQ(secondView.Objects()[0].previousWorld.m[0][3], 1.0f);
-    go.transform.worldPosition.x = 5.0f;
+    go.transform.SetWorldPosition({5.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
     EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 15).Objects()[0].previousWorld.m[0][3], 5.0f);
     EXPECT_NE(firstView.snapshotSerial, secondView.snapshotSerial);
 }
@@ -1066,11 +1066,11 @@ TEST_F(RenderSceneExtractorTest, PreviousWorldAdvancesOnceAcrossViewsAndResetsAf
 TEST_F(RenderSceneExtractorTest, InitialFrameDoesNotTreatUninitializedHistoryAsPreviousFrame)
 {
     auto& go = StaticObject();
-    go.transform.worldPosition.x = 3.0f;
+    go.transform.SetWorldPosition({3.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
     const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 0);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_FLOAT_EQ(snapshot.Objects()[0].previousWorld.m[0][3], 3.0f);
-    go.transform.worldPosition.x = 4.0f;
+    go.transform.SetWorldPosition({4.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
     EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 1).Objects()[0].previousWorld.m[0][3], 3.0f);
 }
 
@@ -2987,7 +2987,10 @@ TEST_F(RenderSpatialPublicationTest, IncludesConsecutiveMotionAndDenseFallbackBe
     for (auto& id : ids) id = StaticObject().GetID();
     (void)Warm(1);
     for (uint64_t frame = 2; frame <= 6; ++frame) {
-        for (auto id : ids) m_scene.GetGameObject(id)->transform.worldPosition.x = static_cast<float>(frame);
+        for (auto id : ids) {
+            auto& pose = m_scene.GetGameObject(id)->transform;
+            pose.SetWorldPosition({static_cast<float>(frame), pose.worldPosition.y, pose.worldPosition.z});
+        }
         const auto moving = scene::ExtractRenderSceneGeometry(m_scene, frame);
         ASSERT_NE(moving.geometry.SpatialUpdate(), nullptr);
         EXPECT_FALSE(moving.geometry.SpatialUpdate()->fullReplacement);

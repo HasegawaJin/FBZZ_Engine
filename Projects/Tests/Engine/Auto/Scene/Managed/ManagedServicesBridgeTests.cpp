@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
+#include <Engine/Asset/RenderSettings/PostProcessProfile.hpp>
+#include <Engine/Asset/RenderSettings/VolumeOverrides.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -171,7 +173,7 @@ TEST_F(ManagedServicesBridgeTest, SceneCaveQueriesSelectNearestActiveSurfacesWit
     auto& ledge = m_scene.CreateGameObject("Near floor");
     auto& ledgeTerrain = ledge.AddComponent<scene::TerrainComponent>();
     ledgeTerrain.columns = ledgeTerrain.rows = 2; ledgeTerrain.cellSize = 2; ledgeTerrain.InitFlat();
-    ledge.transform.worldPosition.y = -5;
+    ledge.transform.SetWorldPosition({ledge.transform.worldPosition.x, -5, ledge.transform.worldPosition.z});
     ASSERT_EQ(Run(caller, scene::ManagedBridgeOp::SERVICE_SCENE, 2, true, 0, {.5f,-4,.5f,10}), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(m_result.integer, 1); ASSERT_EQ(m_result.values.size(), 6U); EXPECT_FLOAT_EQ(m_result.values[1], -5);
     ledgeTerrain.enabled = false;
@@ -492,7 +494,7 @@ TEST_F(ManagedServicesBridgeTest, CameraDirectXDepthRoundTripsAndDistanceDepthSt
     ASSERT_EQ(Run(object, scene::ManagedBridgeOp::SERVICE_CAMERA, 19, true, 0, {0, 0, 10}), scene::ManagedBridgeStatus::OK);
     // TryWorldToViewportPoint は画面外でも有限の投影結果なら成功する。
     EXPECT_EQ(m_result.integer, 1); ASSERT_EQ(m_result.values.size(), 3u);
-    object.transform.worldPosition.y = std::numeric_limits<float>::max();
+    object.transform.SetWorldPosition({object.transform.worldPosition.x, std::numeric_limits<float>::max(), object.transform.worldPosition.z});
     ASSERT_EQ(Run(object, scene::ManagedBridgeOp::SERVICE_CAMERA, 19, true, 0, {0, 0, 10}), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(m_result.integer, 0); EXPECT_TRUE(m_result.values.empty());
 }
@@ -746,6 +748,72 @@ TEST_F(ManagedServicesBridgeTest, RenderUsesOnlyTheRealPlayCopyAndGameViewportWi
     EXPECT_EQ(play.shadow.mapResolution, 512U);
     auto& foreign = m_scene.CreateGameObject("Foreign");
     EXPECT_EQ(Run(foreign, scene::ManagedBridgeOp::SERVICE_RENDER, 2, false, 0, {1}), scene::ManagedBridgeStatus::INVALID_SCOPE);
+}
+
+/// @brief 実行時のスロット値は合成結果だけに適用し、解除またはシーン終了でプロファイル値に戻る。
+TEST_F(ManagedServicesBridgeTest, CustomPostProcessParametersOverrideResolvedProfileSlots)
+{
+    auto& owner = m_scene.CreateGameObject("RenderOwner");
+    m_caller.SetContext(&m_scene, &owner);
+    scene::ScriptRuntime runtime;
+    RuntimeServiceScope scope(runtime);
+
+    constexpr size_t FIRST_PARAMETER = 0;
+    constexpr size_t LAST_PARAMETER = 7;
+    constexpr float PROFILE_STRENGTH = 0.25f;
+    constexpr float PROFILE_PHASE = 0.5f;
+    asset::PostProcessProfile profile;
+    for (const char* name : {"SpeedLines", "SpeedLines", "speedlines"}) {
+        auto volumeOverride = asset::VolumeOverrideFactory::Create(asset::CustomEffectOverride::TYPE_NAME);
+        ASSERT_NE(volumeOverride, nullptr);
+        auto& effect = static_cast<asset::CustomEffectOverride&>(*volumeOverride).effect;
+        effect.name = name;
+        effect.parameters[FIRST_PARAMETER] = PROFILE_STRENGTH;
+        effect.parameters[LAST_PARAMETER] = PROFILE_PHASE;
+        profile.overrides.push_back(std::move(volumeOverride));
+    }
+    const auto resolve = [&] {
+        renderer::VolumeSettings resolved;
+        profile.ApplyTo(resolved, 1.0f);
+        m_scene.ApplyRuntimeCustomPostProcessParameters(resolved.post);
+        return resolved.post.customEffects;
+    };
+
+    constexpr auto OPERATION = scene::ManagedBridgeOp::SERVICE_RENDER;
+    constexpr uint32_t SET_PARAMETER = 35;
+    constexpr uint32_t CLEAR_PARAMETER = 36;
+    constexpr const char* EFFECT_NAME = "SpeedLines";
+    ASSERT_EQ(Run(owner, OPERATION, SET_PARAMETER, false, LAST_PARAMETER, {-0.75f}, {EFFECT_NAME}), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(Run(owner, OPERATION, SET_PARAMETER, false, LAST_PARAMETER, {-0.5f}, {EFFECT_NAME}), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(Run(owner, OPERATION, SET_PARAMETER, false, LAST_PARAMETER, {std::numeric_limits<float>::infinity()}, {EFFECT_NAME}),
+        scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(Run(owner, OPERATION, SET_PARAMETER, false, LAST_PARAMETER + 1, {1.0f}, {EFFECT_NAME}),
+        scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(Run(owner, OPERATION, SET_PARAMETER, false, FIRST_PARAMETER, {1.0f}, {""}), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+
+    const auto overridden = resolve();
+    ASSERT_EQ(overridden.size(), 3u);
+    EXPECT_FLOAT_EQ(overridden[0].parameters[FIRST_PARAMETER], PROFILE_STRENGTH);
+    EXPECT_FLOAT_EQ(overridden[0].parameters[LAST_PARAMETER], -0.5f);
+    EXPECT_FLOAT_EQ(overridden[1].parameters[LAST_PARAMETER], -0.5f);
+    EXPECT_FLOAT_EQ(overridden[2].parameters[LAST_PARAMETER], PROFILE_PHASE);
+
+    renderer::VolumeSettings authored;
+    profile.ApplyTo(authored, 1.0f);
+    ASSERT_EQ(authored.post.customEffects.size(), 3u);
+    EXPECT_FLOAT_EQ(authored.post.customEffects[0].parameters[LAST_PARAMETER], PROFILE_PHASE);
+
+    ASSERT_EQ(Run(owner, OPERATION, SET_PARAMETER, false, FIRST_PARAMETER, {0.0f}, {EFFECT_NAME}), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(Run(owner, OPERATION, CLEAR_PARAMETER, false, LAST_PARAMETER, {}, {EFFECT_NAME}), scene::ManagedBridgeStatus::OK);
+    const auto cleared = resolve();
+    ASSERT_EQ(cleared.size(), 3u);
+    EXPECT_FLOAT_EQ(cleared[0].parameters[FIRST_PARAMETER], 0.0f);
+    EXPECT_FLOAT_EQ(cleared[0].parameters[LAST_PARAMETER], PROFILE_PHASE);
+
+    m_scene.Clear();
+    const auto nextScene = resolve();
+    ASSERT_EQ(nextScene.size(), 3u);
+    EXPECT_FLOAT_EQ(nextScene[0].parameters[FIRST_PARAMETER], PROFILE_STRENGTH);
 }
 
 /// @brief Joint requires fixed update and preserves old settings when any target or axis is invalid.

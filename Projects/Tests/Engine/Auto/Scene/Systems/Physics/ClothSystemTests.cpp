@@ -187,7 +187,8 @@ TEST_F(ClothSystemTest, PaintedDistanceOverridesSkinDefaultAndAttachmentsOverrid
     SetSkinSource(owner,left,right);
     Cloth().maxDistances = {{1,0.0f},{2,0.02f}};
     Tick();
-    m_scene.GetGameObject(right)->transform.worldPosition.z = 0.4f;
+    auto& rightPose = m_scene.GetGameObject(right)->transform;
+    rightPose.SetWorldPosition({rightPose.worldPosition.x, rightPose.worldPosition.y, 0.4f});
     Tick();
     ASSERT_FALSE(Cloth().runtime.failed);
     EXPECT_NEAR(Cloth().runtime.solver.Positions()[1].z,0.3f,1.0e-5f);
@@ -206,7 +207,8 @@ TEST_F(ClothSystemTest, LowResolutionPhysicsTransfersInterpolatedPoseToRenderMes
     Tick();
     ASSERT_EQ(Cloth().runtime.solver.Positions().size(),3u);
     ASSERT_EQ(Cloth().runtime.mesh.Vertices().size(),4u);
-    m_scene.GetGameObject(right)->transform.worldPosition.z = 0.4f;
+    auto& rightPose = m_scene.GetGameObject(right)->transform;
+    rightPose.SetWorldPosition({rightPose.worldPosition.x, rightPose.worldPosition.y, 0.4f});
     Tick();
     ASSERT_FALSE(Cloth().runtime.failed);
     SystemContext ctx{m_scene,m_world,m_skinResources.get(),nullptr,1.0f/60,1.0f/60,true,true,0.5f};

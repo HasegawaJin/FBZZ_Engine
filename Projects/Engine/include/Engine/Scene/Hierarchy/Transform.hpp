@@ -10,8 +10,11 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
+#include <cstring>
 
 namespace fbzz::scene {
+
+class GameObject;
 
 struct Transform {
     /// @name ローカル空間
@@ -25,9 +28,15 @@ struct Transform {
     /// @name ワールド空間
     /// @note TransformSystem/PhysicsSystem が毎フレーム更新する。直接変更しない。
     /// @{
-    math::Vector3 worldPosition = math::Vector3::ZERO; ///< 階層のローカル変換を合成したワールド位置 [m]。
-    math::Quaternion worldRotation = math::Quaternion::Identity(); ///< 階層のローカル回転を合成したワールド回転。
-    math::Vector3 worldScale = math::Vector3::ONE; ///< 階層の各軸のスケールを合成した倍率。
+    __declspec(property(get=GetWorldPosition, put=SetWorldPosition)) math::Vector3 worldPosition; ///< 確定したワールド位置 [m]。
+    __declspec(property(get=GetWorldRotation, put=SetWorldRotation)) math::Quaternion worldRotation; ///< 確定したワールド回転。
+    __declspec(property(get=GetWorldScale, put=SetWorldScale)) math::Vector3 worldScale; ///< 確定したワールド軸ごとの倍率。
+    const math::Vector3& GetWorldPosition() const { return m_world.position; }
+    const math::Quaternion& GetWorldRotation() const { return m_world.rotation; }
+    const math::Vector3& GetWorldScale() const { return m_world.scale; }
+    const math::Vector3& SetWorldPosition(const math::Vector3& value) { return m_world.Assign(m_world.position, value); }
+    const math::Quaternion& SetWorldRotation(const math::Quaternion& value) { return m_world.Assign(m_world.rotation, value); }
+    const math::Vector3& SetWorldScale(const math::Vector3& value) { return m_world.Assign(m_world.scale, value); }
     /// @}
 
     /// @name worldRotation から算出
@@ -49,6 +58,38 @@ struct Transform {
     /// @brief 確定したワールド位置・回転・スケールから TRS 行列を作る。
     FBZZ_ENGINE_API math::Matrix4 GetWorldMatrix() const;
 
+    /// @note この姿勢を静的な影の境界に使った後は、変更を描画側へ通知する。
+    void ObserveShadowBounds(const GameObject& owner) { m_world.owner = &owner; }
+
+private:
+    struct WorldPose {
+        WorldPose() = default;
+        WorldPose(const WorldPose& other) : position(other.position), rotation(other.rotation), scale(other.scale) {}
+        WorldPose& operator=(const WorldPose& other)
+        {
+            Assign(position, other.position);
+            Assign(rotation, other.rotation);
+            Assign(scale, other.scale);
+            return *this;
+        }
+
+        template<typename T>
+        const T& Assign(T& destination, const T& value)
+        {
+            if (owner && std::memcmp(&destination, &value, sizeof(T)) != 0) {
+                NotifyShadowBoundsChanged(*owner);
+            }
+            destination = value;
+            return destination;
+        }
+
+        math::Vector3 position = math::Vector3::ZERO; ///< ワールド空間の位置 [m]。
+        math::Quaternion rotation = math::Quaternion::Identity(); ///< ワールド空間の回転。
+        math::Vector3 scale = math::Vector3::ONE; ///< ワールド空間の軸ごとの倍率。
+        const GameObject* owner = nullptr; ///< この姿勢を静的な影に使う場合の個体への非所有参照。
+    };
+    static FBZZ_ENGINE_API void NotifyShadowBoundsChanged(const GameObject& owner);
+    WorldPose m_world; ///< 描画用の姿勢。コピーで元個体の監視状態は引き継がない。
 };
 
 } // namespace fbzz::scene

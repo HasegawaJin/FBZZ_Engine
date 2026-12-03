@@ -157,6 +157,7 @@ internal static unsafe class ServicesApiTests
         TerrainDirectionalContracts(fixture);
         RuntimeServiceContracts(fixture);
         RenderDisplayJointContracts(fixture);
+        CustomPostProcessParameterContracts(fixture);
         DisplayResolutionSnapshotsPreserveCallerBuffers(fixture);
     }
 
@@ -181,6 +182,33 @@ internal static unsafe class ServicesApiTests
         int before = s_calls; Program.Throws<ArgumentOutOfRangeException>(() => joint.TryConnectSlider(fixture.Other, Vector3.ZERO));
         Program.Check(s_calls == before && NativeComponentFactory.GetKind(typeof(Joint)) == 34, "Zero axes reject before dispatch and Joint maps to its real row kind.");
         ScriptApiRuntime.Current = fixture.Scope;
+    }
+
+    static void CustomPostProcessParameterContracts(ApiFixture fixture)
+    {
+        ScriptRender render = fixture.Script.Render;
+        Reset(); Reply();
+        render.SetCustomPostProcessParameter("残像", 7, -0.5f);
+        Program.Check(s_calls == 1 && s_request.Op == BridgeOp.SERVICE_RENDER && s_request.Flags == 0
+            && BinaryPrimitives.ReadInt64LittleEndian(s_input.AsSpan(8)) == 7
+            && BinaryPrimitives.ReadSingleLittleEndian(s_input.AsSpan(24)) == -0.5f
+            && Encoding.UTF8.GetString(s_input.AsSpan(32)) == "残像",
+            "Custom post-process updates must preserve exact names, indices and finite values.");
+
+        Reset(); Reply();
+        render.ClearCustomPostProcessParameter("残像", 7);
+        Program.Check(s_calls == 1 && s_request.Op == BridgeOp.SERVICE_RENDER && s_request.Flags == 0
+            && BinaryPrimitives.ReadInt64LittleEndian(s_input.AsSpan(8)) == 7
+            && BinaryPrimitives.ReadUInt32LittleEndian(s_input.AsSpan(16)) == 0
+            && Encoding.UTF8.GetString(s_input.AsSpan(28)) == "残像",
+            "Clearing a parameter must address the same slot without sending a replacement value.");
+
+        Reset();
+        Program.Throws<ArgumentException>(() => render.SetCustomPostProcessParameter("", 0, 1f));
+        Program.Throws<ArgumentOutOfRangeException>(() => render.SetCustomPostProcessParameter("残像", 8, 1f));
+        Program.Throws<ArgumentOutOfRangeException>(() => render.ClearCustomPostProcessParameter("残像", -1));
+        Program.Throws<ArgumentOutOfRangeException>(() => render.SetCustomPostProcessParameter("残像", 0, float.NaN));
+        Program.Check(s_calls == 0, "Invalid post-process parameters must reject before dispatch.");
     }
 
     static void DisplayResolutionSnapshotsPreserveCallerBuffers(ApiFixture fixture)

@@ -8,10 +8,15 @@ public enum RenderQuality { LOW = 0, MEDIUM = 1, HIGH = 2, ULTRA = 3 }
 public readonly record struct DisplayResolution(int Width, int Height);
 public sealed class ScriptRender
 {
+    const uint SET_CUSTOM_POST_PROCESS_PARAMETER = 35;
+    const uint CLEAR_CUSTOM_POST_PROCESS_PARAMETER = 36;
+    const int CUSTOM_POST_PROCESS_PARAMETER_COUNT = 8;
+
     readonly ScriptBinding m_owner;
     internal ScriptRender(ScriptBinding owner) { m_owner = owner; }
-    NativeServiceResult Call(uint index, bool read, ReadOnlySpan<float> values = default, long integer = 0)
-        => RuntimeServiceCall.Invoke(m_owner, 198, index, read, integer, values);
+    NativeServiceResult Call(uint index, bool read, ReadOnlySpan<float> values = default, long integer = 0,
+        ReadOnlySpan<string> text = default)
+        => RuntimeServiceCall.Invoke(m_owner, (uint)ScriptServiceKind.SERVICE_RENDER, index, read, integer, values, text);
     void Set(uint index, float value) { if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value)); Call(index, false, [value]); }
     /// @note 利用不可 context の getter は既定値を偽造しない。全設定は Play の専用 copy にだけ作用する。
     [ApiContract(Read = "query", RunModes = new[] { "Edit", "Play" }, Summary = "Reports whether a real Play render-settings copy is registered; unavailable getters do not fabricate defaults.")]
@@ -55,6 +60,42 @@ public sealed class ScriptRender
     public bool VolumetricLight { get => Call(31, true).Flag; set => Set(32, value ? 1 : 0); }
     [ApiContract(Read = "query", Write = "live", RunModes = new[] { "Play" })]
     public bool ContactShadow { get => Call(33, true).Flag; set => Set(34, value ? 1 : 0); }
+
+    /// @brief Play シーンの同名カスタムポストプロセスに、指定したスロットの値を上書きする。
+    /// @param[in] effectName プロファイルなどに設定した効果名。大文字・小文字を区別する。
+    /// @param[in] parameterIndex 0〜3 は HLSL の customParameters、4〜7 は customParameters2 の各成分。
+    /// @param[in] value シェーダーへ渡す有限値。単位と範囲はシェーダーの契約に従う。
+    /// @note ビューで同名効果が有効になったときに適用する。解除またはシーン破棄まで保持する。
+    [ApiContract(Call = "live", RunModes = new[] { "Play" },
+        Failure = "invalid_name_or_index_or_nonfinite_value_throws; invalid_scope_throws",
+        Summary = "Overrides one shader slot (0..7) on every resolved, case-sensitive matching effect in the Play scene until cleared or the scene ends.")]
+    public void SetCustomPostProcessParameter(string effectName, int parameterIndex, float value)
+    {
+        ValidateCustomPostProcessParameter(effectName, parameterIndex);
+        if (!float.IsFinite(value))
+            throw new ArgumentOutOfRangeException(nameof(value));
+
+        Call(SET_CUSTOM_POST_PROCESS_PARAMETER, false, [value], parameterIndex, [effectName]);
+    }
+
+    /// @brief Play シーンの指定スロットの上書きを解除し、描画時に合成された値へ戻す。
+    /// @param[in] effectName 上書き解除の対象となる効果名。大文字・小文字を区別する。
+    /// @param[in] parameterIndex 解除するスロット番号 (0〜7)。
+    [ApiContract(Call = "live", RunModes = new[] { "Play" },
+        Failure = "invalid_name_or_index_throws; invalid_scope_throws",
+        Summary = "Clears one runtime shader slot override and restores the resolved value. Clearing an unset override has no effect.")]
+    public void ClearCustomPostProcessParameter(string effectName, int parameterIndex)
+    {
+        ValidateCustomPostProcessParameter(effectName, parameterIndex);
+        Call(CLEAR_CUSTOM_POST_PROCESS_PARAMETER, false, integer: parameterIndex, text: [effectName]);
+    }
+
+    static void ValidateCustomPostProcessParameter(string effectName, int parameterIndex)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(effectName);
+        if ((uint)parameterIndex >= CUSTOM_POST_PROCESS_PARAMETER_COUNT)
+            throw new ArgumentOutOfRangeException(nameof(parameterIndex));
+    }
 }
 public sealed class ScriptDisplay
 {

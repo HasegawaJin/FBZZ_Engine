@@ -666,7 +666,8 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
     End();
 
     Begin();
-    world.GetGameObject(id)->transform.worldPosition.x = 100.0f;
+    auto& pose = world.GetGameObject(id)->transform;
+    pose.SetWorldPosition({100.0f, pose.worldPosition.y, pose.worldPosition.z});
     scene::PrepareSurfaceCaptureMaterials(context);
     scene::ExecuteSurfaceCapturePass(context);
     EXPECT_EQ(probe.lastSurfaceFrame, lastCaptureFrame);

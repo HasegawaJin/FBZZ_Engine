@@ -6,6 +6,8 @@
 # @note StageFBZZSDK.cmake | CMake
 # @note install export外の構成別runtimeとEditor toolを共有SDKへ同期する
 
+cmake_minimum_required(VERSION 3.25)
+
 foreach(REQUIRED SDK_ROOT CONFIG)
     if(NOT DEFINED ${REQUIRED} OR "${${REQUIRED}}" STREQUAL "")
         message(FATAL_ERROR "StageFBZZSDK: ${REQUIRED} is required")
@@ -77,7 +79,8 @@ file(MAKE_DIRECTORY "${SDK_ROOT}/bin/${CONFIG}" "${SDK_ROOT}/tools/${CONFIG}/Edi
 # @note ImGui は FBZZ::ImGui の install 処理が bin へ配置するため、ここでは重複コピーしない。
 file(COPY "${ASSIMP_DLL}" DESTINATION "${SDK_ROOT}/bin/${CONFIG}")
 
-file(COPY "${EDITOR_DIR}/" DESTINATION "${SDK_ROOT}/tools/${CONFIG}/Editor")
+# @note Agility DLL は開発用 Editor の配置履歴によらず、固定パッケージから同期する。
+file(COPY "${EDITOR_DIR}/" DESTINATION "${SDK_ROOT}/tools/${CONFIG}/Editor" PATTERN "D3D12" EXCLUDE)
 
 if(DEFINED PIX_RUNTIME_DLL AND NOT "${PIX_RUNTIME_DLL}" STREQUAL "")
     if(NOT EXISTS "${PIX_RUNTIME_DLL}")
@@ -87,27 +90,53 @@ if(DEFINED PIX_RUNTIME_DLL AND NOT "${PIX_RUNTIME_DLL}" STREQUAL "")
     file(COPY "${PIX_RUNTIME_DLL}" DESTINATION "${SDK_ROOT}/bin/${CONFIG}")
 endif()
 
+set(AGILITY_RUNTIME_DLLS)
 if(DX12_ENABLED)
     foreach(REQUIRED AGILITY_ROOT DXC_ROOT)
         if(NOT DEFINED ${REQUIRED} OR "${${REQUIRED}}" STREQUAL "")
             message(FATAL_ERROR "StageFBZZSDK: ${REQUIRED} is required for DX12")
         endif()
     endforeach()
-    # @note SDK が所有する D3D12 子ディレクトリだけ同期し、旧 Layers を Release へ残さない。
+    set(AGILITY_RUNTIME_DLLS D3D12Core.dll)
     # @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12Redistributable.html#d3d12-debug-layer
-    foreach(DESTINATION "${SDK_ROOT}/bin/${CONFIG}")
-        file(REMOVE_RECURSE "${DESTINATION}/D3D12")
-        file(MAKE_DIRECTORY "${DESTINATION}/D3D12")
-        file(COPY "${AGILITY_ROOT}/build/native/bin/x64/D3D12Core.dll" DESTINATION "${DESTINATION}/D3D12")
-        if(NOT CONFIG STREQUAL "Release")
-            file(COPY "${AGILITY_ROOT}/build/native/bin/x64/d3d12SDKLayers.dll" DESTINATION "${DESTINATION}/D3D12")
-        endif()
-        file(COPY "${DXC_ROOT}/bin/x64/dxcompiler.dll" "${DXC_ROOT}/bin/x64/dxil.dll" DESTINATION "${DESTINATION}")
-    endforeach()
+    if(NOT CONFIG STREQUAL "Release")
+        list(APPEND AGILITY_RUNTIME_DLLS d3d12SDKLayers.dll)
+    endif()
+    file(COPY "${DXC_ROOT}/bin/x64/dxcompiler.dll" "${DXC_ROOT}/bin/x64/dxil.dll"
+        DESTINATION "${SDK_ROOT}/bin/${CONFIG}")
     file(MAKE_DIRECTORY "${SDK_ROOT}/tools/${CONFIG}/DXC")
     file(COPY "${DXC_ROOT}/bin/x64/dxc.exe" "${DXC_ROOT}/bin/x64/dxcompiler.dll" "${DXC_ROOT}/bin/x64/dxil.dll"
         DESTINATION "${SDK_ROOT}/tools/${CONFIG}/DXC")
 endif()
+
+# @note SDK が所有する D3D12 配下から配布対象外のファイルを除く。必要な DLL は内容が変わった場合だけ更新する。
+file(REAL_PATH "${SDK_ROOT}" SDK_REAL_PATH)
+foreach(AGILITY_DIRECTORY "${SDK_ROOT}/bin/${CONFIG}/D3D12" "${SDK_ROOT}/tools/${CONFIG}/Editor/D3D12")
+    file(REAL_PATH "${AGILITY_DIRECTORY}" AGILITY_REAL_PATH)
+    cmake_path(IS_PREFIX SDK_REAL_PATH "${AGILITY_REAL_PATH}" NORMALIZE AGILITY_INSIDE_SDK)
+    if(NOT AGILITY_INSIDE_SDK OR IS_SYMLINK "${AGILITY_DIRECTORY}")
+        message(FATAL_ERROR "StageFBZZSDK: refusing redirected Agility directory: ${AGILITY_DIRECTORY}")
+    endif()
+    file(GLOB_RECURSE STAGED_AGILITY_FILES LIST_DIRECTORIES false
+        RELATIVE "${AGILITY_DIRECTORY}" "${AGILITY_DIRECTORY}/*")
+    foreach(STAGED_FILE IN LISTS STAGED_AGILITY_FILES)
+        set(STAGED_PATH "${AGILITY_DIRECTORY}/${STAGED_FILE}")
+        if(STAGED_FILE IN_LIST AGILITY_RUNTIME_DLLS AND NOT IS_SYMLINK "${STAGED_PATH}")
+            continue()
+        endif()
+        file(REMOVE "${STAGED_PATH}")
+        if(EXISTS "${STAGED_PATH}" OR IS_SYMLINK "${STAGED_PATH}")
+            message(FATAL_ERROR "StageFBZZSDK: could not remove obsolete Agility file: ${STAGED_PATH}")
+        endif()
+    endforeach()
+    if(DX12_ENABLED)
+        file(MAKE_DIRECTORY "${AGILITY_DIRECTORY}")
+        foreach(AGILITY_DLL IN LISTS AGILITY_RUNTIME_DLLS)
+            file(COPY_FILE "${AGILITY_ROOT}/build/native/bin/x64/${AGILITY_DLL}"
+                "${AGILITY_DIRECTORY}/${AGILITY_DLL}" ONLY_IF_DIFFERENT)
+        endforeach()
+    endif()
+endforeach()
 
 # @note SDK/bin is authoritative even when an unchanged Editor executable skipped its POST_BUILD runtime copy.
 set(EDITOR_RUNTIME_DLLS FBZZMath.dll FBZZPhysics.dll FBZZFluid.dll FBZZEngine.dll FBZZCore.dll FBZZGraphics.dll imgui.dll)
@@ -127,11 +156,6 @@ foreach(INSTALLED_RUNTIME_DLL IN LISTS INSTALLED_RUNTIME_DLLS)
     get_filename_component(RUNTIME_DLL "${INSTALLED_RUNTIME_DLL}" NAME)
     file(COPY_FILE "${INSTALLED_RUNTIME_DLL}" "${SDK_ROOT}/tools/${CONFIG}/Editor/${RUNTIME_DLL}" ONLY_IF_DIFFERENT)
 endforeach()
-file(REMOVE_RECURSE "${SDK_ROOT}/tools/${CONFIG}/Editor/D3D12")
-if(EXISTS "${SDK_ROOT}/bin/${CONFIG}/D3D12")
-    file(COPY "${SDK_ROOT}/bin/${CONFIG}/D3D12" DESTINATION "${SDK_ROOT}/tools/${CONFIG}/Editor")
-endif()
-
 # @note SDK 版 Editor の告知は開発出力の POST_BUILD 履歴によらず公開済み原本から配置する。
 if(EXISTS "${SDK_ROOT}/share/fbzz/licenses")
     file(COPY "${SDK_ROOT}/share/fbzz/licenses/" DESTINATION "${SDK_ROOT}/tools/${CONFIG}/Editor/EngineLicenses")

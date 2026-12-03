@@ -137,7 +137,7 @@ TEST_F(WaterSplineTest, TriangulatesConcaveLakeAndRejectsDegenerateInputWithoutC
         points[i].depth = 7.0f;
     }
     scene::Transform pose;
-    pose.worldPosition.y = 10.0f;
+    pose.SetWorldPosition({pose.worldPosition.x, 10.0f, pose.worldPosition.z});
     scene::WaterSplineSnapshot snapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_LAKE,
         points, 1, pose, snapshot, 5.0f, 100.0f));
@@ -211,7 +211,7 @@ TEST_F(WaterSplineTest, RepreparesAfterWorldPoseChangesAndSupportsDrySplineSurfa
     scene::Transform pose;
     ASSERT_TRUE(scene::PrepareWaterSplineSnapshot(water, pose));
     const std::uint64_t firstSignature = water.splineSnapshot->signature;
-    pose.worldPosition.x = 50.0f;
+    pose.SetWorldPosition({50.0f, pose.worldPosition.y, pose.worldPosition.z});
     ASSERT_TRUE(scene::PrepareWaterSplineSnapshot(water, pose));
     ASSERT_NE(water.splineSnapshot->signature, firstSignature);
     scene::WaterSplineSample splineSample;
@@ -303,7 +303,7 @@ TEST_F(WaterSplineTest, RejectsFiniteGeometryWhoseSharedLocalExtentWouldOverflow
     points[1].localPosition = {5.0e37f, 0.0f, 1.0e35f};
     points[1].width = 3.0e38f;
     scene::Transform pose;
-    pose.worldScale.x = 0.0001f;
+    pose.SetWorldScale({0.0001f, pose.worldScale.y, pose.worldScale.z});
     scene::WaterSplineSnapshot unchanged;
     unchanged.signature = 42;
     unchanged.vertices.push_back({});
@@ -316,7 +316,7 @@ TEST_F(WaterSplineTest, RejectsFiniteGeometryWhoseSharedLocalExtentWouldOverflow
     points[0].width = 1.0e35f;
     points[1].localPosition = {5.6e37f, 0.0f, 0.0f};
     points[1].width = 1.0e35f;
-    pose.worldScale.x = 3.2f;
+    pose.SetWorldScale({3.2f, pose.worldScale.y, pose.worldScale.z});
     EXPECT_FALSE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
         points, 1, pose, unchanged, 5.0f, 3.0e38f));
     EXPECT_EQ(unchanged.signature, 42u);

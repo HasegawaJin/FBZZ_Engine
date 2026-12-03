@@ -82,7 +82,7 @@ TEST_F(ClothContactSystemTest, TransformDrivenSurfaceTransfersTangentialVelocity
     Tick();
     Cloth(id).collisionMask = 0xffffffffu;
     Tick();
-    sphere.transform.worldPosition.x += 0.01f;
+    sphere.transform.SetWorldPosition({sphere.transform.worldPosition.x + (0.01f), sphere.transform.worldPosition.y, sphere.transform.worldPosition.z});
     Tick();
     EXPECT_GT(Cloth(id).runtime.solver.Velocities()[4].x,0.9f);
     EXPECT_FALSE(Cloth(id).runtime.failed);

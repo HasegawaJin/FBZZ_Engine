@@ -24,7 +24,7 @@ TEST_F(StaticMeshRenderReuseTest, ReusesUnchangedGeometryAndRebuildsOnlyChangedI
     EXPECT_EQ(Rebuilds(), 0u);
     ASSERT_EQ(unchanged.items.size(), 2u);
     EXPECT_VEC3_NEAR(unchanged.items[0].boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
-    first.transform.worldPosition.x = 2;
+    first.transform.SetWorldPosition({2, first.transform.worldPosition.y, first.transform.worldPosition.z});
     scene::NotifyMeshRendererChanged(m_scene, first.GetID());
     const auto notified = Extract(102);
     EXPECT_EQ(Rebuilds(), 1u);
@@ -41,7 +41,7 @@ TEST_F(StaticMeshRenderReuseTest, ReusesUnchangedGeometryAndRebuildsOnlyChangedI
 /// @brief Scene 境界にコンポーネントの所属変更と地形高さの直接書き込みを反映する。
 TEST_F(StaticMeshRenderReuseTest, SceneBoundsObserveTypeMembershipAndDirectTerrainHeightWrites)
 {
-    const auto bounds = [&] { return scene::shadow_preparation_detail::ComputeSceneBounds(m_scene, Layer::Everything); };
+    const auto bounds = [&] { return scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, Layer::Everything); };
     EXPECT_FALSE(bounds().valid);
     m_mesh.boundsCenter = {0.5f, 0, 0.5f}; m_mesh.boundsRadius = 1;
     auto& object = Object(m_scene);
@@ -82,7 +82,7 @@ TEST_F(StaticMeshRenderReuseTest, SceneBoundsRespectCurrentLayerActivationAndRen
 {
     auto& object = Object(m_scene);
     object.layer = 3;
-    const auto bounds = [&](LayerMask mask) { return scene::shadow_preparation_detail::ComputeSceneBounds(m_scene, mask); };
+    const auto bounds = [&](LayerMask mask) { return scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, mask); };
     const LayerMask selected = uint32_t{1} << 3;
     EXPECT_FALSE(bounds(uint32_t{1} << 4).valid);
     ASSERT_TRUE(bounds(selected).valid);
@@ -101,6 +101,41 @@ TEST_F(StaticMeshRenderReuseTest, SceneBoundsRespectCurrentLayerActivationAndRen
     EXPECT_TRUE(bounds(uint32_t{1} << 4).valid);
 }
 
+/// @brief 静的メッシュの差し替えと境界球の変更を、同じビューの影範囲に反映する。
+TEST_F(StaticMeshRenderReuseTest, ShadowBoundsInvalidateWhenMeshInputChanges)
+{
+    constexpr math::Vector3 REPLACEMENT_CENTER{4, 0, 0};
+    constexpr float REPLACEMENT_RADIUS = 3.0f;
+    constexpr math::Vector3 EDITED_CENTER{7, 0, 0};
+    constexpr float EDITED_RADIUS = 5.0f;
+    renderer::Mesh replacement;
+    replacement.boundsCenter = REPLACEMENT_CENTER;
+    replacement.boundsRadius = REPLACEMENT_RADIUS;
+    scene::Scene owner;
+    auto& object = Object(owner);
+    auto& component = *object.GetComponent<scene::MeshRenderer>();
+    const auto resolve = [&] {
+        return scene::shadow_preparation_detail::ResolveSceneBounds(owner, Layer::Everything);
+    };
+    ASSERT_TRUE(resolve().valid);
+
+    component.mesh = &replacement;
+    const auto replaced = resolve();
+    EXPECT_VEC3_NEAR(replaced.center, REPLACEMENT_CENTER, testkit::kTolerance);
+    EXPECT_FLOAT_EQ(replaced.radius, REPLACEMENT_RADIUS);
+
+    replacement.boundsCenter = EDITED_CENTER;
+    replacement.boundsRadius = EDITED_RADIUS;
+    const auto edited = resolve();
+    EXPECT_VEC3_NEAR(edited.center, EDITED_CENTER, testkit::kTolerance);
+    EXPECT_FLOAT_EQ(edited.radius, EDITED_RADIUS);
+
+    replacement.isSkinned = true;
+    EXPECT_FALSE(resolve().valid);
+    replacement.isSkinned = false;
+    EXPECT_TRUE(resolve().valid);
+}
+
 /// @brief 異なる描画種別が混在しても、Scene 順で境界を合成する。
 TEST_F(StaticMeshRenderReuseTest, SceneBoundsKeepMixedRendererSceneOrder)
 {
@@ -116,6 +151,42 @@ TEST_F(StaticMeshRenderReuseTest, SceneBoundsKeepMixedRendererSceneOrder)
     ASSERT_TRUE(bounds.valid);
     EXPECT_VEC3_NEAR(bounds.center, (math::Vector3{1.4472136f, 1.1055728f, 0}), testkit::kTolerance);
     EXPECT_NEAR(bounds.radius, 4.236068f, testkit::kTolerance);
+}
+
+/// @brief 静的な影の境界は変更がないフレームで候補を走査せず、姿勢変更後に再集計する。
+TEST_F(StaticMeshRenderReuseTest, UnchangedShadowBoundsSkipStaticCandidates)
+{
+    auto& object = Object(m_scene);
+    const auto resolve = [&](LayerMask mask = Layer::Everything) {
+        profiler::Profiler::BeginFrame();
+        const auto bounds = scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, mask);
+        profiler::Profiler::EndFrame();
+        return bounds;
+    };
+
+    const auto initial = resolve();
+    ASSERT_TRUE(initial.valid);
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 1u);
+
+    const auto unchanged = resolve();
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 0u);
+    EXPECT_VEC3_NEAR(unchanged.center, initial.center, testkit::kTolerance);
+    EXPECT_FLOAT_EQ(unchanged.radius, initial.radius);
+
+    ASSERT_TRUE(resolve(Layer::Mask(0)).valid);
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 1u);
+    ASSERT_TRUE(resolve().valid);
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 0u);
+
+    constexpr math::Vector3 MOVED_POSITION{10, 0, 0};
+    object.transform.worldPosition = MOVED_POSITION;
+    const auto moved = resolve();
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 1u);
+    EXPECT_VEC3_NEAR(moved.center, initial.center + MOVED_POSITION, testkit::kTolerance);
+
+    const auto settled = resolve();
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 0u);
+    EXPECT_VEC3_NEAR(settled.center, moved.center, testkit::kTolerance);
 }
 
 /// @brief 静的・スキン付き・地形の境界が同じ Entity 内で変化しても、Scene 順の全再計算と一致する。
@@ -234,13 +305,13 @@ TEST_F(StaticMeshRenderReuseTest, AdvancesPreviousWorldOnReuseAndResetsAfterMiss
 {
     auto& object = Object(m_scene);
     (void)Extract(20);
-    object.transform.worldPosition.x = 5;
+    object.transform.SetWorldPosition({5, object.transform.worldPosition.y, object.transform.worldPosition.z});
     const auto moved = Extract(21);
     EXPECT_FLOAT_EQ(moved.Objects()[0].previousWorld.m[0][3], 0);
     const auto stable = Extract(22);
     EXPECT_EQ(Rebuilds(), 0u);
     EXPECT_FLOAT_EQ(stable.Objects()[0].previousWorld.m[0][3], 5);
-    object.transform.worldPosition.x = 9;
+    object.transform.SetWorldPosition({9, object.transform.worldPosition.y, object.transform.worldPosition.z});
     const auto sameFrame = Extract(22);
     EXPECT_FLOAT_EQ(sameFrame.Objects()[0].world.m[0][3], 9);
     EXPECT_FLOAT_EQ(sameFrame.Objects()[0].previousWorld.m[0][3], 5);

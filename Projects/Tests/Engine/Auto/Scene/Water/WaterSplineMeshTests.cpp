@@ -47,7 +47,7 @@ TEST_F(WaterSplineMeshTest, LargeWorldOriginKeepsTheLastValidMeshWhenMidpointsLo
         {1, {0.0f, 0.0f, 0.0f}, 32.0f, 2.0f, 1.0f},
         {2, {32.0f, 4.0f, 0.0f}, 32.0f, 2.0f, 1.0f}}};
     scene::Transform transform;
-    transform.worldPosition.x = 100000000.0f;
+    transform.SetWorldPosition({100000000.0f, transform.worldPosition.y, transform.worldPosition.z});
     scene::WaterSplineSnapshot snapshot;
     ASSERT_TRUE(scene::BuildWaterSplineSnapshot(scene::WaterSurfaceShape::SPLINE_RIVER,
         points, 1, transform, snapshot, 10.0f, 2.0f));

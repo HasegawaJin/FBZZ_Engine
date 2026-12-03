@@ -6,6 +6,7 @@
 /// @note CPU 側頂点配列はデバッグや再生成用に必要な範囲だけ保持する。
 #pragma once
 #include <Graphics/Api.hpp>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -62,7 +63,9 @@ struct Mesh {
     /// @note       いる間は Update で中身だけ差し替える。静的メッシュは既定 0 のままで実害はない。
     uint32_t vertexCapacity = 0;
     uint32_t indexCapacity  = 0;
-    bool isSkinned = false;
+    __declspec(property(get=IsSkinned, put=SetSkinned)) bool isSkinned; ///< スキン付き頂点形式のメッシュか。
+    bool IsSkinned() const { return m_shadowInput.isSkinned; }
+    FBZZ_GRAPHICS_API bool SetSkinned(bool value);
     std::vector<Vertex>        cpuVertices;
     std::vector<math::Vector2>  cpuLightmapUvs; ///< 静的頂点順の UV2。未作成のメッシュでは空。
     std::vector<SkinnedVertex> cpuSkinnedVertices;
@@ -72,8 +75,12 @@ struct Mesh {
     /// @note フラスタム/オクルージョンカリング用バウンディング球 (ローカル空間)。
     /// @note ComputeBounds() を呼ぶと cpuVertices / cpuSkinnedVertices から算出される。
     /// @note 球テストは AABB より分岐が少なく、ワールド変換も中心点変換+スケール乗算だけで済む。
-    math::Vector3 boundsCenter  = {};
-    float         boundsRadius  = 0.0f;
+    __declspec(property(get=GetBoundsCenter, put=SetBoundsCenter)) math::Vector3 boundsCenter; ///< ローカル境界球の中心 [m]。
+    __declspec(property(get=GetBoundsRadius, put=SetBoundsRadius)) float boundsRadius; ///< ローカル境界球の半径 [m]。
+    const math::Vector3& GetBoundsCenter() const { return m_shadowInput.center; }
+    float GetBoundsRadius() const { return m_shadowInput.radius; }
+    FBZZ_GRAPHICS_API const math::Vector3& SetBoundsCenter(const math::Vector3& value);
+    FBZZ_GRAPHICS_API float SetBoundsRadius(float value);
     /// @note ローカル AABB の半分の大きさ (boundsCenter からの各軸の伸び)。
     math::Vector3 boundsExtents = {};
     /// @note boundsCenter を中心とする実形状内部の球。閉じた三角形面の証明が無い場合は 0。
@@ -94,7 +101,25 @@ struct Mesh {
     [[nodiscard]] uint64_t CpuGeometryRevision() const { return m_cpuGeometryRevision; }
     [[nodiscard]] const std::shared_ptr<const MeshletClusterData>& ClusterLod() const { return m_clusterLod; }
 
+    /// @note 影の境界に使ったメッシュの球または頂点形式が変わると変更番号が進む。
+    void ObserveShadowBounds() { m_shadowInput.observed.store(true, std::memory_order_relaxed); }
+    [[nodiscard]] static FBZZ_GRAPHICS_API uint64_t ShadowBoundsRevision();
+
 private:
+    struct ShadowInput {
+        ShadowInput() = default;
+        ShadowInput(const ShadowInput& other) : center(other.center), radius(other.radius), isSkinned(other.isSkinned) {}
+        FBZZ_GRAPHICS_API ShadowInput& operator=(const ShadowInput& other);
+
+        template<typename T>
+        const T& Assign(T& destination, const T& value);
+
+        math::Vector3 center{}; ///< メッシュのローカル境界球の中心 [m]。
+        float radius = 0.0f; ///< メッシュのローカル境界球の半径 [m]。
+        bool isSkinned = false; ///< スキン付き頂点形式のメッシュか。
+        std::atomic<bool> observed{false}; ///< 影の境界にこのメッシュを使ったか。
+    };
+    ShadowInput m_shadowInput; ///< 影の境界に使うメッシュの値。コピー元の監視状態は引き継がない。
     uint64_t m_cpuGeometryRevision = 0;
     std::shared_ptr<const MeshletClusterData> m_clusterLod;
 };

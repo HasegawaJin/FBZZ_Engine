@@ -30,7 +30,9 @@ public:
     std::string prefabSourceId; ///< 出所プレファブ内の元オブジェクトの instanceId。階層を照合して個別差分を計算する。
     /// @see Docs/design/prefab-safety.md
     std::string prefabSourceSnapshot; ///< ルートが最後に適用したプレファブ定義の TOML。個別差分を測る基準。
-    int layer = 0; ///< 描画・照会でレイヤーマスクを適用するときに使うレイヤー番号。
+    __declspec(property(get=GetLayer, put=SetLayer)) int layer; ///< 描画・照会のレイヤーマスクに使うレイヤー番号。
+    int GetLayer() const { return m_layer; }
+    FBZZ_ENGINE_API int SetLayer(int layer);
 
     /// @brief システムが実行時に作った GO か (VFX Graph のノード実体・Water splash 等)。生成側が必ず立てる。
     /// @note 名前 "__" 接頭辞での判別をやめ意図を型で持たせた。SceneSerializer が保存対象から除外し、Hierarchy も既定で隠す。
@@ -90,6 +92,7 @@ public:
 
 private:
     EntityID m_id = EntityID::INVALID; ///< 所属 Scene 内の世代付き識別子。未所属なら無効。
+    int m_layer = 0; ///< 描画・照会のレイヤーマスクに使うレイヤー番号。
     bool m_isActive = true; ///< 親の状態を含まない個体自身の有効フラグ。
     EntityID m_parent = EntityID::INVALID; ///< 親の Scene 内識別子。ルートなら無効。
     std::vector<EntityID> m_children; ///< 直下の子の Scene 内識別子。Hierarchy の表示順で保持する。

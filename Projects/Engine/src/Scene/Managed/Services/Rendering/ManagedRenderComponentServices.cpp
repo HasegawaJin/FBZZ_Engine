@@ -561,8 +561,19 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             return Status::NOT_FOUND;
         }
         switch (request.index) {
-        case 0: case 1:
-            status = Bool(skinned ? skin->enabled : mesh->enabled, read, request.index == 0, integer, p, t, out); break;
+        case 0: case 1: {
+            bool enabled = skinned ? skin->enabled : mesh->enabled;
+            status = Bool(enabled, read, request.index == 0, integer, p, t, out);
+            if (status != Status::OK || read) {
+                break;
+            }
+            if (skinned) {
+                skin->enabled = enabled;
+            } else {
+                mesh->enabled = enabled;
+            }
+            break;
+        }
         case 2: case 3:
             status = Bool(skinned ? skin->castShadows : mesh->castShadows, read, request.index == 2, integer, p, t, out); break;
         case 5: {

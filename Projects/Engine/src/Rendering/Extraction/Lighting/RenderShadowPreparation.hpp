@@ -13,7 +13,10 @@ namespace shadow_preparation_detail {
 /// @note 現在の描画候補だけを読み、同じ Entity の static・skinned・terrain の合成順を保つ。
 [[nodiscard]] FBZZ_ENGINE_API renderer::ShadowBounds ComputeSceneBounds(Scene& scene, fbzz::LayerMask cullingMask);
 
-/// @return 選択できる描画候補がない場合は、走査せず無効な境界を返す。
+/// @brief 変更がない静的境界を再利用し、スキン付きメッシュと地形は現在の値を読む。
+/// @param[in,out] scene 対象の Scene。採用した静的メッシュを変更通知の対象にする。
+/// @param[in] cullingMask 境界に含めるレイヤー。
+/// @return 描画候補がなければ無効な境界。静的な入力の変更番号が一致すると候補走査を省く。
 [[nodiscard]] FBZZ_ENGINE_API renderer::ShadowBounds ResolveSceneBounds(
     Scene& scene, fbzz::LayerMask cullingMask);
 }

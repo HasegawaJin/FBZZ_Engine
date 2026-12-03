@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <iterator>
@@ -276,6 +277,7 @@ void Scene::Clear()
     m_nextIndex = 0;
     m_freeIndices.clear();
     ClearRuntimePostProcessSettings();
+    m_runtimeCustomPostProcessParameters.clear();
     ClearUserRenderPasses();
     m_scriptDebugDrawCommands.clear();
     m_lastScriptDebugDrawTickFrame = 0;
@@ -313,6 +315,59 @@ void Scene::SetRuntimePostProcessSettings(const renderer::PostProcessSettings& s
 void Scene::ClearRuntimePostProcessSettings()
 {
     m_runtimePostProcessSettings.reset();
+}
+
+bool Scene::SetRuntimeCustomPostProcessParameter(
+    const std::string& effectName, size_t parameterIndex, std::optional<float> value)
+{
+    if (effectName.empty()) {
+        return false;
+    }
+    if (parameterIndex >= std::tuple_size_v<CustomPostProcessSlots>) {
+        return false;
+    }
+
+    // 初回の上書きだけ効果名を登録し、以降は同じスロットを更新する。
+    if (value) {
+        if (!std::isfinite(*value)) {
+            return false;
+        }
+        m_runtimeCustomPostProcessParameters[effectName][parameterIndex] = value;
+        return true;
+    }
+
+    // 解除は登録済みの値だけに作用する。全スロットを解除した名前は保持しない。
+    const auto found = m_runtimeCustomPostProcessParameters.find(effectName);
+    if (found == m_runtimeCustomPostProcessParameters.end()) {
+        return true;
+    }
+    auto& slots = found->second;
+    slots[parameterIndex].reset();
+    if (std::none_of(slots.begin(), slots.end(), [](const auto& slot) { return slot.has_value(); })) {
+        m_runtimeCustomPostProcessParameters.erase(found);
+    }
+    return true;
+}
+
+void Scene::ApplyRuntimeCustomPostProcessParameters(renderer::PostProcessSettings& settings) const
+{
+    if (m_runtimeCustomPostProcessParameters.empty()) {
+        return;
+    }
+
+    // このビューに採用された効果を名前で照合し、指定された成分だけを差し替える。
+    for (auto& effect : settings.customEffects) {
+        const auto found = m_runtimeCustomPostProcessParameters.find(effect.name);
+        if (found == m_runtimeCustomPostProcessParameters.end()) {
+            continue;
+        }
+        const auto& slots = found->second;
+        for (size_t parameterIndex = 0; parameterIndex < slots.size(); ++parameterIndex) {
+            if (slots[parameterIndex]) {
+                effect.parameters[parameterIndex] = *slots[parameterIndex];
+            }
+        }
+    }
 }
 
 void Scene::QueueUserRenderPass(UserRenderPassDesc desc)

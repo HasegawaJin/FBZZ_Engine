@@ -152,6 +152,7 @@ void ApplyPostProcessVolumes(Scene& scene, const renderer::Camera& camera,
         entry.profile->ApplyTo(volumeSettings, entry.weight);
     }
 
+    scene.ApplyRuntimeCustomPostProcessParameters(volumeSettings.post);
     renderer::ApplyVolumeSettings(volumeSettings, effectiveSettings);
 }
 

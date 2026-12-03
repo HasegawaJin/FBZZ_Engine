@@ -6,6 +6,7 @@
 /// @note RenderSystem が Transform と組み合わせて DrawCall を発行する。
 /// @note GPU リソースは ResourceHandle / shared asset 側に所有させる。
 #pragma once
+#include <Engine/Api.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstdint>
@@ -22,8 +23,16 @@ namespace fbzz::scene {
 struct DirectLightmapRuntime;
 
 struct MeshRenderer {
-    renderer::Mesh* mesh = nullptr;
-    bool enabled = true;
+    __declspec(property(get=GetMesh, put=SetMesh)) renderer::Mesh* mesh; ///< 現在使うメッシュへの非所有参照。
+    __declspec(property(get=IsEnabled, put=SetEnabled)) bool enabled; ///< このレンダラーを描画に使うか。
+    renderer::Mesh* GetMesh() const { return m_binding.mesh; }
+    bool IsEnabled() const { return m_binding.enabled; }
+    renderer::Mesh* SetMesh(renderer::Mesh* value) { return m_binding.Assign(m_binding.mesh, value); }
+    bool SetEnabled(bool value) { return m_binding.Assign(m_binding.enabled, value); }
+
+    /// @note このレンダラーのメッシュ参照と有効状態を影の境界に使った後は変更を通知する。
+    void ObserveShadowBounds() { m_binding.observed = true; }
+    [[nodiscard]] static FBZZ_ENGINE_API uint64_t ShadowBindingRevision();
     bool lodVisible = true; ///< LODSystem 専用のランタイム可視性。enabled と分離してユーザー設定を保持する。
     /// @note LOD クロスフェード中のディザしきい値。LODSystem が毎フレーム書き、
     /// @note 描画パスが PerObjectCB へ転送する。0 = 遷移していない。
@@ -57,12 +66,42 @@ struct MeshRenderer {
     const char* GetTypeName() const { return "Mesh Renderer"; }
     void Reflect(IReflector& r)
     {
-        r.Field("enabled",     enabled);
+        bool enabledValue = enabled;
+        r.Field("enabled", enabledValue);
+        enabled = enabledValue;
         r.Field("castShadows", castShadows);
         r.Field("bakeStaticShadow", bakeStaticShadow);
         r.Field("meshPath",    meshPath);
         r.Field("directLightmap", directLightmap);
     }
+
+private:
+    struct Binding {
+        Binding() = default;
+        Binding(const Binding& other) : mesh(other.mesh), enabled(other.enabled) {}
+        Binding& operator=(const Binding& other)
+        {
+            Assign(mesh, other.mesh);
+            Assign(enabled, other.enabled);
+            return *this;
+        }
+
+        template<typename T>
+        T Assign(T& destination, T value)
+        {
+            if (observed && destination != value) {
+                AdvanceShadowBindingRevision();
+            }
+            destination = value;
+            return destination;
+        }
+
+        renderer::Mesh* mesh = nullptr; ///< 現在使うメッシュへの非所有参照。
+        bool enabled = true; ///< このレンダラーを描画に使うか。
+        bool observed = false; ///< このレンダラーを影の境界計算に使ったか。
+    };
+    static FBZZ_ENGINE_API void AdvanceShadowBindingRevision();
+    Binding m_binding; ///< 描画の有効状態とメッシュ参照。
 };
 
 }

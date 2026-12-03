@@ -876,7 +876,8 @@ protected:
         }
         for (size_t index = 0; index < m_entities.size() * m_changedPercent / 100; ++index) {
             auto* object = m_scene.GetGameObject(m_entities[index]);
-            object->transform.position.z = object->transform.worldPosition.z = m_serial % 2 == 0 ? 0.125f : -0.125f;
+            object->transform.position.z = m_serial % 2 == 0 ? 0.125f : -0.125f;
+            object->transform.SetWorldPosition({object->transform.worldPosition.x, object->transform.worldPosition.y, object->transform.position.z});
         }
         result.updateMs = profiler::ProfileRecorder::NowMs() - updateStart;
         resources.AdvanceFrame();

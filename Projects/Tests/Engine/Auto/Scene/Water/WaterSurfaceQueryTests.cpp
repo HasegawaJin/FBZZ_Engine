@@ -155,7 +155,7 @@ TEST_F(WaterSurfaceQueryTest, LimitsUnderwaterToTheAuthoredDepthAndExcludesTheWa
 {
     const auto water = FlatWater();
     scene::Transform pose;
-    pose.worldPosition.y = 12.0f;
+    pose.SetWorldPosition({pose.worldPosition.x, 12.0f, pose.worldPosition.z});
     scene::WaterSurfaceHeightSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {0.0f, 7.0f, 0.0f}, 0.0f, sample));
     EXPECT_TRUE(sample.underwater);
@@ -260,11 +260,11 @@ TEST_F(WaterSurfaceQueryTest, RejectsTiltedSingularAndNonfiniteInputsWithoutChan
     EXPECT_FALSE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
     ExpectUnchanged(sample);
     pose.worldRotation = math::Quaternion::Identity();
-    pose.worldScale.x = 0.0f;
+    pose.SetWorldScale({0.0f, pose.worldScale.y, pose.worldScale.z});
     EXPECT_FALSE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
     ExpectUnchanged(sample);
     pose.worldScale = math::Vector3::ONE;
-    pose.worldRotation.w = 2.0f;
+    pose.SetWorldRotation({pose.worldRotation.x, pose.worldRotation.y, pose.worldRotation.z, 2.0f});
     EXPECT_FALSE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
     ExpectUnchanged(sample);
     pose.worldRotation = math::Quaternion::Identity();
@@ -289,9 +289,9 @@ TEST_F(WaterSurfaceQueryTest, RejectsInvalidWorldExtentDepthAndResolvedWaves)
     water.buoyancyDepth = -1.0f;
     EXPECT_FALSE(scene::IsWaterSurfaceSupported(water, pose));
     water.buoyancyDepth = 5.0f;
-    pose.worldScale.x = std::numeric_limits<float>::max();
+    pose.SetWorldScale({std::numeric_limits<float>::max(), pose.worldScale.y, pose.worldScale.z});
     EXPECT_FALSE(scene::IsWaterSurfaceSupported(water, pose));
-    pose.worldScale.x = 1.0f;
+    pose.SetWorldScale({1.0f, pose.worldScale.y, pose.worldScale.z});
     water.waves[0].direction.x = std::numeric_limits<float>::infinity();
     EXPECT_FALSE(scene::IsWaterSurfaceSupported(water, pose));
 }
@@ -336,8 +336,8 @@ TEST_F(WaterSurfaceQueryTest, UsesWorldWaveHeightNormalAndLocalFlowWithoutVertic
     water.waves[0] = {{1.0f, 0.0f}, 0.5f, 10.0f, 0.0f};
     water.current = {1.0f, 2.0f};
     scene::Transform pose;
-    pose.worldPosition.y = 3.0f;
-    pose.worldScale.y = 128.0f;
+    pose.SetWorldPosition({pose.worldPosition.x, 3.0f, pose.worldPosition.z});
+    pose.SetWorldScale({pose.worldScale.x, 128.0f, pose.worldScale.z});
     scene::ActiveFlowField field{};
     field.type = scene::FlowFieldType::Uniform;
     field.direction = {0.6f, 0.8f, 0.0f};
@@ -391,7 +391,7 @@ TEST_F(WaterSurfaceQueryTest, PreservesTheRawDisplacementAtLargeWorldHeight)
     auto water = FlatWater();
     water.waves[0] = {{1.0f, 0.0f}, 0.5f, 10.0f, 0.0f};
     scene::Transform pose;
-    pose.worldPosition.y = 1.0e8f;
+    pose.SetWorldPosition({pose.worldPosition.x, 1.0e8f, pose.worldPosition.z});
     scene::WaterSurfaceHeightSample sample;
     ASSERT_TRUE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {2.5f, pose.worldPosition.y, 0.0f}, 0.0f, sample));
     EXPECT_FLOAT_EQ(sample.position.y, pose.worldPosition.y);
@@ -414,7 +414,7 @@ TEST_F(WaterSurfaceQueryTest, ResolvesANonflatNormalWhenTheWorldCoordinateUlpExc
     EXPECT_LT(sample.normal.x, -0.00004f);
     EXPECT_VEC3_NEAR(sample.normal, expected, 0.00002f);
     EXPECT_FLOAT_EQ(sample.height.position.y, pose.worldPosition.y);
-    pose.worldPosition.x = std::numeric_limits<float>::max();
+    pose.SetWorldPosition({std::numeric_limits<float>::max(), pose.worldPosition.y, pose.worldPosition.z});
     sample.height = {{1.0f, 2.0f, 3.0f}, 7.0f, true, true, 11.0f};
     sample.normal = math::Vector3::RIGHT;
     sample.flowVelocity = {3.0f, 4.0f, 5.0f};
@@ -429,21 +429,27 @@ TEST_F(WaterSurfaceQueryTest, RejectsScaleBelowTheSupportedMagnitudeAndAcceptsIt
 {
     const auto water = FlatWater();
     scene::Transform pose;
-    const std::array<float*, 3> axes{&pose.worldScale.x, &pose.worldScale.y, &pose.worldScale.z};
+    auto scale = pose.worldScale;
+    const std::array<float*, 3> axes{&scale.x, &scale.y, &scale.z};
     const float below = std::nextafter(0.0001f, 0.0f);
     for (float* axis : axes) {
         scene::WaterSurfaceHeightSample sample{{1.0f, 2.0f, 3.0f}, 7.0f, true, true, 11.0f};
         *axis = below;
+        pose.worldScale = scale;
         EXPECT_FALSE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
         ExpectUnchanged(sample);
         *axis = -below;
+        pose.worldScale = scale;
         EXPECT_FALSE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
         ExpectUnchanged(sample);
         *axis = 0.0001f;
+        pose.worldScale = scale;
         EXPECT_TRUE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
         *axis = -0.0001f;
+        pose.worldScale = scale;
         EXPECT_TRUE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, {}, 0.0f, sample));
         *axis = 1.0f;
+        pose.worldScale = scale;
     }
 }
 

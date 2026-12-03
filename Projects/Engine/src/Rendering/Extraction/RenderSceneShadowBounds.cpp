@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -150,9 +151,8 @@ bool ComputeTerrainWorldBounds(const Transform& transform, const TerrainComponen
 }
 
 
-const renderer::Mesh* FindStaticShadowMesh(GameObject& object)
+const renderer::Mesh* FindStaticShadowMesh(const MeshRenderer* meshRenderer)
 {
-    const auto* meshRenderer = object.GetComponent<MeshRenderer>();
     if (!meshRenderer || !meshRenderer->enabled || !meshRenderer->mesh
         || meshRenderer->mesh->isSkinned || !(meshRenderer->mesh->boundsRadius > 0.0f)) {
         return nullptr;
@@ -160,157 +160,216 @@ const renderer::Mesh* FindStaticShadowMesh(GameObject& object)
     return meshRenderer->mesh;
 }
 
-template<typename AddBounds>
-void AddDynamicShadowBounds(
-    GameObject& object, EntityID id, uint64_t& terrainRevision, AddBounds&& add)
+struct DynamicShadowBounds {
+    renderer::WorldBounds skin{}; ///< 現在のスキン姿勢が作るワールド境界球。
+    renderer::WorldBounds terrain{}; ///< 現在の高さデータが作る地形のワールド境界球。
+    uint64_t terrainRevision = 0; ///< 地形が境界を持つ場合の地形表面の変更番号。
+    bool hasTerrain = false; ///< 地形の境界が有効で、地形表面の変更番号を合成するか。
+};
+
+DynamicShadowBounds ReadDynamicShadowBounds(GameObject& object)
 {
+    DynamicShadowBounds result;
     if (auto* skin = object.GetComponent<SkinnedMeshRenderer>(); skin && skin->enabled && skin->model) {
         renderer::WorldBounds bounds{};
         if (ComputeSkinnedWorldBounds(object, *skin, bounds)) {
-            add(bounds);
+            result.skin = bounds;
         }
     }
-
     if (auto* terrain = object.GetComponent<TerrainComponent>()) {
-        renderer::WorldBounds bounds{};
-        if (ComputeTerrainWorldBounds(object.transform, *terrain, bounds)) {
-            add(bounds);
-            terrainRevision = terrainRevision * 1099511628211ull + id.index;
-            terrainRevision = terrainRevision * 1099511628211ull + terrain->surfaceRevision;
-        }
+        result.hasTerrain = ComputeTerrainWorldBounds(object.transform, *terrain, result.terrain);
+        result.terrainRevision = terrain->surfaceRevision;
     }
-}
-
-#if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
-struct StaticShadowEntry {
-    std::array<float, 14> inputs;
-    renderer::WorldBounds bounds;
-    bool reusable = false;
-    bool contributes = false;
-};
-
-struct StaticShadowCache {
-    uint64_t sceneGeneration = 0;
-    fbzz::LayerMask cullingMask = 0;
-    unsigned int mathMode = 0;
-    bool inUse = false;
-    bool hasDynamicContribution = false;
-    std::vector<StaticShadowEntry> entries;
-    SceneShadowBounds aggregate;
-};
-
-bool CanReuseRotation(const math::Quaternion& rotation)
-{
-    // 近ゼロ回転の契約違反を毎回通知できるよう、十分な長さを持つ有限の四元数だけ再利用する。
-    return std::isfinite(rotation.x) && std::isfinite(rotation.y)
-        && std::isfinite(rotation.z) && std::isfinite(rotation.w)
-        && std::max({std::abs(rotation.x), std::abs(rotation.y),
-                     std::abs(rotation.z), std::abs(rotation.w)}) >= 0.01f;
-}
-
-SceneShadowBounds ComputeBoundsWithStaticReuse(Scene& scene, fbzz::LayerMask cullingMask,
-    std::span<const EntityID> candidates, StaticShadowCache& cache, bool hasDynamicComponents)
-{
-    const unsigned int mathMode = _mm_getcsr() & ~_MM_EXCEPT_MASK;
-    const uint64_t sceneGeneration = scene.GetRenderSceneGeneration();
-    if (cache.sceneGeneration != sceneGeneration || cache.cullingMask != cullingMask || cache.mathMode != mathMode) {
-        cache.sceneGeneration = sceneGeneration;
-        cache.cullingMask = cullingMask;
-        cache.mathMode = mathMode;
-        cache.entries.clear();
-        cache.aggregate = {};
-        cache.hasDynamicContribution = false;
-    }
-
-    struct ActiveQuery {
-        bool& flag;
-        ~ActiveQuery() { flag = false; }
-    } activeQuery{cache.inUse};
-    cache.inUse = true;
-    SceneShadowBounds result{};
-    const size_t previousSize = cache.entries.size();
-    if (cache.entries.size() < candidates.size()) {
-        cache.entries.resize(candidates.size());
-    }
-    size_t index = 0;
-    bool recomputingAggregate = false;
-    bool hasDynamicContribution = false;
-    const auto startAggregate = [&] {
-        for (size_t previous = 0; previous < index; ++previous)
-            if (cache.entries[previous].contributes) {
-                AccumulateBounds(result, cache.entries[previous].bounds);
-            }
-        recomputingAggregate = true;
-    };
-
-    const auto addStatic = [&](StaticShadowEntry& entry, const Transform& transform, const renderer::Mesh& mesh) {
-        const auto& position = transform.worldPosition;
-        const auto& rotation = transform.worldRotation;
-        const auto& scale = transform.worldScale;
-        const auto& center = mesh.boundsCenter;
-        const std::array<float, 14> inputs{
-            position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w,
-            scale.x, scale.y, scale.z, center.x, center.y, center.z, mesh.boundsRadius
-        };
-        const bool sameInputs = entry.reusable
-            && std::memcmp(entry.inputs.data(), inputs.data(), inputs.size() * sizeof(float)) == 0;
-        if ((!entry.contributes || !sameInputs) && !recomputingAggregate) {
-            startAggregate();
-        }
-        if (!sameInputs) {
-            const bool reusable = CanReuseRotation(rotation);
-            entry = {inputs, ComputeWorldBounds(transform, mesh), reusable, true};
-        } else {
-            entry.contributes = true;
-        }
-        if (recomputingAggregate) {
-            AccumulateBounds(result, entry.bounds);
-        }
-    };
-    const auto addDynamic = [&](const renderer::WorldBounds& bounds) {
-        if (!recomputingAggregate) {
-            startAggregate();
-            // 先行部分を復元した後、この Entity の静的な球をスキン・地形より先に合成する。
-            const auto& entry = cache.entries[index];
-            if (entry.contributes) {
-                AccumulateBounds(result, entry.bounds);
-            }
-        }
-        hasDynamicContribution = true;
-        AccumulateBounds(result, bounds);
-    };
-
-    // 描画候補と静的入力を現物から照合し、同じ Entity 内も静的・スキン・地形の順に合成する。
-    for (; index < candidates.size(); ++index) {
-        const EntityID id = candidates[index];
-        auto& entry = cache.entries[index];
-        auto* go = scene.GetGameObject(id);
-        const bool eligible = go && ShouldRenderGameObject(*go, cullingMask);
-        const auto* mesh = eligible ? FindStaticShadowMesh(*go) : nullptr;
-        if (mesh) {
-            addStatic(entry, go->transform, *mesh);
-        } else if (entry.contributes) {
-            if (!recomputingAggregate) {
-                startAggregate();
-            }
-            entry.contributes = false;
-        }
-        if (eligible && hasDynamicComponents) {
-            AddDynamicShadowBounds(*go, id, result.terrainRevision, addDynamic);
-        }
-    }
-    if (!recomputingAggregate) {
-        if (index == previousSize && !cache.hasDynamicContribution) {
-            return cache.aggregate;
-        }
-        startAggregate();
-    }
-    cache.entries.resize(index);
-    cache.aggregate = result;
-    cache.hasDynamicContribution = hasDynamicContribution;
     return result;
 }
-#endif
+
+void AccumulateDynamicBounds(SceneShadowBounds& aggregate, EntityID id, const DynamicShadowBounds& bounds)
+{
+    AccumulateBounds(aggregate, bounds.skin);
+    if (bounds.hasTerrain) {
+        AccumulateBounds(aggregate, bounds.terrain);
+        constexpr uint64_t TERRAIN_REVISION_PRIME = 1099511628211ull;
+        aggregate.terrainRevision = aggregate.terrainRevision * TERRAIN_REVISION_PRIME + id.index;
+        aggregate.terrainRevision = aggregate.terrainRevision * TERRAIN_REVISION_PRIME + bounds.terrainRevision;
+    }
+}
+
+bool SameBounds(const renderer::WorldBounds& previous, const renderer::WorldBounds& current)
+{
+    return std::memcmp(&previous.center, &current.center, sizeof(current.center)) == 0
+        && std::memcmp(&previous.radius, &current.radius, sizeof(current.radius)) == 0;
+}
+
+bool SameBounds(const DynamicShadowBounds& previous, const DynamicShadowBounds& current)
+{
+    return SameBounds(previous.skin, current.skin)
+        && previous.hasTerrain == current.hasTerrain
+        && (!current.hasTerrain || (SameBounds(previous.terrain, current.terrain)
+            && previous.terrainRevision == current.terrainRevision));
+}
+
+struct ShadowBoundsRevision {
+    uint64_t hierarchy; ///< 所有順と親子関係の変更番号。
+    uint64_t sceneInputs; ///< レイヤー・表示状態・採用済みの姿勢の変更番号。
+    uint64_t meshMembership; ///< MeshRenderer の所属集合の変更番号。
+    uint64_t skinMembership; ///< SkinnedMeshRenderer の所属集合の変更番号。
+    uint64_t terrainMembership; ///< TerrainComponent の所属集合の変更番号。
+    uint64_t staticBindings; ///< 採用済みの静的メッシュの参照と有効状態の変更番号。
+    uint64_t staticMeshInputs; ///< 採用済みのメッシュアセットのローカル球と頂点形式の変更番号。
+    unsigned int mathMode = 0; ///< 境界計算時の丸めや非正規化数の扱い。
+
+    bool operator==(const ShadowBoundsRevision&) const = default;
+};
+
+struct ShadowBoundsEntry {
+    static constexpr size_t MESH_BOUNDS_INPUT_COUNT = 14; ///< ワールド TRS とローカル境界球の浮動小数点成分の合計。
+
+    EntityID id; ///< 境界を持つ個体の世代付き ID。
+    std::array<float, MESH_BOUNDS_INPUT_COUNT> meshInputs{}; ///< 静的境界を作ったワールド姿勢とローカル境界球の成分。
+    renderer::WorldBounds mesh{}; ///< 変更通知まで再利用する静的メッシュのワールド境界球。
+    bool meshReusable = false; ///< 保存済みの静的境界を同じ入力で再利用できるか。
+    DynamicShadowBounds dynamic; ///< スキン付きメッシュと地形の前回の境界。
+};
+
+struct ShadowBoundsCache {
+    uint64_t sceneGeneration = 0; ///< 境界を取得した Scene の寿命世代。
+    fbzz::LayerMask cullingMask = 0; ///< 候補の採用に使ったレイヤーマスク。
+    std::optional<ShadowBoundsRevision> revision; ///< 最後に候補を走査したときの変更番号。
+    std::vector<ShadowBoundsEntry> entries; ///< 所有順に並べた境界。キャッシュ外の文脈を参照しない。
+    std::vector<size_t> dynamicEntries; ///< 現在値を確認する個体の entries 内の添字。
+    SceneShadowBounds aggregate; ///< 現在保持している境界を所有順に合成した結果。
+};
+
+ShadowBoundsCache& CacheFor(const Scene& scene, fbzz::LayerMask cullingMask)
+{
+    // Scene View と Game View のレイヤーが違っても、互いのキャッシュを上書きしない。
+    constexpr size_t CACHE_SIZE = 4;
+    thread_local std::array<ShadowBoundsCache, CACHE_SIZE> caches;
+    thread_local size_t next = 0;
+
+    const uint64_t generation = scene.GetRenderSceneGeneration();
+    for (auto& cache : caches) {
+        if (cache.sceneGeneration == generation && cache.cullingMask == cullingMask) {
+            return cache;
+        }
+    }
+    auto& cache = caches[next];
+    next = (next + 1) % caches.size();
+    cache.sceneGeneration = generation;
+    cache.cullingMask = cullingMask;
+    cache.revision.reset();
+    cache.entries.clear();
+    return cache;
+}
+
+/// @return 静的な境界を次の呼び出しで再利用できるか。範囲の計算から除外した候補も true。
+bool UpdateStaticBounds(GameObject& object, const ShadowBoundsEntry& previous, ShadowBoundsEntry& entry)
+{
+    auto* component = object.GetComponent<MeshRenderer>();
+    if (!component) {
+        return true;
+    }
+
+    // 無効や未割り当てから描画可能になる変更も、次回の再集計を起こす。
+    component->ObserveShadowBounds();
+    if (component->mesh) {
+        component->mesh->ObserveShadowBounds();
+    }
+    const auto* mesh = FindStaticShadowMesh(component);
+    if (!mesh) {
+        return true;
+    }
+
+    auto& transform = object.transform;
+    transform.ObserveShadowBounds(object);
+    const auto& position = transform.worldPosition;
+    const auto& rotation = transform.worldRotation;
+    const auto& scale = transform.worldScale;
+    const auto& center = mesh->boundsCenter;
+    entry.meshInputs = {position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w,
+        scale.x, scale.y, scale.z, center.x, center.y, center.z, mesh->boundsRadius};
+
+    // 不正な回転は次の呼び出しでも数学契約の診断を実行する。
+    constexpr float MIN_REUSABLE_ROTATION_COMPONENT = 0.01f;
+    entry.meshReusable = std::isfinite(rotation.x) && std::isfinite(rotation.y)
+        && std::isfinite(rotation.z) && std::isfinite(rotation.w)
+        && std::max({std::abs(rotation.x), std::abs(rotation.y),
+            std::abs(rotation.z), std::abs(rotation.w)}) >= MIN_REUSABLE_ROTATION_COMPONENT;
+
+    // 同じ順の候補が残っていれば、別の個体が変わってもこのワールド球を再計算しない。
+    const bool sameInputs = previous.id == entry.id && previous.meshReusable
+        && std::memcmp(previous.meshInputs.data(), entry.meshInputs.data(), sizeof(entry.meshInputs)) == 0;
+    entry.mesh = sameInputs ? previous.mesh : ComputeWorldBounds(transform, *mesh);
+    return entry.meshReusable;
+}
+
+SceneShadowBounds RebuildShadowBounds(Scene& scene, ShadowBoundsCache& cache, const ShadowBoundsRevision& revision)
+{
+    FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
+    detail::RenderCandidateLease candidateLease;
+    auto& candidates = candidateLease.Entities();
+    scene.CopyRendererEntities(candidates, Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
+    size_t written = 0;
+    cache.dynamicEntries.clear();
+    cache.aggregate = {};
+    if (!cache.revision || cache.revision->mathMode != revision.mathMode) {
+        cache.entries.clear();
+    }
+    cache.entries.resize(candidates.size());
+    cache.revision = revision;
+
+    for (EntityID id : candidates) {
+        auto* object = scene.GetGameObject(id);
+        if (!object || !ShouldRenderGameObject(*object, cache.cullingMask)) {
+            continue;
+        }
+
+        ShadowBoundsEntry entry{id};
+        if (!UpdateStaticBounds(*object, cache.entries[written], entry)) {
+            cache.revision.reset();
+        }
+
+        const bool hasDynamic = object->GetComponent<SkinnedMeshRenderer>() || object->GetComponent<TerrainComponent>();
+        if (hasDynamic) {
+            cache.dynamicEntries.push_back(written);
+            entry.dynamic = ReadDynamicShadowBounds(*object);
+        }
+        if (!hasDynamic && entry.mesh.radius <= 0.0f) {
+            continue;
+        }
+        AccumulateBounds(cache.aggregate, entry.mesh);
+        AccumulateDynamicBounds(cache.aggregate, id, entry.dynamic);
+        cache.entries[written] = entry;
+        ++written;
+    }
+    cache.entries.resize(written);
+    return cache.aggregate;
+}
+
+SceneShadowBounds RefreshDynamicShadowBounds(Scene& scene, ShadowBoundsCache& cache)
+{
+    bool changed = false;
+    for (size_t index : cache.dynamicEntries) {
+        auto& entry = cache.entries[index];
+        const auto current = ReadDynamicShadowBounds(*scene.GetGameObject(entry.id));
+        if (!SameBounds(entry.dynamic, current)) {
+            entry.dynamic = current;
+            changed = true;
+        }
+    }
+    if (!changed) {
+        return cache.aggregate;
+    }
+
+    // 球の合成順を保つため、現在の動的境界を保存済みの静的境界と所有順で組み合わせる。
+    FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
+    cache.aggregate = {};
+    for (const auto& entry : cache.entries) {
+        AccumulateBounds(cache.aggregate, entry.mesh);
+        AccumulateDynamicBounds(cache.aggregate, entry.id, entry.dynamic);
+    }
+    return cache.aggregate;
+}
 
 SceneShadowBounds ComputeUncachedBounds(Scene& scene, fbzz::LayerMask cullingMask,
     std::span<const EntityID> candidates)
@@ -326,11 +385,10 @@ SceneShadowBounds ComputeUncachedBounds(Scene& scene, fbzz::LayerMask cullingMas
             continue;
         }
 
-        if (const auto* mesh = FindStaticShadowMesh(go)) {
+        if (const auto* mesh = FindStaticShadowMesh(go.GetComponent<MeshRenderer>())) {
             AccumulateBounds(result, ComputeWorldBounds(go.transform, *mesh));
         }
-        AddDynamicShadowBounds(go, id, result.terrainRevision,
-            [&](const renderer::WorldBounds& bounds) { AccumulateBounds(result, bounds); });
+        AccumulateDynamicBounds(result, id, ReadDynamicShadowBounds(go));
     }
     return result;
 }
@@ -351,29 +409,43 @@ renderer::ShadowBounds shadow_preparation_detail::ResolveSceneBounds(
     if (cullingMask == fbzz::Layer::Nothing) {
         return {};
     }
-    const auto meshCount = scene.GetEntities<MeshRenderer>().size();
-    const bool hasDynamicComponents = !scene.GetEntities<SkinnedMeshRenderer>().empty()
-        || !scene.GetEntities<TerrainComponent>().empty();
-    if (meshCount == 0 && !hasDynamicComponents) {
+    const auto& meshes = detail::ComponentStorageAccess<MeshRenderer>::Get(scene);
+    const auto& skins = detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(scene);
+    const auto& terrains = detail::ComponentStorageAccess<TerrainComponent>::Get(scene);
+    if (meshes.Count() == 0 && skins.Count() == 0 && terrains.Count() == 0) {
         return {};
     }
 
-    FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
-#if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
-    // 静的な球だけを再利用し、スキニングや地形は呼び出しごとに現在の入力を読む。
-    thread_local StaticShadowCache staticCache;
-    constexpr size_t MAX_STATIC_CACHE_ENTRIES = 32768;
-    if (!staticCache.inUse && meshCount != 0 && meshCount <= MAX_STATIC_CACHE_ENTRIES) {
-        detail::RenderCandidateLease candidateLease;
-        auto& candidates = candidateLease.Entities();
-        scene.CopyRendererEntities(candidates, Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
-        if (candidates.size() <= MAX_STATIC_CACHE_ENTRIES) {
-            return ComputeBoundsWithStaticReuse(scene, cullingMask, candidates, staticCache, hasDynamicComponents);
-        }
-        return ComputeUncachedBounds(scene, cullingMask, candidates);
+    // 数学契約の診断から再入しても、処理中のキャッシュを差し替えない。
+    thread_local bool resolving = false;
+    if (resolving) {
+        FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
+        return ComputeSceneBounds(scene, cullingMask);
     }
+    struct ActiveQuery {
+        bool& m_resolving; ///< このスレッドが影の境界を処理中か。
+        ~ActiveQuery() { m_resolving = false; }
+    } activeQuery{resolving};
+    resolving = true;
+
+    // 構造と描画入力の変更番号を先に確認し、無変更時は描画候補を取得しない。
+    ShadowBoundsRevision revision{
+        scene.GetHierarchyRevision(),
+        scene.GetStaticShadowRevision(),
+        meshes.GetStructureRevision(),
+        skins.GetStructureRevision(),
+        terrains.GetStructureRevision(),
+        MeshRenderer::ShadowBindingRevision(),
+        renderer::Mesh::ShadowBoundsRevision()
+    };
+#if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
+    revision.mathMode = _mm_getcsr() & ~_MM_EXCEPT_MASK;
 #endif
-    return ComputeSceneBounds(scene, cullingMask);
+    auto& cache = CacheFor(scene, cullingMask);
+    if (cache.revision != revision) {
+        return RebuildShadowBounds(scene, cache, revision);
+    }
+    return RefreshDynamicShadowBounds(scene, cache);
 }
 
 }

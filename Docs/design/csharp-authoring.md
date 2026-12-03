@@ -668,6 +668,17 @@ protected override void Update()
 
 状態遷移は通常の enum / switch、時間は秒の値、操作はメソッド呼び出しで表す。計算と意思決定は必要な状態・入力・秒数を引数に取る通常の関数へ分けられる。小さい処理にも Settings / State の別クラスを必須にしたり、全 helper に巨大な Context を渡したりしない。
 
+### カスタムポストプロセスを実行中に調整する
+
+Post Process Profile で設定した Custom Effect の名前を指定し、Play 中の `Update` などから値を渡します。効果名は大文字・小文字を区別し、ビューに適用される同名の効果すべてに反映します。
+
+```csharp
+Render.SetCustomPostProcessParameter("SpeedLines", 0, strength); // customParameters.x
+Render.SetCustomPostProcessParameter("SpeedLines", 7, phase);    // customParameters2.w
+```
+
+スロット `0〜3` は HLSL の `customParameters.xyzw`、`4〜7` は `customParameters2.xyzw` に対応します。渡す値の単位と範囲はシェーダーが決めます。値はプロファイルの合成後に上書きされ、Play シーンが終了するまで保持されます。`Render.ClearCustomPostProcessParameter("SpeedLines", 0)` を呼ぶと、そのスロットは以降の描画でプロファイルから合成された値に戻ります。
+
 ### 回転・拡縮と方向
 
 `Rotation` と `WorldRotation` は同じワールド回転の読み書きで、`LocalRotation` は親座標の回転、`LocalScale` はローカル拡縮を読み書きする。`Forward` / `Right` / `Up` はワールド回転に +Z / +X / +Y の基底を掛けた方向で、取得時は現在の描画キャッシュを使う。

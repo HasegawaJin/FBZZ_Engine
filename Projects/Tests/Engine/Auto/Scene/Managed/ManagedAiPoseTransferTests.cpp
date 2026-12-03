@@ -461,9 +461,9 @@ TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseRepairsWorldCachesAndObservesDir
     parent.transform.scale = {-2, 3, 4}; child.transform.position = {1, 2, 3};
     Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const scene::Transform expected = child.transform;
-    parent.transform.worldPosition.x = std::numeric_limits<float>::quiet_NaN();
-    target.transform.worldScale.x = std::numeric_limits<float>::quiet_NaN();
-    child.transform.worldRotation.w = std::numeric_limits<float>::quiet_NaN();
+    parent.transform.SetWorldPosition({std::numeric_limits<float>::quiet_NaN(), parent.transform.worldPosition.y, parent.transform.worldPosition.z});
+    target.transform.SetWorldScale({std::numeric_limits<float>::quiet_NaN(), target.transform.worldScale.y, target.transform.worldScale.z});
+    child.transform.SetWorldRotation({child.transform.worldRotation.x, child.transform.worldRotation.y, child.transform.worldRotation.z, std::numeric_limits<float>::quiet_NaN()});
     Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, expected.worldPosition, testkit::kTolerance);
     EXPECT_QUAT_NEAR(child.transform.worldRotation, expected.worldRotation, testkit::kTolerance);
@@ -700,7 +700,7 @@ TEST_F(ManagedAiPoseTransferTest, SharedTopologyMatchesSequentialSetWorldPoseBit
     // Interleaved duplicates retain their intermediate arithmetic and final-row authority.
     rows.push_back({rows[0].object, {7, 8, 9}, {0.2f, -0.3f, 0.1f, 2.1f}});
     rows.push_back({rows[31].object, {-7, 3, 4}, {-0.1f, 0.2f, 0.3f, 1.9f}});
-    ancestor.transform.worldPosition.x = std::numeric_limits<float>::quiet_NaN();
+    ancestor.transform.SetWorldPosition({std::numeric_limits<float>::quiet_NaN(), ancestor.transform.worldPosition.y, ancestor.transform.worldPosition.z});
     std::vector<scene::Transform> expected(m_scene.EntitySlotCount());
     for (auto* node : nodes) {
         auto& transform = expected[node->GetID().index];

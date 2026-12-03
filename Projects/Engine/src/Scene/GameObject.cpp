@@ -22,7 +22,27 @@ void GameObject::SetRuntimeGenerated(bool generated)
     }
 }
 
-void GameObject::SetActive(bool active) { m_isActive = active; }
+int GameObject::SetLayer(int layer)
+{
+    if (m_layer != layer) {
+        m_layer = layer;
+        if (m_scene) {
+            m_scene->NotifyStaticShadowInputsChanged();
+        }
+    }
+    return m_layer;
+}
+
+void GameObject::SetActive(bool active)
+{
+    if (m_isActive == active) {
+        return;
+    }
+    m_isActive = active;
+    if (m_scene) {
+        m_scene->NotifyStaticShadowInputsChanged();
+    }
+}
 bool GameObject::activeSelf() const { return m_isActive; }
 bool GameObject::activeInHierarchy() const
 {

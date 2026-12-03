@@ -9,6 +9,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -17,6 +18,8 @@
 
 namespace fbzz::scene {
 namespace {
+
+std::atomic<uint64_t> shadowBindingRevision{0};
 
 enum class RendererWorksetMode { LEGACY, REVISION, VALIDATE };
 
@@ -91,6 +94,16 @@ RendererEntityIndex& RendererIndexFor(const Scene& scene)
     return index;
 }
 
+}
+
+uint64_t MeshRenderer::ShadowBindingRevision()
+{
+    return shadowBindingRevision.load(std::memory_order_relaxed);
+}
+
+void MeshRenderer::AdvanceShadowBindingRevision()
+{
+    shadowBindingRevision.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Scene::CopyRendererEntities(std::vector<EntityID>& output, RendererEntitySet set) const

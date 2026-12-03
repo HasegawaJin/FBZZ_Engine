@@ -142,7 +142,9 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                                     colliderOffset = sph->radius - sph->center.y;
                                 }
                                 const float snapY = y + colliderOffset;
-                                go->transform.worldPosition.y = snapY;
+                                auto worldPosition = go->transform.worldPosition;
+                                worldPosition.y = snapY;
+                                go->transform.SetWorldPosition(worldPosition);
                                 if (auto* parent = go->GetParent()) {
                                     const auto& pt = parent->transform;
                                     const math::Quaternion invRot = pt.worldRotation.Inverse();

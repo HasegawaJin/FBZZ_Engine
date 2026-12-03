@@ -312,7 +312,7 @@ TEST_F(ManagedObjectBatchTest, RepairsUnusedStaleCachesButRejectsNonFiniteTransl
 
     first.transform.worldRotation = {nan, 0, 0, infinity};
     first.transform.worldScale = {infinity, nan, 0};
-    second.transform.worldPosition.x = nan;
+    second.transform.SetWorldPosition({nan, second.transform.worldPosition.y, second.transform.worldPosition.z});
     ASSERT_TRUE(Configure(Targets({&first, &second})));
     ASSERT_TRUE(Configure(R"({"operation":2})"));
     ASSERT_TRUE(Tick());

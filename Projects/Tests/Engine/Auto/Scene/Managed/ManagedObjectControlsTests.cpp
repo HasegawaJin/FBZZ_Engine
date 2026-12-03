@@ -70,7 +70,7 @@ TEST_F(ManagedObjectControlsTest, NativeComponentAddIsIdempotentAndPermanentComp
     EXPECT_EQ(object.GetComponent<scene::RigidBodyComponent>(), nullptr);
     EXPECT_EQ(Controls::Component(object, 0, scene::ManagedBridgeOp::COMPONENT_REMOVE, exists), Status::UNSUPPORTED);
     EXPECT_EQ(Controls::Component(object, 7, scene::ManagedBridgeOp::COMPONENT_ADD, exists), Status::UNSUPPORTED);
-    object.transform.worldPosition.x = std::numeric_limits<float>::infinity();
+    object.transform.SetWorldPosition({std::numeric_limits<float>::infinity(), object.transform.worldPosition.y, object.transform.worldPosition.z});
     EXPECT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_ADD, exists), Status::INVALID_ARGUMENT);
     EXPECT_EQ(object.GetComponent<scene::RigidBodyComponent>(), nullptr);
 }

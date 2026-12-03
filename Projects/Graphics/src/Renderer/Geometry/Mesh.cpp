@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstring>
 #include <map>
 
 namespace fbzz::renderer {
 namespace {
+
+std::atomic<uint64_t> shadowBoundsRevision{0};
 
 /// @note A closed, consistently oriented surface around the center contains the ball bounded by its nearest face plane.
 /// @note Exact position welding joins UV/normal seams; missing, reversed, degenerate or nonmanifold faces reject the proof.
@@ -94,6 +97,44 @@ float ComputeInteriorRadius(const Mesh& mesh)
 }
 
 } // namespace
+
+uint64_t Mesh::ShadowBoundsRevision()
+{
+    return shadowBoundsRevision.load(std::memory_order_relaxed);
+}
+
+template<typename T>
+const T& Mesh::ShadowInput::Assign(T& destination, const T& value)
+{
+    if (observed.load(std::memory_order_relaxed) && std::memcmp(&destination, &value, sizeof(T)) != 0) {
+        shadowBoundsRevision.fetch_add(1, std::memory_order_relaxed);
+    }
+    destination = value;
+    return destination;
+}
+
+Mesh::ShadowInput& Mesh::ShadowInput::operator=(const ShadowInput& other)
+{
+    Assign(center, other.center);
+    Assign(radius, other.radius);
+    Assign(isSkinned, other.isSkinned);
+    return *this;
+}
+
+bool Mesh::SetSkinned(bool value)
+{
+    return m_shadowInput.Assign(m_shadowInput.isSkinned, value);
+}
+
+const math::Vector3& Mesh::SetBoundsCenter(const math::Vector3& value)
+{
+    return m_shadowInput.Assign(m_shadowInput.center, value);
+}
+
+float Mesh::SetBoundsRadius(float value)
+{
+    return m_shadowInput.Assign(m_shadowInput.radius, value);
+}
 
 void Mesh::ComputeBounds()
 {

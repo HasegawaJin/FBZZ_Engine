@@ -373,7 +373,7 @@ bool RunBoundsCase(const Options& options, std::ostream& output, const std::stri
     const auto update = [&](int state) {
         for (size_t index = 0; index < (std::max)(size_t{1}, count / 100); ++index) {
             auto* object = owner.GetGameObject(entities[index]);
-            object->transform.worldPosition.y = state ? 0.25f : -0.25f; object->layer = state ? 1 : 0;
+            object->transform.SetWorldPosition({object->transform.worldPosition.x, state ? 0.25f : -0.25f, object->transform.worldPosition.z}); object->layer = state ? 1 : 0;
         }
         for (const auto id : terrains) owner.GetComponent<scene::TerrainComponent>(id)->heightData[0] = state ? 1.0f : -1.0f;
     };
