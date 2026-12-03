@@ -409,6 +409,78 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
 
 /// @name Deferred 内スキンドメッシュフォワードパス
 namespace {
+/// @brief 透明な屈折面を描く直前の HDR を、ビュー内で読み出せる別のターゲットへ退避する。
+/// @param[in,out] ctx 現在のビューと描画コマンドの状態。
+/// @return 退避した色。ターゲットまたはコピー用シェーダーが使えない場合は無効。
+ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderPassContext& ctx)
+{
+    if (!ctx.handles.particleSceneColorRT) {
+        return {};
+    }
+
+    // パーティクルが後段で使用するビュー単位の退避先を再利用する。
+    const auto hdrTarget = ctx.Res().Target("HDR");
+    const auto source = ctx.resources.GetColorTexture(hdrTarget, 0);
+    if (!source.IsValid()) {
+        return {};
+    }
+    const auto shader = ctx.resources.Rendering().Shared().copyColorShader;
+    if (!shader.IsValid() || !ctx.handles.postprocPSO.IsValid()) {
+        return {};
+    }
+    auto& target = *ctx.handles.particleSceneColorRT;
+    (void)target.Ensure(ctx.resources, ctx.width, ctx.height, 1);
+    if (!target.IsValid()) {
+        return {};
+    }
+
+    DrawCall copy;
+    copy.shader = shader;
+    copy.pipelineState = ctx.handles.postprocPSO;
+    constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
+    copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
+    copy.textures[srv::POST_COLOR] = source;
+    ctx.renderer.SetRenderTarget(target, ctx.resources);
+    ctx.renderer.Submit(copy, ctx.resources);
+    ctx.renderer.SetRenderTarget(hdrTarget, ctx.resources);
+    return ctx.resources.GetColorTexture(target, 0);
+}
+
+/// @brief 一つのビューの透明描画で、屈折元の退避を一度だけ行う。
+class ForwardRefractionSource {
+public:
+    /// @brief 屈折を要求した透明シェーダーに退避色を渡す。
+    /// @param[in,out] ctx 現在のビューと描画コマンドの状態。
+    /// @param[in,out] draw 対応材質なら POST_COLOR と利用可能なシーン深度を更新するドロー。
+    void Bind(RenderPassContext& ctx, DrawCall& draw)
+    {
+        const auto* shader = ctx.resources.Get(draw.shader);
+        if (!shader) {
+            return;
+        }
+        const auto* refraction = shader->GetDescriptor().FindVar("surfaceRefractionPixels");
+        if (!refraction || refraction->varType != ShaderVarType::Float || refraction->ValueCount() != 1u) {
+            return;
+        }
+
+        // 屈折面が複数あっても同じ色を使い、ほかの屈折面の結果を読み戻さない。
+        if (!m_captureAttempted) {
+            m_captureAttempted = true;
+            m_color = CaptureForwardRefractionSource(ctx);
+            if (ctx.gbufferDepthReady) {
+                m_depth = ctx.resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+            }
+        }
+        draw.textures[srv::POST_COLOR] = m_color;
+        draw.textures[srv::DEPTH] = m_depth;
+    }
+
+private:
+    ResourceHandle<TextureTag> m_color; ///< 遅延で退避したビューの HDR 色。寿命はビューが管理する。
+    ResourceHandle<TextureTag> m_depth; ///< このビューの GBuffer 深度。輪郭をまたぐ屈折を判定する。
+    bool m_captureAttempted = false; ///< 退避失敗時もこのパスの残りの面では取り直さない。
+};
+
 void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, bool waterfalls = false)
 {
     const auto sceneOwner = ctx.renderScene;
@@ -476,6 +548,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
             < std::tie(b.object->sourceIndex, b.object->sourceGeneration, b.item->materialSlot, b.item->sourceSubmesh);
     });
     std::optional<DrawCall> bindings;
+    ForwardRefractionSource refractionSource;
     const float projectionY = waterfalls ? std::abs(ctx.camera.GetProjectionMatrix().m[1][1]) : 0.0f;
     const auto viewForward = waterfalls ? ctx.camera.GetForward() : math::Vector3{};
     for (const auto& entry : queue) {
@@ -485,6 +558,9 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
         const auto constants = ObjectConstants(*entry.object);
         ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
         auto draw = ForwardDrawWithBindings(ctx, *entry.object, *entry.item, *bindings);
+        if (route == GeometryRoute::ForwardTransparent && !waterfalls) {
+            refractionSource.Bind(ctx, draw);
+        }
         (void)BindMeshOcclusionArguments(ctx, input, entry.item - input.items.data(), arguments, draw);
         const auto farStart = entry.object->waterfallFarIndexStart;
         if (waterfalls && farStart < draw.indexCount) {
@@ -599,6 +675,9 @@ void ForwardTransparentPass::Setup(PassBuilder& builder, const RenderPassContext
     builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas")
            .ReadWrite("HDR");
     if (ctx.gbufferDepthReady) {
+        if (!m_waterfalls) {
+            builder.Read("GBuffer", PassBuilder::Purpose::SHADER_READ);
+        }
         DeclareScreenSpaceOcclusionReads(builder, ctx);
     }
     if (ctx.waterMediumPassActive) {
