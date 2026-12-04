@@ -417,9 +417,11 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             || (!preferSkinnedFallback && vertex == renderer::ShaderVertexContract::STANDARD_SKINNED)) {
             return useErrorMaterial("shader vertex contract does not match mesh");
         }
-        // 未知の記述子またはネイティブ独自の記述子の参照は、コールバック前に複製し永続的な再利用を行わない。
-        auto descriptor = preparedReady ? prepared->descriptor
-            : std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
+        // 不変の公開版を保持し、共有を提供しない実装ではコールバック前に記述子を複製する。
+        auto descriptor = preparedReady ? prepared->descriptor : shader->ShareDescriptor();
+        if (!descriptor) {
+            descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
+        }
         if (resources.GetInstanceId() != owner || resources.GetResetVersion() != reset || resources.GetShaderVersion() != shaderVersion
             || component.SlotAt(slotIndex).ReadAuthoring() != slotSnapshot || component.SlotAt(slotIndex).GetMaterialAsset() != handle
             || asset::ReadMaterialAuthoring(handle) != assetSnapshot) {

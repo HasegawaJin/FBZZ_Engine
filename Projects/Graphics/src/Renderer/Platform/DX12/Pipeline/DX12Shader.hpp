@@ -19,7 +19,12 @@ public:
     /// @note Process-unique bytecode generation; allocator address reuse and reinitialization must never select a previous shader's PSO.
     uint64_t GetCacheIdentity() const { return m_cacheIdentity; }
     const std::string& GetPath() const override { return m_path; }
-    const ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+    const ShaderDescriptor& GetDescriptor() const override
+    {
+        static const ShaderDescriptor empty;
+        return m_descriptor ? *m_descriptor : empty;
+    }
+    std::shared_ptr<const ShaderDescriptor> ShareDescriptor() const override { return m_descriptor; }
     bool IsMeshShader() const override { return !m_meshBlob.empty(); }
     FBZZ_GRAPHICS_API D3D12_SHADER_BYTECODE GetVertexBytecode() const;
     FBZZ_GRAPHICS_API D3D12_SHADER_BYTECODE GetPixelBytecode() const;
@@ -41,7 +46,7 @@ private:
     FBZZ_GRAPHICS_API bool ReflectVertexInput();
 
     std::string m_path;
-    ShaderDescriptor m_descriptor;
+    std::shared_ptr<const ShaderDescriptor> m_descriptor; ///< ピクセルシェーダーから公開した不変のレイアウト。リロード前の抽出が所有を継続できる。
     std::vector<uint8_t> m_vertexBlob;
     std::vector<uint8_t> m_meshBlob;
     std::vector<uint8_t> m_pixelBlob;

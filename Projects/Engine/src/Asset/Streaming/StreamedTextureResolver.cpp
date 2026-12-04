@@ -32,13 +32,14 @@ StreamedTextureResolver& StreamedTextureResolver::Engine()
 
 StreamedTextureResolver::Entry* StreamedTextureResolver::Acquire(std::string_view reference)
 {
-    std::string key(reference);
-    auto it = m_entries.find(key);
+    // 繰り返し使う参照は文字列を複製せずに利用権を引く。
+    auto it = m_entries.find(reference);
     if (it == m_entries.end()) {
         // Sprite 参照は親テクスチャを共有する。接尾辞込みで要求すると同じ画像を Sprite の数だけ読む。
         std::string texturePath;
         std::string spriteToken;
-        const std::string target = ParseSpriteReference(reference, texturePath, spriteToken) ? texturePath : key;
+        std::string key(reference);
+        const auto& target = ParseSpriteReference(reference, texturePath, spriteToken) ? texturePath : key;
         auto lease = AssetStreamer::Engine().Request<TextureAsset>(target);
         if (!lease.IsHeld()) {
             return nullptr;
@@ -55,8 +56,10 @@ const TextureAsset* StreamedTextureResolver::Complete(Entry& entry)
     if (const TextureAsset* ready = streamer.TryGet(entry.lease.Handle())) {
         return ready;
     }
-    const AssetLoadState state = streamer.GetStatus(entry.lease.Handle()).state;
-    if (state == AssetLoadState::Failed || m_missPolicy == MissPolicy::Placeholder || entry.syncFailed) {
+    if (m_missPolicy == MissPolicy::Placeholder || entry.syncFailed) {
+        return nullptr;
+    }
+    if (streamer.GetStatus(entry.lease.Handle()).state == AssetLoadState::Failed) {
         return nullptr;
     }
     // MissPolicy::Synchronous を明示した場合だけ未完成の要求をその場で完了させる。

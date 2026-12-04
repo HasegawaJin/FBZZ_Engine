@@ -68,6 +68,10 @@ GBufferCopyPlan::GBufferCopyPlan(const renderer::ShaderDescriptor& descriptor)
 
 bool GBufferCopyPlan::Matches(const renderer::ShaderDescriptor& prepared, const renderer::ShaderDescriptor& current) const
 {
+    // DX12 は同じ公開版を共有する。別の記述子では名前と変数の配置を値で確認する。
+    if (&prepared == &current) {
+        return true;
+    }
     if (prepared.cbufferSize != current.cbufferSize || prepared.vars.size() != current.vars.size()) {
         return false;
     }

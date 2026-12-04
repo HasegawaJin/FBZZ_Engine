@@ -7,6 +7,7 @@
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -73,6 +74,15 @@ public:
     [[nodiscard]] std::size_t HeldCount() const { return m_entries.size(); }
 
 private:
+    /// @brief 所有済みのキーと一時的な参照を同じバイト列でハッシュする。
+    struct TextureReferenceHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view reference) const noexcept
+        {
+            return std::hash<std::string_view>{}(reference);
+        }
+    };
+
     struct Entry {
         AssetLease<TextureAsset> lease; ///< 対象テクスチャの非同期要求と常駐を保持する利用権。
         std::uint64_t            lastUsedFrame = 0; ///< このテクスチャが最後に描画で要求されたフレーム番号。
@@ -86,7 +96,7 @@ private:
     FBZZ_ENGINE_API Entry* Acquire(std::string_view reference);
     FBZZ_ENGINE_API const TextureAsset* Complete(Entry& entry);
 
-    std::unordered_map<std::string, Entry> m_entries; ///< 正規化したテクスチャ参照から常駐要求を引くキャッシュ。
+    std::unordered_map<std::string, Entry, TextureReferenceHash, std::equal_to<>> m_entries; ///< テクスチャ参照から常駐要求を引くキャッシュ。
     std::uint64_t m_frame = 0; ///< 利用されていないテクスチャを判定する現在のビュー更新番号。
     std::uint32_t m_releaseAfterFrames = 300; ///< 最後の参照後に利用権を維持するフレーム数。
     MissPolicy    m_missPolicy = MissPolicy::Placeholder; ///< 非同期テクスチャを取得できないときの代替表示方式。

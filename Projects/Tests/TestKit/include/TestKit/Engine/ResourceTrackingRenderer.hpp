@@ -17,6 +17,7 @@ public:
     size_t m_constantsAlive = 0; ///< 現在生存している定数バッファ数。
     size_t m_texturesCreated = 0; ///< このレンダラーが生成したテクスチャの累計数。
     size_t m_shadersCreated = 0; ///< このレンダラーが生成したシェーダーの累計数。
+    size_t m_shaderDescriptorsShared = 0; ///< シェーダーから不変の記述子の共有所有権を取得した回数。
     size_t m_structuredAlive = 0; ///< 現在生存している構造化バッファ数。
     size_t m_pipelinesAlive = 0; ///< 現在生存しているパイプライン状態の数。
     size_t m_targetsAlive = 0; ///< 現在生存しているレンダーターゲット数。
@@ -208,13 +209,20 @@ private:
     };
     class Shader final : public renderer::IShader {
     public:
-        Shader(std::string path, renderer::ShaderDescriptor descriptor)
-            : m_path(std::move(path)), m_descriptor(std::move(descriptor)) {}
+        Shader(std::string path, const renderer::ShaderDescriptor& descriptor, size_t& descriptorsShared)
+            : m_path(std::move(path)), m_descriptor(std::make_shared<const renderer::ShaderDescriptor>(descriptor)),
+              m_descriptorsShared(descriptorsShared) {}
         const std::string& GetPath() const override { return m_path; }
-        const renderer::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+        const renderer::ShaderDescriptor& GetDescriptor() const override { return *m_descriptor; }
+        std::shared_ptr<const renderer::ShaderDescriptor> ShareDescriptor() const override
+        {
+            ++m_descriptorsShared;
+            return m_descriptor;
+        }
     private:
         std::string m_path; ///< シェーダー生成時に指定されたソースパス。
-        renderer::ShaderDescriptor m_descriptor; ///< このシェーダーが公開する記述子のコピー。
+        std::shared_ptr<const renderer::ShaderDescriptor> m_descriptor; ///< このシェーダーが公開する不変の記述子。
+        size_t& m_descriptorsShared; ///< 生成元が持つ記述子の取得回数。
     };
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
     {
@@ -249,7 +257,7 @@ private:
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override
     {
         ++m_shadersCreated;
-        return std::make_unique<Shader>(path, m_shaderDescriptor);
+        return std::make_unique<Shader>(path, m_shaderDescriptor, m_shaderDescriptorsShared);
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override
     {

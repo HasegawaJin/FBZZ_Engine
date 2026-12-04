@@ -616,6 +616,7 @@ bool DX12Shader::Init(const std::string& path)
     m_meshBlob.clear();
     m_pixelBlob.clear();
     m_computeBlob.clear();
+    m_descriptor.reset();
     if (IsErrorShader(path)) {
         // 固定入力の offset は CPU 頂点型から取得し、DXC DLL の reflection を呼ばない。
         /// @see https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_input_element_desc AlignedByteOffset.
@@ -626,7 +627,6 @@ bool DX12Shader::Init(const std::string& path)
         m_meshBlob.clear();
         m_pixelBlob.assign(std::begin(ERROR_PIXEL_BYTECODE), std::end(ERROR_PIXEL_BYTECODE));
         m_computeBlob.clear();
-        m_descriptor = {};
         m_semanticNames.clear();
         m_inputElements = {{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,
             static_cast<UINT>(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
@@ -660,7 +660,7 @@ bool DX12Shader::Init(const std::string& path)
         if (m_meshBlob.empty() || m_pixelBlob.empty()) {
             return false;
         }
-        m_descriptor = BuildDescriptor(m_pixelBlob);
+        m_descriptor = std::make_shared<const ShaderDescriptor>(BuildDescriptor(m_pixelBlob));
         m_semanticNames.clear();
         m_inputElements.clear();
         m_reflectedStride = 0;
@@ -708,11 +708,11 @@ bool DX12Shader::Init(const std::string& path)
     // PS バイトコードから MaterialConstants とテクスチャバインドを取得する。Material Inspector・
     // SyncMaterial・AssetBrowser サムネイルは ShaderDescriptor を頼りに Material CB を構築するため、
     // 省くとマテリアル値が反映されずプレビューも生成できない (DX11 と同じ処理が必須)。
-    m_descriptor = BuildDescriptor(m_pixelBlob);
     if (!ReflectVertexInput()) {
         FBZZ_LOG_ERROR("DX12Shader: Vertex Input Reflection失敗 [%s]", path.c_str());
         return false;
     }
+    m_descriptor = std::make_shared<const ShaderDescriptor>(BuildDescriptor(m_pixelBlob));
     FBZZ_LOG_DEBUG("DX12Shader: Vertex Input Reflection完了 [%s] elements=%zu",
                   path.c_str(), m_inputElements.size());
     return true;

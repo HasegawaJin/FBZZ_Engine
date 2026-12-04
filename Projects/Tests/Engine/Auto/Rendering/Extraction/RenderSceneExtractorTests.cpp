@@ -48,6 +48,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -1201,6 +1202,88 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
     ASSERT_NE(material, nullptr);
     EditMaterialAuthoring(*material, [](auto& values) { values.params["roughness"] = {0.27f}; });
     EXPECT_EQ(profileDefaults(3), 1);
+}
+
+/// @brief 抽出はシェーダーが公開する記述子を共有し、リロード後は新しい定数オフセットに従う。
+TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesReloadedLayout)
+{
+    ASSERT_TRUE(WriteShader("PublishedLayout.hlsl", true));
+    const auto shaderPath = ShaderPath("PublishedLayout.hlsl");
+    asset::MaterialAssetAuthoring authoring;
+    authoring.shaderPath = shaderPath;
+    const auto handle = LoadMaterial("PublishedLayout.mat", authoring);
+    ASSERT_TRUE(handle.IsValid());
+    constexpr float FIRST_ROUGHNESS = 0.25f;
+    constexpr float SECOND_ROUGHNESS = 0.75f;
+    EditMaterialAuthoring(AddMaterialObject(handle), [](auto& values) { values.paramOverrides["roughness"] = {FIRST_ROUGHNESS}; });
+    EditMaterialAuthoring(AddMaterialObject(handle), [](auto& values) { values.paramOverrides["roughness"] = {SECOND_ROUGHNESS}; });
+
+    testkit::ResourceTrackingRenderer device;
+    auto& descriptor = device.m_shaderDescriptor;
+    struct ShaderLayout {
+        float m_roughness; ///< 最初のシェーダーが読む粗さ。
+        float m_reloadedRoughness; ///< リロード後のシェーダーが読む粗さ。
+        float m_metallic; ///< 金属度。
+        float m_alphaCutoff; ///< アルファクリップのしきい値。
+        float m_albedo[4]; ///< 基本色の RGBA。
+        float m_uvTiling[2]; ///< UV の繰り返し倍率。
+        float m_uvOffset[2]; ///< UV の位置補正。
+    };
+    constexpr uint32_t SCALAR_BYTES = sizeof(float);
+    constexpr uint32_t UV_BYTES = 2 * SCALAR_BYTES;
+    constexpr uint32_t COLOR_BYTES = 4 * SCALAR_BYTES;
+    using renderer::ShaderVarClass;
+    using renderer::ShaderVarType;
+    descriptor.cbufferSize = sizeof(ShaderLayout);
+    descriptor.vars = {
+        {"roughness", offsetof(ShaderLayout, m_roughness), SCALAR_BYTES, 1, 1, ShaderVarClass::Scalar, ShaderVarType::Float},
+        {"albedo", offsetof(ShaderLayout, m_albedo), COLOR_BYTES, 1, 4, ShaderVarClass::Vector, ShaderVarType::Float},
+        {"metallic", offsetof(ShaderLayout, m_metallic), SCALAR_BYTES, 1, 1, ShaderVarClass::Scalar, ShaderVarType::Float},
+        {"uvTiling", offsetof(ShaderLayout, m_uvTiling), UV_BYTES, 1, 2, ShaderVarClass::Vector, ShaderVarType::Float},
+        {"uvOffset", offsetof(ShaderLayout, m_uvOffset), UV_BYTES, 1, 2, ShaderVarClass::Vector, ShaderVarType::Float},
+        {"alphaCutoff", offsetof(ShaderLayout, m_alphaCutoff), SCALAR_BYTES, 1, 1, ShaderVarClass::Scalar, ShaderVarType::Float},
+    };
+    renderer::ResourceManager resources(device);
+    ASSERT_TRUE(resources.LoadShader(shaderPath).IsValid());
+    renderer::RenderSettings settings;
+    renderer::Camera camera;
+    renderer::RenderPassHandles handles;
+    scene::RenderFrameGeometryCache cache;
+    const auto extract = [&] {
+        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::ExtractRenderScene(context, &cache);
+        return context.renderScene;
+    };
+    const auto checkRoughness = [&](const renderer::RenderScene& snapshot, size_t shaderOffset) {
+        ASSERT_EQ(snapshot.items.size(), 2u);
+        for (size_t itemIndex = 0; itemIndex < snapshot.items.size(); ++itemIndex) {
+            const auto& material = snapshot.items[itemIndex].material;
+            EXPECT_TRUE(material.shaderCapabilities.IsStandardPbr());
+            const auto* buffer = resources.Get(material.paramsBuffer);
+            ASSERT_NE(buffer, nullptr);
+            const auto& uploaded = device.m_constantBytes.at(buffer);
+            ASSERT_GE(uploaded.size(), shaderOffset + sizeof(float));
+            float uploadedRoughness = 0;
+            float canonicalRoughness = 0;
+            std::memcpy(&uploadedRoughness, uploaded.data() + shaderOffset, sizeof(float));
+            constexpr size_t GBUFFER_ROUGHNESS_OFFSET = 20;
+            std::memcpy(&canonicalRoughness, material.gbufferParams.data() + GBUFFER_ROUGHNESS_OFFSET, sizeof(float));
+            const float expectedRoughness = itemIndex == 0 ? FIRST_ROUGHNESS : SECOND_ROUGHNESS;
+            EXPECT_FLOAT_EQ(uploadedRoughness, expectedRoughness);
+            EXPECT_FLOAT_EQ(canonicalRoughness, expectedRoughness);
+        }
+    };
+
+    const auto firstView = extract();
+    checkRoughness(*firstView, offsetof(ShaderLayout, m_roughness));
+    EXPECT_EQ(device.m_shaderDescriptorsShared, 1u);
+    checkRoughness(*extract(), offsetof(ShaderLayout, m_roughness));
+    EXPECT_EQ(device.m_shaderDescriptorsShared, 1u);
+
+    descriptor.vars.front().offset = offsetof(ShaderLayout, m_reloadedRoughness);
+    ASSERT_TRUE(resources.ReloadShader(shaderPath).IsValid());
+    checkRoughness(*extract(), offsetof(ShaderLayout, m_reloadedRoughness));
+    EXPECT_EQ(device.m_shaderDescriptorsShared, 2u);
 }
 
 /// @brief Rechecks changed and removed shader metadata without advancing the render frame.

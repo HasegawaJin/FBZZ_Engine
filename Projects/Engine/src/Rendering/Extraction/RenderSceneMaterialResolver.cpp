@@ -154,7 +154,10 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
         }
         {
             FBZZ_PROFILE_SCOPE("RenderSceneExtractor::MaterialDefaultsBuild");
-            prepared.descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
+            prepared.descriptor = shader->ShareDescriptor();
+            if (!prepared.descriptor) {
+                prepared.descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
+            }
             const auto vertex = resources.GetShaderCapabilities(prepared.shader).vertex;
             prepared.standardDescriptorVerified = vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
                 || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED;
