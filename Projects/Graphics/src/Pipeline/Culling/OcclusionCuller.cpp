@@ -268,6 +268,58 @@ void OcclusionCuller::RasterQuad(const math::Vector3& a, const math::Vector3& b,
 
 namespace {
 
+constexpr size_t TRIANGLE_CORNERS = 3;
+
+/// @brief 連続する三角形の逆向きの共有辺を探し、始点と第 3 頂点を共有対角線に揃える。
+bool FindAdjacentQuad(std::span<const uint32_t, TRIANGLE_CORNERS> face,
+    std::span<const uint32_t, TRIANGLE_CORNERS> next, std::array<uint32_t, 4>& quad)
+{
+    for (size_t edge = 0; edge < face.size(); ++edge) {
+        const uint32_t diagonalEnd = face[edge];
+        const uint32_t diagonalStart = face[(edge + 1) % face.size()];
+        const auto shared = std::find(next.begin(), next.end(), diagonalStart);
+        if (shared == next.end()) {
+            continue;
+        }
+        const size_t nextCorner = static_cast<size_t>(shared - next.begin());
+        if (next[(nextCorner + 1) % next.size()] != diagonalEnd) {
+            continue;
+        }
+        quad = {diagonalStart, face[(edge + 2) % face.size()], diagonalEnd, next[(nextCorner + 2) % next.size()]};
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
+void OcclusionCuller::RasterIndexedTriangles(std::span<const math::Vector3> vertices,
+    std::span<const uint32_t> indices, bool doubleSided)
+{
+    if (indices.size() % TRIANGLE_CORNERS != 0 || std::any_of(indices.begin(), indices.end(), [&](uint32_t index) {
+        return index >= vertices.size();
+    })) {
+        return;
+    }
+
+    for (size_t offset = 0; offset < indices.size(); offset += TRIANGLE_CORNERS) {
+        const auto triangle = indices.subspan(offset).first<TRIANGLE_CORNERS>();
+        std::array<uint32_t, 4> quad{};
+        const bool adjacent = indices.size() - offset >= 2 * TRIANGLE_CORNERS
+            && FindAdjacentQuad(triangle, indices.subspan(offset + TRIANGLE_CORNERS).first<TRIANGLE_CORNERS>(), quad);
+        // 凸な連続面はまとめて対角線上の被覆を保ち、結合できない場合は元の三角形を使う。
+        if (adjacent && RasterPolygon(
+            std::array{vertices[quad[0]], vertices[quad[1]], vertices[quad[2]], vertices[quad[3]]}, doubleSided)) {
+            offset += TRIANGLE_CORNERS;
+            continue;
+        }
+        const std::array face{vertices[triangle[0]], vertices[triangle[1]], vertices[triangle[2]]};
+        RasterPolygon(face, doubleSided);
+    }
+}
+
+namespace {
+
 template <size_t COUNT>
 bool RasterProjectedPolygon(const std::array<ProjectedPoint, COUNT>& points, float nearZ, float farZ,
     float* depths, bool& hasDepth)
@@ -362,7 +414,7 @@ bool RasterProjectedPolygon(const std::array<ProjectedPoint, COUNT>& points, flo
 
 } // namespace
 
-bool OcclusionCuller::RasterPolygon(std::span<const math::Vector3> vertices)
+bool OcclusionCuller::RasterPolygon(std::span<const math::Vector3> vertices, bool doubleSided)
 {
     if (!m_valid) {
         return false;
@@ -371,6 +423,14 @@ bool OcclusionCuller::RasterPolygon(std::span<const math::Vector3> vertices)
     for (size_t i = 0; i < vertices.size(); ++i) {
         if (!ProjectPoint(vertices[i], m_view, m_proj, m_nearZ, points[i])) {
             return false;
+        }
+    }
+    if (doubleSided) {
+        // 始点を固定して反転し、四角形の共有対角線を維持する。
+        const double winding = (points[1].x - points[0].x) * (points[2].y - points[0].y)
+            - (points[1].y - points[0].y) * (points[2].x - points[0].x);
+        if (winding < 0) {
+            std::reverse(points.begin() + 1, points.begin() + vertices.size());
         }
     }
     if (vertices.size() == 3) {

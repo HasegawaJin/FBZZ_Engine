@@ -31,6 +31,8 @@ RenderGraph は `BuildOcclusionHiZ` が `OccluderDepth` を読み、`CullOcclude
 
 標準の頂点・被覆契約、不透明 Blend、alpha cutoff 無効、風無効、LOD dither 無効、深度 bias 無効、塗りつぶし描画だけを登録する。材質やシェーダーの契約が不明なら登録しない。
 
+CPU 描画では内接球を証明できない通常メッシュも、色パスが使う作成時の頂点とインデックスを CPU で照合できれば、実際の三角形を遮蔽に使う。標準頂点と不透明出力を宣言する Unlit も対象とする。片面・両面は色パスと同じ設定を使い、共有辺を持つ連続面は投影が凸の場合に結合する。面の隙間、近面をまたぐ面、読み取れないバッファ、処理予算を超えた形状は遮蔽を作らない。
+
 内接球の中心深度にある円盤は実形状内部にある。その投影に内接する正方形で、低解像度セル全体が覆われる範囲だけを書き込む。深度は実表面の出口より遠い外接球の背面とし、遠方へ丸める。検査対象は外接領域と重なる全セルについて、その最近点より既存深度が手前にある場合だけ棄却する。
 
 [Microsoft の conservative rasterization 定義](https://learn.microsoft.com/en-us/windows/win32/direct3d11/conservative-rasterization) の underestimated coverage と同様に、遮蔽者の被覆を広げない。[PBRT の境界契約](https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface) と同様に、検査対象の境界は表面全体を包む。

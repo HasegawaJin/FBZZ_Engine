@@ -114,13 +114,32 @@ private:
 
 class ExtractionBuffer final : public r::IBuffer {
 public:
-    ExtractionBuffer(size_t size, uint32_t stride) : m_size(size), m_stride(stride) {}
-    void Update(const void*, size_t size) override { EXPECT_LE(size, m_size); }
+    ExtractionBuffer(const void* data, size_t size, uint32_t stride) : m_size(size), m_stride(stride) {
+        if (data && size != 0) {
+            m_data.resize(size);
+            std::memcpy(m_data.data(), data, size);
+        }
+    }
+    void Update(const void* data, size_t size) override {
+        EXPECT_LE(size, m_size);
+        if (data && size != 0 && size <= m_size) {
+            m_data.resize(size);
+            std::memcpy(m_data.data(), data, size);
+        }
+    }
     size_t GetSize() const override { return m_size; }
     uint32_t GetStride() const override { return m_stride; }
+    bool CopyData(size_t offset, size_t size, void* output) const override {
+        if (offset > m_data.size() || size > m_data.size() - offset || size == 0) {
+            return false;
+        }
+        std::memcpy(output, m_data.data() + offset, size);
+        return true;
+    }
 private:
-    size_t m_size;
-    uint32_t m_stride;
+    size_t m_size; ///< 作成時のバッファ容量 [byte]。
+    uint32_t m_stride; ///< 頂点間隔 [byte]。インデックスバッファでは 0。
+    std::vector<uint8_t> m_data; ///< 作成・更新で受け取った CPU 側のバッファ内容。
 };
 
 class TestPipeline final : public r::IPipelineState {
@@ -206,11 +225,11 @@ public:
     void SetRenderTarget(r::ResourceHandle<r::RenderTargetTag>, r::ResourceManager&) override {}
     void ClearDepth() override {}
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
-    std::unique_ptr<r::IBuffer> CreateNativeVertexBuffer(const void*, size_t size, uint32_t stride) override {
-        return allowGeometry ? std::make_unique<ExtractionBuffer>(size, stride) : nullptr;
+    std::unique_ptr<r::IBuffer> CreateNativeVertexBuffer(const void* data, size_t size, uint32_t stride) override {
+        return allowGeometry ? std::make_unique<ExtractionBuffer>(data, size, stride) : nullptr;
     }
-    std::unique_ptr<r::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t count) override {
-        return allowGeometry ? std::make_unique<ExtractionBuffer>(count * sizeof(uint32_t), 0) : nullptr;
+    std::unique_ptr<r::IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override {
+        return allowGeometry ? std::make_unique<ExtractionBuffer>(data, count * sizeof(uint32_t), 0) : nullptr;
     }
     std::unique_ptr<r::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<r::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override {
@@ -1974,6 +1993,94 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             EXPECT_EQ(context.statsOcclusionCulled, provenOpaque ? 1 : 0);
         }
     }
+}
+
+/// @brief CPU 描画で開いた不透明メッシュの実際の被覆だけが遮蔽物になる。
+TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqueMeshes)
+{
+    m_backend.allowRenderTargets = true;
+    const auto target = m_resources->CreateRenderTarget(256, 144);
+    r::RenderPassHandles handles;
+    handles.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
+    const auto shader = m_resources->LoadShader(ShaderPath("Shared.hlsl"));
+    const auto params = m_resources->CreateConstantBuffer(96);
+    ASSERT_TRUE(target && handles.objectCB && shader && params);
+
+    // 両面 Unlit の丘を模した、内接球を持たない四角形。連続する 2 面の境界上も覆う。
+    const r::Vertex vertices[]{ {{-2, 2, 0}}, {{2, 2, 0}}, {{2, -2, 0}}, {{-2, -2, 0}} };
+    const uint32_t backFacingIndices[]{0, 2, 1, 0, 3, 2};
+    const auto vertexBuffer = m_resources->CreateVertexBuffer(vertices, sizeof(vertices), sizeof(r::Vertex));
+    const auto indexBuffer = m_resources->CreateIndexBuffer(backFacingIndices, std::size(backFacingIndices));
+    ASSERT_TRUE(vertexBuffer && indexBuffer);
+
+    r::Camera camera;
+    camera.m_position = {};
+    camera.LookAt({0, 0, 1});
+    camera.m_projection = r::ProjectionMode::Orthographic;
+    constexpr float VIEW_HEIGHT = 8.0f;
+    camera.m_orthoHeight = VIEW_HEIGHT;
+    r::RenderSettings settings;
+    settings.geometryDrawMode = r::GeometryDrawMode::CPU;
+    settings.gpuInstancing = false;
+
+    auto snapshot = std::make_shared<r::RenderScene>();
+    const math::Vector3 centers[]{ {0, 0, 10}, {0, 0, 20}, {3, 0, 20}, {0, 0, 5} };
+    constexpr float OCCLUDER_RADIUS = 3.0f;
+    constexpr float PROBE_SCALE = 0.07f;
+    for (uint32_t index = 0; index < std::size(centers); ++index) {
+        r::RenderObject object;
+        object.firstItem = index;
+        object.itemCount = 1;
+        object.colorEligible = true;
+        object.boundsCenter = centers[index];
+        const float scale = index == 0 ? 1.0f : PROBE_SCALE;
+        object.boundsRadius = OCCLUDER_RADIUS * scale;
+        object.sortPosition = object.boundsCenter;
+        object.world = math::Matrix4::TRS(centers[index], math::Quaternion::Identity(), {scale, scale, scale});
+        snapshot->geometry.EditObjects().push_back(object);
+
+        r::RenderMeshItem item;
+        item.objectIndex = index;
+        item.vertexBuffer = vertexBuffer;
+        item.indexBuffer = indexBuffer;
+        item.vertexCount = std::size(vertices);
+        item.indexCount = std::size(backFacingIndices);
+        item.vertexStride = sizeof(r::Vertex);
+        item.material.valid = true;
+        item.material.shader = shader;
+        item.material.paramsBuffer = params;
+        item.material.doubleSided = index != 0;
+        item.material.shaderCapabilities.vertex = r::ShaderVertexContract::STANDARD_SURFACE;
+        item.material.shaderCapabilities.surface = r::ShaderSurfaceContract::UNLIT;
+        item.material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
+        item.forwardMaterial = item.material;
+        snapshot->items.push_back(item);
+    }
+
+    struct TestCase {
+        bool doubleSided; ///< 遮蔽物の両面描画を許可するか。
+        bool enabled; ///< ビューで遮蔽カリングを有効にするか。
+    };
+    constexpr TestCase CASES[]{ {false, true}, {true, false}, {true, true} };
+    using DrawCounts = std::pair<int, uint32_t>;
+    std::vector<DrawCounts> counts;
+    for (const auto& testCase : CASES) {
+        snapshot->items.front().material.doubleSided = testCase.doubleSided;
+        snapshot->items.front().forwardMaterial.doubleSided = testCase.doubleSided;
+        r::OcclusionCuller culler;
+        scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, target, UINT32_MAX, handles);
+        context.renderScene = snapshot;
+        context.occlusionCuller = &culler;
+        context.occlusionCullingEnabled = testCase.enabled;
+        context.isDeferred = true;
+        context.resourceRegistry.BindTarget("HDR", target);
+        r::PrepareViewOcclusion(context);
+        r::ExecuteDeferredForwardOpaquePass(context);
+        counts.emplace_back(context.statsOcclusionCulled, context.statsDrawCalls);
+    }
+    const uint32_t allDraws = std::size(centers);
+    const std::vector<DrawCounts> expected{ {0, allDraws}, {0, allDraws}, {1, allDraws - 1} };
+    EXPECT_EQ(counts, expected);
 }
 
 /// @brief Invalidates CPU and GPU occlusion witness after view or snapshot changes.

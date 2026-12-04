@@ -12,6 +12,8 @@
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -106,6 +108,105 @@ bool UsesClusteredDepth(const RenderPassContext& ctx, const RenderObject& object
         && ctx.isDeferred && ctx.renderer.SupportsMeshShaders()
         && ResolveGeometryRoute(item.material.capabilities, true) == GeometryRoute::GBuffer
         && CanUseGBufferClusterLod(object, item);
+}
+
+constexpr size_t MESH_OCCLUDER_TRIANGLE_BUDGET = 100000;
+
+struct OccluderMeshScratch {
+    std::vector<Vertex> vertices; ///< 通常描画用の頂点バッファからコピーしたローカル頂点。
+    std::vector<uint32_t> indices; ///< 通常描画用のインデックスバッファからコピーした三角形の添字。
+    std::vector<math::Vector3> worldPositions; ///< この遮蔽物のワールド空間へ変換した頂点 [m]。
+    float projectionScaleY = 0.0f; ///< 現在の射影行列がビュー空間の Y に掛ける係数の絶対値。
+    size_t remainingTriangles = MESH_OCCLUDER_TRIANGLE_BUDGET; ///< このビューで通常メッシュから検査できる残り三角形数。
+};
+
+/// @note 作成時の不変バッファだけを使い、別版の境界で更新済み頂点を採用しない。
+bool HasInitialOccluderBuffers(ResourceManager& resources, const RenderMeshItem& item)
+{
+    BufferResourceMetadata vertexMetadata{};
+    BufferResourceMetadata indexMetadata{};
+    if (!resources.GetBufferMetadata(item.vertexBuffer, vertexMetadata)
+        || !resources.GetBufferMetadata(item.indexBuffer, indexMetadata)) {
+        return false;
+    }
+    const bool readableVertices = vertexMetadata.live && vertexMetadata.cpuReadable && !vertexMetadata.gpuWritable
+        && !vertexMetadata.indexBuffer && vertexMetadata.contentVersion == 1
+        && vertexMetadata.stride == sizeof(Vertex)
+        && vertexMetadata.sizeBytes >= size_t{item.vertexCount} * sizeof(Vertex);
+    const bool readableIndices = indexMetadata.live && indexMetadata.cpuReadable && !indexMetadata.gpuWritable
+        && indexMetadata.indexBuffer && indexMetadata.contentVersion == 1
+        && indexMetadata.sizeBytes >= size_t{item.indexCount} * sizeof(uint32_t);
+    return readableVertices && readableIndices;
+}
+
+/// @brief 開いた不透明メッシュから、通常描画と同じ頂点列・添字を取り出す。
+/// @param[in,out] resources 描画用バッファの所有者。読み取り前後の内容版を照合する。
+/// @param[in] item 通常描画が参照する資源と描画個数。
+/// @param[in,out] scratch このビューで再利用する配列と三角形予算。
+/// @return 実描画と同じ読み取り可能な形状を取得できたときだけ true。
+bool ReadOccluderMesh(ResourceManager& resources, const RenderMeshItem& item, OccluderMeshScratch& scratch)
+{
+    const size_t triangleCount = item.indexCount / 3;
+    if (triangleCount == 0 || item.indexCount % 3 != 0 || triangleCount > scratch.remainingTriangles
+        || item.vertexCount > item.indexCount || item.vertexStride != sizeof(Vertex) || item.vertexPositionOffset != 0
+        || !HasInitialOccluderBuffers(resources, item)) {
+        return false;
+    }
+    // 読み取り失敗を含め、ビュー全体で調べるバッファ量が予算を超えないようにする。
+    scratch.remainingTriangles -= triangleCount;
+    scratch.vertices.resize(item.vertexCount);
+    scratch.indices.resize(item.indexCount);
+    const auto* vertices = resources.Get(item.vertexBuffer);
+    if (!vertices || !vertices->CopyData(0, scratch.vertices.size() * sizeof(Vertex), scratch.vertices.data())) {
+        return false;
+    }
+    const auto* indices = resources.Get(item.indexBuffer);
+    if (!indices || !indices->CopyData(0, scratch.indices.size() * sizeof(uint32_t), scratch.indices.data())) {
+        return false;
+    }
+    return HasInitialOccluderBuffers(resources, item);
+}
+
+/// @brief 内接球のない静的メッシュから、CPU の色パスが描く面の深度を登録する。
+void RasterMeshOccluder(RenderPassContext& ctx, const RenderObject& object, const RenderMeshItem& item,
+    const WorldBounds& bounds, ResourceHandle<ShaderTag> shader, OccluderMeshScratch& scratch)
+{
+    auto* const culler = ctx.occlusionCuller;
+    if (!culler || ctx.settings.geometryDrawMode != GeometryDrawMode::CPU || object.waterfallFarIndexStart != 0) {
+        return;
+    }
+    if (!std::isfinite(bounds.radius) || bounds.radius <= 0) {
+        return;
+    }
+    const auto& lastWorldRow = object.world.m[3];
+    const bool affineWorld = lastWorldRow[0] == 0 && lastWorldRow[1] == 0 && lastWorldRow[2] == 0 && lastWorldRow[3] == 1;
+    if (!affineWorld) {
+        return;
+    }
+
+    // ごく小さい投影はセルを十分に埋めにくいため、大きい遮蔽物へ三角形予算を使う。
+    const float viewDepth = math::Vector3::Dot(bounds.center - ctx.camera.m_position, ctx.cullCameraForward);
+    const float nearestDepth = ctx.camera.m_projection == ProjectionMode::Orthographic
+        ? 1.0f : std::max(viewDepth - bounds.radius, ctx.camera.m_near);
+    constexpr float MIN_OCCLUDER_CELLS = 8.0f;
+    const float diameter = bounds.radius * scratch.projectionScaleY * OcclusionCuller::kHeight / nearestDepth;
+    if (!std::isfinite(diameter) || diameter < MIN_OCCLUDER_CELLS) {
+        return;
+    }
+
+    // 資源の解決中に別ビューが同じ遮蔽器を初期化した場合、そこへ書き込まない。
+    const uint64_t resetVersion = culler->GetResetVersion();
+    if (!ctx.resources.Get(shader) || !ReadOccluderMesh(ctx.resources, item, scratch)) {
+        return;
+    }
+    if (ctx.occlusionCuller != culler || culler->GetResetVersion() != resetVersion) {
+        return;
+    }
+
+    scratch.worldPositions.resize(scratch.vertices.size());
+    std::transform(scratch.vertices.begin(), scratch.vertices.end(), scratch.worldPositions.begin(),
+        [&](const Vertex& vertex) { return (object.world * math::Vector4{vertex.position, 1.0f}).XYZ(); });
+    culler->RasterIndexedTriangles(scratch.worldPositions, scratch.indices, item.material.doubleSided);
 }
 } // namespace
 
@@ -436,6 +537,8 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
         }
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Meshes");
+    OccluderMeshScratch meshScratch;
+    meshScratch.projectionScaleY = std::abs(ctx.camera.GetProjectionMatrix().m[1][1]);
     for (const auto& object : input->Objects()) {
         if (!object.colorEligible || !MatchesView(ctx, object)) {
             continue;
@@ -454,13 +557,21 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
                 continue;
             }
             const auto& material = gbuffer ? item.material : item.forwardMaterial;
-            const float interior = OccluderRadius(ctx, object, item, material);
-            if (interior <= 0) {
+            if (item.material.capabilities.blend != BlendMode::OPAQUE_BLEND || item.material.depthBias != 0
+                || item.material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx, object, material)) {
                 continue;
             }
             const auto bounds = RenderBounds(ctx, object);
             if (EvaluateVisibility(CullingView(ctx), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
                 != VisibilityResult::VISIBLE) {
+                continue;
+            }
+            const float interior = item.occluderRadius;
+            if (interior <= 0) {
+                RasterMeshOccluder(ctx, object, item, bounds, gbuffer ? ctx.handles.gbufferShader : material.shader, meshScratch);
+                if (!sameCuller()) {
+                    return;
+                }
                 continue;
             }
             // Get は CPU 描画完了待機を伴うため、被覆を証明できない候補と画面外候補には呼ばない。

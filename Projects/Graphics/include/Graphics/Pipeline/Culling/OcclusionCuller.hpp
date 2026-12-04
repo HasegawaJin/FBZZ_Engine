@@ -36,6 +36,12 @@ public:
     /// @note 共有対角線を持つ 2 面の凸投影だけを結合する。凹・折り返しは三角形単位へ戻す。
     FBZZ_GRAPHICS_API void RasterQuad(const math::Vector3& a, const math::Vector3& b,
         const math::Vector3& c, const math::Vector3& d);
+    /// @brief 実際に描く静的メッシュの三角形で、セル全体が覆われる深度を登録する。
+    /// @param[in] vertices インデックスが参照するワールド空間の頂点 [m]。
+    /// @param[in] indices 描画順と同じ三角形の頂点番号。範囲外の添字を含む入力は登録しない。
+    /// @param[in] doubleSided true のとき、両面描画と同じく両方の頂点順を扱う。
+    FBZZ_GRAPHICS_API void RasterIndexedTriangles(std::span<const math::Vector3> vertices,
+        std::span<const uint32_t> indices, bool doubleSided);
     /// @note 既存深度に隠れる箱を省き、選んだ面の頂点投影を共有する。mask は Z-/Z+/X-/X+/Y-/Y+ の順。
     FBZZ_GRAPHICS_API void RasterBox(const math::Vector3& low, const math::Vector3& high, uint8_t faceMask = 0x3f);
     /// @note ワールド AABB の全頂点で検査し、薄い水面を外接球へ膨らませない。near 交差・不正境界は可視。
@@ -44,7 +50,7 @@ public:
     FBZZ_GRAPHICS_API void CopyGpuRows(std::span<math::Vector4> rows) const;
 
 private:
-    bool RasterPolygon(std::span<const math::Vector3> vertices);
+    bool RasterPolygon(std::span<const math::Vector3> vertices, bool doubleSided = false);
     float m_depth[kWidth * kHeight]; ///< 遮蔽側の形状をラスタライズした低解像度の深度画像。
     math::Matrix4 m_view; ///< 遮蔽物と描画候補を同じ視点へ変換するビュー行列。
     math::Matrix4 m_proj; ///< 遮蔽判定用の画面座標を求める射影行列。

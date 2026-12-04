@@ -34,22 +34,25 @@ inline WorldBounds RenderBounds(const RenderPassContext& ctx, const renderer::Re
 
 /// @note 実形状内部でも切り抜き・変形・フェード・深度移動があれば不透明被覆の証明には使えない。
 /// @see Assets/Shaders/Material/Surface/PBR.hlsl MaterialConstants とアルファ・葉の頂点契約。
-inline float OccluderRadius(const RenderPassContext& ctx, const RenderObject& object,
-    const RenderMeshItem& item, const RenderMaterial& material)
+inline bool HasOpaqueOccluderCoverage(const RenderPassContext& ctx, const RenderObject& object,
+    const RenderMaterial& material)
 {
-    if (object.skinned || object.lodDither != 0 || ctx.settings.IsWireframe()
+    if (object.skinned || object.lodDither != 0 || object.leafWindBoundsPadding != 0 || ctx.settings.IsWireframe()
         || !material.valid || material.capabilities.blend != BlendMode::OPAQUE_BLEND
         || material.shaderCapabilities.vertex != ShaderVertexContract::STANDARD_SURFACE
-        || !material.shaderCapabilities.HasStandardVariants()
         || material.shaderCapabilities.opacity == ShaderOpacityContract::UNKNOWN
         || material.depthBias != 0 || material.depthBiasSlope != 0) {
-        return 0;
+        return false;
+    }
+    // Unlit などは補助シェーダーを持たなくても、標準頂点と不透明出力を明示できる。
+    if (!material.shaderCapabilities.HasStandardVariants()) {
+        return material.shaderCapabilities.HasOpaqueOutput();
     }
     uint32_t textureMask;
     std::memcpy(&textureMask, material.gbufferParams.data() + 80, sizeof(textureMask));
     // 浮動小数点のアルベドは負のアルファを持ち得るため、cutoff=0 だけでは被覆を証明できない。
     if (!material.shaderCapabilities.HasOpaqueOutput() && ((textureMask & (1u << srv::ALBEDO)) != 0 || material.textures[srv::ALBEDO].IsValid())) {
-        return 0;
+        return false;
     }
     float alpha, cutoff, wind;
     std::memcpy(&alpha, material.gbufferParams.data() + 12, sizeof(alpha));
@@ -57,9 +60,9 @@ inline float OccluderRadius(const RenderPassContext& ctx, const RenderObject& ob
     std::memcpy(&wind, material.gbufferParams.data() + 68, sizeof(wind));
     if (!std::isfinite(alpha) || alpha < 0 || !std::isfinite(cutoff) || cutoff > 0
         || !std::isfinite(wind) || wind != 0) {
-        return 0;
+        return false;
     }
-    return item.occluderRadius;
+    return true;
 }
 
 inline renderer::RenderCullingView CullingView(const RenderPassContext& ctx)
