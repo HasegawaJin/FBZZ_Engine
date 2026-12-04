@@ -190,7 +190,7 @@ Deferred 内の ForwardOpaque も最終シーン深度へ反映する。GBuffer 
 
 ### 5.5 共有 Forward パスと合成の段
 
-`DeferredSkinnedForwardPass` のように呼び出し元の方式を名前へ埋め込まず、共有の ForwardOpaque / ForwardTransparent が、それぞれ渡されたキューを描く。Terrain の描画方式も同じ構成側が決める。Fiber、Water、Particle は固有の必要資源を持つ描画機能として共有する。
+共有の ForwardOpaque / ForwardTransparent が、それぞれ渡されたキューを描く構成を目指す。現行の `DeferredForwardOpaque` は Deferred ビューの不透明 Forward キューを描く。Terrain の描画方式も同じ構成側が決める。Fiber、Water、Particle は固有の必要資源を持つ描画機能として共有する。
 
 目標の段境界は次のとおり。個々のパスの実行順は資源依存と同一資源への世代順で表す。
 

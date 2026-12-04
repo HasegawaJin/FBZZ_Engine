@@ -608,6 +608,15 @@ struct RenderPassOverride {
     bool allowCulling = true;             ///< false で «出力へ届かなくても残す»
     std::vector<std::string> extraReads;  ///< 追加で待たせるリソース名
 
+    /// @brief 保存済みの旧名も含めて、パスがこの上書きの対象か調べる。
+    /// @param[in] passName 現在の RenderGraph 上のパス名。
+    /// @return この上書きが対象のパスに適用される場合は true。
+    [[nodiscard]] bool MatchesPass(std::string_view passName) const
+    {
+        return name == passName
+            || (passName == "DeferredForwardOpaque" && name == "DeferredSkinnedForward");
+    }
+
     /// @note 既定と同じなら保存もしない。無害な行がプロジェクトに溜まるのを避ける。
     [[nodiscard]] bool IsDefault() const
     {
@@ -887,7 +896,7 @@ struct RenderSettings {
     [[nodiscard]] bool IsPassEnabled(std::string_view name) const
     {
         for (const auto& override : passOverrides) {
-            if (override.name == name) {
+            if (override.MatchesPass(name)) {
                 return override.enabled;
             }
         }

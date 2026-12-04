@@ -334,8 +334,11 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                 resources.Update(farTransparentCB, &farTransparent, sizeof(farTransparent));
                 device.SetRenderTarget(hdr, resources);
                 device.Clear({0, 0, 0, 0});
-                if (deferred) renderer::ExecuteDeferredSkinnedForwardPass(context);
-                else renderer::ExecuteForwardPasses(context);
+                if (deferred) {
+                    renderer::ExecuteDeferredForwardOpaquePass(context);
+                } else {
+                    renderer::ExecuteForwardPasses(context);
+                }
                 renderer::ExecuteForwardTransparentPass(context);
                 device.SetRenderTarget({}, resources);
                 device.EndFrame();

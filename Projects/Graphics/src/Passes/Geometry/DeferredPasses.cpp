@@ -270,7 +270,7 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
     auto& h         = ctx.handles;
 
     // hdrRT をクリア (カラー・深度を最遠 = Reversed-Z の 0 にリセット) してから GBuffer 深度を転写する。
-    // この深度は Sky (DEPTH_SKY) と DeferredSkinnedForward (DEPTH_ON) が参照する。
+    // この深度は Sky (DEPTH_SKY) と DeferredForwardOpaque (DEPTH_ON) が参照する。
     renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
     ClearForCamera(renderer, ctx.camera);
 
@@ -407,7 +407,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     }
 }
 
-/// @name Deferred 内スキンドメッシュフォワードパス
+/// @name Deferred 内の Forward 描画
 namespace {
 /// @brief 透明な屈折面を描く直前の HDR を、ビュー内で読み出せる別のターゲットへ退避する。
 /// @param[in,out] ctx 現在のビューと描画コマンドの状態。
@@ -581,7 +581,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
 }
 }
 
-void ExecuteDeferredSkinnedForwardPass(RenderPassContext& ctx)
+void ExecuteDeferredForwardOpaquePass(RenderPassContext& ctx)
 {
     ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), ctx.resources);
     SubmitForwardRoute(ctx, renderer::GeometryRoute::ForwardOpaque);
@@ -653,7 +653,7 @@ void DeferredDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
     ExecuteDeferredDepthCopyPass(ctx);
 }
 
-void DeferredSkinnedForwardPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
+void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
     builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas")
            .ReadWrite("HDR");
@@ -665,9 +665,9 @@ void DeferredSkinnedForwardPass::Setup(PassBuilder& builder, const RenderPassCon
     }
 }
 
-void DeferredSkinnedForwardPass::Execute(PassResources&, RenderPassContext& ctx)
+void DeferredForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)
 {
-    ExecuteDeferredSkinnedForwardPass(ctx);
+    ExecuteDeferredForwardOpaquePass(ctx);
 }
 
 void ForwardTransparentPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const

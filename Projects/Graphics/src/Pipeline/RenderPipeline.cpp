@@ -164,7 +164,7 @@ void RenderPipeline::ApplyOverride(const renderer::RenderPassOverride& over,
 const renderer::RenderPassOverride* RenderPipeline::FindOverride(std::string_view name) const
 {
     const auto it = std::find_if(m_overrides.begin(), m_overrides.end(),
-        [name](const renderer::RenderPassOverride& entry) { return entry.name == name; });
+        [name](const renderer::RenderPassOverride& entry) { return entry.MatchesPass(name); });
     return it == m_overrides.end() ? nullptr : &*it;
 }
 
@@ -437,7 +437,7 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
             if (name == "DeferredGBuffer") {
                 occlusionPasses.meshGBuffer = true;
             }
-            if (name == "ForwardOpaque" || name == "DeferredSkinnedForward") {
+            if (name == "ForwardOpaque" || name == "DeferredForwardOpaque") {
                 occlusionPasses.meshForward = true;
             }
             if (name == "TerrainGBuffer") {

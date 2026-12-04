@@ -161,7 +161,7 @@ TEST_F(GeometryPipelineTest, RegistrationPreservesTheExistingPassOrderForEveryPa
         "DepthPrePass", "BuildOcclusionHiZ", "CullOccludedMeshes",
         "DeferredGBuffer", "TerrainGBuffer", "DeferredDepthCopy", "GTAO", "ContactShadows",
         "SSAO", "DeferredLighting", "Sky", "SunMoon", "VolumetricCloud",
-        "DeferredSkinnedForward", "FiberForward", "SSR", "SSRResolve",
+        "DeferredForwardOpaque", "FiberForward", "SSR", "SSRResolve",
     };
 
     for (const auto path : { OpaqueRenderPath::FORWARD, OpaqueRenderPath::FORWARD_DEPTH_NORMAL,
@@ -205,7 +205,7 @@ TEST_F(GeometryPipelineTest, HybridScreenFirstFreezesBaselineBeforeTracingAndRes
         "DepthPrePass", "BuildOcclusionHiZ", "CullOccludedMeshes",
         "DeferredGBuffer", "TerrainGBuffer", "DeferredDepthCopy", "GTAO", "ContactShadows", "SSAO",
         "ReflectionSourceLighting", "Sky", "SunMoon", "SSR", "RayReflection",
-        "DeferredLighting", "VolumetricCloud", "DeferredSkinnedForward", "FiberForward",
+        "DeferredLighting", "VolumetricCloud", "DeferredForwardOpaque", "FiberForward",
     };
     EXPECT_EQ(pipeline.RegisteredPassNames(), expected);
     const auto names = pipeline.RegisteredPassNames();
@@ -214,6 +214,17 @@ TEST_F(GeometryPipelineTest, HybridScreenFirstFreezesBaselineBeforeTracingAndRes
     EXPECT_EQ(std::count(names.begin(), names.end(), "VolumetricCloud"), 1);
     EXPECT_LT(std::find(names.begin(), names.end(), "DeferredLighting"),
         std::find(names.begin(), names.end(), "VolumetricCloud"));
+}
+
+/// @brief 旧名で保存した上書きは Deferred の不透明 Forward パスに適用する。
+TEST_F(GeometryPipelineTest, LegacyDeferredOpaqueOverrideMatchesRenamedPass)
+{
+    renderer::RenderSettings settings;
+    settings.passOverrides = {{"DeferredSkinnedForward", false, true, {}}};
+
+    EXPECT_FALSE(settings.IsPassEnabled("DeferredForwardOpaque"));
+    EXPECT_TRUE(settings.IsPassEnabled("ForwardOpaque"));
+    EXPECT_TRUE(settings.IsPassEnabled("DeferredForwardTransparent"));
 }
 
 /// @brief Switching technique rebuilds without leaving the previous path.

@@ -35,7 +35,9 @@ FBZZ_GRAPHICS_API void ExecuteForwardPasses(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteGBufferPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteDeferredLightingPass(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void ExecuteDeferredSkinnedForwardPass(RenderPassContext& ctx);
+/// @brief Forward に振り分けられた不透明メッシュを既存の HDR に描く。
+/// @param[in,out] ctx Deferred ビューの描画資源とコマンドの状態。
+FBZZ_GRAPHICS_API void ExecuteDeferredForwardOpaquePass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteDeferredForwardTransparentPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteForwardTransparentPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteSkinningRequests(RenderPassContext& ctx);
@@ -338,9 +340,10 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
-class DeferredSkinnedForwardPass final : public IRenderPass {
+/// @brief Deferred ビューの不透明 Forward 描画を HDR に合成する。
+class DeferredForwardOpaquePass final : public IRenderPass {
 public:
-    std::string_view Name() const override { return "DeferredSkinnedForward"; }
+    std::string_view Name() const override { return "DeferredForwardOpaque"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };

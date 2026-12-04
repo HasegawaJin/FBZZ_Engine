@@ -134,7 +134,7 @@ void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& 
     else {
         BuildSkyComposition(pipeline);
     }
-    pipeline.AddPass<DeferredSkinnedForwardPass>();
+    pipeline.AddPass<DeferredForwardOpaquePass>();
     pipeline.AddPass<FiberRenderPass>();
     // SSR は不透明 HDR から解決し、透明色を反射元や反射の受け手へ混入させない。
     if (!hybridScreenFirst) {

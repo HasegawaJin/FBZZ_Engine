@@ -690,14 +690,14 @@ void RenderPassViewerPanel::DrawPassOverride(EditorContext& ctx, const std::stri
     const bool readOnly = ViewerPipelineControlsReadOnly(ctx);
     auto& overrides = readOnly ? resolved.passOverrides : ctx.projectSettings.render.passOverrides;
     const auto found = std::find_if(overrides.begin(), overrides.end(),
-        [&passName](const renderer::RenderPassOverride& entry) { return entry.name == passName; });
+        [&passName](const renderer::RenderPassOverride& entry) { return entry.MatchesPass(passName); });
 
     // 表に無いパスも既定値で編集させ、既定から外れたときだけ表へ足す。何も変えていない行を溜めない。
     renderer::RenderPassOverride edited;
-    edited.name = passName;
     if (found != overrides.end()) {
         edited = *found;
     }
+    edited.name = passName;
     const renderer::RenderPassOverride before = edited;
 
     if (readOnly) ImGui::TextDisabled("%s", ctx.playMode && !ctx.playMode->IsInEditor()
@@ -930,7 +930,7 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
             ImGui::TextDisabled("[%zu]", pass.occurrence + 1);
         }
         const bool overridden = std::any_of(overrides.begin(), overrides.end(),
-            [&pass](const renderer::RenderPassOverride& entry) { return entry.name == pass.name; });
+            [&pass](const renderer::RenderPassOverride& entry) { return entry.MatchesPass(pass.name); });
         if (overridden) {
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::TextColored(WARN_COLOR, "*");
@@ -1017,7 +1017,7 @@ void RenderPassViewerPanel::DrawSelection(EditorContext& ctx)
     const auto resolved = ViewerRenderSettings(ctx);
     const auto& overrides = resolved.passOverrides;
     const bool overridden = std::any_of(overrides.begin(), overrides.end(),
-        [&request](const renderer::RenderPassOverride& entry) { return entry.name == request.passName; });
+        [&request](const renderer::RenderPassOverride& entry) { return entry.MatchesPass(request.passName); });
     const char* overrideLabel = overridden ? "Overridden..." : "Override...";
     AlignRight(ButtonWidth(overrideLabel));
     if (overridden) {
