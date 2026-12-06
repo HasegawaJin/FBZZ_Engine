@@ -12,7 +12,7 @@
 #include "Graphics/Renderer/Diagnostics/DebugDraw.hpp"
 #include <Physics/World/World.hpp>
 #include "Passes/Geometry/SceneGeometryPasses.hpp"
-#include "Passes/Geometry/SkinningOutputDemand.hpp"
+#include "Extraction/Skinning/SkinningOutputDemand.hpp"
 #include <Core/Profiler/FrameTimeline.hpp>
 #include "Extraction/MaterialDemandTrace.hpp"
 #include "Extraction/Lighting/RenderShadowPreparation.hpp"

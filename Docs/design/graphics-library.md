@@ -465,6 +465,15 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 許可表・境界文書: Graphics と Engine の依存は変えていないため `EngineModuleBoundaries.cmake` と `engine-module-boundaries.md` は変更なし
 - 検証: 変更した C++ 12 ファイル (テスト 3 を含む) の AgentLint はエラー 0・警告 0。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施で、削除した関数への参照が残っていないことと、`MaterialSlot` を使う 17 ファイルが宣言に届くことは、全文検索と include の追跡でだけ確かめた
 
+### 8.8 スキニング要求の準備の置き場所 (境界リファクタ フェーズ G5)
+
+描画結果・実行順・キャッシュ・性能特性は変えない。GPU の実行は Graphics に残し、Engine 側の準備コードだけを置き換える。
+
+- 移動: Engine の `Rendering/Passes/Geometry/` にあったスキニング準備 (`SceneSkinningComputePass.cpp`、`SkinningComputeCache`、`SkinningOutputDemand`、`SkinningPreparedOutput`、`SkinningSignatureScratch`、`BoneBakeSkinning`) を `Rendering/Extraction/Skinning/` へ移した。Graphics へ入力を作る処理なので、置き場所は Extraction とする。`SceneSkinningComputePass.cpp` は入口の役割に合わせて `SkinningRequestPreparation.cpp` へ改名した。
+- 分割: 約 1300 行の 1 ファイルを、候補の収集 (`SkinningRendererCollection.cpp`)、内容シグネチャの比較 (`SkinningSignature.cpp`)、準備済みチケットと所有バッチ (`SkinningTicketSubmission.cpp`)、要求と出力バッファの構築 (`SkinningRequestBuilding.cpp`)、入口 (`SkinningRequestPreparation.cpp`) に分けた。共有する型と宣言は `SkinningPreparationInternal.hpp` に置き、`skinning_preparation_detail` 名前空間でこの翻訳単位群の外へ公開しない。
+- 入力: 準備は `SkinningPreparationInputs` (Scene・IRenderer・ResourceManager・パス資源・出力ベクター・計測先) を受け取る。公開入口 `ExecuteSkinningComputePass(RenderPassContext&)` は署名も動作も変えず、文脈から入力を組んで呼ぶ。需要観測や Graphics の実行入口など、引数に `RenderPassContext` を要求する既存 API の呼び出しだけは、`SkinningPreparationInputs::legacyContext` を通して文脈全体を渡す。
+- 境界: スキニング要求の準備は Engine の Extraction が持ち、明示した入力だけを読む。要求の GPU 記録と実行は Graphics の `ExecuteSkinningRequests` と `SkinningComputePass` が担う。
+
 ## 9. 検証と受け入れ基準
 
 ### 9.1 構造と単体テスト

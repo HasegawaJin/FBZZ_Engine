@@ -24,8 +24,8 @@
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include "Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
-#include "Rendering/Passes/Geometry/SkinningSignatureScratch.hpp"
-#include "Rendering/Passes/Geometry/SkinningOutputDemand.hpp"
+#include "Rendering/Extraction/Skinning/SkinningSignatureScratch.hpp"
+#include "Rendering/Extraction/Skinning/SkinningOutputDemand.hpp"
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>

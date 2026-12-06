@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #include "SkinningComputeCache.hpp"
 #include "BoneBakeSkinning.hpp"
-#include "SceneGeometryPasses.hpp"
+#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include "../../../Scene/Systems/Animation/AnimationWorkTrace.hpp"
 
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
