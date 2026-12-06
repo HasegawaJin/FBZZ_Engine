@@ -18,7 +18,7 @@ class Scene;
 class Script;
 
 /// @brief 「このスクリプトに、この GameObject では足りていないコンポーネントがある」1 件。
-enum class ScriptRequirementKind { Component, Asset, Reference };
+enum class ScriptRequirementKind { Component, Reference };
 
 struct ScriptRequirementIssue {
     ScriptRequirementKind kind = ScriptRequirementKind::Component; ///< 不足または不正だった前提条件の種類。
@@ -36,11 +36,9 @@ struct ScriptRequirementIssue {
 };
 
 /// @brief script が要求するもののうち go に足りていないものを out へ追加する。
-/// @param[in] resolveAssets true のとき、必須アセットの存在をファイルまで解決して確かめる。
 FBZZ_ENGINE_API void CollectScriptRequirementIssues(GameObject& go,
                                     const Script& script,
-                                    std::vector<ScriptRequirementIssue>& out,
-                                    bool resolveAssets = false);
+                                    std::vector<ScriptRequirementIssue>& out);
 
 /// @brief 必須設定を実行前に解決し、不足時は当該 Script の開始を止める。
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateScriptRequirementsForStart(GameObject& go, Script& script);

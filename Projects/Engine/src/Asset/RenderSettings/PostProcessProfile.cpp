@@ -35,17 +35,6 @@ bool PostProcessProfile::Contains(const char* typeName) const
     return false;
 }
 
-std::vector<std::unique_ptr<VolumeOverride>> PostProcessProfile::CloneOverrides() const
-{
-    std::vector<std::unique_ptr<VolumeOverride>> copy;
-    copy.reserve(overrides.size());
-    for (const auto& entry : overrides)
-        if (entry) {
-            copy.push_back(entry->Clone());
-        }
-    return copy;
-}
-
 /// .fzdata では overrides を「テーブルの配列」として書き、読み込み時は先頭の type からファクトリで実体を作ってから残りを読ませる。
 ///   [[overrides]]
 ///   type = 'Bloom'

@@ -11,10 +11,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/Data/DataAsset.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <span>
 
 namespace fbzz::scene {
 
@@ -46,12 +44,11 @@ ScriptRequirementIssue MakeIssue(GameObject& go, const Script& script,
     return issue;
 }
 
-/// @note Inspector はファイル存在とキャッシュ済み型だけを調べ、Play 前・実行時だけアセットを解決する。
 class RequirementReflector final : public IReflector {
 public:
     RequirementReflector(GameObject& go, const Script& script,
-                         std::vector<ScriptRequirementIssue>& issues, bool resolveAssets)
-        : m_go(go), m_script(script), m_issues(issues), m_resolveAssets(resolveAssets) {}
+                         std::vector<ScriptRequirementIssue>& issues)
+        : m_go(go), m_script(script), m_issues(issues) {}
     void Field(const char*, float&) override {}
     void Field(const char*, int&) override {}
     void Field(const char*, bool&) override {}
@@ -67,38 +64,6 @@ public:
     void BeginObjectElement(std::size_t index) override { m_scope.push_back(std::to_string(index)); }
     void EndObjectElement() override { EndObject(); }
     std::size_t EndObjectList() override { EndObject(); return NO_REMOVE; }
-
-    void RequireAsset(const char* name, const DataAssetRef& reference) override
-    {
-        std::string reason;
-        if (reference.path.empty()) {
-            reason = "required asset is not assigned";
-        }
-        else {
-            const auto path = asset::AssetManager::ResolveAssetPath(reference.path);
-            if (path.empty() || !util::FileSystem::Exists(util::FileSystem::PathFromUtf8(path))) {
-                reason = "required asset file cannot be found: " + reference.path;
-            }
-            else {
-                std::string actualType = asset::DataAssetRegistry::TypeOf(reference.path);
-                if (m_resolveAssets) {
-                    const auto* value = asset::DataAssetRegistry::Resolve(reference.path);
-                    if (!value) {
-                        reason = "required asset cannot be loaded: " + reference.path;
-                    }
-                    else {
-                        actualType = value->GetTypeName();
-                    }
-                }
-                if (reason.empty() && !actualType.empty() && actualType != reference.type) {
-                    reason = "required asset expects '" + reference.type + "', got '" + actualType + "'";
-                }
-            }
-        }
-        if (!reason.empty()) {
-            Add(ScriptRequirementKind::Asset, name, std::move(reason));
-        }
-    }
 
     void RequireReference(const char* name, const EntityRef& reference, const char* type) override
     {
@@ -138,7 +103,6 @@ private:
     GameObject& m_go;
     const Script& m_script;
     std::vector<ScriptRequirementIssue>& m_issues;
-    bool m_resolveAssets;
     std::vector<std::string> m_scope;
 };
 
@@ -176,8 +140,7 @@ void CollectRequiredComponents(GameObject& go,
 
 void CollectScriptRequirementIssues(GameObject& go,
                                     const Script& script,
-                                    std::vector<ScriptRequirementIssue>& out,
-                                    bool resolveAssets)
+                                    std::vector<ScriptRequirementIssue>& out)
 {
     CollectRequiredComponents(go, script, script.RequiredComponents(), out);
     if (auto* adapter = ManagedScriptRuntime::Instance().FindAdapter(const_cast<Script*>(&script))) {
@@ -203,7 +166,7 @@ void CollectScriptRequirementIssues(GameObject& go,
         }
         return;
     }
-    RequirementReflector reflector(go, script, out, resolveAssets);
+    RequirementReflector reflector(go, script, out);
     // Reflect の既存 ABI は非 const。検証用 reflector は値・参照を書き換えず観測 getter も呼ばない。
     const_cast<Script&>(script).Reflect(reflector);
 }
@@ -214,7 +177,7 @@ bool ValidateScriptRequirementsForStart(GameObject& go, Script& script)
         return false;
     }
     std::vector<ScriptRequirementIssue> issues;
-    CollectScriptRequirementIssues(go, script, issues, true);
+    CollectScriptRequirementIssues(go, script, issues);
     bool blocked = false;
     for (const auto& issue : issues) {
         FBZZ_LOG_ERROR("Script requirement: %s", FormatScriptRequirementIssue(issue).c_str());
@@ -243,7 +206,7 @@ std::vector<ScriptRequirementIssue> ValidateSceneScriptRequirements(Scene& scene
             if (!entry.script) {
                 continue;
             }
-            CollectScriptRequirementIssues(*go, *entry.script, issues, true);
+            CollectScriptRequirementIssues(*go, *entry.script, issues);
         }
     }
 

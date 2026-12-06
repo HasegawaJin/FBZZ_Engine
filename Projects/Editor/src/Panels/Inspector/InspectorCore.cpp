@@ -856,18 +856,6 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                             }
                             return out;
                         };
-                    reflector.m_tagListProvider =
-                        [scene = ctx.activeScene]() -> std::vector<std::string> {
-                            std::vector<std::string> tags;
-                            for (auto& object : scene->GameObjects()) {
-                                if (!object.tag.empty() &&
-                                    std::find(tags.begin(), tags.end(), object.tag) == tags.end()) {
-                                    tags.push_back(object.tag);
-                                }
-                            }
-                            std::sort(tags.begin(), tags.end());
-                            return tags;
-                        };
                     // 型付き参照 (RefField) の型チェック: 対象 GO が typeName の
                     // Script かコンポーネントを持つか。typeName が空 (任意 GameObject) なら常に true。
                     // ドロップ検証とピッカーの絞り込みが同じ 1 本を使う。

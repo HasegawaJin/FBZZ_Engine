@@ -44,7 +44,6 @@ struct ImGuiReflector : scene::IReflector {
     /// @note  型付き参照 (RefField) の型チェック。指定 EntityID の GameObject が typeName の Script を
     /// @note  持つかを返す。空 typeName (任意 GameObject) や未設定時は型不問。InspectorCore が配線する。
     std::function<bool(scene::EntityID, const char* typeName)> m_refTypeValidator;
-    std::function<std::vector<std::string>()> m_tagListProvider;
 
     /// @note  アセットスロットの "..." パス検索ピッカー用。プロジェクトルート (絶対パス)。
     /// @note  InspectorCore から ctx.projectRoot を渡す。空なら検索ボタンを出さない。
@@ -218,8 +217,7 @@ struct ImGuiReflector : scene::IReflector {
         // 刻みが宣言されていなければ現在値の大きさに合わせる (固定 0.1 は 0〜1 のブレンド率には粗く、数百 m の距離には細かすぎた)。
         const float speed = FieldStep() > 0.0f ? FieldStep() : widgets::AdaptiveDragSpeed(v);
         const float minimum = HasFieldMin() ? FieldMin() : 0.0f;
-        const char* format = CurrentFieldHint() == FieldHint::Angle ? "%.1f deg" : "%.3f";
-        if (ImGui::DragFloat("##v", &v, speed, 0.0f, 0.0f, format, ImGuiSliderFlags_AlignValueLeft)) {
+        if (ImGui::DragFloat("##v", &v, speed, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_AlignValueLeft)) {
             if (HasFieldMin()) {
                 v = (std::max)(v, minimum);
             }
@@ -235,50 +233,7 @@ struct ImGuiReflector : scene::IReflector {
         }
         const int speed = FieldStep() > 0.0f ? (std::max)(1, static_cast<int>(FieldStep())) : 1;
         const int minimum = HasFieldMin() ? static_cast<int>(FieldMin()) : 0;
-        if (CurrentFieldHint() == FieldHint::LayerMask) {
-            // 閉じたままでも何番のレイヤーが有効かを読めるようにする (Flags と同じ規則)。
-            std::string preview = "(None)";
-            {
-                int selectedCount = 0;
-                std::string joined;
-                for (int layer = 0; layer < 32; ++layer) {
-                    if ((static_cast<uint32_t>(v) & (uint32_t{1} << layer)) == 0) {
-                        continue;
-                    }
-                    ++selectedCount;
-                    if (selectedCount <= 2) {
-                        if (!joined.empty()) {
-                            joined += ", ";
-                        }
-                        joined += std::to_string(layer);
-                    }
-                }
-                if (selectedCount > 2) {
-                    preview = std::to_string(selectedCount) + " layers";
-                } else if (selectedCount > 0) {
-                    preview = "Layer " + joined;
-                }
-            }
-            if (ImGui::BeginCombo("##v", preview.c_str())) {
-                for (int layer = 0; layer < 32; ++layer) {
-                    const uint32_t bit = uint32_t{1} << layer;
-                    bool selected = (static_cast<uint32_t>(v) & bit) != 0;
-                    char label[24];
-                    std::snprintf(label, sizeof(label), "Layer %d", layer);
-                    if (ImGui::Checkbox(label, &selected)) {
-                        uint32_t mask = static_cast<uint32_t>(v);
-                        if (selected) {
-                            mask |= bit;
-                        } else {
-                            mask &= ~bit;
-                        }
-                        v = static_cast<int>(mask);
-                        m_changed = true;
-                    }
-                }
-                ImGui::EndCombo();
-            }
-        } else if (ImGui::DragInt("##v", &v, static_cast<float>(speed), 0, 0, "%d", ImGuiSliderFlags_AlignValueLeft)) {
+        if (ImGui::DragInt("##v", &v, static_cast<float>(speed), 0, 0, "%d", ImGuiSliderFlags_AlignValueLeft)) {
             if (HasFieldMin()) {
                 v = (std::max)(v, minimum);
             }
@@ -383,24 +338,10 @@ struct ImGuiReflector : scene::IReflector {
                 EndRow();
                 return;
             }
-            if (CurrentFieldHint() == FieldHint::Tag && m_tagListProvider) {
-                if (ImGui::BeginCombo("##v", v.empty() ? "(None)" : v.c_str())) {
-                    for (const std::string& tag : m_tagListProvider()) {
-                        const bool selected = tag == v;
-                        if (ImGui::Selectable(tag.c_str(), selected)) {
-                            v = tag;
-                            m_changed = true;
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-                EndRow();
-                return;
-            }
             std::string buf = v;
             const size_t extraCapacity = std::strcmp(name, "text") == 0 ? 1024 : 128;
             buf.resize(buf.size() + extraCapacity);
-            if (CurrentFieldHint() == FieldHint::Multiline || std::strcmp(name, "text") == 0) {
+            if (std::strcmp(name, "text") == 0) {
                 if (ImGui::InputTextMultiline("##v", buf.data(), buf.size(),
                                               { -FLT_MIN, ImGui::GetTextLineHeight() * 3.0f })) {
                     v = buf.data();

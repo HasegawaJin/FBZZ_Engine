@@ -6,8 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <unordered_map>
 
 namespace fbzz::scene {
 
@@ -25,18 +23,6 @@ constexpr float kTwoPi = kPi * 2.0f;
 math::Vector3 FaceNormal(const math::Vector3& a, const math::Vector3& b, const math::Vector3& c)
 {
     return math::Vector3::Cross(c - a, b - a);
-}
-
-/// 軸から正規直交基底を作る。Cross(up, axis) == right が成り立つ並びにしてある
-/// (外向き法線がこの関係に依存している)。
-void AxisBasis(const math::Vector3& axis, math::Vector3& outAxis,
-               math::Vector3& outRight, math::Vector3& outUp)
-{
-    outAxis = axis.NormalizedOr(math::Vector3::UP);
-    const math::Vector3 reference =
-        std::fabs(outAxis.y) > 0.99f ? math::Vector3::RIGHT : math::Vector3::UP;
-    outRight = math::Vector3::Cross(reference, outAxis).NormalizedOr(math::Vector3::RIGHT);
-    outUp    = math::Vector3::Cross(outAxis, outRight);
 }
 
 math::Vector3 TransformPoint(const math::Matrix4& matrix, const math::Vector3& point)
@@ -163,75 +149,6 @@ void MeshBuilder::AddSphere(const math::Vector3& center, float radius, int segme
     }
 }
 
-void MeshBuilder::AddDisc(const math::Vector3& center, const math::Vector3& normal,
-                          float radius, int segments, float innerRadius)
-{
-    const int seg = (std::max)(3, segments);
-    math::Vector3 n, right, up;
-    AxisBasis(normal, n, right, up);
-    const float inner = (std::clamp)(innerRadius, 0.0f, radius);
-
-    // s = 半径, t = 角度 の順にすると Cross(∂p/∂s, ∂p/∂t) が n を向く。
-    const uint32_t base = static_cast<uint32_t>(m_vertices.size());
-    for (int j = 0; j <= seg; ++j) {
-        const float t     = static_cast<float>(j) / static_cast<float>(seg);
-        const float theta = t * kTwoPi;
-        const float cosTheta = std::cos(theta);
-        const float sinTheta = std::sin(theta);
-        const math::Vector3 radial = right * cosTheta + up * sinTheta;
-        for (int i = 0; i <= 1; ++i) {
-            const float rho   = i == 0 ? inner : radius;
-            const float scale = radius > 0.0f ? rho / radius : 0.0f;
-            const uint32_t index = Push(center + radial * rho, n,
-                                        { 0.5f + cosTheta * scale * 0.5f,
-                                          0.5f + sinTheta * scale * 0.5f });
-            m_vertices[index].tangent = right;
-        }
-    }
-
-    for (int j = 0; j < seg; ++j) {
-        const uint32_t t0Inner = base + static_cast<uint32_t>(j * 2);
-        const uint32_t t0Outer = t0Inner + 1;
-        const uint32_t t1Inner = t0Inner + 2;
-        const uint32_t t1Outer = t0Inner + 3;
-        if (inner <= 0.0f) {
-            // 内側は 1 点に潰れるので三角形 1 枚で足りる。
-            AddTriangle(t1Inner, t1Outer, t0Outer);
-        } else {
-            AddQuad(t1Inner, t1Outer, t0Outer, t0Inner);
-        }
-    }
-}
-
-void MeshBuilder::AddPolygon(std::span<const math::Vector3> points, const math::Vector3& normal)
-{
-    if (points.size() < 3) {
-        return;
-    }
-    const math::Vector3 n = normal.NormalizedOr(math::Vector3::UP);
-    math::Vector3 axis, right, up;
-    AxisBasis(n, axis, right, up);
-
-    math::Vector3 centroid = math::Vector3::ZERO;
-    for (const math::Vector3& point : points) {
-        centroid += point;
-    }
-    centroid = centroid / static_cast<float>(points.size());
-
-    const uint32_t base = static_cast<uint32_t>(m_vertices.size());
-    for (const math::Vector3& point : points) {
-        // UV は重心を原点にした平面座標。絶対座標のままだと桁が大きくなりタイリングが破綻する。
-        const math::Vector3 local = point - centroid;
-        const uint32_t index = Push(point, n,
-            { math::Vector3::Dot(local, right), math::Vector3::Dot(local, up) });
-        m_vertices[index].tangent = right;
-    }
-    const uint32_t count = static_cast<uint32_t>(points.size());
-    for (uint32_t i = 1; i + 1 < count; ++i) {
-        AddTriangle(base, base + i, base + i + 1);
-    }
-}
-
 /// @name 加工
 
 void MeshBuilder::Transform(const math::Matrix4& matrix)
@@ -335,70 +252,6 @@ void MeshBuilder::RecalculateTangents()
         const math::Vector3 projected =
             accumulated[i] - normal * math::Vector3::Dot(normal, accumulated[i]);
         m_vertices[i].tangent = projected.NormalizedOr(math::Vector3::RIGHT);
-    }
-}
-
-void MeshBuilder::FlipNormals()
-{
-    for (MeshVertex& vertex : m_vertices) {
-        vertex.normal = -vertex.normal;
-    }
-}
-
-void MeshBuilder::Subdivide(int levels)
-{
-    for (int level = 0; level < levels; ++level) {
-        if (m_indices.empty()) {
-            return;
-        }
-
-        // 稜線ごとに中点を 1 個だけ作る。作り直すと隣の面と頂点が割れて隙間になる。
-        std::unordered_map<uint64_t, uint32_t> midpoints;
-        const auto midpoint = [&](uint32_t a, uint32_t b) {
-            const uint64_t key = a < b
-                ? (static_cast<uint64_t>(a) << 32) | b
-                : (static_cast<uint64_t>(b) << 32) | a;
-            const auto found = midpoints.find(key);
-            if (found != midpoints.end()) {
-                return found->second;
-            }
-
-            const MeshVertex& va = m_vertices[a];
-            const MeshVertex& vb = m_vertices[b];
-            MeshVertex mid;
-            mid.position = (va.position + vb.position) * 0.5f;
-            mid.normal   = ((va.normal + vb.normal) * 0.5f).NormalizedOr(va.normal);
-            mid.tangent  = ((va.tangent + vb.tangent) * 0.5f).NormalizedOr(va.tangent);
-            mid.uv       = { (va.uv.x + vb.uv.x) * 0.5f, (va.uv.y + vb.uv.y) * 0.5f };
-            mid.color    = { (va.color.x + vb.color.x) * 0.5f, (va.color.y + vb.color.y) * 0.5f,
-                             (va.color.z + vb.color.z) * 0.5f, (va.color.w + vb.color.w) * 0.5f };
-
-            const uint32_t index = static_cast<uint32_t>(m_vertices.size());
-            m_vertices.push_back(mid);
-            midpoints.emplace(key, index);
-            return index;
-        };
-
-        std::vector<uint32_t> next;
-        next.reserve(m_indices.size() * 4);
-        for (std::size_t i = 0; i + 2 < m_indices.size(); i += 3) {
-            const uint32_t a = m_indices[i];
-            const uint32_t b = m_indices[i + 1];
-            const uint32_t c = m_indices[i + 2];
-            const uint32_t ab = midpoint(a, b);
-            const uint32_t bc = midpoint(b, c);
-            const uint32_t ca = midpoint(c, a);
-            // 4 枚とも元の三角形と同じ巻き順で並べる (裏返さない)。
-            const uint32_t subTriangles[4][3] = {
-                { a, ab, ca }, { ab, b, bc }, { ca, bc, c }, { ab, bc, ca }
-            };
-            for (const auto& tri : subTriangles) {
-                next.push_back(tri[0]);
-                next.push_back(tri[1]);
-                next.push_back(tri[2]);
-            }
-        }
-        m_indices = std::move(next);
     }
 }
 

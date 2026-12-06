@@ -335,7 +335,7 @@ OnDestroy が呼ばれない障害経路でも、Adapter の破棄が token、GC
 
 既存 Scene の ScriptComponents と type / enabled / fields を維持する。cs: 型 ID でバックエンドを識別するため、未対応の要素メタデータへ識別子を追加しない。将来メタデータを増やす場合は、未ロード時にも要素全体を保持する拡張を先に行う。
 
-Reflect は managed フィールドを native 一時値へコピーし、IReflector で編集・保存して必要な値を書き戻す。TypeSchema への投影は Engine/Reflection の ITypeSchema を直接使い、全参照・配列を扱えるとは仮定しない。std::any と IReflector は native 内に閉じる。
+Reflect は managed フィールドを native 一時値へコピーし、IReflector で編集・保存して必要な値を書き戻す。IReflector は native 内に閉じる。
 
 既存 RefListField の EntityID 経由では欠損 GUID が空文字列へ変換されるため、段階 2 は GUID と寿命検証済み EntityID を別々に持つ ObjectReferenceField / ObjectReferenceListField を追加した。C# の欠損 GUID を native 一時値のまま保存し、空配列・null スロット・順序・重複も維持する。参照配列の受入検証は保存往復を含む。Array と List の CLR 型を直接 native 反射型へ置換できるとは仮定しない。
 

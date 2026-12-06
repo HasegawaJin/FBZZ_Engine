@@ -8,6 +8,7 @@
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/GameObject.hpp>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>

@@ -94,7 +94,7 @@ bool ManagedScriptRuntime::Resume(ManagedScriptAdapter& adapter, bool enabled)
             if (item.script.get() == &adapter && !item.m_pendingRemoval) { entry = &item; break; }
     if (!entry) { m_impl->diagnostic = "The Script entry is no longer attached to its owner."; return fail(); }
     std::vector<ScriptRequirementIssue> issues;
-    CollectScriptRequirementIssues(*adapter.m_gameObject, adapter, issues, true);
+    CollectScriptRequirementIssues(*adapter.m_gameObject, adapter, issues);
     m_impl->diagnostic.clear();
     for (const auto& issue : issues)
         if (issue.blocksStart) {

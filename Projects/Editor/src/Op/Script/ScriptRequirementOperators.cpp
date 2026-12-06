@@ -52,7 +52,7 @@ void RefreshScriptRequirementReview(EditorContext& ctx)
             }
             ++review.scriptsChecked;
             std::vector<scene::ScriptRequirementIssue> issues;
-            scene::CollectScriptRequirementIssues(*go, *entry.script, issues, true);
+            scene::CollectScriptRequirementIssues(*go, *entry.script, issues);
             for (auto& issue : issues) {
                 review.rows.push_back({std::move(issue), entry.script->InspectionId()});
             }
@@ -137,7 +137,6 @@ void RegisterScriptRequirementOperators(OperatorRegistry& registry)
         }
         SelectEntity(c.ctx, go->GetID(), SelectionReveal::Show);
         review.focus = {row.issue.instanceId, row.scriptId,
-            row.issue.kind == scene::ScriptRequirementKind::Asset ||
             row.issue.kind == scene::ScriptRequirementKind::Reference ? row.issue.fieldKey : "",
             scene::FormatScriptRequirementIssue(row.issue), true, true};
         OpArgs panel;

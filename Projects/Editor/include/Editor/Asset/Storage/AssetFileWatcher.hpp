@@ -54,7 +54,6 @@ private:
     void ParseBuffer(std::uint32_t bytesTransferred);
 
     std::unique_ptr<NativeWatch> m_native; ///< 監視に使う OS 側のハンドルと通知バッファの所有者。
-    std::string m_rootPath; ///< 監視するファイルツリーのルートパス。
 
     std::vector<FileEvent> m_queue; ///< Editor の次回ポーリングへ渡すために蓄積したファイル通知。
     /// FILE_ACTION_RENAMED_OLD_NAME と NEW_NAME が別の通知バッファへ分割されても

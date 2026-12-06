@@ -160,7 +160,6 @@ struct Cursor {
     FBZZ_ENGINE_API static bool SetShapeImage(CursorShape shape, const char* path,
                               float hotspotX, float hotspotY);
     FBZZ_ENGINE_API static void ClearShapeImages();
-    [[nodiscard]] FBZZ_ENGINE_API static bool HasShapeImage(CursorShape shape);
 
     FBZZ_ENGINE_API static void SetShape(CursorShape shape);
     [[nodiscard]] FBZZ_ENGINE_API static CursorShape GetShape();

@@ -60,9 +60,6 @@ public:
     /// @note パラメーターの読み書き。TOML 永続化と Inspector の両方が通る。
     virtual void Reflect(scene::IReflector& r) = 0;
 
-    /// @note 複製 (プロファイルのコピー・Undo 用)。
-    virtual std::unique_ptr<VolumeOverride> Clone() const = 0;
-
     /// @note 1 プロファイルに複数入れられるか。既定は不可 (Bloom が 2 つあっても意味がない)。
     /// @note Custom Effect だけは別々のシェーダーを重ねるため true を返す。
     [[nodiscard]] virtual bool AllowsMultiple() const { return false; }

@@ -63,10 +63,10 @@ public:
 private:
     template<typename T> friend struct Asset;
 
-    /// @note 型付き factory が生成した場合は requestedType の部分オブジェクトを返す。
-    /// @param[out] legacy 型付き情報のない実体だけを受け取る。型付き実体、または解決不能なら nullptr。
+    /// @note 型付き factory が生成した実体から requestedType の部分オブジェクトを返す。
+    /// @return 解決不能、または実体が requestedType に変換できないとき nullptr。
     [[nodiscard]] FBZZ_ENGINE_API static void* ResolveNative(
-        const std::string& path, const std::type_info& requestedType, DataAsset*& legacy);
+        const std::string& path, const std::type_info& requestedType);
 };
 
 }

@@ -45,9 +45,6 @@ public:
 
     /// @note 指定型のオーバーライドを既に持っているか (Add Override メニューの重複防止)。
     [[nodiscard]] FBZZ_ENGINE_API bool Contains(const char* typeName) const;
-
-    /// @note 深いコピー。unique_ptr を持つためコピーコンストラクタが使えない。
-    [[nodiscard]] FBZZ_ENGINE_API std::vector<std::unique_ptr<VolumeOverride>> CloneOverrides() const;
 };
 
 } // namespace fbzz::asset

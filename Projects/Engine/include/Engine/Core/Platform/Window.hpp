@@ -15,7 +15,6 @@
 #include <memory>
 
 struct HWND__;
-struct HMENU__;
 
 /// @note COM の IDropTarget は `<oleidl.h>` で定義される。ヘッダに OLE 依存を波及させないよう前方宣言に留める。
 struct IDropTarget;
@@ -36,14 +35,6 @@ public:
     FBZZ_ENGINE_API ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
-    /// @brief OS のメニューバーへ移す項目。Editor 層が Win32 HMENU を直接扱わないための境界。
-    struct NativeMenuItem {
-        std::wstring label;
-        uint16_t commandId = 0;
-        bool separator = false;
-        std::vector<NativeMenuItem> children;
-    };
-    using NativeMenuCommandCallback = std::function<bool(uint16_t)>;
 
         struct Config
         {
@@ -59,9 +50,6 @@ public:
         /// @brief OS のタイトルバー文字列を実行時に差し替える。
         /// @note 起動後にシーン名や描画バックエンド (DirectX 11/12) を反映させたい上位が、生の Win32 (SetWindowTextW) を直接叩かずに済むよう Window 抽象へ集約する。
         FBZZ_ENGINE_API void SetTitle(const std::wstring& title);
-        /// @brief Unity のようなネイティブメニューバーを設定する。Window が HMENU の所有権を持つ。
-        FBZZ_ENGINE_API void SetNativeMenu(std::vector<NativeMenuItem> menus, NativeMenuCommandCallback callback);
-        FBZZ_ENGINE_API void ClearNativeMenu();
 
         /// @brief メッセージポンプ。WM_QUIT を受け取ったら ShouldClose() が true になる。
         FBZZ_ENGINE_API void PollEvents();
@@ -179,8 +167,6 @@ public:
         FileDropCallback      m_fileDropCallback;
         FileDragOverCallback  m_fileDragOverCallback;
         FileDragLeaveCallback m_fileDragLeaveCallback;
-        HMENU__* m_nativeMenu = nullptr;
-        NativeMenuCommandCallback m_nativeMenuCommandCallback;
         IDropTarget*          m_dropTarget = nullptr; ///< OLE ドロップターゲット (RegisterDragDrop に登録)。Shutdown で Revoke + Release する。
         bool                  m_oleInitialized = false;
     };

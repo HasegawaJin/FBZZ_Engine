@@ -94,7 +94,6 @@ private:
     std::uint64_t m_frame = 0; ///< 利用されていないテクスチャを判定する現在のビュー更新番号。
     std::uint32_t m_releaseAfterFrames = 300; ///< 最後の参照後に利用権を維持するフレーム数。
     MissPolicy    m_missPolicy = MissPolicy::Placeholder; ///< 非同期テクスチャを取得できないときの代替表示方式。
-    bool          m_autoQuality = true; ///< 投影サイズからテクスチャの要求品質を自動選択するか。
 };
 
 } // namespace fbzz::asset

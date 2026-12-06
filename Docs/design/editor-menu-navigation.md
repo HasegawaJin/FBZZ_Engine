@@ -29,7 +29,7 @@ Editor Command Bus、Developer Mode、開発者用Crash操作を置く。
 File、Edit、GameObject、Help、およびPlayツールバーの役割は維持する。
 
 Editor起動経路はImGuiメニューだけを使う。呼び出し元の無かった `InstallNativeMenuBar()` は削除した。
-ネイティブメニューを復活させる場合も、既存Window APIはchecked/disabled状態やスライダーを扱えない。
+`Window::SetNativeMenu` と `NativeMenuItem` も呼び出し元が無くなったため削除した。ネイティブメニューを復活させる場合は、checked/disabled状態やスライダーを扱えるWindow APIを新設する。
 OSメニュー内の数値IDは保存対象ではない。
 
 ## 表示・検索・保存

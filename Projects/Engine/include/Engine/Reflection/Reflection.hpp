@@ -24,7 +24,6 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
-#include <array>
 #include <functional>
 #include <memory>
 #include <span>
@@ -67,11 +66,7 @@ struct ScriptSerializedReference {
 struct IReflector {
     enum class FieldHint {
         Default,
-        Multiline,
         Color,
-        Angle,
-        LayerMask,
-        Tag,
         File,
         AudioBus, ///< @note ミキサーバス名。Inspector は ProjectSettings のバス一覧をドロップダウンで出す。綴りミスは Master へ黙って落ちるため自由入力のまま。
     };
@@ -331,7 +326,6 @@ struct IReflector {
         return false;
     }
     /// @brief 必須設定のメタデータ。保存・通常の Inspector 描画では何もしない。
-    virtual void RequireAsset(const char*, const DataAssetRef&) {}
     virtual void RequireReference(const char*, const EntityRef&, const char*) {}
     /// @note 保存は GUID のみ。未対応 Reflector は文字列として扱い、Scene/Inspector は一時 EntityID を補う。
     virtual void ObjectReferenceField(const char* name, ScriptObjectReference& value)

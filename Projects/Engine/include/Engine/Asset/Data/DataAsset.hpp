@@ -58,11 +58,7 @@ struct Asset {
         if (ref.path.empty()) {
             return nullptr;
         }
-        DataAsset* legacy = nullptr;
-        if (void* typed = DataAssetRegistry::ResolveNative(ref.path, typeid(T), legacy)) {
-            return static_cast<T*>(typed);
-        }
-        return TryAsExactDataAsset<T>(legacy);
+        return static_cast<T*>(DataAssetRegistry::ResolveNative(ref.path, typeid(T)));
     }
 
     T* operator->() const { return Get(); }

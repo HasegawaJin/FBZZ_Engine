@@ -254,18 +254,13 @@ DataAsset* DataAssetRegistry::Resolve(const std::string& path)
     return entry ? entry->asset.get() : nullptr;
 }
 
-void* DataAssetRegistry::ResolveNative(const std::string& path, const std::type_info& requestedType, DataAsset*& legacy)
+void* DataAssetRegistry::ResolveNative(const std::string& path, const std::type_info& requestedType)
 {
-    legacy = nullptr;
     const auto* entry = ResolveEntry(path);
-    if (!entry) {
+    if (!entry || !entry->nativeType.query) {
         return nullptr;
     }
-    if (entry->nativeType.query) {
-        return entry->nativeType.query(entry->nativeType.instance, requestedType);
-    }
-    legacy = entry->asset.get();
-    return nullptr;
+    return entry->nativeType.query(entry->nativeType.instance, requestedType);
 }
 
 bool DataAssetRegistry::Save(const std::string& path)

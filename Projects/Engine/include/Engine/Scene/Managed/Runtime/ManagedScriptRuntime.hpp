@@ -53,7 +53,6 @@ public:
     FBZZ_ENGINE_API bool ForkRetainedGenerationForPlay(uint64_t originalGeneration);
     /// @note active または生存 Adapter が所有する世代を解放時に退役しない。
     FBZZ_ENGINE_API void ReleaseRetainedGeneration(uint64_t generation);
-    [[nodiscard]] FBZZ_ENGINE_API std::string GetTypeSourceName(std::string_view typeKey) const;
     [[nodiscard]] FBZZ_ENGINE_API std::string GetTypeSourcesJson(std::string_view typeKey) const;
     /// @note スキーマの受動的な既定値だけを返す。カタログ照会では managed Adapter やユーザーコンストラクターを実行しない。
     [[nodiscard]] FBZZ_ENGINE_API std::string GetTypeSchemaJson(std::string_view typeKey) const;

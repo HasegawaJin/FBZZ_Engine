@@ -17,11 +17,9 @@
 #include <Engine/Scene/References/DataAssetRef.hpp>
 #include <Engine/Scene/References/ScriptAssetRef.hpp>
 #include <Engine/Scene/Scripting/ScriptCallbackKind.hpp>
-/// @note 自己登録リフレクション基盤 (ReflectTag / DisplayOr)。
+/// @note Script::Reflect が使う IReflector 基盤。
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Scene/Physics/CollisionInfo.hpp>
-/// @note FBZZ_FIELD_CURVE / FBZZ_FIELD_GRADIENT の値型。
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
 /// @note 型安全オブジェクト参照ハンドル `Ref<T>`。
 #include <Engine/Scene/References/Ref.hpp>
 /// @note Script 個体が状態を持つ 2 つのプロキシ (assets / gizmo) だけを完全型で取り込む。それ以外のプロキシは使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。

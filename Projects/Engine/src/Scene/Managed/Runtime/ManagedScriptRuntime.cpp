@@ -362,12 +362,6 @@ bool ManagedScriptRuntime::IsDispatchIdle() const
     return std::this_thread::get_id() == m_impl->mainThread && !m_impl->scope.callId && !m_impl->preparation && m_impl->settingsPreparation.empty();
 }
 uint64_t ManagedScriptRuntime::GetAppliedGeneration() const { return m_impl->generation; }
-std::string ManagedScriptRuntime::GetTypeSourceName(std::string_view typeKey) const
-{
-    const auto found = m_impl->typeSourceNames.find(std::string(typeKey));
-    return found == m_impl->typeSourceNames.end() ? std::string(typeKey) : found->second;
-}
-
 std::string ManagedScriptRuntime::GetTypeSourcesJson(std::string_view typeKey) const
 {
     const auto found = m_impl->typeSources.find(std::string(typeKey));

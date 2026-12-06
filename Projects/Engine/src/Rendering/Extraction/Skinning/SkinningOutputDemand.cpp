@@ -27,7 +27,6 @@
 #include <cmath>
 #include <limits>
 #include <utility>
-#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 

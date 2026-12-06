@@ -109,15 +109,13 @@ namespace
         }
     }
 
-    bool AdjustWindowRectForDpi(RECT& rect, DWORD style, DWORD exStyle, UINT dpi,
-                                bool hasMenu = false)
+    bool AdjustWindowRectForDpi(RECT& rect, DWORD style, DWORD exStyle, UINT dpi)
     {
-        const BOOL menu = hasMenu ? TRUE : FALSE;
-        if (AdjustWindowRectExForDpi(&rect, style, menu, exStyle, dpi)) {
+        if (AdjustWindowRectExForDpi(&rect, style, FALSE, exStyle, dpi)) {
             return true;
         }
 
-        return AdjustWindowRectEx(&rect, style, menu, exStyle) != FALSE;
+        return AdjustWindowRectEx(&rect, style, FALSE, exStyle) != FALSE;
     }
 
     /// @note ウィンドウが載っているモニターの矩形。取得できなければプライマリの画面サイズ。
@@ -346,26 +344,6 @@ namespace
             size,
             LR_DEFAULTCOLOR | LR_SHARED));
     }
-
-    void AppendNativeMenuItems(HMENU menu,
-                               const std::vector<Window::NativeMenuItem>& items)
-    {
-        for (const auto& item : items) {
-            if (item.separator) {
-                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                continue;
-            }
-
-            if (!item.children.empty()) {
-                HMENU submenu = CreatePopupMenu();
-                AppendNativeMenuItems(submenu, item.children);
-                AppendMenuW(menu, MF_POPUP, std::bit_cast<UINT_PTR>(submenu), item.label.c_str());
-                continue;
-            }
-
-            AppendMenuW(menu, MF_STRING, item.commandId, item.label.c_str());
-        }
-    }
 }
 
 struct Window::PlacementState {
@@ -542,7 +520,7 @@ void Window::ApplyWindowedClientSize(uint32_t width, uint32_t height)
     const UINT  dpi     = GetDpiForWindow(m_hwnd);
 
     RECT rect{ 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
-    AdjustWindowRectForDpi(rect, style, exStyle, dpi, GetMenu(m_hwnd) != nullptr);
+    AdjustWindowRectForDpi(rect, style, exStyle, dpi);
 
     // 位置は動かさない。解像度を変えるたびにウィンドウが飛ぶのは操作として不快。
     SetWindowPos(m_hwnd, nullptr, 0, 0,
@@ -622,7 +600,6 @@ void Window::Shutdown()
         m_oleInitialized = false;
     }
 
-    ClearNativeMenu();
     DestroyWindow(m_hwnd);
     m_hwnd = nullptr;
 }
@@ -633,37 +610,6 @@ void Window::SetTitle(const std::wstring& title)
     if (m_hwnd && !IsLoading()) {
         SetWindowTextW(m_hwnd, title.c_str());
     }
-}
-
-void Window::SetNativeMenu(std::vector<NativeMenuItem> menus,
-                           NativeMenuCommandCallback callback)
-{
-    ClearNativeMenu();
-    if (!m_hwnd) {
-        return;
-    }
-
-    m_nativeMenu = CreateMenu();
-    if (!m_nativeMenu) {
-        return;
-    }
-    AppendNativeMenuItems(m_nativeMenu, menus);
-    m_nativeMenuCommandCallback = std::move(callback);
-    SetMenu(m_hwnd, m_nativeMenu);
-    DrawMenuBar(m_hwnd);
-}
-
-void Window::ClearNativeMenu()
-{
-    if (m_hwnd) {
-        SetMenu(m_hwnd, nullptr);
-        DrawMenuBar(m_hwnd);
-    }
-    if (m_nativeMenu) {
-        DestroyMenu(m_nativeMenu);
-        m_nativeMenu = nullptr;
-    }
-    m_nativeMenuCommandCallback = {};
 }
 
 namespace {
@@ -970,13 +916,6 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     if (msg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && std::bit_cast<HWND>(wParam) == hwnd
         && cursor_detail::TrySetWindowClientCursor(hwnd)) {
         return TRUE;
-    }
-
-    if (window && msg == WM_COMMAND && HIWORD(wParam) == 0 && lParam == 0
-        && window->m_nativeMenuCommandCallback) {
-        if (window->m_nativeMenuCommandCallback(LOWORD(wParam))) {
-            return 0;
-        }
     }
 
     switch (msg)

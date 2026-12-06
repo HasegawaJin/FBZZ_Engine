@@ -4,8 +4,6 @@
 /// @date    2026-06-18
 #pragma once
 #include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <type_traits>

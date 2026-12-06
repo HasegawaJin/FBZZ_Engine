@@ -164,7 +164,7 @@ void StreamedTextureResolver::EndFrame()
         // このフレームに引かれたものだけ決め直す。引かれなかったものは直前の品質のまま猶予を待つ。
         if (entry.lastUsedFrame == m_frame) {
             AssetQuality quality = 0;
-            if (m_autoQuality && entry.screenSizeKnown) {
+            if (entry.screenSizeKnown) {
                 if (const TextureAsset* asset = streamer.TryGet(entry.lease.Handle()); asset
                     && asset->settings.mipmaps && asset->settings.type != TextureType::UI
                     && asset->settings.type != TextureType::Sprite) {

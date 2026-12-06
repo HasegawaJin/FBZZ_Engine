@@ -16,13 +16,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Physics/Collision/Shapes/AABBCollider.hpp>
-#include <Physics/Collision/Shapes/CapsuleCollider.hpp>
-#include <Physics/Volumes/ColliderVolume.hpp>
 #include <Physics/Collision/Shapes/ConvexHullCollider.hpp>
-#include <Physics/Collision/Shapes/OBBCollider.hpp>
 #include <Physics/Dynamics/RigidBody.hpp>
-#include <Physics/Collision/Shapes/SphereCollider.hpp>
 #include <Physics/Collision/Shapes/TriangleMeshCollider.hpp>
 
 #include <algorithm>

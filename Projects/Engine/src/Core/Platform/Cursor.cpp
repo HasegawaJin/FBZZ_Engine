@@ -581,11 +581,6 @@ void Cursor::ClearShapeImages()
     }
 }
 
-bool Cursor::HasShapeImage(CursorShape shape)
-{
-    return g_shapeCursors[ShapeIndex(shape)] != nullptr;
-}
-
 void Cursor::SetShape(CursorShape shape)
 {
     if (s_shape == shape) {

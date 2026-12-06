@@ -12,7 +12,6 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 
 #include <cstdint>
-#include <span>
 #include <vector>
 
 namespace fbzz::scene {
@@ -93,11 +92,6 @@ public:
                  const math::Vector3& up);
     /// @note 経緯度分割の球。rings は極から極までの段数。
     FBZZ_ENGINE_API void AddSphere(const math::Vector3& center, float radius, int segments = 24, int rings = 16);
-    /// @note 円板。innerRadius > 0 でリングになる (衝撃波の輪)。
-    FBZZ_ENGINE_API void AddDisc(const math::Vector3& center, const math::Vector3& normal,
-                 float radius, int segments = 32, float innerRadius = 0.0f);
-    /// @note 平面上の凸多角形を扇状に張る。points は normal 側から見て時計回りに並べること。
-    FBZZ_ENGINE_API void AddPolygon(std::span<const math::Vector3> points, const math::Vector3& normal);
     /// @}
 
     /// @name 加工
@@ -114,10 +108,6 @@ public:
     FBZZ_ENGINE_API void RecalculateNormals();
     /// @note UV から接線を求める。法線マップを使うマテリアルで要る。
     FBZZ_ENGINE_API void RecalculateTangents();
-    /// @note 法線だけ裏返す (内側から見せる筒など)。
-    FBZZ_ENGINE_API void FlipNormals();
-    /// @note 三角形を中点で 4 分割する。levels 回繰り返す。
-    FBZZ_ENGINE_API void Subdivide(int levels = 1);
     /// @}
 
 private:

@@ -9,7 +9,6 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Scene/Components/ComponentMetadata.hpp>
-#include <span>
 #include <string_view>
 
 namespace fbzz::scene {

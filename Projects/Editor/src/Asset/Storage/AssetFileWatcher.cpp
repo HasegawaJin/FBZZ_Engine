@@ -70,11 +70,6 @@ bool AssetFileWatcher::Start(const std::string& rootPath)
         return false;
     }
 
-    m_rootPath = util::FileSystem::NormalizePathSeparators(rootPath);
-    if (!m_rootPath.empty() && m_rootPath.back() != '/') {
-        m_rootPath += '/';
-    }
-
     IssueNextRead();
     return true;
 }
