@@ -4,8 +4,11 @@
 /// @date    2026-07-20
 #include <Editor/Ai/AiSetupService.hpp>
 
+#include <Editor/Ai/Bus/NamedPipeServer.hpp>
 #include <Editor/Ai/Serialization/Json.hpp>
+#include <Core/Util/FileSystem.hpp>
 
+#include <toml++/toml.hpp>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -63,11 +66,14 @@ std::string ResolveMcpStdioPath(const std::string& engineRootHint)
     std::error_code ec;
     const auto probe = [&ec](const fs::path& root) -> std::string {
         const fs::path candidate = root / "Projects" / "EditorMcp" / "dist" / "stdio.js";
-        return fs::exists(candidate, ec) ? candidate.generic_string() : std::string{};
+        if (!fs::is_regular_file(candidate, ec)) {
+            return {};
+        }
+        return util::FileSystem::PathToUtf8(candidate);
     };
 
     if (!engineRootHint.empty()) {
-        if (std::string found = probe(fs::path(engineRootHint)); !found.empty()) {
+        if (std::string found = probe(util::FileSystem::PathFromUtf8(engineRootHint)); !found.empty()) {
             return found;
         }
     }
@@ -306,6 +312,31 @@ std::string AiSetupService::BuildClaudeCodeCommand(const std::string& stdioJsPat
 {
     return "claude mcp add fbzz-editor -e FBZZ_MCP_PERMISSION=" + permission
          + " -- node \"" + stdioJsPath + "\"";
+}
+
+std::string AiSetupService::BuildCodexMcpConfig(std::string_view stdioJsPath, std::string_view permission)
+{
+    if (permission != "dry-run" && permission != "write") {
+        permission = "read";
+    }
+
+    // TOML へ変換するときに Windows パスの区切りと引用符をエスケープする。
+    /// @see https://developers.openai.com/codex/mcp Model Context Protocol の config.toml examples
+    toml::table settings;
+    toml::table environment;
+    environment.insert("FBZZ_EDITOR_PIPE", DEFAULT_EDITOR_COMMAND_BUS_PIPE);
+    environment.insert("FBZZ_MCP_PERMISSION", permission);
+    settings.insert("command", "node");
+    settings.insert("args", toml::array{stdioJsPath});
+    settings.insert("env", std::move(environment));
+
+    toml::table servers;
+    servers.insert("fbzz_editor", std::move(settings));
+    toml::table configuration;
+    configuration.insert("mcp_servers", std::move(servers));
+    std::ostringstream output;
+    output << configuration << '\n';
+    return output.str();
 }
 
 bool AiSetupService::LaunchClaudeDesktop(std::string& error)

@@ -58,7 +58,7 @@
 | `asset.vector_field.inspect/bake` | 速度場の内容照会と手続きベイクを扱う。 |
 | `asset.flipbook.scan_sequence/bake_atlas/generate` | 連番を番号順に読み、アトラスと手続き画像を生成する。材質を指定すると Particle 描画パスに切り替え、画像と分割設定を保存する。 |
 | `edit.history.inspect/control` | 共通 Undo 履歴の照会・移動・消去を扱う。 |
-| `ai.setup.inspect/registration_command/register_desktop/launch_desktop` | 接続診断とクライアント設定を共通サービスから実行する。 |
+| `ai.setup.inspect/registration_command/codex_config/register_desktop/launch_desktop` | 待受状態・パイプを診断し、Claude Code の登録コマンドと Codex の MCP 設定を取得する。Claude Desktop の登録と起動も扱う。 |
 | `build.package_reset/package_launch` | 配布結果のリセットと、完了済みの配布ゲームの起動を扱う。 |
 | `material.preview.inspect/configure/reset`、`inspector.material.preview.inspect/configure/reset` | 2 つの材質ビューを個別に設定する。形状、チャンネル、照明、背景、露出、視点、アニメーション、Fiber 表示を扱う。 |
 | `build.output.inspect/control` | ビルド履歴、選択中の診断、最新の生ログを返す。履歴の選択・消去、最新追従、先頭エラーへの移動、診断欄の比率を扱う。 |
@@ -108,7 +108,7 @@
 | Volume Flipbook Bake | `volume.flipbook.*` |
 | Navigation | ベイク・可視化・コンポーネント設定 |
 | Asset Maintenance | GUID の照会・修復 |
-| AI Settings | Command Bus、接続診断、登録コマンド・クライアント起動 |
+| AI Settings | `ai.command_bus` と `ai.setup.*`。Codex・Claude Code・Claude Desktop の設定はタブで選ぶ。 |
 | Search Everything | 横断検索、再索引、アセットを開く、オブジェクト選択と視点移動 |
 | Status Bar / 通知 | ビルド状態、Play 制御、先頭エラーへの移動、通知の表示状態・消去 |
 

@@ -1,5 +1,5 @@
 /// @file    AiSetupService.hpp
-/// @brief   AI 連携 (Claude/MCP) のセットアップを Editor 内で完結させるためのサービス。
+/// @brief   Codex と Claude の MCP 設定を作成し、接続に必要な環境を診断する。
 /// @author  Hasegawa Jin
 /// @date    2026-07-20
 ///
@@ -7,6 +7,7 @@
 /// @note ファイル IO / Win32 詳細は .cpp に閉じ、UI (AI Settings Panel) はここの結果を表示するだけにする。
 #pragma once
 #include <string>
+#include <string_view>
 
 namespace fbzz::editor::ai {
 
@@ -36,6 +37,12 @@ public:
     /// Claude Code (CLI) 用の登録コマンド文字列を作る (クリップボードコピー用)。
     static std::string BuildClaudeCodeCommand(const std::string& stdioJsPath,
                                               const std::string& permission);
+
+    /// @brief Codex のプロジェクト設定へ貼り付ける Editor MCP の TOML を作る。
+    /// @param[in] stdioJsPath stdio.js の絶対パス (UTF-8)。
+    /// @param[in] permission クライアントに設定する権限。空または未知の値は read を使う。
+    /// @return 設定の文字列。ファイルの書き込みは行わない。
+    static std::string BuildCodexMcpConfig(std::string_view stdioJsPath, std::string_view permission);
 
     /// Claude Desktop アプリを起動する (インストール済みの場合)。
     static bool LaunchClaudeDesktop(std::string& error);

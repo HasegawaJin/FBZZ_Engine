@@ -25,6 +25,7 @@
 #include <Engine/Scene/Components/VFX/VFXComponent.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
+#include <toml++/toml.hpp>
 namespace fbzz::tests {
 class DirectPanelOperatorTest : public testkit::EditorFixture {
 protected:
@@ -249,6 +250,63 @@ TEST_F(DirectPanelOperatorTest, InvalidClientPermissionIsRejectedBeforeExternalC
     editor::OpArgs args; args.Set("permission", std::string("administrator"));
     EXPECT_FALSE(Invoke("ai.setup.register_desktop", args).ok);
 }
+
+/// @brief Codex 用設定に空白と日本語を含むパス、待受先、指定した権限が入る。
+TEST_F(DirectPanelOperatorTest, CodexMcpConfigUsesResolvedEntryPointAndReadDefault)
+{
+    const auto sdk = ProjectRoot() / util::FileSystem::PathFromUtf8("Codex 設定 [test]");
+    const auto stdio = sdk / "Projects" / "EditorMcp" / "dist" / "stdio.js";
+    ASSERT_TRUE(std::filesystem::create_directories(stdio.parent_path()));
+    const std::string stdioPath = util::FileSystem::PathToUtf8(stdio);
+    ASSERT_TRUE(util::FileSystem::WriteText(stdioPath, "// Test entry point"));
+    Context().engineRoot = util::FileSystem::PathToUtf8(sdk);
+
+    const auto result = Invoke("ai.setup.codex_config");
+    ASSERT_TRUE(result.ok) << result.message;
+    const auto* config = result.data.Find("config");
+    ASSERT_TRUE(config && config->IsString());
+    const auto parsed = toml::parse(config->AsString());
+    ASSERT_TRUE(parsed);
+    const auto server = parsed["mcp_servers"]["fbzz_editor"];
+    EXPECT_EQ(server["command"].value_or(""), std::string("node"));
+    EXPECT_TRUE(util::FileSystem::SamePathText(server["args"][0].value_or(std::string{}), stdioPath));
+    EXPECT_EQ(server["env"]["FBZZ_MCP_PERMISSION"].value_or(""), std::string("read"));
+    EXPECT_EQ(server["env"]["FBZZ_EDITOR_PIPE"].value_or(""), std::string(R"(\\.\pipe\FBZZEditorCommandBus)"));
+
+    editor::OpArgs args;
+    args.Set("permission", std::string("dry-run"));
+    const auto previewConfig = Invoke("ai.setup.codex_config", args);
+    ASSERT_TRUE(previewConfig.ok) << previewConfig.message;
+    const auto preview = toml::parse(previewConfig.data.Find("config")->AsString());
+    ASSERT_TRUE(preview);
+    EXPECT_EQ(preview["mcp_servers"]["fbzz_editor"]["env"]["FBZZ_MCP_PERMISSION"].value_or(""),
+              std::string("dry-run"));
+
+    args.Set("permission", std::string("administrator"));
+    EXPECT_FALSE(Invoke("ai.setup.codex_config", args).ok);
+}
+
+/// @brief 待受に失敗した後、停止済みでも自動開始設定を解除できる。
+TEST_F(DirectPanelOperatorTest, AiBusCanDisableStartupAfterListenerFailure)
+{
+    editor::RegisterDocumentOperators(m_registry);
+    Context().aiCommandBusEnabled = true;
+    Context().aiCommandBusRunning = false;
+    Context().startAiCommandBus = [] { return false; };
+    Context().stopAiCommandBus = [] {};
+
+    editor::OpArgs args;
+    args.Set("enabled", true);
+    EXPECT_FALSE(Invoke("ai.command_bus", args).ok);
+    EXPECT_TRUE(Context().aiCommandBusEnabled);
+    EXPECT_FALSE(Context().requestEditorSettingsSave);
+
+    args.Set("enabled", false);
+    ASSERT_TRUE(Invoke("ai.command_bus", args).ok);
+    EXPECT_FALSE(Context().aiCommandBusEnabled);
+    EXPECT_TRUE(Context().requestEditorSettingsSave);
+}
+
 /// @brief Procedural flipbook assigns GUID and material undo keeps output.
 TEST_F(DirectPanelOperatorTest, ProceduralFlipbookAssignsGuidAndMaterialUndoKeepsOutput)
 {

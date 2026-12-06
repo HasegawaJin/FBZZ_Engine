@@ -332,7 +332,7 @@ bool EditorApp::StartAiCommandBus()
 
     auto dispatcher = std::make_unique<ai::EditorBusDispatcher>(m_ctx);
     auto server = std::make_unique<ai::NamedPipeServer>();
-    if (!server->Start(L"\\\\.\\pipe\\FBZZEditorCommandBus")) {
+    if (!server->Start(util::StringUtils::ToWide(ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE))) {
         m_ctx.aiCommandBusRunning = false;
         FBZZ_LOG_ERROR("AI Command Bus を開始できませんでした");
         return false;

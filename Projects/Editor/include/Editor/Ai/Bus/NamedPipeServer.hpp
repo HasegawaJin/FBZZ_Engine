@@ -13,6 +13,9 @@
 
 namespace fbzz::editor::ai {
 
+/// @brief Editor が待ち受け、クライアント設定に出力するローカルパイプ名。
+inline constexpr char DEFAULT_EDITOR_COMMAND_BUS_PIPE[] = R"(\\.\pipe\FBZZEditorCommandBus)";
+
 class NamedPipeServer {
 public:
     /// @note 受信した1行 (NDJSON 要求) を受け取り、応答1行 (改行なし) を返すハンドラ。DrainRequests 内で呼ばれる。

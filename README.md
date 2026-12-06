@@ -628,7 +628,7 @@ ImGui 製。主なパネルは以下のとおり。
 
 ## AI 連携 (MCP)
 
-エディターに **Named Pipe のコマンドバス**を立て、JSON プロトコルで状態取得と操作を外へ公開している。`Projects/EditorMcp` はそこへ繋ぐ TypeScript 製 **MCP サーバー** (`fbzz-editor-mcp`) で、Claude などの AI エージェントからエディターを直接操作できる。
+エディターに **Named Pipe のコマンドバス**を立て、JSON プロトコルで状態取得と操作を外へ公開している。`Projects/EditorMcp` はそこへ繋ぐ TypeScript 製 **MCP サーバー** (`fbzz-editor-mcp`) で、Codex や Claude Code からエディターを操作できる。[Codex のセットアップ](Docs/conventions/codex.md)に MCP と編集フックの設定例がある。
 
 | 領域 | 例 |
 |---|---|

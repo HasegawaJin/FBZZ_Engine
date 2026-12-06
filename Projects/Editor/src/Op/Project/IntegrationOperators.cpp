@@ -5,6 +5,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Ai/AiSetupService.hpp>
+#include <Editor/Ai/Bus/NamedPipeServer.hpp>
 namespace fbzz::editor {
 void RegisterIntegrationOperators(OperatorRegistry& registry)
 {
@@ -48,8 +49,36 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
             data.Set("desktopRegistered", OpData(status.desktopRegistered));
             data.Set("desktopPermission", OpData(status.desktopPermission));
             data.Set("busRunning", OpData(context.ctx.aiCommandBusRunning));
+            data.Set("busEnabled", OpData(context.ctx.aiCommandBusEnabled));
+            data.Set("busPipe", OpData(ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE));
             return OpResult::Data(std::move(data));
         }; registry.Register(std::move(op));
     }
+
+    EditorOperator codexConfig;
+    codexConfig.id = "ai.setup.codex_config";
+    codexConfig.label = "Codex MCP Configuration";
+    codexConfig.category = "AI Setup";
+    codexConfig.kind = OpKind::Query;
+    codexConfig.desc = "現在の Editor に接続する Codex 用の TOML を生成する。権限を省略した場合は read。";
+
+    OpParam permission;
+    permission.name = "permission";
+    permission.enumValues = {"read", "dry-run", "write"};
+    permission.required = false;
+    permission.defaultValue = std::string("read");
+    codexConfig.params.push_back(std::move(permission));
+    codexConfig.exec = [](OpContext& context, const OpArgs& args) {
+        const auto status = ai::AiSetupService::Inspect(context.ctx.engineRoot);
+        if (!status.mcpDistFound) {
+            return OpResult::Err("MCP_NOT_FOUND", "MCP の配布ファイルが見つかりません。");
+        }
+
+        OpData data = OpData::MakeObject();
+        data.Set("config", OpData(ai::AiSetupService::BuildCodexMcpConfig(
+            status.mcpStdioPath, args.GetString("permission"))));
+        return OpResult::Data(std::move(data));
+    };
+    registry.Register(std::move(codexConfig));
 }
 } // namespace fbzz::editor

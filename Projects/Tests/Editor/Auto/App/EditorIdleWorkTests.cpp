@@ -8,6 +8,7 @@
 #include <Editor/Panels/AssetBrowser/AssetBrowserPanel.hpp>
 #include <Editor/Panels/BuildOutput/BuildOutputPanel.hpp>
 #include <Editor/Panels/Diagnostics/ConsolePanel.hpp>
+#include <Editor/Panels/Project/AiSettingsPanel.hpp>
 #include <Editor/Panels/AssetBrowser/DependencyViewPanel.hpp>
 #include <Editor/Panels/Scene/SceneHierarchyPanel.hpp>
 #include <Editor/Panels/Workspace/StatusBar.hpp>
@@ -107,6 +108,30 @@ protected:
     std::any m_clipboard;
     const std::type_info* m_clipboardType = nullptr;
 };
+
+/// @brief AI 設定に待受の再試行と Codex 設定の操作が表示され、表示言語を切り替えられる。
+TEST_F(EditorIdleWorkTest, AiSettingsShowsListenerStatusAndCodexAction)
+{
+    const auto previousLanguage = editor::loc::GetLanguage();
+    editor::loc::SetLanguage(editor::loc::Language::English);
+    editor::AiSettingsPanel panel;
+    Context().aiCommandBusEnabled = true;
+    const auto draw = [&] { panel.OnRender(Context()); };
+
+    static_cast<void>(Frame(draw));
+    const std::string stopped = Frame(draw);
+    EXPECT_NE(stopped.find("Listener failed to start"), std::string::npos);
+    EXPECT_NE(stopped.find("Retry listener"), std::string::npos);
+    EXPECT_NE(stopped.find("Copy Codex MCP settings"), std::string::npos);
+
+    Context().aiCommandBusRunning = true;
+    editor::loc::SetLanguage(editor::loc::Language::Japanese);
+    const std::string listening = Frame(draw);
+    EXPECT_NE(listening.find("接続待受中"), std::string::npos);
+    EXPECT_NE(listening.find("Codex の MCP 設定をコピー"), std::string::npos);
+    EXPECT_EQ(listening.find("待受を再試行"), std::string::npos);
+    editor::loc::SetLanguage(previousLanguage);
+}
 
 /// @brief Console を閉じていてもソース確認中の C# 要求が見え、同時に動くシェーダーの進捗も残る。
 TEST_F(EditorIdleWorkTest, StatusBarShowsManagedBuildProgressWithConsoleClosed)

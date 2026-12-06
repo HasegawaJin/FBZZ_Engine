@@ -238,8 +238,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
     }
 
     // AI Command Bus
-    // 待受の開始・停止は AI Settings パネルにしか無く、メニューは状態表示だけ (押せない項目)
-    // だった。パレットからもホットキーからも届かず、パネルを探し当てるまで再接続できなかった。
+    // AI 設定、メニュー、パレットから同じ待受状態と次回起動時の設定を変更する。
     {
         EditorOperator op;
         op.id       = "ai.command_bus";
@@ -267,23 +266,27 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             EditorContext& ctx  = context.ctx;
             const bool     next = args.Has("enabled") ? args.GetBool("enabled")
                                                       : !ctx.aiCommandBusRunning;
-            if (next == ctx.aiCommandBusRunning) {
+            if (next == ctx.aiCommandBusRunning && next == ctx.aiCommandBusEnabled) {
                 OpResult result;
                 result.noChange = true;
                 return result;
             }
 
             OpResult result;
-            if (next) {
-                if (!ctx.startAiCommandBus())
-                    return OpResult::Err("BUS_START_FAILED",
-                                         "待受を開始できませんでした (ログを確認してください)");
-                result.message = "待受を開始しました";
-            } else {
-                ctx.stopAiCommandBus();
-                result.message = "待受を停止しました";
+            if (next != ctx.aiCommandBusRunning) {
+                if (next) {
+                    if (!ctx.startAiCommandBus()) {
+                        return OpResult::Err("BUS_START_FAILED",
+                                             "待受を開始できませんでした (ログを確認してください)");
+                    }
+                    result.message = "待受を開始しました";
+                } else {
+                    ctx.stopAiCommandBus();
+                    result.message = "待受を停止しました";
+                }
             }
             ctx.aiCommandBusEnabled = next;
+            ctx.requestEditorSettingsSave = true;
             return result;
         };
         registry.Register(std::move(op));
