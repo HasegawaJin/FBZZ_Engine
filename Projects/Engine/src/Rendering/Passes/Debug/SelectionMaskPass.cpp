@@ -17,6 +17,7 @@
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -243,7 +244,7 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
 
     auto& r = ctx.renderer;
     auto& resources = ctx.resources;
-    r.SetRenderTarget(res.Target("SelectionMask"), resources);
+    r.SetRenderTarget(res.Target(renderer::resname::SELECTION_MASK), resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     assert(ctx.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
@@ -256,15 +257,15 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
     renderer::WaterSelectionMaskSystem(ctx);
     render_view_detail::AppendUISelectionMaskIfEnabled(ctx);
 
-    r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    r.SetRenderTarget(ctx.Res().Target(renderer::resname::HDR), resources);
 }
 
 
 void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("HDR").Write("SelectionMask");
-    if (ctx.waterMediumPassActive && ctx.resourceRegistry.Target("WaterMediumAtlas").IsValid()) {
-        builder.Read("WaterMediumAtlas");
+    builder.Read(renderer::resname::HDR).Write(renderer::resname::SELECTION_MASK);
+    if (ctx.waterMediumPassActive && ctx.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid()) {
+        builder.Read(renderer::resname::WATER_MEDIUM_ATLAS);
     }
 }
 

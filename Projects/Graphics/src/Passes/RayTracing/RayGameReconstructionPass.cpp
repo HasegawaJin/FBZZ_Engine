@@ -7,20 +7,21 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
 
 namespace fbzz::renderer {
 
 void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
-    builder.Read("RayGameTransport", Purpose::SHADER_READ);
-    builder.Read("RayGameSurface", Purpose::SHADER_READ);
+    builder.Read(resname::RAY_GAME_TRANSPORT, Purpose::SHADER_READ);
+    builder.Read(resname::RAY_GAME_SURFACE, Purpose::SHADER_READ);
     if (m_spatial) {
-        builder.Read("RayGameHistoryNext", Purpose::SHADER_READ);
-        builder.Write("RayPathResult", Purpose::UAV);
+        builder.Read(resname::RAY_GAME_HISTORY_NEXT, Purpose::SHADER_READ);
+        builder.Write(resname::RAY_PATH_RESULT, Purpose::UAV);
     } else {
-        builder.Read("RayGameHistoryPrevious", Purpose::SHADER_READ);
-        builder.Write("RayGameHistoryNext", Purpose::UAV);
+        builder.Read(resname::RAY_GAME_HISTORY_PREVIOUS, Purpose::SHADER_READ);
+        builder.Write(resname::RAY_GAME_HISTORY_NEXT, Purpose::UAV);
     }
 }
 
@@ -40,15 +41,15 @@ void RayGameReconstructionPass::Execute(PassResources& resources, RenderPassCont
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_RECONSTRUCTION] = game.reconstructionConstants;
     if (m_spatial) {
-        call.srvBuffers[srv::RAY_SPATIAL_HISTORY] = resources.StructuredBuffer("RayGameHistoryNext");
-        call.srvBuffers[srv::RAY_SPATIAL_FRAME] = resources.StructuredBuffer("RayGameTransport");
-        call.srvBuffers[srv::RAY_SPATIAL_SURFACE] = resources.StructuredBuffer("RayGameSurface");
-        call.uavOutputs[uav::RAY_RESULT] = resources.Texture("RayPathResult");
+        call.srvBuffers[srv::RAY_SPATIAL_HISTORY] = resources.StructuredBuffer(resname::RAY_GAME_HISTORY_NEXT);
+        call.srvBuffers[srv::RAY_SPATIAL_FRAME] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
+        call.srvBuffers[srv::RAY_SPATIAL_SURFACE] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
+        call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::RAY_PATH_RESULT);
     } else {
-        call.srvBuffers[srv::RAY_RECON_FRAME] = resources.StructuredBuffer("RayGameTransport");
-        call.srvBuffers[srv::RAY_RECON_SURFACE] = resources.StructuredBuffer("RayGameSurface");
-        call.srvBuffers[srv::RAY_RECON_HISTORY] = resources.StructuredBuffer("RayGameHistoryPrevious");
-        call.uavBuffers[StructuredUavIndex(uav::RAY_RECON_HISTORY)] = resources.StructuredBuffer("RayGameHistoryNext");
+        call.srvBuffers[srv::RAY_RECON_FRAME] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
+        call.srvBuffers[srv::RAY_RECON_SURFACE] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
+        call.srvBuffers[srv::RAY_RECON_HISTORY] = resources.StructuredBuffer(resname::RAY_GAME_HISTORY_PREVIOUS);
+        call.uavBuffers[StructuredUavIndex(uav::RAY_RECON_HISTORY)] = resources.StructuredBuffer(resname::RAY_GAME_HISTORY_NEXT);
     }
     for (const uint32_t slot : {m_spatial ? srv::RAY_SPATIAL_HISTORY : srv::RAY_RECON_FRAME,
                                m_spatial ? srv::RAY_SPATIAL_FRAME : srv::RAY_RECON_SURFACE,

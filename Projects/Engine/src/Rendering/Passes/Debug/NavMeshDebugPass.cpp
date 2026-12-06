@@ -6,6 +6,7 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
@@ -26,7 +27,7 @@ std::string_view NavMeshDebugPass::Name() const { return "NavMeshDebug"; }
 void NavMeshDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
 {
     // 描き先の束縛はフレームワークが行う (SetAutoTarget)。
-    builder.ReadWrite("HDR").SetAutoTarget("HDR");
+    builder.ReadWrite(renderer::resname::HDR).SetAutoTarget(renderer::resname::HDR);
 }
 
 namespace {

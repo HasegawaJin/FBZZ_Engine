@@ -8,6 +8,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -33,8 +34,8 @@ static_assert(sizeof(PreviewConstants) == 32);
 /// @note それ以外 (シャドウアトラス等) は別の投影で焼かれているので生の深度で見せる。
 bool IsCameraDepthTarget(const std::string& name)
 {
-    return name == "HDR" || name == "GBuffer" || name == "DecalDepth"
-        || name == "Velocity" || name == "SelectionMask" || name == "ObjectMask";
+    return name == resname::HDR || name == resname::GBUFFER || name == resname::DECAL_DEPTH
+        || name == resname::VELOCITY || name == resname::SELECTION_MASK || name == resname::OBJECT_MASK;
 }
 
 } // namespace
@@ -112,7 +113,7 @@ void RenderPassCapture::CollectImages(RenderPassContext& ctx, const std::string&
     if (auto* rt = ctx.resources.Get(target)) {
         for (uint32_t slot = 0; slot < rt->GetColorCount(); ++slot) {
             std::string label = name + " / Color " + std::to_string(slot);
-            if (name == "GBuffer") {
+            if (name == resname::GBUFFER) {
                 label += slot == 0 ? " (Albedo / Roughness)" : " (Normal / Metallic)";
             }
             addTexture(std::move(label), ctx.resources.GetColorTexture(target, slot), false, false);

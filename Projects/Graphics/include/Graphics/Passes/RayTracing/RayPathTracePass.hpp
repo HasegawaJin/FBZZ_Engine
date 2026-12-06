@@ -6,6 +6,7 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/RayTracing/PathTracing/RayPathTraceResources.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -14,7 +15,7 @@ class RayPathTracePass final : public IRenderPass {
 public:
     RayPathTracePass(RayPathViewResources& state, ResourceHandle<ShaderTag> shader)
         : m_state(state), m_shader(shader) {}
-    std::string_view Name() const override { return "RayPathTrace"; }
+    std::string_view Name() const override { return passname::RAY_PATH_TRACE; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:

@@ -6,6 +6,7 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
@@ -14,7 +15,7 @@ std::string_view GridDebugPass::Name() const { return "GridDebug"; }
 void GridDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
 {
     // 描き先の束縛はフレームワークが行う (SetAutoTarget)。
-    builder.ReadWrite("HDR").SetAutoTarget("HDR");
+    builder.ReadWrite(renderer::resname::HDR).SetAutoTarget(renderer::resname::HDR);
 }
 
 bool GridDebugPass::IsEnabled(const RenderPassContext& ctx) const

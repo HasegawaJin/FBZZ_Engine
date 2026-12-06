@@ -11,6 +11,7 @@
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/State/RenderState.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "UnderwaterPassHelpers.hpp"
 #include <algorithm>
 
@@ -26,11 +27,11 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
         return;
     }
-    const auto raw    = ctx.Res().Texture("VolumetricRaw");
+    const auto raw    = ctx.Res().Texture(resname::VOLUMETRIC_RAW);
     const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
     const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
     const bool airLight = !submerged && ctx.settings.shadowEnabled && ctx.settings.IsPassEnabled("Shadow")
-        && ctx.Res().Target("ShadowMap").IsValid();
+        && ctx.Res().Target(resname::SHADOW_MAP).IsValid();
     const bool waterLight = ctx.waterMediumPassActive && ctx.waterInterfacePassActive
         && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)
                           : submerged && ctx.Environment().underwater.lightStrength > 0.0f);
@@ -89,20 +90,20 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     }
     if (h.punctualShadowCB.IsValid()) {
         volDC.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.GetDepthTexture(ctx.Res().Target("PunctualShadowMap"));
-        volDC.srvInputs[srv::LIGHT_COOKIE] = resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
+        volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        volDC.srvInputs[srv::LIGHT_COOKIE] = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
     if (ctx.waterMediumPassActive && ctx.waterInterfacePassActive) {
         volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
-        volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.GetColorTexture(ctx.Res().Target("WaterMediumAtlas"), 0);
-        volDC.srvInputs[srv::WATER_INTERFACE] = resources.GetColorTexture(ctx.Res().Target("WaterInterface"), 0);
+        volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        volDC.srvInputs[srv::WATER_INTERFACE] = resources.GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
     }
     // t7: シーン深度。レイ終端に Terrain を含む完全な不透明深度が要る。Terrain は Deferred でも
     // hdrRT の depth へ描かれ GBuffer depth には無いため、GBuffer を読むとゴッドレイが地形を
     // 貫通して手前に漏れる (雲と同じ不具合)。常に hdrRT を読む。
-    volDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    volDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t8: Shadow map
-    volDC.srvInputs[srv::SHADOW]       = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    volDC.srvInputs[srv::SHADOW]       = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     if (cloudActive)
         // t26: TEX_CLOUD_SHAPE
         volDC.srvInputs[srv::CLOUD_SHAPE]  = h.cloudShapeTex;
@@ -130,7 +131,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     upsampleDC.shader = upsampleShader;
     upsampleDC.constantBuffers[cb::CAMERA] = h.frameCB;
     upsampleDC.srvInputs[srv::VOLUMETRIC_RAW] = raw;
-    upsampleDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    upsampleDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     upsampleDC.uavOutputs[uav::VOLUMETRIC] = h.volumetricResult;
     upsampleDC.dispatchX = (ctx.width + 7u) / 8u;
     upsampleDC.dispatchY = (ctx.height + 7u) / 8u;
@@ -166,7 +167,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
             // 後続の透明描画が普通に上へ乗り遮蔽が正しくなる。
             // CS 出力は既に volLightIntensity を掛けてある。ここで再度掛けないこと。
             // Dispatch は OM の RTV/DSV を外すので、描く前に張り直す。
-            r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+            r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
             renderer::DrawCall applyDC;
             applyDC.shader        = copyShader;
@@ -215,20 +216,20 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
 
 void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("ShadowMap").Write("VolumetricRaw").Write("VolumetricResult");
-    if (ctx.resourceRegistry.Target("PunctualShadowMap").IsValid()) {
-        builder.Read("PunctualShadowMap");
+    builder.Read(resname::SHADOW_MAP).Write(resname::VOLUMETRIC_RAW).Write(resname::VOLUMETRIC_RESULT);
+    if (ctx.resourceRegistry.Target(resname::PUNCTUAL_SHADOW_MAP).IsValid()) {
+        builder.Read(resname::PUNCTUAL_SHADOW_MAP);
     }
-    if (ctx.resourceRegistry.Target("LightCookieAtlas").IsValid()) {
-        builder.Read("LightCookieAtlas");
+    if (ctx.resourceRegistry.Target(resname::LIGHT_COOKIE_ATLAS).IsValid()) {
+        builder.Read(resname::LIGHT_COOKIE_ATLAS);
     }
-    if (ctx.resourceRegistry.Target("WaterMediumAtlas").IsValid()) {
-        builder.Read("WaterMediumAtlas");
+    if (ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
-    if (ctx.resourceRegistry.Target("WaterInterface").IsValid()) {
-        builder.Read("WaterInterface");
+    if (ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid()) {
+        builder.Read(resname::WATER_INTERFACE);
     }
-    builder.ReadWrite("HDR");
+    builder.ReadWrite(resname::HDR);
 }
 
 bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const

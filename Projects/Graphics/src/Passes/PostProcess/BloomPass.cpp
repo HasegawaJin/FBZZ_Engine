@@ -11,6 +11,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -71,7 +72,7 @@ void ExecuteBloomPass(RenderPassContext& ctx)
 
     if (!rs.postProcess.bloom.enabled
         || !h.bloomDownShader.IsValid() || !h.bloomUpShader.IsValid()
-        || !ctx.Res().Texture("Bloom").IsValid()) {
+        || !ctx.Res().Texture(resname::BLOOM).IsValid()) {
         return;
     }
 
@@ -94,7 +95,7 @@ void ExecuteBloomPass(RenderPassContext& ctx)
     // 1. ダウンサンプル
     // 1 段目だけ HDR から読み、輝度閾値で「何を光らせるか」を選別する。
     BloomStep(ctx, h.bloomDownShader,
-              ctx.resources.GetColorTexture(ctx.Res().Target("HDR"), 0), ctx.width, ctx.height,
+              ctx.resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0), ctx.width, ctx.height,
               h.bloomChain[0], h.bloomChainWidth[0], h.bloomChainHeight[0],
               /*applyThreshold=*/true);
 
@@ -127,14 +128,14 @@ void ExecuteBloomPass(RenderPassContext& ctx)
     // 加算にすると毎フレーム明るさが積み上がって発散する。
     BloomStep(ctx, h.bloomUpShader,
               srcTex,      h.bloomChainWidth[srcIdx], h.bloomChainHeight[srcIdx],
-              ctx.Res().Texture("Bloom"), ctx.width,                 ctx.height,
+              ctx.Res().Texture(resname::BLOOM), ctx.width,                 ctx.height,
               false);
 }
 
 
 void BloomPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("HDR").Write("Bloom");
+    builder.Read(resname::HDR).Write(resname::BLOOM);
 }
 
 bool BloomPass::IsEnabled(const RenderPassContext& ctx) const

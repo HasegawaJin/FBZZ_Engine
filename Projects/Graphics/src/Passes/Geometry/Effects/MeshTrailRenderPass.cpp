@@ -6,6 +6,7 @@
 #include <Graphics/Passes/Geometry/Effects/MeshTrailRenderPass.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -13,7 +14,7 @@ std::string_view MeshTrailRenderPass::Name() const { return "MeshTrail"; }
 
 void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite("HDR").SetAutoTarget("HDR");
+    builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
 void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -34,7 +35,7 @@ void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     for (const auto& input : ctx.renderInputs->View().meshTrails) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;

@@ -9,6 +9,7 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
@@ -26,7 +27,7 @@ void UIPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     ui->context->reversedDepth = output && output->IsReversedZ();
     const bool outputHasDepth = !ctx.outputRT.IsValid() || ctx.resources.GetDepthTexture(ctx.outputRT).IsValid();
     ui->context->sceneDepthAvailable = outputHasDepth && UICopySceneDepth(ctx.renderer, ctx.resources, *ui->context,
-        ctx.resources.GetDepthTexture(ctx.Res().Target("HDR")), ui->context->reversedDepth);
+        ctx.resources.GetDepthTexture(ctx.Res().Target(renderer::resname::HDR)), ui->context->reversedDepth);
 
     // UI はポストプロセス後に outputRT へ直接描くので描画スケールの影響を受けない。
     // 内部解像度を使うと renderScale < 1 でレイアウトだけ縮み、UI が左上に寄る。

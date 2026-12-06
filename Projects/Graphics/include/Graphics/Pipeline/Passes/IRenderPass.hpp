@@ -19,6 +19,19 @@ namespace fbzz::renderer {
 
 struct RenderPassContext;
 
+/// @brief パスが GPU 遮蔽カリングの深度として使える深度を、どの段階で書くか。
+/// @note 遮蔽カリングは実行計画に含まれるパスの組から、遮蔽物の深度の出どころ (メッシュ / 地形、
+/// @note GBuffer / フォワード) を決める。パス名の文字列比較にすると改名で黙って外れるため、
+/// @note パス自身が宣言する。
+enum class OcclusionDepthRole {
+    NONE,              ///< 遮蔽物の深度を書かない。
+    MESH_GBUFFER,      ///< ディファード経路のメッシュ GBuffer 描画。深度コピーと組で有効になる。
+    MESH_FORWARD,      ///< フォワード描画のメッシュ不透明パス。
+    TERRAIN_GBUFFER,   ///< ディファード経路の地形 GBuffer 描画。深度コピーと組で有効になる。
+    TERRAIN_FORWARD,   ///< フォワード描画の地形パス。
+    DEFERRED_DEPTH_COPY, ///< ディファード経路の深度コピー。MESH_GBUFFER / TERRAIN_GBUFFER を有効にする条件。
+};
+
 class IRenderPass {
 public:
     virtual ~IRenderPass() = default;
@@ -35,6 +48,9 @@ public:
 
     /// @note false のとき、出力から到達できなくてもカリングされない (外部副作用が目的のパス)。
     virtual bool AllowCulling() const { return true; }
+
+    /// @note 遮蔽カリングの深度をどの段階で書くパスかを宣言する。既定は書かない。
+    virtual OcclusionDepthRole GetOcclusionDepthRole() const { return OcclusionDepthRole::NONE; }
 
     virtual void Execute(PassResources& resources, RenderPassContext& ctx) = 0;
 };

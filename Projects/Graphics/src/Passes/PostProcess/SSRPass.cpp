@@ -10,6 +10,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../../Renderer/Commands/QueuedComputeComposite.hpp"
 #include <cstdlib>
 
@@ -53,7 +54,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
     if (!ssr.enabled ||
         !resources.Get(h.ssrShader) || !resources.Get(h.ssrResult)
         || !resources.Get(h.frameCB) || !resources.Get(h.advancedGraphicsCB) || !resources.Get(h.postprocCB)
-        || !resources.Get(ctx.Res().Target("GBuffer")) || !resources.Get(ctx.Res().Target("HDR"))) {
+        || !resources.Get(ctx.Res().Target(resname::GBUFFER)) || !resources.Get(ctx.Res().Target(resname::HDR))) {
         return;
     }
 
@@ -68,14 +69,14 @@ void ExecuteSSRPass(RenderPassContext& ctx)
     ssrDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     ssrDC.constantBuffers[cb::CAMERA] = h.frameCB;
     ssrDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    ssrDC.srvInputs[srv::SSR_GBUFFER0]       = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 0);
+    ssrDC.srvInputs[srv::SSR_GBUFFER0]       = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
     // SSR では TEX_GBUFFER0 スロット (t5) を照明済み HDR 色の入力に使う。
-    ssrDC.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
-    ssrDC.srvInputs[srv::GBUFFER1]       = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 1);
-    ssrDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
-    ssrDC.srvInputs[srv::SCENE_DEPTH]      = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    ssrDC.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    ssrDC.srvInputs[srv::GBUFFER1]       = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+    ssrDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    ssrDC.srvInputs[srv::SCENE_DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     if (ctx.hybridReflectionResolveActive) {
-        ssrDC.srvInputs[srv::GBUFFER_EMISSION] = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 2);
+        ssrDC.srvInputs[srv::GBUFFER_EMISSION] = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
         if (!resources.Get(ssrDC.srvInputs[srv::GBUFFER_EMISSION])) {
             return;
         }
@@ -111,7 +112,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
             return;
         }
         // キュー内の合成は記録に成功した場合だけ行い、CPU へ成功状態を公開しない。
-        compute_composite_detail::Submit(r, resources, ssrDC, ctx.Res().Target("HDR"), CompositeDraw(ctx));
+        compute_composite_detail::Submit(r, resources, ssrDC, ctx.Res().Target(resname::HDR), CompositeDraw(ctx));
         return;
     }
     ctx.ssrDispatchRecorded = r.TryDispatch(ssrDC, resources);
@@ -122,15 +123,15 @@ std::string_view SSRPass::Name() const { return "SSR"; }
 
 void SSRPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("GBuffer");
+    builder.Read(resname::GBUFFER);
     if (QueueRasterComposite(ctx)) {
-        builder.ReadWrite("SSRResult").ReadWrite("HDR");
+        builder.ReadWrite(resname::SSR_RESULT).ReadWrite(resname::HDR);
     }
     else {
-        builder.Write("SSRResult").Read("HDR");
+        builder.Write(resname::SSR_RESULT).Read(resname::HDR);
     }
     if (!ctx.hybridReflectionResolveActive && ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
 
@@ -141,7 +142,7 @@ bool SSRPass::IsEnabled(const RenderPassContext& ctx) const
 
 void SSRPass::Execute(PassResources& resources, RenderPassContext& ctx)
 {
-    if (resources.Texture("SSRResult") != ctx.handles.ssrResult) {
+    if (resources.Texture(resname::SSR_RESULT) != ctx.handles.ssrResult) {
         return;
     }
     ExecuteSSRPass(ctx);
@@ -150,7 +151,7 @@ void SSRPass::Execute(PassResources& resources, RenderPassContext& ctx)
 std::string_view SSRResolvePass::Name() const { return "SSRResolve"; }
 void SSRResolvePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("SSRResult").ReadWrite("HDR");
+    builder.Read(resname::SSR_RESULT).ReadWrite(resname::HDR);
 }
 bool SSRResolvePass::IsEnabled(const RenderPassContext& ctx) const
 {
@@ -160,8 +161,8 @@ void SSRResolvePass::Execute(PassResources& resources, RenderPassContext& ctx)
 {
     ctx.ssrContributionSubmitted = false;
     auto& h = ctx.handles;
-    const auto hdr = resources.Target("HDR");
-    if (!ctx.ssrDispatchRecorded || resources.Texture("SSRResult") != h.ssrResult
+    const auto hdr = resources.Target(resname::HDR);
+    if (!ctx.ssrDispatchRecorded || resources.Texture(resname::SSR_RESULT) != h.ssrResult
         || !ctx.resources.Get(h.ssrResult) || !ctx.resources.Get(h.advancedGraphicsCB)
         || !ctx.resources.Get(h.ssrResolveShader) || !ctx.resources.Get(h.causticsPSO)
         || !ctx.resources.Get(hdr)) {

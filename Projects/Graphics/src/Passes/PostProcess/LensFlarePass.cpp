@@ -8,6 +8,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -23,7 +24,7 @@ void ExecuteLensFlarePass(RenderPassContext& ctx)
     if (!lf.enabled || lf.intensity <= 0.0f ||
         !h.lensFlareShader.IsValid() || !h.lensFlarePSO.IsValid() ||
         !h.bloomDownShader.IsValid() ||
-        !h.bloomHalf.IsValid()       || !ctx.Res().Target("HDR").IsValid()) {
+        !h.bloomHalf.IsValid()       || !ctx.Res().Target(resname::HDR).IsValid()) {
         return;
     }
 
@@ -54,14 +55,14 @@ void ExecuteLensFlarePass(RenderPassContext& ctx)
     renderer::ComputeCall brightDC;
     brightDC.shader             = h.bloomDownShader;
     brightDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    brightDC.srvInputs[srv::BLOOM]      = resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
+    brightDC.srvInputs[srv::BLOOM]      = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     brightDC.uavOutputs[uav::OUTPUT]      = h.bloomHalf;
     brightDC.dispatchX = (std::max(1u, ctx.width  / 2) + 7) / 8;
     brightDC.dispatchY = (std::max(1u, ctx.height / 2) + 7) / 8;
     brightDC.dispatchZ = 1;
     r.Dispatch(brightDC, resources);
 
-    r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
     renderer::DrawCall flareDC;
     flareDC.shader             = h.lensFlareShader;
@@ -76,7 +77,7 @@ void ExecuteLensFlarePass(RenderPassContext& ctx)
 
 void LensFlarePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite("HDR").Write("LensFlareSource");
+    builder.ReadWrite(resname::HDR).Write(resname::LENS_FLARE_SOURCE);
 }
 
 bool LensFlarePass::IsEnabled(const RenderPassContext& ctx) const

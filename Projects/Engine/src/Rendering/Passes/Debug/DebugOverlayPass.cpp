@@ -6,6 +6,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -22,7 +23,7 @@ void RegisterDepthDebugPasses(RenderPipeline& pipeline, const renderer::DebugDra
 {
     pipeline.AddPass<GridDebugPass>();
     pipeline.AddPass<NavMeshDebugPass>();
-    pipeline.AddPass<ScriptGizmoPass>("HDR", "ScriptGizmosDepth", renderer::DebugDrawLayer::DepthTested, capture);
+    pipeline.AddPass<ScriptGizmoPass>(renderer::resname::HDR, "ScriptGizmosDepth", renderer::DebugDrawLayer::DepthTested, capture);
 }
 
 void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view output,

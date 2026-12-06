@@ -11,6 +11,7 @@
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
 
@@ -60,7 +61,7 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
         dc.pipelineState = h.selectionMaskPSO;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         dc.constantBuffers[cb::MATERIAL] = h.objectMaskCB;
-        dc.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target("HDR"));
+        dc.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
         if (object.skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid()) {
             batcher.Flush();
             ctx.resources.Update(h.objectCB, &constants, sizeof(constants));
@@ -80,7 +81,7 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
 
 void ExecuteObjectMaskPass(RenderPassContext& ctx)
 {
-    if (!ctx.objectMaskEnabled || !ctx.Res().Target("ObjectMask").IsValid()) {
+    if (!ctx.objectMaskEnabled || !ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {
         return;
     }
 
@@ -88,7 +89,7 @@ void ExecuteObjectMaskPass(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
 
-    r.SetRenderTarget(ctx.Res().Target("ObjectMask"), resources);
+    r.SetRenderTarget(ctx.Res().Target(resname::OBJECT_MASK), resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     g_objectMaskDraws = 0;
@@ -131,13 +132,13 @@ void ExecuteObjectMaskPass(RenderPassContext& ctx)
         }
     }
 
-    r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 }
 
 
 void ObjectMaskPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("HDR").Write("ObjectMask");
+    builder.Read(resname::HDR).Write(resname::OBJECT_MASK);
 }
 
 bool ObjectMaskPass::IsEnabled(const RenderPassContext& ctx) const

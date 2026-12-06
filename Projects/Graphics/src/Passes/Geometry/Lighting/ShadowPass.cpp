@@ -20,6 +20,7 @@
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <array>
@@ -565,9 +566,9 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
     if (!cache.atlas.IsValid() || views.empty()) {
         return {};
     }
-    const auto atlas = ctx.Res().Target("StaticPunctualShadowMap");
+    const auto atlas = ctx.Res().Target(resname::STATIC_PUNCTUAL_SHADOW_MAP);
     auto& resources = ctx.resources;
-    const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target("PunctualShadowMap");
+    const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
     const auto depth = dedicatedAtlas ? resources.GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
     if (!resources.Get(depth) || !resources.Get(ctx.handles.depthCopyShader) || !resources.Get(ctx.handles.defaultPSO)
         || !resources.Get(ctx.handles.shadowShader) || !resources.Get(ctx.handles.frameCB)
@@ -755,16 +756,16 @@ void ExecuteShadowPass(RenderPassContext& ctx)
 
     const int punctualViewCount =
         std::clamp(ctx.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);
-    const bool hasPunctualAtlas = ctx.Res().Target("PunctualShadowMap").IsValid();
+    const bool hasPunctualAtlas = ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP).IsValid();
     const int cascadeCount = std::clamp(ctx.Lighting().shadowCascadeCount, 1, kMaxShadowCascades);
     const uint32_t updateMask = shadow_visibility_detail::DirectionalUpdateMask(ctx);
-    const auto shadowAtlas = ctx.Res().Target("ShadowMap");
+    const auto shadowAtlas = ctx.Res().Target(resname::SHADOW_MAP);
 
     // Spot / Point のアトラスも毎フレームまっさらにしてから始める。スロットの割り当ては
     // フレームごとに変わる (カメラが動けば近い順が入れ替わる) ため、前フレームの深度が
     // 残っていると割り当て直後の 1 フレームだけ別ライトの遮蔽を引いてしまう。
     if (hasPunctualAtlas) {
-        renderer.SetRenderTarget(ctx.Res().Target("PunctualShadowMap"), resources);
+        renderer.SetRenderTarget(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP), resources);
         renderer.ClearDepth();
     }
 
@@ -797,7 +798,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     const auto shadowResourceEpoch = resources.GetResetVersion();
     const auto shadowResourceFrame = resources.FrameStamp();
     auto& cache = ctx.staticShadowCache;
-    const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target("StaticShadowMap") : ResourceHandle<RenderTargetTag>{};
+    const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
     const auto staticDepth = cacheAtlas.IsValid() && cacheAtlas == cache.atlas && cacheAtlas != shadowAtlas
         ? resources.GetDepthTexture(cacheAtlas) : ResourceHandle<TextureTag>{};
     const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(staticDepth)
@@ -917,7 +918,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     const uint32_t hiZViewMask = depthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
     const uint32_t directionalHiZMask = hiZViewMask & ((1u << directionalViewCount) - 1u);
     const uint32_t punctualHiZMask = hiZViewMask >> directionalViewCount;
-    const auto punctualAtlas = ctx.Res().Target("PunctualShadowMap");
+    const auto punctualAtlas = ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
     const auto drawTiles = [&](ShadowTilePhase phase) {
         const ShadowSelections selections{instanceBatch, terrainBatch, receipts, directionalBatchOrder};
         if (directionalViewCount > 0) {
@@ -989,12 +990,12 @@ void ShadowPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
     // Directional の CSM と Spot / Point のアトラスを 1 パスで描く。caster の収集と
     // ソートを両者で共有するので、分けるとシーン走査が丸ごと 2 回になる。
-    builder.Write("ShadowMap").Write("PunctualShadowMap");
+    builder.Write(resname::SHADOW_MAP).Write(resname::PUNCTUAL_SHADOW_MAP);
     if (ctx.staticShadowCache.atlas.IsValid()) {
-        builder.ReadWrite("StaticShadowMap");
+        builder.ReadWrite(resname::STATIC_SHADOW_MAP);
     }
     if (ctx.staticPunctualShadowCache.atlas.IsValid()) {
-        builder.ReadWrite("StaticPunctualShadowMap");
+        builder.ReadWrite(resname::STATIC_PUNCTUAL_SHADOW_MAP);
     }
 }
 

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
@@ -16,8 +17,8 @@ public:
     std::string_view Name() const override { return "UIPass"; }
     void Setup(renderer::PassBuilder& builder, const RenderPassContext&) const override
     {
-        builder.ReadWrite("Output");
-        builder.Read("HDR");
+        builder.ReadWrite(renderer::resname::OUTPUT);
+        builder.Read(renderer::resname::HDR);
     }
     void Execute(renderer::PassResources&, RenderPassContext& context) override;
 };

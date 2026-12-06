@@ -9,6 +9,8 @@
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
 #include <cstddef>
 
 namespace fbzz::renderer {
@@ -18,51 +20,51 @@ static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
 void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
-    builder.Read("GBuffer", Purpose::SHADER_READ);
+    builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
     if (context.IsHybridSsrPlanned()) {
-        builder.Read("SSRResult", Purpose::SHADER_READ);
+        builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ);
     }
-    builder.Read("RayReflectionIrradiance", Purpose::SHADER_READ);
-    builder.Read("RayReflectionPrefilter", Purpose::SHADER_READ);
-    builder.Read("RayReflectionBrdfLut", Purpose::SHADER_READ);
+    builder.Read(resname::RAY_REFLECTION_IRRADIANCE, Purpose::SHADER_READ);
+    builder.Read(resname::RAY_REFLECTION_PREFILTER, Purpose::SHADER_READ);
+    builder.Read(resname::RAY_REFLECTION_BRDF_LUT, Purpose::SHADER_READ);
     if (m_lighting.diffuseIndirectEnabled) {
-        builder.Read("RayReflectionLightProbe0", Purpose::SHADER_READ);
-        builder.Read("RayReflectionLightProbe1", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE0, Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE1, Purpose::SHADER_READ);
         for (size_t slot = 0; slot < 2; ++slot) {
             if (context.handles.lightProbeVisibility[slot].IsValid()) {
-                builder.Read("RayReflectionProbeVisibility" + std::to_string(slot), Purpose::SHADER_READ);
+                builder.Read(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot), Purpose::SHADER_READ);
             }
         }
     }
     if (m_lighting.emitterCount) {
-        builder.Read("RayReflectionEmitters", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_EMITTERS, Purpose::SHADER_READ);
     }
     if (m_lighting.deltaLightCount) {
-        builder.Read("RayReflectionDeltaLights", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_DELTA_LIGHTS, Purpose::SHADER_READ);
     }
     if (m_lighting.shapeCount) {
-        builder.Read("RayReflectionShapes", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_SHAPES, Purpose::SHADER_READ);
     }
     if (m_lighting.environmentTableCount) {
-        builder.Read("RayReflectionEnvironment", Purpose::SHADER_READ);
-        builder.Read("RayReflectionEnvironmentTable", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_ENVIRONMENT, Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_ENVIRONMENT_TABLE, Purpose::SHADER_READ);
     }
-    builder.Write(m_reconstruction ? "RayReflectionRaw" : "RayReflectionResult", Purpose::UAV);
+    builder.Write(m_reconstruction ? resname::RAY_REFLECTION_RAW : resname::RAY_REFLECTION_RESULT, Purpose::UAV);
     if (m_reconstruction && m_halfRaw.IsValid()) {
-        builder.Write("RayReflectionHalfRaw", Purpose::UAV);
+        builder.Write(resname::RAY_REFLECTION_HALF_RAW, Purpose::UAV);
     }
     if (m_reconstruction) {
-        builder.Write("RayReflectionSurface", Purpose::UAV);
+        builder.Write(resname::RAY_REFLECTION_SURFACE, Purpose::UAV);
     }
     if (m_scene.instanceCount) {
-        builder.Read("RaySceneTLAS", Purpose::TRACE_READ);
-        builder.Read("RayHitRecords", Purpose::SHADER_READ);
-        builder.Read("RaySurfaceMaterials", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_SCENE_TLAS, Purpose::TRACE_READ);
+        builder.Read(resname::RAY_HIT_RECORDS, Purpose::SHADER_READ);
+        builder.Read(resname::RAY_SURFACE_MATERIALS, Purpose::SHADER_READ);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            builder.Read("RayReadBuffer" + std::to_string(i), Purpose::SHADER_READ);
+            builder.Read(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), Purpose::SHADER_READ);
         }
         for (size_t i = 0; i < m_scene.readTextures.size(); ++i) {
-            builder.Read("RayReadTexture" + std::to_string(i), Purpose::SHADER_READ);
+            builder.Read(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), Purpose::SHADER_READ);
         }
     }
 }
@@ -102,7 +104,7 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     constants.diffuseIndirectEnabled = m_lighting.diffuseIndirectEnabled ? 1u : 0u;
     constants.reflectionResolveEnabled = context.hybridReflectionResolveActive ? 1u : 0u;
     const auto ssrResult = context.IsHybridSsrPlanned() && context.ssrDispatchRecorded && !context.hybridReflectionSourcePass
-        ? resources.Texture("SSRResult") : ResourceHandle<TextureTag>{};
+        ? resources.Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
     constants.reflectionSsrEnabled = context.resources.Get(ssrResult) ? 1u : 0u;
     constants.glassEnabled = m_lighting.glassEnabled ? 1u : 0u;
     constants.glassBoundaryLimit = constants.glassEnabled ? quality.glassBoundaryLimit : 0u;
@@ -135,9 +137,9 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_REFLECTION] = m_constants;
     call.constantBuffers[cb::ADVANCED_GRAPHICS] = context.handles.advancedGraphicsCB;
-    call.uavOutputs[uav::RAY_RESULT] = resources.Texture(m_reconstruction ? "RayReflectionRaw" : "RayReflectionResult");
+    call.uavOutputs[uav::RAY_RESULT] = resources.Texture(m_reconstruction ? resname::RAY_REFLECTION_RAW : resname::RAY_REFLECTION_RESULT);
     if (m_reconstruction && m_halfRaw.IsValid()) {
-        const auto halfRawHandle = resources.Texture("RayReflectionHalfRaw");
+        const auto halfRawHandle = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
         const auto* halfRaw = context.resources.Get(halfRawHandle);
         if (halfRaw && halfRaw->GetWidth() == context.width / 2 + context.width % 2
             && halfRaw->GetHeight() == context.height / 2 + context.height % 2
@@ -150,9 +152,9 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     }
     context.handles.rayReflectionResult = call.uavOutputs[uav::RAY_RESULT];
     if (m_reconstruction) {
-        call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer("RayReflectionSurface");
+        call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE);
     }
-    const auto gbuffer = resources.Target("GBuffer");
+    const auto gbuffer = resources.Target(resname::GBUFFER);
     call.srvInputs[srv::GBUFFER0] = context.resources.GetColorTexture(gbuffer, 0);
     call.srvInputs[srv::GBUFFER1] = context.resources.GetColorTexture(gbuffer, 1);
     call.srvInputs[srv::DEPTH] = context.resources.GetDepthTexture(gbuffer);
@@ -162,30 +164,30 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     if (constants.reflectionSsrEnabled) {
         call.srvInputs[srv::SCREEN_REFLECTION] = ssrResult;
     }
-    call.srvInputs[srv::IBL_IRRADIANCE] = resources.Texture("RayReflectionIrradiance");
-    call.srvInputs[srv::IBL_PREFILTER] = resources.Texture("RayReflectionPrefilter");
-    call.srvInputs[srv::IBL_BRDF_LUT] = resources.Texture("RayReflectionBrdfLut");
+    call.srvInputs[srv::IBL_IRRADIANCE] = resources.Texture(resname::RAY_REFLECTION_IRRADIANCE);
+    call.srvInputs[srv::IBL_PREFILTER] = resources.Texture(resname::RAY_REFLECTION_PREFILTER);
+    call.srvInputs[srv::IBL_BRDF_LUT] = resources.Texture(resname::RAY_REFLECTION_BRDF_LUT);
     if (constants.diffuseIndirectEnabled) {
-        call.srvInputs[srv::RAY_REFLECTION_PROBE] = resources.Texture("RayReflectionLightProbe0");
-        call.srvInputs[srv::RAY_REFLECTION_PROBE_OUTER] = resources.Texture("RayReflectionLightProbe1");
+        call.srvInputs[srv::RAY_REFLECTION_PROBE] = resources.Texture(resname::RAY_REFLECTION_LIGHT_PROBE0);
+        call.srvInputs[srv::RAY_REFLECTION_PROBE_OUTER] = resources.Texture(resname::RAY_REFLECTION_LIGHT_PROBE1);
         for (size_t slot = 0; slot < 2; ++slot) {
-            if (const auto texture = resources.Texture("RayReflectionProbeVisibility" + std::to_string(slot)); texture.IsValid()) {
+            if (const auto texture = resources.Texture(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot)); texture.IsValid()) {
                 call.indirectReadTextures.push_back(texture);
             }
         }
     }
     if (m_lighting.emitterCount) {
-        call.srvBuffers[srv::RAY_EMITTERS] = resources.StructuredBuffer("RayReflectionEmitters");
+        call.srvBuffers[srv::RAY_EMITTERS] = resources.StructuredBuffer(resname::RAY_REFLECTION_EMITTERS);
     }
     if (m_lighting.deltaLightCount) {
-        call.srvBuffers[srv::RAY_REFLECTION_LIGHTS] = resources.StructuredBuffer("RayReflectionDeltaLights");
+        call.srvBuffers[srv::RAY_REFLECTION_LIGHTS] = resources.StructuredBuffer(resname::RAY_REFLECTION_DELTA_LIGHTS);
     }
     if (m_lighting.shapeCount) {
-        call.srvBuffers[srv::RAY_REFLECTION_SHAPES] = resources.StructuredBuffer("RayReflectionShapes");
+        call.srvBuffers[srv::RAY_REFLECTION_SHAPES] = resources.StructuredBuffer(resname::RAY_REFLECTION_SHAPES);
     }
     if (m_lighting.environmentTableCount) {
-        call.srvInputs[srv::RAY_REFLECTION_ENVIRONMENT] = resources.Texture("RayReflectionEnvironment");
-        call.srvBuffers[srv::RAY_REFLECTION_ENV_TABLE] = resources.StructuredBuffer("RayReflectionEnvironmentTable");
+        call.srvInputs[srv::RAY_REFLECTION_ENVIRONMENT] = resources.Texture(resname::RAY_REFLECTION_ENVIRONMENT);
+        call.srvBuffers[srv::RAY_REFLECTION_ENV_TABLE] = resources.StructuredBuffer(resname::RAY_REFLECTION_ENVIRONMENT_TABLE);
     }
     constants.iblReady = call.constantBuffers[cb::ADVANCED_GRAPHICS].IsValid() && call.srvInputs[srv::IBL_IRRADIANCE].IsValid()
         && call.srvInputs[srv::IBL_PREFILTER].IsValid() && call.srvInputs[srv::IBL_BRDF_LUT].IsValid();
@@ -193,14 +195,14 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     call.dispatchX = (context.width + 7) / 8;
     call.dispatchY = (context.height + 7) / 8;
     if (m_scene.instanceCount) {
-        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure("RaySceneTLAS");
-        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer("RayHitRecords");
-        call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer("RaySurfaceMaterials");
+        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
+        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
+        call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer(resname::RAY_SURFACE_MATERIALS);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            call.indirectReadBuffers.push_back(resources.Buffer("RayReadBuffer" + std::to_string(i)));
+            call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
         }
         for (size_t i = 0; i < m_scene.readTextures.size(); ++i) {
-            call.indirectReadTextures.push_back(resources.Texture("RayReadTexture" + std::to_string(i)));
+            call.indirectReadTextures.push_back(resources.Texture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i)));
         }
     }
     if (!call.shader.IsValid() || !call.uavOutputs[uav::RAY_RESULT].IsValid() || !gbuffer.IsValid()

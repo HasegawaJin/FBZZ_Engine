@@ -7,6 +7,7 @@
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -140,7 +141,7 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
 }
 FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, RenderPassContext& ctx,
     const math::Matrix4& world, const FiberFrameCB& frame, const FiberMaterialSettings& settings, uint64_t surfaceKey) {
-    const auto target = ctx.Res().Target("Velocity");
+    const auto target = ctx.Res().Target(resname::VELOCITY);
     const uint64_t key = (static_cast<uint64_t>(target.gen) << 32) | target.id;
     const uint64_t stamp = ctx.frameStamp;
     auto it = cache.histories.try_emplace({input.identity, key, surfaceKey}).first;
@@ -185,8 +186,8 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(ctx.handles.frameCB, &cameraData, sizeof(cameraData));
     if (mode != FiberPassMode::SHADOW && mode != FiberPassMode::SELECTION) {
-        const char* target = mode == FiberPassMode::GBUFFER ? "GBuffer"
-            : mode == FiberPassMode::VELOCITY ? "Velocity" : "HDR";
+        std::string_view target = mode == FiberPassMode::GBUFFER ? resname::GBUFFER
+            : mode == FiberPassMode::VELOCITY ? resname::VELOCITY : resname::HDR;
         if (!ctx.Res().Target(target).IsValid()) {
             return;
         }
@@ -368,7 +369,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
             call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
             BindForwardShadingResources(call, ctx);
-            call.textures[srv::SHADOW] = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+            call.textures[srv::SHADOW] = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
             call.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
             call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
             call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
@@ -389,7 +390,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             UploadIfChanged(resources, cache.m_motion, cache.m_uploadedMotion, motion);
             call.constantBuffers[cb::FIBER_MOTION] = cache.m_motion;
             call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-            call.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+            call.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
         }
         if (finShader.IsValid()) {
             const auto& fins = surface.fins;
@@ -461,9 +462,9 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
 }
 void FiberRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.ReadWrite("HDR").Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas");
+    builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
 }

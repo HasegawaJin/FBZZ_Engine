@@ -4,6 +4,7 @@
 /// @date    2026-11-28
 #pragma once
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <cstdint>
 #include <string>
 
@@ -33,7 +34,7 @@ class CompositePass final : public IRenderPass {
 public:
     explicit CompositePass(std::string_view output) : m_output(output) {}
 
-    std::string_view Name() const override { return "Composite"; }
+    std::string_view Name() const override { return passname::COMPOSITE; }
     void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     void Execute(PassResources& resources, RenderPassContext& context) override;
 

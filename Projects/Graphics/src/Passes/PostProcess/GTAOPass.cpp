@@ -10,6 +10,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -22,8 +23,8 @@ void ExecuteGTAOPass(RenderPassContext& ctx)
 
     if (!gtao.enabled ||
         !h.gtaoShader.IsValid()     || !h.gtaoBlurShader.IsValid() ||
-        !h.gtaoRaw.IsValid()        || !ctx.Res().Texture("GTAOResult").IsValid()       ||
-        !ctx.Res().Target("GBuffer").IsValid()) {
+        !h.gtaoRaw.IsValid()        || !ctx.Res().Texture(resname::GTAO_RESULT).IsValid()       ||
+        !ctx.Res().Target(resname::GBUFFER).IsValid()) {
         return;
     }
 
@@ -52,9 +53,9 @@ void ExecuteGTAOPass(RenderPassContext& ctx)
     // b8: AdvancedGraphicsConstants
     gtaoDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     // t6: GBuffer1 (normal)
-    gtaoDC.srvInputs[srv::GBUFFER1]      = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 1);
+    gtaoDC.srvInputs[srv::GBUFFER1]      = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
     // t7: Depth
-    gtaoDC.srvInputs[srv::DEPTH]      = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+    gtaoDC.srvInputs[srv::DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     // u6: UAV_GTAO_RAW
     gtaoDC.uavOutputs[uav::GTAO_RAW]     = h.gtaoRaw;
     gtaoDC.dispatchX         = (ctx.width  / 2 + 7) / 8;
@@ -70,11 +71,11 @@ void ExecuteGTAOPass(RenderPassContext& ctx)
     blurDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     // b0 + t7: 奥行きの差で重みを落とし、輪郭の向こうへ AO がにじまないようにする。
     blurDC.constantBuffers[cb::CAMERA] = h.frameCB;
-    blurDC.srvInputs[srv::DEPTH]      = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+    blurDC.srvInputs[srv::DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     // t23: TEX_GTAO (raw)
     blurDC.srvInputs[srv::GTAO]     = h.gtaoRaw;
     // u7: UAV_GTAO_BLUR
-    blurDC.uavOutputs[uav::GTAO_BLUR]     = ctx.Res().Texture("GTAOResult");
+    blurDC.uavOutputs[uav::GTAO_BLUR]     = ctx.Res().Texture(resname::GTAO_RESULT);
     blurDC.dispatchX         = (ctx.width  / 2 + 7) / 8;
     blurDC.dispatchY         = (ctx.height / 2 + 7) / 8;
     blurDC.dispatchZ         = 1;
@@ -92,7 +93,7 @@ void GTAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     // HDR は申告しない。GBuffer の法線と深度だけから作るので、本描画前の
     // HDR へ依存を張ると偽の順序制約になる。
-    builder.Read("GBuffer").Write("GTAOResult");
+    builder.Read(resname::GBUFFER).Write(resname::GTAO_RESULT);
 }
 
 bool GTAOPass::IsEnabled(const RenderPassContext& ctx) const

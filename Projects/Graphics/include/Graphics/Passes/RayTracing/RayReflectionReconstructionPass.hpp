@@ -6,13 +6,14 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/RayTracing/Reflection/RayReflectionResources.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 
 namespace fbzz::renderer {
 class RayReflectionReconstructionPass final : public IRenderPass {
 public:
     RayReflectionReconstructionPass(RayReflectionViewResources& state, ResourceHandle<ShaderTag> shader, bool spatial)
         : m_state(state), m_shader(shader), m_spatial(spatial) {}
-    std::string_view Name() const override { return m_spatial ? "RayReflectionSpatial" : "RayReflectionTemporal"; }
+    std::string_view Name() const override { return m_spatial ? passname::RAY_REFLECTION_SPATIAL : passname::RAY_REFLECTION_TEMPORAL; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:

@@ -6,6 +6,7 @@
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <vector>
 #include <optional>
@@ -30,7 +31,7 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.gpuOcclusionEnabled
         ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     ClearForCamera(ctx.renderer, ctx.camera);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(h.frameCB, &frame, sizeof(frame));
@@ -171,7 +172,7 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
 
 void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas").Write("HDR");
+    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS).Write(resname::HDR);
     if (ctx.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
     }
@@ -181,7 +182,7 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx
         DeclareScreenSpaceOcclusionReads(builder, ctx);
     }
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
 

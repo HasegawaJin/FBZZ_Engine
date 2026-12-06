@@ -11,6 +11,7 @@
 /// @note どちらの経路でも投影ボリューム・角度フェード・ライフタイムは b10 の
 /// @note DecalConstants がエンジン側から埋める (DecalCommon.hlsli 参照)。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include <algorithm>
 namespace fbzz::renderer {
@@ -27,7 +28,7 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
         return false;
     }
 
-    const auto depthTex = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
+    const auto depthTex = resources.GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
     if (!depthTex.IsValid()) {
         return false;
     }
@@ -93,11 +94,11 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
     auto& r = ctx.renderer;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
-    r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     if (!ctx.renderInputs || !h.decalShader.IsValid() || !h.decalPSO.IsValid() || !h.decalCB.IsValid() || !h.decalMaterialCB.IsValid()) {
         return;
     }
-    const auto depthTex = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
+    const auto depthTex = resources.GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
     if (!depthTex.IsValid()) {
         return;
     }
@@ -117,7 +118,7 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
     std::stable_sort(pending.begin(), pending.end(), [](const auto* a, const auto* b) { return a->sortOrder < b->sortOrder; });
     const bool receiverBufferReady = anyFiltered && RenderDecalReceiverLayers(ctx, ~alwaysReceive);
     if (receiverBufferReady) {
-        r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+        r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     }
     for (const auto* input : pending) {
         auto projection = input->projection;
@@ -148,7 +149,7 @@ void ExecuteDecalDepthCopyPass(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
-    r.SetRenderTarget(ctx.Res().Target("DecalDepth"), resources);
+    r.SetRenderTarget(ctx.Res().Target(resname::DECAL_DEPTH), resources);
     r.ClearDepth();
     if (!h.depthCopyShader.IsValid()) {
         return;
@@ -158,15 +159,15 @@ void ExecuteDecalDepthCopyPass(RenderPassContext& ctx)
     dc.shader        = h.depthCopyShader;
     dc.pipelineState = h.defaultPSO;
     dc.vertexCount   = 3;
-    dc.textures[srv::DEPTH]   = ctx.isDeferred ? resources.GetDepthTexture(ctx.Res().Target("GBuffer"))
-                                      : resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    dc.textures[srv::DEPTH]   = ctx.isDeferred ? resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER))
+                                      : resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     r.Submit(dc, resources);
 }
 
 
 void DecalDepthCopyPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read(ctx.isDeferred ? "GBuffer" : "HDR").Write("DecalDepth");
+    builder.Read(ctx.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
 }
 
 void DecalDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -176,7 +177,7 @@ void DecalDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void DecalPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("DecalDepth").ReadWrite("HDR");
+    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
 }
 
 void DecalPass::Execute(PassResources&, RenderPassContext& ctx)

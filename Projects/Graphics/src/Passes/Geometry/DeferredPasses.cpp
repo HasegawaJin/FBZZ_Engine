@@ -12,6 +12,9 @@
 #include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <array>
@@ -91,7 +94,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.isDeferred && ctx.gpuOcclusionEnabled
         ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("GBuffer"), resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
     ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     MeshletClusterView clusterView{};
@@ -271,10 +274,10 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
 
     // hdrRT をクリア (カラー・深度を最遠 = Reversed-Z の 0 にリセット) してから GBuffer 深度を転写する。
     // この深度は Sky (DEPTH_SKY) と DeferredForwardOpaque (DEPTH_ON) が参照する。
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     ClearForCamera(renderer, ctx.camera);
 
-    if (!h.depthCopyShader.IsValid() || !ctx.Res().Target("GBuffer").IsValid()) {
+    if (!h.depthCopyShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
         return;
     }
 
@@ -282,7 +285,7 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
     dc.shader        = h.depthCopyShader;
     dc.pipelineState = h.defaultPSO;
     dc.vertexCount   = 3;
-    dc.textures[srv::DEPTH]   = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+    dc.textures[srv::DEPTH]   = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     renderer.Submit(dc, resources);
 }
 
@@ -295,18 +298,18 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     const auto& rs  = ctx.settings;
 
     // Sky 色・深度を保持したまま上書きするため SetRenderTarget のみ (Clear しない)。
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     // AO 入力の選択: GTAO が有効ならそれを、無ければ SSAO を DeferredLighting の AO として供給する。DeferredLighting は AO テクスチャ (TEX_SSAO=t9) を ssaoIntensity>0 のとき乗算する 1 経路設計のため、GTAO もこの共通経路に流し込む。
     // GTAO.cs は出力に gtaoIntensity を織り込み済みのため、二重適用を避けて ssaoIntensity=1.0 で「そのまま乗算」する。SSAO は raw 出力なので intensity をここで適用する。
     const bool underwater = ctx.Environment().underwater.enabled;
-    const bool gtaoActive = rs.IsGtaoActive() && ctx.Res().Texture("GTAOResult").IsValid();
+    const bool gtaoActive = rs.IsGtaoActive() && ctx.Res().Texture(resname::GTAO_RESULT).IsValid();
     renderer::ResourceHandle<renderer::TextureTag> aoTex{};
     float aoIntensity = 0.0f;
     if (gtaoActive && !underwater) {
-        aoTex       = ctx.Res().Texture("GTAOResult");
+        aoTex       = ctx.Res().Texture(resname::GTAO_RESULT);
         aoIntensity = 1.0f;
     } else if (ctx.ssaoEnabled && !underwater) {
-        aoTex       = ctx.Res().Texture("SSAO");
+        aoTex       = ctx.Res().Texture(resname::SSAO);
         aoIntensity = rs.postProcess.ambientOcclusion.intensity;
     }
 
@@ -317,7 +320,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     lightingPostData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
     const bool reflectionResolveActive = ctx.hybridReflectionResolveActive && !ctx.hybridReflectionSourcePass;
     const auto ssrResult = ctx.IsHybridSsrPlanned() && !ctx.hybridReflectionSourcePass && ctx.ssrDispatchRecorded
-        ? ctx.Res().Texture("SSRResult") : ResourceHandle<TextureTag>{};
+        ? ctx.Res().Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
     const bool reflectionSsrActive = ssrResult == h.ssrResult && resources.Get(ssrResult);
     lightingPostData.reflectionResolveEnabled = static_cast<float>(ctx.hybridReflectionSourcePass
         ? ReflectionResolveStage::SOURCE : (reflectionResolveActive
@@ -325,7 +328,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     lightingPostData.reflectionSsrEnabled = reflectionSsrActive ? 1.0f : 0.0f;
     resources.Update(h.postprocCB, &lightingPostData, sizeof(PostProcCB));
 
-    if (!h.deferredLightingShader.IsValid() || !ctx.Res().Target("GBuffer").IsValid()) {
+    if (!h.deferredLightingShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
         return;
     }
 
@@ -364,21 +367,21 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     // 供給経路 (Legacy / Clustered) によらず束縛する。
     if (h.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("PunctualShadowMap"));
-        dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
+        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
-    dc.textures[srv::GBUFFER0]        = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 0);
-    dc.textures[srv::GBUFFER1]        = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 1);
+    dc.textures[srv::GBUFFER0]        = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
+    dc.textures[srv::GBUFFER1]        = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
     // Deferred の t3 は材質の emissive texture ではなく、GBuffer に保持した線形 HDR emission。
-    dc.textures[srv::EMISSIVE]        = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 2);
-    dc.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
-    dc.textures[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    dc.textures[srv::EMISSIVE]        = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
+    dc.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    dc.textures[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     // TEX_SSAO スロット: GTAO(優先) or SSAO の AO テクスチャ
     dc.textures[srv::SSAO]        = aoTex;
     // TEX_CONTACT_SHADOW: 有効時のみ接触影マスクを供給。無効時は未バインド (シェーダーが
     // contactShadowStrength>0 のガードでサンプルを回避する)。
-    dc.textures[srv::CONTACT_SHADOW]       = (rs.contactShadow.enabled && ctx.Res().Texture("ContactShadowResult").IsValid())
-        ? ctx.Res().Texture("ContactShadowResult")
+    dc.textures[srv::CONTACT_SHADOW]       = (rs.contactShadow.enabled && ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT).IsValid())
+        ? ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT)
         : renderer::ResourceHandle<renderer::TextureTag>{};
     dc.textures[srv::IBL_IRRADIANCE]       = h.iblIrradiance;
     dc.textures[srv::IBL_PREFILTER]       = h.iblPrefilter;
@@ -419,7 +422,7 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderPassContext& ctx
     }
 
     // パーティクルが後段で使用するビュー単位の退避先を再利用する。
-    const auto hdrTarget = ctx.Res().Target("HDR");
+    const auto hdrTarget = ctx.Res().Target(resname::HDR);
     const auto source = ctx.resources.GetColorTexture(hdrTarget, 0);
     if (!source.IsValid()) {
         return {};
@@ -468,7 +471,7 @@ public:
             m_captureAttempted = true;
             m_color = CaptureForwardRefractionSource(ctx);
             if (ctx.gbufferDepthReady) {
-                m_depth = ctx.resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+                m_depth = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
             }
         }
         draw.textures[srv::POST_COLOR] = m_color;
@@ -583,7 +586,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
 
 void ExecuteDeferredForwardOpaquePass(RenderPassContext& ctx)
 {
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), ctx.resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
     SubmitForwardRoute(ctx, renderer::GeometryRoute::ForwardOpaque);
     ExecuteInstanceForward(ctx);
 }
@@ -594,7 +597,7 @@ void ExecuteForwardTransparency(RenderPassContext& ctx, bool waterfalls)
     if (waterfalls && SceneInput(ctx).View().waterfallObjects.empty()) {
         return;
     }
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), ctx.resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     ctx.resources.Update(ctx.handles.frameCB, &frame, sizeof(frame));
     ctx.resources.Update(ctx.handles.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
@@ -616,7 +619,7 @@ void ExecuteDeferredForwardTransparentPass(RenderPassContext& ctx)
 
 std::string_view GBufferPass::Name() const
 {
-    return m_mode == GBufferPassMode::DepthNormalPrepass ? "DepthNormalPrepass" : "DeferredGBuffer";
+    return m_mode == GBufferPassMode::DepthNormalPrepass ? "DepthNormalPrepass" : passname::DEFERRED_GBUFFER;
 }
 
 void GBufferPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
@@ -624,12 +627,12 @@ void GBufferPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) cons
     // Forward のプリパスだけが影と Cookie を読む。Deferred 本経路は
     // ライティングをしないので、法線・深度・roughness を書くだけ。
     if (m_mode == GBufferPassMode::DepthNormalPrepass) {
-        builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas");
+        builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
     }
     else if (ctx.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
     }
-    builder.Write("GBuffer");
+    builder.Write(resname::GBUFFER);
 }
 
 void GBufferPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -645,7 +648,7 @@ void GBufferPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void DeferredDepthCopyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("GBuffer").Write("HDR");
+    builder.Read(resname::GBUFFER).Write(resname::HDR);
 }
 
 void DeferredDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -655,13 +658,13 @@ void DeferredDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas")
-           .ReadWrite("HDR");
+    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS)
+           .ReadWrite(resname::HDR);
     if (ctx.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_DRAW_ARGUMENTS);
     }
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
 
@@ -672,16 +675,16 @@ void DeferredForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)
 
 void ForwardTransparentPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas")
-           .ReadWrite("HDR");
+    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS)
+           .ReadWrite(resname::HDR);
     if (ctx.gbufferDepthReady) {
         if (!m_waterfalls) {
-            builder.Read("GBuffer", PassBuilder::Purpose::SHADER_READ);
+            builder.Read(resname::GBUFFER, PassBuilder::Purpose::SHADER_READ);
         }
         DeclareScreenSpaceOcclusionReads(builder, ctx);
     }
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
 
@@ -692,20 +695,20 @@ void ForwardTransparentPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void DeferredLightingPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read("GBuffer").ReadWrite("HDR")
-           .Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas");
+    builder.Read(resname::GBUFFER).ReadWrite(resname::HDR)
+           .Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
     if (!m_reflectionSource && ctx.rayReflectionPassActive) {
-        builder.Read("RayReflectionResult", RenderGraph::ResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
     }
     if (!m_reflectionSource && ctx.rayReflectionReconstructionPrepared) {
-        builder.Read("RayReflectionRaw", RenderGraph::ResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_RAW, RenderGraph::ResourceAccessPurpose::SHADER_READ);
     }
     if (!m_reflectionSource && ctx.IsHybridSsrPlanned()) {
-        builder.Read("SSRResult", RenderGraph::ResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::SSR_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
     }
 }
 

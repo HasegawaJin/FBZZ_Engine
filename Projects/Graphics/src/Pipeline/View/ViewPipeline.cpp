@@ -17,6 +17,7 @@
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"
@@ -349,60 +350,60 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContex
 {
     auto& resources = context.resources;
     // バックバッファを描画先にする場合はハンドルが無いので、出力ビューの寸法で申告する。
-    DeclareViewTarget(pipeline, resources, "Output", context.outputRT,
+    DeclareViewTarget(pipeline, resources, resname::OUTPUT, context.outputRT,
         {.width = context.outputWidth, .height = context.outputHeight, .withDepth = true, .external = true, .transient = false});
-    DeclareViewTarget(pipeline, resources, "ShadowMap", shared.shadowMapRT.Handle(), {.transient = false});
+    DeclareViewTarget(pipeline, resources, resname::SHADOW_MAP, shared.shadowMapRT.Handle(), {.transient = false});
     if (context.staticShadowCache.atlas.IsValid()) {
-        DeclareViewTarget(pipeline, resources, "StaticShadowMap", context.staticShadowCache.atlas, {.transient = false});
+        DeclareViewTarget(pipeline, resources, resname::STATIC_SHADOW_MAP, context.staticShadowCache.atlas, {.transient = false});
     }
-    DeclareViewTarget(pipeline, resources, "PunctualShadowMap", shared.punctualShadowRT, {.transient = false});
+    DeclareViewTarget(pipeline, resources, resname::PUNCTUAL_SHADOW_MAP, shared.punctualShadowRT, {.transient = false});
     if (context.staticPunctualShadowCache.atlas.IsValid()) {
-        DeclareViewTarget(pipeline, resources, "StaticPunctualShadowMap", context.staticPunctualShadowCache.atlas, {.transient = false});
+        DeclareViewTarget(pipeline, resources, resname::STATIC_PUNCTUAL_SHADOW_MAP, context.staticPunctualShadowCache.atlas, {.transient = false});
     }
-    DeclareViewTarget(pipeline, resources, "LightCookieAtlas", shared.lightCookieRT, {.transient = false});
+    DeclareViewTarget(pipeline, resources, resname::LIGHT_COOKIE_ATLAS, shared.lightCookieRT, {.transient = false});
 
-    DeclareViewTarget(pipeline, resources, "HDR", view.hdr);
+    DeclareViewTarget(pipeline, resources, resname::HDR, view.hdr);
     DeclareGpuOcclusionResources(pipeline, context, view);
-    DeclareViewTarget(pipeline, resources, "LDR", view.ldr);
-    DeclareViewTarget(pipeline, resources, "SelectionMask", view.selectionMask);
-    DeclareViewTarget(pipeline, resources, "Outline", view.outline);
-    DeclareViewTarget(pipeline, resources, "ObjectMask", view.objectMask);
-    DeclareViewTarget(pipeline, resources, "Velocity", view.velocity);
+    DeclareViewTarget(pipeline, resources, resname::LDR, view.ldr);
+    DeclareViewTarget(pipeline, resources, resname::SELECTION_MASK, view.selectionMask);
+    DeclareViewTarget(pipeline, resources, resname::OUTLINE, view.outline);
+    DeclareViewTarget(pipeline, resources, resname::OBJECT_MASK, view.objectMask);
+    DeclareViewTarget(pipeline, resources, resname::VELOCITY, view.velocity);
     for (size_t slot = 0; slot < CUSTOM_POST_TARGETS.size(); ++slot) {
         DeclareViewTarget(pipeline, resources, CUSTOM_POST_TARGETS[slot], view.customPostProcess[slot]);
     }
     const bool phaseHistoryRegistered = DeclareTaaPhaseHistory(pipeline, context);
     if (upscaleActive) {
-        DeclareViewTarget(pipeline, resources, "UpscaleSrc", view.upscaleSrc);
+        DeclareViewTarget(pipeline, resources, resname::UPSCALE_SRC, view.upscaleSrc);
     }
 
-    DeclareViewComputeTexture(pipeline, resources, "Bloom", view.bloomFull);
-    DeclareViewComputeTexture(pipeline, resources, "SSRResult", view.ssrResult);
-    DeclareViewComputeTexture(pipeline, resources, "MotionBlurResult", view.motionBlurResult);
-    DeclareViewComputeTexture(pipeline, resources, "VolumetricResult", view.volumetricResult);
-    DeclareViewComputeTexture(pipeline, resources, "VolumetricRaw", view.volumetricRaw);
+    DeclareViewComputeTexture(pipeline, resources, resname::BLOOM, view.bloomFull);
+    DeclareViewComputeTexture(pipeline, resources, resname::SSR_RESULT, view.ssrResult);
+    DeclareViewComputeTexture(pipeline, resources, resname::MOTION_BLUR_RESULT, view.motionBlurResult);
+    DeclareViewComputeTexture(pipeline, resources, resname::VOLUMETRIC_RESULT, view.volumetricResult);
+    DeclareViewComputeTexture(pipeline, resources, resname::VOLUMETRIC_RAW, view.volumetricRaw);
 
     if (context.waterMediumPassActive && view.waterMediumAtlasRT.IsValid()) {
-        DeclareViewTarget(pipeline, resources, "WaterMediumAtlas", view.waterMediumAtlasRT, {.format = Format::RGBA32F});
+        DeclareViewTarget(pipeline, resources, resname::WATER_MEDIUM_ATLAS, view.waterMediumAtlasRT, {.format = Format::RGBA32F});
     }
     if (context.waterInterfacePassActive && view.waterInterfaceRT.IsValid()) {
-        DeclareViewTarget(pipeline, resources, "WaterInterface", view.waterInterfaceRT, {.format = Format::RGBA32F});
+        DeclareViewTarget(pipeline, resources, resname::WATER_INTERFACE, view.waterInterfaceRT, {.format = Format::RGBA32F});
     }
     // Forward でも画面空間効果のプリパスが GBuffer に書く。
     if (screenSpaceReady) {
-        DeclareViewTarget(pipeline, resources, "GBuffer", view.gbuffer, {.transient = false});
+        DeclareViewTarget(pipeline, resources, resname::GBUFFER, view.gbuffer, {.transient = false});
     }
-    DeclareViewComputeTexture(pipeline, resources, "LensFlareSource", view.bloomHalf);
+    DeclareViewComputeTexture(pipeline, resources, resname::LENS_FLARE_SOURCE, view.bloomHalf);
     if (context.ssaoEnabled) {
-        DeclareViewComputeTexture(pipeline, resources, "SSAO", view.ssaoBlur);
+        DeclareViewComputeTexture(pipeline, resources, resname::SSAO, view.ssaoBlur);
     }
     if (screenSpaceReady && context.settings.IsGtaoActive()) {
-        DeclareViewComputeTexture(pipeline, resources, "GTAOResult", view.gtaoBlur);
+        DeclareViewComputeTexture(pipeline, resources, resname::GTAO_RESULT, view.gtaoBlur);
     }
     if (screenSpaceReady && context.settings.contactShadow.enabled) {
-        DeclareViewComputeTexture(pipeline, resources, "ContactShadowResult", view.contactShadowResult);
+        DeclareViewComputeTexture(pipeline, resources, resname::CONTACT_SHADOW_RESULT, view.contactShadowResult);
     }
-    pipeline.SetOutputs({"Output"});
+    pipeline.SetOutputs({resname::OUTPUT});
     return phaseHistoryRegistered;
 }
 
@@ -415,7 +416,7 @@ void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::st
     accesses.reserve(readsObjectMask ? 3u : 2u);
     accesses.push_back({std::string(input), Usage::Read});
     if (readsObjectMask) {
-        accesses.push_back({"ObjectMask", Usage::Read});
+        accesses.push_back({std::string(resname::OBJECT_MASK), Usage::Read});
     }
     accesses.push_back({std::string(output), Usage::Write});
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
@@ -427,7 +428,7 @@ void AddCustomHdrPasses(RenderPipeline& pipeline, RenderPassContext& context, st
     // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
     for (size_t position = 0; position < indices.size(); ++position) {
         const auto name = std::string(prefix) + std::to_string(position);
-        AddCustomColorPass(pipeline, name, "HDR", "HDR", context.objectMaskEnabled,
+        AddCustomColorPass(pipeline, name, resname::HDR, resname::HDR, context.objectMaskEnabled,
             [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
     }
 }
@@ -499,7 +500,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     const bool outlineEnabled = context.selectionOutlineEnabled && extensions.selectionOutline
         && settings.IsPassEnabled("SelectionOutline");
     const bool needsLdr = taaEnabled || !customEffects.empty() || outlineEnabled || fxaaEnabled;
-    std::string_view current = needsLdr ? "LDR" : output;
+    std::string_view current = needsLdr ? resname::LDR : output;
     pipeline.AddPass<CompositePass>(current);
 
     if (taaEnabled) {
@@ -507,8 +508,8 @@ void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     }
     current = AddCustomLdrPasses(pipeline, context, customEffects, current, output, outlineEnabled || fxaaEnabled);
     if (outlineEnabled) {
-        const std::string_view outlineOutput = fxaaEnabled ? "Outline" : output;
-        pipeline.AddRawPass("SelectionOutline", {current, "SelectionMask", "HDR"}, {outlineOutput},
+        const std::string_view outlineOutput = fxaaEnabled ? resname::OUTLINE : output;
+        pipeline.AddRawPass("SelectionOutline", {current, resname::SELECTION_MASK, resname::HDR}, {outlineOutput},
             extensions.selectionOutline);
         current = outlineOutput;
     }
@@ -652,7 +653,7 @@ void AddTransparentPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     BuildWaterComposition(pipeline);
 
     // デカールには不透明と水面の合成後の深度を渡す。
-    DeclareViewTarget(pipeline, context.resources, "DecalDepth", view.decalDepth);
+    DeclareViewTarget(pipeline, context.resources, resname::DECAL_DEPTH, view.decalDepth);
     pipeline.AddPass<DecalDepthCopyPass>();
     pipeline.AddPass<DecalPass>();
 
@@ -683,18 +684,18 @@ void AddSceneHdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
 }
 
 void AddPresentationPasses(RenderPipeline& pipeline, ResourceManager& resources, RenderViewResources& view,
-    RenderSharedResources& shared, const ViewPipelineExtensions& extensions, const char* source, bool rayDebugReady)
+    RenderSharedResources& shared, const ViewPipelineExtensions& extensions, std::string_view source, bool rayDebugReady)
 {
     // 深度を使わない診断線はトーンマップ後の内部解像度へ描く。
     if (rayDebugReady) {
         BuildRayDebugPipeline(pipeline, view, shared, resources, source);
     }
     if (extensions.overlayDebug) {
-        extensions.overlayDebug(source);
+        extensions.overlayDebug(source.data()); // overlayDebug は const char* を受ける。source は resname の定数 (リテラル、NUL 終端) か Output 系の名前
     }
 
     // 内部解像度から出力の実寸へ戻したあとに UI を重ねる。
-    if (std::string_view(source) == "UpscaleSrc") {
+    if (source == resname::UPSCALE_SRC) {
         pipeline.AddPass<UpscalePass>();
     }
     if (extensions.ui) {
@@ -865,7 +866,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     if (extensions.userPasses) {
         extensions.userPasses(UserRenderPassInjectionPoint::BeforePostProcess);
     }
-    const char* const chainOutRes = upscaleActive ? "UpscaleSrc" : "Output";
+    const std::string_view chainOutRes = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
     AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, chainOutRes, taaPhaseHistoryRegistered);
 
     AddPresentationPasses(pipeline, passCtx.resources, viewTargets, shared, extensions, chainOutRes, ray.debugReady);

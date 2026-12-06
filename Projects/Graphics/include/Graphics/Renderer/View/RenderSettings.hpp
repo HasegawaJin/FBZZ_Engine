@@ -6,6 +6,7 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Renderer/State/RenderState.hpp>
 #include <Graphics/Renderer/View/RenderMode.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Graphics/Renderer/View/HybridQualitySettings.hpp>
 #include <cstdint>
 #include <string>
@@ -597,7 +598,7 @@ struct RenderPassOverride {
     [[nodiscard]] bool MatchesPass(std::string_view passName) const
     {
         return name == passName
-            || (passName == "DeferredForwardOpaque" && name == "DeferredSkinnedForward");
+            || (passName == passname::DEFERRED_FORWARD_OPAQUE && name == passname::DEFERRED_SKINNED_FORWARD);
     }
 
     /// @note 既定と同じなら保存もしない。無害な行がプロジェクトに溜まるのを避ける。

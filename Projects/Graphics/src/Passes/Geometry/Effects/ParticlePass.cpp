@@ -13,6 +13,7 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <bit>
@@ -72,8 +73,8 @@ void BindParticleLighting(renderer::DrawCall& dc, const RenderParticleInput& emi
     }
     if (h.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("PunctualShadowMap"));
-        dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
+        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
 }
 
@@ -92,7 +93,7 @@ bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedT
         ctx.renderer.SetRenderTarget(h.particleSelfShadowRT, resources);
         // 密度 0 でクリア。alpha=1 は積算へ影響しないが、他所で読み違えないよう明示する。
         ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 1.0f });
-        ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+        ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
         // b0 を光源視点へ差し替える CB。VS が view の列 0/1 から右/上を取るので、
         // これだけでビルボードが光源へ正対する (シャドウマップと同じ扱いになる)。
@@ -160,8 +161,8 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     draw.textures[srv::NORMAL] = runtime.distortionTexture;
     draw.textures[srv::PARTICLE_SCENE_COLOR] = sceneColor;
     draw.textures[srv::PARTICLE_MOTION] = runtime.motionVectorTexture;
-    draw.textures[srv::DEPTH] = resources.GetDepthTexture(context.Res().Target("DecalDepth"));
-    draw.textures[srv::SHADOW] = resources.GetDepthTexture(context.Res().Target("ShadowMap"));
+    draw.textures[srv::DEPTH] = resources.GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
+    draw.textures[srv::SHADOW] = resources.GetDepthTexture(context.Res().Target(resname::SHADOW_MAP));
     BindParticleLighting(draw, emitter, context);
 }
 
@@ -181,7 +182,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
     }
     const auto& handles = context.handles;
     const auto instanceShader = context.resources.Rendering().Shared().particleCpuInstanceReactiveShader;
-    const auto sceneDepth = context.resources.GetDepthTexture(context.Res().Target("DecalDepth"));
+    const auto sceneDepth = context.resources.GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
         draw.textures[srv::DEPTH] = sceneDepth;
@@ -239,7 +240,7 @@ void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int
     dc.textures[srv::ALBEDO]  = emitter.runtime.texture;
     renderer.Submit(dc, resources);
     // 本番描画へ戻す。呼び出し側が続けて HDR RT へ描くため、ここで必ず張り直す。
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 }
 
 /// @brief 1 エミッターぶんの per-particle Trail を、連続した帯 (リボン) として描く。
@@ -407,7 +408,7 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     call.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
     call.srvBuffers[srv::GPU_SPAWN] = emitter.runtime.gpuSpawnBuffer;
     call.srvBuffers[srv::PARTICLE_FORCES] = emitter.runtime.gpuForceBuffer;
-    call.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
+    call.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
     // 速度場の Texture3D を束縛し、Texture2D の null ディスクリプタが入るのを防ぐ。
     call.srvInputs[srv::VELOCITY_FIELD] = emitter.velocityField;
     call.uavBuffers[StructuredUavIndex(uav::GPU_PARTICLES)] = emitter.runtime.gpuParticleBuffer;
@@ -416,7 +417,7 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     call.dispatchZ = 1;
     ctx.renderer.Dispatch(call, resources);
     // Dispatch が解除した描画先を復元し、後続の Draw を HDR に出す。
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 }
 
 /// @brief ビューごとに、粒子本体を動かさずソートキーと添字を並べ替える。
@@ -473,7 +474,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
             break;
         }
     }
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     return true;
 }
 
@@ -573,7 +574,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
         return {};
     }
 
-    const auto hdrTarget = context.Res().Target("HDR");
+    const auto hdrTarget = context.Res().Target(resname::HDR);
     context.renderer.SetRenderTarget(target, resources);
     DrawCall copy;
     copy.shader = shader;
@@ -875,7 +876,7 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
     renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     ReplayParticleReactiveDraws(ctx, cpuShader, gpuShader);
     // DX12 は別の RT へ切り替えたときに初めて、この RT を読み取り状態へ戻す。TAA はその状態を前提に読む。
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     h.particleReactiveValid = true;
 }
 
@@ -937,7 +938,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     }
 
     // ヒートマップ化して HDR へ上書きする。
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
     // 要求があったフレームだけ、計数先を描画ターゲットから外して GPU から読み戻す。
     if (ctx.settings.particleOverdrawReadback) {
@@ -958,8 +959,8 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
 
 void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("DecalDepth").Read("ShadowMap").Read("PunctualShadowMap")
-           .Read("LightCookieAtlas").ReadWrite("HDR");
+    builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
+           .Read(resname::LIGHT_COOKIE_ATLAS).ReadWrite(resname::HDR);
 }
 
 void ParticlePass::Execute(PassResources&, RenderPassContext& ctx)
@@ -969,7 +970,7 @@ void ParticlePass::Execute(PassResources&, RenderPassContext& ctx)
 
 void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite("HDR");
+    builder.ReadWrite(resname::HDR);
 }
 
 bool ParticleOverdrawPass::IsEnabled(const RenderPassContext& ctx) const
@@ -984,7 +985,7 @@ void ParticleOverdrawPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void ParticleReactivePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("DecalDepth").ReadWrite("HDR");
+    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
 }
 
 bool ParticleReactivePass::IsEnabled(const RenderPassContext& ctx) const

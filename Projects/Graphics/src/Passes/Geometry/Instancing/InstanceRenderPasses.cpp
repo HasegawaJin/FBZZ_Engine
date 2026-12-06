@@ -12,6 +12,7 @@
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -1241,7 +1242,7 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
             draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer; draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB; draw.constantBuffers[cb::SHADOW]=ctx.handles.shadowCB;
             if (pass != InstancePass::CAPTURE) {
                 BindForwardShadingResources(draw, ctx);
-                draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+                draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
             }
             draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance; draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter; draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
             if (pass==InstancePass::CAPTURE) {
@@ -1253,7 +1254,7 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
             }
         }
         if (pass==InstancePass::VELOCITY) {
-            draw.textures[srv::DEPTH]=ctx.resources.GetDepthTexture(ctx.Res().Target("HDR"));
+            draw.textures[srv::DEPTH]=ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
         }
         const bool instanced=ctx.resources.Get(source.gpu) && ctx.resources.Get(draw.shader)
             && (gpu || ctx.resources.Get(cpuIds[part.lod]));

@@ -10,6 +10,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -43,7 +44,7 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
     }
     if (!h.exposureHistogramCS.IsValid() || !h.exposureAverageCS.IsValid()
         || !h.exposureHistogram.IsValid() || !h.exposureResult.IsValid()
-        || !h.exposureCB.IsValid() || !ctx.Res().Target("HDR").IsValid()) {
+        || !h.exposureCB.IsValid() || !ctx.Res().Target(resname::HDR).IsValid()) {
         return;
     }
 
@@ -69,7 +70,7 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
     histogram.shader             = h.exposureHistogramCS;
     histogram.constantBuffers[cb::MATERIAL] = h.exposureCB;
     // t5: TEX_GBUFFER0
-    histogram.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
+    histogram.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     // u2
     histogram.uavBuffers[StructuredUavIndex(uav::EXPOSURE_HISTOGRAM)]      = h.exposureHistogram;
     histogram.dispatchX          = (ctx.width  + 15) / 16;
@@ -98,7 +99,7 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
 
 void AutoExposurePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("HDR");
+    builder.Read(resname::HDR);
 }
 
 bool AutoExposurePass::IsEnabled(const RenderPassContext& ctx) const

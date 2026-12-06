@@ -8,6 +8,8 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -31,41 +33,41 @@ void RayPathTracePass::Setup(PassBuilder& builder, const RenderPassContext&) con
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
     if (m_state.gameProfile) {
-        builder.Read("GBuffer", Purpose::SHADER_READ);
-        builder.Write("RayGameTransport", Purpose::UAV);
-        builder.Write("RayGameSurface", Purpose::UAV);
+        builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
+        builder.Write(resname::RAY_GAME_TRANSPORT, Purpose::UAV);
+        builder.Write(resname::RAY_GAME_SURFACE, Purpose::UAV);
         if (m_state.gpu.instanceCount) {
-            builder.Read("RayGameMotionInstances", Purpose::SHADER_READ);
+            builder.Read(resname::RAY_GAME_MOTION_INSTANCES, Purpose::SHADER_READ);
         }
     } else {
-        builder.ReadWrite("RayPathHistory", Purpose::UAV);
-        builder.Write("RayPathIds", Purpose::UAV);
+        builder.ReadWrite(resname::RAY_PATH_HISTORY, Purpose::UAV);
+        builder.Write(resname::RAY_PATH_IDS, Purpose::UAV);
     }
-    for (const char* name : {"RayPathResult", "RayPathSurface", "RayPathMaterial", "RayPathGeometry"}) {
+    for (const std::string_view name : {resname::RAY_PATH_RESULT, resname::RAY_PATH_SURFACE, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY}) {
         builder.Write(name, Purpose::UAV);
     }
-    builder.Read("RayPathEnvironment", Purpose::SHADER_READ);
+    builder.Read(resname::RAY_PATH_ENVIRONMENT, Purpose::SHADER_READ);
     if (m_state.constantsData.emitterCount) {
-        builder.Read("RayPathEmitters", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_PATH_EMITTERS, Purpose::SHADER_READ);
     }
     if (m_state.constantsData.deltaLightCount) {
-        builder.Read("RayPathDeltaLights", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_PATH_DELTA_LIGHTS, Purpose::SHADER_READ);
     }
     if (m_state.constantsData.shapeLightCount) {
-        builder.Read("RayPathShapes", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_PATH_SHAPES, Purpose::SHADER_READ);
     }
     if (m_state.constantsData.environmentTableCount) {
-        builder.Read("RayPathEnvironmentTable", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_PATH_ENVIRONMENT_TABLE, Purpose::SHADER_READ);
     }
     if (m_state.gpu.instanceCount) {
-        builder.Read("RaySceneTLAS", Purpose::TRACE_READ);
-        builder.Read("RayHitRecords", Purpose::SHADER_READ);
-        builder.Read("RaySurfaceMaterials", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_SCENE_TLAS, Purpose::TRACE_READ);
+        builder.Read(resname::RAY_HIT_RECORDS, Purpose::SHADER_READ);
+        builder.Read(resname::RAY_SURFACE_MATERIALS, Purpose::SHADER_READ);
         for (size_t i = 0; i < m_state.gpu.readBuffers.size(); ++i) {
-            builder.Read("RayReadBuffer" + std::to_string(i), Purpose::SHADER_READ);
+            builder.Read(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), Purpose::SHADER_READ);
         }
         for (size_t i = 0; i < m_state.gpu.readTextures.size(); ++i) {
-            builder.Read("RayReadTexture" + std::to_string(i), Purpose::SHADER_READ);
+            builder.Read(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), Purpose::SHADER_READ);
         }
     }
 }
@@ -86,21 +88,21 @@ void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& cont
     ComputeCall call;
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_PATH_TRACE] = m_state.constants;
-    call.uavOutputs[uav::RAY_RESULT] = resources.Texture("RayPathResult");
-    call.uavOutputs[uav::RAY_PATH_SURFACE] = resources.Texture("RayPathSurface");
-    call.uavOutputs[uav::RAY_PATH_MATERIAL] = resources.Texture("RayPathMaterial");
-    call.uavOutputs[uav::RAY_PATH_GEOMETRY] = resources.Texture("RayPathGeometry");
+    call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::RAY_PATH_RESULT);
+    call.uavOutputs[uav::RAY_PATH_SURFACE] = resources.Texture(resname::RAY_PATH_SURFACE);
+    call.uavOutputs[uav::RAY_PATH_MATERIAL] = resources.Texture(resname::RAY_PATH_MATERIAL);
+    call.uavOutputs[uav::RAY_PATH_GEOMETRY] = resources.Texture(resname::RAY_PATH_GEOMETRY);
     if (m_state.gameProfile) {
         call.constantBuffers[cb::RAY_GAME_TRACE] = m_state.game.traceConstants;
-        call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_TRANSPORT)] = resources.StructuredBuffer("RayGameTransport");
-        call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_SURFACE)] = resources.StructuredBuffer("RayGameSurface");
-        const auto target = resources.Target("GBuffer");
+        call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_TRANSPORT)] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
+        call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_SURFACE)] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
+        const auto target = resources.Target(resname::GBUFFER);
         call.srvInputs[srv::RAY_PATH_ALBEDO] = context.resources.GetColorTexture(target, 0);
         call.srvInputs[srv::RAY_PATH_NORMAL] = context.resources.GetColorTexture(target, 1);
         call.srvInputs[srv::RAY_PATH_DEPTH] = context.resources.GetDepthTexture(target);
         call.srvInputs[srv::RAY_PATH_EMISSION] = context.resources.GetColorTexture(target, 2);
         if (constants.instanceCount) {
-            call.srvBuffers[srv::RAY_GAME_MOTION] = resources.StructuredBuffer("RayGameMotionInstances");
+            call.srvBuffers[srv::RAY_GAME_MOTION] = resources.StructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES);
         }
         if (!context.resources.Get(call.constantBuffers[cb::RAY_GAME_TRACE])) {
             return;
@@ -115,24 +117,24 @@ void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& cont
         }
         context.resources.Update(m_state.game.traceConstants, &m_state.game.traceData, sizeof(RayGameTraceConstants));
     } else {
-        call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_HISTORY)] = resources.StructuredBuffer("RayPathHistory");
-        call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_IDS)] = resources.StructuredBuffer("RayPathIds");
+        call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_HISTORY)] = resources.StructuredBuffer(resname::RAY_PATH_HISTORY);
+        call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_IDS)] = resources.StructuredBuffer(resname::RAY_PATH_IDS);
     }
-    call.srvInputs[srv::RAY_PATH_ENVIRONMENT] = resources.Texture("RayPathEnvironment");
+    call.srvInputs[srv::RAY_PATH_ENVIRONMENT] = resources.Texture(resname::RAY_PATH_ENVIRONMENT);
     if (constants.environmentMode == 2 && !context.resources.Get(call.srvInputs[srv::RAY_PATH_ENVIRONMENT])) {
         return;
     }
     if (constants.emitterCount) {
-        call.srvBuffers[srv::RAY_EMITTERS] = resources.StructuredBuffer("RayPathEmitters");
+        call.srvBuffers[srv::RAY_EMITTERS] = resources.StructuredBuffer(resname::RAY_PATH_EMITTERS);
     }
     if (constants.deltaLightCount) {
-        call.srvBuffers[srv::RAY_PATH_LIGHTS] = resources.StructuredBuffer("RayPathDeltaLights");
+        call.srvBuffers[srv::RAY_PATH_LIGHTS] = resources.StructuredBuffer(resname::RAY_PATH_DELTA_LIGHTS);
     }
     if (constants.shapeLightCount) {
-        call.srvBuffers[srv::RAY_PATH_SHAPES] = resources.StructuredBuffer("RayPathShapes");
+        call.srvBuffers[srv::RAY_PATH_SHAPES] = resources.StructuredBuffer(resname::RAY_PATH_SHAPES);
     }
     if (constants.environmentTableCount) {
-        call.srvBuffers[srv::RAY_PATH_ENV_TABLE] = resources.StructuredBuffer("RayPathEnvironmentTable");
+        call.srvBuffers[srv::RAY_PATH_ENV_TABLE] = resources.StructuredBuffer(resname::RAY_PATH_ENVIRONMENT_TABLE);
     }
     if ((constants.emitterCount && !context.resources.Get(call.srvBuffers[srv::RAY_EMITTERS]))
         || (constants.deltaLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_LIGHTS]))
@@ -141,14 +143,14 @@ void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& cont
         return;
     }
     if (constants.instanceCount) {
-        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure("RaySceneTLAS");
-        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer("RayHitRecords");
-        call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer("RaySurfaceMaterials");
+        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
+        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
+        call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer(resname::RAY_SURFACE_MATERIALS);
         for (size_t i = 0; i < m_state.gpu.readBuffers.size(); ++i) {
-            call.indirectReadBuffers.push_back(resources.Buffer("RayReadBuffer" + std::to_string(i)));
+            call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
         }
         for (size_t i = 0; i < m_state.gpu.readTextures.size(); ++i) {
-            call.indirectReadTextures.push_back(resources.Texture("RayReadTexture" + std::to_string(i)));
+            call.indirectReadTextures.push_back(resources.Texture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i)));
         }
     }
     if (!context.width || !context.height || !context.resources.Get(m_shader)

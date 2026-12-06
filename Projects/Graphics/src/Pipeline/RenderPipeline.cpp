@@ -6,6 +6,7 @@
 #include "Graphics/Pipeline/Passes/RenderPassContext.hpp"
 #include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -200,7 +201,7 @@ std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderPassContext& ctx)
         return std::any_of(m_entries.begin(), m_entries.end(),
             [name](const auto& pass) { return pass && pass->Name() == name; });
     };
-    const auto opaquePassName = ctx.isDeferred ? "DeferredGBuffer" : "ForwardOpaque";
+    const std::string_view opaquePassName = ctx.isDeferred ? passname::DEFERRED_GBUFFER : passname::FORWARD_OPAQUE;
     ctx.gpuOcclusionEnabled = ctx.resourceRegistry.Target(OCCLUDER_DEPTH).IsValid()
         && SupportsViewGpuOcclusion(ctx)
         && registeredAndEnabled(DEPTH_PREPASS) && registeredAndEnabled(BUILD_OCCLUSION_HIZ)
@@ -398,24 +399,29 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
         bool deferredDepth = false;
         bool depthPrepass = false;
         const auto& passes = graph.GetPasses();
-        for (const size_t index : graph.GetLastReport().executionOrder) {
-            const auto& name = passes[index].name;
-            if (name == "DeferredGBuffer") {
+        for (const size_t passIndex : graph.GetLastReport().executionOrder) {
+            // グラフのパス番号は enabledNow の添字と同じ順 (BuildGraph が enabledNow の順に追加する)。
+            const IRenderPass& entry = *m_entries[enabledNow[passIndex]];
+            switch (entry.GetOcclusionDepthRole()) {
+            case OcclusionDepthRole::MESH_GBUFFER:
                 occlusionPasses.meshGBuffer = true;
-            }
-            if (name == "ForwardOpaque" || name == "DeferredForwardOpaque") {
+                break;
+            case OcclusionDepthRole::MESH_FORWARD:
                 occlusionPasses.meshForward = true;
-            }
-            if (name == "TerrainGBuffer") {
+                break;
+            case OcclusionDepthRole::TERRAIN_GBUFFER:
                 occlusionPasses.terrainGBuffer = true;
-            }
-            if (name == "TerrainForward") {
+                break;
+            case OcclusionDepthRole::TERRAIN_FORWARD:
                 occlusionPasses.terrainForward = true;
-            }
-            if (name == "DeferredDepthCopy") {
+                break;
+            case OcclusionDepthRole::DEFERRED_DEPTH_COPY:
                 deferredDepth = true;
+                break;
+            case OcclusionDepthRole::NONE:
+                break;
             }
-            if (name == DEPTH_PREPASS) {
+            if (passes[passIndex].name == DEPTH_PREPASS) {
                 depthPrepass = true;
             }
         }

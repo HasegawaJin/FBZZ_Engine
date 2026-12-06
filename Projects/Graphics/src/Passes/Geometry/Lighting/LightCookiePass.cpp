@@ -7,6 +7,7 @@
 
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -55,7 +56,7 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
     if (count == 0) {
         return;
     }
-    if (!ctx.Res().Target("LightCookieAtlas").IsValid() || !h.cookieBlitShader.IsValid()
+    if (!ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS).IsValid() || !h.cookieBlitShader.IsValid()
         || !h.cookieBlitCB.IsValid() || !h.cookieBlitPSO.IsValid()) {
         return;
     }
@@ -75,7 +76,7 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
         return;
     }
 
-    renderer.SetRenderTarget(ctx.Res().Target("LightCookieAtlas"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), resources);
     // クリアは白 (素通り)。Cookie は乗算マスクなので黒だとライトが完全に消える。
     // 焼けなかったタイルは「効かないだけ」に留める。
     renderer.Clear({ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -127,7 +128,7 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
 
 void LightCookiePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Write("LightCookieAtlas");
+    builder.Write(resname::LIGHT_COOKIE_ATLAS);
 }
 
 void LightCookiePass::Execute(PassResources&, RenderPassContext& ctx)

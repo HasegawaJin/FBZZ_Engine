@@ -7,6 +7,7 @@
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <bit>
 #include <limits>
 
@@ -46,7 +47,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
         return reject();
     }
     for (const auto& override : context.settings.passOverrides) {
-        if (!override.enabled && (override.name == "RayReflectionTemporal" || override.name == "RayReflectionSpatial")) {
+        if (!override.enabled && (override.name == passname::RAY_REFLECTION_TEMPORAL || override.name == passname::RAY_REFLECTION_SPATIAL)) {
             return reject();
         }
     }

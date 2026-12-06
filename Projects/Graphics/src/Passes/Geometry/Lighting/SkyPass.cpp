@@ -5,6 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
 
 namespace fbzz::renderer {
@@ -85,7 +86,7 @@ std::string_view SkyPass::Name() const { return "Sky"; }
 void SkyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     // 深度が最遠 (Reversed-Z で 0) の画素だけを埋めるので、既に描かれた不透明を読み書きする。
-    builder.ReadWrite("HDR");
+    builder.ReadWrite(resname::HDR);
 }
 
 void SkyPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -97,7 +98,7 @@ std::string_view SunMoonPass::Name() const { return "SunMoon"; }
 
 void SunMoonPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite("HDR");
+    builder.ReadWrite(resname::HDR);
 }
 
 void SunMoonPass::Execute(PassResources&, RenderPassContext& ctx)

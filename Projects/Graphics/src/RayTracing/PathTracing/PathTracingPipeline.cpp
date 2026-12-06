@@ -11,6 +11,9 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"
 #include <algorithm>
@@ -289,10 +292,10 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         }
     }
     for (const auto& override : context.settings.passOverrides) {
-        if (!override.enabled && (override.name == "RayPathTrace" || override.name == "RayPathResolve"
-            || override.name == "RayPathColor" || override.name == "Composite"
-            || (state.gameProfile && (override.name == "DeferredGBuffer" || override.name == "RayGameTemporal"
-                || override.name == "RayGameSpatial")))) {
+        if (!override.enabled && (override.name == passname::RAY_PATH_TRACE || override.name == passname::RAY_PATH_RESOLVE
+            || override.name == passname::RAY_PATH_COLOR || override.name == passname::COMPOSITE
+            || (state.gameProfile && (override.name == passname::DEFERRED_GBUFFER || override.name == passname::RAY_GAME_TEMPORAL
+                || override.name == passname::RAY_GAME_SPATIAL)))) {
             view.rayPathCovered = false;
         }
     }
@@ -472,15 +475,15 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         extensions.begin();
     }
     const bool upscale = view.needsUpscale && view.upscaleSrc.IsValid();
-    const char* chain = upscale ? "UpscaleSrc" : "Output";
+    const std::string_view chain = upscale ? resname::UPSCALE_SRC : resname::OUTPUT;
     context.chainOutputRT = upscale ? view.upscaleSrc : context.outputRT;
-    pipeline.DeclareTarget("Output", context.outputRT,
+    pipeline.DeclareTarget(resname::OUTPUT, context.outputRT,
         {Kind::RenderTarget, context.outputWidth, context.outputHeight, Format::RGBA16F, 1, true, true, false});
     if (upscale) {
-        pipeline.DeclareTarget("UpscaleSrc", view.upscaleSrc,
+        pipeline.DeclareTarget(resname::UPSCALE_SRC, view.upscaleSrc,
             {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, 1, false, false, false});
     }
-    pipeline.DeclareTarget("HDR", view.hdr,
+    pipeline.DeclareTarget(resname::HDR, view.hdr,
         {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, 1, true, false, false});
     RenderGraph::ResourceDesc image;
     image.kind = Kind::Texture;
@@ -488,12 +491,12 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     image.height = context.height;
     image.transient = false;
     image.allowAliasing = false;
-    pipeline.DeclareTexture("RayPathResult", state.output, image);
-    pipeline.DeclareTexture("RayPathSurface", state.firstSurface, image);
-    pipeline.DeclareTexture("RayPathMaterial", state.firstMaterial, image);
-    pipeline.DeclareTexture("RayPathGeometry", state.firstGeometry, image);
+    pipeline.DeclareTexture(resname::RAY_PATH_RESULT, state.output, image);
+    pipeline.DeclareTexture(resname::RAY_PATH_SURFACE, state.firstSurface, image);
+    pipeline.DeclareTexture(resname::RAY_PATH_MATERIAL, state.firstMaterial, image);
+    pipeline.DeclareTexture(resname::RAY_PATH_GEOMETRY, state.firstGeometry, image);
     if (state.gameProfile) {
-        pipeline.DeclareTarget("GBuffer", view.gbuffer,
+        pipeline.DeclareTarget(resname::GBUFFER, view.gbuffer,
             {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, GBUFFER_COLOR_COUNT, true, false, false});
         pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
     }
@@ -503,55 +506,55 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     imported.allowAliasing = false;
     imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayPathHistoryRecord);
     imported.stride = sizeof(RayPathHistoryRecord);
-    pipeline.DeclareStructuredBuffer("RayPathHistory", state.historyBuffer, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_HISTORY, state.historyBuffer, imported);
     imported.stride = sizeof(RayPathIdRecord);
-    pipeline.DeclareStructuredBuffer("RayPathIds", state.idsBuffer, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_IDS, state.idsBuffer, imported);
     imported.byteSize = state.pathScene.emitters.size() * sizeof(RayPathEmitterRecord);
     imported.stride = sizeof(RayPathEmitterRecord);
-    pipeline.DeclareStructuredBuffer("RayPathEmitters", state.emitters, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_EMITTERS, state.emitters, imported);
     imported.byteSize = state.pathScene.deltaLights.size() * sizeof(RayPathDeltaRecord);
     imported.stride = sizeof(RayPathDeltaRecord);
-    pipeline.DeclareStructuredBuffer("RayPathDeltaLights", state.deltaLights, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_DELTA_LIGHTS, state.deltaLights, imported);
     imported.byteSize = state.pathScene.shapes.size() * sizeof(RayPathShapeRecord);
     imported.stride = sizeof(RayPathShapeRecord);
-    pipeline.DeclareStructuredBuffer("RayPathShapes", state.shapes, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_SHAPES, state.shapes, imported);
     imported.byteSize = state.environmentDistribution.records.size() * sizeof(RayEnvironmentRecord);
     imported.stride = sizeof(RayEnvironmentRecord);
-    pipeline.DeclareStructuredBuffer("RayPathEnvironmentTable", state.environmentTable, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_PATH_ENVIRONMENT_TABLE, state.environmentTable, imported);
     auto environmentDesc = image;
     environmentDesc.external = true;
     const auto* environmentTexture = resources.Get(state.environment);
     environmentDesc.width = environmentTexture ? environmentTexture->GetWidth() : 0;
     environmentDesc.height = environmentTexture ? environmentTexture->GetHeight() : 0;
-    pipeline.DeclareTexture("RayPathEnvironment", state.environment, environmentDesc);
+    pipeline.DeclareTexture(resname::RAY_PATH_ENVIRONMENT, state.environment, environmentDesc);
     if (state.gameProfile) {
         imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayGameTransportRecord);
         imported.stride = sizeof(RayGameTransportRecord);
-        pipeline.DeclareStructuredBuffer("RayGameTransport", state.game.transport, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_TRANSPORT, state.game.transport, imported);
         imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayReconstructionSurface);
         imported.stride = sizeof(RayReconstructionSurface);
-        pipeline.DeclareStructuredBuffer("RayGameSurface", state.game.surface, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_SURFACE, state.game.surface, imported);
         imported.byteSize = static_cast<uint64_t>(context.width) * context.height * sizeof(RayReconstructionHistoryRecord);
         imported.stride = sizeof(RayReconstructionHistoryRecord);
-        pipeline.DeclareStructuredBuffer("RayGameHistoryPrevious", state.game.reconstructionHistory[state.game.historyReadIndex], imported);
-        pipeline.DeclareStructuredBuffer("RayGameHistoryNext", state.game.reconstructionHistory[state.game.historyReadIndex ^ 1u], imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_HISTORY_PREVIOUS, state.game.reconstructionHistory[state.game.historyReadIndex], imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_HISTORY_NEXT, state.game.reconstructionHistory[state.game.historyReadIndex ^ 1u], imported);
         imported.byteSize = static_cast<uint64_t>(state.scene.instances.size()) * sizeof(RayGameMotionRecord);
         imported.stride = sizeof(RayGameMotionRecord);
-        pipeline.DeclareStructuredBuffer("RayGameMotionInstances", state.game.motionInstances, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES, state.game.motionInstances, imported);
     }
     if (state.gpu.instanceCount) {
-        pipeline.DeclareAccelerationStructure("RaySceneTLAS", state.gpu.topLevel, imported);
+        pipeline.DeclareAccelerationStructure(resname::RAY_SCENE_TLAS, state.gpu.topLevel, imported);
         imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RayHitRecord);
         imported.stride = sizeof(RayHitRecord);
-        pipeline.DeclareStructuredBuffer("RayHitRecords", state.gpu.hitRecords, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_HIT_RECORDS, state.gpu.hitRecords, imported);
         imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RaySurfaceRecord);
         imported.stride = sizeof(RaySurfaceRecord);
-        pipeline.DeclareStructuredBuffer("RaySurfaceMaterials", state.gpu.surfaceMaterials, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_SURFACE_MATERIALS, state.gpu.surfaceMaterials, imported);
         for (size_t i = 0; i < state.gpu.readBuffers.size(); ++i) {
             const auto* buffer = resources.Get(state.gpu.readBuffers[i]);
             imported.byteSize = buffer ? buffer->GetSize() : 0;
             imported.stride = buffer ? buffer->GetStride() : 0;
-            pipeline.DeclareBuffer("RayReadBuffer" + std::to_string(i), state.gpu.readBuffers[i], imported);
+            pipeline.DeclareBuffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), state.gpu.readBuffers[i], imported);
         }
         for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
             const auto* texture = resources.Get(state.gpu.readTextures[i]);
@@ -560,7 +563,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
             textureDesc.width = texture ? texture->GetWidth() : 0;
             textureDesc.height = texture ? texture->GetHeight() : 0;
             textureDesc.format = Format::RGBA8;
-            pipeline.DeclareTexture("RayReadTexture" + std::to_string(i), state.gpu.readTextures[i], textureDesc);
+            pipeline.DeclareTexture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), state.gpu.readTextures[i], textureDesc);
         }
     }
     pipeline.AddPass<RayPathTracePass>(state, shared.rayPathShader);
@@ -569,8 +572,8 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         pipeline.AddPass<RayGameReconstructionPass>(state, shared.rayGameReconstructionShader, true);
     }
     // 最遠値 0 は通常の Reversed-Z 比較を通らないため、色を先に深度なしで全画素へ転写する。
-    pipeline.AddRawPass("RayPathColor", {"RayPathResult"}, {"HDR"}, [&context, &state, &shared]() {
-        context.renderer.SetRenderTarget(context.Res().Target("HDR"), context.resources);
+    pipeline.AddRawPass(passname::RAY_PATH_COLOR, {resname::RAY_PATH_RESULT}, {resname::HDR}, [&context, &state, &shared]() {
+        context.renderer.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
         context.renderer.Clear({0, 0, 0, 1});
         if (!state.dispatchSucceeded) {
             return;
@@ -579,32 +582,32 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         draw.shader = shared.copyColorShader;
         draw.pipelineState = shared.postprocPSO;
         draw.vertexCount = 3;
-        draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture("RayPathResult");
+        draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture(resname::RAY_PATH_RESULT);
         context.renderer.Submit(draw, context.resources);
     });
     // 深度試験は一部画素だけを上書きするので、Color のクリアと背景転写を先行依存として保持する。
-    pipeline.AddRawPass("RayPathResolve", std::vector<RenderGraph::ResourceAccess>{
-        {"RayPathResult", Usage::Read}, {"RayPathSurface", Usage::Read}, {"HDR", Usage::ReadWrite}}, [&context, &state, &shared]() {
+    pipeline.AddRawPass(passname::RAY_PATH_RESOLVE, std::vector<RenderGraph::ResourceAccess>{
+        {std::string(resname::RAY_PATH_RESULT), Usage::Read}, {std::string(resname::RAY_PATH_SURFACE), Usage::Read}, {std::string(resname::HDR), Usage::ReadWrite}}, [&context, &state, &shared]() {
         if (!state.dispatchSucceeded) {
             return;
         }
-        context.renderer.SetRenderTarget(context.Res().Target("HDR"), context.resources);
+        context.renderer.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
         DrawCall draw;
         draw.shader = shared.rayPathResolveShader;
         draw.pipelineState = shared.rayPathResolvePSO;
         draw.vertexCount = 3;
-        draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture("RayPathResult");
-        draw.textures[srv::RAY_RESOLVE_SURFACE] = context.Res().Texture("RayPathSurface");
+        draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture(resname::RAY_PATH_RESULT);
+        draw.textures[srv::RAY_RESOLVE_SURFACE] = context.Res().Texture(resname::RAY_PATH_SURFACE);
         context.renderer.Submit(draw, context.resources);
     });
     if (context.settings.postProcess.bloom.enabled) {
-        pipeline.DeclareTexture("Bloom", view.bloomFull, image);
+        pipeline.DeclareTexture(resname::BLOOM, view.bloomFull, image);
         pipeline.AddPass<BloomPass>();
     }
     pipeline.AddPass<AutoExposurePass>();
     pipeline.AddPass<CompositePass>(chain);
     if (extensions.overlayDebug) {
-        extensions.overlayDebug(chain);
+        extensions.overlayDebug(chain.data()); // overlayDebug は const char* を受ける。chain は resname の定数 (リテラル、NUL 終端)
     }
     if (upscale) {
         pipeline.AddPass<UpscalePass>();
@@ -613,10 +616,10 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         extensions.ui();
     }
     if (state.gameProfile) {
-        pipeline.SetOutputs({"Output", "RayGameTransport", "RayGameSurface", "RayGameHistoryNext", "RayPathMaterial", "RayPathGeometry"});
+        pipeline.SetOutputs({resname::OUTPUT, resname::RAY_GAME_TRANSPORT, resname::RAY_GAME_SURFACE, resname::RAY_GAME_HISTORY_NEXT, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY});
     }
     else {
-        pipeline.SetOutputs({"Output", "RayPathHistory", "RayPathIds", "RayPathMaterial", "RayPathGeometry"});
+        pipeline.SetOutputs({resname::OUTPUT, resname::RAY_PATH_HISTORY, resname::RAY_PATH_IDS, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY});
     }
 }
 

@@ -10,6 +10,7 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <cmath>
 #include <cstdint>
@@ -185,11 +186,11 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target("HDR"));
+        depthDC.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
         ctx.renderer.Submit(depthDC, ctx.resources);
     }
 
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), ctx.resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
 
     renderer::DrawCall dc;
     dc.shader = ctx.handles.causticsShader;
@@ -211,19 +212,19 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     }
     dc.textures[srv::CAUSTICS] = causticsTex;
     dc.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(s_causticsDepthRT);
-    dc.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    dc.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     ctx.renderer.Submit(dc, ctx.resources);
 }
 
 
 void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.ReadWrite("HDR").Read("ShadowMap");
+    builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP);
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
     if (ctx.waterInterfacePassActive) {
-        builder.Read("WaterInterface");
+        builder.Read(resname::WATER_INTERFACE);
     }
 }
 

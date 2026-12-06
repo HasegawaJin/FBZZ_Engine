@@ -10,6 +10,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "UnderwaterPassHelpers.hpp"
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
@@ -156,11 +157,11 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
             inject.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
     }
     // t8
-    inject.srvInputs[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    inject.srvInputs[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     // t28
-    inject.srvInputs[srv::PUNCTUAL_SHADOW]       = resources.GetDepthTexture(ctx.Res().Target("PunctualShadowMap"));
+    inject.srvInputs[srv::PUNCTUAL_SHADOW]       = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
     // t31
-    inject.srvInputs[srv::LIGHT_COOKIE]       = resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
+    inject.srvInputs[srv::LIGHT_COOKIE]       = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     if (data.historyValid != 0u)
         // t20: 前フレームの散乱
         inject.srvInputs[srv::FROXEL_HISTORY]   = h.froxelScatterHistory;
@@ -189,7 +190,7 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
 
 void FroxelFogPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas");
+    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
 }
 
 void FroxelFogPass::Execute(PassResources&, RenderPassContext& ctx)

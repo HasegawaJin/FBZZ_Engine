@@ -7,6 +7,8 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <cmath>
 
@@ -63,12 +65,12 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
 void RayDebugPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
-    builder.Write("RayDebugResult", Purpose::UAV);
+    builder.Write(resname::RAY_DEBUG_RESULT, Purpose::UAV);
     if (m_scene.instanceCount) {
-        builder.Read("RaySceneTLAS", Purpose::TRACE_READ);
-        builder.Read("RayHitRecords", Purpose::SHADER_READ);
+        builder.Read(resname::RAY_SCENE_TLAS, Purpose::TRACE_READ);
+        builder.Read(resname::RAY_HIT_RECORDS, Purpose::SHADER_READ);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            builder.Read("RayReadBuffer" + std::to_string(i), Purpose::SHADER_READ);
+            builder.Read(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), Purpose::SHADER_READ);
         }
     }
 }
@@ -89,14 +91,14 @@ void RayDebugPass::Execute(PassResources& resources, RenderPassContext& context)
     ComputeCall call;
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_DEBUG] = m_constants;
-    call.uavOutputs[uav::RAY_RESULT] = resources.Texture("RayDebugResult");
+    call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::RAY_DEBUG_RESULT);
     call.dispatchX = (context.width + 7) / 8;
     call.dispatchY = (context.height + 7) / 8;
     if (m_scene.instanceCount) {
-        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure("RaySceneTLAS");
-        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer("RayHitRecords");
+        call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
+        call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            call.indirectReadBuffers.push_back(resources.Buffer("RayReadBuffer" + std::to_string(i)));
+            call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
         }
     }
     context.renderer.Dispatch(call, context.resources);
@@ -104,7 +106,7 @@ void RayDebugPass::Execute(PassResources& resources, RenderPassContext& context)
 
 void RayDebugCopyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("RayDebugResult", RenderGraph::ResourceAccessPurpose::SHADER_READ);
+    builder.Read(resname::RAY_DEBUG_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
     builder.ReadWrite(m_outputName);
 }
 void RayDebugCopyPass::Execute(PassResources& resources, RenderPassContext& context)
@@ -114,7 +116,7 @@ void RayDebugCopyPass::Execute(PassResources& resources, RenderPassContext& cont
     DrawCall draw;
     draw.shader = m_shader;
     draw.pipelineState = m_state;
-    draw.textures[srv::POST_COLOR] = resources.Texture("RayDebugResult");
+    draw.textures[srv::POST_COLOR] = resources.Texture(resname::RAY_DEBUG_RESULT);
     draw.vertexCount = 3;
     context.renderer.Submit(draw, context.resources);
 }

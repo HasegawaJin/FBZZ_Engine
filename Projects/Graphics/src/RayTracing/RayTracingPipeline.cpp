@@ -12,6 +12,9 @@
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -299,7 +302,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         && !context.settings.volumetricLight.enabled
         && !context.Environment().underwater.enabled && !context.Environment().cloudEnabled;
     for (const auto& override : context.settings.passOverrides) {
-        if (!override.enabled && (override.name == "RayReflection" || override.name == "DeferredGBuffer")) {
+        if (!override.enabled && (override.name == passname::RAY_REFLECTION || override.name == passname::DEFERRED_GBUFFER)) {
             view.rayReflectionCovered = false;
         }
     }
@@ -486,24 +489,24 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     texture.transient = false;
     texture.allowAliasing = false;
     auto& reconstruction = state.reconstruction;
-    pipeline.DeclareTexture("RayReflectionResult", reconstruction.prepared ? reconstruction.output : state.output, texture);
+    pipeline.DeclareTexture(resname::RAY_REFLECTION_RESULT, reconstruction.prepared ? reconstruction.output : state.output, texture);
     if (reconstruction.prepared) {
-        pipeline.DeclareTexture("RayReflectionRaw", state.output, texture);
+        pipeline.DeclareTexture(resname::RAY_REFLECTION_RAW, state.output, texture);
         if (state.resolutionDivisor == 2) {
             auto halfTexture = texture;
             halfTexture.width = state.traceWidth;
             halfTexture.height = state.traceHeight;
-            pipeline.DeclareTexture("RayReflectionHalfRaw", state.halfRaw, halfTexture);
+            pipeline.DeclareTexture(resname::RAY_REFLECTION_HALF_RAW, state.halfRaw, halfTexture);
         }
         RenderGraph::ResourceDesc buffer;
         buffer.external = true; buffer.transient = false; buffer.allowAliasing = false;
         const uint64_t count = static_cast<uint64_t>(state.width) * state.height;
         buffer.stride = sizeof(RayReflectionSurface); buffer.byteSize = count * buffer.stride;
-        pipeline.DeclareStructuredBuffer("RayReflectionSurface", reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u], buffer);
-        pipeline.DeclareStructuredBuffer("RayReflectionSurfacePrevious", reconstruction.surfaces[reconstruction.surfaceReadIndex], buffer);
+        pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_SURFACE, reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u], buffer);
+        pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_SURFACE_PREVIOUS, reconstruction.surfaces[reconstruction.surfaceReadIndex], buffer);
         buffer.stride = sizeof(RayReflectionHistoryRecord); buffer.byteSize = count * buffer.stride;
-        pipeline.DeclareStructuredBuffer("RayReflectionHistory", reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u], buffer);
-        pipeline.DeclareStructuredBuffer("RayReflectionHistoryPrevious", reconstruction.histories[reconstruction.surfaceReadIndex], buffer);
+        pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_HISTORY, reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u], buffer);
+        pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_HISTORY_PREVIOUS, reconstruction.histories[reconstruction.surfaceReadIndex], buffer);
     }
     RenderGraph::ResourceDesc imported;
     imported.external = true;
@@ -517,31 +520,31 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
         }
         pipeline.DeclareTexture(std::string(name), handle, description);
     };
-    declareLightingTexture("RayReflectionIrradiance", context.handles.iblIrradiance);
-    declareLightingTexture("RayReflectionPrefilter", context.handles.iblPrefilter);
-    declareLightingTexture("RayReflectionBrdfLut", context.handles.iblBrdfLut);
+    declareLightingTexture(resname::RAY_REFLECTION_IRRADIANCE, context.handles.iblIrradiance);
+    declareLightingTexture(resname::RAY_REFLECTION_PREFILTER, context.handles.iblPrefilter);
+    declareLightingTexture(resname::RAY_REFLECTION_BRDF_LUT, context.handles.iblBrdfLut);
     for (size_t slot = 0; slot < 2; ++slot) {
-        declareLightingTexture("RayReflectionLightProbe" + std::to_string(slot),
+        declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_LIGHT_PROBE_PREFIX, slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
                 ? context.handles.lightProbeSH[slot] : ResourceHandle<TextureTag>{});
     }
     for (size_t slot = 0; slot < 2; ++slot) {
-        declareLightingTexture("RayReflectionProbeVisibility" + std::to_string(slot),
+        declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
                 ? context.handles.lightProbeVisibility[slot] : ResourceHandle<TextureTag>{});
     }
     imported.byteSize = state.pathScene.emitters.size() * sizeof(RayPathEmitterRecord);
     imported.stride = sizeof(RayPathEmitterRecord);
-    pipeline.DeclareStructuredBuffer("RayReflectionEmitters", state.emitters, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_EMITTERS, state.emitters, imported);
     imported.byteSize = state.pathScene.deltaLights.size() * sizeof(RayPathDeltaRecord);
     imported.stride = sizeof(RayPathDeltaRecord);
-    pipeline.DeclareStructuredBuffer("RayReflectionDeltaLights", state.deltaLights, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_DELTA_LIGHTS, state.deltaLights, imported);
     imported.byteSize = state.pathScene.shapes.size() * sizeof(RayPathShapeRecord);
     imported.stride = sizeof(RayPathShapeRecord);
-    pipeline.DeclareStructuredBuffer("RayReflectionShapes", state.shapes, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_SHAPES, state.shapes, imported);
     imported.byteSize = state.environmentDistribution.records.size() * sizeof(RayEnvironmentRecord);
     imported.stride = sizeof(RayEnvironmentRecord);
-    pipeline.DeclareStructuredBuffer("RayReflectionEnvironmentTable", state.environmentTable, imported);
+    pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_ENVIRONMENT_TABLE, state.environmentTable, imported);
     RenderGraph::ResourceDesc externalTexture;
     externalTexture.external = true;
     externalTexture.transient = false;
@@ -550,20 +553,20 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
         externalTexture.width = raw->GetWidth();
         externalTexture.height = raw->GetHeight();
     }
-    pipeline.DeclareTexture("RayReflectionEnvironment", state.environment, externalTexture);
+    pipeline.DeclareTexture(resname::RAY_REFLECTION_ENVIRONMENT, state.environment, externalTexture);
     if (state.gpu.instanceCount) {
-        pipeline.DeclareAccelerationStructure("RaySceneTLAS", state.gpu.topLevel, imported);
+        pipeline.DeclareAccelerationStructure(resname::RAY_SCENE_TLAS, state.gpu.topLevel, imported);
         imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RayHitRecord);
         imported.stride = sizeof(RayHitRecord);
-        pipeline.DeclareStructuredBuffer("RayHitRecords", state.gpu.hitRecords, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_HIT_RECORDS, state.gpu.hitRecords, imported);
         imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RaySurfaceRecord);
         imported.stride = sizeof(RaySurfaceRecord);
-        pipeline.DeclareStructuredBuffer("RaySurfaceMaterials", state.gpu.surfaceMaterials, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_SURFACE_MATERIALS, state.gpu.surfaceMaterials, imported);
         for (size_t i = 0; i < state.gpu.readBuffers.size(); ++i) {
             const auto* buffer = context.resources.Get(state.gpu.readBuffers[i]);
             imported.byteSize = buffer ? buffer->GetSize() : 0;
             imported.stride = buffer ? buffer->GetStride() : 0;
-            pipeline.DeclareBuffer("RayReadBuffer" + std::to_string(i), state.gpu.readBuffers[i], imported);
+            pipeline.DeclareBuffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), state.gpu.readBuffers[i], imported);
         }
         for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
             RenderGraph::ResourceDesc materialTexture = externalTexture;
@@ -573,7 +576,7 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
                 materialTexture.width = source->GetWidth();
                 materialTexture.height = source->GetHeight();
             }
-            pipeline.DeclareTexture("RayReadTexture" + std::to_string(i), state.gpu.readTextures[i], materialTexture);
+            pipeline.DeclareTexture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), state.gpu.readTextures[i], materialTexture);
         }
     }
     RayReflectionLightingResources lighting;
@@ -614,22 +617,22 @@ void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     texture.external = false;
     texture.transient = false;
     texture.allowAliasing = false;
-    pipeline.DeclareTexture("RayDebugResult", state.output, texture);
+    pipeline.DeclareTexture(resname::RAY_DEBUG_RESULT, state.output, texture);
     if (state.gpu.instanceCount) {
         RenderGraph::ResourceDesc imported;
         imported.external = true;
         imported.transient = false;
         imported.allowAliasing = false;
-        pipeline.DeclareAccelerationStructure("RaySceneTLAS", state.gpu.topLevel, imported);
+        pipeline.DeclareAccelerationStructure(resname::RAY_SCENE_TLAS, state.gpu.topLevel, imported);
         imported.byteSize = static_cast<uint64_t>(state.gpu.instanceCount) * sizeof(RayHitRecord);
         imported.stride = sizeof(RayHitRecord);
-        pipeline.DeclareStructuredBuffer("RayHitRecords", state.gpu.hitRecords, imported);
+        pipeline.DeclareStructuredBuffer(resname::RAY_HIT_RECORDS, state.gpu.hitRecords, imported);
         for (size_t i = 0; i < state.gpu.readBuffers.size(); ++i) {
             // 型付きハンドルを個別に申告し、table 背後の Buffer を backend へ渡す。
             const auto* buffer = resources.Get(state.gpu.readBuffers[i]);
             imported.byteSize = buffer ? buffer->GetSize() : 0;
             imported.stride = buffer ? buffer->GetStride() : 0;
-            pipeline.DeclareBuffer("RayReadBuffer" + std::to_string(i), state.gpu.readBuffers[i], imported);
+            pipeline.DeclareBuffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), state.gpu.readBuffers[i], imported);
         }
     }
     pipeline.AddPass<RayDebugPass>(state.gpu, state.constants, shared.rayDebugShader, !state.scene.diagnostics.empty());

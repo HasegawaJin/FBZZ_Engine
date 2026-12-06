@@ -6,6 +6,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -18,7 +19,7 @@ void ExecuteSSAOPass(RenderPassContext& ctx)
 
     if (!ao.enabled ||
         !h.ssaoShader.IsValid() || !h.ssaoBlurShader.IsValid() ||
-        !h.ssaoRaw.IsValid() || !ctx.Res().Texture("SSAO").IsValid()) {
+        !h.ssaoRaw.IsValid() || !ctx.Res().Texture(resname::SSAO).IsValid()) {
         return;
     }
 
@@ -41,8 +42,8 @@ void ExecuteSSAOPass(RenderPassContext& ctx)
     ssaoDC.shader = h.ssaoShader;
     ssaoDC.constantBuffers[cb::CAMERA] = h.frameCB;
     ssaoDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    ssaoDC.srvInputs[srv::GBUFFER1] = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 1);
-    ssaoDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+    ssaoDC.srvInputs[srv::GBUFFER1] = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+    ssaoDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     ssaoDC.uavOutputs[uav::OUTPUT] = h.ssaoRaw;
     ssaoDC.dispatchX = (ctx.width / 2 + 7) / 8;
     ssaoDC.dispatchY = (ctx.height / 2 + 7) / 8;
@@ -54,9 +55,9 @@ void ExecuteSSAOPass(RenderPassContext& ctx)
     blurDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     // b0 + t7: 奥行きの差で重みを落とし、輪郭の向こうへ AO がにじまないようにする。
     blurDC.constantBuffers[cb::CAMERA] = h.frameCB;
-    blurDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("GBuffer"));
+    blurDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     blurDC.srvInputs[srv::SSAO] = h.ssaoRaw;
-    blurDC.uavOutputs[uav::OUTPUT] = ctx.Res().Texture("SSAO");
+    blurDC.uavOutputs[uav::OUTPUT] = ctx.Res().Texture(resname::SSAO);
     blurDC.dispatchX = (ctx.width / 2 + 7) / 8;
     blurDC.dispatchY = (ctx.height / 2 + 7) / 8;
     blurDC.dispatchZ = 1;
@@ -72,7 +73,7 @@ std::string_view SSAOPass::Name() const { return "SSAO"; }
 
 void SSAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("GBuffer").Write("SSAO");
+    builder.Read(resname::GBUFFER).Write(resname::SSAO);
 }
 
 bool SSAOPass::IsEnabled(const RenderPassContext& ctx) const

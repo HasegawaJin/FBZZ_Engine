@@ -11,6 +11,8 @@
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <vector>
 #include <algorithm>
@@ -112,10 +114,10 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
         drawCall.constantBuffers[cb::PUNCTUAL_SHADOW] = ctx.handles.punctualShadowCB;
         drawCall.textures[srv::PUNCTUAL_SHADOW] =
             // t28
-            ctx.resources.GetDepthTexture(ctx.Res().Target("PunctualShadowMap"));
+            ctx.resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
         drawCall.textures[srv::LIGHT_COOKIE] =
             // t31
-            ctx.resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
+            ctx.resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
 
     if (ctx.Lighting().clusterLightMode == ClusterLightMode::Legacy) {
@@ -221,13 +223,13 @@ private:
 inline void DeclareScreenSpaceOcclusionReads(PassBuilder& builder, const RenderPassContext& ctx)
 {
     if (ctx.ssaoEnabled) {
-        builder.Read("SSAO");
+        builder.Read(resname::SSAO);
     }
     if (ctx.settings.IsGtaoActive()) {
-        builder.Read("GTAOResult");
+        builder.Read(resname::GTAO_RESULT);
     }
     if (ctx.settings.contactShadow.enabled) {
-        builder.Read("ContactShadowResult");
+        builder.Read(resname::CONTACT_SHADOW_RESULT);
     }
 }
 
@@ -312,7 +314,8 @@ FBZZ_GRAPHICS_API void ExecuteDecalPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteDecalDepthCopyPass(RenderPassContext& ctx);
 class ForwardOpaquePass final : public IRenderPass {
 public:
-    std::string_view Name() const override { return "ForwardOpaque"; }
+    std::string_view Name() const override { return passname::FORWARD_OPAQUE; }
+    OcclusionDepthRole GetOcclusionDepthRole() const override { return OcclusionDepthRole::MESH_FORWARD; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
@@ -328,6 +331,10 @@ class GBufferPass final : public IRenderPass {
 public:
     explicit GBufferPass(GBufferPassMode mode) : m_mode(mode) {}
     FBZZ_GRAPHICS_API std::string_view Name() const override;
+    OcclusionDepthRole GetOcclusionDepthRole() const override
+    {
+        return m_mode == GBufferPassMode::Deferred ? OcclusionDepthRole::MESH_GBUFFER : OcclusionDepthRole::NONE;
+    }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 
@@ -336,14 +343,16 @@ private:
 };
 class DeferredDepthCopyPass final : public IRenderPass {
 public:
-    std::string_view Name() const override { return "DeferredDepthCopy"; }
+    std::string_view Name() const override { return passname::DEFERRED_DEPTH_COPY; }
+    OcclusionDepthRole GetOcclusionDepthRole() const override { return OcclusionDepthRole::DEFERRED_DEPTH_COPY; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 /// @brief Deferred ビューの不透明 Forward 描画を HDR に合成する。
 class DeferredForwardOpaquePass final : public IRenderPass {
 public:
-    std::string_view Name() const override { return "DeferredForwardOpaque"; }
+    std::string_view Name() const override { return passname::DEFERRED_FORWARD_OPAQUE; }
+    OcclusionDepthRole GetOcclusionDepthRole() const override { return OcclusionDepthRole::MESH_FORWARD; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };

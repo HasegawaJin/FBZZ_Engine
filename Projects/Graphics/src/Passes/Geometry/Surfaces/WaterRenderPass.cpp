@@ -14,6 +14,7 @@
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -915,7 +916,7 @@ bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources)
 void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
     if (ctx.waterMediumPassActive) {
-        builder.Write("WaterMediumAtlas");
+        builder.Write(resname::WATER_MEDIUM_ATLAS);
     }
 }
 
@@ -1029,7 +1030,7 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ct
     if (!ctx.waterMediumPassActive || !ctx.waterInterfacePassActive) {
         return;
     }
-    builder.Read("HDR").Read("WaterMediumAtlas").Write("WaterInterface");
+    builder.Read(resname::HDR).Read(resname::WATER_MEDIUM_ATLAS).Write(resname::WATER_INTERFACE);
 }
 
 void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
@@ -1047,9 +1048,9 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
         ctx.waterInterfacePassActive = false;
         return;
     }
-    const auto& atlasTarget = ctx.Res().Target("WaterMediumAtlas");
+    const auto& atlasTarget = ctx.Res().Target(resname::WATER_MEDIUM_ATLAS);
     const auto atlasTexture = ctx.resources.GetColorTexture(atlasTarget, 0);
-    const auto sceneDepth = ctx.resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    const auto sceneDepth = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     if (!ctx.handles.waterMediumTable.IsValid() || !atlasTexture.IsValid() || !sceneDepth.IsValid()) {
         ctx.waterInterfacePassActive = false;
         return;
@@ -1119,10 +1120,10 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
     }
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
     bool mediumBindingsReady = ctx.waterMediumPassActive && h.waterMediumTable.IsValid()
-        && ctx.resourceRegistry.Target("WaterMediumAtlas").IsValid()
+        && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resources.Get(h.waterMediumTable);
     if (mediumBindingsReady) {
-        mediumAtlasTexture = ctx.resources.GetColorTexture(ctx.Res().Target("WaterMediumAtlas"), 0);
+        mediumAtlasTexture = ctx.resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         mediumBindingsReady = mediumAtlasTexture.IsValid();
     }
     UpdateWaterCamera(ctx, handles);
@@ -1181,9 +1182,9 @@ void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
     // 他のパスからは見えない。元の HDR は下の ReadWrite で押さえてある。
     // SetAutoTarget は呼ばない。屈折用のコピーを作る間に束縛を 3 回切り替えるので、
     // 描き先は Execute の中で自分で張る。
-    builder.ReadWrite("HDR").Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas");
+    builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
     if (ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
 void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -1195,7 +1196,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     const renderer::Camera& camera = ctx.camera;
     const renderer::RenderSettings* settings = &ctx.settings;
     const auto lightCB = ctx.handles.lightCB;
-    const auto shadowDepthTexture = resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    const auto shadowDepthTexture = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     const auto shadowCB = ctx.handles.shadowCB;
     auto& handles = GetWaterDrawResources(resources);
     const auto copyColorShader = handles.copyColorShader;
@@ -1246,7 +1247,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         copyDC.shader = copyColorShader;
         copyDC.pipelineState = ctx.handles.postprocPSO;
         copyDC.vertexCount = 3;
-        copyDC.textures[srv::POST_COLOR] = resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
+        copyDC.textures[srv::POST_COLOR] = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
         renderer.Submit(copyDC, resources);
     }
     const auto sceneColor = resources.GetColorTexture(sceneColorRT, 0);
@@ -1261,16 +1262,16 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+        depthDC.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
         renderer.Submit(depthDC, resources);
     }
     const auto sceneDepth = resources.GetDepthTexture(sceneDepthRT);
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
     bool mediumBindingsReady = ctx.waterMediumPassActive && ctx.handles.waterMediumTable.IsValid()
-        && ctx.resourceRegistry.Target("WaterMediumAtlas").IsValid()
+        && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && resources.Get(ctx.handles.waterMediumTable);
     if (mediumBindingsReady) {
-        mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target("WaterMediumAtlas"), 0);
+        mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         mediumBindingsReady = mediumAtlasTexture.IsValid();
     }
     std::vector<uint32_t> mediumBodyByWater(sceneOwner->View().water.size(), 0xFFFFFFFFu);
@@ -1283,7 +1284,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         }
     }
 
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
     // しぶきの GameObject は UpdateWaterSplashes (WaterSystem) が作って消す。
     // 描画中にシーンを書き換えると、後続パスが握るエミッターがすり替わる。

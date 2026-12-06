@@ -11,6 +11,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "PostProcessGraphPasses.hpp"
 
 namespace fbzz::renderer {
@@ -37,15 +38,15 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     // b8: motionBlurStrength, motionBlurSamples, prevViewProjection
     mbDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     // t5: 現フレーム HDR カラー
-    mbDC.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
+    mbDC.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     // t7: シーン深度からワールド位置を復元して再投影する。Terrain を含む完全な
     // 不透明深度（hdrRT）を読む。GBuffer depth には地形が無く、地形ピクセルの速度が誤って
     // 算出されてモーションブラーが破綻するため、Deferred でも hdrRT を使う。
-    mbDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    mbDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダーは B=0 を読んで深度再投影へフォールバックする。
-    if (ctx.velocityWritten && ctx.Res().Target("Velocity").IsValid()) {
-        mbDC.srvInputs[srv::VELOCITY]  = resources.GetColorTexture(ctx.Res().Target("Velocity"), 0);
+    if (ctx.velocityWritten && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+        mbDC.srvInputs[srv::VELOCITY]  = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // u5: UAV_MOTION_BLUR
     mbDC.uavOutputs[uav::MOTION_BLUR]      = h.motionBlurResult;
@@ -57,10 +58,10 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
 
 void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Write("MotionBlurResult").ReadWrite("HDR");
+    builder.Write(resname::MOTION_BLUR_RESULT).ReadWrite(resname::HDR);
     // 速度の生成を省くビューでは深度再投影を使う。
     if (m_readsVelocity) {
-        builder.Read("Velocity");
+        builder.Read(resname::VELOCITY);
     }
 }
 

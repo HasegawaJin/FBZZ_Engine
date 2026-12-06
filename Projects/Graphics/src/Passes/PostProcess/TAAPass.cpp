@@ -8,6 +8,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../../Pipeline/View/TaaDepthWitness.hpp"
 #include "PostProcessGraphPasses.hpp"
 #include <array>
@@ -58,13 +59,13 @@ bool PrepareTaaStaticView(RenderPassContext& context, RenderViewResources& view)
 void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
 {
     // HDR の深度を、速度の無い画素での再投影に使う。
-    builder.ReadWrite("LDR").Read("HDR");
+    builder.ReadWrite(resname::LDR).Read(resname::HDR);
     const auto& settings = context.settings;
     if (settings.UsesGBuffer() && !settings.IsUnlit() && !settings.IsWireframe()) {
-        builder.Read("GBuffer");
+        builder.Read(resname::GBUFFER);
     }
     if (m_readsVelocity) {
-        builder.Read("Velocity");
+        builder.Read(resname::VELOCITY);
     }
     if (m_phaseHistoryRegistered) {
         const uint32_t writePhase = TaaHistoryPhase(context);
@@ -95,7 +96,7 @@ void TaaPass::Execute(PassResources&, RenderPassContext& context)
     const auto output = handles.taaFlip ? handles.taaHistoryB : handles.taaHistoryA;
     handles.fxaaInput = context.resources.GetColorTexture(output, 0);
     handles.postProcessInput = handles.fxaaInput;
-    context.resourceRegistry.BindTarget("LDR", output);
+    context.resourceRegistry.BindTarget(resname::LDR, output);
 }
 
 bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
@@ -154,16 +155,16 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
     taaDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     taaDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
     // t5: 現フレーム LDR (Composite 出力)
-    taaDC.textures[srv::POST_COLOR]        = resources.GetColorTexture(ctx.Res().Target("LDR"), 0);
-    const auto* composite = resources.Get(ctx.Res().Target("LDR"));
+    taaDC.textures[srv::POST_COLOR]        = resources.GetColorTexture(ctx.Res().Target(resname::LDR), 0);
+    const auto* composite = resources.Get(ctx.Res().Target(resname::LDR));
     if (composite && composite->GetColorCount() > 1u) {
-        taaDC.textures[srv::TAA_RADIANCE] = resources.GetColorTexture(ctx.Res().Target("LDR"), 1);
+        taaDC.textures[srv::TAA_RADIANCE] = resources.GetColorTexture(ctx.Res().Target(resname::LDR), 1);
     }
     if (ctx.settings.lutColorGrading.enabled && h.proceduralColorLut.IsValid()) {
         taaDC.textures[srv::LUT_COLOR_GRADE] = h.proceduralColorLut;
     }
     if (ctx.settings.UsesGBuffer() && !ctx.settings.IsUnlit() && !ctx.settings.IsWireframe()) {
-        const auto gbuffer = ctx.Res().Target("GBuffer");
+        const auto gbuffer = ctx.Res().Target(resname::GBUFFER);
         if (resources.Get(gbuffer)) {
             taaDC.textures[srv::TAA_SURFACE_MATERIAL] = resources.GetColorTexture(gbuffer, 0);
             taaDC.textures[srv::TAA_SURFACE_NORMAL] = resources.GetColorTexture(gbuffer, 1);
@@ -176,11 +177,11 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
     taaDC.textures[srv::TAA_HISTORY_DEPTH]        = resources.GetColorTexture(historyRead, 1);
     // t7: シーン深度。速度を書かない画素 (空・静止物) はこれでカメラの動きだけ再投影する。
     // 束縛しないと無効な添字のディスクリプタを読む。
-    taaDC.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    taaDC.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダー側は B=0 を読んで従来の深度再投影へフォールバックする。
-    if (ctx.velocityWritten && ctx.Res().Target("Velocity").IsValid()) {
-        taaDC.textures[srv::VELOCITY]   = resources.GetColorTexture(ctx.Res().Target("Velocity"), 0);
+    if (ctx.velocityWritten && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+        taaDC.textures[srv::VELOCITY]   = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。
     if (h.particleReactiveValid && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {

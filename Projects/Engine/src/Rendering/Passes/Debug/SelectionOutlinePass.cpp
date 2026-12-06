@@ -7,6 +7,7 @@
 #include "SelectionPasses.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
@@ -22,7 +23,7 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
     const auto& rs = ctx.settings;
     // FXAA がグラフ上でも有効な場合だけ中継へ描く。
     const bool writesIntermediate = rs.postProcess.fxaaEnabled && rs.IsPassEnabled("FXAA");
-    const auto output = writesIntermediate ? res.Target("Outline") : ctx.chainOutputRT;
+    const auto output = writesIntermediate ? res.Target(renderer::resname::OUTLINE) : ctx.chainOutputRT;
     if (writesIntermediate && !output.IsValid()) {
         return;
     }
@@ -55,10 +56,10 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
     outlineDC.constantBuffers[renderer::cb::POSTPROC] = h.postprocCB;
     outlineDC.textures[renderer::srv::POST_COLOR] = h.postProcessInput.IsValid()
         ? h.postProcessInput
-        : resources.GetColorTexture(ctx.Res().Target("LDR"), 0);
-    outlineDC.textures[renderer::srv::MASK_COLOR] = resources.GetColorTexture(res.Target("SelectionMask"), 0);
-    outlineDC.textures[renderer::srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("HDR"));
-    outlineDC.textures[renderer::srv::MASK_DEPTH] = resources.GetDepthTexture(res.Target("SelectionMask"));
+        : resources.GetColorTexture(ctx.Res().Target(renderer::resname::LDR), 0);
+    outlineDC.textures[renderer::srv::MASK_COLOR] = resources.GetColorTexture(res.Target(renderer::resname::SELECTION_MASK), 0);
+    outlineDC.textures[renderer::srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(renderer::resname::HDR));
+    outlineDC.textures[renderer::srv::MASK_DEPTH] = resources.GetDepthTexture(res.Target(renderer::resname::SELECTION_MASK));
     r.Submit(outlineDC, resources);
 
     h.fxaaInput = resources.GetColorTexture(output, 0);

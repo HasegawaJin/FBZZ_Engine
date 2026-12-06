@@ -7,6 +7,8 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
 #include "../SkyAtmosphereConstants.hpp"
 #include "UnderwaterPassHelpers.hpp"
 #include "PostProcessGraphPasses.hpp"
@@ -19,7 +21,7 @@ namespace {
 
 bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOpticalWater, bool sharedWaterOptics)
 {
-    if (!context.settings.IsVolumetricLightActive() || !context.resourceRegistry.Texture("VolumetricResult").IsValid()) {
+    if (!context.settings.IsVolumetricLightActive() || !context.resourceRegistry.Texture(resname::VOLUMETRIC_RESULT).IsValid()) {
         return false;
     }
     if (sceneHasOpticalWater) {
@@ -77,9 +79,9 @@ bool CanUseWaterRectangleComposite(const RenderPassContext& ctx)
 
 void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context) const
 {
-    builder.Read("HDR").Write(m_output);
+    builder.Read(resname::HDR).Write(m_output);
     if (context.settings.postProcess.bloom.enabled) {
-        builder.Read("Bloom");
+        builder.Read(resname::BLOOM);
     }
     if (context.rayPathViewActive) {
         return;
@@ -89,19 +91,19 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
     const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
         && HasOpticalWaterMedium(*context.renderInputs);
     const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPassActive
-        && context.waterInterfacePassActive && context.resourceRegistry.Target("WaterMediumAtlas").IsValid()
-        && context.resourceRegistry.Target("WaterInterface").IsValid();
+        && context.waterInterfacePassActive && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
+        && context.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics) {
-        builder.Read("WaterMediumAtlas").Read("WaterInterface");
+        builder.Read(resname::WATER_MEDIUM_ATLAS).Read(resname::WATER_INTERFACE);
     }
     if (ReadsVolumetricResult(context, sceneHasOpticalWater, sharedWaterOptics)) {
-        builder.Read("VolumetricResult");
+        builder.Read(resname::VOLUMETRIC_RESULT);
     }
     if (context.rayReflectionPassActive) {
-        builder.Read("RayReflectionResult");
+        builder.Read(resname::RAY_REFLECTION_RESULT);
     }
     if (context.rayReflectionReconstructionPrepared) {
-        builder.Read("RayReflectionRaw");
+        builder.Read(resname::RAY_REFLECTION_RAW);
     }
 }
 
@@ -198,11 +200,11 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     bool sharedWaterOptics = sceneHasOpticalWater && ctx.waterMediumPassActive
         && ctx.waterInterfacePassActive && h.waterMediumTable.IsValid()
         && resources.Get(h.waterMediumTable)
-        && ctx.resourceRegistry.Target("WaterMediumAtlas").IsValid()
-        && ctx.resourceRegistry.Target("WaterInterface").IsValid();
+        && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
+        && ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics) {
-        mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target("WaterMediumAtlas"), 0);
-        waterInterfaceTexture = resources.GetColorTexture(ctx.Res().Target("WaterInterface"), 0);
+        mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        waterInterfaceTexture = resources.GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
         sharedWaterOptics = mediumAtlasTexture.IsValid() && waterInterfaceTexture.IsValid();
     }
     if (!ctx.rayPathViewActive && !sceneHasOpticalWater) {
@@ -305,17 +307,17 @@ void ExecuteCompositePass(RenderPassContext& ctx)
         && h.motionBlurShader.IsValid() && h.motionBlurResult.IsValid();
     compositeDC.textures[srv::POST_COLOR] = motionBlurWritten
         ? h.motionBlurResult
-        : resources.GetColorTexture(ctx.Res().Target("HDR"), 0);
-    compositeDC.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+        : resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    compositeDC.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t10 / t19 / t20 は RenderGraph の外にある永続テクスチャなので、書き手のパスが
     // 走らなかったフレームは前の中身が残る。«設定が有効» ではなく «今フレーム書かれた» で
     // 束縛を決める。未束縛の SRV は 0 を返すので、シェーダー側は分岐なしで素通しになる。
     const bool bloomWritten = pp.bloom.enabled
         && h.bloomDownShader.IsValid() && h.bloomUpShader.IsValid();
-    compositeDC.textures[srv::BLOOM] = bloomWritten ? ctx.Res().Texture("Bloom") : renderer::ResourceHandle<renderer::TextureTag>{};
+    compositeDC.textures[srv::BLOOM] = bloomWritten ? ctx.Res().Texture(resname::BLOOM) : renderer::ResourceHandle<renderer::TextureTag>{};
     // 空気の体積光はHDRへ加算済み。水中の散乱だけ透過後の背景へ一度合成する。
     if (underwaterLightWritten) {
-        compositeDC.textures[srv::UNDERWATER_VOLUME] = ctx.Res().Texture("VolumetricResult");
+        compositeDC.textures[srv::UNDERWATER_VOLUME] = ctx.Res().Texture(resname::VOLUMETRIC_RESULT);
     }
     if (sharedWaterOptics) {
         compositeDC.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;

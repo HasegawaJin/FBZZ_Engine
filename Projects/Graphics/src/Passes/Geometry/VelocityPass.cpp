@@ -13,6 +13,7 @@
 
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 
@@ -55,11 +56,11 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
     auto& h         = ctx.handles;
 
     ctx.velocityWritten = false;
-    if (!resources.Get(ctx.Res().Target("Velocity")) || !resources.Get(h.velocityShader)) {
+    if (!resources.Get(ctx.Res().Target(resname::VELOCITY)) || !resources.Get(h.velocityShader)) {
         return;
     }
 
-    renderer.SetRenderTarget(ctx.Res().Target("Velocity"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::VELOCITY), resources);
     // B チャンネルが 0 の画素は「Velocity パスが触っていない」= 空・未描画。
     // TAA / MotionBlur はそこだけ従来の深度再投影へ落ちる。
     renderer.Clear(math::Vector4{ 0.0f, 0.0f, 0.0f, 0.0f });
@@ -71,7 +72,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 
     const auto opaquePSO =
         GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, false);
-    const auto sceneDepth = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+    const auto sceneDepth = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
 
     // 本描画パスと同じ物体をもう一度判定するので、カリング統計はパスを抜けるときに打ち消す。
     const CullStatsRollback rollback(ctx);
@@ -196,7 +197,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 
 void VelocityPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("HDR").Write("Velocity");
+    builder.Read(resname::HDR).Write(resname::VELOCITY);
 }
 
 void VelocityPass::Execute(PassResources&, RenderPassContext& ctx)

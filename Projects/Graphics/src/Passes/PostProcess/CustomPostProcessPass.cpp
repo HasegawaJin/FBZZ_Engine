@@ -16,6 +16,7 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Core/Logger/Logger.hpp>
 namespace fbzz::renderer {
 namespace {
@@ -58,26 +59,26 @@ void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
     auto& resources = ctx.resources;
 
     if ((inputs & renderer::CUSTOM_PASS_INPUT_OBJECT_MASK) != 0u
-        && ctx.objectMaskEnabled && ctx.Res().Target("ObjectMask").IsValid()) {
-        dc.textures[srv::MASK_COLOR] = resources.GetColorTexture(ctx.Res().Target("ObjectMask"), 0);
+        && ctx.objectMaskEnabled && ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {
+        dc.textures[srv::MASK_COLOR] = resources.GetColorTexture(ctx.Res().Target(resname::OBJECT_MASK), 0);
         if (allowDepth) {
-            dc.textures[srv::MASK_DEPTH] = resources.GetDepthTexture(ctx.Res().Target("ObjectMask"));
+            dc.textures[srv::MASK_DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::OBJECT_MASK));
         }
     }
     if ((inputs & renderer::CUSTOM_PASS_INPUT_SCENE_DEPTH) != 0u && allowDepth) {
-        dc.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target("HDR"));
+        dc.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     }
-    if ((inputs & renderer::CUSTOM_PASS_INPUT_SSAO) != 0u && ctx.Res().Texture("SSAO").IsValid()) {
-        dc.textures[srv::SSAO] = ctx.Res().Texture("SSAO");
+    if ((inputs & renderer::CUSTOM_PASS_INPUT_SSAO) != 0u && ctx.Res().Texture(resname::SSAO).IsValid()) {
+        dc.textures[srv::SSAO] = ctx.Res().Texture(resname::SSAO);
     }
-    if ((inputs & renderer::CUSTOM_PASS_INPUT_BLOOM) != 0u && ctx.Res().Texture("Bloom").IsValid()) {
-        dc.textures[srv::BLOOM] = ctx.Res().Texture("Bloom");
+    if ((inputs & renderer::CUSTOM_PASS_INPUT_BLOOM) != 0u && ctx.Res().Texture(resname::BLOOM).IsValid()) {
+        dc.textures[srv::BLOOM] = ctx.Res().Texture(resname::BLOOM);
     }
-    if ((inputs & renderer::CUSTOM_PASS_INPUT_VELOCITY) != 0u && ctx.velocityWritten && ctx.Res().Target("Velocity").IsValid()) {
-        dc.textures[srv::CUSTOM_VELOCITY] = resources.GetColorTexture(ctx.Res().Target("Velocity"), 0);
+    if ((inputs & renderer::CUSTOM_PASS_INPUT_VELOCITY) != 0u && ctx.velocityWritten && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+        dc.textures[srv::CUSTOM_VELOCITY] = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
-    if ((inputs & renderer::CUSTOM_PASS_INPUT_NORMAL) != 0u && ctx.Res().Target("GBuffer").IsValid()) {
-        dc.textures[srv::CUSTOM_NORMAL] = resources.GetColorTexture(ctx.Res().Target("GBuffer"), 1);
+    if ((inputs & renderer::CUSTOM_PASS_INPUT_NORMAL) != 0u && ctx.Res().Target(resname::GBUFFER).IsValid()) {
+        dc.textures[srv::CUSTOM_NORMAL] = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
     }
 }
 
@@ -164,7 +165,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
     customDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     customDC.textures[srv::POST_COLOR] = h.postProcessInput.IsValid()
         ? h.postProcessInput
-        : resources.GetColorTexture(ctx.Res().Target("LDR"), 0);
+        : resources.GetColorTexture(ctx.Res().Target(resname::LDR), 0);
     BindMaterial(customDC, resolved, resources);
     BindDeclaredInputs(customDC, ctx, custom.inputs, true);
     r.Submit(customDC, resources);
@@ -179,7 +180,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
 {
     auto& h = ctx.handles;
     const auto& pp = ctx.settings.postProcess;
-    if (customIndex >= pp.customEffects.size() || !ctx.Res().Target("HDR").IsValid()) {
+    if (customIndex >= pp.customEffects.size() || !ctx.Res().Target(resname::HDR).IsValid()) {
         return;
     }
 
@@ -236,10 +237,10 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
             // 置き換えるなら «今の HDR» を退避してから描き戻す。
             if (replaces) {
                 r.SetRenderTarget(scratchA, resources);
-                drawCopy(resources.GetColorTexture(ctx.Res().Target("HDR"), 0));
+                drawCopy(resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0));
             }
 
-            r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+            r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
             renderer::DrawCall dc;
             dc.shader = resolved.shader;
             dc.pipelineState = CustomPassPSO(ctx, resolved.blendMode);
@@ -270,7 +271,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
         resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
         r.SetRenderTarget(scratchA, resources);
         r.SetViewport(0, 0, reducedW, reducedH);
-        drawCopy(resources.GetColorTexture(ctx.Res().Target("HDR"), 0));
+        drawCopy(resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0));
     }
 
     auto source = scratchA;
@@ -298,7 +299,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
     }
 
     // 実寸へ戻す。ここで初めて blendMode が効く (加算ならこの 1 枚を足す)。
-    r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     renderer::DrawCall composeDC;
     composeDC.shader = h.customComposeShader;
     composeDC.pipelineState = CustomPassPSO(ctx, resolved.blendMode);

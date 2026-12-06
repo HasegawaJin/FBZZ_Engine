@@ -6,6 +6,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "PostProcessGraphPasses.hpp"
 
 namespace fbzz::renderer {
@@ -55,7 +56,7 @@ void ExecuteUpscalePass(RenderPassContext& ctx)
 
 void UpscalePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read("UpscaleSrc").Write("Output");
+    builder.Read(resname::UPSCALE_SRC).Write(resname::OUTPUT);
 }
 
 void UpscalePass::Execute(PassResources&, RenderPassContext& context)

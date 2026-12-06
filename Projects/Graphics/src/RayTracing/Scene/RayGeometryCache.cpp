@@ -5,6 +5,7 @@
 #include <Graphics/RayTracing/Scene/RayGeometryCache.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RayTracing/RayResourceNames.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -282,20 +283,20 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         if (!resources.Get(result.topLevel)) {
             return fail();
         }
-        m_preparation.DeclareAccelerationStructure("RayTLAS", result.topLevel, AsDescription(false));
+        m_preparation.DeclareAccelerationStructure(resname::RAY_TLAS, result.topLevel, AsDescription(false));
         std::vector<RenderGraph::ResourceAccess> topAccesses;
         topAccesses.reserve(bottomNames.size() + 1);
-        topAccesses.push_back({"RayTLAS", Usage::Write, Purpose::AS_WRITE});
+        topAccesses.push_back({std::string(resname::RAY_TLAS), Usage::Write, Purpose::AS_WRITE});
         for (const auto& name : bottomNames) {
             topAccesses.push_back({name, Usage::Read, Purpose::BUILD_INPUT});
         }
         m_preparation.AddRawPass("BuildRayTLAS", std::move(topAccesses), [&](PassResources& inputs) {
             if (buildSucceeded) {
-                buildSucceeded = renderer.BuildAccelerationStructure(inputs.AccelerationStructure("RayTLAS"), resources);
+                buildSucceeded = renderer.BuildAccelerationStructure(inputs.AccelerationStructure(resname::RAY_TLAS), resources);
             }
         });
         // ビュー graph の import は準備 graph の生存判定に伝わらないため出力を明示する。
-        m_preparation.SetOutputs({"RayTLAS"});
+        m_preparation.SetOutputs({resname::RAY_TLAS});
         if (use == RaySceneUse::PROJECT) {
             m_preparation.SetGpuProfilerHooks(
                 [&renderer](std::string_view name) { renderer.GpuProfBeginPass(name.data()); },

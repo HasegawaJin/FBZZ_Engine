@@ -2118,6 +2118,20 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
 }
 
 /// @brief Occluders follow executed passes across plan cache overrides and graph culling.
+/// @note 遮蔽物の役割を宣言する、名前 "ForwardOpaque" のラムダパス。
+/// @note 遮蔽カリングは名前ではなく GetOcclusionDepthRole の宣言で遮蔽物を決めるため、役割をここで明示する。
+class ForwardOpaqueRoleTestPass final : public r::IRenderPass {
+public:
+    explicit ForwardOpaqueRoleTestPass(std::function<void()> execute) : m_execute(std::move(execute)) {}
+    std::string_view Name() const override { return r::passname::FORWARD_OPAQUE; }
+    r::OcclusionDepthRole GetOcclusionDepthRole() const override { return r::OcclusionDepthRole::MESH_FORWARD; }
+    void Setup(r::PassBuilder& builder, const r::RenderPassContext&) const override { builder.Write("UnusedSource"); }
+    void Execute(r::PassResources&, r::RenderPassContext&) override { m_execute(); }
+
+private:
+    std::function<void()> m_execute; ///< 実行回数の計測などを行うテスト側の処理。
+};
+
 TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCacheOverridesAndGraphCulling)
 {
     std::array<r::Vertex, 8> vertices{};
@@ -2186,7 +2200,7 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         pipeline.SetPassOverrides(settings.passOverrides);
         int sourceRuns = 0, observerRuns = 0;
         bool occluded = false;
-        pipeline.AddRawPass("ForwardOpaque", {}, {"UnusedSource"}, [&] { ++sourceRuns; });
+        pipeline.AddPass<ForwardOpaqueRoleTestPass>([&] { ++sourceRuns; });
         const auto observer = [&] {
             ++observerRuns;
             occluded = r::IsViewOccluded(context, snapshot->Objects()[1].boundsCenter, snapshot->Objects()[1].boundsRadius);

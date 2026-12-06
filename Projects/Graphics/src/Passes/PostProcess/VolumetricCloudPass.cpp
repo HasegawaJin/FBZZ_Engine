@@ -13,6 +13,7 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 
@@ -59,7 +60,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target("HDR"));
+        depthDC.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
         ctx.renderer.Submit(depthDC, ctx.resources);
     }
 
@@ -93,7 +94,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
 
     // 2) フル解像度 HDR へアップスケールし ALPHA_BLEND 合成する。
     // フル解像度時(kCloudResShift=0)は 1:1 サンプルで無損失、ハーフ時はバイリニア拡大。
-    ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), ctx.resources);
+    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
 
     renderer::DrawCall up;
     up.shader = ctx.handles.cloudUpscaleShader;
@@ -109,7 +110,7 @@ std::string_view VolumetricCloudPass::Name() const { return "VolumetricCloud"; }
 
 void VolumetricCloudPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite("HDR");
+    builder.ReadWrite(resname::HDR);
 }
 
 void VolumetricCloudPass::Execute(PassResources&, RenderPassContext& ctx)

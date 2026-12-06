@@ -6,6 +6,7 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/RayTracing/Reflection/RayReflectionResources.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -18,7 +19,7 @@ public:
         ResourceHandle<TextureTag> halfRaw = {})
         : m_scene(scene), m_constants(constants), m_shader(shader), m_incomplete(incomplete), m_lighting(lighting),
           m_reconstruction(reconstruction), m_halfRaw(halfRaw) {}
-    std::string_view Name() const override { return "RayReflection"; }
+    std::string_view Name() const override { return passname::RAY_REFLECTION; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:

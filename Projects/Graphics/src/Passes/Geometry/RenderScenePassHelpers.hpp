@@ -8,6 +8,7 @@
 #include <Graphics/Passes/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <cassert>
 #include <algorithm>
 #include <cmath>
@@ -166,7 +167,7 @@ inline DrawCall ForwardPassBindings(RenderPassContext& ctx, bool bindIbl = true)
     draw.constantBuffers[cb::SHADOW] = h.shadowCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     BindForwardShadingResources(draw, ctx);
-    draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     if (bindIbl) {
         draw.textures[srv::IBL_IRRADIANCE] = h.iblIrradiance;
         draw.textures[srv::IBL_PREFILTER] = h.iblPrefilter;

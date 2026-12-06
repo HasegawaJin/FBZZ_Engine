@@ -7,6 +7,7 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <limits>
 
 namespace fbzz::renderer {
@@ -81,7 +82,7 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
 
 bool DrawStencilShadowVolumes(RenderPassContext& context)
 {
-    const auto* target = context.resources.Get(context.Res().Target("HDR"));
+    const auto* target = context.resources.Get(context.Res().Target(resname::HDR));
     if (!context.renderInputs || !target || !target->HasStencil()) {
         return false;
     }

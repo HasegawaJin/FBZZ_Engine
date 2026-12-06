@@ -35,6 +35,11 @@ public:
     explicit TerrainRenderPass(TerrainDrawMode mode) : m_mode(mode) {}
 
     FBZZ_GRAPHICS_API std::string_view Name() const override;
+    OcclusionDepthRole GetOcclusionDepthRole() const override
+    {
+        return m_mode == TerrainDrawMode::GBuffer ? OcclusionDepthRole::TERRAIN_GBUFFER
+                                                  : OcclusionDepthRole::TERRAIN_FORWARD;
+    }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 

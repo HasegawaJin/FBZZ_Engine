@@ -11,6 +11,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 
 namespace fbzz::renderer {
 
@@ -22,19 +23,19 @@ void ExecuteContactShadowsPass(RenderPassContext& ctx)
     const auto& cs  = ctx.settings.contactShadow;
 
     if (!cs.enabled ||
-        !h.contactShadowShader.IsValid() || !ctx.Res().Texture("ContactShadowResult").IsValid()) {
+        !h.contactShadowShader.IsValid() || !ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT).IsValid()) {
         return;
     }
 
     // Forward でもプリパス後は GBuffer に深度がある。描画方式だけで選ぶと未描画の HDR 深度を読む。
-    const auto depthTarget = ctx.gbufferDepthReady ? ctx.Res().Target("GBuffer") : ctx.Res().Target("HDR");
+    const auto depthTarget = ctx.gbufferDepthReady ? ctx.Res().Target(resname::GBUFFER) : ctx.Res().Target(resname::HDR);
     ComputeCall csDC;
     csDC.shader = h.contactShadowShader;
     csDC.constantBuffers[cb::CAMERA] = h.frameCB;
     csDC.constantBuffers[cb::LIGHT] = h.lightCB;
     csDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     csDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(depthTarget);
-    csDC.uavOutputs[uav::CONTACT_SHADOW] = ctx.Res().Texture("ContactShadowResult");
+    csDC.uavOutputs[uav::CONTACT_SHADOW] = ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT);
     csDC.dispatchX          = (ctx.width  / 2 + 7) / 8;
     csDC.dispatchY          = (ctx.height / 2 + 7) / 8;
     csDC.dispatchZ          = 1;
@@ -49,7 +50,7 @@ void ContactShadowsPass::Setup(PassBuilder& builder, const RenderPassContext&) c
     // HDR は申告しない。本体は gbufferDepthReady が false のときだけ HDR の
     // 深度へ落ちるが、このパスが載るのは «GBuffer が揃う» 経路だけ。申告すると
     // 本描画前の HDR へ偽の依存が張られる。
-    builder.Read("GBuffer").Write("ContactShadowResult");
+    builder.Read(resname::GBUFFER).Write(resname::CONTACT_SHADOW_RESULT);
 }
 
 bool ContactShadowsPass::IsEnabled(const RenderPassContext& ctx) const

@@ -12,6 +12,8 @@
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Renderer/Visibility/GpuGeometrySelection.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <bit>
 #include "../Instancing/InstanceShadowBatch.hpp"
@@ -1542,7 +1544,7 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
 
 std::string_view TerrainRenderPass::Name() const
 {
-    return m_mode == TerrainDrawMode::GBuffer ? "TerrainGBuffer" : "TerrainForward";
+    return m_mode == TerrainDrawMode::GBuffer ? passname::TERRAIN_GBUFFER : passname::TERRAIN_FORWARD;
 }
 
 void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
@@ -1550,14 +1552,14 @@ void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     // 影と Cookie の束縛は GBuffer / Forward で分岐していない (Execute の t13 / t28 / t31)。
     // 以前は Deferred のときだけ申告から抜けていて、依存辺が張られないまま
     // «同じ GBuffer を書く DeferredGBuffer が先に走るから» という偶然で順序が保たれていた。
-    builder.Read("ShadowMap").Read("PunctualShadowMap").Read("LightCookieAtlas");
+    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
 
     // GBuffer へ書けば DeferredLighting/GTAO/SSAO/SSR/ContactShadows に地形が含まれる。
     // Forward では HDR へ直接ライティング結果を描く。
-    const char* const target = m_mode == TerrainDrawMode::GBuffer ? "GBuffer" : "HDR";
+    const std::string_view target = m_mode == TerrainDrawMode::GBuffer ? resname::GBUFFER : resname::HDR;
     builder.ReadWrite(target).SetAutoTarget(target);
     if (m_mode == TerrainDrawMode::Forward && ctx.waterMediumPassActive) {
-        builder.Read("WaterMediumAtlas");
+        builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
 
@@ -1576,7 +1578,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     renderer::ResourceManager& resources           = ctx.resources;
     const renderer::Camera&    camera              = ctx.camera;
     const renderer::RenderSettings* settings       = &ctx.settings;
-    auto shadowDepthTexture = ctx.resources.GetDepthTexture(ctx.Res().Target("ShadowMap"));
+    auto shadowDepthTexture = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     auto shadowCB           = ctx.handles.shadowCB;
     auto lightCB            = ctx.handles.lightCB;
 
