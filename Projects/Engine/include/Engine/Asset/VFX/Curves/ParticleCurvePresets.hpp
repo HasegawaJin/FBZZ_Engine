@@ -9,7 +9,7 @@
 ///       匿名 namespace ではなく Engine に置くのは、AI 側からも参照できる 1 定義にするため。
 #pragma once
 
-#include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
 #include <cstdint>
 #include <span>
 #include <string_view>

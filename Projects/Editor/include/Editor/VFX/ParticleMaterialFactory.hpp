@@ -8,7 +8,7 @@
 /// 往復をここへ集約し、テクスチャを渡せば使える .mat を返す。
 #pragma once
 
-#include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
 #include <memory>
 #include <string>
 

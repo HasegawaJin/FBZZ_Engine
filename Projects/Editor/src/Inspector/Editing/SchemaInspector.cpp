@@ -7,7 +7,7 @@
 
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/VFX/ParticleEditWidgets.hpp>
-#include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
 
 #include <imgui.h>
 #include <algorithm>

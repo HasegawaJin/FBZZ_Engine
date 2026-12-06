@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>

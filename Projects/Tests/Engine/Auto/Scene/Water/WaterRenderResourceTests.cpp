@@ -10,6 +10,7 @@
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Scene/Water/Surface/WaterZoneSnapshot.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>

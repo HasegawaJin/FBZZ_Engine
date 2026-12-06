@@ -4,6 +4,7 @@
 /// @date    2026-10-07
 #include <TestKit/TestKit.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>

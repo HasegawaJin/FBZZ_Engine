@@ -17,7 +17,7 @@
 | 部品 | できること | 足りないこと |
 |---|---|---|
 | `AnimationClip` ([AnimationClip.hpp](../../Projects/Engine/include/Engine/Asset/Animation/Clips/AnimationClip.hpp)) | `NodeAnimationTrack` / `PropertyAnimationTrack` / `AnimEvent` を持つ | **1 つの Animator に閉じる**。ターゲットは Animator 所有 GameObject からの相対パスのみ |
-| `AnimationSlotPlayback` ([AnimatorComponent.hpp:235](../../Projects/Engine/include/Engine/Scene/Components/Animation/AnimatorComponent.hpp)) | レイヤーへワンショットを差し込み、フェードで戻す | 自分で `time` を進めるので**外から時刻を指定できない** |
+| `AnimationSlotPlayback` ([AnimatorTypes.hpp](../../Projects/Engine/include/Engine/Scene/Components/Animation/AnimatorTypes.hpp)) | レイヤーへワンショットを差し込み、フェードで戻す | 自分で `time` を進めるので**外から時刻を指定できない** |
 | `Coroutine` ([Coroutine.hpp](../../Projects/Engine/include/Engine/Scene/Scripting/Coroutine.hpp)) | `co_await WaitForSeconds` で時間軸処理を直線的に書ける | 巻き戻せない / エディタに何も出ない / DLL リロードで消える |
 | `ScriptTweenProxy` | 単発の MoveTo / Value | 1 オブジェクト 1 値。合奏できない |
 | `UIAnimator` | UI 1 要素の色・位置・スケール Tween | UI 専用。3 本固定 |
@@ -169,7 +169,7 @@ struct SequenceAnimationTrack : SequenceTrack {
 必要なエンジン側の変更は `AnimationSlotPlayback` にフィールドを 1 つ足すことだけ。
 
 ```cpp
-// AnimatorComponent.hpp / AnimationSlotPlayback
+// AnimatorTypes.hpp / AnimationSlotPlayback
 bool driven = false;   // true の間、AnimatorSystem は time を進めない (外部が書く)
 ```
 
@@ -614,7 +614,7 @@ class SequenceImporter final : public IAssetImporter<SequenceAsset> {
 | `Engine/Scene/ScriptProxy/ScriptProxyMembers.inl` | **末尾へ** 1 行追加 |
 | `Engine/Scene/ScriptProxy/AllScriptProxies.hpp` | include 追加 |
 | `Engine/Scene/Scripting/Script.hpp` | `SequenceEventInfo` / `OnSequenceEvent` / `OnSequenceFinished` を**末尾へ** |
-| `Engine/Scene/Components/Animation/AnimatorComponent.hpp` | `AnimationSlotPlayback::driven` を 1 つ追加 |
+| `Engine/Scene/Components/Animation/AnimatorTypes.hpp` | `AnimationSlotPlayback::driven` を 1 つ追加 |
 | `Engine/src/Scene/Systems/Animation/AnimatorSystem.cpp` | `driven` の間は `slot.time` を進めない |
 | `Engine/src/Scene/SceneManager.cpp` | `Phase::LateScript` へ `SequenceSystem` を登録 |
 | `Engine/src/Scene/Serialization/SceneSerializer.cpp` | `SequencePlayerComponent` の入出力 |

@@ -84,7 +84,7 @@ body.ApplyForceNoWake((flow - body.GetVelocity()) * (m_water.waterDrag * mass * 
 - **重力も型ではない。** 媒質の運動ではなく加速度で、正本は `PhysicsSettings::gravity`
   (`Engine/Project/ProjectSettings.hpp` 24 行、既定 `(0, -9.81, 0)`)。
   `ParticleEmitter::MakeDefaultLocalForces` が `direction = (0,-1,0)` / `strength = 5` の **Wind を
-  重力として置いている**現状 (`ParticleEmitter.hpp` 150〜163 行) は、エミッターのローカル加速度として
+  重力として置いている**現状 (`ParticleEmitterSettings.hpp` の `kDefaultParticleGravity` と `gravity`) は、エミッターのローカル加速度として
   場の外へ出す。粒子の重力が 5 で物理が 9.81 なのも、場に相乗りしているせいで気付けなかった。
 
 ---

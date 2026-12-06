@@ -6,7 +6,7 @@
 /// キャンバス上でキーをドラッグして編集する Unity の Curve/Gradient フィールド相当。
 /// VFX Editor と Inspector の両方から共用する。
 #pragma once
-#include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
 #include <string>
 
 namespace fbzz::editor::widgets {

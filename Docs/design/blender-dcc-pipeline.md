@@ -76,7 +76,7 @@ WHY:
 | 項目 | 実装先 | 既存 / 新規 |
 |------|--------|------|
 | VFX グラフ構成 | `Projects/Editor/src/VFXEditor/` | 既存 |
-| Particle Spawn / Burst / Lifetime | [ParticleEmitter.hpp](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitter.hpp) | 既存 |
+| Particle Spawn / Burst / Lifetime | [ParticleEmitterSettings.hpp](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp) | 既存 |
 | Billboard / GPU Particle | `ParticleGpuSim.cs.hlsl` + `GpuParticle` | 既存 |
 | 再生制御・決定論スクラブ | [VFXPreviewController.hpp](https://github.com/HasegawaJin/FBZZ_Engine/blob/850eccc3d9e60d15e39cda34a8cd28d849b9716c/Projects/Editor/include/Editor/VFXEditor/Services/VFXPreviewController.hpp) | 既存 |
 | エンジン固有パラメータ | `MaterialAsset` / `VFXGraphAsset` | 既存 |
@@ -419,7 +419,7 @@ Validate が Error を出したとき、**Blender 側にベイク導線を提示
 
 ### 7.1 制約
 
-エンジン側 [ParticleCurve](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitter.hpp#L134) は
+エンジン側 [ParticleCurve](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitter.hpp) は
 GPU 定数バッファ転送のため固定長：
 
 - 最大 8 キー（`kMaxParticleCurveKeys`）
@@ -446,7 +446,7 @@ Blender F-Curve
 
 - 8 キー以内ならそのまま `ParticleGradient` へ。
 - **色空間規約を守る**: キーの RGB は sRGB オーサリング値のまま書き出し、`colorSpace = Gamma` を立てる
-  （[ParticleEmitter.hpp:166-171](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitter.hpp#L166-L171) の規約）。
+  （[ParticleEmitter.hpp](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitter.hpp) の規約）。
   Blender の ColorRamp は内部でリニアを持つため、**アドオン側で sRGB へ戻してから書き出す**。
   ここを間違えると CPU/GPU 双方で色が食い違う。
 - Blender の `Constant` 補間 → `Step`、`Linear` → `Linear`、`Ease`/`B-Spline` → `Smooth`。

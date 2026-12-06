@@ -5,7 +5,7 @@
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
 
 #include <Core/Logger/Logger.hpp>
-#include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cstdint>

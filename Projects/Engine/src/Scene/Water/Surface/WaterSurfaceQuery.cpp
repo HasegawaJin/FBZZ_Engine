@@ -5,6 +5,7 @@
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterExclusion.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>

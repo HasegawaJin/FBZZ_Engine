@@ -7,12 +7,12 @@
 /// @note wavesAssetRef が設定されている場合は、波の基波・群・方向分布だけを共有 .fzdata で上書きする。
 #pragma once
 
+#include <Engine/Api.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/References/DataAssetRef.hpp>
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
-#include <Engine/Scene/Water/Surface/WaterZoneSnapshot.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
@@ -20,7 +20,6 @@
 #include <Engine/Scene/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Fluid/Fields/GerstnerWaves.hpp>
-#include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
@@ -35,9 +34,12 @@
 #include <string>
 #include <vector>
 
+namespace fbzz::fluid { struct VectorFieldAsset; }
+
 namespace fbzz::scene {
 
 struct WaterExclusionSnapshot;
+struct WaterZoneSnapshot;
 
 inline void WaterSplinePoint::Reflect(IReflector& reflector)
 {
@@ -79,24 +81,7 @@ struct WaterWaveAuthoring {
     WaterRippleDirectionMode rippleMode = WaterRippleDirectionMode::MATERIAL; ///< シェーディングのさざ波方向を材質・流れまたは手動角度から選ぶ。
     float rippleHeadingDegrees = 0.0f; ///< 手動指定のさざ波の進行方向（ワールド XZ、度）。
 
-    void Reflect(IReflector& r)
-    {
-        static constexpr const char* PRESETS[] = {"Authored", "Calm", "Gentle", "Offshore", "Storm"};
-        static constexpr const char* RIPPLE_MODES[] = {"Material / Flow", "Material / Flow (Legacy)", "Manual"};
-        int presetValue = static_cast<int>(preset);
-        int rippleValue = static_cast<int>(rippleMode);
-        r.Enum("preset", presetValue, PRESETS);
-        r.Field("overrideHeading", overrideHeading);
-        r.Field("headingDegrees", headingDegrees);
-        r.FloatRange("spreadDegrees", spreadDegrees, -1.0f, 360.0f);
-        r.Field("secondaryHeadingDegrees", secondaryHeadingDegrees);
-        r.FloatRange("secondaryStrength", secondaryStrength, 0.0f, 1.0f);
-        r.FloatRange("speedMultiplier", speedMultiplier, 0.0f, 2.0f);
-        r.Enum("rippleMode", rippleValue, RIPPLE_MODES);
-        r.Field("rippleHeadingDegrees", rippleHeadingDegrees);
-        preset = static_cast<WaterSeaPreset>((std::clamp)(presetValue, 0, 4));
-        rippleMode = static_cast<WaterRippleDirectionMode>((std::clamp)(rippleValue, 0, 2));
-    }
+    FBZZ_ENGINE_API void Reflect(IReflector& r);
 };
 
 /// @brief 水面 1 枚が «形と質感» として受け取る流れの本数。WaterCB の枠数と揃えること。
@@ -337,36 +322,7 @@ struct WaterComponent {
     }
 
     /// @brief このコンポーネントを他のシーンにコピーした後、設定に含まれない形状とハンドルを破棄する。
-    void ResetSurfaceRuntimeState()
-    {
-        depthField.reset();
-        simulationDepthField.reset();
-        simulationWaveAttenuationDepth = 0.0f;
-        waterfallSeams = {};
-        simulationWaterfallSeams = {};
-        horizonWaveSeams = {};
-        simulationHorizonWaveSeams = {};
-        splineSnapshot.reset();
-        zoneSnapshot.reset();
-        simulationZoneSnapshot.reset();
-        exclusionSnapshot.reset();
-        simulationExclusionSnapshot.reset();
-        exclusionSnapshotAttemptSignature = 0;
-        exclusionSnapshotAttempted = false;
-        simulationSplineSnapshot.reset();
-        simulationTransform = Transform{};
-        simulationSurfaceShape = WaterSurfaceShape::RECTANGLE;
-        simulationZoneSurfaceSelected = false;
-        zoneSurfaceSelected = false;
-        simulationSurfacePublished = false;
-        simulationReadEnabled = false;
-        simulationZoneOwner = {};
-        zoneOwner = {};
-        splineSnapshotAttemptSignature = 0;
-        splineSnapshotAttempted = false;
-        m_waveCacheValid = false;
-        volumeHandle = {};
-    }
+    FBZZ_ENGINE_API void ResetSurfaceRuntimeState();
 
     const char* GetTypeName() const { return "Water"; }
 
@@ -374,16 +330,7 @@ struct WaterComponent {
     /// @note Gerstner 波は頂点でしか評価されないため、1 波長あたり数セルしか取れない波は山と谷が
     /// @note セル境界で入れ替わり «別の波» に化ける。刻めない波は消し、細かさは手続きさざ波に任せる。
     /// @param[in] cell 頂点グリッド 1 セルのワールド実寸 [m]。0 のときはフェードしない。
-    static float WaveMeshFade(float wavelength, math::Vector2 cell)
-    {
-        const float c = (std::max)(cell.x, cell.y);
-        if (c <= 0.0f) {
-            return 1.0f;
-        }
-        // smoothstep(2, 3.5, 1 波長あたりのセル数)。下限 2.0 は Nyquist。
-        const float t = math::Clamp01((wavelength / c - 2.0f) / 1.5f);
-        return t * t * (3.0f - 2.0f * t);
-    }
+    static FBZZ_ENGINE_API float WaveMeshFade(float wavelength, math::Vector2 cell);
 
     /// @brief 群の向きを波からどれだけ傾けるか (rad 0.55 の cos / sin)。Water.hlsl と同じ値。
     /// @note 群が波と同じ向きに進むだけだと波頭が «高さの揃った無限に長い直線» のままになる。
@@ -485,37 +432,7 @@ struct WaterComponent {
     /// @note 流速の XZ 成分だけを Bernoulli へ通す。鉛直成分は水面を «押し上げる» 話で、
     /// @note 淀みの深さとしては二重に数えることになる。
     /// @warning Water.hlsl の WaterBakedDisplacement と同じ式であること。
-    static float WaterBakedDisplacement(const WaterSurfaceFlow& flow, float baseX, float baseZ)
-    {
-        if (flow.vectorField == nullptr || flow.vectorField->Empty()) {
-            return 0.0f;
-        }
-        if (std::abs(flow.height) <= 0.0001f) {
-            return 0.0f;
-        }
-        const math::Vector3 toPoint = { baseX - flow.center.x, flow.planeOffsetY,
-                                        baseZ - flow.center.y };
-        const math::Vector3 local = flow.inverseRotation * toPoint;
-        const math::Vector3 uvw = { local.x / flow.extents.x * 0.5f + 0.5f,
-                                    local.y / flow.extents.y * 0.5f + 0.5f,
-                                    local.z / flow.extents.z * 0.5f + 0.5f };
-        if (uvw.x < 0.0f || uvw.x > 1.0f || uvw.y < 0.0f || uvw.y > 1.0f
-            || uvw.z < 0.0f || uvw.z > 1.0f) {
-            return 0.0f;
-        }
-
-        const math::Vector3& assetMin = flow.vectorField->boundsMin;
-        const math::Vector3& assetMax = flow.vectorField->boundsMax;
-        const math::Vector3 samplePoint = {
-            assetMin.x + (assetMax.x - assetMin.x) * uvw.x,
-            assetMin.y + (assetMax.y - assetMin.y) * uvw.y,
-            assetMin.z + (assetMax.z - assetMin.z) * uvw.z };
-        const math::Vector3 world =
-            (flow.inverseRotation.Conjugate() * flow.vectorField->SampleLocal(samplePoint))
-            * flow.speed;
-        const float speedSq = world.x * world.x + world.z * world.z;
-        return -(std::min)(speedSq / 19.6f, std::abs(flow.height));
-    }
+    static FBZZ_ENGINE_API float WaterBakedDisplacement(const WaterSurfaceFlow& flow, float baseX, float baseZ);
 
     /// @brief 半径内の局所うねり、または螺旋渦の変位 [m]。
     /// @note コンパクト包絡の値と一次微分は外周で 0。時刻は海面の共通時計 [s]。
@@ -809,15 +726,8 @@ public:
 
     /// @brief Gerstner 波の水平変位 [m] (ワールド XZ)。
     /// @param[in] undisplaced 変位«前»の水平位置。波の位相はここで取る。
-    math::Vector2 HorizontalDisplacementAt(math::Vector2 undisplaced, float time,
-        WaterSurfaceReadView view = WaterSurfaceReadView::LIVE_QUERY) const
-    {
-        if (!enableGerstnerWaves) {
-            return math::Vector2::ZERO;
-        }
-        PrepareWaveCache(view);
-        return ResolvedHorizontalDisplacementAt(undisplaced, time, view);
-    }
+    FBZZ_ENGINE_API math::Vector2 HorizontalDisplacementAt(math::Vector2 undisplaced, float time,
+        WaterSurfaceReadView view = WaterSurfaceReadView::LIVE_QUERY) const;
 
     /// @return CPU/GPU で共有する水平 Gerstner push の安全倍率 [0,1]。
     [[nodiscard]] float GetHorizontalWaveScale(
@@ -940,207 +850,7 @@ public:
         return weight < 1.0f ? std::lerp(baseHeight, height, weight) : height;
     }
 
-    void Reflect(IReflector& r)
-    {
-        r.Field("enabled", enabled);
-        const uint32_t oldResolutionX = resolutionX;
-        const uint32_t oldResolutionZ = resolutionZ;
-        const uint32_t oldChunkCount  = chunkCount;
-        const bool oldAdaptivePatchLod = adaptivePatchLod;
-        const bool oldFarOceanEnabled = farOceanEnabled;
-        const uint32_t oldPatchResolution = lodPatchResolution;
-        const float oldExtentX = extentX;
-        const float oldExtentZ = extentZ;
-        const WaterSurfaceShape oldSurfaceShape = surfaceShape;
-        const std::uint32_t oldSplineSamplesPerSegment = splineSamplesPerSegment;
-        const float oldSplineMeshCellSize = splineMeshCellSize;
-        const std::vector<WaterSplinePoint> oldSplinePoints = splinePoints;
-        const auto oldLakeIslandPoints = lakeIslandPoints;
-        const ControlPointSourceMode oldPointSourceMode = pointSourceMode;
-        const ControlPointRuntimeMode oldPointRuntimeMode = pointRuntimeMode;
-        const std::vector<WaterControlPointBinding> oldPointBindings = pointBindings;
-        const float oldLakePlaneHeight = lakePlaneHeight;
-        const std::vector<WaterSplinePoint> oldBakedSplinePoints = bakedSplinePoints;
-        const std::uint64_t oldBakedInputSignature = bakedInputSignature;
-        const ControlPointSourceMode oldBakedSourceMode = bakedSourceMode;
-        const WaterSurfaceShape oldBakedSurfaceShape = bakedSurfaceShape;
-        const float oldBakedLakePlaneHeight = bakedLakePlaneHeight;
-        const std::uint32_t oldBakedAdapterVersion = bakedAdapterVersion;
-        const bool oldBakeValid = bakeValid;
-        const std::string oldMaterialPath = materialPath;
-
-        // IReflector は uint32_t 非対応のため int 経由で編集・保存する。
-        int resX = static_cast<int>((std::clamp)(resolutionX, 1u, 512u));
-        int resZ = static_cast<int>((std::clamp)(resolutionZ, 1u, 512u));
-        int chunks = static_cast<int>((std::clamp)(chunkCount, 1u, 64u));
-        int patchResolution = static_cast<int>((std::clamp)(lodPatchResolution, 2u, 64u));
-        int maxDepth = static_cast<int>((std::clamp)(lodMaxDepth, 0u, 10u));
-        int maxPatches = static_cast<int>((std::clamp)(lodMaxPatches, 1u, 4096u));
-        r.Field("resolutionX", resX);
-        r.Field("resolutionZ", resZ);
-        r.Field("chunkCount", chunks);
-        r.Field("cameraFocusedGrid", cameraFocusedGrid);
-        r.Field("nearCellSize", nearCellSize);
-        r.Field("adaptivePatchLod", adaptivePatchLod);
-        r.Field("lodPatchResolution", patchResolution);
-        r.Field("lodMaxDepth", maxDepth);
-        r.Field("lodMaxPatches", maxPatches);
-        r.Field("lodTargetPixels", lodTargetPixels);
-        r.Field("lodNearDistance", lodNearDistance);
-        r.Field("lodNearCellSize", lodNearCellSize);
-        r.Field("lodMorphEnabled", lodMorphEnabled);
-        r.Field("lodMorphTransitionWidth", lodMorphTransitionWidth);
-        r.RefField("horizonMaterialReceiver", horizonMaterialReceiver, "WaterComponent");
-        r.Field("horizonMaterialAtStart", horizonMaterialAtStart);
-        r.FloatRange("horizonMaterialBlendLength", horizonMaterialBlendLength, 0.1f, 10000.0f);
-        r.Tooltip("World meters measured upstream from the selected river endpoint.");
-        r.Field("farOceanEnabled", farOceanEnabled);
-        r.Field("farOceanCoverageScale", farOceanCoverageScale);
-        r.Field("farOceanRippleFadeDistance", farOceanRippleFadeDistance);
-        r.Field("extentX", extentX);
-        r.Field("extentZ", extentZ);
-        int shapeValue = static_cast<int>(surfaceShape);
-        static constexpr const char* SHAPES[] = { "Rectangle", "Spline Lake", "Spline River" };
-        r.Enum("surfaceShape", shapeValue, SHAPES);
-        surfaceShape = shapeValue < 0 || shapeValue > 2
-            ? static_cast<WaterSurfaceShape>(0xffu) : static_cast<WaterSurfaceShape>(shapeValue);
-        ReflectControlPointSourceMode(r, "pointSourceMode", pointSourceMode);
-        ReflectControlPointRuntimeMode(r, "pointRuntimeMode", pointRuntimeMode);
-        r.FloatRange("lakePlaneHeight", lakePlaneHeight, -1000000.0f, 1000000.0f);
-        ReflectWaterControlPointBindings(r, pointBindings);
-        ReflectWaterControlPointValues(r, "bakedSplinePoints", bakedSplinePoints);
-        ReflectWaterLakeIslandPoints(r, lakeIslandPoints);
-        ReflectControlPointSignature(r, "bakedInputSignature", bakedInputSignature);
-        ReflectControlPointSourceMode(r, "bakedSourceMode", bakedSourceMode);
-        int bakedShapeValue = static_cast<int>(bakedSurfaceShape);
-        static constexpr const char* BAKED_SHAPES[] = { "Rectangle", "Spline Lake", "Spline River" };
-        r.Enum("bakedSurfaceShape", bakedShapeValue, BAKED_SHAPES);
-        bakedSurfaceShape = bakedShapeValue < 0 || bakedShapeValue > 2
-            ? static_cast<WaterSurfaceShape>(0xffu) : static_cast<WaterSurfaceShape>(bakedShapeValue);
-        r.Field("bakedLakePlaneHeight", bakedLakePlaneHeight);
-        ReflectControlPointVersion(r, "bakedAdapterVersion", bakedAdapterVersion);
-        r.Field("bakeValid", bakeValid);
-        if (pointSourceMode == ControlPointSourceMode::INLINE) {
-            const std::size_t requestedSplinePointCount = r.BeginObjectList("splinePoints", splinePoints.size());
-            if (requestedSplinePointCount <= WATER_SPLINE_MAX_CONTROL_POINTS
-                || requestedSplinePointCount == splinePoints.size()) {
-                splinePoints.resize(requestedSplinePointCount);
-            }
-            std::uint32_t nextPointID = 1;
-            for (std::size_t i = 0; i < splinePoints.size(); ++i) {
-                auto& point = splinePoints[i];
-                if (point.id == 0) {
-                    while (nextPointID != 0 && std::any_of(splinePoints.begin(), splinePoints.end(),
-                        [nextPointID](const WaterSplinePoint& candidate) { return candidate.id == nextPointID; })) {
-                        ++nextPointID;
-                    }
-                    if (nextPointID != 0) {
-                        point.id = nextPointID++;
-                    }
-                }
-                r.BeginObjectElement(i);
-                point.Reflect(r);
-                r.EndObjectElement();
-            }
-            const std::size_t removedSplinePoint = r.EndObjectList();
-            if (removedSplinePoint < splinePoints.size()) {
-                splinePoints.erase(splinePoints.begin() + static_cast<std::ptrdiff_t>(removedSplinePoint));
-            }
-            std::size_t movedFrom = 0;
-            std::size_t movedTo = 0;
-            if (r.ObjectListMove(movedFrom, movedTo) && movedFrom < splinePoints.size()
-                && movedTo < splinePoints.size() && movedFrom != movedTo) {
-                WaterSplinePoint movedPoint = std::move(splinePoints[movedFrom]);
-                splinePoints.erase(splinePoints.begin() + static_cast<std::ptrdiff_t>(movedFrom));
-                splinePoints.insert(splinePoints.begin() + static_cast<std::ptrdiff_t>(movedTo), std::move(movedPoint));
-            }
-        }
-        int samplesPerSegment = static_cast<int>((std::clamp)(splineSamplesPerSegment, 1u,
-            WATER_SPLINE_MAX_SAMPLES_PER_SEGMENT));
-        r.Field("splineSamplesPerSegment", samplesPerSegment);
-        splineSamplesPerSegment = static_cast<std::uint32_t>((std::clamp)(samplesPerSegment, 1,
-            static_cast<int>(WATER_SPLINE_MAX_SAMPLES_PER_SEGMENT)));
-        r.FloatRange("splineMeshCellSize", splineMeshCellSize, 0.05f, 100.0f);
-        r.Field("materialPath", materialPath);
-        r.Field("wavesAssetRef", wavesAssetRef);
-        r.Field("enableGerstnerWaves", enableGerstnerWaves);
-        r.Field("waveAmplitudeScale", waveAmplitudeScale);
-        r.BeginObject("waveAuthoring");
-        waveAuthoring.Reflect(r);
-        r.EndObject();
-        r.Field("buoyancyEnabled", buoyancyEnabled);
-        r.Field("buoyancy", buoyancy);
-        r.Field("waterDrag", waterDrag);
-        r.Field("buoyancyDepth", buoyancyDepth);
-        r.Field("waveAttenuationDepth", waveAttenuationDepth);
-        r.Field("splashEnabled", splashEnabled);
-        r.BeginObject("interactionSettings");
-        interactionSettings.Reflect(r);
-        r.EndObject();
-
-        resolutionX = static_cast<uint32_t>((std::clamp)(resX, 1, 512));
-        resolutionZ = static_cast<uint32_t>((std::clamp)(resZ, 1, 512));
-        chunkCount  = static_cast<uint32_t>((std::clamp)(chunks, 1, 64));
-        lodPatchResolution = 2;
-        while (lodPatchResolution < static_cast<uint32_t>((std::clamp)(patchResolution, 2, 64))) {
-            lodPatchResolution *= 2;
-        }
-        lodMaxDepth = static_cast<uint32_t>((std::clamp)(maxDepth, 0, 10));
-        lodMaxPatches = static_cast<uint32_t>((std::clamp)(maxPatches, 1, 4096));
-        lodTargetPixels = (std::clamp)(lodTargetPixels, 1.0f, 64.0f);
-        lodNearDistance = (std::clamp)(lodNearDistance, 0.0f, 10000.0f);
-        lodNearCellSize = (std::clamp)(lodNearCellSize, 0.25f, 100.0f);
-        lodMorphTransitionWidth = std::isfinite(lodMorphTransitionWidth)
-            ? (std::clamp)(lodMorphTransitionWidth, 0.05f, 1.0f) : 0.25f;
-        farOceanCoverageScale = std::isfinite(farOceanCoverageScale)
-            ? (std::clamp)(farOceanCoverageScale, 1.0f, 2.0f) : 1.05f;
-        farOceanRippleFadeDistance = std::isfinite(farOceanRippleFadeDistance)
-            ? (std::clamp)(farOceanRippleFadeDistance, 0.1f, 1000.0f) : 4.0f;
-        extentX = (std::clamp)(extentX, 0.1f, 10000.0f);
-        extentZ = (std::clamp)(extentZ, 0.1f, 10000.0f);
-        splineMeshCellSize = std::isfinite(splineMeshCellSize)
-            ? (std::clamp)(splineMeshCellSize, 0.05f, 100.0f) : 2.0f;
-        nearCellSize = (std::clamp)(nearCellSize, 0.25f, 10.0f);
-        waveAmplitudeScale = (std::max)(waveAmplitudeScale, 0.0f);
-        buoyancyDepth      = std::isfinite(buoyancyDepth) ? (std::max)(buoyancyDepth, 0.0f) : 0.0f;
-        waveAttenuationDepth = std::isfinite(waveAttenuationDepth)
-            ? (std::max)(waveAttenuationDepth, 0.0f) : 0.0f;
-        // 固定格子の分割と Adaptive LOD の設定は、どちらも描画メッシュと泡の再生成につながる。
-        const bool fixedGridChanged = resolutionX != oldResolutionX || resolutionZ != oldResolutionZ
-            || chunkCount != oldChunkCount || extentX != oldExtentX || extentZ != oldExtentZ;
-        const bool patchSettingsChanged = adaptivePatchLod != oldAdaptivePatchLod
-            || farOceanEnabled != oldFarOceanEnabled || lodPatchResolution != oldPatchResolution;
-        if (fixedGridChanged || patchSettingsChanged) {
-            meshDirty = true;
-            foamDirty = true;
-        }
-        if (materialPath != oldMaterialPath) {
-            texDirty = true;
-            foamDirty = true;
-        }
-        // スプラインは形状と点の入力元を先に照合し、そこに差がないときだけベイク済みの点を比較する。
-        const auto splineGeometryChanged = [&] {
-            if (surfaceShape != oldSurfaceShape || splineSamplesPerSegment != oldSplineSamplesPerSegment
-                || splineMeshCellSize != oldSplineMeshCellSize) {
-                return true;
-            }
-            if (splinePoints != oldSplinePoints || lakeIslandPoints != oldLakeIslandPoints
-                || pointSourceMode != oldPointSourceMode || pointRuntimeMode != oldPointRuntimeMode
-                || pointBindings != oldPointBindings || lakePlaneHeight != oldLakePlaneHeight) {
-                return true;
-            }
-            if (bakedSplinePoints != oldBakedSplinePoints || bakedInputSignature != oldBakedInputSignature
-                || bakedSourceMode != oldBakedSourceMode) {
-                return true;
-            }
-            return bakedSurfaceShape != oldBakedSurfaceShape || bakedLakePlaneHeight != oldBakedLakePlaneHeight
-                || bakedAdapterVersion != oldBakedAdapterVersion || bakeValid != oldBakeValid;
-        };
-        if (splineGeometryChanged()) {
-            meshDirty = true;
-            foamDirty = true;
-        }
-    }
+    FBZZ_ENGINE_API void Reflect(IReflector& r);
     /// @}
 };
 
