@@ -736,30 +736,6 @@ TEST_F(ScriptSnapshotWorkspaceTest, NestedAndSuccessiveScenesKeepIndependentIden
     EXPECT_EQ(record, (std::vector<int>{9}));
 }
 
-/// @brief Delayed disable stops the turn and later reenable runs pending work on the next turn.
-TEST_F(ScriptSnapshotWorkspaceTest, DelayedDisableStopsTheTurnAndLaterReenableRunsPendingWorkOnTheNextTurn)
-{
-    std::vector<int> record;
-    scene::Scene target;
-    physics::World world;
-    SystemContext context{target, world, nullptr, nullptr, .02f, .02f, true, true};
-    auto& first = target.CreateGameObject("DelayedDisable");
-    auto blocked = std::make_unique<SnapshotReentryScript>(record, 3, 0, std::function<void()>{});
-    auto* script = blocked.get();
-    script->FrameDelay(0, [&] { record.push_back(3000); script->enabled = false; });
-    const auto invocation = script->Invoke([&] { record.push_back(3001); }, 0);
-    ASSERT_TRUE(invocation.IsValid());
-    first.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script = std::move(blocked);
-    auto& later = target.CreateGameObject("LaterEnable");
-    later.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script =
-        std::make_unique<SnapshotReentryScript>(record, 4, 1, [&] { script->enabled = true; });
-    scene::ScriptSystem{}.Update(context);
-    EXPECT_EQ(record, (std::vector<int>{3000,4}));
-    record.clear();
-    scene::ScriptSystem{}.Update(context);
-    EXPECT_EQ(record, (std::vector<int>{3001,3,4}));
-}
-
 /// @brief Script snapshot preserves long distinct entry IDs across arena growth.
 TEST_F(ManagedCompletionTest, ScriptSnapshotPreservesLongDistinctEntryIdsAcrossArenaGrowth)
 {

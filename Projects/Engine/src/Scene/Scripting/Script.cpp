@@ -237,23 +237,6 @@ bool Script::ExecuteProfiledCallback(const std::function<void()>& function, Scri
     return succeeded;
 }
 
-bool Script::ResumeCoroutine(Coroutine& coroutine)
-{
-    if (m_runtimeFaulted) {
-        return false;
-    }
-    const auto invocation = ScriptProfiler::BeginInvocation(*this, ScriptCallbackKind::COROUTINE_STEP, "Coroutine step");
-    const bool succeeded = GuardedInvoke([&] { coroutine.Step(); });
-    ScriptProfiler::EndInvocation(invocation, succeeded);
-    if (!succeeded) {
-        // SEH で中断したハンドルは done/destroy を呼べないため、以降の所有を手放す。
-        coroutine.Release();
-        m_runtimeFaulted = true;
-        HandleRuntimeFault(*this, "Coroutine step");
-    }
-    return succeeded;
-}
-
 void Script::SynchronizeEnabledState(bool gameObjectActive)
 {
     // enabled は public 互換性を維持するため setter 化しない。代わりに ScriptSystem の
@@ -281,219 +264,11 @@ void Script::SynchronizeEnabledState(bool gameObjectActive)
 }
 
 
-InvokeHandle Script::Invoke(std::function<void()> fn, float delay)
-{
-    if (!fn) {
-        return {};
-    }
-    InvokeEntry entry{};
-    entry.fn        = std::move(fn);
-    entry.remaining = delay > 0.0f ? delay : 0.0f;
-    entry.id        = m_nextInvokeId++;
-    m_invokes.push_back(std::move(entry));
-    return { m_invokes.back().id };
-}
-
-InvokeHandle Script::InvokeRepeating(std::function<void()> fn, float delay, float interval)
-{
-    if (!fn) {
-        return {};
-    }
-    if (interval <= 0.0f) {
-        return Invoke(std::move(fn), delay);
-    }
-
-    InvokeEntry entry{};
-    entry.fn        = std::move(fn);
-    entry.remaining = delay > 0.0f ? delay : 0.0f;
-    entry.interval  = interval;
-    entry.repeating = true;
-    entry.id        = m_nextInvokeId++;
-    m_invokes.push_back(std::move(entry));
-    return { m_invokes.back().id };
-}
-
-void Script::CancelInvoke()
-{
-    if (!m_isTickingInvokes) {
-        m_invokes.clear();
-        m_frameDelays.clear();
-        return;
-    }
-    for (auto& e : m_invokes) {
-        e.canceled = true;
-    }
-    for (auto& e : m_frameDelays) {
-        e.canceled = true;
-    }
-}
-
-void Script::CancelInvoke(InvokeHandle handle)
-{
-    if (!handle.IsValid()) {
-        return;
-    }
-    for (auto& e : m_invokes)
-        if (e.id == handle.id) { e.canceled = true; return; }
-}
-
-void Script::UpdateInvocations(float dt)
-{
-    if (m_invokes.empty()) {
-        return;
-    }
-
-    m_isTickingInvokes = true;
-    const size_t initialCount = m_invokes.size();
-    for (size_t i = 0; i < initialCount && i < m_invokes.size(); ++i) {
-        auto& entry = m_invokes[i];
-        if (entry.canceled) {
-            continue;
-        }
-
-        entry.remaining -= dt;
-        if (entry.remaining > 0.0f) {
-            continue;
-        }
-
-        auto fn = entry.fn;
-        if (entry.repeating) {
-            entry.remaining += entry.interval;
-        }
-        else {
-            entry.canceled = true;
-        }
-
-        // callback 内から Invoke / CancelInvoke が呼ばれてもよいよう、fn はコピーしてから呼び、
-        // vector の再配置や canceled 更新の影響を受けないようにする。
-        if (fn && !ExecuteProfiledCallback(fn, ScriptCallbackKind::DEFERRED, "deferred callback")) {
-            break;
-        }
-    }
-    m_isTickingInvokes = false;
-
-    m_invokes.erase(
-        std::remove_if(m_invokes.begin(), m_invokes.end(),
-            [](const InvokeEntry& entry) { return entry.canceled; }),
-        m_invokes.end());
-}
-
-void Script::FrameDelay(uint32_t n, std::function<void()> fn)
-{
-    if (!fn) {
-        return;
-    }
-    FrameDelayEntry entry{};
-    entry.fn = std::move(fn);
-    entry.remainingFrames = n;
-    m_frameDelays.push_back(std::move(entry));
-}
-
-void Script::UpdateFrameDelays()
-{
-    if (m_frameDelays.empty()) {
-        return;
-    }
-
-    // コールバックが FrameDelay() を再度呼んでも走査中のイテレーターを無効化しないよう、処理対象を別の配列に移す。
-    std::vector<FrameDelayEntry> current;
-    current.swap(m_frameDelays);
-
-    for (auto& entry : current) {
-        if (entry.canceled) {
-            continue;
-        }
-        if (entry.remainingFrames > 0) {
-            --entry.remainingFrames;
-            m_frameDelays.push_back(std::move(entry));
-            continue;
-        }
-        if (entry.fn && !ExecuteProfiledCallback(entry.fn, ScriptCallbackKind::FRAME_DELAY, "FrameDelay callback")) {
-            break;
-        }
-    }
-}
-
-void Script::StartCoroutine(Coroutine co)
-{
-    // 即完了した (co_await を一度もしなかった) コルーチンは保持しない
-    if (co.Done()) {
-        return;
-    }
-    // Tick 中に開始された場合は再配置を避けるため保留バッファへ積む。
-    if (m_isTickingCoroutines) {
-        m_pendingCoroutines.push_back(std::move(co));
-    }
-    else {
-        m_coroutines.push_back(std::move(co));
-    }
-}
-
-void Script::StopAllCoroutines()
-{
-    m_pendingCoroutines.clear();
-    // コルーチンの中から呼ばれると、今 resume しているハンドル自身を破棄することになる
-    // ため、ループを抜けてから畳む。
-    if (m_isTickingCoroutines) {
-        m_stopAllCoroutinesRequested = true;
-        return;
-    }
-    m_coroutines.clear();
-}
-
-void Script::UpdateCoroutines()
-{
-    if (m_coroutines.empty() && m_pendingCoroutines.empty()) {
-        return;
-    }
-
-    m_isTickingCoroutines = true;
-    // 添字ループ。Step 内の再開で StartCoroutine されても追加分は m_pendingCoroutines へ回るため、
-    // m_coroutines は本ループ中に再確保されない。
-    for (size_t i = 0; i < m_coroutines.size(); ++i) {
-        if (!ResumeCoroutine(m_coroutines[i])) {
-            break;
-        }
-        if (m_stopAllCoroutinesRequested) {
-            break;
-        }
-    }
-    m_isTickingCoroutines = false;
-
-    // 再開したコルーチンは次の中断点まで進んで戻っているため、ここでなら安全に畳める。
-    if (m_stopAllCoroutinesRequested) {
-        m_stopAllCoroutinesRequested = false;
-        m_coroutines.clear();
-        m_pendingCoroutines.clear();
-        return;
-    }
-
-    // 完了したコルーチンを除去する。
-    m_coroutines.erase(
-        std::remove_if(m_coroutines.begin(), m_coroutines.end(),
-            [](const Coroutine& c) { return c.Done(); }),
-        m_coroutines.end());
-
-    // ティック中に開始されたコルーチンを取り込む。
-    for (auto& c : m_pendingCoroutines) {
-        m_coroutines.push_back(std::move(c));
-    }
-    m_pendingCoroutines.clear();
-}
-
 void Script::CancelEventSubscriptions()
 {
     // ScriptEventBus の購読はオーナー単位で一括解除する。~Script から通るこの経路が、DLL
     // ホットリロードで解放されるコードを指すハンドラがバスに残らないことの唯一の保証になる。
     ScriptEventBus::UnsubscribeOwner(this);
-
-    // 個別に登録された解除処理 (将来の別バス用の拡張点)。
-    for (auto& unsubscribe : m_eventUnsubscribers) {
-        if (unsubscribe) {
-            unsubscribe(this);
-        }
-    }
-    m_eventUnsubscribers.clear();
 }
 
 void Script::SetPhysicsWorld(physics::World* world)
@@ -532,8 +307,6 @@ void Script::ResetLifecycleState()
     ScriptProfiler::RebindInstance(*this);
     ReleaseOwnedAudioLoops();
     m_requirementsBlocked = false;
-    CancelInvoke();
-    StopAllCoroutines();
     CancelEventSubscriptions();
     // 次の OnEnable を「初回」として扱わせる。モードをまたぐ直前に OnDisable を
     // 出し終えているため、ここを残すと新しいモードの最初の OnEnable が落ちる。

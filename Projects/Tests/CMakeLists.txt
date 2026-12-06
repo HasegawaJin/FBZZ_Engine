@@ -363,7 +363,6 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Animation/AnimatorControllerDefinitionTests.cpp
         Engine/Auto/Reflection/ReflectionStandaloneTests.cpp
         Engine/Auto/Util/Files/SaveStoreReflectionTests.cpp
-        Engine/Auto/Scene/Scripting/TweenCoroutineTests.cpp
         Engine/Auto/Scene/VFX/TrailMultiKeyTests.cpp
         Engine/Auto/Scene/UI/UIRectTests.cpp
         Engine/Auto/Scene/Water/WaterWaveTests.cpp

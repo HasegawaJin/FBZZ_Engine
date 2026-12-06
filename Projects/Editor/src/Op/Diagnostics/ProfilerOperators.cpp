@@ -220,7 +220,7 @@ OpResult ScriptQuery(const OpArgs& args)
     }
     if (!filter.callback.empty()) {
         bool known = false;
-        for (int i = 0; i <= static_cast<int>(scene::ScriptCallbackKind::COROUTINE_STEP); ++i) {
+        for (int i = 0; i <= static_cast<int>(scene::ScriptCallbackKind::EVENT_HANDLER); ++i) {
             known = known || filter.callback == scene::ScriptProfiler::GetCallbackName(static_cast<scene::ScriptCallbackKind>(i));
         }
         if (!known) {

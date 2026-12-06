@@ -276,9 +276,6 @@ function LintCpp(repoPath, source) {
     const extension = path.extname(repoPath).toLowerCase();
     const isHeader = extension === '.hpp' || extension === '.h';
     const isRendererBackend = /Renderer\/DX1[12]|RenderDX1[12]|\/DX1[12]\//.test(repoPath);
-    // 中断構文と標準 coroutine ABI は、既存待機型と内部フレームループの実装だけに閉じる。
-    const isCoroutinePrimitive = repoPath === 'Projects/Engine/include/Engine/Scene/Scripting/Coroutine.hpp'
-        || repoPath === 'Projects/Engine/src/Scene/Scripting/CoroutineFrameLoop.cpp';
     // `new` は nothrow による確保プリミティブへ限定する (AGENTS.md «絶対制約»)。
     const isAllocationPrimitive = /(^|\/)Memory\/MakeUnique\.hpp$/.test(repoPath);
     /// @note key は HEAD 版と突き合わせて «増えた違反» だけを残すための識別子 (OnlyNew)。
@@ -316,15 +313,14 @@ function LintCpp(repoPath, source) {
         { rule: 'no-std-exception', re: /\bstd::exception\b/, message: 'std::exception 禁止' },
         { rule: 'no-dynamic-cast', re: /\bdynamic_cast\s*</, message: 'dynamic_cast 禁止。GetComponent<T>()' },
         { rule: 'no-ranges', re: /\bstd::(ranges|views)::/, message: 'std::ranges 禁止' },
-        { rule: 'no-coroutine', re: /\bco_(await|yield|return)\b/, message: '中断構文は Engine の Coroutine 実装内のみ' },
-        { rule: 'no-native-coroutine', re: /\bstd\s*::\s*(?:coroutine_handle|coroutine_traits|suspend_always|suspend_never)\b/, message: '標準 coroutine ABI は Engine の Coroutine 実装内のみ' },
-        { rule: 'no-coroutine-header', re: /^\s*#\s*include\s*[<"]coroutine[>"]/, message: '<coroutine> は Engine の Coroutine 実装内のみ' },
+        { rule: 'no-coroutine', re: /\bco_(await|yield|return)\b/, message: 'C++ の中断構文 (co_await / co_yield / co_return) は使わない' },
+        { rule: 'no-native-coroutine', re: /\bstd\s*::\s*(?:coroutine_handle|coroutine_traits|suspend_always|suspend_never)\b/, message: '標準 coroutine ABI は使わない' },
+        { rule: 'no-coroutine-header', re: /^\s*#\s*include\s*[<"]coroutine[>"]/, message: '<coroutine> は include しない' },
         { rule: 'no-modules', re: /^\s*(export\s+module\b|import\s+[\w.:]+\s*;|import\s*<)/, message: 'C++20 Modules 禁止' },
         { rule: 'no-generated-hpp', re: /#\s*include\s*[<"][^>"]*\.generated\.hpp[>"]/, message: '.generated.hpp は廃止。FBZZ_FIELD* + FBZZ_REFLECT' },
         { rule: 'no-banned-lib', re: /#\s*include\s*[<"](glm\/|GLFW\/|btBulletDynamicsCommon|PxPhysicsAPI|box2d\/|Box2D\/)/, message: 'GLM / GLFW / Bullet / PhysX / Box2D 禁止。自作 Math / Physics' },
         { rule: 'warn-reinterpret-cast', re: /\breinterpret_cast\s*</, message: 'reinterpret_cast は定数バッファ転送のみ可', severity: 'warn' },
-    ].filter(({ rule }) => !(isAllocationPrimitive && rule === 'no-new')
-        && !(isCoroutinePrimitive && ['no-coroutine', 'no-native-coroutine', 'no-coroutine-header'].includes(rule)));
+    ].filter(({ rule }) => !(isAllocationPrimitive && rule === 'no-new'));
     if (isHeader) {
         rules.push({ rule: 'no-windows-h-in-header', re: /#\s*include\s*<(W|w)indows\.h>/, message: 'ヘッダーへ <Windows.h> 禁止。.cpp に閉じる' });
         rules.push({ rule: 'no-using-namespace-in-header', re: /^\s*using\s+namespace\b/, message: 'エンジン .hpp での using namespace 禁止' });

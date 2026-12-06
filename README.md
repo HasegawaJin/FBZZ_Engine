@@ -419,7 +419,6 @@ GameObject の階層と型別の `ComponentArray` を使う。世代付き Entit
 | `Transform` | 位置・回転・スケール。親子階層とワールド行列キャッシュ |
 | `SceneSerializer` | TOML (`.scene` / `.prefab`) の往復。各コンポーネントの `Reflect()` が唯一の真実 |
 | `Script` / `ScriptComponent` | 内部の実行基盤。C# の公開コールバックは `Start` / `Update` / `FixedUpdate` / `LateUpdate` / `OnDestroy` など |
-| `Coroutine` / `Invoke` | 遅延実行とコルーチン (自作。C++20 コルーチン不使用) |
 | `EntityRef` / `PrefabRef` / `Ref<T>` / `DataAssetRef` | エンティティ・プレハブ・コンポーネント・データアセットへの安全な参照 |
 | `PrefabInstantiate` / `PrefabPool` | プレハブ生成と、解析済み TOML を取り置くプール |
 | `MeshBuilder` / `ProceduralMeshComponent` | 実行時に頂点を組み立てる手続きメッシュ |

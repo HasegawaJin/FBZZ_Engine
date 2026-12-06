@@ -168,7 +168,7 @@ const char* ScriptProfiler::GetCallbackName(ScriptCallbackKind kind)
         "OnNavMeshDestinationReached", "OnNavMeshPathFailed", "OnNavMeshTargetSpotted", "OnNavMeshTargetLost",
         "OnAnimationEvent", "OnAnimatorMove", "OnSequenceEvent", "OnSequenceFinished",
         "OnValidate", "OnBeforeSerialize", "OnAfterDeserialize",
-        "Deferred", "FrameDelay", "EventHandler", "CoroutineStep"
+        "EventHandler"
     };
     const size_t index = static_cast<size_t>(kind);
     return index < sizeof(names) / sizeof(names[0]) ? names[index] : "Unknown";

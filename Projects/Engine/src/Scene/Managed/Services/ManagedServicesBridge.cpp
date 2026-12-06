@@ -34,7 +34,7 @@ namespace fbzz::scene::managed_detail {
 namespace {
 
 /// @brief C# service 呼び出しが ScriptProxy を使うために借りる、callback を駆動しない Script 文脈。
-/// @note ScriptProxy は Script* を通して実行スコープの照合を行い、Script が所有する音声ループ (m_ownedAudioLoops) とコルーチン / Tween (m_coroutines) を操作する。service 呼び出しはゲーム Script の外で届くため、Scene と対象だけを束ねた最小の Script を 1 つ持ち、`ScriptProxyFor<ScriptUIProxy>(view)` のように都度プロキシを構築する。
+/// @note ScriptProxy は Script* を通して実行スコープの照合を行い、Script が所有する音声ループ (m_ownedAudioLoops) を操作する。service 呼び出しはゲーム Script の外で届くため、Scene と対象だけを束ねた最小の Script を 1 つ持ち、`ScriptProxyFor<ScriptUIProxy>(view)` のように都度プロキシを構築する。
 /// @see Docs/design/csharp-scripting.md «ScriptProxy と生成する API»
 class ManagedServiceScriptView final : public Script {
 public:

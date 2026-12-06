@@ -67,10 +67,6 @@ IReflector、IScriptSerializable とフィールド宣言の共通処理は Refl
 
 ScriptProxy の実装は Runtime、Input、Physics、Joint、Audio、Camera、Material、Effects、UI、Scene、Animation、Debug、Rendering、Navigation、Environment、Store の各 Script*Proxies.cpp に分ける。領域固有のヘルパーはその翻訳単位の匿名名前空間へ閉じ、複数領域が使う非所有の解決処理だけを内部 ScriptProxyCommon.hpp に置く。剛体と制御点の共有ヘルパーはそれぞれ ScriptPhysicsProxyHelpers.hpp と ScriptControlPointProxyHelpers.hpp へ置き、その領域の利用側だけが読み込む。ScriptProxy は Script* だけを保持する軽い値型で、Script のメンバーにはしない。使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。Script.hpp が完全型で持つのは、Script 個体ごとの状態を持つ debug / memory / assets / gizmo の 4 つだけである。
 
-Tween のフレーム待機は内部 CoroutineFrameLoop.cpp の RunFrames に集約する。更新 callback は Coroutine フレームが値で所有し、Tween は開始値・終値・時間軸・経過時間を捕捉して渡す。C++ の中断構文と標準 coroutine ABI は Coroutine.hpp と CoroutineFrameLoop.cpp だけで扱い、プロキシや他の利用側に独自の coroutine 実装を作らない。公開 API とハンドルの所有方式は変更しない。
-
-RunFrames は既存 WaitForFrames(1) を使い、生成フレームを消費しない。Script の UpdateCoroutines、pending キュー、停止要求、障害隔離と破棄が引き続き進行・終了を管理する。所要時間が正なら最初の更新は次フレーム以降、0 以下・NaN なら生成時に終値を適用する。Value は1更新フレームに1回だけ通知し、終了フレームは補間値の代わりに正確な終値を1回通知する。時間が終端を越えても重複通知せず、終了後は通知しない。0 以下・NaN の即時完了も通知は1回とする。Scaled／Unscaled、Shake の固定軸と原点復帰は維持する。検証は TweenCoroutineTest と AgentLintCoroutineBoundaries で行う。
-
 CMake/EngineModuleBoundaries.cmake が各 OBJECT モジュールのソースからリポジトリ内の include を再帰走査し、直接・推移依存と明示リンク先を configure 時に検査する。共通の値型・反射、アセット契約、描画契約、managed POD 契約は実装とは別に分類する。許可表を変えるときはこの設計と検査を同時に更新する。
 
 SceneContracts は `Components/` 以下のデータ契約と、`Terrain/TerrainSplat.hpp`、`Terrain/TerrainSurfaceGeometry.hpp`、`Fields/FlowField.hpp`、`Serialization/TomlReflector.hpp` に限定する。他の Scene ヘッダーは Scene 実行系として扱い、Assets から Scene.hpp、ISystem、Systems の実行システムや BoneBakeRuntime.hpp を直接・推移的に読み込むことを拒否する。Animator のベイク姿勢・状態型は Components/BoneBakeTypes.hpp に分け、評価関数は BoneBakeRuntime.hpp に残す。走査した既存ソース・ヘッダーの include 変更も構成の再実行対象にする。

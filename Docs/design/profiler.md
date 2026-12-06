@@ -19,7 +19,7 @@
 | [Core の Profiler](../../Projects/Core/include/Core/Profiler/Profiler.hpp) | CPU のフレーム収集と入れ子の計測。記録は名前、カテゴリ、経過時間、フレーム、深さ、色で、開始位置と対象識別子がない |
 | `Engine/Profiler/Profiler.hpp` (現在は削除済み) | Core への互換 include。別の CPU 収集器ではない |
 | [ScriptSystem](../../Projects/Engine/src/Scene/Systems/Scripting/ScriptSystem.cpp) | ScriptSystem、FixedScriptSystem、LateScriptSystem 全体の計測。個々のスクリプトやコールバックは計測しない |
-| [Script の呼び出し入口](../../Projects/Engine/src/Scene/Scripting/Script.cpp) | ExecuteCallback と ResumeCoroutine で障害を隔離する。個別計測はない |
+| [Script の呼び出し入口](../../Projects/Engine/src/Scene/Scripting/Script.cpp) | ExecuteCallback で障害を隔離する。個別計測はない |
 | [AnalysisPanel](../../Projects/Editor/src/Panels/Diagnostics/AnalysisPanel.cpp) | CPU の Profiler、Memory、Rendering の 3 タブと各履歴を一つの実装に保持。Scripts は文字列から推定する分類 |
 | [GPU 計測](../../Projects/Graphics/include/Graphics/Renderer/Diagnostics/GpuProfiler.hpp) | Graphics の独立した非同期計測。フレームとビューの出自を保持する |
 | [profiler.snapshot](../../Projects/Editor/src/Ai/Bus/EditorHandlers.cpp) | CPU、フレーム時間、描画統計、GPU、メモリを一度に返す。スクリプト専用の問い合わせはない |
@@ -125,8 +125,7 @@ transitionFrame は状態変更操作によりフレーム内で runtimeEpoch、
 | 入口 | 計測する区間と識別 |
 |---|---|
 | Script::ExecuteCallback の全 overload | 有効性などの事前判定を通過したコールバック本体。Update、Fixed、Late、ライフサイクル、衝突、アニメーション、ナビゲーション、描画、Gizmo など |
-| std::function の ExecuteCallback | Deferred、FrameDelay、Event など明示された種別と、所有した診断ラベル |
-| Script::ResumeCoroutine | Coroutine::Step 一回。種別は COROUTINE_STEP、回数は Step 回数 |
+| std::function の ExecuteCallback | Event など明示された種別と、所有した診断ラベル |
 | ScriptEventBus の owner 付き購読 | 受信側 Script の EVENT_HANDLER と channel。配信側の呼び出しの子として記録 |
 
 owner 付き Event は kind と channel を指定して共通の guarded callback に渡し、その入口で一度だけ計測する。EventBus と std::function wrapper の双方へ scope を置かない。
@@ -134,8 +133,6 @@ owner 付き Event は kind と channel を指定して共通の guarded callbac
 現在の診断名には `collision callback` などがあるため、文字列から種類を推定しない。[C++ の等値比較契約](https://eel.is/c++draft/expr.eq#5.3) は仮想メンバー関数ポインター同士の比較結果を unspecified とするため、既知 callback は呼び出し元から `ScriptCallbackKind` を明示する。Engine の通知、内部 ScriptModules、ゲーム DLL の直接呼び出しもこの入口を使う。任意関数には UNKNOWN と複写したラベルを使い、旧非仮想の呼び出し署名は UNKNOWN の wrapper として維持する。
 
 事前判定でスキップした呼び出しは数えない。呼び出した基底の空コールバックも一回に数える。仮想関数が override されているかを vtable やキャストで調べない。
-
-Coroutine::Step は待機条件の確認だけで終わる場合もあるため、Step 回数を実際の再開回数と呼ばない。待機しているフレーム間の時間は加算しない。初回は `initial_suspend = suspend_never` により生成元で実行されるので、開始元のコールバックに含める。初期範囲ではコルーチン関数名と個別コルーチン ID を提供しない。
 
 owner を持たない EventBus ハンドラーにスクリプトの帰属を捏造しない。囲っている Script の時間には含まれるが、専用のスクリプト行は作らない。普通の C++ 関数や ScriptProxy 呼び出しの内訳は自動では得られず、Performance の既存 scope と PIX で調べる。
 
@@ -230,12 +227,12 @@ Query の既定対象は最新の確定 snapshot とし、画面の Freeze や�
 ## 実装順序と受入条件
 
 1. Core の ProfileRecorder と Performance facade を導入する。既存 API、マクロ、停止時のクリア、フレーム確定のテストを維持し、token 失効、checkpoint、容量上限を検証する。
-2. Engine の ScriptProfiler とフレーム境界を導入する。全 callback overload、Deferred、FrameDelay、COROUTINE_STEP、owner 付き Event を計測し、異なる instance の帰属と入れ子を検証する。
+2. Engine の ScriptProfiler とフレーム境界を導入する。全 callback overload、owner 付き Event を計測し、異なる instance の帰属と入れ子を検証する。
 3. Editor の三画面とパネル外の履歴へ分割する。旧 Analysis の設定、個別 Record、Freeze と Capture、非表示時の採取を検証する。
 4. 専用 Op と Query を追加する。既存 profiler.snapshot と既存 Playtest の互換、filter、limit、欠落と unavailable の表現を検証する。
 5. Play、Edit、DLL 更新と失敗復帰、対象削除、Scene 切替、GPU 遅延を含む Playtest で統合確認する。
 
-数値の自動テストは TestKit と注入した時計または確定済み区間を使い、sleep、乱数、実機時間の大小に依存させない。最低限、親 5 / 子 2 の Self、同型二個体、同名 GameObject、複数 Fixed 呼び出し、空 callback、待機のみの Coroutine::Step、Event 一回が一回だけ数えられることを検証する。
+数値の自動テストは TestKit と注入した時計または確定済み区間を使い、sleep、乱数、実機時間の大小に依存させない。最低限、親 5 / 子 2 の Self、同型二個体、同名 GameObject、複数 Fixed 呼び出し、空 callback、Event 一回が一回だけ数えられることを検証する。
 
 SEH の統合試験は既存の障害隔離テスト方式に合わせ、Script から Performance scope 内で障害を起こす。Script 詳細の有効、無効それぞれで両収集器が次フレームへ正常に戻り、囲っている scope と障害 attribution を保つことを確認する。
 
@@ -252,7 +249,7 @@ C++ の変更検証は [AI 検証ループ](ai-verification-loop.md) の AgentBu
 | Editor と SDK のリンク・公開ヘッダー | Core / Engine / Editor テスト、EditorLauncher、FBZZSDK の Development ビルド合格 (`build-20261003-173703-12500.log`) |
 | `GreenWare/Tests/Playtests/ProfilerSplit.playtest.json` | 配布 SDK の Editor で 76 / 76 項目合格。ゲーム DLL の初回ビルド・読み込み後に、非表示時の履歴、Play/Edit、独立 Record 四通り、旧 Query、エラー応答、三パネルの前面化・描画を確認 (`Scratch/ProfilerSplitReport2.json`) |
 
-Coroutine のテストを既存 Tween/Coroutine API へ置換し、最終コンパイルと EngineAuto 再ビルドはエラー・警告 0、ScriptProfilerTest 15 件の再検証も合格した (`test-20261003-203641-28244.log`)。
+最終コンパイルと EngineAuto 再ビルドはエラー・警告 0、ScriptProfilerTest 15 件の再検証も合格した (`test-20261003-203641-28244.log`)。
 
 作業ツリーの初回検証では、未展開の Git LFS 画像と初回スクリプトビルド待ちの上限により起動準備が完了しなかった。共有済みローカルキャッシュから素材を展開し、原本と一致する `.meta` を持つ不足ベイクを補完した。ファイル内容、GUID、原本の変更を保持し、初回ビルドの待機上限を調整して再実行した。
 

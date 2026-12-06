@@ -8,7 +8,7 @@ Script / FixedScript / LateScript は、それぞれの呼出し開始時に Ent
 
 各 snapshot は三つの vector を所有する。thread-local な待機領域から空の vector を交換して受け取り、終了時に要素を消して容量だけを戻せる。入れ子の配送では、外側が vector を所有したままなので内側は独立した vector を使う。返却時は各 vector の大きい容量を一組だけ保持する。Scene、GameObject、Script の参照を待機領域へ残さない。
 
-Update の遅延処理、Invoke、Coroutine、OnUpdate は実行した処理の後で対象を引き直す。一度ゲートが対象を拒否した後は、その対象の順番の中で次の callback が実行されないため、同じゲートを繰り返さず次の対象へ進める。後続対象が再有効化した対象は、従来どおり次回の順番から参加する。
+Update では、対象ごとに OnUpdate の直前に対象を引き直す。一度ゲートが対象を拒否した後は、その対象の順番の中で次の callback が実行されないため、同じゲートを繰り返さず次の対象へ進める。後続対象が再有効化した対象は、従来どおり次回の順番から参加する。
 
 ## Projected-surface conservative rejection
 

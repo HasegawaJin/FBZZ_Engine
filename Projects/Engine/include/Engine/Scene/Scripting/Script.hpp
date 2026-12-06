@@ -33,7 +33,6 @@
 #include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
 /// @note FBZZ_EVENT マクロ (SequenceEvent) の定義元。
 #include <Engine/Scene/Scripting/ScriptEvent.hpp>
-#include <Engine/Scene/Scripting/Coroutine.hpp>
 #include <Engine/Input/KeyCode.hpp>
 /// @note ユーザースクリプトは Script.hpp のみ include する前提のため、パッド入力に要る列挙をここで供給する。
 /// @note GamepadButton.hpp は Windows.h 非依存の軽量ヘッダなのでコストは小さい。
@@ -102,7 +101,6 @@ struct ScriptLifetimeProxy;
 struct ScriptSaveProxy;
 struct ScriptEventProxy;
 struct ScriptRandomProxy;
-struct ScriptTweenProxy;
 struct ScriptSequenceProxy;
 struct ScriptObjectMaskProxy;
 struct ScriptSpringBoneProxy;
@@ -168,12 +166,6 @@ struct RootMotionInfo {
     math::Vector3    worldVelocity = math::Vector3::ZERO; ///< worldDeltaPosition / deltaTime。dt が 0 のフレームではゼロ。
     float            deltaTime = 0.0f; ///< この delta を生成したフレーム時間。Time::deltaTime では Animator が実際に進めた時間とずれるため明示的に渡す。
     bool             appliedByEngine = false; ///< エンジンが既に Transform / RigidBody へ適用済みなら true。ExtractOnly のときだけ false になり、移動の適用は Script の責任になる。
-};
-
-/// @brief Invoke / InvokeRepeating が返す軽量値型。CancelInvoke(handle) で個別キャンセルする。
-struct InvokeHandle {
-    uint32_t id = 0; ///< この予約だけを取り消すための識別子。0 は無効。
-    bool IsValid() const { return id != 0; }
 };
 
 /// @brief オブジェクトの生存期間だけ有効な観測 ID。コピー先には新しい ID を発行する。
@@ -292,20 +284,6 @@ public:
     GizmoProxy        gizmo;           ///< エンジンが OnDrawGizmos の前後に renderer を注入する状態を持つため、メンバーに残す。
 
 
-    /// @note Invoke / タイマー
-    [[nodiscard]] FBZZ_ENGINE_API InvokeHandle Invoke(std::function<void()> fn, float delay);
-    [[nodiscard]] FBZZ_ENGINE_API InvokeHandle InvokeRepeating(std::function<void()> fn, float delay, float interval);
-    FBZZ_ENGINE_API void FrameDelay(uint32_t n, std::function<void()> fn);
-    FBZZ_ENGINE_API void CancelInvoke();
-    FBZZ_ENGINE_API void CancelInvoke(InvokeHandle handle);
-    FBZZ_ENGINE_API void CancelEventSubscriptions();
-
-    /// @note コルーチン (Coroutine.hpp)。WaitForSeconds 等を co_await して時間軸処理を直線的に書く。
-    FBZZ_ENGINE_API void StartCoroutine(Coroutine co);
-    /// @note コルーチン内から呼んでもよい。その場合は実行中のハンドルを自己破棄しないよう、
-    /// @note ティックを抜けてから実際に畳む。
-    FBZZ_ENGINE_API void StopAllCoroutines();
-
     /// @note シェーダー記述子の取得。
     FBZZ_ENGINE_API const renderer::ShaderDescriptor* GetShaderDescriptor(std::string_view shaderPath) const;
 
@@ -342,12 +320,8 @@ public:
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const RootMotionInfo&), const RootMotionInfo& info, ScriptCallbackKind kind, const char* callbackName);
     /// @note 明示した種別を一度だけ計測し、障害を受信側 Script に帰属させる。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(const std::function<void()>& function, ScriptCallbackKind kind, const char* callbackName);
-    FBZZ_ENGINE_API bool ResumeCoroutine(Coroutine& coroutine);
-    FBZZ_ENGINE_API void UpdateInvocations(float dt);
-    FBZZ_ENGINE_API void UpdateFrameDelays();
-    FBZZ_ENGINE_API void UpdateCoroutines();
     /// @brief OnAwake 前と同じ状態へ戻す。Play の開始・停止をまたぐときに ScriptSystem が呼ぶ。
-    /// @note 編集中に積んだ Invoke / Coroutine / OnEnable 済みフラグを Play へ持ち越すと、Play 開始直後に「前のセッションの続き」が発火する。
+    /// @note 編集中に積んだ OnEnable 済みフラグを Play へ持ち越すと、Play 開始直後に「前のセッションの続き」が発火する。
     FBZZ_ENGINE_API void ResetLifecycleState();
     /// @note 必須設定不足の停止は enabled を戻すだけでは解除しない。再生し直して検証する。
     void BlockForMissingRequirements() { m_requirementsBlocked = true; enabled = false; }
@@ -379,6 +353,8 @@ protected:
 
 private:
     FBZZ_ENGINE_API void ReleaseOwnedAudioLoops();
+    /// @brief ScriptEventBus の購読をこの Script 単位で一括解除する。
+    void CancelEventSubscriptions();
     /// @note 引数型ごとの入口を保ち、SEH の後に managed 障害ラッチを確認して一度だけ計測を確定する。
     template<typename Argument, typename Callback>
     bool ExecuteProfiledCallbackWithArgument(Callback callback, const Argument& argument,
@@ -428,38 +404,13 @@ private:
     friend struct ScriptSaveProxy;
     friend struct ScriptEventProxy;
     friend struct ScriptRandomProxy;
-    friend struct ScriptTweenProxy;
     friend struct ScriptSequenceProxy;
     friend struct ScriptObjectMaskProxy;
     friend struct ScriptSpringBoneProxy;
     friend struct ScriptJointProxy;
 
-    struct InvokeEntry {
-        std::function<void()> fn; ///< 待機時間を消費したときに呼び出す関数。
-        float remaining = 0.0f; ///< 次回の呼び出しまでの残り時間 [s]。
-        float interval  = 0.0f; ///< 繰り返し時に次の呼び出しまで待つ間隔 [s]。
-        bool repeating  = false; ///< 呼び出した後も同じ関数を再予約するか。
-        bool canceled   = false; ///< 走査中に予約の取り消しを要求されたか。
-        uint32_t id     = 0; ///< この予約を個別に取り消すための ID。
-    };
-
-    struct FrameDelayEntry {
-        std::function<void()> fn; ///< 必要なフレーム数が経過したときに呼び出す関数。
-        uint32_t remainingFrames = 0; ///< 次回の呼び出しまでの残りフレーム数。
-        bool canceled = false; ///< 走査中に予約の取り消しを要求されたか。
-    };
-
-    uint32_t m_nextInvokeId = 1; ///< 次の呼び出し予約に割り当てる ID。
-    std::vector<InvokeEntry>     m_invokes; ///< 時間指定による呼び出し予約の列。
-    std::vector<FrameDelayEntry> m_frameDelays; ///< フレーム数指定による呼び出し予約の列。
-    std::vector<std::function<void(Script*)>> m_eventUnsubscribers; ///< Script 停止時にイベント接続を解除する関数の列。
-    std::vector<Coroutine> m_coroutines; ///< Tick 中に開始されたコルーチンは m_coroutines を再確保し実行中ハンドルを移動させてしまうため、ティック中は m_pendingCoroutines に積み、ループ後に取り込む。
-    std::vector<Coroutine> m_pendingCoroutines; ///< 走査終了後に更新列へ追加するコルーチン。
-    bool m_isTickingCoroutines = false; ///< 現在コルーチンの更新列を走査しているか。
-    bool m_stopAllCoroutinesRequested = false; ///< 走査終了後にすべてのコルーチンを止める要求。
     bool m_enableStateInitialized = false; ///< 有効状態の最初の通知または記録を済ませたか。
     bool m_lastEnabled = true; ///< 前回の有効状態。状態の変化を検出するために保持する。
-    bool m_isTickingInvokes = false; ///< 現在呼び出し予約を走査しているか。
     static physics::World*     s_physicsWorld; ///< 物理クエリーなどが使う現在の World の非所有参照。
     FBZZ_ENGINE_API static bool                s_inPlayMode; ///< Script が Play セッションで実行中か。
     FBZZ_ENGINE_API static PrefabInstantiateFn s_instantiateFn; ///< 現在のホストから登録されたプレファブ生成処理。

@@ -18,8 +18,8 @@
 |---|---|---|
 | `AnimationClip` ([AnimationClip.hpp](../../Projects/Engine/include/Engine/Asset/Animation/Clips/AnimationClip.hpp)) | `NodeAnimationTrack` / `PropertyAnimationTrack` / `AnimEvent` を持つ | **1 つの Animator に閉じる**。ターゲットは Animator 所有 GameObject からの相対パスのみ |
 | `AnimationSlotPlayback` ([AnimatorTypes.hpp](../../Projects/Engine/include/Engine/Scene/Components/Animation/AnimatorTypes.hpp)) | レイヤーへワンショットを差し込み、フェードで戻す | 自分で `time` を進めるので**外から時刻を指定できない** |
-| `Coroutine` ([Coroutine.hpp](../../Projects/Engine/include/Engine/Scene/Scripting/Coroutine.hpp)) | `co_await WaitForSeconds` で時間軸処理を直線的に書ける | 巻き戻せない / エディタに何も出ない / DLL リロードで消える |
-| `ScriptTweenProxy` | 単発の MoveTo / Value | 1 オブジェクト 1 値。合奏できない |
+| `Coroutine` (C++ Script の廃止で削除済み) | `co_await WaitForSeconds` で時間軸処理を直線的に書ける | 巻き戻せない / エディタに何も出ない / DLL リロードで消える |
+| `ScriptTweenProxy` (同上で削除済み) | 単発の MoveTo / Value | 1 オブジェクト 1 値。合奏できない |
 | `UIAnimator` | UI 1 要素の色・位置・スケール Tween | UI 専用。3 本固定 |
 | `VFXEditor` ([VFXTimelineView.hpp](https://github.com/HasegawaJin/FBZZ_Engine/blob/850eccc3d9e60d15e39cda34a8cd28d849b9716c/Projects/Editor/include/Editor/VFXEditor/Views/VFXTimelineView.hpp)) | 決定論スクラブ付きのタイムライン UI | VFX グラフ専用。他のオブジェクトを載せられない |
 

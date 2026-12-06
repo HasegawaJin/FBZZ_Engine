@@ -41,8 +41,8 @@ std::unordered_map<uint64_t, Buckets>& Pools()
 
 /// @note GO とその子孫すべての Script を、貸し出しまたは返却に合わせて整える。
 /// @note 弾のプレファブは «ルート = 挙動スクリプト、子 = エフェクト/コライダー» という構成が
-/// @note 普通で、時間で動く仕事は子側にもある。
-void RefreshPooledScripts(Scene& scene, GameObject& gameObject, bool spawned)
+/// @note 普通で、Script は子側にもある。
+void RefreshPooledScripts(Scene& scene, GameObject& gameObject)
 {
     if (auto* sc = gameObject.GetComponent<ScriptComponent>()) {
         for (auto& entry : sc->scripts) {
@@ -52,24 +52,13 @@ void RefreshPooledScripts(Scene& scene, GameObject& gameObject, bool spawned)
             }
             // 再利用時は OnAwake / OnStart が再発火しないため、コンテキストだけ張り直す。
             script->SetContext(&scene, &gameObject);
-            if (spawned) {
-                continue;
-            }
-            // 待機中の «時間で起きる仕事» は前の一生のもの。枠は非アクティブになるだけで
-            // Script は生き続け、Invoke もコルーチンも «一時停止» のまま残るため、畳まないと
-            // 次に貸し出された実体で前の演出の続きが動き出す。
-            // ResetLifecycleState は使わない。あちらは購読も畳むが、購読は OnAwake / OnStart
-            // で張るのが普通で再利用では再発火しないため、外すとその実体は二度とイベントを
-            // 受け取れなくなる。
-            script->CancelInvoke();
-            script->StopAllCoroutines();
         }
     }
 
     const int childCount = gameObject.GetChildCount();
     for (int i = 0; i < childCount; ++i) {
         if (GameObject* child = gameObject.GetChild(i)) {
-            RefreshPooledScripts(scene, *child, spawned);
+            RefreshPooledScripts(scene, *child);
         }
     }
 }
@@ -126,7 +115,7 @@ GameObject* PrefabPool::Spawn(Scene& scene,
     instance->transform.rotation = rotation;
     FlushWorldTransforms(*instance);
     instance->SetActive(true);
-    RefreshPooledScripts(scene, *instance, true);
+    RefreshPooledScripts(scene, *instance);
     return instance;
 }
 
@@ -140,7 +129,7 @@ bool PrefabPool::Despawn(Scene& scene, GameObject& gameObject)
         return false;
     }
 
-    RefreshPooledScripts(scene, gameObject, false);
+    RefreshPooledScripts(scene, gameObject);
     gameObject.SetActive(false);
 
     auto& bucket = Pools()[scene.GetRenderSceneGeneration()][prefabPath];

@@ -9,7 +9,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptEvent.hpp>
-#include <Engine/Scene/ScriptProxy/Runtime/ScriptTweenProxy.hpp>
+#include <Engine/Util/Math/Easing.hpp>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -20,6 +20,41 @@
 
 namespace fbzz::scene::managed_detail {
 namespace {
+/// @brief C# の Fbzz.ScriptApi.JobEase (ScriptJobs.cs) と同じ順序の補間曲線。
+enum class JobEase : uint32_t {
+    LINEAR, IN_QUAD, OUT_QUAD, IN_OUT_QUAD, IN_CUBIC, OUT_CUBIC, IN_OUT_CUBIC, IN_SINE, OUT_SINE, IN_OUT_SINE
+};
+/// @brief 進行度 t (0 から 1 へクランプ) に補間曲線を適用する。
+/// @param[in] ease C# から渡された JobEase の値。範囲外は線形として扱う。
+/// @param[in] t 補間の進行度。
+/// @return 曲線を適用した補間係数。
+float EvaluateJobEase(uint32_t ease, float t)
+{
+    t = std::clamp(t, 0.0f, 1.0f);
+    switch (static_cast<JobEase>(ease)) {
+    case JobEase::IN_QUAD:
+        return util::Easing::EaseInQuad(t);
+    case JobEase::OUT_QUAD:
+        return util::Easing::EaseOutQuad(t);
+    case JobEase::IN_OUT_QUAD:
+        return util::Easing::EaseInOutQuad(t);
+    case JobEase::IN_CUBIC:
+        return util::Easing::EaseInCubic(t);
+    case JobEase::OUT_CUBIC:
+        return util::Easing::EaseOutCubic(t);
+    case JobEase::IN_OUT_CUBIC:
+        return util::Easing::EaseInOutCubic(t);
+    case JobEase::IN_SINE:
+        return util::Easing::EaseInSine(t);
+    case JobEase::OUT_SINE:
+        return util::Easing::EaseOutSine(t);
+    case JobEase::IN_OUT_SINE:
+        return util::Easing::EaseInOutSine(t);
+    case JobEase::LINEAR:
+    default:
+        return t;
+    }
+}
 struct Job {
     ManagedScriptAdapter* owner = nullptr;
     uint64_t generation = 0;
@@ -195,7 +230,7 @@ void TickManagedJobs(Scene& scene, float scaledDelta, float unscaledDelta)
         if (job.kind == 3) {
             job.elapsed = std::min(job.elapsed + delta, job.duration);
             const float alpha = job.duration == 0 ? 1.0f : static_cast<float>(job.elapsed / job.duration);
-            const float eased = ScriptTweenProxy::Evaluate(static_cast<TweenEase>(job.ease), alpha);
+            const float eased = EvaluateJobEase(job.ease, alpha);
             value = static_cast<float>(static_cast<double>(job.from) + (static_cast<double>(job.to) - job.from) * eased);
             completed = alpha >= 1;
         } else {

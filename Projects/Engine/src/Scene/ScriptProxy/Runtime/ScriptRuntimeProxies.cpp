@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
-#include "../../Scripting/CoroutineFrameLoop.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Input/ScriptCursorProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
@@ -11,7 +10,6 @@
 #include <Engine/Scene/ScriptProxy/Runtime/ScriptEventProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Runtime/ScriptRandomProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Runtime/ScriptTimeProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Runtime/ScriptTweenProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Scene/ScriptTransformProxy.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
@@ -21,7 +19,6 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptEvent.hpp>
-#include <Engine/Util/Math/Easing.hpp>
 #include <Engine/Util/Math/Random.hpp>
 #include <limits>
 #include <type_traits>
@@ -55,19 +52,6 @@ bool s_editorRequestedFullscreen = false;
 bool IsEditorHostedWindow()
 {
     return core::Application::Get().IsEditorHosted();
-}
-
-
-
-
-/// @brief Tween 1 ステップぶんの経過時間。Scaled / Unscaled の分岐をここへ集約する。
-float TweenStepDelta(const Script* script, TweenClock clock)
-{
-    if (!script) {
-        return 0.0f;
-    }
-    return clock == TweenClock::Unscaled ? ScriptProxyFor<ScriptTimeProxy>(script).UnscaledDeltaTime()
-                                         : ScriptProxyFor<ScriptTimeProxy>(script).DeltaTime();
 }
 
 
@@ -648,183 +632,6 @@ math::Vector3 ScriptRandomProxy::ConeDirection(const math::Vector3& axis, float 
 void ScriptRandomProxy::SetSeed(uint32_t seed) const
 {
     util::Random::SetSeed(static_cast<unsigned int>(seed));
-}
-
-/// @name スクリプトの補間
-
-
-float ScriptTweenProxy::Evaluate(TweenEase ease, float t)
-{
-    t = std::clamp(t, 0.0f, 1.0f);
-    switch (ease) {
-    case TweenEase::InQuad:     return util::Easing::EaseInQuad(t);
-    case TweenEase::OutQuad:    return util::Easing::EaseOutQuad(t);
-    case TweenEase::InOutQuad:  return util::Easing::EaseInOutQuad(t);
-    case TweenEase::InCubic:    return util::Easing::EaseInCubic(t);
-    case TweenEase::OutCubic:   return util::Easing::EaseOutCubic(t);
-    case TweenEase::InOutCubic: return util::Easing::EaseInOutCubic(t);
-    case TweenEase::InSine:     return util::Easing::EaseInSine(t);
-    case TweenEase::OutSine:    return util::Easing::EaseOutSine(t);
-    case TweenEase::InOutSine:  return util::Easing::EaseInOutSine(t);
-    case TweenEase::InExpo:     return util::Easing::EaseInExpo(t);
-    case TweenEase::OutExpo:    return util::Easing::EaseOutExpo(t);
-    case TweenEase::InOutExpo:  return util::Easing::EaseInOutExpo(t);
-    case TweenEase::InBack:     return util::Easing::EaseInBack(t);
-    case TweenEase::OutBack:    return util::Easing::EaseOutBack(t);
-    case TweenEase::InOutBack:  return util::Easing::EaseInOutBack(t);
-    case TweenEase::OutElastic: return util::Easing::EaseOutElastic(t);
-    case TweenEase::OutBounce:  return util::Easing::EaseOutBounce(t);
-    case TweenEase::Linear:
-    default:                    return t;
-    }
-}
-
-
-Coroutine ScriptTweenProxy::MoveTo(math::Vector3 target, float duration,
-    TweenEase ease, TweenClock clock) const
-{
-    Script* owner = script;
-    if (!owner) {
-        return {};
-    }
-    if (std::isnan(duration) || duration <= 0.0f) {
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
-        return {};
-    }
-    const math::Vector3 start = ScriptProxyFor<ScriptTransformProxy>(owner).position;
-    return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
-        elapsed += TweenStepDelta(owner, clock);
-        const float t = Evaluate(ease, elapsed / duration);
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = math::Vector3::Lerp(start, target, t);
-        if (elapsed < duration) {
-            return true;
-        }
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
-        return false;
-    });
-}
-
-Coroutine ScriptTweenProxy::MoveBy(math::Vector3 delta, float duration,
-    TweenEase ease, TweenClock clock) const
-{
-    Script* owner = script;
-    if (!owner) {
-        return {};
-    }
-    const math::Vector3 start = ScriptProxyFor<ScriptTransformProxy>(owner).position;
-    const math::Vector3 target = start + delta;
-    if (std::isnan(duration) || duration <= 0.0f) {
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
-        return {};
-    }
-    return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
-        elapsed += TweenStepDelta(owner, clock);
-        const float t = Evaluate(ease, elapsed / duration);
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = math::Vector3::Lerp(start, target, t);
-        if (elapsed < duration) {
-            return true;
-        }
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
-        return false;
-    });
-}
-
-Coroutine ScriptTweenProxy::ScaleTo(math::Vector3 target, float duration,
-    TweenEase ease, TweenClock clock) const
-{
-    Script* owner = script;
-    if (!owner) {
-        return {};
-    }
-    if (std::isnan(duration) || duration <= 0.0f) {
-        ScriptProxyFor<ScriptTransformProxy>(owner).scale = target;
-        return {};
-    }
-    const math::Vector3 start = ScriptProxyFor<ScriptTransformProxy>(owner).scale;
-    return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
-        elapsed += TweenStepDelta(owner, clock);
-        const float t = Evaluate(ease, elapsed / duration);
-        ScriptProxyFor<ScriptTransformProxy>(owner).scale = math::Vector3::Lerp(start, target, t);
-        if (elapsed < duration) {
-            return true;
-        }
-        ScriptProxyFor<ScriptTransformProxy>(owner).scale = target;
-        return false;
-    });
-}
-
-Coroutine ScriptTweenProxy::RotateTo(math::Quaternion target, float duration,
-    TweenEase ease, TweenClock clock) const
-{
-    Script* owner = script;
-    if (!owner) {
-        return {};
-    }
-    if (std::isnan(duration) || duration <= 0.0f) {
-        ScriptProxyFor<ScriptTransformProxy>(owner).rotation = target;
-        return {};
-    }
-    const math::Quaternion start = ScriptProxyFor<ScriptTransformProxy>(owner).rotation;
-    return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
-        elapsed += TweenStepDelta(owner, clock);
-        const float t = Evaluate(ease, elapsed / duration);
-        ScriptProxyFor<ScriptTransformProxy>(owner).rotation = math::Quaternion::Slerp(start, target, t);
-        if (elapsed < duration) {
-            return true;
-        }
-        ScriptProxyFor<ScriptTransformProxy>(owner).rotation = target;
-        return false;
-    });
-}
-
-Coroutine ScriptTweenProxy::Value(float from, float to, float duration,
-    std::function<void(float)> apply, TweenEase ease, TweenClock clock) const
-{
-    Script* owner = script;
-    if (!owner || !apply) {
-        return {};
-    }
-    if (std::isnan(duration) || duration <= 0.0f) {
-        apply(to);
-        return {};
-    }
-    return coroutine_detail::RunFrames([owner, from, to, duration, apply = std::move(apply),
-        ease, clock, elapsed = 0.0f]() mutable {
-        elapsed += TweenStepDelta(owner, clock);
-        const bool complete = elapsed >= duration;
-        const float value = complete ? to : from + (to - from) * Evaluate(ease, elapsed / duration);
-        apply(value);
-        return !complete;
-    });
-}
-
-Coroutine ScriptTweenProxy::ShakePosition(float amplitude, float duration,
-    float frequency, TweenClock clock) const
-{
-    Script* owner = script;
-    if (!owner || std::isnan(duration) || duration <= 0.0f || amplitude <= 0.0f) {
-        return {};
-    }
-    const math::Vector3 origin = ScriptProxyFor<ScriptTransformProxy>(owner).position;
-    // 固定した二軸を正弦で進め、フレームレートによらず同じ位相と減衰を使う。
-    util::RandomStream rng{static_cast<uint64_t>(static_cast<uint32_t>(amplitude * 1000.0f) + 1u)};
-    const math::Vector3 axisA = rng.OnUnitSphere();
-    const math::Vector3 axisB = rng.OnUnitSphere();
-    return coroutine_detail::RunFrames([owner, origin, axisA, axisB, amplitude, duration,
-        frequency, clock, elapsed = 0.0f]() mutable {
-        elapsed += TweenStepDelta(owner, clock);
-        const float normalized = std::clamp(elapsed / duration, 0.0f, 1.0f);
-        const float decay = 1.0f - normalized;
-        const float phase = elapsed * frequency;
-        const math::Vector3 offset = axisA * (std::sin(phase) * amplitude * decay)
-            + axisB * (std::cos(phase * 1.37f) * amplitude * decay);
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = origin + offset;
-        if (elapsed < duration) {
-            return true;
-        }
-        ScriptProxyFor<ScriptTransformProxy>(owner).position = origin;
-        return false;
-    });
 }
 
 /// @name スクリプトのシーケンス操作

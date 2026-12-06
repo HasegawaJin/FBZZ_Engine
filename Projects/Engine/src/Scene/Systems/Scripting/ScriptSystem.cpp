@@ -261,24 +261,13 @@ void ScriptSystem::Update(SystemContext& ctx)
                 auto* entry = Runnable(scene, snapshot, target, playMode);
                 return entry && entry->m_started && !entry->script->RequirementsBlocked() && entry->script->enabled ? entry->script.get() : nullptr;
             };
-            // 遅延処理でも自身や他者を無効化・削除できるため、各呼び出し後に引き直す。
+            // 先行する Script の OnUpdate が自身や他者を無効化・削除できるため、対象ごとに引き直す。
             auto* script = active();
-            // 一度条件を満たさなかった対象は、この順番の途中で後続条件が成功するようなコールバックを実行しない。
+            // 条件を満たさない対象は OnUpdate を実行しない。
             if (!script) {
                 continue;
             }
-            script->UpdateFrameDelays();
-            if (!(script = active())) {
-                continue;
-            }
-            script->UpdateInvocations(ctx.dt);
-            if (!(script = active())) {
-                continue;
-            }
-            script->UpdateCoroutines();
-            if ((script = active())) {
-                script->ExecuteProfiledCallback(&Script::OnUpdate, ScriptCallbackKind::UPDATE, "OnUpdate");
-            }
+            script->ExecuteProfiledCallback(&Script::OnUpdate, ScriptCallbackKind::UPDATE, "OnUpdate");
         }
     }
 }

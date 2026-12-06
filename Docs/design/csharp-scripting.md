@@ -323,11 +323,11 @@ Godot の signal を参考に、Events.Subscribe<T> / Publish<T> を既存 Scrip
 
 現行 ScriptEventBus の同期配送を維持する。C# の handler は実際の T payload だけを受け、Host が購読者・コード世代・新しい呼び出し ID を持つ内部スコープを配送ごとに作る。発火元の Phase / RunMode を引き継ぎ、時間積分用の DeltaSeconds は公開しない。同期再入時は実行スコープを stack として扱い、戻った後に発火元のスコープへ復帰する。失敗した購読者は停止し、他の購読者への配送は継続する。別の配送ループや保留 queue を既存機能として仮定しない。
 
-Jobs.Wait / WaitFrames / Repeat / Run / Tween / Timeline は所有者付き native jobs に接続し、既存 ScriptSystem の Script phase から一回だけ進める。Adapter の世代・個体に結び付けた token で常駐 Host の delegate を呼ぶ。旧世代の延期処理は差し替え時に解除する。C++ Invoke / Coroutine の実体や ABI を managed に渡さず、別の更新ループでタイマーを二度進めない。
+Jobs.Wait / WaitFrames / Repeat / Run / Tween / Timeline は所有者付き native jobs に接続し、既存 ScriptSystem の Script phase から一回だけ進める。Adapter の世代・個体に結び付けた token で常駐 Host の delegate を呼ぶ。旧世代の延期処理は差し替え時に解除する。C++ の待機実体や ABI を managed に渡さず、別の更新ループでタイマーを二度進めない。
 
 延期・Tween 完了の handler にも Host が新しい内部スコープを作る。実行可能な Phase は既存サービスの通知点を schema に記録する。引数は実際の完了データがある場合だけ渡す。過去の実行スコープ・借用バッファは捕捉させず、保持した GameObject / Component を現在のスコープで使う。登録した delegate と raw Script の参照は所有者・世代と一緒に解除する。暗黙の Scene singleton へアクセスする別経路を追加しない。
 
-C# の待機 API は所有者付きの Engine 待機サービスへ接続する。native Coroutine の実体と C++ coroutine ABI は渡さない。待機途中、delegate、購読を自動復元せず、残り時間等を KeepOnReload に保存して再登録する。
+C# の待機 API は所有者付きの Engine 待機サービスへ接続する。C++ coroutine ABI は渡さない。待機途中、delegate、購読を自動復元せず、残り時間等を KeepOnReload に保存して再登録する。
 
 OnDestroy が呼ばれない障害経路でも、Adapter の破棄が token、GCHandle、購読、登録仕事を解放する。ユーザーの後始末コードだけに依存させない。
 

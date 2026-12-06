@@ -16,7 +16,7 @@
 | C++ の境界 | 名前空間は `fbzz::`。ヘッダーは `.hpp` と `#pragma once`。循環は前方宣言で切る。エンジンヘッダーで `using namespace` を使わない。`<Windows.h>` は `WIN32_LEAN_AND_MEAN` を先に定義して `.cpp` に閉じる。`NOMINMAX` は CMake が定義する。 |
 | 所有権 | `new` / `delete` は使わず `make_unique` を基本にする。GPU リソースは単独所有。複数システムが寿命を共有するときだけ `make_shared` を使う。生ポインターは非所有。カスタムアロケーターは高頻度・大量確保に限る。 |
 | 失敗と型変換 | `throw` / `std::exception` を使わず、回復可能なら `bool` と Logger、回復不能なら `assert()`。HRESULT は `FBZZ_HR_CHECK`、数学契約は `FBZZ_MATH_CONTRACT`。`dynamic_cast` は `GetComponent<T>()` に置き換える。`reinterpret_cast` は定数バッファ転送に限る。 |
-| 描画・言語機能 | 上位層は `IRenderer&` を使い、DX ヘッダーと具体型は各バックエンドの PRIVATE に閉じる。C++20 Modules・`std::ranges`・標準コルーチンは使わない。コルーチンには `Engine/Scene/Scripting/Coroutine.hpp` を使う。 |
+| 描画・言語機能 | 上位層は `IRenderer&` を使い、DX ヘッダーと具体型は各バックエンドの PRIVATE に閉じる。C++20 Modules・`std::ranges` は使わない。 |
 | 外部依存 | GLM / GLFW / Bullet / PhysX / Box2D は導入しない。FetchContent は使わず `ThirdParty/` に配し、`LICENSE`・`VERSION`・`THIRD-PARTY-NOTICES.md` を揃える。 |
 | モジュール | `Engine/src/` にディレクトリを増やしたら `Projects/Engine/CMakeLists.txt` に登録する。自己登録の静的初期化子を残すため OBJECT ライブラリを維持する。標準ヘッダーは `fbzz_use_std_pch` を使い、重い実装は公開ヘッダーに含めない。[ビルド性能](build-performance.md) |
 
