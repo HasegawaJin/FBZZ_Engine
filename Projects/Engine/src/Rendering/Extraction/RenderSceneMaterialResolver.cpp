@@ -18,7 +18,7 @@
 
 namespace fbzz::scene::render_extraction_detail {
 
-RenderMaterialResolver::RenderMaterialResolver(const renderer::ResourceManager* resources)
+RenderMaterialResolver::RenderMaterialResolver(renderer::ResourceManager* resources)
     : m_resources(resources), m_resourceOwner(resources ? resources->GetInstanceId() : 0),
       m_resetVersion(resources ? resources->GetResetVersion() : 0),
       m_shaderVersion(resources ? resources->GetShaderVersion() : 0),
@@ -26,20 +26,18 @@ RenderMaterialResolver::RenderMaterialResolver(const renderer::ResourceManager* 
 
 renderer::GeometryMaterialInput RenderMaterialResolver::ReadSlotCapabilities(const MaterialSlot& slot)
 {
-    RefreshCapabilitiesEpoch();
     const auto slotSnapshot = slot.ReadAuthoring();
     const auto snapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
     return ExtractCapabilities(slotSnapshot->Data(), snapshot);
 }
 
-void RenderMaterialResolver::ApplySlotState(const MaterialSlot& slot, renderer::RenderMaterial& output)
+void RenderMaterialResolver::ApplySlotState(const MaterialSlot& slot, renderer::RenderMaterial& output, bool useLoadedShader)
 {
-    RefreshCapabilitiesEpoch();
     const auto slotSnapshot = slot.ReadAuthoring();
     const auto snapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
     const auto& values = slotSnapshot->Data();
     const auto* material = snapshot ? &snapshot->Data() : nullptr;
-    output.capabilities = ExtractCapabilities(values, snapshot);
+    output.capabilities = ExtractCapabilities(values, snapshot, useLoadedShader ? slot.material.get() : nullptr);
     output.renderQueue = values.hasRenderQueueOverride ? values.renderQueueOverride
         : values.hasPresentationDefaults ? values.presentationRenderQueue
         : material ? material->renderQueue : renderer::RenderQueue::GEOMETRY;
@@ -51,20 +49,29 @@ void RenderMaterialResolver::ApplySlotState(const MaterialSlot& slot, renderer::
 }
 
 renderer::GeometryMaterialInput RenderMaterialResolver::ExtractCapabilities(const MaterialSlotAuthoring& slot,
-    const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot)
+    const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot, const renderer::Material* loadedMaterial)
 {
     const auto* material = snapshot ? &snapshot->Data() : nullptr;
     if (!material) {
         return ExtractGeometryMaterial(slot, nullptr, false);
     }
-    // シェーダーの宣言は材質原本と独立に編集できるため、毎回の抽出で照合する。
-    auto found = m_shaderCapabilities.find(material->shaderPath);
-    if (found == m_shaderCapabilities.end()) {
-        FBZZ_PROFILE_SCOPE("RenderSceneExtractor::ShaderCapabilities");
-        found = m_shaderCapabilities.emplace(material->shaderPath,
-            IsGBufferEquivalentShader(material->shaderPath)).first;
-    }
-    const bool shaderSupportsGBuffer = found->second;
+    const bool shaderSupportsGBuffer = [&] {
+        // 描画に使うシェーダーがロード済みなら、同じリソースが公開した能力を使う。
+        if (m_resources && loadedMaterial && !material->shaderPath.empty() && loadedMaterial->shaderPath == material->shaderPath
+            && m_resources->Get(loadedMaterial->shader)) {
+            return m_resources->GetShaderCapabilities(loadedMaterial->shader).SupportsGBuffer();
+        }
+
+        // 未ロードのシェーダーは宣言を確認し、再ロード後の古い判定を使わないようにする。
+        RefreshCapabilitiesEpoch();
+        auto found = m_shaderCapabilities.find(material->shaderPath);
+        if (found == m_shaderCapabilities.end()) {
+            FBZZ_PROFILE_SCOPE("RenderSceneExtractor::ShaderCapabilities");
+            found = m_shaderCapabilities.emplace(material->shaderPath,
+                IsGBufferEquivalentShader(material->shaderPath)).first;
+        }
+        return found->second;
+    }();
 
     // ローブを変更できる上書きがあれば、スロットの現在値を評価する。
     if (!slot.paramOverrides.empty() || slot.hasBlendModeOverride) {

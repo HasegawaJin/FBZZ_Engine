@@ -12,7 +12,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <array>
 #include <cmath>
 #include <map>
@@ -105,7 +105,7 @@ bool HasRayFiberMesh(const renderer::Mesh& mesh, const FiberComponent& fiber,
 
 }
 
-void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, renderer::RenderScene& output,
+void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output,
     bool experimentalRayTracingEnabled)
 {
     if (!experimentalRayTracingEnabled) {

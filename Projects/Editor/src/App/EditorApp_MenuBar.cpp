@@ -1032,6 +1032,7 @@ void EditorApp::StartPlayMode(bool shadowBakePrepared, bool allowPhysicalInput)
     // 実行中の品質変更は専用コピーへ限定し、アセットと編集側の自動保存を汚さない。
     (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
         m_ctx.projectSettings.renderPipelineAssetPath, m_playRenderSettings);
+    m_playDebugView = m_ctx.projectSettings.debugView;
     core::Application::Get().SetActiveRenderSettings(&m_playRenderSettings);
     // Play 中の増加も Stop 後の残りも、この 1 つの基準から測る。
     if (m_ctx.resources != nullptr) {

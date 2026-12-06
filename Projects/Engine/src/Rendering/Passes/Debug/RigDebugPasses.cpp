@@ -88,7 +88,7 @@ std::string_view IKDebugPass::Name() const { return "IKDebug"; }
 
 bool IKDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showIK;
+    return ctx.debugView.showIK;
 }
 
 void IKDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
@@ -153,7 +153,7 @@ std::string_view SpringBoneDebugPass::Name() const { return "SpringBoneDebug"; }
 
 bool SpringBoneDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showSpringBones;
+    return ctx.debugView.showSpringBones;
 }
 
 void SpringBoneDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
@@ -222,7 +222,7 @@ std::string_view AttachmentDebugPass::Name() const { return "AttachmentDebug"; }
 
 bool AttachmentDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showAttachments;
+    return ctx.debugView.showAttachments;
 }
 
 void AttachmentDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

@@ -8,7 +8,8 @@
 /// @see Docs/design/light-probe-gi.md
 #include "CubemapCapture.hpp"
 #include "../RenderScenePassHelpers.hpp"
-#include <Graphics/Scene/RenderProbeInput.hpp>
+#include <Graphics/RenderData/RenderProbeInput.hpp>
+#include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 namespace fbzz::renderer {
@@ -137,10 +138,10 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
     for (const CaptureItem& item : items) {
         UpdateObjectCB(ctx, *item.object);
         renderer::DrawCall draw{};
-        draw.vertexBuffer = item.mesh->vertexBuffer;
-        draw.indexBuffer = item.mesh->indexBuffer;
-        draw.indexCount = item.mesh->indexCount;
-        draw.vertexCount = item.mesh->vertexCount;
+        draw.vertexBuffer = item.mesh->Geometry().vertexBuffer;
+        draw.indexBuffer = item.mesh->Geometry().indexBuffer;
+        draw.indexCount = item.mesh->Geometry().indexCount;
+        draw.vertexCount = item.mesh->Geometry().vertexCount;
         draw.shader = item.material->shader;
         draw.pipelineState = item.pso;
         draw.constantBuffers[cb::CAMERA] = h.lightProbeCaptureFrameCB;
@@ -174,10 +175,10 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
         for (const CaptureItem& item : items) {
             UpdateObjectCB(ctx, *item.object);
             renderer::DrawCall draw{};
-            draw.vertexBuffer = item.mesh->vertexBuffer;
-            draw.indexBuffer = item.mesh->indexBuffer;
-            draw.indexCount = item.mesh->indexCount;
-            draw.vertexCount = item.mesh->vertexCount;
+            draw.vertexBuffer = item.mesh->Geometry().vertexBuffer;
+            draw.indexBuffer = item.mesh->Geometry().indexBuffer;
+            draw.indexCount = item.mesh->Geometry().indexCount;
+            draw.vertexCount = item.mesh->Geometry().vertexCount;
             draw.shader = h.lightProbeFacingShader;
             draw.pipelineState = cullNone;
             draw.constantBuffers[cb::CAMERA] = h.lightProbeCaptureFrameCB;

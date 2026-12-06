@@ -10,7 +10,7 @@
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionReconstructionPass.hpp>
@@ -290,8 +290,8 @@ protected:
         const auto currentSurface = reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u];
         m_resources->Update(currentSurface, surfaces.data(), sizeof(surfaces));
         m_handles.rayReflectionResult = view.output;
-        renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources,
-            m_camera, m_settings, {}, ~0u, m_handles};
+        renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
+            m_camera, m_settings, {}, ~0u, m_handles}};
         context.experimentalRayTracingEnabled = true;
         context.width = context.height = kExtent;
         context.frameStamp = ++m_frameStamp;
@@ -574,7 +574,7 @@ TEST_F(RayReflectionReconstructionTest, GlassRejectsInvalidCurrentSamplesKindMis
 TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRejectsUnsupportedOrUnrecordedResults)
 {
     if (!m_bundle.renderer->GetCapabilities().inlineRayQuery) GTEST_SKIP();
-    auto scene = std::make_shared<renderer::RenderScene>();
+    auto scene = std::make_shared<renderer::RenderInputs>();
     scene->sceneGeneration = 77;
     renderer::RenderObject object;
     object.sourceIndex = 7; object.sourceGeneration = 9; object.itemCount = 1;
@@ -584,13 +584,13 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     for (auto& vertex : vertices) { vertex.normal = {0, 0, -1}; vertex.tangent = {1, 0, 0}; }
     const std::array<uint32_t, 3> indices{0, 1, 2};
     renderer::RenderMeshItem item;
-    item.vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    item.indexBuffer = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
-    ASSERT_NE(m_resources->Get(item.vertexBuffer), nullptr);
-    ASSERT_NE(m_resources->Get(item.indexBuffer), nullptr);
-    item.vertexContentVersion = m_resources->Get(item.vertexBuffer)->GetContentVersion();
-    item.indexContentVersion = m_resources->Get(item.indexBuffer)->GetContentVersion();
-    item.vertexCount = item.indexCount = 3; item.vertexStride = sizeof(renderer::Vertex);
+    item.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    item.EditGeometry().indexBuffer = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    ASSERT_NE(m_resources->Get(item.Geometry().vertexBuffer), nullptr);
+    ASSERT_NE(m_resources->Get(item.Geometry().indexBuffer), nullptr);
+    item.EditGeometry().vertexContentVersion = m_resources->Get(item.Geometry().vertexBuffer)->GetContentVersion();
+    item.EditGeometry().indexContentVersion = m_resources->Get(item.Geometry().indexBuffer)->GetContentVersion();
+    item.EditGeometry().vertexCount = item.EditGeometry().indexCount = 3; item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
     item.material.valid = true;
     item.material.capabilities.gbufferEquivalentShader = true;
     item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
@@ -611,12 +611,12 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     ASSERT_TRUE(shared.rayReflectionShader);
     m_settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     m_settings.modeRequest.rayReflection = true;
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
+        m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = kExtent;
-    context.renderScene = scene;
-    context.rayLightsComplete = true;
+    context.renderInputs = scene;
+    context.Lighting().rayLightsComplete = true;
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     Begin(Uniform({0, 0, 0, 0}));
     context.frameStamp = m_resources->FrameStamp();
@@ -989,8 +989,8 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     shared.rayReflectionReconstructionShader = m_reconstructionShader;
     view.rayReflection.scene.sceneGeneration = 42;
     view.rayReflection.pathScene.contentRevision = 1;
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
+        m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
@@ -1118,8 +1118,8 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     shared.rayReflectionReconstructionShader = m_reconstructionShader;
     view.rayReflection.scene.sceneGeneration = 42;
     view.rayReflection.pathScene.contentRevision = 1;
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
+        m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
@@ -1212,7 +1212,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
             view.advancedGraphicsSnapshot.iblSpecularScale = 8;
             view.advancedGraphicsSnapshot.iblMaxMipLevel = 4;
             break;
-        case 1: context.lightData.ambientColor = {3, 4, 5}; break;
+        case 1: context.Lighting().lightData.ambientColor = {3, 4, 5}; break;
         case 2: m_handles.iblPrefilter = m_resources->GetCubemapTexture(unrelatedCube); break;
         default: view.advancedGraphicsSnapshotValid = false; break;
         }
@@ -1344,8 +1344,8 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     shared.rayReflectionReconstructionShader = m_reconstructionShader;
     view.rayReflection.scene.sceneGeneration = 42;
     view.rayReflection.pathScene.contentRevision = 1;
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
+        m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
@@ -1395,8 +1395,8 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     m_handles.iblIrradiance = m_resources->GetCubemapTexture(cube);
     ASSERT_NE(m_resources->Get(m_handles.iblIrradiance), nullptr);
     EXPECT_EQ(m_resources->Get(m_handles.iblIrradiance)->GetContentVersion(), 0u);
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
+        m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;

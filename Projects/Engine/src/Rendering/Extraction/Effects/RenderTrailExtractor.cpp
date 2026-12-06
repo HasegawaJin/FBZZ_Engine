@@ -15,7 +15,7 @@
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <algorithm>
 
 namespace fbzz::scene {
@@ -100,7 +100,7 @@ renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailC
 
 } // namespace
 
-void ExtractRenderTrails(RenderPassContext& context, renderer::RenderScene& output)
+void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     const float currentTime = Time::time;
     for (auto [owner, trail] : detail::ActiveRenderComponents<TrailComponent>(context.scene)) {

@@ -17,7 +17,7 @@ void ExecuteClusterLightCullPass(RenderPassContext& ctx)
     auto& h         = ctx.handles;
 
     // Clustered モード以外 (Legacy / Linear) ではリストを作る必要がない。Linear (全ライト線形評価の検証モード) もクラスタリストを引かないため対象外。
-    if (!UsesClusterLightIndices(ctx.clusterLightMode)) {
+    if (!UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
         return;
     }
     if (!h.clusterCullCS.IsValid()

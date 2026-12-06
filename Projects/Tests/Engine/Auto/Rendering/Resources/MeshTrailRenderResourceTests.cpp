@@ -17,7 +17,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderMeshTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <cstring>
 
@@ -82,8 +82,8 @@ protected:
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output;
-        scene::ExtractRenderMeshTrails(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectMeshTrailInputs(context, output);
         EXPECT_EQ(output.meshTrails.size(), 1u);
         return output.meshTrails.empty() ? renderer::RenderMeshTrailInput{} : output.meshTrails.front();
     }

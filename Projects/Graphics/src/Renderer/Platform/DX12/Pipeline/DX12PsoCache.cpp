@@ -290,7 +290,9 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = m_rootSignature.Get();
     desc.VS = shader.GetVertexBytecode();
-    desc.PS = shader.GetPixelBytecode();
+    if (state.depth != DepthMode::DEPTH_WRITE_NO_PS || renderTargetCount != 0) {
+        desc.PS = shader.GetPixelBytecode();
+    }
     const auto& input = shader.GetInputLayout();
     desc.InputLayout = {input.data(), static_cast<UINT>(input.size())};
     desc.SampleMask = UINT_MAX;
@@ -358,7 +360,8 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
     }
 
     desc.DepthStencilState.DepthEnable = state.depth != DepthMode::DEPTH_OFF;
-    desc.DepthStencilState.DepthWriteMask = state.depth == DepthMode::DEPTH_ON
+    desc.DepthStencilState.DepthWriteMask = (state.depth == DepthMode::DEPTH_ON
+        || state.depth == DepthMode::DEPTH_WRITE_NO_PS)
         ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
     // Reversed-Z の RT では手前ほど深度が大きいので比較を裏返す。DepthMode は «手前が勝つ» の意味で書く。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_comparison_func (D3D12_COMPARISON_FUNC)
@@ -408,7 +411,9 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
     MeshPipelineStream stream{};
     stream.rootSignature.value = m_rootSignature.Get();
     stream.meshShader.value = shader.GetMeshBytecode();
-    stream.pixelShader.value = shader.GetPixelBytecode();
+    if (state.depth != DepthMode::DEPTH_WRITE_NO_PS || renderTargetCount != 0) {
+        stream.pixelShader.value = shader.GetPixelBytecode();
+    }
     stream.sampleMask.value = UINT_MAX;
     stream.primitiveTopology.value = topology == PrimitiveTopology::LINE_LIST
         ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -462,7 +467,8 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
 
     D3D12_DEPTH_STENCIL_DESC& depth = stream.depthStencil.value;
     depth.DepthEnable = state.depth != DepthMode::DEPTH_OFF;
-    depth.DepthWriteMask = state.depth == DepthMode::DEPTH_ON
+    depth.DepthWriteMask = (state.depth == DepthMode::DEPTH_ON
+        || state.depth == DepthMode::DEPTH_WRITE_NO_PS)
         ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
     depth.DepthFunc = reversedZ
         ? (state.depth == DepthMode::DEPTH_SKY ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_GREATER)

@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "Lighting/RenderShadowPreparation.hpp"
-#include "RenderCandidateLease.hpp"
 #include <Engine/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
@@ -183,15 +182,22 @@ DynamicShadowBounds ReadDynamicShadowBounds(GameObject& object)
     return result;
 }
 
-void AccumulateDynamicBounds(SceneShadowBounds& aggregate, EntityID id, const DynamicShadowBounds& bounds)
+void AccumulateDynamicShadowSpheres(SceneShadowBounds& aggregate, const DynamicShadowBounds& bounds)
 {
     AccumulateBounds(aggregate, bounds.skin);
     if (bounds.hasTerrain) {
         AccumulateBounds(aggregate, bounds.terrain);
-        constexpr uint64_t TERRAIN_REVISION_PRIME = 1099511628211ull;
-        aggregate.terrainRevision = aggregate.terrainRevision * TERRAIN_REVISION_PRIME + id.index;
-        aggregate.terrainRevision = aggregate.terrainRevision * TERRAIN_REVISION_PRIME + bounds.terrainRevision;
     }
+}
+
+void AppendTerrainShadowRevision(uint64_t& revision, EntityID id, const DynamicShadowBounds& bounds)
+{
+    if (!bounds.hasTerrain) {
+        return;
+    }
+    constexpr uint64_t TERRAIN_REVISION_PRIME = 1099511628211ull;
+    revision = revision * TERRAIN_REVISION_PRIME + id.index;
+    revision = revision * TERRAIN_REVISION_PRIME + bounds.terrainRevision;
 }
 
 bool SameBounds(const renderer::WorldBounds& previous, const renderer::WorldBounds& current)
@@ -200,12 +206,11 @@ bool SameBounds(const renderer::WorldBounds& previous, const renderer::WorldBoun
         && std::memcmp(&previous.radius, &current.radius, sizeof(current.radius)) == 0;
 }
 
-bool SameBounds(const DynamicShadowBounds& previous, const DynamicShadowBounds& current)
+bool HaveSameDynamicShadowSpheres(const DynamicShadowBounds& previous, const DynamicShadowBounds& current)
 {
     return SameBounds(previous.skin, current.skin)
         && previous.hasTerrain == current.hasTerrain
-        && (!current.hasTerrain || (SameBounds(previous.terrain, current.terrain)
-            && previous.terrainRevision == current.terrainRevision));
+        && (!current.hasTerrain || SameBounds(previous.terrain, current.terrain));
 }
 
 struct ShadowBoundsRevision {
@@ -231,12 +236,18 @@ struct ShadowBoundsEntry {
     DynamicShadowBounds dynamic; ///< スキン付きメッシュと地形の前回の境界。
 };
 
+struct DynamicShadowBoundsCheckpoint {
+    size_t entryIndex; ///< 動的な境界を持つ entries 内の添字。
+    SceneShadowBounds before; ///< この個体の合成前の球。地形の変更世代はここに保持しない。
+    SceneShadowBounds after; ///< この個体の合成後の球。地形の変更世代はここに保持しない。
+};
+
 struct ShadowBoundsCache {
     uint64_t sceneGeneration = 0; ///< 境界を取得した Scene の寿命世代。
     fbzz::LayerMask cullingMask = 0; ///< 候補の採用に使ったレイヤーマスク。
     std::optional<ShadowBoundsRevision> revision; ///< 最後に候補を走査したときの変更番号。
     std::vector<ShadowBoundsEntry> entries; ///< 所有順に並べた境界。キャッシュ外の文脈を参照しない。
-    std::vector<size_t> dynamicEntries; ///< 現在値を確認する個体の entries 内の添字。
+    std::vector<DynamicShadowBoundsCheckpoint> dynamicEntries; ///< 動的な個体ごとに保持する、Scene 順合成の途中結果。
     SceneShadowBounds aggregate; ///< 現在保持している境界を所有順に合成した結果。
 };
 
@@ -306,19 +317,18 @@ bool UpdateStaticBounds(GameObject& object, const ShadowBoundsEntry& previous, S
 SceneShadowBounds RebuildShadowBounds(Scene& scene, ShadowBoundsCache& cache, const ShadowBoundsRevision& revision)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
-    detail::RenderCandidateLease candidateLease;
-    auto& candidates = candidateLease.Entities();
-    scene.CopyRendererEntities(candidates, Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
+    const auto candidates = scene.AcquireRendererCandidates(Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
     size_t written = 0;
+    uint64_t terrainRevision = 0;
     cache.dynamicEntries.clear();
     cache.aggregate = {};
     if (!cache.revision || cache.revision->mathMode != revision.mathMode) {
         cache.entries.clear();
     }
-    cache.entries.resize(candidates.size());
+    cache.entries.resize(candidates->size());
     cache.revision = revision;
 
-    for (EntityID id : candidates) {
+    for (EntityID id : *candidates) {
         auto* object = scene.GetGameObject(id);
         if (!object || !ShouldRenderGameObject(*object, cache.cullingMask)) {
             continue;
@@ -331,43 +341,80 @@ SceneShadowBounds RebuildShadowBounds(Scene& scene, ShadowBoundsCache& cache, co
 
         const bool hasDynamic = object->GetComponent<SkinnedMeshRenderer>() || object->GetComponent<TerrainComponent>();
         if (hasDynamic) {
-            cache.dynamicEntries.push_back(written);
             entry.dynamic = ReadDynamicShadowBounds(*object);
+            const auto before = cache.aggregate;
+            AccumulateBounds(cache.aggregate, entry.mesh);
+            AccumulateDynamicShadowSpheres(cache.aggregate, entry.dynamic);
+            AppendTerrainShadowRevision(terrainRevision, id, entry.dynamic);
+            cache.dynamicEntries.push_back({written, before, cache.aggregate});
+        } else {
+            if (entry.mesh.radius <= 0.0f) {
+                continue;
+            }
+            AccumulateBounds(cache.aggregate, entry.mesh);
         }
-        if (!hasDynamic && entry.mesh.radius <= 0.0f) {
-            continue;
-        }
-        AccumulateBounds(cache.aggregate, entry.mesh);
-        AccumulateDynamicBounds(cache.aggregate, id, entry.dynamic);
         cache.entries[written] = entry;
         ++written;
     }
     cache.entries.resize(written);
+    cache.aggregate.terrainRevision = terrainRevision;
     return cache.aggregate;
 }
 
 SceneShadowBounds RefreshDynamicShadowBounds(Scene& scene, ShadowBoundsCache& cache)
 {
-    bool changed = false;
-    for (size_t index : cache.dynamicEntries) {
-        auto& entry = cache.entries[index];
+    size_t firstChange = cache.dynamicEntries.size();
+    size_t lastChange = 0;
+    uint64_t terrainRevision = 0;
+    for (size_t checkpointIndex = 0; checkpointIndex < cache.dynamicEntries.size(); ++checkpointIndex) {
+        const auto& checkpoint = cache.dynamicEntries[checkpointIndex];
+        auto& entry = cache.entries[checkpoint.entryIndex];
         const auto current = ReadDynamicShadowBounds(*scene.GetGameObject(entry.id));
-        if (!SameBounds(entry.dynamic, current)) {
+        // 地形表面が変わっても球が同じなら、球の再合成を避けたまま地形の世代だけを公開できる。
+        AppendTerrainShadowRevision(terrainRevision, entry.id, current);
+        if (!HaveSameDynamicShadowSpheres(entry.dynamic, current)) {
             entry.dynamic = current;
-            changed = true;
+            firstChange = (std::min)(firstChange, checkpointIndex);
+            lastChange = checkpointIndex;
         }
     }
-    if (!changed) {
+    if (firstChange == cache.dynamicEntries.size()) {
+        cache.aggregate.terrainRevision = terrainRevision;
         return cache.aggregate;
     }
 
-    // 球の合成順を保つため、現在の動的境界を保存済みの静的境界と所有順で組み合わせる。
+    // 球の合成は順序に依存する。最初に変わった個体の直前の合成結果から、同じ順序で再計算する。
     FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
-    cache.aggregate = {};
-    for (const auto& entry : cache.entries) {
-        AccumulateBounds(cache.aggregate, entry.mesh);
-        AccumulateDynamicBounds(cache.aggregate, entry.id, entry.dynamic);
+    auto aggregate = cache.dynamicEntries[firstChange].before;
+    size_t nextEntry = cache.dynamicEntries[firstChange].entryIndex;
+    for (size_t checkpointIndex = firstChange; checkpointIndex < cache.dynamicEntries.size(); ++checkpointIndex) {
+        auto& checkpoint = cache.dynamicEntries[checkpointIndex];
+        for (; nextEntry < checkpoint.entryIndex; ++nextEntry) {
+            AccumulateBounds(aggregate, cache.entries[nextEntry].mesh);
+        }
+
+        checkpoint.before = aggregate;
+        const auto& entry = cache.entries[nextEntry++];
+        AccumulateBounds(aggregate, entry.mesh);
+        AccumulateDynamicShadowSpheres(aggregate, entry.dynamic);
+
+        // 最後の変更を通過し、以前と同じ値に合流したら、以降の演算も前回と同じ結果になる。
+        const auto& previous = checkpoint.after;
+        const bool matchesPrevious = aggregate.valid == previous.valid
+            && SameBounds(renderer::WorldBounds{aggregate.center, aggregate.radius},
+                renderer::WorldBounds{previous.center, previous.radius});
+        if (checkpointIndex >= lastChange && nextEntry < cache.entries.size() && matchesPrevious) {
+            FBZZ_PROFILE_MARKER("RenderSystem::ReuseShadowBoundsTail");
+            cache.aggregate.terrainRevision = terrainRevision;
+            return cache.aggregate;
+        }
+        checkpoint.after = aggregate;
     }
+    for (; nextEntry < cache.entries.size(); ++nextEntry) {
+        AccumulateBounds(aggregate, cache.entries[nextEntry].mesh);
+    }
+    aggregate.terrainRevision = terrainRevision;
+    cache.aggregate = aggregate;
     return cache.aggregate;
 }
 
@@ -388,7 +435,9 @@ SceneShadowBounds ComputeUncachedBounds(Scene& scene, fbzz::LayerMask cullingMas
         if (const auto* mesh = FindStaticShadowMesh(go.GetComponent<MeshRenderer>())) {
             AccumulateBounds(result, ComputeWorldBounds(go.transform, *mesh));
         }
-        AccumulateDynamicBounds(result, id, ReadDynamicShadowBounds(go));
+        const auto dynamicBounds = ReadDynamicShadowBounds(go);
+        AccumulateDynamicShadowSpheres(result, dynamicBounds);
+        AppendTerrainShadowRevision(result.terrainRevision, id, dynamicBounds);
     }
     return result;
 }
@@ -397,10 +446,8 @@ SceneShadowBounds ComputeUncachedBounds(Scene& scene, fbzz::LayerMask cullingMas
 
 renderer::ShadowBounds shadow_preparation_detail::ComputeSceneBounds(Scene& scene, fbzz::LayerMask cullingMask)
 {
-    detail::RenderCandidateLease candidateLease;
-    auto& candidates = candidateLease.Entities();
-    scene.CopyRendererEntities(candidates, Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
-    return ComputeUncachedBounds(scene, cullingMask, candidates);
+    const auto candidates = scene.AcquireRendererCandidates(Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
+    return ComputeUncachedBounds(scene, cullingMask, *candidates);
 }
 
 renderer::ShadowBounds shadow_preparation_detail::ResolveSceneBounds(

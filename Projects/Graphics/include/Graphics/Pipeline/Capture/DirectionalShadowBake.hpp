@@ -3,13 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 
 namespace fbzz::renderer {
 
 struct RenderMeshItem;
 struct RenderObject;
-struct RenderScene;
 struct RenderTerrainInput;
 
 /// @note 通常 Z の float 深度を行優先 RGBA バイト列として格納する。R が最下位バイト。
@@ -30,7 +30,7 @@ struct DirectionalShadowBakeData {
 /// @pre ネイティブ描画フレーム外。呼び出し中、抽出済みの全静的資源を保持する。
 /// @return 失敗時は出力を変更しない。
 [[nodiscard]] FBZZ_GRAPHICS_API bool BakeDirectionalStaticShadow(IRenderer& renderer, ResourceManager& resources,
-    const RenderScene& scene, const ShadowBounds& coverage, const math::Vector3& direction,
+    const RenderInputs& scene, const ShadowBounds& coverage, const math::Vector3& direction,
     uint32_t resolution, uint32_t cullingMask, DirectionalShadowBakeData& out);
 
 /// @return 成功時は呼び出し側が Release する。

@@ -24,7 +24,7 @@
 #include <Graphics/Renderer/Resources/AssetPathService.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -203,8 +203,8 @@ protected:
         Time::time = time;
         scene::RenderPassContext context(source, *m_bundle.renderer, *m_resources, camera, m_settings,
             m_rasterTarget, UINT32_MAX, m_handles);
-        renderer::RenderScene result;
-        scene::ExtractRenderWater(context, result);
+        renderer::EffectRenderInputs result;
+        scene::CollectWaterInputs(context, result);
         EXPECT_EQ(result.water.size(), 1u);
         if (result.water.empty()) {
             return {};
@@ -269,8 +269,8 @@ protected:
         auto& device = *m_bundle.renderer;
         input.shader = m_rasterShader;
         input.appearanceParameters = m_rasterOptionsCB;
-        auto source = std::make_shared<renderer::RenderScene>();
-        source->water.push_back(std::move(input));
+        auto source = std::make_shared<renderer::RenderInputs>();
+        source->EditView().water.push_back(std::move(input));
         renderer::SizedRenderTarget sceneColor, sceneDepth;
         m_handles.lightCB = m_lightCB;
         m_handles.defaultPSO = m_state;
@@ -279,9 +279,9 @@ protected:
         m_handles.advancedGraphicsCB = m_advancedCB;
         m_handles.waterSceneColorRT = &sceneColor;
         m_handles.waterSceneDepthRT = &sceneDepth;
-        renderer::RenderPassContext context{{}, device, resources, camera, m_settings,
-            m_rasterTarget, UINT32_MAX, m_handles};
-        context.renderScene = source;
+        renderer::RenderPassContext context{{}, {device, resources, camera, m_settings,
+            m_rasterTarget, UINT32_MAX, m_handles}};
+        context.renderInputs = source;
         context.width = context.height = context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = true;
         context.occlusionCullingEnabled = false;

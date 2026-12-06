@@ -83,8 +83,8 @@ void ExtractSkyAndSunMoon(const RenderPassContext& context, renderer::RenderEnvi
 
 void ResolveLightCookieTextures(RenderPassContext& context)
 {
-    for (int cookieIndex = 0; cookieIndex < context.lightCookieViewCount; ++cookieIndex) {
-        auto& cookie = context.lightCookieViews[cookieIndex];
+    for (int cookieIndex = 0; cookieIndex < context.Lighting().lightCookieViewCount; ++cookieIndex) {
+        auto& cookie = context.Lighting().lightCookieViews[cookieIndex];
         cookie.sourceTexture = asset::StreamedTextureResolver::Engine().ResolveGpu(context.resources, cookie.sourcePath);
         cookie.srgb = IsEffectTextureSrgb(cookie.sourcePath);
     }
@@ -107,7 +107,6 @@ renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderPassContext& con
     ExtractSkyAndSunMoon(context, output);
     phases.Begin("RenderSceneExtractor::Environment::UnderwaterAndCaustics");
     output.underwater = EvaluateUnderwaterInfo(context);
-    output.cameraUnderwater = output.underwater.enabled;
     output.caustics = FindCausticsSource(context);
     phases.Begin("RenderSceneExtractor::Environment::CloudAndLightCookies");
     ExtractCloud(context, output);

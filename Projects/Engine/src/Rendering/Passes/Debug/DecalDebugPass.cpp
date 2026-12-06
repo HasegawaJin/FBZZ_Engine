@@ -16,7 +16,7 @@ std::string_view DecalDebugPass::Name() const { return "DebugDecalBounds"; }
 
 bool DecalDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showDecalBounds;
+    return ctx.debugView.showDecalBounds;
 }
 
 void DecalDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

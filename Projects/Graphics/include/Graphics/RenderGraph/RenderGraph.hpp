@@ -256,7 +256,7 @@ public:
 
     /// @note Execute: Plan() 済みの実行順でパスコールバックを呼ぶ。
     /// @note Plan() が未呼び出しの場合は内部で Plan() を実行してから進む。
-    [[nodiscard]] bool Execute()
+    [[nodiscard]] bool Execute(const std::function<void(size_t)>& executePass = {})
     {
         // 前フレームのプランが残っていない (executionOrder 空) 場合は Plan を走らせる。
         if (m_report.executionOrder.empty()) {
@@ -265,9 +265,10 @@ public:
             }
         }
 
+        m_report.profiles.clear();
         for (size_t passIndex : m_report.executionOrder) {
             auto& pass = m_passes[passIndex];
-            if (pass.execute) {
+            if (executePass || pass.execute) {
                 const auto start = std::chrono::steady_clock::now();
                 if (m_profilerBegin) {
                     m_profilerBegin(pass.name);
@@ -276,7 +277,11 @@ public:
                     m_gpuProfilerBegin(pass.name);
                 }
 
-                pass.execute();
+                if (executePass) {
+                    executePass(passIndex);
+                } else {
+                    pass.execute();
+                }
 
                 if (m_gpuProfilerEnd) {
                     m_gpuProfilerEnd(pass.name);

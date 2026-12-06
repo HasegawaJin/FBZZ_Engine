@@ -23,9 +23,9 @@ bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOptica
         return false;
     }
     if (sceneHasOpticalWater) {
-        return sharedWaterOptics && HasOpticalWaterMedium(*context.renderScene, true);
+        return sharedWaterOptics && HasOpticalWaterMedium(*context.renderInputs, true);
     }
-    const auto& underwater = context.environment.underwater;
+    const auto& underwater = context.Environment().underwater;
     return UsesOpticalUnderwater(underwater) && underwater.lightStrength > 0.0f;
 }
 
@@ -34,14 +34,14 @@ bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOptica
 /// @see Docs/design/water-gameplay-visuals.md
 bool CanUseWaterRectangleComposite(const RenderPassContext& ctx)
 {
-    if (!ctx.renderScene) {
+    if (!ctx.renderInputs) {
         return false;
     }
     for (const auto& receipt : ctx.handles.waterMediumBodies) {
-        if (receipt.waterInputIndex >= ctx.renderScene->water.size()) {
+        if (receipt.waterInputIndex >= ctx.renderInputs->View().water.size()) {
             continue;
         }
-        const auto& input = ctx.renderScene->water[receipt.waterInputIndex];
+        const auto& input = ctx.renderInputs->View().water[receipt.waterInputIndex];
         const auto& medium = input.medium;
         if (!medium.opticalEnabled || !medium.analyticRectangle
             || (input.constants.terrainInfoParams.x > 0.5f && !medium.depthIsUniform)
@@ -86,8 +86,8 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
     }
 
     // 水域と体積光は、生成されるグラフ資源だけを読み取る。
-    const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderScene
-        && HasOpticalWaterMedium(*context.renderScene);
+    const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
+        && HasOpticalWaterMedium(*context.renderInputs);
     const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPassActive
         && context.waterInterfacePassActive && context.resourceRegistry.Target("WaterMediumAtlas").IsValid()
         && context.resourceRegistry.Target("WaterInterface").IsValid();
@@ -190,9 +190,9 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     postData.screenFadeColor[0] = pp.screenFadeColor[0];
     postData.screenFadeColor[1] = pp.screenFadeColor[1];
     postData.screenFadeColor[2] = pp.screenFadeColor[2];
-    const auto& underwater = ctx.environment.underwater;
-    const bool sceneHasOpticalWater = !ctx.rayPathViewActive && ctx.renderScene
-        && HasOpticalWaterMedium(*ctx.renderScene);
+    const auto& underwater = ctx.Environment().underwater;
+    const bool sceneHasOpticalWater = !ctx.rayPathViewActive && ctx.renderInputs
+        && HasOpticalWaterMedium(*ctx.renderInputs);
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
     renderer::ResourceHandle<renderer::TextureTag> waterInterfaceTexture;
     bool sharedWaterOptics = sceneHasOpticalWater && ctx.waterMediumPassActive
@@ -216,10 +216,10 @@ void ExecuteCompositePass(RenderPassContext& ctx)
         postData.underwaterMaxDistance = 0.0f;
         postData.underwaterLightSteps = 16.0f;
         for (const auto& packedBody : h.waterMediumBodies) {
-            if (packedBody.waterInputIndex >= ctx.renderScene->water.size()) {
+            if (packedBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
                 continue;
             }
-            const auto& body = ctx.renderScene->water[packedBody.waterInputIndex];
+            const auto& body = ctx.renderInputs->View().water[packedBody.waterInputIndex];
             if (!body.medium.opticalEnabled) {
                 continue;
             }
@@ -259,7 +259,7 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     if (ctx.rayPathViewActive) {
         const auto frame = MakeCameraFrameCB(ctx.camera, 0.0f, 0.0f);
         resources.Update(h.frameCB, &frame, sizeof(frame));
-        resources.Update(h.lightCB, &ctx.lightData, sizeof(ctx.lightData));
+        resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
     }
     compositeDC.constantBuffers[cb::CAMERA] = h.frameCB;
     compositeDC.constantBuffers[cb::LIGHT] = h.lightCB;
@@ -268,7 +268,8 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     // シェーダーが大気フォグを評価する設定なら、空の描画有無にかかわらず当該ビューの b6 を用意する。
     const bool usesAtmosphericFog = postData.fogDensity > 0.0f && postData.fogSource > 0.5f;
     if (usesAtmosphericFog) {
-        const auto atmosphere = MakeSkyAtmosphereConstants(ctx.environment.sky ? &*ctx.environment.sky : nullptr);
+        const auto& sky = ctx.Environment().sky;
+        const auto atmosphere = MakeSkyAtmosphereConstants(sky ? &*sky : nullptr);
         resources.Update(h.atmosphereCB, &atmosphere, sizeof(atmosphere));
         compositeDC.constantBuffers[cb::ATMOSPHERE] = h.atmosphereCB;
     }

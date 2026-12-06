@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderTerrainExtraction.hpp"
-#include "../../Passes/Geometry/TerrainPatchIndices.hpp"
+#include "TerrainPatchIndices.hpp"
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>

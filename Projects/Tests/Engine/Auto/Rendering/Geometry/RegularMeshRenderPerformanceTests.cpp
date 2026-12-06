@@ -26,7 +26,8 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -238,6 +239,7 @@ protected:
         m_target = m_resources->CreateRenderTarget(kWidth, kHeight);
         ASSERT_TRUE(m_target.IsValid());
         m_settings.StripDebugVisualization();
+        m_debugView.StripForGameView();
         m_settings.pipeline = renderer::RenderingPipeline::Forward;
         m_settings.viewMode = renderer::ViewMode::Unlit;
         m_settings.shadowEnabled = false;
@@ -336,16 +338,16 @@ protected:
             fiber.m_materialPath = path;
             resources.AdvanceFrame(); Time::frameCount = ++m_serial; Time::time = 2;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
-            auto result = std::make_shared<r::RenderScene>();
-            scene::ExtractRenderFibers(context, *result);
-            for (auto& input : result->fibers) input.selected = true;
+            auto result = std::make_shared<r::RenderInputs>();
+            scene::CollectFiberInputs(context, result->EditView());
+            for (auto& input : result->EditView().fibers) input.selected = true;
             return result;
         };
-        const auto draw = [&](const std::shared_ptr<r::RenderScene>& inputs, const std::string& label, bool otherPasses) {
+        const auto draw = [&](const std::shared_ptr<r::RenderInputs>& inputs, const std::string& label, bool otherPasses) {
             resources.AdvanceFrame(); Time::frameCount = ++m_serial;
             device.WaitForCpuFrame(); device.BeginCpuFrame(resources.FrameStamp()); device.BeginFrame(); m_frameOpen = true;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
-            context.renderScene = inputs; context.width = width; context.height = height;
+            context.renderInputs = inputs; context.width = width; context.height = height;
             context.frameStamp = resources.FrameStamp();
             context.resourceRegistry.BindTarget("HDR", color);
             context.resourceRegistry.BindTarget("ShadowMap", shadow);
@@ -396,8 +398,8 @@ protected:
             return pixels;
         };
         const auto redScene = extract(std::string(family) + "Red", authored);
-        ASSERT_EQ(redScene->fibers.size(), 1u); ASSERT_NE(redScene->fibers.front().appearance, nullptr);
-        const auto& first = redScene->fibers.front();
+        ASSERT_EQ(redScene->View().fibers.size(), 1u); ASSERT_NE(redScene->View().fibers.front().appearance, nullptr);
+        const auto& first = redScene->View().fibers.front();
         ASSERT_TRUE(first.hasBounds); EXPECT_GT(first.boundsRadius, m_mesh->boundsRadius + first.material.m_length);
         ASSERT_GE(first.appearance->params.size(), sizeof(first.material));
         EXPECT_NE(std::memcmp(first.appearance->params.data(), &first.material, sizeof(first.material)), 0);
@@ -408,10 +410,10 @@ protected:
         const auto red = draw(redScene, std::string(family) + "RuntimeRed", true);
         authored.params["accentColor"] = {0.02f, 0.02f, 1, 1};
         const auto blueScene = extract(std::string(family) + "Blue", authored);
-        ASSERT_EQ(blueScene->fibers.size(), 1u); ASSERT_NE(blueScene->fibers.front().appearance, nullptr);
+        ASSERT_EQ(blueScene->View().fibers.size(), 1u); ASSERT_NE(blueScene->View().fibers.front().appearance, nullptr);
         const auto blue = draw(blueScene, std::string(family) + "RuntimeBlue", true);
-        auto builtinScene = std::make_shared<r::RenderScene>(*blueScene);
-        builtinScene->fibers.front().appearance.reset();
+        auto builtinScene = std::make_shared<r::RenderInputs>(*blueScene);
+        builtinScene->EditView().fibers.front().appearance.reset();
         const auto builtin = draw(builtinScene, std::string(family) + "RuntimeBuiltin", false);
         ASSERT_EQ(red.size(), blue.size()); ASSERT_EQ(blue.size(), builtin.size());
         double colorDifference = 0, coverageDifference = 0, builtinCoverageDifference = 0;
@@ -425,14 +427,14 @@ protected:
         // Fiber 用途に適合しないシェーダーを指定した場合は、互換性のある組み込み描画経路を維持する。
         authored.shaderPath = (shaderRoot / "Material/Surface/Lit.hlsl").generic_string();
         const auto fallbackScene = extract(std::string(family) + "InvalidFamily", authored);
-        ASSERT_EQ(fallbackScene->fibers.size(), 1u); EXPECT_EQ(fallbackScene->fibers.front().appearance, nullptr);
+        ASSERT_EQ(fallbackScene->View().fibers.size(), 1u); EXPECT_EQ(fallbackScene->View().fibers.front().appearance, nullptr);
         const auto fallback = draw(fallbackScene, std::string(family) + "RuntimeFallback", false);
         ASSERT_EQ(fallback.size(), builtin.size());
         float maximumFallbackError = 0;
         for (size_t index = 0; index < fallback.size(); ++index)
             maximumFallbackError = std::max(maximumFallbackError, std::abs(fallback[index] - builtin[index]));
         EXPECT_LE(maximumFallbackError, 0.000001f);
-        RecordProperty("runtimeAppearancePath", "MaterialAsset > ExtractRenderFibers > RenderFiberInput > FiberRenderPass");
+        RecordProperty("runtimeAppearancePath", "MaterialAsset > CollectFiberInputs > RenderFiberInput > FiberRenderPass");
     }
 
     /// @note Correctness-only scene-to-GPU coverage; no benchmark method or timing boundary calls this helper.
@@ -567,11 +569,11 @@ protected:
             EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, authored)); fiber.m_materialPath = path;
             device.WaitForCpuFrame(); device.BeginCpuFrame(resources.FrameStamp()); device.BeginFrame(); m_frameOpen = true;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
-            auto inputs = std::make_shared<r::RenderScene>();
-            scene::ExtractRenderFibers(context, *inputs);
-            EXPECT_EQ(inputs->fibers.size(), 1u);
-            if (inputs->fibers.empty()) { device.EndFrame(); m_frameOpen = false; return out; }
-            auto& input = inputs->fibers.front(); input.selected = true;
+            auto inputs = std::make_shared<r::RenderInputs>();
+            scene::CollectFiberInputs(context, inputs->EditView());
+            EXPECT_EQ(inputs->EditView().fibers.size(), 1u);
+            if (inputs->EditView().fibers.empty()) { device.EndFrame(); m_frameOpen = false; return out; }
+            auto& input = inputs->EditView().fibers.front(); input.selected = true;
             EXPECT_EQ(input.appearance != nullptr, authored.shaderPath == (shaderRoot / "Examples/Fiber/StripeFur.hlsl").generic_string());
             EXPECT_EQ(input.skinned, animated);
             if (hybrid) { EXPECT_TRUE(input.fins.m_vertices && input.fins.m_indices); EXPECT_GT(input.fins.m_indexCount, 0u); }
@@ -580,7 +582,7 @@ protected:
                 EXPECT_TRUE(input.skin && input.previousSkin); EXPECT_TRUE(input.validPreviousSkin);
                 EXPECT_FALSE(input.preparedSkinning); EXPECT_FALSE(input.skinnedVertices);
             }
-            context.renderScene = inputs; context.width = WIDTH; context.height = HEIGHT; context.frameStamp = resources.FrameStamp();
+            context.renderInputs = inputs; context.width = WIDTH; context.height = HEIGHT; context.frameStamp = resources.FrameStamp();
             context.isDeferred = deferred;
             context.resourceRegistry.BindTarget("HDR", color); context.resourceRegistry.BindTarget("GBuffer", gbuffer);
             context.resourceRegistry.BindTarget("ShadowMap", shadow); context.resourceRegistry.BindTarget("Velocity", velocity);
@@ -687,8 +689,8 @@ protected:
                 maximumFallbackError = std::max(maximumFallbackError, std::abs(fallback.color[index] - builtin.color[index]));
             EXPECT_LE(maximumFallbackError, 0.000001f);
         }
-        RecordProperty("extendedRuntimePath", deferred ? "ExtractRenderFibers > GBuffer > DepthCopy > DeferredLighting > Fiber final HDR"
-            : animated ? "SkinnedMeshRenderer + stepped Animator palettes > ExtractRenderFibers > direct vertex-skinned custom Color/GBuffer depth/Shadow/Selection/Velocity; compute pre-skin is not used"
+        RecordProperty("extendedRuntimePath", deferred ? "CollectFiberInputs > GBuffer > DepthCopy > DeferredLighting > Fiber final HDR"
+            : animated ? "SkinnedMeshRenderer + stepped Animator palettes > CollectFiberInputs > direct vertex-skinned custom Color/GBuffer depth/Shadow/Selection/Velocity; compute pre-skin is not used"
             : "Hybrid scene extraction > custom Shell and Fin > Color/Shadow/Selection/Velocity");
         m_scene.Clear();
     }
@@ -898,8 +900,8 @@ protected:
         scene::RenderSystemUIOptions firstUi;
         firstUi.targetView = scene::UIRenderTargetView::SceneViewport;
         scene::RenderSystem(m_scene, device, resources, m_camera, m_target, &m_settings,
-            Layer::Everything, m_twoViews ? &firstUi : nullptr, nullptr, &m_culling, nullptr,
-            m_useFrameCache ? &geometry : nullptr);
+            Layer::Everything, { .ui = m_twoViews ? &firstUi : nullptr, .culling = &m_culling,
+                .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
         const double firstViewEnd = profiler::ProfileRecorder::NowMs();
         if (measured && m_churnPercent != 0)
             m_measuredViews[resources.FrameStamp()].push_back(renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView);
@@ -910,8 +912,8 @@ protected:
             scene::RenderSystemUIOptions secondUi;
             secondUi.targetView = scene::UIRenderTargetView::GameViewport;
             scene::RenderSystem(m_scene, device, resources, m_secondCamera, m_secondTarget, &m_settings,
-                Layer::Everything, &secondUi, nullptr, &m_culling, nullptr,
-                m_useFrameCache ? &geometry : nullptr);
+                Layer::Everything, { .ui = &secondUi, .culling = &m_culling,
+                    .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
             m_secondView = renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView;
             if (measured && m_churnPercent != 0) m_measuredViews[resources.FrameStamp()].push_back(m_secondView);
         }
@@ -1138,6 +1140,7 @@ protected:
     renderer::Camera m_camera;
     renderer::Camera m_secondCamera;
     renderer::RenderSettings m_settings;
+    scene::DebugViewSettings m_debugView; ///< 計測に診断パスを混ぜないよう、設定と同じく切ってある。
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
     renderer::Mesh m_ownedMesh;

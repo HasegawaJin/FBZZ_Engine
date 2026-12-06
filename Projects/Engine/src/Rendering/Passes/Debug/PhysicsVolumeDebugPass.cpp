@@ -231,7 +231,7 @@ std::string_view PhysicsVolumeDebugPass::Name() const { return "PhysicsVolumeDeb
 
 bool PhysicsVolumeDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showPhysicsVolumes;
+    return ctx.debugView.showPhysicsVolumes;
 }
 
 void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

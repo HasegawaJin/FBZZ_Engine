@@ -65,14 +65,14 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
     out.Clear();
     const auto spatialCommands = ctx.uiOptions
         ? ctx.uiOptions->spatialDebugCommands : std::span<const ScriptDebugDrawCommand>{};
-    if (!ctx.settings.showScriptGizmos && spatialCommands.empty()) {
+    if (!ctx.debugView.showScriptGizmos && spatialCommands.empty()) {
         return;
     }
 
     Scene& scene = ctx.scene;
     renderer::DebugDraw::BeginCapture(out);
 
-    if (ctx.settings.showScriptGizmos) {
+    if (ctx.debugView.showScriptGizmos) {
         struct Target { EntityID entity; std::string entry; std::string instance; bool selected; };
         std::vector<Target> targets;
         for (const EntityID id : scene.GetEntities<ScriptComponent>()) {

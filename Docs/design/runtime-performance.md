@@ -35,7 +35,7 @@ Math は `Vector3` を 12 byte、`Matrix4` を 64 byte のまま扱い、SIMD �
 |---|---|---|
 | **常用**：同一フレームの幾何入力共有 | Scene・フレーム・資源・失効条件が一致する場合、複数ビュー間で幾何の準備を共有する | カメラ、光源、選択、可視性などのビュー固有情報を共有扱いしない。現在の材質や公開値が変わった場合は既存の失効・再照合に従う。[抽出作業領域](runtime-workset-optimization.md) |
 | **条件付き**：静的 MeshRenderer のフレーム間再利用 | 同じ入力の world 行列、逆転置、world 境界を再利用。変更通知で同フレーム snapshot を失効させる。通知されない直接変更も幾何構築時に照合する | Renderer 候補を照合する費用は O(R)。変更数 K のみを処理する方式ではない。材質、draw command、変形頂点、previous world まで永続化する仕様ではない。全件移動・初期化の費用を測る。[静的 Mesh 再利用](static-mesh-render-reuse.md) |
-| **任意**：抽出の revision / fused 経路 | `FBZZ_RENDERER_WORKSET_MODE=revision` は構造世代の確認を使い、`FBZZ_RENDER_EXTRACTION_SCAN_MODE=fused` は色可否の判定を既存走査へ融合。`validate` は比較用 | 未指定・未知値は `legacy`。ID のコピー、現在値の照合、変更時の並べ替えは残り得る。snapshot と Scene の順序を維持し、診断用の `validate` と本番候補を同じ費用として扱わない。[抽出走査](render-extraction-scan-optimization.md) |
+| 描画候補とビュー抽出 | `revision` は所属・所有順が同じ候補列を共有する。`fused` は色可否を形状と同じ走査で解決する。 | 通常設定で両方を使用する。比較用に `legacy` と候補索引の `validate` を指定できる。[抽出走査](render-extraction-scan-optimization.md) |
 | **条件付き**：ビューと光源の可視判定 | ビューの視錐台・距離・レイヤー・LOD を適用。影は光源側の候補を使う。CPU 遮蔽はカメラ単位で **任意、既定無効** | 遮蔽に確実な証拠がない場合（near 交差、未確定な境界、未対応の遮蔽物など）は描画側に残す。CPU 遮蔽の結果を影や Ray Scene の除外に流用しない。視点移動中の欠けと判定自体の時間を確認する。[ビュー別カリング](view-culling.md) · [CPU 遮蔽](occlusion-culling.md) |
 | **条件付き**：自動インスタンシング | 同一の mesh、材質・描画状態など、パスが束ねられる不透明描画をまとめ、提出数を減らす | 透過の順序、LOD 遷移、変形・個別の材質などが束の契約を満たさない場合は通常描画。draw call の減少から GPU の短縮を推定せず、束の準備と upload を計上する。[自動インスタンシング](gpu-instancing.md) |
 | **常用**：DX12 の bindless 資源参照 | 共有ヒープ上の添字で参照し、draw / dispatch ごとのディスクリプタテーブル組み立てとコピーを削減する | 添字は資源の寿命に従う。テクスチャの差し替えで古い添字を焼き込まず、バインドを省いても状態遷移は維持する。CPU の提出費用と GPU のパス時間は別々に測る。[Bindless](bindless.md) |

@@ -5,7 +5,7 @@
 #include <Engine/Scene/Systems/Geometry/RuntimeMeshSystem.hpp>
 #include "RuntimeMeshUpload.hpp"
 #include "../Water/WaterfallRuntime.hpp"
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
@@ -39,7 +39,7 @@ void RuntimeMeshSystem::Update(SystemContext& ctx)
         }
         meshRenderer->meshPathDirty = false;
         meshRenderer->mesh = ResolveMeshPath(meshRenderer->meshPath, resources);
-        NotifyMeshRendererChanged(ctx.scene, id);
+        InvalidateCachedMeshInputs(ctx.scene, id);
     }
 
     for (EntityID id : ctx.scene.GetEntities<ProceduralMeshComponent>()) {
@@ -60,7 +60,7 @@ void RuntimeMeshSystem::Update(SystemContext& ctx)
                 if (waterfall) {
                     if (auto* mesh = go->GetComponent<MeshRenderer>(); mesh && mesh->mesh) {
                         mesh->mesh = nullptr;
-                        NotifyMeshRendererChanged(ctx.scene, id);
+                        InvalidateCachedMeshInputs(ctx.scene, id);
                     }
                 }
                 continue;
@@ -83,7 +83,7 @@ void RuntimeMeshSystem::Update(SystemContext& ctx)
             ? procedural->runtimeMesh.Current() : nullptr;
         if (uploaded || meshRenderer->mesh != currentMesh) {
             meshRenderer->mesh = currentMesh;
-            NotifyMeshRendererChanged(ctx.scene, id);
+            InvalidateCachedMeshInputs(ctx.scene, id);
         }
 
         if (procedural->materialPath.empty()

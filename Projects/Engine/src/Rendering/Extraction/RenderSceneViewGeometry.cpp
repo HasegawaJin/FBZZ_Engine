@@ -18,14 +18,15 @@ namespace {
 
 void ApplyPreparedOutput(renderer::RenderMeshItem& item, const renderer::PreparedSkinningWrite& write)
 {
-    const bool current = write.recorded && item.preparedSkinning->IsWriteCurrent(item.preparedSkinningWrite);
-    item.deformedVertexBuffer = current ? write.output : renderer::ResourceHandle<renderer::BufferTag>{};
-    item.deformedContentVersion = current ? write.resultingVersion : 0;
+    auto& geometry = item.EditGeometry();
+    const bool current = write.recorded && geometry.preparedSkinning->IsWriteCurrent(geometry.preparedSkinningWrite);
+    geometry.deformedVertexBuffer = current ? write.output : renderer::ResourceHandle<renderer::BufferTag>{};
+    geometry.deformedContentVersion = current ? write.resultingVersion : 0;
 }
 
 }
 
-std::vector<uint32_t> RefreshViewMeshInputs(RenderPassContext& context, renderer::RenderScene& snapshot,
+std::vector<uint32_t> ResolveViewSkinningAndRayInputs(RenderPassContext& context, renderer::RenderInputs& snapshot,
     bool rayTracingInputs, const std::optional<SkinnedObjectRange>& skinnedObjects)
 {
     // 後から開いた Ray view が LOD0 を追加変形しても、最初の Raster view の snapshot に閉じ込めない。
@@ -49,10 +50,11 @@ std::vector<uint32_t> RefreshViewMeshInputs(RenderPassContext& context, renderer
         const auto* skinnedRenderer = owner ? owner->GetComponent<SkinnedMeshRenderer>() : nullptr;
         for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
             auto& item = snapshot.items[itemIndex];
-            item.preparedSkinning.reset();
-            item.preparedSkinningWrite = UINT32_MAX;
-            item.deformedVertexBuffer = skinnedRenderer && skinnedRenderer->gpuSkinningFrame == Time::frameCount
-                && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model ? skinnedRenderer->ResolveSlotSkinnedVertexBuffer(item.materialSlot)
+            auto& geometry = item.EditGeometry();
+            geometry.preparedSkinning.reset();
+            geometry.preparedSkinningWrite = UINT32_MAX;
+            geometry.deformedVertexBuffer = skinnedRenderer && skinnedRenderer->gpuSkinningFrame == Time::frameCount
+                && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model ? skinnedRenderer->ResolveSlotSkinnedVertexBuffer(geometry.materialSlot)
                 : renderer::ResourceHandle<renderer::BufferTag>{};
             // 当該フレームの同じモデルから生成したスキニング結果だけを参照する。
             const bool currentPreparation = skinnedRenderer && skinnedRenderer->preparedSkinning
@@ -61,25 +63,25 @@ std::vector<uint32_t> RefreshViewMeshInputs(RenderPassContext& context, renderer
             if (!currentPreparation) {
                 continue;
             }
-            if (item.sourceSubmesh >= skinnedRenderer->preparedSkinningRows.size()
-                || skinnedRenderer->SubmeshAt(item.materialSlot) != item.sourceSubmesh) {
+            if (geometry.sourceSubmesh >= skinnedRenderer->preparedSkinningRows.size()
+                || skinnedRenderer->SubmeshAt(geometry.materialSlot) != geometry.sourceSubmesh) {
                 continue;
             }
 
             // LOD や材質スロットの再解決で頂点入力が変わった場合は、元の処理結果を流用しない。
-            const auto* mesh = skinnedRenderer->SubmeshMesh(item.materialSlot);
-            if (!mesh || mesh->cpuSkinnedVertices.size() != item.vertexCount
-                || skinnedRenderer->ResolveSlotVertexBuffer(item.materialSlot, mesh->vertexBuffer) != item.skinningVertexBuffer) {
+            const auto* mesh = skinnedRenderer->SubmeshMesh(geometry.materialSlot);
+            if (!mesh || mesh->cpuSkinnedVertices.size() != geometry.vertexCount
+                || skinnedRenderer->ResolveSlotVertexBuffer(geometry.materialSlot, mesh->vertexBuffer) != geometry.skinningVertexBuffer) {
                 continue;
             }
 
-            const uint32_t ticketRow = skinnedRenderer->preparedSkinningRows[item.sourceSubmesh];
+            const uint32_t ticketRow = skinnedRenderer->preparedSkinningRows[geometry.sourceSubmesh];
             const auto writes = skinnedRenderer->preparedSkinning->Writes();
             if (ticketRow >= writes.size()) {
                 continue;
             }
-            item.preparedSkinning = skinnedRenderer->preparedSkinning;
-            item.preparedSkinningWrite = ticketRow;
+            geometry.preparedSkinning = skinnedRenderer->preparedSkinning;
+            geometry.preparedSkinningWrite = ticketRow;
             preparedItemIndices.push_back(itemIndex);
             ApplyPreparedOutput(item, writes[ticketRow]);
         }
@@ -87,31 +89,39 @@ std::vector<uint32_t> RefreshViewMeshInputs(RenderPassContext& context, renderer
     // Raster では宣言済みの stride を使い、Ray 専用メタデータの取得による RHI キューの同期を避ける。
     if (rayTracingInputs) {
         for (auto& item : snapshot.items) {
-            const auto* vertexBuffer = context.resources.Get(item.vertexBuffer);
-            const auto* indexBuffer = context.resources.Get(item.indexBuffer);
-            const auto* deformedBuffer = context.resources.Get(item.deformedVertexBuffer);
-            item.deformedContentVersion = deformedBuffer ? deformedBuffer->GetContentVersion() : 0;
-            item.vertexContentVersion = vertexBuffer ? vertexBuffer->GetContentVersion() : 0;
-            item.indexContentVersion = indexBuffer ? indexBuffer->GetContentVersion() : 0;
-            if (vertexBuffer) {
-                item.vertexStride = vertexBuffer->GetStride();
+            const auto& source = item.Geometry();
+            const auto* vertexBuffer = context.resources.Get(source.vertexBuffer);
+            const auto* indexBuffer = context.resources.Get(source.indexBuffer);
+            const auto* deformedBuffer = context.resources.Get(source.deformedVertexBuffer);
+            const uint64_t vertexVersion = vertexBuffer ? vertexBuffer->GetContentVersion() : 0;
+            const uint64_t indexVersion = indexBuffer ? indexBuffer->GetContentVersion() : 0;
+            const uint64_t deformedVersion = deformedBuffer ? deformedBuffer->GetContentVersion() : 0;
+            const uint32_t stride = vertexBuffer ? vertexBuffer->GetStride() : source.vertexStride;
+            if (source.vertexContentVersion == vertexVersion && source.indexContentVersion == indexVersion
+                && source.deformedContentVersion == deformedVersion && source.vertexStride == stride) {
+                continue;
             }
+            auto& geometry = item.EditGeometry();
+            geometry.vertexContentVersion = vertexVersion;
+            geometry.indexContentVersion = indexVersion;
+            geometry.deformedContentVersion = deformedVersion;
+            geometry.vertexStride = stride;
         }
     }
     profiler::Profiler::EndScope(meshInputsProfile);
     return preparedItemIndices;
 }
 
-void RefreshPreparedMeshOutputs(renderer::RenderScene& snapshot, std::span<const uint32_t> preparedItemIndices)
+void ApplyRecordedSkinningWrites(renderer::RenderInputs& snapshot, std::span<const uint32_t> preparedItemIndices)
 {
     // 材質/環境の callback が ticket を完成しても、未公開 geometry 自体は再抽出しない。
     for (uint32_t itemIndex : preparedItemIndices) {
         auto& item = snapshot.items[itemIndex];
-        const auto writes = item.preparedSkinning->Writes();
-        if (item.preparedSkinningWrite >= writes.size()) {
+        const auto writes = item.Geometry().preparedSkinning->Writes();
+        if (item.Geometry().preparedSkinningWrite >= writes.size()) {
             continue;
         }
-        ApplyPreparedOutput(item, writes[item.preparedSkinningWrite]);
+        ApplyPreparedOutput(item, writes[item.Geometry().preparedSkinningWrite]);
     }
 }
 
@@ -130,30 +140,26 @@ bool LeafWindBoundsMayHaveExpanded(Scene& scene, const renderer::RenderObject& o
 }
 
 /// @note コールバックで材質の風変位が増えた場合は、過去のビューが共有する境界を保持したまま現在の境界を無効にする。
-void FailOpenChangedLeafWindBounds(Scene& scene, renderer::RenderScene& snapshot)
+void FailOpenChangedLeafWindBounds(Scene& scene, renderer::RenderInputs& snapshot)
 {
-    const auto objects = snapshot.Objects();
-    std::vector<renderer::RenderObject> updatedObjects;
-    bool boundsInvalidated = false;
+    auto objects = snapshot.Objects();
+    std::span<renderer::RenderObject> editableObjects;
     for (size_t objectIndex = 0; objectIndex < objects.size(); ++objectIndex) {
-        const auto& object = objects[objectIndex];
-        if (!LeafWindBoundsMayHaveExpanded(scene, object)) {
+        if (!LeafWindBoundsMayHaveExpanded(scene, objects[objectIndex])) {
             continue;
         }
-        if (!boundsInvalidated) {
-            updatedObjects.assign(objects.begin(), objects.end());
+        if (editableObjects.empty()) {
+            // 空間差分を失効させ、他のビューと姿勢を共有している場合だけ配列を複製する。
+            editableObjects = snapshot.geometry.EditObjects();
+            objects = editableObjects;
         }
-        boundsInvalidated = true;
-        updatedObjects[objectIndex].boundsRadius = 0.0f;
+        auto& object = editableObjects[objectIndex];
+        object.boundsRadius = 0.0f;
         for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
-            snapshot.items[itemIndex].boundsRadius = 0.0f;
-            snapshot.items[itemIndex].occluderRadius = 0.0f;
+            snapshot.items[itemIndex].EditGeometry().boundsRadius = 0.0f;
+            snapshot.items[itemIndex].EditGeometry().occluderRadius = 0.0f;
         }
     }
-    if (!boundsInvalidated) {
-        return;
-    }
-    snapshot.geometry.ReplaceObjects(std::move(updatedObjects));
 }
 
 }

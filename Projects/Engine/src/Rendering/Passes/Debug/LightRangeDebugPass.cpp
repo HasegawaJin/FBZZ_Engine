@@ -16,7 +16,7 @@ std::string_view LightRangeDebugPass::Name() const { return "LightRangeDebug"; }
 
 bool LightRangeDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showLightRange;
+    return ctx.debugView.showLightRange;
 }
 
 void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

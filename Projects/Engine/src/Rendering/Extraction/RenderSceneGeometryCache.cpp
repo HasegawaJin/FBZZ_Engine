@@ -4,12 +4,16 @@
 /// @date    2026-11-21
 #include "RenderSceneExtraction.hpp"
 #include "RenderSceneGeometryCache.hpp"
+#include "../../Scene/Systems/UI/CanvasGeometryGuard.hpp"
+#include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
+#include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include "RenderSceneMaterialDemand.hpp"
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
+#include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
@@ -35,7 +39,7 @@ enum class SnapshotBuffers { NONE, ITEMS, ITEMS_AND_OBJECTS };
 class RenderGeometryStorage {
 public:
     static constexpr size_t MAXIMUM_OBJECT_BYTES = 8u * 1024u * 1024u;
-    void Borrow(renderer::RenderScene& output, SnapshotBuffers buffers)
+    void Borrow(renderer::RenderInputs& output, SnapshotBuffers buffers)
     {
         const std::lock_guard lock(m_mutex);
         BorrowLargestBuffer(m_items, output.items);
@@ -107,25 +111,25 @@ struct RenderSnapshotLease {
         }
     }
     std::shared_ptr<RenderGeometryStorage> storage;
-    renderer::RenderScene snapshot;
+    renderer::RenderInputs snapshot;
 };
 
-std::shared_ptr<renderer::RenderScene> MakeRenderSnapshot(SnapshotBuffers buffers)
+std::shared_ptr<renderer::RenderInputs> MakeRenderSnapshot(SnapshotBuffers buffers)
 {
     auto lease = std::make_shared<RenderSnapshotLease>(GeometryStorage(), buffers);
     auto* snapshot = &lease->snapshot;
     // 再入抽出や過去のビューを含め、最後の所有者が手放してから容量を返す。
     /// @see https://eel.is/c++draft/util.smartptr.shared.const 別名 shared_ptr の所有期間。
-    return std::shared_ptr<renderer::RenderScene>(std::move(lease), snapshot);
+    return std::shared_ptr<renderer::RenderInputs>(std::move(lease), snapshot);
 }
 
 /// @note キャッシュの形状スナップショットが姿勢と差分を直接所有する。各ビューはその既存の所有権だけを共有する。
-void ShareFrameGeometry(renderer::RenderScene& view, const std::shared_ptr<const renderer::RenderScene>& geometry)
+void ShareFrameGeometry(renderer::RenderInputs& view, const std::shared_ptr<const renderer::RenderInputs>& geometry)
 {
     view.geometry.UseShared(std::shared_ptr<const renderer::RenderObjectGeometry>(geometry, &geometry->geometry.Read()));
 }
 
-std::shared_ptr<renderer::RenderScene> PublishObjectGeometry(renderer::RenderScene& source)
+std::shared_ptr<renderer::RenderInputs> PublishObjectGeometry(renderer::RenderInputs& source)
 {
     auto geometry = MakeRenderSnapshot(SnapshotBuffers::NONE);
     geometry->geometry = std::move(source.geometry);
@@ -140,124 +144,14 @@ thread_local uint64_t s_staticGeometryRevision = 0;
 
 /// @note 内部公開済みのスナップショットだけを記録し、索引のない場合は全項目から探索する。
 struct PreparedSnapshotItems {
-    const renderer::RenderScene* identity = nullptr;
-    std::weak_ptr<const renderer::RenderScene> owner;
+    const renderer::RenderInputs* identity = nullptr;
+    std::weak_ptr<const renderer::RenderInputs> owner;
     std::shared_ptr<const std::vector<uint32_t>> indices;
 };
 thread_local std::array<PreparedSnapshotItems, 32> s_preparedSnapshotItems;
 thread_local size_t s_nextPreparedSnapshot = 0;
 
-/// @note 材質・可視性・選択状態はビューごとに初期状態から解決する。
-RenderFrameGeometryItem CompactGeometryItem(const renderer::RenderMeshItem& item)
-{
-    return {item.objectIndex, item.materialSlot, item.sourceSubmesh,
-        item.vertexBuffer, item.indexBuffer, item.skinningVertexBuffer, item.deformedVertexBuffer,
-        item.preparedSkinning, item.preparedSkinningWrite, item.indexCount, item.vertexCount,
-        item.vertexContentVersion, item.indexContentVersion, item.deformedContentVersion,
-        item.vertexStride, item.vertexPositionOffset, item.reliableOccluder, item.boundsCenter, item.boundsRadius,
-        item.occluderRadius, item.clusterLod};
-}
-
-/// @pre 復元先には初期状態のビュー固有値と、復元済みのジオメトリだけが入っていること。
-void RestoreGeometryItemInto(const RenderFrameGeometryItem& geometry, renderer::RenderMeshItem& item)
-{
-    item.objectIndex = geometry.objectIndex;
-    item.materialSlot = geometry.materialSlot;
-    item.sourceSubmesh = geometry.sourceSubmesh;
-    item.vertexBuffer = geometry.vertexBuffer;
-    item.indexBuffer = geometry.indexBuffer;
-    item.skinningVertexBuffer = geometry.skinningVertexBuffer;
-    item.deformedVertexBuffer = geometry.deformedVertexBuffer;
-    item.preparedSkinning = geometry.preparedSkinning;
-    item.preparedSkinningWrite = geometry.preparedSkinningWrite;
-    item.indexCount = geometry.indexCount;
-    item.vertexCount = geometry.vertexCount;
-    item.vertexContentVersion = geometry.vertexContentVersion;
-    item.indexContentVersion = geometry.indexContentVersion;
-    item.deformedContentVersion = geometry.deformedContentVersion;
-    item.vertexStride = geometry.vertexStride;
-    item.vertexPositionOffset = geometry.vertexPositionOffset;
-    item.reliableOccluder = geometry.reliableOccluder;
-    item.boundsCenter = geometry.boundsCenter;
-    item.boundsRadius = geometry.boundsRadius;
-    item.occluderRadius = geometry.occluderRadius;
-    item.clusterLod = geometry.clusterLod;
-}
-
-renderer::RenderMeshItem RestoreGeometryItem(const RenderFrameGeometryItem& geometry)
-{
-    renderer::RenderMeshItem item;
-    RestoreGeometryItemInto(geometry, item);
-    return item;
-}
-
-static_assert(sizeof(RenderFrameGeometryItem) < sizeof(renderer::RenderMeshItem) / 2);
-
-/// @note キャッシュの公開元が差し替えられた場合は、以前の圧縮行や遅延取得元を引き継がない。
-bool CachedGeometryItemsMatch(const RenderFrameGeometryCache& cache)
-{
-    const auto& geometry = cache.geometry;
-    if (!geometry || cache.itemGeometryOwner != geometry.get() || cache.itemGeometrySerial == 0
-        || cache.itemGeometrySerial != geometry->snapshotSerial) {
-        return false;
-    }
-    const auto objects = geometry->Objects();
-    const size_t itemCount = objects.empty() ? 0
-        : static_cast<size_t>(objects.back().firstItem) + objects.back().itemCount;
-    const auto& source = cache.deferredItemGeometry;
-    if (!source) {
-        return cache.itemGeometry.size() == itemCount;
-    }
-    return !cache.rayTracingInputs && cache.itemGeometry.empty()
-        && source->snapshotSerial == geometry->snapshotSerial
-        && source->sceneGeneration == geometry->sceneGeneration && source->frameStamp == geometry->frameStamp
-        && &source->geometry.Read() == &geometry->geometry.Read() && source->items.size() == itemCount;
-}
-
-/// @note コールバックが Ray 設定を変える前に宣言した静的メッシュのレイアウトだけを捕捉する。
-RenderFrameGeometryItem CompactStaticRasterGeometryItem(const renderer::RenderMeshItem& item)
-{
-    return {item.objectIndex, item.materialSlot, item.sourceSubmesh,
-        item.vertexBuffer, item.indexBuffer, item.skinningVertexBuffer, {}, {}, UINT32_MAX,
-        item.indexCount, item.vertexCount, 0, 0, 0, sizeof(renderer::Vertex), 0,
-        item.reliableOccluder, item.boundsCenter, item.boundsRadius, item.occluderRadius, item.clusterLod};
-}
-
-/// @note 遅延取得は静的 Raster 入力に限り、材質・選択・後から補修した Ray 入力を取り込まない。
-/// @note ビューのコールバック前に所有済みの取得元を消費する。
-void MaterializeFrameGeometryItems(RenderFrameGeometryCache& cache)
-{
-    if (!cache.deferredItemGeometry) {
-        return;
-    }
-    FBZZ_PROFILE_SCOPE("RenderSceneExtractor::GeometryCacheMaterialize");
-    auto source = std::move(cache.deferredItemGeometry);
-    cache.itemGeometry.reserve(source->items.size());
-    for (const auto& item : source->items) {
-        cache.itemGeometry.push_back(CompactStaticRasterGeometryItem(item));
-    }
-}
-
-/// @note 静的 Raster のプロトタイプ再利用は明示された比較設定でのみ有効になる。
-bool UseGeometryRestoreReuse()
-{
-    const char* mode = std::getenv("FBZZ_RENDER_GEOMETRY_RESTORE_MODE");
-    return mode && std::strcmp(mode, "reuse") == 0;
-}
-
-/// @note 復元用のプロトタイプはビューのコールバック前に破棄し、材質書き込みから隔離する。
-void RestoreFrameGeometryItems(const RenderFrameGeometryCache& cache, renderer::RenderScene& output)
-{
-    renderer::RenderMeshItem prototype;
-    output.items.reserve(cache.itemGeometry.size());
-    for (const auto& item : cache.itemGeometry) {
-        RestoreGeometryItemInto(item, prototype);
-        output.items.push_back(prototype);
-    }
-}
-
-/// @note 要求中の診断フィルターが先に切り替わっても、BeginScope が記録中のフィルターを検証する。
-bool CollectFrameGeometryDiagnostics()
+bool ShouldProfileFrameGeometry()
 {
     if (!profiler::Profiler::IsEnabled()) {
         return false;
@@ -267,10 +161,40 @@ bool CollectFrameGeometryDiagnostics()
         && (filter.category.empty() || filter.category == "Rendering");
 }
 /// @note 材質の有効状態は同フレーム中も変化するため、現在の値を照合してから共有姿勢を再利用する。
-bool CachedGeometryColorEligibilityMatches(Scene& scene, const renderer::RenderScene& geometry)
+bool CanShareFrameGeometry(Scene& scene)
+{
+    const bool diagnostics = ShouldProfileFrameGeometry();
+    std::optional<profiler::ProfileScope> scriptProfile;
+    if (diagnostics) scriptProfile.emplace(
+        profiler::ProfilerMarker("RenderSystem::FrameGeometry::ScriptGuard", "Rendering"));
+    if (!scene.GetUserRenderPasses().empty()) {
+        return false;
+    }
+    // C# の描画時コールバックは読み取り専用の Gizmo 問い合わせだけ。
+    // Native の型と未解決のエントリは、副作用がないと判断できるまで共有しない。
+    for (const auto id : scene.GetEntities<ScriptComponent>()) {
+        const auto* component = scene.GetComponent<ScriptComponent>(id);
+        if (!component || component->scripts.empty()) {
+            return false;
+        }
+        const auto& managed = ManagedScriptRuntime::Instance();
+        for (const auto& entry : component->scripts) {
+            if (!entry.script || !managed.FindAdapter(entry.script.get())) {
+                return false;
+            }
+        }
+    }
+    scriptProfile.reset();
+    std::optional<profiler::ProfileScope> canvasProfile;
+    if (diagnostics) canvasProfile.emplace(
+        profiler::ProfilerMarker("RenderSystem::FrameGeometry::CanvasGuard", "Rendering"));
+    return canvas_geometry_detail::CanShareCanvasFrameGeometry(scene);
+}
+
+bool CachedMeshVisibilityAndWindMatchScene(Scene& scene, const renderer::RenderInputs& geometry)
 {
     std::optional<profiler::ProfileScope> eligibilityProfile;
-    if (CollectFrameGeometryDiagnostics()) eligibilityProfile.emplace(
+    if (ShouldProfileFrameGeometry()) eligibilityProfile.emplace(
         profiler::ProfilerMarker("RenderSystem::FrameGeometry::Eligibility", "Rendering"));
     for (const auto& object : geometry.Objects()) {
         auto* go = scene.GetGameObject({ object.sourceIndex, object.sourceGeneration });
@@ -290,11 +214,11 @@ bool CachedGeometryColorEligibilityMatches(Scene& scene, const renderer::RenderS
     return true;
 }
 
-/// @note 同じ実行物で比較するため、設定なしと未知の値は従来の走査を選ぶ。
+/// @note 通常は形状抽出中に色描画の有効状態も読む。比較用の legacy 設定では従来の走査を使う。
 bool UseFusedExtractionScans()
 {
     const char* mode = std::getenv("FBZZ_RENDER_EXTRACTION_SCAN_MODE");
-    const bool fused = mode && std::strcmp(mode, "fused") == 0;
+    const bool fused = !mode || std::strcmp(mode, "fused") == 0;
     static std::atomic<bool> configurationLogged{false};
     if (mode && !configurationLogged.exchange(true, std::memory_order_relaxed)) {
         std::fprintf(stderr, "RENDER_EXTRACTION_SCAN_CONFIG mode=%s\n", fused ? "fused" : "legacy");
@@ -302,26 +226,21 @@ bool UseFusedExtractionScans()
     return fused;
 }
 
-FrameGeometryView RestoreCachedFrameGeometry(RenderFrameGeometryCache& cache, bool fusedScans, bool rayTracingInputs)
+FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, bool fusedScans)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::CachedGeometryInputs");
-    const bool reusePrototype = fusedScans && !rayTracingInputs
-        && cache.skinnedObjectRangeOwner == cache.geometry.get()
-        && cache.skinnedObjectRangeSerial == cache.geometry->snapshotSerial
-        && cache.skinnedObjectBegin == cache.skinnedObjectEnd && UseGeometryRestoreReuse();
-    MaterializeFrameGeometryItems(cache);
     auto snapshot = MakeRenderSnapshot(SnapshotBuffers::ITEMS);
     ShareFrameGeometry(*snapshot, cache.geometry);
-    snapshot->shadowBakeMeshObjects = cache.geometry->shadowBakeMeshObjects;
-    if (reusePrototype) {
-        RestoreFrameGeometryItems(cache, *snapshot);
-    } else {
-        snapshot->items.reserve(cache.itemGeometry.size());
-        for (const auto& item : cache.itemGeometry) {
-            snapshot->items.push_back(RestoreGeometryItem(item));
-        }
+    const auto& cachedView = cache.geometry->View();
+    if (!cachedView.shadowBakeMeshObjects.empty() || !cachedView.rayLodDiagnostics.empty()) {
+        auto& view = snapshot->EditView();
+        view.shadowBakeMeshObjects = cachedView.shadowBakeMeshObjects;
+        view.rayLodDiagnostics = cachedView.rayLodDiagnostics;
     }
-    snapshot->rayLodDiagnostics = cache.geometry->rayLodDiagnostics;
+    snapshot->items.reserve(cache.itemGeometry.size());
+    for (const auto& geometry : cache.itemGeometry) {
+        snapshot->items.emplace_back().SetGeometry(geometry);
+    }
     snapshot->sceneGeneration = cache.geometry->sceneGeneration;
     snapshot->frameStamp = cache.geometry->frameStamp;
     snapshot->snapshotSerial = NextRenderSnapshotSerial();
@@ -333,11 +252,12 @@ FrameGeometryView RestoreCachedFrameGeometry(RenderFrameGeometryCache& cache, bo
     return { std::move(snapshot), std::nullopt };
 }
 
-void PublishFrameGeometry(RenderFrameGeometryCache& cache, const RenderPassContext& context,
-    const std::shared_ptr<renderer::RenderScene>& snapshot, bool rayTracingInputs, uint64_t resourceResetVersion,
+void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderPassContext& context,
+    const std::shared_ptr<renderer::RenderInputs>& snapshot, bool rayTracingInputs, uint64_t resourceResetVersion,
     uint64_t staticGeometryRevision, const std::optional<SkinnedObjectRange>& skinnedObjects)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::GeometryCachePublish");
+    cache.materialResolver.reset();
     cache.scene = &context.scene;
     cache.resources = &context.resources;
     cache.frameStamp = Time::frameCount;
@@ -346,24 +266,20 @@ void PublishFrameGeometry(RenderFrameGeometryCache& cache, const RenderPassConte
     cache.rayTracingInputs = rayTracingInputs;
     cache.identityPalette = context.handles.bindPoseSkinningCB;
     auto geometry = PublishObjectGeometry(*snapshot);
-    geometry->shadowBakeMeshObjects = snapshot->shadowBakeMeshObjects;
-    cache.itemGeometry.clear();
-    cache.deferredItemGeometry.reset();
-    // スキン入力と Ray メタデータは材質コールバックの前に確定する。
-    if (skinnedObjects && !rayTracingInputs && skinnedObjects->begin == skinnedObjects->end && !snapshot->items.empty()) {
-        cache.deferredItemGeometry = snapshot;
-    } else {
-        cache.itemGeometry.reserve(snapshot->items.size());
-        for (const auto& item : snapshot->items) {
-            cache.itemGeometry.push_back(CompactGeometryItem(item));
-        }
+    const auto& snapshotView = snapshot->View();
+    if (!snapshotView.shadowBakeMeshObjects.empty() || !snapshotView.rayLodDiagnostics.empty()) {
+        auto& geometryView = geometry->EditView();
+        geometryView.shadowBakeMeshObjects = snapshotView.shadowBakeMeshObjects;
+        geometryView.rayLodDiagnostics = snapshotView.rayLodDiagnostics;
     }
-    geometry->rayLodDiagnostics = snapshot->rayLodDiagnostics;
+    cache.itemGeometry.clear();
+    cache.itemGeometry.reserve(snapshot->items.size());
+    for (const auto& item : snapshot->items) {
+        cache.itemGeometry.push_back(item.ShareGeometry());
+    }
     geometry->snapshotSerial = snapshot->snapshotSerial;
     geometry->sceneGeneration = snapshot->sceneGeneration;
     geometry->frameStamp = snapshot->frameStamp;
-    cache.itemGeometryOwner = geometry.get();
-    cache.itemGeometrySerial = geometry->snapshotSerial;
     cache.skinnedObjectRangeOwner = skinnedObjects ? geometry.get() : nullptr;
     cache.skinnedObjectRangeSerial = skinnedObjects ? geometry->snapshotSerial : 0;
     cache.skinnedObjectBegin = skinnedObjects ? skinnedObjects->begin : 0;
@@ -373,17 +289,47 @@ void PublishFrameGeometry(RenderFrameGeometryCache& cache, const RenderPassConte
 
 }
 
+RenderFrameGeometryCache* ResolveSharedFrameGeometry(Scene& scene, RenderFrameGeometryCache* cache)
+{
+    if (!cache || CanShareFrameGeometry(scene)) {
+        return cache;
+    }
+
+    // 描画コールバックに入るビューと後続ビューが、退役した形状を使い回さないようにする。
+    cache->geometry.reset();
+    cache->itemGeometry.clear();
+    return nullptr;
+}
+
 uint64_t NextRenderSnapshotSerial()
 {
     return ++s_renderSceneSerial;
 }
 
-void RetainSpatialUpdateForCompletion(renderer::RenderScene& snapshot)
+void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot)
 {
     // 後段で材質・スキニングを補完する場合も、元のビューと同じ形状に対して検証した差分を保持する。
     if (!snapshot.geometry.IsShared() && snapshot.geometry.SpatialUpdate()) {
         PublishObjectGeometry(snapshot);
     }
+}
+
+std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
+    const std::shared_ptr<const renderer::RenderInputs>& previous)
+{
+    auto completed = MakeRenderSnapshot(SnapshotBuffers::ITEMS);
+    completed->items.assign(previous->items.begin(), previous->items.end());
+    completed->SharePublishedView(*previous);
+    // 既に共有されている姿勢の所有先を使い、直接所有の場合は公開済みの値を借りる。
+    if (previous->geometry.IsShared()) {
+        completed->geometry = previous->geometry;
+    } else {
+        ShareFrameGeometry(*completed, previous);
+    }
+    completed->snapshotSerial = NextRenderSnapshotSerial();
+    completed->sceneGeneration = previous->sceneGeneration;
+    completed->frameStamp = previous->frameStamp;
+    return completed;
 }
 
 StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool createIfMissing)
@@ -404,7 +350,7 @@ StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool createIfMissing)
     return &cache;
 }
 
-PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderScene>& snapshot)
+PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot)
 {
     for (size_t offset = 0; offset < s_preparedSnapshotItems.size(); ++offset) {
         const size_t index = (s_nextPreparedSnapshot + s_preparedSnapshotItems.size() - 1 - offset) % s_preparedSnapshotItems.size();
@@ -417,7 +363,7 @@ PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const ren
 }
 
 /// @note null の索引は既知の空集合。弱参照はスナップショットや GPU チケットの寿命を延ばさない。
-void RememberPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderScene>& snapshot,
+void RememberPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
     std::shared_ptr<const std::vector<uint32_t>> indices)
 {
     s_preparedSnapshotItems[s_nextPreparedSnapshot] = {snapshot.get(), snapshot, std::move(indices)};
@@ -429,13 +375,13 @@ std::shared_ptr<const std::vector<uint32_t>> OwnPreparedSnapshotItems(std::vecto
     return indices.empty() ? nullptr : std::make_shared<const std::vector<uint32_t>>(std::move(indices));
 }
 
-void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderScene>& snapshot,
+void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
     std::vector<uint32_t> preparedItemIndices)
 {
     RememberPreparedSnapshotItems(snapshot, OwnPreparedSnapshotItems(std::move(preparedItemIndices)));
 }
 
-FrameGeometryView AcquireFrameGeometry(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
+FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, uint64_t resourceResetVersion)
 {
     const bool fusedScans = UseFusedExtractionScans();
@@ -455,9 +401,13 @@ FrameGeometryView AcquireFrameGeometry(RenderPassContext& context, RenderFrameGe
             && frameCache->staticGeometryRevision == staticGeometryRevision
             && frameCache->rayTracingInputs == rayTracingInputs
             && frameCache->identityPalette == context.handles.bindPoseSkinningCB;
-        if (matchesGeometryInputs && CachedGeometryItemsMatch(*frameCache)
-            && CachedGeometryColorEligibilityMatches(context.scene, *frameCache->geometry)) {
-            return RestoreCachedFrameGeometry(*frameCache, fusedScans, rayTracingInputs);
+        // 同じ候補 ID のまま Renderer の種類や Component の寿命が変わる場合もある。
+        const auto objects = frameCache->geometry->Objects();
+        const size_t itemCount = objects.empty() ? 0 : static_cast<size_t>(objects.back().firstItem) + objects.back().itemCount;
+        if (matchesGeometryInputs && staticGeometry->registrations == context.scene.AcquireMeshRegistrations()
+            && frameCache->itemGeometry.size() == itemCount
+            && CachedMeshVisibilityAndWindMatchScene(context.scene, *frameCache->geometry)) {
+            return BuildViewMeshInputsFromCache(*frameCache, fusedScans);
         }
     }
 
@@ -475,10 +425,10 @@ FrameGeometryView AcquireFrameGeometry(RenderPassContext& context, RenderFrameGe
         .extractItemMaterialState = false,
         .fuseColorEligibility = fusedScans,
     };
-    *snapshot = BuildRenderSceneGeometry(context.scene, Time::frameCount, context.handles.bindPoseSkinningCB,
-        options, &builtStaticRevision, snapshot.get(), skinnedObjects ? &*skinnedObjects : nullptr);
+    BuildSceneMeshInputs(*snapshot, context.scene, Time::frameCount, context.handles.bindPoseSkinningCB,
+        options, &builtStaticRevision, skinnedObjects ? &*skinnedObjects : nullptr);
     if (frameCache) {
-        PublishFrameGeometry(*frameCache, context, snapshot, rayTracingInputs, resourceResetVersion,
+        CacheMeshInputsForLaterViews(*frameCache, context, snapshot, rayTracingInputs, resourceResetVersion,
             builtStaticRevision, skinnedObjects);
     }
     return { std::move(snapshot), skinnedObjects };
@@ -488,7 +438,7 @@ FrameGeometryView AcquireFrameGeometry(RenderPassContext& context, RenderFrameGe
 
 using namespace render_extraction_detail;
 
-void NotifyMeshRendererChanged(Scene& scene, EntityID entity)
+void InvalidateCachedMeshInputs(Scene& scene, EntityID entity)
 {
     if (!entity.IsValid()) {
         return;
@@ -498,27 +448,27 @@ void NotifyMeshRendererChanged(Scene& scene, EntityID entity)
     }
 }
 
-std::shared_ptr<const renderer::RenderScene> CompletePreparedSkinningSnapshot(RenderPassContext& context)
+std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderPassContext& context)
 {
-    if (!context.renderScene) {
+    if (!context.renderInputs) {
         return {};
     }
     const auto findCurrentWrite = [](const renderer::RenderMeshItem& item) {
-        if (!item.preparedSkinning) {
+        if (!item.Geometry().preparedSkinning) {
             return renderer::PreparedSkinningWrite{};
         }
-        const auto writes = item.preparedSkinning->Writes();
-        return item.preparedSkinningWrite < writes.size() && item.preparedSkinning->IsWriteCurrent(item.preparedSkinningWrite) ? writes[item.preparedSkinningWrite]
+        const auto writes = item.Geometry().preparedSkinning->Writes();
+        return item.Geometry().preparedSkinningWrite < writes.size() && item.Geometry().preparedSkinning->IsWriteCurrent(item.Geometry().preparedSkinningWrite) ? writes[item.Geometry().preparedSkinningWrite]
             : renderer::PreparedSkinningWrite{};
     };
-    const auto cachedPreparedItems = FindPreparedSnapshotItems(context.renderScene);
+    const auto cachedPreparedItems = FindPreparedSnapshotItems(context.renderInputs);
     if (cachedPreparedItems.known && !cachedPreparedItems.indices) {
         return {};
     }
     std::vector<uint32_t> discoveredPreparedItems;
     if (!cachedPreparedItems.known) {
-        for (size_t itemIndex = 0; itemIndex < context.renderScene->items.size(); ++itemIndex)
-            if (context.renderScene->items[itemIndex].preparedSkinning) {
+        for (size_t itemIndex = 0; itemIndex < context.renderInputs->items.size(); ++itemIndex)
+            if (context.renderInputs->items[itemIndex].Geometry().preparedSkinning) {
                 discoveredPreparedItems.push_back(static_cast<uint32_t>(itemIndex));
             }
     }
@@ -526,29 +476,24 @@ std::shared_ptr<const renderer::RenderScene> CompletePreparedSkinningSnapshot(Re
         : std::span<const uint32_t>(discoveredPreparedItems);
     bool hasChangedOutput = false;
     for (uint32_t itemIndex : preparedItemIndices) {
-        const auto& item = context.renderScene->items[itemIndex];
+        const auto& item = context.renderInputs->items[itemIndex];
         const auto write = findCurrentWrite(item);
-        if (item.deformedVertexBuffer != (write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{})
-            || item.deformedContentVersion != (write.recorded ? write.resultingVersion : 0)) { hasChangedOutput = true; break; }
+        if (item.Geometry().deformedVertexBuffer != (write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{})
+            || item.Geometry().deformedContentVersion != (write.recorded ? write.resultingVersion : 0)) { hasChangedOutput = true; break; }
     }
     if (!hasChangedOutput) {
         return {};
     }
-    auto previous = context.renderScene;
-    auto completed = std::make_shared<renderer::RenderScene>(*previous);
-    completed->snapshotSerial = NextRenderSnapshotSerial();
+    auto previous = context.renderInputs;
+    auto completed = ForkRenderInputsForMeshCompletion(previous);
     for (uint32_t itemIndex : preparedItemIndices) {
         auto& item = completed->items[itemIndex];
         const auto write = findCurrentWrite(item);
-        item.deformedVertexBuffer = write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{};
-        item.deformedContentVersion = write.recorded ? write.resultingVersion : 0;
+        item.EditGeometry().deformedVertexBuffer = write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{};
+        item.EditGeometry().deformedContentVersion = write.recorded ? write.resultingVersion : 0;
     }
     RememberPreparedSnapshotItems(completed, cachedPreparedItems.known ? cachedPreparedItems.indices : OwnPreparedSnapshotItems(std::move(discoveredPreparedItems)));
-    // ここで差し替えるのは変形出力だけなので、元の公開値の選択添字を新しい公開値へ引き継げる。
-    if (const auto selected = previous->PublishedMeshSelection()) {
-        completed->selection.Publish({selected->begin(), selected->end()});
-    }
-    context.renderScene = completed;
+    context.renderInputs = completed;
     material_demand_detail::RetargetBindings(previous, completed);
     return previous;
 }

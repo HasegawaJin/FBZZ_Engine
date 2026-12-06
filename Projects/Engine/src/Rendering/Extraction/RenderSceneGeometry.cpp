@@ -31,8 +31,6 @@ namespace render_extraction_detail {
 
 namespace {
 
-thread_local std::vector<EntityID> s_renderGeometryCandidates;
-
 std::atomic<uint64_t> s_spatialUpdateVersion{0};
 
 uint64_t NextSpatialUpdateVersion()
@@ -248,7 +246,8 @@ float WorldOccluderRadius(const math::Matrix4& world, float localRadius)
 
 renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumScale, const renderer::Mesh& mesh)
 {
-    renderer::RenderMeshItem item;
+    renderer::RenderMeshItem output;
+    auto& item = output.EditGeometry();
     item.vertexBuffer = mesh.vertexBuffer;
     item.skinningVertexBuffer = mesh.vertexBuffer;
     item.indexBuffer = mesh.indexBuffer;
@@ -261,7 +260,7 @@ renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumSc
     item.boundsCenter = bounds.center;
     item.boundsRadius = mesh.boundsRadius > 0.0f ? bounds.radius : 0.0f;
     item.occluderRadius = WorldOccluderRadius(world, mesh.occlusionRadius);
-    return item;
+    return output;
 }
 
 /// @note メッシュ解決のコールバックが姿勢を書き換え得るため、解決後に現在の姿勢を読む。
@@ -277,7 +276,7 @@ namespace {
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-entity-in-unreal-engine Shared Fragments
 class DenseGeometryBatch {
 public:
-    DenseGeometryBatch(renderer::RenderScene& output, size_t hint) : m_output(output)
+    DenseGeometryBatch(renderer::RenderInputs& output, size_t hint) : m_output(output)
     { m_output.geometry.EditObjects().reserve(hint); m_output.items.reserve(hint); m_meshes.reserve(32); }
     void MarkMovingGeometry()
     {
@@ -289,7 +288,7 @@ public:
     }
     void MarkExistingChange() { ++m_existingChanges; }
     size_t ExistingChanges() const { return m_existingChanges; }
-    renderer::RenderMeshItem& Append(const renderer::Mesh& mesh, const math::Matrix4& world, float maximumScale)
+    renderer::RenderMeshGeometry& Append(const renderer::Mesh& mesh, const math::Matrix4& world, float maximumScale)
     {
         if (m_lastMesh != &mesh) {
             auto [found, inserted] = m_meshIndices.try_emplace(&mesh, m_meshes.size());
@@ -299,7 +298,7 @@ public:
             m_lastMesh = &mesh; m_lastIndex = found->second;
         }
         const auto& shared = m_meshes[m_lastIndex];
-        auto& item = m_output.items.emplace_back();
+        auto& item = AppendGeometry();
         item.vertexBuffer = shared.vertices; item.indexBuffer = shared.indices;
         item.skinningVertexBuffer = shared.vertices;
         item.vertexCount = shared.vertexCount; item.indexCount = shared.indexCount;
@@ -314,6 +313,16 @@ public:
         item.occluderRadius = WorldOccluderRadius(world, shared.occlusionRadius);
         return item;
     }
+
+    renderer::RenderMeshGeometry& AppendGeometry()
+    {
+        if (!m_geometry || m_geometry->used == m_geometry->items.size()) {
+            m_geometry = std::make_shared<GeometryBlock>();
+        }
+        auto& geometry = m_geometry->items[m_geometry->used++];
+        m_output.items.emplace_back().SetGeometry({m_geometry, &geometry});
+        return geometry;
+    }
 private:
     struct SharedMeshFragment {
         renderer::ResourceHandle<renderer::BufferTag> vertices, indices;
@@ -325,7 +334,12 @@ private:
         bool reliable;
         std::shared_ptr<const renderer::MeshletClusterData> clusterLod;
     };
-    renderer::RenderScene& m_output;
+    renderer::RenderInputs& m_output;
+    struct GeometryBlock {
+        std::array<renderer::RenderMeshGeometry, 128> items; ///< 同じ確保領域にまとめるメッシュ形状。
+        size_t used = 0; ///< 使用済みの行数。
+    };
+    std::shared_ptr<GeometryBlock> m_geometry; ///< 追加先の共有ブロック。
     std::vector<SharedMeshFragment> m_meshes;
     std::unordered_map<const renderer::Mesh*, size_t> m_meshIndices;
     const renderer::Mesh* m_lastMesh = nullptr;
@@ -337,7 +351,7 @@ private:
 /// @note 初回や連続移動時は、行列を永続キャッシュへ書き戻さない。
 /// @see https://learn.microsoft.com/en-us/cpp/cpp/inline-functions-cpp 構造体を値で返す補助処理のインライン化に使う __forceinline。
 __forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& owner, MeshRenderer& component, uint64_t frameStamp,
-    renderer::RenderScene& output, DenseGeometryBatch& denseGeometry)
+    renderer::RenderInputs& output, DenseGeometryBatch& denseGeometry)
 {
     auto object = ExtractObject(owner, component, frameStamp);
     object.firstItem = static_cast<uint32_t>(output.items.size());
@@ -359,19 +373,19 @@ __forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& own
 
 /// @note 通知は同フレームの共有を失効させ、行列と境界の再計算は現在の入力値で決める。
 /// @see https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_scene_cull.h インスタンス依存の変更通知。
-renderer::RenderObject ExtractStaticObject(const ComponentArray<MeshRenderer>& staticMeshes, StaticSceneGeometry& cache,
-    GameObject& owner, MeshRenderer& component, uint64_t frameStamp, renderer::RenderScene& output, DenseGeometryBatch& denseGeometry,
+renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& registration, StaticSceneGeometry& cache,
+    GameObject& owner, MeshRenderer& component, uint64_t frameStamp, renderer::RenderInputs& output, DenseGeometryBatch& denseGeometry,
     bool& boundsChanged)
 {
     boundsChanged = false;
     const auto entity = owner.GetID();
     // Component の格納位置は有効状態や Scene の表示順で変わらない。
-    const size_t denseComponentIndex = staticMeshes.GetDenseIndex(entity);
+    const size_t denseComponentIndex = registration.meshIndex;
     if (denseComponentIndex >= cache.entries.size()) {
         cache.entries.resize(denseComponentIndex + 1);
     }
     auto& cachedGeometry = cache.entries[denseComponentIndex];
-    const auto componentLifetime = staticMeshes.GetLifetime(entity);
+    const auto componentLifetime = registration.meshLifetime;
     const auto poseInputs = StaticPoseInputs(owner.transform);
     const bool sameMeshComponent = cachedGeometry.entity == entity && cachedGeometry.lifetime == componentLifetime && cachedGeometry.mesh == component.mesh;
     const bool poseChanged = cachedGeometry.pose != poseInputs;
@@ -415,7 +429,7 @@ renderer::RenderObject ExtractStaticObject(const ComponentArray<MeshRenderer>& s
     object.firstItem = static_cast<uint32_t>(output.items.size()); object.itemCount = 1;
     object.boundsCenter = cachedGeometry.center; object.boundsRadius = cachedGeometry.radius;
     object.leafWindBoundsPadding = cachedGeometry.windPadding;
-    auto& item = output.items.emplace_back();
+    auto& item = denseGeometry.AppendGeometry();
     item.objectIndex = static_cast<uint32_t>(output.Objects().size());
     item.vertexBuffer = item.skinningVertexBuffer = component.mesh->vertexBuffer;
     item.indexBuffer = component.mesh->indexBuffer;
@@ -429,9 +443,9 @@ renderer::RenderObject ExtractStaticObject(const ComponentArray<MeshRenderer>& s
 
 }
 
-renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp,
+void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
-    uint64_t* staticGeometryRevision, renderer::RenderScene* reusableStorage, SkinnedObjectRange* skinnedObjects)
+    uint64_t* staticGeometryRevision, SkinnedObjectRange* skinnedObjects)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Geometry");
     if (skinnedObjects) {
@@ -442,24 +456,19 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
     const auto* resources = options.resources;
     if (fuseColorEligibility && profiler::Profiler::IsEnabled())
         FBZZ_PROFILE_MARKER("RenderSceneExtractor::FusedColorEligibility");
-    renderer::RenderScene output;
-    if (reusableStorage) {
-        output.items.swap(reusableStorage->items);
-        output.geometry.EditObjects().swap(reusableStorage->geometry.EditObjects());
-    }
     output.snapshotSerial = NextRenderSnapshotSerial();
     output.sceneGeneration = scene.GetRenderSceneGeneration();
     output.frameStamp = frameStamp;
-    const auto rayLodRenderers = rayTracingInputs ? CollectRayLodRenderers(scene, output.rayLodDiagnostics)
+    const auto rayLodRenderers = rayTracingInputs ? CollectRayLodRenderers(scene, output.EditView().rayLodDiagnostics)
         : std::unordered_map<uint64_t, RayLodSelection>{};
     std::optional<std::unordered_map<uint64_t, RayLodSelection>> rasterShadowBakeLodRenderers;
     const auto objectsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryObjects", "Rendering"));
-    auto& candidates = s_renderGeometryCandidates;
-    scene.CopyRendererEntities(candidates);
+    auto& staticGeometry = *FindStaticGeometry(scene, true);
+    const auto registrations = scene.AcquireMeshRegistrations();
+    const auto& candidates = *registrations;
     DenseGeometryBatch denseGeometry(output, candidates.size());
     auto& objects = output.geometry.EditObjects();
-    auto& staticGeometry = *FindStaticGeometry(scene, true);
     SpatialUpdateBuilder spatialUpdates(staticGeometry);
     const bool useDenseFallback = staticGeometry.primed && staticGeometry.denseBuildsRemaining > 0;
     if (useDenseFallback) {
@@ -469,9 +478,10 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
         FBZZ_PROFILE_MARKER("RenderSceneExtractor::ColdGeometry");
     }
     const bool reuseStaticGeometry = staticGeometry.primed && !useDenseFallback;
-    const auto& staticMeshes = detail::ComponentStorageAccess<MeshRenderer>::Get(scene);
+    const auto staticMeshes = detail::ComponentStorageAccess<MeshRenderer>::Get(scene).Data();
+    const auto skinnedMeshes = detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(scene).Data();
     if (reuseStaticGeometry) {
-        const size_t meshCount = staticMeshes.Count();
+        const size_t meshCount = staticMeshes.size();
         if (staticGeometry.entries.size() > meshCount) {
             staticGeometry.entries.resize(meshCount);
         }
@@ -480,7 +490,8 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
         }
     }
     size_t staticObjectCount = 0;
-    for (EntityID id : candidates) {
+    for (const auto& registration : candidates) {
+        const auto id = registration.entity;
         auto* source = scene.GetGameObject(id);
         if (!source) {
             continue;
@@ -500,10 +511,11 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
             }
             object.colorEligible = *colorEligibility;
         };
-        if (auto* meshRenderer = owner.GetComponent<MeshRenderer>(); meshRenderer && meshRenderer->enabled && meshRenderer->mesh && !meshRenderer->mesh->isSkinned) {
+        auto* meshRenderer = registration.meshIndex != UINT32_MAX ? &staticMeshes[registration.meshIndex] : nullptr;
+        if (meshRenderer && meshRenderer->enabled && meshRenderer->mesh && !meshRenderer->mesh->isSkinned) {
             bool boundsChanged = true;
             auto object = reuseStaticGeometry
-                ? ExtractStaticObject(staticMeshes, staticGeometry, owner, *meshRenderer, frameStamp, output, denseGeometry, boundsChanged)
+                ? ExtractStaticObject(registration, staticGeometry, owner, *meshRenderer, frameStamp, output, denseGeometry, boundsChanged)
                 : ExtractUncachedStaticObject(owner, *meshRenderer, frameStamp, output, denseGeometry);
             ++staticObjectCount;
             if (const auto lod = rayLodRenderers.find(EntityKey(owner.GetID())); lod != rayLodRenderers.end()) {
@@ -518,22 +530,22 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
                 const auto& shadowBakeLodRenderers = rayTracingInputs ? rayLodRenderers : *rasterShadowBakeLodRenderers;
                 object.shadowBakeStatic = !shadowBakeLodRenderers.contains(EntityKey(owner.GetID()));
                 if (object.shadowBakeStatic) {
-                    output.shadowBakeMeshObjects.push_back(static_cast<uint32_t>(objects.size()));
+                    output.EditView().shadowBakeMeshObjects.push_back(static_cast<uint32_t>(objects.size()));
                 }
             }
             if (spatialUpdates.Enabled()) {
-                spatialUpdates.Append(id, staticMeshes.GetLifetime(id), false, boundsChanged);
+                spatialUpdates.Append(id, registration.meshLifetime, false, boundsChanged);
             }
             applyColorEligibility(object);
             objects.push_back(object);
         } else if (reuseStaticGeometry && meshRenderer && meshRenderer->enabled) {
             // メッシュの解除やスキン付きへの切り替えを観測したら、静的形状の再利用を打ち切る。
-            const size_t slot = staticMeshes.GetDenseIndex(id);
+            const size_t slot = registration.meshIndex;
             if (slot < staticGeometry.entries.size()) {
                 staticGeometry.entries[slot].entity = EntityID::INVALID;
             }
         }
-        auto* skinnedRenderer = owner.GetComponent<SkinnedMeshRenderer>();
+        auto* skinnedRenderer = registration.skinIndex != UINT32_MAX ? &skinnedMeshes[registration.skinIndex] : nullptr;
         if (!skinnedRenderer || !skinnedRenderer->enabled || !skinnedRenderer->model) {
             continue;
         }
@@ -565,7 +577,7 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
         }
         object.itemCount = static_cast<uint32_t>(output.items.size()) - object.firstItem;
         if (spatialUpdates.Enabled()) {
-            spatialUpdates.Append(id, scene.GetComponentLifetime<SkinnedMeshRenderer>(id), true, true);
+            spatialUpdates.Append(id, registration.skinLifetime, true, true);
         }
         applyColorEligibility(object);
         if (skinnedObjects) {
@@ -588,28 +600,29 @@ renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp
     }
     staticGeometry.primed = true;
     auto update = spatialUpdates.Finish();
+    staticGeometry.registrations = registrations;
     if (staticGeometryRevision) {
         *staticGeometryRevision = staticGeometry.revision;
     }
-    candidates.clear();
     profiler::Profiler::EndScope(objectsProfile);
     const auto materialCapabilitiesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryMaterialCapabilities", "Rendering"));
     if (!fuseColorEligibility) {
-        ExtractGeometryMaterialState(scene, output, options.extractItemMaterialState);
+        ReadMeshMaterialFlags(scene, output, options.extractItemMaterialState);
     }
     output.geometry.SetSpatialUpdate(std::move(update));
     profiler::Profiler::EndScope(materialCapabilitiesProfile);
-    return output;
 }
 
 }
 
-renderer::RenderScene ExtractRenderSceneGeometry(Scene& scene, uint64_t frameStamp,
+renderer::RenderInputs CollectSceneMeshInputs(Scene& scene, uint64_t frameStamp,
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, bool rayTracingInputs)
 {
-    return render_extraction_detail::BuildRenderSceneGeometry(scene, frameStamp, identityPalette,
+    renderer::RenderInputs output;
+    render_extraction_detail::BuildSceneMeshInputs(output, scene, frameStamp, identityPalette,
         { .rayTracingInputs = rayTracingInputs });
+    return output;
 }
 
 }

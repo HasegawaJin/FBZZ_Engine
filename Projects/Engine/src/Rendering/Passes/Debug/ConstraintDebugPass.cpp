@@ -149,7 +149,7 @@ std::string_view ConstraintDebugPass::Name() const { return "ConstraintDebug"; }
 
 bool ConstraintDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showConstraints;
+    return ctx.debugView.showConstraints;
 }
 
 void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

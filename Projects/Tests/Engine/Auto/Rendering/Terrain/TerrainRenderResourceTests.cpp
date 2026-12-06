@@ -17,7 +17,7 @@
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -202,8 +202,8 @@ protected:
         settings.geometryDrawMode = drawMode;
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output;
-        scene::ExtractRenderTerrains(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectTerrainInputs(context, output);
         return std::move(output.terrains);
     }
     renderer::RenderTerrainInput Extract(scene::Scene& scene, TerrainCpuRenderer& device, renderer::ResourceManager& resources,

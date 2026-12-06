@@ -5,7 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchMorph.hpp>
 #include <Graphics/Effects/Surfaces/WaterGrid.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
@@ -13,6 +13,7 @@
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -800,7 +801,7 @@ bool IsWaterMediumOwnerDisabled(const RenderPassContext& ctx, uint64_t ownerKey)
 }
 
 /// @note Color and interface consume the same immutable atlas owner indices for the current view.
-math::Vector4 ResolveHorizonRiverMedia(const RenderWaterInput& ocean, const RenderScene& scene,
+math::Vector4 ResolveHorizonRiverMedia(const RenderWaterInput& ocean, const RenderInputs& scene,
     const RenderPassContext& ctx)
 {
     if (!ocean.farOceanEnabled || ocean.constants.horizonWaveSeams.front().w <= 0.0f) {
@@ -809,10 +810,10 @@ math::Vector4 ResolveHorizonRiverMedia(const RenderWaterInput& ocean, const Rend
     std::array<float, 4> indices{};
     for (uint32_t i = 0; i < ctx.handles.waterMediumBodies.size(); ++i) {
         const auto index = ctx.handles.waterMediumBodies[i].waterInputIndex;
-        if (index >= scene.water.size()) {
+        if (index >= scene.View().water.size()) {
             continue;
         }
-        const auto& river = scene.water[index];
+        const auto& river = scene.View().water[index];
         if (river.horizonReceiverKey != ocean.medium.stableOwnerKey
             || IsWaterMediumOwnerDisabled(ctx, river.medium.stableOwnerKey)) {
             continue;
@@ -840,10 +841,10 @@ void DisableWaterMediumOwner(RenderPassContext& ctx, uint64_t ownerKey)
 /// @brief Disables every owner whose dry-volume clipping cannot be evaluated this frame.
 void DisableWaterMediumExclusionOwners(RenderPassContext& ctx)
 {
-    if (!ctx.renderScene) {
+    if (!ctx.renderInputs) {
         return;
     }
-    for (const auto& input : ctx.renderScene->water) {
+    for (const auto& input : ctx.renderInputs->View().water) {
         if (!input.medium.exclusions.empty()) {
             DisableWaterMediumOwner(ctx, input.medium.stableOwnerKey);
         }
@@ -853,12 +854,12 @@ void DisableWaterMediumExclusionOwners(RenderPassContext& ctx)
 /// @brief Disables one captured input when its view-local atlas tile cannot be produced.
 void DisableWaterMediumExclusionOwner(RenderPassContext& ctx, uint32_t waterInputIndex)
 {
-    if (!ctx.renderScene || waterInputIndex >= ctx.renderScene->water.size())
+    if (!ctx.renderInputs || waterInputIndex >= ctx.renderInputs->View().water.size())
     {
         DisableWaterMediumExclusionOwners(ctx);
         return;
     }
-    const auto& input = ctx.renderScene->water[waterInputIndex];
+    const auto& input = ctx.renderInputs->View().water[waterInputIndex];
     if (!input.medium.exclusions.empty()) {
         DisableWaterMediumOwner(ctx, input.medium.stableOwnerKey);
     }
@@ -921,7 +922,7 @@ void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& 
 void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // Resource and Submit callbacks may replace the context publication; keep this invocation's immutable inputs alive.
-    const auto sceneOwner = ctx.renderScene;
+    const auto sceneOwner = ctx.renderInputs;
     if (!ctx.waterMediumPassActive || !sceneOwner) {
         return;
     }
@@ -950,11 +951,11 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 
     for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
         const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
-        if (body.waterInputIndex >= sceneOwner->water.size()) {
+        if (body.waterInputIndex >= sceneOwner->View().water.size()) {
             InvalidateWaterMediumAtlas(ctx);
             return;
         }
-        const auto& input = sceneOwner->water[body.waterInputIndex];
+        const auto& input = sceneOwner->View().water[body.waterInputIndex];
         const float spanX = body.worldBoundsXZ.z - body.worldBoundsXZ.x;
         const float spanZ = body.worldBoundsXZ.w - body.worldBoundsXZ.y;
         if (!(spanX > 1.0e-4f) || !(spanZ > 1.0e-4f)) {
@@ -1034,7 +1035,7 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ct
 void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // A nested publication must not retire inputs still consumed by this invocation.
-    const auto sceneOwner = ctx.renderScene;
+    const auto sceneOwner = ctx.renderInputs;
     if (!ctx.waterMediumPassActive || !ctx.waterInterfacePassActive || !sceneOwner
         || ctx.handles.waterMediumBodies.empty() || !ctx.handles.waterInterfaceRT
         || !ctx.handles.waterInterfaceRT->IsValid()) {
@@ -1061,10 +1062,10 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
     UpdateWaterCamera(ctx, handles);
     for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
         const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
-        if (body.waterInputIndex >= sceneOwner->water.size()) {
+        if (body.waterInputIndex >= sceneOwner->View().water.size()) {
             continue;
         }
-        const auto& input = sceneOwner->water[body.waterInputIndex];
+        const auto& input = sceneOwner->View().water[body.waterInputIndex];
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
@@ -1100,7 +1101,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
 void WaterSelectionMaskSystem(RenderPassContext& ctx)
 {
     // Selection consumes the same immutable publication for all water inputs, including across Submit callbacks.
-    const auto sceneOwner = ctx.renderScene;
+    const auto sceneOwner = ctx.renderInputs;
     if (!ctx.selectionOutlineEnabled) {
         return;
     }
@@ -1125,8 +1126,8 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
         mediumBindingsReady = mediumAtlasTexture.IsValid();
     }
     UpdateWaterCamera(ctx, handles);
-    for (uint32_t inputIndex = 0u; inputIndex < sceneOwner->water.size(); ++inputIndex) {
-        const auto& input = sceneOwner->water[inputIndex];
+    for (uint32_t inputIndex = 0u; inputIndex < sceneOwner->View().water.size(); ++inputIndex) {
+        const auto& input = sceneOwner->View().water[inputIndex];
         if (IsWaterMediumOwnerDisabled(ctx, input.medium.stableOwnerKey)) {
             continue;
         }
@@ -1187,8 +1188,8 @@ void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
 }
 void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
-    // Pin before any resource callback so replacement of ctx.renderScene cannot invalidate this pass's water references.
-    const auto sceneOwner = ctx.renderScene;
+    // Pin before any resource callback so replacement of ctx.renderInputs cannot invalidate this pass's water references.
+    const auto sceneOwner = ctx.renderInputs;
     renderer::IRenderer& renderer = ctx.renderer;
     renderer::ResourceManager& resources = ctx.resources;
     const renderer::Camera& camera = ctx.camera;
@@ -1210,7 +1211,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
     bool hasVisibleWater = false;
-    for (const auto& input : sceneOwner->water) {
+    for (const auto& input : sceneOwner->View().water) {
         if (IsWaterMediumOwnerDisabled(ctx, input.medium.stableOwnerKey)) {
             continue;
         }
@@ -1230,7 +1231,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     if (!hasVisibleWater) {
         return;
     }
-    // 作業 RT はビューが持つ (理由は RenderPassHandles::waterSceneColorRT を参照)。
+    // 作業 RT はビューが持つ (理由は WaterPassHandles::waterSceneColorRT を参照)。
     if (!ctx.handles.waterSceneColorRT || !ctx.handles.waterSceneDepthRT) {
         return;
     }
@@ -1272,7 +1273,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target("WaterMediumAtlas"), 0);
         mediumBindingsReady = mediumAtlasTexture.IsValid();
     }
-    std::vector<uint32_t> mediumBodyByWater(sceneOwner->water.size(), 0xFFFFFFFFu);
+    std::vector<uint32_t> mediumBodyByWater(sceneOwner->View().water.size(), 0xFFFFFFFFu);
     if (mediumBindingsReady) {
         for (uint32_t bodyIndex = 0u; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
             const uint32_t inputIndex = ctx.handles.waterMediumBodies[bodyIndex].waterInputIndex;
@@ -1294,36 +1295,36 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         && handles.crestSprayPSO.IsValid();
     std::vector<uint32_t> crestSprayOwners;
     std::vector<uint32_t> connectedDrawOrder;
-    if (std::any_of(sceneOwner->water.begin(), sceneOwner->water.end(), [](const auto& input) {
+    if (std::any_of(sceneOwner->View().water.begin(), sceneOwner->View().water.end(), [](const auto& input) {
             return input.horizonReceiverKey != 0;
         })) {
-        connectedDrawOrder.reserve(sceneOwner->water.size());
-        for (uint32_t i = 0; i < sceneOwner->water.size(); ++i) {
-            if (sceneOwner->water[i].farOceanEnabled) {
+        connectedDrawOrder.reserve(sceneOwner->View().water.size());
+        for (uint32_t i = 0; i < sceneOwner->View().water.size(); ++i) {
+            if (sceneOwner->View().water[i].farOceanEnabled) {
                 connectedDrawOrder.push_back(i);
             }
         }
-        for (uint32_t i = 0; i < sceneOwner->water.size(); ++i) {
-            if (!sceneOwner->water[i].farOceanEnabled) {
+        for (uint32_t i = 0; i < sceneOwner->View().water.size(); ++i) {
+            if (!sceneOwner->View().water[i].farOceanEnabled) {
                 connectedDrawOrder.push_back(i);
             }
         }
     }
-    uint32_t receivingOceanIndex = static_cast<uint32_t>(sceneOwner->water.size());
-    if (std::any_of(sceneOwner->water.begin(), sceneOwner->water.end(), [](const RenderWaterInput& water) {
+    uint32_t receivingOceanIndex = static_cast<uint32_t>(sceneOwner->View().water.size());
+    if (std::any_of(sceneOwner->View().water.begin(), sceneOwner->View().water.end(), [](const RenderWaterInput& water) {
         return water.constants.riverHorizonCaps[0].z > 0.0f || water.constants.riverHorizonCaps[1].z > 0.0f;
     })) {
-        const auto ocean = std::find_if(sceneOwner->water.begin(), sceneOwner->water.end(),
+        const auto ocean = std::find_if(sceneOwner->View().water.begin(), sceneOwner->View().water.end(),
             [](const RenderWaterInput& water) { return water.farOceanEnabled; });
-        receivingOceanIndex = static_cast<uint32_t>(ocean - sceneOwner->water.begin());
+        receivingOceanIndex = static_cast<uint32_t>(ocean - sceneOwner->View().water.begin());
     }
     bool receivingOceanDrawn = false;
-    for (uint32_t drawIndex = 0u; drawIndex < sceneOwner->water.size(); ++drawIndex) {
+    for (uint32_t drawIndex = 0u; drawIndex < sceneOwner->View().water.size(); ++drawIndex) {
         uint32_t inputIndex = drawIndex;
         // Composite the receiving ocean first without changing the published medium order or indices.
         if (!connectedDrawOrder.empty()) {
             inputIndex = connectedDrawOrder[drawIndex];
-        } else if (receivingOceanIndex < sceneOwner->water.size()) {
+        } else if (receivingOceanIndex < sceneOwner->View().water.size()) {
             if (drawIndex == 0) {
                 inputIndex = receivingOceanIndex;
             }
@@ -1331,7 +1332,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
                 inputIndex = drawIndex - 1;
             }
         }
-        const auto& input = sceneOwner->water[inputIndex];
+        const auto& input = sceneOwner->View().water[inputIndex];
         if (IsWaterMediumOwnerDisabled(ctx, input.medium.stableOwnerKey)) {
             continue;
         }
@@ -1464,7 +1465,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     // The procedural instance grid matches WaterCrestSpray.hlsl.
     constexpr uint32_t CREST_SPRAY_GRID_WIDTH = 21;
     for (const uint32_t inputIndex : crestSprayOwners) {
-        const auto& input = sceneOwner->water[inputIndex];
+        const auto& input = sceneOwner->View().water[inputIndex];
         const bool hasExclusions = !input.medium.exclusions.empty();
         auto constants = input.constants;
         constants.farOceanParams = {1.0f, 0.0f, input.farOceanRippleFadeDistance,

@@ -38,6 +38,7 @@ namespace {
 
 /// @note Classification is private to this Graphics DLL; a consumed token cannot classify reentrant closures.
 thread_local IRenderer* s_cpuShadowTransfer = nullptr;
+thread_local IRenderer* s_bufferStatePreservingTransfer = nullptr;
 thread_local bool s_resourceSubmitActive = false;
 
 bool ConsumeCpuShadowTransfer(IRenderer& renderer)
@@ -47,6 +48,7 @@ bool ConsumeCpuShadowTransfer(IRenderer& renderer)
 
 enum class ResourceSubmitOutcome : uint8_t { UNKNOWN, SUCCESS, MIXED, REENTRY, NO_QUEUED, WORKER, SERIAL_EXHAUSTED, BUSY };
 enum class EarlySubmitKind : uint8_t { CPU_SHADOW_TRANSFERS, SKINNING_READ_AHEAD };
+enum class VertexBufferAccess : uint8_t { UNKNOWN, PRESERVING };
 constexpr std::array<const char*, 8> RESOURCE_SUBMIT_LABELS{
     "AsyncResourceSubmit::Unknown", "AsyncResourceSubmit::Success", "AsyncResourceSubmit::Mixed",
     "AsyncResourceSubmit::Reentry", "AsyncResourceSubmit::NoQueued", "AsyncResourceSubmit::Worker",
@@ -393,7 +395,8 @@ public:
     }
 
     void Record(std::function<void()> command, bool cpuShadowTransfer = false,
-        OpaqueQueueOrigin opaqueOrigin = OpaqueQueueOrigin::OTHER)
+        OpaqueQueueOrigin opaqueOrigin = OpaqueQueueOrigin::OTHER,
+        VertexBufferAccess bufferAccess = VertexBufferAccess::UNKNOWN)
     {
         m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
         if (IsRenderThread()) { command(); return; }
@@ -407,11 +410,17 @@ public:
                         m_commands.empty() ? labels.atFront : labels.afterPending);
                 }
                 m_resourceUpdatesOnly &= cpuShadowTransfer;
+                m_pendingBufferMutation |= bufferAccess == VertexBufferAccess::UNKNOWN;
                 m_commands.push_back(std::move(command));
                 return;
             }
         }
         Sync(std::move(command));
+    }
+
+    void RecordBufferStatePreserving(std::function<void()> command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER)
+    {
+        Record(std::move(command), false, origin, VertexBufferAccess::PRESERVING);
     }
 
     const char* GetBackendName() const override { return m_native->GetBackendName(); }
@@ -424,6 +433,7 @@ public:
         std::lock_guard lock(m_commandsMutex);
         assert(!m_cpuFrameOpen && m_commands.empty() && m_frameTailOperations.empty());
         m_resourceUpdatesOnly = true;
+        m_pendingBufferMutation = false;
         m_skinningReadAheadSerial = 0;
         m_applicationSerial = serial;
         m_cpuFrameOpen = true;
@@ -458,6 +468,7 @@ public:
         m_commands.clear();
         m_frameTailOperations.clear();
         m_resourceUpdatesOnly = true;
+        m_pendingBufferMutation = false;
         m_cpuFrameOpen = false;
     }
     void SetRenderWaitPump(void (*pump)()) override { m_thread.SetWaitPump(pump); }
@@ -487,13 +498,41 @@ public:
         revision = m_bufferReadRevision.load(std::memory_order_relaxed);
         return true;
     }
+    bool TryWithStableBufferStates(void (*read)(void*), void* context)
+    {
+        if (std::this_thread::get_id() != m_producerThread) {
+            return false;
+        }
+        std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
+        if (!executionLock.owns_lock() || m_synchronousActive || m_shutdown) {
+            return false;
+        }
+        uint64_t revision = 0;
+        {
+            std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
+            if (!commandsLock.owns_lock() || m_pendingBufferMutation) {
+                return false;
+            }
+            revision = m_bufferReadRevision.load(std::memory_order_relaxed);
+        }
+        if (m_bufferMutationSerial != 0 && !m_thread.TryHasCompleted(m_bufferMutationSerial)) {
+            return false;
+        }
+        // 頂点バッファーを更新できるパケットは完了済み。実値を読む間も新しいパケットの送信を防ぐ。
+        read(context);
+        std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
+        return commandsLock.owns_lock() && !m_pendingBufferMutation
+            && m_bufferReadRevision.load(std::memory_order_relaxed) == revision;
+    }
     bool RecordResourceUpdate(std::function<void()> operation) override
     {
         const bool cpuShadowTransfer = ConsumeCpuShadowTransfer(*this);
+        const bool preservesBuffers = std::exchange(s_bufferStatePreservingTransfer, nullptr) == this;
         if (IsRenderThread()) {
             return false;
         }
-        Record(std::move(operation), cpuShadowTransfer, OpaqueQueueOrigin::RESOURCE_UPDATE);
+        Record(std::move(operation), cpuShadowTransfer, OpaqueQueueOrigin::RESOURCE_UPDATE,
+            preservesBuffers ? VertexBufferAccess::PRESERVING : VertexBufferAccess::UNKNOWN);
         return true;
     }
     bool RecordFrameTail(std::function<void()> operation)
@@ -553,6 +592,9 @@ public:
         // Commit before publication because the worker may finish immediately after notification.
         m_submissionSerial = serial;
         m_resourceUpdatesOnly = true;
+        if (std::exchange(m_pendingBufferMutation, false)) {
+            m_bufferMutationSerial = serial;
+        }
         if (skinning) {
             m_skinningReadAheadSerial = serial;
         }
@@ -597,13 +639,13 @@ public:
         }
         const auto serial = m_applicationSerial;
         const bool recording = profiler::Profiler::IsEnabled();
-        Record([this, serial, recording] {
+        RecordBufferStatePreserving([this, serial, recording] {
             m_workerFrameTimeline = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::WORKER_FRAME, {}, 0, true);
             profiler::Profiler::SetEnabled(recording);
             profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
             CloseRecordedGpuViews();
             m_native->BeginFrame();
-        }, false, OpaqueQueueOrigin::BEGIN_FRAME);
+        }, OpaqueQueueOrigin::BEGIN_FRAME);
     }
     void EndFrame() override
     {
@@ -615,6 +657,7 @@ public:
             }
             if (!m_frameTailOperations.empty()) {
                 m_resourceUpdatesOnly = false;
+                m_pendingBufferMutation = true;
                 m_frameTailOperations.clear();
             }
         }
@@ -634,7 +677,10 @@ public:
             SubmitCommands();
         }
     }
-    void Clear(const math::Vector4& color) override { Record([this, color] { m_native->Clear(color); }); }
+    void Clear(const math::Vector4& color) override
+    {
+        RecordBufferStatePreserving([this, color] { m_native->Clear(color); });
+    }
     void Submit(const DrawCall& call, ResourceManager& resources) override
     {
         Record(SubmitCommand{*m_native, resources, call});
@@ -706,7 +752,7 @@ public:
     bool GetVSync() const override { return m_vsync; }
     void SetRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override
     {
-        Record([this, target, &resources] { m_native->SetRenderTarget(target, resources); });
+        RecordBufferStatePreserving([this, target, &resources] { m_native->SetRenderTarget(target, resources); });
     }
     bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override
     {
@@ -819,9 +865,11 @@ private:
             commands = std::move(m_commands);
             m_commands = m_commandStorage.Acquire();
             m_resourceUpdatesOnly = true;
+            m_pendingBufferMutation = false;
         }
         commands.push_back(std::move(operation));
         const auto serial = ++m_submissionSerial;
+        m_bufferMutationSerial = serial;
         auto timelineContext = profiler::frame_timeline::CurrentContext();
         timelineContext.submissionSerial = serial;
         timelineContext.targetSerial = serial;
@@ -856,14 +904,19 @@ private:
         traceAcquire.Acquired();
         WaitForSubmissionSlot();
         std::vector<std::function<void()>> commands;
+        bool mayMutateBuffers = false;
         {
             std::lock_guard lock(m_commandsMutex);
             if (m_commands.empty()) { cpu_trace::Count(cpu_trace::Counter::EMPTY_SUBMIT); return false; }
             commands = std::move(m_commands);
             m_commands = m_commandStorage.Acquire();
             m_resourceUpdatesOnly = true;
+            mayMutateBuffers = std::exchange(m_pendingBufferMutation, false);
         }
         const auto serial = ++m_submissionSerial;
+        if (mayMutateBuffers) {
+            m_bufferMutationSerial = serial;
+        }
         auto timelineContext = profiler::frame_timeline::CurrentContext();
         timelineContext.submissionSerial = serial;
         timelineContext.targetSerial = serial;
@@ -919,6 +972,8 @@ private:
     bool m_vsync = false;
     bool m_cpuFrameOpen = false;
     bool m_resourceUpdatesOnly = true;
+    bool m_pendingBufferMutation = false; ///< 未送信のパケットが頂点バッファーを変更し得るか。
+    uint64_t m_bufferMutationSerial = 0; ///< 頂点バッファーを変更し得る最新の送信番号。
     uint64_t m_skinningReadAheadSerial = 0;
     bool m_synchronousActive = false;
     bool m_resizePending = false;
@@ -1286,6 +1341,35 @@ bool buffer_state_detail::TryObserveIdleReadBoundary(IRenderer& renderer, uint64
         }
     }
     return false;
+}
+
+bool buffer_state_detail::TryWithStableBufferStates(IRenderer& renderer, void (*read)(void*), void* context)
+{
+    if (s_resourceSubmitActive) {
+        return false;
+    }
+    const SynchronousScope queryScope(s_resourceSubmitActive);
+    auto& registry = Registry();
+    std::unique_lock lock(registry.mutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        return false;
+    }
+    for (const auto& entry : registry.entries) {
+        if (entry.facade == &renderer) {
+            auto* owner = entry.owner;
+            lock.unlock();
+            return owner->TryWithStableBufferStates(read, context);
+        }
+    }
+    return false;
+}
+
+buffer_state_detail::BufferStatePreservingTransferScope::BufferStatePreservingTransferScope(IRenderer& renderer) noexcept
+    : m_previous(std::exchange(s_bufferStatePreservingTransfer, &renderer)) {}
+
+buffer_state_detail::BufferStatePreservingTransferScope::~BufferStatePreservingTransferScope()
+{
+    s_bufferStatePreservingTransfer = m_previous;
 }
 
 std::unique_ptr<prepared_skinning_detail::NativeWork> prepared_skinning_detail::PrepareViaFacade(

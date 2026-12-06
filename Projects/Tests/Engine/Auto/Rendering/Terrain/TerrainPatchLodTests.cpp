@@ -6,7 +6,7 @@
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
-#include "../../../../../Engine/src/Rendering/Passes/Geometry/TerrainPatchIndices.hpp"
+#include "../../../../../Engine/src/Rendering/Extraction/Terrain/TerrainPatchIndices.hpp"
 #include <array>
 #include <set>
 

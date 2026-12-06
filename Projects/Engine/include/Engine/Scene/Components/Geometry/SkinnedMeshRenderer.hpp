@@ -34,7 +34,7 @@ struct SkinnedMeshRendererGpuState {
     /// @note 頂点数が足りず描画が途中で切れる / 範囲外へ書き込む。
     const asset::Model* skinnedBufferModel = nullptr;
     /// @brief このフレームで GPU スキニングが成立したか。
-    /// @note false は未投入 ticket も含む。既知の描画 consumer は RenderScene の元入力 ticket を必要時に完了する。
+    /// @note false は未投入 ticket も含む。既知の描画 consumer は RenderInputs の元入力 ticket を必要時に完了する。
     bool gpuSkinnedThisFrame = false;
     /// @brief 最後にポーズを GPU へ展開したエンジンフレーム。
     /// @note Scene View と Game View は同じ Time::frameCount 内で別々に RenderSystem を実行するため、

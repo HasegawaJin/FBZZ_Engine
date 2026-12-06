@@ -32,7 +32,7 @@ inline bool IsShadowRelevant(const ShadowCascade& cascade, const WorldBounds& bo
 /// @note 描き直すタイルのマスク。ビット位置はアトラス内の元のカスケード番号を保つ。
 inline uint32_t DirectionalUpdateMask(const RenderPassContext& ctx)
 {
-    const int count = std::clamp(ctx.shadowCascadeCount, 1, kMaxShadowCascades);
+    const int count = std::clamp(ctx.Lighting().shadowCascadeCount, 1, kMaxShadowCascades);
     return (1u << count) - 1u;
 }
 
@@ -50,7 +50,7 @@ inline uint32_t ComputeCascadeMask(const RenderPassContext& ctx, uint32_t update
         if ((updateMask & (1u << i)) == 0) {
             continue;
         }
-        const ShadowCascade& cascade = ctx.shadowCascades[i];
+        const ShadowCascade& cascade = ctx.Lighting().shadowCascades[i];
         if (!cascade.frustum.IntersectsSphere(bounds.center, bounds.radius)) {
             continue;
         }
@@ -69,14 +69,14 @@ inline uint32_t ComputeCascadeMask(const RenderPassContext& ctx, uint32_t update
 inline uint32_t ComputePunctualMask(const RenderPassContext& ctx,
                              const WorldBounds& bounds, bool hasBounds)
 {
-    const int count = std::clamp(ctx.punctualShadowViewCount, 0, kMaxPunctualShadows);
+    const int count = std::clamp(ctx.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);
     if (count == 0) {
         return 0;
     }
 
     uint32_t mask = 0;
     for (int i = 0; i < count; ++i) {
-        const PunctualShadowView& view = ctx.punctualShadowViews[i];
+        const PunctualShadowView& view = ctx.Lighting().punctualShadowViews[i];
         if (hasBounds) {
             if (!view.frustum.IntersectsSphere(bounds.center, bounds.radius)) {
                 continue;

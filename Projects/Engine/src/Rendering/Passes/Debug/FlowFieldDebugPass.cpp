@@ -168,7 +168,7 @@ std::string_view FlowFieldDebugPass::Name() const { return "FlowFieldDebug"; }
 
 bool FlowFieldDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showFlowFields;
+    return ctx.debugView.showFlowFields;
 }
 
 void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <optional>
 #include <span>
 
@@ -32,7 +32,7 @@ struct GeometryBuildOptions {
 };
 
 struct FrameGeometryView {
-    std::shared_ptr<renderer::RenderScene> snapshot;
+    std::shared_ptr<renderer::RenderInputs> snapshot;
     std::optional<SkinnedObjectRange> skinnedObjects;
 };
 
@@ -43,40 +43,43 @@ struct PreparedSnapshotLookup {
 };
 
 [[nodiscard]] uint64_t NextRenderSnapshotSerial();
-void RetainSpatialUpdateForCompletion(renderer::RenderScene& snapshot);
-[[nodiscard]] renderer::RenderScene BuildRenderSceneGeometry(Scene& scene, uint64_t frameStamp,
+void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot);
+/// @param[in] previous 元の公開版。メッシュ項目以外の入力を新しい版と共有する。
+[[nodiscard]] std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
+    const std::shared_ptr<const renderer::RenderInputs>& previous);
+/// @param[in,out] output 空の描画入力。既に確保した項目と姿勢の配列容量は再利用する。
+void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
-    uint64_t* staticGeometryRevision = nullptr, renderer::RenderScene* reusableStorage = nullptr,
-    SkinnedObjectRange* skinnedObjects = nullptr);
-[[nodiscard]] FrameGeometryView AcquireFrameGeometry(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
+    uint64_t* staticGeometryRevision = nullptr, SkinnedObjectRange* skinnedObjects = nullptr);
+[[nodiscard]] FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, uint64_t resourceResetVersion);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumScale,
     const renderer::Mesh& mesh);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(GameObject& owner, const renderer::Mesh& mesh);
-[[nodiscard]] std::vector<uint32_t> RefreshViewMeshInputs(RenderPassContext& context, renderer::RenderScene& snapshot,
+[[nodiscard]] std::vector<uint32_t> ResolveViewSkinningAndRayInputs(RenderPassContext& context, renderer::RenderInputs& snapshot,
     bool rayTracingInputs, const std::optional<SkinnedObjectRange>& skinnedObjects);
-void RefreshPreparedMeshOutputs(renderer::RenderScene& snapshot, std::span<const uint32_t> preparedItemIndices);
-void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderScene>& snapshot,
+void ApplyRecordedSkinningWrites(renderer::RenderInputs& snapshot, std::span<const uint32_t> preparedItemIndices);
+void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
     std::vector<uint32_t> preparedItemIndices);
-[[nodiscard]] PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderScene>& snapshot);
-void RememberPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderScene>& snapshot,
+[[nodiscard]] PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot);
+void RememberPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
     std::shared_ptr<const std::vector<uint32_t>> indices);
 
-void ExtractGeometryMaterialState(Scene& scene, renderer::RenderScene& snapshot, bool extractItemMaterialState);
+void ReadMeshMaterialFlags(Scene& scene, renderer::MeshRenderInputs& snapshot, bool extractItemMaterialState);
 /// @note 走査で得た添字は、材質コールバックを含む抽出の終了後にスナップショットとともに公開する。
 struct ViewMaterialResult {
     std::vector<uint32_t> omittedItemIndices;
     std::vector<uint32_t> selectedOrdinals;
 };
-[[nodiscard]] ViewMaterialResult ResolveViewMaterials(RenderPassContext& context, renderer::RenderScene& snapshot,
+[[nodiscard]] ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
     const RenderSelectionLookup& selection, bool rayTracingInputs, MaterialDemandTraceScope& materialDemandTrace,
     RenderMaterialResolver& materialResolver);
-void ExtractRenderInstances(RenderPassContext& context, renderer::RenderScene& snapshot,
+void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInputs& snapshot,
     const RenderSelectionLookup& selection, RenderMaterialResolver& materialResolver);
-void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderScene& snapshot,
+void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
     std::span<const uint32_t> omittedItemIndices, MaterialDemandTraceScope* trace = nullptr);
 [[nodiscard]] bool LeafWindBoundsMayHaveExpanded(Scene& scene, const renderer::RenderObject& object);
-void FailOpenChangedLeafWindBounds(Scene& scene, renderer::RenderScene& snapshot);
+void FailOpenChangedLeafWindBounds(Scene& scene, renderer::RenderInputs& snapshot);
 
 } // namespace render_extraction_detail
 } // namespace fbzz::scene

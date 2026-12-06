@@ -7,6 +7,7 @@
 #include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Renderer/Commands/RenderBindingGuard.hpp>
@@ -30,6 +31,12 @@ const char* InternRenderPassProfileName(std::string_view name)
 }
 
 } // namespace
+
+const RenderEnvironmentInput& RenderPassInputs::Environment() const
+{
+    static const RenderEnvironmentInput empty;
+    return renderInputs ? renderInputs->View().environment : empty;
+}
 
 void RenderPipeline::BeginBuild()
 {
@@ -308,58 +315,31 @@ uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enab
     return fingerprint.Value();
 }
 
-void RenderPipeline::BuildGraph(renderer::RenderGraph& graph,
-                                RenderPassContext& ctx,
-                                const std::vector<size_t>& enabled)
+void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
 {
     FBZZ_PROFILE_SCOPE("RenderPipeline::BuildGraph");
-
-    // 束縛毒 (RenderBindingGuard)。立っているときだけ 1x1 の RT を用意し、
-    // 各パスの実行直前に束縛して «前のパスが残した RT» を当てにできなくする。
-    const bool poisonBindings = renderer::bindingguard::IsEnabled();
-    if (poisonBindings) {
-        m_bindingPoisonRT.Ensure(ctx.resources, 1, 1, 1);
-    }
-    const auto poison = m_bindingPoisonRT.Handle();
-
-    graph.SetSchedulePolicy(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
+    m_graph.Clear();
+    m_graph.SetSchedulePolicy(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
         ? renderer::RenderGraph::SchedulePolicy::MinimizeLifetimes
         : renderer::RenderGraph::SchedulePolicy::RegistrationOrder);
 
     for (const auto& resource : m_resources) {
-        graph.DeclareResource(resource.name, resource.desc);
+        m_graph.DeclareResource(resource.name, resource.desc);
     }
-
-    for (const auto& o : m_outputs) {
-        graph.AddOutput(o);
+    for (const auto& output : m_outputs) {
+        m_graph.AddOutput(output);
     }
-
-    for (const size_t i : enabled) {
-        IRenderPass* pass  = m_entries[i].get();
-        const PassSetup& s = m_setups[i];
-        graph.AddPass(
-            pass->Name(),
-            s.accesses,
-            [pass, &s, &ctx, poisonBindings, poison] {
-                if (poisonBindings) {
-                    ctx.renderer.SetRenderTarget(poison, ctx.resources);
-                }
-                // 申告した書き先を自動束縛する (SetAutoTarget を呼んだパスだけ)。
-                if (!s.autoTarget.empty()) {
-                    const auto target = ctx.resourceRegistry.Target(s.autoTarget);
-                    if (target.IsValid()) {
-                        ctx.renderer.SetRenderTarget(target, ctx.resources);
-                    }
-                }
-                PassResources resources(ctx.resourceRegistry, s.accesses, pass->Name());
-                // 自由関数へ散ったパス本体からも ctx.Res() で引けるようにする。
-                // パスは順に実行されるので、実行中の 1 本だけが差さっている。
-                ctx.passResources = &resources;
-                pass->Execute(resources, ctx);
-                ctx.passResources = nullptr;
-            },
-            s.allowCulling);
+    for (const size_t index : enabled) {
+        const auto& setup = m_setups[index];
+        m_graph.AddPass(m_entries[index]->Name(), setup.accesses, {}, setup.allowCulling);
     }
+    m_graph.SetProfilerHooks(
+        [](std::string_view name) {
+            profiler::Profiler::BeginSample(
+                profiler::ProfilerMarker(InternRenderPassProfileName(name), "Rendering"));
+        },
+        [](std::string_view) { profiler::Profiler::EndSample(); });
+    m_graph.SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
 }
 
 bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
@@ -380,25 +360,13 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
         || enabledNow != m_lastEnabledEntryIndices
         || fingerprint != m_lastGraphFingerprint;
 
-    renderer::RenderGraph graph;
-    BuildGraph(graph, ctx, enabledNow);
-
-    // 各 RenderGraph パスをCPU Profilerにも流し、ドライバー待機が発生したパスを特定する。
-    graph.SetProfilerHooks(
-        [](std::string_view name) {
-            profiler::Profiler::BeginSample(
-                profiler::ProfilerMarker(InternRenderPassProfileName(name), "Rendering"));
-        },
-        [](std::string_view) { profiler::Profiler::EndSample(); });
-    graph.SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
-
-    // 構成が変わったときだけ、依存関係と資源の寿命を解析して実行計画を作る。
+    auto& graph = m_graph;
     {
         FBZZ_PROFILE_SCOPE("RenderPipeline::Plan");
         if (topologyChanged) {
+            BuildGraph(enabledNow);
             if (!graph.Plan()) {
                 m_planValid = false;
-                m_lastReport = graph.TakeLastReport();
                 // どのパスが有効か・カリングされたかを出力して依存関係の問題を特定する
                 FBZZ_LOG_ERROR("RenderGraph::Plan() failed — dependency cycle or missing resource writer.");
                 for (size_t i : enabledNow) {
@@ -416,8 +384,6 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
             // 次のフレームが同じ構成か判定するため、計画を作った有効パスと資源のハッシュを保持する。
             m_lastEnabledEntryIndices = enabledNow;
             m_lastGraphFingerprint    = fingerprint;
-        } else {
-            graph.InjectPlan(m_lastReport);
         }
     }
 
@@ -476,6 +442,8 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
     // 受付後の native 開始失敗は executor がパス計測だけを抑止し、他ビューへの混入を防ぐ。
     if (!gpuView || gpuViewAccepted) {
         graph.SetGpuProfilerHooks(m_gpuBegin, m_gpuEnd);
+    } else {
+        graph.SetGpuProfilerHooks({}, {});
     }
 
     if (capture) {
@@ -484,15 +452,38 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
     }
 
     // グラフに描画を記録し、このビューの GPU 計測を閉じて実行結果を保持する。
+    const bool poisonBindings = renderer::bindingguard::IsEnabled();
+    if (poisonBindings) {
+        m_bindingPoisonRT.Ensure(ctx.resources, 1, 1, 1);
+    }
+    const auto poison = m_bindingPoisonRT.Handle();
     bool ok = false;
     {
         FBZZ_PROFILE_SCOPE("RenderPipeline::GraphExecute");
-        ok = graph.Execute();
+        ok = graph.Execute([&](size_t passIndex) {
+            const size_t index = enabledNow[passIndex];
+            auto& pass = *m_entries[index];
+            const auto& setup = m_setups[index];
+            if (poisonBindings) {
+                ctx.renderer.SetRenderTarget(poison, ctx.resources);
+            }
+            if (!setup.autoTarget.empty()) {
+                const auto target = ctx.resourceRegistry.Target(setup.autoTarget);
+                if (target.IsValid()) {
+                    ctx.renderer.SetRenderTarget(target, ctx.resources);
+                }
+            }
+            PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name());
+            ctx.passResources = &resources;
+            pass.Execute(resources, ctx);
+            ctx.passResources = nullptr;
+        });
     }
     if (gpuViewAccepted) {
         ctx.renderer.GpuProfEndRecordedView();
     }
-    m_lastReport = graph.TakeLastReport();
+    graph.SetPassCompletedHook({});
+    graph.SetGpuProfilerHooks({}, {});
 
     return ok;
 }

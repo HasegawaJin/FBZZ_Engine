@@ -17,6 +17,7 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -118,7 +119,7 @@ protected:
     settings.geometryDrawMode=geometry;
     std::vector<float> reference;
     for (uint32_t mode=0; mode<3; ++mode) {
-        r::RenderPassContext ctx{{},device,resources,camera,settings,m_target,UINT32_MAX,handles};
+        r::RenderPassContext ctx{{},{device,resources,camera,settings,m_target,UINT32_MAX,handles}};
         const uint32_t count=mode==0 ? 2 : 130;
         Begin();
         {

@@ -883,7 +883,7 @@ std::optional<ComputeCall> PrepareGpuBuffers(RenderPassContext& ctx,InstanceReso
     for (uint32_t viewIndex=0;viewIndex<viewCount;++viewIndex) {
         const uint32_t firstId=viewIndex*idsPerView;
         for (const auto& part : input.parts) {
-            initial.push_back({firstId+part.lod*view.counts[0],part.mesh.indexCount,0,0,0,0});
+            initial.push_back({firstId+part.lod*view.counts[0],part.mesh.Geometry().indexCount,0,0,0,0});
         }
     }
     const auto ids=cache.ids.Acquire(ctx.resources,static_cast<size_t>(idsPerView)*viewCount,sizeof(uint32_t));
@@ -909,7 +909,7 @@ std::optional<ComputeCall> PrepareGpuBuffers(RenderPassContext& ctx,InstanceReso
     return compute;
 }
 std::optional<ComputeCall> PrepareGpu(RenderPassContext& ctx,InstanceResources& cache,const RenderInstanceInput& input,
-    InstanceSource& source,InstanceView view,const math::Frustum& frustum,const GpuHiZ* hierarchy,const RenderScene* scene,
+    InstanceSource& source,InstanceView view,const math::Frustum& frustum,const GpuHiZ* hierarchy,const RenderInputs* scene,
     const math::Matrix4& viewProjection,VegetationCandidates& candidateCounts)
 {
     if (!CanPrepareGpu(ctx,cache,input,source,view.counts[0])) {
@@ -923,7 +923,7 @@ std::optional<ComputeCall> PrepareGpu(RenderPassContext& ctx,InstanceResources& 
     const auto currentHiZ=[&] {
         return hierarchy && hierarchy->reversedZ && hierarchy->width==ctx.width && hierarchy->height==ctx.height
             && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(ctx)
-            && ctx.resources.Get(hierarchy->depths) && ctx.renderScene.get()==scene && IsViewOcclusionCurrent(ctx);
+            && ctx.resources.Get(hierarchy->depths) && ctx.renderInputs.get()==scene && IsViewOcclusionCurrent(ctx);
     };
     const bool useHiZ=hierarchy && HasHiZMaterials(input) && currentHiZ();
     if (useHiZ) {
@@ -1213,8 +1213,8 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
         if (!gpu && visible[part.lod].empty()) {
             continue;
         }
-        DrawCall draw; draw.vertexBuffer=part.mesh.vertexBuffer; draw.indexBuffer=part.mesh.indexBuffer;
-        draw.indexCount=part.mesh.indexCount; draw.vertexCount=part.mesh.vertexCount;
+        DrawCall draw; draw.vertexBuffer=part.mesh.Geometry().vertexBuffer; draw.indexBuffer=part.mesh.Geometry().indexBuffer;
+        draw.indexCount=part.mesh.Geometry().indexCount; draw.vertexCount=part.mesh.Geometry().vertexCount;
         draw.pipelineState=pass==InstancePass::SHADOW || pass==InstancePass::CAPTURE
             ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,false)
             : MaterialPipeline(ctx,material);
@@ -1264,7 +1264,7 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
         }
         const bool clustered = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER
             && !ctx.settings.IsWireframe() && ctx.renderer.SupportsMeshShaders() && LeafAnimated(material)
-            && part.mesh.clusterLod && (pass == InstancePass::GBUFFER || (pass == InstancePass::SHADOW && shadowView));
+            && part.mesh.Geometry().clusterLod && (pass == InstancePass::GBUFFER || (pass == InstancePass::SHADOW && shadowView));
         if (clustered && (instanced || source.activeCount <= 32u)) {
             const auto jittered = pass == InstancePass::SHADOW ? shadowView->viewProjection
                 : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY).viewProjection;
@@ -1354,8 +1354,8 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
 void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
 {
     const InstancePass pass = plan.pass;
-    const auto scene=ctx.renderScene;
-    if (!scene || scene->instances.empty()) {
+    const auto scene=ctx.renderInputs;
+    if (!scene || scene->View().instances.empty()) {
         return;
     }
     auto& cache=Resources(ctx.resources);
@@ -1381,7 +1381,7 @@ void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
     const auto occlusionFrame=ctx.occlusionPreparedResourceFrame;
     const auto occlusionEpoch=ctx.occlusionPreparedResourceEpoch;
     const auto sameOcclusionPublication=[&] {
-        return ctx.renderScene.get()==scene.get() && ctx.occlusionPreparedCuller==preparedCuller
+        return ctx.renderInputs.get()==scene.get() && ctx.occlusionPreparedCuller==preparedCuller
             && ctx.occlusionPreparedCullerVersion==cullerVersion && ctx.occlusionPreparedResourceFrame==occlusionFrame
             && ctx.occlusionPreparedResourceEpoch==occlusionEpoch;
     };
@@ -1455,7 +1455,7 @@ void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
         pending.clear();
         return resourcesCurrent();
     };
-    for (const auto& input : scene->instances) {
+    for (const auto& input : scene->View().instances) {
         if (input.selectionOnly && pass != InstancePass::SELECTION) {
             continue;
         }
@@ -1585,7 +1585,7 @@ struct PreparedInstanceShadowBatch::State {
         InstanceShadowView input;
         std::vector<PendingSet> sets;
     };
-    std::shared_ptr<const RenderScene> scene;
+    std::shared_ptr<const RenderInputs> scene;
     InstanceResources* cache=nullptr;
     uint64_t owner=0,epoch=0,frame=0;
     ViewPolicy policy;
@@ -1607,7 +1607,7 @@ PreparedInstanceShadowBatch& PreparedInstanceShadowBatch::operator=(PreparedInst
 
 uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& ctx,std::span<const InstanceShadowView> views)
 {
-    const auto scene=ctx.renderScene;
+    const auto scene=ctx.renderInputs;
     if (!scene || !SupportsTerrainHiZMode(ctx)) {
         return 0;
     }
@@ -1628,7 +1628,7 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& ctx,std::span<const 
     const uint64_t frame=ctx.resources.FrameStamp();
     const bool cacheCurrent=cache.owner==owner && cache.epoch==epoch;
     uint32_t mask=0;
-    for (const auto& input : scene->instances) {
+    for (const auto& input : scene->View().instances) {
         if (!input.castShadows || input.selectionOnly || !HasValidInput(ctx,input)
             || input.data->placements.size()<MIN_GPU_PLACEMENTS || !HasShadowHiZBounds(input)) {
             continue;
@@ -1664,8 +1664,8 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
     std::vector<ComputeCall>& commands)
 {
     PreparedInstanceShadowBatch result;
-    const auto scene=ctx.renderScene;
-    if (!scene || scene->instances.empty() || views.empty()) {
+    const auto scene=ctx.renderInputs;
+    if (!scene || scene->View().instances.empty() || views.empty()) {
         return result;
     }
     auto& cache=Resources(ctx.resources);
@@ -1687,7 +1687,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
 
     // 同一フレームの配置差し替え時だけ、提出待ちの参照を索引化する。
     std::optional<std::unordered_set<const InstanceSource*>> admittedSources;
-    for (const auto& input : scene->instances) {
+    for (const auto& input : scene->View().instances) {
         if (!state.ResourcesCurrent(ctx.resources)) {
             break;
         }
@@ -1697,7 +1697,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
         auto* source=Source(ctx,cache,input,[&](const InstanceSource& currentSource) {
             if (!admittedSources) {
                 admittedSources.emplace();
-                admittedSources->reserve(scene->instances.size());
+                admittedSources->reserve(scene->View().instances.size());
                 for (const auto& entry : state.sources) {
                     admittedSources->insert(entry.source);
                 }
@@ -1815,7 +1815,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
             commands.push_back(std::move(*compute));
         }
     }
-    if (!state.ResourcesCurrent(ctx.resources) || ctx.renderScene.get()!=scene.get()
+    if (!state.ResourcesCurrent(ctx.resources) || ctx.renderInputs.get()!=scene.get()
         || state.policy!=PreparedInstanceShadowBatch::State::CapturePolicy(ctx)) {
         state.cpuReplay=true;
         commands.resize(firstCommand);
@@ -1833,7 +1833,7 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
     const auto& view=state.views[viewIndex];
     auto plan = InstancePassPlan::Shadow(view.input.frustum, lightFrame);
     plan.shadowView = &view.input;
-    if (state.cpuReplay || ctx.renderScene.get()!=state.scene.get()
+    if (state.cpuReplay || ctx.renderInputs.get()!=state.scene.get()
         || state.policy!=PreparedInstanceShadowBatch::State::CapturePolicy(ctx)) {
         plan.enableGpu = false;
         Execute(ctx, plan);
@@ -1857,10 +1857,10 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
 
 bool HasTerrainHiZInstanceCandidates(const RenderPassContext& ctx)
 {
-    if (!ctx.renderScene || !SupportsTerrainHiZMode(ctx)) {
+    if (!ctx.renderInputs || !SupportsTerrainHiZMode(ctx)) {
         return false;
     }
-    return std::any_of(ctx.renderScene->instances.begin(),ctx.renderScene->instances.end(),[&](const auto& input) {
+    return std::any_of(ctx.renderInputs->View().instances.begin(),ctx.renderInputs->View().instances.end(),[&](const auto& input) {
         return HasValidInput(ctx,input) && IsTerrainHiZCandidate(input);
     });
 }
@@ -1891,8 +1891,8 @@ void ExecuteInstanceVelocity(RenderPassContext& ctx)
 void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
-    RenderPassContext capture{static_cast<const RenderLightingInput&>(ctx),ctx.renderer,ctx.resources,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles};
-    capture.renderScene=ctx.renderScene;capture.resourceRegistry=ctx.resourceRegistry;capture.height=resolution;
+    RenderPassContext capture{{ctx.lighting},{ctx.renderer,ctx.resources,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles}};
+    capture.renderInputs=ctx.renderInputs;capture.resourceRegistry=ctx.resourceRegistry;capture.height=resolution;
     capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
     capture.time=ctx.time;capture.frameStamp=ctx.frameStamp;
     const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;

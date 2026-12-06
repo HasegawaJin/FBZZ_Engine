@@ -163,7 +163,7 @@ FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiber
 void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
     const PerFrameCB* lightFrame = nullptr, const math::Frustum* lightFrustum = nullptr)
 {
-    if (!ctx.renderScene || ctx.renderScene->fibers.empty()) {
+    if (!ctx.renderInputs || ctx.renderInputs->View().fibers.empty()) {
         return;
     }
     auto& resources = ctx.resources;
@@ -192,7 +192,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         }
         ctx.renderer.SetRenderTarget(ctx.Res().Target(target), resources);
     }
-    for (const auto& surface : ctx.renderScene->fibers) {
+    for (const auto& surface : ctx.renderInputs->View().fibers) {
         if (surface.layer >= 32 || (ctx.cullingMask & (1u << surface.layer)) == 0) {
             continue;
         }
@@ -468,7 +468,7 @@ void FiberRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
     DeclareScreenSpaceOcclusionReads(builder, ctx);
 }
 
-bool FiberRenderPass::IsEnabled(const RenderPassContext& ctx) const { return ctx.renderScene && !ctx.renderScene->fibers.empty(); }
+bool FiberRenderPass::IsEnabled(const RenderPassContext& ctx) const { return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty(); }
 void ExecuteFiberSelectionMask(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx,FiberPassMode::SELECTION); }
 void ExecuteFiberPass(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx, FiberPassMode::COLOR); }
 void ExecuteFiberGBufferPass(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx, FiberPassMode::GBUFFER); }

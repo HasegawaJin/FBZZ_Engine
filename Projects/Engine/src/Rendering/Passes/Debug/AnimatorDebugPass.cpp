@@ -95,10 +95,10 @@ std::string_view AnimatorDebugPass::Name() const { return "AnimatorDebug"; }
 
 bool AnimatorDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    if (!ctx.settings.showSkeleton) {
+    if (!ctx.debugView.showSkeleton) {
         return false;
     }
-    return !ctx.settings.skeletonSelectedOnly || !ctx.settings.selectedObjects.empty();
+    return !ctx.debugView.skeletonSelectedOnly || !ctx.settings.selectedObjects.empty();
 }
 
 void AnimatorDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
@@ -130,7 +130,7 @@ void AnimatorDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx
 
         GameObject& owner = FindAnimatorOwner(go);
         // キャラクターのルート (Animator 側) を選んでも、メッシュの子を選んでも出す。
-        if (ctx.settings.skeletonSelectedOnly
+        if (ctx.debugView.skeletonSelectedOnly
             && !IsSelectedForDebug(go, ctx) && !IsSelectedForDebug(owner, ctx)) {
             continue;
         }

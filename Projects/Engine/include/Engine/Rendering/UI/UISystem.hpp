@@ -114,8 +114,8 @@ struct UIMaterialBinding {
 struct UISystemContext : UIInteractionContext {
     bool initialized = false;
     /// @note 当たり判定に使っている矩形・アンカー・ピボットを重ねて描く。呼び出し側が
-    /// @note RenderSettings::showUIRects から毎フレーム入れる。
-    /// @note RenderSettings を直接見ない理由: UISystem は Editor/Standalone/各 Viewport から
+    /// @note DebugViewSettings::showUIRects から毎フレーム入れる。
+    /// @note DebugViewSettings を直接見ない理由: UISystem は Editor/Standalone/各 Viewport から
     /// @note 呼ばれる自由関数で設定の所有者を知らない。知っている側が渡せば Viewport ごとの
     /// @note 出し分けもできる。
     std::unique_ptr<UIVideoSet, UIVideoSetDeleter> video; ///< 現在の Game View で使う動画と GPU テクスチャ。

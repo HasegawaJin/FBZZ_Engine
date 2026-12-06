@@ -94,8 +94,8 @@ struct Input {
         }
         for (size_t slot = 0; slot < items.size(); ++slot) {
             auto& item = items[slot];
-            item.vertexBuffer = item.skinningVertexBuffer = {1, 1};
-            item.indexBuffer = slot % 11 == 10 ? renderer::ResourceHandle<renderer::BufferTag>{}
+            item.EditGeometry().vertexBuffer = item.EditGeometry().skinningVertexBuffer = {1, 1};
+            item.EditGeometry().indexBuffer = slot % 11 == 10 ? renderer::ResourceHandle<renderer::BufferTag>{}
                 : renderer::ResourceHandle<renderer::BufferTag>{2, 1};
             item.slotVisible = slot % 13 != 12;
             item.material.capabilities.blend = slot % 4 == 3

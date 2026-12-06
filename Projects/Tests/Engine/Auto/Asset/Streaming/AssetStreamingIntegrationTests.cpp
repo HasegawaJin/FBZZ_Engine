@@ -71,7 +71,7 @@ private:
     std::string m_path;
     renderer::ShaderDescriptor m_descriptor;
 };
-/// @note A real SyncMaterial call needs a native descriptor and CB shadow; unrelated streaming fixtures keep their original renderer behavior.
+/// @note A real SyncMaterialSlotPrepared call needs a native descriptor and CB shadow; unrelated streaming fixtures keep their original renderer behavior.
 class CpuPathMaterialShader final : public renderer::IShader {
 public:
     CpuPathMaterialShader(std::string path, std::function<void()>& callback):m_path(std::move(path)),m_callback(callback)
@@ -306,7 +306,7 @@ TEST_F(MaterialPathScratchTest, MaterialLoadReacquiresRelocatedAndReplacedSelect
         component.extraSlots.reserve(previousCapacity + 16u);
         moved = true;
     };
-    const auto* first = scene::SyncMaterialSlot(component, 1, m_resources, false, 200);
+    const auto* first = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 200, nullptr);
     ASSERT_NE(first, nullptr); ASSERT_TRUE(moved);
     EXPECT_GT(component.extraSlots.capacity(), previousCapacity);
     EXPECT_EQ(component.RawSlotAt(1).ReadAuthoring(), movedSnapshot);
@@ -326,7 +326,7 @@ TEST_F(MaterialPathScratchTest, MaterialLoadReacquiresRelocatedAndReplacedSelect
         });
         replaced = true;
     };
-    const auto* current = scene::SyncMaterialSlot(component, 1, m_resources, false, 75);
+    const auto* current = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 75, nullptr);
     ASSERT_NE(current, nullptr); ASSERT_TRUE(replaced);
     EXPECT_NE(component.RawSlotAt(1).ReadAuthoring()->OwnerToken(), replacedSnapshot->OwnerToken());
     EXPECT_EQ(component.RawSlotAt(1).GetMaterialPath(), replacementPath);
@@ -515,12 +515,12 @@ TEST_F(MaterialPathScratchTest, TextureBackendCallbackPreservesOuterSnapshotAcro
         EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["metallic"]=changed; });
         EditMaterialAuthoring(outer, [&](auto& values) { values.paramOverrides["albedo"]={0.9f,0.8f,0.7f,1.0f}; });
         for(const auto* name:asset::kMaterialTextureSlotNames)EditMaterialAuthoring(inner, [&](auto& values) { values.textureOverrides[name]=""; });
-        auto* nested=scene::SyncMaterial(inner,m_resources,false,50);
+        auto* nested=scene::SyncMaterialSlotPrepared(inner, 0, m_resources, false, 50, nullptr);
         ASSERT_NE(nested,nullptr);
         EXPECT_EQ(TextureMask(*nested),0u);
         for(const auto texture:nested->textures)EXPECT_FALSE(texture.IsValid());
     };
-    auto* material=scene::SyncMaterial(outer,m_resources,false,200);
+    auto* material=scene::SyncMaterialSlotPrepared(outer, 0, m_resources, false, 200, nullptr);
     ASSERT_NE(material,nullptr);
     ASSERT_TRUE(callbackRan);
     ASSERT_EQ(material->textures.size(),8u);
@@ -536,7 +536,7 @@ TEST_F(MaterialPathScratchTest, TextureBackendCallbackPreservesOuterSnapshotAcro
     std::memcpy(&originalAlbedo,material->paramData.data(),sizeof(float));
     EXPECT_FLOAT_EQ(originalAlbedo,0.2f);
 
-    material=scene::SyncMaterial(outer,m_resources,false,75);
+    material=scene::SyncMaterialSlotPrepared(outer, 0, m_resources, false, 75, nullptr);
     ASSERT_NE(material,nullptr);
     const auto changedHandle=resolver.ResolveGpu(m_resources,changed);
     EXPECT_EQ(material->textures[1],changedHandle);
@@ -575,7 +575,7 @@ TEST_F(MaterialPathScratchTest, LateTextureCallbackAfterEmptySlotsReacquiresTheR
             values.paramOverrides["albedo"] = {0.75f, 0.5f, 0.25f, 1.0f};
         });
     };
-    const auto* material = scene::SyncMaterialSlot(component, 1, m_resources, false, 200);
+    const auto* material = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 200, nullptr);
     ASSERT_NE(material, nullptr);
     EXPECT_EQ(callbacks, 1);
     EXPECT_GT(component.extraSlots.capacity(), oldCapacity);
@@ -591,7 +591,7 @@ TEST_F(MaterialPathScratchTest, LateTextureCallbackAfterEmptySlotsReacquiresTheR
     EXPECT_EQ(m_renderer.materialUpload, material->paramData);
 
     EditMaterialAuthoring(component.RawSlotAt(1), [&](auto& values) { values.textureOverrides["tex7"] = ""; });
-    material = scene::SyncMaterialSlot(component, 1, m_resources);
+    material = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material, nullptr);
     EXPECT_EQ(TextureMask(*material), 0u);
     for (const auto current : material->textures) EXPECT_FALSE(current.IsValid());
@@ -610,19 +610,19 @@ TEST_F(MaterialPathScratchTest, ShortEmptyAndOversizedReferencesKeepIndependentB
     EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"]=longPath; });EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"]=shortPath; });
     scene::MaterialComponent component;
     component.SetMaterialAsset(handle);
-    auto* material=scene::SyncMaterial(component,m_resources);
+    auto* material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     auto& resolver=asset::StreamedTextureResolver::Engine();
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,longPath));
     EXPECT_EQ(material->textures[1],resolver.ResolveGpu(m_resources,shortPath));
     EditMaterialAuthoring(*source, [&](auto& values) { values.textures.erase("normal"); });EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=shortPath; });
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,shortPath));
     EXPECT_FALSE(material->textures[1].IsValid());
     EXPECT_EQ(TextureMask(*material),1u);
     EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=""; });
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
     for(const auto texture:material->textures)EXPECT_FALSE(texture.IsValid());
@@ -631,17 +631,17 @@ TEST_F(MaterialPathScratchTest, ShortEmptyAndOversizedReferencesKeepIndependentB
     const size_t heldBefore=resolver.HeldCount();
     const std::string oversized="Textures/"+std::string(5000,'x');
     EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=oversized+"A.tga"; });
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,oversized+"A.tga"));
     EXPECT_EQ(resolver.HeldCount(),heldBefore+1);
     EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=oversized+"B.tga"; });
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,oversized+"B.tga"));
     EXPECT_EQ(resolver.HeldCount(),heldBefore+2);
     EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides.clear(); });EditMaterialAuthoring(*source, [&](auto& values) { values.textures.clear(); });
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
 }
@@ -654,22 +654,22 @@ TEST_F(MaterialPathScratchTest, ShaderReleaseAndResourceResetDoNotReuseRetiredBi
     ASSERT_TRUE(handle.IsValid());
     scene::MaterialComponent component;
     component.SetMaterialAsset(handle);
-    auto* material=scene::SyncMaterial(component,m_resources);
+    auto* material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     const auto shader=material->shader;
     const auto buffer=material->paramsBuffer;
     ASSERT_TRUE(shader.IsValid());ASSERT_TRUE(buffer.IsValid());
     m_resources.Release(shader);
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_NE(material->shader,shader);
     EXPECT_EQ(material->paramsBuffer,buffer);
     EXPECT_TRUE(m_resources.ReloadShader("MaterialPathScratchFixture.hlsl").IsValid());
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
     m_resources.Reset();
-    material=scene::SyncMaterial(component,m_resources);
+    material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_NE(material->paramsBuffer,buffer);
     EXPECT_NE(m_resources.Get(material->shader),nullptr);
@@ -969,10 +969,10 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
             for (const auto* name : asset::kMaterialTextureSlotNames) values.textureOverrides[name] = "";
             values.paramOverrides["albedo"] = {0.9f, 0.8f, 0.7f, 1.0f};
         });
-        const auto* nested = scene::SyncMaterial(component, m_resources, false, 50);
+        const auto* nested = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 50, nullptr);
         ASSERT_NE(nested, nullptr); EXPECT_EQ(TextureMask(*nested), 0u);
     };
-    const auto* outer = scene::SyncMaterial(component, m_resources, false, 200);
+    const auto* outer = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 200, nullptr);
     ASSERT_NE(outer, nullptr); ASSERT_TRUE(nestedRan);
     EXPECT_EQ(m_resources.GetShaderCapabilities(outer->shader).vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
     EXPECT_EQ(TextureMask(*outer), 5u);
@@ -980,7 +980,7 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
     EXPECT_EQ(outerSnapshot->Data().textureOverrides.at("albedo"), first);
     ASSERT_NE(component.ReadAuthoring(), outerSnapshot);
     std::fill(component.material->paramData.begin(), component.material->paramData.end(), uint8_t{0xCD});
-    const auto* current = scene::SyncMaterial(component, m_resources, false, 75);
+    const auto* current = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 75, nullptr);
     ASSERT_NE(current, nullptr); EXPECT_EQ(TextureMask(*current), 0u);
     std::memcpy(&color, current->paramData.data(), sizeof(color)); EXPECT_FLOAT_EQ(color, 0.9f);
     EXPECT_EQ(m_renderer.materialUpload, current->paramData);

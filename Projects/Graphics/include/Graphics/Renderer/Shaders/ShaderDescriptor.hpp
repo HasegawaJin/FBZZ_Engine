@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-30
 /// @note MaterialConstants / PostProcConstants の変数レイアウトとテクスチャバインドを保持する。
-/// @note 各バックエンドの IShader::Init() が構築し、Material・PostProcess Inspector と SyncMaterial が参照する。
+/// @note 各バックエンドの IShader::Init() が構築し、Material・PostProcess Inspector と SyncMaterialSlotPrepared が参照する。
 #pragma once
 #include <string>
 #include <string_view>

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Visibility/GpuGeometrySelection.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
@@ -17,7 +18,6 @@ namespace fbzz::renderer {
 
 struct InstanceShadowView;
 struct RenderPassContext;
-struct RenderScene;
 
 enum class TerrainShadowCasterFilter { ALL, STATIC_ONLY, DYNAMIC_ONLY };
 
@@ -33,7 +33,7 @@ struct PreparedTerrainShadowSet {
 };
 
 struct PreparedTerrainShadowBatch {
-    std::shared_ptr<const RenderScene> scene;
+    std::shared_ptr<const RenderInputs> scene;
     uint64_t resourceEpoch = 0;
     uint64_t resourceFrame = 0;
     std::vector<PreparedTerrainShadowSet> sets;

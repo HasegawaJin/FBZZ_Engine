@@ -19,7 +19,7 @@
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
@@ -216,7 +216,7 @@ struct PendingBake {
     std::filesystem::path directory;
     std::string diskOwner;
     std::array<math::Vector3, 2> directions;
-    std::shared_ptr<const renderer::RenderScene> snapshot;
+    std::shared_ptr<const renderer::RenderInputs> snapshot;
     renderer::ShadowBounds coverage;
     uint64_t resourceOwner = 0, resourceEpoch = 0;
     uint32_t mask = 0;
@@ -333,14 +333,14 @@ bool LayerVisible(uint32_t layer, uint32_t mask)
     return layer < 32 && (mask & (uint32_t{1} << layer)) != 0;
 }
 
-std::string StaticContent(const renderer::RenderScene& scene, renderer::ResourceManager& resources,
+std::string StaticContent(const renderer::RenderInputs& scene, renderer::ResourceManager& resources,
     uint32_t mask, bool includeMeshes, bool allowRead)
 {
     std::vector<std::string> parts;
-    const auto meshObjects = includeMeshes ? std::span<const uint32_t>(scene.shadowBakeMeshObjects)
+    const auto meshObjects = includeMeshes ? std::span<const uint32_t>(scene.View().shadowBakeMeshObjects)
         : std::span<const uint32_t>{};
-    parts.reserve(scene.terrains.size() + meshObjects.size());
-    for (const auto& terrain : scene.terrains) {
+    parts.reserve(scene.View().terrains.size() + meshObjects.size());
+    for (const auto& terrain : scene.View().terrains) {
         if (!LayerVisible(terrain.layer, mask) || !renderer::IsDirectionalShadowBakeTerrain(terrain)) {
             continue;
         }
@@ -372,8 +372,8 @@ std::string StaticContent(const renderer::RenderScene& scene, renderer::Resource
             if (!renderer::IsDirectionalShadowBakeMesh(object, item)) {
                 continue;
             }
-            const std::string vertices = BufferContent(resources, item.vertexBuffer, allowRead);
-            const std::string indices = BufferContent(resources, item.indexBuffer, allowRead);
+            const std::string vertices = BufferContent(resources, item.Geometry().vertexBuffer, allowRead);
+            const std::string indices = BufferContent(resources, item.Geometry().indexBuffer, allowRead);
             if (vertices.empty() || indices.empty() || !std::isfinite(item.material.depthBiasSlope)) {
                 return {};
             }
@@ -385,8 +385,8 @@ std::string StaticContent(const renderer::RenderScene& scene, renderer::Resource
             }
             hash.Add(vertices);
             hash.Add(indices);
-            hash.Add(static_cast<uint64_t>(item.vertexStride));
-            hash.Add(static_cast<uint64_t>(item.indexCount));
+            hash.Add(static_cast<uint64_t>(item.Geometry().vertexStride));
+            hash.Add(static_cast<uint64_t>(item.Geometry().indexCount));
             hash.Add(static_cast<uint64_t>(item.material.doubleSided));
             hash.Add(static_cast<uint64_t>(item.material.depthBias));
             hash.Add(std::span<const float>(&item.material.depthBiasSlope, 1));
@@ -473,7 +473,7 @@ void WriteBake(const std::string& path, const std::string& key, DirectionalBakeD
 }
 
 bool BakeOutsideFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    const renderer::RenderScene& snapshot, const DirectionalBakeData& expected, DirectionalBakeData& data)
+    const renderer::RenderInputs& snapshot, const DirectionalBakeData& expected, DirectionalBakeData& data)
 {
     // ThreadedRenderer::EndFrame が CPU 記録枠を閉じる。失敗経路も通常フレームへ戻す。
     renderer.WaitForCpuFrame();
@@ -625,7 +625,7 @@ void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID 
     const renderer::ShadowBounds& sceneBounds, const math::Vector3& lightDirection,
     float shadowBias, const renderer::PreparedShadows& shadows)
 {
-    if (!context.renderScene) {
+    if (!context.renderInputs) {
         return;
     }
     const uint64_t sceneGeneration = context.scene.GetRenderSceneGeneration();
@@ -634,7 +634,7 @@ void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID 
     const bool gameView = !context.uiOptions || context.uiOptions->targetView == UIRenderTargetView::GameViewport;
     if (s_pending.status == Status::PENDING && s_pending.sceneGeneration == sceneGeneration
         && s_pending.light == light && gameView && !s_pending.snapshot) {
-        s_pending.snapshot = context.renderScene;
+        s_pending.snapshot = context.renderInputs;
         s_pending.coverage = sceneBounds;
         // 固定した投影範囲には、リアルタイムの受影物が動ける余白を含める。
         s_pending.coverage.radius = sceneBounds.radius * 1.125f + 1.0f;
@@ -652,7 +652,7 @@ void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID 
             continue;
         }
         const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(entry.data.coverage, entry.data.resolution);
-        if (StaticContent(*context.renderScene, context.resources, context.cullingMask, includeMeshes, false) != entry.content) {
+        if (StaticContent(*context.renderInputs, context.resources, context.cullingMask, includeMeshes, false) != entry.content) {
             continue;
         }
         if (renderer::PrepareDirectionalShadowBakeView(context.resources, entry.data, entry.texture.Get(),

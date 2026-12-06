@@ -124,7 +124,7 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, r, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {r, resources, camera, settings, {}, ~0u, handles}};
     renderer::RenderPipeline pipeline;
     renderer::ResolvedRenderPlan plan;
     auto view = View();

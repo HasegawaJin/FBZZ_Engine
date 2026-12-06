@@ -6,7 +6,7 @@
 #include <Graphics/Api.hpp>
 
 #include "RenderMeshSpatialIndex.hpp"
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <array>
@@ -109,7 +109,7 @@ private:
 /// @brief 候補を参照先のスナップショットとともに保持する。
 /// @note fullScan の場合は ordinals が空でも Objects() 全体が候補になる。
 struct CandidateBatch {
-    std::shared_ptr<const RenderScene> snapshot;
+    std::shared_ptr<const RenderInputs> snapshot;
     std::vector<uint32_t> ordinals;
     UpdateDiagnostics update;
     QueryDiagnostics query;
@@ -132,7 +132,7 @@ class RenderSceneSpatialCache {
 public:
     /// @param[in] padding 正のワールド境界半径に加える余白 [m]。負値は 0 として扱う。
     /// @param[in] frusta 候補を集める視錐台の和集合。各視錐台は呼び出し中だけ参照する。
-    [[nodiscard]] CandidateBatch Collect(std::shared_ptr<const RenderScene> snapshot, float padding,
+    [[nodiscard]] CandidateBatch Collect(std::shared_ptr<const RenderInputs> snapshot, float padding,
         std::span<const math::Frustum* const> frusta, const IndexOptions& options, bool validate = false,
         const RenderBvhDebugRequest* debugRequest = nullptr, RenderBvhDebugSnapshot* debugSnapshot = nullptr)
     {
@@ -267,7 +267,7 @@ private:
         uint64_t generation = 0, serial = 0, frame = 0;
         uint64_t geometryVersion = 0;
         uint32_t padding = 0;
-        std::weak_ptr<const RenderScene> owner;
+        std::weak_ptr<const RenderInputs> owner;
         IndexOptions options;
         RenderMeshSpatialIndex index;
         std::vector<MeshSource> sources;

@@ -8,7 +8,7 @@
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <bit>
@@ -161,7 +161,7 @@ struct StaticDepthDraw {
     uint32_t indexCount;
 };
 
-bool CollectBakeDraws(ResourceManager& resources, const RenderScene& scene, uint32_t mask, bool includeMeshes,
+bool CollectBakeDraws(ResourceManager& resources, const RenderInputs& scene, uint32_t mask, bool includeMeshes,
     std::vector<StaticDepthDraw>& draws)
 {
     const auto terrainPipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, false, 0, 0.0f, false);
@@ -196,13 +196,13 @@ bool CollectBakeDraws(ResourceManager& resources, const RenderScene& scene, uint
                 const auto& material = item.material;
                 const auto pipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, material.doubleSided,
                     material.depthBias, material.depthBiasSlope, false);
-                if (!append(object.world, item.vertexBuffer, item.indexBuffer, pipeline, item.indexCount)) {
+                if (!append(object.world, item.Geometry().vertexBuffer, item.Geometry().indexBuffer, pipeline, item.Geometry().indexCount)) {
                     return false;
                 }
             }
         }
     }
-    for (const auto& terrain : scene.terrains) {
+    for (const auto& terrain : scene.View().terrains) {
         if (!IsDirectionalShadowBakeTerrain(terrain) || !BakeLayerVisible(terrain.layer, mask)) {
             continue;
         }
@@ -245,9 +245,9 @@ bool IsDirectionalShadowBakeMesh(const RenderObject& object, const RenderMeshIte
 {
     return object.shadowBakeStatic && object.castShadows && object.colorEligible && object.lodVisible
         && !object.skinned && !object.rayLodSelectionRequired && object.lodDither == 0.0f
-        && object.leafWindBoundsPadding == 0.0f && item.visible && item.indexCount > 0
-        && item.vertexBuffer.IsValid() && item.indexBuffer.IsValid() && !item.deformedVertexBuffer.IsValid()
-        && item.vertexPositionOffset == 0 && !item.preparedSkinning && item.material.valid
+        && object.leafWindBoundsPadding == 0.0f && item.visible && item.Geometry().indexCount > 0
+        && item.Geometry().vertexBuffer.IsValid() && item.Geometry().indexBuffer.IsValid() && !item.Geometry().deformedVertexBuffer.IsValid()
+        && item.Geometry().vertexPositionOffset == 0 && !item.Geometry().preparedSkinning && item.material.valid
         && item.material.shaderCapabilities.vertex == ShaderVertexContract::STANDARD_SURFACE
         && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND && item.material.surface.alphaCutoff == 0.0f;
 }
@@ -264,7 +264,7 @@ bool DirectionalShadowBakeIncludesMeshes(const ShadowBounds& coverage, uint32_t 
         && coverage.radius <= 0.5f * kMaxMeshTexelWorldSize * static_cast<float>(resolution);
 }
 
-bool BakeDirectionalStaticShadow(IRenderer& renderer, ResourceManager& resources, const RenderScene& scene,
+bool BakeDirectionalStaticShadow(IRenderer& renderer, ResourceManager& resources, const RenderInputs& scene,
     const ShadowBounds& coverage, const math::Vector3& direction, uint32_t resolution, uint32_t cullingMask,
     DirectionalShadowBakeData& out)
 {

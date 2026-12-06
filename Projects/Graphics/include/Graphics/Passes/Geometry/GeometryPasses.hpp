@@ -118,7 +118,7 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
             ctx.resources.GetColorTexture(ctx.Res().Target("LightCookieAtlas"), 0);
     }
 
-    if (ctx.clusterLightMode == ClusterLightMode::Legacy) {
+    if (ctx.Lighting().clusterLightMode == ClusterLightMode::Legacy) {
         return;
     }
 
@@ -131,7 +131,7 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
 
     drawCall.constantBuffers[cb::CLUSTER] = ctx.handles.clusterCB;
     drawCall.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = ctx.handles.punctualLightBuffer;
-    if (UsesClusterLightIndices(ctx.clusterLightMode)) {
+    if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
         drawCall.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = ctx.handles.clusterIndexBuffer;
     }
 }

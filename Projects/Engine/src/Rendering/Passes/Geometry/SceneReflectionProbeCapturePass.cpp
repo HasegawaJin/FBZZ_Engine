@@ -7,13 +7,14 @@
 /// @note DynamicScene を使う。
 #include "SceneGeometryPasses.hpp"
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
-#include <Graphics/Scene/RenderProbeInput.hpp>
+#include <Graphics/RenderData/RenderProbeInput.hpp>
+#include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
 #include <Graphics/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -159,10 +160,10 @@ std::vector<uint32_t> CaptureExclusions(Scene& scene, GameObject& owner, bool ex
     return excluded;
 }
 
-renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderScene& scene)
+renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderInputs& scene)
 {
     renderer::AtmosphereCB atmosphere;
-    if (const auto& sky = scene.environment.sky) {
+    if (const auto& sky = scene.View().environment.sky) {
         atmosphere.rayleighScattering[0] = sky->rayleighScattering.x;
         atmosphere.rayleighScattering[1] = sky->rayleighScattering.y;
         atmosphere.rayleighScattering[2] = sky->rayleighScattering.z;
@@ -228,7 +229,7 @@ bool CaptureAndBake(RenderPassContext& ctx, GameObject& owner, ReflectionProbeCo
 
 void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidate>& candidates)
 {
-    if (candidates.empty() || !context.environmentResources || !context.renderScene) {
+    if (candidates.empty() || !context.environmentResources || !context.renderInputs) {
         return;
     }
     const auto& settings = context.settings.hybridQuality;
@@ -241,7 +242,7 @@ void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidat
     }
 
     // 前回の次の ID から始め、末尾から先頭へ一度だけ折り返す。
-    const uint64_t generation = context.renderScene->sceneGeneration;
+    const uint64_t generation = context.renderInputs->sceneGeneration;
     std::sort(candidates.begin(), candidates.end(), [](const auto& first, const auto& second) {
         const auto a = first.owner->GetID();
         const auto b = second.owner->GetID();
@@ -345,10 +346,10 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
 
 void ExecuteSurfaceCapturePass(RenderPassContext& context)
 {
-    if (!context.renderScene) {
+    if (!context.renderInputs) {
         return;
     }
-    const auto atmosphere = ExtractCaptureAtmosphere(*context.renderScene);
+    const auto atmosphere = ExtractCaptureAtmosphere(*context.renderInputs);
     const auto frame = context.resources.FrameStamp();
     std::vector<renderer::AuxiliaryRenderView> auxiliaryViews;
     std::vector<EntityID> batchedProbes;
@@ -409,10 +410,9 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context)
         std::move(auxiliaryViews), atmosphere, false)) {
         return;
     }
-    renderer::RenderPassContext captureContext{static_cast<const renderer::RenderLightingInput&>(context),
-        context.renderer, context.resources, context.camera, context.settings, {}, context.cullingMask, context.handles};
-    captureContext.renderScene = context.renderScene;
-    captureContext.environment = context.environment;
+    renderer::RenderPassContext captureContext{{context.lighting},
+        {context.renderer, context.resources, context.camera, context.settings, {}, context.cullingMask, context.handles}};
+    captureContext.renderInputs = context.renderInputs;
     captureContext.frameStamp = context.frameStamp;
     captureContext.time = context.time;
     capture.SetGpuProfilerHooks(

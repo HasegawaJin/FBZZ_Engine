@@ -24,9 +24,13 @@ GPU の動的バッファプールは単独所有・move のみとし、切り�
 
 Engine の内部ターゲットは Platform、Assets、Audio、AI、Scene、Rendering、Managed の OBJECT モジュールとする。Scene の走査・抽出とホスト描画アダプターは EngineRendering、GPU のパス実装と資源管理は Graphics が所有する。Asset の Assimp／画像デコード、Scene の高さマップ読込み、Managed の .NET host ヘッダーはそれぞれの PRIVATE 依存へ閉じる。FBZZEngine DLL は Application 等の合成ルートと各 OBJECT を一度ずつ取り込み、自己登録 TU を維持する。configure で未所属と重複所属を拒否する。内部モジュールは Engine 内の責務・コンパイル依存の境界である。
 
-EngineRendering の実装は `Projects/Engine/src/Rendering/`、宣言は `Projects/Engine/include/Engine/Rendering/` に置く。Scene の GPU 解放処理は宣言と同じ分類の `Scene/Rendering/` に置き、描画抽出のキャッシュを扱うため EngineRendering でコンパイルする。`Extraction/` は Scene から Graphics への入力変換、`Passes/` は Scene を使うパスと Graphics への接続、`UI/` は UI 描画を担当する。`RenderScene`、`IRenderer`、`RenderGraph` と Graphics のパス資源・描画キャプチャは Graphics のヘッダーを直接読む。
+EngineRendering の実装は `Projects/Engine/src/Rendering/`、宣言は `Projects/Engine/include/Engine/Rendering/` に置く。Scene の GPU 解放処理は宣言と同じ分類の `Scene/Rendering/` に置き、描画抽出のキャッシュを扱うため EngineRendering でコンパイルする。`Extraction/` は Scene から Graphics への入力変換 (Fiber・地形・FlowField の抽出用ヘッダーも `Extraction/Effects/` と `Extraction/Terrain/` に置く)、`Passes/` は Scene を使うパスと Graphics への接続、`UI/` は UI 描画を担当する。`RenderInputs`、`IRenderer`、`RenderGraph` と Graphics のパス資源・描画キャプチャは Graphics のヘッダーを直接読む。Host など Rendering の外から読める Engine 側の描画契約は `DebugCamera.hpp` と `Extraction/ViewRenderInputs.hpp` だけで、旧 `RenderSceneExtractor.hpp` の別名は撤去した (2026-12-06)。
 
-Scene 更新のシステムは `Scene/Systems/` に機能別に置く。保存処理は `Scene/Serialization/`、Prefab の生成と再利用は `Scene/Prefab/`、地形・水域・ワールド分割は `Scene/Terrain/`、`Scene/Water/`、`Scene/World/` に置く。物理コンポーネントは `Scene/Components/Physics/`、Scene と Physics World の同期は `Scene/Systems/Physics/` で扱う。
+診断表示のスイッチ (コライダー・NavMesh・ギズモ等) は Engine の Debug パスだけが読むため、`Engine/Rendering/DebugViewSettings.hpp` の `scene::DebugViewSettings` が持ち、`RenderSettings` (Graphics) には置かない。ProjectSettings から読まれるので RenderingContracts に分類する。Graphics が読む診断設定 (`viewMode`、`passViewerEnabled`、`shadow.debugVisualizeCascades` など) は `RenderSettings` に残す。
+
+Graphics のパス文脈 `RenderPassContext` とパス資源 `RenderPassHandles` は機能別の基底型を束ねる型で、Scene・physics::World・Component・Asset Model を持たない。これらは Engine の `scene::RenderPassContext` が派生型として足す。値入力 (`RenderData/RenderProbeInput.hpp`) と、文脈へ記録する捕捉・ベイク関数 (`Pipeline/Capture/RenderProbeCapture.hpp`) は別のヘッダーである。新しいヘッダーはすべて Graphics 配下のため、依存方向の許可表は変わらない。詳細は [graphics-library.md](graphics-library.md) の 8.6。
+
+Scene 更新のシステムは `Scene/Systems/` に機能別に置く。保存処理は `Scene/Serialization/`（`SceneSerializer.cpp` は保存の進行に絞り、コンポーネント種別ごとの読み書きは同じフォルダーの `Scene*Codec.cpp` と `SceneCodecSupport.*` に置く。これらは Serialization の内部専用で、公開 API は `SceneSerializer.hpp` のみ）、Prefab の生成と再利用は `Scene/Prefab/`、地形・水域・ワールド分割は `Scene/Terrain/`、`Scene/Water/`、`Scene/World/` に置く。物理コンポーネントは `Scene/Components/Physics/`、Scene と Physics World の同期は `Scene/Systems/Physics/` で扱う。
 
 Script のアセット要求台帳と先読み転送は ScriptAssetProxy.cpp へ閉じ、他の Component プロキシの実装から分離する。公開 C# SDK と managed POD ABI は変更しない。
 

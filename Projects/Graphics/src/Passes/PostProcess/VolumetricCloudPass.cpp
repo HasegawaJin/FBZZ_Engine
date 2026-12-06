@@ -23,8 +23,9 @@ bool UpdateVolumetricCloudConstants(RenderPassContext& ctx)
     if (!ctx.handles.volumetricCloudCB.IsValid()) {
         return false;
     }
-    ctx.resources.Update(ctx.handles.volumetricCloudCB, &ctx.environment.cloud, sizeof(ctx.environment.cloud));
-    return ctx.environment.cloudEnabled;
+    const auto& environment = ctx.Environment();
+    ctx.resources.Update(ctx.handles.volumetricCloudCB, &environment.cloud, sizeof(environment.cloud));
+    return environment.cloudEnabled;
 }
 
 void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
@@ -44,7 +45,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     if (!ctx.resources.Get(depthCopyShader)) {
         depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }
-    // 作業 RT はビューが持つ (理由は RenderPassHandles::cloudRT を参照)。
+    // 作業 RT はビューが持つ (理由は AtmospherePassHandles::cloudRT を参照)。
     if (!ctx.handles.cloudRT || !ctx.handles.cloudDepthRT) {
         return;
     }
@@ -65,7 +66,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     // 雲のレンダー解像度。0=フル解像度(くっきり), 1=ハーフ(高速・描画ピクセル 1/4)。
     // オフスクリーン RT(RGBA16F) に scatter.rgb + alpha を描き、後段でフル解像度へアップスケール合成する。
     // フル解像度時は 1:1 サンプル(ピクセル中心)になるため無損失。
-    const uint32_t kCloudResShift = ctx.environment.cloudHalfResolution ? 1u : 0u;
+    const uint32_t kCloudResShift = ctx.Environment().cloudHalfResolution ? 1u : 0u;
     const uint32_t cloudW = (ctx.width  >> kCloudResShift) < 1u ? 1u : (ctx.width  >> kCloudResShift);
     const uint32_t cloudH = (ctx.height >> kCloudResShift) < 1u ? 1u : (ctx.height >> kCloudResShift);
     (void)cloudRT.Ensure(ctx.resources, cloudW, cloudH, 1);

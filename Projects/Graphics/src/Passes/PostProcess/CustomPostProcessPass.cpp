@@ -14,7 +14,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Core/Logger/Logger.hpp>
 namespace fbzz::renderer {
@@ -104,10 +104,10 @@ renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
 using ResolvedCustomPass = RenderCustomPostInput;
 ResolvedCustomPass ResolveCustomPass(RenderPassContext& ctx, uint32_t index)
 {
-    if (!ctx.renderScene || index >= ctx.renderScene->customPost.size()) {
+    if (!ctx.renderInputs || index >= ctx.renderInputs->View().customPost.size()) {
         return {};
     }
-    return ctx.renderScene->customPost[index];
+    return ctx.renderInputs->View().customPost[index];
 }
 void BindMaterial(DrawCall& dc, const ResolvedCustomPass& input, ResourceManager& resources)
 {

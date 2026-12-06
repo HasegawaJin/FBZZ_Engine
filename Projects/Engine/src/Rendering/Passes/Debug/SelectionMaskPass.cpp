@@ -15,7 +15,7 @@
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -136,7 +136,7 @@ void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emit
     DrawGpuParticleMask(emitter, ctx);
 }
 
-void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderScene& input, RenderPassContext& ctx)
+void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderInputs& input, RenderPassContext& ctx)
 {
     if (!object.lodVisible || !fbzz::Layer::Contains(ctx.cullingMask, object.layer)) {
         return;
@@ -164,21 +164,21 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderSc
 
     for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
         const auto& item = input.items[index];
-        if (!item.vertexBuffer.IsValid() || !item.indexBuffer.IsValid()) {
+        if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid()) {
             continue;
         }
         if (object.skinned && !item.slotVisible) {
             continue;
         }
-        draw.vertexBuffer = object.skinned ? item.skinningVertexBuffer : item.vertexBuffer;
-        draw.indexBuffer = item.indexBuffer;
-        draw.indexCount = item.indexCount;
-        draw.vertexCount = item.vertexCount;
+        draw.vertexBuffer = object.skinned ? item.Geometry().skinningVertexBuffer : item.Geometry().vertexBuffer;
+        draw.indexBuffer = item.Geometry().indexBuffer;
+        draw.indexCount = item.Geometry().indexCount;
+        draw.vertexCount = item.Geometry().vertexCount;
         ctx.renderer.Submit(draw, ctx.resources);
     }
 }
 
-void DrawSelectedMeshMasks(const renderer::RenderScene& input, RenderPassContext& ctx)
+void DrawSelectedMeshMasks(const renderer::RenderInputs& input, RenderPassContext& ctx)
 {
     const auto objects = input.Objects();
     if (const auto selection = input.PublishedMeshSelection()) {
@@ -260,8 +260,8 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
     r.SetRenderTarget(res.Target("SelectionMask"), resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
-    assert(ctx.renderScene && "RenderScene must be extracted after skinning and before drawing");
-    DrawSelectedMeshMasks(*ctx.renderScene, ctx);
+    assert(ctx.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
+    DrawSelectedMeshMasks(*ctx.renderInputs, ctx);
     DrawSelectedSceneMasks(ctx);
 
     renderer::ExecuteInstanceSelection(ctx);

@@ -4,6 +4,8 @@
 
 ## 1. 今の形
 
+> **注記 (境界リファクタ フェーズ 4)**: この節は §2 の計測時点 (2026-09) の記述で、表の `IsMeshVisible` / `IsSkinnedVisible` と `ForwardPasses.cpp` などの行番号は GameObject を全走査していた旧経路のもの。呼び出し元が無くなっていたため、Engine から関数ごと削除した。§2 の計測結果と見送りの判断、§3 の設計は記録として残す。
+
 | パス | 判定の入口 | ループ |
 |------|-----------|--------|
 | Forward (静的 / スキン) | `IsMeshVisible` / `IsSkinnedVisible` (`ForwardPasses.cpp:119, :173`) | `ctx.scene.GameObjects()` を全走査 |

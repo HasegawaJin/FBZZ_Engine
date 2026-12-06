@@ -7,7 +7,7 @@
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Renderer/State/IPipelineState.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Renderer/Visibility/GpuGeometrySelection.hpp>
@@ -716,7 +716,7 @@ bool BuildHeightFieldProof(RenderPassContext& ctx, HeightFieldProof& proof)
     // The filtered terrain inputs and all LOD geometry define this proof; view-only choices must not rebuild it.
     key.clear();
     key.push_back(ctx.resources.GetInstanceId()); key.push_back(ctx.resources.GetResetVersion());
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
             continue;
         }
@@ -771,7 +771,7 @@ bool BuildHeightFieldProof(RenderPassContext& ctx, HeightFieldProof& proof)
     }
     proof.key = key; proof.owners.clear(); proof.owners.reserve(ownerCount);
     proof.topology.resize(ownerCount);
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
             continue;
         }
@@ -786,7 +786,7 @@ bool BuildHeightFieldProof(RenderPassContext& ctx, HeightFieldProof& proof)
     float commonCell = 0;
     double area = 0;
     size_t patchIndex = 0;
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
             continue;
         }
@@ -969,7 +969,7 @@ bool NearPlaneAboveHeightField(RenderPassContext& ctx, const HeightFieldProof& p
         return true;
     }
     double maximum = -std::numeric_limits<double>::infinity();
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
             continue;
         }
@@ -1370,7 +1370,7 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
 
 void RasterTerrainOccluders(RenderPassContext& ctx)
 {
-    if (!ctx.renderScene || !ctx.occlusionCuller || !ctx.occlusionCullingEnabled || ctx.settings.IsWireframe()) {
+    if (!ctx.renderInputs || !ctx.occlusionCuller || !ctx.occlusionCullingEnabled || ctx.settings.IsWireframe()) {
         return;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Terrain");
@@ -1379,7 +1379,7 @@ void RasterTerrainOccluders(RenderPassContext& ctx)
     }
     struct Candidate { const RenderTerrainInput* input; const RenderTerrainPatch* patch; int lod; };
     std::array<std::vector<Candidate>, TERRAIN_LOD_STEPS.size()> candidates;
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
@@ -1472,8 +1472,8 @@ void RasterTerrainOccluders(RenderPassContext& ctx)
 }
 bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
 {
-    const auto scene = ctx.renderScene;
-    if (!ctx.gpuOcclusionTerrain || !scene || scene->terrains.empty()) {
+    const auto scene = ctx.renderInputs;
+    if (!ctx.gpuOcclusionTerrain || !scene || scene->View().terrains.empty()) {
         return false;
     }
     auto& resources = ctx.resources;
@@ -1501,7 +1501,7 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
         * ctx.camera.GetViewMatrix();
     const auto frustum = math::Frustum::FromViewProjection(viewProjection);
     bool submitted = false;
-    for (const auto& input : scene->terrains) {
+    for (const auto& input : scene->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
@@ -1628,13 +1628,13 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     }
 
     const math::Frustum frustum = math::Frustum::FromViewProjection(jitteredVP);
-    if (!ctx.renderScene) {
+    if (!ctx.renderInputs) {
         return;
     }
     const bool terrainMeshlets = UsesTerrainMeshlets(ctx);
     const size_t shaderMode = m_mode == TerrainDrawMode::GBuffer ? 1u : 0u;
     const auto meshShader = terrainMeshlets ? TerrainMeshletShader(resources, shaderMode) : ResourceHandle<ShaderTag>{};
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
@@ -1752,7 +1752,7 @@ void SubmitTerrainShadowCastersImpl(
         return;
     }
 
-    const auto scene = ctx.renderScene;
+    const auto scene = ctx.renderInputs;
     if (!scene) {
         return;
     }
@@ -1761,8 +1761,8 @@ void SubmitTerrainShadowCastersImpl(
     const auto* pipeline = terrainMeshlets ? resources.Get(pipelineState) : nullptr;
     const auto meshShader = pipeline && pipeline->GetDesc().rasterizer == RasterizerMode::SOLID
         ? TerrainMeshletShader(resources, 2u) : ResourceHandle<ShaderTag>{};
-    for (size_t index = 0; index < scene->terrains.size(); ++index) {
-        const auto& input = scene->terrains[index];
+    for (size_t index = 0; index < scene->View().terrains.size(); ++index) {
+        const auto& input = scene->View().terrains[index];
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }
@@ -1791,7 +1791,7 @@ void SubmitTerrainShadowCastersImpl(
                 gpu = resources.Get(gpuShader) && PrepareTerrainGpu(ctx, input, lightFrustum, gpuDispatch);
             } else if (batch->scene == scene && batch->resourceEpoch == resources.GetResetVersion()
                 && batch->resourceFrame == resources.FrameStamp()) {
-                const size_t entry = viewIndex * scene->terrains.size() + index;
+                const size_t entry = viewIndex * scene->View().terrains.size() + index;
                 if (entry < batch->sets.size()) {
                     const auto& prepared = batch->sets[entry];
                     gpuShader = prepared.shader;
@@ -1849,11 +1849,11 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
     std::array<uint64_t, kMaxShadowCascades> keys;
     keys.fill(HASH_OFFSET);
     mask &= (1u << kMaxShadowCascades) - 1u;
-    if (!ctx.renderScene || mask == 0) {
+    if (!ctx.renderInputs || mask == 0) {
         return keys;
     }
     const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * 1099511628211ull; };
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0
             || !IsStaticShadowTerrain(ctx, input)) {
             continue;
@@ -1868,7 +1868,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
             uint32_t patchMask = 0;
             for (uint32_t candidates = mask; candidates != 0; candidates &= candidates - 1u) {
                 const auto cascade = std::countr_zero(candidates);
-                if (ctx.shadowCascades[cascade].frustum.IntersectsAABB(bounds.center, bounds.halfExtents)) {
+                if (ctx.Lighting().shadowCascades[cascade].frustum.IntersectsAABB(bounds.center, bounds.halfExtents)) {
                     patchMask |= 1u << cascade;
                 }
             }
@@ -1908,10 +1908,10 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex)
 {
     PreparedTerrainShadowBatch batch;
-    batch.scene = ctx.renderScene;
+    batch.scene = ctx.renderInputs;
     batch.resourceEpoch = ctx.resources.GetResetVersion();
     batch.resourceFrame = ctx.resources.FrameStamp();
-    if (!batch.scene || batch.scene->terrains.empty() || !UsesGpuShadowTerrain(ctx)
+    if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuShadowTerrain(ctx)
         || UsesTerrainMeshlets(ctx)
         || !ctx.handles.shadowShader.IsValid() || !ctx.handles.defaultPSO.IsValid()) {
         return batch;
@@ -1920,7 +1920,7 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
     if (!ctx.resources.Get(shader)) {
         return batch;
     }
-    const auto& terrains = batch.scene->terrains;
+    const auto& terrains = batch.scene->View().terrains;
     batch.sets.resize(views.size() * terrains.size());
     for (size_t view = 0; view < views.size(); ++view) {
         for (size_t index = 0; index < terrains.size(); ++index) {
@@ -1973,10 +1973,10 @@ void TerrainSelectionMaskSystem(RenderPassContext& ctx)
         return;
     }
 
-    if (!ctx.renderScene) {
+    if (!ctx.renderInputs) {
         return;
     }
-    for (const auto& input : ctx.renderScene->terrains) {
+    for (const auto& input : ctx.renderInputs->View().terrains) {
         if (!input.selected || input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }

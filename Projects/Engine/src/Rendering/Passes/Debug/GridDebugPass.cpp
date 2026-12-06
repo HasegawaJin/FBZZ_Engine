@@ -19,7 +19,7 @@ void GridDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContex
 
 bool GridDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showGrid;
+    return ctx.debugView.showGrid;
 }
 
 void GridDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

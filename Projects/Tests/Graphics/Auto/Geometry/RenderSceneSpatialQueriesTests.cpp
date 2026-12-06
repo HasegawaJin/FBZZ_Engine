@@ -15,9 +15,9 @@ namespace fbzz::tests {
 namespace {
 using namespace renderer::spatial_detail;
 
-std::shared_ptr<renderer::RenderScene> Snapshot(uint64_t scene, uint64_t serial, float xOffset = 0)
+std::shared_ptr<renderer::RenderInputs> Snapshot(uint64_t scene, uint64_t serial, float xOffset = 0)
 {
-    auto snapshot = std::make_shared<renderer::RenderScene>();
+    auto snapshot = std::make_shared<renderer::RenderInputs>();
     snapshot->sceneGeneration = scene;
     snapshot->snapshotSerial = serial;
     snapshot->frameStamp = serial;
@@ -33,7 +33,7 @@ std::shared_ptr<renderer::RenderScene> Snapshot(uint64_t scene, uint64_t serial,
     return snapshot;
 }
 
-void Journal(const std::shared_ptr<renderer::RenderScene>& snapshot, uint64_t version, uint64_t base,
+void Journal(const std::shared_ptr<renderer::RenderInputs>& snapshot, uint64_t version, uint64_t base,
     bool fullReplacement, std::vector<uint32_t> changed = {})
 {
     renderer::RenderSpatialUpdate journal;
@@ -54,7 +54,7 @@ protected:
         view = math::Frustum::FromViewProjection(math::Matrix4::Perspective(math::ToRad(70.0f), 1, 0.1f, 100)
             * math::Matrix4::LookAt({0, 0, 0}, {0, 0, 1}, math::Vector3::UP));
     }
-    CandidateBatch Collect(RenderSceneSpatialCache& cache, const std::shared_ptr<const renderer::RenderScene>& snapshot,
+    CandidateBatch Collect(RenderSceneSpatialCache& cache, const std::shared_ptr<const renderer::RenderInputs>& snapshot,
         float padding = 0)
     {
         const std::array<const math::Frustum*, 1> volumes{&view};
@@ -394,7 +394,7 @@ TEST_F(RenderSceneSpatialQueriesTest, ValidationUsesCurrentSnapshotWhenGeometryV
 TEST_F(RenderSceneSpatialQueriesTest, DebugSnapshotOwnsOnlyBoundedValuesAcrossSceneDeletionAndReplacement)
 {
     auto initial = Snapshot(22, 220);
-    std::weak_ptr<const renderer::RenderScene> originalOwner = initial;
+    std::weak_ptr<const renderer::RenderInputs> originalOwner = initial;
     RenderSceneSpatialCache cache;
     const std::array<const math::Frustum*, 1> volumes{&view};
     renderer::RenderBvhDebugRequest request;

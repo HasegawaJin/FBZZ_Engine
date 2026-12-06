@@ -3,13 +3,14 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #pragma once
-#include <Graphics/Scene/RenderInstanceInput.hpp>
+#include <Graphics/RenderData/RenderInstanceInput.hpp>
 #include <Graphics/Renderer/Materials/RenderMaterial.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -17,9 +18,9 @@ namespace fbzz::renderer {
 class PreparedSkinningTicket;
 struct MeshletClusterData;
 
-/// @brief 形状バッファとこのビューの材質情報をまとめた描画単位。
-struct RenderMeshItem {
-    uint32_t objectIndex = 0; ///< この項目の姿勢を引く RenderScene::Objects() 内の添字。
+/// @brief ビューを組み立てる前に共有できるメッシュの形状入力。
+struct RenderMeshGeometry {
+    uint32_t objectIndex = 0; ///< この項目の姿勢を引く RenderInputs::Objects() 内の添字。
     uint32_t materialSlot = 0; ///< 元メッシュの材質スロット番号。
     uint32_t sourceSubmesh = 0; ///< 元メッシュ内のサブメッシュ番号。
     ResourceHandle<BufferTag> vertexBuffer; ///< ResourceManager が所有する通常描画用の頂点バッファ。
@@ -36,15 +37,40 @@ struct RenderMeshItem {
     uint64_t deformedContentVersion = 0; ///< 変形済み頂点バッファの内容版。
     uint32_t vertexStride = 0; ///< 頂点レコードの間隔 [byte]。
     uint32_t vertexPositionOffset = 0; ///< 各頂点の先頭から位置成分までの距離 [byte]。
-    RenderMaterial material; ///< この項目の材質スロットに解決された描画材質。
-    RenderMaterial forwardMaterial; ///< Surface 材質をスキンドに誤指定したときの Forward 用代替。
-    bool visible = true; ///< 抽出時に設定された描画項目全体の可視性。
-    bool slotVisible = true; ///< この材質スロットの可視性。
     bool reliableOccluder = false; ///< 遮蔽物の候補にするための形状密度の指標。被覆判定には内接半径と材質を別途使う。
     math::Vector3 boundsCenter{}; ///< ワールド空間の境界球中心 [m]。
     float boundsRadius = 0.0f; ///< ワールド空間で項目を覆う境界球半径 [m]。
     float occluderRadius = 0.0f; ///< 実形状に内接するワールド球の半径 [m]。最小軸スケールで縮め、カリング余白は足さない。
     std::shared_ptr<const MeshletClusterData> clusterLod; ///< ビューごとのメッシュレット LOD 選択に使う不変の階層データ。
+};
+
+/// @brief 形状と、当該ビューで解決した材質をまとめた描画単位。
+struct RenderMeshItem {
+    RenderMaterial material; ///< 当該スロットの色・深度・補助ビューに共通する解決済み材質。
+    bool visible = true; ///< 抽出時に設定された描画項目全体の可視性。
+    bool slotVisible = true; ///< この材質スロットの可視性。
+
+    /// @return ビュー間で共有できる、この項目のメッシュ入力。
+    [[nodiscard]] const RenderMeshGeometry& Geometry() const
+    {
+        static const RenderMeshGeometry empty{};
+        return m_geometry ? *m_geometry : empty;
+    }
+
+    /// @brief スキニング出力や境界の補正が必要な項目だけ、共有形状から分離する。
+    [[nodiscard]] RenderMeshGeometry& EditGeometry()
+    {
+        if (m_geometry.use_count() != 1) {
+            m_geometry = std::make_shared<RenderMeshGeometry>(std::as_const(*this).Geometry());
+        }
+        return *m_geometry;
+    }
+
+    void SetGeometry(std::shared_ptr<RenderMeshGeometry> geometry) { m_geometry = std::move(geometry); }
+    [[nodiscard]] const std::shared_ptr<RenderMeshGeometry>& ShareGeometry() const { return m_geometry; }
+
+private:
+    std::shared_ptr<RenderMeshGeometry> m_geometry; ///< 元の形状と、その寿命を保つ所有者。
 };
 
 /// @brief 当該抽出フレーム用のボーン行列パレット。
@@ -61,8 +87,8 @@ struct RenderObject {
     /// @note sceneGeneration と組にした Entity ID。vector 添字や入力への参照は snapshotSerial を跨いで持ち越さない。
     uint32_t sourceIndex = 0; ///< 抽出元 Entity ID の添字部。
     uint32_t sourceGeneration = 0; ///< 同じ添字を再利用した別 Entity と区別する世代部。
-    /// @note 対応する RenderScene::items の半開区間は [firstItem, firstItem + itemCount)。
-    uint32_t firstItem = 0; ///< この物体の最初の描画項目を指す RenderScene::items 内の添字。
+    /// @note 対応する RenderInputs::items の半開区間は [firstItem, firstItem + itemCount)。
+    uint32_t firstItem = 0; ///< この物体の最初の描画項目を指す RenderInputs::items 内の添字。
     uint32_t itemCount = 0; ///< firstItem から続く描画項目数。
     uint32_t layer = 0; ///< ビューのカリングマスクに照合するレイヤー番号。
     uint32_t waterfallFarIndexStart = 0; ///< 生成した滝の共有インデックスバッファ内の遠景区間の先頭。0 は遠景なし。

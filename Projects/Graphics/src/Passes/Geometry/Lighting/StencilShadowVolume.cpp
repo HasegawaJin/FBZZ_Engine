@@ -51,28 +51,28 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
         || opacity == RayOpacity::ALPHA_TEST || opacity == RayOpacity::EMPTY) {
         return false;
     }
-    const uint32_t triangles = item.indexCount / TRIANGLE_VERTICES;
+    const uint32_t triangles = item.Geometry().indexCount / TRIANGLE_VERTICES;
     if (triangles == 0 || triangles > (std::numeric_limits<uint32_t>::max)() / PRISM_VERTICES) {
         return false;
     }
-    const auto* vertices = context.resources.Get(item.vertexBuffer);
-    const auto* indices = context.resources.Get(item.indexBuffer);
+    const auto* vertices = context.resources.Get(item.Geometry().vertexBuffer);
+    const auto* indices = context.resources.Get(item.Geometry().indexBuffer);
     if (!vertices || !indices || vertices->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX
         || indices->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
 
     // GPU へ元の三角形と現在姿勢を渡す。カメラの外にある物体も画面内へ影を落とす。
-    const math::Vector4 light{context.stencilLight.x, context.stencilLight.y, context.stencilLight.z, context.stencilLightRange};
+    const math::Vector4 light{context.Lighting().stencilLight.x, context.Lighting().stencilLight.y, context.Lighting().stencilLight.z, context.Lighting().stencilLightRange};
     const VolumeConstants constants{object.world, light, vertices->GetStride(),
-        item.vertexPositionOffset, item.vertexCount};
+        item.Geometry().vertexPositionOffset, item.Geometry().vertexCount};
     context.resources.Update(context.handles.objectCB, &constants, sizeof(constants));
     DrawCall draw;
     draw.shader = shared.stencilVolumeShader;
     draw.pipelineState = shared.stencilCountPso;
     draw.constantBuffers[cb::CAMERA] = context.handles.frameCB;
     draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
-    draw.vsRawBuffers = {item.vertexBuffer, item.indexBuffer};
+    draw.vsRawBuffers = {item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
     draw.vertexCount = triangles * PRISM_VERTICES;
     context.renderer.Submit(draw, context.resources);
     return true;
@@ -82,7 +82,7 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
 bool DrawStencilShadowVolumes(RenderPassContext& context)
 {
     const auto* target = context.resources.Get(context.Res().Target("HDR"));
-    if (!context.renderScene || !target || !target->HasStencil()) {
+    if (!context.renderInputs || !target || !target->HasStencil()) {
         return false;
     }
     auto& shared = context.resources.Rendering().Shared();
@@ -91,19 +91,19 @@ bool DrawStencilShadowVolumes(RenderPassContext& context)
     }
 
     // 照射球と描画レイヤーで絞る。スキニングやインスタンス専用の頂点形式は対象外。
-    const math::Vector3 light{context.stencilLight.x, context.stencilLight.y, context.stencilLight.z};
+    const math::Vector3 light{context.Lighting().stencilLight.x, context.Lighting().stencilLight.y, context.Lighting().stencilLight.z};
     bool submitted = false;
-    const auto objects = context.renderScene->Objects();
-    for (const auto& item : context.renderScene->items) {
-        if (item.objectIndex >= objects.size()) {
+    const auto objects = context.renderInputs->Objects();
+    for (const auto& item : context.renderInputs->items) {
+        if (item.Geometry().objectIndex >= objects.size()) {
             continue;
         }
-        const auto& object = objects[item.objectIndex];
+        const auto& object = objects[item.Geometry().objectIndex];
         if (!object.castShadows || !object.colorEligible || object.skinned || !MatchesView(context, object)) {
             continue;
         }
-        const float reach = context.stencilLightRange + item.boundsRadius;
-        if (item.boundsRadius > 0.0f && (item.boundsCenter - light).LengthSq() > reach * reach) {
+        const float reach = context.Lighting().stencilLightRange + item.Geometry().boundsRadius;
+        if (item.Geometry().boundsRadius > 0.0f && (item.Geometry().boundsCenter - light).LengthSq() > reach * reach) {
             continue;
         }
         if (DrawCaster(context, object, item, shared)) {

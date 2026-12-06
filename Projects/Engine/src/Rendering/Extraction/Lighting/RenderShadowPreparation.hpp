@@ -9,7 +9,20 @@
 
 namespace fbzz::scene {
 class Scene;
+struct RenderLightExtraction;
 namespace shadow_preparation_detail {
+
+struct ViewShadowPreparation {
+    renderer::ShadowBounds bounds; ///< ビューの影に含める Scene の境界。
+    renderer::PreparedShadows shadows; ///< ビューで使う方向ライトのカスケード。
+    renderer::StaticShadowCacheView cache; ///< Graphics が準備した静的カスケードの状態。
+};
+
+[[nodiscard]] ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
+    renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
+    const renderer::RenderSharedResources& shared, renderer::RenderViewResources& viewTargets,
+    const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask);
+
 /// @note 現在の描画候補だけを読み、同じ Entity の static・skinned・terrain の合成順を保つ。
 [[nodiscard]] FBZZ_ENGINE_API renderer::ShadowBounds ComputeSceneBounds(Scene& scene, fbzz::LayerMask cullingMask);
 

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Engine/Scene/References/Entity.hpp>
@@ -12,7 +13,6 @@
 namespace fbzz::asset { struct Model; }
 namespace fbzz::renderer {
 class PreparedSkinningTicket;
-struct RenderScene;
 }
 
 namespace fbzz::scene {
@@ -41,7 +41,7 @@ struct GpuOutputDemandState {
 
     RenderPassContext& context;
     std::vector<Publication> publications;
-    std::vector<std::shared_ptr<const renderer::RenderScene>> retiredSnapshots;
+    std::vector<std::shared_ptr<const renderer::RenderInputs>> retiredSnapshots;
     bool cancelled = false, committed = false;
     core::ExternalCallbackScope observer;
 };

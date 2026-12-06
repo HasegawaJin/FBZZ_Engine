@@ -8,7 +8,8 @@
 /// @see Docs/design/light-probe-gi.md
 #include "SceneGeometryPasses.hpp"
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
-#include <Graphics/Scene/RenderProbeInput.hpp>
+#include <Graphics/RenderData/RenderProbeInput.hpp>
+#include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -181,7 +182,7 @@ void BakeVolumeProbes(RenderPassContext& context, const GameObject& owner, Light
         previousVolume = volume.runtimeVolume.Get();
     }
     resources.Update(handles.lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
-    resources.Update(handles.lightCB, &context.lightData, sizeof(context.lightData));
+    resources.Update(handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
 
     // 今フレームの予算まで焼き、無効なプローブを近傍から補う。
     const auto input = MakeProbeInput(owner.GetID(), volume, bounds);

@@ -3,13 +3,15 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-02
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 
-namespace fbzz::renderer { struct RenderScene; }
 namespace fbzz::scene {
 struct RenderPassContext;
 
-/// @brief 受光メッシュ・静的遮蔽物・ライトを照合し、このビューへ利用できる組だけを登録する。
+/// @brief メッシュ入力に対応するベイク済みの照度を、このビューの照明入力に追加する。
 /// @param[in,out] context 対象シーンと GPU 資源管理器。
-/// @param[in,out] output 抽出済みのビュー描画スナップショット。
-void ExtractDirectLightmaps(RenderPassContext& context, renderer::RenderScene& output);
+/// @param[in] meshes このビューで利用するメッシュと姿勢。
+/// @param[in,out] lighting 照度の入力を入れ替えるビューの照明データ。
+void CollectDirectLightmapInputs(RenderPassContext& context, const renderer::MeshRenderInputs& meshes,
+    renderer::LightingRenderInputs& lighting);
 }

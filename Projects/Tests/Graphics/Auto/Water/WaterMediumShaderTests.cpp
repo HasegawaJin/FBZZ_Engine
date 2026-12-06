@@ -28,7 +28,7 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -436,10 +436,10 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     renderer::RenderPassHandles extractionHandles{};
     scene::RenderPassContext extractionContext(source, *m_bundle.renderer, *m_resources,
         camera, settings, {}, UINT32_MAX, extractionHandles);
-    renderer::RenderScene extracted;
-    scene::ExtractRenderWater(extractionContext, extracted);
-    ASSERT_EQ(extracted.water.size(), 1u);
-    const auto& extractedMedium = extracted.water.front().medium;
+    const auto extracted = std::make_shared<renderer::RenderInputs>();
+    scene::CollectWaterInputs(extractionContext, extracted->EditView());
+    ASSERT_EQ(extracted->View().water.size(), 1u);
+    const auto& extractedMedium = extracted->View().water.front().medium;
     ASSERT_TRUE(extractedMedium.opticalEnabled);
     ASSERT_EQ(extractedMedium.exclusions.size(), 1u);
     ASSERT_EQ(extractedMedium.plumes.size(), 1u);
@@ -450,9 +450,9 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
 
     renderer::RenderPassHandles mediumHandles{};
     renderer::RenderViewResources viewTargets;
-    renderer::RenderPassContext mediumContext{{}, *m_bundle.renderer, *m_resources,
-        camera, settings, {}, UINT32_MAX, mediumHandles};
-    mediumContext.renderScene = std::make_shared<renderer::RenderScene>(std::move(extracted));
+    renderer::RenderPassContext mediumContext{{}, {*m_bundle.renderer, *m_resources,
+        camera, settings, {}, UINT32_MAX, mediumHandles}};
+    mediumContext.renderInputs = extracted;
     mediumContext.width = mediumContext.outputWidth = WINDOW_EXTENT;
     mediumContext.height = mediumContext.outputHeight = WINDOW_EXTENT;
     mediumContext.frustumCullingEnabled = false;

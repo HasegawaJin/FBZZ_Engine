@@ -126,7 +126,7 @@ void PrepareUIResources(UISystemContext& context, renderer::ResourceManager& res
 }
 
 /// @name UI マテリアル解決
-/// @note メッシュ側の SyncMaterial は MaterialComponent を入口に持つので、同じ入口に載せると
+/// @note メッシュ側の SyncMaterialSlotPrepared は MaterialComponent を入口に持つので、同じ入口に載せると
 /// @note UIImage 全部へ MaterialComponent を要求することになる (UI に submesh は無く、
 /// @note .mat を持たない要素が多数)。共有するのは入口ではなく「.mat をシェーダーへ束縛する
 /// @note 規則」の方で、そちらは Engine/Asset/Material/MaterialParamBinding.hpp にある。

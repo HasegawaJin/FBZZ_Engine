@@ -48,7 +48,7 @@ struct RenderBvhDebugNode {
     bool leaf = false, skinned = false, selectedPath = false;
 };
 
-/// @note Values only: no Scene, component, RenderScene, resource or tree owner is retained across the render/UI boundary.
+/// @note Values only: no Scene, component, RenderInputs, resource or tree owner is retained across the render/UI boundary.
 /// @note Observations belong to one production shadow-light-volume union, never camera visibility or individual light queries.
 struct RenderBvhDebugSnapshot {
     RenderBvhDebugAvailability availability = RenderBvhDebugAvailability::WAITING;

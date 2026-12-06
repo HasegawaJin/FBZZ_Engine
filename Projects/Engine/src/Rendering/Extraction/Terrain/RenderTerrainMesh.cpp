@@ -5,7 +5,7 @@
 
 #include "RenderTerrainExtraction.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include "../../Passes/Geometry/TerrainPatchIndices.hpp"
+#include "TerrainPatchIndices.hpp"
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -272,7 +272,7 @@ void PrepareTerrainPatches(TerrainGpuState& gpu, const TerrainComponent& terrain
 }
 
 void ExtractTerrainSurface(TerrainRenderCache& cache, const TerrainComponent& terrain, TerrainGpuState& gpu,
-    const renderer::RenderTerrainInput& base, renderer::ResourceManager& resources, renderer::RenderScene& output)
+    const renderer::RenderTerrainInput& base, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output)
 {
     if (terrain.surfaceIndices.empty() || !IsValidTerrainSurfaceGeometry(terrain.surfacePositions, terrain.surfaceIndices)) {
         return;

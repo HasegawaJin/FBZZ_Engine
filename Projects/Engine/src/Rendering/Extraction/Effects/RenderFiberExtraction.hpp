@@ -11,10 +11,10 @@
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
-#include "../../Passes/Geometry/FiberSurfaceSources.hpp"
-#include "../../Passes/Geometry/FiberContacts.hpp"
-#include "../../Passes/Geometry/FiberPlacementResources.hpp"
-#include "../../Passes/Geometry/FiberAppearanceResources.hpp"
+#include "FiberSurfaceSources.hpp"
+#include "FiberContacts.hpp"
+#include "FiberPlacementResources.hpp"
+#include "FiberAppearanceResources.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <array>

@@ -6,7 +6,7 @@
 #include <Graphics/Passes/Geometry/Effects/TrailRenderPass.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Effects/Trails/RenderTrailInput.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
@@ -236,10 +236,10 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     std::vector<TrailVertex> vertices;
     std::vector<TrailDrawItem> drawItems;
 
-    if (!ctx.renderScene) {
+    if (!ctx.renderInputs) {
         return;
     }
-    for (const auto& input : ctx.renderScene->trails) {
+    for (const auto& input : ctx.renderInputs->View().trails) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }

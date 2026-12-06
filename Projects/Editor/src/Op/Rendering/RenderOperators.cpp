@@ -19,6 +19,7 @@
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
+#include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
@@ -65,7 +66,7 @@ OpResult ApplyToggle(bool& value, const OpArgs& args)
     return result;
 }
 
-/// @brief ProjectSettings 側が権威の診断フラグ。
+/// @brief ProjectSettings 側が権威の診断フラグ (Graphics が読む RenderSettings 側)。
 EditorOperator MakeRenderToggle(const char* id, const char* label, const char* desc,
                                 bool renderer::RenderSettings::*field)
 {
@@ -76,6 +77,20 @@ EditorOperator MakeRenderToggle(const char* id, const char* label, const char* d
     // メニューのチェックと op.list の checked が同じ式から出る。
     op.checked = [field](const OpContext& c, const OpArgs&) {
         return c.ctx.projectSettings.render.*field;
+    };
+    return op;
+}
+
+/// @brief ProjectSettings 側が権威の診断フラグ (Engine の Debug パスが読む DebugViewSettings 側)。
+EditorOperator MakeDebugViewToggle(const char* id, const char* label, const char* desc,
+                                   bool scene::DebugViewSettings::*field)
+{
+    EditorOperator op = MakeToggleBase(id, label, desc);
+    op.exec = [field](OpContext& c, const OpArgs& args) -> OpResult {
+        return ApplyToggle(c.ctx.projectSettings.debugView.*field, args);
+    };
+    op.checked = [field](const OpContext& c, const OpArgs&) {
+        return c.ctx.projectSettings.debugView.*field;
     };
     return op;
 }
@@ -790,32 +805,32 @@ void RegisterRenderOperators(OperatorRegistry& registry)
     }
 
     // ProjectSettings が正本のもの
-    registry.Register(MakeRenderToggle(
+    registry.Register(MakeDebugViewToggle(
         "render.show_colliders", "Show Colliders",
         "Collider の形状をワイヤーで描く。"
         "「当たらない」の原因が形状かレイヤーかを切り分ける最初の一手。"
         "緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠り / 紫 = トリガー。",
-        &renderer::RenderSettings::showColliders));
+        &scene::DebugViewSettings::showColliders));
 
-    registry.Register(MakeRenderToggle(
+    registry.Register(MakeDebugViewToggle(
         "render.show_terrain_collision", "Show Terrain Collision",
-        "地形のコリジョン形状を描く。", &renderer::RenderSettings::showTerrainCollision));
+        "地形のコリジョン形状を描く。", &scene::DebugViewSettings::showTerrainCollision));
 
-    registry.Register(MakeRenderToggle(
+    registry.Register(MakeDebugViewToggle(
         "render.show_navmesh", "Show NavMesh",
         "NavMesh の歩行可能面を描く。navmesh_find_path が found=false を返したとき、"
         "穴がどこにあるのかは絵でしか判らない。Play 中の Scene View でも描ける。",
-        &renderer::RenderSettings::showNavMesh));
+        &scene::DebugViewSettings::showNavMesh));
 
-    registry.Register(MakeRenderToggle(
+    registry.Register(MakeDebugViewToggle(
         "render.show_nav_sensors", "Show AI Sensors",
         "NavMeshSensor の視界・聴覚範囲を描く。"
         "「敵が気づかない」の原因がセンサー範囲か BT の条件かを切り分ける。",
-        &renderer::RenderSettings::showNavSensors));
+        &scene::DebugViewSettings::showNavSensors));
 
-    registry.Register(MakeRenderToggle(
+    registry.Register(MakeDebugViewToggle(
         "render.show_decal_bounds", "Show Decal Bounds",
-        "デカールの投影ボックスを描く。", &renderer::RenderSettings::showDecalBounds));
+        "デカールの投影ボックスを描く。", &scene::DebugViewSettings::showDecalBounds));
 
     registry.Register(MakeShadowToggle());
     registry.Register(MakeDirectionalShadowMode());
@@ -912,30 +927,30 @@ void RegisterRenderOperators(OperatorRegistry& registry)
 
         const auto toDrawMode = [](const std::string& mode) {
             if (mode == "transparent") {
-                return renderer::NavMeshDrawMode::Transparent;
+                return scene::NavMeshDrawMode::Transparent;
             }
             if (mode == "areas") {
-                return renderer::NavMeshDrawMode::Areas;
+                return scene::NavMeshDrawMode::Areas;
             }
             if (mode == "portals") {
-                return renderer::NavMeshDrawMode::Portals;
+                return scene::NavMeshDrawMode::Portals;
             }
             if (mode == "voxels") {
-                return renderer::NavMeshDrawMode::Voxels;
+                return scene::NavMeshDrawMode::Voxels;
             }
-            return renderer::NavMeshDrawMode::Solid;
+            return scene::NavMeshDrawMode::Solid;
         };
         op.exec = [toDrawMode](OpContext& c, const OpArgs& args) -> OpResult {
-            c.ctx.projectSettings.render.navMeshDrawMode = toDrawMode(args.GetString("mode"));
+            c.ctx.projectSettings.debugView.navMeshDrawMode = toDrawMode(args.GetString("mode"));
             // 描き方だけ変えても表示が消えていれば何も起きないので、同時に点ける。
-            c.ctx.projectSettings.render.showNavMesh = true;
+            c.ctx.projectSettings.debugView.showNavMesh = true;
             return OpResult::Ok();
         };
         op.checked = [toDrawMode](const OpContext& c, const OpArgs& args) {
             if (!args.Has("mode")) {
                 return false;
             }
-            return c.ctx.projectSettings.render.navMeshDrawMode == toDrawMode(args.GetString("mode"));
+            return c.ctx.projectSettings.debugView.navMeshDrawMode == toDrawMode(args.GetString("mode"));
         };
         registry.Register(std::move(op));
     }

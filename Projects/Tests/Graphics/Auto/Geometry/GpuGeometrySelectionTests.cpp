@@ -13,7 +13,7 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
@@ -381,10 +381,10 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     }};
     const std::array<uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
     r::RenderMeshItem mesh;
-    mesh.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    mesh.indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
-    mesh.indexCount = static_cast<uint32_t>(indices.size());
-    mesh.vertexCount = static_cast<uint32_t>(vertices.size());
+    mesh.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    mesh.EditGeometry().indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    mesh.EditGeometry().indexCount = static_cast<uint32_t>(indices.size());
+    mesh.EditGeometry().vertexCount = static_cast<uint32_t>(vertices.size());
     mesh.material.valid = true;
     mesh.material.doubleSided = true;
     mesh.material.capabilities.gbufferEquivalentShader = true;
@@ -392,7 +392,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
         r::ShaderSurfaceContract::STANDARD_PBR, r::ShaderOpacityContract::ALPHA_CLIP, r::ShaderVariantSet::STANDARD_SURFACE};
     const math::Vector4 albedo{1, 1, 1, 1};
     std::memcpy(mesh.material.gbufferParams.data(), &albedo, sizeof(albedo));
-    const auto scene = std::make_shared<r::RenderScene>();
+    const auto scene = std::make_shared<r::RenderInputs>();
     const auto add = [&](const math::Vector3& center, float halfWidth, float halfHeight) {
         r::RenderObject object;
         object.firstItem = static_cast<uint32_t>(scene->items.size());
@@ -406,7 +406,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
         object.world.m[1][3] = center.y;
         object.world.m[2][3] = center.z;
         object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(object.world);
-        mesh.objectIndex = static_cast<uint32_t>(scene->Objects().size());
+        mesh.EditGeometry().objectIndex = static_cast<uint32_t>(scene->Objects().size());
         scene->geometry.EditObjects().push_back(object);
         scene->items.push_back(mesh);
     };
@@ -425,8 +425,8 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     settings.pipeline = r::RenderingPipeline::Deferred;
     settings.geometryDrawMode = r::GeometryDrawMode::GPU_INDIRECT;
     r::OcclusionCuller culler;
-    r::RenderPassContext ctx{{}, device, resources, camera, settings, m_target, UINT32_MAX, handles};
-    ctx.renderScene = scene;
+    r::RenderPassContext ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+    ctx.renderInputs = scene;
     ctx.isDeferred = true;
     ctx.width = kExtent;
     ctx.height = kExtent;

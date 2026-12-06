@@ -312,23 +312,6 @@ enum class ViewMode : uint8_t {
     RayInstanceId = 6,
 };
 
-/// @note NavMesh オーバーレイの描き方。showNavMesh が true のときだけ効く。
-/// @note 1 枚に全部載せると cellSize が小さいシーンでポリゴン境界の線だけで画面が埋まる。
-/// @note Recast Demo と同じく、何を確かめたいかで描くものを切り替える。
-enum class NavMeshDrawMode : uint8_t {
-    /// @note 歩行可能面を不透明寄りに塗り、外周のエッジだけを強調する。形と穴を読む既定値。
-    Solid       = 0,
-    /// @note 同じ塗りを薄くして地形を透かす。NavMesh と地面のズレを見るとき。
-    Transparent = 1,
-    /// @note areaType ごとに色を変える。NavMesh Modifier の塗り分けが効いているかを見るとき。
-    Areas       = 2,
-    /// @note 隣接ポリゴン間の Portal を描く。経路が繋がらない原因が接続かを見るとき。
-    Portals     = 3,
-    /// @note ベイクのセル判定 (歩行可 / 急斜面 / 段差 / 障害物 / 半径不足) をそのまま描く。
-    /// @note 「なぜここに面が張られないか」を追うとき。ベイク時の格子が残っている場合のみ。
-    Voxels      = 4,
-};
-
 /// @note ShadowSettings — シャドウマップ品質の一元管理。
 /// @note 解像度と PCF 半径は精細度と GPU コストのトレードオフなのでシーン単位で調整できる。
 /// @note カスケードシャドウの最大分割数。定数バッファが固定長なので上限を切る。
@@ -647,56 +630,8 @@ struct RenderSettings {
     /// @note 機械がコンピュートキューを持たない場合は true でも描画キューのまま動く (絵は同じ)。
     /// @see Docs/design/async-compute.md
     bool asyncCompute = false;
-    /// @name 診断表示 (StripDebugVisualization が落とす)
-    /// @{
-    bool showColliders        = false;
-    bool showWheelColliders   = false; ///< Scene View で車輪だけを表示する。Colliders がオンの場合も車輪を描く。
-    bool showTerrainCollision = false;
-    bool showDecalBounds      = false;
-    bool showNavMesh          = true;
-    bool showNavSensors       = false;
-    NavMeshDrawMode navMeshDrawMode = NavMeshDrawMode::Solid;
-    /// @note NavMesh オーバーレイを描くカメラ距離 [m]。0 以下で無制限。
-    /// @note 既定で切るのは、遠景の細かいポリゴンが画面を線で埋めて手前の穴が読めなくなるため。
-    float navMeshDrawDistance = 120.0f;
-    bool showSkeleton         = false;
-    /// @note true なら選択中 (selectedObjects) のスケルトンだけ描く。モードなので Strip しない。
-    bool skeletonSelectedOnly = true;
-    bool showGrid             = false;
-    bool showLightRange       = false;
-    /// @note エミッターの発生形状と初速。
-    bool showVFXGizmos        = false;
-    /// @note FlowField の範囲・減衰・流れの向き。
-    bool showFlowFields       = false;
-    /// @note 格子点で評価した実効流速の矢印。
-    bool showFlowSamples      = false;
-    /// @note VolumeComponent のトリガー形状と効果。
-    bool showPhysicsVolumes   = false;
-    /// @note 全 WaterComponent の水流・渦・浮力の届く深さ。選択に依らず出す。
-    bool showWaterFlow        = false;
-    /// @note 物理拘束。Play 中は World の実体、編集中は JointComponent の値から描く。
-    bool showConstraints      = false;
-    /// @note ラグドールの剛体・可動域・接触点。
-    bool showRagdoll          = false;
-    /// @note スクリプトの OnDrawGizmos / OnDrawGizmosSelected と debug.Draw* の要求。
-    /// @note 既定 false。配布ビルドと Game View で出さないため、エディターが Scene View でだけ立てる。
-    bool showScriptGizmos     = false;
-    /// @note 選択中 RigidBody の速度 (1 秒後の到達点) と重心。
-    bool showRigidBodies      = false;
-    /// @note IKSolver のチェーン・ターゲット・ポール。
-    bool showIK               = false;
-    /// @note SpringBone のチェーンとコライダー。
-    bool showSpringBones      = false;
-    /// @note SocketAttachment / TransformConstraint の追従先への線。
-    bool showAttachments      = false;
-    /// @note 選択中の VFXLine / VFXBeam / Trail / MeshTrail / LineRenderer の経路。
-    bool showVFXPaths         = false;
-    bool showTerrainBounds    = false;
-    /// @note LODGroup の判定球 (size × 最大スケール)。色は現在の LOD 段。
-    bool showLODBounds        = false;
-    /// @}
-    /// @note UI 要素の矩形・アンカー・ピボットを Canvas 上へ重ねる。
-    bool showUIRects          = false;
+    /// @note 診断表示のうち Graphics が読まない物 (コライダー・NavMesh・ギズモ等) は
+    /// @note       scene::DebugViewSettings (Engine) が持つ。ここに残すのは Graphics のパスが読む物だけ。
     bool showSelectionOutline = true;
     /// @note 各パスの RT サムネイルと CPU タイミングを ImGui で出す。
     /// @pre RenderSystem を ImGuiNewFrame〜Render の間で呼ぶこと。
@@ -728,37 +663,13 @@ struct RenderSettings {
     bool IsWireframe() const { return viewMode == ViewMode::WireframeLit || viewMode == ViewMode::WireframeUnlit; }
     bool IsUnlit()     const { return viewMode == ViewMode::Unlit        || viewMode == ViewMode::WireframeUnlit; }
 
-    /// @brief 診断表示 (ワイヤーフレーム・コライダー・NavMesh・ギズモ・ヒートマップ等) をすべて切る。
+    /// @brief Graphics が描く診断表示 (ワイヤーフレーム・パスビューア・カスケード / ヒートマップ等) をすべて切る。
     /// @note Game View へ渡す設定を作るときに使う。Scene View で点けた表示をゲーム画面へ漏らさない。
-    /// @note showUIRects だけは残す。当たり判定を試すクリックは Game View で行うため。
-    /// @warning 診断表示のフラグを足したら、ここ、CopyDebugVisualizationFrom と RenderSettingsTests にも足すこと。
+    /// @warning Graphics が読む診断表示のフラグを足したら、ここ、CopyDebugVisualizationFrom と RenderSettingsTests にも足すこと。
+    /// @note コライダー・NavMesh・ギズモ等の Engine 側の診断表示は scene::DebugViewSettings::StripForGameView が落とす。
     void StripDebugVisualization()
     {
         viewMode                      = ViewMode::Lit;
-        showColliders                 = false;
-        showWheelColliders             = false;
-        showTerrainCollision          = false;
-        showDecalBounds               = false;
-        showNavMesh                   = false;
-        showNavSensors                = false;
-        showSkeleton                  = false;
-        showGrid                      = false;
-        showLightRange                = false;
-        showVFXGizmos                 = false;
-        showFlowFields                = false;
-        showFlowSamples               = false;
-        showPhysicsVolumes            = false;
-        showWaterFlow                 = false;
-        showConstraints               = false;
-        showRagdoll                   = false;
-        showScriptGizmos              = false;
-        showRigidBodies               = false;
-        showIK                        = false;
-        showSpringBones               = false;
-        showAttachments               = false;
-        showVFXPaths                  = false;
-        showTerrainBounds             = false;
-        showLODBounds                 = false;
         passViewerEnabled             = false;
         particleOverdrawView          = false;
         particleOverdrawReadback      = false;
@@ -770,34 +681,6 @@ struct RenderSettings {
     void CopyDebugVisualizationFrom(const RenderSettings& source)
     {
         viewMode                     = source.viewMode;
-        showColliders                = source.showColliders;
-        showWheelColliders            = source.showWheelColliders;
-        showTerrainCollision         = source.showTerrainCollision;
-        showDecalBounds              = source.showDecalBounds;
-        showNavMesh                  = source.showNavMesh;
-        showNavSensors               = source.showNavSensors;
-        navMeshDrawMode              = source.navMeshDrawMode;
-        navMeshDrawDistance          = source.navMeshDrawDistance;
-        showSkeleton                 = source.showSkeleton;
-        skeletonSelectedOnly         = source.skeletonSelectedOnly;
-        showGrid                     = source.showGrid;
-        showLightRange               = source.showLightRange;
-        showVFXGizmos                = source.showVFXGizmos;
-        showFlowFields               = source.showFlowFields;
-        showFlowSamples              = source.showFlowSamples;
-        showPhysicsVolumes           = source.showPhysicsVolumes;
-        showWaterFlow                = source.showWaterFlow;
-        showConstraints              = source.showConstraints;
-        showRagdoll                   = source.showRagdoll;
-        showScriptGizmos             = source.showScriptGizmos;
-        showRigidBodies              = source.showRigidBodies;
-        showIK                       = source.showIK;
-        showSpringBones              = source.showSpringBones;
-        showAttachments              = source.showAttachments;
-        showVFXPaths                 = source.showVFXPaths;
-        showTerrainBounds            = source.showTerrainBounds;
-        showLODBounds                = source.showLODBounds;
-        showUIRects                  = source.showUIRects;
         showSelectionOutline         = source.showSelectionOutline;
         outlineWidth                 = source.outlineWidth;
         for (int i = 0; i < 4; ++i) {

@@ -18,7 +18,7 @@
 #include <Engine/Scene/Water/Surface/WaterExclusion.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <algorithm>
 #include <unordered_set>
 #include <utility>
@@ -26,7 +26,7 @@
 
 namespace fbzz::scene {
 
-void ExtractRenderWater(RenderPassContext& context, renderer::RenderScene& output)
+void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     using namespace water_render_detail;
 

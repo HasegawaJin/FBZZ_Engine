@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 /// @note シェーダーリフレクション駆動方式:
-/// @note paramData  … CB_MATERIAL と同サイズの生バイト列。SyncMaterial() が
+/// @note paramData  … CB_MATERIAL と同サイズの生バイト列。SyncMaterialSlotPrepared() が
 /// @note MaterialAsset の params から ShaderDescriptor 経由で構築し、
 /// @note Upload() が textureMask を書き込んで GPU へ転送する。
 /// @note textures   … スロット番号でインデックス。ShaderDescriptor::textures に合わせる。

@@ -605,7 +605,7 @@ void ProjectSettingsPanel::DrawSection(EditorContext& ctx, Section section)
     auto& settings = ctx.projectSettings;
     switch (section) {
     case Section::Application:   DrawApplication(ctx, settings); break;
-    case Section::Graphics:      DrawGraphics(ctx, settings.render); break;
+    case Section::Graphics:      DrawGraphics(ctx, settings); break;
     case Section::Physics:       DrawPhysics(settings); break;
     case Section::Input:         DrawInput(ctx); break;
     case Section::Audio:         DrawAudio(settings); break;
@@ -963,8 +963,9 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
     EndGroup();
 }
 
-void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, renderer::RenderSettings& inlineRender)
+void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& settings)
 {
+    renderer::RenderSettings& inlineRender = settings.render;
     DrawPipelineAsset(ctx);
     renderer::RenderSettings resolved;
     const bool assigned = asset::ResolveRenderPipelineSettings(inlineRender,
@@ -1098,7 +1099,7 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, renderer::RenderSett
     EndGroup();
 
     if (BeginGroup("Debug Overlays", false)) {
-        DrawDebugOverlays(inlineRender);
+        DrawDebugOverlays(settings);
     }
     EndGroup();
 
@@ -1244,20 +1245,27 @@ void ProjectSettingsPanel::DrawPlayerOptionsPreview(EditorContext& ctx, renderer
     InfoRow("Scene View Resolution", resolution);
 }
 
-void ProjectSettingsPanel::DrawDebugOverlays(renderer::RenderSettings& render)
+void ProjectSettingsPanel::DrawDebugOverlays(ProjectSettings& settings)
 {
+    renderer::RenderSettings& render = settings.render;
+    scene::DebugViewSettings& debugView = settings.debugView;
     const renderer::RenderSettings& d = ProjectDefaults().render;
+    const scene::DebugViewSettings& dv = ProjectDefaults().debugView;
     auto toggle = [&](const char* label, bool renderer::RenderSettings::* member, const char* tooltip) {
         Field(label, render.*member, &(d.*member), tooltip,
               [&] { return ImGui::Checkbox("##v", &(render.*member)); });
     };
-    toggle("Colliders",         &renderer::RenderSettings::showColliders,
+    auto debugToggle = [&](const char* label, bool scene::DebugViewSettings::* member, const char* tooltip) {
+        Field(label, debugView.*member, &(dv.*member), tooltip,
+              [&] { return ImGui::Checkbox("##v", &(debugView.*member)); });
+    };
+    debugToggle("Colliders",         &scene::DebugViewSettings::showColliders,
            "Collider の形状をワイヤーで描く。緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠り / 紫 = トリガー");
-    toggle("Terrain Collision", &renderer::RenderSettings::showTerrainCollision, "地形のコリジョン形状を描く");
-    toggle("NavMesh",           &renderer::RenderSettings::showNavMesh, "NavMesh の歩行可能面を描く");
-    toggle("AI Sensors",        &renderer::RenderSettings::showNavSensors, "NavMeshSensor の視界・聴覚範囲を描く");
-    toggle("UI Rects",          &renderer::RenderSettings::showUIRects, "UI 要素の矩形とピボットを重ねる");
-    toggle("Decal Bounds",      &renderer::RenderSettings::showDecalBounds, "デカールの投影範囲を描く");
+    debugToggle("Terrain Collision", &scene::DebugViewSettings::showTerrainCollision, "地形のコリジョン形状を描く");
+    debugToggle("NavMesh",           &scene::DebugViewSettings::showNavMesh, "NavMesh の歩行可能面を描く");
+    debugToggle("AI Sensors",        &scene::DebugViewSettings::showNavSensors, "NavMeshSensor の視界・聴覚範囲を描く");
+    debugToggle("UI Rects",          &scene::DebugViewSettings::showUIRects, "UI 要素の矩形とピボットを重ねる");
+    debugToggle("Decal Bounds",      &scene::DebugViewSettings::showDecalBounds, "デカールの投影範囲を描く");
     toggle("Selection Outline", &renderer::RenderSettings::showSelectionOutline, "選択中のオブジェクトに輪郭を付ける");
     if (render.showSelectionOutline) {
         Field("Outline Width", render.outlineWidth, &d.outlineWidth, "選択輪郭の太さ",

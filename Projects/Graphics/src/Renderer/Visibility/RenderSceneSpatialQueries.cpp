@@ -81,7 +81,7 @@ BvhDebugPublication& DebugPublication()
     X(contextFrameStamp, context.frameStamp) X(sceneGeneration, batch.snapshot->sceneGeneration) \
     X(objectCount, batch.snapshot->Objects().size()) X(diagnosticsAvailable, !batch.fullScan || batch.validationMismatch) \
     X(cascadeCount, std::clamp(cascades, 0, kMaxShadowCascades)) \
-    X(punctualCount, std::clamp(context.punctualShadowViewCount, 0, kMaxPunctualShadows)) \
+    X(punctualCount, std::clamp(context.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows)) \
     X(sources, batch.update.sources) X(staticSources, batch.update.staticSources) \
     X(dynamicSources, batch.update.dynamicSources) X(unboundedSources, batch.update.unboundedSources) \
     X(changedBounds, batch.update.changedBounds) X(changedMembership, batch.update.changedMembership) \
@@ -222,7 +222,7 @@ bool MeshSpatialQueriesEnabled()
 CandidateBatch CollectShadowCandidates(const RenderPassContext& context, uint32_t updateMask)
 {
     CandidateBatch batch;
-    batch.snapshot = context.renderScene;
+    batch.snapshot = context.renderInputs;
     if (!MeshSpatialQueriesEnabled() || !batch.snapshot) {
         return batch;
     }
@@ -231,12 +231,12 @@ CandidateBatch CollectShadowCandidates(const RenderPassContext& context, uint32_
     size_t count = 0;
     for (int cascade = 0; cascade < kMaxShadowCascades; ++cascade) {
         if ((updateMask & (1u << cascade)) != 0) {
-            volumes[count++] = &context.shadowCascades[cascade].frustum;
+            volumes[count++] = &context.Lighting().shadowCascades[cascade].frustum;
         }
     }
     const int directionalCount = static_cast<int>(count);
-    for (int view = 0; view < std::clamp(context.punctualShadowViewCount, 0, kMaxPunctualShadows); ++view) {
-        volumes[count++] = &context.punctualShadowViews[view].frustum;
+    for (int view = 0; view < std::clamp(context.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows); ++view) {
+        volumes[count++] = &context.Lighting().punctualShadowViews[view].frustum;
     }
     static thread_local RenderSceneSpatialCache cache;
     const auto ticket = DebugPublication().Begin(batch.snapshot->sceneGeneration, context.outputRT.id, context.outputRT.gen);

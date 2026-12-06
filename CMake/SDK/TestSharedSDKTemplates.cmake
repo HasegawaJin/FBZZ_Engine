@@ -199,9 +199,9 @@ foreach(FIXTURE_PATH
         "include/Engine/Scene/ManagedBridgeAbi.hpp" "include/Engine/Scene/ManagedBridgeContract.inl"
         "include/Engine/Api.hpp" "include/Engine/Standalone.hpp"
         "include/Physics/World.hpp" "include/Fluid/FluidSolver.hpp"
-        "include/Math/Vector3.hpp" "include/Core/Logger.hpp" "include/Graphics/Renderer/RenderScene.hpp"
+        "include/Math/Vector3.hpp" "include/Core/Logger.hpp" "include/Graphics/Effects/RenderInstanceInput.hpp"
         "include/Physics/World/World.hpp" "include/Fluid/Solver/FluidSolver.hpp"
-        "include/Math/LinearAlgebra/Vector3.hpp" "include/Core/Logger/Logger.hpp" "include/Graphics/Scene/RenderScene.hpp")
+        "include/Math/LinearAlgebra/Vector3.hpp" "include/Core/Logger/Logger.hpp" "include/Graphics/RenderData/RenderInstanceInput.hpp")
     file(WRITE "${FIXTURE_SDK}/${FIXTURE_PATH}" "")
 endforeach()
 # @note Managed artifacts model the same install contract without running CoreCLR or requiring an SDK build for this layout regression.

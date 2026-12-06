@@ -82,8 +82,8 @@ const RenderMaterial* MeshOcclusionMaterial(const RenderPassContext& ctx, const 
     if (route != GeometryRoute::GBuffer && route != GeometryRoute::ForwardOpaque) {
         return nullptr;
     }
-    const auto& material = route == GeometryRoute::GBuffer ? item.material : item.forwardMaterial;
-    if (!HasColorGeometry(item) || !item.indexCount) {
+    const auto& material = item.material;
+    if (!HasColorGeometry(item) || !item.Geometry().indexCount) {
         return nullptr;
     }
 
@@ -94,8 +94,7 @@ const RenderMaterial* MeshOcclusionMaterial(const RenderPassContext& ctx, const 
     if (!standardOpaqueMaterial) {
         return nullptr;
     }
-    const bool hasDepthBias = item.material.depthBias != 0 || item.material.depthBiasSlope != 0.0f
-        || material.depthBias != 0 || material.depthBiasSlope != 0.0f;
+    const bool hasDepthBias = material.depthBias != 0 || material.depthBiasSlope != 0.0f;
     if (hasDepthBias) {
         return nullptr;
     }
@@ -125,17 +124,17 @@ bool HasInitialOccluderBuffers(ResourceManager& resources, const RenderMeshItem&
 {
     BufferResourceMetadata vertexMetadata{};
     BufferResourceMetadata indexMetadata{};
-    if (!resources.GetBufferMetadata(item.vertexBuffer, vertexMetadata)
-        || !resources.GetBufferMetadata(item.indexBuffer, indexMetadata)) {
+    if (!resources.GetBufferMetadata(item.Geometry().vertexBuffer, vertexMetadata)
+        || !resources.GetBufferMetadata(item.Geometry().indexBuffer, indexMetadata)) {
         return false;
     }
     const bool readableVertices = vertexMetadata.live && vertexMetadata.cpuReadable && !vertexMetadata.gpuWritable
         && !vertexMetadata.indexBuffer && vertexMetadata.contentVersion == 1
         && vertexMetadata.stride == sizeof(Vertex)
-        && vertexMetadata.sizeBytes >= size_t{item.vertexCount} * sizeof(Vertex);
+        && vertexMetadata.sizeBytes >= size_t{item.Geometry().vertexCount} * sizeof(Vertex);
     const bool readableIndices = indexMetadata.live && indexMetadata.cpuReadable && !indexMetadata.gpuWritable
         && indexMetadata.indexBuffer && indexMetadata.contentVersion == 1
-        && indexMetadata.sizeBytes >= size_t{item.indexCount} * sizeof(uint32_t);
+        && indexMetadata.sizeBytes >= size_t{item.Geometry().indexCount} * sizeof(uint32_t);
     return readableVertices && readableIndices;
 }
 
@@ -146,21 +145,21 @@ bool HasInitialOccluderBuffers(ResourceManager& resources, const RenderMeshItem&
 /// @return 実描画と同じ読み取り可能な形状を取得できたときだけ true。
 bool ReadOccluderMesh(ResourceManager& resources, const RenderMeshItem& item, OccluderMeshScratch& scratch)
 {
-    const size_t triangleCount = item.indexCount / 3;
-    if (triangleCount == 0 || item.indexCount % 3 != 0 || triangleCount > scratch.remainingTriangles
-        || item.vertexCount > item.indexCount || item.vertexStride != sizeof(Vertex) || item.vertexPositionOffset != 0
+    const size_t triangleCount = item.Geometry().indexCount / 3;
+    if (triangleCount == 0 || item.Geometry().indexCount % 3 != 0 || triangleCount > scratch.remainingTriangles
+        || item.Geometry().vertexCount > item.Geometry().indexCount || item.Geometry().vertexStride != sizeof(Vertex) || item.Geometry().vertexPositionOffset != 0
         || !HasInitialOccluderBuffers(resources, item)) {
         return false;
     }
     // 読み取り失敗を含め、ビュー全体で調べるバッファ量が予算を超えないようにする。
     scratch.remainingTriangles -= triangleCount;
-    scratch.vertices.resize(item.vertexCount);
-    scratch.indices.resize(item.indexCount);
-    const auto* vertices = resources.Get(item.vertexBuffer);
+    scratch.vertices.resize(item.Geometry().vertexCount);
+    scratch.indices.resize(item.Geometry().indexCount);
+    const auto* vertices = resources.Get(item.Geometry().vertexBuffer);
     if (!vertices || !vertices->CopyData(0, scratch.vertices.size() * sizeof(Vertex), scratch.vertices.data())) {
         return false;
     }
-    const auto* indices = resources.Get(item.indexBuffer);
+    const auto* indices = resources.Get(item.Geometry().indexBuffer);
     if (!indices || !indices->CopyData(0, scratch.indices.size() * sizeof(uint32_t), scratch.indices.data())) {
         return false;
     }
@@ -214,15 +213,15 @@ bool SupportsViewGpuOcclusion(const RenderPassContext& ctx)
 {
     const auto mode = ctx.settings.geometryDrawMode;
     return ctx.occlusionCullingEnabled && ctx.occlusionCuller && !ctx.settings.IsWireframe()
-        && ctx.width != 0 && ctx.height != 0 && ctx.renderScene && ctx.renderer.SupportsIndirectDraw()
+        && ctx.width != 0 && ctx.height != 0 && ctx.renderInputs && ctx.renderer.SupportsIndirectDraw()
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::MESH_SHADER)
-        && (!ctx.renderScene->items.empty() || HasTerrainHiZInstanceCandidates(ctx));
+        && (!ctx.renderInputs->items.empty() || HasTerrainHiZInstanceCandidates(ctx));
 }
 
 bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
 {
     const auto& prepared = ctx.occlusionPreparedScene;
-    if (!ctx.occlusionCullingEnabled || !ctx.occlusionCuller || !prepared || !ctx.renderScene) {
+    if (!ctx.occlusionCullingEnabled || !ctx.occlusionCuller || !prepared || !ctx.renderInputs) {
         return false;
     }
 
@@ -232,14 +231,14 @@ bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
     if (!sameCuller) {
         return false;
     }
-    const bool sameSnapshotOwner = prepared.get() == ctx.renderScene.get()
-        && !prepared.owner_before(ctx.renderScene) && !ctx.renderScene.owner_before(prepared);
+    const bool sameSnapshotOwner = prepared.get() == ctx.renderInputs.get()
+        && !prepared.owner_before(ctx.renderInputs) && !ctx.renderInputs.owner_before(prepared);
     if (!sameSnapshotOwner) {
         return false;
     }
-    const bool sameSnapshotVersion = ctx.renderScene->snapshotSerial == ctx.occlusionPreparedSerial
-        && ctx.renderScene->sceneGeneration == ctx.occlusionPreparedSceneGeneration
-        && ctx.renderScene->frameStamp == ctx.occlusionPreparedFrame;
+    const bool sameSnapshotVersion = ctx.renderInputs->snapshotSerial == ctx.occlusionPreparedSerial
+        && ctx.renderInputs->sceneGeneration == ctx.occlusionPreparedSceneGeneration
+        && ctx.renderInputs->frameStamp == ctx.occlusionPreparedFrame;
     if (!sameSnapshotVersion) {
         return false;
     }
@@ -292,7 +291,7 @@ bool IsViewAabbOccluded(const RenderPassContext& ctx, const math::Matrix4& world
 
 bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
 {
-    const auto scene = ctx.renderScene;
+    const auto scene = ctx.renderInputs;
     if (!scene || scene->items.empty() || !IsViewOcclusionCurrent(ctx)) {
         return false;
     }
@@ -347,7 +346,7 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
             const auto* material = MeshOcclusionMaterial(ctx, item);
             if (!material || UsesClusteredDepth(ctx, object, item) || !material->shaderCapabilities.SupportsGBuffer()
                 || (ctx.isDeferred && ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer)
-                || !resources.Get(item.vertexBuffer) || !resources.Get(item.indexBuffer)) {
+                || !resources.Get(item.Geometry().vertexBuffer) || !resources.Get(item.Geometry().indexBuffer)) {
                 continue;
             }
             float wind;
@@ -361,10 +360,10 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
                 continue;
             }
             DrawCall draw;
-            draw.vertexBuffer = item.vertexBuffer;
-            draw.indexBuffer = item.indexBuffer;
-            draw.indexCount = item.indexCount;
-            draw.vertexCount = item.vertexCount;
+            draw.vertexBuffer = item.Geometry().vertexBuffer;
+            draw.indexBuffer = item.Geometry().indexBuffer;
+            draw.indexCount = item.Geometry().indexCount;
+            draw.vertexCount = item.Geometry().vertexCount;
             draw.shader = shared.opaqueOccluderDepthShader;
             draw.pipelineState = MaterialPipeline(ctx, item.material);
             draw.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
@@ -401,7 +400,7 @@ GpuHiZ ReadViewGpuHiZ(const RenderPassContext& ctx)
 
 void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
 {
-    const auto scene = ctx.renderScene;
+    const auto scene = ctx.renderInputs;
     if (!scene || !hierarchy.depths.IsValid()) {
         return;
     }
@@ -433,7 +432,7 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
                 continue;
             }
             ctx.gpuOcclusionArguments[index] = static_cast<uint32_t>(candidates.size());
-            candidates.push_back({{bounds.center, bounds.radius}, item.indexCount});
+            candidates.push_back({{bounds.center, bounds.radius}, item.Geometry().indexCount});
         }
     }
     if (candidates.empty()) {
@@ -474,18 +473,18 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
     }
 }
 
-bool BindMeshOcclusionArguments(RenderPassContext& ctx, const RenderScene& scene, size_t index,
+bool BindMeshOcclusionArguments(RenderPassContext& ctx, const RenderInputs& scene, size_t index,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw)
 {
-    if (!arguments.IsValid() || ctx.renderScene.get() != &scene || index >= ctx.gpuOcclusionArguments.size()
+    if (!arguments.IsValid() || ctx.renderInputs.get() != &scene || index >= ctx.gpuOcclusionArguments.size()
         || ctx.gpuOcclusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(ctx)) {
         return false;
     }
     const auto& item = scene.items[index];
     draw.indirectArguments = arguments;
     draw.indirectArgumentOffset = uint64_t{ctx.gpuOcclusionArguments[index]} * OCCLUSION_DRAW_ARGUMENT_STRIDE;
-    if (item.objectIndex < ctx.gpuOcclusionCounted.size() && !ctx.gpuOcclusionCounted[item.objectIndex]) {
-        ctx.gpuOcclusionCounted[item.objectIndex] = true;
+    if (item.Geometry().objectIndex < ctx.gpuOcclusionCounted.size() && !ctx.gpuOcclusionCounted[item.Geometry().objectIndex]) {
+        ctx.gpuOcclusionCounted[item.Geometry().objectIndex] = true;
         ++ctx.statsGpuVisibilityUnknownObjects;
     }
     return true;
@@ -508,7 +507,7 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
         return ctx.occlusionCuller == culler && culler->GetResetVersion() == cullerVersion;
     };
     ctx.occlusionPreparedCullerVersion = cullerVersion;
-    const auto input = ctx.renderScene;
+    const auto input = ctx.renderInputs;
     if (!input || ctx.settings.IsWireframe()) {
         return;
     }
@@ -548,7 +547,7 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input->items[i];
-            if (!HasColorGeometry(item) || item.indexCount == 0 || item.vertexCount == 0) {
+            if (!HasColorGeometry(item) || item.Geometry().indexCount == 0 || item.Geometry().vertexCount == 0) {
                 continue;
             }
             const auto route = ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred);
@@ -556,9 +555,9 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
             if (route == GeometryRoute::ForwardTransparent || (gbuffer ? !passes.meshGBuffer : !passes.meshForward)) {
                 continue;
             }
-            const auto& material = gbuffer ? item.material : item.forwardMaterial;
-            if (item.material.capabilities.blend != BlendMode::OPAQUE_BLEND || item.material.depthBias != 0
-                || item.material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx, object, material)) {
+            const auto& material = item.material;
+            if (material.capabilities.blend != BlendMode::OPAQUE_BLEND || material.depthBias != 0
+                || material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx, object, material)) {
                 continue;
             }
             const auto bounds = RenderBounds(ctx, object);
@@ -566,7 +565,7 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
                 != VisibilityResult::VISIBLE) {
                 continue;
             }
-            const float interior = item.occluderRadius;
+            const float interior = item.Geometry().occluderRadius;
             if (interior <= 0) {
                 RasterMeshOccluder(ctx, object, item, bounds, gbuffer ? ctx.handles.gbufferShader : material.shader, meshScratch);
                 if (!sameCuller()) {
@@ -575,14 +574,14 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
                 continue;
             }
             // Get は CPU 描画完了待機を伴うため、被覆を証明できない候補と画面外候補には呼ばない。
-            const bool vertexReady = ctx.resources.Get(item.vertexBuffer) != nullptr;
+            const bool vertexReady = ctx.resources.Get(item.Geometry().vertexBuffer) != nullptr;
             if (!sameCuller()) {
                 return;
             }
             if (!vertexReady) {
                 continue;
             }
-            const bool indexReady = ctx.resources.Get(item.indexBuffer) != nullptr;
+            const bool indexReady = ctx.resources.Get(item.Geometry().indexBuffer) != nullptr;
             if (!sameCuller()) {
                 return;
             }
@@ -600,29 +599,18 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
             culler->TestAndRaster(bounds.center, bounds.radius, interior);
         }
     }
-    if (ctx.occlusionPreparedScene == input && ctx.renderScene == input
+    if (ctx.occlusionPreparedScene == input && ctx.renderInputs == input
         && sameCuller()) {
         ctx.occlusionPreparedCuller = culler;
     }
 }
 
-renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
-    renderer::ResourceManager& resources,
-    renderer::BlendMode        blend,
-    bool                       doubleSided,
-    int32_t                    depthBias,
-    float                      depthBiasSlope,
-    bool                       wireframe)
-{
-    // 両面描画はバックフェースカリングを無効化する。
-    const renderer::RasterizerMode raster = wireframe
-        ? (doubleSided ? renderer::RasterizerMode::WIREFRAME_NOCULL : renderer::RasterizerMode::WIREFRAME)
-        : (doubleSided ? renderer::RasterizerMode::SOLID_NOCULL : renderer::RasterizerMode::SOLID);
-    // 半透明・加算は深度書き込みをオフにし、背後のオブジェクトが透けて見えるようにする。
-    const renderer::DepthMode depth = (blend == renderer::BlendMode::OPAQUE_BLEND)
-        ? renderer::DepthMode::DEPTH_ON
-        : renderer::DepthMode::DEPTH_READ;
+namespace {
 
+/// @brief 描画状態が一致する PSO を再利用し、無ければ登録する。
+ResourceHandle<PipelineStateTag> GetOrCreateCachedMaterialPSO(
+    ResourceManager& resources, const PipelineStateDesc& desc)
+{
     // ビットパッキングは enum 値追加時にサイレントなキー衝突が起きるため、構造体を直接比較する std::map を使う。
     struct DescLess {
         bool operator()(const renderer::PipelineStateDesc& a,
@@ -645,7 +633,6 @@ renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
     static std::map<renderer::PipelineStateDesc,
                     renderer::ResourceHandle<renderer::PipelineStateTag>,
                     DescLess> s_cache;
-    const renderer::PipelineStateDesc desc{ raster, blend, depth, depthBias, depthBiasSlope };
     auto it = s_cache.find(desc);
     if (it != s_cache.end()) {
         // Reset や別 ResourceManager で同じ番号が再利用されても、失効・別設定の PSO を返さない。
@@ -661,6 +648,36 @@ renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
     return handle;
 }
 
+} // namespace
+
+renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
+    renderer::ResourceManager& resources,
+    renderer::BlendMode        blend,
+    bool                       doubleSided,
+    int32_t                    depthBias,
+    float                      depthBiasSlope,
+    bool                       wireframe)
+{
+    // 両面描画はバックフェースカリングを無効化する。
+    const renderer::RasterizerMode raster = wireframe
+        ? (doubleSided ? renderer::RasterizerMode::WIREFRAME_NOCULL : renderer::RasterizerMode::WIREFRAME)
+        : (doubleSided ? renderer::RasterizerMode::SOLID_NOCULL : renderer::RasterizerMode::SOLID);
+    // 半透明・加算は深度書き込みをオフにし、背後のオブジェクトが透けて見えるようにする。
+    const renderer::DepthMode depth = (blend == renderer::BlendMode::OPAQUE_BLEND)
+        ? renderer::DepthMode::DEPTH_ON
+        : renderer::DepthMode::DEPTH_READ;
+
+    return GetOrCreateCachedMaterialPSO(resources, {raster, blend, depth, depthBias, depthBiasSlope});
+}
+
+ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
+    ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope)
+{
+    const auto raster = doubleSided ? RasterizerMode::SOLID_NOCULL : RasterizerMode::SOLID;
+    return GetOrCreateCachedMaterialPSO(resources,
+        {raster, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_WRITE_NO_PS, depthBias, depthBiasSlope});
+}
+
 
 ShadowConstantsCB MakeShadowConstants(const RenderPassContext& ctx)
 {
@@ -673,7 +690,7 @@ ShadowConstantsCB MakeShadowConstants(const RenderPassContext& ctx)
     data.shadowMapTexelSize[0] = texel;
     data.shadowMapTexelSize[1] = texel;
 
-    const int count = std::clamp(ctx.shadowCascadeCount, 1, renderer::kMaxShadowCascades);
+    const int count = std::clamp(ctx.Lighting().shadowCascadeCount, 1, renderer::kMaxShadowCascades);
     data.cascadeCount     = count;
     data.cascadeBlend     = std::clamp(rs.shadow.cascadeBlend, 0.0f, 0.5f);
     // 可視化は分割している時だけ意味がある。1 分割で有効なままだと画面全体が
@@ -684,17 +701,17 @@ ShadowConstantsCB MakeShadowConstants(const RenderPassContext& ctx)
     for (int i = 0; i < renderer::kMaxShadowCascades; ++i) {
         // 未使用スロットは最遠カスケードで埋める。HLSL 側は cascadeCount までしか
         // 見ないが、未初期化の行列が残ると RenderDoc 等で追うときに紛らわしい。
-        const ShadowCascade& cascade = ctx.shadowCascades[(i < count) ? i : count - 1];
+        const ShadowCascade& cascade = ctx.Lighting().shadowCascades[(i < count) ? i : count - 1];
         data.cascadeViewProjection[i] = cascade.viewProjection;
         data.cascadeAtlasRect[i]      = cascade.atlasRect;
         bias[i]                       = cascade.biasNDC;
     }
     data.cascadeBias = { bias[0], bias[1], bias[2], bias[3] };
     data.cascadeSplitFar = {
-        ctx.shadowCascades[0].splitFar,
-        ctx.shadowCascades[(std::min)(1, count - 1)].splitFar,
-        ctx.shadowCascades[(std::min)(2, count - 1)].splitFar,
-        ctx.shadowCascades[(std::min)(3, count - 1)].splitFar
+        ctx.Lighting().shadowCascades[0].splitFar,
+        ctx.Lighting().shadowCascades[(std::min)(1, count - 1)].splitFar,
+        ctx.Lighting().shadowCascades[(std::min)(2, count - 1)].splitFar,
+        ctx.Lighting().shadowCascades[(std::min)(3, count - 1)].splitFar
     };
     const math::Vector3 forward = ctx.camera.GetForward();
     data.shadowCameraPosition = { ctx.camera.m_position.x, ctx.camera.m_position.y, ctx.camera.m_position.z, 0.0f };
@@ -702,18 +719,18 @@ ShadowConstantsCB MakeShadowConstants(const RenderPassContext& ctx)
 
     // 単一のライト行列で足りるパス向け (= 最遠カスケード)。
     // cascadeCount == 1 のときはカスケード 0 と同一なので、従来の単一シャドウマップ経路と一致する。
-    data.lightViewProjection = ctx.lightVP;
-    data.shadowBias          = ctx.shadowBiasNDC;
-    data.shadowStrength      = ctx.shadowStrength;
+    data.lightViewProjection = ctx.Lighting().lightVP;
+    data.shadowBias          = ctx.Lighting().shadowBiasNDC;
+    data.shadowStrength      = ctx.Lighting().shadowStrength;
     data.shadowPcfRadius     = rs.shadow.pcfRadius;
 
-    data.cloudShadowStrength = ctx.cloudShadowStrength;
-    data.cloudShadowCoverage = ctx.cloudShadowCoverage;
-    data.cloudShadowScale    = ctx.cloudShadowScale;
-    data.cloudShadowSpeed    = ctx.cloudShadowSpeed;
-    data.cloudShadowTime     = ctx.cloudShadowTime;
-    data.cloudShadowWindX    = ctx.cloudShadowWindX;
-    data.cloudShadowWindZ    = ctx.cloudShadowWindZ;
+    data.cloudShadowStrength = ctx.Lighting().cloudShadowStrength;
+    data.cloudShadowCoverage = ctx.Lighting().cloudShadowCoverage;
+    data.cloudShadowScale    = ctx.Lighting().cloudShadowScale;
+    data.cloudShadowSpeed    = ctx.Lighting().cloudShadowSpeed;
+    data.cloudShadowTime     = ctx.Lighting().cloudShadowTime;
+    data.cloudShadowWindX    = ctx.Lighting().cloudShadowWindX;
+    data.cloudShadowWindZ    = ctx.Lighting().cloudShadowWindZ;
 
     return data;
 }
@@ -732,16 +749,16 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderPassContext& c
     // 全スロットが 1 枚のアトラスを共有するので、テクセルサイズはアトラス全体基準。
     // タイル内 UV → アトラス UV への写像は HLSL 側 (punctualShadowRect) が行う。
     const float texel =
-        1.0f / static_cast<float>((std::max)(ctx.punctualShadowResolution, 1u));
+        1.0f / static_cast<float>((std::max)(ctx.Lighting().punctualShadowResolution, 1u));
     data.punctualShadowTexel[0] = texel;
     data.punctualShadowTexel[1] = texel;
     data.punctualShadowPcf      = std::clamp(rs.shadow.punctualPcfRadius, 0, 3);
 
     // 未使用スロットは 0 のまま残す。HLSL 側は punctualShadowCount までしか見ない。
-    const int count = std::clamp(ctx.punctualShadowViewCount, 0, kMaxPunctualShadows);
+    const int count = std::clamp(ctx.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);
     data.punctualShadowCount = count;
     for (int i = 0; i < count; ++i) {
-        const PunctualShadowView& view = ctx.punctualShadowViews[i];
+        const PunctualShadowView& view = ctx.Lighting().punctualShadowViews[i];
         data.punctualShadowVP[i]     = view.viewProjection;
         data.punctualShadowRect[i]   = view.atlasRect;
         data.punctualShadowParams[i] =
@@ -750,19 +767,19 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderPassContext& c
 
     data.lightCookieTexel[0] = 1.0f / static_cast<float>(kLightCookieAtlasWidth);
     data.lightCookieTexel[1] = 1.0f / static_cast<float>(kLightCookieAtlasHeight);
-    const int cookieCount = std::clamp(ctx.lightCookieViewCount, 0, kMaxLightCookies);
+    const int cookieCount = std::clamp(ctx.Lighting().lightCookieViewCount, 0, kMaxLightCookies);
     data.lightCookieCount = cookieCount;
     for (int i = 0; i < cookieCount; ++i) {
-        data.lightCookieVP[i]   = ctx.lightCookieViews[i].viewProjection;
-        data.lightCookieRect[i] = ctx.lightCookieViews[i].atlasRect;
+        data.lightCookieVP[i]   = ctx.Lighting().lightCookieViews[i].viewProjection;
+        data.lightCookieRect[i] = ctx.Lighting().lightCookieViews[i].atlasRect;
     }
 
     // レガシー経路の「大きさを持つ光源」。b3 に型が無いので実体ごと載せる。
     // レイアウトは PunctualShadowConstants.hlsli のコメントと FBZZ_PunctualAt が正本。
-    const int shapedCount = std::clamp(ctx.legacyShapedLightCount, 0, kMaxLegacyShapedLights);
+    const int shapedCount = std::clamp(ctx.Lighting().legacyShapedLightCount, 0, kMaxLegacyShapedLights);
     data.legacyShapedLightCount = shapedCount;
     for (int i = 0; i < shapedCount; ++i) {
-        const PunctualLightGPU& a = ctx.legacyShapedLights[i];
+        const PunctualLightGPU& a = ctx.Lighting().legacyShapedLights[i];
         math::Vector4* dst = &data.legacyShapedLight[i * kLegacyShapedLightStride];
         dst[0] = { a.position,  a.range };
         dst[1] = { a.color,     a.intensity };
@@ -779,9 +796,9 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderPassContext& c
     // レガシー経路のスロット番号と光源半径。「無し」は -1 (ctx 側の既定値がそう)。0 は「スロット 0」という有効な番号のため 0 埋めでは済ませられず、影を持たないライトが他のライトのシャドウマップを引いてしまう。
     for (int i = 0; i < kMaxLegacyPunctualLights; ++i) {
         data.legacyPunctualSlots[i] = {
-            static_cast<float>(ctx.legacyShadowSlots[i]),
-            static_cast<float>(ctx.legacyCookieSlots[i]),
-            ctx.legacySourceRadius[i],
+            static_cast<float>(ctx.Lighting().legacyShadowSlots[i]),
+            static_cast<float>(ctx.Lighting().legacyCookieSlots[i]),
+            ctx.Lighting().legacySourceRadius[i],
             0.0f
         };
     }

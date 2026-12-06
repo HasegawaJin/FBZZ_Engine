@@ -16,6 +16,10 @@ public:
     FBZZ_GRAPHICS_API ~BufferStateReadScope();
     /// @return True when returned native values have a current idle witness; false retains the ordinary full-drain result.
     FBZZ_GRAPHICS_API bool Read(std::span<const ResourceHandle<BufferTag>> handles, std::span<BufferResourceState> out);
+    /// @return 解放と書き込みの順序を保ったまま現在値を読めた場合に true。待ち合わせは行わない。
+    /// @note 再利用判定専用。ネイティブバッファーの借用や GPU 書き込みには通常の Read 境界が必要。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool TryReadStable(std::span<const ResourceHandle<BufferTag>> handles,
+        std::span<BufferResourceState> out);
     /// @note Same native read position and borrowed-pointer contract as ResourceManager::Get; only a proven idle drain is omitted.
     [[nodiscard]] FBZZ_GRAPHICS_API IBuffer* Get(ResourceHandle<BufferTag> handle);
     /// @note This attests only to the drain boundary; it never proves that previously returned native values remain unchanged.

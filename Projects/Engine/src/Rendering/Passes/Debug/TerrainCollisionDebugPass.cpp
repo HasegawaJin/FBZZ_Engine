@@ -25,7 +25,7 @@ std::string_view TerrainCollisionDebugPass::Name() const { return "TerrainCollis
 
 bool TerrainCollisionDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showTerrainCollision;
+    return ctx.debugView.showTerrainCollision;
 }
 
 /// @note 入口は TerrainColliderComponent。見た目 (heightData) ではなく、BVH がワールドに持つ当たり判定を描く。

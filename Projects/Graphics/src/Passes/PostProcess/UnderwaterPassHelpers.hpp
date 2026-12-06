@@ -5,13 +5,13 @@
 #pragma once
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 
 namespace fbzz::renderer {
 /// @brief Plans the shared field from immutable numeric bodies, including rays originating inside a dry exclusion.
-inline bool HasOpticalWaterMedium(const RenderScene& scene, bool requireLightStrength = false)
+inline bool HasOpticalWaterMedium(const RenderInputs& scene, bool requireLightStrength = false)
 {
-    for (const auto& water : scene.water) {
+    for (const auto& water : scene.View().water) {
         if (water.medium.opticalEnabled && water.medium.depthLimit > 0.0f
             && (!requireLightStrength || water.medium.scatteringLight.w > 0.0f)) {
             return true;

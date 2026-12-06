@@ -39,7 +39,7 @@ void UIPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 
     // デバッグ表示の可否は RenderSettings が持つ。UISystem は設定の
     // 所有者を知らない自由関数なので、知っている側が毎フレーム入れる。
-    ui->context->showRects = ctx.settings.showUIRects;
+    ui->context->showRects = ctx.debugView.showUIRects;
     ui->context->gameplayInput = ui->gameplayInput;
 
     UISystem(ctx.scene,

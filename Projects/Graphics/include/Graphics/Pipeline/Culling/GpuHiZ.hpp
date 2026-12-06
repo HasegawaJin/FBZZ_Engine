@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Api.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstddef>
@@ -14,7 +15,6 @@ namespace fbzz::renderer {
 class IRenderer;
 class ResourceManager;
 struct DrawCall;
-struct RenderScene;
 struct RenderPassContext;
 
 inline constexpr std::string_view OCCLUDER_DEPTH = "OccluderDepth";
@@ -46,7 +46,7 @@ struct GpuHiZ {
 [[nodiscard]] bool DrawOpaqueOccluderDepth(RenderPassContext& ctx);
 void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy);
 [[nodiscard]] GpuHiZ ReadViewGpuHiZ(const RenderPassContext& ctx);
-[[nodiscard]] bool BindMeshOcclusionArguments(RenderPassContext& ctx, const RenderScene& scene, std::size_t itemIndex,
+[[nodiscard]] bool BindMeshOcclusionArguments(RenderPassContext& ctx, const RenderInputs& scene, std::size_t itemIndex,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw);
 
 } // namespace fbzz::renderer

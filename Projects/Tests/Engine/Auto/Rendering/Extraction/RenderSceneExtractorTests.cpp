@@ -15,7 +15,8 @@
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -139,21 +140,6 @@ private:
     std::optional<std::string> m_previous;
 };
 
-class GeometryRestoreEnvironment {
-public:
-    explicit GeometryRestoreEnvironment(const char* mode)
-    {
-        if (const char* value = std::getenv("FBZZ_RENDER_GEOMETRY_RESTORE_MODE")) m_previous = value;
-        _putenv_s("FBZZ_RENDER_GEOMETRY_RESTORE_MODE", mode ? mode : "");
-    }
-    ~GeometryRestoreEnvironment()
-    {
-        _putenv_s("FBZZ_RENDER_GEOMETRY_RESTORE_MODE", m_previous ? m_previous->c_str() : "");
-    }
-private:
-    std::optional<std::string> m_previous;
-};
-
 /// @note Trigger a one-shot extraction callback through the existing AssetManager importer boundary.
 class ExtractionCallbackMaterialImporter final : public asset::IAssetImporter<asset::MaterialAsset> {
 public:
@@ -173,11 +159,11 @@ public:
 
 class RenderSpatialPublicationTest : public RenderSceneExtractorTest {
 protected:
-    renderer::RenderScene Warm(uint64_t frame = 10)
+    renderer::RenderInputs Warm(uint64_t frame = 10)
     {
-        (void)scene::ExtractRenderSceneGeometry(m_scene, frame);
-        (void)scene::ExtractRenderSceneGeometry(m_scene, frame);
-        return scene::ExtractRenderSceneGeometry(m_scene, frame);
+        (void)scene::CollectSceneMeshInputs(m_scene, frame);
+        (void)scene::CollectSceneMeshInputs(m_scene, frame);
+        return scene::CollectSceneMeshInputs(m_scene, frame);
     }
 private:
     SpatialProducerEnvironment m_mode;
@@ -185,13 +171,13 @@ private:
 
 class ExtractionDestroyObserver final : public scene::Script {
 public:
-    ExtractionDestroyObserver(scene::Scene& sourceScene, renderer::RenderScene& snapshot)
+    ExtractionDestroyObserver(scene::Scene& sourceScene, renderer::RenderInputs& snapshot)
         : m_sourceScene(sourceScene), m_snapshot(snapshot) {}
     bool ExecuteInEditMode() const override { return true; }
-    void OnDestroy() override { m_snapshot = scene::ExtractRenderSceneGeometry(m_sourceScene, 10); }
+    void OnDestroy() override { m_snapshot = scene::CollectSceneMeshInputs(m_sourceScene, 10); }
 private:
     scene::Scene& m_sourceScene;
-    renderer::RenderScene& m_snapshot;
+    renderer::RenderInputs& m_snapshot;
 };
 
 /// @note 材質の CPU ロードだけを提供し、抽出が GPU 資源の生成に依存しない境界を保つ。
@@ -279,10 +265,10 @@ protected:
         return component;
     }
 
-    renderer::RenderScene ExtractWithProfile(uint64_t frameStamp)
+    renderer::RenderInputs ExtractWithProfile(uint64_t frameStamp)
     {
         profiler::Profiler::BeginFrame();
-        auto result = scene::ExtractRenderSceneGeometry(m_scene, frameStamp);
+        auto result = scene::CollectSceneMeshInputs(m_scene, frameStamp);
         profiler::Profiler::EndFrame();
         return result;
     }
@@ -295,7 +281,7 @@ protected:
         }));
     }
 
-    std::shared_ptr<const renderer::RenderScene> ExtractView(const renderer::RenderSettings& settings,
+    std::shared_ptr<const renderer::RenderInputs> ExtractView(const renderer::RenderSettings& settings,
         scene::RenderFrameGeometryCache& cache, uint32_t layerMask = UINT32_MAX, bool experimentalRayTracing = false,
         float boundsPadding = 0.0f)
     {
@@ -304,8 +290,8 @@ protected:
         scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, layerMask, handles);
         context.experimentalRayTracingEnabled = experimentalRayTracing;
         context.cullingBoundsPadding = boundsPadding;
-        scene::ExtractRenderScene(context, &cache);
-        return context.renderScene;
+        scene::PrepareViewRenderInputs(context, &cache);
+        return context.renderInputs;
     }
 
     testkit::TempDir m_temp{"render-scene-materials"};
@@ -353,11 +339,11 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     ASSERT_EQ(current->items.size(), 1u);
     EXPECT_FLOAT_EQ(current->Objects()[0].world.m[0][3], 3);
     EXPECT_FLOAT_EQ(current->Objects()[0].previousWorld.m[0][3], 2);
-    EXPECT_EQ(current->items[0].vertexCount, 6u);
-    EXPECT_EQ(current->items[0].indexCount, 12u);
+    EXPECT_EQ(current->items[0].Geometry().vertexCount, 6u);
+    EXPECT_EQ(current->items[0].Geometry().indexCount, 12u);
     EXPECT_FALSE(current->items[0].slotVisible);
     EXPECT_FLOAT_EQ(retained->Objects()[0].world.m[0][3], 1);
-    EXPECT_EQ(retained->items[0].vertexCount, 3u);
+    EXPECT_EQ(retained->items[0].Geometry().vertexCount, 3u);
     EXPECT_TRUE(retained->items[0].slotVisible);
 
     current.reset(); thirdCache = {};
@@ -368,7 +354,7 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     EXPECT_TRUE(empty->Objects().empty());
     EXPECT_TRUE(empty->items.empty());
     EXPECT_FLOAT_EQ(retained->Objects()[0].world.m[0][3], 1);
-    EXPECT_EQ(retained->items[0].vertexCount, 3u);
+    EXPECT_EQ(retained->items[0].Geometry().vertexCount, 3u);
 }
 
 /// @brief Sparse camera queries preserve scene priority and observe same frame edits.
@@ -418,14 +404,14 @@ TEST_F(RenderSceneExtractorTest, KeepsOffscreenAndOtherLayerCandidatesButRejects
     go.transform.position = { 10000.0f, 0.0f, 0.0f };
     go.transform.worldPosition = go.transform.position;
     go.GetComponent<scene::MeshRenderer>()->lodVisible = false;
-    auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_EQ(snapshot.Objects()[0].layer, 7u);
     EXPECT_FALSE(snapshot.Objects()[0].lodVisible);
     auto& parent = m_scene.CreateGameObject("Parent");
     go.SetParent(parent);
     parent.SetActive(false);
-    EXPECT_TRUE(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects().empty());
+    EXPECT_TRUE(scene::CollectSceneMeshInputs(m_scene, 10).Objects().empty());
 }
 
 /// @brief Preserves scene order for late renderer registration and mixed renderers among bones.
@@ -449,7 +435,7 @@ TEST_F(RenderSceneExtractorTest, PreservesSceneOrderForLateRendererRegistrationA
     const auto mixedId = mixed.GetID();
     const auto lastId = last.GetID();
 
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10);
 
     ASSERT_EQ(snapshot.Objects().size(), 4u);
     ASSERT_EQ(snapshot.items.size(), 5u);
@@ -463,12 +449,12 @@ TEST_F(RenderSceneExtractorTest, PreservesSceneOrderForLateRendererRegistrationA
     EXPECT_FALSE(snapshot.Objects()[3].skinned);
     EXPECT_EQ(snapshot.Objects()[2].firstItem, 2u);
     EXPECT_EQ(snapshot.Objects()[2].itemCount, 2u);
-    EXPECT_EQ(snapshot.items[2].objectIndex, 2u);
-    EXPECT_EQ(snapshot.items[3].objectIndex, 2u);
-    EXPECT_EQ(snapshot.items[4].objectIndex, 3u);
+    EXPECT_EQ(snapshot.items[2].Geometry().objectIndex, 2u);
+    EXPECT_EQ(snapshot.items[3].Geometry().objectIndex, 2u);
+    EXPECT_EQ(snapshot.items[4].Geometry().objectIndex, 3u);
 
     ASSERT_TRUE(m_scene.MoveGameObjectToIndex(lastId, 0));
-    const auto reordered = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto reordered = scene::CollectSceneMeshInputs(m_scene, 10);
 
     ASSERT_EQ(reordered.Objects().size(), 4u);
     EXPECT_EQ(reordered.Objects()[0].sourceIndex, lastId.index);
@@ -488,11 +474,11 @@ TEST_F(RenderSceneExtractorTest, RefreshesRendererMembershipAndHierarchyActivity
     auto& parent = m_scene.CreateGameObject("Parent");
     const auto firstId = first.GetID();
     const auto secondId = second.GetID();
-    const auto initial = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto initial = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(initial.Objects().size(), 2u);
 
     first.RemoveComponent<scene::MeshRenderer>();
-    const auto removed = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto removed = scene::CollectSceneMeshInputs(m_scene, 10);
 
     ASSERT_EQ(removed.Objects().size(), 1u);
     EXPECT_EQ(removed.Objects()[0].sourceIndex, secondId.index);
@@ -502,13 +488,13 @@ TEST_F(RenderSceneExtractorTest, RefreshesRendererMembershipAndHierarchyActivity
     first.AddComponent<scene::MeshRenderer>(mesh);
     ASSERT_TRUE(second.SetParent(&parent));
     parent.SetActive(false);
-    const auto inactive = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto inactive = scene::CollectSceneMeshInputs(m_scene, 10);
 
     ASSERT_EQ(inactive.Objects().size(), 1u);
     EXPECT_EQ(inactive.Objects()[0].sourceIndex, firstId.index);
 
     ASSERT_TRUE(second.ClearParent());
-    const auto restored = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto restored = scene::CollectSceneMeshInputs(m_scene, 10);
 
     ASSERT_EQ(restored.Objects().size(), 2u);
     EXPECT_EQ(restored.Objects()[0].sourceIndex, firstId.index);
@@ -526,7 +512,7 @@ TEST_F(RenderSceneExtractorTest, PreservesOrderAcrossDestroyCallbacksCompactionA
     const auto firstId = first.GetID();
     const auto secondId = second.GetID();
     const auto survivorId = survivor.GetID();
-    renderer::RenderScene duringDestroy;
+    renderer::RenderInputs duringDestroy;
     auto& scripts = second.AddComponent<scene::ScriptComponent>();
     scripts.scripts.emplace_back().script = std::make_unique<ExtractionDestroyObserver>(m_scene, duringDestroy);
     physics::World world;
@@ -538,7 +524,7 @@ TEST_F(RenderSceneExtractorTest, PreservesOrderAcrossDestroyCallbacksCompactionA
     m_scene.DestroyGameObjects(destroyed);
     auto& replacement = StaticObject();
     const auto replacementId = replacement.GetID();
-    const auto afterDestroy = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto afterDestroy = scene::CollectSceneMeshInputs(m_scene, 10);
 
     ASSERT_EQ(duringDestroy.Objects().size(), 2u);
     EXPECT_EQ(duringDestroy.Objects()[0].sourceIndex, secondId.index);
@@ -574,7 +560,7 @@ TEST_F(RenderSceneExtractorTest, SelectsCanonicalLodZeroWithoutFilteringRasterHi
     };
     m_scene.CreateGameObject("LOD Group").AddComponent<scene::LODGroupComponent>(group);
 
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10, {}, true);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(snapshot.Objects().size(), 3u);
     for (const auto& object : snapshot.Objects()) {
         const scene::EntityID source{ object.sourceIndex, object.sourceGeneration };
@@ -600,7 +586,7 @@ TEST_F(RenderSceneExtractorTest, ResolvesLodGuidForMembershipWithoutChangingRefe
     auto& owner = m_scene.CreateGameObject("LOD Group");
     owner.AddComponent<scene::LODGroupComponent>(group);
 
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10, {}, true);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(snapshot.Objects().size(), 2u);
     for (const auto& object : snapshot.Objects()) {
         const scene::EntityID source{ object.sourceIndex, object.sourceGeneration };
@@ -623,7 +609,7 @@ TEST_F(RenderSceneExtractorTest, SkinnedTextureQualityUsesAnimatedBoundsInsteadO
     animator.skinnedBoundsCenter = {0.0f, 0.0f, 100.0f};
     animator.skinnedBoundsRadius = 7.0f;
     go.AddComponent<scene::AnimatorComponent>(animator);
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 1);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 1);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     const auto& object = snapshot.Objects()[0];
     const auto& item = snapshot.items[0];
@@ -646,7 +632,7 @@ TEST_F(RenderSceneExtractorTest, CopiesWorldBoundsAndHandlesWithoutOwningTheSour
     m_mesh.vertexBuffer = { 11, 4 };
     m_mesh.indexBuffer = { 12, 5 };
     m_mesh.indexCount = 36;
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(snapshot.items.size(), 1u);
     EXPECT_VEC3_NEAR(snapshot.Objects()[0].boundsCenter, (math::Vector3{ 11.0f, 2.0f, 3.0f }), testkit::kTolerance);
     EXPECT_FLOAT_EQ(snapshot.Objects()[0].boundsRadius, 2.0f);
@@ -654,8 +640,8 @@ TEST_F(RenderSceneExtractorTest, CopiesWorldBoundsAndHandlesWithoutOwningTheSour
     m_mesh.vertexBuffer = {};
     m_mesh.indexCount = 0;
     go.transform.worldPosition = {};
-    EXPECT_EQ(snapshot.items[0].vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{ 11, 4 }));
-    EXPECT_EQ(snapshot.items[0].indexCount, 36u);
+    EXPECT_EQ(snapshot.items[0].Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{ 11, 4 }));
+    EXPECT_EQ(snapshot.items[0].Geometry().indexCount, 36u);
     // ワールド行列の第4列に抽出時の平行移動が残る。
     EXPECT_FLOAT_EQ(snapshot.Objects()[0].world.m[0][3], 10.0f);
 }
@@ -667,29 +653,29 @@ TEST_F(RenderSceneExtractorTest, WarmRendererIndexKeepsCurrentValuesAndOldGeomet
     auto& skinned = SkinnedObject();
     object.transform.worldPosition = {1, 2, 3};
     m_mesh.vertexCount = 5;
-    const auto first = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto first = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(first.Objects().size(), 2u);
     ASSERT_EQ(first.items.size(), 3u);
 
     object.transform.worldPosition = {9, 2, 3};
     m_mesh.vertexCount = 17;
     skinned.GetComponent<scene::SkinnedMeshRenderer>()->enabled = false;
-    const auto second = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto second = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(second.Objects().size(), 1u);
     ASSERT_EQ(second.items.size(), 1u);
     EXPECT_FLOAT_EQ(second.Objects()[0].world.m[0][3], 9);
-    EXPECT_EQ(second.items[0].vertexCount, 17u);
+    EXPECT_EQ(second.items[0].Geometry().vertexCount, 17u);
     object.GetComponent<scene::MeshRenderer>()->enabled = false;
-    EXPECT_TRUE(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects().empty());
+    EXPECT_TRUE(scene::CollectSceneMeshInputs(m_scene, 10).Objects().empty());
     object.GetComponent<scene::MeshRenderer>()->enabled = true;
     object.SetActive(false);
-    EXPECT_TRUE(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects().empty());
+    EXPECT_TRUE(scene::CollectSceneMeshInputs(m_scene, 10).Objects().empty());
     object.SetActive(true);
     object.GetComponent<scene::MeshRenderer>()->mesh = nullptr;
-    EXPECT_TRUE(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects().empty());
+    EXPECT_TRUE(scene::CollectSceneMeshInputs(m_scene, 10).Objects().empty());
 
     EXPECT_FLOAT_EQ(first.Objects()[0].world.m[0][3], 1);
-    EXPECT_EQ(first.items[0].vertexCount, 5u);
+    EXPECT_EQ(first.items[0].Geometry().vertexCount, 5u);
     EXPECT_EQ(first.Objects().size(), 2u);
 }
 
@@ -702,22 +688,22 @@ TEST_F(RenderSceneExtractorTest, StaticBoundsUseCurrentRotatedNegativeNonuniform
     go.transform.worldRotation = {0, 0, 0.70710678f, 0.70710678f};
     m_mesh.boundsCenter = {1, 2, 0};
     m_mesh.boundsRadius = 2;
-    const auto first = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto first = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(first.items.size(), 1u);
-    EXPECT_VEC3_NEAR(first.items[0].boundsCenter, (math::Vector3{4, 0, 3}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(first.items[0].boundsRadius, 8);
-    EXPECT_VEC3_NEAR(first.Objects()[0].boundsCenter, first.items[0].boundsCenter, testkit::kTolerance);
+    EXPECT_VEC3_NEAR(first.items[0].Geometry().boundsCenter, (math::Vector3{4, 0, 3}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(first.items[0].Geometry().boundsRadius, 8);
+    EXPECT_VEC3_NEAR(first.Objects()[0].boundsCenter, first.items[0].Geometry().boundsCenter, testkit::kTolerance);
 
     go.transform.worldPosition = {-3, 4, 5};
     go.transform.worldScale = {-5, 1, 0.5f};
     go.transform.worldRotation = {};
-    const auto second = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto second = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(second.items.size(), 1u);
-    EXPECT_VEC3_NEAR(second.items[0].boundsCenter, (math::Vector3{-8, 6, 5}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(second.items[0].boundsRadius, 10);
-    EXPECT_VEC3_NEAR(second.Objects()[0].boundsCenter, second.items[0].boundsCenter, testkit::kTolerance);
-    EXPECT_VEC3_NEAR(first.items[0].boundsCenter, (math::Vector3{4, 0, 3}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(first.items[0].boundsRadius, 8);
+    EXPECT_VEC3_NEAR(second.items[0].Geometry().boundsCenter, (math::Vector3{-8, 6, 5}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(second.items[0].Geometry().boundsRadius, 10);
+    EXPECT_VEC3_NEAR(second.Objects()[0].boundsCenter, second.items[0].Geometry().boundsCenter, testkit::kTolerance);
+    EXPECT_VEC3_NEAR(first.items[0].Geometry().boundsCenter, (math::Vector3{4, 0, 3}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(first.items[0].Geometry().boundsRadius, 8);
 }
 
 /// @brief Skinned submesh bounds keep renderer scale and animator owner sphere independent.
@@ -729,23 +715,23 @@ TEST_F(RenderSceneExtractorTest, SkinnedSubmeshBoundsKeepRendererScaleAndAnimato
     m_model.meshes[2]->boundsCenter = {1, 0, 0};
     m_model.meshes[0]->boundsCenter = {-2, 0, 0};
     m_model.meshes[1]->boundsRadius = 200;
-    const auto first = scene::ExtractRenderSceneGeometry(m_scene, 20);
+    const auto first = scene::CollectSceneMeshInputs(m_scene, 20);
     ASSERT_EQ(first.items.size(), 2u);
-    EXPECT_VEC3_NEAR(first.items[0].boundsCenter, (math::Vector3{8, 2, 3}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(first.items[1].boundsCenter, (math::Vector3{14, 2, 3}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(first.items[0].boundsRadius, 12);
-    EXPECT_FLOAT_EQ(first.items[1].boundsRadius, 4);
+    EXPECT_VEC3_NEAR(first.items[0].Geometry().boundsCenter, (math::Vector3{8, 2, 3}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(first.items[1].Geometry().boundsCenter, (math::Vector3{14, 2, 3}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(first.items[0].Geometry().boundsRadius, 12);
+    EXPECT_FLOAT_EQ(first.items[1].Geometry().boundsRadius, 4);
     EXPECT_VEC3_NEAR(first.Objects()[0].boundsCenter, (math::Vector3{9.5f, 2, 3}), testkit::kTolerance);
     EXPECT_FLOAT_EQ(first.Objects()[0].boundsRadius, 13.5f);
 
     go.GetComponent<scene::SkinnedMeshRenderer>()->submeshIndices = {0, 2};
     go.transform.worldScale = {-1, 2, 3};
-    const auto reordered = scene::ExtractRenderSceneGeometry(m_scene, 20);
+    const auto reordered = scene::CollectSceneMeshInputs(m_scene, 20);
     ASSERT_EQ(reordered.items.size(), 2u);
-    EXPECT_VEC3_NEAR(reordered.items[0].boundsCenter, (math::Vector3{12, 2, 3}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(reordered.items[1].boundsCenter, (math::Vector3{9, 2, 3}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(reordered.items[0].boundsRadius, 3);
-    EXPECT_FLOAT_EQ(reordered.items[1].boundsRadius, 9);
+    EXPECT_VEC3_NEAR(reordered.items[0].Geometry().boundsCenter, (math::Vector3{12, 2, 3}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(reordered.items[1].Geometry().boundsCenter, (math::Vector3{9, 2, 3}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(reordered.items[0].Geometry().boundsRadius, 3);
+    EXPECT_FLOAT_EQ(reordered.items[1].Geometry().boundsRadius, 9);
     EXPECT_VEC3_NEAR(reordered.Objects()[0].boundsCenter, (math::Vector3{9.75f, 2, 3}), testkit::kTolerance);
     EXPECT_FLOAT_EQ(reordered.Objects()[0].boundsRadius, 9.75f);
 
@@ -759,14 +745,14 @@ TEST_F(RenderSceneExtractorTest, SkinnedSubmeshBoundsKeepRendererScaleAndAnimato
     auto& animator = parent.AddComponent<scene::AnimatorComponent>();
     animator.skinnedBoundsCenter = {1, 0, 0};
     animator.skinnedBoundsRadius = 5;
-    const auto animated = scene::ExtractRenderSceneGeometry(m_scene, 20);
+    const auto animated = scene::CollectSceneMeshInputs(m_scene, 20);
     ASSERT_EQ(animated.items.size(), 2u);
     EXPECT_VEC3_NEAR(animated.Objects()[0].boundsCenter, (math::Vector3{98, 10, 0}), testkit::kTolerance);
     EXPECT_FLOAT_EQ(animated.Objects()[0].boundsRadius, 32);
-    EXPECT_VEC3_NEAR(animated.items[0].boundsCenter, (math::Vector3{12, 2, 3}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(animated.items[1].boundsCenter, (math::Vector3{9, 2, 3}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(animated.items[0].boundsRadius, 3);
-    EXPECT_FLOAT_EQ(animated.items[1].boundsRadius, 9);
+    EXPECT_VEC3_NEAR(animated.items[0].Geometry().boundsCenter, (math::Vector3{12, 2, 3}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(animated.items[1].Geometry().boundsCenter, (math::Vector3{9, 2, 3}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(animated.items[0].Geometry().boundsRadius, 3);
+    EXPECT_FLOAT_EQ(animated.items[1].Geometry().boundsRadius, 9);
     EXPECT_FLOAT_EQ(first.Objects()[0].boundsRadius, 13.5f);
 }
 
@@ -784,32 +770,32 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindBoundsFollowAssetOverridesAndSc
     ASSERT_TRUE(handle.IsValid());
     auto& material = go.AddComponent<scene::MaterialComponent>();
     material.SetMaterialAsset(handle);
-    const auto first = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto first = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(first.Objects().size(), 1u);
     ASSERT_EQ(first.items.size(), 1u);
     EXPECT_FLOAT_EQ(first.Objects()[0].boundsRadius, 10);
-    EXPECT_FLOAT_EQ(first.items[0].boundsRadius, 10);
-    EXPECT_FLOAT_EQ(first.items[0].occluderRadius, 0);
-    (void)scene::ExtractRenderSceneGeometry(m_scene, 10);
+    EXPECT_FLOAT_EQ(first.items[0].Geometry().boundsRadius, 10);
+    EXPECT_FLOAT_EQ(first.items[0].Geometry().occluderRadius, 0);
+    (void)scene::CollectSceneMeshInputs(m_scene, 10);
 
     EditMaterialAuthoring(material, [](auto& authored) { authored.paramOverrides["leafWindStrength"] = {0.5f}; });
-    const auto overridden = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto overridden = scene::CollectSceneMeshInputs(m_scene, 10);
     EXPECT_FLOAT_EQ(overridden.Objects()[0].boundsRadius, 12);
     ASSERT_NE(overridden.geometry.SpatialUpdate(), nullptr);
     ASSERT_EQ(overridden.geometry.SpatialUpdate()->changedObjectOrdinals.size(), 1u);
     EXPECT_EQ(overridden.geometry.SpatialUpdate()->changedObjectOrdinals[0], 0u);
 
     EditMaterialAuthoring(material, [](auto& authored) { authored.integerParamOverrides["leafWindStrength"] = {1}; });
-    EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects()[0].boundsRadius, 16);
+    EXPECT_FLOAT_EQ(scene::CollectSceneMeshInputs(m_scene, 10).Objects()[0].boundsRadius, 16);
     EditMaterialAuthoring(material, [](auto& authored) {
         authored.paramOverrides.clear(); authored.integerParamOverrides.clear();
     });
     auto* sourceAsset = asset::AssetManager::Get<asset::MaterialAsset>(handle);
     ASSERT_NE(sourceAsset, nullptr);
     EditMaterialAuthoring(*sourceAsset, [](auto& authored) { authored.params["leafWindStrength"] = {0}; });
-    const auto rigid = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto rigid = scene::CollectSceneMeshInputs(m_scene, 10);
     EXPECT_FLOAT_EQ(rigid.Objects()[0].boundsRadius, 8);
-    EXPECT_FLOAT_EQ(rigid.items[0].occluderRadius, 0.5f);
+    EXPECT_FLOAT_EQ(rigid.items[0].Geometry().occluderRadius, 0.5f);
     EXPECT_FLOAT_EQ(first.Objects()[0].boundsRadius, 10);
 }
 
@@ -820,12 +806,12 @@ TEST_F(RenderSceneExtractorTest, UnresolvedLeafMaterialBoundsFailOpenWithoutLoad
     m_mesh.boundsRadius = 1;
     auto& material = go.AddComponent<scene::MaterialComponent>();
     material.SetMaterialPath("UnresolvedLeafMaterial.mat");
-    const auto unresolved = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto unresolved = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(unresolved.Objects().size(), 1u);
     EXPECT_FLOAT_EQ(unresolved.Objects()[0].boundsRadius, 0);
     EXPECT_FALSE(material.GetMaterialAsset().IsValid());
     EditMaterialAuthoring(material, [](auto& authored) { authored.paramOverrides["leafWindStrength"] = {0.5f}; });
-    EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects()[0].boundsRadius, 2);
+    EXPECT_FLOAT_EQ(scene::CollectSceneMeshInputs(m_scene, 10).Objects()[0].boundsRadius, 2);
 }
 
 /// @brief Skinned leaf wind uses renderer scale and all material slots.
@@ -840,11 +826,11 @@ TEST_F(RenderSceneExtractorTest, SkinnedLeafWindUsesRendererScaleAndAllMaterialS
     material.ResizeSlots(2);
     material.extraSlots[0].SetMaterialPath("SecondLeafMaterial.mat");
     EditMaterialAuthoring(material.extraSlots[0], [](auto& authored) { authored.paramOverrides["leafWindStrength"] = {0.5f}; });
-    const auto animated = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto animated = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(animated.Objects().size(), 1u);
     EXPECT_FLOAT_EQ(animated.Objects()[0].boundsRadius, 36);
     animator.skinnedBoundsRadius = 0;
-    const auto bindPose = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto bindPose = scene::CollectSceneMeshInputs(m_scene, 10);
     EXPECT_FLOAT_EQ(bindPose.Objects()[0].boundsRadius, 16);
 }
 
@@ -862,14 +848,14 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindMaterialEditsRebuildSharedGeome
     const auto first = ExtractView(settings, cache, UINT32_MAX, false, 7.0f);
     ASSERT_EQ(first->Objects().size(), 1u);
     EXPECT_FLOAT_EQ(first->Objects()[0].boundsRadius, 4);
-    EXPECT_FLOAT_EQ(first->items[0].occluderRadius, 0.5f);
+    EXPECT_FLOAT_EQ(first->items[0].Geometry().occluderRadius, 0.5f);
     const auto warm = ExtractView(settings, cache, UINT32_MAX, false, 7.0f);
     EXPECT_EQ(&warm->geometry.Read(), &first->geometry.Read());
-    EXPECT_FLOAT_EQ(warm->items[0].occluderRadius, 0.5f);
+    EXPECT_FLOAT_EQ(warm->items[0].Geometry().occluderRadius, 0.5f);
     EditMaterialAuthoring(material, [](auto& authored) { authored.paramOverrides["leafWindStrength"] = {0.5f}; });
     const auto windy = ExtractView(settings, cache);
     EXPECT_FLOAT_EQ(windy->Objects()[0].boundsRadius, 8);
-    EXPECT_FLOAT_EQ(windy->items[0].occluderRadius, 0);
+    EXPECT_FLOAT_EQ(windy->items[0].Geometry().occluderRadius, 0);
     EXPECT_FLOAT_EQ(first->Objects()[0].boundsRadius, 4);
     const auto retainedGeometry = cache.geometry;
     const auto unchanged = ExtractView(settings, cache);
@@ -901,7 +887,7 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindImporterCallbacksFailOpenWithou
         auto* triggerMaterial = trigger.GetComponent<scene::MaterialComponent>();
         triggerMaterial->SetMaterialPath(m_temp.File(std::string(selectedMode) + "-wind-callback.mat").generic_string());
         auto importer = std::make_unique<ExtractionCallbackMaterialImporter>();
-        std::shared_ptr<const renderer::RenderScene> nested;
+        std::shared_ptr<const renderer::RenderInputs> nested;
         importer->beforeImport = [&] {
             EditMaterialAuthoring(*leaves.GetComponent<scene::MaterialComponent>(), [](auto& authored) {
                 authored.paramOverrides["leafWindStrength"] = {1};
@@ -912,7 +898,7 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindImporterCallbacksFailOpenWithou
         const auto outer = ExtractView({}, cache);
         ASSERT_NE(nested, nullptr);
         EXPECT_FLOAT_EQ(outer->Objects()[0].boundsRadius, 0);
-        EXPECT_FLOAT_EQ(outer->items[0].occluderRadius, 0);
+        EXPECT_FLOAT_EQ(outer->items[0].Geometry().occluderRadius, 0);
         EXPECT_EQ(outer->geometry.SpatialUpdate(), nullptr);
         EXPECT_FLOAT_EQ(nested->Objects()[0].boundsRadius, 3);
         EXPECT_FLOAT_EQ(first->Objects()[0].boundsRadius, 1);
@@ -929,15 +915,15 @@ TEST_F(RenderSceneExtractorTest, LocalSlotsResolveReorderedSubmeshesAndMorphInpu
     auto* smr = go.GetComponent<scene::SkinnedMeshRenderer>();
     smr->morphVertexBuffers.resize(3);
     smr->morphVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{ 90, 7 };
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(snapshot.items.size(), 2u);
-    EXPECT_EQ(snapshot.items[0].sourceSubmesh, 2u);
-    EXPECT_EQ(snapshot.items[0].materialSlot, 0u);
-    EXPECT_EQ(snapshot.items[0].vertexBuffer.id, 12u);
-    EXPECT_EQ(snapshot.items[0].skinningVertexBuffer.id, 90u);
-    EXPECT_EQ(snapshot.items[1].sourceSubmesh, 0u);
-    EXPECT_EQ(snapshot.items[1].materialSlot, 1u);
-    EXPECT_EQ(snapshot.items[1].skinningVertexBuffer.id, 10u);
+    EXPECT_EQ(snapshot.items[0].Geometry().sourceSubmesh, 2u);
+    EXPECT_EQ(snapshot.items[0].Geometry().materialSlot, 0u);
+    EXPECT_EQ(snapshot.items[0].Geometry().vertexBuffer.id, 12u);
+    EXPECT_EQ(snapshot.items[0].Geometry().skinningVertexBuffer.id, 90u);
+    EXPECT_EQ(snapshot.items[1].Geometry().sourceSubmesh, 0u);
+    EXPECT_EQ(snapshot.items[1].Geometry().materialSlot, 1u);
+    EXPECT_EQ(snapshot.items[1].Geometry().skinningVertexBuffer.id, 10u);
 }
 
 /// @brief Deformed output requires current frame and matching model including morph.
@@ -949,16 +935,16 @@ TEST_F(RenderSceneExtractorTest, DeformedOutputRequiresCurrentFrameAndMatchingMo
     smr->gpuSkinningFrame = 10;
     smr->skinnedBufferModel = &m_model;
     smr->skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({ { 60, 1 }, { 61, 1 }, { 62, 1 } });
-    auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10);
-    EXPECT_EQ(snapshot.items[0].deformedVertexBuffer.id, 62u);
-    EXPECT_EQ(snapshot.items[1].deformedVertexBuffer.id, 60u);
-    EXPECT_FALSE(scene::ExtractRenderSceneGeometry(m_scene, 11).items[0].deformedVertexBuffer.IsValid());
+    auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10);
+    EXPECT_EQ(snapshot.items[0].Geometry().deformedVertexBuffer.id, 62u);
+    EXPECT_EQ(snapshot.items[1].Geometry().deformedVertexBuffer.id, 60u);
+    EXPECT_FALSE(scene::CollectSceneMeshInputs(m_scene, 11).items[0].Geometry().deformedVertexBuffer.IsValid());
     smr->skinnedBufferModel = nullptr;
-    EXPECT_FALSE(scene::ExtractRenderSceneGeometry(m_scene, 10).items[0].deformedVertexBuffer.IsValid());
+    EXPECT_FALSE(scene::CollectSceneMeshInputs(m_scene, 10).items[0].Geometry().deformedVertexBuffer.IsValid());
     smr->skinnedBufferModel = &m_model;
     smr->morphVertexBuffers.resize(3);
     smr->morphVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{ 80, 1 };
-    EXPECT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 10).items[0].deformedVertexBuffer.id, 62u);
+    EXPECT_EQ(scene::CollectSceneMeshInputs(m_scene, 10).items[0].Geometry().deformedVertexBuffer.id, 62u);
 }
 
 /// @brief Rejects renderer membership in multiple LOD groups.
@@ -969,7 +955,7 @@ TEST_F(RenderSceneExtractorTest, RejectsRendererMembershipInMultipleLodGroups)
     group.levels = {{0.5f, {{{}, memberId}}}};
     m_scene.CreateGameObject("First LOD").AddComponent<scene::LODGroupComponent>(group);
     m_scene.CreateGameObject("Second LOD").AddComponent<scene::LODGroupComponent>(group);
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10, {}, true);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_TRUE(snapshot.Objects()[0].rayLodSelectionRequired);
 }
@@ -985,13 +971,13 @@ TEST_F(RenderSceneExtractorTest, DiagnosesUnresolvedCanonicalLodInsteadOfPublish
         {0.25f, {{{}, lowId}}}};
     const auto ownerId = m_scene.CreateGameObject("Unresolved LOD").GetID();
     m_scene.GetGameObject(ownerId)->AddComponent<scene::LODGroupComponent>(group);
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10, {}, true);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_FALSE(snapshot.Objects()[0].rayVisible);
-    ASSERT_EQ(snapshot.rayLodDiagnostics.size(), 1u);
-    EXPECT_EQ(snapshot.rayLodDiagnostics[0].sourceIndex, ownerId.index);
-    EXPECT_EQ(snapshot.rayLodDiagnostics[0].sourceGeneration, ownerId.generation);
-    EXPECT_EQ(snapshot.rayLodDiagnostics[0].layerMask, UINT32_MAX);
+    ASSERT_EQ(snapshot.View().rayLodDiagnostics.size(), 1u);
+    EXPECT_EQ(snapshot.View().rayLodDiagnostics[0].sourceIndex, ownerId.index);
+    EXPECT_EQ(snapshot.View().rayLodDiagnostics[0].sourceGeneration, ownerId.generation);
+    EXPECT_EQ(snapshot.View().rayLodDiagnostics[0].layerMask, UINT32_MAX);
 }
 
 /// @brief Normal extraction skips unresolved ray LOD diagnostics and keeps raster geometry.
@@ -1004,16 +990,16 @@ TEST_F(RenderSceneExtractorTest, NormalExtractionSkipsUnresolvedRayLodDiagnostic
     group.levels = {{0.75f, {{"unresolved-renderer-guid", scene::EntityID::INVALID}}},
         {0.25f, {{{}, lowerId}}}};
     m_scene.CreateGameObject("Unresolved LOD").AddComponent<scene::LODGroupComponent>(group);
-    const auto normal = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto normal = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(normal.Objects().size(), 1u);
     EXPECT_TRUE(normal.Objects()[0].lodVisible);
     EXPECT_FALSE(normal.Objects()[0].rayLodSelectionRequired);
-    EXPECT_TRUE(normal.rayLodDiagnostics.empty());
-    const auto experimental = scene::ExtractRenderSceneGeometry(m_scene, 10, {}, true);
+    EXPECT_TRUE(normal.View().rayLodDiagnostics.empty());
+    const auto experimental = scene::CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(experimental.Objects().size(), 1u);
     EXPECT_TRUE(experimental.Objects()[0].lodVisible);
     EXPECT_FALSE(experimental.Objects()[0].rayVisible);
-    EXPECT_EQ(experimental.rayLodDiagnostics.size(), 1u);
+    EXPECT_EQ(experimental.View().rayLodDiagnostics.size(), 1u);
 }
 
 /// @brief Parent animator wins over reference pose and preserves previous palette.
@@ -1028,7 +1014,7 @@ TEST_F(RenderSceneExtractorTest, ParentAnimatorWinsOverReferencePoseAndPreserves
     animator.prevBoneMatricesValid = true;
     parent.AddComponent<scene::AnimatorComponent>(std::move(animator));
     m_model.referencePoseCB = { 81, 1 };
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10, { 91, 1 });
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10, { 91, 1 });
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_EQ(snapshot.Objects()[0].skinningPalette.id, 71u);
     EXPECT_EQ(snapshot.Objects()[0].previousSkinningPalette.id, 72u);
@@ -1040,9 +1026,9 @@ TEST_F(RenderSceneExtractorTest, ReferencePosePrecedesIdentityFallbackWithoutAni
 {
     SkinnedObject();
     m_model.referencePoseCB = { 81, 1 };
-    EXPECT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 10, { 91, 1 }).Objects()[0].skinningPalette.id, 81u);
+    EXPECT_EQ(scene::CollectSceneMeshInputs(m_scene, 10, { 91, 1 }).Objects()[0].skinningPalette.id, 81u);
     m_model.referencePoseCB = {};
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10, { 91, 1 });
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10, { 91, 1 });
     EXPECT_EQ(snapshot.Objects()[0].skinningPalette.id, 91u);
     EXPECT_FALSE(snapshot.Objects()[0].previousSkinningValid);
 }
@@ -1052,14 +1038,14 @@ TEST_F(RenderSceneExtractorTest, PreviousWorldAdvancesOnceAcrossViewsAndResetsAf
 {
     auto& go = StaticObject();
     go.transform.SetWorldPosition({1.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
-    EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 10).Objects()[0].previousWorld.m[0][3], 1.0f);
+    EXPECT_FLOAT_EQ(scene::CollectSceneMeshInputs(m_scene, 10).Objects()[0].previousWorld.m[0][3], 1.0f);
     go.transform.SetWorldPosition({2.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
-    const auto firstView = scene::ExtractRenderSceneGeometry(m_scene, 11);
-    const auto secondView = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto firstView = scene::CollectSceneMeshInputs(m_scene, 11);
+    const auto secondView = scene::CollectSceneMeshInputs(m_scene, 11);
     EXPECT_FLOAT_EQ(firstView.Objects()[0].previousWorld.m[0][3], 1.0f);
     EXPECT_FLOAT_EQ(secondView.Objects()[0].previousWorld.m[0][3], 1.0f);
     go.transform.SetWorldPosition({5.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
-    EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 15).Objects()[0].previousWorld.m[0][3], 5.0f);
+    EXPECT_FLOAT_EQ(scene::CollectSceneMeshInputs(m_scene, 15).Objects()[0].previousWorld.m[0][3], 5.0f);
     EXPECT_NE(firstView.snapshotSerial, secondView.snapshotSerial);
 }
 
@@ -1068,11 +1054,11 @@ TEST_F(RenderSceneExtractorTest, InitialFrameDoesNotTreatUninitializedHistoryAsP
 {
     auto& go = StaticObject();
     go.transform.SetWorldPosition({3.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 0);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 0);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_FLOAT_EQ(snapshot.Objects()[0].previousWorld.m[0][3], 3.0f);
     go.transform.SetWorldPosition({4.0f, go.transform.worldPosition.y, go.transform.worldPosition.z});
-    EXPECT_FLOAT_EQ(scene::ExtractRenderSceneGeometry(m_scene, 1).Objects()[0].previousWorld.m[0][3], 3.0f);
+    EXPECT_FLOAT_EQ(scene::CollectSceneMeshInputs(m_scene, 1).Objects()[0].previousWorld.m[0][3], 3.0f);
 }
 
 /// @brief Material slots stay independent and hidden slots remain addressable.
@@ -1085,7 +1071,7 @@ TEST_F(RenderSceneExtractorTest, MaterialSlotsStayIndependentAndHiddenSlotsRemai
     EditMaterialAuthoring(material.SlotAt(0), [&](auto& values) { values.blendModeOverride = renderer::BlendMode::ALPHA_BLEND; });
     material.RawSlotAt(1).visible = false;
     go.AddComponent<scene::MaterialComponent>(material);
-    const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 10);
+    const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(snapshot.items.size(), 2u);
     EXPECT_EQ(snapshot.items[0].material.capabilities.blend, renderer::BlendMode::ALPHA_BLEND);
     EXPECT_TRUE(snapshot.items[0].visible);
@@ -1096,13 +1082,13 @@ TEST_F(RenderSceneExtractorTest, MaterialSlotsStayIndependentAndHiddenSlotsRemai
 TEST_F(RenderSceneExtractorTest, SceneGenerationIsStableAcrossViewsAndChangesBeforeEntityReuse)
 {
     const auto originalId = StaticObject().GetID();
-    const auto first = scene::ExtractRenderSceneGeometry(m_scene, 10);
-    const auto second = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto first = scene::CollectSceneMeshInputs(m_scene, 10);
+    const auto second = scene::CollectSceneMeshInputs(m_scene, 11);
     EXPECT_NE(first.sceneGeneration, 0u);
     EXPECT_EQ(first.sceneGeneration, second.sceneGeneration);
     m_scene.Clear();
     const auto reusedId = StaticObject().GetID();
-    const auto replaced = scene::ExtractRenderSceneGeometry(m_scene, 12);
+    const auto replaced = scene::CollectSceneMeshInputs(m_scene, 12);
     EXPECT_EQ(originalId, reusedId);
     EXPECT_NE(first.sceneGeneration, replaced.sceneGeneration);
 }
@@ -1115,7 +1101,7 @@ TEST_F(RenderSceneExtractorTest, SceneMoveDoesNotReuseAnotherScenesRenderIdentit
     scene::Scene destination;
     const auto destinationGeneration = destination.GetRenderSceneGeneration();
     destination = std::move(m_scene);
-    const auto snapshot = scene::ExtractRenderSceneGeometry(destination, 10);
+    const auto snapshot = scene::CollectSceneMeshInputs(destination, 10);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
     EXPECT_NE(snapshot.sceneGeneration, sourceGeneration);
     EXPECT_NE(snapshot.sceneGeneration, destinationGeneration);
@@ -1187,9 +1173,9 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
         Time::frameCount = frame;
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         profiler::Profiler::BeginFrame();
-        scene::ExtractRenderScene(context, &cache);
+        scene::PrepareViewRenderInputs(context, &cache);
         profiler::Profiler::EndFrame();
-        EXPECT_EQ(context.renderScene->items.size(), 1u);
+        EXPECT_EQ(context.renderInputs->items.size(), 1u);
         const auto& records = profiler::Profiler::GetLastFrameRecords();
         return std::count_if(records.begin(), records.end(), [](const auto& record) {
             return std::string_view(record.name) == "RenderSceneExtractor::MaterialDefaultsBuild";
@@ -1251,10 +1237,12 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     scene::RenderFrameGeometryCache cache;
     const auto extract = [&] {
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
-        scene::ExtractRenderScene(context, &cache);
-        return context.renderScene;
+        profiler::Profiler::BeginFrame();
+        scene::PrepareViewRenderInputs(context, &cache);
+        profiler::Profiler::EndFrame();
+        return context.renderInputs;
     };
-    const auto checkRoughness = [&](const renderer::RenderScene& snapshot, size_t shaderOffset) {
+    const auto checkRoughness = [&](const renderer::RenderInputs& snapshot, size_t shaderOffset) {
         ASSERT_EQ(snapshot.items.size(), 2u);
         for (size_t itemIndex = 0; itemIndex < snapshot.items.size(); ++itemIndex) {
             const auto& material = snapshot.items[itemIndex].material;
@@ -1279,11 +1267,37 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     EXPECT_EQ(device.m_shaderDescriptorsShared, 1u);
     checkRoughness(*extract(), offsetof(ShaderLayout, m_roughness));
     EXPECT_EQ(device.m_shaderDescriptorsShared, 1u);
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
 
     descriptor.vars.front().offset = offsetof(ShaderLayout, m_reloadedRoughness);
     ASSERT_TRUE(resources.ReloadShader(shaderPath).IsValid());
     checkRoughness(*extract(), offsetof(ShaderLayout, m_reloadedRoughness));
     EXPECT_EQ(device.m_shaderDescriptorsShared, 2u);
+
+    const std::filesystem::path metadataPath(shaderPath + ".meta");
+    std::error_code error;
+    const auto originalTime = std::filesystem::last_write_time(metadataPath, error);
+    ASSERT_FALSE(error);
+    ASSERT_TRUE(WriteShader("PublishedLayout.hlsl", false));
+    std::filesystem::last_write_time(metadataPath, originalTime + std::chrono::seconds(2), error);
+    ASSERT_FALSE(error);
+
+    const auto authored = ExtractWithProfile(10);
+    ASSERT_EQ(authored.items.size(), 2u);
+    EXPECT_FALSE(authored.items.front().material.capabilities.gbufferEquivalentShader);
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 1u);
+
+    const auto beforeReload = extract();
+    ASSERT_EQ(beforeReload->items.size(), 2u);
+    EXPECT_TRUE(beforeReload->items.front().material.capabilities.gbufferEquivalentShader);
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
+
+    ASSERT_TRUE(resources.ReloadShader(shaderPath).IsValid());
+    const auto afterReload = extract();
+    ASSERT_EQ(afterReload->items.size(), 2u);
+    EXPECT_FALSE(afterReload->items.front().material.capabilities.gbufferEquivalentShader);
+    EXPECT_TRUE(beforeReload->items.front().material.capabilities.gbufferEquivalentShader);
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
 }
 
 /// @brief Rechecks changed and removed shader metadata without advancing the render frame.
@@ -1503,7 +1517,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SelectedMeshOrdinalsFollowSnapshotOrder
     EXPECT_FALSE(unselected->IsObjectSelected(0));
     for (const auto& original : {selected, unselected}) {
         auto editable = *original;
-        editable.selection.EditFlags() = {0, 1, 0};
+        editable.EditView().selection.EditFlags() = {0, 1, 0};
         EXPECT_FALSE(editable.PublishedMeshSelection().has_value());
         EXPECT_FALSE(editable.IsObjectSelected(0));
         EXPECT_TRUE(editable.IsObjectSelected(1));
@@ -1558,29 +1572,29 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     }
     const uint32_t vertexData[]{0, 1, 2, 3};
     const auto meshVertices = resources.CreateVertexBuffer(vertexData, sizeof(vertexData), sizeof(uint32_t));
-    auto snapshot = std::make_shared<renderer::RenderScene>();
+    auto snapshot = std::make_shared<renderer::RenderInputs>();
     snapshot->geometry.EditObjects().resize(2);
     snapshot->items.resize(2);
     for (uint32_t index = 0; index < 2; ++index) {
         snapshot->geometry.EditObjects()[index].selected = true;
         snapshot->geometry.EditObjects()[index].firstItem = index;
         snapshot->geometry.EditObjects()[index].itemCount = 1;
-        snapshot->items[index].vertexBuffer = meshVertices;
-        snapshot->items[index].skinningVertexBuffer = meshVertices;
-        snapshot->items[index].indexBuffer = handles.particleIB;
+        snapshot->items[index].EditGeometry().vertexBuffer = meshVertices;
+        snapshot->items[index].EditGeometry().skinningVertexBuffer = meshVertices;
+        snapshot->items[index].EditGeometry().indexBuffer = handles.particleIB;
     }
     snapshot->geometry.EditObjects()[1].skinned = true;
     scene::RenderPassContext context(sourceScene, device, resources, camera, settings, {}, 1u, handles);
     context.selectionOutlineEnabled = true;
-    context.renderScene = snapshot;
+    context.renderInputs = snapshot;
     for (int route = 0; route < 3; ++route) {
         SCOPED_TRACE(route);
-        if (route == 1) snapshot->selection.Publish({0, 1});
+        if (route == 1) snapshot->EditView().selection.Publish({0, 1});
         if (route == 2) {
             settings.selectedObjects.insert(settings.selectedObjects.end(), filler.begin(), filler.end());
-            auto editable = std::make_shared<renderer::RenderScene>(*snapshot);
-            editable->selection.EditFlags() = {0, 1};
-            context.renderScene = std::move(editable);
+            auto editable = std::make_shared<renderer::RenderInputs>(*snapshot);
+            editable->EditView().selection.EditFlags() = {0, 1};
+            context.renderInputs = std::move(editable);
         }
         std::vector<renderer::DrawCall> draws;
         device.m_drawCalls = &draws;
@@ -1598,8 +1612,35 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     }
 }
 
-/// @brief Static raster cache owns retired seed until the first later view.
-TEST_F(RenderSceneExtractorMaterialTest, StaticRasterCacheOwnsRetiredSeedUntilTheFirstLaterView)
+/// @brief 通常設定で色の有効状態を形状抽出にまとめ、静的ラスタービューの形状行を後続ビューが必要になるまで作らない。
+TEST_F(RenderSceneExtractorMaterialTest, DefaultRasterExtractionFusesColorAndSharesGeometryRows)
+{
+    ExtractionScanEnvironment mode(nullptr);
+    m_mesh.vertexCount = 24;
+    m_mesh.indexCount = 36;
+    StaticObject().AddComponent<scene::MaterialComponent>().enabled = false;
+    scene::RenderFrameGeometryCache cache;
+
+    profiler::Profiler::BeginFrame();
+    const auto first = ExtractView({}, cache);
+    profiler::Profiler::EndFrame();
+    const auto& records = profiler::Profiler::GetLastFrameRecords();
+    EXPECT_TRUE(std::any_of(records.begin(), records.end(), [](const auto& record) {
+        return std::string_view(record.name) == "RenderSceneExtractor::FusedColorEligibility";
+    }));
+    ASSERT_EQ(first->Objects().size(), 1u);
+    EXPECT_FALSE(first->Objects()[0].colorEligible);
+    ASSERT_EQ(cache.itemGeometry.size(), 1u);
+    EXPECT_EQ(cache.itemGeometry[0].get(), &first->items[0].Geometry());
+
+    const auto second = ExtractView({}, cache);
+    EXPECT_EQ(first->Objects().data(), second->Objects().data());
+    ASSERT_EQ(second->items.size(), 1u);
+    EXPECT_EQ(second->items[0].Geometry().indexCount, 36u);
+}
+
+/// @brief The frame cache keeps geometry after its first view has retired.
+TEST_F(RenderSceneExtractorMaterialTest, StaticRasterCacheRetainsGeometryAcrossViewRetirement)
 {
     ExtractionScanEnvironment mode("fused");
     m_mesh.vertexCount = 24;
@@ -1608,50 +1649,34 @@ TEST_F(RenderSceneExtractorMaterialTest, StaticRasterCacheOwnsRetiredSeedUntilTh
     auto& material = owner.AddComponent<scene::MaterialComponent>();
     material.SetVisible(false);
     scene::RenderFrameGeometryCache cache;
-    const auto materializations = [] {
-        const auto& records = profiler::Profiler::GetLastFrameRecords();
-        return std::count_if(records.begin(), records.end(), [](const auto& record) {
-            return std::string_view(record.name) == "RenderSceneExtractor::GeometryCacheMaterialize";
-        });
-    };
-
-    profiler::Profiler::BeginFrame();
     auto first = ExtractView({}, cache);
-    profiler::Profiler::EndFrame();
     ASSERT_EQ(first->items.size(), 1u);
-    EXPECT_EQ(materializations(), 0);
-    std::weak_ptr<const renderer::RenderScene> retired = first;
+    const auto* firstGeometry = &first->items[0].Geometry();
+    std::weak_ptr<const renderer::RenderInputs> retired = first;
     first.reset();
-    EXPECT_FALSE(retired.expired());
-
-    profiler::Profiler::BeginFrame();
-    const auto second = ExtractView({}, cache);
-    profiler::Profiler::EndFrame();
-    ASSERT_EQ(second->items.size(), 1u);
-    EXPECT_EQ(second->items[0].vertexCount, 24u);
-    EXPECT_EQ(second->items[0].indexCount, 36u);
-    EXPECT_FALSE(second->items[0].visible);
-    EXPECT_EQ(materializations(), 1);
     EXPECT_TRUE(retired.expired());
 
-    profiler::Profiler::BeginFrame();
+    const auto second = ExtractView({}, cache);
+    ASSERT_EQ(second->items.size(), 1u);
+    EXPECT_EQ(&second->items[0].Geometry(), firstGeometry);
+    EXPECT_FALSE(second->items[0].visible);
+
     const auto third = ExtractView({}, cache);
-    profiler::Profiler::EndFrame();
-    EXPECT_EQ(materializations(), 0);
     EXPECT_EQ(second->Objects().data(), third->Objects().data());
     EXPECT_NE(second->items.data(), third->items.data());
+    EXPECT_EQ(&third->items[0].Geometry(), firstGeometry);
     cache = {};
     m_scene.Clear();
-    EXPECT_EQ(second->items[0].vertexCount, 24u);
-    EXPECT_EQ(third->items[0].indexCount, 36u);
+    EXPECT_EQ(second->items[0].Geometry().vertexCount, 24u);
+    EXPECT_EQ(third->items[0].Geometry().indexCount, 36u);
 }
 
-/// @brief Prototype and legacy restore keep four views independent after seed retirement.
-TEST_F(RenderSceneExtractorMaterialTest, PrototypeAndLegacyRestoreKeepFourViewsIndependentAfterSeedRetirement)
+/// @brief Shared geometry allows independent material and selection state across four views.
+TEST_F(RenderSceneExtractorMaterialTest, SharedGeometryKeepsFourViewsIndependentAfterSeedRetirement)
 {
     ExtractionScanEnvironment scans("fused");
-    for (const char* selectedMode : {"legacy", "reuse", "unknown"}) {
-        GeometryRestoreEnvironment mode(selectedMode);
+    for (const char* selectedMode : {"legacy", "fused"}) {
+        ExtractionScanEnvironment mode(selectedMode);
         for (bool retainFirst : {false, true}) {
             m_scene.Clear();
             m_mesh.vertexCount = 24;
@@ -1672,7 +1697,7 @@ TEST_F(RenderSceneExtractorMaterialTest, PrototypeAndLegacyRestoreKeepFourViewsI
             alternate.AddComponent<scene::MaterialComponent>().enabled = false;
             scene::RenderFrameGeometryCache cache;
             auto first = ExtractView({}, cache);
-            std::weak_ptr<const renderer::RenderScene> seed = first;
+            std::weak_ptr<const renderer::RenderInputs> seed = first;
             if (!retainFirst) first.reset();
             EditMaterialAuthoring(material, [](auto& draft) { draft.hasRenderQueueOverride = true; draft.renderQueueOverride = 2450; });
             renderer::RenderSettings selected;
@@ -1686,19 +1711,19 @@ TEST_F(RenderSceneExtractorMaterialTest, PrototypeAndLegacyRestoreKeepFourViewsI
             m_scene.Clear();
             for (const auto& view : {second, third, fourth}) {
                 ASSERT_EQ(view->items.size(), 2u);
-                EXPECT_EQ(view->items[0].vertexBuffer, m_mesh.vertexBuffer);
-                EXPECT_EQ(view->items[0].indexBuffer, m_mesh.indexBuffer);
-                EXPECT_EQ(view->items[0].vertexCount, 24u);
-                EXPECT_EQ(view->items[0].indexCount, 36u);
-                EXPECT_FALSE(view->items[0].preparedSkinning);
+                EXPECT_EQ(view->items[0].Geometry().vertexBuffer, m_mesh.vertexBuffer);
+                EXPECT_EQ(view->items[0].Geometry().indexBuffer, m_mesh.indexBuffer);
+                EXPECT_EQ(view->items[0].Geometry().vertexCount, 24u);
+                EXPECT_EQ(view->items[0].Geometry().indexCount, 36u);
+                EXPECT_FALSE(view->items[0].Geometry().preparedSkinning);
                 EXPECT_FALSE(view->items[0].visible);
-                EXPECT_EQ(view->items[0].objectIndex, 0u);
-                EXPECT_EQ(view->items[1].objectIndex, 1u);
-                EXPECT_EQ(view->items[1].vertexBuffer, alternateMesh.vertexBuffer);
-                EXPECT_EQ(view->items[1].indexBuffer, alternateMesh.indexBuffer);
-                EXPECT_EQ(view->items[1].vertexCount, 5u);
-                EXPECT_EQ(view->items[1].indexCount, 9u);
-                EXPECT_FALSE(view->items[1].preparedSkinning);
+                EXPECT_EQ(view->items[0].Geometry().objectIndex, 0u);
+                EXPECT_EQ(view->items[1].Geometry().objectIndex, 1u);
+                EXPECT_EQ(view->items[1].Geometry().vertexBuffer, alternateMesh.vertexBuffer);
+                EXPECT_EQ(view->items[1].Geometry().indexBuffer, alternateMesh.indexBuffer);
+                EXPECT_EQ(view->items[1].Geometry().vertexCount, 5u);
+                EXPECT_EQ(view->items[1].Geometry().indexCount, 9u);
+                EXPECT_FALSE(view->items[1].Geometry().preparedSkinning);
                 EXPECT_FALSE(view->items[1].visible);
                 EXPECT_EQ(view->items[1].material.renderQueue, renderer::RenderQueue::GEOMETRY);
             }
@@ -1713,8 +1738,8 @@ TEST_F(RenderSceneExtractorMaterialTest, PrototypeAndLegacyRestoreKeepFourViewsI
     }
 }
 
-/// @brief Static raster seed rejects replaced owners and missing rows.
-TEST_F(RenderSceneExtractorMaterialTest, StaticRasterSeedRejectsReplacedOwnersAndMissingRows)
+/// @brief Static raster geometry rebuilds after invalidation or missing rows.
+TEST_F(RenderSceneExtractorMaterialTest, StaticRasterCacheRebuildsAfterInvalidationOrMissingRows)
 {
     ExtractionScanEnvironment mode("fused");
     m_mesh.vertexCount = 3;
@@ -1723,20 +1748,19 @@ TEST_F(RenderSceneExtractorMaterialTest, StaticRasterSeedRejectsReplacedOwnersAn
     scene::RenderFrameGeometryCache cache;
     const auto retained = ExtractView({}, cache);
     ASSERT_EQ(retained->items.size(), 1u);
-    cache.geometry = std::make_shared<renderer::RenderScene>(*cache.geometry);
+    cache = {};
     m_mesh.vertexCount = 6;
     const auto replaced = ExtractView({}, cache);
     ASSERT_EQ(replaced->items.size(), 1u);
-    EXPECT_EQ(replaced->items[0].vertexCount, 6u);
-    EXPECT_EQ(retained->items[0].vertexCount, 3u);
+    EXPECT_EQ(replaced->items[0].Geometry().vertexCount, 6u);
+    EXPECT_EQ(retained->items[0].Geometry().vertexCount, 3u);
 
-    // A retired deferred source without compact rows is an incomplete cache, even when its pose owner still matches.
-    cache.deferredItemGeometry.reset();
+    cache.itemGeometry.clear();
     m_mesh.vertexCount = 9;
     const auto missing = ExtractView({}, cache);
     ASSERT_EQ(missing->items.size(), 1u);
-    EXPECT_EQ(missing->items[0].vertexCount, 9u);
-    EXPECT_EQ(replaced->items[0].vertexCount, 6u);
+    EXPECT_EQ(missing->items[0].Geometry().vertexCount, 9u);
+    EXPECT_EQ(replaced->items[0].Geometry().vertexCount, 6u);
 }
 
 /// @brief Static raster reentrant hits keep owned geometry and observe direct material edits.
@@ -1758,7 +1782,7 @@ TEST_F(RenderSceneExtractorMaterialTest, StaticRasterReentrantHitsKeepOwnedGeome
         auto* callback = importer.get();
         asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(importer));
         scene::RenderFrameGeometryCache cache;
-        std::shared_ptr<const renderer::RenderScene> nested, disabled;
+        std::shared_ptr<const renderer::RenderInputs> nested, disabled;
         callback->beforeImport = [&] {
             nested = ExtractView({}, cache);
             material.enabled = false;
@@ -1801,7 +1825,7 @@ TEST_F(RenderSceneExtractorMaterialTest, MixedAndRayCachesKeepEagerSeedsAndCurre
     scene::RenderFrameGeometryCache rayCache;
     auto ray = ExtractView(raySettings, rayCache, UINT32_MAX, true);
     ASSERT_EQ(ray->items.size(), 1u);
-    std::weak_ptr<const renderer::RenderScene> retiredRay = ray;
+    std::weak_ptr<const renderer::RenderInputs> retiredRay = ray;
     ray.reset();
     EXPECT_TRUE(retiredRay.expired());
     EXPECT_EQ(ExtractView(raySettings, rayCache, UINT32_MAX, true)->items.size(), 1u);
@@ -1816,14 +1840,14 @@ TEST_F(RenderSceneExtractorMaterialTest, MixedAndRayCachesKeepEagerSeedsAndCurre
     scene::RenderFrameGeometryCache mixedCache;
     auto mixed = ExtractView({}, mixedCache);
     ASSERT_EQ(mixed->items.size(), 3u);
-    EXPECT_EQ(mixed->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
-    std::weak_ptr<const renderer::RenderScene> retiredMixed = mixed;
+    EXPECT_EQ(mixed->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+    std::weak_ptr<const renderer::RenderInputs> retiredMixed = mixed;
     mixed.reset();
     EXPECT_TRUE(retiredMixed.expired());
     skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{91, 6};
     const auto current = ExtractView({}, mixedCache);
     ASSERT_EQ(current->items.size(), 3u);
-    EXPECT_EQ(current->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
+    EXPECT_EQ(current->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
 }
 
 /// @brief Compact frame geometry preserves static and skinned inputs across views.
@@ -1853,29 +1877,42 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryPreservesStaticAndS
     for (size_t index = 0; index < first->items.size(); ++index) {
         const auto& before = first->items[index];
         const auto& after = second->items[index];
-        EXPECT_EQ(after.objectIndex, before.objectIndex);
-        EXPECT_EQ(after.materialSlot, before.materialSlot);
-        EXPECT_EQ(after.sourceSubmesh, before.sourceSubmesh);
-        EXPECT_EQ(after.vertexBuffer, before.vertexBuffer);
-        EXPECT_EQ(after.indexBuffer, before.indexBuffer);
-        EXPECT_EQ(after.skinningVertexBuffer, before.skinningVertexBuffer);
-        EXPECT_EQ(after.deformedVertexBuffer, before.deformedVertexBuffer);
-        EXPECT_EQ(after.preparedSkinning, before.preparedSkinning);
-        EXPECT_EQ(after.preparedSkinningWrite, before.preparedSkinningWrite);
-        EXPECT_EQ(after.indexCount, before.indexCount);
-        EXPECT_EQ(after.vertexCount, before.vertexCount);
-        EXPECT_EQ(after.vertexStride, before.vertexStride);
-        EXPECT_EQ(after.vertexPositionOffset, before.vertexPositionOffset);
-        EXPECT_EQ(after.vertexContentVersion, before.vertexContentVersion);
-        EXPECT_EQ(after.indexContentVersion, before.indexContentVersion);
-        EXPECT_EQ(after.deformedContentVersion, before.deformedContentVersion);
-        EXPECT_EQ(after.reliableOccluder, before.reliableOccluder);
-        EXPECT_VEC3_NEAR(after.boundsCenter, before.boundsCenter, testkit::kTolerance);
-        EXPECT_FLOAT_EQ(after.boundsRadius, before.boundsRadius);
+        EXPECT_EQ(after.Geometry().objectIndex, before.Geometry().objectIndex);
+        EXPECT_EQ(after.Geometry().materialSlot, before.Geometry().materialSlot);
+        EXPECT_EQ(after.Geometry().sourceSubmesh, before.Geometry().sourceSubmesh);
+        EXPECT_EQ(after.Geometry().vertexBuffer, before.Geometry().vertexBuffer);
+        EXPECT_EQ(after.Geometry().indexBuffer, before.Geometry().indexBuffer);
+        EXPECT_EQ(after.Geometry().skinningVertexBuffer, before.Geometry().skinningVertexBuffer);
+        EXPECT_EQ(after.Geometry().deformedVertexBuffer, before.Geometry().deformedVertexBuffer);
+        EXPECT_EQ(after.Geometry().preparedSkinning, before.Geometry().preparedSkinning);
+        EXPECT_EQ(after.Geometry().preparedSkinningWrite, before.Geometry().preparedSkinningWrite);
+        EXPECT_EQ(after.Geometry().indexCount, before.Geometry().indexCount);
+        EXPECT_EQ(after.Geometry().vertexCount, before.Geometry().vertexCount);
+        EXPECT_EQ(after.Geometry().vertexStride, before.Geometry().vertexStride);
+        EXPECT_EQ(after.Geometry().vertexPositionOffset, before.Geometry().vertexPositionOffset);
+        EXPECT_EQ(after.Geometry().vertexContentVersion, before.Geometry().vertexContentVersion);
+        EXPECT_EQ(after.Geometry().indexContentVersion, before.Geometry().indexContentVersion);
+        EXPECT_EQ(after.Geometry().deformedContentVersion, before.Geometry().deformedContentVersion);
+        EXPECT_EQ(after.Geometry().reliableOccluder, before.Geometry().reliableOccluder);
+        EXPECT_VEC3_NEAR(after.Geometry().boundsCenter, before.Geometry().boundsCenter, testkit::kTolerance);
+        EXPECT_FLOAT_EQ(after.Geometry().boundsRadius, before.Geometry().boundsRadius);
     }
-    EXPECT_EQ(second->items[0].vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{11, 2}));
-    EXPECT_EQ(second->items[1].sourceSubmesh, 2u);
-    EXPECT_EQ(second->items[2].sourceSubmesh, 0u);
+    EXPECT_EQ(second->items[0].Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{11, 2}));
+    EXPECT_EQ(second->items[1].Geometry().sourceSubmesh, 2u);
+    EXPECT_EQ(second->items[2].Geometry().sourceSubmesh, 0u);
+
+    // 候補の Entity ID 列は変えずに Renderer を足し、同じフレームの次のビューで登録を更新する。
+    skinnedOwner.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
+    const auto added = ExtractView({}, cache);
+    ASSERT_EQ(added->items.size(), 4u);
+    EXPECT_NE(added->Objects().data(), second->Objects().data());
+    EXPECT_EQ(added->items[1].Geometry().vertexBuffer, m_mesh.vertexBuffer);
+    EXPECT_EQ(second->items.size(), 3u);
+
+    skinnedOwner.RemoveComponent<scene::MeshRenderer>();
+    const auto removed = ExtractView({}, cache);
+    EXPECT_EQ(removed->items.size(), 3u);
+    EXPECT_EQ(added->items.size(), 4u);
 }
 
 /// @brief Fused scans keep interleaved skinned inputs fresh across cached views.
@@ -1919,12 +1956,12 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansKeepInterleavedSkinnedInputsF
     second.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{101, 7}, {102, 7}, {103, 7}});
     const auto current = ExtractView({}, cache);
     EXPECT_EQ(current->Objects().data(), first->Objects().data());
-    EXPECT_EQ(current->items[2].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{93, 6}));
-    EXPECT_EQ(current->items[3].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
-    EXPECT_EQ(current->items[5].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{102, 7}));
-    EXPECT_EQ(first->items[2].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
-    EXPECT_EQ(first->items[3].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{71, 4}));
-    EXPECT_EQ(first->items[5].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{82, 5}));
+    EXPECT_EQ(current->items[2].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{93, 6}));
+    EXPECT_EQ(current->items[3].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
+    EXPECT_EQ(current->items[5].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{102, 7}));
+    EXPECT_EQ(first->items[2].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+    EXPECT_EQ(first->items[3].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{71, 4}));
+    EXPECT_EQ(first->items[5].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{82, 5}));
 }
 
 /// @brief Fused scans fall back for legacy replaced and invalid frame cache metadata.
@@ -1945,16 +1982,16 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansFallBackForLegacyReplacedAndI
     skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{91, 6};
     const auto fromLegacyCache = ExtractView({}, cache);
     EXPECT_EQ(fromLegacyCache->Objects().data(), legacy->Objects().data());
-    EXPECT_EQ(fromLegacyCache->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
+    EXPECT_EQ(fromLegacyCache->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
 
     ++Time::frameCount;
     skinned.gpuSkinningFrame = Time::frameCount;
     (void)ExtractView({}, cache);
     // A caller-replaced immutable geometry owner does not inherit the original producer's range certificate.
-    cache.geometry = std::make_shared<renderer::RenderScene>(*cache.geometry);
+    cache.geometry = std::make_shared<renderer::RenderInputs>(*cache.geometry);
     skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{101, 7};
     const auto replaced = ExtractView({}, cache);
-    EXPECT_EQ(replaced->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{101, 7}));
+    EXPECT_EQ(replaced->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{101, 7}));
 
     ++Time::frameCount;
     skinned.gpuSkinningFrame = Time::frameCount;
@@ -1963,8 +2000,8 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansFallBackForLegacyReplacedAndI
     cache.skinnedObjectEnd = cache.skinnedObjectBegin + 1;
     skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{111, 8};
     const auto invalid = ExtractView({}, cache);
-    EXPECT_EQ(invalid->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{111, 8}));
-    EXPECT_EQ(legacy->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+    EXPECT_EQ(invalid->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{111, 8}));
+    EXPECT_EQ(legacy->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
 }
 
 /// @brief Fused color eligibility keeps missing disabled and hidden materials independent.
@@ -2000,7 +2037,7 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedColorEligibilityKeepsMissingDisabl
     EXPECT_FALSE(current->Objects()[3].colorEligible);
     EXPECT_FALSE(first->Objects()[1].colorEligible);
     EXPECT_TRUE(first->Objects()[3].colorEligible);
-    const auto standalone = scene::ExtractRenderSceneGeometry(m_scene, Time::frameCount);
+    const auto standalone = scene::CollectSceneMeshInputs(m_scene, Time::frameCount);
     ASSERT_EQ(standalone.Objects().size(), current->Objects().size());
     for (size_t index = 0; index < standalone.Objects().size(); ++index)
         EXPECT_EQ(standalone.Objects()[index].colorEligible, current->Objects()[index].colorEligible);
@@ -2031,7 +2068,7 @@ TEST_F(RenderSceneExtractorMaterialTest, ScanModesKeepGeometryAndSkinnedInputsIn
         auto* callback = importer.get();
         asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(importer));
         scene::RenderFrameGeometryCache cache;
-        std::shared_ptr<const renderer::RenderScene> nested;
+        std::shared_ptr<const renderer::RenderInputs> nested;
         callback->beforeImport = [&] {
             material.enabled = false;
             skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{91, 6};
@@ -2046,12 +2083,12 @@ TEST_F(RenderSceneExtractorMaterialTest, ScanModesKeepGeometryAndSkinnedInputsIn
         EXPECT_TRUE(outer->Objects()[0].colorEligible);
         EXPECT_FALSE(nested->Objects()[0].colorEligible);
         EXPECT_FALSE(outer->items[0].visible);
-        EXPECT_EQ(outer->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
-        EXPECT_EQ(nested->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
+        EXPECT_EQ(outer->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+        EXPECT_EQ(nested->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
         const auto current = ExtractView({}, cache);
         EXPECT_FALSE(current->Objects()[0].colorEligible);
         EXPECT_TRUE(outer->Objects()[0].colorEligible);
-        EXPECT_EQ(outer->items[1].deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+        EXPECT_EQ(outer->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
     }
 }
 
@@ -2099,7 +2136,7 @@ TEST_F(RenderSceneExtractorMaterialTest, MeshNotificationsInvalidateSameFrameGeo
     EXPECT_EQ(first->Objects().data(), shared->Objects().data());
 
     owner.transform.position = owner.transform.worldPosition = {13, 2, 3};
-    scene::NotifyMeshRendererChanged(m_scene, owner.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, owner.GetID());
     const auto moved = ExtractView({}, cache);
     ASSERT_EQ(moved->Objects().size(), 1u);
     EXPECT_NE(moved->Objects().data(), first->Objects().data());
@@ -2107,10 +2144,10 @@ TEST_F(RenderSceneExtractorMaterialTest, MeshNotificationsInvalidateSameFrameGeo
     EXPECT_FLOAT_EQ(first->Objects()[0].world.m[0][3], 0);
 
     owner.GetComponent<scene::MeshRenderer>()->enabled = false;
-    scene::NotifyMeshRendererChanged(m_scene, owner.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, owner.GetID());
     EXPECT_TRUE(ExtractView({}, cache)->Objects().empty());
     owner.GetComponent<scene::MeshRenderer>()->enabled = true;
-    scene::NotifyMeshRendererChanged(m_scene, owner.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, owner.GetID());
     EXPECT_EQ(ExtractView({}, cache)->Objects().size(), 1u);
 }
 
@@ -2133,13 +2170,13 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryRebuildsMovedBounds
     const auto moved = ExtractView({}, cache);
     ASSERT_EQ(moved->Objects().size(), 1u);
     EXPECT_NE(moved->Objects().data(), first->Objects().data());
-    EXPECT_VEC3_NEAR(moved->items[0].boundsCenter, (math::Vector3{75, 2, 3}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(moved->items[0].boundsRadius, 7);
-    EXPECT_EQ(moved->items[0].vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{99, 3}));
+    EXPECT_VEC3_NEAR(moved->items[0].Geometry().boundsCenter, (math::Vector3{75, 2, 3}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(moved->items[0].Geometry().boundsRadius, 7);
+    EXPECT_EQ(moved->items[0].Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{99, 3}));
     EXPECT_EQ(moved->Objects()[0].layer, 7u);
     EXPECT_FALSE(moved->Objects()[0].castShadows);
-    EXPECT_FLOAT_EQ(first->items[0].boundsRadius, 1);
-    EXPECT_EQ(first->items[0].vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{11, 2}));
+    EXPECT_FLOAT_EQ(first->items[0].Geometry().boundsRadius, 1);
+    EXPECT_EQ(first->items[0].Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{11, 2}));
 
     owner.GetComponent<scene::MeshRenderer>()->enabled = false;
     ++Time::frameCount;
@@ -2155,7 +2192,7 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryRebuildsMovedBounds
     ++Time::frameCount;
     const auto replaced = ExtractView({}, cache);
     ASSERT_EQ(replaced->items.size(), 1u);
-    EXPECT_EQ(replaced->items[0].vertexBuffer, replacement.vertexBuffer);
+    EXPECT_EQ(replaced->items[0].Geometry().vertexBuffer, replacement.vertexBuffer);
     ASSERT_TRUE(m_scene.DestroyGameObject(ownerId));
     auto& reused = StaticObject();
     reused.transform.position = reused.transform.worldPosition = {-4, 0, 1};
@@ -2164,8 +2201,8 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryRebuildsMovedBounds
     ASSERT_EQ(recreated->Objects().size(), 1u);
     EXPECT_EQ(recreated->Objects()[0].sourceIndex, reused.GetID().index);
     EXPECT_EQ(recreated->Objects()[0].sourceGeneration, reused.GetID().generation);
-    EXPECT_VEC3_NEAR(recreated->items[0].boundsCenter, (math::Vector3{-4, 0, 1}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(replaced->items[0].boundsCenter, (math::Vector3{75, 2, 3}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(recreated->items[0].Geometry().boundsCenter, (math::Vector3{-4, 0, 1}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(replaced->items[0].Geometry().boundsCenter, (math::Vector3{75, 2, 3}), testkit::kTolerance);
 }
 
 /// @brief Compact cached items retain off camera shadow probe and ray demand.
@@ -2209,7 +2246,7 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactCachedItemsRetainOffCameraShadow
     EXPECT_NE(scene::material_demand_detail::Evaluate(view, object, item).reasons
         & scene::material_demand_detail::RAY_POTENTIAL, 0u);
     EXPECT_EQ(first->Objects().data(), cached->Objects().data());
-    EXPECT_VEC3_NEAR(first->items[0].boundsCenter, (math::Vector3{0, -10, 10}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(first->items[0].Geometry().boundsCenter, (math::Vector3{0, -10, 10}), testkit::kTolerance);
 }
 
 /// @brief Indexed masks retain both renderer kinds and respect each views layer and children.
@@ -2232,18 +2269,18 @@ TEST_F(RenderSceneExtractorMaterialTest, IndexedMasksRetainBothRendererKindsAndR
     settings.objectMaskRequests.push_back(request);
     const auto all = ExtractView(settings, cache);
     ASSERT_EQ(all->Objects().size(), 3u);
-    ASSERT_EQ(all->maskGroups.size(), 1u);
-    EXPECT_EQ(all->maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1, 2}));
+    ASSERT_EQ(all->View().maskGroups.size(), 1u);
+    EXPECT_EQ(all->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1, 2}));
     const auto onlyLayerZero = ExtractView(settings, cache, 1u);
-    ASSERT_EQ(onlyLayerZero->maskGroups.size(), 1u);
-    EXPECT_EQ(onlyLayerZero->maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1}));
+    ASSERT_EQ(onlyLayerZero->View().maskGroups.size(), 1u);
+    EXPECT_EQ(onlyLayerZero->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1}));
     settings.objectMaskRequests[0].includeChildren = false;
     const auto onlyRoot = ExtractView(settings, cache);
-    ASSERT_EQ(onlyRoot->maskGroups.size(), 1u);
-    EXPECT_EQ(onlyRoot->maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1}));
-    EXPECT_EQ(all->maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1, 2}));
+    ASSERT_EQ(onlyRoot->View().maskGroups.size(), 1u);
+    EXPECT_EQ(onlyRoot->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1}));
+    EXPECT_EQ(all->View().maskGroups[0].objectIndices, (std::vector<uint32_t>{0, 1, 2}));
     settings.objectMaskRequests[0].id.generation += 1;
-    EXPECT_TRUE(ExtractView(settings, cache)->maskGroups.empty());
+    EXPECT_TRUE(ExtractView(settings, cache)->View().maskGroups.empty());
 }
 
 /// @brief Keeps shared poses alive after cache retirement and scene generation changes.
@@ -2276,11 +2313,11 @@ TEST_F(RenderSceneExtractorMaterialTest, EmptyEffectExtractionObservesComponents
     scene::RenderFrameGeometryCache cache;
     const auto empty = ExtractView(settings, cache);
     ASSERT_NE(empty, nullptr);
-    EXPECT_TRUE(empty->trails.empty());
-    EXPECT_TRUE(empty->decals.empty());
-    EXPECT_TRUE(empty->fibers.empty());
-    EXPECT_FALSE(empty->environment.sky.has_value());
-    EXPECT_FALSE(empty->environment.sunMoon.has_value());
+    EXPECT_TRUE(empty->View().trails.empty());
+    EXPECT_TRUE(empty->View().decals.empty());
+    EXPECT_TRUE(empty->View().fibers.empty());
+    EXPECT_FALSE(empty->View().environment.sky.has_value());
+    EXPECT_FALSE(empty->View().environment.sunMoon.has_value());
 
     auto& owner = m_scene.CreateGameObject("Effects");
     owner.AddComponent<scene::SkyRenderer>();
@@ -2291,23 +2328,23 @@ TEST_F(RenderSceneExtractorMaterialTest, EmptyEffectExtractionObservesComponents
     trail.beamEnd = {4.0f, 5.0f, 6.0f};
     const auto added = ExtractView(settings, cache);
     ASSERT_NE(added, nullptr);
-    ASSERT_EQ(added->trails.size(), 1u);
-    ASSERT_EQ(added->trails[0].points.size(), 2u);
-    EXPECT_VEC3_NEAR(added->trails[0].points[0].position, trail.beamStart, testkit::kTolerance);
-    EXPECT_TRUE(added->environment.sky.has_value());
-    EXPECT_TRUE(empty->trails.empty());
-    EXPECT_FALSE(empty->environment.sky.has_value());
+    ASSERT_EQ(added->View().trails.size(), 1u);
+    ASSERT_EQ(added->View().trails[0].points.size(), 2u);
+    EXPECT_VEC3_NEAR(added->View().trails[0].points[0].position, trail.beamStart, testkit::kTolerance);
+    EXPECT_TRUE(added->View().environment.sky.has_value());
+    EXPECT_TRUE(empty->View().trails.empty());
+    EXPECT_FALSE(empty->View().environment.sky.has_value());
 
     owner.RemoveComponent<scene::SkyRenderer>();
     owner.RemoveComponent<scene::TrailComponent>();
     owner.AddComponent<scene::SunMoonRenderer>();
     const auto replaced = ExtractView(settings, cache);
     ASSERT_NE(replaced, nullptr);
-    EXPECT_TRUE(replaced->trails.empty());
-    EXPECT_FALSE(replaced->environment.sky.has_value());
-    EXPECT_TRUE(replaced->environment.sunMoon.has_value());
-    EXPECT_EQ(added->trails.size(), 1u);
-    EXPECT_TRUE(added->environment.sky.has_value());
+    EXPECT_TRUE(replaced->View().trails.empty());
+    EXPECT_FALSE(replaced->View().environment.sky.has_value());
+    EXPECT_TRUE(replaced->View().environment.sunMoon.has_value());
+    EXPECT_EQ(added->View().trails.size(), 1u);
+    EXPECT_TRUE(added->View().environment.sky.has_value());
 }
 
 /// @brief Typed environment candidates keep scene precedence and refresh within one frame.
@@ -2325,20 +2362,20 @@ TEST_F(RenderSceneExtractorMaterialTest, TypedEnvironmentCandidatesKeepScenePrec
     renderer::RenderSettings settings;
     scene::RenderFrameGeometryCache cache;
     const auto initial = ExtractView(settings, cache);
-    ASSERT_TRUE(initial->environment.sky);
-    ASSERT_TRUE(initial->environment.sunMoon);
-    EXPECT_FLOAT_EQ(initial->environment.sky->skyScatterIntensity, 11.0f);
-    EXPECT_FLOAT_EQ(initial->environment.sunMoon->sunDiskIntensity, 33.0f);
+    ASSERT_TRUE(initial->View().environment.sky);
+    ASSERT_TRUE(initial->View().environment.sunMoon);
+    EXPECT_FLOAT_EQ(initial->View().environment.sky->skyScatterIntensity, 11.0f);
+    EXPECT_FLOAT_EQ(initial->View().environment.sunMoon->sunDiskIntensity, 33.0f);
 
     first.layer = 2;
     const auto masked = ExtractView(settings, cache, ~(1u << 2));
-    ASSERT_TRUE(masked->environment.sky);
-    EXPECT_FLOAT_EQ(masked->environment.sky->skyScatterIntensity, 22.0f);
+    ASSERT_TRUE(masked->View().environment.sky);
+    EXPECT_FLOAT_EQ(masked->View().environment.sky->skyScatterIntensity, 22.0f);
     first.layer = 0;
     first.SetActive(false);
     const auto inactive = ExtractView(settings, cache);
-    ASSERT_TRUE(inactive->environment.sunMoon);
-    EXPECT_FLOAT_EQ(inactive->environment.sunMoon->sunDiskIntensity, 44.0f);
+    ASSERT_TRUE(inactive->View().environment.sunMoon);
+    EXPECT_FLOAT_EQ(inactive->View().environment.sunMoon->sunDiskIntensity, 44.0f);
 
     first.SetActive(true);
     first.RemoveComponent<scene::SkyRenderer>();
@@ -2346,13 +2383,13 @@ TEST_F(RenderSceneExtractorMaterialTest, TypedEnvironmentCandidatesKeepScenePrec
     first.AddComponent<scene::SkyRenderer>().skyScatterIntensity = 55.0f;
     first.AddComponent<scene::SunMoonRenderer>().sunDiskIntensity = 66.0f;
     const auto replaced = ExtractView(settings, cache);
-    ASSERT_TRUE(replaced->environment.sky);
-    EXPECT_FLOAT_EQ(replaced->environment.sky->skyScatterIntensity, 55.0f);
-    EXPECT_FLOAT_EQ(initial->environment.sky->skyScatterIntensity, 11.0f);
+    ASSERT_TRUE(replaced->View().environment.sky);
+    EXPECT_FLOAT_EQ(replaced->View().environment.sky->skyScatterIntensity, 55.0f);
+    EXPECT_FLOAT_EQ(initial->View().environment.sky->skyScatterIntensity, 11.0f);
     m_scene.DestroyGameObject(firstId);
     const auto destroyed = ExtractView(settings, cache);
-    ASSERT_TRUE(destroyed->environment.sunMoon);
-    EXPECT_FLOAT_EQ(destroyed->environment.sunMoon->sunDiskIntensity, 44.0f);
+    ASSERT_TRUE(destroyed->View().environment.sunMoon);
+    EXPECT_FLOAT_EQ(destroyed->View().environment.sunMoon->sunDiskIntensity, 44.0f);
     EXPECT_NE(m_scene.GetGameObject(secondId), nullptr);
 }
 
@@ -2381,8 +2418,8 @@ protected:
         m_object.boundsRadius = 1;
         m_item.visible = true;
         m_item.slotVisible = true;
-        m_item.vertexBuffer = {1, 1};
-        m_item.indexBuffer = {2, 1};
+        m_item.EditGeometry().vertexBuffer = {1, 1};
+        m_item.EditGeometry().indexBuffer = {2, 1};
         m_item.material.capabilities.blend = renderer::BlendMode::OPAQUE_BLEND;
         // 既知の利用側の判定を固定値で検証する。実際の収集処理はユーザーパスが存在しないことまでは保証しない。
         m_view.consumerScopeCertified = true;
@@ -2412,7 +2449,7 @@ TEST_F(MaterialDemandContractTest, FreshViewMasksFrustaAndPaddingDoNotMutateGeom
     m_object.lodVisible = false;
     EXPECT_FALSE(scene::material_demand_detail::Evaluate(m_view, m_object, m_item).KnownConsumerPotential());
     EXPECT_VEC3_NEAR(m_object.boundsCenter, (math::Vector3{0, -10, 10}), testkit::kTolerance);
-    EXPECT_EQ(m_item.vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{1, 1}));
+    EXPECT_EQ(m_item.Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{1, 1}));
     EXPECT_TRUE(m_item.visible);
     EXPECT_TRUE(m_item.slotVisible);
 }
@@ -2529,14 +2566,14 @@ TEST_F(MaterialDemandContractTest, SharedObjectVisibilityMatchesLegacyForMixedSl
     slots.fill(m_item);
     slots[0].visible = false;
     slots[1].slotVisible = false;
-    slots[2].vertexBuffer = {};
+    slots[2].EditGeometry().vertexBuffer = {};
     slots[4].material.capabilities.blend = renderer::BlendMode::ALPHA_BLEND;
-    slots[5].indexBuffer = {};
-    slots[6].vertexBuffer = {};
-    slots[6].skinningVertexBuffer = {3, 1};
-    slots[7].vertexBuffer = {};
-    slots[7].deformedVertexBuffer = {4, 1};
-    slots[8].vertexBuffer = {};
+    slots[5].EditGeometry().indexBuffer = {};
+    slots[6].EditGeometry().vertexBuffer = {};
+    slots[6].EditGeometry().skinningVertexBuffer = {3, 1};
+    slots[7].EditGeometry().vertexBuffer = {};
+    slots[7].EditGeometry().deformedVertexBuffer = {4, 1};
+    slots[8].EditGeometry().vertexBuffer = {};
 
     for (bool skinned : {false, true}) {
         m_object.skinned = skinned;
@@ -2578,7 +2615,7 @@ TEST_F(MaterialDemandContractTest, PreparedViewKeepsNumericFallbackLocalToTheSel
                 EXPECT_FALSE(actual.cameraEvaluated);
             }
             auto missingGeometry = m_item;
-            missingGeometry.vertexBuffer = {};
+            missingGeometry.EditGeometry().vertexBuffer = {};
             const auto missing = evaluator.Evaluate(missingGeometry);
             ExpectSameMaterialDemand(missing, demand::Evaluate(m_view, m_object, missingGeometry));
             EXPECT_FALSE(missing.numericUnproven);
@@ -2871,28 +2908,28 @@ TEST_F(RenderSceneExtractorTest, DenseGeometryKeepsChunkEdgesSharedMeshEditsAndS
         owner.transform.scale = {-2, 3, 1};
     }
     scene::FlushWorldTransforms(m_scene);
-    const auto first = scene::ExtractRenderSceneGeometry(m_scene, 20);
+    const auto first = scene::CollectSceneMeshInputs(m_scene, 20);
     ASSERT_EQ(first.Objects().size(), ids.size()); ASSERT_EQ(first.items.size(), ids.size());
     for (size_t i = 0; i < ids.size(); ++i) {
         EXPECT_EQ(first.Objects()[i].sourceIndex, ids[i].index);
-        EXPECT_EQ(first.items[i].objectIndex, i);
-        EXPECT_EQ(first.items[i].vertexCount, 42u);
-        EXPECT_EQ(first.items[i].boundsRadius, 12.0f);
-        EXPECT_VEC3_NEAR(first.items[i].boundsCenter, (math::Vector3{static_cast<float>(i)-2, 6, 3}), 0.0f);
+        EXPECT_EQ(first.items[i].Geometry().objectIndex, i);
+        EXPECT_EQ(first.items[i].Geometry().vertexCount, 42u);
+        EXPECT_EQ(first.items[i].Geometry().boundsRadius, 12.0f);
+        EXPECT_VEC3_NEAR(first.items[i].Geometry().boundsCenter, (math::Vector3{static_cast<float>(i)-2, 6, 3}), 0.0f);
     }
     m_mesh.vertexCount = 87; m_mesh.indexCount = 120; m_mesh.vertexBuffer = {9, 4};
     m_mesh.boundsRadius = 2; m_mesh.boundsCenter = {2, 0, 0};
     m_scene.GetGameObject(ids[64])->SetActive(false);
-    const auto second = scene::ExtractRenderSceneGeometry(m_scene, 20);
+    const auto second = scene::CollectSceneMeshInputs(m_scene, 20);
     ASSERT_EQ(second.items.size(), ids.size()-1);
     EXPECT_EQ(second.Objects()[64].sourceIndex, ids[65].index);
-    EXPECT_EQ(second.items[64].objectIndex, 64u);
-    EXPECT_EQ(second.items[64].vertexBuffer, m_mesh.vertexBuffer);
-    EXPECT_EQ(second.items[64].vertexCount, 87u);
-    EXPECT_EQ(second.items[64].boundsRadius, 6.0f);
-    EXPECT_EQ(first.items[64].vertexCount, 42u);
-    EXPECT_EQ(first.items[64].vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{3, 2}));
-    EXPECT_EQ(first.items[64].boundsRadius, 12.0f);
+    EXPECT_EQ(second.items[64].Geometry().objectIndex, 64u);
+    EXPECT_EQ(second.items[64].Geometry().vertexBuffer, m_mesh.vertexBuffer);
+    EXPECT_EQ(second.items[64].Geometry().vertexCount, 87u);
+    EXPECT_EQ(second.items[64].Geometry().boundsRadius, 6.0f);
+    EXPECT_EQ(first.items[64].Geometry().vertexCount, 42u);
+    EXPECT_EQ(first.items[64].Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{3, 2}));
+    EXPECT_EQ(first.items[64].Geometry().boundsRadius, 12.0f);
 }
 
 /// @brief Keeps no change publications immutable and marks direct world edits.
@@ -2905,7 +2942,7 @@ TEST_F(RenderSpatialPublicationTest, KeepsNoChangePublicationsImmutableAndMarksD
     ASSERT_NE(warm.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(warm.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_TRUE(warm.geometry.SpatialUpdate()->changedObjectOrdinals.empty());
-    const auto unchanged = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto unchanged = scene::CollectSceneMeshInputs(m_scene, 11);
     ASSERT_NE(unchanged.geometry.SpatialUpdate(), nullptr);
     EXPECT_EQ(unchanged.geometry.SpatialUpdate()->baseVersion, warm.geometry.SpatialUpdate()->version);
     EXPECT_NE(unchanged.geometry.SpatialUpdate()->version, warm.geometry.SpatialUpdate()->version);
@@ -2913,7 +2950,7 @@ TEST_F(RenderSpatialPublicationTest, KeepsNoChangePublicationsImmutableAndMarksD
     EXPECT_TRUE(unchanged.geometry.SpatialUpdate()->changedObjectOrdinals.empty());
 
     moving.transform.worldPosition = {19, 2, 3};
-    const auto moved = scene::ExtractRenderSceneGeometry(m_scene, 12);
+    const auto moved = scene::CollectSceneMeshInputs(m_scene, 12);
     ASSERT_NE(moved.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(moved.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(moved.geometry.SpatialUpdate()->baseVersion, unchanged.geometry.SpatialUpdate()->version);
@@ -2936,7 +2973,7 @@ TEST_F(RenderSpatialPublicationTest, IncludesParentPropagationAndRawTransformRes
     ASSERT_NE(warm.geometry.SpatialUpdate(), nullptr);
     parent.transform.position = {5, 0, 0};
     scene::FlushWorldTransforms(parent);
-    const auto moved = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto moved = scene::CollectSceneMeshInputs(m_scene, 11);
     ASSERT_NE(moved.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(moved.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(moved.geometry.SpatialUpdate()->changedObjectOrdinals, (std::vector<uint32_t>{0, 1}));
@@ -2945,7 +2982,7 @@ TEST_F(RenderSpatialPublicationTest, IncludesParentPropagationAndRawTransformRes
     // Undo restores the public Transform value before the existing hierarchy flush.
     parent.transform = saved;
     scene::FlushWorldTransforms(m_scene);
-    const auto restored = scene::ExtractRenderSceneGeometry(m_scene, 12);
+    const auto restored = scene::CollectSceneMeshInputs(m_scene, 12);
     ASSERT_NE(restored.geometry.SpatialUpdate(), nullptr);
     EXPECT_EQ(restored.geometry.SpatialUpdate()->baseVersion, moved.geometry.SpatialUpdate()->version);
     EXPECT_EQ(restored.geometry.SpatialUpdate()->changedObjectOrdinals, (std::vector<uint32_t>{0, 1}));
@@ -2963,7 +3000,7 @@ TEST_F(RenderSpatialPublicationTest, IncludesEveryOwnerOfDirectlyEditedSharedMes
     const auto warm = Warm();
     m_mesh.boundsCenter = {3, 1, 0};
     m_mesh.boundsRadius = 7;
-    const auto edited = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto edited = scene::CollectSceneMeshInputs(m_scene, 11);
     ASSERT_NE(edited.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(edited.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(edited.geometry.SpatialUpdate()->changedObjectOrdinals, (std::vector<uint32_t>{0, 1}));
@@ -2981,7 +3018,7 @@ TEST_F(RenderSpatialPublicationTest, ResetsLineageForOrderComponentLifetimeEntit
     const auto secondId = second.GetID();
     const auto warm = Warm();
     ASSERT_TRUE(second.SetSiblingIndex(0));
-    const auto reordered = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto reordered = scene::CollectSceneMeshInputs(m_scene, 11);
     ASSERT_NE(reordered.geometry.SpatialUpdate(), nullptr);
     EXPECT_TRUE(reordered.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(reordered.geometry.SpatialUpdate()->baseVersion, 0u);
@@ -2989,7 +3026,7 @@ TEST_F(RenderSpatialPublicationTest, ResetsLineageForOrderComponentLifetimeEntit
 
     second.RemoveComponent<scene::MeshRenderer>();
     second.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
-    const auto replaced = scene::ExtractRenderSceneGeometry(m_scene, 12);
+    const auto replaced = scene::CollectSceneMeshInputs(m_scene, 12);
     ASSERT_NE(replaced.geometry.SpatialUpdate(), nullptr);
     EXPECT_TRUE(replaced.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(replaced.geometry.SpatialUpdate()->baseVersion, 0u);
@@ -2997,16 +3034,16 @@ TEST_F(RenderSpatialPublicationTest, ResetsLineageForOrderComponentLifetimeEntit
     auto& reused = StaticObject();
     EXPECT_EQ(reused.GetID().index, secondId.index);
     EXPECT_NE(reused.GetID().generation, secondId.generation);
-    const auto recreated = scene::ExtractRenderSceneGeometry(m_scene, 13);
+    const auto recreated = scene::CollectSceneMeshInputs(m_scene, 13);
     ASSERT_NE(recreated.geometry.SpatialUpdate(), nullptr);
     EXPECT_TRUE(recreated.geometry.SpatialUpdate()->fullReplacement);
     first.SetActive(false);
     reused.SetActive(false);
-    const auto empty = scene::ExtractRenderSceneGeometry(m_scene, 14);
+    const auto empty = scene::CollectSceneMeshInputs(m_scene, 14);
     ASSERT_NE(empty.geometry.SpatialUpdate(), nullptr);
     EXPECT_TRUE(empty.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(empty.geometry.SpatialUpdate()->objectCount, 0u);
-    const auto stillEmpty = scene::ExtractRenderSceneGeometry(m_scene, 15);
+    const auto stillEmpty = scene::CollectSceneMeshInputs(m_scene, 15);
     ASSERT_NE(stillEmpty.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(stillEmpty.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(stillEmpty.geometry.SpatialUpdate()->baseVersion, empty.geometry.SpatialUpdate()->version);
@@ -3031,7 +3068,7 @@ TEST_F(RenderSpatialPublicationTest, StartsAFullPublicationAfterSerializerRestor
     restoredOwner->GetComponent<scene::MeshRenderer>()->mesh = &m_mesh;
     m_scene = std::move(*loaded);
     scene::FlushWorldTransforms(m_scene);
-    const auto restored = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto restored = scene::CollectSceneMeshInputs(m_scene, 11);
     ASSERT_NE(restored.geometry.SpatialUpdate(), nullptr);
     EXPECT_NE(restored.sceneGeneration, warm.sceneGeneration);
     EXPECT_TRUE(restored.geometry.SpatialUpdate()->fullReplacement);
@@ -3054,7 +3091,7 @@ TEST_F(RenderSpatialPublicationTest, ConservativelyMarksSkinnedBoundsOnEveryPubl
     EXPECT_EQ(warm.geometry.SpatialUpdate()->changedObjectOrdinals, (std::vector<uint32_t>{1}));
     animator.skinnedBoundsCenter = {9, 2, 3};
     animator.skinnedBoundsRadius = 8;
-    const auto animated = scene::ExtractRenderSceneGeometry(m_scene, 11);
+    const auto animated = scene::CollectSceneMeshInputs(m_scene, 11);
     ASSERT_NE(animated.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(animated.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(animated.geometry.SpatialUpdate()->changedObjectOrdinals, (std::vector<uint32_t>{1}));
@@ -3074,7 +3111,7 @@ TEST_F(RenderSpatialPublicationTest, IncludesConsecutiveMotionAndDenseFallbackBe
             auto& pose = m_scene.GetGameObject(id)->transform;
             pose.SetWorldPosition({static_cast<float>(frame), pose.worldPosition.y, pose.worldPosition.z});
         }
-        const auto moving = scene::ExtractRenderSceneGeometry(m_scene, frame);
+        const auto moving = scene::CollectSceneMeshInputs(m_scene, frame);
         ASSERT_NE(moving.geometry.SpatialUpdate(), nullptr);
         EXPECT_FALSE(moving.geometry.SpatialUpdate()->fullReplacement);
         ASSERT_EQ(moving.geometry.SpatialUpdate()->changedObjectOrdinals.size(), ids.size());
@@ -3082,9 +3119,9 @@ TEST_F(RenderSpatialPublicationTest, IncludesConsecutiveMotionAndDenseFallbackBe
         EXPECT_EQ(moving.geometry.SpatialUpdate()->changedObjectOrdinals.back(), 127u);
         EXPECT_FLOAT_EQ(moving.Objects().back().boundsCenter.x, static_cast<float>(frame));
     }
-    renderer::RenderScene stopped;
+    renderer::RenderInputs stopped;
     for (uint64_t frame = 7; frame <= 26; ++frame)
-        stopped = scene::ExtractRenderSceneGeometry(m_scene, frame);
+        stopped = scene::CollectSceneMeshInputs(m_scene, frame);
     ASSERT_NE(stopped.geometry.SpatialUpdate(), nullptr);
     EXPECT_FALSE(stopped.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_TRUE(stopped.geometry.SpatialUpdate()->changedObjectOrdinals.empty());
@@ -3099,10 +3136,10 @@ TEST_F(RenderSpatialPublicationTest, LeavesLegacyAndUnknownModesUncertifiedAndRe
     ASSERT_NE(warm.geometry.SpatialUpdate(), nullptr);
     for (const char* mode : std::array<const char*, 5>{nullptr, "legacy", "Journal", "journal ", "1"}) {
         const SpatialProducerEnvironment legacy(mode);
-        const auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, 11);
+        const auto snapshot = scene::CollectSceneMeshInputs(m_scene, 11);
         EXPECT_EQ(snapshot.geometry.SpatialUpdate(), nullptr);
     }
-    const auto restarted = scene::ExtractRenderSceneGeometry(m_scene, 12);
+    const auto restarted = scene::CollectSceneMeshInputs(m_scene, 12);
     ASSERT_NE(restarted.geometry.SpatialUpdate(), nullptr);
     EXPECT_TRUE(restarted.geometry.SpatialUpdate()->fullReplacement);
     EXPECT_EQ(restarted.geometry.SpatialUpdate()->baseVersion, 0u);
@@ -3114,8 +3151,8 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesSpatialJournalAcrossViewsAndPrese
 {
     const SpatialProducerEnvironment journal;
     auto& owner = StaticObject();
-    (void)scene::ExtractRenderSceneGeometry(m_scene, Time::frameCount);
-    (void)scene::ExtractRenderSceneGeometry(m_scene, Time::frameCount);
+    (void)scene::CollectSceneMeshInputs(m_scene, Time::frameCount);
+    (void)scene::CollectSceneMeshInputs(m_scene, Time::frameCount);
     scene::RenderFrameGeometryCache cache;
     const auto first = ExtractView({}, cache);
     const auto second = ExtractView({}, cache);
@@ -3125,7 +3162,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesSpatialJournalAcrossViewsAndPrese
     EXPECT_NE(first->snapshotSerial, second->snapshotSerial);
     EXPECT_TRUE(first->geometry.SpatialUpdate()->changedObjectOrdinals.empty());
     owner.GetComponent<scene::MeshRenderer>()->castShadows = false;
-    scene::NotifyMeshRendererChanged(m_scene, owner.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, owner.GetID());
     const auto notified = ExtractView({}, cache);
     ASSERT_NE(notified->geometry.SpatialUpdate(), nullptr);
     EXPECT_NE(first->geometry.SpatialUpdate(), notified->geometry.SpatialUpdate());
@@ -3156,7 +3193,7 @@ TEST_F(RenderSceneExtractorMaterialTest, EditingRetiredViewDetachesGeometryAndSe
     EXPECT_FALSE(edited.PublishedMeshSelection().has_value());
     const float radius = original->Objects()[0].boundsRadius;
     edited.geometry.EditObjects()[0].boundsRadius = radius + 1;
-    edited.selection.EditFlags() = {0};
+    edited.EditView().selection.EditFlags() = {0};
     EXPECT_EQ(edited.geometry.SpatialUpdate(), nullptr);
     EXPECT_NE(edited.Objects().data(), original->Objects().data());
     EXPECT_FLOAT_EQ(edited.Objects()[0].boundsRadius, radius + 1);

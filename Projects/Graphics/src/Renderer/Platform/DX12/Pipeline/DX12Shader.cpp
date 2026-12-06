@@ -499,7 +499,7 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
 ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
 {
     // DXBC / DXIL の PS reflection を共通化し、DX11 と同じ descriptor を構築する。
-    // Inspector / SyncMaterial / サムネイルへバックエンド差を漏らさないため。
+    // Inspector / SyncMaterialSlotPrepared / サムネイルへバックエンド差を漏らさないため。
     ShaderDescriptor desc;
 
     Microsoft::WRL::ComPtr<ID3D12ShaderReflection> refl = CreateShaderReflection(psBlob);
@@ -706,7 +706,7 @@ bool DX12Shader::Init(const std::string& path)
                   path.c_str(), loadedCso ? "compiled_dx12" : "runtime",
                   m_vertexBlob.size(), m_pixelBlob.size());
     // PS バイトコードから MaterialConstants とテクスチャバインドを取得する。Material Inspector・
-    // SyncMaterial・AssetBrowser サムネイルは ShaderDescriptor を頼りに Material CB を構築するため、
+    // SyncMaterialSlotPrepared・AssetBrowser サムネイルは ShaderDescriptor を頼りに Material CB を構築するため、
     // 省くとマテリアル値が反映されずプレビューも生成できない (DX11 と同じ処理が必須)。
     if (!ReflectVertexInput()) {
         FBZZ_LOG_ERROR("DX12Shader: Vertex Input Reflection失敗 [%s]", path.c_str());

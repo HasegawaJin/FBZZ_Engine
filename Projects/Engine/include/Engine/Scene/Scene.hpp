@@ -261,6 +261,23 @@ public:
     /// @pre 並べ替え中に Scene の生成・破棄・所有順の変更を行わないこと。
     FBZZ_ENGINE_API void SortEntitiesBySceneOrder(std::span<EntityID> entities) const;
     enum class RendererEntitySet : uint8_t { GEOMETRY, SKINNED, GEOMETRY_AND_TERRAIN };
+    /// @brief Scene 順の不変の描画候補を取得する。同じ所属と順序を共有する照会では配列を再利用する。
+    /// @param[in] set 取得するレンダラーの種類。無効な種類は空の所有参照を返す。
+    /// @note 描画候補は非アクティブ・無効の Renderer を含む。呼び出し後に Scene が変わっても取得済み ID 列は有効。
+    /// @pre 取得中に Component の所属や Scene の所有順を別スレッドから変更しないこと。
+    struct RegisteredMeshRenderer {
+        EntityID entity; ///< この描画登録を持つ個体。
+        uint32_t meshIndex = UINT32_MAX; ///< 静的メッシュコンポーネントの格納位置。
+        uint32_t skinIndex = UINT32_MAX; ///< スキン付きコンポーネントの格納位置。
+        uint64_t meshLifetime = 0; ///< 静的メッシュコンポーネントの寿命番号。
+        uint64_t skinLifetime = 0; ///< スキン付きコンポーネントの寿命番号。
+    };
+
+    /// @brief 現在のコンポーネント配置に対応する描画登録を Scene の順で返す。
+    [[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const std::vector<RegisteredMeshRenderer>> AcquireMeshRegistrations() const;
+
+    [[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const std::vector<EntityID>> AcquireRendererCandidates(
+        RendererEntitySet set = RendererEntitySet::GEOMETRY) const;
     /// @brief Renderer を持つ Entity を GameObjects と同じ相対順で重複なくコピーする。
     /// @note 非アクティブ・無効 Renderer も含む。所属と所有位置の構造識別値だけを再利用し、Component の値や借用 span を保持しない。
     /// @note 呼出し後の Scene 変更で output は変わらない。利用時は現在の Entity と Component を再解決する。

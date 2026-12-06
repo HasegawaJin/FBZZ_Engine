@@ -18,7 +18,7 @@ std::string_view RigidBodyDebugPass::Name() const { return "RigidBodyDebug"; }
 /// @note 全剛体に矢印を出すと群衆や瓦礫で画面が埋まるので、選択中だけに絞る。
 bool RigidBodyDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showRigidBodies && !ctx.settings.selectedObjects.empty();
+    return ctx.debugView.showRigidBodies && !ctx.settings.selectedObjects.empty();
 }
 
 void RigidBodyDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

@@ -7,7 +7,8 @@
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Scene/References/Entity.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include "../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"
@@ -26,7 +27,7 @@ namespace fbzz::bench {
 namespace {
 void HashWord(uint64_t& hash, uint32_t value) { hash = (hash ^ value) * 1099511628211ULL; }
 void HashFloat(uint64_t& hash, float value) { HashWord(hash, std::bit_cast<uint32_t>(value)); }
-uint64_t HashGeometry(const renderer::RenderScene& snapshot)
+uint64_t HashGeometry(const renderer::RenderInputs& snapshot)
 {
     uint64_t hash = 14695981039346656037ULL;
     for (const auto& object : snapshot.Objects()) {
@@ -42,12 +43,12 @@ uint64_t HashGeometry(const renderer::RenderScene& snapshot)
         HashFloat(hash, object.boundsRadius);
     }
     for (const auto& item : snapshot.items) {
-        HashWord(hash, item.objectIndex); HashWord(hash, item.vertexCount); HashWord(hash, item.indexCount);
-        HashWord(hash, item.vertexBuffer.id); HashWord(hash, item.vertexBuffer.gen);
-        HashWord(hash, item.indexBuffer.id); HashWord(hash, item.indexBuffer.gen);
-        HashWord(hash, item.vertexStride); HashWord(hash, item.reliableOccluder);
-        HashFloat(hash, item.boundsCenter.x); HashFloat(hash, item.boundsCenter.y);
-        HashFloat(hash, item.boundsCenter.z); HashFloat(hash, item.boundsRadius);
+        HashWord(hash, item.Geometry().objectIndex); HashWord(hash, item.Geometry().vertexCount); HashWord(hash, item.Geometry().indexCount);
+        HashWord(hash, item.Geometry().vertexBuffer.id); HashWord(hash, item.Geometry().vertexBuffer.gen);
+        HashWord(hash, item.Geometry().indexBuffer.id); HashWord(hash, item.Geometry().indexBuffer.gen);
+        HashWord(hash, item.Geometry().vertexStride); HashWord(hash, item.Geometry().reliableOccluder);
+        HashFloat(hash, item.Geometry().boundsCenter.x); HashFloat(hash, item.Geometry().boundsCenter.y);
+        HashFloat(hash, item.Geometry().boundsCenter.z); HashFloat(hash, item.Geometry().boundsRadius);
     }
     return hash;
 }
@@ -132,8 +133,8 @@ int Measure(int argc, char** argv)
         if (service) serviceView.SetContext(nullptr, nullptr);
         const auto start = std::chrono::steady_clock::now();
         const uint64_t stamp = static_cast<uint64_t>(frame + 1) * (pair ? 2 : 1);
-        if (pair) { const auto first = scene::ExtractRenderSceneGeometry(scene, stamp - 1); valid = valid && first.items.size() == static_cast<size_t>(count); }
-        const auto snapshot = scene::ExtractRenderSceneGeometry(scene, stamp);
+        if (pair) { const auto first = scene::CollectSceneMeshInputs(scene, stamp - 1); valid = valid && first.items.size() == static_cast<size_t>(count); }
+        const auto snapshot = scene::CollectSceneMeshInputs(scene, stamp);
         const auto end = std::chrono::steady_clock::now();
         valid = valid && snapshot.Objects().size() == static_cast<size_t>(count) && snapshot.items.size() == static_cast<size_t>(count);
         if (frame >= warmup) {

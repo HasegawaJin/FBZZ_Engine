@@ -112,7 +112,7 @@ bool HasStandardPbrVariant(const RenderMeshItem& item)
 
 bool HasClusterLodMaterial(const RenderMeshItem& item)
 {
-    return item.clusterLod && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
+    return item.Geometry().clusterLod && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
         && item.material.depthBias == 0 && item.material.depthBiasSlope == 0.0f;
 }
 
@@ -168,13 +168,13 @@ bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, Meshle
             }
         }
     }
-    const auto& source = *item.clusterLod;
+    const auto& source = *item.Geometry().clusterLod;
     if (source.streamPages.empty()) {
         return false;
     }
-    const uint64_t key = (static_cast<uint64_t>(item.vertexBuffer.gen) << 32u) | item.vertexBuffer.id;
+    const uint64_t key = (static_cast<uint64_t>(item.Geometry().vertexBuffer.gen) << 32u) | item.Geometry().vertexBuffer.id;
     auto& stream = state.streams[key];
-    if (stream.source.lock() != item.clusterLod) {
+    if (stream.source.lock() != item.Geometry().clusterLod) {
         for (const auto page : stream.pages) {
             resources.Release(page);
         }
@@ -183,7 +183,7 @@ bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, Meshle
         }
         state.streamBytes -= stream.bytes;
         stream = {};
-        stream.source = item.clusterLod;
+        stream.source = item.Geometry().clusterLod;
     }
     stream.lastFrame = frame;
     while (stream.nextPage < source.streamPages.size()) {
@@ -355,18 +355,18 @@ bool HasMeaningfulFrustumClipping(const MeshletGeometry& geometry,
 
 bool IsMeshletDrawCandidate(const RenderMeshItem& item, bool skinned, MeshletDrawPass pass)
 {
-    if ((skinned ? !item.clusterLod || item.vertexStride != sizeof(SkinnedVertex)
-                 : item.deformedVertexBuffer.IsValid())
-        || !item.vertexBuffer.IsValid() || !item.indexBuffer.IsValid()
+    if ((skinned ? !item.Geometry().clusterLod || item.Geometry().vertexStride != sizeof(SkinnedVertex)
+                 : item.Geometry().deformedVertexBuffer.IsValid())
+        || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid()
         || !item.material.valid
-        || item.vertexCount == 0 || item.indexCount < (item.clusterLod ? CLUSTER_MIN_TRIANGLES : kMeshletMinimumTriangleCount) * 3u
-        || item.indexCount % 3u != 0 || item.vertexPositionOffset != 0
+        || item.Geometry().vertexCount == 0 || item.Geometry().indexCount < (item.Geometry().clusterLod ? CLUSTER_MIN_TRIANGLES : kMeshletMinimumTriangleCount) * 3u
+        || item.Geometry().indexCount % 3u != 0 || item.Geometry().vertexPositionOffset != 0
         || !HasStandardPbrVariant(item)) {
         return false;
     }
 
     if (pass == MeshletDrawPass::GBUFFER) {
-        return (skinned || item.vertexStride == sizeof(Vertex))
+        return (skinned || item.Geometry().vertexStride == sizeof(Vertex))
             && item.material.capabilities.gbufferEquivalentShader
             && !item.material.capabilities.advancedLobe
             && item.material.shaderCapabilities.SupportsGBuffer();
@@ -375,16 +375,16 @@ bool IsMeshletDrawCandidate(const RenderMeshItem& item, bool skinned, MeshletDra
     const bool alphaOrWind = item.material.surface.alphaCutoff > 0.0f
         || MaterialGeometryParameter(item.material, 64u) > 0.0f
         || MaterialGeometryParameter(item.material, 68u) > 0.0f;
-    return item.vertexStride >= sizeof(math::Vector3) && item.vertexStride % sizeof(uint32_t) == 0
+    return item.Geometry().vertexStride >= sizeof(math::Vector3) && item.Geometry().vertexStride % sizeof(uint32_t) == 0
         && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
         && (pass == MeshletDrawPass::SHADOW_MASKED
-            ? item.clusterLod && alphaOrWind && (skinned || item.vertexStride == sizeof(Vertex)) : !alphaOrWind);
+            ? item.Geometry().clusterLod && alphaOrWind && (skinned || item.Geometry().vertexStride == sizeof(Vertex)) : !alphaOrWind);
 }
 
 bool CanUseGBufferClusterLod(const RenderObject& object, const RenderMeshItem& item)
 {
     return object.lodDither == 0.0f && object.leafWindBoundsPadding >= 0.0f
-        && item.vertexContentVersion == 1u && item.indexContentVersion == 1u
+        && item.Geometry().vertexContentVersion == 1u && item.Geometry().indexContentVersion == 1u
         && HasClusterLodMaterial(item) && IsMeshletDrawCandidate(item, object.skinned, MeshletDrawPass::GBUFFER);
 }
 
@@ -408,7 +408,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
     const bool tryClusters = clusterView && clusterView->width > 0 && clusterView->height > 0
         && inOut.startIndex == 0 && inOut.baseVertex == 0 && HasClusterLodMaterial(item);
     if (skinned && (!tryClusters || !(clusterView->skinDisplacement >= 0.0f)
-        || !std::isfinite(clusterView->skinDisplacement) || item.skinningVertexBuffer != item.vertexBuffer)) {
+        || !std::isfinite(clusterView->skinDisplacement) || item.Geometry().skinningVertexBuffer != item.Geometry().vertexBuffer)) {
         return false;
     }
     const float leafWindStrength = MaterialGeometryParameter(item.material, 68u);
@@ -421,17 +421,17 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
     bool paged = false;
     const bool usePages = tryClusters && !instances && !skinned && item.material.surface.alphaCutoff <= 0.0f
         && MaterialGeometryParameter(item.material, 64u) <= 0.0f && leafWindStrength <= 0.0f
-        && !forceMesh && !item.clusterLod->streamPages.empty();
+        && !forceMesh && !item.Geometry().clusterLod->streamPages.empty();
     if (usePages) {
         const auto localToClip = clusterView->viewProjection * world;
-        const auto center = localToClip * math::Vector4{item.clusterLod->streamBoundsCenter, 1.0f};
+        const auto center = localToClip * math::Vector4{item.Geometry().clusterLod->streamBoundsCenter, 1.0f};
         const auto rowLength = [&](size_t row) {
             const float* values = localToClip.m[row];
             return math::Vector3{values[0], values[1], values[2]}.Length();
         };
         const float screenScale = (std::max)(rowLength(0) * clusterView->width, rowLength(1) * clusterView->height);
-        const float depth = center.w - rowLength(3) * item.clusterLod->streamBoundsRadius;
-        const uint32_t desiredDepth = depth > 1.0e-6f && screenScale * item.clusterLod->streamRootError / depth < 0.5f
+        const float depth = center.w - rowLength(3) * item.Geometry().clusterLod->streamBoundsRadius;
+        const uint32_t desiredDepth = depth > 1.0e-6f && screenScale * item.Geometry().clusterLod->streamRootError / depth < 0.5f
             ? 0u : UINT32_MAX;
         paged = PrepareClusterPages(resources, renderer, state, item, desiredDepth, meshCall, pageConstants);
         if (!paged) {
@@ -439,8 +439,8 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
         }
     }
     MeshletGeometry geometry;
-    const bool clustered = tryClusters && resources.Meshlets().Prepare(resources, item.vertexBuffer, item.indexBuffer,
-        item.vertexCount, item.vertexStride, item.indexCount, geometry, item.clusterLod.get(), paged);
+    const bool clustered = tryClusters && resources.Meshlets().Prepare(resources, item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
+        item.Geometry().vertexCount, item.Geometry().vertexStride, item.Geometry().indexCount, geometry, item.Geometry().clusterLod.get(), paged);
     if (paged && !clustered) {
         return false;
     }
@@ -448,29 +448,29 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
         || (pass == MeshletDrawPass::GBUFFER && leafWindStrength > 0.0f))) {
         return false;
     }
-    if (!clustered && item.indexCount < kMeshletMinimumTriangleCount * 3u) {
+    if (!clustered && item.Geometry().indexCount < kMeshletMinimumTriangleCount * 3u) {
         return false;
     }
-    if (!clustered && !resources.Meshlets().Prepare(resources, item.vertexBuffer, item.indexBuffer,
-        item.vertexCount, item.vertexStride, item.indexCount, geometry)) {
+    if (!clustered && !resources.Meshlets().Prepare(resources, item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
+        item.Geometry().vertexCount, item.Geometry().vertexStride, item.Geometry().indexCount, geometry)) {
         return false;
     }
     if (!geometry.blob.IsValid() || geometry.meshletCount == 0
         || geometry.meshletCount > kMeshletMaximumDispatchGroups
-        || geometry.vertexCount != item.vertexCount || geometry.vertexStride != item.vertexStride
-        || geometry.indexCount != item.indexCount) {
+        || geometry.vertexCount != item.Geometry().vertexCount || geometry.vertexStride != item.Geometry().vertexStride
+        || geometry.indexCount != item.Geometry().indexCount) {
         return false;
     }
 
     BufferResourceMetadata vertexMetadata;
     BufferResourceMetadata blobMetadata;
-    if (!resources.GetBufferMetadata(item.vertexBuffer, vertexMetadata)
+    if (!resources.GetBufferMetadata(item.Geometry().vertexBuffer, vertexMetadata)
         || !resources.GetBufferMetadata(geometry.blob, blobMetadata)
-        || vertexMetadata.stride != item.vertexStride
+        || vertexMetadata.stride != item.Geometry().vertexStride
         || blobMetadata.sizeBytes < static_cast<uint64_t>(geometry.meshletCount) * sizeof(MeshletDescriptor)) {
         return false;
     }
-    const uint64_t vertexBytes = static_cast<uint64_t>(item.vertexCount) * item.vertexStride;
+    const uint64_t vertexBytes = static_cast<uint64_t>(item.Geometry().vertexCount) * item.Geometry().vertexStride;
     if (vertexBytes > vertexMetadata.sizeBytes || vertexBytes > std::numeric_limits<uint32_t>::max()) {
         return false;
     }
@@ -478,7 +478,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
     const math::Frustum frustum = math::Frustum::FromViewProjection(viewProjection);
     MeshletGeometryConstants constants;
     const bool validFrustum = BuildConstants(frustum, geometry.meshletCount,
-        skinned && inOut.vertexBuffer != item.vertexBuffer ? sizeof(Vertex) : geometry.vertexStride,
+        skinned && inOut.vertexBuffer != item.Geometry().vertexBuffer ? sizeof(Vertex) : geometry.vertexStride,
         frustumCullingEnabled, constants);
     if (!forceMesh && (!validFrustum || (!clustered && !HasMeaningfulFrustumClipping(geometry, world, frustum)))) {
         return false;
@@ -511,7 +511,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
                 constants.clipPadding[row] = math::Vector3{vp.m[row][0], vp.m[row][1], vp.m[row][2]}.Length()
                     * clusterView->skinDisplacement;
             }
-            constants.vertexSkinning = inOut.vertexBuffer == item.vertexBuffer ? 1u : 0u;
+            constants.vertexSkinning = inOut.vertexBuffer == item.Geometry().vertexBuffer ? 1u : 0u;
         }
     }
     const bool useHiZ = clustered && !skinned && pass == MeshletDrawPass::GBUFFER && hierarchy
@@ -546,7 +546,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
     if (instances) {
         meshCall.instanceBuffer = instances->rows;
     }
-    meshCall.vsRawBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = skinned ? inOut.vertexBuffer : item.vertexBuffer;
+    meshCall.vsRawBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = skinned ? inOut.vertexBuffer : item.Geometry().vertexBuffer;
     meshCall.vsRawBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = geometry.blob;
     meshCall.indirectArguments = {};
     meshCall.indirectArgumentOffset = 0;
@@ -670,9 +670,9 @@ bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const math::Matrix4& 
 {
     // Bound transient memory and preserve the existing resident draw for oversized Cartesian products.
     constexpr uint32_t MAX_PAIR_CANDIDATES = 512u * 1024u;
-    if (!item.clusterLod || !instances.capacity || !ctx.renderer.SupportsIndirectDraw()
+    if (!item.Geometry().clusterLod || !instances.capacity || !ctx.renderer.SupportsIndirectDraw()
         || !instances.rows.IsValid() || !instances.ids.IsValid()
-        || item.clusterLod->meshletCount > MAX_PAIR_CANDIDATES / instances.capacity) {
+        || item.Geometry().clusterLod->meshletCount > MAX_PAIR_CANDIDATES / instances.capacity) {
         return false;
     }
     auto draw = indexedDraw;

@@ -28,7 +28,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | 項目 | 現在の状態・参照先 |
 |---|---|
 | Core / Graphics | `Projects/Core` と `Projects/Graphics` を独立 DLL に分割済み。Graphics の公開依存は Core / Math。Engine / Physics / Fluid へ依存しない ([設計と検証](design/graphics-library.md)) |
-| 描画入力 | メッシュ・スキニングに加え、ライト・環境・各エフェクト固有入力を Engine で抽出し、`RenderScene` の値と非所有 GPU ハンドルで Graphics へ渡す |
+| 描画入力 | メッシュ・スキニングに加え、ライト・環境・各エフェクト固有入力を Engine で抽出し、`RenderInputs` の値と非所有 GPU ハンドルで Graphics へ渡す |
 | Forward / Deferred | Graphics 内のパイプライン構成として分離。材質ごとの経路と共通処理は [graphics-library.md](design/graphics-library.md)、導入背景は [pipeline-boundary.md](design/pipeline-boundary.md) |
 | SDK | `SDK/0.10.0/` に Core / Graphics と managed starter のヘッダー・ライブラリ・DLL を配布。`lib/Development/FBZZGraphics.lib` はインポートライブラリで、実行時には `bin/Development/FBZZGraphics.dll` も必要。SDK 0.9.1 は GreenWare 用の旧版 |
 | 物理 | BroadPhase の BVH を保持し、変更した葉と祖先を refit。総当たりの候補集合と比較し、静止・移動・再構築の費用を別々に計測した。 [差分更新](design/broadphase-incremental.md) · [計測](benchmarks/2026-10-22-broadphase-incremental/report.md) |
@@ -96,7 +96,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | [shared-engine-sdk.md](design/shared-engine-sdk.md) | SDK を正本にした Editor 起動、同構成の更新・公開、DLL 同期の契約 |
 | [bindless.md](design/bindless.md) | ResourceDescriptorHeap によるディスクリプタ直引き。区画割り・枠の寿命・縮退規則 |
 | [dx11-removal.md](design/dx11-removal.md) | DirectX 11 の撤去理由・残した境界・旧設定の扱い。文書中の v1.0 表記は導入時の記録 |
-| [graphics-library.md](design/graphics-library.md) | Core / Graphics の物理分割、RenderScene 全入力の抽出、Forward / Deferred の構成境界、SDK と単独描画の検証。§8.2 が今回の実装範囲 |
+| [graphics-library.md](design/graphics-library.md) | Core / Graphics の物理分割、RenderInputs 全入力の抽出、Forward / Deferred の構成境界、SDK と単独描画の検証。§8.2 が今回の実装範囲 |
 | [pipeline-boundary.md](design/pipeline-boundary.md) | 材質ごとの GBuffer / Forward 振り分け規則とスキンド描画の導入背景 |
 | [render-graph.md](design/render-graph.md) | RenderGraph の責務と資源・パスの依存関係 |
 | [render-pass-viewer.md](design/render-pass-viewer.md) | Render Pass Viewer による描画パスの確認 |

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include "../RenderCandidateLease.hpp"
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include "../RenderExtractionPhases.hpp"
@@ -103,7 +104,7 @@ math::Vector4 GetTerrainGrassWaterClip(Scene& scene)
     return terrainWaterClip;
 }
 
-void ExtractRenderTerrains(RenderPassContext& context, renderer::RenderScene& output)
+void CollectTerrainInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     using namespace terrain_extraction_detail;
 

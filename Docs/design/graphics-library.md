@@ -4,7 +4,7 @@
 <!-- @date    2026-09-20 -->
 # Graphics ライブラリと Forward / Deferred の境界
 
-- 状態: Core / Graphics の物理分離、ライト・環境・機能固有入力の抽出を実装 (2026-09-21)。今回の境界と検証は §8.2。段 F の描画順変更は対象外。
+- 状態: Core / Graphics の物理分離、ライト・環境・機能固有入力の抽出を実装 (2026-09-21)。今回の境界と検証は §8.2。段 F の描画順変更は対象外。2026-12-06 に旧 `RenderScene` 互換口の撤去と置き場所の修正を行った (§8.4。ビルド・テスト・Playtest は未実施)。
 - 決定案: Engine が Scene から描画データを抽出し、Graphics が描画方式・RenderGraph・GPU 実行を所有する。
 - 対象: 同一リポジトリ内の `Projects/Graphics` / `FBZZGraphics`。Forward と Deferred は同じライブラリの内部構成とする。
 
@@ -25,7 +25,7 @@ Engine 側のシーン構造と、Graphics 側の描画方式を別々に変更�
 | 現在の場所 | 分離前に解くこと |
 |---|---|
 | `Engine/src/Rendering/RenderSystem.cpp` | Scene の走査、アセット解決、GPU 資源準備、方式選択、パス登録、UI・スクリプト呼び出しが集まっている |
-| `RenderPassContext.hpp` | `Scene&`、`physics::World*`、WaterComponent、Model、GPU 定数とビュー資源が同居している |
+| `RenderPassContext.hpp` | `Scene&`、`physics::World*`、WaterComponent、Model、GPU 定数とビュー資源が同居している (`Scene&` と `physics::World*` は Engine の派生型 `scene::RenderPassContext` が持つ。Graphics 側の型の分割は 8.6) |
 | `Geometry/ForwardPasses.cpp` / `DeferredPasses.cpp` | 両方がコンポーネントを直接走査し、透明キューのソート・提出にも重複がある |
 | `GeometryRoute.hpp` | 材質ごとの経路を一意に決める純粋関数が既にある。MaterialSlot から事実を集める overload は Engine 側に残す |
 | `Renderer/ResourceManager` | GPU 所有とファイルパスのキャッシュ・ロード、`Time`、全体の `Active()` が結び付いている |
@@ -73,7 +73,7 @@ Projects/
   Graphics/                     FBZZGraphics.dll：描画ライブラリ
     include/Graphics/
       GraphicsContext.hpp       デバイス・資源の寿命
-      RenderScene.hpp            フレームの描画入力
+      RenderData/RenderInputs.hpp ビューごとの描画入力
       RenderView.hpp             ビュー入力・永続状態
       RenderSettings.hpp         描画設定 (Scene の参照を含まない)
       RenderExtension.hpp        型付きパスと拡張点
@@ -92,9 +92,22 @@ Projects/
 
 ## 4. Engine → Graphics の入力契約
 
-### 4.1 RenderScene：描画候補のスナップショット
+### 4.1 RenderInputs
 
-Engine の `RenderSceneExtractor` がフレームの更新後に構築する。カメラ可視物だけに絞らず、別ビュー・シャドウ・プローブから必要になり得る描画候補を保持する。
+Engine の `PrepareViewRenderInputs` が、フレーム更新後の Scene とアセットからビューの入力を作り、`RenderPassContext::renderInputs` に公開する。各パスは `const RenderInputs` を読み、GPU の資源管理、カリング、パス構成、コマンド記録は Graphics が行う。メッシュ候補は、影・プローブ・別ビューに必要な物体も保持する。
+
+| 入力 | 値と所有期間 |
+| --- | --- |
+| `MeshRenderInputs` | オブジェクトの姿勢、空間差分、マテリアルスロットごとの描画項目。姿勢と空間差分は条件が一致するビュー間で共有する。 |
+| `MeshViewInputs` | インスタンス、選択、マスク、影ベイクと遠景のメッシュ索引、レイ描画用の診断。 |
+| `LightingRenderInputs` | ライト、影、環境と直接光ライトマップ。ライトマップはメッシュの添字で対応し、記録の終了まで資源の所有者を保持する。 |
+| `EffectRenderInputs` | 地形、水面、デカール、粒子、残像などの入力。各機能の抽出関数はこの型を受け取る。 |
+
+抽出中は `EditView()` でビュー入力を組み立て、パスは `View()` で読み取る。公開後に材質やスキニングを補完するときは、新しい公開番号のメッシュ項目を作り、姿勢とビュー入力は元の版と共有する。風の変位が増えて境界を無効化する場合は、補完側の姿勢だけを複製して空間差分を失効させる。
+
+同一フレームの形状キャッシュとメッシュ描画項目は、共通の `RenderMeshGeometry` を使う。材質スロットの解決結果は描画項目に一つ保持し、Forward、Deferred、補助ビューが同じ値を参照する。空、雲、水中とレイ環境は公開済みの `RenderInputs` に保持し、実行中は `RenderPassContext::Environment()` で読む。
+
+旧インクルードパス `Graphics/Scene/RenderScene.hpp` と型名 `RenderScene` の互換口は撤去した (§8.4)。コンテキストへ直接入力を設定するネイティブコードでは `renderInputs` を使う。入力とコンテキストをネイティブ DLL 境界で使う場合は、同じ版のヘッダーとライブラリで再ビルドする。
 
 | データ | 入れるもの |
 |---|---|
@@ -111,6 +124,8 @@ RenderItem は submesh / material slot 単位とする。ひとつのスキン�
 ### 4.2 RenderView：カメラと出力
 
 `RenderView` はカメラ行列、カリング設定、内部 / 出力解像度、描画設定、外部出力ターゲットを持つ。`RenderViewState` は Graphics がビューごとに所有し、TAA・露出・前回カメラ行列・一時 RT・Plan キャッシュを保持する。
+
+描画計画は `RenderViewResources::renderPlan` に保存する。`PrepareViewRenderPlan` がこの計画を更新し、`BuildViewPipeline` が同じ計画を参照する。レイ描画資源の準備後も同じ保存先を更新する。
 
 Engine の EntityID と Graphics の RenderObjectID の対応は Engine が管理する。選択・ピッキング結果は ID を返し、Graphics が Scene を引き直さない。ID はオブジェクト世代とシーン世代を区別し、Play の往復で前回行列や選択結果を別のオブジェクトへ流用しない。
 
@@ -238,6 +253,8 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 
 巨大な RenderPassHandles を単に別ディレクトリへ移さず、影・画面空間・水・VFX 等の機能別資源に分ける。パスの Setup と Execute は同じファイルで維持し、未申告の資源アクセスを許さない。GPU バリア・キュー・フェンスは現行どおりバックエンドが担当する。
 
+実装は 8.6 に記す。`RenderPassHandles` は機能別の基底型 10 個 (共通・スキニング・影・ライティング・画面空間・ポスト・選択・大気・水・VFX)、`RenderPassContext` は入力・バインド・ビュー配置・カリング・遮蔽・画面空間・レイトレ・水・影・環境・スキニング・粒子・統計の基底型 14 個を束ねる。`handles.xxx` と `ctx.xxx` の名前と型は変えていない。パスや補助関数の引数を必要な基底型だけへ絞る作業は、各パスの Setup / Execute を触るため別の段で行う。
+
 ### 6.3 Script・UI・Editor
 
 Script の呼び出し、UI のレイアウト / ヒットテスト、Physics / NavMesh のデバッグ形状収集は Engine / Editor で済ませる。Graphics は値へ変換済みの入力を描く。
@@ -326,7 +343,7 @@ Engine 側の `GeometryPassHelpers` は従来どおり Transform・Animator か�
 - `RenderMaterial`: GBuffer の 96 バイトへ正規化した定数と描画状態。Surface 材質誤指定時の Forward 用フォールバックも抽出中に解決する。
 - `RenderMaskGroup`: 有効な要求を階層展開したオブジェクト添字と payload。描画中に GameObject を解決し直さない。
 
-Engine の `RenderSceneExtractor` は二段階で動く。`ExtractRenderSceneGeometry` が GPU 操作なしに候補・姿勢・資源ハンドルを収集し、`ExtractRenderScene` が材質・テクスチャ・選択／マスク要求を解決して `shared_ptr<const RenderScene>` として公開する。候補はカメラ・レイヤー・LOD で絞らず、非アクティブ階層と無効 Renderer を除く。公開した配列は、その RenderSystem 呼び出しのプローブとグラフ記録が終わるまで不変とする。
+Engine の `RenderSceneExtractor` は二段階で動く。`CollectSceneMeshInputs` が GPU 操作なしに候補・姿勢・資源ハンドルを収集し、`PrepareViewRenderInputs` が材質・テクスチャ・選択／マスク要求を解決して `shared_ptr<const RenderInputs>` として公開する。候補はカメラ・レイヤー・LOD で絞らず、非アクティブ階層と無効 Renderer を除く。公開した配列は、その RenderSystem 呼び出しのプローブとグラフ記録が終わるまで不変とする。
 
 Forward、GBuffer、Deferred 内 Forward、Shadow、Velocity、Reflection Probe / Light Probe のメッシュ捕捉、選択輪郭・オブジェクトマスク・Decal 受信レイヤーのメッシュ描画を接続した。スキニング Dispatch と履歴更新は frameStamp により同一フレームで再実行しない。Editor が同じフレームで Scene と Game を描くときは、呼び出し元が所有する `RenderFrameGeometryCache` を渡し、同じ Scene・ResourceManager・資源世代・フレーム・スキニングパレットのメッシュ候補と姿勢を共有する。キャッシュはフレーム末尾で破棄し、描画コールバックで Scene を変更できる ScriptComponent がある場合は使わない。各ビューは候補を複製してから材質・テクスチャ品質・選択／マスク要求・環境・ライトを個別に解決し、カリング・影アトラス・描画パスもそれぞれ実行する。
 
@@ -396,6 +413,57 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - `FiberLifecycle` は変更前後とも全 93 手順に合格し、10 枚すべて既存 Golden と完全一致した。変更前後の PNG の SHA-256 も全 10 枚一致し、Golden は更新していない。
 - `WaterWireframe` 全 10 手順、`LightProbeGI` 全 14 手順に合格し、水面・GI の取得画像も確認した。これら 2 シナリオは Golden 比較を含まない。
 - GPU シナリオは通常のデスクトップ環境で実行した。サンドボックス内の全黒キャプチャは評価に使わず、画像とレポートは Git 対象外の `Scratch/RenderOwnership/` に保存した。
+
+### 8.4 互換口の撤去と置き場所の修正 (境界リファクタ フェーズ 1)
+
+配置と名前だけの変更で、描画結果・パス名・登録順・保存形式は変えない。
+
+- 撤去: `Graphics/Scene/RenderScene.hpp`、`RenderInputsFwd.hpp` の `RenderScene` 別名、`Engine/Rendering/Extraction/RenderSceneExtractor.hpp` の inline 別名を削除した。呼び出し元はテストとベンチだけで、`ExtractRenderScene` は `PrepareViewRenderInputs`、`ExtractRenderSceneGeometry` は `CollectSceneMeshInputs`、`CompletePreparedSkinningSnapshot` は `PublishCompletedSkinningOutputs`、`NotifyMeshRendererChanged` は `InvalidateCachedMeshInputs`、型名は `RenderInputs` へ置き換えた。プロファイラーのマーカー名 (`RenderSystem::ExtractRenderScene`、`RenderSceneExtractor::*`) は過去の計測記録との対応を保つため変えていない。
+- 移動 (Graphics): `Scene/RenderInstanceInput.hpp` と `Scene/RenderProbeInput.hpp` は `RenderData/` へ、`Scene/ReflectionProbeResources.hpp` は GPU 資源の保持なので `Pipeline/Resources/` へ移した。空になった `Graphics/Scene/` は削除した。`RenderProbeInput.hpp` は値入力に加えて `RenderPassContext&` を受ける捕捉・ベイク関数も宣言している。値と関数の分離は `RenderPassContext` を分ける段で行う。この分離はフェーズ 3 で行った (8.6)。
+- 移動 (Engine/src/Rendering): `Passes/Geometry/` にあった `FiberContacts` / `FiberSurfaceSources` / `FiberAppearanceResources` / `FiberPlacementResources` / `FlowFieldGpu` を `Extraction/Effects/` へ、`TerrainPatchIndices` / `TerrainSurfacePatch` を `Extraction/Terrain/` へ移した。中身は変えていない。ヘッダー内のロジックを .cpp へ分ける作業は、コンパイルで確かめられる段へ回した。
+- SDK: 旧ヘッダー互換から `Graphics/Renderer/RenderScene.hpp` の転送を外し、`Graphics/Effects/` の `RenderInstanceInput.hpp` と `RenderProbeInput.hpp` の転送先を `Graphics/RenderData/` へ変えた。SDK 検証 (`ValidateFBZZSDK.cmake`、`TestSharedSDKTemplates.cmake`) と GameHub の SDK 照合 (`SdkFreshness.mjs`、`configStore.ts`) の必須ヘッダーも同じ組へ更新した。ネイティブ利用側の include パスが変わるため、同じ SDK の全利用側を再ビルドする。公開 C# SDK と managed POD ABI は変えていない。
+- 許可表: `EngineModuleBoundaries.cmake` の RenderingContracts から `RenderSceneExtractor.hpp` を外した。依存先の分類は変わらない。
+- 検証: 変更・移動した C++ 69 ファイルの AgentLint はエラー 0・警告 0。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施。この記録を合格の根拠にしない。
+
+### 8.5 診断表示の置き場所 (境界リファクタ フェーズ 2)
+
+描画結果・パス名・登録順・保存形式は変えない。置き場所は «Graphics のコードがその値を読むか» だけで決めた。
+
+- 移動: Engine の Debug パスと UIPass だけが読む 28 項目 (`showColliders` から `showUIRects` まで、`navMeshDrawMode`、`navMeshDrawDistance`、`skeletonSelectedOnly`) と `NavMeshDrawMode` を、`RenderSettings` から `Engine/Rendering/DebugViewSettings.hpp` の `scene::DebugViewSettings` へ移した。値だけの型で (`static_assert` でコピー可能を固定)、既定値は従来と同じ (`showNavMesh` と `skeletonSelectedOnly` が true、`navMeshDrawDistance` が 120 m)。
+- 残した: Graphics が読む `viewMode`、`showSelectionOutline`、`outlineWidth` / `outlineColor`、`passViewerEnabled`、`particleOverdraw*`、`shadow.debugVisualizeCascades`、`clustered.debugHeatmap` / `forceAllLights`、`selectedObjects` は `RenderSettings` に置く。`StripDebugVisualization` と `CopyDebugVisualizationFrom` はこれらだけを扱う。
+- 受け渡し: `RenderSystem` の任意入力 (UI・物理・カリング・取得・共有ジオメトリ・水面 LOD・診断表示) を `RenderSystemOptions` にまとめた。位置引数が 14 個に増え、使わない入力に `nullptr` を並べる呼び出しになっていたため。呼び出し側は `{ .ui = &ui, .debugView = &view }` のように必要な物だけを宣言順で渡す。`debugView` は `scene::RenderPassContext::debugView` へ値で複製する。null は既定値で、従来の既定 `RenderSettings` と同じ絵になる。Debug パスは `ctx.debugView` を読む。Graphics の `RenderPassContext` は変えていない。この構造体は Engine 側の入口で、Graphics のビュー単位の入口の形はフェーズ 6 で決める。
+- 切る側: `DebugViewSettings::StripForGameView()` は従来の Strip と同じで、`showUIRects` と描き方のモードを残す。切った複製は `ForGameView()` で作る。Game View、ウォームアップ、Sequence Movie、描画性能テストは切った値を明示して渡す。
+- 保存: `ProjectSettings::debugView` を新設した。TOML は `[render]` の `showColliders` / `showUIRects` / `showDecalBounds` を同じ鍵のまま読み書きする。パイプラインアセットの解決は従来どおり診断表示に触れない。Editor は Play 開始時に診断表示を `m_playDebugView` へ控え、Game View はそこから作る (従来の `m_playRenderSettings` と同じ寿命)。
+- 許可表: `DebugViewSettings.hpp` は ProjectSettings から読まれるため、`EngineModuleBoundaries.cmake` で RenderingContracts に分類した。
+- 線の描画: Debug パスは線と三角形を従来どおり Graphics の `DebugDraw` (static の即時描画 API) へ渡す。線・三角形を受ける契約は Graphics に残す方針で決まっており、置き換えや移動はしない。static な状態 (BeginFrame / Flush / Capture と共有バッチ) の扱いはフェーズ 6 の入口設計で決める。
+- 検証: 変更した C++ の AgentLint のみ実施。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施。この記録を合格の根拠にしない。
+
+### 8.6 パス文脈とパス資源の分割 (境界リファクタ フェーズ 3)
+
+描画結果・パス名・登録順・保存形式は変えない。メンバーの名前と型は変えず、型を機能別に分けて置き場所を整理した。
+
+- 分け方: `RenderPassContext` を名指すコード約 1,070 箇所と、`handles` を使う 142 ファイルの `ctx.xxx` / `handles.xxx` を書き換えずに済むよう、機能別の型を基底型として束ねる形にした。ネストしたメンバーへ変えると全パスとテストの書き換えになり、コンパイルで確かめられない状態では差分が大きすぎるため。パスが自分の機能の型だけを受け取る絞り込みは、この分割で可能になったが、まだ行っていない。
+- `RenderPassHandles` (`Pipeline/Resources/RenderPassHandles.hpp`): `RenderConstants.hpp` から出し、`Pipeline/Resources/PassHandles/` の 10 型へ分けた。`CommonPassHandles` (フレーム・オブジェクト・ライトの定数と既定 PSO)、`SkinningPassHandles`、`ShadowPassHandles` (影と光源 Cookie)、`LightingPassHandles` (GBuffer・クラスタ・IBL・ライトプローブ・反射プローブ捕捉)、`ScreenSpacePassHandles` (SSAO・GTAO・接触影・SSR・レイ反射)、`PostProcessPassHandles` (Bloom・合成・FXAA・拡縮・露出・TAA・モーションブラー・レンズフレア)、`SelectionPassHandles`、`AtmospherePassHandles` (空・体積雲・霧)、`WaterPassHandles`、`VfxPassHandles` (粒子・トレイル・デカール)。宣言とコメントの 316 行は分割前後で過不足なく一致する (空行の整理と、機能をまたいで対応が崩れる doxygen のグループ記号 22 行の削除を除く。`@name` の見出しは `@note` に読み替えた)。`RenderConstants.hpp` は GPU 定数レイアウトだけを持つ。
+- `RenderPassContext` (`Pipeline/Passes/RenderPassContext.hpp`): `Pipeline/Passes/Context/` の基底型へ分けた。`RenderPassInputs` (照明・不変シーン入力・スキニング要求・フレーム時刻)、`RenderPassBinding` (GraphicsContext・RenderView・ビューの資源ハンドルへの参照)、`RenderPassResourceAccess` (登録簿と申告済みアクセス)、`RenderViewLayout` / `RenderCullingState` / `RenderOcclusionState` (`RenderViewState.hpp`)、`RenderScreenSpaceState` / `RenderRayTracingState` / `RenderWaterState` / `RenderSkinningState` / `RenderParticleState` (`RenderFeatureState.hpp`)、`RenderShadowState`、`RenderEnvironmentState`、`RenderFrameStats`。Scene・physics::World・Component・Asset Model は従来どおり Graphics 側に無く、Engine の `scene::RenderPassContext` が派生型として持つ。
+- 初期化の形: 集成体初期化は基底型の順に変わり、`RenderPassContext{ {}, { renderer, resources, camera, settings, outputRT, cullingMask, handles } }` と書く (先頭の `{}` は `RenderPassInputs`)。照明を引き継ぐ 2 箇所 (反射プローブの捕捉とインスタンス描画の捕捉) は `{ {lighting}, { … } }`。テスト・ベンチの 134 箇所と、Engine の派生型のコンストラクターを同じ形へ直した。新しい設定は参照メンバーを持つ `RenderPassBinding` へ足さず、機能別の基底型へ足す。
+- 消した記述: 分割時に、既に存在しないフィールド (カスケード影・Spot / Point 影・Cookie・レガシー b3 経路・UI 設定) の説明だけが残っていた注記と、空の `@{` `@}` を落とした。宣言は消していない。
+- include: `RenderPassHandles` を名前で使うが `RenderPassContext.hpp` を読まない 27 ファイルへ `RenderPassHandles.hpp` の include を足した。新しいヘッダー同士に include の循環が無いことは、依存を辿る簡易検査で確かめた。
+- プローブ入力: `RenderProbeInput.hpp` (`RenderData/`) は値入力と結果の型だけにした。`CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`DilateLightProbeVolume` は `Pipeline/Capture/RenderProbeCapture.hpp` へ移し、呼び出し元 5 ファイル (Engine 2、Graphics 2、テスト 1) の include を足した。旧 SDK パスの転送ヘッダー `Graphics/Effects/RenderProbeInput.hpp` は値入力だけを指す。C++ SDK でこれらの関数を呼んでいる場合は新しいヘッダーを読む必要がある。
+- 許可表: `EngineModuleBoundaries.cmake` は変えていない。新しいヘッダーはすべて Graphics 配下で同じ分類であり、Engine から読むのは従来どおり Graphics のヘッダーだけ。SDK の旧パス転送表 (`LegacyNativeHeaders.cmake`) は旧名の転送だけなので、新しいヘッダーは足していない。
+- 検証: 変更・追加した C++ 71 ファイルの AgentLint はエラー 0・警告 0。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施で、集成体初期化の入れ子とヘッダーの自己完結はコンパイラーで確かめていない。この記録を合格の根拠にしない。
+
+### 8.7 旧 GameObject 単位のカリング入口の撤去 (境界リファクタ フェーズ 4)
+
+描画結果・パス名・登録順・保存形式・C# SDK は変えない。Engine の `Rendering/Passes/Geometry/SceneGeometryPassHelpers.cpp` と同ディレクトリの `SceneGeometryPasses.hpp` から、呼び出し元の無い GameObject 単位の判定を削除した。
+
+- 削除: `IsMeshVisible`・`IsSkinnedVisible`・`IsWithinCullDistance`、無名名前空間の `ResolveCullDistance`・`ExtractCullingView`・`TestBoundsVisible`、`EstimateScreenPixels`、`IsSurfaceMaterial`。いずれも `Projects`・`SDK`・`Tools`・`CMake`・`Docs` の全文検索で、定義・宣言・コメント以外の参照が 0 だった。この 8 つはテストからの参照も無い。ヘッダーは Engine 内部 (`src/`) で、公開ヘッダーと SDK のヘッダーには出ていない
+- 判定の現在の持ち主: GameObject を走査して値入力を作るのは Engine の `Rendering/Extraction/`、距離・極小・錐台の判定は Graphics の `RenderVisibility` と各パス。`ctx.cull*` 系のメンバーと `statsFrustumCulled` / `statsDistanceCulled` / `statsSmallObjectCulled` は Extraction・Graphics のパス・診断表示が今も読み書きするため、型も名前も変えていない
+- `screenPixels` の求め方: 材質同期へ渡す画面上の直径は `Extraction/RenderSceneMaterials.cpp` の `EstimateRenderTexturePixels` が求める。削除した `EstimateScreenPixels` は `GameObject` と `Mesh` から別に求める版で、呼び出し元が無かった。引数コメントの参照先は `SyncMaterialSlotPrepared` 側へ移した
+- 残したもの: `ShouldRenderGameObject`・`ComputeWorldBounds` 系・`ComputeSkinnedWorldBounds`・`ComputeLeafWindBoundsPadding`・`IsReliableOccluder`・`FindAnimator`・`FindActiveWeather`・`IsEffectTextureSrgb`・`SyncMaterialSlotPrepared` は Extraction や Editor に呼び出し元がある
+- テストだけが使っていたコードの削除: `SyncMaterial`・`SyncMaterialSlot`・`scene::GetOrCreateMaterialPSO` は本番コードの呼び出し元が無く、`ShaderReloadTests`・`AssetStreamingIntegrationTests`・`ReflectionProbeCaptureTests` だけが使っていたため削除した。2 つの材質同期は `SyncMaterialSlotImpl` を呼ぶだけの薄い入口で、テストは本番の経路と同じ `SyncMaterialSlotPrepared(component, slot, resources, preferSkinnedFallback, screenPixels, nullptr)` を直接呼ぶ (31 箇所はスロット 0、9 箇所はスロット指定)。PSO のテストは `renderer::GetOrCreateMaterialPSO` へスロットの値を渡す形にした。同期の中身は変えていない。`slotIndex` と `screenPixels` の説明は `SyncMaterialSlotPrepared` の宣言へ移し、使われなくなった `MaterialSlot` の前方宣言を外した。名前だけをコメントで挙げていた 8 箇所も `SyncMaterialSlotPrepared` に直した
+- 文書: `Docs/design/view-culling.md` §1 に、旧経路の記述であることを示す注記を足した (§2 以降の計測結果と見送りの判断は記録として残す)
+- 許可表・境界文書: Graphics と Engine の依存は変えていないため `EngineModuleBoundaries.cmake` と `engine-module-boundaries.md` は変更なし
+- 検証: 変更した C++ 12 ファイル (テスト 3 を含む) の AgentLint はエラー 0・警告 0。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施で、削除した関数への参照が残っていないことと、`MaterialSlot` を使う 17 ファイルが宣言に届くことは、全文検索と include の追跡でだけ確かめた
 
 ## 9. 検証と受け入れ基準
 

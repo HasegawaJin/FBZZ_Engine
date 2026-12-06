@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
+#include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
@@ -13,7 +15,8 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"
@@ -128,19 +131,19 @@ namespace taa_depth_detail {
 bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witness)
 {
     witness.clear();
-    const auto input = context.renderScene;
+    const auto input = context.renderInputs;
     if (!input || input->sceneGeneration == 0 || input->snapshotSerial == 0) {
         return false;
     }
 
     // 通常のメッシュと別の手順で生成される形状・描画があれば、深度の再利用条件を証明できない。
-    const bool hasProceduralGeometry = !input->terrains.empty() || !input->water.empty() || !input->fibers.empty()
-        || !input->instances.empty();
+    const bool hasProceduralGeometry = !input->View().terrains.empty() || !input->View().water.empty() || !input->View().fibers.empty()
+        || !input->View().instances.empty();
     if (hasProceduralGeometry) {
         return false;
     }
-    const bool hasAdditionalPasses = !input->customPost.empty() || !input->particles.empty()
-        || !input->trails.empty() || !input->meshTrails.empty() || !input->decals.empty();
+    const bool hasAdditionalPasses = !input->View().customPost.empty() || !input->View().particles.empty()
+        || !input->View().trails.empty() || !input->View().meshTrails.empty() || !input->View().decals.empty();
     if (hasAdditionalPasses) {
         return false;
     }
@@ -204,12 +207,12 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
     }
     buffer_state_detail::BufferStateReadScope readScope(resources, context.renderer);
     for (const auto& item : input->items) {
-        if (item.objectIndex >= objects.size()) {
+        if (item.Geometry().objectIndex >= objects.size()) {
             return false;
         }
-        witness.push_back(item.objectIndex);
-        witness.push_back(item.materialSlot);
-        witness.push_back(item.sourceSubmesh);
+        witness.push_back(item.Geometry().objectIndex);
+        witness.push_back(item.Geometry().materialSlot);
+        witness.push_back(item.Geometry().sourceSubmesh);
         witness.push_back(item.visible);
         witness.push_back(item.slotVisible);
         witness.push_back(static_cast<uint64_t>(item.material.capabilities.blend));
@@ -217,22 +220,22 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
         if (transparent) {
             continue;
         }
-        if (item.deformedVertexBuffer.IsValid() || item.preparedSkinning) {
+        if (item.Geometry().deformedVertexBuffer.IsValid() || item.Geometry().preparedSkinning) {
             return false;
         }
-        AppendTaaHandle(witness, item.vertexBuffer);
-        AppendTaaHandle(witness, item.indexBuffer);
-        witness.push_back(item.vertexCount);
-        witness.push_back(item.indexCount);
-        witness.push_back(item.vertexStride);
-        witness.push_back(item.vertexPositionOffset);
-        witness.push_back(item.reliableOccluder);
-        AppendTaaFloat(witness, item.boundsCenter.x);
-        AppendTaaFloat(witness, item.boundsCenter.y);
-        AppendTaaFloat(witness, item.boundsCenter.z);
-        AppendTaaFloat(witness, item.boundsRadius);
-        AppendTaaFloat(witness, item.occluderRadius);
-        const std::array<ResourceHandle<BufferTag>, 2> handles{item.vertexBuffer, item.indexBuffer};
+        AppendTaaHandle(witness, item.Geometry().vertexBuffer);
+        AppendTaaHandle(witness, item.Geometry().indexBuffer);
+        witness.push_back(item.Geometry().vertexCount);
+        witness.push_back(item.Geometry().indexCount);
+        witness.push_back(item.Geometry().vertexStride);
+        witness.push_back(item.Geometry().vertexPositionOffset);
+        witness.push_back(item.Geometry().reliableOccluder);
+        AppendTaaFloat(witness, item.Geometry().boundsCenter.x);
+        AppendTaaFloat(witness, item.Geometry().boundsCenter.y);
+        AppendTaaFloat(witness, item.Geometry().boundsCenter.z);
+        AppendTaaFloat(witness, item.Geometry().boundsRadius);
+        AppendTaaFloat(witness, item.Geometry().occluderRadius);
+        const std::array<ResourceHandle<BufferTag>, 2> handles{item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
         std::array<BufferResourceState, 2> states{};
         for (const auto handle : handles) {
             BufferResourceMetadata metadata;
@@ -250,14 +253,11 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
             witness.push_back(state.stride);
             witness.push_back(state.contentVersion);
         }
-        const bool deferred = context.settings.UsesGBuffer()
-            && ResolveGeometryRoute(item.material.capabilities, true) == GeometryRoute::GBuffer;
-        const auto& material = deferred ? item.material : item.forwardMaterial;
-        if (!AppendTaaDepthMaterial(witness, material, resources)) {
+        if (!AppendTaaDepthMaterial(witness, item.material, resources)) {
             return false;
         }
     }
-    return input == context.renderScene && owner == resources.GetInstanceId()
+    return input == context.renderInputs && owner == resources.GetInstanceId()
         && epoch == resources.GetResetVersion() && shaders == resources.GetShaderVersion();
 }
 
@@ -562,29 +562,28 @@ void ResetWaterAndTaaState(RenderPassContext& context, RenderViewResources& view
 }
 
 struct PreparedRayView {
-    ResolvedRenderPlan plan; ///< レイ描画の準備結果を反映した最終ビュー構成。
     bool debugReady = false; ///< 診断表示のパスを登録できる状態か。
     bool pathReady = false; ///< パストレーシングを実行できる状態か。
 };
 
 PreparedRayView PrepareRayView(RenderPassContext& context, RenderViewResources& view,
-    RenderSharedResources& shared, const ResolvedRenderPlan& initialPlan)
+    RenderSharedResources& shared)
 {
     const auto scope = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::RayViewPreparation", "Rendering"));
     PreparedRayView prepared;
     prepared.debugReady = PrepareRayDebugView(context, view, shared);
-    const bool reflectionReady = PrepareRayReflectionView(context, view, shared, initialPlan.rasterPlan);
+    const bool reflectionReady = PrepareRayReflectionView(context, view, shared, view.renderPlan.rasterPlan);
     prepared.pathReady = PrepareRayPathView(context, view, shared);
     const auto& settings = context.settings;
-    prepared.plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
+    const auto& plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
         context.experimentalRayTracingEnabled);
     profiler::Profiler::EndScope(scope);
 
     // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
-    context.rayReflectionPassActive = reflectionReady && prepared.plan.reflection.enabled;
+    context.rayReflectionPassActive = reflectionReady && plan.reflection.enabled;
     context.hybridReflectionResolveActive = context.experimentalRayTracingEnabled
-        && settings.modeRequest.mode == RenderMode::HYBRID && prepared.plan.rasterPlan.UsesDeferredLighting()
+        && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
         && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
     if (!context.rayReflectionPassActive) {
         view.rayReflection.reconstruction.historyValid = false;
@@ -605,8 +604,8 @@ void ApplyWaterPassOverrides(RenderPassContext& context)
     }
 
     // アトラスを止めたビューでも、無効になった水域を後続パスに伝える。
-    if (context.renderScene) {
-        const auto& water = context.renderScene->water;
+    if (context.renderInputs) {
+        const auto& water = context.renderInputs->View().water;
         auto& disabledOwners = context.handles.waterMediumDisabledOwnerKeys;
         for (const auto& body : context.handles.waterMediumBodies) {
             if (body.waterInputIndex >= water.size()) {
@@ -705,6 +704,87 @@ void AddPresentationPasses(RenderPipeline& pipeline, ResourceManager& resources,
 
 } // namespace
 
+/// @pre effects はビュー設定の所有するコピーで、シェーダー読込中のコールバックでも生存する。
+void PrepareCustomPostProcessing(ResourceManager& resources,
+    const std::vector<CustomPostProcessSettings>& effects,
+    RenderPassHandles& passHandles, ViewPipelineOptions& options)
+{
+    const profiler::ProfileScope profile(profiler::ProfilerMarker("RenderSystem::CustomPostProcessSetup", "Rendering"));
+    passHandles.customPostProcessShaders.resize(effects.size());
+    // 同じ段の効果は RenderGraph の登録順に実行されるため、設定内の順番を保つ。
+    options.customPostProcessIndices.reserve(effects.size());
+    for (uint32_t i = 0; i < static_cast<uint32_t>(effects.size()); ++i) {
+        const auto& custom = effects[i];
+        if (!custom.enabled) {
+            continue;
+        }
+        // 材質経由のシェーダーとテクスチャは、パスの実行時に解決する。
+        if (!custom.shaderPath.empty()) {
+            passHandles.customPostProcessShaders[i] = resources.LoadShader(custom.shaderPath);
+        }
+        if (!passHandles.customPostProcessShaders[i].IsValid() && custom.materialPath.empty()) {
+            continue;
+        }
+        switch (custom.stage) {
+        case CustomPassStage::AfterOpaque: options.customAfterOpaqueIndices.push_back(i); break;
+        case CustomPassStage::SceneHDR:    options.customSceneHdrIndices.push_back(i);    break;
+        case CustomPassStage::PostProcess: options.customPostProcessIndices.push_back(i); break;
+        }
+    }
+    // マスクの読み取りパスがない場合、RenderGraph はマスク生成を省く。
+    {
+        static size_t sAfterOpaque = SIZE_MAX;
+        static size_t sSceneHdr    = SIZE_MAX;
+        static size_t sPostProcess = SIZE_MAX;
+        if (options.customAfterOpaqueIndices.size() != sAfterOpaque
+            || options.customSceneHdrIndices.size() != sSceneHdr
+            || options.customPostProcessIndices.size() != sPostProcess) {
+            sAfterOpaque = options.customAfterOpaqueIndices.size();
+            sSceneHdr    = options.customSceneHdrIndices.size();
+            sPostProcess = options.customPostProcessIndices.size();
+            std::string names;
+            for (const auto& custom : effects) {
+                names += custom.name;
+                names += custom.enabled ? "(on) " : "(off) ";
+            }
+            FBZZ_LOG_INFO("CustomPass: afterOpaque=%zu sceneHdr=%zu postProcess=%zu / %s",
+                          sAfterOpaque, sSceneHdr, sPostProcess,
+                          names.empty() ? "(効果なし)" : names.c_str());
+        }
+    }
+}
+
+GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context, RenderViewResources& view,
+    uint32_t viewKey, uint64_t sceneGeneration)
+{
+    FBZZ_PROFILE_SCOPE("RenderSystem::GpuProfilerSetup");
+    auto& renderer = context.renderer;
+    renderer.GpuProfCollect();
+    view.pipeline.SetGpuProfilerHooks(
+        [&renderer](std::string_view name) { renderer.GpuProfBeginPass(name.data()); },
+        [&renderer](std::string_view name) { renderer.GpuProfEndPass(name.data()); });
+
+    GpuProfilerViewMetadata metadata;
+    metadata.applicationFrameSerial = context.resources.FrameStamp();
+    metadata.viewId = viewKey;
+    metadata.sceneGeneration = sceneGeneration;
+    metadata.resourceEpoch = context.resources.GetResetVersion();
+    metadata.outputId = context.outputRT.id;
+    metadata.outputGeneration = context.outputRT.gen;
+    metadata.width = view.width;
+    metadata.height = view.height;
+    return metadata;
+}
+
+void FinishViewPassCapture(RenderPassContext& context, const RenderViewResources& view, RenderPassCapture* capture)
+{
+    if (!capture) {
+        return;
+    }
+    FBZZ_PROFILE_SCOPE("RenderSystem::CaptureFinish");
+    capture->Finish(view.pipeline.LastReport(), context.renderer.GpuProfGetSnapshot(), view.pipeline.LastGpuProfilerView());
+}
+
 void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     RenderViewResources& viewTargets, RenderSharedResources& shared,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions)
@@ -713,23 +793,24 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
         profiler::ProfilerMarker("RenderSystem::BuildPipeline", "Rendering"));
     pipeline.BeginBuild();
     ResetPerBuildPassFlags(passCtx);
-    if (!options.renderPlan.IsValid()) {
+    if (!viewTargets.renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("ViewPipeline: 実行できない描画構成です");
         return;
     }
     ResetWaterAndTaaState(passCtx, viewTargets);
-    const auto ray = PrepareRayView(passCtx, viewTargets, shared, options.renderPlan);
-    if (!ray.plan.IsValid()) {
+    const auto ray = PrepareRayView(passCtx, viewTargets, shared);
+    const auto& plan = viewTargets.renderPlan;
+    if (!plan.IsValid()) {
         return;
     }
-    if (ray.pathReady && ray.plan.effectiveMode == RenderMode::PATH_TRACING) {
+    if (ray.pathReady && plan.effectiveMode == RenderMode::PATH_TRACING) {
         BuildRayPathViewPipeline(pipeline, passCtx, viewTargets, shared, extensions);
         return;
     }
     viewTargets.rayPath.history.Reset();
     PrepareWaterMediumResources(passCtx, viewTargets);
     ApplyWaterPassOverrides(passCtx);
-    const auto& opaquePlan = ray.plan.rasterPlan;
+    const auto& opaquePlan = plan.rasterPlan;
     passCtx.ssrPassPlanned = IsSsrPlanned(passCtx, viewTargets, opaquePlan);
     const auto& rs = passCtx.settings;
     // エディターが編集した «このパスは載せない / これを待つ» をこのフレームへ効かせる。
@@ -747,7 +828,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
         extensions.begin();
     }
 
-    BuildGeometryPreparation(pipeline, ray.plan.clusteredLighting);
+    BuildGeometryPreparation(pipeline, plan.clusteredLighting);
     BuildGeometryPipeline(pipeline, opaquePlan, [&]() {
         if (passCtx.rayReflectionPassActive) {
             BuildRayReflectionPipeline(pipeline, viewTargets, shared, passCtx);

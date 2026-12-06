@@ -15,11 +15,12 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Renderer/Diagnostics/GpuProfiler.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <objbase.h>
@@ -114,9 +115,9 @@ protected:
         m_shadow=resources.CreateRenderTarget(width,height,{0,r::Format::RGBA16F,true,false});
         m_readback=resources.CreateRenderTarget(width,height,{1,r::Format::RGBA32F,false});
     }
-    std::shared_ptr<r::RenderScene> Scene(uint32_t count,float vertexAlpha=1)
+    std::shared_ptr<r::RenderInputs> Scene(uint32_t count,float vertexAlpha=1)
     {
-        auto scene=std::make_shared<r::RenderScene>(); auto data=std::make_shared<r::InstanceSetData>();
+        auto scene=std::make_shared<r::RenderInputs>(); auto data=std::make_shared<r::InstanceSetData>();
         for (uint32_t i=0;i<count;++i) {
             const float x=(static_cast<float>(i%16)-7.5f)*0.8f,y=(static_cast<float>((i/16)%16)-7.5f)*0.8f;
             const float scale=i%3==0 ? 0.5f : 1.0f;
@@ -127,8 +128,8 @@ protected:
         std::array<r::Vertex,4> vertices{{{{-0.35f,-0.35f,0},{0,0,-1},{1,0,0},{0,0}},{{-0.35f,0.35f,0},{0,0,-1},{1,0,0},{0,1}},{{0.35f,0.35f,0},{0,0,-1},{1,0,0},{1,1}},{{0.35f,-0.35f,0},{0,0,-1},{1,0,0},{1,0}}}};
         for (auto& value : vertices) value.color.w=vertexAlpha;
         const std::array<uint32_t,6> indices{0,1,2,0,2,3};
-        r::RenderMeshItem mesh; mesh.vertexBuffer=m_resources->CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
-        mesh.indexBuffer=m_resources->CreateIndexBuffer(indices.data(),6); mesh.vertexCount=4; mesh.indexCount=6;
+        r::RenderMeshItem mesh; mesh.EditGeometry().vertexBuffer=m_resources->CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
+        mesh.EditGeometry().indexBuffer=m_resources->CreateIndexBuffer(indices.data(),6); mesh.EditGeometry().vertexCount=4; mesh.EditGeometry().indexCount=6;
         mesh.material.valid=true; mesh.material.doubleSided=true; mesh.material.surface.alphaCutoff=0.5f;
         mesh.material.shaderCapabilities={r::ShaderVertexContract::STANDARD_SURFACE,r::ShaderSurfaceContract::STANDARD_PBR,r::ShaderOpacityContract::ALPHA_CLIP,r::ShaderVariantSet::STANDARD_SURFACE};
         mesh.material.textures[0]=m_checker;
@@ -136,17 +137,17 @@ protected:
         input.parts.push_back({mesh,0});
         material.albedo={0.45f,0.25f,0.1f,1}; material.offset={0.25f,0}; material.cutoff=0.6f;
         mesh.material.surface.alphaCutoff=material.cutoff; std::memcpy(mesh.material.gbufferParams.data(),&material,sizeof(material));
-        input.parts.push_back({mesh,1}); scene->instances.push_back(std::move(input)); return scene;
+        input.parts.push_back({mesh,1}); scene->EditView().instances.push_back(std::move(input)); return scene;
     }
     void Begin() { m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen=true; }
     void End() { m_bundle.renderer->SetRenderTarget({},*m_resources); m_bundle.renderer->EndFrame(); m_frameOpen=false; }
-    void Draw(const std::shared_ptr<r::RenderScene>& scene,int mode,bool shadow=false,bool forward=false,const r::GpuHiZ* hierarchy=nullptr)
+    void Draw(const std::shared_ptr<r::RenderInputs>& scene,int mode,bool shadow=false,bool forward=false,const r::GpuHiZ* hierarchy=nullptr)
     {
         m_settings.gpuInstancing=mode!=0; m_settings.bulkInstanceGpuCulling=mode==2 || mode==3 || mode==5;
         m_settings.geometryDrawMode=mode>=4 ? r::GeometryDrawMode::MESH_SHADER
             : mode==3 ? r::GeometryDrawMode::GPU_INSTANCE_INDIRECT : mode==2 ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        r::RenderPassContext ctx{{},*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles};
-        ctx.renderScene=scene; ctx.width=m_width; ctx.height=m_height; ctx.isDeferred=true;
+        r::RenderPassContext ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+        ctx.renderInputs=scene; ctx.width=m_width; ctx.height=m_height; ctx.isDeferred=true;
         ctx.taaJitterNdcX=m_jitterX; ctx.taaJitterNdcY=m_jitterY;
         ctx.time=m_time;
         ctx.cullMaxDistance=m_maxDistance; ctx.cullingBoundsPadding=m_boundsPadding;
@@ -186,7 +187,7 @@ protected:
         EXPECT_TRUE(renderer.CaptureRenderTargetToLinearRGBA(m_readback,*m_resources,pixels,width,height));
         EXPECT_EQ(width,m_width); EXPECT_EQ(height,m_height); return pixels;
     }
-    std::vector<float> Render(const std::shared_ptr<r::RenderScene>& scene,int mode,bool shadow=false,bool depth=false)
+    std::vector<float> Render(const std::shared_ptr<r::RenderInputs>& scene,int mode,bool shadow=false,bool depth=false)
     { Begin(); Draw(scene,mode,shadow); End(); return Read(shadow,depth); }
     void Same(const std::vector<float>& reference,const std::vector<float>& actual)
     {
@@ -228,7 +229,7 @@ TEST_F(InstancedMeshTest, ClusteredWindUsesCpuAndGpuSelectedPlacementIds)
     if (!m_bundle.renderer->SupportsMeshShaders() || !m_bundle.renderer->SupportsIndirectDraw())
         GTEST_SKIP() << "Indirect mesh shaders unavailable";
     const auto scene = Scene(130);
-    auto& input = scene->instances.front();
+    auto& input = scene->EditView().instances.front();
     constexpr uint32_t CELLS = 24;
     std::vector<r::Vertex> vertices;
     std::vector<uint32_t> indices;
@@ -252,12 +253,12 @@ TEST_F(InstancedMeshTest, ClusteredWindUsesCpuAndGpuSelectedPlacementIds)
     input.lodHeights = {0.2f, 0, 0, 0};
     for (auto& part : input.parts) {
         auto& mesh = part.mesh;
-        mesh.vertexBuffer = vb;
-        mesh.indexBuffer = ib;
-        mesh.vertexCount = static_cast<uint32_t>(vertices.size());
-        mesh.indexCount = static_cast<uint32_t>(indices.size());
-        mesh.vertexStride = sizeof(r::Vertex);
-        mesh.clusterLod = cluster;
+        mesh.EditGeometry().vertexBuffer = vb;
+        mesh.EditGeometry().indexBuffer = ib;
+        mesh.EditGeometry().vertexCount = static_cast<uint32_t>(vertices.size());
+        mesh.EditGeometry().indexCount = static_cast<uint32_t>(indices.size());
+        mesh.EditGeometry().vertexStride = sizeof(r::Vertex);
+        mesh.EditGeometry().clusterLod = cluster;
         mesh.material.capabilities.gbufferEquivalentShader = true;
         const std::array<float, 3> wind{0.15f, 1.7f, -1.0f};
         std::memcpy(mesh.material.gbufferParams.data() + 68u, wind.data(), sizeof(wind));
@@ -277,7 +278,7 @@ TEST_F(InstancedMeshTest, VegetationCellBudgetsLowerDetailWithoutDroppingPlaceme
     constexpr uint32_t PLACEMENTS_PER_CELL = 64;
     constexpr std::array<float, 4> RED_BY_LOD{0.16f, 0.52f, 0.88f, 0.98f};
     const auto scene = Scene(2 * PLACEMENTS_PER_CELL);
-    auto& input = scene->instances.front();
+    auto& input = scene->EditView().instances.front();
     auto placements = std::make_shared<r::InstanceSetData>(*input.data);
     for (uint32_t index = 0; index < placements->placements.size(); ++index) {
         auto& placement = placements->placements[index];
@@ -300,8 +301,8 @@ TEST_F(InstancedMeshTest, VegetationCellBudgetsLowerDetailWithoutDroppingPlaceme
         {{0.35f, 0.35f, 1}, {0, 0, -1}, {1, 0, 0}, {1, 1}},
         {{0.35f, -0.35f, 1}, {0, 0, -1}, {1, 0, 0}, {1, 0}},
     }};
-    input.parts.back().mesh.vertexBuffer = m_resources->CreateVertexBuffer(coarseVertices.data(), sizeof(coarseVertices), sizeof(r::Vertex));
-    ASSERT_TRUE(input.parts.back().mesh.vertexBuffer);
+    input.parts.back().mesh.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(coarseVertices.data(), sizeof(coarseVertices), sizeof(r::Vertex));
+    ASSERT_TRUE(input.parts.back().mesh.Geometry().vertexBuffer);
     // LOD3 uses the original depth. If the budget forces it, the caster is counted as a detailed shadow.
     input.parts.push_back({input.parts.front().mesh, 3});
     for (auto& part : input.parts) {
@@ -367,7 +368,7 @@ TEST_F(InstancedMeshTest, VegetationCellsKeepEdgeOverhangAndReusePlacementsWhenP
     if (!m_bundle.renderer->SupportsIndirectDraw()) GTEST_SKIP() << "GPU indirect draws unavailable";
     constexpr uint32_t PLACEMENTS_PER_CELL = 64;
     const auto scene = Scene(2 * PLACEMENTS_PER_CELL);
-    auto& input = scene->instances.front();
+    auto& input = scene->EditView().instances.front();
     input.lodCount = 1;
     input.lodHeights = {0, 0, 0, 0};
     input.parts.resize(1);
@@ -414,10 +415,10 @@ TEST_F(InstancedMeshTest, VegetationCellsKeepEdgeOverhangAndReusePlacementsWhenP
 TEST_F(InstancedMeshTest, GpuVisibilityBatchPreservesMaterialsAndInterleavedCpuSets)
 {
     if (!m_bundle.renderer->SupportsIndirectDraw()) GTEST_SKIP() << "GPU indirect draws unavailable";
-    const auto scene=std::make_shared<r::RenderScene>();
+    const auto scene=std::make_shared<r::RenderInputs>();
     const auto append=[&](uint32_t count,float x,const math::Vector4& color) {
         auto sourceScene=Scene(count);
-        auto input=std::move(sourceScene->instances.front());
+        auto input=std::move(sourceScene->EditView().instances.front());
         auto placements=std::make_shared<r::InstanceSetData>(*input.data);
         for (size_t i=0;i<placements->placements.size();++i) {
             auto& placement=placements->placements[i];
@@ -434,7 +435,7 @@ TEST_F(InstancedMeshTest, GpuVisibilityBatchPreservesMaterialsAndInterleavedCpuS
             part.mesh.material.surface.alphaCutoff=0.0f;
             std::memcpy(part.mesh.material.gbufferParams.data(),&material,sizeof(material));
         }
-        scene->instances.push_back(std::move(input));
+        scene->EditView().instances.push_back(std::move(input));
     };
     append(64,-3.0f,{1,0.2f,0.2f,1});
     append(4,0.0f,{0.2f,1,0.2f,1});
@@ -476,7 +477,7 @@ TEST_F(InstancedMeshTest, CurrentViewOcclusionMatchesCpuAndIndirectWithoutSuppre
 TEST_F(InstancedMeshTest, VegetationCellsBehindOccluderAreRemovedBeforeIndirectDispatch)
 {
     const auto scene = Scene(256);
-    auto& input = scene->instances.front();
+    auto& input = scene->EditView().instances.front();
     auto data = std::make_shared<r::InstanceSetData>(*input.data);
     for (size_t index = 0; index < data->placements.size(); ++index) {
         data->placements[index].position = {index < 128 ? -2.0f : 2.0f, 0.0f, 4.0f};
@@ -511,7 +512,7 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
     constexpr uint32_t PLACEMENTS_PER_CASCADE = 36;
     const std::array<float, CASCADE_COUNT> centers{-12.0f, -4.0f, 4.0f, 12.0f};
     const auto scene = Scene(CASCADE_COUNT * PLACEMENTS_PER_CASCADE, 0.8f);
-    auto& input = scene->instances.front();
+    auto& input = scene->EditView().instances.front();
     input.localBoundsRadius = 0.9f;
     auto placements = std::make_shared<r::InstanceSetData>(*input.data);
     for (uint32_t i = 0; i < placements->placements.size(); ++i) {
@@ -537,14 +538,14 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
         m_settings.gpuInstancing = gpu;
         m_settings.bulkInstanceGpuCulling = gpu;
         m_settings.geometryDrawMode = gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        r::RenderPassContext ctx{{}, *m_bundle.renderer, *m_resources, m_camera, m_settings,
-            m_target, UINT32_MAX, m_handles};
-        ctx.renderScene = scene;
+        r::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
+            m_target, UINT32_MAX, m_handles}};
+        ctx.renderInputs = scene;
         ctx.width = m_width;
         ctx.height = m_height;
         ctx.time = time;
-        ctx.shadowStrength = 1.0f;
-        ctx.shadowCascadeCount = CASCADE_COUNT;
+        ctx.Lighting().shadowStrength = 1.0f;
+        ctx.Lighting().shadowCascadeCount = CASCADE_COUNT;
         ctx.directionalShadowBakeEnabled = autoBake;
         ctx.occlusionCullingEnabled = occlusion;
         ctx.resourceRegistry.BindTarget("ShadowMap", m_shadow);
@@ -553,7 +554,7 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
             light.m_orthoHeight = 4.0f + static_cast<float>(i) * 0.2f;
             light.m_position = {centers[i], 0.0f, -8.0f + static_cast<float>(i)};
             light.LookAt({centers[i], 0, 4});
-            auto& cascade = ctx.shadowCascades[i];
+            auto& cascade = ctx.Lighting().shadowCascades[i];
             cascade.viewProjection = light.GetViewProjection();
             cascade.view = light.GetViewMatrix();
             cascade.eyePos = light.m_position;
@@ -688,20 +689,20 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
 TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowBatch)
 {
     const auto scene = Scene(64);
-    auto& first = scene->instances.front();
+    auto& first = scene->EditView().instances.front();
     auto second = first;
     first.world.m[0][3] = -2.0f;
     second.world.m[0][3] = 2.0f;
-    scene->instances.push_back(second);
+    scene->EditView().instances.push_back(second);
     m_settings.shadowEnabled = true;
     m_settings.gpuInstancing = false;
     const auto render = [&] {
-        r::RenderPassContext ctx{{}, *m_bundle.renderer, *m_resources, m_camera, m_settings,
-            m_target, UINT32_MAX, m_handles};
-        ctx.renderScene = scene;
-        ctx.shadowCascadeCount = 1;
+        r::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
+            m_target, UINT32_MAX, m_handles}};
+        ctx.renderInputs = scene;
+        ctx.Lighting().shadowCascadeCount = 1;
         ctx.resourceRegistry.BindTarget("ShadowMap", m_shadow);
-        auto& view = ctx.shadowCascades[0];
+        auto& view = ctx.Lighting().shadowCascades[0];
         view.view = m_camera.GetViewMatrix();
         view.viewProjection = m_camera.GetViewProjection();
         view.frustum = math::Frustum::FromViewProjection(view.viewProjection);
@@ -713,10 +714,10 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
         return Read(true, true);
     };
     const auto conflicting = render();
-    scene->instances[1].identity[1] += 1;
+    scene->EditView().instances[1].identity[1] += 1;
     const auto independent = render();
     Same(independent, conflicting);
-    scene->instances.pop_back();
+    scene->EditView().instances.pop_back();
     EXPECT_NE(independent, render());
 }
 
@@ -763,33 +764,33 @@ TEST_F(InstancedMeshTest, CurrentGpuDepthHiZRejectsCoveredInstancesAndKeepsHoles
     m_jitterY=-0.009f;
 
     const auto occluder=Scene(1);
-    auto terrainPlacements=std::make_shared<r::InstanceSetData>(*occluder->instances[0].data);
+    auto terrainPlacements=std::make_shared<r::InstanceSetData>(*occluder->EditView().instances[0].data);
     terrainPlacements->placements[0]={1,{-1,0,0},{},{5,8,1},true};
-    occluder->instances[0].data=terrainPlacements;
+    occluder->EditView().instances[0].data=terrainPlacements;
     InstanceMaterial opaque;
     opaque.cutoff=0;
     opaque.textureMask=0;
-    for (auto& part : occluder->instances[0].parts) {
+    for (auto& part : occluder->EditView().instances[0].parts) {
         part.mesh.material.surface.alphaCutoff=0;
         std::memcpy(part.mesh.material.gbufferParams.data(),&opaque,sizeof(opaque));
     }
 
     const auto scene=Scene(64);
-    auto placements=std::make_shared<r::InstanceSetData>(*scene->instances[0].data);
+    auto placements=std::make_shared<r::InstanceSetData>(*scene->EditView().instances[0].data);
     for (auto& placement : placements->placements) placement.active=false;
     placements->placements[0]={1,{-1,-0.75f,4},{},{1,1,1},true};
     placements->placements[1]={2,{0.9f,-0.75f,4},{},{1,1,1},true};
     placements->placements[2]={3,{-1,0.75f,-3},{},{1,1,1},true};
-    scene->instances[0].data=placements;
+    scene->EditView().instances[0].data=placements;
     const float windStrength=0.1f;
-    scene->instances[0].localBoundsRadius+=2.0f*windStrength;
-    for (auto& part : scene->instances[0].parts)
+    scene->EditView().instances[0].localBoundsRadius+=2.0f*windStrength;
+    for (auto& part : scene->EditView().instances[0].parts)
         std::memcpy(part.mesh.material.gbufferParams.data()+68,&windStrength,sizeof(windStrength));
-    const auto reference=std::make_shared<r::RenderScene>(*scene);
+    const auto reference=std::make_shared<r::RenderInputs>(*scene);
     auto visiblePlacements=std::make_shared<r::InstanceSetData>(*placements);
     visiblePlacements->placements[0].active=false;
-    reference->instances[0].identity={1,++m_identity};
-    reference->instances[0].data=visiblePlacements;
+    reference->EditView().instances[0].identity={1,++m_identity};
+    reference->EditView().instances[0].data=visiblePlacements;
 
     for (const auto projection : {r::ProjectionMode::Orthographic,r::ProjectionMode::Perspective}) {
         SCOPED_TRACE(static_cast<int>(projection));
@@ -832,15 +833,15 @@ TEST_F(InstancedMeshTest, SpatialGroupsRebuildAfterPartialEditsAndKeepUnknownBou
     EXPECT_GT(m_stats.occlusionCulled,0);
     EXPECT_LT(m_stats.occlusionCulled,1024);
     Same(grouped,Render(scene,2));
-    const auto previous = scene->instances[0].data;
+    const auto previous = scene->EditView().instances[0].data;
     auto edited = std::make_shared<r::InstanceSetData>(*previous);
     edited->parentRevision = previous->revision; ++edited->revision;
     edited->dirtySlots = {119}; edited->placements[119].position = {4,0,4};
-    scene->instances[0].data = edited;
+    scene->EditView().instances[0].data = edited;
     const auto moved = Render(scene,1);
     EXPECT_EQ(m_uploadBytes,208u);
     Same(moved,Render(scene,2));
-    scene->instances[0].localBoundsRadius = 0;
+    scene->EditView().instances[0].localBoundsRadius = 0;
     m_occlusion = nullptr;
     const auto unknown = Render(scene,1);
     m_occlusion = &culler;
@@ -864,13 +865,13 @@ TEST_F(InstancedMeshTest, MaskedDoubleSidedShadowsMatchAcrossLodsAndBackViews)
 TEST_F(InstancedMeshTest, UnchangedPlacementsUploadNothingAndOneEditUploadsOneRow)
 {
     auto scene=Scene(130); Render(scene,2); Render(scene,2); EXPECT_EQ(m_uploadBytes,0u);
-    const auto previous=scene->instances[0].data; auto edited=std::make_shared<r::InstanceSetData>(*previous);
+    const auto previous=scene->EditView().instances[0].data; auto edited=std::make_shared<r::InstanceSetData>(*previous);
     edited->parentRevision=previous->revision; ++edited->revision; edited->dirtySlots={4}; edited->placements[4].position.x+=0.5f;
-    scene->instances[0].data=edited; Render(scene,2); EXPECT_EQ(m_uploadBytes,208u);
+    scene->EditView().instances[0].data=edited; Render(scene,2); EXPECT_EQ(m_uploadBytes,208u);
     const auto expected=Read(); Same(expected,Render(scene,0));
     Render(scene,2); EXPECT_EQ(m_uploadBytes,0u);
     auto added=std::make_shared<r::InstanceSetData>(*edited); added->parentRevision=edited->revision; ++added->revision;
-    added->placements.push_back({1000,{0,0,4},{},{1,1,1},true}); added->dirtySlots={130}; scene->instances[0].data=added;
+    added->placements.push_back({1000,{0,0,4},{},{1,1,1},true}); added->dirtySlots={130}; scene->EditView().instances[0].data=added;
     const auto actual=Render(scene,2); EXPECT_EQ(m_uploadBytes,208u); Same(actual,Render(scene,0));
 }
 /// @brief Resident rows survive cache sweep through last live frame and reupload after expiry.
@@ -878,8 +879,8 @@ TEST_F(InstancedMeshTest, ResidentRowsSurviveCacheSweepThroughLastLiveFrameAndRe
 {
     constexpr uint64_t ROW_BYTES=208;
     const auto first=Scene(2), second=Scene(3);
-    auto both=std::make_shared<r::RenderScene>();
-    both->instances={first->instances.front(),second->instances.front()};
+    auto both=std::make_shared<r::RenderInputs>();
+    both->EditView().instances={first->EditView().instances.front(),second->EditView().instances.front()};
 
     Begin();
     Draw(both,1);
@@ -905,7 +906,7 @@ TEST_F(InstancedMeshTest, ShadowAlphaCoverageMatchesStandardGBufferIncludingVert
 {
     const auto scene=Scene(130,0.2f);
     // Scene extraction for instance sets supplies the packed cutoff without the derived surface inputs.
-    for (auto& part : scene->instances.front().parts) part.mesh.material.surface.alphaCutoff = 0.0f;
+    for (auto& part : scene->EditView().instances.front().parts) part.mesh.material.surface.alphaCutoff = 0.0f;
     const auto colorDepth=Render(scene,2,false,true), shadowDepth=Render(scene,2,true,true);
     Same(shadowDepth, Render(scene,0,true,true));
     ASSERT_EQ(colorDepth.size(),shadowDepth.size()); size_t differences=0,covered=0;
@@ -922,7 +923,7 @@ TEST_F(InstancedMeshTest, LeafWindChangesPixelsWithoutPlacementUploadsAndKeepsSh
     const auto scene = Scene(130);
     const auto rigid = Render(scene, 2); m_time = 1.1f;
     Same(rigid, Render(scene, 2));
-    for (auto& part : scene->instances[0].parts) {
+    for (auto& part : scene->EditView().instances[0].parts) {
         const float wind[]{0.65f, 1.7f, -1.0f};
         std::memcpy(part.mesh.material.gbufferParams.data() + 68, wind, sizeof(wind));
     }
@@ -942,7 +943,7 @@ TEST_F(InstancedMeshTest, LeafWindChangesPixelsWithoutPlacementUploadsAndKeepsSh
 /// @brief Erase preview does not contribute color or shadows.
 TEST_F(InstancedMeshTest, ErasePreviewDoesNotContributeColorOrShadows)
 {
-    const auto scene = Scene(130); scene->instances[0].selectionOnly = true;
+    const auto scene = Scene(130); scene->EditView().instances[0].selectionOnly = true;
     const auto color = Render(scene, 2);
     for (float value : color) EXPECT_EQ(value, 0.0f);
     const auto depth = Render(scene, 2, true, true);
@@ -951,8 +952,8 @@ TEST_F(InstancedMeshTest, ErasePreviewDoesNotContributeColorOrShadows)
 /// @brief Asset replacement with equal revision does not reuse stale rows.
 TEST_F(InstancedMeshTest, AssetReplacementWithEqualRevisionDoesNotReuseStaleRows)
 {
-    auto scene=Scene(130); const auto before=Render(scene,2); auto replaced=std::make_shared<r::InstanceSetData>(*scene->instances[0].data);
-    for (auto& value : replaced->placements) value.position.x+=50; scene->instances[0].data=replaced;
+    auto scene=Scene(130); const auto before=Render(scene,2); auto replaced=std::make_shared<r::InstanceSetData>(*scene->EditView().instances[0].data);
+    for (auto& value : replaced->placements) value.position.x+=50; scene->EditView().instances[0].data=replaced;
     const auto gpu=Render(scene,2); Same(gpu,Render(scene,0)); EXPECT_NE(gpu,before);
 }
 /// @brief Camera distance padding small object and layer policies match CPU and GPU.
@@ -987,7 +988,7 @@ TEST_F(InstancedMeshTest, DeferredForwardSkipsPreparingGBufferOnlyInstances)
 TEST_F(InstancedMeshTest, SubToleranceShearKeepsAnActuallyVisibleVertexSubmitted)
 {
     const auto scene=Scene(1);
-    auto& input=scene->instances[0];
+    auto& input=scene->EditView().instances[0];
     auto data=std::make_shared<r::InstanceSetData>(*input.data);
     data->placements[0].position={}; data->placements[0].eulerRadians={};
     data->placements[0].scale={1,1,1}; input.data=data;
@@ -1005,8 +1006,8 @@ TEST_F(InstancedMeshTest, SubToleranceShearKeepsAnActuallyVisibleVertexSubmitted
     const auto index=m_resources->CreateIndexBuffer(indices,3);
     ASSERT_TRUE(vertex && index);
     for (auto& part : input.parts) {
-        part.mesh.vertexBuffer=vertex; part.mesh.indexBuffer=index;
-        part.mesh.vertexCount=part.mesh.indexCount=3;
+        part.mesh.EditGeometry().vertexBuffer=vertex; part.mesh.EditGeometry().indexBuffer=index;
+        part.mesh.EditGeometry().vertexCount=part.mesh.EditGeometry().indexCount=3;
     }
     m_camera.m_position={}; m_camera.m_projection=r::ProjectionMode::Orthographic;
     m_camera.m_orthoHeight=2; m_camera.m_aspect=1; m_camera.m_near=0.1f; m_camera.m_far=100;
@@ -1029,12 +1030,12 @@ TEST_F(InstancedMeshTest, SubToleranceShearKeepsAnActuallyVisibleVertexSubmitted
 TEST_F(InstancedMeshTest, CpuCullingCountsEachActivePlacementOnceAcrossPartsAndLods)
 {
     const auto scene=Scene(5);
-    auto data=std::make_shared<r::InstanceSetData>(*scene->instances[0].data);
+    auto data=std::make_shared<r::InstanceSetData>(*scene->EditView().instances[0].data);
     data->placements[0].position={0,0,4}; data->placements[0].scale={1,1,1};
     data->placements[1].position={1000,0,4}; data->placements[1].scale={1,1,1};
     data->placements[2].position={0,0,40}; data->placements[2].scale={1,1,1};
     data->placements[3].position={1,0,4}; data->placements[3].scale={0.01f,0.01f,0.01f};
-    data->placements[4].active=false; scene->instances[0].data=data;
+    data->placements[4].active=false; scene->EditView().instances[0].data=data;
     m_maxDistance=20; m_smallHeight=0.01f;
     Render(scene,1);
     EXPECT_EQ(m_stats.totalObjects,4);
@@ -1063,8 +1064,8 @@ TEST_F(InstancedMeshTest, GpuVisibilityCandidatesStayUnknownAndPrepassRollbackRe
     EXPECT_EQ(m_stats.KnownVisibleObjects(),0);
 
     Begin();
-    r::RenderPassContext ctx{{},*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles};
-    ctx.renderScene=scene; ctx.width=m_width; ctx.height=m_height; ctx.isDeferred=false;
+    r::RenderPassContext ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+    ctx.renderInputs=scene; ctx.width=m_width; ctx.height=m_height; ctx.isDeferred=false;
     m_bundle.renderer->SetRenderTarget(m_target,*m_resources);
     {
         const r::CullStatsRollback rollback(ctx);
@@ -1081,7 +1082,7 @@ TEST_F(InstancedMeshTest, GpuVisibilityCandidatesStayUnknownAndPrepassRollbackRe
 TEST_F(InstancedMeshTest, EntireSetOutsideViewSkipsDrawsAndReentersWithoutUploadingPlacements)
 {
     const auto scene=Scene(130);
-    scene->instances[0].world.m[0][3]=1000.0f;
+    scene->EditView().instances[0].world.m[0][3]=1000.0f;
     const auto outside=Render(scene,2);
     EXPECT_EQ(m_draws,0u);
     EXPECT_EQ(m_stats.totalObjects,130);
@@ -1115,11 +1116,11 @@ TEST_F(InstancedMeshTest, DistanceRejectedSetKeepsPartialEditsAndInactiveRowsCor
         EXPECT_EQ(m_stats.KnownVisibleObjects(),0);
         for (float value : outside) EXPECT_EQ(value,0.0f);
 
-        const auto previous=scene->instances[0].data;
+        const auto previous=scene->EditView().instances[0].data;
         auto edited=std::make_shared<r::InstanceSetData>(*previous);
         edited->parentRevision=previous->revision; ++edited->revision;
         edited->dirtySlots={4}; edited->placements[4].position={0,0,-7};
-        scene->instances[0].data=edited;
+        scene->EditView().instances[0].data=edited;
         const auto entered=Render(scene,2);
         EXPECT_EQ(m_uploadBytes,208u);
         EXPECT_GT(m_draws,0u);
@@ -1132,7 +1133,7 @@ TEST_F(InstancedMeshTest, DistanceRejectedSetKeepsPartialEditsAndInactiveRowsCor
         for (uint32_t i=0;i<inactive->placements.size();++i) {
             inactive->placements[i].active=false; inactive->dirtySlots.push_back(i);
         }
-        scene->instances[0].data=inactive;
+        scene->EditView().instances[0].data=inactive;
         const auto removed=Render(scene,2);
         EXPECT_EQ(m_draws,0u);
         Same(outside,removed);

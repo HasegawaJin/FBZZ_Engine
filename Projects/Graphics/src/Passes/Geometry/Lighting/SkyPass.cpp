@@ -18,15 +18,13 @@ void ExecuteSkyPass(RenderPassContext& ctx)
         return;
     }
 
-    if (ctx.environment.sky) {
-        const auto* sky = &*ctx.environment.sky;
-
+    if (const auto& sky = ctx.Environment().sky) {
         PostProcCB skyPostData{};
         skyPostData.exposure = 1.0f;
         skyPostData.time     = ctx.time;
         resources.Update(h.postprocCB, &skyPostData, sizeof(PostProcCB));
 
-        const auto atmData = MakeSkyAtmosphereConstants(sky);
+        const auto atmData = MakeSkyAtmosphereConstants(&*sky);
         resources.Update(h.atmosphereCB, &atmData, sizeof(AtmosphereCB));
 
         renderer::DrawCall dc;
@@ -52,10 +50,9 @@ void ExecuteSunMoonPass(RenderPassContext& ctx)
         return;
     }
 
-    if (ctx.environment.sunMoon) {
-        const auto* sunMoon = &*ctx.environment.sunMoon;
-
-        const auto skyData = MakeSkyAtmosphereConstants(ctx.environment.sky ? &*ctx.environment.sky : nullptr);
+    const auto& environment = ctx.Environment();
+    if (const auto& sunMoon = environment.sunMoon) {
+        const auto skyData = MakeSkyAtmosphereConstants(environment.sky ? &*environment.sky : nullptr);
         auto atmData = skyData;
         atmData.sunIntensity          = sunMoon->sunEnabled ? sunMoon->sunDiskIntensity : 0.0f;
         atmData.moonEnabled           = sunMoon->moonEnabled ? 1.0f : 0.0f;

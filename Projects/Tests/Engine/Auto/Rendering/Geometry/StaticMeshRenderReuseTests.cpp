@@ -23,19 +23,19 @@ TEST_F(StaticMeshRenderReuseTest, ReusesUnchangedGeometryAndRebuildsOnlyChangedI
     const auto unchanged = Extract(101);
     EXPECT_EQ(Rebuilds(), 0u);
     ASSERT_EQ(unchanged.items.size(), 2u);
-    EXPECT_VEC3_NEAR(unchanged.items[0].boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(unchanged.items[0].Geometry().boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
     first.transform.SetWorldPosition({2, first.transform.worldPosition.y, first.transform.worldPosition.z});
-    scene::NotifyMeshRendererChanged(m_scene, first.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, first.GetID());
     const auto notified = Extract(102);
     EXPECT_EQ(Rebuilds(), 1u);
     EXPECT_FLOAT_EQ(notified.Objects()[0].world.m[0][3], 2);
-    EXPECT_EQ(notified.items[1].vertexBuffer, m_mesh.vertexBuffer);
+    EXPECT_EQ(notified.items[1].Geometry().vertexBuffer, m_mesh.vertexBuffer);
 
     second.transform.worldPosition = {7, 0, 0};
     const auto changed = Extract(103);
     EXPECT_EQ(Rebuilds(), 1u);
-    EXPECT_VEC3_NEAR(changed.items[1].boundsCenter, (math::Vector3{8, 0, 0}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(original.items[1].boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(changed.items[1].Geometry().boundsCenter, (math::Vector3{8, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(original.items[1].Geometry().boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
 }
 
 /// @brief Scene 境界にコンポーネントの所属変更と地形高さの直接書き込みを反映する。
@@ -153,6 +153,37 @@ TEST_F(StaticMeshRenderReuseTest, SceneBoundsKeepMixedRendererSceneOrder)
     EXPECT_NEAR(bounds.radius, 4.236068f, testkit::kTolerance);
 }
 
+/// @brief 動的境界が変わっても、合成結果が前回の値に戻った後は静的境界をもう一度合成しない。
+TEST_F(StaticMeshRenderReuseTest, ChangedTerrainInsideExistingBoundsReusesRemainingShadowBounds)
+{
+    m_mesh.boundsRadius = 40.0f;
+    Object(m_scene);
+    auto& terrainObject = m_scene.CreateGameObject("Terrain");
+    auto& terrain = terrainObject.AddComponent<scene::TerrainComponent>();
+    terrain.columns = terrain.rows = 2;
+    terrain.cellSize = 1.0f;
+    terrain.maxHeight = 1.0f;
+    terrain.heightData = {0.0f, 0.0f, 0.0f, 0.0f};
+    Object(m_scene).transform.worldPosition = {100.0f, 0.0f, 0.0f};
+    const auto before = scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, Layer::Everything);
+    ASSERT_TRUE(before.valid);
+
+    terrain.heightData.back() = 1.0f;
+    ++terrain.surfaceRevision;
+    profiler::Profiler::BeginFrame();
+    const auto refreshed = scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, Layer::Everything);
+    profiler::Profiler::EndFrame();
+    const auto& records = profiler::Profiler::GetLastFrameRecords();
+    EXPECT_TRUE(std::any_of(records.begin(), records.end(), [](const auto& record) {
+        return std::string_view(record.name) == "RenderSystem::ReuseShadowBoundsTail";
+    }));
+    const auto uncached = scene::shadow_preparation_detail::ComputeSceneBounds(m_scene, Layer::Everything);
+    EXPECT_VEC3_NEAR(refreshed.center, uncached.center, 0.0f);
+    EXPECT_FLOAT_EQ(refreshed.radius, uncached.radius);
+    EXPECT_EQ(refreshed.terrainRevision, uncached.terrainRevision);
+    EXPECT_NE(refreshed.terrainRevision, before.terrainRevision);
+}
+
 /// @brief 静的な影の境界は変更がないフレームで候補を走査せず、姿勢変更後に再集計する。
 TEST_F(StaticMeshRenderReuseTest, UnchangedShadowBoundsSkipStaticCandidates)
 {
@@ -266,19 +297,19 @@ TEST_F(StaticMeshRenderReuseTest, ObservesRawPoseMeshAndPresentationWritesWithou
     EXPECT_VEC3_NEAR(value.sortPosition, (math::Vector3{90, 0, 0}), testkit::kTolerance);
     EXPECT_EQ(value.layer, 7u); EXPECT_FALSE(value.castShadows); EXPECT_FALSE(value.lodVisible);
     EXPECT_FLOAT_EQ(value.lodDither, 0.25f);
-    EXPECT_VEC3_NEAR(original.items[0].boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(original.items[0].Geometry().boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
 
     m_mesh.vertexBuffer.gen = 9; m_mesh.indexBuffer = {52, 7};
     m_mesh.vertexCount = 10; m_mesh.indexCount = 12;
     m_mesh.boundsCenter = {0, 1, 0}; m_mesh.boundsRadius = 4; m_mesh.boundsExtents = {0.01f, 4, 4};
     const auto edited = Extract(12);
     EXPECT_EQ(Rebuilds(), 1u);
-    EXPECT_EQ(edited.items[0].vertexBuffer, m_mesh.vertexBuffer);
-    EXPECT_EQ(edited.items[0].indexBuffer, m_mesh.indexBuffer);
-    EXPECT_EQ(edited.items[0].vertexCount, 10u); EXPECT_EQ(edited.items[0].indexCount, 12u);
-    EXPECT_VEC3_NEAR(edited.items[0].boundsCenter, (math::Vector3{3, 7, 5}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(edited.items[0].boundsRadius, 12); EXPECT_FALSE(edited.items[0].reliableOccluder);
-    EXPECT_TRUE(original.items[0].reliableOccluder);
+    EXPECT_EQ(edited.items[0].Geometry().vertexBuffer, m_mesh.vertexBuffer);
+    EXPECT_EQ(edited.items[0].Geometry().indexBuffer, m_mesh.indexBuffer);
+    EXPECT_EQ(edited.items[0].Geometry().vertexCount, 10u); EXPECT_EQ(edited.items[0].Geometry().indexCount, 12u);
+    EXPECT_VEC3_NEAR(edited.items[0].Geometry().boundsCenter, (math::Vector3{3, 7, 5}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(edited.items[0].Geometry().boundsRadius, 12); EXPECT_FALSE(edited.items[0].Geometry().reliableOccluder);
+    EXPECT_TRUE(original.items[0].Geometry().reliableOccluder);
 }
 
 /// @brief 回転後の境界を再構築し、スキン付きのメッシュ入力を区別する。
@@ -289,7 +320,7 @@ TEST_F(StaticMeshRenderReuseTest, RebuildsRotatedBoundsAndSeparatesSkinnedMeshIn
     object.transform.worldRotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, math::PI);
     const auto rotated = Extract(2);
     EXPECT_EQ(Rebuilds(), 1u);
-    EXPECT_VEC3_NEAR(rotated.items[0].boundsCenter, (math::Vector3{-1, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(rotated.items[0].Geometry().boundsCenter, (math::Vector3{-1, 0, 0}), testkit::kTolerance);
     (void)Extract(3);
     EXPECT_EQ(Rebuilds(), 0u);
     m_mesh.isSkinned = true;
@@ -297,7 +328,7 @@ TEST_F(StaticMeshRenderReuseTest, RebuildsRotatedBoundsAndSeparatesSkinnedMeshIn
     m_mesh.isSkinned = false;
     const auto restored = Extract(5);
     EXPECT_EQ(Rebuilds(), 1u);
-    EXPECT_VEC3_NEAR(restored.items[0].boundsCenter, (math::Vector3{-1, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(restored.items[0].Geometry().boundsCenter, (math::Vector3{-1, 0, 0}), testkit::kTolerance);
 }
 
 /// @brief 再利用時も前回のワールド変換を進め、フレーム欠落時に初期化する。
@@ -336,12 +367,12 @@ TEST_F(StaticMeshRenderReuseTest, SeparatesComponentEntityAndSceneLifetimes)
     const auto replaced = Extract(3);
     ASSERT_EQ(replaced.Objects().size(), 1u);
     EXPECT_EQ(replaced.Objects()[0].sourceGeneration, replacement.GetID().generation);
-    EXPECT_VEC3_NEAR(replaced.items[0].boundsCenter, (math::Vector3{-7, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(replaced.items[0].Geometry().boundsCenter, (math::Vector3{-7, 0, 0}), testkit::kTolerance);
     m_scene.Clear();
     Object(m_scene).transform.worldPosition = {20, 0, 0};
     const auto cleared = Extract(4);
-    EXPECT_VEC3_NEAR(cleared.items[0].boundsCenter, (math::Vector3{21, 0, 0}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(retained.items[0].boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(cleared.items[0].Geometry().boundsCenter, (math::Vector3{21, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(retained.items[0].Geometry().boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
 }
 
 /// @brief 親の移動、親の付け替え、階層のアクティブ状態を反映する。
@@ -357,7 +388,7 @@ TEST_F(StaticMeshRenderReuseTest, ObservesParentMotionReparentingAndHierarchyAct
     scene::FlushWorldTransforms(m_scene);
     const auto moved = Extract(2);
     EXPECT_EQ(Rebuilds(), 1u);
-    EXPECT_VEC3_NEAR(moved.items[0].boundsCenter, (math::Vector3{13, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(moved.items[0].Geometry().boundsCenter, (math::Vector3{13, 0, 0}), testkit::kTolerance);
     parent.SetActive(false);
     EXPECT_TRUE(Extract(3).Objects().empty());
     parent.SetActive(true);
@@ -366,8 +397,8 @@ TEST_F(StaticMeshRenderReuseTest, ObservesParentMotionReparentingAndHierarchyAct
     scene::FlushWorldTransforms(m_scene);
     const auto detached = Extract(4);
     ASSERT_EQ(detached.items.size(), 1u);
-    EXPECT_VEC3_NEAR(detached.items[0].boundsCenter, (math::Vector3{-2, 0, 0}), testkit::kTolerance);
-    EXPECT_VEC3_NEAR(moved.items[0].boundsCenter, (math::Vector3{13, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(detached.items[0].Geometry().boundsCenter, (math::Vector3{-2, 0, 0}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(moved.items[0].Geometry().boundsCenter, (math::Vector3{13, 0, 0}), testkit::kTolerance);
 }
 
 /// @brief 先行レンダラーが離脱・復帰しても、入力が変わらない形状を保持する。
@@ -418,7 +449,7 @@ TEST_F(StaticMeshRenderReuseTest, RevalidatesAfterBoundedSceneEvictionAndRendere
     std::array<std::unique_ptr<scene::Scene>, 5> others;
     for (auto& owner : others) {
         owner = std::make_unique<scene::Scene>(); Object(*owner);
-        (void)scene::ExtractRenderSceneGeometry(*owner, 1);
+        (void)scene::CollectSceneMeshInputs(*owner, 1);
     }
     (void)Extract(2);
     EXPECT_EQ(Rebuilds(), 0u);
@@ -428,10 +459,10 @@ TEST_F(StaticMeshRenderReuseTest, RevalidatesAfterBoundedSceneEvictionAndRendere
     added.transform.worldPosition = {-2, 0, 0};
     const auto result = Extract(3);
     ASSERT_EQ(result.Objects().size(), 2u);
-    scene::NotifyMeshRendererChanged(m_scene, added.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, added.GetID());
     (void)Extract(4);
     EXPECT_EQ(Rebuilds(), 0u);
-    scene::NotifyMeshRendererChanged(m_scene, second.GetID());
+    scene::InvalidateCachedMeshInputs(m_scene, second.GetID());
     (void)Extract(5);
     EXPECT_EQ(Rebuilds(), 0u);
 }

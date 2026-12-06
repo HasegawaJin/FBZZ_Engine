@@ -16,7 +16,7 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include "../../../../../Engine/src/Rendering/Passes/Debug/SelectionPasses.hpp"
 #include <array>
@@ -76,8 +76,8 @@ protected:
         const uint32_t indices[]{0, 1, 2};
         handles.particleIB = resources.CreateIndexBuffer(indices, 3);
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output;
-        scene::ExtractRenderParticles(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectParticleInputs(context, output);
         resources.Release(handles.particleIB);
         EXPECT_EQ(output.particles.size(), 1u);
         return output.particles.empty() ? renderer::RenderParticleInput{} : output.particles.front();
@@ -228,8 +228,8 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
         settings.particleBudget = test.configured;
         for (const bool firstView : {true, false}) {
             scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
-            auto frame = std::make_shared<renderer::RenderScene>();
-            scene::ExtractRenderParticles(context, *frame);
+            auto frame = std::make_shared<renderer::RenderInputs>();
+            scene::CollectParticleInputs(context, frame->EditView());
             EXPECT_EQ(context.statsParticleEmitters, 3);
             EXPECT_EQ(context.statsParticleVisible, 4 + test.cpuDraw + test.gpuDraw);
             EXPECT_EQ(context.statsParticleBudgetDropped, test.dropped);
@@ -241,7 +241,7 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
 
             const renderer::RenderParticleInput* cpuDraw = nullptr;
             const renderer::RenderParticleInput* lastGpu = nullptr;
-            for (const auto& particle : frame->particles) {
+            for (const auto& particle : frame->EditView().particles) {
                 if (particle.priority == 1) cpuDraw = &particle;
                 if (particle.priority == 2) lastGpu = &particle;
             }
@@ -260,7 +260,7 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
             }
             if (!firstView && lastGpu) EXPECT_FALSE(lastGpu->simulate);
 
-            context.renderScene = std::move(frame);
+            context.renderInputs = std::move(frame);
             std::vector<renderer::DrawCall> draws;
             m_device.m_drawCalls = &draws;
             const auto dispatches = m_device.m_dispatches;
@@ -338,10 +338,10 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         const bool capped = passCase == 2;
         emitter.settings.simulationSpace = local ? scene::ParticleSimulationSpace::Local : scene::ParticleSimulationSpace::World;
         emitter.runtime.particles.assign(capped ? renderer::kMaxParticleDraw / 3 + 1 : 1, particle);
-        const auto frame = std::make_shared<renderer::RenderScene>();
-        scene::ExtractRenderParticles(context, *frame);
-        ASSERT_EQ(frame->particles.size(), 1u);
-        context.renderScene = frame;
+        const auto frame = std::make_shared<renderer::RenderInputs>();
+        scene::CollectParticleInputs(context, frame->EditView());
+        ASSERT_EQ(frame->EditView().particles.size(), 1u);
+        context.renderInputs = frame;
 
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;
@@ -401,8 +401,8 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     handles.particlePSO = handles.trailPSO = resources.CreatePipelineState({});
     constexpr uint32_t QUAD_INDICES[]{0, 1, 2, 2, 1, 3};
     handles.particleIB = resources.CreateIndexBuffer(QUAD_INDICES, 6);
-    auto snapshot = std::make_shared<renderer::RenderScene>();
-    auto& emitter = snapshot->particles.emplace_back();
+    auto snapshot = std::make_shared<renderer::RenderInputs>();
+    auto& emitter = snapshot->EditView().particles.emplace_back();
     emitter.settings.sortMode = renderer::ParticleSortMode::BackToFront;
     emitter.settings.trail.trailEnabled = true;
     emitter.settings.trail.trailRibbon = true;
@@ -426,7 +426,7 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
         renderer::Camera camera;
         camera.m_position = {cameraX, 0, 5};
         scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
-        context.renderScene = snapshot;
+        context.renderInputs = snapshot;
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;
         renderer::ExecuteParticlePass(context);
@@ -448,8 +448,8 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
 
     checkView(-20, 9);
     checkView(20, -8);
-    ASSERT_EQ(snapshot->particles.front().runtime.particles.size(), 2u);
-    EXPECT_FLOAT_EQ(snapshot->particles.front().runtime.particles[0].position.x, -8);
-    EXPECT_FLOAT_EQ(snapshot->particles.front().runtime.particles[1].position.x, 9);
+    ASSERT_EQ(snapshot->View().particles.front().runtime.particles.size(), 2u);
+    EXPECT_FLOAT_EQ(snapshot->View().particles.front().runtime.particles[0].position.x, -8);
+    EXPECT_FLOAT_EQ(snapshot->View().particles.front().runtime.particles[1].position.x, 9);
 }
 }

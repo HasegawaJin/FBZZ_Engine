@@ -7,6 +7,9 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <string_view>
+#include <utility>
 
 namespace fbzz::renderer {
 namespace {
@@ -128,17 +131,134 @@ void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
     ++view.taaFrameIndex;
 }
 
+const char* ObjectMaskDisabledReason(const RenderViewResources& view,
+    const RenderSharedResources& shared, const RenderSettings& settings, uint64_t frame)
+{
+    if (!view.objectMask.IsValid()) {
+        return "objectMaskRT 未作成";
+    }
+    if (!shared.selectionMaskPso.IsValid()) {
+        return "selectionMaskPso 未作成";
+    }
+    if (!shared.objectMaskShader.IsValid() && !shared.objectMaskSkinnedShader.IsValid()) {
+        return "Pipeline/Mask のシェーダーが両方とも読めない";
+    }
+    if (settings.objectMaskRequests.empty()) {
+        return "申告が 1 件も届いていない (RenderSettings の実体違い)";
+    }
+    for (const auto& request : settings.objectMaskRequests) {
+        if (IsObjectMaskRequestLive(request, frame)) {
+            return nullptr;
+        }
+    }
+    return "申告はあるが全部フレーム落ち (提出が描画より後)";
+}
+
+StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources,
+    const Camera& camera, const RenderSettings& settings, const RenderSharedResources& shared, RenderViewResources& view,
+    const ShadowBounds& bounds, const math::Vector3& lightDirection, float shadowDistance, float shadowBias,
+    PreparedShadows& shadows, const FarShadowCacheKey* key, uint64_t frame)
+{
+    StaticShadowCacheView result;
+    auto& atlas = view.staticShadowAtlas;
+    auto& cascades = view.shadowCascadeCaches;
+    if (!key) {
+        if (atlas.IsValid()) {
+            atlas.Release(resources);
+            cascades = {};
+        }
+        return result;
+    }
+
+    const uint32_t size = settings.shadow.mapResolution;
+    if (atlas.Ensure(resources, size, size, 0)) {
+        cascades = {};
+    }
+    if (!resources.Get(resources.GetDepthTexture(atlas.Handle())) || !resources.Get(shared.depthCopyShader)) {
+        atlas.Release(resources);
+        cascades = {};
+        shadows = PrepareShadows(camera, settings, bounds, lightDirection, shadowDistance, shadowBias);
+        return result;
+    }
+
+    result.atlas = atlas.Handle();
+    for (int index = std::min(2, shadows.count - 1); index < shadows.count; ++index) {
+        result.cascadeMask |= 1u << index;
+        if (PrepareShadowCascadeCache(cascades[index], shadows, camera, lightDirection, *key, frame, index)) {
+            result.reuseMask |= 1u << index;
+        }
+    }
+    for (int index = 0; index < shadows.count; ++index) {
+        result.contentKeys[index] = cascades[index].contentKey;
+    }
+    return result;
+}
+
+ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
+    const RenderViewResources& view, const RenderSharedResources& shared, bool previewSelection, uint64_t frame)
+{
+    const auto& settings = context.settings;
+    const auto& opaque = view.renderPlan.rasterPlan;
+    const bool screenSpaceReady = opaque.HasScreenSpaceInputs();
+    context.isDeferred = opaque.UsesDeferredLighting();
+    context.gbufferDepthReady = screenSpaceReady;
+    context.ssaoEnabled = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
+        && shared.ssaoShader.IsValid() && shared.ssaoBlurShader.IsValid()
+        && view.ssaoRaw.IsValid() && view.ssaoBlur.IsValid();
+    context.selectionOutlineEnabled = settings.showSelectionOutline
+        && (!settings.selectedObjects.empty() || previewSelection) && view.selectionMask.IsValid()
+        && shared.selectionMaskPso.IsValid() && shared.selectionOutlineShader.IsValid();
+
+    ScreenSpaceViewEffects effects;
+    effects.objectMaskDisabledReason = ObjectMaskDisabledReason(view, shared, settings, frame);
+    context.objectMaskEnabled = effects.objectMaskDisabledReason == nullptr;
+    if (screenSpaceReady && settings.IsGtaoActive() && view.gtaoBlur.IsValid()) {
+        context.screenAoTexture = view.gtaoBlur;
+        effects.ambientOcclusionStrength = 1.0f;
+    } else if (context.ssaoEnabled) {
+        context.screenAoTexture = view.ssaoBlur;
+        effects.ambientOcclusionStrength = settings.postProcess.ambientOcclusion.intensity;
+    }
+    if (screenSpaceReady && settings.contactShadow.enabled && view.contactShadowResult.IsValid()) {
+        context.screenContactShadowTexture = view.contactShadowResult;
+        effects.contactShadowStrength = 1.0f;
+    }
+    return effects;
+}
+
+void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResources& view)
+{
+    auto& atlas = view.staticPunctualShadowAtlas;
+    const auto& lighting = context.Lighting();
+    const auto shadows = std::span{lighting.punctualShadowViews}.first(lighting.punctualShadowViewCount);
+    const bool useCache = context.renderer.GetCapabilities().depthRegionClear
+        && context.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER
+        && std::any_of(shadows.begin(), shadows.end(), [](const auto& shadow) { return shadow.cacheStaticDepth; });
+    if (useCache) {
+        const uint32_t size = lighting.punctualShadowResolution;
+        if (atlas.Ensure(context.resources, size, size, 0)) {
+            view.staticPunctualShadowReady = 0;
+        }
+        context.staticPunctualShadowCache.atlas = atlas.Handle();
+        context.staticPunctualShadowCache.reuseMask = view.staticPunctualShadowReady;
+        context.staticPunctualShadowCache.contentKeys = view.staticPunctualShadowKeys;
+    } else if (atlas.IsValid()) {
+        atlas.Release(context.resources);
+        view.staticPunctualShadowReady = 0;
+    }
+}
+
 void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRenderPlan& plan, uint64_t applicationFrame)
 {
     // 構造化バッファを使えないパスは固定長配列から形状ライトを読む。
-    context.legacyShapedLightCount = 0;
-    for (const auto& light : context.punctualLights) {
-        if (context.legacyShapedLightCount >= kMaxLegacyShapedLights) {
+    context.Lighting().legacyShapedLightCount = 0;
+    for (const auto& light : context.Lighting().punctualLights) {
+        if (context.Lighting().legacyShapedLightCount >= kMaxLegacyShapedLights) {
             break;
         }
         const auto type = static_cast<PunctualLightType>(light.type);
         if (type == PunctualLightType::Area || type == PunctualLightType::Sphere || type == PunctualLightType::Tube) {
-            context.legacyShapedLights[context.legacyShapedLightCount++] = light;
+            context.Lighting().legacyShapedLights[context.Lighting().legacyShapedLightCount++] = light;
         }
     }
 
@@ -146,15 +266,15 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
     const bool buffersReady = handles.punctualLightBuffer.IsValid() && handles.clusterCB.IsValid();
     const auto mode = ResolvePunctualLightMode(context, plan, buffersReady);
     const auto& settings = context.settings;
-    context.clusterLightMode = mode;
-    context.clusterDebugHeatmap = UsesClusterLightIndices(mode) && settings.clustered.debugHeatmap;
+    context.Lighting().clusterLightMode = mode;
+    context.Lighting().clusterDebugHeatmap = UsesClusterLightIndices(mode) && settings.clustered.debugHeatmap;
     if (!buffersReady) {
         return;
     }
 
     FBZZ_PROFILE_SCOPE("RenderSystem::LightBufferUpload");
     auto& resources = context.resources;
-    const auto& lights = context.punctualLights;
+    const auto& lights = context.Lighting().punctualLights;
     if (!lights.empty()) {
         resources.Update(handles.punctualLightBuffer, lights.data(), lights.size() * sizeof(PunctualLightGPU));
     }
@@ -173,7 +293,7 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
     constants.clusterSliceBias = -static_cast<float>(kClusterGridZ) * std::log(nearZ) / logRatio;
     constants.clusterLightMode = static_cast<uint32_t>(mode);
     constants.punctualLightCount = static_cast<uint32_t>(lights.size());
-    constants.clusterDebugMode = context.clusterDebugHeatmap ? 1u : 0u;
+    constants.clusterDebugMode = context.Lighting().clusterDebugHeatmap ? 1u : 0u;
     if (mode == ClusterLightMode::SAMPLED) {
         // HLSL は下位 6 ビットをサンプル数、残りをフレームシードとして読む。
         constexpr uint32_t SAMPLE_COUNT_BITS = 6;
@@ -518,5 +638,63 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
         view.advancedGraphicsSnapshot.taaFeedback = view.taa.valid ? context.settings.taa.feedback : 0;
         context.resources.Update(view.advancedGraphicsCB, &view.advancedGraphicsSnapshot, sizeof(AdvancedGraphicsCB));
     }
+}
+
+void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
+{
+    const auto& camera = context.camera;
+    context.cullProjScaleY = camera.GetProjectionMatrix().m[1][1];
+    context.cullOrthographic = camera.m_projection == ProjectionMode::Orthographic;
+    context.cullCameraForward = camera.GetForward();
+    context.width = view.width;
+    context.height = view.height;
+    context.outputWidth = view.nativeWidth;
+    context.outputHeight = view.nativeHeight;
+    context.chainOutputRT = (view.needsUpscale && view.upscaleSrc.IsValid()) ? view.upscaleSrc : context.outputRT;
+    context.environmentResources = &shared.sEnvironmentResources;
+    context.froxelFogState = &view.froxelState;
+    PrepareViewJitter(context, view);
+}
+
+void PrepareViewLighting(RenderPassContext& context, RenderViewResources& view,
+    RenderLightingInput&& lighting, const PreparedShadows& shadows, uint64_t frame)
+{
+    lighting.lightVP = shadows.lightVP;
+    lighting.lightView = shadows.lightView;
+    lighting.lightEyePos = shadows.lightPos;
+    lighting.shadowBiasNDC = shadows.cascades[0].biasNDC;
+    lighting.shadowCascadeCount = shadows.count;
+    std::copy_n(shadows.cascades, shadows.count, lighting.shadowCascades);
+    context.Lighting() = std::move(lighting);
+    PrepareViewPunctualShadowCache(context, view);
+    PrepareViewPunctualLighting(context, view.renderPlan, frame);
+}
+
+PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view)
+{
+    // 比較計測の legacy 設定では固定タイル履歴を提供しない。
+    static const bool useStableTiles = [] {
+        const char* mode = std::getenv("FBZZ_PUNCTUAL_SHADOW_TILE_MODE");
+        return !mode || std::string_view{mode} != "legacy";
+    }();
+    return useStableTiles ? &view.punctualShadowTiles : nullptr;
+}
+
+void CommitViewRenderState(const RenderPassContext& context, RenderViewResources& view, bool graphExecuted)
+{
+    if (view.staticPunctualShadowAtlas.IsValid()) {
+        view.staticPunctualShadowReady = graphExecuted ? context.staticPunctualShadowCache.publishedTileMask : 0;
+        view.staticPunctualShadowKeys = context.staticPunctualShadowCache.contentKeys;
+    }
+    if (view.staticShadowAtlas.IsValid()) {
+        for (int index = 0; index < kMaxShadowCascades; ++index) {
+            view.shadowCascadeCaches[index].valid = graphExecuted && (context.staticShadowCache.readyMask & (1u << index));
+            view.shadowCascadeCaches[index].contentKey = context.staticShadowCache.contentKeys[index];
+        }
+    }
+
+    // 今回の TAA 履歴と露出リセット世代を次のフレームへ引き継ぐ。
+    view.taa.flip = context.handles.taaFlip;
+    view.exposureResetGeneration = context.handles.exposureResetGeneration;
 }
 }

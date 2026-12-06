@@ -44,7 +44,7 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
-    const int count = std::clamp(ctx.lightCookieViewCount, 0, kMaxLightCookies);
+    const int count = std::clamp(ctx.Lighting().lightCookieViewCount, 0, kMaxLightCookies);
 
     // 使わなくなったスロットの記録は捨てる。同じスロットが別の Cookie へ割り当て
     // 直されたとき、たまたま前回と同じパスでも「焼き直し済み」と誤判定しないため。
@@ -63,7 +63,7 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
     // 焼き直しが要るスロットだけ集める。1 枚も無ければ RT を触らずに帰る。
     bool anyDirty = false;
     for (int i = 0; i < count; ++i) {
-        const LightCookieView& view = ctx.lightCookieViews[i];
+        const LightCookieView& view = ctx.Lighting().lightCookieViews[i];
         const BakedCookie&     baked = s_baked[i];
         if (!baked.valid || baked.path != view.sourcePath || baked.texture != view.sourceTexture || baked.srgb != view.srgb
             || std::abs(baked.rotationRad - view.rotationRad) > 1.0e-4f) {
@@ -83,7 +83,7 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
     // タイルごとのビューポート設定は必ずこの後に行う。
 
     for (int i = 0; i < count; ++i) {
-        const LightCookieView& view = ctx.lightCookieViews[i];
+        const LightCookieView& view = ctx.Lighting().lightCookieViews[i];
         if (view.sourcePath.empty()) {
             continue;
         }

@@ -14,8 +14,9 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <objbase.h>
@@ -83,7 +84,7 @@ struct FiberImage {
     uint64_t vertices = 0, triangles = 0, shadowTriangles = 0;
 };
 struct PreparedFiberScene {
-    std::shared_ptr<r::RenderScene> scene = std::make_shared<r::RenderScene>();
+    std::shared_ptr<r::RenderInputs> scene = std::make_shared<r::RenderInputs>();
     uint32_t roots = 0;
 };
 void WriteSamples(std::ostream& output, std::string_view name, const std::vector<double>& values)
@@ -175,7 +176,7 @@ protected:
             for (size_t first = 0; first < chunk.roots.size(); first += r::FIBER_MAX_BLADES) {
                 const auto count = static_cast<uint32_t>(std::min<size_t>(r::FIBER_MAX_BLADES, chunk.roots.size() - first));
                 r::RenderFiberInput surface;
-                surface.identity = prepared.scene->fibers.size() + 1;
+                surface.identity = prepared.scene->EditView().fibers.size() + 1;
                 surface.object.world = surface.object.worldInvTranspose = math::Matrix4::Identity();
                 surface.hasBounds = true; surface.boundsCenter = chunk.center + math::Vector3{0, 0.1f, 0};
                 surface.boundsRadius = chunk.radius + 0.4f; surface.lodCenter = chunk.center;
@@ -192,7 +193,7 @@ protected:
                 surface.blades.m_bladeCount = count;
                 surface.blades.m_blades = m_resources->CreateGpuLocalStructuredBuffer(chunk.roots.data() + first, count, sizeof(r::FiberBladeRoot));
                 EXPECT_TRUE(surface.blades.m_blades.IsValid());
-                prepared.scene->fibers.push_back(std::move(surface));
+                prepared.scene->EditView().fibers.push_back(std::move(surface));
             }
         }
         return prepared;
@@ -207,9 +208,9 @@ protected:
         camera.m_position = {25, 45, -35}; camera.LookAt({25, 0, 25});
         return camera;
     }
-    void MakeStraight(const std::shared_ptr<r::RenderScene>& scene)
+    void MakeStraight(const std::shared_ptr<r::RenderInputs>& scene)
     {
-        for (auto& surface : scene->fibers) {
+        for (auto& surface : scene->EditView().fibers) {
             surface.material.m_windResponse = 0;
             surface.material.m_maxBend = 0;
             surface.material.m_gravityBend = 0;
@@ -218,14 +219,14 @@ protected:
             surface.frame.m_pulseFrequency = 0;
         }
     }
-    void SetSegments(const std::shared_ptr<r::RenderScene>& scene, int color, int shadow = 0)
+    void SetSegments(const std::shared_ptr<r::RenderInputs>& scene, int color, int shadow = 0)
     {
-        for (auto& surface : scene->fibers) {
+        for (auto& surface : scene->EditView().fibers) {
             surface.settings.m_bladeSegments = color;
             surface.settings.m_shadowBladeSegments = shadow;
         }
     }
-    void SetBladeAppearance(const std::shared_ptr<r::RenderScene>& scene, std::string_view shaderStem, bool instanced)
+    void SetBladeAppearance(const std::shared_ptr<r::RenderInputs>& scene, std::string_view shaderStem, bool instanced)
     {
         auto appearance = std::make_shared<r::FiberAppearance>();
         appearance->geometry = r::ShaderVertexContract::FIBER_BLADE;
@@ -264,9 +265,9 @@ protected:
             }
             std::memcpy(appearance->params.data() + albedo->constantOffset, &index, sizeof(index));
         }
-        for (auto& surface : scene->fibers) surface.appearance = appearance;
+        for (auto& surface : scene->EditView().fibers) surface.appearance = appearance;
     }
-    FiberImage RenderOnce(const std::shared_ptr<r::RenderScene>& scene, const r::Camera& camera,
+    FiberImage RenderOnce(const std::shared_ptr<r::RenderInputs>& scene, const r::Camera& camera,
         bool shadows = false, bool duplicate = false)
     {
         FiberImage result;
@@ -290,8 +291,8 @@ protected:
         shadow.shadowStrength = shadows ? 0.7f : 0.0f;
         resources.Update(m_handles.shadowCB, &shadow, sizeof(shadow));
         Begin();
-        r::RenderPassContext context{{}, device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles};
-        context.renderScene = scene; context.width = WIDTH; context.height = HEIGHT;
+        r::RenderPassContext context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+        context.renderInputs = scene; context.width = WIDTH; context.height = HEIGHT;
         context.frameStamp = resources.FrameStamp(); context.isDeferred = false;
         context.cameraFrustum = &frustum; context.frustumCullingEnabled = true;
         context.occlusionCuller = m_occlusion; context.occlusionCullingEnabled = m_occlusion != nullptr;
@@ -447,12 +448,12 @@ protected:
         if (configuration.grassCard) {
             SetBladeAppearance(prepared.scene, "Assets/Shaders/Fiber/GrassCard", true);
         } else {
-            for (auto& surface : prepared.scene->fibers) surface.appearance.reset();
+            for (auto& surface : prepared.scene->EditView().fibers) surface.appearance.reset();
         }
         FiberMeasurement result{configuration}; result.roots = prepared.roots;
         result.bladeSegments = segments; result.shadowBladeSegments = shadowSegments;
         SetSegments(prepared.scene, static_cast<int>(segments), static_cast<int>(shadowSegments));
-        result.pages = static_cast<uint32_t>(prepared.scene->fibers.size());
+        result.pages = static_cast<uint32_t>(prepared.scene->EditView().fibers.size());
         r::Camera camera; camera.m_projection = r::ProjectionMode::Orthographic;
         camera.m_aspect = static_cast<float>(WIDTH) / HEIGHT; camera.m_orthoHeight = configuration.view == 1 ? 20.0f : 60.0f;
         const float center = configuration.view == 1 ? 65.0f : configuration.view == 2 ? 200.0f : 25.0f;
@@ -506,8 +507,8 @@ protected:
             metadata.sceneGeneration = 1; metadata.planGeneration = 1; metadata.resourceEpoch = m_resources->GetResetVersion();
             metadata.width = WIDTH; metadata.height = HEIGHT; metadata.outputId = m_color.id; metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
-            r::RenderPassContext context{{}, *m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles};
-            context.renderScene = prepared.scene; context.width = WIDTH; context.height = HEIGHT;
+            r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+            context.renderInputs = prepared.scene; context.width = WIDTH; context.height = HEIGHT;
             context.isDeferred = false;
             context.cameraFrustum = &frustum; context.frustumCullingEnabled = true;
             context.resourceRegistry.BindTarget("HDR", m_color); context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
@@ -601,7 +602,7 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
     auto& prepared = Prepare(10000);
     ASSERT_GT(prepared.roots, 0u);
     MakeStraight(prepared.scene);
-    for (auto& surface : prepared.scene->fibers) {
+    for (auto& surface : prepared.scene->EditView().fibers) {
         surface.material.m_rootColor = surface.material.m_tipColor = {1, 1, 1, 1};
         surface.material.m_colorVariation = 0;
         surface.material.m_rootOcclusion = 0;
@@ -665,7 +666,7 @@ TEST_F(FiberRenderPerfTest, ColliderShapesBendGrassAndFiniteTimeRecoveryRestores
     std::vector<float> spherePixels;
     for (int kind = 0; kind < 3; ++kind) {
         SCOPED_TRACE(kind);
-        for (auto& surface : prepared.scene->fibers) {
+        for (auto& surface : prepared.scene->EditView().fibers) {
             surface.frame.m_time = 2.0f;
             surface.contacts = {};
             surface.contacts.m_count = 1;
@@ -683,16 +684,16 @@ TEST_F(FiberRenderPerfTest, ColliderShapesBendGrassAndFiniteTimeRecoveryRestores
         if (kind == 0) spherePixels = bent.pixels;
         else {
             EXPECT_NE(bent.pixels, spherePixels);
-            for (auto& surface : prepared.scene->fibers) {
+            for (auto& surface : prepared.scene->EditView().fibers) {
                 if (kind == 1) surface.contacts.m_extents[0] = {0, 0, 10, 0};
                 else surface.contacts.m_rotations[0] = {0, 0, 0, 1};
             }
             EXPECT_NE(RenderOnce(prepared.scene, camera).pixels, bent.pixels);
         }
-        for (auto& surface : prepared.scene->fibers) surface.contacts.m_centers[0].y = 20;
+        for (auto& surface : prepared.scene->EditView().fibers) surface.contacts.m_centers[0].y = 20;
         EXPECT_EQ(RenderOnce(prepared.scene, camera).pixels, baseline.pixels);
-        for (auto& surface : prepared.scene->fibers) surface.contacts.m_centers[0].y = 0;
-        for (auto& surface : prepared.scene->fibers) surface.frame.m_time = 4.1f;
+        for (auto& surface : prepared.scene->EditView().fibers) surface.contacts.m_centers[0].y = 0;
+        for (auto& surface : prepared.scene->EditView().fibers) surface.frame.m_time = 4.1f;
         const auto recovered = RenderOnce(prepared.scene, camera);
         EXPECT_EQ(recovered.pixels, baseline.pixels);
     }
@@ -708,10 +709,10 @@ TEST_F(FiberRenderPerfTest, TerrainWaterClipRejectsSubmergedBladeRootsAcrossTheW
     const auto dry = RenderOnce(prepared.scene, camera);
     const auto coverage = ExpectFiniteImage(dry, true);
     ASSERT_GT(coverage, 100u);
-    for (auto& surface : prepared.scene->fibers)
+    for (auto& surface : prepared.scene->EditView().fibers)
         surface.frame.m_terrainWaterClip = {0.01f, 1.0f, 0.0f, 0.0f};
     EXPECT_EQ(ExpectFiniteImage(RenderOnce(prepared.scene, camera), false), 0u);
-    for (auto& surface : prepared.scene->fibers)
+    for (auto& surface : prepared.scene->EditView().fibers)
         surface.frame.m_terrainWaterClip.x = -0.01f;
     EXPECT_EQ(ExpectFiniteImage(RenderOnce(prepared.scene, camera), true), coverage);
 }
@@ -721,7 +722,7 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
 {
     RecordProperty("depthComparison", "zero raster bias; normal-Z world height slab; selected quality is not pixel-equivalent");
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->fibers.empty());
+    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     MakeStraight(prepared.scene);
     const auto camera = CorrectnessCamera();
     testkit::TempDir temporary{"FiberShadowDepth"}; ASSERT_TRUE(temporary.IsValid());
@@ -813,7 +814,7 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
         EXPECT_GT(commonCovered, 100u);
         EXPECT_LE(maximumDepthDifference, depthDifferenceBound);
     }
-    for (auto& surface : prepared.scene->fibers) surface.cast = false;
+    for (auto& surface : prepared.scene->EditView().fibers) surface.cast = false;
     const auto disabled = RenderOnce(prepared.scene, camera, true);
     EXPECT_EQ(disabled.shadowDraws, 0u);
     const auto clearDepth = ReadShadowDepth(shader, state, target);
@@ -833,10 +834,10 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityKeepsBoundedImageErrorAndShadowS
 {
     RecordProperty("imageComparison", "default6 exact; selected short-grass foreground coverage 2%, RGB MAE .005, bad RGB pixels 2%; not equal quality");
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->fibers.empty());
+    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     MakeStraight(prepared.scene);
     const auto camera = CorrectnessCamera();
-    for (const auto& surface : prepared.scene->fibers) {
+    for (const auto& surface : prepared.scene->EditView().fibers) {
         EXPECT_EQ(surface.settings.m_bladeSegments, 6);
         EXPECT_EQ(surface.settings.m_shadowBladeSegments, 0);
     }
@@ -877,8 +878,8 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityKeepsBoundedImageErrorAndShadowS
 TEST_F(FiberRenderPerfTest, SelectedBladeQualityRemainsFiniteAndMovesWithWindAcrossViews)
 {
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->fibers.empty());
-    for (auto& surface : prepared.scene->fibers) {
+    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
+    for (auto& surface : prepared.scene->EditView().fibers) {
         surface.boundsRadius += 4;
         surface.material.m_length = 0.9f;
         surface.material.m_windResponse = 0.25f;
@@ -895,11 +896,11 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityRemainsFiniteAndMovesWithWindAcr
             auto camera = CorrectnessCamera(); camera.m_orthoHeight = 12;
             camera.m_position = view == 0 ? math::Vector3{25, 9, 13} : math::Vector3{37, 13, 22};
             camera.LookAt({25, 0, 25});
-            for (auto& surface : prepared.scene->fibers) surface.frame.m_time = 0.37f;
+            for (auto& surface : prepared.scene->EditView().fibers) surface.frame.m_time = 0.37f;
             const auto first = RenderOnce(prepared.scene, camera);
             SaveQaTarget("wind_segments" + std::to_string(segments) + "_view" + std::to_string(view) + "_time037", m_color);
             ExpectFiniteImage(first, true);
-            for (auto& surface : prepared.scene->fibers) surface.frame.m_time = 1.91f;
+            for (auto& surface : prepared.scene->EditView().fibers) surface.frame.m_time = 1.91f;
             const auto second = RenderOnce(prepared.scene, camera);
             SaveQaTarget("wind_segments" + std::to_string(segments) + "_view" + std::to_string(view) + "_time191", m_color);
             ExpectFiniteImage(second, true);
@@ -913,13 +914,13 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityRemainsFiniteAndMovesWithWindAcr
 TEST_F(FiberRenderPerfTest, DensityLodBoundariesRemainIndependentOfBladeSegmentQuality)
 {
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->fibers.empty());
+    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     MakeStraight(prepared.scene);
     const auto camera = CorrectnessCamera();
     uint64_t previousDefault = UINT64_MAX, previousSelected = UINT64_MAX, nearSelected = 0;
     for (const float distance : {9.99f, 10.01f, 20.0f, 29.99f, 30.0f, 30.01f}) {
         SCOPED_TRACE(distance);
-        for (auto& surface : prepared.scene->fibers) {
+        for (auto& surface : prepared.scene->EditView().fibers) {
             surface.settings.m_distanceLod = true;
             surface.settings.m_lodNear = 10; surface.settings.m_lodFar = 30;
             surface.lodCenter = camera.m_position + math::Vector3{0, 0, distance};

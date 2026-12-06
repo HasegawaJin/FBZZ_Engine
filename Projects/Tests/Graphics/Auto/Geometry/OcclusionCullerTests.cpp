@@ -7,8 +7,9 @@
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -512,9 +513,9 @@ TEST_F(OcclusionCullerTest, RasterBoxesMatchTheQueriedSixFaceDepthReferenceAcros
 
 class TerrainOcclusionRasterTest : public OcclusionCullerTest {
 protected:
-    std::shared_ptr<renderer::RenderScene> Terrain()
+    std::shared_ptr<renderer::RenderInputs> Terrain()
     {
-        auto snapshot = std::make_shared<renderer::RenderScene>();
+        auto snapshot = std::make_shared<renderer::RenderInputs>();
         renderer::RenderTerrainInput input;
         input.chunkWorldSize = 100;
         // 地形の上面をカメラ側へ向け、軸ごとに異なる倍率を適用する。
@@ -541,19 +542,19 @@ protected:
         }
         patch.occlusion = geometry;
         input.patches.push_back(patch);
-        snapshot->terrains.push_back(input);
+        snapshot->EditView().terrains.push_back(input);
         return snapshot;
     }
 
-    bool Hidden(const std::shared_ptr<const renderer::RenderScene>& snapshot, const math::Vector3& point = {0, 0, 20},
+    bool Hidden(const std::shared_ptr<const renderer::RenderInputs>& snapshot, const math::Vector3& point = {0, 0, 20},
         const std::function<void(renderer::RenderPassContext&)>& configure = {})
     {
         const auto camera = Camera();
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, handles};
+        renderer::RenderPassContext context{{}, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, handles}};
         renderer::OcclusionCuller culler;
         culler.Reset(camera);
-        context.renderScene = snapshot;
+        context.renderInputs = snapshot;
         context.occlusionCuller = &culler;
         context.occlusionCullingEnabled = true;
         context.frustumCullingEnabled = false;
@@ -574,7 +575,7 @@ TEST_F(TerrainOcclusionRasterTest, UsesTheDrawableSelectedLodAndKeepsItsTopology
 {
     auto snapshot = Terrain();
     ASSERT_TRUE(Hidden(snapshot));
-    auto& input = snapshot->terrains[0];
+    auto& input = snapshot->EditView().terrains[0];
     input.chunkWorldSize = 1;
     auto& patch = input.patches[0];
     auto geometry = std::make_shared<renderer::TerrainOcclusionGeometry>(*patch.occlusion);
@@ -594,7 +595,7 @@ TEST_F(TerrainOcclusionRasterTest, MissingResourcesOrInconsistentGridAndDrawCoun
     for (int invalid = 0; invalid < 10; ++invalid) {
         SCOPED_TRACE(invalid);
         auto snapshot = Terrain();
-        auto& patch = snapshot->terrains[0].patches[0];
+        auto& patch = snapshot->EditView().terrains[0].patches[0];
         auto geometry = std::make_shared<renderer::TerrainOcclusionGeometry>(*patch.occlusion);
         patch.occlusion = geometry;
         switch (invalid) {
@@ -636,7 +637,7 @@ TEST_F(TerrainOcclusionRasterTest, RetainsSettingsAndLayerExclusionsAndHonorsDis
 TEST_F(TerrainOcclusionRasterTest, NonuniformWorldTransformsPreserveCoverageAndMirroredBackfaces)
 {
     auto snapshot = Terrain();
-    auto& world = snapshot->terrains[0].constants.worldMatrix;
+    auto& world = snapshot->EditView().terrains[0].constants.worldMatrix;
     world.m[0][0] = 8; world.m[0][3] = -4;
     world.m[1][2] = 0.5f; world.m[1][3] = -0.25f;
 

@@ -39,7 +39,7 @@ constexpr double kStaleCheckInterval = 0.5;
 const char* kDrawModeNames[] = { "Solid", "Transparent", "Areas", "Portals", "Voxels" };
 
 /// 描画モードごとの凡例。色の意味を絵の外に置かないと、Voxels の 5 色は当てずっぽうになる。
-void DrawLegend(renderer::NavMeshDrawMode mode)
+void DrawLegend(scene::NavMeshDrawMode mode)
 {
     struct Entry { ImVec4 color; const char* text; };
     static const Entry kSolid[] = {
@@ -68,15 +68,15 @@ void DrawLegend(renderer::NavMeshDrawMode mode)
     const Entry* entries = kSolid;
     int count = static_cast<int>(std::size(kSolid));
     switch (mode) {
-    case renderer::NavMeshDrawMode::Areas:
+    case scene::NavMeshDrawMode::Areas:
         entries = kAreas;
         count = static_cast<int>(std::size(kAreas));
         break;
-    case renderer::NavMeshDrawMode::Portals:
+    case scene::NavMeshDrawMode::Portals:
         entries = kPortals;
         count = static_cast<int>(std::size(kPortals));
         break;
-    case renderer::NavMeshDrawMode::Voxels:
+    case scene::NavMeshDrawMode::Voxels:
         entries = kVoxels;
         count = static_cast<int>(std::size(kVoxels));
         break;
@@ -186,17 +186,17 @@ void NavigationPanel::DrawToolbar(EditorContext& ctx)
 
 void NavigationPanel::DrawOverlaySettings(EditorContext& ctx)
 {
-    auto& render = ctx.projectSettings.render;
+    auto& debugView = ctx.projectSettings.debugView;
 
-    property::Checkbox("Show NavMesh", &render.showNavMesh);
+    property::Checkbox("Show NavMesh", &debugView.showNavMesh);
     ImGui::SameLine();
-    ImGui::Checkbox("AI Sensors", &render.showNavSensors);
+    ImGui::Checkbox("AI Sensors", &debugView.showNavSensors);
 
-    ImGui::BeginDisabled(!render.showNavMesh);
-    int mode = static_cast<int>(render.navMeshDrawMode);
+    ImGui::BeginDisabled(!debugView.showNavMesh);
+    int mode = static_cast<int>(debugView.navMeshDrawMode);
     ImGui::SetNextItemWidth(160.0f);
     if (property::Combo("Draw Mode", &mode, kDrawModeNames, static_cast<int>(std::size(kDrawModeNames)))) {
-        render.navMeshDrawMode = static_cast<renderer::NavMeshDrawMode>(mode);
+        debugView.navMeshDrawMode = static_cast<scene::NavMeshDrawMode>(mode);
     }
     ImGui::SetItemTooltip(
         "Solid: 面と外周を読む既定値\n"
@@ -206,18 +206,18 @@ void NavigationPanel::DrawOverlaySettings(EditorContext& ctx)
         "Voxels: ベイクのセル判定そのものを見る (ベイク時の格子が残っている場合のみ)");
 
     ImGui::SetNextItemWidth(160.0f);
-    property::DragFloat("Draw Distance", &render.navMeshDrawDistance, 1.0f, 0.0f, 2000.0f, "%.0f m");
+    property::DragFloat("Draw Distance", &debugView.navMeshDrawDistance, 1.0f, 0.0f, 2000.0f, "%.0f m");
     ImGui::SetItemTooltip(
         "オーバーレイを描くカメラからの距離。0 で無制限。\n"
         "広いシーンで遠くまで描くと、遠景の細かいポリゴンが画面を埋めて\n"
         "手前の形が読めなくなります (描画コストもそのぶん増えます)。");
 
-    if (render.navMeshDrawMode == renderer::NavMeshDrawMode::Voxels) {
+    if (debugView.navMeshDrawMode == scene::NavMeshDrawMode::Voxels) {
         ImGui::TextColored(kDimColor, "Voxels はカメラ周辺のみ描画します (最大 60 m)。");
     }
 
     ImGui::Spacing();
-    DrawLegend(render.navMeshDrawMode);
+    DrawLegend(debugView.navMeshDrawMode);
     ImGui::EndDisabled();
 }
 

@@ -39,13 +39,13 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
         return;
     }
 
-    // 有効な SkyRenderer を 1 つ探す (SkyPass と同じ先着優先)。
-    const auto* sky = ctx.environment.sky ? &*ctx.environment.sky : nullptr;
-    if (!sky) {
+    const auto& environment = ctx.Environment();
+    if (!environment.sky) {
         return;
     }
+    const auto* sky = &*environment.sky;
     // 捕捉用シェーダーやノイズが欠けたら大気のみへ戻し、未束縛の Texture3D を読まない。
-    const bool captureClouds = ctx.environment.cloudEnabled
+    const bool captureClouds = environment.cloudEnabled
         && resources.Get(h.skyCloudCaptureShader) && resources.Get(h.volumetricCloudPremultipliedPSO)
         && resources.Get(h.volumetricCloudCB) && resources.Get(h.cloudShapeTex) && resources.Get(h.cloudDetailTex);
     const math::Vector3 capturePosition = ctx.camera.m_position;
@@ -53,19 +53,19 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     // 大気・照明・雲設定の変更と、間引いた雲時刻・捕捉位置だけを EnvironmentResources が消費する。
     if (ctx.environmentResources) {
         EnvironmentResources::SkySignature sig;
-        sig.sunDirection     = ctx.lightData.lightDir.Normalized();
+        sig.sunDirection     = ctx.Lighting().lightData.lightDir.Normalized();
         sig.rayleigh         = sky->rayleighScattering;
         sig.mieScattering    = sky->mieScattering;
         sig.skyScatterIntensity = sky->skyScatterIntensity;
         sig.mieG             = sky->mieG;
         sig.planetRadius     = sky->planetRadius;
         sig.atmosphereRadius = sky->atmosphereRadius;
-        sig.lightColor = ctx.lightData.lightColor;
-        sig.ambientColor = ctx.lightData.ambientColor;
-        sig.skyDimmer = ctx.lightData.skyDimmer;
+        sig.lightColor = ctx.Lighting().lightData.lightColor;
+        sig.ambientColor = ctx.Lighting().lightData.ambientColor;
+        sig.skyDimmer = ctx.Lighting().lightData.skyDimmer;
         sig.shaderVersion = resources.GetShaderVersion();
         sig.cloudEnabled = captureClouds;
-        sig.cloud = ctx.environment.cloud;
+        sig.cloud = environment.cloud;
         sig.capturePosition = capturePosition;
         // 小さな間隔を float で保てるよう、steady_clock の絶対 epoch ではなく起点からの秒を使う。
         static const auto clockOrigin = std::chrono::steady_clock::now();
@@ -77,8 +77,8 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
 
     // ライト CB (b3) を更新する。SkyCapture はグラフ実行前に走るため、ForwardPasses が
     // lightCB を更新するより前になる。Skydome は b3 の太陽方向/色/強度を読むため、
-    // ここで ctx.lightData から確定させておく。
-    resources.Update(h.lightCB, &ctx.lightData, sizeof(ctx.lightData));
+    // ここで ctx.Lighting().lightData から確定させておく。
+    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
 
     // 大気 / ポスト CB を SkyPass と同じ値で更新する (b5 / b6)。
     PostProcCB skyPostData{};
@@ -89,11 +89,11 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     const AtmosphereCB atmosphere = MakeSkyAtmosphereConstants(sky);
     resources.Update(h.atmosphereCB, &atmosphere, sizeof(atmosphere));
     if (captureClouds) {
-        resources.Update(h.volumetricCloudCB, &ctx.environment.cloud, sizeof(ctx.environment.cloud));
+        resources.Update(h.volumetricCloudCB, &environment.cloud, sizeof(environment.cloud));
     }
 
     // 雲の視線復元も行うため、90°・アスペクト 1 の Reversed-Z 射影と雲の最大距離を使う。
-    const float captureFar = captureClouds ? (std::max)(ctx.environment.cloud.cloudNoise.w, 10.0f) : 10.0f;
+    const float captureFar = captureClouds ? (std::max)(environment.cloud.cloudNoise.w, 10.0f) : 10.0f;
     constexpr float CAPTURE_NEAR = 0.1f;
     const auto projection = math::Matrix4::PerspectiveReversedZ(
         math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, CAPTURE_NEAR, captureFar);

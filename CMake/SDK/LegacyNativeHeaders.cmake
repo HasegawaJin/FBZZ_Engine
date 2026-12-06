@@ -151,9 +151,6 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/RenderGraph
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RayTracing
     AccelerationStructure.hpp)
 
-fbzz_install_legacy_headers(Graphics/Renderer Graphics/Scene
-    RenderScene.hpp)
-
 fbzz_install_legacy_headers(Graphics/Effects Graphics/Effects/Animation
     BakedBoneReplay.hpp ComputedSkinningOutput.hpp PreparedSkinning.hpp RenderSkinningInput.hpp)
 
@@ -175,7 +172,7 @@ fbzz_install_legacy_headers(Graphics/Effects Graphics/Effects/Surfaces
 fbzz_install_legacy_headers(Graphics/Effects Graphics/Effects/Trails
     RenderMeshTrailInput.hpp RenderTrailInput.hpp)
 
-fbzz_install_legacy_headers(Graphics/Effects Graphics/Scene
+fbzz_install_legacy_headers(Graphics/Effects Graphics/RenderData
     RenderInstanceInput.hpp RenderProbeInput.hpp)
 
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Pipeline/Capture

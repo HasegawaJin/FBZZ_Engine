@@ -69,16 +69,16 @@ std::string_view BoundsDebugPass::Name() const { return "BoundsDebug"; }
 
 bool BoundsDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showTerrainBounds || ctx.settings.showLODBounds;
+    return ctx.debugView.showTerrainBounds || ctx.debugView.showLODBounds;
 }
 
 void BoundsDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
-    if (ctx.settings.showTerrainBounds) {
+    if (ctx.debugView.showTerrainBounds) {
         DrawTerrainBounds(ctx);
     }
-    if (ctx.settings.showLODBounds) {
+    if (ctx.debugView.showLODBounds) {
         DrawLodBounds(ctx);
     }
     renderer::DebugDraw::Flush();

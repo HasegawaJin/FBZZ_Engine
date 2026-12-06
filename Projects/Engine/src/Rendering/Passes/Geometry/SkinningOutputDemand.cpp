@@ -19,7 +19,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
@@ -206,7 +206,7 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
         result.globalReasons|=Bit(Reason::UNSCOPED_OR_REENTRY);
     }
     result.shadowRequested=context.settings.shadowEnabled
-        && (context.shadowStrength>0 || context.settings.volumetricLight.enabled || context.punctualShadowViewCount>0);
+        && (context.Lighting().shadowStrength>0 || context.settings.volumetricLight.enabled || context.Lighting().punctualShadowViewCount>0);
     result.rayRequested = renderer::NeedsRaySceneInputs(context);
     if(result.rayRequested) {
         result.globalReasons|=Bit(Reason::RAY);
@@ -449,7 +449,7 @@ bool GpuOutputDemandState::Complete()
             component->gpuSkinningContent.clear();
         }
     }
-    if (auto previous = CompletePreparedSkinningSnapshot(context)) {
+    if (auto previous = PublishCompletedSkinningOutputs(context)) {
         retiredSnapshots.push_back(std::move(previous));
     }
     return success;

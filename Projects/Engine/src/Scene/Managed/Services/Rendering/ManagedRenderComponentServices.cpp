@@ -6,7 +6,7 @@
 #include "../ManagedServicesBridge.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
@@ -660,7 +660,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
         default: return Status::INVALID_ARGUMENT;
         }
         if (!skinned && !read && status == Status::OK) {
-            NotifyMeshRendererChanged(*ownerScene, ownerId);
+            InvalidateCachedMeshInputs(*ownerScene, ownerId);
         }
         break;
     }

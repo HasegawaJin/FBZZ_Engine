@@ -23,6 +23,7 @@
 #include <Editor/Playtest/PlaytestRunner.hpp>
 #include <Engine/Core/Platform/IModule.hpp>
 #include <Engine/Rendering/DebugCamera.hpp>
+#include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
 #include <Engine/Scene/Runtime/ProjectRuntime.hpp>
@@ -382,6 +383,7 @@ private:
         uint64_t                    sourceHash = 0; ///< 復元したメッシュが対応するベイク入力のハッシュ。
     };
     std::unordered_map<std::string, NavMeshPlayCacheEntry> m_navMeshPlayCache; ///< Play から戻す編集側 NavMesh の控え。キーは GameObject の instanceId。
+    scene::DebugViewSettings m_playDebugView; ///< Play 開始時の診断表示。Game View はここから作り、Play 中に ProjectSettings を触っても動かない。
     renderer::RenderSettings m_playRenderSettings; ///< Play 開始時の解決済み設定から作る実行用コピー。編集側の自動保存とは独立する。
     uint64_t m_scriptQuitSceneLifetime = 0; ///< Script.App.Quit intent を次 frame へ渡す。Scene が先に変われば要求を捨てる。
     uint64_t m_pendingShadowBakePlayScene = 0; ///< 影のベイク完了を待っている編集シーンの世代番号。待機していなければ 0。

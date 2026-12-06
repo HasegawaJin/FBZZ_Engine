@@ -3,12 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Engine/Api.hpp>
-namespace fbzz::renderer { struct RenderScene; }
 namespace fbzz::scene {
 
 struct RenderPassContext;
-FBZZ_ENGINE_API void ExtractRenderDecals(RenderPassContext& ctx, renderer::RenderScene& output);
+FBZZ_ENGINE_API void CollectDecalInputs(RenderPassContext& ctx, renderer::EffectRenderInputs& output);
 
 /// @brief アセットセッション終了時にデカールの材質キャッシュを空にする。
 FBZZ_ENGINE_API void ReleaseDecalMaterialCache();

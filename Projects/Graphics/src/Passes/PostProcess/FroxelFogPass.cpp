@@ -51,7 +51,7 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
     const bool canRun =
         fog.enabled
         // 光学水中では水媒体が視界を担当し、粒子を含め空気の霧を重ねない。
-        && !UsesOpticalUnderwater(ctx.environment.underwater)
+        && !UsesOpticalUnderwater(ctx.Environment().underwater)
         && ctx.froxelFogState != nullptr
         && h.froxelInjectCS.IsValid() && h.froxelIntegrateCS.IsValid()
         && h.froxelScatter.IsValid()  && h.froxelIntegrated.IsValid();
@@ -146,12 +146,12 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
     // スライスはカメラ near 〜 clustered.maxDistance (既定 200m) を覆い、froxelFar
     // (既定 64m) がその外側まで伸びると奥のフロクセルは最終スライスへ丸められそこの
     // ライトを引くが、霧の最奥だけの話なので破綻はしない。
-    if (ctx.clusterLightMode != ClusterLightMode::Legacy) {
+    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
         // b9: 供給モード / グリッド係数
         inject.constantBuffers[cb::CLUSTER] = h.clusterCB;
         // t29: 統合ライト配列
         inject.srvBuffers[srv::PUNCTUAL_LIGHTS]     = h.punctualLightBuffer;
-        if (UsesClusterLightIndices(ctx.clusterLightMode))
+        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode))
             // t30: クラスタごとのライト番号
             inject.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
     }

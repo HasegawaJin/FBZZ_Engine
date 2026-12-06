@@ -13,6 +13,7 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -229,7 +230,7 @@ protected:
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, device, resources, m_camera, settings, m_target, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, m_camera, settings, m_target, ~0u, handles}};
         context.experimentalRayTracingEnabled = true;
         context.width = context.height = 1;
         ++m_state.scene.snapshotSerial;

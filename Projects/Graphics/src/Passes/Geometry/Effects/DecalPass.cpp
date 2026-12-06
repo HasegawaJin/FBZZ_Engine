@@ -50,7 +50,7 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
             for (const auto& sibling : input.Objects()) {
                 if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx, sibling)) {
                     const auto& mesh = input.items[sibling.firstItem];
-                    staticSiblingMarked = mesh.vertexBuffer.IsValid() && mesh.indexBuffer.IsValid();
+                    staticSiblingMarked = mesh.Geometry().vertexBuffer.IsValid() && mesh.Geometry().indexBuffer.IsValid();
                     break;
                 }
             }
@@ -69,13 +69,13 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
         resources.Update(h.decalReceiverCB, &layerData, sizeof(layerData));
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
-            if (!item.vertexBuffer.IsValid() || !item.indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
+            if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
                 continue;
             }
             renderer::DrawCall dc;
-            dc.vertexBuffer = object.skinned ? item.skinningVertexBuffer : item.vertexBuffer;
-            dc.indexBuffer = item.indexBuffer;
-            dc.indexCount = item.indexCount;
+            dc.vertexBuffer = object.skinned ? item.Geometry().skinningVertexBuffer : item.Geometry().vertexBuffer;
+            dc.indexBuffer = item.Geometry().indexBuffer;
+            dc.indexCount = item.Geometry().indexCount;
             dc.shader = object.skinned ? h.decalMaskSkinnedShader : h.decalMaskShader;
             dc.pipelineState = h.decalMaskPSO;
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -94,7 +94,7 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
-    if (!ctx.renderScene || !h.decalShader.IsValid() || !h.decalPSO.IsValid() || !h.decalCB.IsValid() || !h.decalMaterialCB.IsValid()) {
+    if (!ctx.renderInputs || !h.decalShader.IsValid() || !h.decalPSO.IsValid() || !h.decalCB.IsValid() || !h.decalMaterialCB.IsValid()) {
         return;
     }
     const auto depthTex = resources.GetDepthTexture(ctx.Res().Target("DecalDepth"));
@@ -104,7 +104,7 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
     std::vector<const RenderDecalInput*> pending;
     uint32_t alwaysReceive = ~0u;
     bool anyFiltered = false;
-    for (const auto& input : ctx.renderScene->decals) {
+    for (const auto& input : ctx.renderInputs->View().decals) {
         if (!ContainsLayer(ctx.cullingMask, input.layer)) {
             continue;
         }

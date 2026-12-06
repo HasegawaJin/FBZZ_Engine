@@ -10,7 +10,7 @@
 #include <Engine/Core/Diagnostics/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
-#include "../../Passes/Geometry/FlowFieldGpu.hpp"
+#include "FlowFieldGpu.hpp"
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <bit>

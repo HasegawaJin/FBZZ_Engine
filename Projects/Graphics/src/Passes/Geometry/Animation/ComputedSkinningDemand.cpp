@@ -43,7 +43,7 @@ bool RequiresComputedSkinning(const RenderPassContext& context,
         { bounds.center, bounds.radius, DrawDistance(context, object) })) {
         return false;
     }
-    const bool directional = context.shadowStrength > 0.0f || context.settings.volumetricLight.enabled;
+    const bool directional = context.Lighting().shadowStrength > 0.0f || context.settings.volumetricLight.enabled;
     if (directional && shadow_visibility_detail::ComputeCascadeMask(context,
             shadow_visibility_detail::DirectionalUpdateMask(context), bounds, true) != 0) {
         return true;

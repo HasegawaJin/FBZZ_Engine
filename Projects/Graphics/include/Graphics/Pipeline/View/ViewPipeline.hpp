@@ -5,17 +5,29 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <functional>
 #include <vector>
 
 namespace fbzz::renderer {
+/// @brief ビューの GPU 計測を準備し、後でパスの実行結果と照合する識別情報を返す。
+[[nodiscard]] FBZZ_GRAPHICS_API GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context,
+    RenderViewResources& view, uint32_t viewKey, uint64_t sceneGeneration);
+
+/// @brief 描画結果と同じビューの CPU・GPU 計測をキャプチャへ公開する。
+FBZZ_GRAPHICS_API void FinishViewPassCapture(RenderPassContext& context, const RenderViewResources& view,
+    RenderPassCapture* capture);
+
 struct ViewPipelineOptions {
-    ResolvedRenderPlan renderPlan; ///< このビューの設定と利用可能な資源から決定した描画計画。
     std::vector<uint32_t> customAfterOpaqueIndices; ///< 不透明描画の後に挿入するカスタム効果の添字列。
     std::vector<uint32_t> customSceneHdrIndices; ///< シーンの HDR 色に適用するカスタム効果の添字列。
     std::vector<uint32_t> customPostProcessIndices; ///< ポストプロセス段階に挿入するカスタム効果の添字列。
 };
+/// @brief ビュー設定から実行可能なカスタムポストパスとシェーダーを準備する。
+FBZZ_GRAPHICS_API void PrepareCustomPostProcessing(ResourceManager& resources,
+    const std::vector<CustomPostProcessSettings>& effects,
+    RenderPassHandles& passHandles, ViewPipelineOptions& options);
+
 /// @note 登録中だけ同期的に呼ぶ。ホストは Scene の参照を自身のパスに閉じ込める。
 /// @note AfterOpaque は不透明合成後・半透明と水の前、AfterTransparent は VFX の合成後。
 struct ViewPipelineExtensions {
@@ -29,6 +41,7 @@ struct ViewPipelineExtensions {
     std::function<void()> ui; ///< ビューに重ねる UI の描画を登録するフック。
 };
 /// @pre context とビューは登録されたパスの実行終了まで生存すること。
+/// @pre PrepareViewRenderPlan で対象ビューの描画計画を解決済みであること。
 /// @note options/extensions は保持しない。実行後は BeginBuild でホストのコールバックを破棄する。
     /// @note 無効な Plan は登録しない。Reference Path は Raster の照明・TAA を使用しない。
 FBZZ_GRAPHICS_API void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,

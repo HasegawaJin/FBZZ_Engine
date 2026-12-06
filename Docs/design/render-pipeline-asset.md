@@ -17,7 +17,7 @@ it does not load Engine assets.
 | PostProcessProfile / Volume | SSR, TAA, bloom, exposure, fog and other location-dependent effects |
 | Scene components | Environment light / IBL sources and lighting |
 | Player options | Brightness, render scale and bloom multiplier |
-| Editor viewport | View mode, selection, gizmos and diagnostic overlays |
+| Editor viewport | View mode, selection, gizmos and diagnostic overlays. Overlays only the Engine debug passes read (colliders, NavMesh, gizmos) are `scene::DebugViewSettings`, kept in `ProjectSettings` under the same `[render]` keys; `RenderSettings` keeps the ones Graphics reads |
 | Renderer runtime | Resources, dispatch receipts, resolved capabilities and histories |
 
 This follows the distinction between a project pipeline asset and scene look

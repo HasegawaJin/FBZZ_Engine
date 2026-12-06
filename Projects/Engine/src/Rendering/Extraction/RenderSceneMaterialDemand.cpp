@@ -73,7 +73,7 @@ BindingDemandWitness CaptureBindingDemandWitness(const View& view)
 
 /// @note 現在の描画スコープにだけ保持し、補完時は公開済みスナップショットを複製する。
 struct PendingBindings {
-    std::shared_ptr<const renderer::RenderScene> snapshot;
+    std::shared_ptr<const renderer::RenderInputs> snapshot;
     std::vector<uint32_t> items;
     uint64_t resourceOwner = 0;
     uint64_t resourceEpoch = 0;
@@ -115,7 +115,7 @@ bool BindingScopeCertified(const RenderPassContext& context, bool completing = f
         && (s_extractionDepth == 1 || (completing && s_extractionDepth == 0));
 }
 
-void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<const renderer::RenderScene> snapshot,
+void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
                            std::vector<uint32_t> items)
 {
     if (!BindingScopeCertified(context) || !s_bindingDemandScope || items.empty()) {
@@ -131,8 +131,8 @@ void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<con
     s_bindingDemandScope->m_pending = std::move(pending);
 }
 
-void RetargetBindings(const std::shared_ptr<const renderer::RenderScene>& previous,
-    const std::shared_ptr<const renderer::RenderScene>& completed)
+void RetargetBindings(const std::shared_ptr<const renderer::RenderInputs>& previous,
+    const std::shared_ptr<const renderer::RenderInputs>& completed)
 {
     if (s_bindingDemandScope && s_bindingDemandScope->m_pending
         && s_bindingDemandScope->m_pending->snapshot == previous)
@@ -147,7 +147,7 @@ namespace render_extraction_detail {
 
 namespace {
 
-bool NeedsMaterialBindings(const material_demand_detail::View& view, const renderer::RenderScene& snapshot,
+bool NeedsMaterialBindings(const material_demand_detail::View& view, const renderer::RenderInputs& snapshot,
                            std::span<const uint32_t> omittedItemIndices, Scene& scene)
 {
     for (uint32_t itemIndex : omittedItemIndices) {
@@ -155,13 +155,13 @@ bool NeedsMaterialBindings(const material_demand_detail::View& view, const rende
             return true;
         }
         const auto& item = snapshot.items[itemIndex];
-        if (item.objectIndex >= snapshot.Objects().size()) {
+        if (item.Geometry().objectIndex >= snapshot.Objects().size()) {
             return true;
         }
-        if (LeafWindBoundsMayHaveExpanded(scene, snapshot.Objects()[item.objectIndex])) {
+        if (LeafWindBoundsMayHaveExpanded(scene, snapshot.Objects()[item.Geometry().objectIndex])) {
             return true;
         }
-        const auto result = material_demand_detail::Evaluate(view, snapshot.Objects()[item.objectIndex], item);
+        const auto result = material_demand_detail::Evaluate(view, snapshot.Objects()[item.Geometry().objectIndex], item);
         if (result.reasons != 0 || (!result.cameraEvaluated && result.matchesView)) {
             return true;
         }
@@ -187,7 +187,7 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
             || context.settings.geometryDrawMode == renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
     // 同期時に不透明な ErrorSurface へ切り替わり得るため、同期前の材質から影の利用先を除外しない。
     view.directionalShadowPotential = context.settings.shadowEnabled;
-    view.punctualShadowPotential = context.settings.shadowEnabled && context.punctualShadowViewCount > 0;
+    view.punctualShadowPotential = context.settings.shadowEnabled && context.Lighting().punctualShadowViewCount > 0;
     view.rayPotential = rayTracingInputs;
     view.consumerScopeCertified = material_demand_detail::BindingScopeCertified(context, completing)
         && context.scene.GetUserRenderPasses().empty() && !context.objectMaskEnabled
@@ -236,7 +236,7 @@ bool CurrentRayMaterialInputs(const RenderPassContext& context)
     return renderer::NeedsRaySceneInputs(context);
 }
 
-void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderScene& snapshot,
+void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
     std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, uint64_t resourceResetVersion,
     MaterialDemandTraceScope& trace)
 {
@@ -265,7 +265,7 @@ void CompleteBindings(RenderPassContext& context)
         return;
     }
     auto& pending = *s_bindingDemandScope->m_pending;
-    if (context.renderScene != pending.snapshot) {
+    if (context.renderInputs != pending.snapshot) {
         s_bindingDemandScope->m_pending.reset();
         return;
     }
@@ -276,8 +276,8 @@ void CompleteBindings(RenderPassContext& context)
         || pending.assetGeneration != asset::AssetManager::GetAssetGeneration()
         || std::any_of(pending.items.begin(), pending.items.end(), [&](uint32_t index) {
             return index < pending.snapshot->items.size()
-                && pending.snapshot->items[index].objectIndex < pending.snapshot->Objects().size()
-                && LeafWindBoundsMayHaveExpanded(context.scene, pending.snapshot->Objects()[pending.snapshot->items[index].objectIndex]);
+                && pending.snapshot->items[index].Geometry().objectIndex < pending.snapshot->Objects().size()
+                && LeafWindBoundsMayHaveExpanded(context.scene, pending.snapshot->Objects()[pending.snapshot->items[index].Geometry().objectIndex]);
         });
     if (!changed) {
         const auto witness = CaptureBindingDemandWitness(view);
@@ -293,8 +293,7 @@ void CompleteBindings(RenderPassContext& context)
     // 資源コールバックの前に補完対象の所有権を移し、再入時の二重補完を防ぐ。
     auto owned = std::move(s_bindingDemandScope->m_pending);
     const auto preparedItems = FindPreparedSnapshotItems(owned->snapshot);
-    auto completed = std::make_shared<renderer::RenderScene>(*owned->snapshot);
-    completed->snapshotSerial = NextRenderSnapshotSerial();
+    auto completed = ForkRenderInputsForMeshCompletion(owned->snapshot);
     renderer::material_transfer_detail::MaterialTransferPayloadScope materialTransferPayloads(context.resources);
     CompletionDepthScope completionDepth;
     FailOpenChangedLeafWindBounds(context.scene, *completed);
@@ -303,7 +302,7 @@ void CompleteBindings(RenderPassContext& context)
     if (preparedItems.known) {
         RememberPreparedSnapshotItems(completed, preparedItems.indices);
     }
-    context.renderScene = std::move(completed);
+    context.renderInputs = std::move(completed);
 }
 }
 

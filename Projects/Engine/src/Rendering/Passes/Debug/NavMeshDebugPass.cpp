@@ -31,8 +31,6 @@ void NavMeshDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassCon
 
 namespace {
 
-using renderer::NavMeshDrawMode;
-
 /// @note 面との Z-fighting を避ける持ち上げ量と、外周を識別する壁の高さ。
 constexpr float kLift    = 0.06f;
 constexpr float kRimRise = 0.30f;
@@ -313,7 +311,7 @@ void DrawVoxelGrid(RenderPassContext& ctx, const NavMeshBakeDebugGrid& grid,
 
 bool NavMeshDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showNavMesh || ctx.settings.showNavSensors;
+    return ctx.debugView.showNavMesh || ctx.debugView.showNavSensors;
 }
 
 void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
@@ -322,10 +320,10 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     const auto viewProjection = renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, viewProjection);
 
-    if (ctx.settings.showNavMesh) {
-        const NavMeshDrawMode mode        = ctx.settings.navMeshDrawMode;
+    if (ctx.debugView.showNavMesh) {
+        const NavMeshDrawMode mode        = ctx.debugView.navMeshDrawMode;
         const math::Vector3   cameraPos   = ctx.camera.m_position;
-        const float           drawDist    = ctx.settings.navMeshDrawDistance;
+        const float           drawDist    = ctx.debugView.navMeshDrawDistance;
         const float           maxDistSq   = drawDist > 0.0f ? drawDist * drawDist : 0.0f;
 
         for (EntityID eid : ctx.scene.GetEntities<NavMeshSurfaceComponent>()) {
@@ -405,7 +403,7 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
         }
     }
 
-    if (ctx.settings.showNavSensors) {
+    if (ctx.debugView.showNavSensors) {
         for (EntityID eid : ctx.scene.GetEntities<NavMeshSensorComponent>()) {
             auto* sensor = ctx.scene.GetComponent<NavMeshSensorComponent>(eid);
             auto* go     = ctx.scene.GetGameObject(eid);

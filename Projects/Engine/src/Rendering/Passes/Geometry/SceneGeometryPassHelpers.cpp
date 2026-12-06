@@ -546,50 +546,11 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
     return useErrorMaterial("authoring or resource changed during synchronization");
 }
 
-renderer::Material* SyncMaterial(MaterialComponent& mc, renderer::ResourceManager& resources,
-    bool preferSkinnedFallback, float screenPixels)
-{
-    return SyncMaterialSlotImpl(mc, 0, resources, preferSkinnedFallback, screenPixels);
-}
-
-renderer::Material* SyncMaterialSlot(MaterialComponent& mc, size_t slotIndex,
-    renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels)
-{
-    return SyncMaterialSlotImpl(mc, slotIndex, resources, preferSkinnedFallback, screenPixels);
-}
-
 renderer::Material* SyncMaterialSlotPrepared(MaterialComponent& mc, size_t slotIndex,
     renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
     const PreparedMaterialParams* prepared)
 {
     return SyncMaterialSlotImpl(mc, slotIndex, resources, preferSkinnedFallback, screenPixels, prepared);
-}
-
-float EstimateScreenPixels(const RenderPassContext& ctx, const GameObject& go, const renderer::Mesh& mesh)
-{
-    if (ctx.cullProjScaleY <= 0.0f || ctx.height == 0 || mesh.boundsRadius <= 0.0f) {
-        return 0.0f;
-    }
-    const renderer::WorldBounds bounds = ComputeWorldBounds(go.transform, mesh);
-    // 投影半径 (NDC) = r * P[1][1] / 距離。NDC の縦 [-1, 1] が height px なので直径は r*P11/d*height。
-    // カメラが球の中へ入ったら画面いっぱいとして扱う。
-    const float distance = (bounds.center - ctx.camera.m_position).Length();
-    if (!ctx.cullOrthographic && distance <= bounds.radius) {
-        return static_cast<float>(ctx.height);
-    }
-    const float ndcRadius = ctx.cullOrthographic
-        ? bounds.radius * ctx.cullProjScaleY
-        : bounds.radius * ctx.cullProjScaleY / distance;
-    return ndcRadius * static_cast<float>(ctx.height);
-}
-
-renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
-    renderer::ResourceManager& resources,
-    const MaterialSlot&        slot,
-    bool                      wireframe)
-{
-    return renderer::GetOrCreateMaterialPSO(resources, slot.GetBlendMode(), slot.IsDoubleSided(),
-                                  slot.GetDepthBias(), slot.GetDepthBiasSlope(), wireframe);
 }
 
 bool ShouldRenderGameObject(const GameObject& go, fbzz::LayerMask mask)
@@ -600,25 +561,8 @@ bool ShouldRenderGameObject(const GameObject& go, fbzz::LayerMask mask)
 /// @note かつてここに IsForwardOnly があった。GBuffer に入れるかどうかの判断は
 /// @note ResolveGeometryRoute (Engine/Rendering/Passes/GeometryRoute.hpp) が唯一の正本。
 /// @note 判定が 2 つあると片方だけ古くなり、物が二重に描かれるか黙って消える。
+/// @note mesh_type だけで静的メッシュ専用かを決める IsSurfaceMaterial も、呼び出し元が無くなったため置かない (境界リファクタ フェーズ 4)。
 /// @see Docs/design/pipeline-boundary.md
-
-bool IsSurfaceMaterial(const MaterialSlot& mc)
-{
-    const auto snapshot = asset::ReadMaterialAuthoring(mc.GetMaterialAsset());
-    const auto* a = snapshot ? &snapshot->Data() : nullptr;
-    if (a) {
-        if (a->meshType == asset::MeshType::Surface) {
-            return true;
-        }
-        if (a->meshType == asset::MeshType::Skinned) {
-            return false;
-        }
-        if (a->shaderPath.empty()) {
-            return false;
-        }
-    }
-    return false;
-}
 
 /// @name カリング ヘルパー
 
@@ -850,93 +794,6 @@ bool ComputeSkinnedWorldBounds(const GameObject& go,
     }
 
     return true;
-}
-
-namespace {
-
-/// @note このレイヤーに適用する描画距離 [m] を返す。0 は「距離カリングしない」。
-float ResolveCullDistance(const RenderPassContext& ctx, int layer)
-{
-    if (ctx.hasLayerCullDistances) {
-        const float perLayer = ctx.cullLayerDistances[layer & (kCullLayerCount - 1)];
-        if (perLayer > 0.0f) {
-            return perLayer;
-        }
-    }
-    return ctx.cullMaxDistance;
-}
-
-renderer::RenderCullingView ExtractCullingView(const RenderPassContext& ctx)
-{
-    renderer::RenderCullingView view;
-    view.position = ctx.camera.m_position;
-    view.forward = ctx.cullCameraForward;
-    view.frustum = ctx.frustumCullingEnabled ? ctx.cameraFrustum : nullptr;
-    view.projectionScaleY = ctx.cullProjScaleY;
-    view.smallObjectScreenHeight = ctx.smallObjectScreenHeight;
-    view.distanceSpherical = ctx.cullDistanceSpherical;
-    view.orthographic = ctx.cullOrthographic;
-    return view;
-}
-
-bool TestBoundsVisible(RenderPassContext& ctx, const GameObject& go, const renderer::WorldBounds& bounds)
-{
-    const renderer::RenderCullingItem item{
-        bounds.center, bounds.radius, ResolveCullDistance(ctx, go.layer)
-    };
-    switch (renderer::EvaluateVisibility(ExtractCullingView(ctx), item)) {
-    case renderer::VisibilityResult::DISTANCE_CULLED:
-        ++ctx.statsDistanceCulled;
-        return false;
-    case renderer::VisibilityResult::SMALL_OBJECT_CULLED:
-        ++ctx.statsSmallObjectCulled;
-        return false;
-    case renderer::VisibilityResult::FRUSTUM_CULLED:
-        ++ctx.statsFrustumCulled;
-        return false;
-    case renderer::VisibilityResult::VISIBLE:
-        return true;
-    }
-    return true;
-}
-
-}
-
-bool IsMeshVisible(RenderPassContext& ctx,
-                   const GameObject& go,
-                   const renderer::Mesh& mesh)
-{
-    if (mesh.boundsRadius <= 0.0f) {
-        return true;
-    }
-    const float windPadding = ComputeLeafWindBoundsPadding(go, 1);
-    if (windPadding < 0.0f) {
-        return true;
-    }
-    const renderer::WorldBounds bounds =
-        ComputeWorldBounds(go.transform, mesh, (std::max)(ctx.cullingBoundsPadding, 0.0f) + windPadding);
-    return TestBoundsVisible(ctx, go, bounds);
-}
-
-bool IsSkinnedVisible(RenderPassContext& ctx,
-                      const GameObject& go,
-                      const SkinnedMeshRenderer& smr)
-{
-    renderer::WorldBounds bounds{};
-    // bounds を作れない (CPU 頂点未生成など) 場合は安全側に倒して描く。
-    if (!ComputeSkinnedWorldBounds(go, smr, bounds, ctx.cullingBoundsPadding)) {
-        return true;
-    }
-    return TestBoundsVisible(ctx, go, bounds);
-}
-
-bool IsWithinCullDistance(const RenderPassContext& ctx,
-                          const GameObject& go,
-                          const renderer::WorldBounds& bounds)
-{
-    return renderer::IsWithinDrawDistance(ExtractCullingView(ctx), {
-        bounds.center, bounds.radius, ResolveCullDistance(ctx, go.layer)
-    });
 }
 
 ActiveWeather FindActiveWeather(Scene& scene)

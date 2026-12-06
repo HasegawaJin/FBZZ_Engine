@@ -12,7 +12,7 @@
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include "../../Passes/Debug/SelectionPasses.hpp"
 #include <algorithm>
 #include <cmath>
@@ -44,7 +44,7 @@ renderer::FiberFrameCB BuildFiberFrame(const AmbientWind& wind)
 
 void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const renderer::Mesh& mesh,
     float fiberPadding, const renderer::RenderFiberInput& input, const FiberFlowCache& flows, FiberContactCache& contacts,
-    FiberResources& cache, RenderPassContext& context, renderer::RenderScene& output)
+    FiberResources& cache, RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& placementResources = cache.m_placements[{context.scene.GetRenderSceneGeneration(),owner.instanceId}];
@@ -70,7 +70,7 @@ void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const r
 
 } // namespace
 
-void ExtractRenderFibers(RenderPassContext& context, renderer::RenderScene& output)
+void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     if (context.scene.GetEntities<FiberComponent>().empty()) {
         return;

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <Graphics/RayTracing/Scene/RayScene.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include <cmath>
@@ -73,7 +73,7 @@ bool HasResolvedFiberGeometry(const RenderFiberInput& fiber)
 
 RaySceneIssue GeometryIssue(const RenderObject& object, const RenderMeshItem& item, const RaySceneBuildOptions& options)
 {
-    if (object.skinned && (!item.deformedVertexBuffer.IsValid() || item.deformedContentVersion == 0)) {
+    if (object.skinned && (!item.Geometry().deformedVertexBuffer.IsValid() || item.Geometry().deformedContentVersion == 0)) {
         return RaySceneIssue::SKINNED_UNSUPPORTED;
     }
     if (!item.material.valid) {
@@ -93,7 +93,7 @@ RaySceneIssue GeometryIssue(const RenderObject& object, const RenderMeshItem& it
         && (!options.allowSolidDielectrics || !item.material.surface.solidDielectricSupported)) {
         return RaySceneIssue::SOLID_DIELECTRIC_UNSUPPORTED;
     }
-    if (item.vertexContentVersion == 0 || (item.indexBuffer.IsValid() && item.indexContentVersion == 0)) {
+    if (item.Geometry().vertexContentVersion == 0 || (item.Geometry().indexBuffer.IsValid() && item.Geometry().indexContentVersion == 0)) {
         return RaySceneIssue::CONTENT_VERSION_UNAVAILABLE;
     }
     return RaySceneIssue::INVALID_GEOMETRY;
@@ -101,10 +101,10 @@ RaySceneIssue GeometryIssue(const RenderObject& object, const RenderMeshItem& it
 
 bool CanCollect(const RenderObject& object, const RenderMeshItem& item, const RaySceneBuildOptions& options)
 {
-    const bool deformed = object.skinned && item.deformedVertexBuffer.IsValid() && item.deformedContentVersion != 0;
-    const auto vertices = object.skinned ? item.deformedVertexBuffer : item.vertexBuffer;
-    const auto version = object.skinned ? item.deformedContentVersion : item.vertexContentVersion;
-    const auto stride = object.skinned ? sizeof(Vertex) : item.vertexStride;
+    const bool deformed = object.skinned && item.Geometry().deformedVertexBuffer.IsValid() && item.Geometry().deformedContentVersion != 0;
+    const auto vertices = object.skinned ? item.Geometry().deformedVertexBuffer : item.Geometry().vertexBuffer;
+    const auto version = object.skinned ? item.Geometry().deformedContentVersion : item.Geometry().vertexContentVersion;
+    const auto stride = object.skinned ? sizeof(Vertex) : item.Geometry().vertexStride;
     return (!object.skinned || deformed) && item.material.valid && item.material.rayCapabilities.staticGeometry
         && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
         && (item.material.rayCapabilities.opacity == RayOpacity::OPAQUE_SURFACE
@@ -113,10 +113,10 @@ bool CanCollect(const RenderObject& object, const RenderMeshItem& item, const Ra
             || (options.allowSolidDielectrics && item.material.surface.solidDielectricSupported))
         && vertices.IsValid() && version != 0
         && stride >= 12 && stride % 4 == 0
-        && item.vertexPositionOffset % 4 == 0 && item.vertexPositionOffset <= stride - 12
-        && item.vertexCount != 0 && (item.indexBuffer.IsValid()
-            ? item.indexContentVersion != 0 && item.indexCount != 0 && item.indexCount % 3 == 0
-            : item.indexCount == 0 && item.vertexCount % 3 == 0);
+        && item.Geometry().vertexPositionOffset % 4 == 0 && item.Geometry().vertexPositionOffset <= stride - 12
+        && item.Geometry().vertexCount != 0 && (item.Geometry().indexBuffer.IsValid()
+            ? item.Geometry().indexContentVersion != 0 && item.Geometry().indexCount != 0 && item.Geometry().indexCount % 3 == 0
+            : item.Geometry().indexCount == 0 && item.Geometry().vertexCount % 3 == 0);
 }
 
 } // namespace
@@ -132,7 +132,7 @@ size_t RayGeometryKeyHash::operator()(const RayGeometryKey& key) const
     return hash;
 }
 
-RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options)
+RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
 {
     RayScene output;
     output.sceneGeneration = scene.sceneGeneration;
@@ -145,7 +145,7 @@ RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options)
         return output;
     }
     std::unordered_map<RayGeometryKey, uint32_t, RayGeometryKeyHash> geometryIndices;
-    for (const auto& diagnostic : scene.rayLodDiagnostics) {
+    for (const auto& diagnostic : scene.View().rayLodDiagnostics) {
         if ((diagnostic.layerMask & options.layerMask) != 0) {
             output.diagnostics.push_back({{scene.sceneGeneration, diagnostic.sourceIndex,
                 diagnostic.sourceGeneration}, UINT32_MAX, RaySceneIssue::LOD_SELECTION_UNRESOLVED});
@@ -179,10 +179,12 @@ RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options)
                 continue;
             }
             std::optional<RenderMeshItem> resolvedItem;
-            if (object.skinned && capturedItem.preparedSkinning) {
+            const auto& capturedGeometry = capturedItem.Geometry();
+            if (object.skinned && capturedGeometry.preparedSkinning) {
                 resolvedItem = capturedItem;
-                if (!ResolvePreparedSkinningOutput(capturedItem.preparedSkinning, capturedItem.preparedSkinningWrite,
-                    resolvedItem->deformedVertexBuffer, &resolvedItem->deformedContentVersion)) {
+                auto& geometry = resolvedItem->EditGeometry();
+                if (!ResolvePreparedSkinningOutput(capturedGeometry.preparedSkinning, capturedGeometry.preparedSkinningWrite,
+                    geometry.deformedVertexBuffer, &geometry.deformedContentVersion)) {
                     output.diagnostics.push_back({objectId, sourceItem, RaySceneIssue::SKINNED_UNSUPPORTED});
                     continue;
                 }
@@ -194,8 +196,8 @@ RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options)
                     item.material.surface.solidDielectricSupported
                         ? SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED : item.material.surface.issue});
             }
-            if (item.objectIndex != objectIndex || !CanCollect(object, item, options)) {
-                output.diagnostics.push_back({objectId, sourceItem, item.objectIndex != objectIndex
+            if (item.Geometry().objectIndex != objectIndex || !CanCollect(object, item, options)) {
+                output.diagnostics.push_back({objectId, sourceItem, item.Geometry().objectIndex != objectIndex
                     ? RaySceneIssue::INVALID_OBJECT_RANGE : GeometryIssue(object, item, options)});
                 continue;
             }
@@ -207,26 +209,26 @@ RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options)
             const bool opaque = item.material.rayCapabilities.opacity == RayOpacity::OPAQUE_SURFACE
                 && !(options.hybridCandidatePolicy && dielectric);
             const bool doubleSided = options.hybridCandidatePolicy ? dielectric : item.material.doubleSided;
-            RayGeometryKey key{object.skinned ? item.deformedVertexBuffer : item.vertexBuffer, item.indexBuffer,
-                object.skinned ? item.deformedContentVersion : item.vertexContentVersion,
-                item.indexContentVersion, object.skinned ? static_cast<uint32_t>(sizeof(Vertex)) : item.vertexStride, 0, item.vertexCount,
-                item.vertexPositionOffset, 0, item.indexCount,
+            RayGeometryKey key{object.skinned ? item.Geometry().deformedVertexBuffer : item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
+                object.skinned ? item.Geometry().deformedContentVersion : item.Geometry().vertexContentVersion,
+                item.Geometry().indexContentVersion, object.skinned ? static_cast<uint32_t>(sizeof(Vertex)) : item.Geometry().vertexStride, 0, item.Geometry().vertexCount,
+                item.Geometry().vertexPositionOffset, 0, item.Geometry().indexCount,
                 opaque, doubleSided};
             const auto [geometry, inserted] = geometryIndices.emplace(key,
                 static_cast<uint32_t>(output.geometries.size()));
             if (inserted) {
                 output.geometries.push_back({key, {key.vertices, key.indices, key.firstVertex,
                     key.vertexCount, key.positionOffset, key.firstIndex, key.indexCount, key.opaque}});
-                output.geometries.back().triangles.preparedSkinning = item.preparedSkinning;
-                output.geometries.back().triangles.preparedSkinningRow = item.preparedSkinningWrite;
+                output.geometries.back().triangles.preparedSkinning = item.Geometry().preparedSkinning;
+                output.geometries.back().triangles.preparedSkinningRow = item.Geometry().preparedSkinningWrite;
             }
             RaySceneInstance instance;
             instance.objectId = objectId;
             instance.geometryIndex = geometry->second;
             instance.denseInstanceId = static_cast<uint32_t>(output.instances.size());
             instance.sourceItem = sourceItem;
-            instance.sourceSubmesh = item.sourceSubmesh;
-            instance.materialSlot = item.materialSlot;
+            instance.sourceSubmesh = item.Geometry().sourceSubmesh;
+            instance.materialSlot = item.Geometry().materialSlot;
             instance.surface = item.material.surface;
             instance.world = object.world;
             instance.previousWorld = object.previousWorld;
@@ -237,34 +239,34 @@ RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options)
             output.instances.push_back(instance);
         }
     }
-    DiagnoseUnsupported(scene.terrains, output);
-    DiagnoseUnsupported(scene.water, output);
-    DiagnoseUnsupported(scene.trails, output);
-    DiagnoseUnsupported(scene.meshTrails, output);
+    DiagnoseUnsupported(scene.View().terrains, output);
+    DiagnoseUnsupported(scene.View().water, output);
+    DiagnoseUnsupported(scene.View().trails, output);
+    DiagnoseUnsupported(scene.View().meshTrails, output);
     // Resident raster instances are not yet TLAS instances; report coverage loss instead of silently omitting trees from ray reflections/shadows.
-    for (const auto& source : scene.instances) {
+    for (const auto& source : scene.View().instances) {
         if (MatchesLayer(source.layer,output.layerMask) && source.data
             && std::any_of(source.data->placements.begin(),source.data->placements.end(),[](const auto& value){return value.active;})) {
             output.diagnostics.push_back({{source.identity[0],static_cast<uint32_t>(source.identity[1]),static_cast<uint32_t>(source.identity[1]>>32)},
                 UINT32_MAX,RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED});
         }
     }
-    for (const auto& source : scene.rayUnsupportedEffects) {
+    for (const auto& source : scene.View().rayUnsupportedEffects) {
         if ((source.layerMask & output.layerMask) != 0) {
             output.diagnostics.push_back({{output.sceneGeneration, source.sourceIndex, source.sourceGeneration},
                 UINT32_MAX, RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED});
         }
     }
     // Partial metadata cannot prove that another legacy particle owner or layer is absent; duplicate diagnostics are conservative.
-    DiagnoseUnsupported(scene.particles, output);
+    DiagnoseUnsupported(scene.View().particles, output);
     // Fiber draw lists can include terrain sources absent from mesh metadata; retaining their conservative diagnosis cannot hide another owner or layer.
-    for (const auto& fiber : scene.fibers) {
+    for (const auto& fiber : scene.View().fibers) {
         if (MatchesLayer(fiber.layer, output.layerMask) && HasResolvedFiberGeometry(fiber)) {
             output.diagnostics.push_back({{output.sceneGeneration, 0, 0}, UINT32_MAX,
                 RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED});
         }
     }
-    DiagnoseUnsupported(scene.decals, output);
+    DiagnoseUnsupported(scene.View().decals, output);
     return output;
 }
 

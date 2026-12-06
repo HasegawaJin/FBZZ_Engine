@@ -127,8 +127,8 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     constants.writeMetadata = m_reconstruction ? 1u : 0u;
     constants.jitterNdcX = context.taaJitterNdcX;
     constants.jitterNdcY = context.taaJitterNdcY;
-    const auto& light = context.lightData;
-    constants.lightDirection = {light.lightDir.x, light.lightDir.y, light.lightDir.z, context.shadowStrength};
+    const auto& light = context.Lighting().lightData;
+    constants.lightDirection = {light.lightDir.x, light.lightDir.y, light.lightDir.z, context.Lighting().shadowStrength};
     constants.lightColorIntensity = {light.lightColor.x, light.lightColor.y, light.lightColor.z, light.lightIntensity};
     constants.ambientRadiance = {light.ambientColor.x, light.ambientColor.y, light.ambientColor.z, 0};
     ComputeCall call;

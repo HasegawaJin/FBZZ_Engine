@@ -13,7 +13,7 @@
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/Script/Managed/ManagedSdkBinding.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/EditorTaskOverlay.hpp>
 #include <Editor/Ai/Bus/EditorBusDispatcher.hpp>
@@ -911,15 +911,15 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
             panel->OnLoadSettings(m_settings);
         }
         RestorePanelVisibility();
-        m_ctx.projectSettings.render.showColliders        = m_settings.showColliders;
-        m_ctx.projectSettings.render.showUIRects          = m_settings.showUIRects;
-        m_ctx.projectSettings.render.showTerrainCollision = m_settings.showTerrainCollision;
-        m_ctx.projectSettings.render.showDecalBounds      = m_settings.showDecalBounds;
-        m_ctx.projectSettings.render.showNavMesh          = m_settings.showNavMesh;
-        m_ctx.projectSettings.render.showNavSensors       = m_settings.showNavSensors;
-        m_ctx.projectSettings.render.navMeshDrawMode =
-            static_cast<renderer::NavMeshDrawMode>(std::clamp(m_settings.navMeshDrawMode, 0, 4));
-        m_ctx.projectSettings.render.navMeshDrawDistance  = m_settings.navMeshDrawDistance;
+        m_ctx.projectSettings.debugView.showColliders        = m_settings.showColliders;
+        m_ctx.projectSettings.debugView.showUIRects          = m_settings.showUIRects;
+        m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.showTerrainCollision;
+        m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.showDecalBounds;
+        m_ctx.projectSettings.debugView.showNavMesh          = m_settings.showNavMesh;
+        m_ctx.projectSettings.debugView.showNavSensors       = m_settings.showNavSensors;
+        m_ctx.projectSettings.debugView.navMeshDrawMode =
+            static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.navMeshDrawMode, 0, 4));
+        m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.navMeshDrawDistance;
         m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.viewMode);
     }
 }
@@ -1064,14 +1064,14 @@ void EditorApp::CaptureEditorSettingsFromContext()
     }
 
     // Debug メニュー - レンダリングオーバーレイ
-    m_settings.showColliders        = m_ctx.projectSettings.render.showColliders;
-    m_settings.showUIRects          = m_ctx.projectSettings.render.showUIRects;
-    m_settings.showTerrainCollision = m_ctx.projectSettings.render.showTerrainCollision;
-    m_settings.showDecalBounds      = m_ctx.projectSettings.render.showDecalBounds;
-    m_settings.showNavMesh          = m_ctx.projectSettings.render.showNavMesh;
-    m_settings.showNavSensors       = m_ctx.projectSettings.render.showNavSensors;
-    m_settings.navMeshDrawMode      = static_cast<int>(m_ctx.projectSettings.render.navMeshDrawMode);
-    m_settings.navMeshDrawDistance  = m_ctx.projectSettings.render.navMeshDrawDistance;
+    m_settings.showColliders        = m_ctx.projectSettings.debugView.showColliders;
+    m_settings.showUIRects          = m_ctx.projectSettings.debugView.showUIRects;
+    m_settings.showTerrainCollision = m_ctx.projectSettings.debugView.showTerrainCollision;
+    m_settings.showDecalBounds      = m_ctx.projectSettings.debugView.showDecalBounds;
+    m_settings.showNavMesh          = m_ctx.projectSettings.debugView.showNavMesh;
+    m_settings.showNavSensors       = m_ctx.projectSettings.debugView.showNavSensors;
+    m_settings.navMeshDrawMode      = static_cast<int>(m_ctx.projectSettings.debugView.navMeshDrawMode);
+    m_settings.navMeshDrawDistance  = m_ctx.projectSettings.debugView.navMeshDrawDistance;
     m_settings.viewMode = static_cast<int>(m_ctx.projectSettings.render.viewMode);
 }
 
@@ -1197,15 +1197,15 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
 
     // Debug メニューのレンダリング設定はエディター個人設定であり projectSettings より
     // 優先する。projectSettings.Load() の後に上書きし、プロジェクト共有値に左右されない。
-    m_ctx.projectSettings.render.showColliders        = m_settings.showColliders;
-    m_ctx.projectSettings.render.showUIRects          = m_settings.showUIRects;
-    m_ctx.projectSettings.render.showTerrainCollision = m_settings.showTerrainCollision;
-    m_ctx.projectSettings.render.showDecalBounds      = m_settings.showDecalBounds;
-    m_ctx.projectSettings.render.showNavMesh          = m_settings.showNavMesh;
-    m_ctx.projectSettings.render.showNavSensors       = m_settings.showNavSensors;
-    m_ctx.projectSettings.render.navMeshDrawMode =
-        static_cast<renderer::NavMeshDrawMode>(std::clamp(m_settings.navMeshDrawMode, 0, 4));
-    m_ctx.projectSettings.render.navMeshDrawDistance  = m_settings.navMeshDrawDistance;
+    m_ctx.projectSettings.debugView.showColliders        = m_settings.showColliders;
+    m_ctx.projectSettings.debugView.showUIRects          = m_settings.showUIRects;
+    m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.showTerrainCollision;
+    m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.showDecalBounds;
+    m_ctx.projectSettings.debugView.showNavMesh          = m_settings.showNavMesh;
+    m_ctx.projectSettings.debugView.showNavSensors       = m_settings.showNavSensors;
+    m_ctx.projectSettings.debugView.navMeshDrawMode =
+        static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.navMeshDrawMode, 0, 4));
+    m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.navMeshDrawDistance;
     m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.viewMode);
 
     // 上書きの後で «保存済み» を採る。ファイルの本文ではなく今の値を基準にしないと、
@@ -2536,8 +2536,9 @@ void EditorApp::WarmupRenderResources()
             m_ctx.projectSettings.renderPipelineAssetPath, warmupSettings);
         scene::RenderSystem(*m_scene, *m_renderer, *m_resources,
                             warmupCamera, sceneRT, &warmupSettings,
-                            fbzz::Layer::Everything, &uiOptions, nullptr,
-                            &warmupSceneViewCulling);
+                            fbzz::Layer::Everything,
+                            { .ui = &uiOptions, .culling = &warmupSceneViewCulling,
+                              .debugView = &m_ctx.projectSettings.debugView });
     }
 
     core::Window::LoadingScope::Pump();
@@ -2565,10 +2566,12 @@ void EditorApp::WarmupRenderResources()
         (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
             m_ctx.projectSettings.renderPipelineAssetPath, gameRenderSettings);
         gameRenderSettings.StripDebugVisualization();
+        const scene::DebugViewSettings gameDebugView = m_ctx.projectSettings.debugView.ForGameView();
         scene::RenderSystem(*m_scene, *m_renderer, *m_resources,
                             warmupCamera, gameRT,
                             &gameRenderSettings,
-                            scene::ResolveGameCullingMask(*m_scene), &uiOptions);
+                            scene::ResolveGameCullingMask(*m_scene),
+                            { .ui = &uiOptions, .debugView = &gameDebugView });
     }
 
     m_renderer->SetRenderTarget({}, *m_resources);
@@ -2691,6 +2694,8 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         sceneRenderSettings = m_playRenderSettings;
         sceneRenderSettings.CopyDebugVisualizationFrom(m_ctx.projectSettings.render);
     }
+    // Scene View の診断表示は Play 中も ProjectSettings の現在値から始める (編集中と同じ出どころ)。
+    scene::DebugViewSettings sceneDebugView = m_ctx.projectSettings.debugView;
     sceneRenderSettings.selectedObjects.clear();
     // 親を選んだら子孫も選択へ展開する。輪郭と «選択中だけ» の診断表示が同じ集合を見る。
     const auto appendHierarchy = [&](auto&& self, scene::GameObject& object) -> void {
@@ -2720,25 +2725,25 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         uiOptions.viewportHeight = h;
         uiOptions.targetView    = scene::UIRenderTargetView::SceneViewport;
         uiOptions.context       = &m_sceneUICtx;
-        sceneRenderSettings.showSkeleton    = m_ctx.showSkeleton;
-        sceneRenderSettings.showGrid        = m_ctx.showGrid;
-        sceneRenderSettings.showLightRange  = m_ctx.showLightRange;
-        sceneRenderSettings.showVFXGizmos   = m_ctx.showVFXGizmos;
-        sceneRenderSettings.showFlowFields     = m_ctx.showFlowFields;
-        sceneRenderSettings.showFlowSamples    = m_ctx.showFlowSamples;
-        sceneRenderSettings.showPhysicsVolumes = m_ctx.showPhysicsVolumes;
-        sceneRenderSettings.showWaterFlow      = m_ctx.showWaterFlow;
-        sceneRenderSettings.showRagdoll     = m_ctx.showRagdoll;
-        sceneRenderSettings.skeletonSelectedOnly = m_ctx.skeletonSelectedOnly;
-        sceneRenderSettings.showScriptGizmos  = m_ctx.showScriptGizmos;
-        sceneRenderSettings.showConstraints   = m_ctx.showConstraints;
-        sceneRenderSettings.showRigidBodies   = m_ctx.showRigidBodies;
-        sceneRenderSettings.showIK            = m_ctx.showIK;
-        sceneRenderSettings.showSpringBones   = m_ctx.showSpringBones;
-        sceneRenderSettings.showAttachments   = m_ctx.showAttachments;
-        sceneRenderSettings.showVFXPaths      = m_ctx.showVFXPaths;
-        sceneRenderSettings.showTerrainBounds = m_ctx.showTerrainBounds;
-        sceneRenderSettings.showLODBounds     = m_ctx.showLODBounds;
+        sceneDebugView.showSkeleton    = m_ctx.showSkeleton;
+        sceneDebugView.showGrid        = m_ctx.showGrid;
+        sceneDebugView.showLightRange  = m_ctx.showLightRange;
+        sceneDebugView.showVFXGizmos   = m_ctx.showVFXGizmos;
+        sceneDebugView.showFlowFields     = m_ctx.showFlowFields;
+        sceneDebugView.showFlowSamples    = m_ctx.showFlowSamples;
+        sceneDebugView.showPhysicsVolumes = m_ctx.showPhysicsVolumes;
+        sceneDebugView.showWaterFlow      = m_ctx.showWaterFlow;
+        sceneDebugView.showRagdoll     = m_ctx.showRagdoll;
+        sceneDebugView.skeletonSelectedOnly = m_ctx.skeletonSelectedOnly;
+        sceneDebugView.showScriptGizmos  = m_ctx.showScriptGizmos;
+        sceneDebugView.showConstraints   = m_ctx.showConstraints;
+        sceneDebugView.showRigidBodies   = m_ctx.showRigidBodies;
+        sceneDebugView.showIK            = m_ctx.showIK;
+        sceneDebugView.showSpringBones   = m_ctx.showSpringBones;
+        sceneDebugView.showAttachments   = m_ctx.showAttachments;
+        sceneDebugView.showVFXPaths      = m_ctx.showVFXPaths;
+        sceneDebugView.showTerrainBounds = m_ctx.showTerrainBounds;
+        sceneDebugView.showLODBounds     = m_ctx.showLODBounds;
         // NavMesh は Play 中も Scene View で出せる (経路の穴を実行中に確かめるため)。Game View は Strip で消える。
         // Play 中の LoadScene 後は m_scene が遷移前のままなので、実行中シーンを描く。
         scene::Scene* const sceneViewScene = (!m_playMode.IsInEditor() && ActiveRuntime().GetActiveScene())
@@ -2760,10 +2765,12 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
             m_playMode.IsInEditor() ? std::string{} : ActiveRuntime().ActiveSceneName());
         scene::RenderSystem(*sceneViewScene, *m_renderer, *m_resources,
                             sceneViewCamera, sceneRT, &sceneRenderSettings,
-                        fbzz::Layer::Everything, &uiOptions, &ActiveRuntime().GetPhysicsWorld(),
-                        &sceneViewCulling,
-                         m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
-                         frameGeometry, m_surfacePatchPlans);
+                        fbzz::Layer::Everything,
+                        { .ui = &uiOptions, .physicsWorld = &ActiveRuntime().GetPhysicsWorld(),
+                          .culling = &sceneViewCulling,
+                          .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
+                          .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
+                          .debugView = &sceneDebugView });
         PublishCaptureFrame(m_ctx, std::move(captureFrame));
         if (m_ctx.showStats && m_sceneViewportPanel) {
             m_sceneViewportPanel->CaptureStats();
@@ -2823,14 +2830,19 @@ void EditorApp::RenderGameView(const renderer::Camera& gameCamera, fbzz::LayerMa
         gameRenderSettings = m_playRenderSettings;
     }
     gameRenderSettings.StripDebugVisualization();
+    // Play 中は開始時に固めた値から作る (showUIRects と描き方のモードだけが残る)。編集中は ProjectSettings の現在値。
+    const scene::DebugViewSettings gameDebugView =
+        (m_playMode.IsInEditor() ? m_ctx.projectSettings.debugView : m_playDebugView).ForGameView();
     auto captureFrame = BeginCaptureFrame(m_ctx, *renderScene, gameRT, gameCamera, true, cameraId,
         m_playMode.IsInEditor() ? std::string{} : ActiveRuntime().ActiveSceneName());
     scene::RenderSystem(*renderScene, *m_renderer, *m_resources,
                         gameCamera, gameRT,
                         &gameRenderSettings,
-                        gameCullingMask, &uiOptions, nullptr, nullptr,
-                         m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(true) : nullptr,
-                         frameGeometry, m_surfacePatchPlans);
+                        gameCullingMask,
+                        { .ui = &uiOptions,
+                          .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(true) : nullptr,
+                          .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
+                          .debugView = &gameDebugView });
     PublishCaptureFrame(m_ctx, std::move(captureFrame));
     if (m_ctx.showStats && m_gameViewportPanel) {
         m_gameViewportPanel->CaptureStats();

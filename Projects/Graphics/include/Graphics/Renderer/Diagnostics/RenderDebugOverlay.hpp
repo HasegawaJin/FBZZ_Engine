@@ -18,6 +18,8 @@ namespace fbzz::renderer {
 
 class IImGuiRenderer;
 class ResourceManager;
+struct RenderPassContext;
+struct RenderViewResources;
 
 /// @note パスごとの RT を ImGui ウィンドウにサムネイルタイルで表示するデバッグユーティリティ。
 /// @note DebugDraw と同様にスタティックユーティリティとして使い、所有権は持たない。
@@ -117,6 +119,9 @@ public:
     /// @note RenderSystem 末尾から呼ぶ。ハンドルを静的領域に保存するだけで ImGui / GPU に触れない。
     /// @note ImGui フレーム外 (GPU レンダリング中) から安全に呼べる。
     FBZZ_GRAPHICS_API static void UpdateSnapshot(const Snapshot& snapshot, bool enabled);
+
+    /// @brief ビューのパス計測と描画統計をデバッグ表示へ公開する。
+    FBZZ_GRAPHICS_API static void PublishView(const RenderPassContext& context, const RenderViewResources& view, bool graphExecuted);
 
     /// @note ImGui フレーム内・GPU レンダリング完了後に呼ぶ (EditorApp::RenderPanels 等)。
     /// @note UpdateSnapshot で enabled=false が渡されていれば即リターンする。

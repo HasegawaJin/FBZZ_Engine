@@ -9,7 +9,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -37,7 +38,7 @@ protected:
         m_mesh.vertexCount = 24; m_mesh.indexCount = 36;
         m_mesh.boundsCenter = {1, 0, 0}; m_mesh.boundsRadius = 2; m_mesh.boundsExtents = {1, 1, 1};
         profiler::Profiler::BeginFrame();
-        (void)scene::ExtractRenderSceneGeometry(m_scene, 0);
+        (void)scene::CollectSceneMeshInputs(m_scene, 0);
         profiler::Profiler::EndFrame();
     }
     void TearDown() override
@@ -55,10 +56,10 @@ protected:
         object.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
         return object;
     }
-    renderer::RenderScene Extract(uint64_t frame)
+    renderer::RenderInputs Extract(uint64_t frame)
     {
         profiler::Profiler::BeginFrame();
-        auto snapshot = scene::ExtractRenderSceneGeometry(m_scene, frame);
+        auto snapshot = scene::CollectSceneMeshInputs(m_scene, frame);
         profiler::Profiler::EndFrame();
         return snapshot;
     }

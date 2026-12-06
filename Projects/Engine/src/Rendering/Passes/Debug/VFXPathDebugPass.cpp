@@ -62,7 +62,7 @@ std::string_view VFXPathDebugPass::Name() const { return "VFXPathDebug"; }
 
 bool VFXPathDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showVFXPaths && !ctx.settings.selectedObjects.empty();
+    return ctx.debugView.showVFXPaths && !ctx.settings.selectedObjects.empty();
 }
 
 void VFXPathDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

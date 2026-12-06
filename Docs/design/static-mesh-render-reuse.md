@@ -10,7 +10,7 @@
 
 ## 変更の検出
 
-`NotifyMeshRendererChanged(Scene&, EntityID)`はSceneの更新・抽出と同じスレッドで書き込み後に呼ぶ。C#のMeshサービスと`RuntimeMeshSystem`のMesh解決・手続きMesh差し替えから接続する。通知はSceneの描画入力版を進め、同じフレームのgeometry共有を失効させる。Sceneの再利用領域がなければ何も保持しない。通知用の個体索引と個体ごとのhash nodeは持たない。
+`InvalidateCachedMeshInputs(Scene&, EntityID)`はSceneの更新・抽出と同じスレッドで書き込み後に呼ぶ。C#のMeshサービスと`RuntimeMeshSystem`のMesh解決・手続きMesh差し替えから接続する。通知はSceneの描画入力版を進め、同じフレームのgeometry共有を失効させる。Sceneの再利用領域がなければ何も保持しない。通知用の個体索引と個体ごとのhash nodeは持たない。
 
 行列・境界の再計算は通知回数ではなく、実際のpose・Mesh入力・寿命の相違から決める。したがってcastShadowsだけの変更や同じ値の再設定は、共有snapshotを更新しても行列を作り直さない。通知を落とすと同一フレームの共有snapshotに古い描画フラグが残るため、C#サービス境界からの回帰テストを持つ。
 
@@ -40,7 +40,7 @@ geometryの走査はcallbackを呼ばない。再利用領域への参照は走�
 
 スレッドごとのorigin poolはitem用を最大2本・各16MiB、object用を最大2本・各8MiBまで保持し、空き容量の上限は合計48MiB。上限を超える配列や空きslotがない配列は従来どおり解放する。全所有者が保持しているsnapshot自体の必要容量は、この空き容量上限とは別に存在する。退役が別スレッドでもorigin poolへmutexで返し、poolの寿命はleaseが保持する。返却前にitemをclearして変形ticket等の所有権を解放するため、空きpoolはScene・Component・GPU leaseを保持しない。
 
-値返しの`ExtractRenderSceneGeometry`は従来どおり呼び手がvectorを所有する。同一フレーム共有用のcompact item配列は現在もフレームごとに確保する。変更は公開layout/APIに加えず、CPU保存領域の確保とページの初回使用を減らす。[変更あり1万体の調査と同条件比較](../benchmarks/2026-10-23-moving-mesh-tail/Report.md)。
+値返しの`CollectSceneMeshInputs`は従来どおり呼び手がvectorを所有する。同一フレーム共有用のcompact item配列は現在もフレームごとに確保する。変更は公開layout/APIに加えず、CPU保存領域の確保とページの初回使用を減らす。[変更あり1万体の調査と同条件比較](../benchmarks/2026-10-23-moving-mesh-tail/Report.md)。
 
 ## 検証と計測
 

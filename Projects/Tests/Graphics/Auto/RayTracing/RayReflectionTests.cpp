@@ -5,12 +5,14 @@
 #include <TestKit/TestKit.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionPass.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -425,23 +427,24 @@ protected:
             EXPECT_TRUE(environment.IsValid() && handles.iblIrradiance.IsValid()
                 && handles.iblBrdfLut.IsValid() && handles.advancedGraphicsCB.IsValid());
         }
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, target, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
         context.experimentalRayTracingEnabled = true;
         context.width = context.height = renderSize;
         context.hybridReflectionResolveActive = testCase.reflectionResolveEnabled;
         context.ssrPassPlanned = testCase.reflectionResolveEnabled;
         context.ssrDispatchRecorded = testCase.reflectionSsrEnabled;
         context.taaJitterNdcX = testCase.jitterNdcX;
-        context.lightData.lightDir = {0, 0, -1};
-        context.lightData.lightColor = {1, 1, 1};
-        context.lightData.lightIntensity = testCase.lightIntensity;
-        context.lightData.ambientColor = testCase.ambient;
-        context.shadowStrength = testCase.shadowStrength;
+        context.Lighting().lightData.lightDir = {0, 0, -1};
+        context.Lighting().lightData.lightColor = {1, 1, 1};
+        context.Lighting().lightData.lightIntensity = testCase.lightIntensity;
+        context.Lighting().lightData.ambientColor = testCase.ambient;
+        context.Lighting().shadowStrength = testCase.shadowStrength;
         if (testCase.rawEnvironment) {
             auto pixels = std::make_shared<renderer::RayEnvironmentPixels>();
             pixels->faceSize = 1; pixels->contentVersion = 1;
             for (const auto& face : testCase.environmentFaces) pixels->radiance.push_back({face.x, face.y, face.z});
-            auto& raw = context.environment.rayEnvironment;
+            auto inputs = std::make_shared<renderer::RenderInputs>();
+            auto& raw = inputs->EditView().environment.rayEnvironment;
             raw.rawTexture = testCase.rawEnvironmentTexture ? testCase.rawEnvironmentTexture : resources.GetCubemapTexture(environment);
             raw.requested = raw.ready = true; raw.pixels = pixels;
             raw.rotationRadians = testCase.environmentRotation; raw.intensity = testCase.environmentIntensity;
@@ -450,6 +453,7 @@ protected:
             const auto& table = view.rayReflection.environmentDistribution.records;
             view.rayReflection.environmentTable = resources.CreateStructuredBuffer(table.data(),
                 static_cast<uint32_t>(table.size()), sizeof(renderer::RayEnvironmentRecord));
+            context.renderInputs = std::move(inputs);
         }
         if (testCase.reconstructionEnabled) {
             const bool prepared = renderer::PrepareRayReflectionReconstruction(context, view, shared);

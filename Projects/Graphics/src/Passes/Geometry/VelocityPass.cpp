@@ -98,15 +98,15 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
         constants.worldInvTranspose = object.previousWorld;
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
-            if (!item.visible || !item.slotVisible || !item.vertexBuffer.IsValid() || !item.indexBuffer.IsValid()
+            if (!item.visible || !item.slotVisible || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid()
                 || item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
                 continue;
             }
             renderer::DrawCall dc;
-            dc.vertexBuffer = item.vertexBuffer;
-            dc.indexBuffer = item.indexBuffer;
-            dc.indexCount = item.indexCount;
-            dc.vertexCount = item.vertexCount;
+            dc.vertexBuffer = item.Geometry().vertexBuffer;
+            dc.indexBuffer = item.Geometry().indexBuffer;
+            dc.indexCount = item.Geometry().indexCount;
+            dc.vertexCount = item.Geometry().vertexCount;
             dc.shader = h.velocityShader;
             dc.pipelineState = opaquePSO;
             dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
@@ -167,16 +167,16 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
         resources.Update(h.objectCB, &constants, sizeof(constants));
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
-            if (!item.visible || !item.slotVisible || !item.vertexBuffer.IsValid() || !item.indexBuffer.IsValid() ||
+            if (!item.visible || !item.slotVisible || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() ||
                 item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
                 continue;
             }
             renderer::DrawCall dc;
             // 前フレームの頂点位置は計算済み VB に無いため、現在・過去のパレットを VS で評価する。
-            dc.vertexBuffer = item.skinningVertexBuffer;
-            dc.indexBuffer = item.indexBuffer;
-            dc.indexCount = item.indexCount;
-            dc.vertexCount = item.vertexCount;
+            dc.vertexBuffer = item.Geometry().skinningVertexBuffer;
+            dc.indexBuffer = item.Geometry().indexBuffer;
+            dc.indexCount = item.Geometry().indexCount;
+            dc.vertexCount = item.Geometry().vertexCount;
             dc.shader = h.velocitySkinnedShader;
             dc.pipelineState = opaquePSO;
             dc.layer = renderer::RenderLayer::OPAQUE_LAYER;

@@ -370,9 +370,10 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
             *renderTbl, "clusteredForceAllLights", render.clustered.forceAllLights);
 
         // デバッグ表示
-        render.showColliders        = (*renderTbl)["showColliders"].value_or(render.showColliders);
-        render.showUIRects          = (*renderTbl)["showUIRects"].value_or(render.showUIRects);
-        render.showDecalBounds      = (*renderTbl)["showDecalBounds"].value_or(render.showDecalBounds);
+        // 鍵は [render] のまま。保存先を RenderSettings から DebugViewSettings へ移しただけで形式は変えない。
+        debugView.showColliders     = (*renderTbl)["showColliders"].value_or(debugView.showColliders);
+        debugView.showUIRects       = (*renderTbl)["showUIRects"].value_or(debugView.showUIRects);
+        debugView.showDecalBounds   = (*renderTbl)["showDecalBounds"].value_or(debugView.showDecalBounds);
         render.showSelectionOutline = (*renderTbl)["showSelectionOutline"].value_or(render.showSelectionOutline);
         render.passViewerEnabled    = (*renderTbl)["passViewerEnabled"].value_or(render.passViewerEnabled);
 
@@ -646,9 +647,9 @@ std::string ProjectSettings::ToToml(bool explicitDefaults) const
     renderTbl.insert("clusteredForceAllLights", render.clustered.forceAllLights);
 
     // デバッグ表示
-    renderTbl.insert("showColliders",        render.showColliders);
-    renderTbl.insert("showUIRects",          render.showUIRects);
-    renderTbl.insert("showDecalBounds",      render.showDecalBounds);
+    renderTbl.insert("showColliders",        debugView.showColliders);
+    renderTbl.insert("showUIRects",          debugView.showUIRects);
+    renderTbl.insert("showDecalBounds",      debugView.showDecalBounds);
     renderTbl.insert("showSelectionOutline", render.showSelectionOutline);
     renderTbl.insert("passViewerEnabled",    render.passViewerEnabled);
     if (explicitDefaults || render.schedulePolicy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes) {

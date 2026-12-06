@@ -23,61 +23,114 @@ std::atomic<uint64_t> shadowBindingRevision{0};
 
 enum class RendererWorksetMode { LEGACY, REVISION, VALIDATE };
 
+const char* RendererWorksetModeName(RendererWorksetMode mode)
+{
+    switch (mode) {
+    case RendererWorksetMode::LEGACY: return "legacy";
+    case RendererWorksetMode::REVISION: return "revision";
+    case RendererWorksetMode::VALIDATE: return "validate";
+    }
+    return "legacy";
+}
+
 RendererWorksetMode RendererWorksetModeForProcess()
 {
     static const RendererWorksetMode mode = [] {
         const char* value = std::getenv("FBZZ_RENDERER_WORKSET_MODE");
         const std::string_view requested = value ? value : "";
-        const auto selected = requested == "revision" ? RendererWorksetMode::REVISION
-            : requested == "validate" ? RendererWorksetMode::VALIDATE : RendererWorksetMode::LEGACY;
-        const char* name = selected == RendererWorksetMode::REVISION ? "revision"
-            : selected == RendererWorksetMode::VALIDATE ? "validate" : "legacy";
-        std::fprintf(stderr, "RENDERER_WORKSET_CONFIG mode=%s\n", name);
+        RendererWorksetMode selected = RendererWorksetMode::LEGACY;
+        if (requested.empty() || requested == "revision") {
+            selected = RendererWorksetMode::REVISION;
+        } else if (requested == "validate") {
+            selected = RendererWorksetMode::VALIDATE;
+        }
+        std::fprintf(stderr, "RENDERER_WORKSET_CONFIG mode=%s\n", RendererWorksetModeName(selected));
         return selected;
     }();
     return mode;
 }
 
+enum RendererSource : size_t { STATIC_MESH, SKINNED_MESH, TERRAIN, RENDERER_SOURCE_COUNT };
+
+constexpr size_t GEOMETRY_SET = static_cast<size_t>(Scene::RendererEntitySet::GEOMETRY);
+constexpr size_t GEOMETRY_AND_TERRAIN_SET = static_cast<size_t>(Scene::RendererEntitySet::GEOMETRY_AND_TERRAIN);
+constexpr size_t RENDERER_SET_COUNT = GEOMETRY_AND_TERRAIN_SET + 1;
+
+struct RendererMembershipInput {
+    std::span<const EntityID> m_entities; ///< コンポーネント配列の密な ID 列。照合中だけ借りる。
+    uint64_t m_revision; ///< コンポーネントの所属を識別する版。
+    bool m_requested; ///< 要求された候補集合にこの種類を含めるか。
+};
+
+using RendererMembershipInputs = std::array<RendererMembershipInput, RENDERER_SOURCE_COUNT>;
+
 struct RendererOrderWitness {
-    EntityID m_entity;
-    size_t m_ownerIndex = SIZE_MAX;
+    EntityID m_entity; ///< コンポーネントを持つ個体の世代付き ID。
+    size_t m_ownerIndex = SIZE_MAX; ///< 個体を所有する Scene の配列内の位置。
     bool operator==(const RendererOrderWitness&) const = default;
 };
 
-/// @note Scene のアドレスは識別にだけ使う。構造識別値が一致しないときだけ現在の密 ID 列・所有位置を再照合する。
+struct RendererMembershipIndex {
+    std::vector<RendererOrderWitness> m_order; ///< 前回照合した ID と所有位置。
+    uint64_t m_revision = 0; ///< 前回照合したコンポーネントの所属の版。
+    uint64_t m_ownerRevision = 0; ///< 前回照合した Scene の所有順の版。
+};
+
+/// @note Scene はアドレスと寿命世代で識別する。候補の公開版は取得した側でも保持できる。
 struct RendererEntityIndex {
-    const Scene* m_scene = nullptr;
-    uint64_t m_generation = 0;
-    std::array<std::vector<RendererOrderWitness>, 3> m_sources;
-    std::array<std::vector<EntityID>, 3> m_ordered;
-    std::array<bool, 3> m_ready{};
-    std::array<uint64_t, 3> m_membershipRevisions{};
-    std::array<uint64_t, 3> m_ownerRevisions{};
-    bool m_revisionRejected = false;
-    std::unique_ptr<RendererEntityIndex> m_legacyOracle; ///< validate だけで確保し、構造識別値を使わない旧照合の独立状態を保持する。
+    const Scene* m_scene = nullptr; ///< 候補を取得した Scene の識別用アドレス。
+    uint64_t m_generation = 0; ///< 候補を取得した Scene の寿命世代。
+    std::array<RendererMembershipIndex, RENDERER_SOURCE_COUNT> m_memberships; ///< 描画種別ごとの所属と所有順。
+    std::array<std::shared_ptr<const std::vector<EntityID>>, RENDERER_SET_COUNT> m_ordered; ///< 完成済みの候補集合。
+    std::array<bool, RENDERER_SET_COUNT> m_ready{};
+    std::shared_ptr<const std::vector<EntityID>> m_geometryCandidates; ///< メッシュ登録の順を決めた候補の版。
+    std::array<uint64_t, 2> m_meshStructure{}; ///< 静的メッシュとスキン付きメッシュの格納位置を照合する版。
+    std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> m_meshRegistrations; ///< 現在の描画登録。 ///< 種別の変更を候補の公開版に反映済みか。
+    bool m_revisionRejected = false; ///< この Scene 世代で版の照合に失敗したか。
+    std::unique_ptr<RendererEntityIndex> m_legacyOracle; ///< 比較モード専用の現在値から作る候補索引。
 
     void Reset(const Scene& scene)
     {
         m_scene = &scene;
         m_generation = scene.GetRenderSceneGeneration();
-        for (auto& source : m_sources) {
-            source.clear();
+        for (auto& membership : m_memberships) {
+            membership.m_order.clear();
+            membership.m_revision = 0;
+            membership.m_ownerRevision = 0;
         }
-        for (auto& ordered : m_ordered) {
-            ordered.clear();
-        }
+        m_ordered.fill(nullptr);
+        m_geometryCandidates.reset();
+        m_meshRegistrations.reset();
         m_ready.fill(false);
-        m_membershipRevisions.fill(0);
-        m_ownerRevisions.fill(0);
         m_revisionRejected = false;
         m_legacyOracle.reset();
     }
+
+    void InvalidateSetsUsing(size_t sourceIndex)
+    {
+        if (sourceIndex == SKINNED_MESH) {
+            m_ready.fill(false);
+            return;
+        }
+        if (sourceIndex == STATIC_MESH) {
+            m_ready[GEOMETRY_SET] = false;
+        }
+        m_ready[GEOMETRY_AND_TERRAIN_SET] = false;
+    }
+
+    void RejectStructureRevisions(const char* reason)
+    {
+        m_revisionRejected = true;
+        m_ready.fill(false);
+        std::fprintf(stderr, "RENDERER_WORKSET_FALLBACK reason=%s\n", reason);
+    }
 };
 
-/// @note ID と所有順だけの sidecar はスレッドごと最大 4 Scene に閉じ、退役した Scene や Component を参照しない。
-RendererEntityIndex& RendererIndexFor(const Scene& scene)
+/// @note スレッドごとに最大 4 Scene の ID 列を保持し、退役した個体と Component は参照しない。
+RendererEntityIndex& FindRendererCandidateIndex(const Scene& scene)
 {
-    static thread_local std::array<RendererEntityIndex, 4> indices;
+    constexpr size_t RETAINED_SCENES = 4;
+    static thread_local std::array<RendererEntityIndex, RETAINED_SCENES> indices;
     static thread_local size_t nextIndex = 0;
     for (auto& index : indices) {
         if (index.m_scene != &scene) {
@@ -94,6 +147,118 @@ RendererEntityIndex& RendererIndexFor(const Scene& scene)
     return index;
 }
 
+bool HasRendererStructureRevisions(const RendererMembershipInputs& inputs, uint64_t ownerRevision)
+{
+    if (ownerRevision == 0) {
+        return false;
+    }
+    for (const auto& input : inputs) {
+        if (input.m_requested && !input.m_entities.empty() && input.m_revision == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template<class ResolveOwnerIndex>
+bool RendererMembershipMatches(const RendererMembershipIndex& previous, std::span<const EntityID> entities,
+    ResolveOwnerIndex resolveOwnerIndex)
+{
+    if (previous.m_order.size() != entities.size()) {
+        return false;
+    }
+    for (size_t position = 0; position < entities.size(); ++position) {
+        const auto& witness = previous.m_order[position];
+        if (witness.m_entity != entities[position] || witness.m_ownerIndex != resolveOwnerIndex(entities[position])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void PublishOrderedRendererCandidates(const Scene& scene, RendererEntityIndex& index,
+    const RendererMembershipInputs& inputs, size_t setIndex)
+{
+    std::vector<EntityID> ordered;
+    size_t candidateCount = 0;
+    for (const auto& input : inputs) {
+        if (input.m_requested) {
+            candidateCount += input.m_entities.size();
+        }
+    }
+    ordered.reserve(candidateCount);
+    for (const auto& input : inputs) {
+        if (input.m_requested) {
+            ordered.insert(ordered.end(), input.m_entities.begin(), input.m_entities.end());
+        }
+    }
+    scene.SortEntitiesBySceneOrder(ordered);
+    ordered.erase(std::unique(ordered.begin(), ordered.end()), ordered.end());
+
+    // 種別を追加しても重複排除後の ID 列が同じなら、取得済みの公開版を再利用する。
+    auto& published = index.m_ordered[setIndex];
+    if (!published || *published != ordered) {
+        published = std::make_shared<const std::vector<EntityID>>(std::move(ordered));
+    }
+    index.m_ready[setIndex] = true;
+}
+
+template<class ResolveOwnerIndex>
+bool CheckRendererCandidateMemberships(RendererEntityIndex& index, const RendererMembershipInputs& inputs,
+    uint64_t ownerRevision, bool useRevision, ResolveOwnerIndex resolveOwnerIndex)
+{
+    bool checked = false;
+    for (size_t sourceIndex = 0; sourceIndex < inputs.size(); ++sourceIndex) {
+        const auto& input = inputs[sourceIndex];
+        if (!input.m_requested) {
+            continue;
+        }
+
+        auto& previous = index.m_memberships[sourceIndex];
+        if (useRevision && previous.m_revision == input.m_revision && previous.m_ownerRevision == ownerRevision) {
+            continue;
+        }
+        checked = true;
+
+        if (!RendererMembershipMatches(previous, input.m_entities, resolveOwnerIndex)) {
+            previous.m_order.resize(input.m_entities.size());
+            for (size_t position = 0; position < input.m_entities.size(); ++position) {
+                const EntityID entity = input.m_entities[position];
+                previous.m_order[position] = {entity, resolveOwnerIndex(entity)};
+            }
+            index.InvalidateSetsUsing(sourceIndex);
+        }
+        previous.m_revision = input.m_revision;
+        previous.m_ownerRevision = ownerRevision;
+    }
+    return checked;
+}
+
+void PublishRendererCandidatesIfNeeded(const Scene& scene, RendererEntityIndex& index,
+    const RendererMembershipInputs& inputs, size_t setIndex)
+{
+    if (index.m_ready[setIndex]) {
+        return;
+    }
+    FBZZ_PROFILE_SCOPE("Scene::RendererIndexRebuild");
+    PublishOrderedRendererCandidates(scene, index, inputs, setIndex);
+}
+
+bool RendererCandidateListsMatch(const RendererEntityIndex& index, const RendererEntityIndex& oracle,
+    const RendererMembershipInputs& inputs, size_t setIndex)
+{
+    if (*index.m_ordered[setIndex] != *oracle.m_ordered[setIndex]) {
+        return false;
+    }
+    for (size_t sourceIndex = 0; sourceIndex < inputs.size(); ++sourceIndex) {
+        if (inputs[sourceIndex].m_requested
+            && index.m_memberships[sourceIndex].m_order != oracle.m_memberships[sourceIndex].m_order) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }
 
 uint64_t MeshRenderer::ShadowBindingRevision()
@@ -106,142 +271,103 @@ void MeshRenderer::AdvanceShadowBindingRevision()
     shadowBindingRevision.fetch_add(1, std::memory_order_relaxed);
 }
 
-void Scene::CopyRendererEntities(std::vector<EntityID>& output, RendererEntitySet set) const
+std::shared_ptr<const std::vector<EntityID>> Scene::AcquireRendererCandidates(RendererEntitySet set) const
 {
     FBZZ_PROFILE_SCOPE("Scene::RendererCandidates");
-    size_t setIndex = 0;
-    switch (set) {
-    case RendererEntitySet::GEOMETRY: break;
-    case RendererEntitySet::SKINNED: setIndex = 1; break;
-    case RendererEntitySet::GEOMETRY_AND_TERRAIN: setIndex = 2; break;
-    default: output.clear(); return;
+    const size_t setIndex = static_cast<size_t>(set);
+    if (setIndex >= RENDERER_SET_COUNT) {
+        return {};
     }
 
-    const auto mode = RendererWorksetModeForProcess();
-    auto& index = RendererIndexFor(*this);
-    const std::array sources{GetEntities<MeshRenderer>(), GetEntities<SkinnedMeshRenderer>(), GetEntities<TerrainComponent>()};
-    const std::array revisions{GetArray<MeshRenderer>().GetStructureRevision(),
-        GetArray<SkinnedMeshRenderer>().GetStructureRevision(), GetArray<TerrainComponent>().GetStructureRevision()};
-    const std::array used{set != RendererEntitySet::SKINNED, true, set == RendererEntitySet::GEOMETRY_AND_TERRAIN};
-    bool useRevision = mode != RendererWorksetMode::LEGACY && !index.m_revisionRejected;
-    if (useRevision) {
-        bool known = m_rendererOwnerRevision != 0;
-        for (size_t source = 0; source < used.size(); ++source)
-            if (used[source] && !sources[source].empty() && revisions[source] == 0) {
-                known = false;
-            }
-        if (!known) {
-            index.m_revisionRejected = true;
-            index.m_ready.fill(false);
-            useRevision = false;
-            std::fprintf(stderr, "RENDERER_WORKSET_FALLBACK reason=unknown_structure_token\n");
-        }
-    }
-    bool refreshed = false;
-    const auto ownerIndex = [this](EntityID id) {
+    const RendererMembershipInputs inputs{{
+        {GetEntities<MeshRenderer>(), GetArray<MeshRenderer>().GetStructureRevision(), set != RendererEntitySet::SKINNED},
+        {GetEntities<SkinnedMeshRenderer>(), GetArray<SkinnedMeshRenderer>().GetStructureRevision(), true},
+        {GetEntities<TerrainComponent>(), GetArray<TerrainComponent>().GetStructureRevision(),
+            set == RendererEntitySet::GEOMETRY_AND_TERRAIN},
+    }};
+    const auto resolveOwnerIndex = [this](EntityID id) {
         const auto* object = GetGameObject(id);
         return object ? object->m_sceneStorageIndex : SIZE_MAX;
     };
-    const auto copyIndex = [&](RendererEntityIndex& target, bool trustRevision, bool profileRebuild) -> const std::vector<EntityID>& {
-        const auto refresh = [&](size_t sourceIndex) {
-            if (trustRevision && target.m_membershipRevisions[sourceIndex] == revisions[sourceIndex]
-                && target.m_ownerRevisions[sourceIndex] == m_rendererOwnerRevision) {
-                return false;
-            }
-            if (trustRevision) {
-                refreshed = true;
-            }
-            const auto entities = sources[sourceIndex];
-            auto& previous = target.m_sources[sourceIndex];
-            bool changed = previous.size() != entities.size();
-            if (!changed) {
-                for (size_t position = 0; position < entities.size(); ++position) {
-                    if (previous[position].m_entity != entities[position]
-                        || previous[position].m_ownerIndex != ownerIndex(entities[position])) {
-                        changed = true;
-                        break;
-                    }
-                }
-            }
-            if (changed) {
-                previous.resize(entities.size());
-                for (size_t position = 0; position < entities.size(); ++position) {
-                    previous[position] = {entities[position], ownerIndex(entities[position])};
-                }
-            }
-            target.m_membershipRevisions[sourceIndex] = revisions[sourceIndex];
-            target.m_ownerRevisions[sourceIndex] = m_rendererOwnerRevision;
-            return changed;
-        };
 
-        // span は callback を呼ばないこの照合中だけ借り、索引には ID と所有位置だけをコピーする。
-        if (refresh(1)) {
-            target.m_ready.fill(false);
-        }
-        if (used[0] && refresh(0)) {
-            target.m_ready[0] = false;
-            target.m_ready[2] = false;
-        }
-        if (used[2] && refresh(2)) {
-            target.m_ready[2] = false;
-        }
+    // 候補の構造が同じなら既存の公開版を使う。版が不明な Scene では ID 列と所有順を現在値で照合する。
+    const auto mode = RendererWorksetModeForProcess();
+    auto& index = FindRendererCandidateIndex(*this);
+    bool useRevision = mode != RendererWorksetMode::LEGACY && !index.m_revisionRejected;
+    if (useRevision && !HasRendererStructureRevisions(inputs, m_rendererOwnerRevision)) {
+        index.RejectStructureRevisions("unknown_structure_token");
+        useRevision = false;
+    }
+    const bool checked = CheckRendererCandidateMemberships(index, inputs, m_rendererOwnerRevision, useRevision, resolveOwnerIndex);
+    PublishRendererCandidatesIfNeeded(*this, index, inputs, setIndex);
 
-        auto& ordered = target.m_ordered[setIndex];
-        const auto rebuild = [&] {
-            ordered.clear();
-            const auto append = [&](size_t sourceIndex) {
-                for (const auto& witness : target.m_sources[sourceIndex]) {
-                    ordered.push_back(witness.m_entity);
-                }
-            };
-            if (used[0]) {
-                append(0);
-            }
-            append(1);
-            if (used[2]) {
-                append(2);
-            }
-            SortEntitiesBySceneOrder(ordered);
-            ordered.erase(std::unique(ordered.begin(), ordered.end()), ordered.end());
-            target.m_ready[setIndex] = true;
-        };
-        if (!target.m_ready[setIndex]) {
-            if (profileRebuild) {
-                FBZZ_PROFILE_SCOPE("Scene::RendererIndexRebuild");
-                rebuild();
-            } else {
-                rebuild();
-            }
-        }
-        return ordered;
-    };
-
-    const auto& ordered = copyIndex(index, useRevision, true);
+    // 比較モードは構造の版に依存せず候補を毎回照合し、差があれば現在値の経路へ戻す。
     if (mode == RendererWorksetMode::VALIDATE && useRevision) {
         if (!index.m_legacyOracle) {
             index.m_legacyOracle = std::make_unique<RendererEntityIndex>();
             index.m_legacyOracle->Reset(*this);
         }
         auto& oracle = *index.m_legacyOracle;
-        // oracle は現在値の完全照合後に毎回整列し、候補の ready と構造識別値を信用しない。
-        oracle.m_ready[setIndex] = false;
-        const auto& expected = copyIndex(oracle, false, false);
-        bool matches = ordered == expected;
-        for (size_t source = 0; source < used.size(); ++source)
-            if (used[source] && index.m_sources[source] != oracle.m_sources[source]) {
-                matches = false;
-            }
-        if (!matches) {
-            index.m_revisionRejected = true;
-            index.m_ready.fill(false);
+        CheckRendererCandidateMemberships(oracle, inputs, m_rendererOwnerRevision, false, resolveOwnerIndex);
+        PublishOrderedRendererCandidates(*this, oracle, inputs, setIndex);
+        if (!RendererCandidateListsMatch(index, oracle, inputs, setIndex)) {
+            index.RejectStructureRevisions("validation_mismatch");
             useRevision = false;
-            std::fprintf(stderr, "RENDERER_WORKSET_FALLBACK reason=validation_mismatch\n");
-            copyIndex(index, false, true);
+            CheckRendererCandidateMemberships(index, inputs, m_rendererOwnerRevision, false, resolveOwnerIndex);
+            PublishRendererCandidatesIfNeeded(*this, index, inputs, setIndex);
         }
     }
-    FBZZ_PROFILE_MARKER(!useRevision ? "Scene::RendererIndexLegacy"
-        : refreshed ? "Scene::RendererIndexRevisionRefresh" : "Scene::RendererIndexRevisionReuse");
-    output.assign(ordered.begin(), ordered.end());
+
+    if (!useRevision) {
+        FBZZ_PROFILE_MARKER("Scene::RendererIndexLegacy");
+    } else if (checked) {
+        FBZZ_PROFILE_MARKER("Scene::RendererIndexRevisionRefresh");
+    } else {
+        FBZZ_PROFILE_MARKER("Scene::RendererIndexRevisionReuse");
+    }
+    return index.m_ordered[setIndex];
+}
+
+std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> Scene::AcquireMeshRegistrations() const
+{
+    const auto candidates = AcquireRendererCandidates();
+    auto& index = FindRendererCandidateIndex(*this);
+    const auto& meshes = GetArray<MeshRenderer>();
+    const auto& skins = GetArray<SkinnedMeshRenderer>();
+    const std::array structure{meshes.GetStructureRevision(), skins.GetStructureRevision()};
+    if (index.m_meshRegistrations && index.m_geometryCandidates == candidates
+        && index.m_meshStructure == structure) {
+        return index.m_meshRegistrations;
+    }
+
+    auto registrations = std::make_shared<std::vector<RegisteredMeshRenderer>>();
+    registrations->reserve(candidates->size());
+    for (const auto entity : *candidates) {
+        auto& registration = registrations->emplace_back();
+        registration.entity = entity;
+        registration.meshLifetime = meshes.GetLifetime(entity);
+        if (registration.meshLifetime != 0) {
+            registration.meshIndex = meshes.GetDenseIndex(entity);
+        }
+        registration.skinLifetime = skins.GetLifetime(entity);
+        if (registration.skinLifetime != 0) {
+            registration.skinIndex = skins.GetDenseIndex(entity);
+        }
+    }
+    index.m_geometryCandidates = candidates;
+    index.m_meshStructure = structure;
+    index.m_meshRegistrations = std::move(registrations);
+    return index.m_meshRegistrations;
+}
+
+void Scene::CopyRendererEntities(std::vector<EntityID>& output, RendererEntitySet set) const
+{
+    const auto candidates = AcquireRendererCandidates(set);
+    if (!candidates) {
+        output.clear();
+        return;
+    }
+    output.assign(candidates->begin(), candidates->end());
 }
 
 }

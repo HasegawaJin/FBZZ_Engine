@@ -11,12 +11,12 @@
 #include <memory>
 #include <span>
 #include <string>
-#include <Graphics/Scene/RenderInstanceInput.hpp>
+#include <Graphics/RenderData/RenderInstanceInput.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 
-namespace fbzz::scene    { class Scene; struct RenderFrameGeometryCache; struct ScriptDebugDrawCommand; }
+namespace fbzz::scene    { class Scene; struct RenderFrameGeometryCache; struct ScriptDebugDrawCommand; struct DebugViewSettings; }
 namespace fbzz::physics  { class World; }
 namespace fbzz::renderer {
     class IRenderer;
@@ -60,8 +60,23 @@ struct RenderSystemUIOptions {
     std::span<const RenderInstancePreview> instancePreviews; ///< このビューの描画中だけ借用する編集プレビュー列。
 };
 
-/// @param[in] cullingSettings 明示指定がなければシーンのメインカメラから解決する。編集ビューは自分の設定を渡す。
-/// @param[in,out] surfacePatchPlans 呼び出し側が所有する水面 LOD キャッシュ。記録スレッドで呼び出しの間だけ使用する。
+/// @note ビューごとの任意入力。既定のままなら UI・物理表示・診断表示・取得を足さない描画になる。
+/// @note 呼び出し側は必要な物だけを `{ .ui = &ui, .debugView = &view }` のように名前付きで渡す。
+/// @note 並びは designated initializer の書き順と一致させる (宣言順で書く)。
+/// @note ポインターはすべて呼び出しの間だけ借用する。
+struct RenderSystemOptions {
+    const RenderSystemUIOptions* ui = nullptr; ///< UI 合成と入力。null なら UI を描かない。
+    const physics::World* physicsWorld = nullptr; ///< 物理の診断描画へ渡す。物理表示が不要なビューでは null。
+    const CameraCullingSettings* culling = nullptr; ///< 明示指定がなければシーンのメインカメラから解決する。編集ビューは自分の設定を渡す。
+    renderer::RenderPassCapture* capture = nullptr; ///< パスビューアが各パスの出力を取り込む先。null なら取り込まない。
+    RenderFrameGeometryCache* frameGeometry = nullptr; ///< 同一フレームの複数ビューで共有する形状キャッシュ。null ならこのビュー内で作る。
+    /// @note 呼び出し側が所有する水面 LOD キャッシュ。記録スレッドで呼び出しの間だけ使用する。
+    std::shared_ptr<renderer::SurfacePatchSelectionCacheOwner> surfacePatchPlans;
+    /// @note このビューへ重ねる診断表示 (コライダー・NavMesh・ギズモ等)。値を複製して使う。
+    /// @note null なら DebugViewSettings の既定値。Graphics が読む診断設定は settings 側にある。
+    const DebugViewSettings* debugView = nullptr;
+};
+
 FBZZ_ENGINE_API void RenderSystem(Scene& scene,
                   renderer::IRenderer& renderer,
                   renderer::ResourceManager& resources,
@@ -69,11 +84,6 @@ FBZZ_ENGINE_API void RenderSystem(Scene& scene,
                   renderer::ResourceHandle<renderer::RenderTargetTag> outputRT = {},
                   const renderer::RenderSettings* settings = nullptr,
                   fbzz::LayerMask cullingMask = fbzz::Layer::Everything,
-                  const RenderSystemUIOptions* uiOptions = nullptr,
-                  const physics::World* physicsWorld = nullptr,
-                  const CameraCullingSettings* cullingSettings = nullptr,
-                  renderer::RenderPassCapture* capture = nullptr,
-                  RenderFrameGeometryCache* frameGeometry = nullptr,
-                  std::shared_ptr<renderer::SurfacePatchSelectionCacheOwner> surfacePatchPlans = {});
+                  const RenderSystemOptions& options = {});
 
 } // namespace fbzz::scene

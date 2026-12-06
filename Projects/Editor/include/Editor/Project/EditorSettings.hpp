@@ -135,8 +135,8 @@ struct EditorSettings {
     bool showDecalBounds      = false; ///< レンダリングの診断表示にデカールの境界を重ねるか。
     bool showNavMesh          = true; ///< レンダリングの診断表示にナビゲーションメッシュを重ねるか。
     bool showNavSensors       = false; ///< レンダリングの診断表示にナビゲーションセンサーを重ねるか。
-    /// @note 0=Solid, 1=Transparent, 2=Areas, 3=Portals, 4=Voxels (renderer::NavMeshDrawMode)
-    int   navMeshDrawMode     = 0; ///< ナビゲーションメッシュの診断表示を選ぶ renderer::NavMeshDrawMode の保存値。
+    /// @note 0=Solid, 1=Transparent, 2=Areas, 3=Portals, 4=Voxels (scene::NavMeshDrawMode)
+    int   navMeshDrawMode     = 0; ///< ナビゲーションメッシュの診断表示を選ぶ scene::NavMeshDrawMode の保存値。
     float navMeshDrawDistance = 120.0f; ///< カメラからナビゲーションメッシュの診断表示を行う範囲 [m]。
     /// @note UI 要素の矩形とピボットを Canvas 上へ重ねる。
     /// @note 当たり判定に使っている矩形そのものを出す。「見えているのに押せない」

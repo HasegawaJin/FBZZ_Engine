@@ -6,7 +6,7 @@
 
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
 #include <array>
 #include <optional>
@@ -34,12 +34,13 @@ struct GBufferCopyPlan {
 /// @note 材質原本の能力を共有し、スロット上書きと GPU のバインディングは現在のビューで解決する。
 class RenderMaterialResolver {
 public:
-    explicit RenderMaterialResolver(const renderer::ResourceManager* resources = nullptr);
+    explicit RenderMaterialResolver(renderer::ResourceManager* resources = nullptr);
 
     renderer::GeometryMaterialInput ReadSlotCapabilities(const MaterialSlot& slot);
 
     /// @note スロットのアセットロード後に呼び、同じ公開版の材質と設定から描画状態を得る。
-    void ApplySlotState(const MaterialSlot& slot, renderer::RenderMaterial& output);
+    /// @param[in] useLoadedShader 描画対象ならロード済みシェーダーの公開情報を優先する。
+    void ApplySlotState(const MaterialSlot& slot, renderer::RenderMaterial& output, bool useLoadedShader = true);
 
     /// @return 抽出内の既定パラメーター。未準備または対象外のスロットは nullptr。
     const PreparedMaterialParams* Prepare(MaterialComponent& component, size_t slotIndex,
@@ -62,7 +63,7 @@ public:
 
 private:
     renderer::GeometryMaterialInput ExtractCapabilities(const MaterialSlotAuthoring& slot,
-        const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot);
+        const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot, const renderer::Material* loadedMaterial = nullptr);
 
     /// @note 先行スロットのコールバックがアセットの公開版を変えずにシェーダーを再ロードできる。
     void RefreshCapabilitiesEpoch();
@@ -92,7 +93,7 @@ private:
         std::vector<PackedVariant> packedVariants;
         std::vector<SynchronizedMaterial> synchronized;
     };
-    const renderer::ResourceManager* m_resources = nullptr;
+    renderer::ResourceManager* m_resources = nullptr; ///< 描画に使う資源の管理先。形状単独抽出では未設定。
     uint64_t m_resourceOwner = 0, m_resetVersion = 0, m_shaderVersion = 0;
     int m_assetGeneration = -1;
     std::unordered_map<std::string, bool> m_shaderCapabilities;

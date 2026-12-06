@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <algorithm>
@@ -45,10 +45,10 @@ private:
     BindingDemandScope* m_previousScope = nullptr;
     std::unique_ptr<PendingBindings> m_pending;
     friend FBZZ_ENGINE_API bool BindingScopeCertified(const RenderPassContext&, bool);
-    friend FBZZ_ENGINE_API void RetainPendingBindings(const RenderPassContext&, std::shared_ptr<const renderer::RenderScene>, std::vector<uint32_t>);
+    friend FBZZ_ENGINE_API void RetainPendingBindings(const RenderPassContext&, std::shared_ptr<const renderer::RenderInputs>, std::vector<uint32_t>);
     friend FBZZ_MATERIAL_DEMAND_API void CompleteBindings(RenderPassContext&);
-    friend FBZZ_ENGINE_API void RetargetBindings(const std::shared_ptr<const renderer::RenderScene>&,
-        const std::shared_ptr<const renderer::RenderScene>&);
+    friend FBZZ_ENGINE_API void RetargetBindings(const std::shared_ptr<const renderer::RenderInputs>&,
+        const std::shared_ptr<const renderer::RenderInputs>&);
 };
 
 enum Reason : uint32_t {
@@ -149,9 +149,9 @@ inline Result Evaluate(const View& view, const renderer::RenderObject& object, c
     }
     result.matchesView = object.lodVisible && object.layer < 32
         && (view.mask & (uint32_t{1} << object.layer)) != 0;
-    const bool hasVertices = item.vertexBuffer.IsValid() || (object.skinned
-        && (item.skinningVertexBuffer.IsValid() || item.deformedVertexBuffer.IsValid()));
-    const bool hasGeometry = hasVertices && item.indexBuffer.IsValid();
+    const bool hasVertices = item.Geometry().vertexBuffer.IsValid() || (object.skinned
+        && (item.Geometry().skinningVertexBuffer.IsValid() || item.Geometry().deformedVertexBuffer.IsValid()));
+    const bool hasGeometry = hasVertices && item.Geometry().indexBuffer.IsValid();
     if (view.rayPotential && (object.rayVisible || object.rayLodSelectionRequired)) {
         result.reasons |= RAY_POTENTIAL;
     }
@@ -272,9 +272,9 @@ public:
             return {};
         }
         Result result = m_base;
-        const bool hasVertices = item.vertexBuffer.IsValid() || (m_object.skinned
-            && (item.skinningVertexBuffer.IsValid() || item.deformedVertexBuffer.IsValid()));
-        if (!result.matchesView || !hasVertices || !item.indexBuffer.IsValid()) {
+        const bool hasVertices = item.Geometry().vertexBuffer.IsValid() || (m_object.skinned
+            && (item.Geometry().skinningVertexBuffer.IsValid() || item.Geometry().deformedVertexBuffer.IsValid()));
+        if (!result.matchesView || !hasVertices || !item.Geometry().indexBuffer.IsValid()) {
             return result;
         }
         if (!m_cameraPrepared) {

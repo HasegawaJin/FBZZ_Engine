@@ -12,9 +12,10 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Memory/Diagnostics/AllocationInfo.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -396,7 +397,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     renderer::RayGeometryCache cache;
     BeginFrame();
     const auto disabled = cache.Prepare(scene, context);
@@ -470,7 +471,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
@@ -527,7 +528,7 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
@@ -597,7 +598,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
@@ -671,7 +672,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
     renderer::RayGeometryCache cache;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
@@ -744,7 +745,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     auto& device = *m_bundle.renderer;
     const math::Vector3 vertices[] = {{-2, -2, 3}, {0, 2, 5}, {2, -2, 3}};
     const uint32_t indices[] = {0, 1, 2};
-    auto source = std::make_shared<renderer::RenderScene>();
+    auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 0x100000042ull;
     source->frameStamp = 1;
     source->geometry.EditObjects().resize(1);
@@ -755,13 +756,13 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     source->items.resize(1);
     auto& item = source->items[0];
     item.visible = false;
-    item.vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
-    item.indexBuffer = resources.CreateIndexBuffer(indices, 3);
-    item.vertexContentVersion = resources.Get(item.vertexBuffer)->GetContentVersion();
-    item.indexContentVersion = resources.Get(item.indexBuffer)->GetContentVersion();
-    item.vertexCount = 3;
-    item.indexCount = 3;
-    item.vertexStride = sizeof(math::Vector3);
+    item.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    item.EditGeometry().indexBuffer = resources.CreateIndexBuffer(indices, 3);
+    item.EditGeometry().vertexContentVersion = resources.Get(item.Geometry().vertexBuffer)->GetContentVersion();
+    item.EditGeometry().indexContentVersion = resources.Get(item.Geometry().indexBuffer)->GetContentVersion();
+    item.EditGeometry().vertexCount = 3;
+    item.EditGeometry().indexCount = 3;
+    item.EditGeometry().vertexStride = sizeof(math::Vector3);
     item.material.valid = true;
     item.material.doubleSided = true;
     item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
@@ -784,9 +785,9 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     settings.viewMode = renderer::ViewMode::RayGeometricNormal;
     renderer::RenderPassHandles handles;
     renderer::RenderViewResources view;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, target, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
-    context.renderScene = source;
+    context.renderInputs = source;
     context.width = context.height = context.outputWidth = context.outputHeight = 1;
     context.frameStamp = 1;
     const auto render = [&]() {
@@ -867,7 +868,7 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     const std::array<uint32_t, 4> parameters{3, 0, 0, 0};
     resources.Update(constants, parameters.data(), sizeof(parameters));
     ASSERT_TRUE(input && output && shader && constants);
-    renderer::RenderScene source;
+    renderer::RenderInputs source;
     source.sceneGeneration = 77;
     source.geometry.EditObjects().resize(1);
     source.geometry.EditObjects()[0].skinned = true;
@@ -875,15 +876,15 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     source.geometry.EditObjects()[0].itemCount = 1;
     source.items.resize(1);
     auto& item = source.items[0];
-    item.deformedVertexBuffer = output;
-    item.vertexCount = 3;
+    item.EditGeometry().deformedVertexBuffer = output;
+    item.EditGeometry().vertexCount = 3;
     item.material.valid = true;
     item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
     item.material.surface.standardSurfaceSupported = true;
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
     renderer::RayGeometryCache cache;
     const auto deform = [&](const math::Matrix4& matrix) {
@@ -900,8 +901,8 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     BeginFrame();
     EXPECT_EQ(resources.Get(output)->GetContentVersion(), 0u);
     deform(math::Matrix4::Identity());
-    item.deformedContentVersion = resources.Get(output)->GetContentVersion();
-    EXPECT_EQ(item.deformedContentVersion, 1u);
+    item.EditGeometry().deformedContentVersion = resources.Get(output)->GetContentVersion();
+    EXPECT_EQ(item.Geometry().deformedContentVersion, 1u);
     const auto initialScene = renderer::BuildRayScene(source);
     const auto initial = cache.Prepare(initialScene, context);
     ASSERT_TRUE(initial.ready);
@@ -913,8 +914,8 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     context.frameStamp = 2;
     deform(math::Matrix4::Translate({0, 0, 2}));
     EXPECT_FALSE(cache.Prepare(initialScene, context).ready);
-    item.deformedContentVersion = resources.Get(output)->GetContentVersion();
-    EXPECT_EQ(item.deformedContentVersion, 2u);
+    item.EditGeometry().deformedContentVersion = resources.Get(output)->GetContentVersion();
+    EXPECT_EQ(item.Geometry().deformedContentVersion, 2u);
     EXPECT_EQ(resources.Get(output)->GetBindlessSrvIndex(), descriptor);
     const auto changed = cache.Prepare(renderer::BuildRayScene(source), context);
     ASSERT_TRUE(changed.ready);
@@ -936,16 +937,16 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     vertices[1].position = {0, 2, 3};
     vertices[2].position = {2, -2, 3};
     for (auto& vertex : vertices) vertex.normal = {0, 0, -1};
-    auto source = std::make_shared<renderer::RenderScene>();
+    auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
     source->geometry.EditObjects().resize(1);
     source->geometry.EditObjects()[0].itemCount = 1;
     source->items.resize(1);
     auto& item = source->items[0];
-    item.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    item.vertexContentVersion = resources.Get(item.vertexBuffer)->GetContentVersion();
-    item.vertexCount = 3;
-    item.vertexStride = sizeof(renderer::Vertex);
+    item.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    item.EditGeometry().vertexContentVersion = resources.Get(item.Geometry().vertexBuffer)->GetContentVersion();
+    item.EditGeometry().vertexCount = 3;
+    item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
     item.material.valid = true;
     item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
     item.material.surface.standardSurfaceSupported = true;
@@ -960,11 +961,11 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     settings.modeRequest.rayReflection = true;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
-    context.renderScene = source;
+    context.renderInputs = source;
     context.width = context.height = 1;
-    context.rayLightsComplete = true;
+    context.Lighting().rayLightsComplete = true;
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     BeginFrame();
     const auto prepare = [&]() { return renderer::PrepareRayReflectionView(context, view, shared, deferred); };
@@ -984,18 +985,18 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     context.rayPathLightingSupported = false;
     EXPECT_FALSE(prepare());
     context.rayPathLightingSupported = true;
-    context.rayLightsComplete = false;
+    context.Lighting().rayLightsComplete = false;
     EXPECT_FALSE(prepare());
-    context.rayLightsComplete = true;
-    context.lightData.pointLightCount = 1;
+    context.Lighting().rayLightsComplete = true;
+    context.Lighting().lightData.pointLightCount = 1;
     renderer::RayLightInput pointLight;
     pointLight.objectId = {42, 2, 1};
     pointLight.position = {0, 0, 1};
-    context.rayLights.push_back(pointLight);
+    context.Lighting().rayLights.push_back(pointLight);
     ASSERT_TRUE(prepare());
     ASSERT_EQ(view.rayReflection.pathScene.deltaLights.size(), 1u);
     EXPECT_EQ(view.rayReflection.pathScene.deltaLights[0].type, 0u);
-    context.lightData.pointLightCount = 0;
+    context.Lighting().lightData.pointLightCount = 0;
     source->geometry.EditObjects()[0].lodDither = 0.5f;
     EXPECT_TRUE(prepare());
     source->geometry.EditObjects()[0].lodDither = 0;
@@ -1034,11 +1035,11 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
-    auto source = std::make_shared<renderer::RenderScene>();
+    auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
-    context.renderScene = source;
+    context.renderInputs = source;
     context.width = context.height = 1;
     BeginFrame();
     EXPECT_FALSE(renderer::PrepareRayDebugView(context, view, shared));
@@ -1061,10 +1062,10 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, *m_bundle.renderer, resources, camera, settings, {}, ~0u, handles};
-    auto source = std::make_shared<renderer::RenderScene>();
+    renderer::RenderPassContext context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u, handles}};
+    auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
-    context.renderScene = source;
+    context.renderInputs = source;
     BeginFrame();
 
     using Status = renderer::ProjectRayQueryStatus;
@@ -1095,7 +1096,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
         {{1, -1, 0}, {0, 0, -1}, {1, 0, 0}, {1, 1}}};
     const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
     ASSERT_TRUE(vertexBuffer.IsValid());
-    auto source = std::make_shared<renderer::RenderScene>();
+    auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
     constexpr std::array objectIds{21u, 22u, 23u};
     for (uint32_t index = 0; index < objectIds.size(); ++index) {
@@ -1109,12 +1110,12 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
         source->geometry.EditObjects().push_back(object);
 
         renderer::RenderMeshItem item;
-        item.objectIndex = index;
+        item.EditGeometry().objectIndex = index;
         item.visible = false;
-        item.vertexBuffer = vertexBuffer;
-        item.vertexCount = 3;
-        item.vertexStride = sizeof(renderer::Vertex);
-        item.vertexContentVersion = resources.Get(vertexBuffer)->GetContentVersion();
+        item.EditGeometry().vertexBuffer = vertexBuffer;
+        item.EditGeometry().vertexCount = 3;
+        item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
+        item.EditGeometry().vertexContentVersion = resources.Get(vertexBuffer)->GetContentVersion();
         item.material.valid = true;
         item.material.doubleSided = true;
         item.material.rayCapabilities = {true, index == 0 ? renderer::RayOpacity::ALPHA_TEST : renderer::RayOpacity::OPAQUE_SURFACE};
@@ -1144,9 +1145,9 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     camera.LookAt({0, 0, -1});
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, target, ~0u, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
     context.experimentalRayTracingEnabled = true;
-    context.renderScene = source;
+    context.renderInputs = source;
     BeginFrame();
 
     const auto scene = renderer::PrepareProjectRayQueryScene(context, shared, true);

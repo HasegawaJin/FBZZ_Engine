@@ -25,7 +25,8 @@
 #include <Engine/Scene/Components/UI/UICanvas.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterZoneComponent.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -46,7 +47,7 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Engine/src/Scene/Systems/UI/CanvasGeometryGuard.hpp"
-#include "../../Engine/src/Rendering/Passes/Geometry/TerrainPatchIndices.hpp"
+#include "../../Engine/src/Rendering/Extraction/Terrain/TerrainPatchIndices.hpp"
 #include "../../Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp"
 #include "../../Graphics/src/Renderer/Platform/DX12/Commands/DX12StateTracker.hpp"
 #include <algorithm>
@@ -89,7 +90,7 @@ struct Result {
     Memory cold, warm, retired;
     bool valid = true;
 };
-uint64_t GeometryHash(const renderer::RenderScene& value)
+uint64_t GeometryHash(const renderer::RenderInputs& value)
 {
     uint64_t hash = 14695981039346656037ULL;
     const auto word = [&](uint32_t item) { hash = (hash ^ item) * 1099511628211ULL; };
@@ -106,10 +107,10 @@ uint64_t GeometryHash(const renderer::RenderScene& value)
         scalar(object.boundsRadius);
     }
     for (const auto& item : value.items) {
-        word(item.objectIndex); word(item.materialSlot); word(item.sourceSubmesh); word(item.visible); word(item.slotVisible);
-        word(item.vertexBuffer.id); word(item.vertexBuffer.gen); word(item.indexBuffer.id); word(item.indexBuffer.gen);
-        word(item.vertexCount); word(item.indexCount); word(item.vertexStride); word(item.vertexPositionOffset);
-        scalar(item.boundsCenter.x); scalar(item.boundsCenter.y); scalar(item.boundsCenter.z); scalar(item.boundsRadius);
+        word(item.Geometry().objectIndex); word(item.Geometry().materialSlot); word(item.Geometry().sourceSubmesh); word(item.visible); word(item.slotVisible);
+        word(item.Geometry().vertexBuffer.id); word(item.Geometry().vertexBuffer.gen); word(item.Geometry().indexBuffer.id); word(item.Geometry().indexBuffer.gen);
+        word(item.Geometry().vertexCount); word(item.Geometry().indexCount); word(item.Geometry().vertexStride); word(item.Geometry().vertexPositionOffset);
+        scalar(item.Geometry().boundsCenter.x); scalar(item.Geometry().boundsCenter.y); scalar(item.Geometry().boundsCenter.z); scalar(item.Geometry().boundsRadius);
     }
     return hash;
 }
@@ -276,8 +277,8 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
 {
     Result result; Reserve(result, samples); scene::Scene scene; renderer::Mesh mesh; asset::Model model;
     CpuRenderer backend; renderer::ResourceManager resources(backend);
-    mesh.vertexBuffer = {11, 2}; mesh.indexBuffer = {12, 3}; mesh.vertexCount = 24; mesh.indexCount = 36;
-    mesh.boundsCenter = {}; mesh.boundsRadius = 1; mesh.boundsExtents = {1, 1, 1};
+    mesh.EditGeometry().vertexBuffer = {11, 2}; mesh.EditGeometry().indexBuffer = {12, 3}; mesh.EditGeometry().vertexCount = 24; mesh.EditGeometry().indexCount = 36;
+    mesh.EditGeometry().boundsCenter = {}; mesh.EditGeometry().boundsRadius = 1; mesh.boundsExtents = {1, 1, 1};
     for (int index = 0; index < count; ++index) {
         auto& object = scene.CreateGameObject("MeasuredStatic");
         object.AddComponent<scene::MeshRenderer>().mesh = &mesh;
@@ -298,7 +299,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
     if (ray) settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     scene::RenderFrameGeometryCache cache;
-    std::array<std::shared_ptr<const renderer::RenderScene>, 4> held;
+    std::array<std::shared_ptr<const renderer::RenderInputs>, 4> held;
     result.cold = ReadMemory();
     for (int iteration = 0; iteration < warmup + samples; ++iteration) {
         const auto begin = Clock::now();
@@ -308,7 +309,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
             const auto viewBegin = Clock::now();
             scene::RenderPassContext context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
             context.experimentalRayTracingEnabled = ray;
-            scene::ExtractRenderScene(context, &cache); held[view] = std::move(context.renderScene);
+            scene::PrepareViewRenderInputs(context, &cache); held[view] = std::move(context.renderInputs);
             if (retireFirst && view == 0) held[view].reset();
             const auto viewEnd = Clock::now();
             if (view == 0) first = Us(viewBegin, viewEnd); else later += Us(viewBegin, viewEnd);
@@ -329,9 +330,9 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     result.checksum = 14695981039346656037ULL;
     for (int view = retireFirst ? 1 : 0; view < views; ++view)
         result.checksum = (result.checksum ^ GeometryHash(*held[view])) * 1099511628211ULL;
-    result.retainedBytes = cache.itemGeometry.capacity() * sizeof(scene::RenderFrameGeometryItem);
+    result.retainedBytes = cache.itemGeometry.capacity() * sizeof(cache.itemGeometry.front());
     result.probes = sizeof(renderer::RenderMeshItem);
-    result.candidates = sizeof(scene::RenderFrameGeometryItem);
+    result.candidates = sizeof(renderer::RenderMeshGeometry);
     result.warm = ReadMemory(); held = {}; cache = {}; scene.Clear(); result.retired = ReadMemory(); return result;
 }
 
@@ -513,8 +514,8 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
     renderer::RenderPassHandles handles;
     scene::RenderPassContext context(world, device, resources, camera, settings, {}, UINT32_MAX, handles);
     const auto extract = [&]() {
-        renderer::RenderScene output;
-        scene::ExtractRenderWater(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectWaterInputs(context, output);
         return output.water;
     };
     Reserve(result, samples);
@@ -585,19 +586,19 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, UINT32_MAX, handles};
+    renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::RenderViewResources view;
     context.width = context.height = 16;
-    auto sceneInput = std::make_shared<renderer::RenderScene>();
+    auto sceneInput = std::make_shared<renderer::RenderInputs>();
     for (int i = 0; i < count; ++i) {
         renderer::RenderWaterInput input;
         input.constants.worldMatrix = math::Matrix4::Identity();
         input.medium.stableOwnerKey = 1 + static_cast<uint64_t>(duplicated ? i / 2 : i);
         input.medium.opticalEnabled = true;
         input.medium.worldBoundsXZ = {100000.0f, 100000.0f, 100008.0f, 100008.0f};
-        sceneInput->water.push_back(std::move(input));
+        sceneInput->EditView().water.push_back(std::move(input));
     }
-    context.renderScene = sceneInput;
+    context.renderInputs = sceneInput;
     Reserve(result, samples);
     for (int i = 0; i < warmup + samples; ++i) {
         const auto begin = Clock::now();
@@ -688,9 +689,9 @@ renderer::RenderMeshItem LandscapeQuad(renderer::ResourceManager& resources)
         vertices[i].position = {float(i % 2), 0.0f, float(i / 2)};
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderMeshItem mesh;
-    mesh.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    mesh.indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
-    mesh.indexCount = static_cast<uint32_t>(indices.size());
+    mesh.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    mesh.EditGeometry().indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    mesh.EditGeometry().indexCount = static_cast<uint32_t>(indices.size());
     mesh.material.valid = true;
     mesh.material.doubleSided = true;
     mesh.material.shaderCapabilities = {renderer::ShaderVertexContract::STANDARD_SURFACE,
@@ -699,10 +700,10 @@ renderer::RenderMeshItem LandscapeQuad(renderer::ResourceManager& resources)
     return mesh;
 }
 
-void AddLandscapeInstances(renderer::RenderScene& scene, const renderer::RenderMeshItem& mesh,
+void AddLandscapeInstances(renderer::RenderInputs& scene, const renderer::RenderMeshItem& mesh,
     uint32_t sourceCount, uint32_t placementsPerSource)
 {
-    scene.instances.reserve(sourceCount);
+    scene.EditView().instances.reserve(sourceCount);
     auto data = std::make_shared<renderer::InstanceSetData>();
     data->placements.reserve(placementsPerSource);
     for (uint32_t i = 0; i < placementsPerSource; ++i) {
@@ -721,7 +722,7 @@ void AddLandscapeInstances(renderer::RenderScene& scene, const renderer::RenderM
         input.data = data;
         input.parts = {{mesh, 0}, {mesh, 1}};
         input.vegetationBudget = {true, 96, 48, 64};
-        scene.instances.push_back(std::move(input));
+        scene.EditView().instances.push_back(std::move(input));
     }
 }
 
@@ -746,7 +747,7 @@ std::shared_ptr<const renderer::TerrainOcclusionGeometry> LandscapePatchGeometry
     return geometry;
 }
 
-void AddLandscapeTerrain(renderer::RenderScene& scene, renderer::ResourceManager& resources,
+void AddLandscapeTerrain(renderer::RenderInputs& scene, renderer::ResourceManager& resources,
     uint32_t count)
 {
     constexpr uint32_t STEP = 8;
@@ -783,16 +784,16 @@ void AddLandscapeTerrain(renderer::RenderScene& scene, renderer::ResourceManager
         }
         input.patches.push_back(std::move(patch));
     }
-    scene.terrains.push_back(std::move(input));
+    scene.EditView().terrains.push_back(std::move(input));
 }
 
 constexpr uint32_t GRASS_ROOTS_PER_PAGE = 1024;
 
-void AddLandscapeGrass(renderer::RenderScene& scene, renderer::ResourceManager& resources, uint32_t pageCount)
+void AddLandscapeGrass(renderer::RenderInputs& scene, renderer::ResourceManager& resources, uint32_t pageCount)
 {
     const std::vector<renderer::FiberBladeRoot> roots(GRASS_ROOTS_PER_PAGE);
     const auto buffer = resources.CreateStructuredBuffer(roots.data(), GRASS_ROOTS_PER_PAGE, sizeof(roots[0]));
-    scene.fibers.reserve(pageCount);
+    scene.EditView().fibers.reserve(pageCount);
     for (uint32_t i = 0; i < pageCount; ++i) {
         renderer::RenderFiberInput surface;
         surface.identity = i + 1;
@@ -810,14 +811,14 @@ void AddLandscapeGrass(renderer::RenderScene& scene, renderer::ResourceManager& 
         surface.object.world.m[2][3] = surface.boundsCenter.z;
         surface.blades.m_blades = buffer;
         surface.blades.m_bladeCount = GRASS_ROOTS_PER_PAGE;
-        scene.fibers.push_back(std::move(surface));
+        scene.EditView().fibers.push_back(std::move(surface));
     }
 }
 
 void ConfigureLandscapeShadows(renderer::RenderPassContext& ctx, float cameraOffset)
 {
-    ctx.shadowCascadeCount = 4;
-    for (int i = 0; i < ctx.shadowCascadeCount; ++i) {
+    ctx.Lighting().shadowCascadeCount = 4;
+    for (int i = 0; i < ctx.Lighting().shadowCascadeCount; ++i) {
         renderer::Camera light;
         light.m_projection = renderer::ProjectionMode::Orthographic;
         light.m_orthoHeight = 160.0f + static_cast<float>(i) * 100.0f;
@@ -826,7 +827,7 @@ void ConfigureLandscapeShadows(renderer::RenderPassContext& ctx, float cameraOff
         light.m_far = 600.0f;
         light.m_position = {cameraOffset + 40, 180, -180};
         light.LookAt({cameraOffset + 40, 0, 0});
-        auto& cascade = ctx.shadowCascades[i];
+        auto& cascade = ctx.Lighting().shadowCascades[i];
         cascade.view = light.GetViewMatrix();
         cascade.viewProjection = light.GetViewProjection();
         cascade.frustum = math::Frustum::FromViewProjection(cascade.viewProjection);
@@ -884,17 +885,17 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     }
     const auto target = (shadow || grass) ? resources.CreateRenderTarget(2048, 2048,
         {0, renderer::Format::RGBA16F, true, false}) : renderer::ResourceHandle<renderer::RenderTargetTag>{};
-    auto snapshot = std::make_shared<renderer::RenderScene>();
+    auto snapshot = std::make_shared<renderer::RenderInputs>();
     if (vegetation || instanceShadow) {
         const auto mesh = LandscapeQuad(resources);
         AddLandscapeInstances(*snapshot, mesh, shadow ? count : 1, shadow ? (replace ? 8 : 64) : count);
     } else if (grass) AddLandscapeGrass(*snapshot, resources, count);
     else AddLandscapeTerrain(*snapshot, resources, count);
-    std::shared_ptr<renderer::RenderScene> prior;
+    std::shared_ptr<renderer::RenderInputs> prior;
     // The same resource frame sees two immutable snapshots whose instance identities match.
     if (replace) {
-        prior = std::make_shared<renderer::RenderScene>(*snapshot);
-        for (auto& input : prior->instances) input.world.m[1][3] += 0.25f;
+        prior = std::make_shared<renderer::RenderInputs>(*snapshot);
+        for (auto& input : prior->EditView().instances) input.world.m[1][3] += 0.25f;
     }
     renderer::TerrainRenderPass terrainPass(renderer::TerrainDrawMode::GBuffer);
     renderer::Camera camera;
@@ -916,8 +917,8 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         camera.m_position = {offset, 100, -115};
         camera.LookAt({offset, 0, 0});
         const auto frustum = math::Frustum::FromViewProjection(camera.GetGpuViewProjection());
-        renderer::RenderPassContext ctx{{}, device, resources, camera, settings, {}, UINT32_MAX, handles};
-        ctx.renderScene = snapshot;
+        renderer::RenderPassContext ctx{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
+        ctx.renderInputs = snapshot;
         ctx.width = 1024;
         ctx.height = 1024;
         ctx.isDeferred = true;
@@ -929,12 +930,12 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         }
         if (grass) ctx.resourceRegistry.BindTarget("GBuffer", target);
         if (prior) {
-            ctx.renderScene = prior;
+            ctx.renderInputs = prior;
             renderer::ExecuteShadowPass(ctx);
             if (ctx.statsShadowDrawCalls == 0) result.valid = false;
             ctx.statsShadowDrawCalls = 0;
             ctx.statsShadowTriangleCount = 0;
-            ctx.renderScene = snapshot;
+            ctx.renderInputs = snapshot;
         }
         if (occlusion) {
             ctx.occlusionCuller = &occlusionCuller;
@@ -1009,7 +1010,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
     }
     scene::FlushWorldTransforms(scene);
     renderer::Camera camera;
-    renderer::RenderScene output;
+    renderer::EffectRenderInputs output;
     Reserve(result, samples);
     result.operationsPerSample = count;
     result.checksum = 14695981039346656037ULL;
@@ -1027,7 +1028,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
         output.terrains.clear();
         scene::RenderPassContext ctx(scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         const auto begin = Clock::now();
-        scene::ExtractRenderTerrains(ctx, output);
+        scene::CollectTerrainInputs(ctx, output);
         const auto end = Clock::now();
         if (sample < 0) {
             continue;
@@ -1076,7 +1077,7 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
     }
     asset::AssetManager::Init(resources, directory.generic_string() + "/");
     const auto materialReference = materialPath.generic_string();
-    renderer::RenderScene output;
+    renderer::EffectRenderInputs output;
     output.fibers.reserve(count * 4);
     for (uint32_t i = 0; i < count; ++i) {
         auto& object = scene.CreateGameObject("Grass");

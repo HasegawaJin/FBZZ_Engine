@@ -1,0 +1,40 @@
+/// @file    RenderEnvironmentState.hpp
+/// @brief   環境 (IBL・体積霧) のビュー単位の状態。
+/// @author  Hasegawa Jin
+/// @date    2026-12-06
+#pragma once
+#include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
+#include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
+#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
+#include <array>
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace fbzz::renderer {
+
+/// @note 成功したベイクだけが、その後書き換えないテクスチャを公開できる。資源管理者・世代と正確なハンドルを照合する。
+struct RenderTexturePublication {
+    ResourceHandle<TextureTag> texture;
+    const ResourceManager* owner = nullptr; ///< 公開テクスチャを所有する ResourceManager への借用ポインター。
+    uint64_t resourceEpoch = 0; ///< 公開時の ResourceManager のリセット世代。
+    [[nodiscard]] bool Matches(ResourceHandle<TextureTag> handle, const ResourceManager* resources, uint64_t epoch) const
+    {
+        return texture.IsValid() && texture == handle && owner == resources && resourceEpoch == epoch;
+    }
+};
+
+/// @brief 空連動 IBL の公開記録と永続状態、体積霧の履歴状態への参照。
+/// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @see Docs/design/graphics-library.md
+struct RenderEnvironmentState {
+    RenderTexturePublication iblIrradiancePublication, iblPrefilterPublication;
+    /// @note フロクセル霧のフレーム間状態。実体は描画中のビューが持つ。
+    /// @note 霧を走らせないフレームは null のことがある。
+    FroxelFogViewState*           froxelFogState = nullptr; ///< ビューが所有する体積霧の履歴状態。未使用時は null。
+    /// @note 空連動 IBL の永続状態 (フレームをまたぐ。RenderSystem が static 実体を指す)。
+    EnvironmentResources* environmentResources = nullptr; ///< 空に連動する IBL のビュー間・フレーム間状態への借用参照。
+};
+
+}

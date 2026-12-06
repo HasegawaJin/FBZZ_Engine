@@ -30,114 +30,145 @@ namespace fbzz::scene {
 
 namespace {
 
-void ExtractObjectMasks(RenderPassContext& context, renderer::RenderScene& snapshot)
+struct MaskObjectLookup {
+    static constexpr uint32_t NO_OBJECT = UINT32_MAX; ///< 対応する描画オブジェクトがない場合の添字。
+    std::vector<uint32_t> m_firstByEntity; ///< Entity のスロットから最初の描画オブジェクトへの索引。
+    std::vector<uint32_t> m_nextWithSameEntity; ///< 同じ Entity の次の描画オブジェクトへの索引。
+};
+
+MaskObjectLookup BuildMaskObjectLookup(std::span<const renderer::RenderObject> objects, size_t entitySlotCount)
 {
-    constexpr uint32_t NO_OBJECT = UINT32_MAX;
-    std::vector<uint32_t> firstObjectByEntity;
-    std::vector<uint32_t> nextObjectWithSameEntity;
-    const profiler::ProfileScope objectMasksProfile(
-        profiler::ProfilerMarker("RenderSceneExtractor::ObjectMasks", "Rendering"));
-    if (std::any_of(context.settings.objectMaskRequests.begin(), context.settings.objectMaskRequests.end(),
-            [&snapshot](const auto& request) { return renderer::IsObjectMaskRequestLive(request, snapshot.frameStamp); })) {
-        firstObjectByEntity.assign(context.scene.EntitySlotCount(), NO_OBJECT);
-        nextObjectWithSameEntity.assign(snapshot.Objects().size(), NO_OBJECT);
-        // 同一 Entity に静的・スキンド両方がある場合も、元の描画物体順で全候補を保持する。
-        for (size_t remainingObjects = snapshot.Objects().size(); remainingObjects > 0; --remainingObjects) {
-            const uint32_t objectIndex = static_cast<uint32_t>(remainingObjects - 1);
-            const auto entityIndex = snapshot.Objects()[objectIndex].sourceIndex;
-            if (entityIndex >= firstObjectByEntity.size()) {
-                continue;
-            }
-            nextObjectWithSameEntity[objectIndex] = firstObjectByEntity[entityIndex];
-            firstObjectByEntity[entityIndex] = objectIndex;
+    MaskObjectLookup lookup;
+    lookup.m_firstByEntity.assign(entitySlotCount, MaskObjectLookup::NO_OBJECT);
+    lookup.m_nextWithSameEntity.assign(objects.size(), MaskObjectLookup::NO_OBJECT);
+
+    // 後ろからリンクを作り、同じ Entity の静的・スキンド描画候補を元の順序で読み出せるようにする。
+    for (size_t remainingObjects = objects.size(); remainingObjects > 0; --remainingObjects) {
+        const uint32_t objectIndex = static_cast<uint32_t>(remainingObjects - 1);
+        const auto entityIndex = objects[objectIndex].sourceIndex;
+        if (entityIndex >= lookup.m_firstByEntity.size()) {
+            continue;
+        }
+        lookup.m_nextWithSameEntity[objectIndex] = lookup.m_firstByEntity[entityIndex];
+        lookup.m_firstByEntity[entityIndex] = objectIndex;
+    }
+    return lookup;
+}
+
+void AppendMaskedMeshObjects(GameObject& owner, fbzz::LayerMask cullingMask, bool includeChildren,
+    std::span<const renderer::RenderObject> objects, const MaskObjectLookup& lookup,
+    std::vector<uint32_t>& objectIndices)
+{
+    if (!ShouldRenderGameObject(owner, cullingMask)) {
+        return;
+    }
+    const EntityID entity = owner.GetID();
+    if (entity.index >= lookup.m_firstByEntity.size()) {
+        return;
+    }
+
+    // 生成と削除で番号が再利用されても、同じ世代から抽出したメッシュだけを採用する。
+    for (uint32_t objectIndex = lookup.m_firstByEntity[entity.index]; objectIndex != MaskObjectLookup::NO_OBJECT;
+        objectIndex = lookup.m_nextWithSameEntity[objectIndex]) {
+        if (objects[objectIndex].sourceGeneration == entity.generation) {
+            objectIndices.push_back(objectIndex);
         }
     }
-    for (const auto& request : context.settings.objectMaskRequests) {
-        if (!renderer::IsObjectMaskRequestLive(request, snapshot.frameStamp)) {
-            continue;
+
+    if (!includeChildren) {
+        return;
+    }
+    for (int childIndex = 0; childIndex < owner.GetChildCount(); ++childIndex) {
+        if (auto* child = owner.GetChild(childIndex)) {
+            AppendMaskedMeshObjects(*child, cullingMask, includeChildren, objects, lookup, objectIndices);
         }
-        ++snapshot.liveMaskRequests;
-        auto* root = context.scene.GetGameObject({ request.id.index, request.id.generation });
-        if (!root) {
-            continue;
-        }
-        renderer::RenderMaskGroup group;
-        group.payload = { request.color[0], request.color[1], request.color[2], std::clamp(request.value, 0.02f, 1.0f) };
-        group.visibleOnly = request.visibleOnly;
-        const auto collect = [&](const auto& self, GameObject& owner) -> void {
-            if (!ShouldRenderGameObject(owner, context.cullingMask)) {
-                return;
-            }
-            const EntityID entity = owner.GetID();
-            if (entity.index >= firstObjectByEntity.size()) {
-                return;
-            }
-            for (uint32_t objectIndex = firstObjectByEntity[entity.index]; objectIndex != NO_OBJECT;
-                 objectIndex = nextObjectWithSameEntity[objectIndex]) {
-                const auto& object = snapshot.Objects()[objectIndex];
-                if (object.sourceIndex == entity.index && object.sourceGeneration == entity.generation) {
-                    group.objectIndices.push_back(objectIndex);
-                }
-            }
-            if (request.includeChildren) {
-                for (int childIndex = 0; childIndex < owner.GetChildCount(); ++childIndex)
-                    if (auto* child = owner.GetChild(childIndex)) {
-                        self(self, *child);
-                    }
-            }
-        };
-        collect(collect, *root);
-        snapshot.maskGroups.push_back(std::move(group));
     }
 }
 
-void ExtractSceneEffects(RenderPassContext& context, renderer::RenderScene& snapshot)
+void CollectViewObjectMasks(RenderPassContext& context, const renderer::MeshRenderInputs& meshes,
+    renderer::MeshViewInputs& meshInputs, uint64_t frameStamp)
+{
+    constexpr float MINIMUM_MASK_VALUE = 0.02f;
+    const profiler::ProfileScope objectMasksProfile(
+        profiler::ProfilerMarker("RenderSceneExtractor::ObjectMasks", "Rendering"));
+
+    const auto& requests = context.settings.objectMaskRequests;
+    const auto isLive = [frameStamp](const auto& request) {
+        return renderer::IsObjectMaskRequestLive(request, frameStamp);
+    };
+    if (std::none_of(requests.begin(), requests.end(), isLive)) {
+        return;
+    }
+
+    const auto objects = meshes.Objects();
+    const auto lookup = BuildMaskObjectLookup(objects, context.scene.EntitySlotCount());
+    for (const auto& request : requests) {
+        if (!isLive(request)) {
+            continue;
+        }
+        ++meshInputs.liveMaskRequests;
+        auto* root = context.scene.GetGameObject({request.id.index, request.id.generation});
+        if (!root) {
+            continue;
+        }
+
+        renderer::RenderMaskGroup group;
+        group.payload = {request.color[0], request.color[1], request.color[2],
+            std::clamp(request.value, MINIMUM_MASK_VALUE, 1.0f)};
+        group.visibleOnly = request.visibleOnly;
+        AppendMaskedMeshObjects(*root, context.cullingMask, request.includeChildren, objects, lookup, group.objectIndices);
+        meshInputs.maskGroups.push_back(std::move(group));
+    }
+}
+
+void CollectViewEffectInputs(RenderPassContext& context, renderer::EffectRenderInputs& effects)
 {
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::CustomPost");
-        ExtractRenderCustomPost(context, snapshot);
+        CollectCustomPostInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Trails");
-        ExtractRenderTrails(context, snapshot);
+        CollectTrailInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Decals");
-        ExtractRenderDecals(context, snapshot);
+        CollectDecalInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Terrains");
-        ExtractRenderTerrains(context, snapshot);
+        CollectTerrainInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Water");
-        ExtractRenderWater(context, snapshot);
+        CollectWaterInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Fibers");
-        ExtractRenderFibers(context, snapshot);
+        CollectFiberInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Particles");
-        ExtractRenderParticles(context, snapshot);
+        CollectParticleInputs(context, effects);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::MeshTrails");
-        ExtractRenderMeshTrails(context, snapshot);
+        CollectMeshTrailInputs(context, effects);
     }
-    {
-        FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Environment");
-        context.environment = ExtractRenderEnvironment(context);
-        snapshot.environment = context.environment;
-        snapshot.lighting = static_cast<const renderer::RenderLightingInput&>(context);
-    }
+}
+
+void CollectViewLightingInputs(RenderPassContext& context, renderer::LightingRenderInputs& lightingInputs)
+{
+    FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Environment");
+    lightingInputs.environment = ExtractRenderEnvironment(context);
+    lightingInputs.lighting = context.lighting;
 }
 
 }
 
 using namespace render_extraction_detail;
 
-void ExtractRenderScene(RenderPassContext& context, RenderFrameGeometryCache* frameGeometry)
+void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCache* frameGeometry)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ExtractRenderScene");
     material_demand_detail::ExtractionDepthScope extractionDepth;
@@ -150,25 +181,37 @@ void ExtractRenderScene(RenderPassContext& context, RenderFrameGeometryCache* fr
     context.unscaledDeltaTime = Time::unscaledDeltaTime;
     MaterialDemandTraceScope materialDemandTrace(context);
     const RenderSelectionLookup selection(context.settings.selectedObjects);
-    RenderMaterialResolver materialResolver(&context.resources);
 
     const uint64_t resourceResetVersion = context.resources.GetResetVersion();
     const bool rayTracingInputs = CurrentRayMaterialInputs(context);
     PrepareSurfaceCaptureMaterials(context);
     // 同一フレームの姿勢はビュー間で共有できる。ビュー固有の材質・選択・変形入力は別に持つ。
     auto [snapshot, skinnedObjects] =
-        AcquireFrameGeometry(context, frameGeometry, rayTracingInputs, resourceResetVersion);
+        GetOrBuildViewMeshInputs(context, frameGeometry, rayTracingInputs, resourceResetVersion);
+
+    // 各ビューの可視性とストリーミング要求を評価しつつ、同じ材質入力の解決を再利用する。
+    if (frameGeometry && !frameGeometry->materialResolver) {
+        frameGeometry->materialResolver = std::make_shared<RenderMaterialResolver>(&context.resources);
+    }
+    std::shared_ptr<RenderMaterialResolver> frameMaterialResolver;
+    if (frameGeometry && frameGeometry->materialResolver.use_count() == 1) {
+        frameMaterialResolver = frameGeometry->materialResolver;
+    }
+    RenderMaterialResolver localResolver(&context.resources);
+    auto& materialResolver = frameMaterialResolver ? *frameMaterialResolver : localResolver;
     // このビューの変形結果を先に解決し、材質の需要判定が実際に描く形状を参照できるようにする。
-    auto preparedItemIndices = RefreshViewMeshInputs(context, *snapshot, rayTracingInputs, skinnedObjects);
-    auto [omittedItemIndices, selectedOrdinals] = ResolveViewMaterials(context, *snapshot, selection, rayTracingInputs,
+    auto preparedItemIndices = ResolveViewSkinningAndRayInputs(context, *snapshot, rayTracingInputs, skinnedObjects);
+    auto [omittedItemIndices, selectedOrdinals] = PrepareViewMaterialBindings(context, *snapshot, selection, rayTracingInputs,
         materialDemandTrace, materialResolver);
-    ExtractObjectMasks(context, *snapshot);
-    ExtractSceneEffects(context, *snapshot);
+    auto& view = snapshot->EditView();
+    CollectViewObjectMasks(context, *snapshot, view, snapshot->frameStamp);
+    CollectViewEffectInputs(context, view);
+    CollectViewLightingInputs(context, view);
     // 材質・環境の callback 後に、資源の状態が変わって省略した材質が必要になっていないか再確認する。
     RepairViewMaterialBindings(context, *snapshot, omittedItemIndices,
         resourceFrame, resourceResetVersion, materialDemandTrace);
-    RefreshPreparedMeshOutputs(*snapshot, preparedItemIndices);
-    ExtractDirectLightmaps(context, *snapshot);
+    ApplyRecordedSkinningWrites(*snapshot, preparedItemIndices);
+    CollectDirectLightmapInputs(context, *snapshot, view);
 
     if (!context.scene.GetEntities<WaterfallPart>().empty()) {
         const auto objects = snapshot->Objects();
@@ -177,19 +220,19 @@ void ExtractRenderScene(RenderPassContext& context, RenderFrameGeometryCache* fr
             if (objects[objectIndex].waterfallFarIndexStart == 0) {
                 continue;
             }
-            snapshot->waterfallObjects.push_back(objectIndex);
+            view.waterfallObjects.push_back(objectIndex);
         }
     }
 
     const bool hasPendingViewGeometry = !omittedItemIndices.empty() || !preparedItemIndices.empty();
     if (hasPendingViewGeometry) {
-        RetainSpatialUpdateForCompletion(*snapshot);
+        ShareMeshGeometryForViewCompletion(*snapshot);
     }
     RecordPreparedSnapshotItems(snapshot, std::move(preparedItemIndices));
-    snapshot->selection.Publish(std::move(selectedOrdinals));
+    view.selection.Publish(std::move(selectedOrdinals));
     // 公開先は const の共有参照。以降の描画パスは同じ抽出結果を読む。
-    context.renderScene = std::move(snapshot);
-    material_demand_detail::RetainPendingBindings(context, context.renderScene, std::move(omittedItemIndices));
+    context.renderInputs = std::move(snapshot);
+    material_demand_detail::RetainPendingBindings(context, context.renderInputs, std::move(omittedItemIndices));
     materialDemandTrace.Complete(context);
 }
 

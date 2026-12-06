@@ -66,7 +66,7 @@ std::string_view WaterFlowDebugPass::Name() const { return "WaterFlowDebug"; }
 
 bool WaterFlowDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    if (ctx.settings.showWaterFlow) {
+    if (ctx.debugView.showWaterFlow) {
         return true;
     }
     for (EntityID id : ctx.scene.GetEntities<WaterExclusionComponent>()) {
@@ -83,7 +83,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
     PrepareWaterSceneSurfaces(ctx.scene);
     const float time = Time::time;
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
-    if (ctx.settings.showWaterFlow) for (EntityID id : ctx.scene.GetEntities<WaterComponent>()) {
+    if (ctx.debugView.showWaterFlow) for (EntityID id : ctx.scene.GetEntities<WaterComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         const WaterComponent* water = ctx.scene.GetComponent<WaterComponent>(id);
         if (go == nullptr || water == nullptr || !go->activeInHierarchy()
@@ -197,7 +197,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
         GameObject* go = ctx.scene.GetGameObject(id);
         const WaterExclusionComponent* exclusion = ctx.scene.GetComponent<WaterExclusionComponent>(id);
         if (!go || !exclusion || !go->activeInHierarchy()
-            || (!ctx.settings.showWaterFlow && !IsSelectedForDebug(*go, ctx))) {
+            || (!ctx.debugView.showWaterFlow && !IsSelectedForDebug(*go, ctx))) {
             continue;
         }
         const Transform& transform = go->transform;

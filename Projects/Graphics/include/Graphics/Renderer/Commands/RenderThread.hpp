@@ -82,6 +82,9 @@ public:
     /// @note ワーカーからの呼び出しやロック取得失敗時は、待機や処理の進行を行わず false を返す。true は確認時点の状態を示す。
     [[nodiscard]] FBZZ_GRAPHICS_API bool TryIsIdle();
 
+    /// @return 指定したパケットの実行と破棄が完了済みなら true。ロックを取得できなければ false。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool TryHasCompleted(uint64_t serial);
+
     /// @pre producer から呼ぶ。Stop 同士を並行実行せず、Render Thread 自身から呼ばないこと。
     FBZZ_GRAPHICS_API void Stop();
 

@@ -118,7 +118,7 @@ std::string_view FlowSampleDebugPass::Name() const { return "FlowSampleDebug"; }
 
 bool FlowSampleDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showFlowSamples;
+    return ctx.debugView.showFlowSamples;
 }
 
 void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

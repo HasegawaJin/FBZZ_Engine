@@ -6,7 +6,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Passes/Geometry/RenderSceneDraw.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
 #include <cassert>
 #include <algorithm>
@@ -15,10 +15,18 @@
 
 namespace fbzz::renderer {
 
-inline const renderer::RenderScene& SceneInput(const RenderPassContext& ctx)
+/// @brief 画素の破棄が不要な不透明シャドウキャスターの深度書き込み PSO を取得する。
+/// @param[in,out] resources PSO の登録先。
+/// @param[in] doubleSided 両面を描画する場合は true。
+/// @param[in] depthBias 深度バイアスの定数項。
+/// @param[in] depthBiasSlope 深度勾配に掛けるバイアスの係数。
+ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
+    ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope);
+
+inline const renderer::RenderInputs& SceneInput(const RenderPassContext& ctx)
 {
-    assert(ctx.renderScene && "RenderScene must be extracted after skinning and before drawing");
-    return *ctx.renderScene;
+    assert(ctx.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
+    return *ctx.renderInputs;
 }
 
 inline bool MatchesView(const RenderPassContext& ctx, const renderer::RenderObject& object)
@@ -142,7 +150,7 @@ inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderPassCo
 
 inline bool HasColorGeometry(const renderer::RenderMeshItem& item)
 {
-    return item.visible && item.vertexBuffer.IsValid() && item.indexBuffer.IsValid();
+    return item.visible && item.Geometry().vertexBuffer.IsValid() && item.Geometry().indexBuffer.IsValid();
 }
 
 /// @note 現在のビューで解決した資源を借用する。登録簿やハンドルをパス・ビューの外に保持しない。
@@ -170,14 +178,14 @@ inline DrawCall ForwardPassBindings(RenderPassContext& ctx, bool bindIbl = true)
 inline DrawCall ForwardDrawWithBindings(RenderPassContext& ctx, const RenderObject& object,
                                        const RenderMeshItem& item, const DrawCall& bindings)
 {
-    const auto& material = item.forwardMaterial;
+    const auto& material = item.material;
     DrawCall draw = bindings;
-    draw.vertexBuffer = object.skinned ? item.skinningVertexBuffer : item.vertexBuffer;
-    draw.indexBuffer = item.indexBuffer;
-    draw.indexCount = item.indexCount;
-    draw.vertexCount = item.vertexCount;
+    draw.vertexBuffer = object.skinned ? item.Geometry().skinningVertexBuffer : item.Geometry().vertexBuffer;
+    draw.indexBuffer = item.Geometry().indexBuffer;
+    draw.indexCount = item.Geometry().indexCount;
+    draw.vertexCount = item.Geometry().vertexCount;
     draw.shader = material.shader;
-    draw.pipelineState = MaterialPipeline(ctx, item.material);
+    draw.pipelineState = MaterialPipeline(ctx, material);
     draw.layer = material.capabilities.blend == BlendMode::OPAQUE_BLEND
         ? RenderLayer::OPAQUE_LAYER : RenderLayer::TRANSPARENT_LAYER;
     draw.constantBuffers[cb::MATERIAL] = material.paramsBuffer;

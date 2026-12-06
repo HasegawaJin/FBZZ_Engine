@@ -5,10 +5,11 @@
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Resources/Format.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
@@ -44,10 +45,10 @@ constexpr uint32_t PLUME_ROWS = 2u;
 constexpr float MINIMUM_BOUNDS_SPAN = 1.0e-5f;
 
 struct BodyCandidate {
-    uint32_t inputIndex = 0; ///< RenderScene::water 内の入力番号。
+    uint32_t inputIndex = 0; ///< RenderInputs::water 内の入力番号。
     uint64_t ownerKey = 0; ///< 水域の重複検出と無効化の報告に使う安定キー。
     int32_t priority = 0; ///< 水域が重なったときの優先度。
-    const WaterMediumInput* medium = nullptr; ///< 現在の RenderScene から借りる水域設定。
+    const WaterMediumInput* medium = nullptr; ///< 現在の RenderInputs から借りる水域設定。
     math::Vector4 bounds{}; ///< このビューで扱うワールド XZ 境界。順序は最小 X/Z、最大 X/Z。
     math::Vector3 queryMinimum{}; ///< 除外領域とプルームの検索に使うワールド境界の下端。
     math::Vector3 queryMaximum{}; ///< 除外領域とプルームの検索に使うワールド境界の上端。
@@ -845,21 +846,21 @@ bool PrepareWaterMediumResources(RenderPassContext& ctx, RenderViewResources& vi
     const auto finish = [&](bool prepared) {
         ReportDisabledOwners(viewTargets,
                              ctx.resources,
-                             ctx.renderScene ? ctx.renderScene->sceneGeneration : 0u,
+                             ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0u,
                              ctx.handles.waterMediumDisabledOwnerKeys);
         return prepared;
     };
-    if (!ctx.renderScene || ctx.width == 0u || ctx.height == 0u) {
+    if (!ctx.renderInputs || ctx.width == 0u || ctx.height == 0u) {
         return finish(false);
     }
 
     std::vector<BodyCandidate> bodies;
-    bodies.reserve((std::min)(ctx.renderScene->water.size(), static_cast<size_t>(MAXIMUM_BODIES)));
+    bodies.reserve((std::min)(ctx.renderInputs->View().water.size(), static_cast<size_t>(MAXIMUM_BODIES)));
     std::unordered_set<uint64_t> disabledKeys;
     std::unordered_set<uint64_t> duplicateKeys;
     std::unordered_set<uint64_t> seenKeys;
-    for (size_t inputIndex = 0; inputIndex < ctx.renderScene->water.size(); ++inputIndex) {
-        const RenderWaterInput& input = ctx.renderScene->water[inputIndex];
+    for (size_t inputIndex = 0; inputIndex < ctx.renderInputs->View().water.size(); ++inputIndex) {
+        const RenderWaterInput& input = ctx.renderInputs->View().water[inputIndex];
         const WaterMediumInput& medium = input.medium;
         // A hidden alias must not invalidate a visible body with the same stable owner key.
         if (input.layer >= 32u || (ctx.cullingMask & (1u << input.layer)) == 0u) {
@@ -912,7 +913,7 @@ bool PrepareWaterMediumResources(RenderPassContext& ctx, RenderViewResources& vi
     std::vector<BodyCandidate> visible;
     visible.reserve(bodies.size());
     for (BodyCandidate& body : bodies) {
-        const RenderWaterInput& input = ctx.renderScene->water[body.inputIndex];
+        const RenderWaterInput& input = ctx.renderInputs->View().water[body.inputIndex];
         body.horizon = input.farOceanEnabled && input.medium.analyticRectangle;
         if (!body.horizon && ctx.frustumCullingEnabled && !IsVisibleInFrustum(input, *frustum)) {
             continue;

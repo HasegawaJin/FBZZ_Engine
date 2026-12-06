@@ -23,7 +23,7 @@
 
 namespace fbzz::scene::render_extraction_detail {
 
-void ExtractRenderInstances(RenderPassContext& context, renderer::RenderScene& snapshot,
+void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInputs& snapshot,
     const RenderSelectionLookup& selection, RenderMaterialResolver& materialResolver)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Instances");
@@ -120,7 +120,6 @@ void ExtractRenderInstances(RenderPassContext& context, renderer::RenderScene& s
                 CopyResolvedMaterial(material,synchronizedMaterial,context.resources,partMaterialComponent,materialResolver);
                 materialResolver.RememberSynchronized(partMaterialComponent,context.resources,false,0,material,true);
             }
-            part.mesh.forwardMaterial=material;
             float windStrength = 0; std::memcpy(&windStrength, material.gbufferParams.data() + 68, sizeof(windStrength));
             windBounds = std::max(windBounds, std::abs(windStrength) * 2.0f);
             materialTimer.Finish();

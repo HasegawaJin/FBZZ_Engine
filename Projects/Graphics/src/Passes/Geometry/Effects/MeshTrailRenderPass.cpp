@@ -4,7 +4,7 @@
 /// @date    2026-09-21
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Effects/MeshTrailRenderPass.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 
 namespace fbzz::renderer {
@@ -20,7 +20,7 @@ void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     auto& resources = ctx.resources;
     const auto& handles = ctx.handles;
-    if (!ctx.renderScene) {
+    if (!ctx.renderInputs) {
         return;
     }
 
@@ -35,7 +35,7 @@ void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     }
 
     ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
-    for (const auto& input : ctx.renderScene->meshTrails) {
+    for (const auto& input : ctx.renderInputs->View().meshTrails) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;
         }

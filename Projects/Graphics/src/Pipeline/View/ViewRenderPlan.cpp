@@ -4,14 +4,17 @@
 /// @date    2026-09-30
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 
 namespace fbzz::renderer {
 
-ResolvedRenderPlan PrepareViewRenderPlan(ResourceManager& resources, IRenderer& renderer,
+const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRenderer& renderer,
     const RenderSettings& settings, RenderViewResources& view,
     const RenderSharedResources& shared, const RenderPassHandles& handles,
     bool experimentalRayTracingEnabled)
 {
+    FBZZ_PROFILE_SCOPE("Graphics::PrepareViewRenderPlan");
     const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
         const auto* target = resources.Get(handle);
         return target && target->GetWidth() == view.width && target->GetHeight() == view.height;

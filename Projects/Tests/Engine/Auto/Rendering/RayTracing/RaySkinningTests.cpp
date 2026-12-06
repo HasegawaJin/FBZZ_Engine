@@ -21,7 +21,8 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Scene/References/Entity.hpp>
 #include "Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include "Rendering/Passes/Geometry/SkinningSignatureScratch.hpp"
 #include "Rendering/Passes/Geometry/SkinningOutputDemand.hpp"
@@ -60,6 +61,7 @@
 #include "../../../../../Graphics/src/Passes/Geometry/Animation/OwnedSkinningBatch.hpp"
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 
 namespace fbzz::tests {
@@ -288,8 +290,8 @@ protected:
         m_lastDispatches = context.statsSkinningDispatchCount;
         m_lastPaletteUploads = context.statsSkinningPaletteUploads;
         m_lastPaletteBytes = context.statsSkinningPaletteUploadBytes;
-        scene::ExtractRenderScene(context, cache);
-        m_snapshot = context.renderScene;
+        scene::PrepareViewRenderInputs(context, cache);
+        m_snapshot = context.renderInputs;
         return context.skinningRequests.size();
     }
     size_t ExecuteObservedView(scene::RenderPassContext& context)
@@ -302,8 +304,8 @@ protected:
             scene::ExecuteSkinningComputePass(context);
         }
         m_lastDispatches=context.statsSkinningDispatchCount;
-        scene::ExtractRenderScene(context);
-        m_snapshot=context.renderScene;
+        scene::PrepareViewRenderInputs(context);
+        m_snapshot=context.renderInputs;
         return context.skinningRequests.size();
     }
     /// @note 出力の一致とは独立に、既存のプロファイラー出力で署名ワードを構築したかを確認する。
@@ -324,8 +326,8 @@ protected:
         }
         EXPECT_TRUE(profiler::Profiler::RequestCaptureFilter(filter));
         profiler::Profiler::SetEnabled(enabled);
-        scene::ExtractRenderScene(context);
-        m_snapshot = context.renderScene;
+        scene::PrepareViewRenderInputs(context);
+        m_snapshot = context.renderInputs;
         return context.skinningRequests.size();
     }
     /// @note 選択中の入力ハンドルや期待する頂点の画素値を変えず、復旧時の再実行を確認する。
@@ -422,8 +424,8 @@ protected:
         EXPECT_FALSE(Skinned().ResolveSlotSkinnedVertexBuffer(0).IsValid());
         ASSERT_NE(m_snapshot, nullptr);
         ASSERT_EQ(m_snapshot->items.size(), 1u);
-        EXPECT_FALSE(m_snapshot->items[0].deformedVertexBuffer.IsValid());
-        EXPECT_EQ(m_snapshot->items[0].deformedContentVersion, 0u);
+        EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
+        EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
     }
     scene::Scene m_scene;
     testkit::TempDir m_temp{"ray-skinning"};
@@ -434,7 +436,7 @@ protected:
     renderer::RenderPassHandles m_handles;
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
-    std::shared_ptr<const renderer::RenderScene> m_snapshot;
+    std::shared_ptr<const renderer::RenderInputs> m_snapshot;
     scene::skinning_demand_detail::SceneDemandSnapshot m_lastDemandScene;
     scene::skinning_demand_detail::Observation m_lastDemandObservation;
     uint32_t m_lastDispatches = 0, m_lastPaletteUploads = 0;
@@ -720,7 +722,7 @@ TEST_F(RaySkinningTest, OwnedBatchNeverPublishesOldOutputWhenResourceFrameReject
     bool changedFrame = false;
     if (OwnedSkinningComparisonRequested()) facade.beforeOperation = [&] { m_resources->AdvanceFrame(); changedFrame = true; };
     scene::ExecuteSkinningComputePass(context);
-    scene::ExtractRenderScene(context); m_snapshot = context.renderScene;
+    scene::PrepareViewRenderInputs(context); m_snapshot = context.renderInputs;
     EXPECT_EQ(changedFrame, OwnedSkinningComparisonRequested());
     if (OwnedSkinningComparisonRequested()) {
         EXPECT_TRUE(context.skinningBatchReceipt.writes.empty());
@@ -760,7 +762,7 @@ TEST_F(RaySkinningTest, OwnedBatchRejectsPoseChangedDuringTheOperationAndRecover
         Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 4}); changedPose = true;
     };
     scene::ExecuteSkinningComputePass(context);
-    scene::ExtractRenderScene(context); m_snapshot = context.renderScene;
+    scene::PrepareViewRenderInputs(context); m_snapshot = context.renderInputs;
     EXPECT_EQ(changedPose, OwnedSkinningComparisonRequested());
     if (OwnedSkinningComparisonRequested()) {
         ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 1u);
@@ -1109,7 +1111,7 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         m_resources->Update(m_handles.frameCB, &frame, sizeof(frame));
         m_bundle.renderer->SetRenderTarget(maskTarget, *m_resources);
         m_bundle.renderer->Clear({0,0,0,0});
-        renderer::RenderPassContext ctx{{}, *m_bundle.renderer, *m_resources, m_camera, m_settings, maskTarget, ~0u, m_handles};
+        renderer::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, maskTarget, ~0u, m_handles}};
         {
             renderer::InstanceBatcher batch(ctx, m_handles.objectMaskShader, enable ? instanced : renderer::ResourceHandle<renderer::ShaderTag>{}, false);
             for (size_t i = 0; i < entities.size(); ++i) {
@@ -1184,7 +1186,7 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         m_resources->Update(m_handles.frameCB, &frame, sizeof(frame));
         m_bundle.renderer->SetRenderTarget(target, *m_resources);
         m_bundle.renderer->Clear({0,0,0,0});
-        renderer::RenderPassContext ctx{{}, *m_bundle.renderer, *m_resources, m_camera, m_settings, target, ~0u, m_handles};
+        renderer::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, target, ~0u, m_handles}};
         ctx.frustumCullingEnabled = true;
         const auto shader = shadow ? m_handles.shadowShader : m_handles.gbufferShader;
         {
@@ -1311,8 +1313,8 @@ TEST_F(RaySkinningTest, RayDemandDeformsOffscreenLodHiddenGeometryAndPublishesTh
     EXPECT_GT(OutputVersion(), 0u);
     ASSERT_NE(m_snapshot, nullptr);
     ASSERT_EQ(m_snapshot->items.size(), 1u);
-    EXPECT_EQ(m_snapshot->items[0].deformedVertexBuffer, Skinned().ResolveSlotSkinnedVertexBuffer(0));
-    EXPECT_EQ(m_snapshot->items[0].deformedContentVersion, OutputVersion());
+    EXPECT_EQ(m_snapshot->items[0].Geometry().deformedVertexBuffer, Skinned().ResolveSlotSkinnedVertexBuffer(0));
+    EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, OutputVersion());
     EXPECT_FALSE(m_snapshot->Objects()[0].lodVisible);
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
@@ -1335,15 +1337,15 @@ TEST_F(RaySkinningTest, DisabledExperimentalPermissionDoesNotDeformHiddenGeometr
     EXPECT_FALSE(Skinned().ResolveSlotSkinnedVertexBuffer(0).IsValid());
     ASSERT_NE(m_snapshot, nullptr);
     ASSERT_EQ(m_snapshot->items.size(), 1u);
-    EXPECT_FALSE(m_snapshot->items[0].deformedVertexBuffer.IsValid());
-    EXPECT_EQ(m_snapshot->items[0].deformedContentVersion, 0u);
-    EXPECT_TRUE(m_snapshot->rayLodDiagnostics.empty());
-    EXPECT_TRUE(m_snapshot->rayUnsupportedEffects.empty());
+    EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
+    EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
+    EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
+    EXPECT_TRUE(m_snapshot->View().rayUnsupportedEffects.empty());
     EXPECT_FALSE(cache.rayTracingInputs);
     EXPECT_EQ(m_settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EXPECT_EQ(ExecuteView(&cache, true), 1u);
     EXPECT_TRUE(cache.rayTracingInputs);
-    EXPECT_EQ(m_snapshot->rayLodDiagnostics.size(), 1u);
+    EXPECT_EQ(m_snapshot->View().rayLodDiagnostics.size(), 1u);
     EXPECT_GT(OutputVersion(), 0u);
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
@@ -1352,9 +1354,9 @@ TEST_F(RaySkinningTest, DisabledExperimentalPermissionDoesNotDeformHiddenGeometr
     EXPECT_EQ(ExecuteView(&cache, false), 0u);
     EXPECT_FALSE(cache.rayTracingInputs);
     ASSERT_NE(m_snapshot, nullptr);
-    EXPECT_FALSE(m_snapshot->items[0].deformedVertexBuffer.IsValid());
-    EXPECT_EQ(m_snapshot->items[0].deformedContentVersion, 0u);
-    EXPECT_TRUE(m_snapshot->rayLodDiagnostics.empty());
+    EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
+    EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
+    EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
     EXPECT_EQ(m_settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EndFrameWithoutRead();
 }
@@ -1520,7 +1522,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 0u);
-    EXPECT_FALSE(m_snapshot->items[0].deformedVertexBuffer.IsValid());
+    EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     EXPECT_FALSE(m_snapshot->items[0].material.rayCapabilities.staticGeometry);
     EXPECT_TRUE(renderer::BuildRayScene(*m_snapshot).instances.empty());
     EndFrameWithoutRead();
@@ -1540,7 +1542,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     ASSERT_EQ(m_snapshot->items.size(), 1u);
     ASSERT_EQ(m_snapshot->Objects().size(), 1u);
     EXPECT_FALSE(m_snapshot->Objects()[0].skinned);
-    EXPECT_FALSE(m_snapshot->items[0].deformedVertexBuffer.IsValid());
+    EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     // 静的メッシュと材質の型が合わない場合は既存の不透明な Unlit ErrorSurface を使う。形状は遮蔽物として残る。
     const auto* errorMaterial = m_resources->GetErrorMaterial(false);
     ASSERT_NE(errorMaterial, nullptr);
@@ -1605,7 +1607,7 @@ TEST_F(RaySkinningTest, ReferencePoseWorksWithoutAnimatorAndMissingPoseDoesNotPu
     EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
     ASSERT_NE(m_snapshot, nullptr);
     ASSERT_EQ(m_snapshot->items.size(), 1u);
-    EXPECT_FALSE(m_snapshot->items[0].deformedVertexBuffer.IsValid());
+    EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     EndFrameWithoutRead();
     // 有効な出力がない場合は読戻しを省く。
 }
@@ -1673,9 +1675,9 @@ TEST_F(RaySkinningTest, SameHandleTopologyGrowthReallocatesOutputAndPublishesAll
     EXPECT_GE(m_resources->Get(output)->GetSize(), 6 * sizeof(renderer::Vertex));
     ASSERT_NE(m_snapshot, nullptr);
     ASSERT_EQ(m_snapshot->items.size(), 1u);
-    EXPECT_EQ(m_snapshot->items[0].vertexCount, 6u);
-    EXPECT_EQ(m_snapshot->items[0].deformedVertexBuffer, output);
-    EXPECT_GT(m_snapshot->items[0].deformedContentVersion, 0u);
+    EXPECT_EQ(m_snapshot->items[0].Geometry().vertexCount, 6u);
+    EXPECT_EQ(m_snapshot->items[0].Geometry().deformedVertexBuffer, output);
+    EXPECT_GT(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
     const uint64_t grownVersion = OutputVersion();
     pixels = ReadAndEndFrame(static_cast<uint32_t>(3 * sizeof(renderer::Vertex)));
     ASSERT_EQ(pixels.size(), 4u); EXPECT_NEAR(pixels[2], 10, 0.001f);
@@ -1792,7 +1794,7 @@ TEST_F(RaySkinningTest, PartialOrWrongStrideSourceNeverPublishesAWholeRendererDe
     EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
     ASSERT_NE(m_snapshot, nullptr);
     ASSERT_EQ(m_snapshot->items.size(), 2u);
-    for (const auto& item : m_snapshot->items) EXPECT_FALSE(item.deformedVertexBuffer.IsValid());
+    for (const auto& item : m_snapshot->items) EXPECT_FALSE(item.Geometry().deformedVertexBuffer.IsValid());
     EndFrameWithoutRead();
     broken.vertexBuffer = m_resources->CreateVertexBuffer(broken.cpuSkinnedVertices.data(),
         broken.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::Vertex));
@@ -1808,8 +1810,8 @@ TEST_F(RaySkinningTest, PartialOrWrongStrideSourceNeverPublishesAWholeRendererDe
     EXPECT_TRUE(Skinned().gpuSkinnedThisFrame);
     ASSERT_NE(m_snapshot, nullptr);
     for (const auto& item : m_snapshot->items) {
-        EXPECT_TRUE(item.deformedVertexBuffer.IsValid());
-        EXPECT_GT(item.deformedContentVersion, 0u);
+        EXPECT_TRUE(item.Geometry().deformedVertexBuffer.IsValid());
+        EXPECT_GT(item.Geometry().deformedContentVersion, 0u);
     }
     const auto result = ReadAndEndFrame();
     ASSERT_EQ(result.size(), 4u); EXPECT_NEAR(result[2], 1, 0.001f);
@@ -2137,13 +2139,13 @@ TEST_F(RaySkinningTest, GpuDemandOffPreservesOriginalDispatchWithoutCapture)
     EXPECT_EQ(context.statsSkinningDemandPrepared, 0u);
     EXPECT_EQ(context.statsSkinningDemandSkipped, 0u);
     EXPECT_EQ(Skinned().preparedSkinning, nullptr);
-    scene::ExtractRenderScene(context);
-    const auto original = context.renderScene;
+    scene::PrepareViewRenderInputs(context);
+    const auto original = context.renderInputs;
     ASSERT_NE(original, nullptr);
     ASSERT_EQ(original->items.size(), 1u);
-    EXPECT_EQ(original->items[0].preparedSkinning, nullptr);
-    EXPECT_EQ(scene::CompletePreparedSkinningSnapshot(context), nullptr);
-    EXPECT_EQ(context.renderScene, original);
+    EXPECT_EQ(original->items[0].Geometry().preparedSkinning, nullptr);
+    EXPECT_EQ(scene::PublishCompletedSkinningOutputs(context), nullptr);
+    EXPECT_EQ(context.renderInputs, original);
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 1, 0.001f);
@@ -2177,12 +2179,12 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
     EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
     EXPECT_EQ(context.statsSkinningDemandPrepared, 1u);
     EXPECT_EQ(context.statsSkinningDemandSkipped, 1u);
-    scene::ExtractRenderScene(context);
-    const auto original = context.renderScene;
+    scene::PrepareViewRenderInputs(context);
+    const auto original = context.renderInputs;
     ASSERT_NE(original, nullptr);
     ASSERT_EQ(original->items.size(), 1u);
-    ASSERT_EQ(original->items[0].preparedSkinning, ticket);
-    EXPECT_FALSE(original->items[0].deformedVertexBuffer.IsValid());
+    ASSERT_EQ(original->items[0].Geometry().preparedSkinning, ticket);
+    EXPECT_FALSE(original->items[0].Geometry().deformedVertexBuffer.IsValid());
     EXPECT_FALSE(ticket->Writes()[0].recorded);
     // 後段で Scene の姿勢/world を変えても旧 snapshot は元の geometry と元の GPU 姿勢を使う。
     Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 9});
@@ -2190,12 +2192,12 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
     core::Logger::Warn("Captured skinning callback boundary");
     EXPECT_TRUE(Skinned().gpuSkinnedThisFrame);
     renderer::ResourceHandle<renderer::BufferTag> output;
-    ASSERT_TRUE(renderer::ResolvePreparedSkinningOutput(original->items[0].preparedSkinning,
-        original->items[0].preparedSkinningWrite, output));
-    ASSERT_NE(context.renderScene, original);
-    EXPECT_FALSE(original->items[0].deformedVertexBuffer.IsValid());
-    EXPECT_EQ(context.renderScene->items[0].deformedVertexBuffer, output);
-    EXPECT_EQ(std::memcmp(&context.renderScene->Objects()[0].world, &original->Objects()[0].world,
+    ASSERT_TRUE(renderer::ResolvePreparedSkinningOutput(original->items[0].Geometry().preparedSkinning,
+        original->items[0].Geometry().preparedSkinningWrite, output));
+    ASSERT_NE(context.renderInputs, original);
+    EXPECT_FALSE(original->items[0].Geometry().deformedVertexBuffer.IsValid());
+    EXPECT_EQ(context.renderInputs->items[0].Geometry().deformedVertexBuffer, output);
+    EXPECT_EQ(std::memcmp(&context.renderInputs->Objects()[0].world, &original->Objects()[0].world,
         sizeof(math::Matrix4)), 0);
     EXPECT_EQ(context.statsSkinningDemandSubmitted, 1u);
     EXPECT_EQ(context.statsSkinningDemandSkipped, 0u);
@@ -2203,19 +2205,19 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
     const auto pixels = ReadOutputAndEndFrame(output);
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 3, 0.001f);
-    const auto completed = context.renderScene;
+    const auto completed = context.renderInputs;
     // 呼び出し側が所有するコピーには抽出索引がないため、見落とさないよう全体を探索する。
-    const auto external = std::make_shared<renderer::RenderScene>(*completed);
-    context.renderScene = external;
+    const auto external = std::make_shared<renderer::RenderInputs>(*completed);
+    context.renderInputs = external;
     auto* overwritten = m_resources->Get(output);
     ASSERT_NE(overwritten, nullptr);
     overwritten->NotifyGpuWrite();
     EXPECT_FALSE(core::NotifyBeforeExternalCallback());
     EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
-    ASSERT_NE(context.renderScene, completed);
-    EXPECT_EQ(completed->items[0].deformedVertexBuffer, output);
-    EXPECT_EQ(external->items[0].deformedVertexBuffer, output);
-    EXPECT_FALSE(context.renderScene->items[0].deformedVertexBuffer.IsValid());
+    ASSERT_NE(context.renderInputs, completed);
+    EXPECT_EQ(completed->items[0].Geometry().deformedVertexBuffer, output);
+    EXPECT_EQ(external->items[0].Geometry().deformedVertexBuffer, output);
+    EXPECT_FALSE(context.renderInputs->items[0].Geometry().deformedVertexBuffer.IsValid());
 }
 
 /// @brief GPU 需要のないチケットがビュー終了後も残り、再表示で入力を取り直さず使える。
@@ -2313,9 +2315,9 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
             Target(), ~0u, m_handles};
         context.cameraFrustum = &cameraFrustum;
         context.frustumCullingEnabled = true;
-        context.shadowStrength = 1;
-        context.shadowCascadeCount = 1;
-        context.shadowCascades[0].frustum = math::Frustum::FromViewProjection(math::Matrix4::Translate({-100, 0, 0}));
+        context.Lighting().shadowStrength = 1;
+        context.Lighting().shadowCascadeCount = 1;
+        context.Lighting().shadowCascades[0].frustum = math::Frustum::FromViewProjection(math::Matrix4::Translate({-100, 0, 0}));
         scene::skinning_demand_detail::GpuOutputDemandScope demand(context);
         scene::ExecuteSkinningComputePass(context);
         EXPECT_EQ(context.skinningRequests.size(), 1u);
@@ -2414,12 +2416,12 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedOldItemDrawsCapturedPoseAfterPubli
     auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
         m_handles.skinningComputeCS, std::span(&request, 1), pose);
     ASSERT_NE(ticket, nullptr);
-    auto publication = std::make_shared<renderer::RenderScene>();
+    auto publication = std::make_shared<renderer::RenderInputs>();
     publication->items.emplace_back();
-    publication->items[0].preparedSkinning = ticket;
-    publication->items[0].preparedSkinningWrite = 0;
-    publication->items[0].skinningVertexBuffer = source;
-    const std::shared_ptr<const renderer::RenderScene> old = publication;
+    publication->items[0].EditGeometry().preparedSkinning = ticket;
+    publication->items[0].EditGeometry().preparedSkinningWrite = 0;
+    publication->items[0].EditGeometry().skinningVertexBuffer = source;
+    const std::shared_ptr<const renderer::RenderInputs> old = publication;
     publication.reset();
     ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
     const auto output = ticket->Writes()[0].output;
@@ -2462,6 +2464,58 @@ TEST_F(RaySkinningTest, NativePreparedPublishedOutputRejectsExternalNativeWrite)
     renderer::ResourceHandle<renderer::BufferTag> resolved;
     EXPECT_FALSE(renderer::ResolvePreparedSkinningOutput(ticket, 0, resolved));
     EXPECT_FALSE(resolved.IsValid());
+    EndFrameWithoutRead();
+}
+
+/// @brief GPU 出力の公開と失効のどちらでも、姿勢と描画ビュー入力は共有される。
+TEST_F(RaySkinningTest, SkinningCompletionSharesPublishedViewData)
+{
+    SkinningDemandEnvironment mode;
+    BeginFrame();
+    const auto source = m_model->meshes[0]->vertexBuffer;
+    const auto* sourceBuffer = m_resources->Get(source);
+    ASSERT_NE(sourceBuffer, nullptr);
+    const renderer::CapturedSkinningRequest request{source, {}, sourceBuffer->GetContentVersion(), 3, 0, 1};
+    const std::array pose{math::Matrix4::Identity()};
+    const auto ticket = renderer::PrepareCapturedSkinning(*m_bundle.renderer, *m_resources,
+        m_handles.skinningComputeCS, std::span(&request, 1), pose);
+    ASSERT_NE(ticket, nullptr);
+
+    auto pending = std::make_shared<renderer::RenderInputs>();
+    pending->geometry.EditObjects().emplace_back().itemCount = 1;
+    auto& mesh = pending->items.emplace_back();
+    mesh.EditGeometry().preparedSkinning = ticket;
+    mesh.EditGeometry().preparedSkinningWrite = 0;
+    pending->EditView().particles.emplace_back();
+    pending->EditView().selection.Publish({0});
+
+    scene::RenderPassContext context{m_scene, *m_bundle.renderer, *m_resources, m_camera, m_settings,
+        Target(), UINT32_MAX, m_handles};
+    const std::shared_ptr<const renderer::RenderInputs> original = std::move(pending);
+    context.renderInputs = original;
+    EXPECT_EQ(scene::PublishCompletedSkinningOutputs(context), nullptr);
+    EXPECT_EQ(context.renderInputs, original);
+
+    ASSERT_TRUE(renderer::SubmitPreparedSkinning(ticket));
+    ASSERT_EQ(scene::PublishCompletedSkinningOutputs(context), original);
+    const auto completed = context.renderInputs;
+    EXPECT_EQ(completed->items[0].Geometry().deformedVertexBuffer, ticket->Writes()[0].output);
+    EXPECT_EQ(completed->items[0].Geometry().deformedContentVersion, ticket->Writes()[0].resultingVersion);
+    EXPECT_FALSE(original->items[0].Geometry().deformedVertexBuffer.IsValid());
+    EXPECT_EQ(completed->Objects().data(), original->Objects().data());
+    EXPECT_EQ(&completed->View(), &original->View());
+    ASSERT_TRUE(completed->PublishedMeshSelection().has_value());
+    EXPECT_EQ(completed->PublishedMeshSelection()->front(), 0u);
+
+    auto* output = m_resources->Get(ticket->Writes()[0].output);
+    ASSERT_NE(output, nullptr);
+    output->NotifyGpuWrite();
+    ASSERT_EQ(scene::PublishCompletedSkinningOutputs(context), completed);
+    EXPECT_FALSE(context.renderInputs->items[0].Geometry().deformedVertexBuffer.IsValid());
+    EXPECT_TRUE(completed->items[0].Geometry().deformedVertexBuffer.IsValid());
+    EXPECT_EQ(&context.renderInputs->View(), &original->View());
+    EXPECT_EQ(context.renderInputs->Objects().data(), original->Objects().data());
+    EXPECT_EQ(scene::PublishCompletedSkinningOutputs(context), nullptr);
     EndFrameWithoutRead();
 }
 
@@ -2509,18 +2563,18 @@ TEST_F(RaySkinningTest, GpuDemandNextFrameUnevaluatedLodDoesNotPublishOldPending
     EndFrameWithoutRead();
     Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 2});
     BeginFrame();
-    std::shared_ptr<const renderer::RenderScene> old;
+    std::shared_ptr<const renderer::RenderInputs> old;
     {
         scene::RenderPassContext context{m_scene, *m_bundle.renderer, *m_resources, m_camera, m_settings,
             Target(), 0u, m_handles};
         context.frustumCullingEnabled = false;
         scene::skinning_demand_detail::GpuOutputDemandScope demand(context);
         scene::ExecuteSkinningComputePass(context);
-        scene::ExtractRenderScene(context);
-        old = context.renderScene;
+        scene::PrepareViewRenderInputs(context);
+        old = context.renderInputs;
         ASSERT_EQ(old->items.size(), 1u);
-        ASSERT_NE(old->items[0].preparedSkinning, nullptr);
-        EXPECT_FALSE(old->items[0].preparedSkinning->Writes()[0].recorded);
+        ASSERT_NE(old->items[0].Geometry().preparedSkinning, nullptr);
+        EXPECT_FALSE(old->items[0].Geometry().preparedSkinning->Writes()[0].recorded);
         EndFrameWithoutRead();
     }
     Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 9});
@@ -2532,13 +2586,13 @@ TEST_F(RaySkinningTest, GpuDemandNextFrameUnevaluatedLodDoesNotPublishOldPending
     scene::skinning_demand_detail::GpuOutputDemandScope demand(current);
     scene::ExecuteSkinningComputePass(current);
     EXPECT_TRUE(current.skinningRequests.empty());
-    scene::ExtractRenderScene(current);
-    ASSERT_EQ(current.renderScene->items.size(), 1u);
-    EXPECT_EQ(current.renderScene->items[0].preparedSkinning, nullptr);
-    EXPECT_FALSE(current.renderScene->items[0].deformedVertexBuffer.IsValid());
+    scene::PrepareViewRenderInputs(current);
+    ASSERT_EQ(current.renderInputs->items.size(), 1u);
+    EXPECT_EQ(current.renderInputs->items[0].Geometry().preparedSkinning, nullptr);
+    EXPECT_FALSE(current.renderInputs->items[0].Geometry().deformedVertexBuffer.IsValid());
     renderer::ResourceHandle<renderer::BufferTag> originalOutput;
-    ASSERT_TRUE(renderer::ResolvePreparedSkinningOutput(old->items[0].preparedSkinning,
-        old->items[0].preparedSkinningWrite, originalOutput));
+    ASSERT_TRUE(renderer::ResolvePreparedSkinningOutput(old->items[0].Geometry().preparedSkinning,
+        old->items[0].Geometry().preparedSkinningWrite, originalOutput));
     const auto pixels = ReadOutputAndEndFrame(originalOutput);
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 3, 0.001f);
@@ -2569,7 +2623,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyScopePreservesTwoViewRequestsAndNativeWri
     EXPECT_FALSE(demand::IsOutputDemandScoped(context));
     const auto firstSnapshot=m_snapshot;
     ASSERT_NE(firstSnapshot,nullptr);ASSERT_EQ(firstSnapshot->items.size(),1u);
-    const auto firstHandle=firstSnapshot->items[0].deformedVertexBuffer;
+    const auto firstHandle=firstSnapshot->items[0].Geometry().deformedVertexBuffer;
     ASSERT_TRUE(firstHandle.IsValid());
     const uint64_t firstVersion=OutputVersion();ASSERT_GT(firstVersion,0u);
     // 新しい公開 CPU 姿勢を使う 2 番目のビューでも、既存の要求入力と結果公開の経路を通る。
@@ -2580,7 +2634,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyScopePreservesTwoViewRequestsAndNativeWri
     EXPECT_FALSE(m_lastDemandObservation.provisionalColorExcluded);
     EXPECT_EQ(Skinned().ResolveSlotSkinnedVertexBuffer(0),firstHandle);
     EXPECT_GT(OutputVersion(),firstVersion);
-    EXPECT_NE(m_resources->Get(firstSnapshot->items[0].deformedVertexBuffer),nullptr);
+    EXPECT_NE(m_resources->Get(firstSnapshot->items[0].Geometry().deformedVertexBuffer),nullptr);
     EXPECT_EQ(m_scene.GameObjectCount(),1u);
     auto pixels=ReadAndEndFrame();
     ASSERT_EQ(pixels.size(),4u);EXPECT_NEAR(pixels[2],3,0.001f);
@@ -2607,7 +2661,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter={0,0,0};Animator().skinnedBoundsRadius=1;
     scene::RenderPassContext context{m_scene,*m_bundle.renderer,*m_resources,m_camera,m_settings,{},~0u,m_handles};
-    context.frustumCullingEnabled=false;context.cullMaxDistance=5;context.shadowStrength=0;
+    context.frustumCullingEnabled=false;context.cullMaxDistance=5;context.Lighting().shadowStrength=0;
     BeginFrame();
     EXPECT_EQ(ExecuteObservedView(context),1u);
     EXPECT_FALSE(m_lastDemandObservation.conservativeNonColorRequired);

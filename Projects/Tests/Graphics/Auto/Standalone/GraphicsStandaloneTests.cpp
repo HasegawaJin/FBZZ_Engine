@@ -18,7 +18,7 @@
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -525,7 +525,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         renderer::Camera camera;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, output, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, output, ~0u, handles}};
         renderer::RenderPipeline first, second;
         renderer::RenderPassCapture capture;
         renderer::ResolvedRenderPlan plan;
@@ -875,7 +875,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         // ホスト拡張の挿入順と露出・ポスト処理の順序は移設で変えない。
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, outputB, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
         context.width = viewA.width;
         context.height = viewA.height;
         context.outputWidth = viewA.nativeWidth;
@@ -943,7 +943,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         const auto preparedPlan = renderer::PrepareViewRenderPlan(
             resources, device, settings, viewA, shared, planHandles);
         ASSERT_TRUE(preparedPlan.IsValid());
-        renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, { preparedPlan }, extensions);
+        renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
         EXPECT_EQ(stages, (std::vector<std::string>{"begin", "setup", "user", "user", "depth", "user", "overlay", "ui"}));
         const auto names = viewA.pipeline.RegisteredPassNames();
         const auto position = [&](const char* name) { return std::find(names.begin(), names.end(), name); };
@@ -975,7 +975,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, shared, planHandles);
         EXPECT_FALSE(scalePlan.IsValid());
         EXPECT_EQ(scalePlan.failureReason, renderer::RenderPlanReason::RASTER_PIPELINE_UNAVAILABLE);
-        renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, { scalePlan }, extensions);
+        renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
         EXPECT_TRUE(viewA.pipeline.RegisteredPassNames().empty());
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputB, settings));
         ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, shared, planHandles).IsValid());

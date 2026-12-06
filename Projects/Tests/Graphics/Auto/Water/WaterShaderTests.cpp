@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -20,7 +21,7 @@
 #include <initializer_list>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
@@ -552,7 +553,7 @@ protected:
         resources.Update(m_lightCB, &light, sizeof(light));
         resources.Update(m_shadowCB, &shadow, sizeof(shadow));
         resources.Update(m_advancedCB, &advanced, sizeof(advanced));
-        auto scene = std::make_shared<renderer::RenderScene>();
+        auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
         input.constants = water;
         input.constants.wvpMatrix = camera.GetGpuViewProjection();
@@ -589,10 +590,10 @@ protected:
             input.patchIndexCounts = m_sharedIndexCounts;
             input.patchStrips = m_sharedStrips;
         }
-        scene->water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, device, resources, camera, settings,
-            m_selectionTarget, ~0u, handles};
-        context.renderScene = scene;
+        scene->EditView().water.push_back(std::move(input));
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+            m_selectionTarget, ~0u, handles}};
+        context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = false;
@@ -906,7 +907,7 @@ protected:
         handles.selectionMaskPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
         EXPECT_TRUE(handles.selectionMaskPSO.IsValid());
-        auto scene = std::make_shared<renderer::RenderScene>();
+        auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
         input.selected = true;
         input.constants = water;
@@ -921,10 +922,10 @@ protected:
         patch.aabbMin = input.aabbMin;
         patch.aabbMax = input.aabbMax;
         input.patches.push_back(patch);
-        scene->water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, device, resources, camera, settings,
-            m_selectionTarget, ~0u, handles};
-        context.renderScene = scene;
+        scene->EditView().water.push_back(std::move(input));
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+            m_selectionTarget, ~0u, handles}};
+        context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.outputWidth = context.outputHeight = EXTENT;
         context.selectionOutlineEnabled = true;
@@ -959,7 +960,7 @@ protected:
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles{};
         handles.selectionMaskPSO = m_depthState;
-        auto scene = std::make_shared<renderer::RenderScene>();
+        auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
         input.selected = true;
         input.constants = MakeWater();
@@ -994,10 +995,10 @@ protected:
             exclusion.halfExtent = {1, 1, 1};
             input.medium.exclusions.push_back(exclusion);
         }
-        scene->water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, device, resources, camera, settings,
-            m_selectionTarget, ~0u, handles};
-        context.renderScene = scene;
+        scene->EditView().water.push_back(std::move(input));
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+            m_selectionTarget, ~0u, handles}};
+        context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.selectionOutlineEnabled = true;
         context.frustumCullingEnabled = true;
@@ -1066,7 +1067,7 @@ protected:
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles{};
         renderer::RenderViewResources viewTargets;
-        auto scene = std::make_shared<renderer::RenderScene>();
+        auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput input;
         input.selected = captureInterfaceAndSelection;
         input.constants = water;
@@ -1110,10 +1111,10 @@ protected:
         patch.aabbMin = input.aabbMin;
         patch.aabbMax = input.aabbMax;
         input.patches.push_back(std::move(patch));
-        scene->water.push_back(std::move(input));
-        renderer::RenderPassContext context{{}, device, resources, camera, settings,
-            m_colorTarget, ~0u, handles};
-        context.renderScene = scene;
+        scene->EditView().water.push_back(std::move(input));
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings,
+            m_colorTarget, ~0u, handles}};
+        context.renderInputs = scene;
         context.width = context.height = EXTENT;
         context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = false;
@@ -1164,7 +1165,7 @@ protected:
             }
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(viewTargets.waterMediumAtlasRT,
                 resources, capture.pixels, capture.width, capture.height));
-            context.renderScene = std::make_shared<renderer::RenderScene>();
+            context.renderInputs = std::make_shared<renderer::RenderInputs>();
             EXPECT_FALSE(renderer::PrepareWaterMediumResources(context, viewTargets));
             capture.emptyViewReleasedBindings = !context.waterMediumPassActive
                 && !context.waterInterfacePassActive && !handles.waterMediumTable.IsValid()

@@ -4,6 +4,7 @@
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
@@ -12,7 +13,7 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -151,18 +152,18 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     handles.punctualShadowCB = resources.CreateConstantBuffer(sizeof(slots));
     handles.postprocCB = resources.CreateConstantBuffer(sizeof(r::PostProcCB));
     const auto surface = resources.CreateConstantBuffer(sizeof(material));
-    auto scene = std::make_shared<r::RenderScene>();
+    auto scene = std::make_shared<r::RenderInputs>();
     scene->geometry.EditObjects().emplace_back().colorEligible = true;
     auto& item = scene->items.emplace_back();
-    item.vertexBuffer = occluder;
-    item.indexBuffer = indexBuffer;
-    item.vertexCount = 4;
-    item.indexCount = 6;
+    item.EditGeometry().vertexBuffer = occluder;
+    item.EditGeometry().indexBuffer = indexBuffer;
+    item.EditGeometry().vertexCount = 4;
+    item.EditGeometry().indexCount = 6;
     r::RenderSettings settings;
-    r::RenderPassContext context{{}, device, resources, camera, settings, hdr, ~0u, handles};
-    context.renderScene = scene;
+    r::RenderPassContext context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
+    context.renderInputs = scene;
     context.width = context.height = EXTENT;
-    context.stencilLightRange = 10;
+    context.Lighting().stencilLightRange = 10;
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("GBuffer", gbuffer);
 
@@ -171,7 +172,7 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     float clearAtLit = 0.0f;
     for (const auto positionAndStrength : {math::Vector2{-.5f,0}, {-.5f,1}, {.5f,0}, {.5f,1}}) {
         const float lightX = positionAndStrength.x;
-        context.stencilLight = {lightX,0,0,positionAndStrength.y};
+        context.Lighting().stencilLight = {lightX,0,0,positionAndStrength.y};
         lights.pointLights[0] = {{lightX,0,0},10,{1,1,1},18};
         resources.AdvanceFrame();
         device.BeginFrame();
@@ -280,7 +281,7 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
         const UnlitConstants transparent{{1, 0, 0, 0.5f}};
         const UnlitConstants farTransparent{{0, 1, 0, 0.5f}};
         renderer::RenderSettings settings;
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, hdr, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
         context.width = context.height = extent;
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
@@ -292,7 +293,7 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
             for (bool opaqueOccluder : {false, true}) {
                 SCOPED_TRACE("deferred=" + std::to_string(deferred) + " skinnedAlpha=" + std::to_string(skinnedAlpha)
                     + " transparentFirst=" + std::to_string(transparentFirst) + " opaqueOccluder=" + std::to_string(opaqueOccluder));
-                auto scene = std::make_shared<renderer::RenderScene>();
+                auto scene = std::make_shared<renderer::RenderInputs>();
                 for (uint32_t i = 0; i < 3; ++i) {
                     const uint32_t kind = (i + (transparentFirst ? 1u : 0u)) % 3u;
                     const bool alpha = kind != 0;
@@ -306,11 +307,11 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                     object.boundsCenter = object.sortPosition = {0, 0, distance};
                     object.boundsRadius = 16;
                     renderer::RenderMeshItem item;
-                    item.objectIndex = i;
-                    item.vertexBuffer = vertexBuffer;
-                    item.skinningVertexBuffer = vertexBuffer;
-                    item.indexBuffer = indexBuffer;
-                    item.vertexCount = item.indexCount = 3;
+                    item.EditGeometry().objectIndex = i;
+                    item.EditGeometry().vertexBuffer = vertexBuffer;
+                    item.EditGeometry().skinningVertexBuffer = vertexBuffer;
+                    item.EditGeometry().indexBuffer = indexBuffer;
+                    item.EditGeometry().vertexCount = item.EditGeometry().indexCount = 3;
                     item.material.valid = true;
                     item.material.shader = shader;
                     item.material.paramsBuffer = kind == 1 ? transparentCB : kind == 2 ? farTransparentCB : opaqueCB;
@@ -318,11 +319,10 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                     item.material.capabilities.blend = alpha ? renderer::BlendMode::ALPHA_BLEND : renderer::BlendMode::OPAQUE_BLEND;
                     item.material.capabilities.gbufferEquivalentShader = false;
                     item.material.renderQueue = alpha ? 2990 : 2000;
-                    item.forwardMaterial = item.material;
                     scene->geometry.EditObjects().push_back(object);
                     scene->items.push_back(item);
                 }
-                context.renderScene = scene;
+                context.renderInputs = scene;
                 resources.AdvanceFrame();
                 device.BeginFrame();
                 resources.Update(handles.frameCB, &frame, sizeof(frame));
@@ -408,7 +408,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         frame.nearZ = camera.m_near;
         frame.farZ = camera.m_far;
         renderer::RenderSettings settings;
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, hdr, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, hdr, ~0u, handles}};
         context.width = context.height = extent;
         context.resourceRegistry.BindTarget("HDR", hdr);
         context.resourceRegistry.BindTarget("DecalDepth", depth);
@@ -416,7 +416,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
 
         const auto render = [&](float intensity, float gain, bool sixWayMaps,
                                 renderer::ParticleBlendMode blend, math::Vector4 emission = {}) {
-            auto input = std::make_shared<renderer::RenderScene>();
+            auto input = std::make_shared<renderer::RenderInputs>();
             renderer::RenderParticleInput emitter;
             emitter.drawCount = 1;
             emitter.settings.maxParticles = 1;
@@ -435,8 +435,8 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             particle.color = {1, 1, 1, 1};
             particle.size = 2;
             emitter.runtime.particles.push_back(particle);
-            input->particles.push_back(std::move(emitter));
-            context.renderScene = input;
+            input->EditView().particles.push_back(std::move(emitter));
+            context.renderInputs = input;
             renderer::LightConstantsCB light{};
             light.lightDir = {0, 0, -1};
             light.lightColor = {1, 0.5f, 0.25f};
@@ -1331,7 +1331,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::Camera camera;
         renderer::RenderSettings settings;
         settings.ssr.enabled = true;
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.width = context.height = 1;
         context.hybridReflectionResolveActive = context.ssrPassPlanned = true;
         context.resourceRegistry.BindTarget("GBuffer", gbuffer);

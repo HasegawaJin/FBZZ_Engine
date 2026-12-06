@@ -32,7 +32,7 @@ std::string_view RagdollDebugPass::Name() const { return "RagdollDebug"; }
 
 bool RagdollDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showRagdoll;
+    return ctx.debugView.showRagdoll;
 }
 
 void RagdollDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

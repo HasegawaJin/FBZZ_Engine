@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Effects/Decals/RenderDecalInput.hpp>
 
 namespace fbzz::renderer { class ResourceManager; }

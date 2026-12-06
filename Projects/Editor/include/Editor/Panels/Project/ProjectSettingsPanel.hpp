@@ -76,12 +76,13 @@ private:
     /// @{
     void DrawApplication(EditorContext& ctx, ProjectSettings& settings);
     void DrawCursor(EditorContext& ctx, CursorAppearance& cursor);
-    void DrawGraphics(EditorContext& ctx, renderer::RenderSettings& render);
+    void DrawGraphics(EditorContext& ctx, ProjectSettings& settings);
     void DrawPipelineAsset(EditorContext& ctx);
     void DrawShadows(renderer::RenderSettings& render);
     /// @brief 明るさ・描画スケール。Option 画面が持つ値なので保存されない (確認用)。
     void DrawPlayerOptionsPreview(EditorContext& ctx, renderer::RenderSettings& render);
-    void DrawDebugOverlays(renderer::RenderSettings& render);
+    /// @note コライダー・NavMesh 等は settings.debugView (Engine の Debug パスが読む)、輪郭・ビューモード・ヒートマップは settings.render (Graphics が読む) を編集する。
+    void DrawDebugOverlays(ProjectSettings& settings);
     void DrawPhysics(ProjectSettings& settings);
     /// @brief レイヤー同士がぶつかるかの表。名前の付いたレイヤーだけを並べる。
     void DrawCollisionMatrix(ProjectSettings& settings);

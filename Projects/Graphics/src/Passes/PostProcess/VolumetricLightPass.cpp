@@ -27,13 +27,13 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         return;
     }
     const auto raw    = ctx.Res().Texture("VolumetricRaw");
-    const bool sharedPlanned = ctx.renderScene && HasOpticalWaterMedium(*ctx.renderScene);
-    const bool submerged = UsesOpticalUnderwater(ctx.environment.underwater);
+    const bool sharedPlanned = ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs);
+    const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
     const bool airLight = !submerged && ctx.settings.shadowEnabled && ctx.settings.IsPassEnabled("Shadow")
         && ctx.Res().Target("ShadowMap").IsValid();
     const bool waterLight = ctx.waterMediumPassActive && ctx.waterInterfacePassActive
-        && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderScene, true)
-                          : submerged && ctx.environment.underwater.lightStrength > 0.0f);
+        && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)
+                          : submerged && ctx.Environment().underwater.lightStrength > 0.0f);
 
     if ((!airLight && !waterLight) || !h.volumetricShader.IsValid() || !h.volumetricResult.IsValid()
         || !raw.IsValid() || ctx.width == 0u || ctx.height == 0u) {
@@ -80,10 +80,10 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     // b8: volSteps, volScattering, volMaxDist
     volDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     // Reuse the current view's existing light list and per-sample cluster Z; water volume never builds another Scene light scan.
-    if (ctx.clusterLightMode != ClusterLightMode::Legacy) {
+    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
         volDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
         volDC.srvBuffers[srv::PUNCTUAL_LIGHTS] = h.punctualLightBuffer;
-        if (UsesClusterLightIndices(ctx.clusterLightMode)) {
+        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
             volDC.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
         }
     }
@@ -184,17 +184,17 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     }
 
     PostProcCB waterData{};
-    FillUnderwaterConstants(waterData, ctx.environment.underwater);
+    FillUnderwaterConstants(waterData, ctx.Environment().underwater);
     if (sharedPlanned) {
         waterData.underwaterOpticalMode = 1.0f;
         waterData.underwaterLightStrength = 1.0f;
         waterData.underwaterMaxDistance = 0.0f;
         waterData.underwaterLightSteps = 16.0f;
         for (const auto& visibleBody : h.waterMediumBodies) {
-            if (visibleBody.waterInputIndex >= ctx.renderScene->water.size()) {
+            if (visibleBody.waterInputIndex >= ctx.renderInputs->View().water.size()) {
                 continue;
             }
-            const auto& body = ctx.renderScene->water[visibleBody.waterInputIndex];
+            const auto& body = ctx.renderInputs->View().water[visibleBody.waterInputIndex];
             if (!body.medium.opticalEnabled) {
                 continue;
             }
@@ -236,12 +236,12 @@ bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
     if (ctx.rayPathViewActive || !ctx.settings.IsVolumetricLightActive()) {
         return false;
     }
-    const auto& water = ctx.environment.underwater;
+    const auto& water = ctx.Environment().underwater;
     if (!UsesOpticalUnderwater(water)) {
         return true;
     }
-    if (ctx.renderScene && HasOpticalWaterMedium(*ctx.renderScene)) {
-        return HasOpticalWaterMedium(*ctx.renderScene, true);
+    if (ctx.renderInputs && HasOpticalWaterMedium(*ctx.renderInputs)) {
+        return HasOpticalWaterMedium(*ctx.renderInputs, true);
     }
     return water.lightStrength > 0.0f;
 }

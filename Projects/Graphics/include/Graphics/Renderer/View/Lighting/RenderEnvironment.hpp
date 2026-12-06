@@ -95,7 +95,6 @@ struct RenderEnvironmentInput {
     RenderCloudConstants cloud{}; ///< 体積雲の積分シェーダーへ渡す雲層と光の定数。
     bool cloudEnabled = false; ///< 体積雲を描く入力があるかどうか。
     bool cloudHalfResolution = false; ///< 雲を半解像度で積分してから拡大するかどうか。
-    bool cameraUnderwater = false; ///< このビューのカメラが水面の下にあるかどうか。
     RenderUnderwaterInput underwater; ///< カメラの当該水域から解決した水中効果。
     RenderCausticsInput caustics; ///< このビューの水面から解決したコースティクス投影設定。
 };

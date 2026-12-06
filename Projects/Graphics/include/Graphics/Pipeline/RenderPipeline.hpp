@@ -233,7 +233,7 @@ public:
 
     const GpuProfilerViewMetadata& LastGpuProfilerView() const { return m_lastGpuProfilerView; }
 
-    const renderer::RenderGraph::ExecutionReport& LastReport() const { return m_lastReport; }
+    const renderer::RenderGraph::ExecutionReport& LastReport() const { return m_graph.GetLastReport(); }
 
     /// @note 直近に Plan をやり直したときの構成テキスト (RenderGraph::DescribeLastPlan)。
     /// @note 毎フレームは作らない — トポロジが変わったフレームだけ更新する。
@@ -272,9 +272,7 @@ private:
     /// @note 前フレームと一致すれば Plan の結果をそのまま使い回せる。
     FBZZ_GRAPHICS_API uint64_t ComputeGraphFingerprint(const std::vector<size_t>& enabled) const;
 
-    FBZZ_GRAPHICS_API void BuildGraph(renderer::RenderGraph& graph,
-                    RenderPassContext& ctx,
-                    const std::vector<size_t>& enabled);
+    FBZZ_GRAPHICS_API void BuildGraph(const std::vector<size_t>& enabled);
 
     FBZZ_GRAPHICS_API const renderer::RenderPassOverride* FindOverride(std::string_view name) const;
 
@@ -312,7 +310,7 @@ private:
     std::vector<std::string> m_outputs; ///< 依存解決時にグラフの最終出力として残す論理資源名。
     std::vector<renderer::RenderPassOverride> m_overrides; ///< フレームをまたいで適用するパス単位の上書き設定。
     renderer::RenderGraphSchedulePolicy m_policy = renderer::RenderGraphSchedulePolicy::RegistrationOrder; ///< 複数の実行順が有効な場合に選択するグラフの方針。
-    renderer::RenderGraph::ExecutionReport m_lastReport; ///< 直近のグラフ実行順と計測の結果。条件が同じフレームで実行順を再利用する。
+    renderer::RenderGraph m_graph; ///< 構成の変化時だけ再生成するグラフと実行順。
     std::string m_lastPlanDescription; ///< パス構成が変わった時点で生成するグラフの診断テキスト。
 
     /// @note 束縛毒用の 1x1 RT (RenderBindingGuard)。診断を立てたときだけ確保する。

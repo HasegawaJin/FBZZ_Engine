@@ -4,8 +4,9 @@
 /// @date    2026-09-21
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
-#include <Graphics/Scene/RenderProbeInput.hpp>
+#include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

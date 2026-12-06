@@ -12,8 +12,9 @@
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -140,9 +141,9 @@ protected:
         }
         return Capture();
     }
-    std::shared_ptr<renderer::RenderScene> Scene(float alphaCutoff = 0.0f)
+    std::shared_ptr<renderer::RenderInputs> Scene(float alphaCutoff = 0.0f)
     {
-        auto scene = std::make_shared<renderer::RenderScene>();
+        auto scene = std::make_shared<renderer::RenderInputs>();
         scene->sceneGeneration = 77;
         std::array<renderer::Vertex, 4> vertices{};
         vertices[0].position = {-10, -10, 2}; vertices[1].position = {-10, 10, 2};
@@ -154,12 +155,12 @@ protected:
         object.boundsCenter = {0, 0, 2}; object.boundsRadius = 20;
         scene->geometry.EditObjects().push_back(object);
         renderer::RenderMeshItem item;
-        item.vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-        item.indexBuffer = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
-        item.vertexCount = 4; item.indexCount = 6; item.vertexStride = sizeof(renderer::Vertex);
-        item.vertexContentVersion = m_resources->Get(item.vertexBuffer)->GetContentVersion();
-        item.indexContentVersion = m_resources->Get(item.indexBuffer)->GetContentVersion();
-        item.boundsCenter = {0, 0, 2}; item.boundsRadius = 20;
+        item.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        item.EditGeometry().indexBuffer = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+        item.EditGeometry().vertexCount = 4; item.EditGeometry().indexCount = 6; item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
+        item.EditGeometry().vertexContentVersion = m_resources->Get(item.Geometry().vertexBuffer)->GetContentVersion();
+        item.EditGeometry().indexContentVersion = m_resources->Get(item.Geometry().indexBuffer)->GetContentVersion();
+        item.EditGeometry().boundsCenter = {0, 0, 2}; item.EditGeometry().boundsRadius = 20;
         item.material.valid = true; item.material.directGBufferParams = true;
         item.material.capabilities.gbufferEquivalentShader = true;
         item.material.rayCapabilities = renderer::ResolveStaticRayMaterialCapabilities(
@@ -178,7 +179,7 @@ protected:
         scene->items.push_back(item);
         return scene;
     }
-    renderer::RenderViewResources* RenderScene(std::shared_ptr<renderer::RenderScene> scene,
+    renderer::RenderViewResources* RenderScene(std::shared_ptr<renderer::RenderInputs> scene,
         renderer::Camera& camera, uint32_t viewKey, uint64_t frame, renderer::PathTracingProfile profile,
         const char* disabledPass = nullptr, bool perturbDepth = false)
     {
@@ -214,11 +215,11 @@ protected:
         shared.rayGameReconstructionShader = m_shader; shared.copyColorShader = m_copy; shared.compositeShader = m_copy;
         renderer::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
-        renderer::RenderPassContext context{{}, device, *m_resources, camera, settings, m_target, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};
         context.experimentalRayTracingEnabled = true;
-        context.renderScene = std::move(scene); context.frameStamp = frame;
+        context.renderInputs = std::move(scene); context.frameStamp = frame;
         context.width = context.outputWidth = 4; context.height = context.outputHeight = 1;
-        context.lightData.lightDir = {0, 0, 1}; context.lightData.lightColor = {1, 1, 1}; context.lightData.lightIntensity = 1;
+        context.Lighting().lightData.lightDir = {0, 0, 1}; context.Lighting().lightData.lightColor = {1, 1, 1}; context.Lighting().lightData.lightIntensity = 1;
         renderer::PrepareAdvancedConstants(context, view, {});
         const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, shared, handles,
             context.experimentalRayTracingEnabled);
@@ -226,7 +227,7 @@ protected:
             return nullptr;
         }
         Begin();
-        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {plan});
+        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {});
         const auto names = view.pipeline.RegisteredPassNames();
         if (disabledPass) {
             EXPECT_EQ(view.renderPlan.effectiveMode, renderer::RenderMode::RASTER);

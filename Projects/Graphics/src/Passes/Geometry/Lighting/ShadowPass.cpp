@@ -24,9 +24,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <span>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -34,6 +38,14 @@ namespace fbzz::renderer {
 namespace {
 
 constexpr int NEAR_VEGETATION_SHADOW_CASCADES = 2;
+constexpr size_t WIND_STRENGTH_OFFSET = 68;
+
+float ReadShadowWindStrength(const RenderMaterial& material)
+{
+    float strength = 0.0f;
+    std::memcpy(&strength, material.gbufferParams.data() + WIND_STRENGTH_OFFSET, sizeof(strength));
+    return strength;
+}
 
 struct MaskedShadowResources {
     uint64_t owner=0, epoch=UINT64_MAX;
@@ -81,6 +93,7 @@ struct ShadowCaster {
     bool                                                  skinned = false;
     bool                                                  staticCache = false;
     bool                                                  punctualCache = false; ///< 固定 Spot の静的深度へ入れられる形状か。
+    bool                                                  directionalBatchable = false; ///< 動的な方向光の描画順を差し替えられる形状か。
     renderer::ResourceHandle<renderer::ShaderTag>         shader;
     renderer::ResourceHandle<renderer::ConstantBufferTag> skinningCB; ///< 無効 = 静的メッシュ
     math::Matrix4                                         world;
@@ -147,9 +160,9 @@ void CollectMeshShadowCasters(RenderPassContext& ctx, uint32_t updateMask,
             caster.cascadeMask = itemCascadeMask;
             caster.punctualMask = punctualMask;
             caster.depthKey = depthKey;
-            caster.objectId = item.objectIndex + 1;
-            caster.indexBuffer = item.indexBuffer;
-            caster.indexCount = item.indexCount;
+            caster.objectId = item.Geometry().objectIndex + 1;
+            caster.indexBuffer = item.Geometry().indexBuffer;
+            caster.indexCount = item.Geometry().indexCount;
             caster.item = &item;
             caster.skinned = skinned;
             // A marked mesh that moves this frame must appear only in the live depth.
@@ -158,7 +171,7 @@ void CollectMeshShadowCasters(RenderPassContext& ctx, uint32_t updateMask,
             const bool canCache = (cacheDirectional || cachePunctual)
                 && IsDirectionalShadowBakeMesh(object, item)
                 && std::memcmp(&object.world, &object.previousWorld, sizeof(object.world)) == 0;
-            caster.staticCache = cacheDirectional && canCache && item.vertexContentVersion != 0 && item.indexContentVersion != 0;
+            caster.staticCache = cacheDirectional && canCache && item.Geometry().vertexContentVersion != 0 && item.Geometry().indexContentVersion != 0;
             caster.punctualCache = cachePunctual && canCache;
             caster.world = object.world;
             if (hasBounds) {
@@ -166,9 +179,9 @@ void CollectMeshShadowCasters(RenderPassContext& ctx, uint32_t updateMask,
             }
             caster.lodDither = object.lodDither;
             caster.skinClusterDisplacement = object.skinClusterDisplacement;
-            const bool vertexSkinning = skinned && !item.preparedSkinning && !item.deformedVertexBuffer.IsValid();
-            caster.vertexBuffer = skinned ? (vertexSkinning ? item.skinningVertexBuffer
-                : item.deformedVertexBuffer) : item.vertexBuffer;
+            const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+            caster.vertexBuffer = skinned ? (vertexSkinning ? item.Geometry().skinningVertexBuffer
+                : item.Geometry().deformedVertexBuffer) : item.Geometry().vertexBuffer;
             caster.shader = vertexSkinning ? h.shadowSkinnedShader : h.shadowShader;
             if (vertexSkinning) { caster.skinningCB = object.skinningPalette; caster.gpuBones = object.gpuBones; }
             outCasters.push_back(caster);
@@ -201,18 +214,70 @@ void CollectSkinnedMeshShadowCasters(RenderPassContext& ctx, uint32_t updateMask
 
 enum class ShadowCasterFilter { ALL, STATIC_ONLY, DYNAMIC_ONLY };
 
+/// @brief 光源からの深度帯と、インスタンス描画を共有できるメッシュ・描画状態のキーを作る。
+auto DirectionalShadowBatchKey(const ShadowCaster& caster)
+{
+    constexpr float DEPTH_BAND_METERS = 12.0f;
+    const auto& vertices = caster.vertexBuffer;
+    const auto& indices = caster.indexBuffer;
+    const auto& material = caster.item->material;
+    return std::tuple{std::floor(caster.depthKey / DEPTH_BAND_METERS),
+        vertices.owner, vertices.id, vertices.gen, indices.owner, indices.id, indices.gen,
+        caster.indexCount, material.doubleSided, material.depthBias,
+        std::bit_cast<uint32_t>(material.depthBiasSlope)};
+}
+
+struct DirectionalShadowBatchEntry {
+    decltype(DirectionalShadowBatchKey(std::declval<const ShadowCaster&>())) key; ///< 深度帯とメッシュの比較キー。
+    size_t casterIndex; ///< 元の深度順配列の位置。同値のときの順序も表す。
+};
+
+/// @brief 方向光の全カスケードで共有する、動的メッシュのインスタンス描画順を作る。
+/// @param[in,out] casters 光源に近い順に並んだキャスター。差し替え可能な位置を記録する。
+/// @param[out] batchOrder 元のキャスター位置と比較キー。呼び出し元のバッファを再利用する。
+/// @note カスケードのビットで後から絞っても比較キーと同値時の順序は同じ。
+void PrepareDirectionalShadowBatchOrder(std::vector<ShadowCaster>& casters,
+    std::vector<DirectionalShadowBatchEntry>& batchOrder)
+{
+    FBZZ_PROFILE_SCOPE("ShadowVisibility::OrderDirectionalMeshes");
+    batchOrder.reserve(casters.size());
+    for (size_t casterIndex = 0; casterIndex < casters.size(); ++casterIndex) {
+        auto& caster = casters[casterIndex];
+        if (caster.cascadeMask == 0 || !caster.item || caster.skinned || caster.staticCache || caster.lodDither != 0.0f
+            || !std::isfinite(caster.depthKey)) {
+            continue;
+        }
+        const auto& material = caster.item->material;
+        if (material.surface.alphaCutoff > 0.0f) {
+            continue;
+        }
+        if (ReadShadowWindStrength(material) > 0.0f) {
+            continue;
+        }
+
+        caster.directionalBatchable = true;
+        batchOrder.push_back({DirectionalShadowBatchKey(caster), casterIndex});
+    }
+
+    // キーが同じメッシュは、元の光源深度順を保つ。
+    std::sort(batchOrder.begin(), batchOrder.end(), [](const auto& left, const auto& right) {
+        return std::tie(left.key, left.casterIndex) < std::tie(right.key, right.casterIndex);
+    });
+}
+
 /// @brief EmitShadowCasters — 収集済み caster のうち、指定ビューに属するものを描画する。
 /// @param[in] punctual false なら cascadeMask の bit viewIndex を、true なら punctualMask を見る。
+/// @param[in] directionalBatchOrder 動的な方向光を描くときに共有するソート済みキャスター。空なら差し替えない。
 /// @pre 配列は呼び出し前にソート済みであること (`ComputeLightDepthKey` 参照。ソートは 1 回でよい)。
 /// @note b1 は 1 本を使い回すため更新と Submit は交互に行う。同一オブジェクトの連続 submesh は
 /// @note world が同じなので InstanceBatcher が載せ直しを省く。
-/// @note 束ねるのは深度順の並びの中で連続している同一メッシュだけ。並べ替えないので early-Z の
-/// @note 効き方は変わらない (Docs/design/gpu-instancing.md «やらないこと»)。
+/// @note 方向光の動的な不透明メッシュ以外は、収集時の深度順を使う。
 void EmitShadowCasters(RenderPassContext& ctx,
                        const std::vector<ShadowCaster>& casters,
                        int viewIndex, bool punctual,
                        const math::Matrix4& viewProjection, uint32_t viewportSize,
-                       ShadowCasterFilter filter = ShadowCasterFilter::ALL)
+                       ShadowCasterFilter filter = ShadowCasterFilter::ALL,
+                       std::span<const DirectionalShadowBatchEntry> directionalBatchOrder = {})
 {
     auto& h = ctx.handles;
 
@@ -230,15 +295,28 @@ void EmitShadowCasters(RenderPassContext& ctx,
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             true, &gpuFrustum);
 
-    for (const ShadowCaster& caster : casters) {
-        const uint32_t mask = punctual ? caster.punctualMask : caster.cascadeMask;
+    auto nextBatch = directionalBatchOrder.begin();
+    for (const auto& casterSlot : casters) {
+        const uint32_t mask = punctual ? casterSlot.punctualMask : casterSlot.cascadeMask;
         if ((mask & viewBit) == 0) {
             continue;
         }
-        const bool cacheable = punctual ? caster.punctualCache : caster.staticCache;
+        const bool cacheable = punctual ? casterSlot.punctualCache : casterSlot.staticCache;
         if (filter != ShadowCasterFilter::ALL && (filter == ShadowCasterFilter::STATIC_ONLY) != cacheable) {
             continue;
         }
+
+        // アルファや風などを持つ形状の位置は維持し、差し替え可能な位置だけをこのタイルの順序で埋める。
+        const auto* orderedCaster = &casterSlot;
+        if (!directionalBatchOrder.empty() && casterSlot.directionalBatchable) {
+            const auto next = std::find_if(nextBatch, directionalBatchOrder.end(), [&](const auto& entry) {
+                return (casters[entry.casterIndex].cascadeMask & viewBit) != 0;
+            });
+            assert(next != directionalBatchOrder.end());
+            orderedCaster = &casters[next->casterIndex];
+            nextBatch = next + 1;
+        }
+        const auto& caster = *orderedCaster;
 
         PerObjectCB objData{};
         objData.world          = caster.world;
@@ -252,9 +330,9 @@ void EmitShadowCasters(RenderPassContext& ctx,
         if (caster.skinned && caster.item && !BindPreparedSkinningOutput(*caster.item, dc)) {
             continue;
         }
-        if (caster.skinned && caster.item && caster.item->deformedVertexBuffer.IsValid()
+        if (caster.skinned && caster.item && caster.item->Geometry().deformedVertexBuffer.IsValid()
             && !caster.skinningCB.IsValid()) {
-            dc.deformationSource = caster.item->skinningVertexBuffer;
+            dc.deformationSource = caster.item->Geometry().skinningVertexBuffer;
         }
         dc.indexBuffer        = caster.indexBuffer;
         dc.indexCount         = caster.indexCount;
@@ -262,18 +340,23 @@ void EmitShadowCasters(RenderPassContext& ctx,
         dc.pipelineState      = h.defaultPSO;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         const bool alpha = caster.item && caster.item->material.surface.alphaCutoff > 0.0f;
-        float windStrength = 0.0f;
-        if (caster.item) {
-            std::memcpy(&windStrength, caster.item->material.gbufferParams.data() + 68u, sizeof(windStrength));
-        }
+        const float windStrength = caster.item ? ReadShadowWindStrength(caster.item->material) : 0.0f;
         const bool maskedSurface = alpha || windStrength > 0.0f;
         if (windStrength > 0.0f) {
             dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
         }
         if (caster.item) {
-            const auto& material=caster.item->material;
-            dc.pipelineState=GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,
-                material.depthBias,material.depthBiasSlope,false);
+            const auto& material = caster.item->material;
+            // 通常の影 PS は LOD 遷移時の画素破棄だけを行う。
+            const bool depthOnly = !maskedSurface && !caster.skinned && caster.lodDither == 0.0f
+                && ctx.settings.geometryDrawMode == GeometryDrawMode::CPU;
+            if (depthOnly) {
+                dc.pipelineState = GetOrCreateOpaqueShadowPSO(ctx.resources, material.doubleSided,
+                    material.depthBias, material.depthBiasSlope);
+            } else {
+                dc.pipelineState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND,
+                    material.doubleSided, material.depthBias, material.depthBiasSlope, false);
+            }
         }
         if (maskedSurface) {
             batcher.Flush();
@@ -333,6 +416,7 @@ struct ShadowSelections {
     const PreparedInstanceShadowBatch& instances;
     const PreparedTerrainShadowBatch& terrain;
     std::span<const uint8_t> receipts;
+    std::span<const DirectionalShadowBatchEntry> directionalBatchOrder; ///< 方向光のカスケード間で共有するインスタンス描画順。
 };
 
 enum class ShadowTilePhase { ALL, OCCLUDERS, INSTANCES };
@@ -431,7 +515,8 @@ void RenderShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade,
 
     if (phase != ShadowTilePhase::INSTANCES) {
         EmitShadowCasters(ctx, casters, cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
-            staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL);
+            staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
+            selections.directionalBatchOrder);
         SubmitTerrainShadowBatchView(ctx, cascade.frustum, cascade.viewProjection, ctx.handles.shadowShader, ctx.handles.defaultPSO,
             ctx.handles.frameCB, ctx.handles.objectCB, selections.terrain, selectionIndex, selections.receipts, usesBakedStaticDepth,
             staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL);
@@ -533,13 +618,13 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         uint32_t mask = caster.punctualMask & enabledMask;
         const auto& item = *caster.item;
         uint64_t key = HASH_OFFSET;
-        for (const auto handle : {item.vertexBuffer, item.indexBuffer}) {
+        for (const auto handle : {item.Geometry().vertexBuffer, item.Geometry().indexBuffer}) {
             append(key, handle.id);
             append(key, handle.gen);
         }
         append(key, vertexVersion);
         append(key, indexVersion);
-        append(key, item.indexCount);
+        append(key, item.Geometry().indexCount);
         append(key, item.material.doubleSided);
         append(key, static_cast<uint32_t>(item.material.depthBias));
         append(key, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
@@ -566,7 +651,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         const uint32_t physicalTile = tileY * PUNCTUAL_SHADOW_TILES_PER_SIDE + tileX;
         const uint32_t tileBit = 1u << physicalTile;
         uint64_t key = HASH_OFFSET;
-        append(key, ctx.renderScene ? ctx.renderScene->sceneGeneration : 0);
+        append(key, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0);
         append(key, resources.GetShaderVersion());
         append(key, view.viewportX);
         append(key, view.viewportY);
@@ -633,13 +718,13 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderPassConte
         }
         const auto& item = *caster.item;
         uint64_t meshKey = 14695981039346656037ull;
-        for (const auto handle : {item.vertexBuffer, item.indexBuffer}) {
+        for (const auto handle : {item.Geometry().vertexBuffer, item.Geometry().indexBuffer}) {
             append(meshKey, handle.id);
             append(meshKey, handle.gen);
         }
-        append(meshKey, item.vertexContentVersion);
-        append(meshKey, item.indexContentVersion);
-        append(meshKey, item.indexCount);
+        append(meshKey, item.Geometry().vertexContentVersion);
+        append(meshKey, item.Geometry().indexContentVersion);
+        append(meshKey, item.Geometry().indexCount);
         append(meshKey, item.material.doubleSided);
         append(meshKey, static_cast<uint32_t>(item.material.depthBias));
         append(meshKey, std::bit_cast<uint32_t>(item.material.depthBiasSlope));
@@ -669,9 +754,9 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     ctx.staticPunctualShadowCache.updateMask = 0;
 
     const int punctualViewCount =
-        std::clamp(ctx.punctualShadowViewCount, 0, kMaxPunctualShadows);
+        std::clamp(ctx.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);
     const bool hasPunctualAtlas = ctx.Res().Target("PunctualShadowMap").IsValid();
-    const int cascadeCount = std::clamp(ctx.shadowCascadeCount, 1, kMaxShadowCascades);
+    const int cascadeCount = std::clamp(ctx.Lighting().shadowCascadeCount, 1, kMaxShadowCascades);
     const uint32_t updateMask = shadow_visibility_detail::DirectionalUpdateMask(ctx);
     const auto shadowAtlas = ctx.Res().Target("ShadowMap");
 
@@ -693,9 +778,9 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     // `lerp(1 - shadowStrength, 1, factor)` が常に 1 を返す) ため、caster の提出を丸ごと省く。
     // 光芒 (VolumetricLight) は shadowStrength を通さず生の遮蔽を読むため、有効なときは
     // このスキップを行わない。
-    // ctx.shadowStrength は Directional の設定。Spot / Point は自前のスロットごとの強度を
+    // ctx.Lighting().shadowStrength は Directional の設定。Spot / Point は自前のスロットごとの強度を
     // 持つので、こちらが 0 でも描く必要がある。
-    const bool needDirectional = (ctx.shadowStrength > 0.0f) || rs.volumetricLight.enabled;
+    const bool needDirectional = (ctx.Lighting().shadowStrength > 0.0f) || rs.volumetricLight.enabled;
     const bool needPunctual    = hasPunctualAtlas && punctualViewCount > 0;
     if (!needDirectional && !needPunctual) {
         return;
@@ -708,7 +793,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
         && resources.Get(baked.restoreShader) && resources.Get(baked.restorePipeline) && resources.Get(ctx.handles.objectCB);
     const size_t bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
     const uint32_t bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << bakedCascadeIndex) : 0u;
-    const auto shadowScene = ctx.renderScene;
+    const auto shadowScene = ctx.renderInputs;
     const auto shadowResourceEpoch = resources.GetResetVersion();
     const auto shadowResourceFrame = resources.FrameStamp();
     auto& cache = ctx.staticShadowCache;
@@ -731,9 +816,9 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     casters.clear();
 
     // 並び順はカスケードによらず同じなので、ソート基準はカスケード 0 の view でよい。
-    const math::Matrix4& sortView = ctx.shadowCascades[0].view;
+    const math::Matrix4& sortView = ctx.Lighting().shadowCascades[0].view;
     // Collected caster item pointers retain the same immutable owner through emission, even if a resource hook publishes another snapshot.
-    std::shared_ptr<const RenderScene> spatialSnapshot;
+    std::shared_ptr<const RenderInputs> spatialSnapshot;
     if (spatial_detail::MeshSpatialQueriesEnabled()) {
         const auto candidates = spatial_detail::CollectShadowCandidates(ctx, directionalUpdateMask);
         spatialSnapshot = candidates.snapshot;
@@ -751,6 +836,13 @@ void ExecuteShadowPass(RenderPassContext& ctx)
                          return a.depthKey < b.depthKey;
                      });
 
+    static std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;
+    directionalBatchOrder.clear();
+    if (needDirectional && rs.geometryDrawMode == GeometryDrawMode::CPU && rs.gpuInstancing
+        && h.shadowInstancedShader.IsValid()) {
+        PrepareDirectionalShadowBatchOrder(casters, directionalBatchOrder);
+    }
+
     uint32_t staticCacheViewMask = 0;
     if (cache.cascadeMask != 0) {
         const auto keys = StaticShadowContentKeys(ctx, casters, cache.cascadeMask);
@@ -766,7 +858,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
             renderer.SetRenderTarget(cacheAtlas, resources);
             for (int index = 0; index < cascadeCount; ++index) {
                 if ((updates & (1u << index)) != 0) {
-                    UpdateStaticShadowCascade(ctx, ctx.shadowCascades[index], index, casters);
+                    UpdateStaticShadowCascade(ctx, ctx.Lighting().shadowCascades[index], index, casters);
                 }
             }
         }
@@ -777,7 +869,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
 
     const int localViewCount = needPunctual ? punctualViewCount : 0;
     const auto staticPunctualDepth = PrepareStaticPunctualDepth(ctx,
-        std::span{ctx.punctualShadowViews}.first(localViewCount), casters);
+        std::span{ctx.Lighting().punctualShadowViews}.first(localViewCount), casters);
     std::array<int, kMaxShadowCascades> directionalIndices;
     std::array<ShadowCascade, kMaxShadowCascades> directionalViews;
     std::array<PunctualShadowView, kMaxPunctualShadows> punctualViews;
@@ -796,12 +888,12 @@ void ExecuteShadowPass(RenderPassContext& ctx)
         if (cache.readyMask & (1u << index)) {
             staticCacheViewMask |= 1u << directionalViewCount;
         }
-        const auto& view = directionalViews[directionalViewCount] = ctx.shadowCascades[index];
+        const auto& view = directionalViews[directionalViewCount] = ctx.Lighting().shadowCascades[index];
         visibilityViews[directionalViewCount++] = {view.frustum, true, index < NEAR_VEGETATION_SHADOW_CASCADES, view.texelWorldSize,
             view.viewProjection, view.viewportX, view.viewportY, view.viewportSize, {}};
     }
     for (int index = 0; index < localViewCount; ++index) {
-        const auto& view = punctualViews[index] = ctx.punctualShadowViews[index];
+        const auto& view = punctualViews[index] = ctx.Lighting().punctualShadowViews[index];
         visibilityViews[directionalViewCount + index] = {view.frustum, false, false, 0.0f,
             view.viewProjection, view.viewportX, view.viewportY, view.viewportSize, {}};
     }
@@ -819,7 +911,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
         commands.clear();
     };
     const auto depthCurrent = [&] {
-        return ctx.occlusionCullingEnabled && ctx.renderScene == shadowScene
+        return ctx.occlusionCullingEnabled && ctx.renderInputs == shadowScene
             && resources.GetResetVersion() == shadowResourceEpoch && resources.FrameStamp() == shadowResourceFrame;
     };
     const uint32_t hiZViewMask = depthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
@@ -827,7 +919,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     const uint32_t punctualHiZMask = hiZViewMask >> directionalViewCount;
     const auto punctualAtlas = ctx.Res().Target("PunctualShadowMap");
     const auto drawTiles = [&](ShadowTilePhase phase) {
-        const ShadowSelections selections{instanceBatch, terrainBatch, receipts};
+        const ShadowSelections selections{instanceBatch, terrainBatch, receipts, directionalBatchOrder};
         if (directionalViewCount > 0) {
             uint32_t drawnMask = 0;
             renderer.SetRenderTarget(shadowAtlas, resources);

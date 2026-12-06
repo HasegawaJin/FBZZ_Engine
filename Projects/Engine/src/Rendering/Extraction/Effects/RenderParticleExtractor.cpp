@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include "../RenderExtractionPhases.hpp"
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <utility>
@@ -206,7 +206,7 @@ bool PrepareCpuParticleInput(ParticleEmitter& emitter, const Transform& transfor
 
 }
 
-void ExtractRayParticleSources(const Scene& scene, renderer::RenderScene& output,
+void ExtractRayParticleSources(const Scene& scene, renderer::EffectRenderInputs& output,
     bool experimentalRayTracingEnabled)
 {
     if (!experimentalRayTracingEnabled) {
@@ -230,7 +230,7 @@ void ExtractRayParticleSources(const Scene& scene, renderer::RenderScene& output
     }
 }
 
-void ExtractRenderParticles(RenderPassContext& context, renderer::RenderScene& output)
+void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& handles = context.handles;

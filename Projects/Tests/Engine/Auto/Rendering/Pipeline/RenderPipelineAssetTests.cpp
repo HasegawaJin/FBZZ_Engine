@@ -288,16 +288,9 @@ TEST_F(RenderPipelineAssetTest, NativeRegistryRoundTripPreservesEveryOwnedSettin
 TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAndVolumeSettings)
 {
     using Settings = renderer::RenderSettings;
+    // Graphics が読む診断表示。コライダー・NavMesh・ギズモ等は DebugViewSettings 側にあり、CopyFrom の検証は RenderSettingsTests が持つ。
     static constexpr bool Settings::* FLAGS[] = {
-        &Settings::showColliders, &Settings::showTerrainCollision, &Settings::showDecalBounds,
-        &Settings::showNavMesh, &Settings::showNavSensors, &Settings::showSkeleton,
-        &Settings::skeletonSelectedOnly, &Settings::showGrid, &Settings::showLightRange,
-        &Settings::showVFXGizmos, &Settings::showFlowFields, &Settings::showFlowSamples,
-        &Settings::showPhysicsVolumes, &Settings::showWaterFlow, &Settings::showConstraints,
-        &Settings::showRagdoll, &Settings::showScriptGizmos, &Settings::showRigidBodies,
-        &Settings::showIK, &Settings::showSpringBones, &Settings::showAttachments,
-        &Settings::showVFXPaths, &Settings::showTerrainBounds, &Settings::showLODBounds,
-        &Settings::showUIRects, &Settings::showSelectionOutline, &Settings::passViewerEnabled,
+        &Settings::showSelectionOutline, &Settings::passViewerEnabled,
         &Settings::particleOverdrawView, &Settings::particleOverdrawIncludeModels,
         &Settings::particleOverdrawReadback,
     };
@@ -316,8 +309,6 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
         editor.*flag = true;
     }
     editor.viewMode = renderer::ViewMode::RayInstanceId;
-    editor.navMeshDrawMode = renderer::NavMeshDrawMode::Voxels;
-    editor.navMeshDrawDistance = 69;
     editor.outlineWidth = 0.125f;
     for (int i = 0; i < 4; ++i) editor.outlineColor[i] = 0.125f * static_cast<float>(i + 1);
     editor.shadow.debugVisualizeCascades = true;
@@ -326,8 +317,6 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
     runtime.CopyDebugVisualizationFrom(editor);
     for (auto flag : FLAGS) EXPECT_TRUE(runtime.*flag);
     EXPECT_EQ(runtime.viewMode, renderer::ViewMode::RayInstanceId);
-    EXPECT_EQ(runtime.navMeshDrawMode, renderer::NavMeshDrawMode::Voxels);
-    EXPECT_FLOAT_EQ(runtime.navMeshDrawDistance, 69);
     EXPECT_FLOAT_EQ(runtime.outlineWidth, 0.125f);
     for (int i = 0; i < 4; ++i) EXPECT_FLOAT_EQ(runtime.outlineColor[i], editor.outlineColor[i]);
     EXPECT_TRUE(runtime.shadow.debugVisualizeCascades);
@@ -360,11 +349,11 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
 TEST_F(RenderPipelineAssetTest, EmptyOrMissingAssignmentReturnsTheUnchangedInlineFallback)
 {
     auto fallback = Distinct();
-    fallback.showColliders = true; fallback.userBrightness = 0.75f;
+    fallback.particleOverdrawView = true; fallback.userBrightness = 0.75f;
     renderer::RenderSettings resolved;
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, {}, resolved));
     ExpectOwned(resolved, fallback);
-    EXPECT_TRUE(resolved.showColliders);
+    EXPECT_TRUE(resolved.particleOverdrawView);
     EXPECT_FLOAT_EQ(resolved.userBrightness, 0.75f);
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, File("Missing.fzdata"), resolved));
     ExpectOwned(resolved, fallback);

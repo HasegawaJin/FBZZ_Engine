@@ -41,27 +41,27 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
     constants.objectParams.x = 0.0f;
     for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
         const auto& item = input.items[i];
-        if (!item.vertexBuffer.IsValid() || !item.indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
+        if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
             continue;
         }
         renderer::DrawCall dc;
-        dc.vertexBuffer = object.skinned ? (item.deformedVertexBuffer.IsValid()
-            ? item.deformedVertexBuffer : item.skinningVertexBuffer) : item.vertexBuffer;
+        dc.vertexBuffer = object.skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
+            ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
         if (object.skinned && !BindPreparedSkinningOutput(item, dc)) {
             continue;
         }
-        if (object.skinned && item.deformedVertexBuffer.IsValid()) {
-            dc.deformationSource = item.skinningVertexBuffer;
+        if (object.skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
+            dc.deformationSource = item.Geometry().skinningVertexBuffer;
         }
-        dc.indexBuffer = item.indexBuffer;
-        dc.indexCount = item.indexCount;
-        dc.vertexCount = item.vertexCount;
-        dc.shader = object.skinned && (item.preparedSkinning || item.deformedVertexBuffer.IsValid()) ? h.objectMaskShader : shader;
+        dc.indexBuffer = item.Geometry().indexBuffer;
+        dc.indexCount = item.Geometry().indexCount;
+        dc.vertexCount = item.Geometry().vertexCount;
+        dc.shader = object.skinned && (item.Geometry().preparedSkinning || item.Geometry().deformedVertexBuffer.IsValid()) ? h.objectMaskShader : shader;
         dc.pipelineState = h.selectionMaskPSO;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         dc.constantBuffers[cb::MATERIAL] = h.objectMaskCB;
         dc.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target("HDR"));
-        if (object.skinned && !item.preparedSkinning && !item.deformedVertexBuffer.IsValid()) {
+        if (object.skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid()) {
             batcher.Flush();
             ctx.resources.Update(h.objectCB, &constants, sizeof(constants));
             batcher.InvalidateObjectConstants();
@@ -93,9 +93,9 @@ void ExecuteObjectMaskPass(RenderPassContext& ctx)
 
     g_objectMaskDraws = 0;
     const auto& input = SceneInput(ctx);
-    const int live = static_cast<int>(input.liveMaskRequests);
-    const int resolved = static_cast<int>(input.maskGroups.size());
-    for (const auto& group : input.maskGroups) {
+    const int live = static_cast<int>(input.View().liveMaskRequests);
+    const int resolved = static_cast<int>(input.View().maskGroups.size());
+    for (const auto& group : input.View().maskGroups) {
         ObjectMaskCB maskData{};
         maskData.payload = group.payload;
         maskData.flags = { group.visibleOnly ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };

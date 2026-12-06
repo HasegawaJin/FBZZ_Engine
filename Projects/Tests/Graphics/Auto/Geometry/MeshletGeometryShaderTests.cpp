@@ -11,13 +11,14 @@
 #include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
@@ -242,13 +243,13 @@ protected:
     r::RenderMeshItem MakeRenderItem(const MeshletTestGrid& grid, bool cutout)
     {
         r::RenderMeshItem item;
-        item.vertexBuffer = grid.vertexBuffer;
-        item.indexBuffer = grid.indexBuffer;
-        item.vertexCount = static_cast<uint32_t>(grid.vertices.size());
-        item.indexCount = static_cast<uint32_t>(grid.indices.size());
-        item.vertexStride = sizeof(r::Vertex);
-        item.vertexPositionOffset = 0;
-        item.clusterLod = grid.clusterLod;
+        item.EditGeometry().vertexBuffer = grid.vertexBuffer;
+        item.EditGeometry().indexBuffer = grid.indexBuffer;
+        item.EditGeometry().vertexCount = static_cast<uint32_t>(grid.vertices.size());
+        item.EditGeometry().indexCount = static_cast<uint32_t>(grid.indices.size());
+        item.EditGeometry().vertexStride = sizeof(r::Vertex);
+        item.EditGeometry().vertexPositionOffset = 0;
+        item.EditGeometry().clusterLod = grid.clusterLod;
         item.material.valid = true;
         item.material.capabilities.blend = r::BlendMode::OPAQUE_BLEND;
         item.material.capabilities.gbufferEquivalentShader = true;
@@ -358,7 +359,7 @@ protected:
         if (compact) {
             r::RenderSettings settings;
             r::RenderPassHandles handles;
-            r::RenderPassContext ctx{{}, device, resources, camera, settings, target, UINT32_MAX, handles};
+            r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
             r::SubmitMeshletDraw(ctx, draw, shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER);
         } else device.Submit(draw, resources);
         if (profile) {
@@ -406,7 +407,7 @@ protected:
         return image;
     }
 
-    std::shared_ptr<r::RenderScene> TerrainScene(const math::Matrix4& world, bool regularGrid = false,
+    std::shared_ptr<r::RenderInputs> TerrainScene(const math::Matrix4& world, bool regularGrid = false,
         uint32_t cells = 16, size_t patchCount = 1)
     {
         const uint32_t rowStride = cells + 1;
@@ -465,8 +466,8 @@ protected:
             terrain.chunkWorldSize = 16;
         }
         terrain.patches.assign(patchCount, patch);
-        auto scene = std::make_shared<r::RenderScene>();
-        scene->terrains.push_back(std::move(terrain));
+        auto scene = std::make_shared<r::RenderInputs>();
+        scene->EditView().terrains.push_back(std::move(terrain));
         return scene;
     }
 
@@ -485,7 +486,7 @@ protected:
         return handles;
     }
 
-    void DrawTerrain(const std::shared_ptr<const r::RenderScene>& scene,
+    void DrawTerrain(const std::shared_ptr<const r::RenderInputs>& scene,
         const r::Camera& camera, const r::Camera* shadowView, const r::RenderSettings& settings,
         r::RenderPassHandles& handles, r::ResourceHandle<r::RenderTargetTag> target)
     {
@@ -494,8 +495,8 @@ protected:
         const r::AdvancedGraphicsCB advanced{};
         const r::ShadowConstantsCB shadowConstants{};
         const r::LightConstantsCB light{};
-        r::RenderPassContext ctx{{}, device, resources, camera, settings, target, UINT32_MAX, handles};
-        ctx.renderScene = scene;
+        r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        ctx.renderInputs = scene;
         ctx.width = ctx.height = EXTENT;
         ctx.isDeferred = true;
         ctx.occlusionCullingEnabled = false;
@@ -517,9 +518,9 @@ protected:
             ctx.passResources = nullptr;
         } else if (shadowView->m_projection == r::ProjectionMode::Orthographic) {
             ctx.resourceRegistry.BindTarget("ShadowMap", target);
-            ctx.shadowStrength = 1.0f;
-            ctx.shadowCascadeCount = 1;
-            auto& cascade = ctx.shadowCascades[0];
+            ctx.Lighting().shadowStrength = 1.0f;
+            ctx.Lighting().shadowCascadeCount = 1;
+            auto& cascade = ctx.Lighting().shadowCascades[0];
             cascade.viewProjection = shadowView->GetViewProjection();
             cascade.view = shadowView->GetViewMatrix();
             cascade.eyePos = shadowView->m_position;
@@ -529,9 +530,9 @@ protected:
         } else {
             ctx.resourceRegistry.BindTarget("ShadowMap", m_shadowDepthOnly);
             ctx.resourceRegistry.BindTarget("PunctualShadowMap", target);
-            ctx.shadowStrength = 0.0f;
-            ctx.punctualShadowViewCount = 1;
-            auto& view = ctx.punctualShadowViews[0];
+            ctx.Lighting().shadowStrength = 0.0f;
+            ctx.Lighting().punctualShadowViewCount = 1;
+            auto& view = ctx.Lighting().punctualShadowViews[0];
             view.viewProjection = shadowView->GetViewProjection();
             view.view = shadowView->GetViewMatrix();
             view.eyePos = shadowView->m_position;
@@ -541,7 +542,7 @@ protected:
         }
     }
 
-    MeshletImage RenderTerrain(const std::shared_ptr<const r::RenderScene>& scene,
+    MeshletImage RenderTerrain(const std::shared_ptr<const r::RenderInputs>& scene,
         const r::Camera& camera, bool mesh, const r::Camera* shadowView = nullptr,
         r::RasterGeometryMode rasterMode = r::RasterGeometryMode::TRIANGLE_LIST)
     {
@@ -698,7 +699,7 @@ protected:
         });
     }
 
-    bool BenchmarkTerrain(const std::shared_ptr<const r::RenderScene>& scene, bool shadow,
+    bool BenchmarkTerrain(const std::shared_ptr<const r::RenderInputs>& scene, bool shadow,
         r::RasterGeometryMode mode, uint64_t runId, MeshletBenchmarkResult& result)
     {
         auto handles = MakeTerrainPassHandles();
@@ -839,7 +840,7 @@ TEST_F(MeshletGeometryShaderTest, ProductionDrawAdapterPreservesCountsBindingsAn
         false, true, false, true, nullptr, &invalidViewProjection, true), false);
 
     r::RenderMeshItem unsupported = MakeRenderItem(grid, false);
-    unsupported.deformedVertexBuffer = {0x7fffu, 1u};
+    unsupported.EditGeometry().deformedVertexBuffer = {0x7fffu, 1u};
     r::DrawCall fallback;
     fallback.vertexBuffer = grid.vertexBuffer;
     fallback.indexBuffer = grid.indexBuffer;
@@ -985,10 +986,10 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     grid.clusterLod = std::make_shared<const r::MeshletClusterData>(std::move(packed));
     auto item = MakeRenderItem(grid, false);
     auto& resources = *m_resources;
-    item.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(r::SkinnedVertex), sizeof(r::SkinnedVertex));
-    item.skinningVertexBuffer = item.vertexBuffer;
-    item.vertexStride = sizeof(r::SkinnedVertex);
-    ASSERT_TRUE(item.vertexBuffer.IsValid());
+    item.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(r::SkinnedVertex), sizeof(r::SkinnedVertex));
+    item.EditGeometry().skinningVertexBuffer = item.Geometry().vertexBuffer;
+    item.EditGeometry().vertexStride = sizeof(r::SkinnedVertex);
+    ASSERT_TRUE(item.Geometry().vertexBuffer.IsValid());
 
     const auto camera = Camera();
     const auto rotation = math::Quaternion::Identity();
@@ -1010,10 +1011,10 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     resources.Update(m_objectCB, &object, sizeof(object));
     resources.Update(skinCB, palette.data(), sizeof(palette));
     r::DrawCall draw;
-    draw.vertexBuffer = item.vertexBuffer;
-    draw.indexBuffer = item.indexBuffer;
-    draw.vertexCount = item.vertexCount;
-    draw.indexCount = item.indexCount;
+    draw.vertexBuffer = item.Geometry().vertexBuffer;
+    draw.indexBuffer = item.Geometry().indexBuffer;
+    draw.vertexCount = item.Geometry().vertexCount;
+    draw.indexCount = item.Geometry().indexCount;
     draw.pipelineState = m_geometryState;
     draw.constantBuffers[0] = m_frameCB;
     draw.constantBuffers[1] = m_objectCB;
@@ -1223,7 +1224,7 @@ TEST_F(MeshletGeometryShaderTest, TerrainMeshletsPreserveGrazingMirroredAndShado
             return std::string_view(record.name) == "TerrainMeshlet::Submit";
         });
     };
-    const auto expectTerrain = [&](const std::shared_ptr<r::RenderScene>& scene,
+    const auto expectTerrain = [&](const std::shared_ptr<r::RenderInputs>& scene,
         const r::Camera& view, const r::Camera* light, bool requireMesh) {
         const auto reference = RenderTerrain(scene, view, false, light);
         EXPECT_EQ(meshSubmissions(), 0);
@@ -1281,7 +1282,7 @@ TEST_F(MeshletGeometryShaderTest, TerrainMeshletsPreserveGrazingMirroredAndShado
 TEST_F(MeshletGeometryShaderTest, TerrainStripPreservesGBufferAndShadowCoverage)
 {
     const auto regular = TerrainScene(math::Matrix4::Identity(), true, 32);
-    ASSERT_TRUE(regular->terrains[0].patches[0].lod0Strip.buffer.IsValid());
+    ASSERT_TRUE(regular->EditView().terrains[0].patches[0].lod0Strip.buffer.IsValid());
     const auto perforated = TerrainScene(math::Matrix4::Identity());
     const auto camera = Camera(5.0f);
     const bool profilerWasEnabled = profiler::Profiler::IsEnabled();
@@ -1325,11 +1326,11 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     ASSERT_TRUE(handles.depthCopyShader);
     ASSERT_TRUE(cacheAtlas);
     const auto mesh = Grid(6, 2.0f);
-    auto scene = std::make_shared<r::RenderScene>();
+    auto scene = std::make_shared<r::RenderInputs>();
     auto& objects = scene->geometry.EditObjects();
     for (uint32_t index = 0; index < 2; ++index) {
         auto item = MakeRenderItem(mesh, false);
-        item.objectIndex = index;
+        item.EditGeometry().objectIndex = index;
         item.material.doubleSided = true;
         scene->items.push_back(item);
 
@@ -1351,11 +1352,11 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     settings.shadowEnabled = true;
     r::StaticPunctualShadowCacheView cache;
     const auto render = [&](bool useCache, bool expectUpdate, int* triangles = nullptr) {
-        r::RenderPassContext ctx{{}, device, resources, camera, settings, m_shadow, UINT32_MAX, handles};
-        ctx.renderScene = scene;
-        ctx.shadowStrength = 0.0f;
-        ctx.punctualShadowViewCount = 1;
-        auto& view = ctx.punctualShadowViews[0];
+        r::RenderPassContext ctx{{}, {device, resources, camera, settings, m_shadow, UINT32_MAX, handles}};
+        ctx.renderInputs = scene;
+        ctx.Lighting().shadowStrength = 0.0f;
+        ctx.Lighting().punctualShadowViewCount = 1;
+        auto& view = ctx.Lighting().punctualShadowViews[0];
         view.viewProjection = camera.GetViewProjection();
         view.view = camera.GetViewMatrix();
         view.eyePos = camera.m_position;
@@ -1405,10 +1406,10 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     auto& device = *m_bundle.renderer;
     const auto terrainScale = math::Matrix4::Scale({1.75f, 1.75f, 1.0f});
     auto scene = TerrainScene(terrainScale);
-    scene->terrains.front().shadowBakeStatic = true;
-    scene->terrains.front().shadowBakeGeometryHash = 1;
-    scene->terrains.push_back(scene->terrains.front());
-    scene->terrains.back().shadowBakeStatic = false;
+    scene->EditView().terrains.front().shadowBakeStatic = true;
+    scene->EditView().terrains.front().shadowBakeGeometryHash = 1;
+    scene->EditView().terrains.push_back(scene->EditView().terrains.front());
+    scene->EditView().terrains.back().shadowBakeStatic = false;
     const auto target = resources.CreateRenderTarget(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
     const auto staticAtlas = resources.CreateRenderTarget(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
     ASSERT_TRUE(target);
@@ -1426,11 +1427,11 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     const auto prepared = r::PrepareShadows(camera, settings, coverage, math::Vector3{0, 0, 1}, 12.0f, 1.0f, true);
     r::StaticShadowCacheView cache;
     const auto render = [&](const r::PreparedShadows& shadows, bool useCache, uint32_t expectedUpdates) {
-        r::RenderPassContext ctx{{}, device, resources, camera, settings, target, UINT32_MAX, handles};
-        ctx.renderScene = scene;
-        ctx.shadowStrength = 1.0f;
-        ctx.shadowCascadeCount = shadows.count;
-        for (int index = 0; index < shadows.count; ++index) ctx.shadowCascades[index] = shadows.cascades[index];
+        r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        ctx.renderInputs = scene;
+        ctx.Lighting().shadowStrength = 1.0f;
+        ctx.Lighting().shadowCascadeCount = shadows.count;
+        for (int index = 0; index < shadows.count; ++index) ctx.Lighting().shadowCascades[index] = shadows.cascades[index];
         ctx.resourceRegistry.BindTarget("ShadowMap", target);
         if (useCache) {
             ctx.staticShadowCache = cache;
@@ -1459,18 +1460,18 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
         cache = {};
         cache.atlas = staticAtlas;
         cache.cascadeMask = bit;
-        scene->terrains.front().constants.worldMatrix = terrainScale;
-        scene->terrains.back().constants.worldMatrix = math::Matrix4::Translate({-2.5f, 0, -0.5f}) * terrainScale;
+        scene->EditView().terrains.front().constants.worldMatrix = terrainScale;
+        scene->EditView().terrains.back().constants.worldMatrix = math::Matrix4::Translate({-2.5f, 0, -0.5f}) * terrainScale;
         const auto initial = render(shadows, false, 0);
         ExpectSame(initial, render(shadows, true, bit), true);
 
         cache.reuseMask = bit;
-        scene->terrains.back().constants.worldMatrix = math::Matrix4::Translate({2.5f, 0, -0.5f}) * terrainScale;
+        scene->EditView().terrains.back().constants.worldMatrix = math::Matrix4::Translate({2.5f, 0, -0.5f}) * terrainScale;
         const auto moved = render(shadows, false, 0);
         EXPECT_NE(initial.depth, moved.depth);
         ExpectSame(moved, render(shadows, true, 0), true);
 
-        scene->terrains.front().constants.worldMatrix = math::Matrix4::Translate({0, 1.0f, 0}) * terrainScale;
+        scene->EditView().terrains.front().constants.worldMatrix = math::Matrix4::Translate({0, 1.0f, 0}) * terrainScale;
         const auto changedStatic = render(shadows, false, 0);
         EXPECT_NE(moved.depth, changedStatic.depth);
         ExpectSame(changedStatic, render(shadows, true, bit), true);
@@ -1481,8 +1482,8 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     constexpr float FAR_TERRAIN_X = 64.0f;
     constexpr uint32_t MID_BIT = 1u << 2;
     constexpr uint32_t FAR_BIT = 1u << 3;
-    scene->terrains.front().constants.worldMatrix = terrainScale;
-    auto& farTerrain = scene->terrains.back();
+    scene->EditView().terrains.front().constants.worldMatrix = terrainScale;
+    auto& farTerrain = scene->EditView().terrains.back();
     farTerrain.shadowBakeStatic = true;
     farTerrain.constants.worldMatrix = math::Matrix4::Translate({FAR_TERRAIN_X, 0, 0}) * terrainScale;
     farTerrain.chunkWorldSize = 2.0f;
@@ -1524,18 +1525,18 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
     // Keep the perforated terrain thick enough in the 64px depth tile to measure a 5x5 interior.
     const auto terrainScale = math::Matrix4::Scale({1.75f, 1.75f, 1.0f});
     auto staticScene = TerrainScene(terrainScale);
-    staticScene->terrains.front().shadowBakeStatic = true;
-    ASSERT_TRUE(r::IsDirectionalShadowBakeTerrain(staticScene->terrains.front()));
-    auto dynamicScene = std::make_shared<r::RenderScene>();
-    dynamicScene->terrains.push_back(staticScene->terrains.front());
-    dynamicScene->terrains.front().shadowBakeStatic = false;
-    auto combinedScene = std::make_shared<r::RenderScene>();
-    combinedScene->terrains.push_back(staticScene->terrains.front());
-    combinedScene->terrains.push_back(dynamicScene->terrains.front());
+    staticScene->EditView().terrains.front().shadowBakeStatic = true;
+    ASSERT_TRUE(r::IsDirectionalShadowBakeTerrain(staticScene->EditView().terrains.front()));
+    auto dynamicScene = std::make_shared<r::RenderInputs>();
+    dynamicScene->EditView().terrains.push_back(staticScene->EditView().terrains.front());
+    dynamicScene->EditView().terrains.front().shadowBakeStatic = false;
+    auto combinedScene = std::make_shared<r::RenderInputs>();
+    combinedScene->EditView().terrains.push_back(staticScene->EditView().terrains.front());
+    combinedScene->EditView().terrains.push_back(dynamicScene->EditView().terrains.front());
     const auto moveDynamicTerrain = [&](float x) {
         const auto world = math::Matrix4::Translate({x, 0, -0.5f}) * terrainScale;
-        dynamicScene->terrains.front().constants.worldMatrix = world;
-        combinedScene->terrains.back().constants.worldMatrix = world;
+        dynamicScene->EditView().terrains.front().constants.worldMatrix = world;
+        combinedScene->EditView().terrains.back().constants.worldMatrix = world;
     };
 
     const auto target = resources.CreateRenderTarget(EXTENT * 2u, EXTENT * 2u,
@@ -1557,14 +1558,14 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
     ASSERT_TRUE(handles.defaultPSO);
 
-    const auto render = [&](const std::shared_ptr<const r::RenderScene>& scene, const r::PreparedShadows& prepared,
+    const auto render = [&](const std::shared_ptr<const r::RenderInputs>& scene, const r::PreparedShadows& prepared,
         const r::DirectionalShadowBakeView& baked, bool expectRestore) {
-        r::RenderPassContext ctx{{}, device, resources, camera, settings, target, UINT32_MAX, handles};
-        ctx.renderScene = scene;
-        ctx.shadowStrength = 1.0f;
-        ctx.shadowCascadeCount = prepared.count;
+        r::RenderPassContext ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        ctx.renderInputs = scene;
+        ctx.Lighting().shadowStrength = 1.0f;
+        ctx.Lighting().shadowCascadeCount = prepared.count;
         ctx.directionalShadowBake = baked;
-        for (int index = 0; index < prepared.count; ++index) ctx.shadowCascades[index] = prepared.cascades[index];
+        for (int index = 0; index < prepared.count; ++index) ctx.Lighting().shadowCascades[index] = prepared.cascades[index];
         ctx.resourceRegistry.BindTarget("ShadowMap", target);
 
         const bool wasEnabled = profiler::Profiler::IsEnabled();
@@ -1810,7 +1811,7 @@ TEST_F(MeshletGeometryShaderTest, DISABLED_TerrainRasterTopologyComparison)
     constexpr uint32_t CELLS = 32;
     constexpr size_t PATCHES = 128;
     const auto scene = TerrainScene(math::Matrix4::Identity(), true, CELLS, PATCHES);
-    const auto& patch = scene->terrains[0].patches[0];
+    const auto& patch = scene->EditView().terrains[0].patches[0];
     ASSERT_TRUE(patch.lod0Strip.buffer.IsValid());
     uint64_t runId = 0;
     for (bool shadow : {false, true}) {

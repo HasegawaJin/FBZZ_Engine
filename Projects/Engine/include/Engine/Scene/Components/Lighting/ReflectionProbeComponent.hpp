@@ -7,7 +7,7 @@
 #pragma once
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 #include <Engine/Reflection/Reflection.hpp>
-#include <Graphics/Scene/ReflectionProbeResources.hpp>
+#include <Graphics/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
 #include <string>

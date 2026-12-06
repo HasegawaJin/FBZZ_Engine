@@ -21,6 +21,7 @@
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include "../../../../Graphics/src/Renderer/Materials/MaterialTransferPayload.hpp"
 #include "../../../../Graphics/src/Renderer/Resources/Buffers/BufferStateReadScope.hpp"
 #include "../../../../Graphics/src/Renderer/Commands/QueuedComputeComposite.hpp"
@@ -691,7 +692,7 @@ TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
     renderer::RenderPassHandles handles{};
     handles.skyEnvCubeRT = {1, 1};
     renderer::EnvironmentResources environment{};
-    renderer::RenderPassContext context{{}, renderer, *m_resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {renderer, *m_resources, camera, settings, {}, ~0u, handles}};
     context.environmentResources = &environment;
 
     // 同じ空を二つのビューから使っても畳み込みは一度だけ記録する。
@@ -748,7 +749,7 @@ TEST_F(ThreadedRhiTest, CancelledSkyLightBakeCanCaptureAgain)
     renderer::RenderPassHandles handles{};
     handles.skyEnvCubeRT = {1, 1};
     renderer::EnvironmentResources environment{};
-    renderer::RenderPassContext context{{}, render, *m_resources, camera, settings, {}, ~0u, handles};
+    renderer::RenderPassContext context{{}, {render, *m_resources, camera, settings, {}, ~0u, handles}};
     context.environmentResources = &environment;
     renderer::EnvironmentResources::SkySignature signature;
     ASSERT_TRUE(environment.ConsumeDirty(signature, 0.f, 1));
@@ -1039,7 +1040,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     m_settings.gpuInstancing = true;
     m_handles.gbufferShader = m_handles.skinningComputeCS;
     m_handles.objectCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-    renderer::RenderPassContext skinning{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext skinning{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     skinning.skinningRequests = {Request(), Request()};
     skinning.skinningMatrices = {math::Matrix4::Identity()};
     renderer::ExecuteSkinningRequests(skinning);
@@ -1048,7 +1049,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     OwnedSkinningProbe drawProbe;
     drawProbe.bindless = true;
     OwnedProbeRhi drawRhi(drawResult, drawProbe);
-    renderer::RenderPassContext context{{}, drawRhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {drawRhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningBatchReceipt = std::move(skinning.skinningBatchReceipt);
     auto& receipt = context.skinningBatchReceipt;
     ASSERT_EQ(receipt.writes.size(), 2u);
@@ -1098,7 +1099,7 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
 {
     const SkinningBatchEnvironment environment(nullptr);
     m_probe.bindless = true;
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request(), Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     auto& legacy = context.skinningRequests.back();
@@ -1127,7 +1128,7 @@ TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureF
 {
     const SkinningBatchEnvironment environment("0");
     m_probe.bindless = true; m_probe.rejectGroup = true;
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
@@ -1148,7 +1149,7 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
 {
     const SkinningBatchEnvironment environment("1");
     m_probe.bindless = true; m_probe.rejectGroup = true;
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
@@ -1168,7 +1169,7 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
 TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResourceEpoch)
 {
     const SkinningBatchEnvironment environment("1");
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
     const auto epoch = m_resources->GetResetVersion();
     m_probe.beforeOperation = [&] { m_resources->Reset(); };
@@ -1190,7 +1191,7 @@ TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExe
         SCOPED_TRACE(mode.owned ? mode.owned : "unset");
         SCOPED_TRACE(mode.demand);
         const SkinningBatchEnvironment environment(mode.owned, mode.demand);
-        renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+        renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
         context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
         renderer::ExecuteSkinningRequests(context);
         EXPECT_EQ(context.skinningBatchReceipt.ownedPath, mode.expectedOwned);
@@ -1203,7 +1204,7 @@ TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExe
 /// @brief Owns requests and matrices while queued source bytes reach native dispatch.
 TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytesReachNativeDispatch)
 {
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     const auto request = Request();
     context.skinningRequests = {request};
     context.skinningMatrices = {math::Matrix4::Identity()};
@@ -1237,7 +1238,7 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
 /// @brief Rejected dispatch closes batch without publishing an old native version.
 TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingAnOldNativeVersion)
 {
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.rejectAll = true;
     renderer::ExecuteSkinningRequests(context);
@@ -1255,7 +1256,7 @@ TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingA
 TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirmsEachIndependentOutput)
 {
     m_probe.bindless = true; m_probe.rejectGroup = true;
-    renderer::RenderPassContext context{{}, *m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+    renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     const auto first = Request();
     auto second = first;
     second.outputVertices = m_resources->CreateGpuWritableVertexBuffer(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
@@ -2608,6 +2609,86 @@ void EarlySubmitWaitPump()
     const int value = 59;
     state->resources->Update(state->constants, &value, sizeof(value));
     state->attemptResult = renderer::TrySubmitPendingResourceUpdates(*state->renderer);
+}
+
+/// @brief バッファーを読む操作が、先行送信したパケットと同期する。
+TEST_F(ThreadedRhiTest, SkinningReadAheadSynchronizesAtFirstNativeBufferRead)
+{
+    m_result.bufferTracksWrites = true;
+    const int original = 7;
+    const int early = 11;
+    const auto buffer = m_resources->CreateVertexBuffer(&original, sizeof(original), sizeof(int));
+    ASSERT_TRUE(buffer.IsValid());
+    m_result.blockTransferNumber = 1;
+    m_bundle.renderer->BeginCpuFrame(1);
+    m_bundle.renderer->BeginFrame();
+    m_resources->Update(m_constants, &early, sizeof(early));
+    m_resources->Update(buffer, &early, sizeof(early));
+    bool submitted = false;
+    for (uint32_t attempt = 0; attempt < 65536 && !submitted; ++attempt) {
+        submitted = renderer::TryStartOwnedSkinningReadAhead(*m_bundle.renderer);
+        if (!submitted) {
+            std::this_thread::yield();
+        }
+    }
+    ASSERT_TRUE(submitted);
+    m_result.entered.acquire();
+
+    renderer::buffer_state_detail::BufferStateReadScope reads(*m_resources, *m_bundle.renderer);
+    const std::array handles{buffer};
+    std::array<renderer::BufferResourceState, 1> states;
+    EXPECT_FALSE(reads.TryReadStable(handles, states));
+
+    EarlySubmitPumpState state{.resume = &m_result.resume, .resumed = &m_resumed};
+    s_earlySubmitPump = &state;
+    m_bundle.renderer->SetRenderWaitPump(&EarlySubmitWaitPump);
+    m_resources->GetBufferStates(handles, states);
+    m_bundle.renderer->SetRenderWaitPump(nullptr);
+    s_earlySubmitPump = nullptr;
+
+    EXPECT_TRUE(state.invoked);
+    EXPECT_TRUE(states[0].live);
+    EXPECT_EQ(states[0].contentVersion, 2u);
+    m_bundle.renderer->EndFrame();
+    m_bundle.renderer->WaitForCpuFrame();
+}
+
+/// @brief 頂点に触れないパケットが実行中でも読み取れ、頂点更新の記録直後には従来経路に戻る。
+TEST_F(ThreadedRhiTest, SkinningReuseReadsStableVerticesDuringConstantTransfer)
+{
+    m_result.bufferTracksWrites = true;
+    const int initial = 7;
+    const int updated = 11;
+    const auto buffer = m_resources->CreateVertexBuffer(&initial, sizeof(initial), sizeof(int));
+    m_result.blockTransferNumber = 1;
+    m_bundle.renderer->BeginCpuFrame(1);
+    m_bundle.renderer->BeginFrame();
+    m_resources->Update(m_constants, &updated, sizeof(updated));
+    bool submitted = false;
+    constexpr uint32_t MAX_SUBMIT_ATTEMPTS = 65536;
+    for (uint32_t attempt = 0; attempt < MAX_SUBMIT_ATTEMPTS && !submitted; ++attempt) {
+        submitted = renderer::TryStartOwnedSkinningReadAhead(*m_bundle.renderer);
+        if (!submitted) {
+            std::this_thread::yield();
+        }
+    }
+    ASSERT_TRUE(submitted);
+    m_result.entered.acquire();
+
+    renderer::buffer_state_detail::BufferStateReadScope reads(*m_resources, *m_bundle.renderer);
+    const std::array handles{buffer};
+    std::array<renderer::BufferResourceState, 1> states;
+    EXPECT_TRUE(reads.TryReadStable(handles, states));
+    EXPECT_EQ(states[0].contentVersion, 1u);
+    m_resources->Update(buffer, &updated, sizeof(updated));
+    EXPECT_FALSE(reads.TryReadStable(handles, states));
+
+    m_resumed = true;
+    m_result.resume.release();
+    m_resources->GetBufferStates(handles, states);
+    EXPECT_EQ(states[0].contentVersion, 2u);
+    m_bundle.renderer->EndFrame();
+    m_bundle.renderer->WaitForCpuFrame();
 }
 
 /// @brief Early submit rejects outer sync reentry after nested drain makes worker idle.

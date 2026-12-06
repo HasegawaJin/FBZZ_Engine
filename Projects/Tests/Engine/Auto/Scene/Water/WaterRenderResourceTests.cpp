@@ -37,7 +37,7 @@
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
@@ -374,7 +374,7 @@ protected:
     {
         renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
         scene::RenderPassContext context(source, device, resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output; scene::ExtractRenderWater(context, output);
+        renderer::EffectRenderInputs output; scene::CollectWaterInputs(context, output);
         EXPECT_EQ(output.water.size(), 1u);
         return output.water.empty() ? renderer::RenderWaterInput{} : std::move(output.water.front());
     }
@@ -419,8 +419,8 @@ protected:
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
         context.frameStamp = frameStamp;
-        renderer::RenderScene output;
-        scene::ExtractRenderWater(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectWaterInputs(context, output);
         EXPECT_EQ(output.water.size(), 1u);
         return output.water.empty() ? renderer::RenderWaterInput{} : std::move(output.water.front());
     }
@@ -792,8 +792,8 @@ TEST_F(WaterRenderResourceTest, NestedWaterExtractionKeepsOuterTypedCandidatesAn
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     scene::RenderPassContext context(source, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-    renderer::RenderScene output;
-    scene::ExtractRenderWater(context, output);
+    renderer::EffectRenderInputs output;
+    scene::CollectWaterInputs(context, output);
     EXPECT_TRUE(nestedCalled);
     ASSERT_EQ(output.water.size(), 2u);
     EXPECT_EQ(output.water[0].layer, 2u);
@@ -889,8 +889,8 @@ TEST_F(WaterRenderResourceTest, AdaptiveBodiesShareListAndStripUploadsAndKeepThe
         settings.rasterGeometryMode = mode;
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(source, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output;
-        scene::ExtractRenderWater(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectWaterInputs(context, output);
         return std::move(output.water);
     };
 
@@ -1156,8 +1156,8 @@ TEST_F(WaterRenderResourceTest, NonFiniteActiveRipplesRemainUnsupportedAndInacti
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output;
-        scene::ExtractRenderWater(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectWaterInputs(context, output);
         EXPECT_TRUE(output.water.empty());
     }
     scene::Scene scene;
@@ -1366,7 +1366,7 @@ TEST_F(WaterRenderResourceTest, HorizonUnderwaterCameraTracksToggleDepthAndRemot
                 math::Vector3{-360, -2, -360}}) {
             camera.m_position = position;
             const auto environment = ExtractEnvironment(scene, camera);
-            EXPECT_EQ(environment.cameraUnderwater, horizon || position.x == 0);
+            EXPECT_EQ(environment.underwater.enabled, horizon || position.x == 0);
             if (horizon) {
                 EXPECT_FLOAT_EQ(environment.underwater.halfExtent.x, 0);
                 EXPECT_FLOAT_EQ(environment.underwater.halfExtent.y, 0);
@@ -1375,16 +1375,16 @@ TEST_F(WaterRenderResourceTest, HorizonUnderwaterCameraTracksToggleDepthAndRemot
         }
     }
     camera.m_position = {360, -6, 360};
-    EXPECT_FALSE(ExtractEnvironment(scene, camera).cameraUnderwater);
+    EXPECT_FALSE(ExtractEnvironment(scene, camera).underwater.enabled);
     auto& box = scene.CreateGameObject("Remote Dry Room");
     box.transform.position = {360, -2, 360};
     box.AddComponent<scene::WaterExclusionComponent>().size = {4, 4, 4};
     scene::FlushWorldTransforms(scene);
     scene::PrepareWaterSceneSurfaces(scene);
     camera.m_position = {360, -2, 360};
-    EXPECT_FALSE(ExtractEnvironment(scene, camera).cameraUnderwater);
+    EXPECT_FALSE(ExtractEnvironment(scene, camera).underwater.enabled);
     camera.m_position.x = 366;
-    EXPECT_TRUE(ExtractEnvironment(scene, camera).cameraUnderwater);
+    EXPECT_TRUE(ExtractEnvironment(scene, camera).underwater.enabled);
 }
 
 /// @brief Horizon physics applies buoyancy outside the original rectangle.
@@ -1816,8 +1816,8 @@ TEST_F(WaterRenderResourceTest, WaterZoneRendersOneSharedUnionAndReleasesSuppres
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(scene, m_renderer, *m_resources,
             camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output;
-        scene::ExtractRenderWater(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectWaterInputs(context, output);
         return std::move(output.water);
     };
 

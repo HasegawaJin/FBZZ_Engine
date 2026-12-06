@@ -795,6 +795,25 @@ BufferStateReadScope::BufferStateReadScope(ResourceManager& resources, IRenderer
 
 BufferStateReadScope::~BufferStateReadScope() { s_bufferReadScope = m_previous; }
 
+bool BufferStateReadScope::TryReadStable(std::span<const ResourceHandle<BufferTag>> handles,
+    std::span<BufferResourceState> out)
+{
+    assert(handles.size() == out.size());
+    if (handles.size() != out.size() || m_previous || s_bufferReadScope != this
+        || m_resources.m_rendererDetached || &m_resources.m_renderer != &m_facade) {
+        return false;
+    }
+    struct ReadRequest {
+        ResourceManager& resources; ///< 実値を所有する資源管理者。
+        std::span<const ResourceHandle<BufferTag>> handles; ///< 読む頂点バッファー。
+        std::span<BufferResourceState> out; ///< 読み取った実値の格納先。
+    } request{m_resources, handles, out};
+    return TryWithStableBufferStates(m_facade, [](void* context) {
+        const auto& read = *static_cast<const ReadRequest*>(context);
+        read.resources.ReadNativeBufferStates(read.handles, read.out);
+    }, &request);
+}
+
 bool BufferStateReadScope::HasCurrentReadBoundary() const
 {
     if (!m_armed || m_previous || s_bufferReadScope != this) {
@@ -1039,6 +1058,7 @@ void ResourceManager::UpdateConstantBuffers(std::shared_ptr<const ConstantBuffer
     }
     if (!m_renderer.IsRenderThread()) {
         std::function<void()> transfer = [this, batch] { UpdateConstantBuffers(batch); };
+        const buffer_state_detail::BufferStatePreservingTransferScope preserving(m_renderer);
         if (RecordCpuShadowTransfer(std::move(transfer))) {
             return;
         }
@@ -1068,6 +1088,7 @@ void ResourceManager::UpdateOwnedMaterialBytes(ResourceHandle<ConstantBufferTag>
             const auto ownedBytes = payload->Bytes();
             Update(handle, ownedBytes.data(), ownedBytes.size());
         };
+        const buffer_state_detail::BufferStatePreservingTransferScope preserving(m_renderer);
         if (RecordCpuShadowTransfer(std::move(transfer))) {
             return;
         }
@@ -1083,6 +1104,7 @@ void ResourceManager::Update(ResourceHandle<ConstantBufferTag> h, const void* da
         std::vector<uint8_t> bytes(sizeBytes);
         std::memcpy(bytes.data(), data, sizeBytes);
         std::function<void()> transfer = [this, h, bytes = std::move(bytes)] { Update(h, bytes.data(), bytes.size()); };
+        const buffer_state_detail::BufferStatePreservingTransferScope preserving(m_renderer);
         if (RecordCpuShadowTransfer(std::move(transfer))) {
             return;
         }
@@ -1097,6 +1119,7 @@ void ResourceManager::Update(ResourceHandle<StructuredBufferTag> h, const void* 
     if (!m_renderer.IsRenderThread() && data && sizeBytes != 0) {
         std::vector<uint8_t> bytes(sizeBytes);
         std::memcpy(bytes.data(), data, sizeBytes);
+        const buffer_state_detail::BufferStatePreservingTransferScope preserving(m_renderer);
         if (m_renderer.RecordResourceUpdate([this, h, bytes = std::move(bytes)] { Update(h, bytes.data(), bytes.size()); })) {
             return;
         }

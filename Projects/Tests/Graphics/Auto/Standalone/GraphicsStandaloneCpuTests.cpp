@@ -13,7 +13,7 @@
 #include "Passes/Geometry/RenderScenePassHelpers.hpp"
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -162,9 +162,9 @@ private:
 
 class TaaDepthWitnessTest : public testkit::Fixture {
 protected:
-    std::shared_ptr<renderer::RenderScene> Scene()
+    std::shared_ptr<renderer::RenderInputs> Scene()
     {
-        auto scene=std::make_shared<renderer::RenderScene>();
+        auto scene=std::make_shared<renderer::RenderInputs>();
         scene->sceneGeneration=1; scene->snapshotSerial=1;
         renderer::RenderObject object;
         object.colorEligible=true; object.itemCount=1; object.boundsRadius=2;
@@ -172,23 +172,23 @@ protected:
         const std::array<renderer::Vertex,3> vertices{};
         const uint32_t indices[]{0,1,2};
         renderer::RenderMeshItem item;
-        item.vertexBuffer=m_resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(renderer::Vertex));
-        item.indexBuffer=m_resources.CreateIndexBuffer(indices,3);
-        item.vertexCount=item.indexCount=3;
-        item.vertexStride=sizeof(renderer::Vertex); item.boundsRadius=2; item.occluderRadius=0.5f;
+        item.EditGeometry().vertexBuffer=m_resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(renderer::Vertex));
+        item.EditGeometry().indexBuffer=m_resources.CreateIndexBuffer(indices,3);
+        item.EditGeometry().vertexCount=item.EditGeometry().indexCount=3;
+        item.EditGeometry().vertexStride=sizeof(renderer::Vertex); item.EditGeometry().boundsRadius=2; item.EditGeometry().occluderRadius=0.5f;
         item.material.valid=true;
         item.material.shader=m_resources.LoadShader("TaaDepthWitnessFixture.hlsl");
         item.material.capabilities.gbufferEquivalentShader=true;
         item.material.shaderCapabilities={renderer::ShaderVertexContract::STANDARD_SURFACE,
             renderer::ShaderSurfaceContract::STANDARD_PBR,renderer::ShaderOpacityContract::ALPHA_CLIP,
             renderer::ShaderVariantSet::STANDARD_SURFACE};
-        item.forwardMaterial=item.material; scene->items.push_back(item);
+        scene->items.push_back(item);
         return scene;
     }
-    bool Build(const std::shared_ptr<renderer::RenderScene>& scene,std::vector<uint64_t>& witness)
+    bool Build(const std::shared_ptr<renderer::RenderInputs>& scene,std::vector<uint64_t>& witness)
     {
-        renderer::RenderPassContext context{{},m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles};
-        context.renderScene=scene; context.width=context.height=8;
+        renderer::RenderPassContext context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
+        context.renderInputs=scene; context.width=context.height=8;
         return renderer::taa_depth_detail::BuildDepthWitness(context,witness);
     }
     DepthWitnessRenderer m_renderer;
@@ -206,9 +206,9 @@ TEST_F(TaaDepthWitnessTest, OccluderInteriorChangesInvalidateDepthWhileUnchanged
     std::vector<uint64_t> original,unchanged,changed;
     ASSERT_TRUE(Build(scene,original)); ASSERT_FALSE(original.empty());
     ASSERT_TRUE(Build(scene,unchanged)); EXPECT_EQ(original,unchanged);
-    scene->items[0].occluderRadius=0.25f;
+    scene->items[0].EditGeometry().occluderRadius=0.25f;
     ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
-    scene->items[0].occluderRadius=0.5f;
+    scene->items[0].EditGeometry().occluderRadius=0.5f;
     ASSERT_TRUE(Build(scene,unchanged)); EXPECT_EQ(original,unchanged);
     scene->geometry.EditObjects()[0].leafWindBoundsPadding=0.5f;
     EXPECT_FALSE(Build(scene,changed));
@@ -225,16 +225,13 @@ TEST_F(TaaDepthWitnessTest, LeafMotionCannotProveStaticDepthEvenWhenMaterialAndB
         m_settings.pipeline=pipeline;
         const float strength=0.5f;
         std::memcpy(scene->items[0].material.gbufferParams.data()+68,&strength,sizeof(strength));
-        scene->items[0].forwardMaterial=scene->items[0].material;
         EXPECT_FALSE(Build(scene,witness));
         EXPECT_FALSE(Build(scene,witness));
         const float invalid=std::numeric_limits<float>::quiet_NaN();
         std::memcpy(scene->items[0].material.gbufferParams.data()+68,&invalid,sizeof(invalid));
-        scene->items[0].forwardMaterial=scene->items[0].material;
         EXPECT_FALSE(Build(scene,witness));
         const float rigid=0;
         std::memcpy(scene->items[0].material.gbufferParams.data()+68,&rigid,sizeof(rigid));
-        scene->items[0].forwardMaterial=scene->items[0].material;
         EXPECT_TRUE(Build(scene,witness));
     }
 }
@@ -251,7 +248,6 @@ TEST_F(TaaDepthWitnessTest, OpacityContractsAndCoverageParametersInvalidateTheDe
     ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
     scene->items[0].material=originalMaterial;
     scene->items[0].material.shaderCapabilities.opacity=renderer::ShaderOpacityContract::UNKNOWN;
-    scene->items[0].forwardMaterial=scene->items[0].material;
     EXPECT_FALSE(Build(scene,changed));
     scene->items[0].material=originalMaterial;
     const float cutoff=0.5f;
@@ -262,7 +258,6 @@ TEST_F(TaaDepthWitnessTest, OpacityContractsAndCoverageParametersInvalidateTheDe
     ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
     scene->items[0].material=originalMaterial;
     scene->items[0].material.shaderCapabilities.variants=renderer::ShaderVariantSet::NONE;
-    scene->items[0].forwardMaterial=scene->items[0].material;
     EXPECT_FALSE(Build(scene,changed));
 }
 
@@ -274,9 +269,9 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     m_camera.m_position={0,0,0}; m_camera.LookAt({0,0,1}); m_camera.m_near=0.1f; m_camera.m_far=10;
     const auto frustum=math::Frustum::FromViewProjection(m_camera.GetViewProjection());
     renderer::OcclusionCuller culler;
-    renderer::RenderPassContext context{{},m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles};
+    renderer::RenderPassContext context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
     context.cameraFrustum=&frustum; context.occlusionCuller=&culler; context.occlusionCullingEnabled=true;
-    context.renderScene=Scene();
+    context.renderInputs=Scene();
     renderer::PrepareViewOcclusion(context);
     culler.RasterQuad({-3,-3,2},{-3,3,2},{3,3,2},{3,-3,2});
     ASSERT_FALSE(culler.TestAndRaster({0,0,20},0.5f));
@@ -537,28 +532,31 @@ TEST_F(GraphicsStandaloneTest, ForwardAndDeferredAreAvailableWithoutEngine)
 /// @brief Snapshot owns effect and lighting values.
 TEST_F(GraphicsStandaloneTest, SnapshotOwnsEffectAndLightingValues)
 {
-    renderer::RenderScene source;
-    source.lighting.punctualLights.emplace_back().intensity = 4;
-    source.particles.emplace_back().runtime.particles.emplace_back().position = {1, 2, 3};
-    source.customPost.emplace_back().parameters = {12, 34};
-    const renderer::RenderScene snapshot = source;
-    source.lighting.punctualLights.clear();
-    source.particles.clear();
-    source.customPost[0].parameters[0] = 99;
-    EXPECT_FLOAT_EQ(snapshot.lighting.punctualLights[0].intensity, 4);
-    EXPECT_VEC3_NEAR(snapshot.particles[0].runtime.particles[0].position, (math::Vector3{1, 2, 3}), 0.0f);
-    EXPECT_EQ(snapshot.customPost[0].parameters[0], 12);
+    renderer::RenderInputs source;
+    auto lighting = std::make_shared<renderer::RenderLightingInput>();
+    lighting->punctualLights.emplace_back().intensity = 4;
+    source.EditView().lighting = lighting;
+    source.EditView().particles.emplace_back().runtime.particles.emplace_back().position = {1, 2, 3};
+    source.EditView().customPost.emplace_back().parameters = {12, 34};
+    const renderer::RenderInputs snapshot = source;
+    source.EditView().lighting.reset();
+    source.EditView().particles.clear();
+    source.EditView().customPost[0].parameters[0] = 99;
+    ASSERT_EQ(snapshot.View().lighting.get(), lighting.get());
+    EXPECT_FLOAT_EQ(snapshot.View().lighting->punctualLights[0].intensity, 4);
+    EXPECT_VEC3_NEAR(snapshot.View().particles[0].runtime.particles[0].position, (math::Vector3{1, 2, 3}), 0.0f);
+    EXPECT_EQ(snapshot.View().customPost[0].parameters[0], 12);
 }
 
 /// @brief Meshlet draw eligibility keeps unsupported geometry on indexed path.
 TEST_F(GraphicsStandaloneTest, MeshletDrawEligibilityKeepsUnsupportedGeometryOnIndexedPath)
 {
     renderer::RenderMeshItem item;
-    item.vertexBuffer = {1, 1};
-    item.indexBuffer = {2, 1};
-    item.vertexCount = 10000;
-    item.indexCount = 8192u * 3u;
-    item.vertexStride = sizeof(renderer::Vertex);
+    item.EditGeometry().vertexBuffer = {1, 1};
+    item.EditGeometry().indexBuffer = {2, 1};
+    item.EditGeometry().vertexCount = 10000;
+    item.EditGeometry().indexCount = 8192u * 3u;
+    item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
     item.material.valid = true;
     item.material.capabilities.blend = renderer::BlendMode::OPAQUE_BLEND;
     item.material.capabilities.gbufferEquivalentShader = true;
@@ -571,9 +569,9 @@ TEST_F(GraphicsStandaloneTest, MeshletDrawEligibilityKeepsUnsupportedGeometryOnI
     EXPECT_TRUE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::SHADOW));
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, true, renderer::MeshletDrawPass::GBUFFER));
 
-    item.deformedVertexBuffer = {3, 1};
+    item.EditGeometry().deformedVertexBuffer = {3, 1};
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));
-    item.deformedVertexBuffer = {};
+    item.EditGeometry().deformedVertexBuffer = {};
 
     item.material.surface.alphaCutoff = 0.5f;
     EXPECT_TRUE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));
@@ -585,15 +583,15 @@ TEST_F(GraphicsStandaloneTest, MeshletDrawEligibilityKeepsUnsupportedGeometryOnI
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::SHADOW));
     item.material.shaderCapabilities.surface = renderer::ShaderSurfaceContract::STANDARD_PBR;
 
-    item.vertexStride -= sizeof(uint32_t);
+    item.EditGeometry().vertexStride -= sizeof(uint32_t);
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));
     EXPECT_TRUE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::SHADOW));
-    item.vertexPositionOffset = sizeof(uint32_t);
+    item.EditGeometry().vertexPositionOffset = sizeof(uint32_t);
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::SHADOW));
-    item.vertexPositionOffset = 0;
-    item.vertexStride = sizeof(renderer::Vertex);
+    item.EditGeometry().vertexPositionOffset = 0;
+    item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
 
-    item.indexCount -= 3u;
+    item.EditGeometry().indexCount -= 3u;
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::SHADOW));
 }

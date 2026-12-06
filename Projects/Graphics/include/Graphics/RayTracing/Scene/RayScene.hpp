@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Api.hpp>
 #include <Graphics/RayTracing/AccelerationStructure.hpp>
 #include <Graphics/RayTracing/Scene/RayMaterialCapabilities.hpp>
@@ -12,7 +13,6 @@
 
 namespace fbzz::renderer {
 
-struct RenderScene;
 
 inline constexpr uint8_t RAY_PRIMARY_MASK = 1;
 inline constexpr uint8_t RAY_SHADOW_MASK = 2;
@@ -126,8 +126,8 @@ struct RayScene {
 
 /// @note カメラの visible / lodVisible / Hi-Z / 距離を使わない。明示的な slot 非表示だけを除外する。
 /// @note static layout と保証済み被覆だけ。smooth solid dielectric は明示 opt-in のみ収集する。
-/// @see Docs/design/RayTracing.md §RenderScene から Ray Scene を作る
-[[nodiscard]] FBZZ_GRAPHICS_API RayScene BuildRayScene(const RenderScene& scene, RaySceneBuildOptions options = {});
+/// @see Docs/design/RayTracing.md §RenderInputs から Ray Scene を作る
+[[nodiscard]] FBZZ_GRAPHICS_API RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options = {});
 
 [[nodiscard]] FBZZ_GRAPHICS_API const char* DescribeRaySceneIssue(RaySceneIssue issue);
 

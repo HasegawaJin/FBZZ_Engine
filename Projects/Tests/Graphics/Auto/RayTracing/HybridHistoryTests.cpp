@@ -8,6 +8,7 @@
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -118,7 +119,7 @@ protected:
         handles.taaPSO = m_state;
         handles.taaHistoryA = view.taa.ColorA();
         handles.taaHistoryB = view.taa.ColorB();
-        renderer::RenderPassContext context{{}, device, resources, camera, settings, {}, ~0u, handles};
+        renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.experimentalRayTracingEnabled = true;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
@@ -178,12 +179,12 @@ protected:
         if (passOverride) settings.passOverrides.push_back({"TAA", false});
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
-        renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles};
+        renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
         context.experimentalRayTracingEnabled = true;
         renderer::RenderSharedResources shared;
-        renderer::ResolvedRenderPlan plan;
-        plan.failureReason = renderer::RenderPlanReason::NONE;
-        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {plan}, {});
+        view.renderPlan = {};
+        view.renderPlan.failureReason = renderer::RenderPlanReason::NONE;
+        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {});
         EXPECT_FALSE(view.taa.valid);
         EXPECT_FALSE(view.taa.provider.valid);
     }
@@ -215,7 +216,7 @@ protected:
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
         handles.iblIrradiance = handles.iblPrefilter = m_current;
-        renderer::RenderPassContext context{{}, *m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles};
+        renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
         renderer::AdvancedViewInput input;
         input.dynamicIblReady = dynamic;
         input.dynamicIblMipCount = 1;

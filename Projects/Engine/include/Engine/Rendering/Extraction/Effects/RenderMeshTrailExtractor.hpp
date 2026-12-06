@@ -3,12 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Engine/Api.hpp>
-namespace fbzz::renderer { struct RenderScene; }
 namespace fbzz::scene {
 class Scene;
 struct RenderPassContext;
-FBZZ_ENGINE_API void ExtractRenderMeshTrails(RenderPassContext& ctx, renderer::RenderScene& output);
+FBZZ_ENGINE_API void CollectMeshTrailInputs(RenderPassContext& ctx, renderer::EffectRenderInputs& output);
 /// @note Scene の終了時に全作成元の材質バッファを返す。共有シェーダーは Manager が所有する。
 FBZZ_ENGINE_API void ReleaseMeshTrailRenderResources(Scene& scene);
 }

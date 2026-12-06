@@ -9,7 +9,7 @@
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"
@@ -23,19 +23,19 @@ namespace {
 RayPathLighting MakePathLighting(const RenderPassContext& context)
 {
     RayPathLighting result;
-    const auto& light = context.lightData;
+    const auto& light = context.Lighting().lightData;
     result.direction = light.lightDir;
     // 既存ライトは Lambert の 1/pi を省いた強度なので、放射輝度契約へ一度だけ変換する。
     result.directionalRadiance = light.lightColor * (light.lightIntensity * math::PI);
     result.environmentRadiance = {context.camera.m_backgroundColor.x,
         context.camera.m_backgroundColor.y, context.camera.m_backgroundColor.z};
-    result.useSceneLights = context.rayLightsComplete;
-    result.lights = context.rayLights;
+    result.useSceneLights = context.Lighting().rayLightsComplete;
+    result.lights = context.Lighting().rayLights;
     if (result.useSceneLights) {
         result.direction = {0, -1, 0};
         result.directionalRadiance = {};
     }
-    const auto& environment = context.environment;
+    const auto& environment = context.Environment();
     const auto& raw = environment.rayEnvironment;
     if (raw.requested && raw.pixels) {
         result.environmentContentVersion = raw.pixels->contentVersion;
@@ -47,14 +47,14 @@ RayPathLighting MakePathLighting(const RenderPassContext& context)
         result.environmentRadiance = {};
     }
     result.supported = context.rayPathLightingSupported
-        && (result.useSceneLights || (context.punctualLights.empty()
-            && light.pointLightCount == 0 && light.spotLightCount == 0 && context.legacyShapedLightCount == 0))
-        && (result.useSceneLights || context.lightCookieViewCount == 0) && context.cloudShadowStrength == 0.0f
+        && (result.useSceneLights || (context.Lighting().punctualLights.empty()
+            && light.pointLightCount == 0 && light.spotLightCount == 0 && context.Lighting().legacyShapedLightCount == 0))
+        && (result.useSceneLights || context.Lighting().lightCookieViewCount == 0) && context.Lighting().cloudShadowStrength == 0.0f
         && (!environment.sky || blackSky) && !environment.cloudEnabled
         && (!environment.sunMoon || ((!environment.sunMoon->sunEnabled || environment.sunMoon->sunDiskIntensity == 0.0f)
             && (!environment.sunMoon->moonEnabled || environment.sunMoon->moonBrightness == 0.0f)
             && environment.sunMoon->starBrightness <= 0.0f))
-        && !environment.cameraUnderwater && !environment.underwater.enabled && !environment.caustics.enabled
+        && !environment.underwater.enabled && !environment.caustics.enabled
         && (!context.settings.ibl.enabled || raw.requested) && (!raw.requested || raw.ready)
         && !context.settings.postProcess.fog.enabled
         && !context.settings.froxelFog.enabled && !context.settings.volumetricLight.enabled;
@@ -134,8 +134,8 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
         AppendGameWords(content, light);
     }
     for (const auto& instance : state.scene.instances) {
-        const auto& item = context.renderScene->items[instance.sourceItem];
-        const auto& object = context.renderScene->Objects()[item.objectIndex];
+        const auto& item = context.renderInputs->items[instance.sourceItem];
+        const auto& object = context.renderInputs->Objects()[item.Geometry().objectIndex];
         const auto& geometry = state.scene.geometries[instance.geometryIndex].key;
         AppendGameWords(content, instance.objectId.sceneGeneration);
         AppendGameWords(content, instance.objectId.index); AppendGameWords(content, instance.objectId.generation);
@@ -215,7 +215,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     const auto& request = context.settings.modeRequest;
     const auto capabilities = context.renderer.GetCapabilities();
     if (!context.experimentalRayTracingEnabled || request.mode != RenderMode::PATH_TRACING
-        || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderScene
+        || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderInputs
         || !context.width || !context.height) {
         return false;
     }
@@ -224,7 +224,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     if (!MakeRayPathCameraConstants(context.camera, constants)) {
         return false;
     }
-    const auto& environment = context.environment.rayEnvironment;
+    const auto& environment = context.Environment().rayEnvironment;
     if (environment.requested) {
         if (!environment.ready || !environment.pixels || !context.resources.Get(environment.rawTexture)) {
             return false;
@@ -251,7 +251,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         state.environment = {};
         state.environmentDistribution = {};
     }
-    state.scene = BuildRayScene(*context.renderScene, {context.cullingMask, true});
+    state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
     state.pathScene = state.sceneBuilder.Build(state.scene, context.resources, MakePathLighting(context));
     if (state.pathScene.emitters.size() > UINT32_MAX || state.pathScene.deltaLights.size() > UINT32_MAX
         || state.pathScene.shapes.size() > UINT32_MAX) {
@@ -262,8 +262,8 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         && context.camera.m_clearMode == CameraClearMode::SolidColor;
     for (const auto& instance : state.scene.instances) {
         const auto& key = state.scene.geometries[instance.geometryIndex].key;
-        const auto& item = context.renderScene->items[instance.sourceItem];
-        const auto& object = context.renderScene->Objects()[item.objectIndex];
+        const auto& item = context.renderInputs->items[instance.sourceItem];
+        const auto& object = context.renderInputs->Objects()[item.Geometry().objectIndex];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
             || instance.doubleSided || object.rayLodSelectionRequired) {
             view.rayPathCovered = false;

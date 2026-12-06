@@ -416,7 +416,7 @@ void QueueAssetDrop(EditorContext& ctx, const std::string& payloadPath,
                     mc = &target->AddComponent<scene::MaterialComponent>();
                 }
                 (void)material_edit_detail::AssignSlotReference(material_edit_detail::SlotTarget(ctx, *target, 0), materialPath);
-                // 空にすると次フレームの SyncMaterial が新パスを解決し直す。
+                // 空にすると次フレームの SyncMaterialSlotPrepared が新パスを解決し直す。
 
                 if (placed.empty()) {
                     placed.push_back(parentId);

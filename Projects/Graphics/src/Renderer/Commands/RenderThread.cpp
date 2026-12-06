@@ -133,6 +133,12 @@ bool RenderThread::TryIsIdle()
     return lock.owns_lock() && !m_busy && !m_frame;
 }
 
+bool RenderThread::TryHasCompleted(uint64_t serial)
+{
+    std::unique_lock lock(m_mutex, std::try_to_lock);
+    return lock.owns_lock() && m_completedSerial >= serial;
+}
+
 void RenderThread::WaitIdle()
 {
     assert(!CalledFromWorker());

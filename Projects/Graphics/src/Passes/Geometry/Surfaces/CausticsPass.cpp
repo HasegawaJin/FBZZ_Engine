@@ -8,7 +8,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <cmath>
@@ -98,12 +98,12 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         return;
     }
 
-    const auto& source = ctx.environment.caustics;
+    const auto& source = ctx.Environment().caustics;
     bool hasMediumCaustics = false;
-    if (ctx.waterMediumPassActive && ctx.renderScene) {
+    if (ctx.waterMediumPassActive && ctx.renderInputs) {
         for (const auto& body : ctx.handles.waterMediumBodies) {
-            if (body.waterInputIndex < ctx.renderScene->water.size()
-                && ctx.renderScene->water[body.waterInputIndex].medium.causticsEnabled) {
+            if (body.waterInputIndex < ctx.renderInputs->View().water.size()
+                && ctx.renderInputs->View().water[body.waterInputIndex].medium.causticsEnabled) {
                 hasMediumCaustics = true;
                 break;
             }
@@ -117,7 +117,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     static ResourceHandle<ShaderTag> depthCopyShader;
     static uint64_t s_resourceOwner = 0;
     static uint64_t s_resetVersion = 0;
-    // 深度のコピー先はビューが持つ (理由は RenderPassHandles::causticsDepthRT を参照)。
+    // 深度のコピー先はビューが持つ (理由は WaterPassHandles::causticsDepthRT を参照)。
     if (!ctx.handles.causticsDepthRT) {
         return;
     }

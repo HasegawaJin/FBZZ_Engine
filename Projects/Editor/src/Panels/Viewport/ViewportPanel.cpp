@@ -39,19 +39,19 @@ constexpr OverlayToggle OVERLAY_TOGGLES[] = {
     {"lightRange", "Light Range",
         [](EditorContext& ctx) -> bool& { return ctx.showLightRange; }},
     {"decalBounds", "Decal Bounds",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showDecalBounds; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showDecalBounds; }},
     {"terrainBounds", "Terrain Bounds",
         [](EditorContext& ctx) -> bool& { return ctx.showTerrainBounds; }},
     {"lodBounds", "LOD Bounds",
         [](EditorContext& ctx) -> bool& { return ctx.showLODBounds; }},
     {"uiRects", "UI Rects",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showUIRects; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showUIRects; }},
     {"colliders", "Colliders",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showColliders; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showColliders; }},
     {"wheelColliders", "Wheel Colliders",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showWheelColliders; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showWheelColliders; }},
     {"terrainCollision", "Terrain Collision",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showTerrainCollision; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showTerrainCollision; }},
     {"constraints", "Constraints",
         [](EditorContext& ctx) -> bool& { return ctx.showConstraints; }},
     {"rigidBodies", "Rigid Bodies",
@@ -83,9 +83,9 @@ constexpr OverlayToggle OVERLAY_TOGGLES[] = {
     {"particleOverdraw", "Particle Overdraw",
         [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.particleOverdrawView; }},
     {"navMesh", "NavMesh",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showNavMesh; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showNavMesh; }},
     {"aiSensors", "AI Sensors",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.showNavSensors; }},
+        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showNavSensors; }},
     {"shadowCascades", "Shadow Cascades",
         [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.shadow.debugVisualizeCascades; }},
     {"lightClusters", "Light Clusters",
@@ -755,6 +755,7 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
 
     if (ImGui::BeginPopup("##overlays_popup")) {
         auto& render = ctx.projectSettings.render;
+        auto& debugView = ctx.projectSettings.debugView;
         const auto overlayCheckbox = [](const char* label, bool& value, const char* tooltip) {
             ImGui::Checkbox(label, &value);
             if (tooltip && ImGui::IsItemHovered()) {
@@ -773,19 +774,19 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
                         "スクリプトの OnDrawGizmos / OnDrawGizmosSelected と debug.Draw* を描きます。\n"
                         "Game View と配布ビルドには出ません。");
         overlayCheckbox("Light Range",   ctx.showLightRange, nullptr);
-        overlayCheckbox("Decal Bounds",  render.showDecalBounds, "デカールの投影ボックスと投影方向を描きます。");
+        overlayCheckbox("Decal Bounds",  debugView.showDecalBounds, "デカールの投影ボックスと投影方向を描きます。");
         overlayCheckbox("Terrain Bounds", ctx.showTerrainBounds, "Terrain の範囲 (±maxHeight) を箱で描きます。");
         overlayCheckbox("LOD Bounds",    ctx.showLODBounds, "LODGroup の判定球を描きます。色は現在の LOD 段です。");
-        overlayCheckbox("UI Rects",      render.showUIRects, "UI 要素の当たり判定矩形とピボットを Canvas 上へ重ねます。");
+        overlayCheckbox("UI Rects",      debugView.showUIRects, "UI 要素の当たり判定矩形とピボットを Canvas 上へ重ねます。");
 
         ImGui::Separator();
         ImGui::TextDisabled("Physics");
-        overlayCheckbox("Colliders",     render.showColliders,
+        overlayCheckbox("Colliders",     debugView.showColliders,
                         "緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠っている剛体 / 紫 = トリガー / 水色 = 車輪");
-        overlayCheckbox("Wheel Colliders", render.showWheelColliders,
+        overlayCheckbox("Wheel Colliders", debugView.showWheelColliders,
                         "タイヤの半径・幅と、有効なサスペンションの接地レイを水色で描きます。\n"
                         "車輪だけを表示するには Colliders をオフにします。");
-        overlayCheckbox("Terrain Collision", render.showTerrainCollision, "地形の当たり判定 (HeightField) を描きます。");
+        overlayCheckbox("Terrain Collision", debugView.showTerrainCollision, "地形の当たり判定 (HeightField) を描きます。");
         overlayCheckbox("Constraints",   ctx.showConstraints,
                         "物理拘束を描きます。編集中は JointComponent の設定値 (アンカー・軸・可動域) から描きます。");
         overlayCheckbox("Rigid Bodies",  ctx.showRigidBodies, "選択中の剛体の速度 (1 秒後の到達点)・角速度・重心を描きます。");
@@ -826,23 +827,23 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
 
         ImGui::Separator();
         ImGui::TextDisabled("Navigation");
-        overlayCheckbox("NavMesh",       render.showNavMesh, nullptr);
+        overlayCheckbox("NavMesh",       debugView.showNavMesh, nullptr);
         // 描き方を出す/出さないの隣に置く。点けた流れのまま Areas / Voxels へ移れる。
-        if (ctx.projectSettings.render.showNavMesh) {
+        if (ctx.projectSettings.debugView.showNavMesh) {
             static constexpr const char* kNavModes[] = {
                 "Solid", "Transparent", "Areas", "Portals", "Voxels" };
-            int navMode = static_cast<int>(ctx.projectSettings.render.navMeshDrawMode);
+            int navMode = static_cast<int>(ctx.projectSettings.debugView.navMeshDrawMode);
             ImGui::Indent();
             ImGui::SetNextItemWidth(130.0f);
             if (ImGui::Combo("##navmesh_draw_mode", &navMode, kNavModes, 5))
-                ctx.projectSettings.render.navMeshDrawMode =
-                    static_cast<renderer::NavMeshDrawMode>(navMode);
+                ctx.projectSettings.debugView.navMeshDrawMode =
+                    static_cast<scene::NavMeshDrawMode>(navMode);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Solid: 面と外周 / Areas: areaType 塗り分け /\n"
                                   "Portals: ポリゴンの接続 / Voxels: ベイクのセル判定");
             ImGui::Unindent();
         }
-        overlayCheckbox("AI Sensors",    render.showNavSensors, nullptr);
+        overlayCheckbox("AI Sensors",    debugView.showNavSensors, nullptr);
 
         ImGui::Separator();
         ImGui::TextDisabled("Lighting");

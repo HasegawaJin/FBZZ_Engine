@@ -4,7 +4,7 @@
 /// @date    2026-10-16
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 
 namespace fbzz::renderer {
@@ -35,17 +35,17 @@ bool ResolvePreparedSkinningOutput(const std::shared_ptr<PreparedSkinningTicket>
 
 bool BindPreparedSkinningOutput(const RenderMeshItem& item, DrawCall& call)
 {
-    if (!item.preparedSkinning) {
+    if (!item.Geometry().preparedSkinning) {
         return true;
     }
-    auto output = item.deformedVertexBuffer;
-    if (!ResolvePreparedSkinningOutput(item.preparedSkinning, item.preparedSkinningWrite, output)) {
+    auto output = item.Geometry().deformedVertexBuffer;
+    if (!ResolvePreparedSkinningOutput(item.Geometry().preparedSkinning, item.Geometry().preparedSkinningWrite, output)) {
         return false;
     }
     call.vertexBuffer = output;
-    call.deformationSource = item.skinningVertexBuffer;
-    call.preparedSkinning = item.preparedSkinning;
-    call.preparedSkinningRow = item.preparedSkinningWrite;
+    call.deformationSource = item.Geometry().skinningVertexBuffer;
+    call.preparedSkinning = item.Geometry().preparedSkinning;
+    call.preparedSkinningRow = item.Geometry().preparedSkinningWrite;
     return true;
 }
 }

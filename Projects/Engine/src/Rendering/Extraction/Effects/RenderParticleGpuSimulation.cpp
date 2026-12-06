@@ -8,7 +8,7 @@
 #include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
-#include "../../Passes/Geometry/FlowFieldGpu.hpp"
+#include "FlowFieldGpu.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>

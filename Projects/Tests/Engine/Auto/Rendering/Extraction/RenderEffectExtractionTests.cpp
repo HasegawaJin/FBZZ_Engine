@@ -13,7 +13,7 @@
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 
 namespace fbzz::tests {
@@ -37,11 +37,11 @@ protected:
         EngineFixture::TearDown();
     }
 
-    renderer::RenderScene Extract(void (*extractor)(scene::RenderPassContext&, renderer::RenderScene&))
+    renderer::EffectRenderInputs Extract(void (*extractor)(scene::RenderPassContext&, renderer::EffectRenderInputs&))
     {
         renderer::Camera camera;
         scene::RenderPassContext context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
-        renderer::RenderScene output;
+        renderer::EffectRenderInputs output;
         extractor(context, output);
         return output;
     }
@@ -69,7 +69,7 @@ TEST_F(RenderEffectExtractionTest, DecalsFollowSceneOrderAcrossInactiveAndExpire
     inactive.SetActive(false);
     first.AddComponent<scene::DecalComponent>().sortOrder = 10;
 
-    const auto output = Extract(scene::ExtractRenderDecals);
+    const auto output = Extract(scene::CollectDecalInputs);
     ASSERT_EQ(output.decals.size(), 2u);
     EXPECT_EQ(output.decals[0].sortOrder, 10);
     EXPECT_EQ(output.decals[1].sortOrder, 20);
@@ -87,8 +87,8 @@ TEST_F(RenderEffectExtractionTest, DecalAgeAndAtlasFrameAdvanceOncePerFrame)
     decal.framesPerRow = 2;
     decal.frameRate = 4.0f;
 
-    const auto firstView = Extract(scene::ExtractRenderDecals);
-    const auto secondView = Extract(scene::ExtractRenderDecals);
+    const auto firstView = Extract(scene::CollectDecalInputs);
+    const auto secondView = Extract(scene::CollectDecalInputs);
     ASSERT_EQ(firstView.decals.size(), 1u);
     ASSERT_EQ(secondView.decals.size(), 1u);
     EXPECT_FLOAT_EQ(firstView.decals[0].projection.alpha, 0.25f);
@@ -97,7 +97,7 @@ TEST_F(RenderEffectExtractionTest, DecalAgeAndAtlasFrameAdvanceOncePerFrame)
     EXPECT_FLOAT_EQ(secondView.decals[0].projection.frameIndex, firstView.decals[0].projection.frameIndex);
 
     m_resources.AdvanceFrame();
-    EXPECT_TRUE(Extract(scene::ExtractRenderDecals).decals.empty());
+    EXPECT_TRUE(Extract(scene::CollectDecalInputs).decals.empty());
 }
 
 /// @brief 同一フレームの別ビューはビームの点列を再採取しない。
@@ -110,11 +110,11 @@ TEST_F(RenderEffectExtractionTest, BeamSamplesWorldPositionsOncePerFrame)
     trail.beamMode = true;
     trail.beamPoints = {{1.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
 
-    const auto firstView = Extract(scene::ExtractRenderTrails);
+    const auto firstView = Extract(scene::CollectTrailInputs);
     trail.beamPoints[1].x = 3.0f;
-    const auto secondView = Extract(scene::ExtractRenderTrails);
+    const auto secondView = Extract(scene::CollectTrailInputs);
     m_resources.AdvanceFrame();
-    const auto nextFrame = Extract(scene::ExtractRenderTrails);
+    const auto nextFrame = Extract(scene::CollectTrailInputs);
 
     ASSERT_EQ(firstView.trails.size(), 1u);
     ASSERT_EQ(secondView.trails.size(), 1u);
@@ -140,7 +140,7 @@ TEST_F(RenderEffectExtractionTest, CustomPostKeepsEnabledEffectsAtTheirConfigure
     effects[1].enabled = true;
     effects[1].blendMode = renderer::BlendMode::ALPHA_BLEND;
 
-    const auto output = Extract(scene::ExtractRenderCustomPost);
+    const auto output = Extract(scene::CollectCustomPostInputs);
     ASSERT_EQ(output.customPost.size(), 2u);
     EXPECT_FALSE(output.customPost[0].IsValid());
     EXPECT_EQ(output.customPost[1].shader, fallback);

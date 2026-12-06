@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
 #include <Graphics/Effects/Particles/ParticleColorSpace.hpp>
 #include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
@@ -12,6 +12,7 @@
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <bit>
@@ -60,11 +61,11 @@ void BindParticleLighting(renderer::DrawCall& dc, const RenderParticleInput& emi
     if (!emitter.runtime.material.punctualLighting) {
         return;
     }
-    if (ctx.clusterLightMode != ClusterLightMode::Legacy) {
+    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
         dc.constantBuffers[cb::CLUSTER] = h.clusterCB;
         // t29
         dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = h.punctualLightBuffer;
-        if (UsesClusterLightIndices(ctx.clusterLightMode)) {
+        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
             // t30
             dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = h.clusterIndexBuffer;
         }
@@ -96,9 +97,9 @@ bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedT
         // b0 を光源視点へ差し替える CB。VS が view の列 0/1 から右/上を取るので、
         // これだけでビルボードが光源へ正対する (シャドウマップと同じ扱いになる)。
         PerFrameCB lightFrame{};
-        lightFrame.view = ctx.lightView;
-        lightFrame.viewProjection = ctx.lightVP;
-        lightFrame.cameraPos = ctx.lightEyePos;
+        lightFrame.view = ctx.Lighting().lightView;
+        lightFrame.viewProjection = ctx.Lighting().lightVP;
+        lightFrame.cameraPos = ctx.Lighting().lightEyePos;
         lightFrame.nearZ = 1.0f;
         lightFrame.farZ = 1000.0f;
         resources.Update(h.particleSelfShadowFrameCB, &lightFrame, sizeof(lightFrame));
@@ -167,7 +168,7 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
 bool HasCurrentParticleDraws(const RenderPassContext& ctx)
 {
     const auto& draws = ctx.particleDraws;
-    return ctx.renderScene && draws.snapshot.lock() == ctx.renderScene
+    return ctx.renderInputs && draws.snapshot.lock() == ctx.renderInputs
         && draws.frame == ctx.resources.FrameStamp()
         && draws.resourceResetVersion == ctx.resources.GetResetVersion();
 }
@@ -797,7 +798,7 @@ void ExecuteParticlePass(RenderPassContext& context)
     auto& draws = context.particleDraws;
     draws.billboards.clear();
     draws.gpu.clear();
-    const auto snapshot = context.renderScene;
+    const auto snapshot = context.renderInputs;
     draws.snapshot = snapshot;
     draws.frame = context.resources.FrameStamp();
     draws.resourceResetVersion = context.resources.GetResetVersion();
@@ -805,7 +806,7 @@ void ExecuteParticlePass(RenderPassContext& context)
         return;
     }
 
-    const auto& emitters = snapshot->particles;
+    const auto& emitters = snapshot->View().particles;
     ParticlePassScratch scratch;
     const bool needsSceneColor = std::any_of(emitters.begin(), emitters.end(), [](const auto& emitter) {
         return emitter.drawCount > 0 && emitter.runtime.material.distortion;
@@ -893,7 +894,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
 
     // 計数 RT とシェーダーは診断を有効にしたときだけ作る。
     // resetVersion を見て、デバイスロストや再初期化のあとで作り直す。
-    // 計数先はビューが持つ (理由は `RenderPassHandles::particleOverdrawRT` のコメント参照)。
+    // 計数先はビューが持つ (理由は `VfxPassHandles::particleOverdrawRT` のコメント参照)。
     if (!h.particleOverdrawRT) {
         return;
     }

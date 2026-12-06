@@ -11,6 +11,7 @@
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
+#include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Scene/Components/Animation/SequencePlayerComponent.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
@@ -97,6 +98,7 @@ struct SequenceMoviePanel::Job {
     renderer::ResourceManager* resources = nullptr; ///< 描画先を作成した Editor のリソース管理器。
     renderer::ResourceHandle<renderer::RenderTargetTag> target; ///< 連番画像の読み戻し先。
     renderer::RenderSettings render; ///< 画素寸法を保つ撮影ビューの描画設定。
+    scene::DebugViewSettings debugView; ///< 撮影ビューの診断表示。連番画像へ診断を焼き込まないよう、ゲーム画面と同じく切ってある。
     SequenceMovieClock clock; ///< シーケンス時刻と連番の進行を管理する時計。
     SequenceMovieEncoder encoder; ///< 一時 MP4 へのエンコードを所有する。
     std::filesystem::path directory; ///< 連番、設定、MP4 の出力先。
@@ -238,6 +240,7 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
     job->height = static_cast<uint32_t>(m_height);
     job->render = ctx.projectSettings.render;
     job->render.StripDebugVisualization();
+    job->debugView = ctx.projectSettings.debugView.ForGameView();
     job->render.viewMode = renderer::ViewMode::Lit;
     job->render.renderScale = 1.0f;
     job->render.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
@@ -316,7 +319,8 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
     // 合成先を透明に戻し、前のバッチの出力や失敗した合成を保存時に判別できるようにする。
     ctx.renderer->SetRenderTarget(job.target, *job.resources);
     ctx.renderer->Clear({0, 0, 0, 0});
-    scene::RenderSystem(*job.scene, *ctx.renderer, *job.resources, job.camera, job.target, &job.render, job.mask);
+    scene::RenderSystem(*job.scene, *ctx.renderer, *job.resources, job.camera, job.target, &job.render, job.mask,
+                        { .debugView = &job.debugView });
     m_committed = view.rayPath.history.GetSampleCount();
     if (view.rayPath.dispatchSucceeded && m_committed > previous) {
         job.stalled = 0;

@@ -10,7 +10,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cmath>
@@ -114,7 +114,7 @@ void SetDecalProjection(const GameObject& owner, const DecalComponent& decal,
 
 } // namespace
 
-void ExtractRenderDecals(RenderPassContext& context, renderer::RenderScene& output)
+void CollectDecalInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& handles = context.handles;

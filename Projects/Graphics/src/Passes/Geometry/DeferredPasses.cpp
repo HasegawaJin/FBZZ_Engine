@@ -1,5 +1,5 @@
 /// @file    DeferredPasses.cpp
-/// @brief   抽出済み RenderScene の GBuffer・照明・Forward 合成。
+/// @brief   抽出済み RenderInputs の GBuffer・照明・Forward 合成。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
@@ -31,12 +31,12 @@ struct MeshEntry {
 
 void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting)
 {
-    if (!context.renderScene || context.renderScene->directLightmaps.empty()
-        || context.clusterLightMode == ClusterLightMode::Legacy
+    if (!context.renderInputs || context.renderInputs->View().directLightmaps.empty()
+        || context.Lighting().clusterLightMode == ClusterLightMode::Legacy
         || context.settings.geometryDrawMode != GeometryDrawMode::CPU || context.rayReflectionPassActive) {
         return;
     }
-    const auto& snapshot = *context.renderScene;
+    const auto& snapshot = *context.renderInputs;
     const auto& shared = context.resources.Rendering().Shared();
     if (!shared.directLightmapShader.IsValid() || !shared.directLightmapTileConstants.IsValid()
         || !shared.causticsPSO.IsValid()) {
@@ -51,11 +51,11 @@ void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting)
     draw.constantBuffers[cb::MATERIAL] = shared.directLightmapTileConstants.Get();
     const auto objects = snapshot.Objects();
     std::array<math::Vector4, DIRECT_LIGHTMAP_MAX_TILES> tiles{};
-    for (const auto& lightmap : snapshot.directLightmaps) {
+    for (const auto& lightmap : snapshot.View().directLightmaps) {
         const auto& object = objects[lightmap.objectIndex];
         const auto& item = snapshot.items[object.firstItem];
         if (!object.colorEligible || !item.visible || !MatchesView(context, object)
-            || !IsRenderObjectVisible(context, object) || !item.indexBuffer.IsValid()
+            || !IsRenderObjectVisible(context, object) || !item.Geometry().indexBuffer.IsValid()
             || ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer
             || item.material.depthBias != 0 || item.material.depthBiasSlope != 0.0f) {
             continue;
@@ -71,9 +71,9 @@ void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting)
         transform.objectParams = {static_cast<float>(lightmap.columns), static_cast<float>(lightmap.rows),
             static_cast<float>(lightmap.resolution), static_cast<float>(tileCount)};
         context.resources.Update(draw.constantBuffers[cb::OBJECT], &transform, sizeof(transform));
-        draw.vertexBuffer = item.vertexBuffer;
-        draw.indexBuffer = item.indexBuffer;
-        draw.indexCount = item.indexCount;
+        draw.vertexBuffer = item.Geometry().vertexBuffer;
+        draw.indexBuffer = item.Geometry().indexBuffer;
+        draw.indexCount = item.Geometry().indexCount;
         draw.vsBuffers[0] = lightmap.uv2;
         draw.textures[srv::ALBEDO] = lightmap.atlas;
         SubmitCounted(context, draw);
@@ -87,7 +87,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
 {
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
-    const auto sceneOwner = ctx.renderScene;
+    const auto sceneOwner = ctx.renderInputs;
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.isDeferred && ctx.gpuOcclusionEnabled
         ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
@@ -103,7 +103,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
         }
     }
     resources.Update(h.frameCB, &frame, sizeof(frame));
-    resources.Update(h.lightCB, &ctx.lightData, sizeof(renderer::LightConstantsCB));
+    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     if (!h.gbufferShader.IsValid()) {
@@ -144,12 +144,12 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
             }
             for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
                 const auto& item = input.items[i];
-                if (!item.visible || !item.indexBuffer.IsValid() ||
+                if (!item.visible || !item.Geometry().indexBuffer.IsValid() ||
                     renderer::ResolveGeometryRoute(item.material.capabilities, true) != renderer::GeometryRoute::GBuffer) {
                     continue;
                 }
-                if (skinned && (!item.material.valid || (!item.preparedSkinning && !item.deformedVertexBuffer.IsValid() &&
-                    (!item.skinningVertexBuffer.IsValid() || !h.gbufferSkinnedShader.IsValid())))) {
+                if (skinned && (!item.material.valid || (!item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid() &&
+                    (!item.Geometry().skinningVertexBuffer.IsValid() || !h.gbufferSkinnedShader.IsValid())))) {
                     continue;
                 }
                 queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
@@ -166,7 +166,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
             if (a.params != b.params) {
                 return a.params < b.params;
             }
-            return a.item->vertexBuffer.id < b.item->vertexBuffer.id;
+            return a.item->Geometry().vertexBuffer.id < b.item->Geometry().vertexBuffer.id;
         });
         const auto gpuFrustum = math::Frustum::FromViewProjection(frame.viewProjection);
         InstanceBatcher batcher(ctx, h.gbufferShader,
@@ -175,18 +175,18 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
             const auto& item = *entry.item;
             const auto& material = item.material;
             renderer::DrawCall dc;
-            dc.vertexBuffer = skinned ? (item.deformedVertexBuffer.IsValid()
-                ? item.deformedVertexBuffer : item.skinningVertexBuffer) : item.vertexBuffer;
+            dc.vertexBuffer = skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
+                ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
             if (skinned && !BindPreparedSkinningOutput(item, dc)) {
                 continue;
             }
-            dc.indexBuffer = item.indexBuffer;
-            dc.indexCount = item.indexCount;
-            dc.vertexCount = item.vertexCount;
-            const bool vertexSkinning = skinned && !item.preparedSkinning && !item.deformedVertexBuffer.IsValid();
+            dc.indexBuffer = item.Geometry().indexBuffer;
+            dc.indexCount = item.Geometry().indexCount;
+            dc.vertexCount = item.Geometry().vertexCount;
+            const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
             dc.shader = vertexSkinning ? h.gbufferSkinnedShader : h.gbufferShader;
-            if (skinned && item.deformedVertexBuffer.IsValid()) {
-                dc.deformationSource = item.skinningVertexBuffer;
+            if (skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
+                dc.deformationSource = item.Geometry().skinningVertexBuffer;
             }
             dc.pipelineState = MaterialPipeline(ctx, material);
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -227,7 +227,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
                 continue;
             }
             // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
-            const bool seeded = ctx.gpuOccluderDepthReady && ctx.renderScene.get() == &input
+            const bool seeded = ctx.gpuOccluderDepthReady && ctx.renderInputs.get() == &input
                 && itemIndex < ctx.gpuOccluderItems.size() && ctx.gpuOccluderItems[itemIndex];
             if (!seeded && ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER) {
                 renderer::DrawCall meshCall = dc;
@@ -298,7 +298,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
     // AO 入力の選択: GTAO が有効ならそれを、無ければ SSAO を DeferredLighting の AO として供給する。DeferredLighting は AO テクスチャ (TEX_SSAO=t9) を ssaoIntensity>0 のとき乗算する 1 経路設計のため、GTAO もこの共通経路に流し込む。
     // GTAO.cs は出力に gtaoIntensity を織り込み済みのため、二重適用を避けて ssaoIntensity=1.0 で「そのまま乗算」する。SSAO は raw 出力なので intensity をここで適用する。
-    const bool underwater = ctx.environment.cameraUnderwater;
+    const bool underwater = ctx.Environment().underwater.enabled;
     const bool gtaoActive = rs.IsGtaoActive() && ctx.Res().Texture("GTAOResult").IsValid();
     renderer::ResourceHandle<renderer::TextureTag> aoTex{};
     float aoIntensity = 0.0f;
@@ -352,11 +352,11 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
         dc.textures[srv::WATER_MEDIUM_ATLAS] = {};
     }
     // b9 + t29/t30: クラスタライティング。Legacy モードのときは束縛しない。b9 が未束縛だと clusterLightMode が 0 (= Legacy) として読まれ、シェーダーは b3 の固定長配列へフォールバックするため従来と完全に同じ経路になる。
-    if (ctx.clusterLightMode != ClusterLightMode::Legacy) {
+    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
         dc.constantBuffers[cb::CLUSTER] = h.clusterCB;
         dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = h.punctualLightBuffer;
         // クラスタリストは Clustered モードでしか読まれない (Linear は全数走査)。
-        if (UsesClusterLightIndices(ctx.clusterLightMode)) {
+        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
             dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = h.clusterIndexBuffer;
         }
     }
@@ -395,8 +395,8 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     dc.textures[srv::LIGHT_PROBE_SH_OUTER]       = h.lightProbeSH[1];
     dc.indirectReadTextures = { h.lightProbeVisibility[0], h.lightProbeVisibility[1] };
     renderer.Submit(dc, resources);
-    if (ctx.stencilLight.w > 0.0f && DrawStencilShadowVolumes(ctx)) {
-        lightingPostData.stencilShadowStrength = ctx.stencilLight.w;
+    if (ctx.Lighting().stencilLight.w > 0.0f && DrawStencilShadowVolumes(ctx)) {
+        lightingPostData.stencilShadowStrength = ctx.Lighting().stencilLight.w;
         resources.Update(h.postprocCB, &lightingPostData, sizeof(lightingPostData));
         dc.pipelineState = ctx.resources.Rendering().Shared().stencilShadePso;
         renderer.Submit(dc, resources);
@@ -483,7 +483,7 @@ private:
 
 void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, bool waterfalls = false)
 {
-    const auto sceneOwner = ctx.renderScene;
+    const auto sceneOwner = ctx.renderInputs;
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = route == GeometryRoute::ForwardOpaque && ctx.gpuOcclusionEnabled
         ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
@@ -517,7 +517,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
         }
         for (auto it = first; it != last; ++it) {
             const auto& item = *it;
-            if (!HasColorGeometry(item) || !item.forwardMaterial.valid || !item.forwardMaterial.shader.IsValid()
+            if (!HasColorGeometry(item) || !item.material.valid || !item.material.shader.IsValid()
                 || renderer::ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred) != route) {
                 continue;
             }
@@ -526,7 +526,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
     };
     const auto objects = input.Objects();
     if (waterfalls) {
-        for (const auto index : input.waterfallObjects) {
+        for (const auto index : input.View().waterfallObjects) {
             if (index < objects.size()) {
                 append(objects[index]);
             }
@@ -544,8 +544,8 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
             return route == renderer::GeometryRoute::ForwardTransparent
                 ? a.distanceSquared > b.distanceSquared : a.distanceSquared < b.distanceSquared;
         }
-        return std::tie(a.object->sourceIndex, a.object->sourceGeneration, a.item->materialSlot, a.item->sourceSubmesh)
-            < std::tie(b.object->sourceIndex, b.object->sourceGeneration, b.item->materialSlot, b.item->sourceSubmesh);
+        return std::tie(a.object->sourceIndex, a.object->sourceGeneration, a.item->Geometry().materialSlot, a.item->Geometry().sourceSubmesh)
+            < std::tie(b.object->sourceIndex, b.object->sourceGeneration, b.item->Geometry().materialSlot, b.item->Geometry().sourceSubmesh);
     });
     std::optional<DrawCall> bindings;
     ForwardRefractionSource refractionSource;
@@ -591,13 +591,13 @@ void ExecuteDeferredForwardOpaquePass(RenderPassContext& ctx)
 namespace {
 void ExecuteForwardTransparency(RenderPassContext& ctx, bool waterfalls)
 {
-    if (waterfalls && SceneInput(ctx).waterfallObjects.empty()) {
+    if (waterfalls && SceneInput(ctx).View().waterfallObjects.empty()) {
         return;
     }
     ctx.renderer.SetRenderTarget(ctx.Res().Target("HDR"), ctx.resources);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     ctx.resources.Update(ctx.handles.frameCB, &frame, sizeof(frame));
-    ctx.resources.Update(ctx.handles.lightCB, &ctx.lightData, sizeof(renderer::LightConstantsCB));
+    ctx.resources.Update(ctx.handles.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     SubmitForwardRoute(ctx, renderer::GeometryRoute::ForwardTransparent, waterfalls);

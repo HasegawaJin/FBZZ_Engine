@@ -5,6 +5,10 @@
 
 /// @note 静的頂点と同じレイアウトを共有し、入力や GPU 書き込みが未対応なら頂点シェーダーへ戻す。
 #include "SceneGeometryPasses.hpp"
+#include <Engine/Asset/Animation/Rig/Skeleton.hpp>
+#include <Engine/Asset/AssetManager.hpp>
+#include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <iterator>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include "BoneBakeSkinning.hpp"
 #include "SkinningSignatureScratch.hpp"
@@ -16,7 +20,7 @@
 #include <Engine/Scene/Animation/BoneBakeRuntime.hpp>
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include "../../../Scene/Systems/Animation/AnimationWorkTrace.hpp"
-#include <Engine/Rendering/Extraction/RenderSceneExtractor.hpp>
+#include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include "Engine/Core/Timing/Time.hpp"
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"
@@ -47,6 +51,85 @@
 
 namespace fbzz::scene {
 
+static_assert(asset::MAX_SKINNING_BONES == renderer::RENDER_SKINNING_BONES);
+
+void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+    const renderer::RenderSharedResources& shared)
+{
+    FBZZ_PROFILE_SCOPE("RenderSystem::SkinningPreparation");
+    const bool canReadAhead = renderer::UseSkinningWaitOptimization() && renderer::UseOwnedSkinningBatch()
+        && resources.Get(shared.skinningComputeCS) && resources.Get(shared.skinningCB);
+    bool hasReusableOutput = false;
+    for (EntityID id : scene.GetEntities<SkinnedMeshRenderer>()) {
+        const auto* smr = scene.GetComponent<SkinnedMeshRenderer>(id);
+        if (!smr || !smr->model) {
+            continue;
+        }
+        if (!resources.Get(smr->model->referencePoseCB)) {
+            smr->model->referencePoseCB = {};
+        }
+        if (canReadAhead && !hasReusableOutput && smr->enabled && smr->lodVisible && smr->gpuSkinnedThisFrame
+            && smr->skinnedBufferModel == smr->model) {
+            const auto* object = scene.GetGameObject(id);
+            hasReusableOutput = object && object->activeInHierarchy();
+        }
+    }
+    if (hasReusableOutput) {
+        // バッファーの読み取りは ResourceManager が先行パケットも含めて順序付ける。
+        // ビュー準備と影の計算は、その読み取りまでワーカーと並行して進める。
+        (void)renderer::TryStartOwnedSkinningReadAhead(renderer);
+    }
+}
+
+/// @note 同じモデルの全インスタンスで 1 本のバインド姿勢パレットを共有する。
+void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resources)
+{
+    FBZZ_PROFILE_SCOPE("RenderSystem::ReferencePoseBuffers");
+    struct ReferencePoseData { math::Matrix4 bones[asset::MAX_SKINNING_BONES]; };
+
+    // シェーダー読込後に候補を取り直し、資源確保をまたいで Component 配列を借用しない。
+    const auto candidates = scene.AcquireRendererCandidates(Scene::RendererEntitySet::SKINNED);
+    const auto sceneGeneration = scene.GetRenderSceneGeneration();
+    for (EntityID id : *candidates) {
+        if (scene.GetRenderSceneGeneration() != sceneGeneration) {
+            break;
+        }
+        const auto* smr = scene.GetComponent<SkinnedMeshRenderer>(id);
+        if (!smr || !smr->model || !smr->model->skeleton || smr->model->referencePoseCB.IsValid()) {
+            continue;
+        }
+
+        const auto* model = smr->model;
+        const auto& refPose = model->skeleton->referencePose;
+        if (refPose.empty()) {
+            continue;
+        }
+
+        ReferencePoseData palette{};
+        std::fill(std::begin(palette.bones), std::end(palette.bones), math::Matrix4::Identity());
+        std::copy_n(refPose.begin(), (std::min)(refPose.size(), std::size(palette.bones)), palette.bones);
+
+        const auto assetGeneration = asset::AssetManager::GetAssetGeneration();
+        const auto resourceVersion = resources.GetResetVersion();
+        const auto buffer = resources.CreateConstantBuffer(sizeof(palette));
+        if (!buffer.IsValid() || resources.GetResetVersion() != resourceVersion) {
+            continue;
+        }
+
+        // 確保中の再入でモデルが変わったり、別のパレットが先に公開されたりする。
+        auto* current = scene.GetComponent<SkinnedMeshRenderer>(id);
+        if (scene.GetRenderSceneGeneration() == sceneGeneration
+            && asset::AssetManager::GetAssetGeneration() == assetGeneration
+            && current && current->model == model && !current->model->referencePoseCB.IsValid()) {
+            // 転送中に描画へ再入しても同じモデルの確保を繰り返さないよう、先にハンドルを公開する。
+            current->model->referencePoseCB = buffer;
+            resources.Update(buffer, &palette, sizeof(palette));
+        } else {
+            resources.Release(buffer);
+        }
+    }
+}
+
 namespace {
 
 /// @note CS のスレッドグループ幅。SkinningCompute.cs.hlsl の SKINNING_GROUP_SIZE と一致させること。
@@ -67,7 +150,6 @@ struct SkinningCB {
 };
 
 struct RendererWorklistStorage {
-    std::vector<EntityID> entities;
     std::vector<renderer::ResourceHandle<renderer::BufferTag>> bufferHandles;
     std::vector<renderer::BufferResourceState> bufferStates;
 };
@@ -84,22 +166,21 @@ RendererWorklistPool& WorklistPool()
 }
 
 /// @note 後から登録・削除したコンポーネントは、Scene の所有順と格納順が異なることがある。
-/// @note 入れ子のパスは別々の ID バッファを借り、返却後は容量だけを保持する。
+/// @note 候補の公開版を保持し、入れ子のパスで候補が変わっても外側の列挙を維持する。
 class RendererWorklistLease {
 public:
     explicit RendererWorklistLease(Scene& scene)
+        : m_candidates(scene.AcquireRendererCandidates(Scene::RendererEntitySet::SKINNED))
     {
         auto& pool = WorklistPool();
         if (pool.depth == pool.entries.size()) {
             pool.entries.push_back(std::make_unique<RendererWorklistStorage>());
         }
         m_storage = pool.entries[pool.depth++].get();
-        scene.CopyRendererEntities(m_storage->entities, Scene::RendererEntitySet::SKINNED);
     }
 
     ~RendererWorklistLease()
     {
-        m_storage->entities.clear();
         m_storage->bufferHandles.clear();
         m_storage->bufferStates.clear();
         --WorklistPool().depth;
@@ -108,11 +189,12 @@ public:
     RendererWorklistLease(const RendererWorklistLease&) = delete;
     RendererWorklistLease& operator=(const RendererWorklistLease&) = delete;
 
-    std::span<const EntityID> Entities() const { return m_storage->entities; }
+    std::span<const EntityID> Entities() const { return *m_candidates; }
     RendererWorklistStorage& Storage() const { return *m_storage; }
 
 private:
-    RendererWorklistStorage* m_storage = nullptr;
+    std::shared_ptr<const std::vector<EntityID>> m_candidates; ///< パス中に読む不変のスキン付き候補。
+    RendererWorklistStorage* m_storage = nullptr; ///< このパスが借りる GPU 資源の作業用配列。
 };
 
 /// @note パス終了時に現在のスレッドの保持容量を計測し、容量と要求件数の計測を締めてから行データを公開する。
@@ -498,6 +580,63 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
                                          : renderer::ResourceHandle<renderer::BufferTag>{});
         }
         bufferStates.resize(bufferHandles.size());
+
+        const auto reuseCurrentOutput = [&](std::span<const renderer::BufferResourceState> states, uint64_t frameStamp) {
+            if (smr->preparedSkinning) {
+                smr->preparedSkinningFrame = frameStamp;
+            }
+            if (trace) {
+                ++trace->alreadyCurrentReuse;
+            }
+            for (size_t slot = 0; slot < smr->SubmeshCount(); ++slot) {
+                const auto* mesh = smr->SubmeshMesh(slot);
+                if (!mesh) {
+                    continue;
+                }
+                const auto source = smr->ResolveSlotVertexBuffer(slot, mesh->vertexBuffer);
+                uint64_t version = 0;
+                if (!states.empty()) {
+                    version = states[slot * 2].contentVersion;
+                } else if (const auto* buffer = resources.Get(source)) {
+                    version = buffer->GetContentVersion();
+                }
+                skinning_cache_detail::RetainSkinningSource(*mesh, source, version);
+            }
+            if (smr->gpuSkinningFrame != frameStamp) {
+                smr->gpuSkinningVertexCount = 0;
+                smr->gpuSkinningDispatchCount = 0;
+                smr->gpuSkinningFrame = frameStamp;
+            }
+        };
+        const auto reportDirectReuse = [&] {
+            if (!directReuseMarker) {
+                profiler::Profiler::PushMarker({"RenderSystem::SkinningPreparedReuse", "Rendering"});
+                directReuseMarker = true;
+            }
+        };
+        const auto compareSkinningInputs = [&](bool allowPending) {
+            const uint64_t compareStart = trace ? skinCpu.Mark() : 0;
+            const auto match = CompareCurrentSignature(*smr, *matrices, bufferStates, allowPending);
+            if (trace) {
+                trace->signatureCompareNs += skinCpu.Elapsed(compareStart);
+                ++trace->signatureCompareCalls;
+                ++trace->signatureClockPairCount;
+            }
+            return match;
+        };
+
+        // 記録済みの出力が使える場合はネイティブの実値だけを読み、フレーム開始など無関係なコマンドを待たない。
+        if (smr->gpuSkinnedThisFrame && !smr->preparedSkinning && !gpuDemand && !(anim && anim->boneBake.active)
+            && bufferReads.TryReadStable(bufferHandles, bufferStates)
+            && compareSkinningInputs(false) == DirectSignatureResult::EQUAL_READY) {
+            if (ctx.statsSkinningDemandMode != 0) {
+                ++ctx.statsSkinningDemandRequired;
+            }
+            reportDirectReuse();
+            reuseCurrentOutput(bufferStates, Time::frameCount);
+            continue;
+        }
+
         bufferReads.Read(bufferHandles, bufferStates);
         // 待機中にシーン編集が発生し得るため、コンポーネント配列を再取得して待機前の識別情報を検証する。
         auto* resumedObject = ctx.scene.GetGameObject(entity);
@@ -575,46 +714,11 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
             smr->gpuSkinnedThisFrame = recorded;
             smr->gpuSkinningFrame = recorded ? frameStamp : (std::numeric_limits<uint64_t>::max)();
         }
-        const auto reuseCurrentOutput = [&] {
-            if (smr->preparedSkinning) {
-                smr->preparedSkinningFrame = frameStamp;
-            }
-            if (trace) {
-                ++trace->alreadyCurrentReuse;
-            }
-            const size_t reusedSlotCount = smr->SubmeshCount();
-            for (size_t slot = 0; slot < reusedSlotCount; ++slot) {
-                const uint32_t submeshIndex = smr->SubmeshAt(slot);
-                if (submeshIndex == UINT32_MAX || submeshIndex >= meshCount) {
-                    continue;
-                }
-                const auto& meshPtr = smr->model->meshes[submeshIndex];
-                if (!meshPtr) {
-                    continue;
-                }
-                const auto source = smr->ResolveSlotVertexBuffer(slot, meshPtr->vertexBuffer);
-                uint64_t version = 0;
-                if (useBufferStates) {
-                    version = bufferStates[slot * 2].contentVersion;
-                }
-                else if (const auto* buffer = resources.Get(source)) version = buffer->GetContentVersion();
-                skinning_cache_detail::RetainSkinningSource(*meshPtr, source, version);
-            }
-            if (smr->gpuSkinningFrame != frameStamp) {
-                smr->gpuSkinningVertexCount = 0;
-                smr->gpuSkinningDispatchCount = 0;
-                smr->gpuSkinningFrame = frameStamp;
-            }
-        };
+        const std::span<const renderer::BufferResourceState> currentStates = useBufferStates
+            ? std::span<const renderer::BufferResourceState>(bufferStates) : std::span<const renderer::BufferResourceState>{};
         DirectSignatureResult directSignature = DirectSignatureResult::UNAVAILABLE;
         if (useBufferStates && (smr->gpuSkinnedThisFrame || (gpuDemand && smr->preparedSkinning)) && !(anim && anim->boneBake.active)) {
-            const uint64_t compareStart = trace ? skinCpu.Mark() : 0;
-            directSignature = CompareCurrentSignature(*smr, *matrices, bufferStates, gpuDemand && smr->preparedSkinning != nullptr);
-            if (trace) {
-                trace->signatureCompareNs += skinCpu.Elapsed(compareStart);
-                ++trace->signatureCompareCalls;
-                ++trace->signatureClockPairCount;
-            }
+            directSignature = compareSkinningInputs(gpuDemand && smr->preparedSkinning != nullptr);
         }
         const bool canAccessPreparedWrite = gpuDemand && !gpuDemand->cancelled && smr->preparedSkinning
             && bufferReads.HasCurrentReadBoundary();
@@ -656,16 +760,13 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
                 smr->gpuSkinningFrame = recorded ? frameStamp : (std::numeric_limits<uint64_t>::max)();
             }
             if (smr->gpuSkinnedThisFrame) {
-                reuseCurrentOutput();
+                reuseCurrentOutput(currentStates, frameStamp);
             }
             continue;
         }
         if (directSignature == DirectSignatureResult::EQUAL_READY && bufferReads.HasCurrentReadBoundary()) {
-            if (!directReuseMarker) {
-                profiler::Profiler::PushMarker({"RenderSystem::SkinningPreparedReuse", "Rendering"});
-                directReuseMarker = true;
-            }
-            reuseCurrentOutput();
+            reportDirectReuse();
+            reuseCurrentOutput(currentStates, frameStamp);
             continue;
         }
         if (!fullPreparationMarker) {
@@ -788,7 +889,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
             return matches;
         };
         if (outputsReady && directSignature != DirectSignatureResult::DIFFERENT && signatureMatches()) {
-            reuseCurrentOutput();
+            reuseCurrentOutput(currentStates, frameStamp);
             continue;
         }
 

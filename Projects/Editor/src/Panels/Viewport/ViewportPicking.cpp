@@ -595,7 +595,7 @@ bool AcceptsMaterialDrop(scene::GameObject& go)
 }
 
 /// @brief .mat のパスを適用する (プレビュー / 確定 / Undo で共用)。
-/// @note ハンドルとキャッシュを捨て、次フレームの SyncMaterial に新パスを解決させる。
+/// @note ハンドルとキャッシュを捨て、次フレームの SyncMaterialSlotPrepared に新パスを解決させる。
 void AssignMaterialPath(EditorContext& ctx, scene::GameObject& go, const std::string& materialPath)
 {
     auto* mc = go.GetComponent<scene::MaterialComponent>();

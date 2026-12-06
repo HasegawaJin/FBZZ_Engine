@@ -25,7 +25,7 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <algorithm>
@@ -180,8 +180,8 @@ protected:
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         m_output = {};
-        if (extractTerrain) scene::ExtractRenderTerrains(context, m_output);
-        scene::ExtractRenderFibers(context, m_output);
+        if (extractTerrain) scene::CollectTerrainInputs(context, m_output);
+        scene::CollectFiberInputs(context, m_output);
     }
 
     TerrainFiberPatchMap Snapshot(renderer::ResourceManager* otherResources = nullptr,
@@ -250,7 +250,7 @@ protected:
         m_output = {};
         TerrainFiberMeasurement result;
         const auto terrainStart = std::chrono::steady_clock::now();
-        scene::ExtractRenderTerrains(context, m_output);
+        scene::CollectTerrainInputs(context, m_output);
         const auto terrainEnd = std::chrono::steady_clock::now();
         std::vector<core::AllocationInfo> before;
         m_resources->CollectLiveDebugResources(before);
@@ -258,7 +258,7 @@ protected:
         for (const auto& allocation : before)
             previous.emplace(allocation.allocatorName, allocation.allocationId);
         const auto fiberStart = std::chrono::steady_clock::now();
-        scene::ExtractRenderFibers(context, m_output);
+        scene::CollectFiberInputs(context, m_output);
         const auto fiberEnd = std::chrono::steady_clock::now();
         result.terrainMilliseconds = std::chrono::duration<double, std::milli>(terrainEnd - terrainStart).count();
         result.fiberMilliseconds = std::chrono::duration<double, std::milli>(fiberEnd - fiberStart).count();
@@ -331,7 +331,7 @@ protected:
     void MeasureAlpine(float density)
     {
         CreateTerrain(513, density);
-        RecordProperty("measurement", "actual TerrainComponent > ExtractRenderTerrains > ExtractRenderFibers; CPU backend; no GPU elapsed measurement");
+        RecordProperty("measurement", "actual TerrainComponent > CollectTerrainInputs > CollectFiberInputs; CPU backend; no GPU elapsed measurement");
         RecordProperty("terrain", "513x513, cell4m, 2048m square, patch8cells, layer0 full, lod20-80m, camera height3m");
         const auto cold = Extract(1024, 1024);
         ASSERT_GT(cold.roots, 0u);
@@ -381,7 +381,7 @@ protected:
     std::unique_ptr<renderer::ResourceManager> m_resources;
     scene::Scene m_scene;
     scene::EntityID m_terrainId = scene::EntityID::INVALID;
-    renderer::RenderScene m_output;
+    renderer::EffectRenderInputs m_output;
     std::string m_materialPath;
     std::vector<TerrainFiberMeasurementRecord> m_measurements;
     uint64_t m_savedFrame = 0;
@@ -1158,7 +1158,7 @@ TEST_F(TerrainFiberStreamingTest, TerrainRuntimeMaterialHandlesKeepCurrentAuthor
     const auto readRoughness = [&] {
         renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
         scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-        renderer::RenderScene output; scene::ExtractRenderTerrains(context, output);
+        renderer::EffectRenderInputs output; scene::CollectTerrainInputs(context, output);
         EXPECT_EQ(output.terrains.size(), 1u);
         for (const auto& [buffer, bytes] : m_renderer.m_structuredBytes) {
             if (buffer->GetStride() != sizeof(renderer::TerrainLayerGpu) || buffer->GetElementCount() != 2) {

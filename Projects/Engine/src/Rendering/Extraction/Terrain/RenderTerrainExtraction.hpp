@@ -5,7 +5,7 @@
 #pragma once
 
 #include "TerrainRenderCache.hpp"
-#include "../../Passes/Geometry/TerrainSurfacePatch.hpp"
+#include "TerrainSurfacePatch.hpp"
 #include <array>
 #include <unordered_map>
 #include <vector>
@@ -78,7 +78,7 @@ TerrainLayerBinding PrepareTerrainLayers(TerrainRenderCache& cache, TerrainGpuSt
 bool ApplyTerrainSurfaceMaterial(TerrainRenderCache& cache, const TerrainComponent& terrain, TerrainGpuState& gpu,
     renderer::RenderTerrainInput& surface, renderer::ResourceManager& resources);
 void ExtractTerrainSurface(TerrainRenderCache& cache, const TerrainComponent& terrain, TerrainGpuState& gpu,
-    const renderer::RenderTerrainInput& base, renderer::ResourceManager& resources, renderer::RenderScene& output);
+    const renderer::RenderTerrainInput& base, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output);
 void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, TerrainComponent& terrain,
     renderer::IRenderer& renderer, renderer::ResourceManager& resources);
 void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& terrain,

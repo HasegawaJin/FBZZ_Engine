@@ -9,7 +9,7 @@
 #include <Graphics/Passes/RayTracing/RayReflectionPass.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionReconstructionPass.hpp>
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <algorithm>
@@ -55,12 +55,12 @@ ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, Ren
         return result;
     }
     result.status = ProjectRayQueryStatus::PREPARATION_FAILED;
-    if (!context.renderScene) {
+    if (!context.renderInputs) {
         return result;
     }
 
     // レイヤーだけで対象を絞り、主カメラの視錐台や遮蔽による絞り込みは適用しない。
-    const auto scene = BuildRayScene(*context.renderScene, {context.cullingMask, true});
+    const auto scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
     result.gpu = shared.rayGeometry.Prepare(scene, context, RaySceneUse::PROJECT);
     if (result.gpu.ready) {
         result.status = ProjectRayQueryStatus::READY;
@@ -224,7 +224,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
     }
     shared.rayGeometry.Trim(context.resources, context.frameStamp);
     if (!IsRayDebugView(context.settings.viewMode) || !context.renderer.GetCapabilities().inlineRayQuery
-        || !context.renderScene || !context.width || !context.height) {
+        || !context.renderInputs || !context.width || !context.height) {
         return false;
     }
     RayDebugConstants cameraConstants{};
@@ -252,7 +252,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
         || context.resources.Get(state.output)->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
-    state.scene = BuildRayScene(*context.renderScene, {context.cullingMask});
+    state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask});
     state.gpu = shared.rayGeometry.Prepare(state.scene, context);
     return state.gpu.ready;
 }
@@ -282,7 +282,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     const auto& request = context.settings.modeRequest;
     const auto capabilities = context.renderer.GetCapabilities();
     if (!context.experimentalRayTracingEnabled || request.mode != RenderMode::HYBRID || !request.rayReflection
-        || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderScene
+        || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderInputs
         || !context.width || !context.height) {
         return reject();
     }
@@ -290,14 +290,14 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     if (!MakeRayDebugCameraConstants(context.camera, camera)) {
         return reject();
     }
-    state.scene = BuildRayScene(*context.renderScene, {context.cullingMask, true});
+    state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
     view.rayReflectionCovered = state.scene.diagnostics.empty() && state.scene.surfaceDiagnostics.empty()
         && opaquePlan.UsesDeferredLighting() && !context.settings.IsUnlit() && !context.settings.IsWireframe()
         && !IsRayDebugView(context.settings.viewMode) && context.rayPathLightingSupported
-        && context.rayLightsComplete && context.cloudShadowStrength == 0.0f
+        && context.Lighting().rayLightsComplete && context.Lighting().cloudShadowStrength == 0.0f
         && !context.settings.postProcess.fog.enabled && !context.settings.froxelFog.enabled
-        && !context.settings.volumetricLight.enabled && !context.environment.cameraUnderwater
-        && !context.environment.underwater.enabled && !context.environment.cloudEnabled;
+        && !context.settings.volumetricLight.enabled
+        && !context.Environment().underwater.enabled && !context.Environment().cloudEnabled;
     for (const auto& override : context.settings.passOverrides) {
         if (!override.enabled && (override.name == "RayReflection" || override.name == "DeferredGBuffer")) {
             view.rayReflectionCovered = false;
@@ -313,23 +313,23 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
             view.rayReflectionCovered = false;
         }
         const auto& key = state.scene.geometries[instance.geometryIndex].key;
-        const auto& item = context.renderScene->items[instance.sourceItem];
+        const auto& item = context.renderInputs->items[instance.sourceItem];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
-            || context.renderScene->Objects()[item.objectIndex].rayLodSelectionRequired) {
+            || context.renderInputs->Objects()[item.Geometry().objectIndex].rayLodSelectionRequired) {
             view.rayReflectionCovered = false;
         }
     }
     // Glass-free scenes retain authored instance culling and their existing unsupported-backface fallback.
     if (hasGlass && view.rayReflectionCovered) {
-        state.scene = BuildRayScene(*context.renderScene, {context.cullingMask, true, true});
+        state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true, true});
     }
     RayPathLighting lighting;
     lighting.useSceneLights = true;
-    lighting.lights = context.rayLights;
+    lighting.lights = context.Lighting().rayLights;
     lighting.supported = view.rayReflectionCovered;
-    const auto& environment = context.environment.rayEnvironment;
+    const auto& environment = context.Environment().rayEnvironment;
     state.constantEnvironmentRadiance = {};
-    state.constantEnvironmentKnown = ResolveRayConstantEnvironment(context.environment, context.camera,
+    state.constantEnvironmentKnown = ResolveRayConstantEnvironment(context.Environment(), context.camera,
         state.constantEnvironmentRadiance);
     if (state.constantEnvironmentKnown) {
         lighting.environmentRadiance = state.constantEnvironmentRadiance;
@@ -592,8 +592,8 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     lighting.shapeCount = static_cast<uint32_t>(state.pathScene.shapes.size());
     lighting.environmentTableCount = static_cast<uint32_t>(state.environmentDistribution.records.size());
     lighting.environmentFaceSize = state.environmentDistribution.faceSize;
-    lighting.environmentIntensity = context.environment.rayEnvironment.intensity;
-    lighting.environmentRotation = context.environment.rayEnvironment.rotationRadians;
+    lighting.environmentIntensity = context.Environment().rayEnvironment.intensity;
+    lighting.environmentRotation = context.Environment().rayEnvironment.rotationRadians;
     pipeline.AddPass<RayReflectionPass>(state.gpu, state.constants, shared.rayReflectionShader, false, lighting,
         reconstruction.prepared ? &reconstruction : nullptr, state.halfRaw);
     if (reconstruction.prepared) {

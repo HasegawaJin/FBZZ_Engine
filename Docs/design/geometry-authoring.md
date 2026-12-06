@@ -32,7 +32,7 @@ TerrainTool をライブラリ化する方向は妥当である。ただし、�
 | [TerrainComponent.hpp](../../Projects/Engine/include/Engine/Scene/Components/Terrain/TerrainComponent.hpp) / [TerrainSplat.hpp](../../Projects/Engine/include/Engine/Scene/Terrain/TerrainSplat.hpp) | 高さ・穴・層重み・格子操作と、Component / asset path / dirty が混在する |
 | [SceneSerializer.cpp](../../Projects/Engine/src/Scene/Serialization/SceneSerializer.cpp) | Scene 保存時に .terrain / .mat も保存する。ロード後には Scene の layerMaterials をアセットへ上書きする |
 | [InspectorPanel_Asset.cpp](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_Asset.cpp) | .terrain を一時 TerrainComponent として開く経路がある。複数文書・専用 viewport の出発点になる |
-| [RenderScene.hpp](../../Projects/Graphics/include/Graphics/Scene/RenderScene.hpp) / [ViewPipeline.hpp](../../Projects/Graphics/include/Graphics/Pipeline/View/ViewPipeline.hpp) | Scene 非依存の描画入力と BuildViewPipeline が既にあり、専用ビューの基盤にできる |
+| [RenderInputs.hpp](../../Projects/Graphics/include/Graphics/RenderData/RenderInputs.hpp) / [ViewPipeline.hpp](../../Projects/Graphics/include/Graphics/Pipeline/View/ViewPipeline.hpp) | Scene 非依存の描画入力と BuildViewPipeline が既にあり、専用ビューの基盤にできる |
 | [FbxImportTool.hpp](../../Projects/Editor/include/Editor/Import/Fbx/FbxImportTool.hpp) | FBX + .meta が source、Library/Baked/<guid> の .fzasset が cache という既存パイプラインがある |
 
 特に保存の責任を先に決める。アセット編集画面が保存した後、古い Scene 側のコピーを保存すると編集結果を巻き戻せる。単なるコード移設では解消しない問題である。

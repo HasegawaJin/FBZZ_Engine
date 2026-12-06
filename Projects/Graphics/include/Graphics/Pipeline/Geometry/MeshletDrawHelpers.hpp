@@ -8,7 +8,7 @@
 
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstdint>

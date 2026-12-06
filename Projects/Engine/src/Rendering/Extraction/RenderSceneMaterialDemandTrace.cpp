@@ -273,7 +273,7 @@ void MaterialDemandTraceScope::CountPotential(const material_demand_detail::View
         m_row->consumerScopeCertified = m_row->consumerScopeCertified != 0 && view.consumerScopeCertified;
     }
     if (result.KnownConsumerPotential()) {
-        m_row->knownPotentialDeclaredVertices += item.vertexCount;
+        m_row->knownPotentialDeclaredVertices += item.Geometry().vertexCount;
     }
     material_demand_detail::CountPotential(*m_row, result);
 }

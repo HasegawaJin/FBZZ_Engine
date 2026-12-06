@@ -13,7 +13,7 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <array>
@@ -222,13 +222,14 @@ std::vector<math::Vector4> ResolveTiles(RenderPassContext& context, const Lightm
 
 } // namespace
 
-void ExtractDirectLightmaps(RenderPassContext& context, renderer::RenderScene& output)
+void CollectDirectLightmapInputs(RenderPassContext& context, const renderer::MeshRenderInputs& meshes,
+    renderer::LightingRenderInputs& lighting)
 {
-    output.directLightmaps.clear();
+    lighting.directLightmaps.clear();
     if (!context.settings.UsesGBuffer()) {
         return;
     }
-    const auto objects = output.Objects();
+    const auto objects = meshes.Objects();
     for (uint32_t index = 0; index < objects.size(); ++index) {
         const auto& object = objects[index];
         if (object.skinned || object.itemCount != 1 || object.leafWindBoundsPadding != 0.0f || object.lodDither != 0.0f) {
@@ -270,7 +271,7 @@ void ExtractDirectLightmaps(RenderPassContext& context, renderer::RenderScene& o
             continue;
         }
         ReportBinding(*runtime, *owner, "ready");
-        output.directLightmaps.push_back({index, manifest.resolution, manifest.columns, manifest.rows,
+        lighting.directLightmaps.push_back({index, manifest.resolution, manifest.columns, manifest.rows,
             runtime->m_uv2.Get(), std::move(tiles), atlas, runtime});
     }
 }

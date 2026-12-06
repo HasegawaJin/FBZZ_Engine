@@ -34,36 +34,37 @@ struct MaterialPhaseTimes {
 MaterialSlot& LoadMaterialSlot(MaterialComponent& component, renderer::RenderMeshItem& item,
     RenderMaterialResolver& resolver)
 {
-    component.EnsureMaterialAsset(item.materialSlot);
-    auto& slot = component.SlotAt(item.materialSlot);
+    component.EnsureMaterialAsset(item.Geometry().materialSlot);
+    auto& slot = component.SlotAt(item.Geometry().materialSlot);
     item.slotVisible = slot.visible;
     item.visible = component.enabled && slot.visible;
-    resolver.ApplySlotState(slot, item.material);
+    resolver.ApplySlotState(slot, item.material, item.visible);
     return slot;
 }
 
 /// @note 復元時は形状を抽出した後の更新も取り込む。
 bool RefreshRayGeometryVersions(renderer::RenderMeshItem& item, renderer::ResourceManager& resources, bool skinned)
 {
-    const auto* vertices = resources.Get(item.vertexBuffer);
-    const auto* indices = resources.Get(item.indexBuffer);
-    const auto* deformed = resources.Get(item.deformedVertexBuffer);
-    item.vertexContentVersion = vertices ? vertices->GetContentVersion() : 0;
-    item.indexContentVersion = indices ? indices->GetContentVersion() : 0;
-    item.deformedContentVersion = deformed ? deformed->GetContentVersion() : 0;
+    auto& geometry = item.EditGeometry();
+    const auto* vertices = resources.Get(geometry.vertexBuffer);
+    const auto* indices = resources.Get(geometry.indexBuffer);
+    const auto* deformed = resources.Get(geometry.deformedVertexBuffer);
+    geometry.vertexContentVersion = vertices ? vertices->GetContentVersion() : 0;
+    geometry.indexContentVersion = indices ? indices->GetContentVersion() : 0;
+    geometry.deformedContentVersion = deformed ? deformed->GetContentVersion() : 0;
     if (vertices) {
-        item.vertexStride = vertices->GetStride();
+        geometry.vertexStride = vertices->GetStride();
     }
-    return skinned && deformed && item.deformedContentVersion != 0
+    return skinned && deformed && geometry.deformedContentVersion != 0
         && deformed->GetStride() == sizeof(renderer::Vertex);
 }
 
 bool VerifyRayDeformation(const renderer::RenderMeshItem& item, renderer::ResourceManager& resources, bool skinned)
 {
-    const auto* deformed = skinned && item.deformedContentVersion != 0
-        ? resources.Get(item.deformedVertexBuffer) : nullptr;
+    const auto* deformed = skinned && item.Geometry().deformedContentVersion != 0
+        ? resources.Get(item.Geometry().deformedVertexBuffer) : nullptr;
     return deformed && deformed->GetStride() == sizeof(renderer::Vertex)
-        && deformed->GetContentVersion() == item.deformedContentVersion;
+        && deformed->GetContentVersion() == item.Geometry().deformedContentVersion;
 }
 
 template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED, bool RESTORING_BINDINGS = false>
@@ -92,7 +93,6 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
     }
     // レイ用の表面は物体ごとの変形とテクスチャ世代を使うため、スロットごとに同期する。
     if (!rayTracingInputs && materialResolver.CopySynchronized(slot, context.resources, object.skinned, screenPixels, material)) {
-        item.forwardMaterial = material;
         if constexpr (DEMAND_TRACE_ENABLED) {
             ++trace->Counters().synchronizedReuseItems;
             if (material.valid) {
@@ -103,13 +103,13 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
     }
     projectionReuseTimer.Finish();
     detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> preparationTimer(phases.parameterPreparationNs);
-    const auto* preparedParams = materialResolver.Prepare(component, item.materialSlot, context.resources, object.skinned);
+    const auto* preparedParams = materialResolver.Prepare(component, item.Geometry().materialSlot, context.resources, object.skinned);
     preparationTimer.Finish();
     detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> syncCopyTimer(phases.syncCopyTexturesNs);
     if constexpr (DEMAND_TRACE_ENABLED && !RESTORING_BINDINGS) {
         ++trace->Counters().syncAttempts;
     }
-    const auto* synchronizedMaterial = SyncMaterialSlotPrepared(component, item.materialSlot, context.resources,
+    const auto* synchronizedMaterial = SyncMaterialSlotPrepared(component, item.Geometry().materialSlot, context.resources,
         object.skinned, screenPixels, preparedParams);
     if constexpr (DEMAND_TRACE_ENABLED) {
         if constexpr (RESTORING_BINDINGS) {
@@ -125,7 +125,7 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
         }
     }
     // 同期中にコールバックが走るため、以後はスロットの参照を取り直す。
-    CopyResolvedMaterial(material, synchronizedMaterial, context.resources, component.SlotAt(item.materialSlot), materialResolver);
+    CopyResolvedMaterial(material, synchronizedMaterial, context.resources, component.SlotAt(item.Geometry().materialSlot), materialResolver);
     if constexpr (DIAGNOSTICS_ENABLED) {
         if (rayTracingInputs) {
             syncCopyTimer.Finish();
@@ -140,11 +140,10 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
         else {
             verified = VerifyRayDeformation(item, context.resources, object.skinned);
         }
-        ExtractRayMaterialInputs(material, synchronizedMaterial, component.SlotAt(item.materialSlot), context.resources, verified);
+        ExtractRayMaterialInputs(material, synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, verified);
     } else {
-        materialResolver.RememberSynchronized(component.SlotAt(item.materialSlot), context.resources, object.skinned, screenPixels, material);
+        materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material);
     }
-    item.forwardMaterial = material;
     if constexpr (DEMAND_TRACE_ENABLED) {
         if (material.valid) {
             trace->Counters().canonicalCopiedLogicalBytes += material.gbufferParams.size();
@@ -154,7 +153,7 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
 
 }
 
-void ExtractGeometryMaterialState(Scene& scene, renderer::RenderScene& snapshot, bool extractItemMaterialState)
+void ReadMeshMaterialFlags(Scene& scene, renderer::MeshRenderInputs& snapshot, bool extractItemMaterialState)
 {
     std::optional<RenderMaterialResolver> materialResolver;
     if (extractItemMaterialState) {
@@ -174,7 +173,7 @@ void ExtractGeometryMaterialState(Scene& scene, renderer::RenderScene& snapshot,
         }
         for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
             auto& item = snapshot.items[itemIndex];
-            const auto& slot = materialComponent->SlotAt(item.materialSlot);
+            const auto& slot = materialComponent->SlotAt(item.Geometry().materialSlot);
             item.slotVisible = slot.visible;
             item.visible = materialComponent->enabled && slot.visible;
             item.material.capabilities = materialResolver->ReadSlotCapabilities(slot);
@@ -182,7 +181,7 @@ void ExtractGeometryMaterialState(Scene& scene, renderer::RenderScene& snapshot,
     }
 }
 
-ViewMaterialResult ResolveViewMaterials(RenderPassContext& context, renderer::RenderScene& snapshot,
+ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
     const RenderSelectionLookup& selection, bool rayTracingInputs, MaterialDemandTraceScope& materialDemandTrace,
     RenderMaterialResolver& materialResolver)
 {
@@ -215,7 +214,7 @@ ViewMaterialResult ResolveViewMaterials(RenderPassContext& context, renderer::Re
         detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> setupTimer(phases.stateSlotsNs);
         const bool hasSelection = !context.settings.selectedObjects.empty();
         const auto objects = snapshot.Objects();
-        auto& flags = snapshot.selection.EditFlags();
+        auto& flags = snapshot.EditView().selection.EditFlags();
         if (hasSelection) {
             flags.reserve(objects.size());
         }
@@ -255,8 +254,8 @@ ViewMaterialResult ResolveViewMaterials(RenderPassContext& context, renderer::Re
                 if constexpr (DEMAND_TRACE_ENABLED) {
                     auto& counters = materialDemandTrace.Counters();
                     ++counters.syncEligibleItems;
-                    counters.eligibleDeclaredVertices += item.vertexCount;
-                    counters.eligibleDeclaredIndices += item.indexCount;
+                    counters.eligibleDeclaredVertices += item.Geometry().vertexCount;
+                    counters.eligibleDeclaredIndices += item.Geometry().indexCount;
                     materialDemandTrace.CountPotential(initialDemandView, item, demand);
                 }
                 // 形状と設定を保持し、カリング判定を通していない未解決の形状では従来どおり材質を同期する。
@@ -297,12 +296,12 @@ ViewMaterialResult ResolveViewMaterials(RenderPassContext& context, renderer::Re
     }
     profiler::Profiler::EndScope(materialsProfile);
 
-    ExtractRenderInstances(context, snapshot, selection, materialResolver);
+    CollectViewInstanceInputs(context, snapshot.EditView(), selection, materialResolver);
     return result;
 }
 
 /// @note 省略した項目を需要判定なしで一度ずつ復元し、同期中のコールバックで再試行しない。
-void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderScene& snapshot, std::span<const uint32_t> omittedItemIndices,
+void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot, std::span<const uint32_t> omittedItemIndices,
                              MaterialDemandTraceScope* trace)
 {
     RenderMaterialResolver materialResolver(&context.resources);
@@ -324,10 +323,10 @@ void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderScene& 
                 continue;
             }
             auto& item = snapshot.items[itemIndex];
-            if (item.objectIndex >= snapshot.Objects().size()) {
+            if (item.Geometry().objectIndex >= snapshot.Objects().size()) {
                 continue;
             }
-            const auto& object = snapshot.Objects()[item.objectIndex];
+            const auto& object = snapshot.Objects()[item.Geometry().objectIndex];
             auto* owner = context.scene.GetGameObject({object.sourceIndex, object.sourceGeneration});
             auto* materialComponent = owner ? owner->GetComponent<MaterialComponent>() : nullptr;
             std::optional<MaterialComponent> unassigned;
@@ -356,8 +355,8 @@ float EstimateRenderTexturePixels(const renderer::RenderObject& object,
     const renderer::RenderMeshItem& item, const math::Vector3& cameraPosition,
     float projectionScaleY, uint32_t viewportHeight, bool orthographic)
 {
-    const auto boundsCenter = object.skinned ? object.boundsCenter : item.boundsCenter;
-    const float boundsRadius = object.skinned ? object.boundsRadius : item.boundsRadius;
+    const auto boundsCenter = object.skinned ? object.boundsCenter : item.Geometry().boundsCenter;
+    const float boundsRadius = object.skinned ? object.boundsRadius : item.Geometry().boundsRadius;
     if (!(projectionScaleY > 0.0f) || !(boundsRadius > 0.0f) || viewportHeight == 0) {
         return 0.0f;
     }

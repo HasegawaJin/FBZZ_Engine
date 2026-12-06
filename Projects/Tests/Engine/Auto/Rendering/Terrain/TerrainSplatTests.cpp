@@ -22,7 +22,7 @@
 #include <Physics/Collision/Shapes/TriangleMeshCollider.hpp>
 #include <Physics/Collision/Shapes/SphereCollider.hpp>
 #include <Physics/Dynamics/PhysicsMaterial.hpp>
-#include "../../../../../Engine/src/Rendering/Passes/Geometry/TerrainSurfacePatch.hpp"
+#include "../../../../../Engine/src/Rendering/Extraction/Terrain/TerrainSurfacePatch.hpp"
 #include <limits>
 #include <Engine/Util/Files/FileSystem.hpp>
 #ifndef WIN32_LEAN_AND_MEAN

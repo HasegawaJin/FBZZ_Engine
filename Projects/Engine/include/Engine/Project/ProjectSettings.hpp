@@ -11,6 +11,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Engine/Audio/Playback/AudioBus.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
+#include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Renderer/Platform/RendererBackend.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
@@ -113,6 +114,7 @@ struct ProjectSettings {
     GameProjectConfig            game; ///< タグ・レイヤー・シーンパス等のゲーム固有設定。
     PhysicsSettings              physics;
     renderer::RenderSettings     render;
+    scene::DebugViewSettings     debugView; ///< 診断表示の既定。TOML では [render] の showColliders / showUIRects / showDecalBounds と同じ鍵で読み書きする。
     std::string                  renderPipelineAssetPath; ///< 読込時は AssetManager が初期化されるまでこの参照を解決しない。render は割り当て解除やアセット欠落時にも使う代替設定。
     AudioSettings                audio;
     UISettings                   ui;

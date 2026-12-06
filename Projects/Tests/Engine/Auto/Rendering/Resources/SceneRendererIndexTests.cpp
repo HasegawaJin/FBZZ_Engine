@@ -278,6 +278,34 @@ TEST_F(SceneRendererIndexTest, DestroyCallbackObservesSparseOwnersAndCanMutateAn
     EXPECT_EQ(saved, (std::vector<scene::EntityID>{firstId, secondId, thirdId}));
 }
 
+/// @brief 無変更の照会は同じ候補列を共有し、並べ替えや Scene の破棄は取得済みの候補列を変更しない。
+TEST_F(SceneRendererIndexTest, CandidatePublicationReusesTheListAndPreservesRetainedVersions)
+{
+    auto& first = m_scene.CreateGameObject("First");
+    first.AddComponent<scene::MeshRenderer>();
+    auto& second = m_scene.CreateGameObject("Second");
+    second.AddComponent<scene::MeshRenderer>();
+    const auto firstId = first.GetID();
+    const auto secondId = second.GetID();
+    const auto original = m_scene.AcquireRendererCandidates();
+    ASSERT_TRUE(original);
+    EXPECT_EQ(*original, (std::vector<scene::EntityID>{firstId, secondId}));
+
+    m_scene.CreateGameObject("Non-rendering object");
+    first.SetActive(false);
+    EXPECT_EQ(m_scene.AcquireRendererCandidates(), original);
+
+    ASSERT_TRUE(m_scene.MoveGameObjectToIndex(secondId, 0));
+    const auto reordered = m_scene.AcquireRendererCandidates();
+    ASSERT_TRUE(reordered);
+    EXPECT_NE(reordered, original);
+    EXPECT_EQ(*reordered, (std::vector<scene::EntityID>{secondId, firstId}));
+    m_scene.Clear();
+    EXPECT_TRUE(m_scene.AcquireRendererCandidates()->empty());
+    EXPECT_EQ(*original, (std::vector<scene::EntityID>{firstId, secondId}));
+    EXPECT_EQ(*reordered, (std::vector<scene::EntityID>{secondId, firstId}));
+}
+
 /// @brief 要求した集合の所属または順序が変わった場合だけ、プロファイルに再構築を記録する。
 TEST_F(SceneRendererIndexTest, ProfileRebuildOccursOnlyWhenTheRequestedMembershipOrOrderChanges)
 {

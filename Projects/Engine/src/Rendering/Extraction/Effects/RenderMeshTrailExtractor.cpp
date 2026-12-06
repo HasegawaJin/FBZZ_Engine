@@ -15,7 +15,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
@@ -108,7 +108,7 @@ void HistoricalSkinBounds(const MeshTrailSample& sample, const renderer::Mesh& m
 }
 void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, MeshRenderer& meshRenderer,
     RenderPassContext& context, float currentTime, const TrailMaterialBinding* material,
-    renderer::RenderScene& output, uint32_t layer) {
+    renderer::EffectRenderInputs& output, uint32_t layer) {
     if (!meshRenderer.enabled || !meshRenderer.lodVisible || !meshRenderer.mesh || meshRenderer.mesh->isSkinned || !meshRenderer.mesh->vertexBuffer.IsValid() || !meshRenderer.mesh->indexBuffer.IsValid()) {
         return;
     }
@@ -129,7 +129,7 @@ void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, Mes
 }
 void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, SkinnedMeshRenderer& skinnedRenderer,
     RenderPassContext& context, float currentTime, const TrailMaterialBinding* material,
-    renderer::RenderScene& output, uint32_t layer) {
+    renderer::EffectRenderInputs& output, uint32_t layer) {
     if (!skinnedRenderer.enabled || !skinnedRenderer.lodVisible || !skinnedRenderer.model) {
         return;
     }
@@ -157,7 +157,7 @@ void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, Sk
 }
 
 void ExtractMeshParticleSamples(GameObject& owner, MeshTrailComponent& trail, const ParticleEmitter& emitter,
-    RenderPassContext& context, float currentTime, const TrailMaterialBinding* material, renderer::RenderScene& output)
+    RenderPassContext& context, float currentTime, const TrailMaterialBinding* material, renderer::EffectRenderInputs& output)
 {
     auto* mesh = owner.GetComponent<MeshRenderer>();
     if (mesh == nullptr) {
@@ -200,7 +200,7 @@ void ExtractMeshParticleSamples(GameObject& owner, MeshTrailComponent& trail, co
 
 } // namespace
 
-void ExtractRenderMeshTrails(RenderPassContext& context, renderer::RenderScene& output)
+void CollectMeshTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     auto& resources = context.resources;
     auto& cache = BeginMeshTrailMaterialPass(context.scene, resources);

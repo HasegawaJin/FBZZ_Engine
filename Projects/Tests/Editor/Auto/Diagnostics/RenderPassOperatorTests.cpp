@@ -84,8 +84,8 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
     auto& ctx = Context();
     ctx.operators = &m_registry;
     ctx.undoStack = &m_undo;
-    ctx.projectSettings.render.showColliders = false;
-    ctx.projectSettings.render.showTerrainCollision = false;
+    ctx.projectSettings.debugView.showColliders = false;
+    ctx.projectSettings.debugView.showTerrainCollision = false;
     ctx.showSkeleton = false;
 
     auto inspect = ai::JsonValue::MakeObject();
@@ -107,14 +107,14 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
 
     const auto preview = ai::InvokeOperator(ctx, configure, true);
     ASSERT_TRUE(preview.ok) << preview.message;
-    EXPECT_FALSE(ctx.projectSettings.render.showColliders);
+    EXPECT_FALSE(ctx.projectSettings.debugView.showColliders);
     EXPECT_FALSE(ctx.showSkeleton);
 
     const auto enabled = ai::InvokeOperator(ctx, configure, false);
     ASSERT_TRUE(enabled.ok) << enabled.message;
     EXPECT_TRUE(enabled.result.Find("data")->Find("colliders")->AsBool());
-    EXPECT_TRUE(ctx.projectSettings.render.showColliders);
-    EXPECT_TRUE(ctx.projectSettings.render.showTerrainCollision);
+    EXPECT_TRUE(ctx.projectSettings.debugView.showColliders);
+    EXPECT_TRUE(ctx.projectSettings.debugView.showTerrainCollision);
     EXPECT_TRUE(ctx.showSkeleton);
 
     args = ai::JsonValue::MakeObject();
@@ -122,8 +122,8 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
     configure.Set("args", args);
     const auto disabled = ai::InvokeOperator(ctx, configure, false);
     ASSERT_TRUE(disabled.ok) << disabled.message;
-    EXPECT_FALSE(ctx.projectSettings.render.showColliders);
-    EXPECT_TRUE(ctx.projectSettings.render.showTerrainCollision);
+    EXPECT_FALSE(ctx.projectSettings.debugView.showColliders);
+    EXPECT_TRUE(ctx.projectSettings.debugView.showTerrainCollision);
     EXPECT_TRUE(ctx.showSkeleton);
     EXPECT_FALSE(m_undo.CanUndo());
 

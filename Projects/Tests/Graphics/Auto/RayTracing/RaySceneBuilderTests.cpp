@@ -4,7 +4,7 @@
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
 #include <Graphics/RayTracing/Scene/RayScene.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/RenderInputs.hpp>
 #include <limits>
 #include <cmath>
 #include <cstring>
@@ -16,7 +16,7 @@ namespace {
 
 class RaySceneBuilderTest : public testkit::Fixture {
 protected:
-    renderer::RenderScene m_scene;
+    renderer::RenderInputs m_scene;
 
     void SetUp() override
     {
@@ -34,13 +34,13 @@ protected:
         object.firstItem = static_cast<uint32_t>(m_scene.items.size());
         object.itemCount = 1;
         renderer::RenderMeshItem item;
-        item.objectIndex = static_cast<uint32_t>(m_scene.Objects().size());
-        item.vertexBuffer = {100, 3};
-        item.indexBuffer = {101, 4};
-        item.vertexContentVersion = 1;
-        item.indexContentVersion = 1;
-        item.vertexStride = 60;
-        item.vertexCount = item.indexCount = 3;
+        item.EditGeometry().objectIndex = static_cast<uint32_t>(m_scene.Objects().size());
+        item.EditGeometry().vertexBuffer = {100, 3};
+        item.EditGeometry().indexBuffer = {101, 4};
+        item.EditGeometry().vertexContentVersion = 1;
+        item.EditGeometry().indexContentVersion = 1;
+        item.EditGeometry().vertexStride = 60;
+        item.EditGeometry().vertexCount = item.EditGeometry().indexCount = 3;
         item.material.valid = true;
         item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
         m_scene.geometry.EditObjects().push_back(object);
@@ -84,7 +84,7 @@ TEST_F(RaySceneBuilderTest, ResidentInstancesDiagnoseExactOwnerAndRespectLayersA
 {
     auto data=std::make_shared<renderer::InstanceSetData>();data->placements.push_back({1,{},{},{1,1,1},true});
     renderer::RenderInstanceInput input;input.identity={17,(uint64_t{3}<<32)|12};input.layer=7;input.data=data;
-    m_scene.instances.push_back(input);
+    m_scene.EditView().instances.push_back(input);
     const auto result=renderer::BuildRayScene(m_scene,{1u<<7});ASSERT_EQ(result.diagnostics.size(),1u);
     EXPECT_EQ(result.diagnostics[0].objectId,(renderer::RayObjectId{17,12,3}));
     EXPECT_EQ(result.diagnostics[0].issue,renderer::RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED);
@@ -100,8 +100,8 @@ TEST_F(RaySceneBuilderTest, ReadsSharedGeometryAfterTheOriginalViewRetires)
     auto geometry = std::make_shared<renderer::RenderObjectGeometry>();
     geometry->objects = std::move(m_scene.geometry.EditObjects());
     m_scene.geometry.UseShared(std::move(geometry));
-    renderer::RenderScene secondView = m_scene;
-    secondView.selection.EditFlags() = {1};
+    renderer::RenderInputs secondView = m_scene;
+    secondView.EditView().selection.EditFlags() = {1};
     const auto first = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(first.instances.size(), 1u);
     EXPECT_FLOAT_EQ(first.instances[0].world.m[0][3], 2);
@@ -116,29 +116,29 @@ TEST_F(RaySceneBuilderTest, ReadsSharedGeometryAfterTheOriginalViewRetires)
 /// @brief Effect sources diagnose full owners without raster draws and respect layers.
 TEST_F(RaySceneBuilderTest, EffectSourcesDiagnoseFullOwnersWithoutRasterDrawsAndRespectLayers)
 {
-    m_scene.rayUnsupportedEffects.push_back({0xFEDCBA98, 0x87654321, 1u << 7,
+    m_scene.EditView().rayUnsupportedEffects.push_back({0xFEDCBA98, 0x87654321, 1u << 7,
         renderer::RenderRayUnsupportedEffect::PARTICLE});
-    ASSERT_TRUE(m_scene.particles.empty());
+    ASSERT_TRUE(m_scene.EditView().particles.empty());
     const auto result = renderer::BuildRayScene(m_scene, {1u << 7});
     ASSERT_EQ(result.diagnostics.size(), 1u);
     EXPECT_EQ(result.diagnostics[0].objectId, (renderer::RayObjectId{17, 0xFEDCBA98, 0x87654321}));
     EXPECT_EQ(result.diagnostics[0].issue, renderer::RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED);
     EXPECT_TRUE(renderer::BuildRayScene(m_scene, {1u << 1}).diagnostics.empty());
 
-    m_scene.particles.push_back({});
-    m_scene.particles[0].layer = 7;
+    m_scene.EditView().particles.push_back({});
+    m_scene.EditView().particles[0].layer = 7;
     EXPECT_EQ(renderer::BuildRayScene(m_scene, {1u << 7}).diagnostics.size(), 2u);
-    m_scene.rayUnsupportedEffects.clear();
+    m_scene.EditView().rayUnsupportedEffects.clear();
     EXPECT_EQ(renderer::BuildRayScene(m_scene, {1u << 7}).diagnostics.size(), 1u);
 }
 
 /// @brief Partial particle metadata cannot suppress another owner or layer draw list.
 TEST_F(RaySceneBuilderTest, PartialParticleMetadataCannotSuppressAnotherOwnerOrLayerDrawList)
 {
-    m_scene.rayUnsupportedEffects.push_back({11, 3, 1u << 7,
+    m_scene.EditView().rayUnsupportedEffects.push_back({11, 3, 1u << 7,
         renderer::RenderRayUnsupportedEffect::PARTICLE});
-    m_scene.particles.push_back({});
-    m_scene.particles[0].layer = 1;
+    m_scene.EditView().particles.push_back({});
+    m_scene.EditView().particles[0].layer = 1;
     EXPECT_EQ(renderer::BuildRayScene(m_scene, {1u << 1}).diagnostics.size(), 1u);
     const auto mesh = renderer::BuildRayScene(m_scene, {1u << 7});
     ASSERT_EQ(mesh.diagnostics.size(), 1u);
@@ -150,13 +150,13 @@ TEST_F(RaySceneBuilderTest, PartialParticleMetadataCannotSuppressAnotherOwnerOrL
 /// @brief Mesh fiber metadata cannot suppress another layer terrain legacy source.
 TEST_F(RaySceneBuilderTest, MeshFiberMetadataCannotSuppressAnotherLayerTerrainLegacySource)
 {
-    m_scene.rayUnsupportedEffects.push_back({11, 3, 1u << 7,
+    m_scene.EditView().rayUnsupportedEffects.push_back({11, 3, 1u << 7,
         renderer::RenderRayUnsupportedEffect::FIBER});
-    m_scene.fibers.push_back({});
-    m_scene.fibers[0].layer = 1;
-    m_scene.fibers[0].vertices = {21, 3};
-    m_scene.fibers[0].indices = {22, 3};
-    m_scene.fibers[0].indexCount = 3;
+    m_scene.EditView().fibers.push_back({});
+    m_scene.EditView().fibers[0].layer = 1;
+    m_scene.EditView().fibers[0].vertices = {21, 3};
+    m_scene.EditView().fibers[0].indices = {22, 3};
+    m_scene.EditView().fibers[0].indexCount = 3;
     const auto terrain = renderer::BuildRayScene(m_scene, {1u << 1});
     ASSERT_EQ(terrain.diagnostics.size(), 1u);
     EXPECT_EQ(terrain.diagnostics[0].issue, renderer::RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED);
@@ -170,7 +170,7 @@ TEST_F(RaySceneBuilderTest, MeshFiberMetadataCannotSuppressAnotherLayerTerrainLe
 /// @brief Resolved fiber counts prove emptiness without using camera or LOD.
 TEST_F(RaySceneBuilderTest, ResolvedFiberCountsProveEmptinessWithoutUsingCameraOrLod)
 {
-    auto& fiber = m_scene.fibers.emplace_back();
+    auto& fiber = m_scene.EditView().fibers.emplace_back();
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).diagnostics.empty());
     fiber.vertices = {11, 2}; fiber.indices = {12, 2}; fiber.indexCount = 3;
     fiber.frame.m_lod = {0, 0, 0, 0};
@@ -218,8 +218,8 @@ TEST_F(RaySceneBuilderTest, PreservesCompleteObjectIdsAcrossDenseSubmeshInstance
     AddObject();
     m_scene.geometry.EditObjects()[0].itemCount = 2;
     m_scene.items.push_back(m_scene.items[0]);
-    m_scene.items[1].sourceSubmesh = 11;
-    m_scene.items[1].materialSlot = 3;
+    m_scene.items[1].EditGeometry().sourceSubmesh = 11;
+    m_scene.items[1].EditGeometry().materialSlot = 3;
     m_scene.geometry.EditObjects()[0].previousWorld = math::Matrix4::Translate({1, 2, 3});
     const auto result = renderer::BuildRayScene(m_scene);
 
@@ -261,17 +261,17 @@ TEST_F(RaySceneBuilderTest, ReusesOnlyMatchingBufferGenerationsContentVersionsAn
     ++m_scene.snapshotSerial;
     ++m_scene.frameStamp;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).geometries.size(), 1u);
-    ++m_scene.items[1].vertexContentVersion;
+    ++m_scene.items[1].EditGeometry().vertexContentVersion;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).geometries.size(), 2u);
     m_scene.items[1] = m_scene.items[0];
-    m_scene.items[1].objectIndex = 1;
-    ++m_scene.items[1].indexBuffer.gen;
+    m_scene.items[1].EditGeometry().objectIndex = 1;
+    ++m_scene.items[1].EditGeometry().indexBuffer.gen;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).geometries.size(), 2u);
-    m_scene.items[1].indexBuffer = m_scene.items[0].indexBuffer;
+    m_scene.items[1].EditGeometry().indexBuffer = m_scene.items[0].Geometry().indexBuffer;
     m_scene.items[1].material.doubleSided = true;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).geometries.size(), 2u);
     m_scene.items[1].material.doubleSided = false;
-    m_scene.items[1].vertexPositionOffset = 4;
+    m_scene.items[1].EditGeometry().vertexPositionOffset = 4;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).geometries.size(), 2u);
 }
 
@@ -284,12 +284,12 @@ TEST_F(RaySceneBuilderTest, UsesOnlyVersionedCurrentDeformationAndCanonicalLod)
     object.skinned = true;
     object.lodVisible = false;
     object.lodDither = 0.4f;
-    item.deformedVertexBuffer = {200, 5};
+    item.EditGeometry().deformedVertexBuffer = {200, 5};
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).instances.empty());
-    item.deformedContentVersion = 7;
+    item.EditGeometry().deformedContentVersion = 7;
     const auto current = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(current.instances.size(), 1u);
-    EXPECT_EQ(current.geometries[0].key.vertices, item.deformedVertexBuffer);
+    EXPECT_EQ(current.geometries[0].key.vertices, item.Geometry().deformedVertexBuffer);
     EXPECT_EQ(current.geometries[0].key.vertexContentVersion, 7u);
     EXPECT_EQ(current.geometries[0].key.vertexStride, 60u);
     object.rayVisible = false;
@@ -355,11 +355,11 @@ TEST_F(RaySceneBuilderTest, RejectsMissingIdentityMalformedRangesAndUnavailableC
     ASSERT_EQ(result.diagnostics.size(), 1u);
     EXPECT_EQ(result.diagnostics[0].issue, renderer::RaySceneIssue::INVALID_OBJECT_RANGE);
     m_scene.geometry.EditObjects()[0].firstItem = 0;
-    m_scene.items[0].vertexContentVersion = 0;
+    m_scene.items[0].EditGeometry().vertexContentVersion = 0;
     result = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(result.diagnostics.size(), 1u);
     EXPECT_EQ(result.diagnostics[0].issue, renderer::RaySceneIssue::CONTENT_VERSION_UNAVAILABLE);
-    m_scene.items[0].vertexContentVersion = 1;
+    m_scene.items[0].EditGeometry().vertexContentVersion = 1;
     m_scene.geometry.EditObjects()[0].world = math::Matrix4::Scale({1, 0, 1});
     result = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(result.diagnostics.size(), 1u);
@@ -369,8 +369,8 @@ TEST_F(RaySceneBuilderTest, RejectsMissingIdentityMalformedRangesAndUnavailableC
 /// @brief Diagnoses only in layer unsupported effects.
 TEST_F(RaySceneBuilderTest, DiagnosesOnlyInLayerUnsupportedEffects)
 {
-    m_scene.water.emplace_back().layer = 7;
-    m_scene.terrains.emplace_back().layer = 1;
+    m_scene.EditView().water.emplace_back().layer = 7;
+    m_scene.EditView().terrains.emplace_back().layer = 1;
     const auto result = renderer::BuildRayScene(m_scene, {1u << 7});
     ASSERT_EQ(result.diagnostics.size(), 1u);
     EXPECT_EQ(result.diagnostics[0].issue, renderer::RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED);
@@ -380,9 +380,9 @@ TEST_F(RaySceneBuilderTest, DiagnosesOnlyInLayerUnsupportedEffects)
 TEST_F(RaySceneBuilderTest, CollectsNonindexedTrianglesWithNoIndexContentVersion)
 {
     AddObject();
-    m_scene.items[0].indexBuffer = {};
-    m_scene.items[0].indexCount = 0;
-    m_scene.items[0].indexContentVersion = 0;
+    m_scene.items[0].EditGeometry().indexBuffer = {};
+    m_scene.items[0].EditGeometry().indexCount = 0;
+    m_scene.items[0].EditGeometry().indexContentVersion = 0;
     const auto result = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(result.geometries.size(), 1u);
     EXPECT_FALSE(result.geometries[0].triangles.indices.IsValid());

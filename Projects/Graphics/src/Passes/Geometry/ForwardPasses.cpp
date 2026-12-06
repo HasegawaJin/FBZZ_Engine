@@ -1,5 +1,5 @@
 /// @file    ForwardPasses.cpp
-/// @brief   抽出済み RenderScene の不透明・透明メッシュを前方描画する。
+/// @brief   抽出済み RenderInputs の不透明・透明メッシュを前方描画する。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "RenderScenePassHelpers.hpp"
@@ -23,8 +23,8 @@ struct Entry {
 
 void ExecuteForwardPasses(RenderPassContext& ctx)
 {
-    // Resource callbacks may replace ctx.renderScene; retain the input until all local entries are destroyed.
-    const auto sceneOwner = ctx.renderScene;
+    // Resource callbacks may replace ctx.renderInputs; retain the input until all local entries are destroyed.
+    const auto sceneOwner = ctx.renderInputs;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
@@ -34,7 +34,7 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     ClearForCamera(ctx.renderer, ctx.camera);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(h.frameCB, &frame, sizeof(frame));
-    resources.Update(h.lightCB, &ctx.lightData, sizeof(renderer::LightConstantsCB));
+    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     std::vector<Entry> staticOpaque, skinnedOpaque;
@@ -106,7 +106,7 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     }
     std::optional<DrawCall> bindings;
     auto submit = [&]<bool DETAILED>(const Entry& entry) {
-        if (!entry.item->forwardMaterial.valid || !entry.item->forwardMaterial.shader.IsValid()) {
+        if (!entry.item->material.valid || !entry.item->material.shader.IsValid()) {
             return;
         }
         if (!bindings) {
@@ -134,7 +134,7 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
         }
     };
     for (const auto& entry : staticOpaque) {
-        if (!entry.item->forwardMaterial.valid || !entry.item->forwardMaterial.shader.IsValid()) {
+        if (!entry.item->material.valid || !entry.item->material.shader.IsValid()) {
             continue;
         }
         if (detailed) {

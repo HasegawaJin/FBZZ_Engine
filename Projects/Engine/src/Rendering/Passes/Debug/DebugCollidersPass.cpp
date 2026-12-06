@@ -181,7 +181,7 @@ void DrawStandardColliders(RenderPassContext& ctx)
     DrawCollidersOfType<MeshColliderComponent>(ctx, view);
     DrawCollidersOfType<ConvexHullColliderComponent>(ctx, view);
     // showTerrainCollision 中は TerrainCollisionDebugPass が同じ線を描くので譲る。
-    if (!ctx.settings.showTerrainCollision) {
+    if (!ctx.debugView.showTerrainCollision) {
         DrawCollidersOfType<TerrainColliderComponent>(ctx, view);
     }
 }
@@ -190,14 +190,14 @@ void DrawStandardColliders(RenderPassContext& ctx)
 
 bool DebugCollidersPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showColliders || ctx.settings.showWheelColliders;
+    return ctx.debugView.showColliders || ctx.debugView.showWheelColliders;
 }
 
 void DebugCollidersPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
 
-    if (ctx.settings.showColliders) {
+    if (ctx.debugView.showColliders) {
         DrawStandardColliders(ctx);
     }
     // 同じ場所に車体などのコライダーがあるときも、車輪の線が読めるように最後に描く。

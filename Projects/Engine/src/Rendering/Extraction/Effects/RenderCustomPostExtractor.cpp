@@ -11,7 +11,7 @@
 /// @note 要り、HDR 段の ping-pong 用 2 枚は借りられるが PostProcess 段はその 2 枚を入出力に
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
-#include <Graphics/Scene/RenderScene.hpp>
+#include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -134,7 +134,7 @@ void BindCustomPostMaterial(renderer::RenderCustomPostInput& input, const Custom
 
 } // namespace
 
-void ExtractRenderCustomPost(RenderPassContext& context, renderer::RenderScene& output)
+void CollectCustomPostInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
     auto& inputs = output.customPost;
     const auto& effects = context.settings.postProcess.customEffects;

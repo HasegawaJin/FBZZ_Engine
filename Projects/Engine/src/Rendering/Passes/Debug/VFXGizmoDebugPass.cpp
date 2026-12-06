@@ -77,7 +77,7 @@ std::string_view VFXGizmoDebugPass::Name() const { return "VFXGizmoDebug"; }
 
 bool VFXGizmoDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.settings.showVFXGizmos;
+    return ctx.debugView.showVFXGizmos;
 }
 
 void VFXGizmoDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)

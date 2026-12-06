@@ -182,8 +182,8 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
         }
         key.push_back(static_cast<uint32_t>(view.advancedGraphicsSnapshot.iblMaxMipLevel));
     } else if (rasterEnvironmentUsed) {
-        for (float value : {context.lightData.ambientColor.x, context.lightData.ambientColor.y,
-            context.lightData.ambientColor.z}) {
+        for (float value : {context.Lighting().lightData.ambientColor.x, context.Lighting().lightData.ambientColor.y,
+            context.Lighting().lightData.ambientColor.z}) {
             AppendFloat(key, value);
         }
     }

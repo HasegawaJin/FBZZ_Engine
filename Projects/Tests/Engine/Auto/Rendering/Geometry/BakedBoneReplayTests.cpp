@@ -92,7 +92,7 @@ protected:
     }
     renderer::BoneReplayResult Replay(std::span<const renderer::BoneReplayRow> rows)
     {
-        renderer::RenderPassContext ctx{{}, *m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles};
+        renderer::RenderPassContext ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
         return renderer::ReplayBakedBones(ctx, *m_gpu, rows, m_replay);
     }
     std::vector<float> Read(renderer::ResourceHandle<renderer::StructuredBufferTag> palette, uint32_t count)
