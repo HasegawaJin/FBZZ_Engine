@@ -13,7 +13,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookAnalytic.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
 
 #include <cstdint>
 #include <deque>

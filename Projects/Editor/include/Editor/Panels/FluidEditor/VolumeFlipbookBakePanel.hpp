@@ -11,7 +11,7 @@
 /// @note       潰すため、.fluid のプレビューと焼きは Fluid Editor だけが持つ。
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 
 #include <array>
 #include <cstdint>

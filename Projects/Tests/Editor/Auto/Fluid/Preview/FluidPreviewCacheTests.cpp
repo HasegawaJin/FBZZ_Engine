@@ -9,7 +9,7 @@
 #include <TestKit/TestKit.hpp>
 
 #include <Editor/Fluid/Preview/FluidPreviewCache.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Fluid/Recipe/FluidRecipe.hpp>
 
 #include <chrono>

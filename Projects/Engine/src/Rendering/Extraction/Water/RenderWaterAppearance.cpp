@@ -9,7 +9,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>

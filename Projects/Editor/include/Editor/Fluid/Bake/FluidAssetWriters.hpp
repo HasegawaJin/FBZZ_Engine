@@ -8,9 +8,9 @@
 /// @note レンダラーにも AssetManager にも触らない純粋なファイル書き出しなので、テストから直接呼べる。
 #pragma once
 
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Fluid/Recipe/FluidRecipe.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 
 #include <cstdint>
 #include <filesystem>

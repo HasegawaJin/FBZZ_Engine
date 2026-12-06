@@ -10,7 +10,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Fluid/Fields/VectorFieldAsset.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldImporter.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>

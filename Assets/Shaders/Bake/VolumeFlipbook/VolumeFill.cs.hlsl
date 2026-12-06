@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
 ///
-/// @note 式の正本はこのシェーダー。puff の定数は Projects/Engine/src/Asset/Flipbook/Volume/VolumeFlipbookAnalytic.cpp の PackVolumeFill が詰める。
+/// @note 式の正本はこのシェーダー。puff の定数は Projects/Engine/src/Fluid/Flipbook/VolumeFlipbookAnalytic.cpp の PackVolumeFill が詰める。
 ///
 /// @note このシェーダーが境界か: 流体ソルバーに置き換えるときも、下流 (レイマーチ・MV・Atlas) は
 /// @note «u0 に媒質、u1 に速度» しか見ていない。ソルバーは同じ 2 枚を書けばそのまま焼ける。

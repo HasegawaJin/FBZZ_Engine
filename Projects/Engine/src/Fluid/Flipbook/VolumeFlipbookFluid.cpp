@@ -2,7 +2,7 @@
 /// @brief   3D 流体 → Volume Flipbook Baker の入力への変換と、裏で 1 コマずつ解くストリーム
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 

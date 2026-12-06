@@ -10,11 +10,11 @@
 /// @note x 方向に隣り合う 3 セルは鍵が連続するので、27 セルは 9 本の連続した範囲になる。範囲は刻みの頭に 1 回だけ
 /// @note 二分探索で求め (LiquidRanges)、密度拘束の反復と粘性で使い回す。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuLiquidPack.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuLiquidPack.hpp>
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>

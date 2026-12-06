@@ -9,7 +9,7 @@
 #include <TestKit/TestKit.hpp>
 
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 
 #include <algorithm>
 #include <chrono>

@@ -7,8 +7,8 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 
 #include <algorithm>

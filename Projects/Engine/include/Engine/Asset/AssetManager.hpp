@@ -167,8 +167,19 @@ private:
     AssetStore() = default;
 };
 
+/// @brief 速度場アセットの寿命を、Assets より上位のモジュール (Fluid の VelocityFieldAtlas) へ伝える窓口。
+/// @note Assets は Fluid を include できない。AssetManager が呼び出し先を知る代わりに、上位側が
+/// @note 起動時の静的初期化でここへ登録して依存を逆向きにする。登録できるのは 1 組だけで、汎用のイベント機構ではない。
+struct VectorFieldObserver {
+    void (*onUnloadAll)() = nullptr; ///< UnloadAll がストアを畳んだ直後。常駐表と GPU 資源を手放す。
+    void (*onReloaded)(renderer::ResourceManager&) = nullptr; ///< 速度場が差し替わった ReloadPath の末尾。常駐表を無効化する。
+};
+
 class AssetManager {
 public:
+    /// @brief 速度場アセットの寿命通知先を登録する。後勝ち。DLL 内部のモジュール間接続用で、export しない。
+    static void SetVectorFieldObserver(const VectorFieldObserver& observer);
+
     FBZZ_ENGINE_API static void Init(renderer::ResourceManager& resources, const std::string& basePath = "assets/");
     FBZZ_ENGINE_API static void UnloadAll();
     FBZZ_ENGINE_API static void FlushFailed();

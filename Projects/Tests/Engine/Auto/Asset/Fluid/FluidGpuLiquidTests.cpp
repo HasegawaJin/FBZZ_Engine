@@ -7,8 +7,8 @@
 
 #include <TestKit/TestKit.hpp>
 
-#include <Engine/Asset/Fluid/Simulation/FluidGpuLiquidPack.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuLiquidPack.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
 
 #include <algorithm>

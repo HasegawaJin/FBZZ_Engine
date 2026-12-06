@@ -5,9 +5,9 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuSolver.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuSolver.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <type_traits>

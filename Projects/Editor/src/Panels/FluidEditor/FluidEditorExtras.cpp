@@ -17,7 +17,7 @@
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 #include <Editor/Fluid/Authoring/FluidRecipeWidgets.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>

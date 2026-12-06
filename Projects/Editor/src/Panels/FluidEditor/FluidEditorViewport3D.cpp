@@ -12,8 +12,8 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidVolumeBake.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <ImGuizmo.h>

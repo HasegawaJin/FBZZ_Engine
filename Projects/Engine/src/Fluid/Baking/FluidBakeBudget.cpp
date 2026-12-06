@@ -2,9 +2,9 @@
 /// @brief   Fluid Bake の RAM・ディスク容量の事前検査。
 /// @author  Hasegawa Jin
 /// @date    2026-09-25
-#include <Engine/Asset/Fluid/Baking/FluidBakeBudget.hpp>
+#include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
 
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Fluid/Recipe/FluidRecipe.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 

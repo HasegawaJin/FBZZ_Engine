@@ -17,7 +17,7 @@
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>

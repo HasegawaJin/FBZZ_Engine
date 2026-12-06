@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>

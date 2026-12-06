@@ -22,7 +22,7 @@ GPU の動的バッファプールは単独所有・move のみとし、切り�
 
 地形抽出の GPU キャッシュは Scene 世代ごとに持ち、その中で ResourceManager の寿命 ID と Reset 世代を分離する。複数 Scene と複数 Manager を交互に描画しても、別の地形のデータを再利用したり、生存中の作成元の資源を見失ったりしない。Scene の Clear／破棄で全作成元へ、Entity／TerrainComponent の削除でその個体の資源だけを返す。高さ・スプラットの更新はキャッシュごとの revision と照合し、最初の抽出が dirty を消しても他の作成元へ反映する。キャッシュの所有と終了処理は内部の TerrainRenderCache に閉じ、抽出処理から分離する。
 
-Engine の内部ターゲットは Platform、Assets、Audio、AI、Scene、Rendering、Managed の OBJECT モジュールとする。Scene の走査・抽出とホスト描画アダプターは EngineRendering、GPU のパス実装と資源管理は Graphics が所有する。Asset の Assimp／画像デコード、Scene の高さマップ読込み、Managed の .NET host ヘッダーはそれぞれの PRIVATE 依存へ閉じる。FBZZEngine DLL は Application 等の合成ルートと各 OBJECT を一度ずつ取り込み、自己登録 TU を維持する。configure で未所属と重複所属を拒否する。内部モジュールは Engine 内の責務・コンパイル依存の境界である。
+Engine の内部ターゲットは Platform、Assets、Fluid、Audio、AI、Scene、Rendering、Managed の OBJECT モジュールとする。Scene の走査・抽出とホスト描画アダプターは EngineRendering、GPU のパス実装と資源管理は Graphics が所有する。Asset の Assimp／画像デコード、Scene の高さマップ読込み、Managed の .NET host ヘッダーはそれぞれの PRIVATE 依存へ閉じる。FBZZEngine DLL は Application 等の合成ルートと各 OBJECT を一度ずつ取り込み、自己登録 TU を維持する。configure で未所属と重複所属を拒否する。内部モジュールは Engine 内の責務・コンパイル依存の境界である。
 
 EngineRendering の実装は `Projects/Engine/src/Rendering/`、宣言は `Projects/Engine/include/Engine/Rendering/` に置く。Scene の GPU 解放処理は宣言と同じ分類の `Scene/Rendering/` に置き、描画抽出のキャッシュを扱うため EngineRendering でコンパイルする。`Extraction/` は Scene から Graphics への入力変換 (Fiber・地形・FlowField の抽出用ヘッダーも `Extraction/Effects/` と `Extraction/Terrain/` に置く)、`Passes/` は Scene を使うパスと Graphics への接続、`UI/` は UI 描画を担当する。`RenderInputs`、`IRenderer`、`RenderGraph` と Graphics のパス資源・描画キャプチャは Graphics のヘッダーを直接読む。Host など Rendering の外から読める Engine 側の描画契約は `DebugCamera.hpp` と `Extraction/ViewRenderInputs.hpp` だけで、旧 `RenderSceneExtractor.hpp` の別名は撤去した (2026-12-06)。
 
@@ -64,10 +64,15 @@ SceneContracts は `Components/` 以下のデータ契約と、`Terrain/TerrainS
 | --- | --- |
 | Platform | Platform と API マクロのみ |
 | Audio / AI | Platform、共通反射、軽量アセット契約、自領域 |
-| Assets | Platform、共通反射、Audio、AI、Scene の Component・値型契約、描画契約 |
+| Assets | Platform、共通反射、Audio、AI、Scene の Component・値型契約、描画契約。Fluid への依存は禁止 |
+| Fluid | Platform、共通反射、Assets、アセット契約、Scene の Component・値型契約、Graphics、Fluid ライブラリ。Scene 実行系・Rendering・Managed は禁止 |
 | Scene | Platform、Assets、Audio、AI、Managed と各公開契約。Rendering の実装・描画入口への依存は禁止 |
-| Rendering | Platform、Assets、Audio、AI、Scene、Managed の公開契約 |
+| Rendering | Platform、Assets、Fluid、Audio、AI、Scene、Managed の公開契約 |
 | Managed | Platform、Assets、Audio、AI、Scene、描画の公開契約 |
+
+Fluid モジュール (`Engine/include/Engine/Fluid/`、`Engine/src/Fluid/`、ターゲット `FBZZEngineFluid`、検査上の分類は `EngineFluid`) は、アセット読込みではない GPU シミュレーションとベイクを持つ。`Simulation/` が FluidGpuSolver・FluidGpuLiquidSolver・FluidGpuLiquidPack、`Rendering/` が VelocityFieldAtlas・FluidFireRendering・FluidRenderMath、`Baking/` が FluidBaker・FluidVolumeBake・FluidBakeBudget、`Flipbook/` が VolumeFlipbook* を置く。名前空間と型名は移動前のままで、`fbzz::asset` も残す。コーデックと Importer (`Asset/Fluid/Import/`)、Flipbook の Atlas と BakeFingerprint は Assets に残す。Fluid が読めるのは Platform、Assets、Scene の Component・値型契約、Graphics、Projects/Fluid のライブラリだけで、Scene 実行系・Rendering・Managed・Editor は読まない。Assets は Fluid を読まず、現在 Fluid を使うのは Rendering の速度場アトラス参照だけなので、許可表へは Rendering にのみ足した。
+
+AssetManager が VelocityFieldAtlas を直接呼んでいた逆依存は、`AssetManager::SetVectorFieldObserver` の関数ポインタ 1 組に置き換えた。VelocityFieldAtlas.cpp が静的初期化で `Reset` と `Invalidate` を登録し、AssetManager は UnloadAll のストア破棄直後と、速度場アセットを差し替えた ReloadPath の末尾から呼ぶ。呼び出しの位置・順序・引数は従来と同じで、UnloadAll と ReloadPath は Editor とテストからも直接呼ばれるため、Host の合成ルートへは移していない。保持先は定数初期化なので登録順序に依存せず、上記の速度場アトラスの所有者契約も変わらない。汎用のイベント機構ではない。
 
 外部ライブラリもモジュール別に許可し、Platform／Audio／AI から Graphics・Physics・Fluid への依存を拒否する。Editor と Graphics/src 以下の実装ヘッダー（DX バックエンドを含む）は全モジュールで禁止する。公開 Graphics 契約を経由した推移 include も同じ検査で拒否する。構成ルートは Engine 全体を合成する Host として全内部領域への依存を許可し、Editor とバックエンドへの禁止は同じ検査で維持する。Core/Application.hpp と Profiler/ScriptProfiler.hpp も低層 Platform ではなく Host の契約として扱う。EngineModuleBoundaries テストは許可例と禁止される直接・推移・バックエンド・リンクの例を検証する。
 

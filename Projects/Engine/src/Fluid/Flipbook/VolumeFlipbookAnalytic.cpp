@@ -2,7 +2,7 @@
 /// @brief   解析ボリューム (アフィン移動する noise puff の和) の実装。
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookAnalytic.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
 
 #include <Math/Noise/CurlNoise.hpp>
 

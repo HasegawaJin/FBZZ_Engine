@@ -16,7 +16,7 @@
 #include <Editor/Material/MaterialPreviewCache.hpp>
 
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderFiberMask.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>

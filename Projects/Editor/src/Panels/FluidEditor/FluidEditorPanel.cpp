@@ -19,8 +19,8 @@
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBakeBudget.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidVolumeBake.hpp>
+#include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
+#include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>

@@ -3,15 +3,15 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBakeBudget.hpp>
+#include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Engine/Asset/Fluid/Rendering/FluidRenderMath.hpp>
+#include <Engine/Fluid/Rendering/FluidRenderMath.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 
-#include "../Atlas/FlipbookImageIO.hpp"
+#include "../../Asset/Flipbook/Atlas/FlipbookImageIO.hpp"
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>

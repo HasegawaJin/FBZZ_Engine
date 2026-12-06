@@ -7,7 +7,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookSources.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>

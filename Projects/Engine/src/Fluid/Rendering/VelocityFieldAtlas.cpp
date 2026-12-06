@@ -2,10 +2,11 @@
 /// @brief   速度場 PNG を固定解像度タイルへリサンプルし、1 枚の Texture3D へ積む。
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
@@ -226,5 +227,20 @@ void VelocityFieldAtlas::Reset()
 {
     States().clear();
 }
+
+namespace {
+
+/// @brief AssetManager の速度場アセット寿命通知を受ける。Assets は Fluid を include しないため、こちらから登録する。
+/// @note UnloadAll の Reset と、速度場 PNG のホットリロードの Invalidate を従来と同じ位置で呼ぶ。
+/// @note AssetManager 側の保持先は定数初期化なので、静的初期化の順序に依存しない。
+[[maybe_unused]] const bool s_registeredWithAssetManager = [] {
+    AssetManager::SetVectorFieldObserver({
+        .onUnloadAll = &VelocityFieldAtlas::Reset,
+        .onReloaded  = &VelocityFieldAtlas::Invalidate,
+    });
+    return true;
+}();
+
+} // namespace
 
 } // namespace fbzz::asset

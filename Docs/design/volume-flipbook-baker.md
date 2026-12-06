@@ -5,6 +5,8 @@
 
 ---
 
+実装は `Projects/Engine/{include/Engine,src}/Fluid/Flipbook/` (`VolumeFlipbookBaker`・`VolumeFlipbookAnalytic`・`VolumeFlipbookFluid`・`VolumeFlipbookSources`、内部モジュール `FBZZEngineFluid`) にある。Atlas 系 (`FlipbookMotionVectorEncoding` など) と `BakeFingerprint` は `Engine/Asset/Flipbook/` に残る。
+
 ## 1. 現状と課題
 
 - MV 付き Flipbook の再生 (Particle.hlsl) はあるが、MV を作る手段が画像からのブロックマッチング (FlipbookMotionVectors) しか無かった。

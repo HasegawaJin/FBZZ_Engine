@@ -7,7 +7,7 @@
 #include "RenderWaterAppearance.hpp"
 #include "RenderWaterResources.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>

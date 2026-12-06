@@ -11,7 +11,7 @@
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <imgui.h>

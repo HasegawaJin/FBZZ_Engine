@@ -3,12 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuSolver.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuSolver.hpp>
 
 #include <Fluid/Stepping/FluidGpuStep.hpp>
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>

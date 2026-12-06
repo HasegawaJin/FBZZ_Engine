@@ -7,7 +7,7 @@
 /// 確かめられなかったため、焼いた直後の Atlas をそのまま GPU に載せゲームと同じ warp で左右に並べる。
 #pragma once
 
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 
 #include <cstdint>

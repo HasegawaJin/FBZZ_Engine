@@ -10,11 +10,11 @@
 #include <TestKit/Support/TempDir.hpp>
 
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Engine/Asset/Fluid/Rendering/FluidFireRendering.hpp>
+#include <Engine/Fluid/Rendering/FluidFireRendering.hpp>
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidVolumeBake.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>

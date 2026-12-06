@@ -5,14 +5,14 @@
 /// @note DirectXTex の WIC PNG エンコーダーに必要。
 #pragma comment(lib, "ole32.lib")
 
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 
-#include "../../Flipbook/Atlas/FlipbookImageIO.hpp"
+#include "../../Asset/Flipbook/Atlas/FlipbookImageIO.hpp"
 
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBakeBudget.hpp>
-#include <Engine/Asset/Fluid/Rendering/FluidFireRendering.hpp>
-#include <Engine/Asset/Fluid/Rendering/FluidRenderMath.hpp>
+#include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
+#include <Engine/Fluid/Rendering/FluidFireRendering.hpp>
+#include <Engine/Fluid/Rendering/FluidRenderMath.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectorEncoding.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>

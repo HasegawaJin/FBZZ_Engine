@@ -13,12 +13,12 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectorEncoding.hpp>
-#include <Engine/Asset/Fluid/Rendering/FluidFireRendering.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
-#include <Engine/Asset/Fluid/Simulation/FluidGpuSolver.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookAnalytic.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookSources.hpp>
+#include <Engine/Fluid/Rendering/FluidFireRendering.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
+#include <Engine/Fluid/Simulation/FluidGpuSolver.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>

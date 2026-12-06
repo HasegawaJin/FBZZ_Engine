@@ -8,7 +8,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>

@@ -2,10 +2,10 @@
 /// @brief   .fluid → Volume Flipbook Baker の設定の写しと書き戻し
 /// @author  Hasegawa Jin
 /// @date    2026-09-12
-#include <Engine/Asset/Fluid/Baking/FluidVolumeBake.hpp>
+#include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/Fluid/Rendering/FluidRenderMath.hpp>
+#include <Engine/Fluid/Rendering/FluidRenderMath.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Core/Util/FileSystem.hpp>
 

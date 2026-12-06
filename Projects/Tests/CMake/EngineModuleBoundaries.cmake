@@ -65,6 +65,20 @@ if(DEFINED CASE)
         elseif(CASE STREQUAL "assets_bake_runtime")
             file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Animation/BoneBakeRuntime.hpp" "#pragma once\n")
             file(WRITE "${PROBE}" "#include <Engine/Scene/Animation/BoneBakeRuntime.hpp>\n")
+        elseif(CASE STREQUAL "assets_fluid")
+            file(MAKE_DIRECTORY "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Fluid/Baking")
+            file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Fluid/Baking/FluidBaker.hpp" "#pragma once\n")
+            file(WRITE "${PROBE}" "#include <Engine/Fluid/Baking/FluidBaker.hpp>\n")
+        endif()
+    elseif(CASE MATCHES "^fluid_")
+        set(MODULE Fluid)
+        file(MAKE_DIRECTORY "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Asset/Texture"
+            "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Systems/Physics")
+        file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Asset/Texture/TextureAsset.hpp" "#pragma once\n")
+        file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Systems/Physics/PhysicsSystem.hpp" "#pragma once\n")
+        file(WRITE "${PROBE}" "#include <Engine/Asset/Texture/TextureAsset.hpp>\n")
+        if(CASE STREQUAL "fluid_scene")
+            file(WRITE "${PROBE}" "#include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>\n")
         endif()
     elseif(CASE MATCHES "^(scene_|rendering_scene_|host_render_)")
         set(MODULE Scene)
@@ -110,7 +124,8 @@ endwhile()
 foreach(CASE allowed direct transitive backend link host_editor
     scene_allowed scene_render_private scene_render_public scene_render_context scene_render_transitive rendering_scene_allowed host_render_allowed
     graphics_allowed graphics_private graphics_transitive_private
-    assets_allowed assets_system assets_render_system assets_transitive_system assets_transitive_c_header assets_scene assets_bake_runtime)
+    assets_allowed assets_system assets_render_system assets_transitive_system assets_transitive_c_header assets_scene assets_bake_runtime assets_fluid
+    fluid_allowed fluid_scene)
     execute_process(COMMAND "${CMAKE_COMMAND}"
         "-DSOURCE_ROOT=${SOURCE_ROOT}" "-DCASE=${CASE}" "-DFIXTURE_ROOT=${FIXTURE_BASE}-${SUFFIX}/${CASE}"
         -P "${CMAKE_CURRENT_LIST_FILE}" RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)

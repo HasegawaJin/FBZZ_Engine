@@ -109,6 +109,7 @@ function(fbzz_engine_module TARGET)
     string(REPLACE "FBZZEngine" "" MODULE "${TARGET}")
     set(PUBLIC_ROOTS_Platform Core Input Util Profiler)
     set(PUBLIC_ROOTS_Assets Asset Format)
+    set(PUBLIC_ROOTS_Fluid Fluid)
     set(PUBLIC_ROOTS_Audio Audio)
     set(PUBLIC_ROOTS_AI AI)
     set(PUBLIC_ROOTS_Scene Scene)
@@ -191,6 +192,7 @@ fbzz_validate_layer_includes("EnginePlatform" "Engine/(Scene|Asset|Rendering|Aud
 
 # @name 責務ごとの Engine 内部モジュール
 file(GLOB_RECURSE ASSET_SOURCES CONFIGURE_DEPENDS src/Asset/*.cpp src/Asset/*.hpp)
+file(GLOB_RECURSE FLUID_SOURCES CONFIGURE_DEPENDS src/Fluid/*.cpp src/Fluid/*.hpp)
 file(GLOB_RECURSE AUDIO_SOURCES CONFIGURE_DEPENDS src/Audio/*.cpp src/Audio/*.hpp)
 file(GLOB_RECURSE AI_SOURCES CONFIGURE_DEPENDS src/AI/*.cpp src/AI/*.hpp)
 file(GLOB_RECURSE SCENE_SOURCES CONFIGURE_DEPENDS src/Scene/*.cpp src/Scene/*.hpp)
@@ -206,6 +208,10 @@ list(REMOVE_ITEM SCENE_SOURCES ${MANAGED_SOURCES})
 
 fbzz_engine_module(FBZZEngineAssets SOURCES ${ASSET_SOURCES}
     PRIVATE_INCLUDES "${DIRECTXTEX_INCLUDE}" "${ASSIMP_INCLUDE}" "${STB_INCLUDE}"
+    DEPENDENCIES FBZZGraphics FBZZPhysics FBZZFluid FBZZMath TomlPlusPlus)
+# @note GPU シミュレーションとベイクはアセット読込みではないため Assets から分ける。Assets は Fluid を読まない。
+fbzz_engine_module(FBZZEngineFluid SOURCES ${FLUID_SOURCES}
+    PRIVATE_INCLUDES "${DIRECTXTEX_INCLUDE}"
     DEPENDENCIES FBZZGraphics FBZZPhysics FBZZFluid FBZZMath TomlPlusPlus)
 fbzz_engine_module(FBZZEngineAudio SOURCES ${AUDIO_SOURCES}
     DEPENDENCIES FBZZCore FBZZMath)
@@ -252,7 +258,7 @@ list(REMOVE_ITEM ENGINE_SOURCES ${FBZZ_ENGINE_MODULE_HEADERS})
 # @note 新ディレクトリをモジュールへ足し忘れると、リンクエラーか実行時の機能欠落としてしか現れないので configure で落とす。
 file(GLOB_RECURSE FBZZ_ALL_ENGINE_CPP CONFIGURE_DEPENDS src/*.cpp)
 set(FBZZ_CLAIMED_CPP ${CORE_SOURCES} ${ENGINE_SOURCES} ${MANAGED_SOURCES}
-    ${ASSET_SOURCES} ${AUDIO_SOURCES} ${AI_SOURCES} ${SCENE_SOURCES} ${RENDERING_SOURCES})
+    ${ASSET_SOURCES} ${FLUID_SOURCES} ${AUDIO_SOURCES} ${AI_SOURCES} ${SCENE_SOURCES} ${RENDERING_SOURCES})
 list(FILTER FBZZ_CLAIMED_CPP INCLUDE REGEX "\\.cpp$")
 set(FBZZ_UNIQUE_CPP ${FBZZ_CLAIMED_CPP})
 list(REMOVE_DUPLICATES FBZZ_UNIQUE_CPP)
@@ -278,6 +284,7 @@ add_library(FBZZEngine SHARED
     $<TARGET_OBJECTS:FBZZEnginePlatform>
     $<TARGET_OBJECTS:FBZZEngineManaged>
     $<TARGET_OBJECTS:FBZZEngineAssets>
+    $<TARGET_OBJECTS:FBZZEngineFluid>
     $<TARGET_OBJECTS:FBZZEngineAudio>
     $<TARGET_OBJECTS:FBZZEngineAI>
     $<TARGET_OBJECTS:FBZZEngineScene>

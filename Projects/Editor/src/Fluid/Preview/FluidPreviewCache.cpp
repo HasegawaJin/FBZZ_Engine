@@ -8,7 +8,7 @@
 #include <Editor/Fluid/Preview/FluidPreviewCache.hpp>
 
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Fluid/Operators/FluidSourceMask.hpp>

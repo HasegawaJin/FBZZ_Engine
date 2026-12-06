@@ -2,9 +2,9 @@
 /// @brief   ソースの登録表と、同梱ソース (煙・炎・水・血・汎用エミッター) の組み立て。
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookSources.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
 
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Math/Noise/CurlNoise.hpp>
 
 #include <algorithm>

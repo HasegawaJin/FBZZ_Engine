@@ -5,8 +5,8 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookAnalytic.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookSources.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
 
 #include <cmath>
 #include <string>

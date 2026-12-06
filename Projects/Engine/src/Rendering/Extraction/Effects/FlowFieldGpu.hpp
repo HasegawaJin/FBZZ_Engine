@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #pragma once
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>

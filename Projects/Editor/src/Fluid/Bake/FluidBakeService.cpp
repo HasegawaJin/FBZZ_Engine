@@ -11,13 +11,13 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBakeBudget.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidVolumeBake.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>

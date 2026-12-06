@@ -8,7 +8,7 @@
 #include <TestKit/TestKit.hpp>
 
 #include <Fluid/Solver/FluidSolver.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 
 #include <algorithm>
 #include <cmath>

@@ -14,7 +14,7 @@
 #include <Editor/VFX/ParticleEditWidgets.hpp>
 #include <Editor/VFX/ParticleMaterialFactory.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
+#include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterPresets.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>

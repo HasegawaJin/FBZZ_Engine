@@ -52,7 +52,8 @@ Physics    Fluid          ← 兄弟。互いを知らない
 |------|---------------------------|--------|
 | そのまま動く | `FluidSolver.hpp` / `FluidGasSolver.cpp` / `FluidLiquidSolver.cpp` / `FluidOperatorEval` / `FluidStepping` / `FluidBakeSettings.hpp` / `FluidGpuStep` (CB のレイアウト記述。RHI 非依存) | `Fluid/` |
 | 割ってから動く | `FluidRecipe` / `FluidSourceMask` / `VectorFieldAsset` | 設定型・標本化は `Fluid/`、読み書きは Engine に残す |
-| Engine に残す | `FluidGpuSolver` / `FluidGpuLiquidSolver` / `FluidGpuLiquidPack` / `FluidBaker` / `FluidVolumeBake` / `VolumeFlipbook*` / `VectorFieldImporter` / `VelocityFieldAtlas` | `Engine/Asset/` のまま |
+| Engine に残す | `FluidGpuSolver` / `FluidGpuLiquidSolver` / `FluidGpuLiquidPack` / `FluidBaker` / `FluidVolumeBake` / `VolumeFlipbook*` / `VelocityFieldAtlas` | `Engine/Fluid/` (`Simulation/`・`Baking/`・`Rendering/`・`Flipbook/`、内部モジュール `FBZZEngineFluid`。2026-12-06 に Assets から分離) |
+| Engine に残す | `VectorFieldImporter` と各コーデック | `Engine/Asset/Fluid/Import/` のまま |
 
 `VolumeFlipbookAnalytic` は Math + CurlNoise しか見ないが、フリップブックの**発生源の見本** (煙玉・火球) であって
 ソルバーではないので Engine に残す。Fluid の範囲は「解く」と「場を引く」に絞る。

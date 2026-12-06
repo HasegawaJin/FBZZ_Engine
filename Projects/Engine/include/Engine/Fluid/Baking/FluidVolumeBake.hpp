@@ -9,7 +9,7 @@
 #include <Engine/Api.hpp>
 
 #include <Fluid/Recipe/FluidRecipe.hpp>
-#include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
+#include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 
 #include <string>
 

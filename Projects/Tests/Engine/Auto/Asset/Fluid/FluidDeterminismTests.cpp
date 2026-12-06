@@ -14,7 +14,7 @@
 #include <TestKit/Support/TempDir.hpp>
 
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Core/Util/FileSystem.hpp>

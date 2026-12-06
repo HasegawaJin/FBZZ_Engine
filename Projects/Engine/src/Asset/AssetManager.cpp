@@ -38,7 +38,6 @@
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveImporter.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldImporter.hpp>
-#include <Engine/Asset/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Asset/Animation/Rig/SkeletonImporter.hpp>
 #include <Engine/Asset/Terrain/TerrainAsset.hpp>
@@ -282,6 +281,17 @@ std::unique_ptr<Model> LoadFzMeshModel(
 }();
 
 } // namespace
+
+/// @name 速度場アセットの寿命通知
+/// @note 定数初期化のため、上位モジュールの静的初期化がどの順序で登録しても安全。
+namespace {
+VectorFieldObserver s_vectorFieldObserver;
+} // namespace
+
+void AssetManager::SetVectorFieldObserver(const VectorFieldObserver& observer)
+{
+    s_vectorFieldObserver = observer;
+}
 
 /// @name 静的メンバ定義
 
@@ -724,7 +734,9 @@ void AssetManager::UnloadAll()
 #define FBZZ_ASSET_TYPE(Type, Importer, Reloadable) AssetStore<Type>::Get().Clear();
 #include <Engine/Asset/Registry/AssetTypes.inl>
 #undef FBZZ_ASSET_TYPE
-    VelocityFieldAtlas::Reset();
+    if (s_vectorFieldObserver.onUnloadAll != nullptr) {
+        s_vectorFieldObserver.onUnloadAll();
+    }
 
     s_resources   = nullptr;
     s_engineBasePath.clear();
@@ -975,8 +987,8 @@ int AssetManager::ReloadPath(const std::string& absPath)
     }
 #include <Engine/Asset/Registry/AssetTypes.inl>
 #undef FBZZ_ASSET_TYPE
-    if (fields > 0 && s_resources != nullptr) {
-        VelocityFieldAtlas::Invalidate(*s_resources);
+    if (fields > 0 && s_resources != nullptr && s_vectorFieldObserver.onReloaded != nullptr) {
+        s_vectorFieldObserver.onReloaded(*s_resources);
     }
 
     if (reloaded > 0) {

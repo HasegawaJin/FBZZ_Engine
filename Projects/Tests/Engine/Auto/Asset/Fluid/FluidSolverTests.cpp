@@ -9,7 +9,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Support/TempDir.hpp>
 
-#include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
