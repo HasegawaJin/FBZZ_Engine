@@ -172,7 +172,6 @@ C++ / C# / TypeScript / JavaScript / HLSL を本体比較対象にした。Power
 | Editor/Panels/SceneHierarchy | 2 | 24 | 2 | 0 |
 | Editor/Panels/ScriptProfiler | 2 | 9 | 0 | 0 |
 | Editor/Panels/ScriptRequirements | 2 | 5 | 0 | 0 |
-| Editor/Panels/SearchEverything | 2 | 6 | 0 | 0 |
 | Editor/Panels/Sequence | 2 | 49 | 0 | 0 |
 | Editor/Panels/SfxEditor | 2 | 10 | 0 | 0 |
 | Editor/Panels/SpriteEditor | 2 | 23 | 0 | 0 |

@@ -42,8 +42,7 @@ File、Edit、GameObject、Help、およびPlayツールバーの役割は維持
 - 登録済みパネルは1回ずつ分類する。将来のパネルはその `GetMenuCategory()`、未分類ならOther Panelsへ入れる。
 - 保存は既存の `panelVisibility` と `imgui_layout.ini` のウィンドウIDを使う。起動時復元、Map/Playの
   一時レイアウトと通常レイアウトの保存分離、UI倍率の永続化は変更しない。
-- `SearchEverythingPanel` の実装は存在するが現在のEditorへ登録されておらず、記載された
-  Ctrl+Shift+Fも未接続。今回その名だけをメニューへ足さない。既存のCtrl+Kによる横断検索を使う。
+- 未登録だった `SearchEverythingPanel` の実装は削除した。横断検索は既存のCtrl+Kを使う。
 
 ## Hierarchy Create
 

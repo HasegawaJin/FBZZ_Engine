@@ -611,7 +611,6 @@ ImGui 製。主なパネルは以下のとおり。
 | Console / BuildOutput | ログ表示と、`file:line` へジャンプできるビルド出力 |
 | Analysis / StatusBar / UndoHistory / HotkeyEditor | プロファイル分析・ツールバー・Undo 履歴・キーバインド編集 |
 | BuildSettings / ProjectSettings / AiSettings | ビルド・プロジェクト・AI 連携の設定 |
-| SearchEverything | パネル・アセット・操作の横断検索 |
 | Preview | メッシュ・マテリアル・アニメーションのプレビュー |
 
 | 基盤 | 概要 |

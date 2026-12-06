@@ -335,7 +335,7 @@ OnDestroy が呼ばれない障害経路でも、Adapter の破棄が token、GC
 
 既存 Scene の ScriptComponents と type / enabled / fields を維持する。cs: 型 ID でバックエンドを識別するため、未対応の要素メタデータへ識別子を追加しない。将来メタデータを増やす場合は、未ロード時にも要素全体を保持する拡張を先に行う。
 
-Reflect は managed フィールドを native 一時値へコピーし、IReflector で編集・保存して必要な値を書き戻す。TypeSchema への投影も利用できるが、現行 SchemaReflectorAdapter の対応型だけで全参照・配列を扱えるとは仮定しない。std::any と IReflector は native 内に閉じる。
+Reflect は managed フィールドを native 一時値へコピーし、IReflector で編集・保存して必要な値を書き戻す。TypeSchema への投影は Engine/Reflection の ITypeSchema を直接使い、全参照・配列を扱えるとは仮定しない。std::any と IReflector は native 内に閉じる。
 
 既存 RefListField の EntityID 経由では欠損 GUID が空文字列へ変換されるため、段階 2 は GUID と寿命検証済み EntityID を別々に持つ ObjectReferenceField / ObjectReferenceListField を追加した。C# の欠損 GUID を native 一時値のまま保存し、空配列・null スロット・順序・重複も維持する。参照配列の受入検証は保存往復を含む。Array と List の CLR 型を直接 native 反射型へ置換できるとは仮定しない。
 
@@ -515,7 +515,7 @@ runtime 同梱、NativeAOT、コンソール対応は別の配布判断とする
 | 型登録と全解除 | `Projects/Engine/include/Engine/Scene/Scripting/ScriptFactory.hpp`、`Projects/Engine/src/Scene/Scripting/ScriptFactory.cpp` |
 | 更新・初期化 | `Projects/Engine/src/Scene/Systems/Scripting/ScriptSystem.cpp` |
 | managed 型取得と参照 | `Projects/Engine/include/Engine/Scene/Scene.hpp`、`Projects/Engine/include/Engine/Scene/References/Ref.hpp` |
-| 反射・観測 | `Projects/Engine/include/Engine/Scene/Scripting/Script.hpp`、`Projects/Engine/include/Engine/Scene/Serialization/SchemaReflectorAdapter.hpp` |
+| 反射・観測 | `Projects/Engine/include/Engine/Scene/Scripting/Script.hpp` |
 | 保存往復 | `Projects/Engine/src/Scene/Serialization/SceneSerializer.cpp` |
 | 階層と Prefab 内参照 | `Projects/Engine/include/Engine/Scene/GameObject.hpp`、`Projects/Engine/src/Scene/Prefab/PrefabInstantiate.cpp`、`Projects/Editor/src/Prefab/PrefabSerializer.cpp` |
 | AI の候補検索と範囲 | `Projects/Editor/src/Ai/Bus/SceneHandlers.cpp`、`Projects/EditorMcp/src/Tools/SceneTools.ts` |
