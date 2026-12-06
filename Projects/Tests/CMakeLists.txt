@@ -248,6 +248,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedTransformPositionTests.cpp
         Engine/Auto/Scene/Managed/ManagedObjectLifecycleTests.cpp
         Engine/Auto/Scene/Managed/ManagedObjectControlsTests.cpp
+        Engine/Auto/Scene/Managed/ComponentKindParityTests.cpp
         Engine/Auto/Scene/Managed/ManagedObjectControlsRuntimeTests.cpp
         Engine/Auto/Scene/Managed/ManagedGamePackageTests.cpp
         Engine/Auto/Scene/Managed/ManagedCompletionTests.cpp

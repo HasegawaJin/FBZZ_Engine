@@ -63,7 +63,8 @@ static class Program
             .. AudioSourceApiTests.Cases,
             .. ParticleServicesApiTests.Cases,
             .. RagdollControlsApiTests.Cases,
-            .. FootIKApiTests.Cases
+            .. FootIKApiTests.Cases,
+            .. ComponentKindTableTests.Cases
         ];
         int failures = 0;
         foreach ((string name, Action test) in tests)
