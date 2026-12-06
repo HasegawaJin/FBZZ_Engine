@@ -92,45 +92,6 @@ TEST_F(PlaneTest, NormalizedLeavesADegeneratePlaneUntouched)
 
 /// @name 生成
 
-/// @brief From points uses the cross product of the two edges.
-TEST_F(PlaneTest, FromPointsUsesTheCrossProductOfTheTwoEdges)
-{
-    // p0→p1 と p0→p2 の外積が法線。頂点の順が逆なら平面も裏返る。
-    const math::Plane plane = math::Plane::FromPoints({0.0f, 0.0f, 0.0f},
-                                                      {0.0f, 0.0f, 1.0f},
-                                                      {1.0f, 0.0f, 0.0f});
-
-    EXPECT_VEC3_NEAR(plane.normal, math::Vector3::UP, testkit::kTolerance);
-    EXPECT_NEAR(plane.distance, 0.0f, testkit::kTolerance);
-}
-
-/// @brief From points flips the normal when the winding is reversed.
-TEST_F(PlaneTest, FromPointsFlipsTheNormalWhenTheWindingIsReversed)
-{
-    const math::Plane front = math::Plane::FromPoints({0.0f, 0.0f, 0.0f},
-                                                       {0.0f, 0.0f, 1.0f},
-                                                       {1.0f, 0.0f, 0.0f});
-    const math::Plane back = math::Plane::FromPoints({0.0f, 0.0f, 0.0f},
-                                                      {1.0f, 0.0f, 0.0f},
-                                                      {0.0f, 0.0f, 1.0f});
-
-    EXPECT_VEC3_NEAR(back.normal, -front.normal, testkit::kTolerance);
-}
-
-/// @brief From points puts every input point on the plane.
-TEST_F(PlaneTest, FromPointsPutsEveryInputPointOnThePlane)
-{
-    const math::Vector3 p0(1.0f, 2.0f, 3.0f);
-    const math::Vector3 p1(4.0f, 0.0f, -1.0f);
-    const math::Vector3 p2(-2.0f, 5.0f, 2.0f);
-
-    const math::Plane plane = math::Plane::FromPoints(p0, p1, p2);
-
-    EXPECT_NEAR(plane.SignedDistanceTo(p0), 0.0f, testkit::kTolerance);
-    EXPECT_NEAR(plane.SignedDistanceTo(p1), 0.0f, testkit::kTolerance);
-    EXPECT_NEAR(plane.SignedDistanceTo(p2), 0.0f, testkit::kTolerance);
-}
-
 /// @brief From normal and point normalizes the given normal.
 TEST_F(PlaneTest, FromNormalAndPointNormalizesTheGivenNormal)
 {

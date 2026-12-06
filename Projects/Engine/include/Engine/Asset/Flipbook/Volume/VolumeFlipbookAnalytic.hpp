@@ -97,10 +97,6 @@ struct VolumeSample {
 /// @note 生まれてから age 秒後の中心の速度。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector3 PuffCenterVelocityAt(const VolumePuff& puff, float age);
 
-/// @note 時刻 t0 に x にあった物質点の、時刻 t1 での位置。
-[[nodiscard]] FBZZ_ENGINE_API math::Vector3 PuffFlowMap(const VolumePuff& puff, const math::Vector3& x,
-                                        float t0, float t1);
-
 /// @note 物体座標での密度 (envelope を掛ける前)。|y| > kVolumePuffBodyCullRadius では必ず 0。
 [[nodiscard]] FBZZ_ENGINE_API float EvaluatePuffBodyDensity(const math::Vector3& bodyPosition, float noiseSeedOffset,
                                             const VolumeNoiseSettings& noise, float noiseScale = 1.0f);
@@ -112,9 +108,6 @@ struct VolumeSample {
 /// @return 詰めた puff 数 (kVolumeFillMaxPuffs を超えた分は捨てる)。
 FBZZ_ENGINE_API std::uint32_t PackVolumeFill(std::span<const VolumePuff> puffs, const VolumeNoiseSettings& noise,
                              std::uint32_t resolution, float time, float frameDt, VolumeFillFrame& out);
-
-/// @note VolumeFill.cs.hlsl の 1 ボクセルぶんの計算の写し。
-[[nodiscard]] FBZZ_ENGINE_API VolumeSample SampleVolumeFill(const VolumeFillFrame& frame, const math::Vector3& x);
 
 /// @note 1 つの puff が «目に見える» 範囲を包む球。
 struct VolumeBound {

@@ -70,7 +70,7 @@ TEST_F(DX12RecordingTest, RemovedFenceDoesNotCompleteTextureUpload)
     auto* fence = context.GetFrameRetirementFence();
     const auto previous = fence->GetCompletedValue();
     ASSERT_TRUE(SUCCEEDED(fence->Signal(UINT64_MAX)));
-    EXPECT_FALSE(context.IsFenceComplete(1));
+    EXPECT_NE(context.GetUploadStatus(1), renderer::UploadStatus::COMPLETE);
     ASSERT_TRUE(SUCCEEDED(fence->Signal(previous)));
 }
 
@@ -317,7 +317,7 @@ TEST_F(DX12RecordingTest, TextureUploadPreservesPaddedVolumeRowsOnBothQueues)
         const auto frame = context.EndFrame();
         ASSERT_GT(frame, 0u);
         context.Flush();
-        ASSERT_TRUE(context.IsFenceComplete(frame));
+        ASSERT_EQ(context.GetUploadStatus(frame), renderer::UploadStatus::COMPLETE);
 
         void* mapped = nullptr;
         ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));

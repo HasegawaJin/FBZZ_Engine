@@ -946,24 +946,6 @@ TEST(FluidRecipeBakeTest, LoopBlendRoundTripsAndReachesVolumeBaker)
     EXPECT_EQ(asset::VolumeLoopOverlapFrames(settings), fluid::MakeFluidStepPlan(loaded).loopOverlap);
 }
 
-/// @brief Render opacity scales volume extinction and store reverses it.
-TEST(FluidRecipeBakeTest, RenderOpacityScalesVolumeExtinctionAndStoreReversesIt)
-{
-    fluid::FluidRecipe recipe = asset::MakeFluidPreset(asset::FluidPreset::Smoke);
-    recipe.bake.extinction = 12.0f;
-    const std::string path = "C:/Fx/Opacity.fluid";
-    const float referenceOpacity = fluid::FluidRenderSettings{}.opacity;
-
-    recipe.render.opacity = referenceOpacity * 0.5f;
-    asset::VolumeFlipbookBakeSettings settings = asset::MakeVolumeBakeSettings(recipe, path);
-    EXPECT_FLOAT_EQ(settings.extinction, recipe.bake.extinction * 0.5f);
-
-    settings.extinction = 9.0f;
-    asset::StoreVolumeBakeSettings(settings, recipe);
-    EXPECT_FLOAT_EQ(recipe.bake.extinction, 18.0f);
-    EXPECT_FLOAT_EQ(asset::MakeVolumeBakeSettings(recipe, path).extinction, 9.0f);
-}
-
 /// @brief Fire mask uses bake extinction independent of render opacity.
 TEST(FluidRecipeBakeTest, FireMaskUsesBakeExtinctionIndependentOfRenderOpacity)
 {
@@ -1013,42 +995,6 @@ TEST(FluidRecipeBakeTest, FireKelvinMatchesNormalizedVolumeTemperature)
     EXPECT_FLOAT_EQ(temperatureScale * source.temperature, 1.0f);
     EXPECT_FLOAT_EQ(volumeKelvin, twoDKelvin);
     EXPECT_FLOAT_EQ(settings.blackbodyLutMaxKelvin, recipe.render.fireKelvin * 4.0f);
-}
-
-/// @brief Fire render controls preserve volume calibration.
-TEST(FluidRecipeBakeTest, FireRenderControlsPreserveVolumeCalibration)
-{
-    fluid::FluidRecipe recipe = asset::MakeFluidPreset(asset::FluidPreset::Fire);
-    recipe.bake.blackbodyEmission = false;
-    recipe.bake.blackbodyMaxKelvin = 3500.0f;
-    recipe.bake.emissionIntensity = 36.0f;
-    recipe.render.fireKelvin = 1500.0f;
-    recipe.render.fireIntensity = 1.0f;
-    recipe.render.useEmissionRamp = false;
-
-    const asset::VolumeFlipbookBakeSettings calibrated =
-        asset::MakeVolumeBakeSettings(recipe, "C:/Fx/JetFlame.fluid");
-    EXPECT_TRUE(calibrated.fireEmission);
-    EXPECT_TRUE(calibrated.blackbodyEmission);
-    EXPECT_FLOAT_EQ(calibrated.blackbodyMaxKelvin, 3500.0f);
-    EXPECT_FLOAT_EQ(calibrated.blackbodyLutMaxKelvin, 6000.0f);
-    EXPECT_FLOAT_EQ(calibrated.emissionIntensity, 36.0f);
-
-    recipe.render.fireIntensity = 0.5f;
-    const asset::VolumeFlipbookBakeSettings dimmed =
-        asset::MakeVolumeBakeSettings(recipe, "C:/Fx/JetFlame.fluid");
-    EXPECT_FLOAT_EQ(dimmed.emissionIntensity, 18.0f);
-    asset::StoreVolumeBakeSettings(dimmed, recipe);
-    EXPECT_FLOAT_EQ(recipe.bake.emissionIntensity, 36.0f);
-    EXPECT_FALSE(recipe.bake.blackbodyEmission);
-    EXPECT_FLOAT_EQ(recipe.bake.blackbodyMaxKelvin, 3500.0f);
-
-    recipe.render.useEmissionRamp = true;
-    recipe.render.emissionRamp.stops[3] = { { 2.0f, 0.5f, 0.1f }, 1.0f };
-    const asset::VolumeFlipbookBakeSettings ramped =
-        asset::MakeVolumeBakeSettings(recipe, "C:/Fx/JetFlame.fluid");
-    EXPECT_FALSE(ramped.blackbodyEmission);
-    ExpectVector3Eq(asset::EvaluateVolumeRamp(ramped.emissionRamp, 1.0f), { 2.0f, 0.5f, 0.1f });
 }
 
 /// @brief Fire radiance uses shared color and unit box path integral.
@@ -1136,32 +1082,6 @@ TEST(FluidRecipeBakeTest, LiquidSurfaceSettingsReachTheVolumeBaker)
     EXPECT_FLOAT_EQ(settings.liquid.extinction, 33.0f);
     EXPECT_FLOAT_EQ(settings.liquid.gloss, 50.0f);
     EXPECT_FLOAT_EQ(settings.liquid.fresnelF0, 0.05f);
-}
-
-/// @brief Store is the inverse of make.
-TEST(FluidRecipeBakeTest, StoreIsTheInverseOfMake)
-{
-    fluid::FluidRecipe recipe = asset::MakeFluidPreset(asset::FluidPreset::Explosion);
-    recipe.bake = NonDefaultBake();
-    const std::string path = "C:/Fx/Boom.fluid";
-
-    fluid::FluidRecipe stored = recipe;
-    asset::StoreVolumeBakeSettings(asset::MakeVolumeBakeSettings(recipe, path), stored);
-    ExpectBakeEq(stored.bake, recipe.bake);
-
-    // パネルで触った値は [bake] へ戻り、[output] (コマ数・タイル) は触らない。
-    asset::VolumeFlipbookBakeSettings edited = asset::MakeVolumeBakeSettings(recipe, path);
-    edited.exposure = 2.0f;
-    edited.fluidSolver = asset::VolumeFluidSolver::Gpu;
-    edited.tileSize = 512;
-    edited.source.frameCount = 12;
-    asset::StoreVolumeBakeSettings(edited, stored);
-    EXPECT_FLOAT_EQ(stored.bake.exposure, 2.0f);
-    EXPECT_EQ(stored.bake.solver, fluid::FluidBakeSolver::Gpu);
-    EXPECT_EQ(stored.bake.mode, recipe.bake.mode);
-    EXPECT_EQ(stored.output.frameSize, recipe.output.frameSize);
-    EXPECT_EQ(stored.output.columns, recipe.output.columns);
-    EXPECT_EQ(stored.output.rows, recipe.output.rows);
 }
 
 /// @brief Albedo ramp is sorted on load and old files keep it off.

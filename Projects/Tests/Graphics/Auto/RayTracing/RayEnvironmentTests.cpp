@@ -54,38 +54,6 @@ TEST_F(RayEnvironmentTest, BlackCubeRetainsFullSamplingSupportAtMaximumTableSize
     EXPECT_FLOAT_EQ(previous, 1);
     EXPECT_EQ(result.contentVersion, 7u);
 }
-/// @brief Bright texel importance uses luminance and rounded interval.
-TEST_F(RayEnvironmentTest, BrightTexelImportanceUsesLuminanceAndRoundedInterval)
-{
-    auto input = MakeInput(1, {0, 0, 0});
-    auto pixels = std::make_shared<renderer::RayEnvironmentPixels>(*input.pixels);
-    pixels->radiance[0] = {100, 100, 100};
-    input.pixels = pixels;
-    renderer::RayEnvironmentDistribution result;
-    ASSERT_TRUE(renderer::BuildRayEnvironmentDistribution(input, result));
-    EXPECT_NEAR(result.records[0].selectionPdf, 0.95f + 0.05f / 6, 1e-6f);
-    for (size_t i = 1; i < 6; ++i) EXPECT_NEAR(result.records[i].selectionPdf, 0.05f / 6, 1e-6f);
-    EXPECT_NEAR(renderer::RayEnvironmentDirectionPdf(result, {1, 0, 0}), result.records[0].selectionPdf * 0.25f, 1e-6f);
-    constexpr float halfPi = 1.57079632679489661923f;
-    EXPECT_NEAR(renderer::RayEnvironmentDirectionPdf(result, {0, 0, -1}, halfPi),
-        result.records[0].selectionPdf * 0.25f, 1e-6f);
-}
-/// @brief Direction PDF integrates to one with cube jacobian.
-TEST_F(RayEnvironmentTest, DirectionPdfIntegratesToOneWithCubeJacobian)
-{
-    renderer::RayEnvironmentDistribution result;
-    ASSERT_TRUE(renderer::BuildRayEnvironmentDistribution(MakeInput(8, {1, 2, 3}), result));
-    double integral = 0;
-    constexpr uint32_t subdivisions = 64;
-    for (uint32_t face = 0; face < 6; ++face) for (uint32_t y = 0; y < subdivisions; ++y)
-        for (uint32_t x = 0; x < subdivisions; ++x) {
-            const float u = 2 * (x + 0.5f) / subdivisions - 1;
-            const float v = 2 * (y + 0.5f) / subdivisions - 1;
-            integral += renderer::RayEnvironmentDirectionPdf(result, renderer::RayCubeDirection(face, u, v))
-                * renderer::RayCubeTexelSolidAngle(x, y, subdivisions);
-        }
-    EXPECT_NEAR(integral, 1, 3e-4);
-}
 /// @brief Invalid input leaves published distribution unchanged.
 TEST_F(RayEnvironmentTest, InvalidInputLeavesPublishedDistributionUnchanged)
 {

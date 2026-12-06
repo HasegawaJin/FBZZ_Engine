@@ -2,12 +2,14 @@
 /// @brief   PIX UI opening and honest capture-readiness queries in the shared registry.
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
-#include "PixOperators.hpp"
 #include "Diagnostics/PixLauncher.hpp"
 
 #include <Editor/Op/OperatorGroups.hpp>
+#include <Engine/Core/Diagnostics/PixCapture.hpp>
 #include <Engine/Util/Text/StringUtils.hpp>
 
+#include <filesystem>
+#include <string>
 #include <utility>
 
 namespace fbzz::editor {
@@ -21,16 +23,12 @@ struct PixOperatorState {
     bool installed = false;
 };
 
-PixOperatorState ReadPixOperatorState(const PixOperatorServices& services)
+PixOperatorState ReadPixOperatorState()
 {
     PixOperatorState state;
-    if (services.readCaptureStatus) {
-        state.capture = services.readCaptureStatus();
-    } else {
-        state.capture.reason = "PIX startup state is unavailable.";
-    }
+    state.capture = core::GetPixCaptureStatus();
     state.directory = state.capture.installedDirectory.empty()
-        ? services.defaultInstalledDirectory : state.capture.installedDirectory;
+        ? DefaultPixInstalledDirectory() : state.capture.installedDirectory;
     state.installed = ResolvePixUiExecutable(state.directory, state.executable, state.installationReason);
     return state;
 }
@@ -62,7 +60,7 @@ OpResult MakePixStatusResult(const PixOperatorState& state)
 
 } // namespace
 
-void RegisterPixOperators(OperatorRegistry& registry, PixOperatorServices services)
+void RegisterPixOperators(OperatorRegistry& registry)
 {
     EditorOperator status;
     status.id = "tools.pix_status";
@@ -70,8 +68,8 @@ void RegisterPixOperators(OperatorRegistry& registry, PixOperatorServices servic
     status.category = "Tools";
     status.desc = "Read PIX startup capture readiness without loading or launching anything.";
     status.kind = OpKind::Query;
-    status.exec = [services](OpContext&, const OpArgs&) {
-        return MakePixStatusResult(ReadPixOperatorState(services));
+    status.exec = [](OpContext&, const OpArgs&) {
+        return MakePixStatusResult(ReadPixOperatorState());
     };
     registry.Register(std::move(status));
 
@@ -82,19 +80,16 @@ void RegisterPixOperators(OperatorRegistry& registry, PixOperatorServices servic
     open.desc = "Open installed PIX UI. GPU capture requires --pix-capture at application startup.";
     open.caution = "Does not capture, restart the Editor, save edits or attach to a process.";
     open.kind = OpKind::Action;
-    open.poll = [services](const OpContext&, const OpArgs&) {
-        return services.launchUi && ReadPixOperatorState(services).installed;
+    open.poll = [](const OpContext&, const OpArgs&) {
+        return ReadPixOperatorState().installed;
     };
-    open.exec = [services](OpContext&, const OpArgs&) {
-        const auto state = ReadPixOperatorState(services);
+    open.exec = [](OpContext&, const OpArgs&) {
+        const auto state = ReadPixOperatorState();
         if (!state.installed) {
             return OpResult::Err("PIX_NOT_FOUND", state.installationReason);
         }
-        if (!services.launchUi) {
-            return OpResult::Err("PIX_LAUNCH_UNAVAILABLE", "PIX UI launch is unavailable.");
-        }
         std::string error;
-        if (!services.launchUi(state.executable, error)) {
+        if (!LaunchPixUi(state.executable, error)) {
             auto result = OpResult::Err("PIX_LAUNCH_FAILED", error);
             result.data = MakePixStatusResult(state).data;
             return result;
@@ -105,15 +100,6 @@ void RegisterPixOperators(OperatorRegistry& registry, PixOperatorServices servic
         return result;
     };
     registry.Register(std::move(open));
-}
-
-void RegisterPixOperators(OperatorRegistry& registry)
-{
-    PixOperatorServices services;
-    services.readCaptureStatus = [] { return core::GetPixCaptureStatus(); };
-    services.defaultInstalledDirectory = DefaultPixInstalledDirectory();
-    services.launchUi = LaunchPixUi;
-    RegisterPixOperators(registry, std::move(services));
 }
 
 } // namespace fbzz::editor

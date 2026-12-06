@@ -276,22 +276,6 @@ TEST_F(BehaviorTreeRuntimeTest, SharesTreeWhileKeepingWaitAndRestartStatePerInst
     EXPECT_EQ(other.rngState, 17u);
 }
 
-/// @brief Compares adjacent large integers without float rounding.
-TEST_F(BehaviorTreeRuntimeTest, ComparesAdjacentLargeIntegersWithoutFloatRounding)
-{
-    auto compare = Node(1, 0, BTNodeType::BlackboardCompare);
-    compare.keyName = "Counter";
-    compare.valueType = BlackboardType::Int;
-    compare.valueInt = 16777216;
-    compare.compareOp = BTCompareOp::Greater;
-    ASSERT_TRUE(Prepare({ compare }));
-    ASSERT_TRUE(blackboard.SetInt(tree.FindKey("Counter"), 16777217));
-
-    EXPECT_EQ(Tick(), BTStatus::Success);
-    EXPECT_FALSE(blackboard.SetFloat(tree.FindKey("Counter"), 1.0f));
-    EXPECT_EQ(Tick(), BTStatus::Success);
-}
-
 /// @brief Rejects unsafe observers and excessive execution depth.
 TEST_F(BehaviorTreeRuntimeTest, RejectsUnsafeObserversAndExcessiveExecutionDepth)
 {

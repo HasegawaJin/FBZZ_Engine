@@ -124,11 +124,6 @@ std::shared_ptr<IAssetStreamChannel> CreateMeshInstancesStreamChannel()
     return std::make_shared<MeshInstancesStreamChannel>();
 }
 
-bool EvictUnusedMeshInstances(const std::string& reference)
-{
-    return AssetStreamer::Engine().EvictUnusedRaw(AssetStreamTypeName<MeshInstancesAsset>(), reference);
-}
-
 uint64_t MeshInstancesResidentBytes(const std::string& reference)
 {
     if (reference.empty()) {

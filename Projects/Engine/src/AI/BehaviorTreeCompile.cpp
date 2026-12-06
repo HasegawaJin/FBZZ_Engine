@@ -114,16 +114,6 @@ BTNodeParams MakeParams(const BTNodeDef& def, const std::vector<BlackboardDef>& 
 
 } // namespace
 
-BlackboardKey BehaviorTreeRuntime::FindKey(std::string_view name) const
-{
-    for (std::size_t i = 0; i < keyNames.size(); ++i) {
-        if (keyNames[i] == name) {
-            return static_cast<BlackboardKey>(i);
-        }
-    }
-    return kInvalidBlackboardKey;
-}
-
 bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& out,
                          std::string* outError)
 {

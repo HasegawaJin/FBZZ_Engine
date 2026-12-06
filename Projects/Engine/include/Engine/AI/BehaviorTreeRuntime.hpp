@@ -95,9 +95,6 @@ struct BehaviorTreeRuntime {
     [[nodiscard]] bool Empty() const { return nodes.empty(); }
     [[nodiscard]] std::size_t NodeCount() const { return nodes.size(); }
 
-    /// @brief 名前から Blackboard キーを引く (線形検索)。
-    /// @return 見つからなければ kInvalidBlackboardKey。
-    [[nodiscard]] FBZZ_ENGINE_API BlackboardKey FindKey(std::string_view name) const;
 };
 
 /// @brief アセットをランタイム表現へ変換する。

@@ -66,11 +66,6 @@ inline constexpr const char* kWaveSpread    = "waveSpread";
 inline constexpr const char* kFlowDirection = "flowDirection";
 }
 
-/// @note .mat に波のキーが無いときに使う波 (Ocean.mat と同じ値)。範囲外は振幅 0。
-/// @note 平らにしない理由: 波を .mat へ移す前のプロジェクトには波のキーが無いため、平らにすると
-/// @note       更新前のプロジェクトを開いた瞬間に海が止まる。
-[[nodiscard]] FBZZ_ENGINE_API GerstnerWave DefaultWaterWave(int index);
-
 /// @note 既存の波解決 API との互換用。現在の水面は環境風から独立している。
 struct WaterWind {
     bool          active    = false;
@@ -85,11 +80,6 @@ inline constexpr float kWaveGrowthReferenceWindSpeed = 10.0f;
 FBZZ_ENGINE_API void ResolveWaterWaves(WaterComponent& water, const asset::MaterialAsset* material, const WaterWind& wind);
 /// @note 呼び出し側が所有する不変値だけから波を導出し、プレビューのスナップショット寿命を保つ。
 FBZZ_ENGINE_API void ResolveWaterWaves(WaterComponent& water, const asset::MaterialAssetAuthoring& material, const WaterWind& wind);
-/// @brief 材質の光学特性と流れを維持し、アセットの基底波を解決する。
-/// @return 生成値が無効なら false を返し、現在の波の入力元は変更しない。
-[[nodiscard]] FBZZ_ENGINE_API bool ResolveWaterWavesFromAsset(
-    WaterComponent& water, const asset::MaterialAsset* material, const WaterWind& wind,
-    const asset::WaterWavesAsset& wavesAsset);
 
 /// @note water.materialPath の .mat を引く。未設定・読込失敗なら nullptr。
 [[nodiscard]] FBZZ_ENGINE_API const asset::MaterialAsset* LoadWaterMaterial(const WaterComponent& water);

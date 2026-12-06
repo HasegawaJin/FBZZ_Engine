@@ -97,24 +97,6 @@ bool DecodeRawCube(const std::string& source, RayEnvironmentPixels& output)
     output = std::move(decoded);
     return true;
 }
-bool CubeCoordinates(math::Vector3 d, uint32_t& face, double& u, double& v)
-{
-    const double x = std::abs(d.x), y = std::abs(d.y), z = std::abs(d.z);
-    if (!std::isfinite(x + y + z) || std::max({x, y, z}) == 0) {
-        return false;
-    }
-    if (x >= y && x >= z) {
-        face = d.x >= 0 ? 0 : 1;
-        u = (d.x >= 0 ? -d.z : d.z) / x; v = -d.y / x;
-    } else if (y >= z) {
-        face = d.y >= 0 ? 2 : 3;
-        u = d.x / y; v = (d.y >= 0 ? d.z : -d.z) / y;
-    } else {
-        face = d.z >= 0 ? 4 : 5;
-        u = (d.z >= 0 ? d.x : -d.x) / z; v = -d.y / z;
-    }
-    return true;
-}
 } // namespace
 
 bool ResolveRayConstantEnvironment(const RenderEnvironmentInput& environment,
@@ -156,19 +138,6 @@ double RayCubeTexelSolidAngle(uint32_t x, uint32_t y, uint32_t size)
     /// @see https://www.pbr-book.org/4ed/Light_Sources/Infinite_Area_Lights Directional PDF and solid angle measure.
     return SolidAnglePrimitive(x1, y1) - SolidAnglePrimitive(x0, y1)
         - SolidAnglePrimitive(x1, y0) + SolidAnglePrimitive(x0, y0);
-}
-math::Vector3 RayCubeDirection(uint32_t face, float u, float v)
-{
-    math::Vector3 direction;
-    switch (face) {
-    case 0: direction = {1, -v, -u}; break;
-    case 1: direction = {-1, -v, u}; break;
-    case 2: direction = {u, 1, v}; break;
-    case 3: direction = {u, -1, -v}; break;
-    case 4: direction = {u, -v, 1}; break;
-    default: direction = {-u, -v, -1}; break;
-    }
-    return direction.Normalized();
 }
 bool BuildRayEnvironmentDistribution(const RayEnvironmentInput& input, RayEnvironmentDistribution& out)
 {
@@ -219,30 +188,6 @@ bool BuildRayEnvironmentDistribution(const RayEnvironmentInput& input, RayEnviro
     }
     out = std::move(result);
     return true;
-}
-float RayEnvironmentDirectionPdf(const RayEnvironmentDistribution& distribution,
-    const math::Vector3& direction, float rotation)
-{
-    if (!std::isfinite(rotation) || !distribution.faceSize) {
-        return 0;
-    }
-    const float c = std::cos(rotation), s = std::sin(rotation);
-    const math::Vector3 local{c * direction.x - s * direction.z, direction.y,
-        s * direction.x + c * direction.z};
-    uint32_t face;
-    double u, v;
-    if (!CubeCoordinates(local, face, u, v)) {
-        return 0;
-    }
-    const uint32_t size = distribution.faceSize;
-    const auto x = std::min(size - 1, static_cast<uint32_t>(std::max(0.0, (u + 1) * size * 0.5)));
-    const auto y = std::min(size - 1, static_cast<uint32_t>(std::max(0.0, (v + 1) * size * 0.5)));
-    const size_t index = (static_cast<size_t>(face) * size + y) * size + x;
-    if (index >= distribution.records.size()) {
-        return 0;
-    }
-    return static_cast<float>(distribution.records[index].selectionPdf * size * size * 0.25
-        * std::pow(1 + u * u + v * v, 1.5));
 }
 std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std::string& reference,
     ResourceHandle<TextureTag> texture, uint64_t revision, ResourceManager& resources)

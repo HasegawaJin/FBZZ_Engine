@@ -45,28 +45,6 @@ TEST_F(CursorManualTest, AppliesAndRestoresCursorState)
     EXPECT_EQ(core::Cursor::GetLockMode(), core::CursorLockMode::None);
 }
 
-/// @brief 拘束モードを設定文字列と相互変換する。
-TEST_F(CursorManualTest, LockModeSurvivesTomlRoundTrip)
-{
-    for (core::CursorLockMode mode : { core::CursorLockMode::None,
-                                       core::CursorLockMode::Confined,
-                                       core::CursorLockMode::Locked }) {
-        EXPECT_EQ(core::CursorLockModeFromString(core::ToString(mode)), mode);
-    }
-    // 設定ファイルに未知の綴りがあっても、起動時はカーソルを拘束しない。
-    EXPECT_EQ(core::CursorLockModeFromString("bogus"), core::CursorLockMode::None);
-}
-
-/// @brief 形状名を設定文字列と相互変換する。
-TEST_F(CursorManualTest, ShapeNamesSurviveTomlRoundTrip)
-{
-    for (std::size_t i = 0; i < core::kCursorShapeCount; ++i) {
-        const auto shape = static_cast<core::CursorShape>(i);
-        EXPECT_EQ(core::CursorShapeFromString(core::ToString(shape)), shape);
-    }
-    EXPECT_EQ(core::CursorShapeFromString("bogus"), core::CursorShape::Default);
-}
-
 /// @brief 入力の抑制中もゲームの要求を保持する。
 TEST_F(CursorManualTest, SuppressionKeepsTheGameRequest)
 {
@@ -146,21 +124,6 @@ TEST_F(CursorManualTest, RequestsAreListedStrongestFirst)
     ASSERT_TRUE(core::Cursor::GetRequest(1, below));
     EXPECT_STREQ(below.label, "Camera");
     EXPECT_FALSE(below.active);
-}
-
-/// @brief 同じ所有者の要求をまとめて解除する。
-TEST_F(CursorManualTest, OwnerReleaseDropsEveryRequestFromThatObject)
-{
-    std::ignore = core::Cursor::Push({ core::CursorLockMode::Locked, false },
-                                    core::CursorPriority::Camera, 7, "Camera");
-    std::ignore = core::Cursor::Push({ core::CursorLockMode::Confined, true },
-                                    core::CursorPriority::UI, 7, "CameraUi");
-    std::ignore = core::Cursor::Push({ core::CursorLockMode::Confined, false },
-                                    core::CursorPriority::UI, 9, "Other");
-
-    core::Cursor::ReleaseByOwner(7);
-    EXPECT_EQ(core::Cursor::GetRequestCount(), 1u);
-    EXPECT_FALSE(core::Cursor::IsVisible());
 }
 
 /// @brief 要求の一括解除で基底の設定も復元する。

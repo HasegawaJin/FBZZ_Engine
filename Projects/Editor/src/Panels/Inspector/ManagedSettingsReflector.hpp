@@ -12,7 +12,6 @@
 #include <utility>
 
 namespace fbzz::scene { class ManagedScriptAdapter; }
-namespace fbzz::tests { struct ManagedSettingsReflectorTestAccess; }
 namespace fbzz::editor {
 /// @note 短い状態を常設し、長い診断とコピー操作は明示的に展開したときだけ描く。
 void DrawManagedDiagnostic(const char* title, std::string_view message, std::string_view secondary = {});
@@ -69,8 +68,6 @@ public:
     /// @return JSON for copying preserved stale input; empty when serialization fails.
     [[nodiscard]] std::string CopyStaleDrafts() const;
 private:
-    /// @note TestAccess checks closed observation reads and exact reference labels that saved snapshots cannot expose; it stays local to Inspector tests.
-    friend struct fbzz::tests::ManagedSettingsReflectorTestAccess;
     void DrawFields(bool settings);
     std::string ComponentReferenceLabel(const OpData& schema, const OpData& address) const;
     const OpData* ReadPage(std::string_view path, uint64_t start, uint32_t count);

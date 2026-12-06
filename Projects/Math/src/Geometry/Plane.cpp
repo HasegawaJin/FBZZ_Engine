@@ -18,13 +18,6 @@ Plane Plane::Normalized() const
     return { normal * invLen, distance * invLen };
 }
 
-Plane Plane::FromPoints(const Vector3& p0, const Vector3& p1, const Vector3& p2)
-{
-    Vector3 n = Vector3::Cross(p1 - p0, p2 - p0).Normalized();
-    // 通過点 p0 を平面の式に入れると値は 0 になる。そのため定数項は内積の符号を反転した値になる。
-    return { n, -Vector3::Dot(n, p0) };
-}
-
 Plane Plane::FromNormalAndPoint(const Vector3& n, const Vector3& point)
 {
     Vector3 nn = n.Normalized();

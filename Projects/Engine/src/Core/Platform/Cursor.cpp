@@ -275,17 +275,6 @@ const char* ToString(CursorLockMode mode)
     }
 }
 
-CursorLockMode CursorLockModeFromString(std::string_view text)
-{
-    if (text == "Confined" || text == "confined") {
-        return CursorLockMode::Confined;
-    }
-    if (text == "Locked"   || text == "locked") {
-        return CursorLockMode::Locked;
-    }
-    return CursorLockMode::None;
-}
-
 const char* ToString(CursorShape shape)
 {
     switch (shape) {
@@ -296,17 +285,6 @@ const char* ToString(CursorShape shape)
     case CursorShape::Busy:      return "Busy";
     default:                     return "Default";
     }
-}
-
-CursorShape CursorShapeFromString(std::string_view text)
-{
-    for (std::size_t i = 0; i < kCursorShapeCount; ++i) {
-        const auto shape = static_cast<CursorShape>(i);
-        if (text == ToString(shape)) {
-            return shape;
-        }
-    }
-    return CursorShape::Default;
 }
 
 void Cursor::SetVisible(bool visible)
@@ -518,20 +496,6 @@ void Cursor::Release(CursorRequestId id)
         return;
     }
     g_requests.erase(it);
-    Refresh();
-}
-
-void Cursor::ReleaseByOwner(std::uint32_t owner)
-{
-    if (owner == 0) {
-        return;
-    }
-    const auto removed = std::remove_if(g_requests.begin(), g_requests.end(),
-                                        [owner](const Request& r) { return r.owner == owner; });
-    if (removed == g_requests.end()) {
-        return;
-    }
-    g_requests.erase(removed, g_requests.end());
     Refresh();
 }
 

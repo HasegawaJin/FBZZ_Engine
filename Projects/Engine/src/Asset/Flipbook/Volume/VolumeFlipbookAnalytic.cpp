@@ -165,11 +165,6 @@ float SmoothStep(float edge0, float edge1, float x)
 
 float Saturate(float x) { return std::clamp(x, 0.0f, 1.0f); }
 
-float Affine(const float (&row)[4], const math::Vector3& x)
-{
-    return row[0] * x.x + row[1] * x.y + row[2] * x.z + row[3];
-}
-
 } // namespace
 
 math::Vector3 PuffCenterAt(const VolumePuff& puff, float age)
@@ -191,13 +186,6 @@ math::Vector3 PuffCenterVelocityAt(const VolumePuff& puff, float age)
     const float k = puff.drag;
     const float decay = std::exp(-k * age);
     return puff.velocity * decay + puff.acceleration * ((1.0f - decay) / k);
-}
-
-math::Vector3 PuffFlowMap(const VolumePuff& puff, const math::Vector3& x, float t0, float t1)
-{
-    const float a0 = t0 - puff.birthTime;
-    const float a1 = t1 - puff.birthTime;
-    return PuffCenterAt(puff, a1) + FlowMatrix(puff, a0, a1).Apply(x - PuffCenterAt(puff, a0));
 }
 
 float EvaluatePuffBodyDensity(const math::Vector3& bodyPosition, float noiseSeedOffset,
@@ -295,45 +283,6 @@ std::vector<VolumeBound> CollectVisibleVolumeBounds(std::span<const VolumePuff> 
         bounds.push_back({ PuffCenterAt(puff, age), visibleBodyRadius * ScaleAt(puff, age) * puff.radius * sigma });
     }
     return bounds;
-}
-
-VolumeSample SampleVolumeFill(const VolumeFillFrame& frame, const math::Vector3& x)
-{
-    const VolumeNoiseSettings noise{ frame.header.noiseFrequency, frame.header.noiseAmplitude };
-    float densitySum = 0.0f;
-    float temperatureSum = 0.0f;
-    float colorSum = 0.0f;
-    float liquidSum = 0.0f;
-    math::Vector3 velocitySum;
-    const std::size_t count = (std::min)(static_cast<std::size_t>(frame.header.puffCount), frame.puffs.size());
-    for (std::size_t i = 0; i < count; ++i) {
-        const VolumeFillPuffGpu& puff = frame.puffs[i];
-        const math::Vector3 y = { Affine(puff.body[0], x), Affine(puff.body[1], x), Affine(puff.body[2], x) };
-        if (y.LengthSq() > puff.params[3] * puff.params[3]) {
-            continue;
-        }
-        const float density = puff.params[0] * EvaluatePuffBodyDensity(y, puff.params[2], noise, puff.look[2]);
-        if (density <= 0.0f) {
-            continue;
-        }
-        const math::Vector3 v = { Affine(puff.velocity[0], x), Affine(puff.velocity[1], x),
-                                  Affine(puff.velocity[2], x) };
-        densitySum += density;
-        temperatureSum += density * puff.params[1] * Saturate(1.0f - y.Length());
-        colorSum += density * puff.look[0];
-        liquidSum += density * puff.look[1];
-        velocitySum += v * density;
-    }
-
-    VolumeSample sample;
-    sample.density = densitySum;
-    if (densitySum > 1.0e-6f) {
-        sample.temperature = temperatureSum / densitySum;
-        sample.colorKey = colorSum / densitySum;
-        sample.liquid = liquidSum / densitySum;
-        sample.velocity = velocitySum / densitySum;
-    }
-    return sample;
 }
 
 } // namespace fbzz::asset

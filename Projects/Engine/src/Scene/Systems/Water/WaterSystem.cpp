@@ -347,16 +347,6 @@ const SplashTarget* FindSplashTarget(const std::vector<SplashTarget>& targets, c
 
 }
 
-GerstnerWave DefaultWaterWave(int index)
-{
-    if (index < 0 || index >= 4) {
-        GerstnerWave none;
-        none.amplitude = 0.0f;
-        return none;
-    }
-    return kDefaultWaves[index];
-}
-
 const asset::MaterialAsset* LoadWaterMaterial(const WaterComponent& water)
 {
     if (water.materialPath.empty()) {
@@ -1175,13 +1165,6 @@ void ResolveWaterWaves(WaterComponent& water, const asset::MaterialAsset* materi
 void ResolveWaterWaves(WaterComponent& water, const asset::MaterialAssetAuthoring& material, const WaterWind&)
 {
     ResolveWaterWavesValues(water, BuildWaterMaterialPreparation(&material));
-}
-
-bool ResolveWaterWavesFromAsset(WaterComponent& water, const asset::MaterialAsset* material,
-    const WaterWind&, const asset::WaterWavesAsset& wavesAsset)
-{
-    const auto snapshot = material ? material->ReadAuthoring() : asset::MaterialAsset::AuthoringSnapshotPtr{};
-    return ResolveWaterWavesFromValues(water, PrepareWaterMaterial(snapshot), wavesAsset);
 }
 
 math::Vector2 ResolveWaterCellSize(const WaterComponent& water, const Transform& transform)

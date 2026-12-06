@@ -107,7 +107,7 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/Renderer/Diagnostics
     DebugDraw.hpp DebugDrawBatch.hpp Gizmo.hpp GpuProfiler.hpp GpuProfilerLedger.hpp PipelineDiagnostics.hpp RenderBvhDebug.hpp RenderCpuTrace.hpp RenderDebugOverlay.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/Renderer/Geometry
-    FiberGeometry.hpp FiberMotionHistory.hpp FiberPlacement.hpp GeometryRoute.hpp Mesh.hpp MeshletGeometry.hpp PrimitiveMesh.hpp RenderGeometryInput.hpp SkinningPolicy.hpp SkinningTrace.hpp SurfaceFarMesh.hpp SurfacePatchLod.hpp SurfacePatchMorph.hpp)
+    FiberGeometry.hpp FiberMotionHistory.hpp FiberPlacement.hpp GeometryRoute.hpp Mesh.hpp MeshletGeometry.hpp PrimitiveMesh.hpp RenderGeometryInput.hpp SkinningPolicy.hpp SkinningTrace.hpp SurfacePatchLod.hpp SurfacePatchMorph.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/Renderer/Materials
     Material.hpp MaterialTransferScope.hpp RenderMaterial.hpp)

@@ -257,24 +257,6 @@ TEST_F(SchedulerBatchingTest, SerialisesAnUnrestrictedSystemAgainstEveryOther)
     EXPECT_EQ(Trail(), (std::vector<std::string>{ "TouchesEverything", "ReadPosition" }));
 }
 
-/// @brief Undeclared access is serialised against explicit component access.
-TEST_F(SchedulerBatchingTest, UndeclaredAccessIsSerialisedAgainstExplicitComponentAccess)
-{
-    SetLogLevel(core::LogLevel::INFO);
-    testkit::RecordingLogSink sink;
-    const testkit::ScopedLogSink scoped(&sink);
-    scheduler.AddSystem<Leader>();
-    scheduler.AddSystem<ReadPosition>();
-    ASSERT_TRUE(scheduler.Build());
-
-    scheduler.DumpGraph();
-    scheduler.Update(Context(testkit::kFixedDeltaTime));
-
-    ASSERT_NE(sink.Find("Batch[0]: Leader"), nullptr);
-    ASSERT_NE(sink.Find("Batch[1]: ReadPosition"), nullptr);
-    EXPECT_EQ(Trail(), (std::vector<std::string>{"Leader", "ReadPosition"}));
-}
-
 /// @brief Runs systems with disjoint access together.
 TEST_F(SchedulerBatchingTest, RunsSystemsWithDisjointAccessTogether)
 {
@@ -450,24 +432,5 @@ TEST_F(SchedulerBatchingTest, LateUpdateReportsHowFarTheFixedStepHasProgressed)
 }
 
 /// @name デバッグ出力
-
-/// @brief Dump graph names every scheduled system.
-TEST_F(SchedulerBatchingTest, DumpGraphNamesEveryScheduledSystem)
-{
-    // EngineFixture は既定でログを ERROR まで絞る。DumpGraph は INFO で出るので開ける。
-    SetLogLevel(core::LogLevel::INFO);
-    testkit::RecordingLogSink sink;
-    const testkit::ScopedLogSink scoped(&sink);
-    scheduler.AddSystem<WriteA>();
-    scheduler.AddSystem<WriteB>();
-    ASSERT_TRUE(scheduler.Build());
-
-    scheduler.DumpGraph();
-
-    // «どの System がどのバッチに入ったか» を読む唯一の窓口。ここが欠けると、
-    // 並列化されていない理由を調べる手段が無くなる。
-    ASSERT_NE(sink.Find("WriteA"), nullptr);
-    EXPECT_NE(sink.Find("WriteB"), nullptr);
-}
 
 } /// @note namespace fbzz::tests

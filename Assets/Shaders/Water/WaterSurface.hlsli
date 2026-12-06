@@ -361,7 +361,7 @@ float WaveMeshFade(float wavelength, float2 cellSize)
 #include "Water/WaterSurfaceWaves.hlsli"
 #include "Water/WaterSurfaceFlow.hlsli"
 
-/// @note SurfacePatchLod::ResolveSurfacePatchCellSize と同じ辺・角の順で共有頂点の帯域を決める。
+/// @note 辺は edgeCellSize、角は cornerCellSize の順で共有頂点の帯域を決める。辺上で角の影響を補間しない。
 float2 ResolveWaterPatchCellSize(float2 unitUv, WaterPatchInstance patch)
 {
     bool minX = unitUv.x <= 0.0f, maxX = unitUv.x >= 1.0f;

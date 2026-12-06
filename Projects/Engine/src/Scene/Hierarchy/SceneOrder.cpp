@@ -10,22 +10,6 @@
 
 namespace fbzz::scene {
 
-bool Scene::MoveGameObject(EntityID id, int offset)
-{
-    CompactGameObjects();
-    const auto* object = GetGameObject(id);
-    if (!object || offset == 0) {
-        return false;
-    }
-
-    const size_t currentIndex = object->m_sceneStorageIndex;
-    const size_t lastIndex = m_gameObjects.size() - 1;
-    const size_t targetIndex = offset > 0
-        ? currentIndex + std::min(static_cast<size_t>(offset), lastIndex - currentIndex)
-        : currentIndex - std::min(static_cast<size_t>(-static_cast<int64_t>(offset)), currentIndex);
-    return MoveGameObjectToIndex(id, targetIndex);
-}
-
 bool Scene::MoveGameObjectToIndex(EntityID id, size_t newIndex)
 {
     CompactGameObjects();

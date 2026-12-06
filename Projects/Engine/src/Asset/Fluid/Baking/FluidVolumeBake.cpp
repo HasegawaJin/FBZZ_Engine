@@ -183,48 +183,4 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
     return settings;
 }
 
-void StoreVolumeBakeSettings(const VolumeFlipbookBakeSettings& settings, fluid::FluidRecipe& recipe)
-{
-    fluid::FluidBakeSettings& bake = recipe.bake;
-    bake.volumeResolution = settings.volumeResolution;
-    bake.raySteps = settings.raySteps;
-    bake.shadowSteps = settings.shadowSteps;
-    switch (settings.fluidSolver) {
-    case VolumeFluidSolver::Cpu: bake.solver = fluid::FluidBakeSolver::Cpu; break;
-    case VolumeFluidSolver::Gpu: bake.solver = fluid::FluidBakeSolver::Gpu; break;
-    default:                     bake.solver = fluid::FluidBakeSolver::Auto; break;
-    }
-    bake.densityScale = settings.fluidDensityScale;
-    bake.scatteringOctaves = settings.scatteringOctaves;
-    bake.skyOcclusion = settings.skyOcclusion;
-    const bool fireEmission = recipe.kind == fluid::FluidKind::Gas
-        && recipe.render.shading == fluid::FluidShading::Fire;
-    if (!fireEmission) {
-        bake.blackbodyEmission = settings.blackbodyEmission;
-    }
-    bake.blackbodyMinKelvin = settings.blackbodyMinKelvin;
-    bake.blackbodyMaxKelvin = settings.blackbodyMaxKelvin;
-    bake.sixWayLightmaps = settings.sixWayLightmaps;
-    bake.lightYawDegrees = settings.lightYawDegrees;
-    bake.lightPitchDegrees = settings.lightPitchDegrees;
-    bake.lightColor = settings.lightColor;
-    bake.ambient = settings.ambient;
-    // 3D パネルの値を bake.extinction の基準倍率へ戻す。opacity が 0 なら逆変換できないため既存値を保つ。
-    const float opacityScale = FluidOpacityScale(recipe);
-    if (opacityScale > 0.0f) {
-        bake.extinction = settings.extinction / opacityScale;
-    }
-    bake.anisotropy = settings.anisotropy;
-    // Fire では MakeVolumeBakeSettings の乗算を戻し、UI の保存ごとに倍率が積み上がらないようにする。
-    const float fireIntensity = (std::max)(recipe.render.fireIntensity, 0.0f);
-    // 倍率が 0 のときは逆変換できないため bake 側の校正値を保つ。
-    if (!fireEmission || fireIntensity > 0.0f) {
-        bake.emissionIntensity = fireEmission ? settings.emissionIntensity / fireIntensity
-                                              : settings.emissionIntensity;
-    }
-    bake.exposure = settings.exposure;
-    bake.cameraYawDegrees = settings.cameraYawDegrees;
-    bake.halfExtent = settings.halfExtent;
-}
-
 }

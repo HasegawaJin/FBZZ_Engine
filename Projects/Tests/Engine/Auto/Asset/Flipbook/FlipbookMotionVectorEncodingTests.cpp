@@ -1,11 +1,9 @@
 /// @file    FlipbookMotionVectorEncodingTests.cpp
-/// @brief   MV アトラスの保存値が Particle.hlsl の warp と噛み合う規約を固定する。
+/// @brief   MV アトラスの保存値の規約を固定する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
 ///
 /// 符号や単位を取り違えても «補間がやや濁る» だけで何も落ちない (旧生成器は両方逆だった)。
-/// シェーダーの計算を写した WarpCurrentUv / WarpNextUv と組み合わせ、
-/// 既知の並進を 2 コマが同じ内容点で拾えることを機械的に確かめる。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
@@ -19,8 +17,6 @@ namespace {
 
 class FlipbookMotionVectorEncodingTest : public testkit::EngineFixture {};
 
-math::Vector2 Scale(math::Vector2 v, float s) { return { v.x * s, v.y * s }; }
-
 } // namespace
 
 /// @brief Zero motion encodes to mid grey.
@@ -30,58 +26,6 @@ TEST_F(FlipbookMotionVectorEncodingTest, ZeroMotionEncodesToMidGrey)
 
     EXPECT_EQ(encoded.r, 128);
     EXPECT_EQ(encoded.g, 128);
-}
-
-/// @brief Positive displacement is stored with negated sign.
-TEST_F(FlipbookMotionVectorEncodingTest, PositiveDisplacementIsStoredWithNegatedSign)
-{
-    const asset::EncodedMotionVector encoded = asset::EncodeMotionVector({ 0.01f, -0.01f }, 0.02f);
-
-    const math::Vector2 decoded = asset::DecodeMotionVector(encoded.r, encoded.g);
-    EXPECT_LT(decoded.x, 0.0f);
-    EXPECT_GT(decoded.y, 0.0f);
-}
-
-/// @brief Decoded motion times strength restores negated displacement.
-TEST_F(FlipbookMotionVectorEncodingTest, DecodedMotionTimesStrengthRestoresNegatedDisplacement)
-{
-    constexpr float kStrength = 0.02f;
-    const std::vector<math::Vector2> displacements = {
-        { 0.02f, 0.0f }, { -0.02f, 0.013f }, { 0.0071f, -0.0033f }, { 0.0f, 0.0f } };
-    // 8bit の量子化は [-1,1] で半ステップ 1/255。S を掛けると S/255 まで。
-    const float tolerance = kStrength / 255.0f * 1.001f;
-
-    for (const math::Vector2& d : displacements) {
-        const asset::EncodedMotionVector encoded = asset::EncodeMotionVector(d, kStrength);
-        const math::Vector2 restored = Scale(asset::DecodeMotionVector(encoded.r, encoded.g), kStrength);
-
-        EXPECT_NEAR(restored.x, -d.x, tolerance);
-        EXPECT_NEAR(restored.y, -d.y, tolerance);
-    }
-}
-
-/// @brief Warped samples land on the same content for a known shift.
-TEST_F(FlipbookMotionVectorEncodingTest, WarpedSamplesLandOnTheSameContentForAKnownShift)
-{
-    const math::Vector2 d = { 0.01f, -0.02f };
-    const math::Vector2 d0[] = { d };
-    const float strength = asset::ComputeRecommendedStrength(d0, 0.0f);
-    const asset::EncodedMotionVector encoded = asset::EncodeMotionVector(d, strength);
-    const math::Vector2 motion = asset::DecodeMotionVector(encoded.r, encoded.g);
-    const math::Vector2 pixel = { 0.3f, 0.4f };
-    const float tolerance = 2.0f * strength / 255.0f;
-
-    for (const float blend : { 0.25f, 0.5f, 0.75f }) {
-        const math::Vector2 current = asset::WarpCurrentUv(pixel, motion, blend, strength);
-        const math::Vector2 next = asset::WarpNextUv(pixel, motion, blend, strength);
-
-        // コマ N+blend の画素 p にある内容は、コマ N では p - blend·d、コマ N+1 では p + (1-blend)·d にある。
-        EXPECT_VEC2_NEAR(current, (math::Vector2{ pixel.x - d.x * blend, pixel.y - d.y * blend }), tolerance)
-            << "blend=" << blend;
-        EXPECT_VEC2_NEAR(next, (math::Vector2{ pixel.x + d.x * (1.0f - blend), pixel.y + d.y * (1.0f - blend) }),
-                         tolerance)
-            << "blend=" << blend;
-    }
 }
 
 /// @brief Recommended strength is the largest axis magnitude.

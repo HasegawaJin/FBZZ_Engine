@@ -57,9 +57,6 @@ struct RayEnvironmentDistribution {
 [[nodiscard]] FBZZ_GRAPHICS_API bool BuildRayEnvironmentDistribution(const RayEnvironmentInput& input,
     RayEnvironmentDistribution& out);
 [[nodiscard]] FBZZ_GRAPHICS_API double RayCubeTexelSolidAngle(uint32_t x, uint32_t y, uint32_t faceSize);
-[[nodiscard]] FBZZ_GRAPHICS_API math::Vector3 RayCubeDirection(uint32_t face, float u, float v);
-[[nodiscard]] FBZZ_GRAPHICS_API float RayEnvironmentDirectionPdf(const RayEnvironmentDistribution& distribution,
-    const math::Vector3& direction, float rotationRadians = 0);
 
 /// @note Main-thread。公開済み texture revision ごとに CPU 読取を更新し、immutable snapshot をビュー間で共有する。
 /// @note GPU の所有は ResourceManager/asset lease に残す。GPU mip0 と同じ raw DDS だけを受理する。

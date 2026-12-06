@@ -15,7 +15,6 @@
 #include <chrono>
 #include <future>
 #include <queue>
-#include <sstream>
 #include <typeindex>
 
 namespace fbzz {
@@ -375,36 +374,6 @@ ISystem* SystemScheduler::FindSystem(std::string_view name) const
         }
     }
     return nullptr;
-}
-
-void SystemScheduler::DumpGraph() const
-{
-    static const char* phaseNames[] = {
-        "PreScript", "Script", "PrePhysics", "Physics", "PostPhysics",
-        "Navigation", "LateScript", "Cleanup", "LateUpdate"
-    };
-    std::ostringstream oss;
-    oss << "=== SystemScheduler Graph ===\n";
-    for (size_t pi = 0; pi < static_cast<size_t>(Phase::Count); ++pi) {
-        const auto& batches = m_batches[pi];
-        if (batches.empty()) {
-            continue;
-        }
-        oss << "Phase::" << phaseNames[pi] << "\n";
-        for (size_t bi = 0; bi < batches.size(); ++bi) {
-            oss << "  Batch[" << bi << "]: ";
-            for (size_t si = 0; si < batches[bi].size(); ++si) {
-                if (si) {
-                    oss << " || ";
-                }
-                oss << batches[bi][si]->Name();
-            }
-            oss << "\n";
-        }
-    }
-    // Logger は printf 形式の可変長引数。"{}" は書式指定として解釈されずそのまま出力され、
-    // std::string を ... へ渡すのは未定義動作になるため %s を使う。
-    FBZZ_LOG_INFO("%s", oss.str().c_str());
 }
 
 }

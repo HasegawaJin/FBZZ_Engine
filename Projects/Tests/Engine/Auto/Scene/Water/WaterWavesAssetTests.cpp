@@ -139,55 +139,6 @@ TEST_F(WaterWavesAssetTest, BuiltinAssetRoundTripsReflectedValuesAndReloadsTheSh
         EXPECT_TRUE(SameWave(reloaded[i], expected[i]));
 }
 
-/// @brief アセット由来の基底波 8 本を保持し、振幅倍率を適用した後の収縮率を制限する。
-TEST_F(WaterWavesAssetTest, AssetResolutionKeepsEightBaseWavesAndLimitsScaledContraction)
-{
-    asset::WaterWavesAsset source;
-    source.waveCount = 8;
-    source.minimumWavelength = source.maximumWavelength = 10.0f;
-    source.minimumAmplitude = source.maximumAmplitude = 0.6f;
-    source.directionSpreadRadians = 0.0f;
-    source.minimumSteepness = source.maximumSteepness = 0.9f;
-    source.waveGrouping = 0.45f;
-    source.waveSpread = 0.0f;
-    asset::MaterialAsset material;
-    EditMaterialAuthoring(material, [&](auto& values) { values.params[scene::water_keys::kWindResponse] = {1.0f}; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.params[scene::water_keys::kWaveAmplitude[0]] = {9.0f}; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.params[scene::water_keys::kFlowDirection] = {0.0f, 1.0f}; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.params[scene::water_keys::kCurrentSpeed] = {2.0f}; });
-    scene::WaterWind wind{true, {1.0f, 0.0f, 0.0f}, 10.0f};
-    scene::WaterComponent water;
-    water.waveAmplitudeScale = 1.7f;
-    ASSERT_TRUE(scene::ResolveWaterWavesFromAsset(water, &material, wind, source));
-    EXPECT_EQ(water.waveCount, 8u);
-    EXPECT_NEAR(water.waves[0].amplitude, 1.02f, 1.0e-5f);
-    EXPECT_FLOAT_EQ(water.waveSpread, 0.0f);
-    EXPECT_NEAR(water.current.x, 0.0f, 1.0e-6f);
-    EXPECT_NEAR(water.current.y, 2.0f, 1.0e-6f);
-    EXPECT_LE(fluid::GerstnerWaveContractionBound(
-        std::span<const fluid::GerstnerWave>(water.waves.data(), water.waveCount),
-        water.waveGrouping, water.waveSpread), 0.95f);
-}
-
-/// @brief アセット設定が不正なら解決済みの波を変更しない。
-TEST_F(WaterWavesAssetTest, InvalidAssetSettingsFailWithoutChangingTheResolvedWaveSource)
-{
-    asset::WaterWavesAsset source;
-    source.waveCount = static_cast<int>(fluid::MAX_BASE_GERSTNER_WAVES + 1);
-    scene::WaterComponent water;
-    water.waveCount = 3;
-    water.waves[0] = {{0.2f, 0.8f}, 1.25f, 14.0f, 0.4f, 0.7f};
-    const fluid::GerstnerWave before = water.waves[0];
-    EXPECT_FALSE(scene::ResolveWaterWavesFromAsset(water, nullptr, {}, source));
-    EXPECT_EQ(water.waveCount, 3u);
-    EXPECT_FLOAT_EQ(water.waves[0].direction.x, before.direction.x);
-    EXPECT_FLOAT_EQ(water.waves[0].direction.y, before.direction.y);
-    EXPECT_FLOAT_EQ(water.waves[0].amplitude, before.amplitude);
-    EXPECT_FLOAT_EQ(water.waves[0].wavelength, before.wavelength);
-    EXPECT_FLOAT_EQ(water.waves[0].steepness, before.steepness);
-    EXPECT_FLOAT_EQ(water.waves[0].phaseOffsetRadians, before.phaseOffsetRadians);
-}
-
 /// @brief 同じ材質を使う水面ごとの倍率を保持し、公開値の編集を即時反映する。
 TEST_F(WaterWavesAssetTest, SharedMaterialPublicationKeepsPerWaterScaleAndImmediateEdits)
 {

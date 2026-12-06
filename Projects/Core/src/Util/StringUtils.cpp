@@ -61,11 +61,6 @@ std::string StringUtils::ToUpper(const std::string& s)
     return out;
 }
 
-bool StringUtils::StartsWith(const std::string& s, const std::string& prefix)
-{
-    return s.size() >= prefix.size() && s.substr(0, prefix.size()) == prefix;
-}
-
 bool StringUtils::EndsWith(const std::string& s, const std::string& suffix)
 {
     return s.size() >= suffix.size() &&

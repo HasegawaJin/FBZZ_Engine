@@ -52,9 +52,6 @@ public:
     /// @brief 準備ができたジョブを完了し、要求されたベイクを投入する。
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 
-    /// @brief サーフェスの Entity 添字に対応するジョブの現在の進捗を返す。
-    FBZZ_ENGINE_API float BakeProgress(std::uint32_t surfaceId) const;
-
 private:
     struct BakeJob {
         EntityID surfaceEntity = EntityID::INVALID;

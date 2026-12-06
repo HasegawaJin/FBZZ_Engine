@@ -267,41 +267,4 @@ TEST_F(NavMeshBakeConcurrencyTest, RemovedAndReAddedSurfaceDoesNotReceiveTheOldJ
     EXPECT_EQ(replacement.bakedSourceHash, 0x12345678u);
 }
 
-/// @brief Empty surface set still retires a completed job before a replacement is added.
-TEST_F(NavMeshBakeConcurrencyTest, EmptySurfaceSetStillRetiresACompletedJobBeforeAReplacementIsAdded)
-{
-    TaskSystem::Shutdown();
-    TaskSystem::Init(1);
-    auto& owner = m_scene.CreateGameObject("Bake Surface");
-    auto& terrain = owner.AddComponent<scene::TerrainComponent>();
-    terrain.columns = 9;
-    terrain.rows = 9;
-    terrain.cellSize = 1.0f;
-    terrain.maxHeight = 1.0f;
-    terrain.heightData.assign(terrain.VertexCount(), 0.0f);
-    auto& surface = owner.AddComponent<scene::NavMeshSurfaceComponent>();
-    surface.cellSize = 1.0f;
-    surface.agentRadius = 0.0f;
-    surface.needsBake = true;
-    scene::NavMeshBakeSystem system;
-    SystemContext context{m_scene, m_world, nullptr, nullptr, 1.0f / 60.0f,
-                          1.0f / 60.0f, false, false};
-    system.Update(context);
-    owner.RemoveComponent<scene::NavMeshSurfaceComponent>();
-    TaskSystem::Shutdown();
-    EXPECT_GT(system.BakeProgress(owner.GetID().index), 0.0f);
-
-    system.Update(context);
-
-    EXPECT_FLOAT_EQ(system.BakeProgress(owner.GetID().index), 0.0f);
-    auto& replacement = owner.AddComponent<scene::NavMeshSurfaceComponent>();
-    replacement.bakeState = scene::NavMeshBakeState::Done;
-    replacement.bakeProgress = 0.25f;
-    replacement.bakedSourceHash = 0x12345678u;
-    system.Update(context);
-    EXPECT_EQ(replacement.bakeState, scene::NavMeshBakeState::Done);
-    EXPECT_FLOAT_EQ(replacement.bakeProgress, 0.25f);
-    EXPECT_EQ(replacement.bakedSourceHash, 0x12345678u);
-}
-
 } /// @note namespace fbzz::tests

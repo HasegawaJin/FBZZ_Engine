@@ -968,15 +968,6 @@ ComponentAccess NavMeshBakeSystem::GetAccess() const
         .Writes<NavMeshSurfaceComponent, NavMeshOffMeshLinkComponent, Transform>();
 }
 
-float NavMeshBakeSystem::BakeProgress(uint32_t surfaceId) const
-{
-    auto it = m_jobs.find(surfaceId);
-    if (it == m_jobs.end()) {
-        return 0.0f;
-    }
-    return it->second.progress->load(std::memory_order_relaxed);
-}
-
 void NavMeshBakeSystem::Update(SystemContext& ctx)
 {
     Scene& scene = ctx.scene;

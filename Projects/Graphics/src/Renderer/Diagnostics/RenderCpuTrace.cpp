@@ -61,7 +61,6 @@ struct PacketRow {
 };
 struct Capture {
     uint32_t warmup = 210, stride = 15, samples = 12, packetLimit = MAX_PACKETS;
-    TestCpuMode cpuMode = TestCpuMode::NATIVE;
     std::string output;
     std::array<ThreadEntry, MAX_THREADS> threads{};
     std::array<PhaseRow, MAX_PHASES> phases{};
@@ -77,7 +76,7 @@ struct Global {
     std::mutex mutex;
     std::unique_ptr<Capture> capture;
     std::atomic<bool> enabled{false};
-    std::atomic<uint64_t> lifetimeId{0}, cpuQueries{0}, wallQueries{0}, cycleQueries{0}, fakeCpuTicks{1000};
+    std::atomic<uint64_t> lifetimeId{0}, cpuQueries{0}, wallQueries{0}, cycleQueries{0};
     bool environmentInitialized = false;
 };
 
@@ -127,18 +126,6 @@ Stamp ReadStamp()
     auto& state = State();
     state.cpuQueries.fetch_add(1, std::memory_order_relaxed);
     state.cycleQueries.fetch_add(1, std::memory_order_relaxed);
-    const auto mode = state.capture->cpuMode;
-    if (mode == TestCpuMode::UNAVAILABLE) {
-        return stamp;
-    }
-    if (mode == TestCpuMode::REGRESSING) {
-        stamp.kernel = state.fakeCpuTicks.fetch_sub(1, std::memory_order_relaxed);
-        stamp.user = stamp.kernel;
-        stamp.cycles = stamp.kernel;
-        stamp.cpuAvailable = true;
-        stamp.cyclesAvailable = true;
-        return stamp;
-    }
 #if defined(_WIN32)
     FILETIME creation{}, exit{}, kernel{}, user{};
     if (GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)) {
@@ -826,73 +813,6 @@ PacketScope::~PacketScope()
     s_context = m_previous;
 }
 
-Summary SnapshotSummary()
-{
-    Summary summary;
-    auto& state = State();
-    std::lock_guard lock(state.mutex);
-    if (!state.capture) {
-        return summary;
-    }
-    const auto& capture = *state.capture;
-    summary.selectedFrames = capture.frames;
-    summary.views = capture.views;
-    summary.phases = capture.phaseCount;
-    summary.packets = capture.packetCount;
-    summary.dropped = capture.dropped;
-    summary.cpuQueries = state.cpuQueries.load(std::memory_order_relaxed);
-    summary.wallQueries = state.wallQueries.load(std::memory_order_relaxed);
-    summary.cycleQueries = state.cycleQueries.load(std::memory_order_relaxed);
-    summary.complete = !capture.incomplete && capture.frames == capture.samples && !capture.activeScopes && !capture.activeWorkers;
-    for (uint32_t i = 0; i < capture.domainCount; ++i) {
-        const auto& row = capture.domains[i];
-        summary.waitCalls += row.calls;
-        summary.notReady += row.notReady;
-        summary.waitInclusiveNs += row.inclusive;
-        summary.waitLeafNs += row.leaf;
-        summary.pumpCalls += row.pumpCalls;
-        summary.leafAvailable &= row.leafAvailable;
-        summary.bufferProducer += row.counters[static_cast<size_t>(Counter::BUFFER_PRODUCER)];
-        summary.bufferWorker += row.counters[static_cast<size_t>(Counter::BUFFER_WORKER)];
-        summary.emptySubmits += row.counters[static_cast<size_t>(Counter::EMPTY_SUBMIT)];
-        if (row.context.source == Source::BATCH_STATIC) {
-            summary.sourceStaticCalls += row.counters[static_cast<size_t>(Counter::SOURCE_OPERATIONS)];
-        }
-        if (row.context.source == Source::BATCH_DEFORMED) {
-            summary.sourceDeformedCalls += row.counters[static_cast<size_t>(Counter::SOURCE_OPERATIONS)];
-        }
-    }
-    for (uint32_t i = 0; i < capture.phaseCount; ++i) {
-        summary.complete &= capture.phases[i].complete;
-        summary.cpuAvailable &= capture.phases[i].interval.cpu;
-        summary.cyclesAvailable &= capture.phases[i].interval.cyclesAvailable;
-    }
-    for (uint32_t i = 0; i < capture.packetCount; ++i) {
-        const auto& row = capture.packets[i];
-        if (row.accepted && row.complete) {
-            ++summary.completedPackets;
-        }
-        summary.complete &= row.complete;
-        if (row.started) {
-            summary.cpuAvailable &= row.execute.cpu && row.destroy.cpu;
-            summary.cyclesAvailable &= row.execute.cyclesAvailable && row.destroy.cyclesAvailable;
-        }
-    }
-    return summary;
-}
-
-PacketInfo SnapshotPacket(uint32_t index)
-{
-    auto& state = State();
-    std::lock_guard lock(state.mutex);
-    if (!state.capture || index >= state.capture->packetCount) {
-        return {};
-    }
-    const auto& packet = state.capture->packets[index];
-    return {packet.context.threadId, packet.context.applicationFrame, packet.context.resourceFrame, packet.serial,
-        packet.context.token, packet.context.viewOrdinal, packet.context.viewId, packet.accepted, packet.complete};
-}
-
 bool WriteCsvAfterStop()
 {
     if (!IsEnabled()) {
@@ -975,52 +895,6 @@ bool WriteCsvAfterStop()
         std::fprintf(stderr, "FBZZ render CPU trace CSV write failed: %s\n", outputPath.c_str());
     }
     return written;
-}
-
-bool ConfigureForTesting(uint32_t warmup, uint32_t stride, uint32_t samples, uint32_t packetLimit, TestCpuMode cpuMode,
-    const char* outputPath)
-{
-    auto& state = State();
-    std::lock_guard lock(state.mutex);
-    if (state.capture && (state.capture->activeScopes || state.capture->activeWorkers || state.capture->exporting)) {
-        return false;
-    }
-    if (!stride || !samples || samples > MAX_SELECTED_FRAMES || !packetLimit || packetLimit > MAX_PACKETS) {
-        return false;
-    }
-    state.enabled.store(false, std::memory_order_release);
-    state.capture = std::make_unique<Capture>();
-    state.capture->warmup = warmup;
-    state.capture->stride = stride;
-    state.capture->samples = samples;
-    state.capture->packetLimit = packetLimit;
-    state.capture->cpuMode = cpuMode;
-    if (outputPath) {
-        state.capture->output = outputPath;
-    }
-    state.environmentInitialized = true;
-    state.cpuQueries.store(0, std::memory_order_relaxed);
-    state.wallQueries.store(0, std::memory_order_relaxed);
-    state.cycleQueries.store(0, std::memory_order_relaxed);
-    state.fakeCpuTicks.store(1000, std::memory_order_relaxed);
-    s_context = {};
-    s_wait = nullptr;
-    state.enabled.store(true, std::memory_order_release);
-    return true;
-}
-
-bool DisableForTesting()
-{
-    auto& state = State();
-    std::lock_guard lock(state.mutex);
-    if (state.capture && (state.capture->activeScopes || state.capture->activeWorkers || state.capture->exporting)) {
-        return false;
-    }
-    state.enabled.store(false, std::memory_order_release);
-    state.capture.reset();
-    s_context = {};
-    s_wait = nullptr;
-    return true;
 }
 
 } // namespace fbzz::renderer::cpu_trace

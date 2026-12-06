@@ -120,11 +120,6 @@ void Scene::CopyComponentValues(const Scene& source, EntityID src, EntityID dst)
     RemapCopiedRuntimeMeshBindings(source, src, *this, dst);
 }
 
-void Scene::DuplicateComponents(EntityID src, EntityID dst)
-{
-    CopyComponentsFrom(*this, src, dst);
-}
-
 void Scene::DuplicateComponentsPassive(EntityID src, EntityID dst)
 {
     CopyComponentsFromPassive(*this, src, dst);

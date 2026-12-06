@@ -163,7 +163,6 @@ public:
     /// @note 所有する子を親より先に退役させる。破棄コールバックで付いたものも含め、所有外の子孫は拒否する。
     /// @return false のときも所有外の個体はすべて保持される。コールバックで一部の所有する子が退役済みの場合がある。
     [[nodiscard]] FBZZ_ENGINE_API bool DestroyOwnedGameObjects(std::span<const EntityID> ids);
-    FBZZ_ENGINE_API bool MoveGameObject(EntityID id, int offset);
     FBZZ_ENGINE_API bool MoveGameObjectToIndex(EntityID id, size_t newIndex);
     /// @brief ルート GO をルート同士の並び順で newRootIndex 位置へ移動する。Hierarchy のドラッグ並べ替え用。
     /// @note ルートの表示順はフラット配列の出現順で決まるため、子 GO の SetSiblingIndex とは別に Scene 側で並べ替える。
@@ -233,7 +232,6 @@ public:
     template<typename T> std::vector<T*> GetComponents();
     template<typename T> std::vector<const T*> GetComponents() const;
 
-    FBZZ_ENGINE_API void DuplicateComponents(EntityID src, EntityID dst);
     /// @brief コンポーネントを受動的に複製する。スクリプトの実体化は複製対象の階層が揃うまで遅らせる。
     FBZZ_ENGINE_API void DuplicateComponentsPassive(EntityID src, EntityID dst);
     /// @brief 別 Scene 上の src から dst へ全 Component をコピーする (Prefab / Clipboard 用)。

@@ -215,12 +215,4 @@ private:
 [[nodiscard]] FBZZ_GRAPHICS_API bool BuildRegularSurfaceStripIndices(uint32_t cellsX, uint32_t cellsZ,
     std::vector<uint32_t>& outIndices);
 
-/// @brief 同じ境界頂点を共有するパッチが使う波・高さ評価のセル幅を返す。
-/// @pre unitUv は共有格子の正規化座標 [0,1]。
-/// @note 内部は cellSize、辺は edgeCellSize、角は cornerCellSize。辺上で角の影響を補間しない。
-/// @note 境界から内部への高さの遷移は三角形の補間へ任せ、異なる辺の長さによる帯域の不一致を防ぐ。
-/// @warning GPU の同名評価も同じ辺・角の順序にすること。
-[[nodiscard]] FBZZ_GRAPHICS_API math::Vector2 ResolveSurfacePatchCellSize(const SurfacePatch& patch,
-    math::Vector2 unitUv);
-
 } // namespace fbzz::renderer

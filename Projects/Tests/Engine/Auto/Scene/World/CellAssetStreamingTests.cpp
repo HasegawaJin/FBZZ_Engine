@@ -230,27 +230,4 @@ TEST_F(CellAssetStreamingTest, InvalidPlacementDataFailsWithoutPublishingAndCanB
     EXPECT_EQ(m_streamer->GetStatus(handle).state, asset::AssetLoadState::None);
 }
 
-/// @brief Engine retirement wrapper honors the global lease without creating a second store.
-TEST_F(CellAssetStreamingTest, EngineRetirementWrapperHonorsTheGlobalLeaseWithoutCreatingASecondStore)
-{
-    asset::AssetJobInput input;
-    input.resolvedPath = Path();
-    auto decoded = m_channel->Decode(input);
-    ASSERT_NE(decoded.decoded, nullptr);
-    uint64_t token = 1;
-    std::string diagnostic;
-    auto candidate = m_channel->BeginUpload(*decoded.decoded, token, diagnostic);
-    ASSERT_NE(candidate, nullptr);
-    EXPECT_EQ(token, 0u);
-    const std::string key = asset::AssetManager::CanonicalKey(Path());
-    const auto handle = m_channel->Reserve(key);
-    ASSERT_TRUE(m_channel->Publish(handle, *candidate));
-    auto lease = asset::AssetStreamer::Engine().Request<asset::MeshInstancesAsset>(Path());
-    ASSERT_EQ(lease.RequestError(), asset::AssetLoadError::None);
-    EXPECT_EQ(asset::AssetStreamer::Engine().GetStatus(lease.Handle()).state, asset::AssetLoadState::Ready);
-    EXPECT_FALSE(asset::EvictUnusedMeshInstances(Path()));
-    lease.Release();
-    EXPECT_TRUE(asset::EvictUnusedMeshInstances(Path()));
-    EXPECT_EQ(asset::AssetManager::Get(lease.Handle()), nullptr);
-}
 } /// @note namespace fbzz::tests

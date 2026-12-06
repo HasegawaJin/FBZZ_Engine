@@ -70,26 +70,6 @@ EncodedMotionVector EncodeMotionVector(math::Vector2 displacementUv, float stren
     return { ToUnorm8(mx * 0.5f + 0.5f), ToUnorm8(my * 0.5f + 0.5f) };
 }
 
-math::Vector2 DecodeMotionVector(std::uint8_t r, std::uint8_t g)
-{
-    return { static_cast<float>(r) / 255.0f * 2.0f - 1.0f,
-             static_cast<float>(g) / 255.0f * 2.0f - 1.0f };
-}
-
-math::Vector2 WarpCurrentUv(math::Vector2 uv, math::Vector2 decodedMotion,
-                            float blend, float strength)
-{
-    const float scale = blend * (std::max)(strength, 0.0f);
-    return { uv.x + decodedMotion.x * scale, uv.y + decodedMotion.y * scale };
-}
-
-math::Vector2 WarpNextUv(math::Vector2 uv, math::Vector2 decodedMotion,
-                         float blend, float strength)
-{
-    const float scale = (1.0f - blend) * (std::max)(strength, 0.0f);
-    return { uv.x - decodedMotion.x * scale, uv.y - decodedMotion.y * scale };
-}
-
 void DilateMotion(std::span<math::Vector2> motion, std::span<const float> coverage,
                   std::uint32_t atlasWidth, std::uint32_t atlasHeight,
                   const FlipbookGrid& grid, std::uint32_t tileWidth, std::uint32_t tileHeight,

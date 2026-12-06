@@ -14,7 +14,6 @@ enum class Source : uint8_t { UNKNOWN, BUFFER_GET, BATCH_STATIC, BATCH_DEFORMED,
 enum class WaitKind : uint8_t { UNSPECIFIED, SLOT, ACCEPTANCE, COMPLETION, DRAIN };
 enum class Counter : uint8_t { SYNC, CPU_FRAME_WAIT, BUFFER_PRODUCER, BUFFER_WORKER, BUFFER_INVALID, BUFFER_DETACHED, EMPTY_SUBMIT, PACKETS, COMMANDS, SOURCE_OPERATIONS, COUNT };
 enum class AcquireKind : uint8_t { EXECUTION_MUTEX, THREAD_MUTEX };
-enum class TestCpuMode : uint8_t { NATIVE, UNAVAILABLE, REGRESSING };
 
 /// @note Fixed upper bounds; exceeding any bound marks the capture incomplete rather than growing storage.
 inline constexpr uint32_t MAX_SELECTED_FRAMES = 32, MAX_VIEWS = 256, MAX_PHASES = 2048;
@@ -172,51 +171,5 @@ private:
     bool m_destroying = false; ///< コマンド記録の終了後に破棄の計測段階へ入ったかどうか。
     bool m_finished = false; ///< パケットの計測終了を登録済みかどうか。
 };
-
-/// @note Cold test/snapshot API; never invoked by the render loop.
-struct Summary {
-    uint64_t selectedFrames = 0; ///< 記録対象になったアプリケーションフレーム数。
-    uint64_t views = 0; ///< 記録したビュー呼び出し数。
-    uint64_t phases = 0; ///< 記録した描画段階の行数。
-    uint64_t waitCalls = 0; ///< 文脈別に集計した同期待ち API の呼び出し数。
-    uint64_t notReady = 0; ///< 最初の準備確認で未完了だった待ちの件数。
-    uint64_t waitInclusiveNs = 0; ///< ネストした時間を含む待ち時間の合計 [ns]。
-    uint64_t waitLeafNs = 0; ///< 直接ネストした待ちを差し引いた待ち時間の合計 [ns]。
-    uint64_t pumpCalls = 0; ///< 待ち中に呼び出したキュー処理の件数。
-    uint64_t cpuQueries = 0; ///< スレッド CPU 時間の取得を試みた回数。
-    uint64_t wallQueries = 0; ///< 単調時計を読み取った回数。
-    uint64_t cycleQueries = 0; ///< スレッドの CPU サイクル数の取得を試みた回数。
-    uint64_t packets = 0; ///< 記録したパケット行数。
-    uint64_t completedPackets = 0; ///< 受け付けられ、実行と破棄の記録が完了したパケットの件数。
-    uint64_t dropped = 0; ///< 収集上限などにより捨てた計測イベント数。
-    uint64_t bufferProducer = 0; ///< 描画生成側でのバッファ参照の記録数。
-    uint64_t bufferWorker = 0; ///< 描画ワーカー側でのバッファ参照の記録数。
-    uint64_t emptySubmits = 0; ///< 処理対象が無い状態で提出した回数。
-    uint64_t sourceStaticCalls = 0; ///< 静的ジオメトリのバッチ元操作として集計した回数。
-    uint64_t sourceDeformedCalls = 0; ///< 変形済みジオメトリのバッチ元操作として集計した回数。
-    bool complete = true; ///< 予定フレームと全記録を欠落なく閉じられたかどうか。
-    bool leafAvailable = true; ///< すべての待ち文脈で直接ネストを除いた時間を取得できたかどうか。
-    bool cpuAvailable = true; ///< すべての対象区間でスレッド CPU 時間を取得できたかどうか。
-    bool cyclesAvailable = true; ///< すべての対象区間で CPU サイクル数を取得できたかどうか。
-};
-[[nodiscard]] FBZZ_GRAPHICS_API Summary SnapshotSummary();
-struct PacketInfo {
-    uint64_t threadLifetimeId = 0; ///< パケットを提出した登録スレッドの寿命 ID。
-    uint64_t applicationFrame = 0; ///< 提出元のアプリケーションフレーム番号。
-    uint64_t resourceFrame = 0; ///< 提出元の ResourceManager フレーム番号。
-    uint64_t serial = 0; ///< 提出元のスレッド内でパケットを識別する通し番号。
-    uint32_t token = 0; ///< 提出元の収集対象フレームを識別するトークン。
-    uint32_t viewOrdinal = 0; ///< 提出元のビュー呼び出しを識別する通し番号。
-    uint32_t viewId = 0; ///< 提出元にホストが設定したビューの識別番号。
-    bool accepted = false; ///< 提出先がパケットを受理したかどうか。
-    bool complete = false; ///< パケットの計測行を閉じられたかどうか。
-};
-[[nodiscard]] FBZZ_GRAPHICS_API PacketInfo SnapshotPacket(uint32_t index);
-/// @pre No trace scope or packet is active. Existing idle workers may be registered again at the next BeginFrame.
-[[nodiscard]] FBZZ_GRAPHICS_API bool ConfigureForTesting(uint32_t warmup = 0, uint32_t stride = 1,
-    uint32_t samples = 1, uint32_t packetLimit = MAX_PACKETS, TestCpuMode cpuMode = TestCpuMode::NATIVE,
-    const char* outputPath = nullptr);
-/// @pre All trace scopes/packets have finished; fixture shutdown precedes disabling/resetting capture state.
-[[nodiscard]] FBZZ_GRAPHICS_API bool DisableForTesting();
 
 } // namespace fbzz::renderer::cpu_trace

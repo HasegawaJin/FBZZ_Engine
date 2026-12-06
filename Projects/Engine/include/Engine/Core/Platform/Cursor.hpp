@@ -20,7 +20,6 @@ enum class CursorLockMode {
 };
 
 FBZZ_ENGINE_API const char*    ToString(CursorLockMode mode);
-FBZZ_ENGINE_API CursorLockMode CursorLockModeFromString(std::string_view text);
 
 /// @brief カーソルの «絵» の種類。ProjectSettings が種類ごとに画像を持ち、ゲームは状況に応じて種類だけを切り替える。
 /// @note 「押せる場所に来た」の表現はゲームの責務、どの絵を当てるかはプロジェクトの見た目の話。画像パスを直接切り替えると、素材を差し替えるたびにスクリプトを直すことになる。
@@ -35,7 +34,6 @@ enum class CursorShape {
 inline constexpr std::size_t kCursorShapeCount = 6;
 
 FBZZ_ENGINE_API const char* ToString(CursorShape shape);
-FBZZ_ENGINE_API CursorShape CursorShapeFromString(std::string_view text);
 
 /// @brief カーソルの拘束と表示。要求 1 件ぶんの内容でもあり、実効状態の型でもある。
 struct CursorPolicy {
@@ -138,7 +136,6 @@ struct Cursor {
     FBZZ_ENGINE_API static void Release(CursorRequestId id);
     /// @return ClearRequests / Release 後は false。優先順位の勝者かとは区別する。
     [[nodiscard]] FBZZ_ENGINE_API static bool IsRequestActive(CursorRequestId id);
-    FBZZ_ENGINE_API static void ReleaseByOwner(std::uint32_t owner);
 
     /// @brief 全ての要求を畳み、基底も既定 (拘束なし・表示) へ戻す。シーン遷移と Play 終了で呼ぶ。
     /// @note 遷移先に主張者が居なければ前の画面の拘束が «誰も外さない» 状態で残るため、画面をまたいで持ち越してよいカーソル状態は無いと決めておく。

@@ -820,56 +820,6 @@ TEST_F(SurfacePatchLodTest, AGenericSurfaceAcceptsSmallFiniteAxisScales)
     EXPECT_FALSE(selection.qualityLimited);
 }
 
-/// @brief Checks invisible coarse neighbors still control visible fine patch boundaries.
-TEST_F(SurfacePatchLodTest, InvisibleCoarseNeighborsStillControlVisibleFinePatchBoundaries)
-{
-    renderer::SurfacePatchSurface surface;
-    surface.localMin = {-2.0f, -2.0f};
-    surface.localMax = {2.0f, 2.0f};
-    surface.minHeight = -0.1f;
-    surface.maxHeight = 0.1f;
-    renderer::SurfacePatchLodSettings settings;
-    settings.cellsPerPatch = 4;
-    settings.maxDepth = 6;
-    settings.maxPatches = 1024;
-    settings.nearDistance = 0.2f;
-    settings.nearCellSize = 0.015625f;
-    auto view = LocalView();
-    view.cameraPosition = {-1.3f, 0.1f, 0.4f};
-    auto clip = math::Matrix4::Identity();
-    clip.m[0][3] = 0.35f;
-    const auto frustum = math::Frustum::FromViewProjection(clip);
-    view.frustum = &frustum;
-    renderer::SurfacePatchSelection selection;
-    ASSERT_TRUE(renderer::SelectSurfacePatches(surface, settings, view, selection));
-    uint32_t boundaries = 0;
-    for (const auto& patch : selection.patches) {
-        const auto mask = static_cast<uint8_t>(renderer::SurfacePatchEdge::MIN_X);
-        if ((patch.coarseEdgeMask & mask) == 0 || patch.localMin.x >= -1.35f) {
-            continue;
-        }
-        ++boundaries;
-        const float width = patch.localMax.x - patch.localMin.x;
-        const float height = patch.localMax.y - patch.localMin.y;
-        const float coarseZ = surface.localMin.y
-            + static_cast<float>(patch.z / 2u) * height * 2.0f;
-        const math::Vector3 neighborCenter = {patch.localMin.x - width, 0.0f, coarseZ + height};
-        const math::Vector3 neighborExtents = {width, 0.1f, height};
-        EXPECT_FALSE(frustum.IntersectsAABB(neighborCenter, neighborExtents));
-        const auto expectedCell = patch.cellSize * 2.0f;
-        EXPECT_FLOAT_EQ(patch.edgeCellSize[0].x, expectedCell.x);
-        EXPECT_FLOAT_EQ(patch.edgeCellSize[0].y, expectedCell.y);
-        const auto boundaryCell = renderer::ResolveSurfacePatchCellSize(patch, {0.0f, 0.5f});
-        EXPECT_FLOAT_EQ(boundaryCell.x, expectedCell.x);
-        EXPECT_FLOAT_EQ(boundaryCell.y, expectedCell.y);
-        for (uint32_t corner : {0u, 2u}) {
-            EXPECT_GE(patch.cornerCellSize[corner].x, expectedCell.x);
-            EXPECT_GE(patch.cornerCellSize[corner].y, expectedCell.y);
-        }
-    }
-    EXPECT_GT(boundaries, 0u);
-}
-
 /// @brief Including culled leaves keeps the same visible topology and boundary bandwidth.
 TEST_F(SurfacePatchLodTest, IncludingCulledLeavesKeepsTheSameVisibleTopologyAndBoundaryBandwidth)
 {
@@ -929,52 +879,6 @@ TEST_F(SurfacePatchLodTest, IncludingCulledLeavesKeepsTheSameVisibleTopologyAndB
         }
     }
     ExpectFullBalancedCoverage(all);
-}
-
-/// @brief All shared stitched vertices use the same height sampling bandwidth.
-TEST_F(SurfacePatchLodTest, AllSharedStitchedVerticesUseTheSameHeightSamplingBandwidth)
-{
-    const auto surface = WideSurface();
-    renderer::SurfacePatchLodSettings settings;
-    settings.cellsPerPatch = 4;
-    settings.maxDepth = 7;
-    settings.maxPatches = 1024;
-    settings.nearDistance = 224.0f;
-    settings.nearCellSize = 8.0f;
-    const auto view = LocalView();
-    renderer::SurfacePatchSelection selection;
-    ASSERT_TRUE(renderer::SelectSurfacePatches(surface, settings, view, selection));
-    std::map<std::pair<uint32_t, uint32_t>, std::pair<math::Vector2, uint32_t>> shared;
-    uint32_t sharedCount = 0, stitchCount = 0, maximumSharedDepthDifference = 0;
-    for (const auto& patch : selection.patches) {
-        if (patch.coarseEdgeMask != 0) ++stitchCount;
-        std::vector<uint32_t> indices;
-        ASSERT_TRUE(renderer::BuildSurfacePatchIndices(settings.cellsPerPatch, patch.coarseEdgeMask, indices));
-        const std::set<uint32_t> vertices(indices.begin(), indices.end());
-        for (uint32_t index : vertices) {
-            const uint32_t x = index % (settings.cellsPerPatch + 1u);
-            const uint32_t z = index / (settings.cellsPerPatch + 1u);
-            const uint32_t shift = settings.maxDepth - patch.depth;
-            const std::pair<uint32_t, uint32_t> key = {
-                (patch.x * settings.cellsPerPatch + x) << shift,
-                (patch.z * settings.cellsPerPatch + z) << shift
-            };
-            const math::Vector2 cell = renderer::ResolveSurfacePatchCellSize(patch,
-                { static_cast<float>(x) / settings.cellsPerPatch, static_cast<float>(z) / settings.cellsPerPatch });
-            const auto [found, inserted] = shared.emplace(key, std::pair{ cell, patch.depth });
-            if (!inserted) {
-                ++sharedCount;
-                maximumSharedDepthDifference = (std::max)(maximumSharedDepthDifference,
-                    patch.depth - found->second.second);
-                EXPECT_FLOAT_EQ(cell.x, found->second.first.x);
-                EXPECT_FLOAT_EQ(cell.y, found->second.first.y);
-            }
-        }
-    }
-    EXPECT_GT(stitchCount, 0u);
-    EXPECT_GT(sharedCount, 0u);
-    EXPECT_GE(maximumSharedDepthDifference, 2u);
-    ExpectFullBalancedCoverage(selection);
 }
 
 /// @brief Culling includes horizontal and vertical displacement bounds.

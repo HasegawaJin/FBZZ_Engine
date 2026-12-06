@@ -821,26 +821,4 @@ bool BuildRegularSurfaceStripIndices(uint32_t cellsX, uint32_t cellsZ, std::vect
     return true;
 }
 
-math::Vector2 ResolveSurfacePatchCellSize(const SurfacePatch& patch, math::Vector2 unitUv)
-{
-    const bool minX = unitUv.x <= 0.0f, maxX = unitUv.x >= 1.0f;
-    const bool minZ = unitUv.y <= 0.0f, maxZ = unitUv.y >= 1.0f;
-    if ((minX || maxX) && (minZ || maxZ)) {
-        return patch.cornerCellSize[(maxX ? 1u : 0u) + (maxZ ? 2u : 0u)];
-    }
-    if (minX) {
-        return patch.edgeCellSize[0];
-    }
-    if (maxX) {
-        return patch.edgeCellSize[1];
-    }
-    if (minZ) {
-        return patch.edgeCellSize[2];
-    }
-    if (maxZ) {
-        return patch.edgeCellSize[3];
-    }
-    return patch.cellSize;
-}
-
 }

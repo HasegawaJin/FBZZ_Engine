@@ -38,30 +38,5 @@ TEST_F(RayGameContractTest, CameraCutSeparatesOrdinaryMotionFromProjectionAndLar
     EXPECT_TRUE(renderer::IsRayGameCameraCut(previous, current));
 }
 
-/// @brief Uses full identity material and camera relative depth for history validation.
-TEST_F(RayGameContractTest, UsesFullIdentityMaterialAndCameraRelativeDepthForHistoryValidation)
-{
-    renderer::Camera camera;
-    camera.m_position = {};
-    const auto original = Surface(0);
-    auto current = original;
-    EXPECT_TRUE(renderer::IsRayReconstructionHistoryCompatible(current, original, camera));
-    current.objectMaterialValid[1]++;
-    EXPECT_FALSE(renderer::IsRayReconstructionHistoryCompatible(current, original, camera));
-    current = original; current.objectMaterialValid[2]++;
-    EXPECT_FALSE(renderer::IsRayReconstructionHistoryCompatible(current, original, camera));
-    current = original; current.sceneFlags[1]++;
-    EXPECT_FALSE(renderer::IsRayReconstructionHistoryCompatible(current, original, camera));
-    current = original; current.previousPositionValid.w = 0;
-    EXPECT_FALSE(renderer::IsRayReconstructionHistoryCompatible(current, original, camera));
-    current = original; current.previousPositionValid.x += 0.01f;
-    EXPECT_FALSE(renderer::IsRayReconstructionHistoryCompatible(current, original, camera));
-    auto translated = original;
-    translated.positionDepth.z += 1000; translated.previousPositionValid.z += 1000;
-    camera.m_position.z = 1000;
-    current = translated; current.previousPositionValid.x += 0.01f;
-    EXPECT_FALSE(renderer::IsRayReconstructionHistoryCompatible(current, translated, camera));
-}
-
 }
 }

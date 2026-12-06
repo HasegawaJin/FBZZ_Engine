@@ -36,19 +36,16 @@ TEST_F(StringUtilsTest, EveryStringContainsTheEmptyString)
     EXPECT_TRUE(StringUtils::ContainsCI("abc", ""));
 }
 
-/// @brief Prefix and suffix tests match the whole edge.
-TEST_F(StringUtilsTest, PrefixAndSuffixTestsMatchTheWholeEdge)
+/// @brief Suffix tests match the whole edge.
+TEST_F(StringUtilsTest, SuffixTestsMatchTheWholeEdge)
 {
-    EXPECT_TRUE(StringUtils::StartsWith("Assets/Scenes/Main.scene", "Assets/"));
-    EXPECT_FALSE(StringUtils::StartsWith("Assets/Scenes/Main.scene", "scenes"));
     EXPECT_TRUE(StringUtils::EndsWith("Assets/Scenes/Main.scene", ".scene"));
     EXPECT_FALSE(StringUtils::EndsWith("Assets/Scenes/Main.scene", ".mat"));
 }
 
-/// @brief Prefix and suffix reject affixes longer than the string.
-TEST_F(StringUtilsTest, PrefixAndSuffixRejectAffixesLongerThanTheString)
+/// @brief Suffix rejects affixes longer than the string.
+TEST_F(StringUtilsTest, SuffixRejectsAffixesLongerThanTheString)
 {
-    EXPECT_FALSE(StringUtils::StartsWith("ab", "abc"));
     EXPECT_FALSE(StringUtils::EndsWith("ab", "abc"));
 }
 

@@ -596,96 +596,27 @@ TEST_F(RenderGraphTest, InvokesCallbacksOfLivePassesOnlyAndInExecutionOrder)
     EXPECT_EQ(invoked, (std::vector<std::string>{ "Geometry", "Present" }));
 }
 
-/// @brief Reuses an injected plan instead of replanning.
-TEST_F(RenderGraphTest, ReusesAnInjectedPlanInsteadOfReplanning)
+/// @brief 同じグラフへ異なるフレームの実行処理を渡せる。
+TEST_F(RenderGraphTest, ReusedGraphExecutesCurrentFrameCallbacks)
 {
-    // RenderPipeline がトポロジ不変フレームで Plan をスキップする経路。
-    // 注入したプランがそのまま実行順として使われること。
-    RG source;
-    source.DeclareResource("HDR", TransientRT());
-    source.DeclareResource("Output", ImportedRT());
-    AddPass(source, "Geometry", {}, { "HDR" });
-    AddPass(source, "Present", { "HDR" }, { "Output" });
-    source.SetOutputs({ "Output" });
-    ASSERT_TRUE(source.Plan());
-
     RG graph;
     graph.DeclareResource("HDR", TransientRT());
     graph.DeclareResource("Output", ImportedRT());
-    std::vector<std::string> invoked;
-    graph.AddPass("Geometry", {}, { "HDR" }, [&invoked] { invoked.push_back("Geometry"); });
-    graph.AddPass("Present", { "HDR" }, { "Output" }, [&invoked] { invoked.push_back("Present"); });
-    graph.InjectPlan(source.GetLastReport());
+    AddPass(graph, "Geometry", {}, {"HDR"});
+    AddPass(graph, "Present", {"HDR"}, {"Output"});
+    graph.SetOutputs({"Output"});
+    ASSERT_TRUE(graph.Plan());
+    const auto* plannedOrder = graph.GetLastReport().executionOrder.data();
 
-    ASSERT_TRUE(graph.Execute());
+    std::vector<size_t> firstFrame;
+    ASSERT_TRUE(graph.Execute([&](size_t index) { firstFrame.push_back(index); }));
+    EXPECT_EQ(firstFrame, (std::vector<size_t>{0, 1}));
 
-    EXPECT_EQ(invoked, (std::vector<std::string>{ "Geometry", "Present" }));
-}
-
-/// @brief Clears profiles when a plan is injected.
-TEST_F(RenderGraphTest, ClearsProfilesWhenAPlanIsInjected)
-{
-    // profiles は Execute が毎回書き直す。注入元の計測値が混ざると
-    // AnalysisPanel が «実行していないフレームの時間» を表示する。
-    RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
-    AddPass(graph, "Geometry", {}, { "HDR" });
-    AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
-    ASSERT_TRUE(graph.Execute());
-    ASSERT_FALSE(graph.GetLastReport().profiles.empty());
-
-    const RG::ExecutionReport planned = graph.GetLastReport();
-    graph.InjectPlan(planned);
-
-    EXPECT_TRUE(graph.GetLastReport().profiles.empty());
-}
-
-/// @brief Transfers plan ownership and executes only current callbacks and profiles.
-TEST_F(RenderGraphTest, TransfersPlanOwnershipAndExecutesOnlyCurrentCallbacksAndProfiles)
-{
-    RG source;
-    source.DeclareResource("HDR", TransientRT());
-    source.DeclareResource("Output", ImportedRT());
-    size_t previousCalls = 0;
-    source.AddPass("Geometry", {}, { "HDR" }, [&] { ++previousCalls; });
-    source.AddPass("Orphan", {}, { "Unused" }, [] { ADD_FAILURE(); });
-    source.AddPass("Present", { "HDR" }, { "Output" }, [&] { ++previousCalls; });
-    source.SetOutputs({ "Output" });
-    ASSERT_TRUE(source.Execute());
-    auto plan = source.TakeLastReport();
-    ASSERT_EQ(plan.profiles.size(), 2u);
-    EXPECT_TRUE(source.GetLastReport().executionOrder.empty());
-    EXPECT_TRUE(source.GetLastReport().profiles.empty());
-
-    RG current;
-    int value = 0;
-    std::vector<std::string> events;
-    current.AddPass("Geometry", {}, { "HDR" }, [&] { value = 7; events.push_back("Geometry"); });
-    current.AddPass("Orphan", {}, { "Unused" }, [] { ADD_FAILURE(); });
-    current.AddPass("Present", { "HDR" }, { "Output" }, [&] { value *= 2; events.push_back("Present"); });
-    current.SetProfilerHooks(
-        [&](std::string_view name) { events.push_back("begin:" + std::string(name)); },
-        [&](std::string_view name) { events.push_back("end:" + std::string(name)); });
-    current.SetPassCompletedHook([&](size_t pass) { events.push_back("complete:" + std::to_string(pass)); });
-    current.InjectPlan(std::move(plan));
-    EXPECT_TRUE(current.GetLastReport().profiles.empty());
-    ASSERT_TRUE(current.Execute());
-    EXPECT_EQ(value, 14);
-    EXPECT_EQ(previousCalls, 2u);
-    EXPECT_EQ(events, (std::vector<std::string>{
-        "begin:Geometry", "Geometry", "end:Geometry", "complete:0",
-        "begin:Present", "Present", "end:Present", "complete:2" }));
-    auto completed = current.TakeLastReport();
-    EXPECT_EQ(completed.executionOrder, (std::vector<size_t>{ 0, 2 }));
-    EXPECT_EQ(completed.culledPasses, (std::vector<size_t>{ 1 }));
-    ASSERT_EQ(completed.profiles.size(), 2u);
-    EXPECT_EQ(completed.profiles[0].name, "Geometry");
-    EXPECT_EQ(completed.profiles[1].name, "Present");
-    EXPECT_FALSE(completed.lifetimes.empty());
-    EXPECT_TRUE(current.GetLastReport().lifetimes.empty());
-    EXPECT_TRUE(current.GetLastReport().profiles.empty());
+    std::vector<size_t> secondFrame;
+    ASSERT_TRUE(graph.Execute([&](size_t index) { secondFrame.push_back(index + 2); }));
+    EXPECT_EQ(secondFrame, (std::vector<size_t>{2, 3}));
+    EXPECT_EQ(graph.GetLastReport().executionOrder.data(), plannedOrder);
+    EXPECT_EQ(graph.GetLastReport().profiles.size(), 2u);
 }
 
 } /// @note namespace fbzz::tests

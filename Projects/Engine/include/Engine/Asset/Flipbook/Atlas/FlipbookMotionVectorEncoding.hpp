@@ -12,7 +12,7 @@
 /// @note d を軸ごとの Atlas UV で持つため、非正方の Atlas でもスカラー 1 つで足りる。
 
 /// @note GPU 無しの純関数に切り出す理由: 符号を 1 つ間違えても補間が濁るだけで例外もログも
-/// @note 出ない (旧生成器は符号・単位とも逆だった)。シェーダーの計算を C++ に写しテストで固定する。
+/// @note 出ない (旧生成器は符号・単位とも逆だった)。規約を純関数に閉じてテストで固定する。
 #pragma once
 #include <Engine/Api.hpp>
 
@@ -60,15 +60,6 @@ struct EncodedMotionVector {
 /// @note 8bit ではゼロが 127.5 を表せず、デコード後に最大 S/255 の偏りが残る。
 /// @note Atlas UV ではサブピクセルなので許容している。
 [[nodiscard]] FBZZ_ENGINE_API EncodedMotionVector EncodeMotionVector(math::Vector2 displacementUv, float strength);
-
-/// @note シェーダーと同じ `rg * 2 - 1`。
-[[nodiscard]] FBZZ_ENGINE_API math::Vector2 DecodeMotionVector(std::uint8_t r, std::uint8_t g);
-
-/// @note Particle.hlsl の currentUv / nextUv の計算の写し。シェーダー側を変えたらここも変えること。
-[[nodiscard]] FBZZ_ENGINE_API math::Vector2 WarpCurrentUv(math::Vector2 uv, math::Vector2 decodedMotion,
-                                          float blend, float strength);
-[[nodiscard]] FBZZ_ENGINE_API math::Vector2 WarpNextUv(math::Vector2 uv, math::Vector2 decodedMotion,
-                                       float blend, float strength);
 
 /// @note coverage が threshold 以下の画素へ、覆われた 4 近傍の平均を iterations 回だけ広げる。
 /// @note タイル境界は越えない (隣のコマの速度を持ち込まないため)。

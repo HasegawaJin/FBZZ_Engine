@@ -353,7 +353,6 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Reflection/ReflectionStandaloneTests.cpp
         Engine/Auto/Util/Files/SaveStoreReflectionTests.cpp
         Engine/Auto/Scene/Scripting/TweenCoroutineTests.cpp
-        Engine/Auto/Scene/UI/UIAnimatorSchedulingTests.cpp
         Engine/Auto/Scene/VFX/TrailMultiKeyTests.cpp
         Engine/Auto/Scene/UI/UIRectTests.cpp
         Engine/Auto/Scene/Water/WaterWaveTests.cpp
@@ -491,7 +490,6 @@ fbzz_add_test_suite(EditorAuto
         Editor/Auto/Script/Managed/ManagedCompletionTests.cpp
     Editor/Auto/Scene/Editing/SceneFindPaginationTests.cpp
         Editor/Auto/Script/Managed/ManagedDataAssetAuthoringTests.cpp
-    Editor/Auto/Diagnostics/PixOperatorTests.cpp
     Editor/Auto/Diagnostics/ProfilerBenchmarkTests.cpp
     Editor/Auto/Prefab/PrefabOverrideTests.cpp
         Editor/Auto/Prefab/PrefabReferenceOverrideTests.cpp
@@ -628,7 +626,6 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
         Graphics/Auto/Geometry/RenderMeshSpatialIndexTests.cpp
         Graphics/Auto/Geometry/RenderSceneSpatialQueriesTests.cpp
-        Graphics/Auto/Geometry/SurfaceFarMeshTests.cpp
         Graphics/Auto/Geometry/SurfacePatchLodTests.cpp
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp

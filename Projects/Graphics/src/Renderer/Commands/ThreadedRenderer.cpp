@@ -603,22 +603,6 @@ public:
         cpu_trace::PacketAccepted(&m_thread, serial, accepted);
         return ResourceSubmitOutcome::SUCCESS;
     }
-    void FinishSkinningReadAhead()
-    {
-        if (std::this_thread::get_id() != m_producerThread || IsRenderThread()) {
-            return;
-        }
-        std::lock_guard executionLock(m_executionMutex);
-        if (m_skinningReadAheadSerial == 0) {
-            return;
-        }
-        const SynchronousScope synchronousScope(m_synchronousActive);
-        const cpu_trace::SourceScope traceSource(cpu_trace::Source::UNKNOWN, "SkinningReadAhead::Join");
-        const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::COMPLETION);
-        const bool completed = m_thread.WaitUntilCompleted(m_skinningReadAheadSerial);
-        assert(completed);
-        (void)completed;
-    }
     void Shutdown() override
     {
         if (m_shutdown) {
@@ -1457,13 +1441,6 @@ bool RecordFrameTailOperation(IRenderer& renderer, std::function<void()> operati
 {
     auto* owner = FindRenderer(renderer);
     return owner && owner->RecordFrameTail(std::move(operation));
-}
-
-void FinishOwnedSkinningReadAhead(IRenderer& renderer)
-{
-    if (auto* owner = FindRenderer(renderer)) {
-        owner->FinishSkinningReadAhead();
-    }
 }
 
 RendererBundle EnableRenderThread(RendererBundle native)

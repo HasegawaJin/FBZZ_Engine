@@ -94,9 +94,6 @@ public:
     FBZZ_GRAPHICS_API bool UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
                                   Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
                                   uint64_t& outFenceValue);
-    /// @brief 転送した資源を描画に公開できるか。0 は常に true。CPU は待たない。
-    /// @note kCopyQueueTokenBit の立った値はコピーキューのフェンスとして見る。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool IsFenceComplete(uint64_t fenceValue) const;
     /// @brief デバイス削除を失敗として返す。フレームの途中は読み取り遷移が記録済みになるまで保留する。
     [[nodiscard]] FBZZ_GRAPHICS_API UploadStatus GetUploadStatus(uint64_t token) const;
     /// @note UploadTexture2DMipsAsync が返す値のうち、コピーキューで転送したことを表す印。

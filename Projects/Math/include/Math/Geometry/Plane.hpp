@@ -32,10 +32,6 @@ struct Plane {
     /// @brief 点が法線側 (正の半空間) にあるかを判定する。
     bool IsOnPositiveSide(const Vector3& point) const;
 
-    /// @brief 3 点から平面を生成する。
-    /// @note p0→p1, p0→p2 の外積が法線になる。
-    FBZZ_MATH_API static Plane FromPoints(const Vector3& p0, const Vector3& p1, const Vector3& p2);
-
     /// @brief 法線と通過点から平面を生成する。
     FBZZ_MATH_API static Plane FromNormalAndPoint(const Vector3& normal, const Vector3& point);
 };

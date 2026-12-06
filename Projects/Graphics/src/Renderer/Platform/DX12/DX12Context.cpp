@@ -1559,11 +1559,6 @@ uint64_t DX12Context::RetainDirectTextureUpload(PendingUpload upload)
     return retirementFence;
 }
 
-bool DX12Context::IsFenceComplete(uint64_t fenceValue) const
-{
-    return GetUploadStatus(fenceValue) == UploadStatus::COMPLETE;
-}
-
 UploadStatus DX12Context::GetUploadStatus(uint64_t token) const
 {
     if (token == 0) {

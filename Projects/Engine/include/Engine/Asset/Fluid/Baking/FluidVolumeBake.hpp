@@ -21,8 +21,4 @@ namespace fbzz::asset {
 [[nodiscard]] FBZZ_ENGINE_API VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& recipe,
                                                                 const std::string& fluidRecipePath);
 
-/// @note MakeVolumeBakeSettings の逆向き。recipe.bake に載る流体固有の値だけを書き戻す
-/// @note (コマ数やタイルは [output] の値を触らない)。
-FBZZ_ENGINE_API void StoreVolumeBakeSettings(const VolumeFlipbookBakeSettings& settings, fluid::FluidRecipe& recipe);
-
 } // namespace fbzz::asset

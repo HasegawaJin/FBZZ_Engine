@@ -27,7 +27,6 @@ public:
     /// @note 値で受けたバッファを再利用し、既存 ToLower のコピー契約を保ったまま一時文字列の追加コピーを避ける。
     FBZZ_CORE_API static std::string ToLowerCopy(std::string s);
     FBZZ_CORE_API static std::string ToUpper(const std::string& s);
-    FBZZ_CORE_API static bool        StartsWith(const std::string& s, const std::string& prefix);
     FBZZ_CORE_API static bool        EndsWith(const std::string& s, const std::string& suffix);
     FBZZ_CORE_API static std::vector<std::string> Split(const std::string& s, char delim);
     FBZZ_CORE_API static std::string Trim(const std::string& s);

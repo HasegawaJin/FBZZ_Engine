@@ -73,23 +73,6 @@ TEST_F(FlipbookMotionVectorsTest, RecommendedStrengthIsTheShiftInAtlasUv)
     EXPECT_NEAR(analysis.maxObservedFlow, static_cast<float>(kShift), testkit::kTolerance);
 }
 
-/// @brief Encoded motion points against the shift.
-TEST_F(FlipbookMotionVectorsTest, EncodedMotionPointsAgainstTheShift)
-{
-    const std::vector<float> rgba = MakeShiftedPair();
-
-    const asset::FlipbookMotionAnalysis analysis =
-        asset::AnalyzeFlipbookMotion(rgba, kAtlasWidth, kAtlasHeight, PairSettings());
-
-    ASSERT_TRUE(analysis.success) << analysis.message;
-    const std::size_t inside = static_cast<std::size_t>(16) * kAtlasWidth + 12;
-    const asset::EncodedMotionVector encoded =
-        asset::EncodeMotionVector(analysis.displacementUv[inside], analysis.recommendedStrength);
-    const math::Vector2 decoded = asset::DecodeMotionVector(encoded.r, encoded.g);
-    EXPECT_NEAR(decoded.x, -1.0f, 2.0f / 255.0f);
-    EXPECT_NEAR(decoded.y, 0.0f, 2.0f / 255.0f);
-}
-
 /// @brief Last frame without loop has no motion.
 TEST_F(FlipbookMotionVectorsTest, LastFrameWithoutLoopHasNoMotion)
 {

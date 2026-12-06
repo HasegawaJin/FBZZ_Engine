@@ -86,7 +86,7 @@ TEST_F(FzAssetFormatTest, VersionsAreTheOnesAlreadyBakedOnDisk)
 {
     // 版を上げたらこのテストも一緒に直す。«直すべきものが 2 つある» ことを
     // 気づかせるのが目的で、上げること自体を止めるものではない。
-    EXPECT_EQ(asset::FZMESH_VERSION, 2u);
+    EXPECT_EQ(asset::FZMESH_VERSION, 3u);
     EXPECT_EQ(asset::FZANIM_VERSION, 3u);
     EXPECT_EQ(asset::FZSKEL_VERSION, 1u);
 }

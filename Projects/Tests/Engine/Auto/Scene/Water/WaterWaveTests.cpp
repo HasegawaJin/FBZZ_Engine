@@ -52,18 +52,6 @@ asset::MaterialAsset SingleWaveMaterial(math::Vector2 direction, float amplitude
 
 /// @name .mat と個体の補正
 
-/// @brief Material without wave keys falls back to the default waves.
-TEST(WaterWaves, MaterialWithoutWaveKeysFallsBackToTheDefaultWaves)
-{
-    // 波を .mat へ移す前の .mat を開いた瞬間に、海が止まってはいけない。
-    scene::WaterComponent water;
-    const asset::MaterialAsset legacy{};
-    scene::ResolveWaterWaves(water, &legacy, {});
-    for (int i = 0; i < 4; ++i)
-        EXPECT_FLOAT_EQ(water.waves[static_cast<size_t>(i)].amplitude,
-                        scene::DefaultWaterWave(i).amplitude) << "wave " << i;
-}
-
 /// @brief Amplitude scale and disable apply on top of the material.
 TEST(WaterWaves, AmplitudeScaleAndDisableApplyOnTopOfTheMaterial)
 {

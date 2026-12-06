@@ -50,9 +50,6 @@ public:
     /// @note RTTI による dynamic_cast は実行時コストと DLL 境界の型依存を生むため、公開 API では ISystem::Name() を使った明示的な検索に限定する。
     [[nodiscard]] FBZZ_ENGINE_API ISystem* FindSystem(std::string_view name) const;
 
-    /// @brief Build が各 Phase 内に組んだ実行バッチをログに出力する。
-    FBZZ_ENGINE_API void DumpGraph() const;
-
     FBZZ_ENGINE_API void Shutdown();
 
 private:
