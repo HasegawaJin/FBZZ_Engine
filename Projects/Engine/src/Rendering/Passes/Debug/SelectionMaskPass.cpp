@@ -5,6 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include "SelectionPasses.hpp"
+#include "../RenderViewExtensions.hpp"
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -268,9 +269,7 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
     renderer::ExecuteFiberSelectionMask(ctx);
     renderer::TerrainSelectionMaskSystem(ctx);
     renderer::WaterSelectionMaskSystem(ctx);
-    if (ctx.appendUISelectionMask) {
-        ctx.appendUISelectionMask();
-    }
+    render_view_detail::AppendUISelectionMaskIfEnabled(ctx);
 
     r.SetRenderTarget(ctx.Res().Target("HDR"), resources);
 }

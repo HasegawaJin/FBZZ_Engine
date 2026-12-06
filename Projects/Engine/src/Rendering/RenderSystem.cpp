@@ -48,10 +48,29 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace fbzz::scene {
 namespace cpu_trace = renderer::cpu_trace;
+
+namespace {
+
+/// @brief ビューごとに「前回出した診断」を覚え、変化したときだけログへ出すための記録。
+struct ViewDiagnostics {
+    std::string lastInertReport;               ///< 直近に報告した、現行パイプラインで無視される設定の一覧。
+    const char* lastObjectMaskReason = "";     ///< 直近に報告した ObjectMask の無効化理由 (静的文字列を指す)。
+};
+
+/// @brief viewKey に対応する診断記録を返す。ビュー間で最後のメッセージを共有しない。
+/// @note 描画は 1 スレッドで呼ばれる。ビューキーは少数のため、記録は解放しない。
+ViewDiagnostics& DiagnosticsFor(uint32_t viewKey)
+{
+    static std::unordered_map<uint32_t, ViewDiagnostics> records;
+    return records[viewKey];
+}
+
+}
 
 void RenderSystem(Scene& scene,
                   renderer::IRenderer& renderer,
@@ -163,14 +182,14 @@ void RenderSystem(Scene& scene,
     }
     // 要求のないビューでは全画面クリアを省き、無効化の理由を診断に残す。
     if (settings != nullptr) {
-        static std::string sLastInertReport;
         std::string report;
         for (const renderer::InertSetting& issue : renderer::CollectInertSettings(rs)) {
             report += issue.label;
             report += " / ";
         }
-        if (report != sLastInertReport) {
-            sLastInertReport = report;
+        auto& lastInertReport = DiagnosticsFor(viewKey).lastInertReport;
+        if (report != lastInertReport) {
+            lastInertReport = report;
             if (!report.empty()) {
                 FBZZ_LOG_WARN("Pipeline: 有効ですが現在のパイプラインでは無視される設定があります "
                               "-> %s(Project Settings > Rendering > Pipeline を確認してください)",
@@ -227,10 +246,10 @@ void RenderSystem(Scene& scene,
     const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, shared, previewSelection, Time::frameCount);
     const char* objectMaskOffReason = screenEffects.objectMaskDisabledReason;
     {
-        static const char* sLastReason = "";
         const char* reason = passCtx.objectMaskEnabled ? "(有効)" : objectMaskOffReason;
-        if (reason && reason != sLastReason) {
-            sLastReason = reason;
+        auto& lastReason = DiagnosticsFor(viewKey).lastObjectMaskReason;
+        if (reason && reason != lastReason) {
+            lastReason = reason;
             // 設定のコピー元を比較して、マスクの要求先と描画時の参照先を照合する。
             const void* readFrom = static_cast<const void*>(settings);
             const void* active   = static_cast<const void*>(
@@ -241,7 +260,6 @@ void RenderSystem(Scene& scene,
         }
     }
 
-    render_view_detail::BindUISelectionMask(passCtx);
     // Scene から解決済みのライト・影・Cookie をまとめて描画入力へ渡す。
     lighting.shadowStrength = rs.shadowEnabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
     lighting.punctualShadowResolution = punctualShadowRes;

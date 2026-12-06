@@ -8,7 +8,6 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
 #include <array>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -40,7 +39,6 @@ struct RenderViewLayout {
     bool objectMaskEnabled = false; ///< アクティブなオブジェクト輪郭要求があるかどうか。
     /// @note 選択マスクへ UI 要素の矩形を追記する。UISystemContext を握っているのは
     /// @note Viewport ごとの呼び出し元なので、パス側は「入っていれば呼ぶ」だけにする。
-    std::function<void()> appendUISelectionMask; ///< ビューに属する UI の矩形を選択マスクに追記する任意の処理。
     /// @note TAA サブピクセルジッター (NDC 単位)。TAA が無効なフレームは 0。
     /// @note ジッターが無いと静止カメラでは同じ絵に収束してアンチエイリアスにならない。
     /// @note b0 を組む各パスが MakeCameraFrameCB へ渡す。

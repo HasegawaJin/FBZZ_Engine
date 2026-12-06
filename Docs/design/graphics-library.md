@@ -261,6 +261,8 @@ Script の呼び出し、UI のレイアウト / ヒットテスト、Physics / 
 
 型付き IRenderPass とラムダによるパス登録は両方残す。拡張パスは資源アクセスと挿入点を宣言する。Engine アダプターが Scene を捕捉することは移行中に許すが、Graphics の公開型へ Scene を持ち込まない。コールバックは記録スレッドでフレーム内だけ実行し、Scene の構造を変更しない。
 
+選択マスクへの UI 矩形の追記は Engine のホスト手順であり、Graphics の文脈 (`RenderPassContext`) のフィールドにしない。Engine の SelectionMask パスが `render_view_detail::AppendUISelectionMaskIfEnabled` を直接呼ぶ。
+
 managed Script 世代の退役前に Engine 所有の callback / subscription を解放する。C# の lifecycle は固定 managed bridge の契約を使い、Engine の共通 Script substrate は互換性を確認して変更する。
 
 Render Pass Viewer は Graphics のレポート・資源一覧・Capture を読む。Graphics から Editor を呼ばない。ImGui の Win32 初期化はホスト側、同一 GPU デバイスとの橋渡しは任意の非公開バックエンドモジュールに残す。ImGui の型を Graphics の基本入力 API に露出しない。
