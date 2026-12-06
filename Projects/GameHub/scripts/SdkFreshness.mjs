@@ -112,7 +112,7 @@ export async function AssertSdkContract(sdkRoot, configuration, options = {}) {
     'cmake/FBZZ/FBZZConfig.cmake', 'cmake/FBZZ/FBZZConfigVersion.cmake',
     'cmake/FBZZ/FBZZTargets.cmake', 'cmake/FBZZ/build.config.in',
     'cmake/FBZZ/FBZZAgilitySDK.cmake', 'cmake/FBZZ/AgilitySDKExports.cpp.in', 'cmake/FBZZ/StageAgilitySDK.cmake',
-    'include/Graphics/Renderer/RenderScene.hpp',
+    'include/Graphics/Effects/RenderInstanceInput.hpp',
     'include/Physics/World.hpp', 'include/Fluid/FluidSolver.hpp', 'include/Math/Vector3.hpp', 'include/Core/Logger.hpp',
     'share/fbzz/Assets/Shaders', `bin/${configuration}/published.stamp`,
     'Tools/AgentBuild.ps1', 'Projects/Managed/global.json',
