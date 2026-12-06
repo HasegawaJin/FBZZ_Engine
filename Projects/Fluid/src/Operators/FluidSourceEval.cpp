@@ -5,6 +5,7 @@
 
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include "FluidOperatorGeometry.hpp"
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -198,7 +199,7 @@ float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, 
         if (q >= 1.0f) {
             return 0.0f;
         }
-        return Saturate((1.0f - q) * 4.0f);
+        return math::Clamp01((1.0f - q) * 4.0f);
     }
     case FluidSourceShape::Cone: {
         const math::Vector3 axis = NormalizeOr(source.direction, math::Vector3{ 0.0f, 1.0f, 0.0f });
@@ -220,7 +221,7 @@ float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, 
         if (normalizedDistanceSquared >= 1.0f) {
             return 0.0f;
         }
-        return (1.0f - normalizedDistanceSquared) * (1.0f - normalizedDistanceSquared) * Saturate((1.0f - t / length) * 4.0f);
+        return (1.0f - normalizedDistanceSquared) * (1.0f - normalizedDistanceSquared) * math::Clamp01((1.0f - t / length) * 4.0f);
     }
     case FluidSourceShape::Ring: {
         const math::Vector3 axis = NormalizeOr(source.direction, math::Vector3{ 0.0f, 1.0f, 0.0f });
@@ -246,7 +247,7 @@ float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, 
         if (!TexturePlateCoordinates(source, center, point, minimumSize, isVolumetric, a, b, c)) {
             return 0.0f;
         }
-        return Saturate((1.0f - std::fabs(c)) * 4.0f);
+        return math::Clamp01((1.0f - std::fabs(c)) * 4.0f);
     }
     case FluidSourceShape::Capsule: {
         const SegmentFrame frame = MakeSegmentFrame(source.direction, source.size, minimumSize);
@@ -275,7 +276,7 @@ float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, 
         if (normalizedDistanceSquared >= 1.0f) {
             return 0.0f;
         }
-        return (1.0f - normalizedDistanceSquared) * (1.0f - normalizedDistanceSquared) * Saturate((1.0f - std::fabs(axisDistance) / frame.halfLength) * 4.0f);
+        return (1.0f - normalizedDistanceSquared) * (1.0f - normalizedDistanceSquared) * math::Clamp01((1.0f - std::fabs(axisDistance) / frame.halfLength) * 4.0f);
     }
     case FluidSourceShape::Sphere:
     default: {
@@ -305,7 +306,7 @@ float FluidTextureSourceWeight(const FluidSource& source, const math::Vector3& c
     if (!TexturePlateCoordinates(source, center, point, minimumSize, isVolumetric, a, b, c)) {
         return 0.0f;
     }
-    return SampleFluidSourceMask(mask, (a + 1.0f) * 0.5f, (1.0f - b) * 0.5f) * Saturate((1.0f - std::fabs(c)) * 4.0f);
+    return SampleFluidSourceMask(mask, (a + 1.0f) * 0.5f, (1.0f - b) * 0.5f) * math::Clamp01((1.0f - std::fabs(c)) * 4.0f);
 }
 
 /// @brief 発生源を広げる倍率。«同時に発生源の中に居る粒» が kEmitPacking まで詰めて収まるよう、形を

@@ -10,6 +10,8 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 
+#include <limits>
+
 namespace fbzz::tests {
 
 class Vector2Test : public testkit::Fixture {};
@@ -139,6 +141,32 @@ TEST_F(Vector2Test, EqualityRejectsDifferencesAboveEpsilon)
 
     EXPECT_FALSE(a == b);
     EXPECT_TRUE(a != b);
+}
+
+/// @name IsFinite
+
+/// @brief 全成分が有限な math::Vector2 は有限と判定される。境界の大きな値 (float の最大値) と負の零も有限である。
+TEST_F(Vector2Test, IsFiniteAcceptsFiniteComponents)
+{
+    const float largest = std::numeric_limits<float>::max();
+
+    EXPECT_TRUE(math::IsFinite(math::Vector2(1.0f, 1.0f)));
+    EXPECT_TRUE(math::IsFinite(math::Vector2(largest, largest)));
+    EXPECT_TRUE(math::IsFinite(math::Vector2(-0.0f, -0.0f)));
+}
+
+/// @brief NaN または ±無限大を 1 成分でも含む math::Vector2 は、どの成分にあっても有限でないと判定される。
+TEST_F(Vector2Test, IsFiniteRejectsNonFiniteInAnyComponent)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float infinity = std::numeric_limits<float>::infinity();
+    const float negativeInfinity = -infinity;
+    const float badValues[] = {nan, infinity, negativeInfinity};
+
+    for (const float bad : badValues) {
+        EXPECT_FALSE(math::IsFinite(math::Vector2(bad, 0.0f)));
+        EXPECT_FALSE(math::IsFinite(math::Vector2(0.0f, bad)));
+    }
 }
 
 } // namespace fbzz::tests

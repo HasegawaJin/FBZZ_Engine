@@ -18,15 +18,13 @@ namespace fbzz::scene::managed_detail {
 
 namespace {
 
-bool FiniteVector(const math::Vector3& value)
-{ return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
 bool NormalizeVector(const math::Vector3& value, math::Vector3& output)
 {
     const float length = value.Length();
-    if (!FiniteVector(value) || !std::isfinite(length) || math::NearlyZero(length)) {
+    if (!math::IsFinite(value) || !std::isfinite(length) || math::NearlyZero(length)) {
         return false;
     }
-    output = value / length; return FiniteVector(output);
+    output = value / length; return math::IsFinite(output);
 }
 /// @note Perspective の DirectX depth を解析的に戻し、極端な行列で Inverse の MathContract を発火させない。
 ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments, ManagedServiceResult& output)
@@ -66,7 +64,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
     const math::Vector3 rawRight = pose.worldRotation * math::Vector3::RIGHT;
     const math::Vector3 rawUp = pose.worldRotation * math::Vector3::UP;
     math::Vector3 forward, right;
-    if (!FiniteVector(pose.worldPosition) || !NormalizeVector((pose.worldPosition + rawForward) - pose.worldPosition, forward)
+    if (!math::IsFinite(pose.worldPosition) || !NormalizeVector((pose.worldPosition + rawForward) - pose.worldPosition, forward)
         || !NormalizeVector(math::Vector3::Cross(rawUp, forward), right)) {
         return ManagedBridgeStatus::OK;
     }
@@ -90,7 +88,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
         }
         const float depth = -zBias / denominator;
         const math::Vector3 candidate = pose.worldPosition + forward * depth + right * (nx * depth / xScale) + up * (ny * depth / yScale);
-        if (!FiniteVector(candidate)) {
+        if (!math::IsFinite(candidate)) {
             return false;
         }
         result = candidate; return true;
@@ -113,7 +111,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
         const float halfHeight = std::tan(math::ToRad(component->fovY) * 0.5f) * p[2];
         value = pose.worldPosition + rawForward * p[2] + rawRight * ((p[0] * 2.0f - 1.0f) * halfHeight * component->aspectRatio)
             + rawUp * ((1.0f - p[1] * 2.0f) * halfHeight);
-        if (FiniteVector(value)) { output.integer = 1; output.values = {value.x, value.y, value.z}; }
+        if (math::IsFinite(value)) { output.integer = 1; output.values = {value.x, value.y, value.z}; }
     } else {
         // 元の world projection と同じ行列の演算順を維持する。LookAt の正規化前提は上で検証済み。
         renderer::Camera camera; camera.m_position = pose.worldPosition; camera.m_rotation = pose.worldRotation;
@@ -123,7 +121,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
             return ManagedBridgeStatus::OK;
         }
         value = {0.5f + 0.5f * clip.x / clip.w, 0.5f - 0.5f * clip.y / clip.w, clip.z / clip.w};
-        if (!FiniteVector(value)) {
+        if (!math::IsFinite(value)) {
             return ManagedBridgeStatus::OK;
         }
         if (method == 17) {
@@ -132,7 +130,7 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
         else if (method == 19) { output.integer = 1; output.values = {value.x, value.y, value.z}; }
         else {
             value.x *= width; value.y *= height;
-            if (FiniteVector(value)) {
+            if (math::IsFinite(value)) {
                 output.values = {value.x, value.y, value.z};
             }
         }

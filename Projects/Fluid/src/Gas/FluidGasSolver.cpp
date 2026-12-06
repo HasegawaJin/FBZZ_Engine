@@ -14,8 +14,6 @@ namespace fbzz::fluid {
 
 namespace {
 
-using operator_geometry_detail::Saturate;
-
 constexpr int MAX_AXIS_CELLS = 512;
 
 /// @brief このレシピが要求する格子の 1 辺。呼び手が Reset に渡す nx を導いた値で、これが変われば別の格子になる。
@@ -37,7 +35,7 @@ void FluidGasSolver::AdoptOperators(const FluidRecipe& recipe)
     }
     m_hasColor = false;
     for (FluidSource& source : m_sources) {
-        source.colorKey = Saturate(source.colorKey);
+        source.colorKey = math::Clamp01(source.colorKey);
         m_hasColor = m_hasColor || source.colorKey > 0.0f;
     }
     m_forces.clear();

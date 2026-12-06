@@ -78,4 +78,12 @@ inline Vector2 Vector2::Lerp(const Vector2& a, const Vector2& b, float t) {
     return a + (b - a) * t;
 }
 
+/// @brief 2 次元ベクトルの全成分が有限 (NaN でも無限大でもない) かを返す。
+/// @param[in] value 調べるベクトル。
+/// @return x・y がすべて有限なら true。1 つでも NaN または ±無限大なら false。
+inline bool IsFinite(const Vector2& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y);
+}
+
 }

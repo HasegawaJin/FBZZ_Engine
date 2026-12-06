@@ -46,15 +46,10 @@ constexpr uint32_t MAX_BAKE_RESOLUTION = 4096;
 constexpr float TARGET_BAKE_TEXEL_METERS = 1.0f;
 constexpr uint64_t SNAPSHOT_WAIT_FRAMES = 120;
 
-bool IsFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 math::Vector3 BakeDirection(const math::Vector3& value)
 {
     const float lengthSquared = value.LengthSq();
-    return IsFinite(value) && std::isfinite(lengthSquared) && lengthSquared > 1.0e-12f
+    return math::IsFinite(value) && std::isfinite(lengthSquared) && lengthSquared > 1.0e-12f
         ? value / std::sqrt(lengthSquared) : math::Vector3{};
 }
 
@@ -448,7 +443,7 @@ bool ReadBake(const std::string& path, const std::string& key, const Directional
     std::memcpy(values.data(), bytes.data(), sizeof(values));
     result.lightDirection = {values[0], values[1], values[2]};
     result.coverage = {{values[3], values[4], values[5]}, values[6], true};
-    if (!IsFinite(result.lightDirection) || !SameDirection(result.lightDirection, expected.lightDirection)
+    if (!math::IsFinite(result.lightDirection) || !SameDirection(result.lightDirection, expected.lightDirection)
         || (result.coverage.center - expected.coverage.center).LengthSq() != 0.0f
         || result.coverage.radius != expected.coverage.radius) {
         return false;

@@ -14,13 +14,6 @@
 
 namespace fbzz::scene::managed_detail {
 
-namespace {
-
-bool FiniteVector(const math::Vector3& value)
-{ return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
-
-}
-
 ManagedBridgeStatus RunManagedCharacterService(GameObject& target, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments,
     ManagedServiceResult& output, bool fixedUpdate, bool collisionCallback)
 {
@@ -105,7 +98,7 @@ ManagedBridgeStatus RunManagedCharacterService(GameObject& target, const Managed
         if (body && normal.LengthSq() > math::EPSILON) {
             const math::Vector3 unit = normal.Normalized();
             const float dot = math::Vector3::Dot(bodyCandidate.GetVelocity(), unit);
-            if (!std::isfinite(dot) || !FiniteVector(bodyCandidate.GetVelocity() - unit * dot)) {
+            if (!std::isfinite(dot) || !math::IsFinite(bodyCandidate.GetVelocity() - unit * dot)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
         }

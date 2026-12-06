@@ -32,7 +32,6 @@ using control_point_detail::HashByte;
 using control_point_detail::HashFloat;
 using control_point_detail::HashValue;
 using control_point_detail::HashVector;
-using control_point_detail::IsFinite;
 using control_point_detail::IsKnownRuntimeMode;
 using control_point_detail::IsKnownSourceMode;
 using control_point_detail::ReflectRows;
@@ -171,7 +170,7 @@ bool ValidateWaterPoints(WaterSurfaceShape shape, float lakePlaneHeight, bool re
     ids.reserve(points.size());
     for (const WaterSplinePoint& point : points) {
         if (point.id == 0 || point.id > WATER_SPLINE_MAX_POINT_ID || !ids.insert(point.id).second
-            || !IsFinite(point.localPosition) || !std::isfinite(point.width)
+            || !math::IsFinite(point.localPosition) || !std::isfinite(point.width)
             || !std::isfinite(point.depth) || !std::isfinite(point.flowSpeed)) {
             status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
             return false;
@@ -200,7 +199,7 @@ bool ValidateSplinePoints(std::span<const SplineControlPointValue> points,
     ids.reserve(points.size());
     for (const SplineControlPointValue& point : points) {
         if (point.id == 0 || point.id > static_cast<std::uint32_t>((std::numeric_limits<std::int32_t>::max)())
-            || !ids.insert(point.id).second || !IsFinite(point.localPosition)) {
+            || !ids.insert(point.id).second || !math::IsFinite(point.localPosition)) {
             status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
             return false;
         }

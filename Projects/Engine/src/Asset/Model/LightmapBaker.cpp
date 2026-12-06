@@ -74,22 +74,17 @@ bool HasSeparatingEdge(const UvTriangle& first, const UvTriangle& second)
     return false;
 }
 
-bool IsFinite(const Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool IsValid(const LightmapLight& light)
 {
-    const bool validEnergy = IsFinite(light.color) && light.color.x >= 0.0f
+    const bool validEnergy = math::IsFinite(light.color) && light.color.x >= 0.0f
         && light.color.y >= 0.0f && light.color.z >= 0.0f
         && std::isfinite(light.intensity) && light.intensity >= 0.0f;
     const bool validRangeAndShadow = std::isfinite(light.range) && light.range > 0.0f
         && light.shadowStrength >= 0.0f && light.shadowStrength <= 1.0f;
-    const bool validCone = !light.spot || (IsFinite(light.direction)
+    const bool validCone = !light.spot || (math::IsFinite(light.direction)
         && std::abs(light.direction.LengthSq() - 1.0f) < 0.001f
         && light.outerCos >= -1.0f && light.innerCos <= 1.0f && light.outerCos < light.innerCos);
-    return IsFinite(light.position) && validEnergy && validRangeAndShadow && validCone;
+    return math::IsFinite(light.position) && validEnergy && validRangeAndShadow && validCone;
 }
 
 LightmapBakeStatus ReadUvTriangles(const LightmapBakeInput& input, std::vector<UvTriangle>& triangles,
@@ -113,7 +108,7 @@ LightmapBakeStatus ReadUvTriangles(const LightmapBakeInput& input, std::vector<U
                 return LightmapBakeStatus::INVALID_INPUT;
             }
             const auto& vertex = input.vertices[vertexIndex];
-            if (!IsFinite(vertex.position) || !IsFinite(vertex.normal) || vertex.normal.LengthSq() <= 0.0f) {
+            if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal) || vertex.normal.LengthSq() <= 0.0f) {
                 return LightmapBakeStatus::INVALID_INPUT;
             }
             const auto uv = vertex.uv2;
@@ -352,7 +347,7 @@ LightmapBakeResult BakeDirectLightmap(const LightmapBakeInput& input, const std:
     std::vector<physics::Triangle> occluders;
     occluders.reserve(input.occluders.size());
     for (const auto& triangle : input.occluders) {
-        if (!std::all_of(triangle.positions.begin(), triangle.positions.end(), IsFinite)) {
+        if (!std::all_of(triangle.positions.begin(), triangle.positions.end(), [](const math::Vector3& position) { return math::IsFinite(position); })) {
             result.status = LightmapBakeStatus::INVALID_INPUT;
             return result;
         }

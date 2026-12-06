@@ -22,11 +22,6 @@ MeshTrailSample& ReadMeshTrailSample(MeshTrailComponent& trail, int logicalIndex
 
 namespace {
 
-float DistanceSq(const math::Vector3& a, const math::Vector3& b)
-{
-    return (a - b).LengthSq();
-}
-
 void ReleaseSampleResources(MeshTrailSample& sample)
 {
     sample.skinningCB.Reset();
@@ -101,7 +96,7 @@ bool ShouldSample(const MeshTrailComponent& trail, const math::Vector3& position
 
     const float minimumDistance = (std::max)(trail.minVertexDist, 0.0f);
     const int lastSampleIndex = (trail.sampleHead + trail.sampleCount - 1) % trail.allocatedMaxSamples;
-    return DistanceSq(position, trail.samples[static_cast<size_t>(lastSampleIndex)].position)
+    return math::DistanceSq(position, trail.samples[static_cast<size_t>(lastSampleIndex)].position)
         >= minimumDistance * minimumDistance;
 }
 

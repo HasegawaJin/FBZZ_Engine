@@ -8,6 +8,7 @@
 #include <Graphics/Effects/Trails/RenderTrailInput.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -22,11 +23,6 @@ struct TrailDrawItem {
 /// @brief 帯の頂点バッファプール。Component に 1 本持たせず、描くたびに借りる。
 /// @note ビュー依存で形が変わるため 1 本共有だと DX12 で他 View の形を読み、GPU 使用中の実体も上書きする (`DynamicBufferPool.hpp`)。
 renderer::DynamicVertexBufferPool g_trailVertexPool;
-float DistanceSq(const math::Vector3& a, const math::Vector3& b)
-{
-    return (a - b).LengthSq();
-}
-
 float NearestTrailDistanceSq(const RenderTrailInput& trail, const math::Vector3& cameraPos)
 {
     float nearest = 0.0f;
@@ -217,7 +213,7 @@ std::string_view TrailRenderPass::Name() const { return "Trail"; }
 
 void TrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite("HDR").SetAutoTarget("HDR");
+    builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
 void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -230,7 +226,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
-    renderer.SetRenderTarget(ctx.Res().Target("HDR"), resources);
+    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
     const float currentTime = ctx.time;
     std::vector<TrailVertex> vertices;

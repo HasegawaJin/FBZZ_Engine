@@ -36,10 +36,6 @@ void QueueWaterSplash(Scene& scene, EntityID owner, const math::Vector3& worldPo
 
 namespace {
 uint64_t Key(EntityID id) { return (static_cast<uint64_t>(id.generation) << 32) | id.index; }
-bool Finite(math::Vector3 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 bool Positive(float value) { return std::isfinite(value) && value > 0; }
 bool ValidSettings(const WaterInteractionSettings& settings)
 {
@@ -47,7 +43,7 @@ bool ValidSettings(const WaterInteractionSettings& settings)
         && Positive(settings.surfaceBand) && Positive(settings.sedimentMinimumSpeed)
         && Positive(settings.sedimentInterval) && Positive(settings.bubbleLifetime)
         && settings.bubbleLifetime <= 60 && Positive(settings.sedimentLifetime)
-        && settings.sedimentLifetime <= 60 && Finite(settings.sedimentScattering)
+        && settings.sedimentLifetime <= 60 && math::IsFinite(settings.sedimentScattering)
         && settings.sedimentScattering.x >= 0 && settings.sedimentScattering.y >= 0
         && settings.sedimentScattering.z >= 0 && settings.sedimentScattering.x <= 1000
         && settings.sedimentScattering.y <= 1000 && settings.sedimentScattering.z <= 1000;
@@ -59,7 +55,7 @@ bool ValidImpulse(const WaterInteractionImpulse& impulse)
         + static_cast<double>(impulse.worldVelocity.y) * impulse.worldVelocity.y
         + static_cast<double>(impulse.worldVelocity.z) * impulse.worldVelocity.z;
     return kind <= static_cast<unsigned>(WaterInteractionKind::SEDIMENT)
-        && Finite(impulse.worldPosition) && Finite(impulse.worldVelocity)
+        && math::IsFinite(impulse.worldPosition) && math::IsFinite(impulse.worldVelocity)
         && speedSquared <= 1000000.0 && Positive(impulse.radius) && impulse.radius <= 32
         && std::isfinite(impulse.strength) && impulse.strength > 0 && impulse.strength <= 1
         && Positive(impulse.lifetime) && impulse.lifetime <= 60;
@@ -280,7 +276,7 @@ void PruneParticles(Scene& scene, EntityID owner, bool sediment, float dt,
     const auto& pose = WaterSurfaceTransform(*water, object->transform, WaterSurfaceReadView::SIMULATION);
     const std::vector<ActiveFlowField> noSceneFields;
     const auto allowed = [&](math::Vector3 position) {
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
         WaterSurfaceHeightSample sample;
@@ -344,7 +340,7 @@ bool QueueWaterInteraction(Scene& scene, EntityID owner, const WaterInteractionI
 
 bool QueueWaterSurfaceInteraction(Scene& scene, EntityID owner, math::Vector3 worldPosition, float strength)
 {
-    if (!Finite(worldPosition) || !std::isfinite(strength) || strength <= 0 || strength > 1) {
+    if (!math::IsFinite(worldPosition) || !std::isfinite(strength) || strength <= 0 || strength > 1) {
         return false;
     }
     WaterComponent* water = OwnerWater(scene, owner);
@@ -378,7 +374,7 @@ void BeginWaterInteractionPhysicsStep(Scene& scene, float fixedDt)
 void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, EntityID body,
     math::Vector3 worldPosition, math::Vector3 worldVelocity, float dt, bool nearSurface, bool emitSurfaceRipple)
 {
-    if (!Positive(dt) || !Finite(worldPosition) || !Finite(worldVelocity)) {
+    if (!Positive(dt) || !math::IsFinite(worldPosition) || !math::IsFinite(worldVelocity)) {
         return;
     }
     WaterComponent* water = OwnerWater(scene, owner);
@@ -427,7 +423,7 @@ void SupplyWaterMotionImpulse(Scene& scene, EntityID owner, EntityID body,
 void SupplyWaterGroundContact(Scene& scene, EntityID body, math::Vector3 worldPoint, math::Vector3 worldNormal,
     float approachSpeed)
 {
-    if (!Finite(worldPoint) || !Finite(worldNormal) || !std::isfinite(approachSpeed) || approachSpeed < 0) {
+    if (!math::IsFinite(worldPoint) || !math::IsFinite(worldNormal) || !std::isfinite(approachSpeed) || approachSpeed < 0) {
         return;
     }
     const double lengthSquared = static_cast<double>(worldNormal.x) * worldNormal.x
@@ -598,7 +594,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
                 }
                 plume.worldPosition = plume.worldPosition + (plume.worldVelocity + sample.flowVelocity) * dt;
                 plume.density *= std::exp(-dt * 3.0f / plume.lifetime);
-                if (!Finite(plume.worldPosition)) {
+                if (!math::IsFinite(plume.worldPosition)) {
                     plume.age = plume.lifetime;
                 }
             }

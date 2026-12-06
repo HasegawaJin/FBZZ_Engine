@@ -94,4 +94,13 @@ inline float Quaternion::Dot(const Quaternion& a, const Quaternion& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
 }
 
+/// @brief クォータニオンの全成分が有限 (NaN でも無限大でもない) かを返す。
+/// @param[in] value 調べるクォータニオン。
+/// @return x・y・z・w がすべて有限なら true。1 つでも NaN または ±無限大なら false。
+inline bool IsFinite(const Quaternion& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y)
+        && std::isfinite(value.z) && std::isfinite(value.w);
+}
+
 }

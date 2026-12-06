@@ -16,8 +16,6 @@ inline constexpr float FLUID_PI = 3.14159265358979323846f;
 /// @note これより短い向きは «長さ 0» として既定の向きへ倒す。
 inline constexpr float MIN_DIRECTION_LENGTH_SQUARED = 1.0e-12f;
 
-[[nodiscard]] inline float Saturate(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
 [[nodiscard]] inline float ScalarDot(const math::Vector3& left, const math::Vector3& right)
 {
     return left.x * right.x + left.y * right.y + left.z * right.z;

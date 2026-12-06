@@ -23,10 +23,6 @@ inline constexpr float MAX_COLLISION_DISTANCE = 100.0f;
 /// @note 候補走査と連続判定の計算上限。超過時は呼び出し側でステップを巻き戻す。
 inline constexpr std::size_t MAX_COLLISION_CANDIDATES = 2000000;
 
-inline bool IsFiniteVector(const Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 inline bool IsFiniteNonnegative(float value) { return std::isfinite(value) && value >= 0.0f; }
 inline uint64_t ParticlePairKey(uint32_t firstParticle, uint32_t secondParticle)
 {

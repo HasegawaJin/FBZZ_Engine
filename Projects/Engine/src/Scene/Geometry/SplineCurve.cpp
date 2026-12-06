@@ -4,16 +4,12 @@
 /// @date    2026-10-08
 #include <Engine/Scene/Geometry/SplineCurve.hpp>
 
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace fbzz::scene {
 namespace {
-
-float Clamp01(float value)
-{
-    return std::clamp(value, 0.0f, 1.0f);
-}
 
 math::Vector3 Multiply(const math::Vector3& a, const math::Vector3& b)
 {
@@ -37,7 +33,7 @@ CurveSegment GetSegment(std::span<const math::Vector3> points, bool closed, floa
     }
 
     const int segmentCount = closed ? count : count - 1;
-    const float scaled = Clamp01(normalizedPosition) * static_cast<float>(segmentCount);
+    const float scaled = math::Clamp01(normalizedPosition) * static_cast<float>(segmentCount);
     const int segment = std::min(static_cast<int>(scaled), segmentCount - 1);
     const float t = scaled - static_cast<float>(segment);
     const auto point = [points, closed, count](int index) -> const math::Vector3& {

@@ -115,4 +115,21 @@ inline Vector3 Vector3::Lerp(const Vector3& a, const Vector3& b, float t) {
     return a + (b - a) * t;
 }
 
+/// @brief 2 点間の距離の二乗を返す。
+/// @param[in] a 1 つ目の点。
+/// @param[in] b 2 つ目の点。a と同じ座標系を使う。
+/// @return a から b までの距離の二乗。距離の大小だけを比べるときは、平方根を求めずに済む。
+inline float DistanceSq(const Vector3& a, const Vector3& b)
+{
+    return (a - b).LengthSq();
+}
+
+/// @brief 3 次元ベクトルの全成分が有限 (NaN でも無限大でもない) かを返す。
+/// @param[in] value 調べるベクトル。
+/// @return x・y・z がすべて有限なら true。1 つでも NaN または ±無限大なら false。
+inline bool IsFinite(const Vector3& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
 }

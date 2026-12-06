@@ -34,8 +34,6 @@ struct BoneBakeHash {
     void Matrix(const math::Matrix4& v) { for (const auto& row : v.m) for (float x : row) Float(x); }
 };
 
-bool BoneBakeFinite(const math::Vector3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-bool BoneBakeFinite(const math::Vector4& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w); }
 bool BoneBakeUnit(const math::Quaternion& q)
 {
     return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w)
@@ -47,7 +45,7 @@ math::Vector4 BoneBakePacked(const math::Vector3& v) { return {v.x, v.y, v.z, 0.
 math::Vector4 BoneBakePacked(const math::Quaternion& v) { return {v.x, v.y, v.z, v.w}; }
 bool BoneBakeValidTransform(const BakedBoneTransform& v)
 {
-    return BoneBakeFinite(v.translation) && BoneBakeFinite(v.scale) && BoneBakeUnit(BoneBakeQuat(v.rotation))
+    return math::IsFinite(v.translation) && math::IsFinite(v.scale) && BoneBakeUnit(BoneBakeQuat(v.rotation))
         && v.translation.w == 0.0f && v.scale.w == 0.0f;
 }
 bool BoneBakeAffine(const math::Matrix4& m)
@@ -366,7 +364,7 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
         if (node.name.empty() || !names.emplace(node.name, i).second) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
-        if (!BoneBakeFinite(node.bindTranslation) || !BoneBakeFinite(node.bindScale) || !BoneBakeUnit(node.bindRotation)) {
+        if (!math::IsFinite(node.bindTranslation) || !math::IsFinite(node.bindScale) || !BoneBakeUnit(node.bindRotation)) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
         if (!BoneBakeAffine(node.localBindTransform)) {
@@ -409,8 +407,8 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
         if (it == names.end() || tracks[it->second] || t.interp != AnimInterp::Linear) {
             return BoneBakeStatus::UNSUPPORTED_TRACK;
         }
-        if (!BoneBakeKeys(t.positions, c.durationTicks, [](const auto& v) { return BoneBakeFinite(v); })
-            || !BoneBakeKeys(t.scales, c.durationTicks, [](const auto& v) { return BoneBakeFinite(v); })
+        if (!BoneBakeKeys(t.positions, c.durationTicks, [](const auto& v) { return math::IsFinite(v); })
+            || !BoneBakeKeys(t.scales, c.durationTicks, [](const auto& v) { return math::IsFinite(v); })
             || !BoneBakeKeys(t.rotations, c.durationTicks, [](const auto& v) { return BoneBakeUnit(v); })) {
             return BoneBakeStatus::INVALID_CLIP;
         }

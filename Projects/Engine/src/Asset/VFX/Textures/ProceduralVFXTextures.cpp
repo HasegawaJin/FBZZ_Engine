@@ -8,6 +8,7 @@
 
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -47,16 +48,13 @@ struct Float2 {
     float y = 0.0f;
 };
 
-/// ノイズやマスクの値を画像チャンネル範囲へ収める。
-float Saturate(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
 /// エッジを滑らかに補間し、プロシージャル形状のジャギーを抑える。
 float SmoothStep(float edge0, float edge1, float value)
 {
     if (edge0 == edge1) {
         return value < edge0 ? 0.0f : 1.0f;
     }
-    const float t = Saturate((value - edge0) / (edge1 - edge0));
+    const float t = math::Clamp01((value - edge0) / (edge1 - edge0));
     return t * t * (3.0f - 2.0f * t);
 }
 
@@ -159,7 +157,7 @@ void GenerateSmokePixel(float x, float y, float time, const ProceduralFlipbookSe
 void GenerateFirePixel(float x, float y, float time, const ProceduralFlipbookSettings& settings,
                        std::uint32_t seed, float& r, float& g, float& b, float& a)
 {
-    const float vertical = Saturate((1.0f - y) * 0.5f);
+    const float vertical = math::Clamp01((1.0f - y) * 0.5f);
     const float width = 0.08f + (1.0f - vertical) * 0.48f;
     const float noise = WarpedNoise(x, y, time * 2.6f, settings, seed);
     const float sway = (Fbm(time * 2.0f, vertical * 3.0f, seed + 109u, 3) - 0.5f) * 0.28f * vertical;
@@ -168,7 +166,7 @@ void GenerateFirePixel(float x, float y, float time, const ProceduralFlipbookSet
     const float shape = (1.02f - side) * SmoothStep(0.03f, 0.22f, top)
         * SmoothStep(1.08f, 0.72f, top);
     a = SmoothStep(0.0f, 0.32f, shape + (noise - 0.5f) * 0.42f);
-    const float core = Saturate((1.0f - side) * (1.2f - vertical) * 1.7f) * a;
+    const float core = math::Clamp01((1.0f - side) * (1.2f - vertical) * 1.7f) * a;
     r = a;
     g = a * (0.18f + core * 0.72f);
     b = core * 0.08f;
@@ -186,7 +184,7 @@ void GenerateExplosionPixel(float x, float y, float time,
     const float body = SmoothStep(radius + 0.10f, radius - 0.18f, irregularDistance);
     const float fade = 1.0f - SmoothStep(0.72f, 1.0f, time);
     a = body * (0.72f + noise * 0.28f) * fade;
-    const float hot = Saturate((1.0f - time * 1.45f) * 2.0f)
+    const float hot = math::Clamp01((1.0f - time * 1.45f) * 2.0f)
         * SmoothStep(radius, radius * 0.18f, irregularDistance);
     const float smoke = a * (1.0f - hot * 0.55f);
     // Premultiplied Alphaで発光する芯と遮蔽する煙を同居させる。

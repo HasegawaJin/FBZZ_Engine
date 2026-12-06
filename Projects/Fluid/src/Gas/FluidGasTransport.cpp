@@ -4,16 +4,11 @@
 /// @date    2026-11-21
 
 #include <Fluid/Solver/FluidSolver.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace fbzz::fluid {
-
-namespace {
-
-[[nodiscard]] float Lerp(float a, float b, float t) { return a + (b - a) * t; }
-
-}
 
 void FluidGasSolver::ResetDetailLayer(int layer)
 {
@@ -113,11 +108,11 @@ float FluidGasSolver::SampleGrid(const std::vector<float>& field, float gridX, f
     const float tx = gridX - static_cast<float>(x0);
     const float ty = gridY - static_cast<float>(y0);
     const float tz = gridZ - static_cast<float>(z0);
-    const float c00 = Lerp(field[Index(x0, y0, z0)], field[Index(x1, y0, z0)], tx);
-    const float c10 = Lerp(field[Index(x0, y1, z0)], field[Index(x1, y1, z0)], tx);
-    const float c01 = Lerp(field[Index(x0, y0, z1)], field[Index(x1, y0, z1)], tx);
-    const float c11 = Lerp(field[Index(x0, y1, z1)], field[Index(x1, y1, z1)], tx);
-    return Lerp(Lerp(c00, c10, ty), Lerp(c01, c11, ty), tz);
+    const float c00 = math::Lerp(field[Index(x0, y0, z0)], field[Index(x1, y0, z0)], tx);
+    const float c10 = math::Lerp(field[Index(x0, y1, z0)], field[Index(x1, y1, z0)], tx);
+    const float c01 = math::Lerp(field[Index(x0, y0, z1)], field[Index(x1, y0, z1)], tx);
+    const float c11 = math::Lerp(field[Index(x0, y1, z1)], field[Index(x1, y1, z1)], tx);
+    return math::Lerp(math::Lerp(c00, c10, ty), math::Lerp(c01, c11, ty), tz);
 }
 
 void FluidGasSolver::MinMaxAround(const std::vector<float>& field, float gridX, float gridY, float gridZ,

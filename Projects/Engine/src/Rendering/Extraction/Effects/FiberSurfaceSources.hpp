@@ -62,11 +62,6 @@ void SweepFiberTerrain(FiberTerrainCache& cache, uint64_t frame, ReleaseMesh&& r
     });
 }
 
-inline bool FiberTerrainFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 inline bool FiberTerrainEditMissesPatch(const TerrainHeightRegion& edit, int x, int z, int nx, int nz, int halo)
 {
     return !edit.Empty() && (edit.maxX < x - halo || edit.minX > x + nx + halo
@@ -80,10 +75,10 @@ inline bool FiberTerrainWindow(const TerrainComponent& terrain, const Transform&
 {
     const auto scale = transform.worldScale;
     const float rotationLength = transform.worldRotation.Length();
-    if (!FiberTerrainFinite(camera) || !FiberTerrainFinite(transform.worldPosition)) {
+    if (!math::IsFinite(camera) || !math::IsFinite(transform.worldPosition)) {
         return false;
     }
-    const bool invertibleScale = FiberTerrainFinite(scale) && scale.x != 0 && scale.y != 0 && scale.z != 0;
+    const bool invertibleScale = math::IsFinite(scale) && scale.x != 0 && scale.y != 0 && scale.z != 0;
     if (!invertibleScale || !std::isfinite(rotationLength) || std::abs(rotationLength - 1.0f) > 0.001f) {
         return false;
     }
@@ -146,7 +141,7 @@ inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, int x, int z,
     center = {(static_cast<float>(x) * terrain.cellSize + static_cast<float>(x + nx) * terrain.cellSize) * 0.5f,
         (minHeight + maxHeight) * 0.5f,
         (static_cast<float>(z) * terrain.cellSize + static_cast<float>(z + nz) * terrain.cellSize) * 0.5f};
-    return FiberTerrainFinite(center);
+    return math::IsFinite(center);
 }
 
 inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainComponent& terrain,
@@ -178,7 +173,7 @@ inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainCompone
         vertex.tangent = {1, 0, 0};
         vertex.uv = {vertex.position.x, vertex.position.z};
         vertex.color.w = weightAt(x + ix, z + iz);
-        if (!FiberTerrainFinite(vertex.position) || !FiberTerrainFinite(vertex.normal)) {
+        if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal)) {
             mesh = {};
             return;
         }
@@ -279,7 +274,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
         if (distanceLod) {
             const auto center = world * math::Vector4{entry.m_center.x, entry.m_center.y, entry.m_center.z, 1};
             const math::Vector3 worldCenter{center.x, center.y, center.z};
-            if (!FiberTerrainFinite(worldCenter) || (worldCenter - camera).Length() >= farDistance) {
+            if (!math::IsFinite(worldCenter) || (worldCenter - camera).Length() >= farDistance) {
                 continue;
             }
         }

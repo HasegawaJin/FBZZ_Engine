@@ -18,7 +18,6 @@ using math::Vector3;
 
 using cloth_detail::ToDouble;
 using cloth_detail::Dot;
-using cloth_detail::IsFiniteVector;
 using cloth_detail::IsFiniteNonnegative;
 
 using cloth_detail::BoxesOverlapYZ;
@@ -187,7 +186,7 @@ bool SolveInterPrimitives(std::vector<Vector3>& x, const std::vector<Vector3>& s
         }
         box.lower -= Vector3{inflation,inflation,inflation};
         box.upper += Vector3{inflation,inflation,inflation};
-        if (!IsFiniteVector(box.lower) || !IsFiniteVector(box.upper)) {
+        if (!math::IsFinite(box.lower) || !math::IsFinite(box.upper)) {
             return false;
         }
         boxes.push_back(box);
@@ -305,8 +304,8 @@ bool ClothSolver::SolveInterCollision(std::span<const ClothInteraction> cloths, 
             }
         }
         for (const auto& motion : entry.motion) {
-            if (motion.particle >= entry.solver->m_positions.size() || !IsFiniteVector(motion.center)
-                || !IsFiniteVector(motion.previousCenter) || !IsFiniteNonnegative(motion.radius)) {
+            if (motion.particle >= entry.solver->m_positions.size() || !math::IsFinite(motion.center)
+                || !math::IsFinite(motion.previousCenter) || !IsFiniteNonnegative(motion.radius)) {
                 return false;
             }
         }
@@ -476,7 +475,7 @@ bool ClothSolver::SolveInterCollision(std::span<const ClothInteraction> cloths, 
         auto& solver = *cloths[c].solver;
         for (size_t p = 0; p < solver.m_positions.size(); ++p) {
             solver.m_velocities[p] += (solver.m_positions[p]-savedPositions[c][p])/dt;
-            if (!IsFiniteVector(solver.m_positions[p]) || !IsFiniteVector(solver.m_velocities[p])) {
+            if (!math::IsFinite(solver.m_positions[p]) || !math::IsFinite(solver.m_velocities[p])) {
                 return rollback();
             }
         }

@@ -9,6 +9,9 @@
 
 #include <Math/Scalar/MathUtils.hpp>
 
+#include <cmath>
+#include <limits>
+
 namespace fbzz::tests {
 
 class MathUtilsTest : public testkit::Fixture {};
@@ -181,6 +184,33 @@ TEST_F(MathUtilsTest, NearlyZeroIsSymmetricAroundZero)
     EXPECT_TRUE(math::NearlyZero(math::EPSILON * 0.5f));
     EXPECT_TRUE(math::NearlyZero(-math::EPSILON * 0.5f));
     EXPECT_FALSE(math::NearlyZero(math::EPSILON * 10.0f));
+}
+
+/// @name IsFinite
+
+/// @brief 有限な値 (最大値・最小の正規化数・負の零を含む) は有限、NaN と ±無限大は有限でないと判定される。
+TEST_F(MathUtilsTest, IsFiniteSeparatesFiniteValuesFromNanAndInfinity)
+{
+    EXPECT_TRUE(math::IsFinite(0.0f));
+    EXPECT_TRUE(math::IsFinite(-0.0f));
+    EXPECT_TRUE(math::IsFinite(std::numeric_limits<float>::max()));
+    EXPECT_TRUE(math::IsFinite(std::numeric_limits<float>::lowest()));
+    EXPECT_TRUE(math::IsFinite(std::numeric_limits<float>::min()));
+    EXPECT_TRUE(math::IsFinite(std::numeric_limits<float>::denorm_min()));
+    EXPECT_FALSE(math::IsFinite(std::numeric_limits<float>::quiet_NaN()));
+    EXPECT_FALSE(math::IsFinite(std::numeric_limits<float>::infinity()));
+    EXPECT_FALSE(math::IsFinite(-std::numeric_limits<float>::infinity()));
+}
+
+/// @brief Clamp01 は範囲内の値をそのまま返し、範囲外は端へ収め、NaN は NaN のまま返す。
+TEST_F(MathUtilsTest, Clamp01KeepsInsideValuesAndClampsOutsideValues)
+{
+    EXPECT_EQ(math::Clamp01(0.25f), 0.25f);
+    EXPECT_EQ(math::Clamp01(-1.0f), 0.0f);
+    EXPECT_EQ(math::Clamp01(2.0f), 1.0f);
+    EXPECT_EQ(math::Clamp01(std::numeric_limits<float>::infinity()), 1.0f);
+    EXPECT_EQ(math::Clamp01(-std::numeric_limits<float>::infinity()), 0.0f);
+    EXPECT_TRUE(std::isnan(math::Clamp01(std::numeric_limits<float>::quiet_NaN())));
 }
 
 } // namespace fbzz::tests

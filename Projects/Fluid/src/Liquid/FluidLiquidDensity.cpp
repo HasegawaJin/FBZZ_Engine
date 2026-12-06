@@ -6,16 +6,11 @@
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include "../Operators/FluidOperatorGeometry.hpp"
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace fbzz::fluid {
-
-namespace {
-
-using operator_geometry_detail::Saturate;
-
-}
 
 float FluidLiquidSolver::Poly6(float distanceSquared) const
 {
@@ -44,7 +39,7 @@ float FluidLiquidSolver::MeasuredDensity(std::size_t index) const
 void FluidLiquidSolver::SolveDensity()
 {
     const float inverseRestDensity = 1.0f / m_restDensity;
-    const float cohesion = Saturate(m_settings.cohesion);
+    const float cohesion = math::Clamp01(m_settings.cohesion);
     // Jacobi 反復では全粒子の λ と位置補正を計算し終えてから予測位置を更新する。
     ComputeDensityMultipliers(inverseRestDensity, cohesion);
     ComputeDensityCorrections(inverseRestDensity);
@@ -164,7 +159,7 @@ void FluidLiquidSolver::ApplyDensityCorrections()
 /// @see https://mmacklin.com/pbf_sig_preprint.pdf Macklin & Müller, Position Based Fluids (2013), §5, Eq. (17).
 void FluidLiquidSolver::ApplyViscosity()
 {
-    const float viscosity = Saturate(m_settings.viscosity);
+    const float viscosity = math::Clamp01(m_settings.viscosity);
     if (viscosity <= 0.0f) {
         return;
     }

@@ -14,8 +14,6 @@ namespace fbzz::fluid {
 
 namespace {
 
-using operator_geometry_detail::Saturate;
-
 /// @brief 注入を重ねても値が発散しないための上限。絵の上では opacity で飽和するので十分大きい。
 constexpr float MAX_DENSITY     = 64.0f;
 constexpr float MAX_TEMPERATURE = 64.0f;
@@ -23,7 +21,7 @@ constexpr float MAX_TEMPERATURE = 64.0f;
 /// @brief 鍵 = 色の量 / max(密度, これ)。GPU (FluidGpuCommon の写し) と同じ値にしておかないと焼き分けで色が変わる。
 constexpr float COLOR_DENSITY_EPSILON   = 1.0e-6f;
 
-[[nodiscard]] float ColorKeyOf(float mass, float density) { return Saturate(mass / (std::max)(density, COLOR_DENSITY_EPSILON)); }
+[[nodiscard]] float ColorKeyOf(float mass, float density) { return math::Clamp01(mass / (std::max)(density, COLOR_DENSITY_EPSILON)); }
 
 /// @brief 注入で走査するセルの範囲 (形を外から包む箱)。FluidSourceWeight と同じく minSize まで広げた寸法で包む。
 void SourceBounds(const FluidSource& source, const math::Vector3& center, float minimumSize,
@@ -150,7 +148,7 @@ void FluidGasSolver::Inject(float dt)
                             m_fuelColorMass[cellIndex] + fuel * weight * dt * source.colorKey, 0.0f, MAX_DENSITY);
                     }
                     if (drivesVelocity) {
-                        const float blend = Saturate(weight * 10.0f * dt);
+                        const float blend = math::Clamp01(weight * 10.0f * dt);
                         m_vx[cellIndex] += (target.x - m_vx[cellIndex]) * blend;
                         m_vy[cellIndex] += (target.y - m_vy[cellIndex]) * blend;
                         if (volumetric) {
@@ -166,7 +164,7 @@ void FluidGasSolver::Inject(float dt)
 void FluidGasSolver::Burn(float dt)
 {
     std::fill(m_expansion.begin(), m_expansion.end(), 0.0f);
-    const float fraction = Saturate((std::max)(m_settings.burnRate, 0.0f) * dt);
+    const float fraction = math::Clamp01((std::max)(m_settings.burnRate, 0.0f) * dt);
     if (fraction <= 0.0f) {
         return;
     }

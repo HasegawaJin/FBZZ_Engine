@@ -19,10 +19,6 @@ bool Fail(std::string* error, const std::string& message)
     }
     return false;
 }
-bool Finite(const math::Vector3& v)
-{
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
 bool Rotation(const math::Quaternion& q)
 {
     return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w)
@@ -79,10 +75,10 @@ bool ValidateRagdollDefinition(const RagdollDefinition& value, std::string* erro
         if (b.bone.empty() || !names.insert(b.bone).second) {
             return Fail(error,"Empty or duplicate bone: "+b.bone);
         }
-        if (!Finite(b.center) || !Finite(b.jointAnchor) || !Rotation(b.rotation) || !Rotation(b.jointRotation)) {
+        if (!math::IsFinite(b.center) || !math::IsFinite(b.jointAnchor) || !Rotation(b.rotation) || !Rotation(b.jointRotation)) {
             return Fail(error,"Invalid body/joint transform: "+b.bone);
         }
-        if (!std::isfinite(b.mass) || b.mass<0 || !Finite(b.inertia)
+        if (!std::isfinite(b.mass) || b.mass<0 || !math::IsFinite(b.inertia)
             || !std::isfinite(b.settings.density) || b.settings.density<=0) {
             return Fail(error,"Invalid mass/density: "+b.bone);
         }
@@ -96,7 +92,7 @@ bool ValidateRagdollDefinition(const RagdollDefinition& value, std::string* erro
         if (b.shape==RagdollBodyShape::CAPSULE && (!std::isfinite(b.halfHeight) || b.halfHeight<0)) {
             return Fail(error,"Invalid half height: "+b.bone);
         }
-        if (b.shape==RagdollBodyShape::BOX && (!Finite(b.halfExtents)
+        if (b.shape==RagdollBodyShape::BOX && (!math::IsFinite(b.halfExtents)
             || b.halfExtents.x<=0 || b.halfExtents.y<=0 || b.halfExtents.z<=0)) {
             return Fail(error,"Invalid box: "+b.bone);
         }

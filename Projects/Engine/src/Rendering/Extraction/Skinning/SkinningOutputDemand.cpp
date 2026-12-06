@@ -34,18 +34,14 @@ namespace skinning_demand_detail {
 namespace {
 thread_local const RenderPassContext* s_demandContext=nullptr;
 thread_local uint32_t s_demandDepth=0;
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-bool Finite(const math::Matrix4& value)
+bool IsFinite(const math::Matrix4& value)
 {
     for(const auto& row:value.m)for(float element:row)if(!std::isfinite(element))return false;
     return true;
 }
 bool SafeWorldTransform(const Transform& transform)
 {
-    if(!Finite(transform.worldPosition) || !Finite(transform.worldScale)) {
+    if(!IsFinite(transform.worldPosition) || !IsFinite(transform.worldScale)) {
         return false;
     }
     const auto& rotation=transform.worldRotation;
@@ -65,7 +61,7 @@ bool StoredPoseBounds(GameObject& object,const SkinnedMeshRenderer& skin,rendere
         if(const auto* candidate=current->GetComponent<AnimatorComponent>()) { animator=candidate;owner=current;break; }
     }
     // 暫定診断でも、バインド姿勢の境界だけでは現在の CPU 姿勢が存在するとは判断できない。
-    if(!animator || !owner || !Finite(animator->skinnedBoundsCenter)
+    if(!animator || !owner || !IsFinite(animator->skinnedBoundsCenter)
         || !std::isfinite(animator->skinnedBoundsRadius) || animator->skinnedBoundsRadius<=0
         || !SafeWorldTransform(owner->transform)) {
         return false;
@@ -76,10 +72,10 @@ bool StoredPoseBounds(GameObject& object,const SkinnedMeshRenderer& skin,rendere
             return false;
         }
     }
-    if(!Finite(owner->transform.GetWorldMatrix())) {
+    if(!IsFinite(owner->transform.GetWorldMatrix())) {
         return false;
     }
-    return ComputeSkinnedWorldBounds(object,skin,bounds) && Finite(bounds.center)
+    return ComputeSkinnedWorldBounds(object,skin,bounds) && IsFinite(bounds.center)
         && std::isfinite(bounds.radius) && bounds.radius>0;
 }
 uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
@@ -164,7 +160,7 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
 
 bool FiniteCullingView(const RenderPassContext& context)
 {
-    if(!Finite(context.camera.m_position) || !Finite(context.cullCameraForward)
+    if(!IsFinite(context.camera.m_position) || !IsFinite(context.cullCameraForward)
         || !std::isfinite(context.cullingBoundsPadding) || !std::isfinite(context.cullMaxDistance)
         || !std::isfinite(context.cullProjScaleY) || !std::isfinite(context.smallObjectScreenHeight)) {
         return false;
@@ -174,7 +170,7 @@ bool FiniteCullingView(const RenderPassContext& context)
     if(context.frustumCullingEnabled && context.cameraFrustum)
         for(int index=0;index<math::Frustum::PLANE_COUNT;++index) {
             const auto plane=context.cameraFrustum->GetPlane(index);
-            if(!Finite(plane.normal) || !std::isfinite(plane.distance)) {
+            if(!IsFinite(plane.normal) || !std::isfinite(plane.distance)) {
                 return false;
             }
         }

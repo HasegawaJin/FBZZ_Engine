@@ -42,10 +42,6 @@ void MixTransform(uint64_t& hash, const Transform& transform)
     MixFloat(hash, transform.worldRotation.x); MixFloat(hash, transform.worldRotation.y);
     MixFloat(hash, transform.worldRotation.z); MixFloat(hash, transform.worldRotation.w);
 }
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 bool ValidParameters(float waterY, float depthLimit, float threshold, float fade)
 {
     return std::isfinite(waterY) && std::isfinite(depthLimit) && depthLimit > 0.0f
@@ -63,7 +59,7 @@ bool ValidTerrainShape(const TerrainComponent& terrain, const Transform& transfo
         return false;
     }
     math::Vector3 normal;
-    return Finite(transform.worldPosition) && TryTerrainNormalToWorld(transform, math::Vector3::UP, normal);
+    return math::IsFinite(transform.worldPosition) && TryTerrainNormalToWorld(transform, math::Vector3::UP, normal);
 }
 void MixTerrainLayout(uint64_t& hash, const TerrainComponent& terrain)
 {
@@ -110,7 +106,7 @@ bool SourceBounds(WaterTerrainSource& source, float minHeight, float maxHeight)
         const auto& pose = source.transform;
         const auto world = pose.worldPosition + pose.worldRotation * math::Vector3{
             x * pose.worldScale.x, y * pose.worldScale.y, z * pose.worldScale.z};
-        if (!Finite(world)) {
+        if (!math::IsFinite(world)) {
             return false;
         }
         if (first) { source.boundsMin = source.boundsMax = world; first = false; }
@@ -123,7 +119,7 @@ bool SourceBounds(WaterTerrainSource& source, float minHeight, float maxHeight)
         const auto& pose = source.transform;
         const auto world = pose.worldPosition + pose.worldRotation * math::Vector3{
             local.x * pose.worldScale.x, local.y * pose.worldScale.y, local.z * pose.worldScale.z};
-        if (!Finite(world)) {
+        if (!math::IsFinite(world)) {
             return false;
         }
         source.boundsMin = {(std::min)(source.boundsMin.x, world.x), (std::min)(source.boundsMin.y, world.y), (std::min)(source.boundsMin.z, world.z)};
@@ -136,7 +132,7 @@ bool SourceBounds(WaterTerrainSource& source, float minHeight, float maxHeight)
         * (std::max)(std::abs(source.boundsMin.z), std::abs(source.boundsMax.z)));
     source.boundsMin.x -= marginX; source.boundsMax.x += marginX;
     source.boundsMin.z -= marginZ; source.boundsMax.z += marginZ;
-    return Finite(source.boundsMin) && Finite(source.boundsMax);
+    return math::IsFinite(source.boundsMin) && math::IsFinite(source.boundsMax);
 }
 float ShoreFoam(double depth, float threshold, float fade)
 {
@@ -149,7 +145,7 @@ float ShoreFoam(double depth, float threshold, float fade)
 
 bool ValidWaterTerrainSource(const WaterTerrainSource& source)
 {
-    return source.terrain && Finite(source.boundsMin) && Finite(source.boundsMax);
+    return source.terrain && math::IsFinite(source.boundsMin) && math::IsFinite(source.boundsMax);
 }
 
 void ConsiderWaterTerrainBottom(const WaterTerrainSource& source, math::Vector2 worldXZ, WaterTerrainSample& sample)
@@ -656,7 +652,7 @@ bool WaterTerrainInfoAtlasCache::TryBakeSnapshot(const WaterTerrainInfoInputs& i
     TerrainHeightRegion changed;
     for (size_t i = 0; i < inputs.terrains.size(); ++i) {
         const auto& source = inputs.terrains[i];
-        if (!source.terrain || !Finite(source.boundsMin) || !Finite(source.boundsMax)) {
+        if (!source.terrain || !math::IsFinite(source.boundsMin) || !math::IsFinite(source.boundsMax)) {
             return false;
         }
         const auto& terrain = *source.terrain;

@@ -44,25 +44,15 @@ struct SplineValue {
     float flowSpeed = 0.0f;
 };
 
-bool Finite(const math::Vector2& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y);
-}
-
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool SupportedTransform(const Transform& transform)
 {
     const auto scale = transform.worldScale;
     const double rotationLength = transform.worldRotation.Length();
     const auto up = transform.worldRotation * math::Vector3::UP;
-    return Finite(transform.worldPosition) && Finite(scale)
+    return math::IsFinite(transform.worldPosition) && math::IsFinite(scale)
         && std::abs(scale.x) >= 0.0001f && std::abs(scale.y) >= 0.0001f && std::abs(scale.z) >= 0.0001f
         && std::isfinite(rotationLength) && std::abs(rotationLength - 1.0) <= 0.001
-        && Finite(up) && std::abs(up.x) <= 0.00001f && std::abs(up.z) <= 0.00001f
+        && math::IsFinite(up) && std::abs(up.x) <= 0.00001f && std::abs(up.z) <= 0.00001f
         && std::abs(std::abs(up.y) - 1.0f) <= 0.00001f;
 }
 
@@ -345,7 +335,7 @@ bool MakeWorldVelocity(const math::Vector3& tangent, float speed,
     }
     velocity = {static_cast<float>(worldTangent.x / length * speed), 0.0f,
         static_cast<float>(worldTangent.z / length * speed)};
-    return Finite(velocity);
+    return math::IsFinite(velocity);
 }
 
 double PolygonEpsilon(const std::vector<Point2>& polygon)
@@ -432,7 +422,7 @@ bool ValidateAuthoring(WaterSurfaceShape shape, std::span<const WaterSplinePoint
         if (point.id == 0 || point.id > WATER_SPLINE_MAX_POINT_ID) {
             return false;
         }
-        if (!Finite(point.localPosition) || !std::isfinite(point.width)
+        if (!math::IsFinite(point.localPosition) || !std::isfinite(point.width)
             || !std::isfinite(point.depth) || point.depth < 0.0f || !std::isfinite(point.flowSpeed)) {
             return false;
         }
@@ -490,7 +480,7 @@ bool AddVertex(WaterSplineSnapshot& snapshot, const SplineValue& value,
     }
     const float depth = (std::min)(value.depth, maximumWaterDepth);
     const float baseHeightOffset = worldDelta.y;
-    if (!Finite(worldPosition) || !std::isfinite(depth) || depth < 0.0f
+    if (!math::IsFinite(worldPosition) || !std::isfinite(depth) || depth < 0.0f
         || !std::isfinite(baseHeightOffset)) {
         return false;
     }
@@ -567,7 +557,7 @@ bool ApplyLakeIslands(WaterSplineSnapshot& lake, std::span<const WaterLakeIsland
     }
     std::array<std::vector<WaterSplinePoint>, WATER_LAKE_MAX_ISLANDS> rings;
     for (const auto& point : islands) {
-        if (point.ring < 0 || point.ring >= WATER_LAKE_MAX_ISLANDS || !Finite(point.localPosition)) {
+        if (point.ring < 0 || point.ring >= WATER_LAKE_MAX_ISLANDS || !math::IsFinite(point.localPosition)) {
             return false;
         }
         auto& ring = rings[point.ring];
@@ -1063,7 +1053,7 @@ bool FinalizeWaterSplineSnapshot(WaterSplineSnapshot& snapshot, float maximumWor
     snapshot.maximumDepth = 0.0f;
     for (std::size_t i = 0; i < snapshot.vertices.size(); ++i) {
         const auto& vertex = snapshot.vertices[i];
-        if (!Finite(vertex.localPosition) || !Finite(vertex.worldPosition) || !Finite(vertex.worldVelocity)
+        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
             || !std::isfinite(vertex.baseHeightOffset) || !std::isfinite(vertex.depth) || vertex.depth < 0.0f) {
             return false;
         }
@@ -1105,7 +1095,7 @@ bool RebuildWaterSplineSnapshotDerivedData(WaterSplineSnapshot& snapshot)
     snapshot.maximumWorldEdgeLength = 0.0f;
     for (std::size_t i = 0; i < snapshot.vertices.size(); ++i) {
         const auto& vertex = snapshot.vertices[i];
-        if (!Finite(vertex.localPosition) || !Finite(vertex.worldPosition) || !Finite(vertex.worldVelocity)
+        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
             || !std::isfinite(vertex.baseHeightOffset) || !std::isfinite(vertex.depth) || vertex.depth < 0.0f) {
             return false;
         }
@@ -1140,8 +1130,8 @@ bool RebuildWaterSplineSnapshotDerivedData(WaterSplineSnapshot& snapshot)
     BuildTriangleBvh(snapshot);
     return !snapshot.triangles.empty() && !snapshot.bvhNodes.empty()
         && snapshot.triangleOrder.size() == snapshot.triangles.size()
-        && Finite(snapshot.localBoundsMin) && Finite(snapshot.localBoundsMax)
-        && Finite(snapshot.worldBoundsMin) && Finite(snapshot.worldBoundsMax)
+        && math::IsFinite(snapshot.localBoundsMin) && math::IsFinite(snapshot.localBoundsMax)
+        && math::IsFinite(snapshot.worldBoundsMin) && math::IsFinite(snapshot.worldBoundsMax)
         && std::isfinite(snapshot.minimumBaseHeightOffset) && std::isfinite(snapshot.maximumBaseHeightOffset)
         && std::isfinite(snapshot.maximumDepth) && snapshot.maximumDepth >= 0.0f
         && std::isfinite(snapshot.maximumWorldEdgeLength) && snapshot.maximumWorldEdgeLength > 0.0f;
@@ -1238,7 +1228,7 @@ bool TrySampleWaterSpline(const WaterSplineSnapshot& snapshot, float worldX, flo
                 + wb * vb.horizonMaterialWeight + wc * vc.horizonMaterialWeight);
             if (!std::isfinite(sample.baseHeight) || !std::isfinite(sample.baseHeightOffset)
                 || !std::isfinite(sample.depth) || sample.depth < 0.0f
-                || !Finite(sample.worldVelocity) || !Finite(sample.baseHeightGradient)) {
+                || !math::IsFinite(sample.worldVelocity) || !math::IsFinite(sample.baseHeightGradient)) {
                 return false;
             }
             out = sample;

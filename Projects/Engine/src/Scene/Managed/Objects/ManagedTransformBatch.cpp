@@ -14,28 +14,17 @@
 namespace fbzz::scene::managed_detail {
 namespace {
 
-bool Finite(const math::Vector3& value)
+bool IsFinite(const Transform& transform)
 {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool Finite(const math::Quaternion& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y)
-        && std::isfinite(value.z) && std::isfinite(value.w);
-}
-
-bool Finite(const Transform& transform)
-{
-    return Finite(transform.position) && Finite(transform.rotation) && Finite(transform.scale)
-        && Finite(transform.worldPosition) && Finite(transform.worldRotation) && Finite(transform.worldScale);
+    return IsFinite(transform.position) && IsFinite(transform.rotation) && IsFinite(transform.scale)
+        && IsFinite(transform.worldPosition) && IsFinite(transform.worldRotation) && IsFinite(transform.worldScale);
 }
 
 /// @note 正規化と逆回転は別のゼロ判定を持つため、各 MathContract の事前条件も確認する。
 /// @see Projects/Math/src/Quaternion.cpp Quaternion::Normalized / Quaternion::Inverse。
 bool FiniteNormalization(const math::Quaternion& value)
 {
-    if (!Finite(value)) {
+    if (!IsFinite(value)) {
         return false;
     }
     const float length = value.Length();
@@ -44,7 +33,7 @@ bool FiniteNormalization(const math::Quaternion& value)
 
 bool FiniteInverse(const math::Quaternion& value)
 {
-    if (!Finite(value)) {
+    if (!IsFinite(value)) {
         return false;
     }
     const float lengthSq = value.x * value.x + value.y * value.y
@@ -90,18 +79,18 @@ bool ManagedTransformBatch::Update(GameObject& object, bool shadow)
         return false;
     }
     if (shadow) {
-        if (!Finite(transform->position) || !Finite(transform->scale)
+        if (!IsFinite(transform->position) || !IsFinite(transform->scale)
             || !FiniteNormalization(transform->rotation)) {
             return false;
         }
-        if (parentTransform && (!Finite(parentTransform->worldPosition)
-            || !Finite(parentTransform->worldScale) || !FiniteNormalization(parentTransform->worldRotation)
+        if (parentTransform && (!IsFinite(parentTransform->worldPosition)
+            || !IsFinite(parentTransform->worldScale) || !FiniteNormalization(parentTransform->worldRotation)
             || !FiniteNormalization(parentTransform->worldRotation * transform->rotation))) {
             return false;
         }
     }
     UpdateWorldTransform(*transform, parentTransform);
-    return !shadow || Finite(*transform);
+    return !shadow || IsFinite(*transform);
 }
 
 bool ManagedTransformBatch::Synchronize(GameObject& root, bool shadow)
@@ -169,7 +158,7 @@ bool ManagedTransformBatch::PrepareWrite(Entry& entry, bool translate, const mat
     if (translate) {
         entry.position = transform->worldPosition + displacement;
     }
-    if (!Finite(entry.position) || !Synchronize(object, true)) {
+    if (!IsFinite(entry.position) || !Synchronize(object, true)) {
         return false;
     }
     const math::Quaternion localRotation = transform->rotation;
@@ -184,18 +173,18 @@ bool ManagedTransformBatch::PrepareWrite(Entry& entry, bool translate, const mat
             return false;
         }
         const math::Quaternion inverse = parentTransform->worldRotation.Inverse();
-        if (!Finite(inverse) || !FiniteNormalization(inverse * transform->worldRotation)) {
+        if (!IsFinite(inverse) || !FiniteNormalization(inverse * transform->worldRotation)) {
             return false;
         }
         // ゼロスケール投影で隠れる非有限値も、親との差分と逆回転の段階で拒否する。
         const math::Vector3 offset = entry.position - parentTransform->worldPosition;
-        if (!Finite(offset) || !Finite(inverse * offset)) {
+        if (!IsFinite(offset) || !IsFinite(inverse * offset)) {
             return false;
         }
     }
     SetWorldPose(*transform, parentTransform, entry.position, transform->worldRotation, transform->worldScale);
     // 位置操作は local 回転とスケールを変更しない。逆算の非有限値は復元で隠す前に拒否する。
-    if (!Finite(*transform)) {
+    if (!IsFinite(*transform)) {
         return false;
     }
     transform->rotation = localRotation;
@@ -251,14 +240,14 @@ bool ManagedTransformBatch::StageIndependentRoots(bool translate, const math::Ve
         if (translate) {
             entry.position = transform.worldPosition + displacement;
         }
-        if (!Finite(entry.position) || !Finite(transform.position) || !Finite(transform.scale)
+        if (!IsFinite(entry.position) || !IsFinite(transform.position) || !IsFinite(transform.scale)
             || !FiniteNormalization(transform.rotation)) {
             return false;
         }
         // 独立ルートの位置変更後は local 回転・拡縮を保持し、world はそれぞれの local と一致する。
         transform.position = entry.position;
         UpdateWorldTransform(transform, nullptr);
-        if (!Finite(transform)) {
+        if (!IsFinite(transform)) {
             return false;
         }
     }
@@ -316,7 +305,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPosition(GameObject& target,
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const math::Vector3 value{request.x, request.y, request.z};
-    if (!Finite(value)) {
+    if (!IsFinite(value)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (!target.GetScene()) {
@@ -401,7 +390,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
         return ManagedBridgeStatus::PHYSICS_BODY;
     }
     const math::Vector3 value{request.x, request.y, request.z};
-    if (!Finite(value)) {
+    if (!IsFinite(value)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (request.op == ManagedBridgeOp::TRANSFORM_ROTATE) {
@@ -464,7 +453,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
         } else {
             const math::Vector3 direction = value - transform->worldPosition;
             const float lengthSq = direction.LengthSq();
-            if (!Finite(direction) || !std::isfinite(lengthSq)) {
+            if (!IsFinite(direction) || !std::isfinite(lengthSq)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (lengthSq >= 1e-6f) {
@@ -518,7 +507,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const math::Vector3 displacement{request.x, request.y, request.z};
-    if (translate && !Finite(displacement)) {
+    if (translate && !IsFinite(displacement)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const uint64_t outputBytes = static_cast<uint64_t>(request.index) * outputStride;
@@ -567,12 +556,12 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         ++applied;
         if (read) {
             entry.position = entry.object->transform.worldPosition;
-            if (!Finite(entry.position)) {
+            if (!IsFinite(entry.position)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
         } else if (set) {
             entry.position = {Read<float>(row + 16), Read<float>(row + 20), Read<float>(row + 24)};
-            if (!Finite(entry.position)) {
+            if (!IsFinite(entry.position)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
         }

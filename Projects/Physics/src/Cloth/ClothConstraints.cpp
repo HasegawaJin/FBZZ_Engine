@@ -16,7 +16,6 @@ using math::Vector3;
 using cloth_detail::GEOMETRY_EPSILON;
 
 using cloth_detail::ComputeDihedral;
-using cloth_detail::IsFiniteVector;
 
 }
 
@@ -53,7 +52,7 @@ bool ClothSolver::ApplyWind(float substepDuration, const ClothWindSampler& wind)
         }
         const Vector3 normal = cross / twiceArea;
         const Vector3 additionalWind = wind ? wind((m_positions[a]+m_positions[b]+m_positions[c])/3.0f) : Vector3{};
-        if (!IsFiniteVector(additionalWind)) {
+        if (!math::IsFinite(additionalWind)) {
             return false;
         }
         const Vector3 relativeWind = m_settings.windVelocity + additionalWind - (m_velocities[a] + m_velocities[b] + m_velocities[c]) / 3.0f;

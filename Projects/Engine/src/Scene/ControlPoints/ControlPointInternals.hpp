@@ -68,11 +68,6 @@ inline void HashVector(std::uint64_t& hash, const math::Vector3& value)
     return mode == ControlPointRuntimeMode::LIVE || mode == ControlPointRuntimeMode::BAKED_STATIC;
 }
 
-[[nodiscard]] inline bool IsFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 /// @brief 反射経由で制御点一覧の行を読み書きし、削除と並べ替えを反映する。
 /// @note 上限超過は呼び出し元で判定できるよう 1 行分だけ残す。
 template<class T, class ReflectRow>

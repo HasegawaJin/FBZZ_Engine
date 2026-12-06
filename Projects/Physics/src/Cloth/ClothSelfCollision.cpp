@@ -20,7 +20,6 @@ using cloth_detail::ToDouble;
 
 using cloth_detail::Cross;
 using cloth_detail::Dot;
-using cloth_detail::IsFiniteVector;
 using cloth_detail::ParticlePairKey;
 
 using cloth_detail::BoxesOverlapYZ;
@@ -192,7 +191,7 @@ bool ClothSolver::BuildPrimitivePairs(float inflation)
         }
         box.lower -= Vector3{inflation, inflation, inflation};
         box.upper += Vector3{inflation, inflation, inflation};
-        return IsFiniteVector(box.lower) && IsFiniteVector(box.upper);
+        return math::IsFinite(box.lower) && math::IsFinite(box.upper);
     };
     const auto byLowerX = [](const SweepBox& a, const SweepBox& b) {
         return a.lower.x != b.lower.x ? a.lower.x < b.lower.x : a.index < b.index;

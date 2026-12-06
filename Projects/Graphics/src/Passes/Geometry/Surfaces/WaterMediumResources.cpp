@@ -82,21 +82,6 @@ using ScreenTileRows = std::array<uint16_t, SCREEN_TILE_COUNT>;
     return std::isfinite(value);
 }
 
-[[nodiscard]] bool IsFinite(const math::Vector2& value)
-{
-    return IsFinite(value.x) && IsFinite(value.y);
-}
-
-[[nodiscard]] bool IsFinite(const math::Vector3& value)
-{
-    return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z);
-}
-
-[[nodiscard]] bool IsFinite(const math::Vector4& value)
-{
-    return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z) && IsFinite(value.w);
-}
-
 [[nodiscard]] bool IsFinite(const std::array<math::Vector4, 3>& rows)
 {
     return IsFinite(rows[0]) && IsFinite(rows[1]) && IsFinite(rows[2]);

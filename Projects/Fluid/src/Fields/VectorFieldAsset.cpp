@@ -11,11 +11,9 @@
 namespace fbzz::fluid {
 namespace {
 
-float LerpF(float a, float b, float t) { return a + (b - a) * t; }
-
 math::Vector3 LerpV(const math::Vector3& a, const math::Vector3& b, float t)
 {
-    return { LerpF(a.x, b.x, t), LerpF(a.y, b.y, t), LerpF(a.z, b.z, t) };
+    return { math::Lerp(a.x, b.x, t), math::Lerp(a.y, b.y, t), math::Lerp(a.z, b.z, t) };
 }
 
 } /// @note namespace

@@ -507,11 +507,6 @@ void PrepareWaterSplineSnapshots(Scene& scene)
 
 namespace {
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 std::uint64_t HashZoneU32(std::uint64_t hash, std::uint32_t value)
 {
     return HashU32(hash, value);
@@ -605,12 +600,12 @@ bool SupportedZoneSourceTransform(const Transform& transform)
 {
     const double rotationLength = transform.worldRotation.Length();
     const auto up = transform.worldRotation * math::Vector3::UP;
-    return Finite(transform.worldPosition) && Finite(transform.worldScale)
+    return math::IsFinite(transform.worldPosition) && math::IsFinite(transform.worldScale)
         && std::abs(transform.worldScale.x) >= 0.0001f
         && std::abs(transform.worldScale.y) >= 0.0001f
         && std::abs(transform.worldScale.z) >= 0.0001f
         && std::isfinite(rotationLength) && std::abs(rotationLength - 1.0) <= 0.001
-        && Finite(up) && std::abs(up.x) <= 0.00001f && std::abs(up.z) <= 0.00001f
+        && math::IsFinite(up) && std::abs(up.x) <= 0.00001f && std::abs(up.z) <= 0.00001f
         && std::abs(std::abs(up.y) - 1.0f) <= 0.00001f;
 }
 
@@ -850,7 +845,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                     localDirection.z * riverGO->transform.worldScale.z};
                 const math::Vector3 inward = riverGO->transform.worldRotation * scaledDirection;
                 const double length = std::hypot(static_cast<double>(inward.x), static_cast<double>(inward.z));
-                if (!Finite(endpoint) || !std::isfinite(length) || length <= 1.0e-6) {
+                if (!math::IsFinite(endpoint) || !std::isfinite(length) || length <= 1.0e-6) {
                     invalid = "a river mouth endpoint direction is degenerate";
                     break;
                 }

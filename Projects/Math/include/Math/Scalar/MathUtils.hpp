@@ -30,6 +30,10 @@ inline float Clamp(float value, float minimum, float maximum)
     return value;
 }
 inline float Clamp01(float v)                { return Clamp(v, 0.0f, 1.0f); }
+/// @brief 値が有限 (NaN でも無限大でもない) かを返す。
+/// @param[in] value 調べる値。
+/// @return 有限なら true。NaN または ±無限大なら false。
+inline bool IsFinite(float value) { return std::isfinite(value); }
 /// @note t は移動の割合。0 なら a、1 なら b、範囲外なら同じ直線上で区間の外を指す。
 inline float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 /// @brief 区間 [a,b] における v の正規化位置を返す。

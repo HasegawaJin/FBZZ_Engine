@@ -44,15 +44,10 @@ Vector3 Horizontal(Vector3 value)
     return value;
 }
 
-bool Finite(const Vector3& value)
+bool IsFinite(const WaterfallSection& section)
 {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool Finite(const WaterfallSection& section)
-{
-    return Finite(section.left) && Finite(section.right) && Finite(section.insideLeft) && Finite(section.insideRight)
-        && Finite(section.velocity) && std::isfinite(section.depth) && section.depth >= 0.0f;
+    return IsFinite(section.left) && IsFinite(section.right) && IsFinite(section.insideLeft) && IsFinite(section.insideRight)
+        && IsFinite(section.velocity) && std::isfinite(section.depth) && section.depth >= 0.0f;
 }
 
 float FiniteAmount(float value)
@@ -97,7 +92,7 @@ bool BuildWaterfallGeometry(const WaterfallGeometry& geometry,
 {
     const auto& source = geometry.source;
     const auto& receiver = geometry.receiver;
-    if (!Finite(source) || !Finite(receiver)) {
+    if (!IsFinite(source) || !IsFinite(receiver)) {
         return false;
     }
     const Vector3 start = Center(source), end = Center(receiver);
@@ -107,7 +102,7 @@ bool BuildWaterfallGeometry(const WaterfallGeometry& geometry,
     const float endWidth = (receiver.right - receiver.left).Length();
 
     // 落下の始点・終点と、取り付ける両断面の幅が有限か確認する。
-    if (!Finite(start) || !Finite(end) || !std::isfinite(width) || !std::isfinite(endWidth)) {
+    if (!IsFinite(start) || !IsFinite(end) || !std::isfinite(width) || !std::isfinite(endWidth)) {
         return false;
     }
 
@@ -297,7 +292,7 @@ bool ReadWaterfallConnections(Scene& scene, GameObject& owner, WaterfallComponen
         } else {
             velocity = {receiver->current.x, 0.0f, receiver->current.y};
         }
-        return Finite(surface) && depth > 0.0f;
+        return IsFinite(surface) && depth > 0.0f;
     };
     // 湖・長方形には流入断面がないため、落下位置の帯全体を水域の内側に収める。
     for (float fraction : {1.0f, 0.7f, 0.45f, 0.25f}) {
@@ -493,8 +488,8 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         const auto& rotation = pose.worldRotation;
         const bool canReject = terrain->surfacePositions.empty() && terrain->surfaceIndices.empty()
             && terrain->columns >= 2 && terrain->rows >= 2 && std::isfinite(terrain->cellSize) && terrain->cellSize > 0
-            && rotation.x == 0 && rotation.y == 0 && rotation.z == 0 && rotation.w == 1 && Finite(pose.worldPosition)
-            && Finite(pose.worldScale) && pose.worldScale.x != 0 && pose.worldScale.z != 0;
+            && rotation.x == 0 && rotation.y == 0 && rotation.z == 0 && rotation.w == 1 && IsFinite(pose.worldPosition)
+            && IsFinite(pose.worldScale) && pose.worldScale.x != 0 && pose.worldScale.z != 0;
         sources.push_back({terrain, &pose, stamp,
             (static_cast<double>(terrain->columns) - 1) * terrain->cellSize,
             (static_cast<double>(terrain->rows) - 1) * terrain->cellSize, canReject});

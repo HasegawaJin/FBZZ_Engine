@@ -18,10 +18,6 @@
 
 namespace fbzz::asset {
 namespace {
-bool Finite(const math::Vector3& p)
-{
-    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
-}
 bool Affine(const math::Matrix4& matrix)
 {
     for (const auto& row : matrix.m) for (float value : row) if (!std::isfinite(value)) return false;
@@ -47,7 +43,7 @@ bool ValidSkin(const ClothAsset& asset)
             return false;
         }
     for (const auto& skin : asset.skinWeights) {
-        if (!Finite(skin.position)) {
+        if (!math::IsFinite(skin.position)) {
             return false;
         }
         float sum = 0.0f;
@@ -114,7 +110,7 @@ bool Frame(const math::Vector3& a, const math::Vector3& b, const math::Vector3& 
 {
     u = b - a;
     n = math::Vector3::Cross(u, c - a);
-    if (!Finite(u) || !Finite(n) || u.LengthSq() < 1.0e-16f || n.LengthSq() < 1.0e-16f) {
+    if (!math::IsFinite(u) || !math::IsFinite(n) || u.LengthSq() < 1.0e-16f || n.LengthSq() < 1.0e-16f) {
         return false;
     }
     u = u.Normalized();
@@ -171,7 +167,7 @@ bool EvaluateClothRenderBindings(std::span<const ClothRenderBinding> bindings,
             return false;
         }
         const auto& barycentric = binding.barycentric;
-        if (!Finite(barycentric) || !Finite(binding.offset)) {
+        if (!math::IsFinite(barycentric) || !math::IsFinite(binding.offset)) {
             return false;
         }
         if (barycentric.x < 0.0f || barycentric.y < 0.0f || barycentric.z < 0.0f) {
@@ -185,7 +181,7 @@ bool EvaluateClothRenderBindings(std::span<const ClothRenderBinding> bindings,
         const auto& a = positions[particleIndices[0]];
         const auto& b = positions[particleIndices[1]];
         const auto& c = positions[particleIndices[2]];
-        if (!Finite(a) || !Finite(b) || !Finite(c)) {
+        if (!math::IsFinite(a) || !math::IsFinite(b) || !math::IsFinite(c)) {
             return false;
         }
         math::Vector3 u, v, n;
@@ -195,7 +191,7 @@ bool EvaluateClothRenderBindings(std::span<const ClothRenderBinding> bindings,
         }
         const auto position = a * barycentric.x + b * barycentric.y + c * barycentric.z
             + u * binding.offset.x + v * binding.offset.y + n * binding.offset.z;
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
         result.push_back(position);
@@ -229,7 +225,7 @@ bool BindClothRenderMesh(const ClothAsset& simulation, const renderer::Mesh& ren
     result.renderToParticle.clear();
     result.renderBindings.clear();
     for (const auto& vertex : result.vertices) {
-        if (!Finite(vertex.position)) {
+        if (!math::IsFinite(vertex.position)) {
             return false;
         }
         ClothRenderBinding best;
@@ -296,7 +292,7 @@ bool ValidateClothAsset(const ClothAsset& asset)
 
     // 物理へ渡す位置と GPU へ渡す頂点属性を検証する。
     for (const auto& position : asset.particles) {
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
     }
@@ -306,7 +302,7 @@ bool ValidateClothAsset(const ClothAsset& asset)
         if (particleIndex >= asset.particles.size()) {
             return false;
         }
-        if (!Finite(vertex.position) || !Finite(vertex.normal) || !Finite(vertex.tangent)) {
+        if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal) || !math::IsFinite(vertex.tangent)) {
             return false;
         }
         if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)) {
@@ -431,7 +427,7 @@ bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleto
     std::vector<ClothSkinWeight> skins;
     for (const auto& matrix : skeleton.referencePose) if (!Affine(matrix)) return false;
     for (const auto& vertex : mesh.cpuSkinnedVertices) {
-        if (!Finite(vertex.position)) {
+        if (!math::IsFinite(vertex.position)) {
             return false;
         }
         std::map<uint32_t, double> weights;
@@ -520,7 +516,7 @@ bool EvaluateClothSkinning(const ClothAsset& asset, std::span<const math::Matrix
             if (skin.weights[i] > 0.0f) {
                 position += Point(palette[skin.boneIndices[i]], skin.position) * skin.weights[i];
             }
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
         positions.push_back(position);

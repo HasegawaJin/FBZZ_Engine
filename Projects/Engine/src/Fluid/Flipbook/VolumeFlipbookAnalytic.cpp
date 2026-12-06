@@ -4,6 +4,7 @@
 /// @date    2026-09-11
 #include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
 
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -141,8 +142,6 @@ float Envelope(const VolumePuff& puff, float age)
     return in * out;
 }
 
-float Saturate(float x) { return std::clamp(x, 0.0f, 1.0f); }
-
 } // namespace
 
 math::Vector3 PuffCenterAt(const VolumePuff& puff, float age)
@@ -224,8 +223,8 @@ std::uint32_t PackVolumeFill(std::span<const VolumePuff> puffs, const VolumeNois
         gpu.params[1] = puff.temperature * std::exp(-age / (std::max)(puff.coolingTime, 1.0e-4f));
         gpu.params[2] = puff.noiseSeedOffset;
         gpu.params[3] = kVolumePuffBodyCullRadius;
-        gpu.look[0] = Saturate(puff.colorKey);
-        gpu.look[1] = Saturate(puff.liquid);
+        gpu.look[0] = math::Clamp01(puff.colorKey);
+        gpu.look[1] = math::Clamp01(puff.liquid);
         gpu.look[2] = (std::max)(puff.noiseScale, 0.0f);
     }
     out.header.puffCount = static_cast<std::uint32_t>(out.puffs.size());

@@ -61,16 +61,6 @@ struct TriangleNode {
     std::uint32_t count = 0;
 };
 
-bool Finite(const math::Vector2& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y);
-}
-
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 double Cross(const Point2& a, const Point2& b, const Point2& c)
 {
     return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
@@ -605,7 +595,7 @@ bool MakeFootprintTriangle(const WaterSplineSnapshot& geometry, const WaterSplin
             return false;
         }
         const auto& position = geometry.vertices[triangle.indices[i]].worldPosition;
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
         out.points[i] = {position.x, position.z};
@@ -1206,10 +1196,10 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
     const auto ownerUp = ownerTransform.worldRotation * math::Vector3::UP;
     const double ownerRotationLength = ownerTransform.worldRotation.Length();
     // XZ 平面で形状を合成するため、所有元のローカル水面がワールドで水平であることを確認する。
-    if (!Finite(ownerTransform.worldPosition) || !Finite(ownerTransform.worldScale)) {
+    if (!math::IsFinite(ownerTransform.worldPosition) || !math::IsFinite(ownerTransform.worldScale)) {
         return fail("owner transform is unsupported");
     }
-    const bool horizontalSurface = Finite(ownerUp) && std::abs(ownerUp.x) <= 0.00001f
+    const bool horizontalSurface = math::IsFinite(ownerUp) && std::abs(ownerUp.x) <= 0.00001f
         && std::abs(ownerUp.z) <= 0.00001f && std::abs(std::abs(ownerUp.y) - 1.0f) <= 0.00001f;
     if (!horizontalSurface || !std::isfinite(ownerRotationLength) || std::abs(ownerRotationLength - 1.0) > 0.001) {
         return fail("owner transform is unsupported");
@@ -1275,7 +1265,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         if (!validSourcePair || sourceMouthCount[mouth.sourceIndex] >= 2) {
             return fail("a river mouth reference or blend length is invalid or ambiguous");
         }
-        if (!Finite(mouth.endpoint) || !Finite(mouth.inwardDirection)
+        if (!math::IsFinite(mouth.endpoint) || !math::IsFinite(mouth.inwardDirection)
             || !std::isfinite(mouth.blendLength) || mouth.blendLength <= 0.0f) {
             return fail("a river mouth reference or blend length is invalid or ambiguous");
         }
@@ -1554,8 +1544,8 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         resolved.baseHeight = static_cast<float>(worldBaseHeight);
         resolved.horizonMaterialWeight = hasSample[0] ? samples[0].horizonMaterialWeight : 0.0f;
         resolved.depth = (std::clamp)(resolved.depth, 0.0f, maximumWaterDepth);
-        return std::isfinite(resolved.depth) && Finite(resolved.worldVelocity)
-            && Finite(resolved.baseHeightGradient);
+        return std::isfinite(resolved.depth) && math::IsFinite(resolved.worldVelocity)
+            && math::IsFinite(resolved.baseHeightGradient);
     };
     constexpr auto unusedVertex = std::numeric_limits<std::uint32_t>::max();
     std::vector<std::uint32_t> vertexMap(pointPool.Points().size(), unusedVertex);
@@ -1576,7 +1566,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         vertex.worldPosition = {static_cast<float>(point.x), built.geometry.worldBaseY,
             static_cast<float>(point.z)};
         vertex.localPosition = ToOwnerLocal(point, 0.0f, ownerTransform);
-        if (!Finite(vertex.localPosition) || !Finite(vertex.worldPosition)) {
+        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition)) {
             return fail("a Zone vertex cannot be represented in owner space");
         }
         built.geometry.vertices.push_back(vertex);
@@ -1616,7 +1606,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
         if (blendMaterials) {
             built.materials.push_back(material);
         }
-        if (!Finite(vertex.localPosition) || !Finite(vertex.worldPosition) || !Finite(vertex.worldVelocity)
+        if (!math::IsFinite(vertex.localPosition) || !math::IsFinite(vertex.worldPosition) || !math::IsFinite(vertex.worldVelocity)
             || !std::isfinite(vertex.baseHeightOffset)) {
             return fail("a Zone vertex cannot be represented in owner space");
         }

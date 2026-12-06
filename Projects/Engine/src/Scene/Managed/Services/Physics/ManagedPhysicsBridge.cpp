@@ -25,25 +25,19 @@ namespace {
 
 static_assert(sizeof(math::Vector3) == 12);
 
-bool Finite(const math::Vector3& value)
-{ return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
-
-bool Finite(const math::Quaternion& value)
-{ return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w); }
-
 bool Normalizable(const math::Quaternion& value)
-{ const float length = value.Length(); return Finite(value) && std::isfinite(length) && !math::NearlyZero(length); }
+{ const float length = value.Length(); return IsFinite(value) && std::isfinite(length) && !math::NearlyZero(length); }
 
 bool Invertible(const math::Quaternion& value)
 {
     const float normSq = value.x * value.x + value.y * value.y + value.z * value.z + value.w * value.w;
-    return Finite(value) && std::isfinite(normSq) && !math::NearlyZero(normSq);
+    return IsFinite(value) && std::isfinite(normSq) && !math::NearlyZero(normSq);
 }
 
-bool Finite(const Transform& value)
+bool IsFinite(const Transform& value)
 {
-    return Finite(value.position) && Finite(value.rotation) && Finite(value.scale)
-        && Finite(value.worldPosition) && Finite(value.worldRotation) && Finite(value.worldScale);
+    return IsFinite(value.position) && IsFinite(value.rotation) && IsFinite(value.scale)
+        && IsFinite(value.worldPosition) && IsFinite(value.worldRotation) && IsFinite(value.worldScale);
 }
 
 bool Near(float actual, float expected)
@@ -63,7 +57,7 @@ math::Vector3 InputVector(const ManagedBridgeRequest& request)
 
 ManagedBridgeStatus ReplyVector(ManagedBridgeReply& reply, const math::Vector3& value)
 {
-    if (!Finite(value)) {
+    if (!IsFinite(value)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     reply.valueKind = ManagedValueKind::VECTOR3;
@@ -90,12 +84,12 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
 {
     switch (static_cast<ManagedPhysicsBodyValue>(request.index)) {
     case ManagedPhysicsBodyValue::VELOCITY:
-        if (!Finite(Vector(request))) {
+        if (!IsFinite(Vector(request))) {
             return false;
         }
         body.SetVelocity(Vector(request)); return true;
     case ManagedPhysicsBodyValue::ANGULAR_VELOCITY:
-        if (!Finite(Vector(request))) {
+        if (!IsFinite(Vector(request))) {
             return false;
         }
         body.SetAngularVelocity(Vector(request)); return true;
@@ -154,7 +148,7 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
 
 bool ApplyCommand(physics::RigidBody& body, const ManagedBridgeRequest& request)
 {
-    if (!Finite(Vector(request))) {
+    if (!IsFinite(Vector(request))) {
         return false;
     }
     const physics::AxisLock axes{(request.flags & 1u) != 0, (request.flags & 2u) != 0, (request.flags & 4u) != 0};
@@ -165,14 +159,14 @@ bool ApplyCommand(physics::RigidBody& body, const ManagedBridgeRequest& request)
     case ManagedPhysicsBodyCommand::ANGULAR_IMPULSE: body.ApplyAngularImpulse(Vector(request)); return true;
     case ManagedPhysicsBodyCommand::FORCE_AT_POINT: {
         const math::Vector3 point = InputVector(request);
-        if (!Finite(point)) {
+        if (!IsFinite(point)) {
             return false;
         }
         body.ApplyForceAtPoint(Vector(request), point); return true;
     }
     case ManagedPhysicsBodyCommand::POINT_IMPULSE: {
         const math::Vector3 point = InputVector(request);
-        if (!Finite(point)) {
+        if (!IsFinite(point)) {
             return false;
         }
         body.ApplyImpulseAtPoint(Vector(request), point); return true;
@@ -309,9 +303,9 @@ bool ShapeBoundsFinite(const GameObject& target, const math::Vector3& extent)
     const auto& pose = target.transform;
     const math::Vector3 scaled{extent.x * std::abs(pose.worldScale.x), extent.y * std::abs(pose.worldScale.y), extent.z * std::abs(pose.worldScale.z)};
     const float radius = scaled.Length();
-    return Finite(pose) && Normalizable(pose.worldRotation) && Finite(extent) && std::isfinite(extent.LengthSq())
-        && Finite(scaled) && std::isfinite(radius) && Finite(pose.worldPosition + math::Vector3{radius, radius, radius})
-        && Finite(pose.worldPosition - math::Vector3{radius, radius, radius});
+    return IsFinite(pose) && Normalizable(pose.worldRotation) && IsFinite(extent) && std::isfinite(extent.LengthSq())
+        && IsFinite(scaled) && std::isfinite(radius) && IsFinite(pose.worldPosition + math::Vector3{radius, radius, radius})
+        && IsFinite(pose.worldPosition - math::Vector3{radius, radius, radius});
 }
 
 }
@@ -331,16 +325,16 @@ bool ManagedPhysicsBridge::Update(GameObject& target)
     Transform* value = Shadow(target);
     GameObject* parent = target.GetParent();
     const Transform* parentValue = parent ? Shadow(*parent) : nullptr;
-    if (!value || (parent && !parentValue) || !Finite(value->position)
-        || !Finite(value->scale) || !Normalizable(value->rotation)) {
+    if (!value || (parent && !parentValue) || !IsFinite(value->position)
+        || !IsFinite(value->scale) || !Normalizable(value->rotation)) {
         return false;
     }
-    if (parentValue && (!Finite(parentValue->worldPosition) || !Finite(parentValue->worldScale)
+    if (parentValue && (!IsFinite(parentValue->worldPosition) || !IsFinite(parentValue->worldScale)
         || !Normalizable(parentValue->worldRotation) || !Normalizable(parentValue->worldRotation * value->rotation))) {
         return false;
     }
     UpdateWorldTransform(*value, parentValue);
-    return Finite(*value);
+    return IsFinite(*value);
 }
 
 bool ManagedPhysicsBridge::Synchronize(GameObject& target)
@@ -404,8 +398,8 @@ bool ManagedPhysicsBridge::PrepareTeleport(GameObject& target, const math::Vecto
         const math::Quaternion inverse = parentValue->worldRotation.Inverse();
         const math::Vector3 offset = position - parentValue->worldPosition;
         const math::Vector3 localOffset = inverse * offset;
-        if (!Finite(inverse) || !Normalizable(inverse * (rotation ? *rotation : value->worldRotation))
-            || !Finite(offset) || !Finite(localOffset)) {
+        if (!IsFinite(inverse) || !Normalizable(inverse * (rotation ? *rotation : value->worldRotation))
+            || !IsFinite(offset) || !IsFinite(localOffset)) {
             return false;
         }
         // 零スケールの表現可否は親の原点から測る。大きな絶対座標で許容誤差を拡大しない。
@@ -416,7 +410,7 @@ bool ManagedPhysicsBridge::PrepareTeleport(GameObject& target, const math::Vecto
         }
     }
     SetWorldPose(*value, parentValue, position, rotation ? *rotation : value->worldRotation, value->worldScale);
-    if (!Finite(*value)) {
+    if (!IsFinite(*value)) {
         return false;
     }
     if (!rotation) {
@@ -569,7 +563,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunRotation(GameObject& target, bool w
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const math::Quaternion rotation = body.GetRotation();
-        if (!Finite(rotation)) {
+        if (!IsFinite(rotation)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         result.values = {rotation.x, rotation.y, rotation.z, rotation.w}; return ManagedBridgeStatus::OK;
@@ -789,7 +783,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
         const math::Vector3 center{values[0], values[1], values[2]};
         const math::Vector3& scale = target.transform.worldScale;
         const math::Vector3 scaledCenter{center.x * scale.x, center.y * scale.y, center.z * scale.z};
-        if (!Finite(scaledCenter) || !Finite(target.transform.worldPosition
+        if (!IsFinite(scaledCenter) || !IsFinite(target.transform.worldPosition
             + target.transform.worldRotation * scaledCenter)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -900,7 +894,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunColliderCommand(GameObject& target,
 
 ManagedBridgeStatus ManagedPhysicsBridge::MoveWorld(GameObject& target, const math::Vector3& position, bool fixedUpdate)
 {
-    if (!Finite(position)) {
+    if (!IsFinite(position)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (auto* component = target.GetComponent<RigidBodyComponent>(); component && component->enabled && component->rigidBody) {
@@ -929,7 +923,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
     const uint32_t baseBytes = overlap ? 0u : sphere ? 16u : 12u;
     const uint32_t inputBytes = baseBytes + (filtered ? 16u : 0u);
     if (request.flags || request.index || request.inputBytes != inputBytes || (inputBytes && !request.input)
-        || !Finite(Vector(request)) || !std::isfinite(request.w) || request.w < 0) {
+        || !IsFinite(Vector(request)) || !std::isfinite(request.w) || request.w < 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const math::Vector3 direction = overlap ? math::Vector3::ZERO : InputVector(request);
@@ -937,7 +931,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
     if (sphere) {
         std::memcpy(&radius, request.input + 12, sizeof(radius));
     }
-    if (!Finite(direction) || !std::isfinite(direction.LengthSq()) || !std::isfinite(radius) || radius < 0) {
+    if (!IsFinite(direction) || !std::isfinite(direction.LengthSq()) || !std::isfinite(radius) || radius < 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     uint32_t mask = UINT32_MAX;
@@ -991,7 +985,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
     std::vector<ManagedPhysicsHit> result;
     const auto append = [&](const physics::World::RaycastHit& hit) {
         GameObject* owner = resolveOwner(hit.collider);
-        if (!owner || !Finite(hit.point) || !Finite(hit.normal) || !std::isfinite(hit.distance) || hit.distance < 0) {
+        if (!owner || !IsFinite(hit.point) || !IsFinite(hit.normal) || !std::isfinite(hit.distance) || hit.distance < 0) {
             return false;
         }
         result.push_back({owner, hit.point, hit.normal, hit.distance});

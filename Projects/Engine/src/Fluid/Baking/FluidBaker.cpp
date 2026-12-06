@@ -24,6 +24,7 @@
 
 #include <DirectXTex.h>
 #include <Windows.h>
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -43,16 +44,14 @@ constexpr int kMaxAtlasDimension = 16384;
 /// @brief 超解像で内部に描く 1 コマの上限 [px]。これを超えると 1 コマで数百 MB になる。
 constexpr int kMaxInternalFrameSize = 1024;
 
-[[nodiscard]] float Saturate(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
 [[nodiscard]] float SmoothStep(float edge0, float edge1, float value)
 {
-    const float t = Saturate((value - edge0) / (edge1 - edge0));
+    const float t = math::Clamp01((value - edge0) / (edge1 - edge0));
     return t * t * (3.0f - 2.0f * t);
 }
 
-[[nodiscard]] float ToLinear(float srgb) { return scene::ParticleSrgbToLinear(Saturate(srgb)); }
-[[nodiscard]] float ToSrgb(float linear) { return scene::ParticleLinearToSrgb(Saturate(linear)); }
+[[nodiscard]] float ToLinear(float srgb) { return scene::ParticleSrgbToLinear(math::Clamp01(srgb)); }
+[[nodiscard]] float ToSrgb(float linear) { return scene::ParticleLinearToSrgb(math::Clamp01(linear)); }
 
 struct Rgb {
     float r = 0.0f;
@@ -171,7 +170,7 @@ std::vector<float> ComputeLightTransmittance(const fluid::FluidGasSolver& solver
 /// @brief 前の点より手前にある点は前の点の位置に寄せる (焼き分けで 2D と 3D の色がずれないように)。
 [[nodiscard]] math::Vector3 EvaluateFluidRamp(const fluid::FluidColorRamp& ramp, float t)
 {
-    t = Saturate(t);
+    t = math::Clamp01(t);
     const auto& stops = ramp.stops;
     float previous = stops[0].position;
     if (t <= previous) {
@@ -180,7 +179,7 @@ std::vector<float> ComputeLightTransmittance(const fluid::FluidGasSolver& solver
     for (std::size_t i = 1; i < stops.size(); ++i) {
         const float position = (std::max)(stops[i].position, previous);
         if (t <= position) {
-            const float f = Saturate((t - previous) / (std::max)(position - previous, 1.0e-5f));
+            const float f = math::Clamp01((t - previous) / (std::max)(position - previous, 1.0e-5f));
             const math::Vector3& a = stops[i - 1].color;
             const math::Vector3& b = stops[i].color;
             return { a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f };
@@ -393,7 +392,7 @@ void RenderFluidGasFrame(const fluid::FluidGasSolver& solver, const fluid::Fluid
     // albedo_ramp の色で影を描くときは、smoke_color に対する shadow_color の明るさの比だけを掛ける。
     // 成分ごとの比にすると smoke_color 用の色味が Ramp のどの色にも乗ってしまう
     // (灰色の煙用の青い影が赤い煙にも乗る)。明るさの比なら Ramp の色味のまま «光と影の差» だけを引き継げる。
-    const float shadowRatio = Saturate(Luminance(shadowColor) / (std::max)(Luminance(litColor), 1.0e-4f));
+    const float shadowRatio = math::Clamp01(Luminance(shadowColor) / (std::max)(Luminance(litColor), 1.0e-4f));
     // Glow の Ramp を何で引くか。温度が生まれるレシピ (温度か燃料を注ぐ) では温度で引き、冷めながら
     // 色が移るようにする。温度が生まれないレシピで温度を引くと、常に左端の 1 色になって Ramp が効かない。
     // そのときは濃さ (1 − e^−密度×opacity、[0,1] に収まる) で引く。
@@ -470,7 +469,7 @@ void RenderFluidGasFrame(const fluid::FluidGasSolver& solver, const fluid::Fluid
                     g = ToSrgb(lit.g);
                     b = ToSrgb(lit.b);
                 }
-                a = Saturate(alpha * (0.6f + 0.4f * Saturate(temperature)));
+                a = math::Clamp01(alpha * (0.6f + 0.4f * math::Clamp01(temperature)));
                 break;
             case fluid::FluidShading::Distortion: {
                 // 既存の歪み素材 (ProceduralVFXTextures) と同じ符号化: RG = 0.5 ± 変位、A = 効く範囲。
@@ -551,7 +550,7 @@ void RenderFluidLiquidFrame(const fluid::FluidLiquidSolver& solver, const fluid:
     std::vector<float> keyField(albedoRamp ? pixelCount : 0, 0.0f);
     for (const fluid::FluidLiquidSolver::Particle& particle : solver.Particles()) {
         // 寿命がある飛沫は細りながら消える。いきなり消すとコマ間でポツポツ抜けて見える。
-        const float life = lifetime > 0.0f ? Saturate(1.0f - particle.age / lifetime) : 1.0f;
+        const float life = lifetime > 0.0f ? math::Clamp01(1.0f - particle.age / lifetime) : 1.0f;
         const float radius = radiusPixels * std::sqrt(life);
         if (radius < 0.35f) {
             continue;
@@ -639,8 +638,8 @@ void RenderFluidLiquidFrame(const fluid::FluidLiquidSolver& solver, const fluid:
             out.rgba[pixel * 4 + 1] = ToSrgb(base.g * lighting + specular + rim * 0.25f * base.g);
             out.rgba[pixel * 4 + 2] = ToSrgb(base.b * lighting + specular + rim * 0.25f * base.b);
             // ハイライトは液の色の透け具合に関係なく見える。
-            out.rgba[pixel * 4 + 3] = (std::max)(coverage * Saturate(look.liquidColor.w),
-                                                 Saturate(specular) * coverage);
+            out.rgba[pixel * 4 + 3] = (std::max)(coverage * math::Clamp01(look.liquidColor.w),
+                                                 math::Clamp01(specular) * coverage);
 
             if (field[pixel] > 1.0e-4f) {
                 const float vx = velocityX[pixel] / field[pixel];
@@ -929,7 +928,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     std::vector<std::uint8_t> albedo(atlasPixels * 4, 0);
     std::vector<std::uint8_t> motion(writeMotion ? atlasPixels * 4 : 0, 0);
     const auto toByte = [](float value) {
-        return static_cast<std::uint8_t>(Saturate(value) * 255.0f + 0.5f);
+        return static_cast<std::uint8_t>(math::Clamp01(value) * 255.0f + 0.5f);
     };
     for (int frame = 0; frame < frames; ++frame) {
         const FluidFrameImage& image = images[static_cast<std::size_t>(frame)];

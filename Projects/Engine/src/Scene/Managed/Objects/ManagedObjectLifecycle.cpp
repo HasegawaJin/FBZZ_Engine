@@ -61,11 +61,6 @@ void ApplyPose(GameObject& object, const math::Vector3* position, const math::Qu
     FlushWorldTransforms(object);
 }
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 /// @note 子孫の正規化を実行する前に MathContract の事前条件も確認する。
 /// @see Projects/Math/src/Quaternion.cpp Quaternion::Normalized。
 bool FiniteNormalization(const math::Quaternion& value)
@@ -108,12 +103,12 @@ bool ApplyPrefabPose(GameObject& root, const math::Vector3* position, const math
         }
         Transform& transform = prepared[index].transform;
         const Transform* parent = index == 0 ? nullptr : &prepared[prepared[index].parent].transform;
-        if (!Finite(transform.position) || !Finite(transform.scale) || !FiniteNormalization(transform.rotation)
+        if (!math::IsFinite(transform.position) || !math::IsFinite(transform.scale) || !FiniteNormalization(transform.rotation)
             || (parent && (!FiniteNormalization(parent->worldRotation * transform.rotation)))) {
             return false;
         }
         UpdateWorldTransform(transform, parent);
-        if (!Finite(transform.worldPosition) || !Finite(transform.worldScale)
+        if (!math::IsFinite(transform.worldPosition) || !math::IsFinite(transform.worldScale)
             || !FiniteNormalization(transform.worldRotation)) {
             return false;
         }

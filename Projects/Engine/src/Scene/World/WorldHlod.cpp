@@ -43,12 +43,7 @@ struct StagedGroup {
     std::vector<ProxyPlacement> placements;
 };
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool Finite(const math::Matrix4& value)
+bool IsFinite(const math::Matrix4& value)
 {
     for (const auto& row : value.m) for (float element : row)
         if (!std::isfinite(element)) {
@@ -65,12 +60,12 @@ bool Fail(std::string& diagnostic, std::string message)
 
 bool PositiveScale(const math::Vector3& value)
 {
-    return Finite(value) && value.x >= 0.00001f && value.y >= 0.00001f && value.z >= 0.00001f;
+    return IsFinite(value) && value.x >= 0.00001f && value.y >= 0.00001f && value.z >= 0.00001f;
 }
 
 bool Decompose(const math::Matrix4& matrix, renderer::InstancePlacement& out)
 {
-    if (!Finite(matrix) || matrix.m[3][0] != 0.0f || matrix.m[3][1] != 0.0f
+    if (!IsFinite(matrix) || matrix.m[3][0] != 0.0f || matrix.m[3][1] != 0.0f
         || matrix.m[3][2] != 0.0f || matrix.m[3][3] != 1.0f) {
         return false;
     }
@@ -158,7 +153,7 @@ bool LowestParts(const WorldHlodSource& source, std::vector<PartKey>& out)
 
 bool ValidBounds(const WorldCellBounds& bounds)
 {
-    return Finite(bounds.min) && Finite(bounds.max) && bounds.min.x <= bounds.max.x
+    return IsFinite(bounds.min) && IsFinite(bounds.max) && bounds.min.x <= bounds.max.x
         && bounds.min.y <= bounds.max.y && bounds.min.z <= bounds.max.z;
 }
 
@@ -245,8 +240,8 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
                 continue;
             }
             if (placement.id == 0 || placement.id > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())
-                || !ids.insert(placement.id).second || !Finite(placement.position)
-                || !Finite(placement.eulerRadians) || !PositiveScale(placement.scale)) {
+                || !ids.insert(placement.id).second || !IsFinite(placement.position)
+                || !IsFinite(placement.eulerRadians) || !PositiveScale(placement.scale)) {
                 return Fail(diagnostic, "HLOD source has invalid placement IDs or transforms");
             }
             if (++total > settings.maxInstances) {
@@ -254,7 +249,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
             }
             const auto world = source.worldTransform * math::Matrix4::TRS(placement.position,
                 math::Quaternion::FromEuler(placement.eulerRadians), placement.scale);
-            if (!Finite(world)) {
+            if (!IsFinite(world)) {
                 return Fail(diagnostic, "HLOD composed transform is not finite");
             }
             const math::Vector3 position{world.m[0][3], world.m[1][3], world.m[2][3]};
@@ -263,7 +258,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
                 return Fail(diagnostic, "HLOD placement lies outside the representable world grid");
             }
             const auto origin = WorldCellOrigin(settings.grid, cell);
-            if (!Finite(origin)) {
+            if (!IsFinite(origin)) {
                 return Fail(diagnostic, "HLOD cell origin is not finite");
             }
             auto relative = world;
@@ -290,7 +285,7 @@ bool BuildWorldHlod(std::span<const WorldHlodSource> sources, const WorldHlodBui
             if (source.hasLocalBounds) {
                 const auto proxyWorld = math::Matrix4::Translate(origin) * math::Matrix4::TRS(proxyPlacement.position,
                     math::Quaternion::FromEuler(proxyPlacement.eulerRadians), proxyPlacement.scale);
-                if (!Finite(proxyWorld) || !IncludeBounds(source.localBounds, world, group)
+                if (!IsFinite(proxyWorld) || !IncludeBounds(source.localBounds, world, group)
                     || !IncludeBounds(source.localBounds, proxyWorld, group)) {
                     return Fail(diagnostic, "HLOD world bounds exceed the supported finite range");
                 }

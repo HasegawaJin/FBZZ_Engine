@@ -4,6 +4,7 @@
 /// @date    2026-09-11
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
 
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -102,15 +103,6 @@ std::string ParticleMaterialPathForTexture(std::string_view texturePath, scene::
     return std::string(kParticleMaterialDir) + "/" + stem + "_" + BlendFileSuffix(blend) + ".mat";
 }
 
-namespace {
-
-[[nodiscard]] float Clamp01(float value)
-{
-    return std::clamp(value, 0.0f, 1.0f);
-}
-
-} // namespace
-
 FlipbookFrameRange ResolveFlipbookRange(const ParticleFlipbookSettings& flipbook)
 {
     FlipbookFrameRange range;
@@ -134,7 +126,7 @@ FlipbookFrameSample EvaluateFlipbookFrame(const ParticleFlipbookSettings& flipbo
     //       煙・爆炎を混ぜられる (AAA のアトラスはこの構成が標準)。
     if (flipbook.spriteRandomRow && range.rows > 1) {
         const int row = std::clamp(
-            static_cast<int>(Clamp01(spriteSeed) * static_cast<float>(range.rows)), 0, range.rows - 1);
+            static_cast<int>(math::Clamp01(spriteSeed) * static_cast<float>(range.rows)), 0, range.rows - 1);
         startFrame = row * range.columns;
         endFrame   = startFrame + range.columns - 1;
     }
@@ -148,7 +140,7 @@ FlipbookFrameSample EvaluateFlipbookFrame(const ParticleFlipbookSettings& flipbo
         wrapNext = true;
         break;
     case scene::ParticleFlipbookMode::RandomFrame:
-        framePosition = std::floor(Clamp01(spriteSeed) * static_cast<float>(span));
+        framePosition = std::floor(math::Clamp01(spriteSeed) * static_cast<float>(span));
         break;
     case scene::ParticleFlipbookMode::PingPong: {
         const float cycleLength = static_cast<float>((std::max)(span * 2, 1));
@@ -159,7 +151,7 @@ FlipbookFrameSample EvaluateFlipbookFrame(const ParticleFlipbookSettings& flipbo
     }
     case scene::ParticleFlipbookMode::Lifetime:
     default:
-        framePosition = Clamp01(normalizedAge) * static_cast<float>(span);
+        framePosition = math::Clamp01(normalizedAge) * static_cast<float>(span);
         break;
     }
     // Random Start Frame: 再生位相を粒子ごとにずらす。
@@ -169,7 +161,7 @@ FlipbookFrameSample EvaluateFlipbookFrame(const ParticleFlipbookSettings& flipbo
         && flipbook.flipbookMode != scene::ParticleFlipbookMode::RandomFrame) {
         // 行選択と同じ seed をそのまま使うと «行と位相» が相関して規則性が見えるため、
         //       係数でずらしてから小数部を取り、独立した第 2 の乱数として扱う。
-        const float phaseSeed    = Clamp01(spriteSeed) * 7.13f + 0.37f;
+        const float phaseSeed    = math::Clamp01(spriteSeed) * 7.13f + 0.37f;
         const float decorrelated = phaseSeed - std::floor(phaseSeed);
         const float cycle        = static_cast<float>(span + 1);
         framePosition = std::fmod(framePosition + std::floor(decorrelated * cycle), cycle);

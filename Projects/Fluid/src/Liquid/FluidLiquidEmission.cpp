@@ -6,14 +6,13 @@
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include "../Operators/FluidOperatorGeometry.hpp"
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace fbzz::fluid {
 
 namespace {
-
-using operator_geometry_detail::Saturate;
 
 using operator_geometry_detail::FLUID_PI;
 
@@ -43,7 +42,7 @@ void FluidLiquidSolver::Emit()
         }
         else {
             target = static_cast<int>(static_cast<float>(total)
-                                      * Saturate((m_time - source.startTime) / source.duration));
+                                      * math::Clamp01((m_time - source.startTime) / source.duration));
         }
         target = std::clamp(target, 0, total);
         if (m_emittedPerSource[sourceIndex] >= target || m_particles.size() >= limit) {
@@ -60,10 +59,10 @@ void FluidLiquidSolver::Emit()
         // 詰まりすぎを避けて広げる倍率は FluidLiquidEmitScale が正本 (Inspector も同じ値を出す)。
         // 発生源の移動を含む初速で、粒が発生源を抜けるまでの時間を測る。
         const float scale = FluidLiquidEmitScale(source, m_settings, m_volumetric, launchVelocity);
-        const float jitterScale = Saturate(source.spread) * speed;
+        const float jitterScale = math::Clamp01(source.spread) * speed;
         while (m_emittedPerSource[sourceIndex] < target && m_particles.size() < limit) {
             Particle particle;
-            particle.colorKey = Saturate(source.colorKey);
+            particle.colorKey = math::Clamp01(source.colorKey);
             math::Vector3 point = pose.center;
             bool hasSpawnPosition = false;
             if (source.shape == FluidSourceShape::Texture) {

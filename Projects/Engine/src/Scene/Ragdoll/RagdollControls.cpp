@@ -14,8 +14,6 @@ namespace fbzz::scene {
 namespace {
 constexpr std::size_t MAX_PENDING_FORCES = 1024;
 
-bool Finite(const math::Vector3& p) {return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);}
-bool Finite(const math::Quaternion& q) {return std::isfinite(q.x)&&std::isfinite(q.y)&&std::isfinite(q.z)&&std::isfinite(q.w);}
 struct Point {float x,y;};
 float Cross(Point a,Point b,Point c) {return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
 float Margin(std::vector<Point> points,Point p,float padding)
@@ -144,10 +142,10 @@ bool RagdollControls::SetTarget(std::string_view bone,const RagdollBodyTarget& t
     }
 
     // 正規化やブレンドの前に、姿勢・速度・重みが有効かを確認する。
-    if (!Finite(target.position) || !Finite(target.velocity) || !Finite(target.angularVelocity)) {
+    if (!math::IsFinite(target.position) || !math::IsFinite(target.velocity) || !math::IsFinite(target.angularVelocity)) {
         return false;
     }
-    if (!Finite(target.rotation)) {
+    if (!math::IsFinite(target.rotation)) {
         return false;
     }
     const float rotationLength = target.rotation.Length();
@@ -204,7 +202,7 @@ void RagdollControls::BlendTarget(std::string_view bone,math::Vector3& p,math::Q
 bool RagdollControls::Impulse(std::string_view bone,const math::Vector3& value,const math::Vector3* point)
 {
     const int bodyIndex = m_impl->Find(bone);
-    if (bodyIndex < 0 || !Finite(value) || (point && !Finite(*point))) {
+    if (bodyIndex < 0 || !math::IsFinite(value) || (point && !math::IsFinite(*point))) {
         return false;
     }
 
@@ -220,7 +218,7 @@ bool RagdollControls::Impulse(std::string_view bone,const math::Vector3& value,c
 bool RagdollControls::AngularImpulse(std::string_view bone,const math::Vector3& value)
 {
     const int bodyIndex = m_impl->Find(bone);
-    if (bodyIndex < 0 || !Finite(value)) {
+    if (bodyIndex < 0 || !math::IsFinite(value)) {
         return false;
     }
 
@@ -231,7 +229,7 @@ bool RagdollControls::AngularImpulse(std::string_view bone,const math::Vector3& 
 bool RagdollControls::Force(std::string_view bone,const math::Vector3& value,float seconds,const math::Vector3* point)
 {
     const int bodyIndex = m_impl->Find(bone);
-    if (bodyIndex < 0 || !Finite(value) || (point && !Finite(*point))) {
+    if (bodyIndex < 0 || !math::IsFinite(value) || (point && !math::IsFinite(*point))) {
         return false;
     }
     if (!std::isfinite(seconds) || seconds <= 0.0f) {

@@ -18,26 +18,17 @@ namespace fbzz::scene::managed_detail {
 namespace {
 constexpr uint32_t HEADER_BYTES = 4, ROW_BYTES = 44, STATUS_BYTES = 4, MAX_AGENTS = 4096;
 
-bool Finite(const math::Vector3& value)
+bool IsFinite(const Transform& value)
 {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-bool Finite(const math::Quaternion& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y)
-        && std::isfinite(value.z) && std::isfinite(value.w);
-}
-bool Finite(const Transform& value)
-{
-    return Finite(value.position) && Finite(value.rotation) && Finite(value.scale)
-        && Finite(value.worldPosition) && Finite(value.worldRotation) && Finite(value.worldScale);
+    return IsFinite(value.position) && IsFinite(value.rotation) && IsFinite(value.scale)
+        && IsFinite(value.worldPosition) && IsFinite(value.worldRotation) && IsFinite(value.worldScale);
 }
 /// @note Math の契約を呼び出す前に、Quaternion の正規化と逆元の前提条件を確認する。
 /// @see Projects/Math/src/Quaternion.cpp Quaternion::Normalized / Quaternion::Inverse.
 bool Normalizable(const math::Quaternion& value, float& length)
 {
     length = value.Length();
-    return Finite(value) && std::isfinite(length) && !math::NearlyZero(length);
+    return IsFinite(value) && std::isfinite(length) && !math::NearlyZero(length);
 }
 bool Normalizable(const math::Quaternion& value)
 {
@@ -53,7 +44,7 @@ math::Quaternion NormalizeValidated(const math::Quaternion& value, float length)
 bool Invertible(const math::Quaternion& value, float& squared)
 {
     squared = value.x * value.x + value.y * value.y + value.z * value.z + value.w * value.w;
-    return Finite(value) && std::isfinite(squared) && !math::NearlyZero(squared);
+    return IsFinite(value) && std::isfinite(squared) && !math::NearlyZero(squared);
 }
 /// @pre 渡された二乗長は Invertible を満たすこと。Quaternion::Inverse と同じ順で符号を反転する。
 math::Quaternion InverseValidated(const math::Quaternion& value, float squared)
@@ -127,8 +118,8 @@ bool ManagedAiPoseTransfer::Update(GameObject& object)
     if (world_pose_detail::TryReuseAiWorldMath(object.GetID().index, *transform, parentTransform)) {
         return true;
     }
-    if (!Finite(transform->position)
-        || !Finite(transform->scale) || !Normalizable(transform->rotation)) {
+    if (!IsFinite(transform->position)
+        || !IsFinite(transform->scale) || !Normalizable(transform->rotation)) {
         return false;
     }
     // 保持した階層順は、検証済みの祖先を子より先に処理できる。コールバックの呼び出しと対象の入れ子はない。
@@ -138,7 +129,7 @@ bool ManagedAiPoseTransfer::Update(GameObject& object)
     if (parentTransform) {
         worldRotation = parentTransform->worldRotation * transform->rotation;
         rotationLength = worldRotation.Length();
-        if (!Finite(worldRotation) || !std::isfinite(rotationLength) || math::NearlyZero(rotationLength)) {
+        if (!IsFinite(worldRotation) || !std::isfinite(rotationLength) || math::NearlyZero(rotationLength)) {
             return false;
         }
     }
@@ -155,8 +146,8 @@ bool ManagedAiPoseTransfer::Update(GameObject& object)
         UpdateWorldTransform(*transform, nullptr);
     }
     // UpdateWorldTransform はワールド値だけを書き込む。ローカル入力はこの前に検証済み。
-    if (!Finite(transform->worldPosition) || !Finite(transform->worldRotation)
-        || !Finite(transform->worldScale)) {
+    if (!IsFinite(transform->worldPosition) || !IsFinite(transform->worldRotation)
+        || !IsFinite(transform->worldScale)) {
         return false;
     }
     world_pose_detail::RememberAiWorldMath(object.GetID().index, *transform, parentTransform);
@@ -255,11 +246,11 @@ bool ManagedAiPoseTransfer::Stage(Entry& entry)
         }
         const math::Quaternion inverse = InverseValidated(parentTransform->worldRotation, squared);
         const math::Vector3 offset = entry.position - parentTransform->worldPosition;
-        if (!Finite(inverse) || !Finite(offset)) {
+        if (!IsFinite(inverse) || !IsFinite(offset)) {
             return false;
         }
         parentSpace = inverse * offset;
-        if (!Finite(parentSpace)) {
+        if (!IsFinite(parentSpace)) {
             return false;
         }
         localRotation = inverse * entry.rotation;
@@ -288,7 +279,7 @@ bool ManagedAiPoseTransfer::Stage(Entry& entry)
         transform->scale = worldScale;
     }
     // 元のローカルスケールを戻す前に、投影した一時スケールに対して SetWorldPose と同じ有限性チェックを行う。
-    if (!Finite(*transform)) {
+    if (!IsFinite(*transform)) {
         return false;
     }
     transform->scale = localScale;
@@ -383,7 +374,7 @@ ManagedBridgeStatus ManagedAiPoseTransfer::Run(Scene& scene, const ManagedBridge
         entry.position = {Read<float>(row + 16), Read<float>(row + 20), Read<float>(row + 24)};
         entry.rotation = {Read<float>(row + 28), Read<float>(row + 32), Read<float>(row + 36), Read<float>(row + 40)};
         float rotationLength = 0.0f;
-        if (!Finite(entry.position) || !Normalizable(entry.rotation, rotationLength)) {
+        if (!IsFinite(entry.position) || !Normalizable(entry.rotation, rotationLength)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         entry.rotation = NormalizeValidated(entry.rotation, rotationLength);

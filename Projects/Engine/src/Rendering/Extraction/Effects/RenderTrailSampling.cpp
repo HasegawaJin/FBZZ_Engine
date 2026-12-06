@@ -59,11 +59,6 @@ void RingExpireOld(TrailComponent& trail, float currentTime)
     }
 }
 
-float DistanceSq(const math::Vector3& a, const math::Vector3& b)
-{
-    return (a - b).LengthSq();
-}
-
 math::Vector3 ResolveTrailSamplePosition(Scene& scene, GameObject& owner, const TrailComponent& trail)
 {
     if (!trail.attachBone.empty()) {
@@ -117,7 +112,7 @@ void UpdateTrailPoints(TrailComponent& trail, const math::Vector3& worldPosition
 
     const bool distanceReady =
         trail.ringCount == 0 ||
-        DistanceSq(worldPosition, RingAt(trail, trail.ringCount - 1).position) >= trail.minVertexDist * trail.minVertexDist;
+        math::DistanceSq(worldPosition, RingAt(trail, trail.ringCount - 1).position) >= trail.minVertexDist * trail.minVertexDist;
 
     if (distanceReady) {
         RingPushBack(trail, { worldPosition, currentTime });

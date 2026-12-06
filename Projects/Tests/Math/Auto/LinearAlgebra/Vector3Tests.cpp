@@ -227,4 +227,45 @@ TEST_F(Vector3Test, ApproximateAssertionsRejectNonFiniteComponents)
     EXPECT_TRUE(compareWithZero(math::Vector3::ZERO, testkit::kTolerance));
 }
 
+/// @name IsFinite
+
+/// @brief 全成分が有限な math::Vector3 は有限と判定される。境界の大きな値 (float の最大値) と負の零も有限である。
+TEST_F(Vector3Test, IsFiniteAcceptsFiniteComponents)
+{
+    const float largest = std::numeric_limits<float>::max();
+
+    EXPECT_TRUE(math::IsFinite(math::Vector3(1.0f, 1.0f, 1.0f)));
+    EXPECT_TRUE(math::IsFinite(math::Vector3(largest, largest, largest)));
+    EXPECT_TRUE(math::IsFinite(math::Vector3(-0.0f, -0.0f, -0.0f)));
+}
+
+/// @brief NaN または ±無限大を 1 成分でも含む math::Vector3 は、どの成分にあっても有限でないと判定される。
+TEST_F(Vector3Test, IsFiniteRejectsNonFiniteInAnyComponent)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float infinity = std::numeric_limits<float>::infinity();
+    const float negativeInfinity = -infinity;
+    const float badValues[] = {nan, infinity, negativeInfinity};
+
+    for (const float bad : badValues) {
+        EXPECT_FALSE(math::IsFinite(math::Vector3(bad, 0.0f, 0.0f)));
+        EXPECT_FALSE(math::IsFinite(math::Vector3(0.0f, bad, 0.0f)));
+        EXPECT_FALSE(math::IsFinite(math::Vector3(0.0f, 0.0f, bad)));
+    }
+}
+
+/// @name DistanceSq
+
+/// @brief 2 点間の距離の二乗は (a - b) の LengthSq と一致し、引数の順序によらず、同一点では 0 になる。
+TEST_F(Vector3Test, DistanceSqMatchesLengthSqOfDifference)
+{
+    const math::Vector3 a(1.0f, 2.0f, 3.0f);
+    const math::Vector3 b(4.0f, 6.0f, 15.0f);
+
+    EXPECT_NEAR(math::DistanceSq(a, b), 169.0f, testkit::kTolerance);
+    EXPECT_NEAR(math::DistanceSq(a, b), (a - b).LengthSq(), testkit::kTolerance);
+    EXPECT_NEAR(math::DistanceSq(a, b), math::DistanceSq(b, a), testkit::kTolerance);
+    EXPECT_NEAR(math::DistanceSq(a, a), 0.0f, testkit::kTolerance);
+}
+
 } /// @note namespace fbzz::tests

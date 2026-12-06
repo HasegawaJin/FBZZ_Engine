@@ -17,12 +17,11 @@ uint64_t Mix(uint64_t x)
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
     return x ^ (x >> 31);
 }
-bool Finite(const math::Vector3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 }
 
 bool ValidateWorldCellGrid(const WorldCellGrid& grid, std::string& diagnostic)
 {
-    if (!Finite(grid.origin) || !std::isfinite(grid.cellSize) || grid.cellSize < 1.0f || grid.cellSize > 65536.0f) {
+    if (!math::IsFinite(grid.origin) || !std::isfinite(grid.cellSize) || grid.cellSize < 1.0f || grid.cellSize > 65536.0f) {
         diagnostic = "Cell origin must be finite and cellSize must be within [1,65536] metres.";
         return false;
     }
@@ -33,7 +32,7 @@ bool ValidateWorldCellGrid(const WorldCellGrid& grid, std::string& diagnostic)
 bool TryLocateWorldCell(const WorldCellGrid& grid, const math::Vector3& p, WorldCellId& out)
 {
     std::string diagnostic;
-    if (!ValidateWorldCellGrid(grid, diagnostic) || !Finite(p)) {
+    if (!ValidateWorldCellGrid(grid, diagnostic) || !math::IsFinite(p)) {
         return false;
     }
     const double x = std::floor((static_cast<double>(p.x) - grid.origin.x) / grid.cellSize);

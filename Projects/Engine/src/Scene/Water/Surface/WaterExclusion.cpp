@@ -31,17 +31,6 @@ struct ExclusionSource {
     bool valid = true;
 };
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool Finite(const math::Quaternion& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y)
-        && std::isfinite(value.z) && std::isfinite(value.w);
-}
-
 void HashU32(std::uint64_t& hash, std::uint32_t value)
 {
     for (int i = 0; i < 4; ++i) {
@@ -87,8 +76,8 @@ void HashEntity(std::uint64_t& hash, EntityID entity)
 bool ValidTransform(const Transform& transform)
 {
     const double rotationLength = transform.worldRotation.Length();
-    return Finite(transform.worldPosition) && Finite(transform.worldScale)
-        && Finite(transform.worldRotation)
+    return math::IsFinite(transform.worldPosition) && math::IsFinite(transform.worldScale)
+        && math::IsFinite(transform.worldRotation)
         && std::abs(transform.worldScale.x) > 1.0e-6f
         && std::abs(transform.worldScale.y) > 1.0e-6f
         && std::abs(transform.worldScale.z) > 1.0e-6f
@@ -97,7 +86,7 @@ bool ValidTransform(const Transform& transform)
 
 bool ValidSize(const math::Vector3& size)
 {
-    return Finite(size) && size.x > 0.0f && size.y > 0.0f && size.z > 0.0f;
+    return math::IsFinite(size) && size.x > 0.0f && size.y > 0.0f && size.z > 0.0f;
 }
 
 void ResolveSourceWaterOwners(Scene& scene, WaterExclusionComponent& component,
@@ -145,7 +134,7 @@ std::uint64_t SnapshotSignature(const std::vector<const ExclusionSource*>& sourc
 
 bool WaterExclusionBox::Contains(const math::Vector3& worldPoint) const
 {
-    if (!Finite(worldPoint)) {
+    if (!math::IsFinite(worldPoint)) {
         return false;
     }
     const math::Vector3 rotated = inverseWorldRotation * (worldPoint - worldPosition);
@@ -154,7 +143,7 @@ bool WaterExclusionBox::Contains(const math::Vector3& worldPoint) const
         rotated.y * inverseWorldScale.y,
         rotated.z * inverseWorldScale.z
     };
-    return Finite(local) && std::abs(local.x) <= halfExtent.x
+    return math::IsFinite(local) && std::abs(local.x) <= halfExtent.x
         && std::abs(local.y) <= halfExtent.y && std::abs(local.z) <= halfExtent.z;
 }
 
@@ -218,9 +207,9 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
                 1.0f / go->transform.worldScale.z
             };
             source.box.halfExtent = component->size * 0.5f;
-            source.valid = Finite(source.box.inverseWorldScale)
-                && Finite(source.box.inverseWorldRotation)
-                && Finite(source.box.halfExtent);
+            source.valid = math::IsFinite(source.box.inverseWorldScale)
+                && math::IsFinite(source.box.inverseWorldRotation)
+                && math::IsFinite(source.box.halfExtent);
         }
         if (!component->excludeAll) {
             ResolveSourceWaterOwners(scene, *component, source);

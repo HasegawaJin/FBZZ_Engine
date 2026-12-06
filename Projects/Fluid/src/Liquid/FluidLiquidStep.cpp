@@ -7,6 +7,7 @@
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include "../Operators/FluidOperatorGeometry.hpp"
 #include "FluidLiquidDomain.hpp"
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,8 +17,6 @@ namespace fbzz::fluid {
 /// @note 2D のときは z と vz が常に 0 のまま進む (3D の項は 0 を足すだけ)。
 
 namespace {
-
-using operator_geometry_detail::Saturate;
 
 using liquid_domain::MIN_X;
 using liquid_domain::MAX_X;
@@ -63,7 +62,7 @@ void FluidLiquidSolver::Advance(float dt, const FluidLiquidBoundary& boundary)
         if (!m_volumetric) {
             launchVelocity.z = 0.0f;
         }
-        maxSpeed = (std::max)(maxSpeed, launchVelocity.Length() * (1.0f + Saturate(source.spread)));
+        maxSpeed = (std::max)(maxSpeed, launchVelocity.Length() * (1.0f + math::Clamp01(source.spread)));
     }
     maxSpeed += (std::max)(m_settings.gravity, 0.0f) * dt;
     // 力で速くなる分も 1 刻みの移動に入れる。Drag は遅くするだけなので数えない。

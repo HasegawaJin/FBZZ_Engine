@@ -26,7 +26,6 @@ using control_point_detail::HashFloat;
 using control_point_detail::HashString;
 using control_point_detail::HashValue;
 using control_point_detail::HashVector;
-using control_point_detail::IsFinite;
 using control_point_detail::IsKnownRuntimeMode;
 using control_point_detail::IsKnownSourceMode;
 
@@ -50,7 +49,7 @@ void HashPatrolValue(std::uint64_t& hash, const NavMeshPatrolPointValue& point)
 
 bool IsFinite(const NavMeshPatrolPointValue& value)
 {
-    return value.stableId != 0 && IsFinite(value.worldPosition)
+    return value.stableId != 0 && math::IsFinite(value.worldPosition)
         && std::isfinite(value.waitTime) && std::isfinite(value.speed);
 }
 
@@ -378,7 +377,7 @@ NavMeshOffMeshLinkSnapshot ResolveNavMeshOffMeshLinkEndpoints(
         return snapshot;
     }
     if (link.pointSourceMode == ControlPointSourceMode::INLINE) {
-        if (!IsFinite(link.startPoint) || !IsFinite(link.endPoint)) {
+        if (!math::IsFinite(link.startPoint) || !math::IsFinite(link.endPoint)) {
             snapshot.status = NavigationControlPointStatus::INVALID_NUMERIC_DATA;
             return snapshot;
         }

@@ -20,7 +20,6 @@ using cloth_detail::GEOMETRY_EPSILON;
 using cloth_detail::MAX_COLLISION_DISTANCE;
 using cloth_detail::MIN_COLLISION_DISTANCE;
 
-using cloth_detail::IsFiniteVector;
 using cloth_detail::IsFiniteNonnegative;
 using cloth_detail::ParticlePairKey;
 using cloth_detail::ComputeDihedral;
@@ -28,13 +27,13 @@ using cloth_detail::ComputeDihedral;
 bool ValidContact(const ClothContact& contact)
 {
     // 接触位置と接触面の速度・反作用の計算へ非有限値を渡さない。
-    if (!IsFiniteVector(contact.a) || !IsFiniteVector(contact.b) || !IsFiniteVector(contact.normal)) {
+    if (!math::IsFinite(contact.a) || !math::IsFinite(contact.b) || !math::IsFinite(contact.normal)) {
         return false;
     }
-    if (!IsFiniteVector(contact.velocity) || !IsFiniteVector(contact.angularVelocity)) {
+    if (!math::IsFinite(contact.velocity) || !math::IsFinite(contact.angularVelocity)) {
         return false;
     }
-    if (!IsFiniteVector(contact.rotationCenter) || !IsFiniteNonnegative(contact.inverseMass)) {
+    if (!math::IsFinite(contact.rotationCenter) || !IsFiniteNonnegative(contact.inverseMass)) {
         return false;
     }
     if (!IsFiniteNonnegative(contact.radius) || !std::isfinite(contact.offset)) {
@@ -73,7 +72,7 @@ bool ClothSolver::Initialize(std::span<const math::Vector3> positions,
         return false;
     }
     for (size_t i = 0; i < positions.size(); ++i) {
-        if (!IsFiniteVector(positions[i]) || !IsFiniteNonnegative(inverseMasses[i])) {
+        if (!math::IsFinite(positions[i]) || !IsFiniteNonnegative(inverseMasses[i])) {
             return false;
         }
     }
@@ -162,7 +161,7 @@ bool ClothSolver::Initialize(std::span<const math::Vector3> positions,
 bool ClothSolver::SetSettings(const ClothSettings& settings)
 {
     // 力の積分と拘束に使う値を検証する。柔らかさや抵抗の係数は 0 を許す。
-    if (!IsFiniteVector(settings.gravity) || !IsFiniteVector(settings.windVelocity)) {
+    if (!math::IsFinite(settings.gravity) || !math::IsFinite(settings.windVelocity)) {
         return false;
     }
     if (!IsFiniteNonnegative(settings.stretchCompliance) || !IsFiniteNonnegative(settings.bendCompliance)) {
@@ -206,7 +205,7 @@ bool ClothSolver::SetSettings(const ClothSettings& settings)
 
 bool ClothSolver::SetPinTarget(uint32_t vertex, const math::Vector3& position)
 {
-    if (vertex >= m_positions.size() || m_inverseMasses[vertex] != 0.0f || !IsFiniteVector(position)) {
+    if (vertex >= m_positions.size() || m_inverseMasses[vertex] != 0.0f || !math::IsFinite(position)) {
         return false;
     }
     m_pinTargets[vertex] = position;
@@ -240,8 +239,8 @@ bool ClothSolver::Step(float dt, std::span<const ClothContact> contacts, std::sp
     m_stepInverseMasses = m_inverseMasses;
     m_motionUsed.assign(m_positions.size(), 0);
     for (const auto& constraint : motion) {
-        if (constraint.particle >= m_positions.size() || !IsFiniteVector(constraint.previousCenter)
-            || !IsFiniteVector(constraint.center) || !IsFiniteNonnegative(constraint.radius)) {
+        if (constraint.particle >= m_positions.size() || !math::IsFinite(constraint.previousCenter)
+            || !math::IsFinite(constraint.center) || !IsFiniteNonnegative(constraint.radius)) {
             return false;
         }
         const uint32_t particle = constraint.particle;
@@ -325,13 +324,13 @@ bool ClothSolver::Step(float dt, std::span<const ClothContact> contacts, std::sp
         SolveContacts(contacts, substepDuration);
         SolveMotion(motion, substepFraction, substepDuration, true);
         for (size_t particleIndex = 0; particleIndex < m_positions.size(); ++particleIndex) {
-            if (!IsFiniteVector(m_positions[particleIndex]) || !IsFiniteVector(m_velocities[particleIndex])) {
+            if (!math::IsFinite(m_positions[particleIndex]) || !math::IsFinite(m_velocities[particleIndex])) {
                 return rollbackStep();
             }
         }
     }
     for (const auto& response : m_contactResponses) {
-        if (!IsFiniteVector(response.impulse) || !IsFiniteVector(response.angularImpulse)) {
+        if (!math::IsFinite(response.impulse) || !math::IsFinite(response.angularImpulse)) {
             return rollbackStep();
         }
     }

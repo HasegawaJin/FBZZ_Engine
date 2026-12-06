@@ -27,7 +27,6 @@ using control_point_detail::HashFloat;
 using control_point_detail::HashString;
 using control_point_detail::HashValue;
 using control_point_detail::HashVector;
-using control_point_detail::IsFinite;
 using control_point_detail::IsKnownRuntimeMode;
 using control_point_detail::IsKnownSourceMode;
 using control_point_detail::ReflectRows;
@@ -91,7 +90,7 @@ bool ValidatePoints(std::span<const LineControlPointValue> points)
     ids.reserve(points.size());
     for (const LineControlPointValue& point : points) {
         if (point.id == 0 || point.id > static_cast<std::uint32_t>((std::numeric_limits<std::int32_t>::max)())
-            || !ids.insert(point.id).second || !IsFinite(point.position)) {
+            || !ids.insert(point.id).second || !math::IsFinite(point.position)) {
             return false;
         }
     }
@@ -222,7 +221,7 @@ LineControlPointSnapshot ResolveLineControlPointAuthoring(Scene& scene, EntityID
     }
 
     if (snapshot.points.size() < 2 || snapshot.points.size() > MAX_LINE_CONTROL_POINTS
-        || !std::all_of(snapshot.points.begin(), snapshot.points.end(), IsFinite)) {
+        || !std::all_of(snapshot.points.begin(), snapshot.points.end(), [](const math::Vector3& point) { return math::IsFinite(point); })) {
         snapshot.status = LineControlPointStatus::INVALID_NUMERIC_DATA;
         snapshot.inputSignature = RawLineSignature(line, signatureRuntimeMode);
         for (const math::Vector3& point : snapshot.points) {

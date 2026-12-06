@@ -73,7 +73,6 @@ constexpr std::array<std::pair<const char*, std::string WorldPcgRule::*>, 7> OPT
 constexpr std::array<std::tuple<const char*, int WorldPcgRule::*, int>, 2> OPTIONAL_RULE_COUNTS{{
     {"minCanopyCount", &WorldPcgRule::minCanopyCount, 0}, {"maxCanopyCount", &WorldPcgRule::maxCanopyCount, -1}}};
 
-bool Finite(const math::Vector3& v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); }
 bool Range(float value,float low,float high) { return std::isfinite(value)&&value>=low&&value<=high; }
 bool Fail(std::string& diagnostic,const std::string& message) { diagnostic=message;return false; }
 void Hash(uint64_t& hash,uint64_t value) { hash=(hash^value)*HASH_PRIME; }
@@ -548,7 +547,7 @@ bool ValidateProfileSettings(const WorldPcgProfile& profile, std::string& diagno
         || profile.pathMaterial.size() > 4096 || profile.rules.empty() || profile.rules.size() > 256) {
         return Fail(diagnostic, "PCG requires a key and 1..256 uniquely named rules");
     }
-    if (!Finite(profile.bounds.min) || !Finite(profile.bounds.max)
+    if (!math::IsFinite(profile.bounds.min) || !math::IsFinite(profile.bounds.max)
         || profile.bounds.min.x >= profile.bounds.max.x || profile.bounds.min.z >= profile.bounds.max.z) {
         return Fail(diagnostic, "PCG requires finite, increasing half-open XZ bounds");
     }
@@ -576,7 +575,7 @@ bool ValidateProfileSettings(const WorldPcgProfile& profile, std::string& diagno
 
     // 除外ボックスは境界を含むため、各軸で下限と上限の一致も受け入れる。
     for (const auto& box : profile.exclusions) {
-        if (!Finite(box.min) || !Finite(box.max)) {
+        if (!math::IsFinite(box.min) || !math::IsFinite(box.max)) {
             return Fail(diagnostic, "PCG exclusion bounds are invalid");
         }
         if (box.min.x > box.max.x || box.min.y > box.max.y || box.min.z > box.max.z) {
@@ -913,7 +912,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         auto& index = neighborSources[rule->neighborRule];
         index.size = (std::max)({index.size, rule->minNeighborDistance, rule->maxNeighborDistance});
     }
-    for(const auto& position:protectedPositions){if(!Finite(position))return Fail(diagnostic,"PCG protected positions must be finite");
+    for(const auto& position:protectedPositions){if(!math::IsFinite(position))return Fail(diagnostic,"PCG protected positions must be finite");
         if(protectedIndex.size>0){const auto x=static_cast<double>(position.x)/protectedIndex.size,z=static_cast<double>(position.z)/protectedIndex.size;
             if(std::abs(x)>9.0e18||std::abs(z)>9.0e18) {
                 return Fail(diagnostic,"PCG protected-position index exceeds its range");
@@ -995,7 +994,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         placement.eulerRadians = Rotation(rule, candidate.key, candidate.normal);
         const float scale = PlacementScale(rule, candidate.key) * candidate.sizeMultiplier;
         placement.scale = {scale, scale, scale};
-        if (!Finite(placement.position) || !Finite(placement.eulerRadians)) {
+        if (!math::IsFinite(placement.position) || !math::IsFinite(placement.eulerRadians)) {
             return Fail(diagnostic, "PCG generated a nonfinite transform");
         }
         group.placements.push_back(placement);
@@ -1043,7 +1042,7 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
             const float x=static_cast<float>((static_cast<double>(ix)+0.15+0.7*Unit(candidate,1))*rule->spacing);
             const float z=static_cast<float>((static_cast<double>(iz)+0.15+0.7*Unit(candidate,2))*rule->spacing);
             WorldPcgSurfaceSample surface;
-            if(!sample(x,z,surface)||!Finite(surface.position)||!Finite(surface.normal)||!std::isfinite(surface.normal.LengthSq())||surface.normal.LengthSq()<0.000001f
+            if(!sample(x,z,surface)||!math::IsFinite(surface.position)||!math::IsFinite(surface.normal)||!std::isfinite(surface.normal.LengthSq())||surface.normal.LengthSq()<0.000001f
                 ||!Range(surface.biomeDensity,0,1)||!Range(surface.waterDistance,0,1000000)) {
                 if(x>=profile.bounds.min.x&&x<profile.bounds.max.x&&z>=profile.bounds.min.z&&z<profile.bounds.max.z){++staged.stats.candidates;++staged.stats.noSurface;}continue;}
             const auto normal=surface.normal.Normalized();math::Vector3 position{x,surface.position.y,z};

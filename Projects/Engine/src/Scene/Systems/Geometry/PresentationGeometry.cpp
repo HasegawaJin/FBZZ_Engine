@@ -10,8 +10,6 @@
 
 namespace fbzz::scene {
 namespace {
-bool Finite(const math::Vector3& value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
-bool Finite(const math::Vector4& value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w); }
 void Append(std::vector<float>& output, const math::Vector3& value) { output.insert(output.end(), {value.x, value.y, value.z}); }
 void Append(std::vector<float>& output, const math::Vector4& value) { output.insert(output.end(), {value.x, value.y, value.z, value.w}); }
 math::Vector3 Divide(const math::Vector3& a, const math::Vector3& b) { return {a.x / b.x, a.y / b.y, a.z / b.z}; }
@@ -110,13 +108,13 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
     if (points.size() < 2) {
         return false;
     }
-    if (!Finite(line.startColor) || !Finite(line.endColor)) {
+    if (!math::IsFinite(line.startColor) || !math::IsFinite(line.endColor)) {
         return false;
     }
     if (!std::isfinite(line.startWidth) || !std::isfinite(line.endWidth) || line.startWidth < 0 || line.endWidth < 0) {
         return false;
     }
-    if (!std::all_of(points.begin(), points.end(), [](const auto& value) { return Finite(value); })) {
+    if (!std::all_of(points.begin(), points.end(), [](const auto& value) { return math::IsFinite(value); })) {
         return false;
     }
 
@@ -124,13 +122,13 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
     const bool cameraFacing = line.shape == LineShape::Ribbon && line.billboard && cameraWorldPosition;
     const auto& scale = transform.worldScale;
     const auto& rotation = transform.worldRotation;
-    if ((worldSpace || cameraFacing) && (!Finite(scale) || !Finite(transform.worldPosition)
+    if ((worldSpace || cameraFacing) && (!math::IsFinite(scale) || !math::IsFinite(transform.worldPosition)
         || std::abs(scale.x) <= 0.000001f || std::abs(scale.y) <= 0.000001f || std::abs(scale.z) <= 0.000001f
         || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) || !std::isfinite(rotation.w)
         || rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z + rotation.w * rotation.w <= 0.000001f)) {
         return false;
     }
-    if (cameraFacing && !Finite(*cameraWorldPosition)) {
+    if (cameraFacing && !math::IsFinite(*cameraWorldPosition)) {
         return false;
     }
     const auto inverse = (worldSpace || cameraFacing) ? rotation.Inverse() : math::Quaternion::Identity();
@@ -229,7 +227,7 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
         }
     }
     if (!std::all_of(vertices.begin(), vertices.end(), [](const auto& vertex) {
-        return Finite(vertex.position) && Finite(vertex.normal) && Finite(vertex.tangent) && Finite(vertex.color);
+        return math::IsFinite(vertex.position) && math::IsFinite(vertex.normal) && math::IsFinite(vertex.tangent) && math::IsFinite(vertex.color);
     })) { vertices.clear(); indices.clear(); return false; }
     return !indices.empty();
 }
@@ -245,7 +243,7 @@ bool BuildSpriteGeometry(const SpriteRendererComponent& sprite, const asset::Res
     if (!std::isfinite(sprite.pivot.x) || !std::isfinite(sprite.pivot.y)) {
         return false;
     }
-    if (!Finite(resolved.border) || !std::isfinite(resolved.uvMin.x) || !std::isfinite(resolved.uvMin.y)
+    if (!math::IsFinite(resolved.border) || !std::isfinite(resolved.uvMin.x) || !std::isfinite(resolved.uvMin.y)
         || !std::isfinite(resolved.uvMax.x) || !std::isfinite(resolved.uvMax.y)) {
         return false;
     }

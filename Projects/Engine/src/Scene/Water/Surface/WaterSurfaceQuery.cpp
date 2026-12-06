@@ -15,23 +15,14 @@
 
 namespace fbzz::scene {
 namespace {
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool Finite(const math::Vector2& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y);
-}
 
 bool ValidBakedShape(const math::Vector3& extents, const math::Quaternion& inverseRotation,
     const fluid::VectorFieldAsset& asset)
 {
     const double rotationLength = inverseRotation.Length();
-    return Finite(extents) && extents.x > 0.0f && extents.y > 0.0f && extents.z > 0.0f
+    return math::IsFinite(extents) && extents.x > 0.0f && extents.y > 0.0f && extents.z > 0.0f
         && std::isfinite(rotationLength) && std::abs(rotationLength - 1.0) <= 0.001
-        && Finite(asset.boundsMin) && Finite(asset.boundsMax) && Finite(asset.boundsMax - asset.boundsMin)
+        && math::IsFinite(asset.boundsMin) && math::IsFinite(asset.boundsMax) && math::IsFinite(asset.boundsMax - asset.boundsMin)
         && std::isfinite(asset.maxMagnitude);
 }
 
@@ -44,7 +35,7 @@ bool ValidSurfaceFlow(const WaterSurfaceFlow& flow)
         if (!flow.vectorField || flow.vectorField->Empty()) {
             return true;
         }
-        return Finite(flow.center) && std::isfinite(flow.planeOffsetY) && std::isfinite(flow.speed)
+        return math::IsFinite(flow.center) && std::isfinite(flow.planeOffsetY) && std::isfinite(flow.speed)
             && ValidBakedShape(flow.extents, flow.inverseRotation, *flow.vectorField);
     }
     if (!std::isfinite(flow.radius)) {
@@ -53,8 +44,8 @@ bool ValidSurfaceFlow(const WaterSurfaceFlow& flow)
     if (flow.radius <= 0.0001f) {
         return true;
     }
-    return Finite(flow.center) && std::isfinite(flow.speed) && std::isfinite(flow.falloffPower)
-        && std::isfinite(flow.chop) && (flow.kind != FlowFieldType::Uniform || Finite(flow.direction));
+    return math::IsFinite(flow.center) && std::isfinite(flow.speed) && std::isfinite(flow.falloffPower)
+        && std::isfinite(flow.chop) && (flow.kind != FlowFieldType::Uniform || math::IsFinite(flow.direction));
 }
 
 bool ValidFlowField(const ActiveFlowField& field)
@@ -65,14 +56,14 @@ bool ValidFlowField(const ActiveFlowField& field)
     if (field.type == FlowFieldType::Baked && (!field.vectorField || field.vectorField->Empty())) {
         return true;
     }
-    if (!Finite(field.position) || !std::isfinite(field.strength) || !std::isfinite(field.radius)
+    if (!math::IsFinite(field.position) || !std::isfinite(field.strength) || !std::isfinite(field.radius)
         || (field.radius > 0.0f && !std::isfinite(field.falloffPower))) {
         return false;
     }
     switch (field.type) {
     case FlowFieldType::Uniform:
     case FlowFieldType::Vortex:
-        return Finite(field.direction);
+        return math::IsFinite(field.direction);
     case FlowFieldType::Curl:
         return std::isfinite(field.noiseFrequency) && std::isfinite(field.noiseSpeed);
     case FlowFieldType::Baked:
@@ -173,7 +164,7 @@ bool IsWaterSurfaceSupported(const WaterComponent& water, const Transform& trans
     const auto scale = pose.worldScale;
     const double rotationLength = pose.worldRotation.Length();
     // 水面への逆変換に使えるスケールと回転か確認する。
-    const bool validPositionAndScale = Finite(pose.worldPosition) && Finite(scale)
+    const bool validPositionAndScale = math::IsFinite(pose.worldPosition) && math::IsFinite(scale)
         && std::abs(scale.x) >= 0.0001f && std::abs(scale.y) >= 0.0001f && std::abs(scale.z) >= 0.0001f;
     if (!validPositionAndScale) {
         return false;
@@ -198,7 +189,7 @@ bool IsWaterSurfaceSupported(const WaterComponent& water, const Transform& trans
         if (!geometry || geometry->vertices.empty() || geometry->triangles.empty() || geometry->bvhNodes.empty()) {
             return false;
         }
-        if (!Finite(geometry->worldBoundsMin) || !Finite(geometry->worldBoundsMax)) {
+        if (!math::IsFinite(geometry->worldBoundsMin) || !math::IsFinite(geometry->worldBoundsMax)) {
             return false;
         }
         const bool validHeightRange = std::isfinite(geometry->maximumDepth) && geometry->maximumDepth >= 0.0f
@@ -209,11 +200,11 @@ bool IsWaterSurfaceSupported(const WaterComponent& water, const Transform& trans
     } else {
         return false;
     }
-    if (!Finite(water.current) || (water.buoyancyEnabled && (!std::isfinite(water.buoyancy) || !std::isfinite(water.waterDrag)))) {
+    if (!math::IsFinite(water.current) || (water.buoyancyEnabled && (!std::isfinite(water.buoyancy) || !std::isfinite(water.waterDrag)))) {
         return false;
     }
     const math::Vector3 up = pose.worldRotation * math::Vector3::UP;
-    if (!Finite(up) || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f
+    if (!math::IsFinite(up) || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f
         || std::abs(std::abs(up.y) - 1.0f) > 0.00001f) {
         return false;
     }
@@ -249,7 +240,7 @@ bool IsWaterSurfaceSupported(const WaterComponent& water, const Transform& trans
         if (ripple.amplitude <= 0.0f) {
             continue;
         }
-        if (!Finite(ripple.center) || !std::isfinite(ripple.radius) || !std::isfinite(ripple.width)) {
+        if (!math::IsFinite(ripple.center) || !std::isfinite(ripple.radius) || !std::isfinite(ripple.width)) {
             return false;
         }
         if (!std::isfinite(ripple.meshFade) || !std::isfinite(ripple.speed) || !std::isfinite(ripple.decayRate)
@@ -274,7 +265,7 @@ bool TrySampleHeight(const WaterComponent& water, const Transform& transform,
     const math::Vector3& worldPosition, float time, WaterSurfaceHeightSample& out,
     WaterSurfaceReadView view)
 {
-    if (!Finite(worldPosition)) {
+    if (!math::IsFinite(worldPosition)) {
         return false;
     }
     const Transform& pose = WaterSurfaceTransform(water, transform, view);
@@ -322,13 +313,13 @@ bool TrySampleHeight(const WaterComponent& water, const Transform& transform,
     sample.position = {worldPosition.x, static_cast<float>(surfaceY), worldPosition.z};
     sample.depth = static_cast<float>(surfaceY - static_cast<double>(worldPosition.y));
     // サンプルを公開する前に、水面の位置・深度と形状の導出値を確かめる。
-    const bool validSurfaceSample = Finite(sample.position) && std::isfinite(sample.depth)
+    const bool validSurfaceSample = math::IsFinite(sample.position) && std::isfinite(sample.depth)
         && std::isfinite(sample.displacement);
     if (!validSurfaceSample) {
         return false;
     }
     if (!std::isfinite(sample.waterDepthLimit) || sample.waterDepthLimit < 0.0f
-        || !std::isfinite(sample.baseHeightOffset) || !Finite(sample.baseHeightGradient)) {
+        || !std::isfinite(sample.baseHeightOffset) || !math::IsFinite(sample.baseHeightGradient)) {
         return false;
     }
 
@@ -450,7 +441,7 @@ bool TrySampleWaterSurfaceWorld(const WaterComponent& water, const Transform& tr
     const double length = std::sqrt(nx * nx + ny * ny + nz * nz);
     sample.normal = {static_cast<float>(nx / length), static_cast<float>(ny / length), static_cast<float>(nz / length)};
     sample.flowVelocity = WaterFlowVelocityAt(water, fields, pose.worldPosition.y, worldPosition, time, view);
-    if (!Finite(sample.normal) || !Finite(sample.flowVelocity)) {
+    if (!math::IsFinite(sample.normal) || !math::IsFinite(sample.flowVelocity)) {
         return false;
     }
     out = sample;

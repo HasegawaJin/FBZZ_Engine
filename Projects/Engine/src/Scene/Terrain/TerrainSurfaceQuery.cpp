@@ -18,10 +18,6 @@
 #include <type_traits>
 namespace fbzz::scene {
 namespace {
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 math::Vector3 Divide(const math::Vector3& value, const math::Vector3& divisor)
 {
     return {value.x / divisor.x, value.y / divisor.y, value.z / divisor.z};
@@ -36,7 +32,7 @@ bool Unit(const math::Vector3& value, math::Vector3& out)
     const double x = value.x / magnitude, y = value.y / magnitude, z = value.z / magnitude;
     const double length = std::sqrt(x * x + y * y + z * z);
     out = {static_cast<float>(x / length), static_cast<float>(y / length), static_cast<float>(z / length)};
-    return Finite(out);
+    return math::IsFinite(out);
 }
 bool WorldNormal(const Transform& transform, const math::Vector3& normal, math::Vector3& out)
 {
@@ -68,7 +64,7 @@ bool Finish(const TerrainComponent& terrain, const Transform& transform, const m
     float worldX, float worldZ, float worldY, TerrainSurfaceSample& out)
 {
     TerrainSurfaceSample sample{{worldX, worldY, worldZ}, {}};
-    if (!std::isfinite(worldY) || !Finite(local)
+    if (!std::isfinite(worldY) || !math::IsFinite(local)
         || !TryTerrainNormalToWorld(transform, terrain.GetNormalAt(local.x, local.z), sample.normal)) {
         return false;
     }
@@ -81,7 +77,7 @@ bool TryTerrainNormalToWorld(const Transform& transform, const math::Vector3& lo
 {
     const auto scale = transform.worldScale;
     const double rotationLength = transform.worldRotation.Length();
-    if (!Finite(scale) || scale.x == 0 || scale.y == 0 || scale.z == 0 || !Finite(localNormal)
+    if (!math::IsFinite(scale) || scale.x == 0 || scale.y == 0 || scale.z == 0 || !math::IsFinite(localNormal)
         || !std::isfinite(rotationLength) || std::abs(rotationLength - 1) > 0.001) {
         return false;
     }
@@ -99,10 +95,10 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
     // ワールド鉛直線をローカルへ写せるように、座標と可逆な TRS を検証する。
     const auto scale = transform.worldScale;
     const double rotationLength = transform.worldRotation.Length();
-    if (!std::isfinite(worldX) || !std::isfinite(worldZ) || !Finite(transform.worldPosition)) {
+    if (!std::isfinite(worldX) || !std::isfinite(worldZ) || !math::IsFinite(transform.worldPosition)) {
         return false;
     }
-    if (!Finite(scale) || scale.x == 0 || scale.y == 0 || scale.z == 0) {
+    if (!math::IsFinite(scale) || scale.x == 0 || scale.y == 0 || scale.z == 0) {
         return false;
     }
     if (!std::isfinite(rotationLength) || std::abs(rotationLength - 1) > 0.001) {
@@ -137,7 +133,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
     const auto inverseRotation = transform.worldRotation.Inverse();
     const auto origin = Divide(inverseRotation * (math::Vector3{worldX, 0, worldZ} - transform.worldPosition), scale);
     const auto direction = Divide(inverseRotation * math::Vector3{0, -1, 0}, scale);
-    if (!Finite(origin) || !Finite(direction)) {
+    if (!math::IsFinite(origin) || !math::IsFinite(direction)) {
         return false;
     }
     const auto cellAt = [&](double value, int cells) { return (std::clamp)(static_cast<int>(std::floor(value / terrain.cellSize)), 0, cells - 1); };
@@ -227,7 +223,7 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
             };
             const auto v00 = vertex(cellX, cellZ), v10 = vertex(cellX + 1, cellZ);
             const auto v01 = vertex(cellX, cellZ + 1), v11 = vertex(cellX + 1, cellZ + 1);
-            if (!Finite(v00) || !Finite(v10) || !Finite(v01) || !Finite(v11)) {
+            if (!math::IsFinite(v00) || !math::IsFinite(v10) || !math::IsFinite(v01) || !math::IsFinite(v11)) {
                 return;
             }
             const auto triangle = [&](const math::Vector3& a, const math::Vector3& b, const math::Vector3& c) {
@@ -326,7 +322,7 @@ struct SurfaceTriangleProjection {
 SurfaceTriangleProjection PrepareProjection(const math::Vector3& wa, const math::Vector3& wb, const math::Vector3& wc)
 {
     SurfaceTriangleProjection projection;
-    if (!Finite(wa) || !Finite(wb) || !Finite(wc)) {
+    if (!math::IsFinite(wa) || !math::IsFinite(wb) || !math::IsFinite(wc)) {
         return projection;
     }
     projection.ax = static_cast<double>(wb.x) - wa.x;
@@ -373,7 +369,7 @@ bool VerticalWorldTriangle(const Transform& transform, const math::Vector3& a, c
     const math::Vector3& c, const math::Vector3& wa, const math::Vector3& wb, const math::Vector3& wc,
     float worldX, float worldZ, TerrainSurfaceSample& out)
 {
-    if (!Finite(wa) || !Finite(wb) || !Finite(wc)) {
+    if (!math::IsFinite(wa) || !math::IsFinite(wb) || !math::IsFinite(wc)) {
         return false;
     }
     const double ax = static_cast<double>(wb.x) - wa.x, az = static_cast<double>(wb.z) - wa.z;
@@ -563,8 +559,8 @@ bool SampleSurface(const TerrainComponent& terrain, const Transform& transform, 
 {
     FBZZ_PROFILE_SCOPE("TerrainSurfaceQuery::SampleSurface");
     math::Vector3 normal;
-    if (!terrain.enabled || !Finite(reference) || !std::isfinite(maxDistance) || maxDistance < 0
-        || !Finite(transform.worldPosition) || !TryTerrainNormalToWorld(transform, math::Vector3::UP, normal)) {
+    if (!terrain.enabled || !math::IsFinite(reference) || !std::isfinite(maxDistance) || maxDistance < 0
+        || !math::IsFinite(transform.worldPosition) || !TryTerrainNormalToWorld(transform, math::Vector3::UP, normal)) {
         return false;
     }
     {

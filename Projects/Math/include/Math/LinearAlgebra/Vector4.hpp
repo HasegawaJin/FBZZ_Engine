@@ -73,4 +73,13 @@ inline Vector4 Vector4::Lerp(const Vector4& a, const Vector4& b, float t)
              a.w + (b.w - a.w) * t };
 }
 
+/// @brief 4 次元ベクトルの全成分が有限 (NaN でも無限大でもない) かを返す。
+/// @param[in] value 調べるベクトル。
+/// @return x・y・z・w がすべて有限なら true。1 つでも NaN または ±無限大なら false。
+inline bool IsFinite(const Vector4& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y)
+        && std::isfinite(value.z) && std::isfinite(value.w);
+}
+
 } ///< @note namespace fbzz::math

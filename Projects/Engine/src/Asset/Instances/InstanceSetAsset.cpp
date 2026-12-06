@@ -12,9 +12,6 @@
 #include <atomic>
 
 namespace fbzz::asset {
-namespace {
-bool Finite(math::Vector3 value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
-}
 void InstanceSetAsset::Reflect(scene::IReflector& r)
 {
     r.ListField("meshPaths", m_meshPaths); r.ListField("materialPaths", m_materialPaths);
@@ -77,8 +74,8 @@ bool InstanceSetAsset::Rebuild()
     const auto vector=[&](math::Vector3 value){ add(std::bit_cast<uint32_t>(value.x)); add(std::bit_cast<uint32_t>(value.y)); add(std::bit_cast<uint32_t>(value.z)); };
     std::unordered_set<int> ids;
     for (size_t i=0; i<count; ++i) {
-        if (m_ids[i]<=0 || !ids.insert(m_ids[i]).second || !Finite(m_positions[i]) || !Finite(m_rotations[i])
-            || !Finite(m_scales[i]) || std::abs(m_scales[i].x)<0.00001f || std::abs(m_scales[i].y)<0.00001f || std::abs(m_scales[i].z)<0.00001f) {
+        if (m_ids[i]<=0 || !ids.insert(m_ids[i]).second || !math::IsFinite(m_positions[i]) || !math::IsFinite(m_rotations[i])
+            || !math::IsFinite(m_scales[i]) || std::abs(m_scales[i].x)<0.00001f || std::abs(m_scales[i].y)<0.00001f || std::abs(m_scales[i].z)<0.00001f) {
             return invalid();
         }
         add(static_cast<uint32_t>(m_ids[i])); vector(m_positions[i]); vector(m_rotations[i]); vector(m_scales[i]);

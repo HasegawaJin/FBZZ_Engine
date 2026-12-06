@@ -26,7 +26,6 @@ using control_point_detail::HashFloat;
 using control_point_detail::HashString;
 using control_point_detail::HashValue;
 using control_point_detail::HashVector;
-using control_point_detail::IsFinite;
 
 constexpr double MIN_ABS_SCALE = 1.0e-6;
 constexpr double QUATERNION_LENGTH_TOLERANCE = 1.0e-3;
@@ -37,15 +36,9 @@ struct Double3 {
     double z = 0.0;
 };
 
-bool IsFinite(const math::Quaternion& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y)
-        && std::isfinite(value.z) && std::isfinite(value.w);
-}
-
 bool IsUnitQuaternion(const math::Quaternion& value)
 {
-    if (!IsFinite(value)) {
+    if (!math::IsFinite(value)) {
         return false;
     }
     const double length = std::sqrt(static_cast<double>(value.x) * value.x
@@ -57,14 +50,14 @@ bool IsUnitQuaternion(const math::Quaternion& value)
 
 bool IsInvertibleScale(const math::Vector3& value)
 {
-    return IsFinite(value) && std::abs(value.x) > MIN_ABS_SCALE
+    return math::IsFinite(value) && std::abs(value.x) > MIN_ABS_SCALE
         && std::abs(value.y) > MIN_ABS_SCALE && std::abs(value.z) > MIN_ABS_SCALE;
 }
 
 bool IsFiniteTransform(const Transform& transform, bool requireInvertibleScale)
 {
-    return IsFinite(transform.position) && IsFinite(transform.worldPosition)
-        && IsFinite(transform.scale) && IsFinite(transform.worldScale)
+    return math::IsFinite(transform.position) && math::IsFinite(transform.worldPosition)
+        && math::IsFinite(transform.scale) && math::IsFinite(transform.worldScale)
         && IsUnitQuaternion(transform.rotation) && IsUnitQuaternion(transform.worldRotation)
         && (!requireInvertibleScale || (IsInvertibleScale(transform.scale)
                                         && IsInvertibleScale(transform.worldScale)));
@@ -110,7 +103,7 @@ bool ToVector3(Double3 value, math::Vector3& out)
         return false;
     }
     out = {static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z)};
-    return IsFinite(out);
+    return math::IsFinite(out);
 }
 
 bool OwnerLocalPosition(const GameObject& owner, const GameObject& target, math::Vector3& out)

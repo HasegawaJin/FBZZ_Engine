@@ -31,22 +31,6 @@ std::array<uint64_t, kSceneCacheCapacity> g_cacheGenerations{};
 std::array<uint64_t, kSceneCacheCapacity> g_cacheUse{};
 uint64_t g_cacheClock = 0;
 
-bool Finite(const math::Vector2& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y);
-}
-
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool Finite(const math::Quaternion& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y)
-        && std::isfinite(value.z) && std::isfinite(value.w);
-}
-
 WaterDepthSceneCache& DepthCacheFor(const Scene& scene)
 {
     const uint64_t generation = scene.GetRenderSceneGeneration();
@@ -134,7 +118,7 @@ bool TexelFactor(const WaterDepthField& field, size_t pixel, float& out, float l
 bool ValidMapping(const WaterDepthWorldMapping& mapping)
 {
     const double rotationLength = mapping.worldToLocalRotation.Length();
-    return Finite(mapping.worldPosition) && Finite(mapping.worldToLocalRotation)
+    return math::IsFinite(mapping.worldPosition) && math::IsFinite(mapping.worldToLocalRotation)
         && std::isfinite(mapping.signedScaleX) && std::isfinite(mapping.signedScaleZ)
         && std::abs(mapping.signedScaleX) >= 0.0001f && std::abs(mapping.signedScaleZ) >= 0.0001f
         && std::isfinite(mapping.extentX) && mapping.extentX > 0.0f
@@ -145,7 +129,7 @@ bool ValidMapping(const WaterDepthWorldMapping& mapping)
 bool TryResolveWaterDepthUv(const WaterDepthField& field, math::Vector2 worldXZ, math::Vector2& out)
 {
     // 照会位置を確認し、格納バイト数の計算は寸法が範囲内の場合に限る。
-    if (!Finite(worldXZ)) {
+    if (!math::IsFinite(worldXZ)) {
         return false;
     }
     if (field.width < 2 || field.height < 2
@@ -170,7 +154,7 @@ bool TryResolveWaterDepthUv(const WaterDepthField& field, math::Vector2 worldXZ,
     const float localZ = local.z - field.domain.y * std::copysign(1.0f, field.mapping.signedScaleZ);
     out = {localX / field.mapping.signedScaleX / field.mapping.extentX + 0.5f,
         localZ / field.mapping.signedScaleZ / field.mapping.extentZ + 0.5f};
-    return Finite(out);
+    return math::IsFinite(out);
 }
 } // namespace
 
@@ -369,7 +353,7 @@ bool TrySampleWaterDepthField(const WaterDepthField& field, math::Vector2 worldX
             + math::Vector2{outsideWorldUnit.x, outsideWorldUnit.z}
                 * ((1.0f - innerFactor) * fadeDerivative);
     }
-    if (!std::isfinite(sample.factor) || !Finite(sample.gradient)) {
+    if (!std::isfinite(sample.factor) || !math::IsFinite(sample.gradient)) {
         return false;
     }
     out = sample;

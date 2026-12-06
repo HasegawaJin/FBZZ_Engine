@@ -44,10 +44,6 @@
 
 namespace fbzz::scene {
 namespace {
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 
 /// @note 地形ベイクの出力は静的な葉だけ。スクリプトを持つ所有オブジェクトはセル切り替え後も稼働させる。
 bool CanRetireAuthoredSource(GameObject& object)
@@ -812,7 +808,7 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
     }
     state.Drain();
     if (!state.Live()) { DetachRetiredScene(); return; }
-    if (!Finite(source)) { state.diagnostic = "Streaming source position must be finite"; return; }
+    if (!math::IsFinite(source)) { state.diagnostic = "Streaming source position must be finite"; return; }
     state.source = source;
     if (!state.sourcesReady) {
         if (!state.sourcePending && state.diagnostic.empty() && state.jobs < state.settings.maxConcurrentLoads) {

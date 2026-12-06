@@ -39,11 +39,6 @@ private:
     std::uint64_t m_state; ///< 次の PCG 出力を生成するための 64 ビットの内部状態。
 };
 
-bool IsFinite(float value)
-{
-    return std::isfinite(value);
-}
-
 bool ValidGenerationSettings(const GerstnerWaveGenerationSettings& settings)
 {
     // 対応する生成規則と、出力配列に収まる本数を先に確かめる。
@@ -55,35 +50,35 @@ bool ValidGenerationSettings(const GerstnerWaveGenerationSettings& settings)
     }
 
     // 波長と振幅は、補間する上下限を有限・昇順に揃える。
-    const bool validWavelength = IsFinite(settings.minimumWavelength) && settings.minimumWavelength >= 0.01f
-        && IsFinite(settings.maximumWavelength) && settings.maximumWavelength >= settings.minimumWavelength
+    const bool validWavelength = math::IsFinite(settings.minimumWavelength) && settings.minimumWavelength >= 0.01f
+        && math::IsFinite(settings.maximumWavelength) && settings.maximumWavelength >= settings.minimumWavelength
         && settings.maximumWavelength <= 100000.0f;
     if (!validWavelength) {
         return false;
     }
-    const bool validAmplitude = IsFinite(settings.minimumAmplitude) && settings.minimumAmplitude >= 0.0f
-        && IsFinite(settings.maximumAmplitude) && settings.maximumAmplitude >= settings.minimumAmplitude
+    const bool validAmplitude = math::IsFinite(settings.minimumAmplitude) && settings.minimumAmplitude >= 0.0f
+        && math::IsFinite(settings.maximumAmplitude) && settings.maximumAmplitude >= settings.minimumAmplitude
         && settings.maximumAmplitude <= 10000.0f;
     if (!validAmplitude) {
         return false;
     }
 
     // 方向の中心・幅、急峻度、位相を別々に検証し、乱数を引く前に範囲を確定する。
-    const bool validDirection = IsFinite(settings.directionCenterRadians)
+    const bool validDirection = math::IsFinite(settings.directionCenterRadians)
         && std::abs(settings.directionCenterRadians) <= 1000000.0f
-        && IsFinite(settings.directionSpreadRadians) && settings.directionSpreadRadians >= 0.0f
+        && math::IsFinite(settings.directionSpreadRadians) && settings.directionSpreadRadians >= 0.0f
         && settings.directionSpreadRadians <= math::TWO_PI;
     if (!validDirection) {
         return false;
     }
-    const bool validSteepness = IsFinite(settings.minimumSteepness) && settings.minimumSteepness >= 0.0f
-        && IsFinite(settings.maximumSteepness) && settings.maximumSteepness <= 1.0f
+    const bool validSteepness = math::IsFinite(settings.minimumSteepness) && settings.minimumSteepness >= 0.0f
+        && math::IsFinite(settings.maximumSteepness) && settings.maximumSteepness <= 1.0f
         && settings.maximumSteepness >= settings.minimumSteepness;
     if (!validSteepness) {
         return false;
     }
-    return IsFinite(settings.minimumPhaseOffsetRadians)
-        && IsFinite(settings.maximumPhaseOffsetRadians)
+    return math::IsFinite(settings.minimumPhaseOffsetRadians)
+        && math::IsFinite(settings.maximumPhaseOffsetRadians)
         && std::abs(settings.minimumPhaseOffsetRadians) <= 1000000.0f
         && std::abs(settings.maximumPhaseOffsetRadians) <= 1000000.0f
         && settings.maximumPhaseOffsetRadians >= settings.minimumPhaseOffsetRadians;
@@ -129,31 +124,31 @@ bool GenerateGerstnerWaves(const GerstnerWaveGenerationSettings& settings,
 
 float GerstnerWaveContractionBound(std::span<const GerstnerWave> waves, float grouping, float spread)
 {
-    if (!IsFinite(grouping) || grouping < 0.0f || grouping > 1.0f) {
+    if (!math::IsFinite(grouping) || grouping < 0.0f || grouping > 1.0f) {
         return std::numeric_limits<float>::infinity();
     }
-    if (!IsFinite(spread) || spread < 0.0f || spread > 1.0f) {
+    if (!math::IsFinite(spread) || spread < 0.0f || spread > 1.0f) {
         return std::numeric_limits<float>::infinity();
     }
 
     double sum = 0.0;
     for (const GerstnerWave& wave : waves) {
         const float directionLengthSquared = wave.direction.LengthSq();
-        const bool validDirection = IsFinite(wave.direction.x) && IsFinite(wave.direction.y)
-            && IsFinite(directionLengthSquared) && directionLengthSquared > 1.0e-8f;
+        const bool validDirection = math::IsFinite(wave.direction.x) && math::IsFinite(wave.direction.y)
+            && math::IsFinite(directionLengthSquared) && directionLengthSquared > 1.0e-8f;
         if (!validDirection) {
             return std::numeric_limits<float>::infinity();
         }
-        const bool validAmplitude = IsFinite(wave.amplitude) && wave.amplitude >= 0.0f;
+        const bool validAmplitude = math::IsFinite(wave.amplitude) && wave.amplitude >= 0.0f;
         if (!validAmplitude) {
             return std::numeric_limits<float>::infinity();
         }
-        const bool validWavelength = IsFinite(wave.wavelength) && wave.wavelength > 0.0f;
+        const bool validWavelength = math::IsFinite(wave.wavelength) && wave.wavelength > 0.0f;
         if (!validWavelength) {
             return std::numeric_limits<float>::infinity();
         }
-        const bool validSteepness = IsFinite(wave.steepness) && wave.steepness >= 0.0f && wave.steepness <= 1.0f;
-        if (!validSteepness || !IsFinite(wave.phaseOffsetRadians)) {
+        const bool validSteepness = math::IsFinite(wave.steepness) && wave.steepness >= 0.0f && wave.steepness <= 1.0f;
+        if (!validSteepness || !math::IsFinite(wave.phaseOffsetRadians)) {
             return std::numeric_limits<float>::infinity();
         }
         // 波長ぶん進むと位相が 1 周するので、1 メートル当たりの角度は 2π ÷ 波長。同じ高さの波なら短い波ほど傾きが大きい。
@@ -184,11 +179,11 @@ float GerstnerWaveContractionBound(std::span<const GerstnerWave> waves, float gr
 bool LimitGerstnerWaveContraction(std::span<GerstnerWave> waves, float grouping, float spread,
                                  float maximumContraction)
 {
-    if (!IsFinite(maximumContraction) || maximumContraction <= 0.0f) {
+    if (!math::IsFinite(maximumContraction) || maximumContraction <= 0.0f) {
         return false;
     }
     const float bound = GerstnerWaveContractionBound(waves, grouping, spread);
-    if (!IsFinite(bound)) {
+    if (!math::IsFinite(bound)) {
         return false;
     }
     if (bound <= maximumContraction || bound <= 0.0f) {

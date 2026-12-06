@@ -37,11 +37,6 @@ inline float FiberContactRadius(const FiberContactSample& sample)
     return sample.m_center.w;
 }
 
-inline bool FiberContactFinite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 /// @note 編集を停止中でもオーサリング設定を読み、物理資源には変更を加えない。
 /// @param[in] time 接触を刻む累積秒 (RenderPassContext::time)。
 inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& actor, FiberContactSample& sample, float time)
@@ -53,7 +48,7 @@ inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& act
     const auto scale = go.transform.worldScale;
     const math::Vector3 absolute{std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)};
     const auto rotation = go.transform.worldRotation;
-    if (!FiberContactFinite(scale) || !std::isfinite(rotation.Length())
+    if (!math::IsFinite(scale) || !std::isfinite(rotation.Length())
         || std::abs(rotation.Length() - 1.0f) > 0.001f) {
         return false;
     }
@@ -108,7 +103,7 @@ inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& act
     }
     sample.m_center.x = center.x; sample.m_center.y = center.y; sample.m_center.z = center.z;
     const math::Vector3 extent{sample.m_extent.x, sample.m_extent.y, sample.m_extent.z};
-    return FiberContactFinite(center) && FiberContactFinite(extent)
+    return math::IsFinite(center) && math::IsFinite(extent)
         && std::isfinite(FiberContactRadius(sample)) && sample.m_center.w > 0.0f;
 }
 
@@ -153,7 +148,7 @@ struct FiberContactCache {
 inline bool FiberContactCells(const math::Vector3& center, float radius, int budget,
     std::array<int, 3>& low, std::array<int, 3>& high)
 {
-    if (!FiberContactFinite(center) || !std::isfinite(radius) || radius < 0) {
+    if (!math::IsFinite(center) || !std::isfinite(radius) || radius < 0) {
         return false;
     }
     const float coordinates[]{center.x, center.y, center.z};

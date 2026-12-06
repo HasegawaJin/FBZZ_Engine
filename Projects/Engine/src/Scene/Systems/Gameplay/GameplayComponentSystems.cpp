@@ -32,6 +32,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -44,11 +45,6 @@ namespace fbzz::scene {
 namespace {
 
 constexpr float DEG_TO_RAD = 0.01745329251994329577f;
-
-float Clamp01(float value)
-{
-    return std::clamp(value, 0.0f, 1.0f);
-}
 
 math::Vector3 Multiply(const math::Vector3& a, const math::Vector3& b)
 {
@@ -75,11 +71,6 @@ bool ExactlyEqual(const math::Quaternion& a, const math::Quaternion& b)
     return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 }
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool FiniteRotation(const math::Quaternion& value)
 {
     const float length = value.Length();
@@ -91,7 +82,7 @@ bool ValidLocalHierarchy(const GameObject& object)
 {
     for (const auto* current = &object; current; current = current->GetParent()) {
         const auto& pose = current->transform;
-        if (!Finite(pose.position) || !Finite(pose.scale) || !FiniteRotation(pose.rotation)) {
+        if (!math::IsFinite(pose.position) || !math::IsFinite(pose.scale) || !FiniteRotation(pose.rotation)) {
             return false;
         }
     }
@@ -100,7 +91,7 @@ bool ValidLocalHierarchy(const GameObject& object)
 
 bool ValidWorldPose(const Transform& pose)
 {
-    return Finite(pose.worldPosition) && Finite(pose.worldScale) && FiniteRotation(pose.worldRotation);
+    return math::IsFinite(pose.worldPosition) && math::IsFinite(pose.worldScale) && FiniteRotation(pose.worldRotation);
 }
 
 bool ValidInverseParent(const GameObject& object)
@@ -124,7 +115,7 @@ bool NormalizeDirection(const math::Vector3& value, math::Vector3& out)
 {
     const double lengthSquared = static_cast<double>(value.x) * value.x
         + static_cast<double>(value.y) * value.y + static_cast<double>(value.z) * value.z;
-    if (!Finite(value) || !std::isfinite(lengthSquared) || lengthSquared <= 1.0e-6) {
+    if (!math::IsFinite(value) || !std::isfinite(lengthSquared) || lengthSquared <= 1.0e-6) {
         return false;
     }
     const double inverse = 1.0 / std::sqrt(lengthSquared);
@@ -378,8 +369,8 @@ void ConstraintSystem::Update(SystemContext& ctx)
             }
             continue;
         }
-        if (!ValidFollowTarget(*go, *socket) || !Finite(attachment->positionOffset)
-            || !Finite(attachment->rotationOffsetDegrees) || !Finite(attachment->scaleMultiplier)) {
+        if (!ValidFollowTarget(*go, *socket) || !math::IsFinite(attachment->positionOffset)
+            || !math::IsFinite(attachment->rotationOffsetDegrees) || !math::IsFinite(attachment->scaleMultiplier)) {
             continue;
         }
         transforms.SynchronizeInputs();
@@ -413,7 +404,7 @@ void ConstraintSystem::Update(SystemContext& ctx)
             GameObject* from = resolveSocket(attachment->blendFromSocketName);
             if (from && ValidWorldPose(from->transform) && attachment->blendDuration > 0.0f) {
                 const float linear =
-                    Clamp01(1.0f - attachment->blendRemaining / attachment->blendDuration);
+                    math::Clamp01(1.0f - attachment->blendRemaining / attachment->blendDuration);
                 // smoothstep。等速で移すと出だしと着地が硬く、手に「置いた」感が出ない。
                 const float t = linear * linear * (3.0f - 2.0f * linear);
                 math::Vector3    fromPosition;
@@ -448,7 +439,7 @@ void ConstraintSystem::Update(SystemContext& ctx)
             }
         }
 
-        if (!Finite(desiredPosition) || !Finite(desiredScale) || !FiniteRotation(desiredRotation)) {
+        if (!math::IsFinite(desiredPosition) || !math::IsFinite(desiredScale) || !FiniteRotation(desiredRotation)) {
             continue;
         }
         if (attachment->followPosition) {
@@ -479,8 +470,8 @@ void ConstraintSystem::Update(SystemContext& ctx)
             || static_cast<int>(constraint->mode) < 0 || static_cast<int>(constraint->mode) > 5) {
             continue;
         }
-        if (constraint->maintainOffset && (!Finite(constraint->positionOffset)
-            || !Finite(constraint->rotationOffsetDegrees) || !Finite(constraint->scaleMultiplier))) {
+        if (constraint->maintainOffset && (!math::IsFinite(constraint->positionOffset)
+            || !math::IsFinite(constraint->rotationOffsetDegrees) || !math::IsFinite(constraint->scaleMultiplier))) {
             continue;
         }
 
@@ -488,7 +479,7 @@ void ConstraintSystem::Update(SystemContext& ctx)
         if (!ValidWorldPose(go->transform) || !ValidWorldPose(target->transform) || !ValidInverseParent(*go)) {
             continue;
         }
-        const float weight = Clamp01(constraint->weight);
+        const float weight = math::Clamp01(constraint->weight);
         const math::Quaternion rotationOffset = constraint->maintainOffset
             ? math::Quaternion::FromEuler(constraint->rotationOffsetDegrees * DEG_TO_RAD)
             : math::Quaternion::Identity();
@@ -521,7 +512,7 @@ void ConstraintSystem::Update(SystemContext& ctx)
         }
         if (constraint->mode == TransformConstraintMode::Aim
             || constraint->mode == TransformConstraintMode::LookAt) {
-            if (!Finite(constraint->aimAxis) || !Finite(constraint->upAxis)) {
+            if (!math::IsFinite(constraint->aimAxis) || !math::IsFinite(constraint->upAxis)) {
                 continue;
             }
             math::Vector3 direction;
@@ -539,7 +530,7 @@ void ConstraintSystem::Update(SystemContext& ctx)
                 writeRotation = true;
             }
         }
-        if (!Finite(nextPosition) || !Finite(nextScale) || !FiniteRotation(nextRotation)) {
+        if (!math::IsFinite(nextPosition) || !math::IsFinite(nextScale) || !FiniteRotation(nextRotation)) {
             continue;
         }
         if (writePosition) {
@@ -677,7 +668,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
         if (!ValidFollowTarget(*go, *target)) {
             continue;
         }
-        if (!Finite(follow->offset) || !std::isfinite(follow->positionDamping) || !std::isfinite(follow->rotationDamping)
+        if (!math::IsFinite(follow->offset) || !std::isfinite(follow->positionDamping) || !std::isfinite(follow->rotationDamping)
             || !std::isfinite(ctx.dt)) {
             continue;
         }
@@ -694,7 +685,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
         const auto nextPosition = math::Vector3::Lerp(go->transform.worldPosition, desired,
             SmoothFactor(follow->positionDamping, ctx.dt));
         math::Quaternion nextRotation = go->transform.worldRotation;
-        if (!Finite(desired) || !Finite(nextPosition)) {
+        if (!math::IsFinite(desired) || !math::IsFinite(nextPosition)) {
             continue;
         }
         if (follow->lookAtTarget) {
@@ -723,7 +714,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
         transforms.SynchronizeInputs();
         blend->elapsed += ctx.dt;
         float t = blend->curve == CameraBlendCurve::Cut ? 1.0f
-            : Clamp01(blend->elapsed / std::max(blend->duration, 0.0001f));
+            : math::Clamp01(blend->elapsed / std::max(blend->duration, 0.0001f));
         if (blend->curve == CameraBlendCurve::EaseInOut) {
             t = t * t * (3.0f - 2.0f * t);
         }
@@ -772,7 +763,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
             continue;
         }
         shake->elapsed += ctx.dt;
-        const float progress = Clamp01(shake->elapsed / std::max(shake->duration, 0.0001f));
+        const float progress = math::Clamp01(shake->elapsed / std::max(shake->duration, 0.0001f));
         const float strength = std::pow(1.0f - progress, std::max(shake->falloffPower, 0.0f));
         const float phase = shake->elapsed * shake->frequency;
         shake->appliedPositionOffset = {

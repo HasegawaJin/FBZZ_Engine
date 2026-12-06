@@ -30,11 +30,6 @@ bool Fail(std::string& diagnostic, std::string value)
     return false;
 }
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 std::string FoldAscii(std::string_view value)
 {
     std::string folded(value);
@@ -168,7 +163,7 @@ bool ReadVector(const toml::node* node, math::Vector3& out)
         return false;
     }
     out = {*x, *y, *z};
-    return Finite(out);
+    return math::IsFinite(out);
 }
 
 toml::array WriteVector(const math::Vector3& value) { return toml::array{value.x, value.y, value.z}; }
@@ -242,12 +237,12 @@ bool ValidateWorldPartitionManifest(const WorldPartitionManifest& manifest, std:
             return Fail(diagnostic, label + "duplicate coordinates.");
         }
         const auto footprint = WorldCellFootprint(manifest.grid, cell.id);
-        if (!Finite(footprint.min) || !Finite(footprint.max) || footprint.min.x >= footprint.max.x || footprint.min.z >= footprint.max.z) {
+        if (!math::IsFinite(footprint.min) || !math::IsFinite(footprint.max) || footprint.min.x >= footprint.max.x || footprint.min.z >= footprint.max.z) {
             return Fail(diagnostic, label + "coordinates exceed the representable world grid.");
         }
-        if (!Finite(cell.bounds.min) || !Finite(cell.bounds.max) || cell.bounds.min.x >= cell.bounds.max.x
+        if (!math::IsFinite(cell.bounds.min) || !math::IsFinite(cell.bounds.max) || cell.bounds.min.x >= cell.bounds.max.x
             || cell.bounds.min.y > cell.bounds.max.y || cell.bounds.min.z >= cell.bounds.max.z
-            || !Finite(cell.bounds.max - cell.bounds.min)) {
+            || !math::IsFinite(cell.bounds.max - cell.bounds.min)) {
             return Fail(diagnostic, label + "bounds must be finite and ordered, with positive XZ extent.");
         }
         if (cell.revision == 0) {

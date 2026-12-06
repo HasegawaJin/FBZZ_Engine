@@ -92,8 +92,6 @@ struct alignas(16) LiquidPassConstants {
     std::uint32_t d;
 };
 
-[[nodiscard]] float Saturate(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
 [[nodiscard]] math::Vector3 NormalizeOr(const math::Vector3& v, const math::Vector3& fallback)
 {
     const float lengthSq = v.x * v.x + v.y * v.y + v.z * v.z;
@@ -254,7 +252,7 @@ std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& rec
         const float speed = launch.Length();
         // CPU ソルバーと同じ計算へ、この時刻の発生源の移動速度を含めて渡す。
         const float scale = fluid::FluidLiquidEmitScale(source, recipe.liquid, /*volumetric=*/true, launch);
-        const float jitterScale = Saturate(source.spread) * speed;
+        const float jitterScale = math::Clamp01(source.spread) * speed;
 
         math::Vector3 point = pose.center;
         bool placed = false;
@@ -505,8 +503,8 @@ struct FluidGpuLiquidSolver::Impl {
         c.time = stepTime;
         c.dt = dt;
         c.gravity = liquid.gravity;
-        c.cohesion = Saturate(liquid.cohesion);
-        c.viscosity = Saturate(liquid.viscosity);
+        c.cohesion = math::Clamp01(liquid.cohesion);
+        c.viscosity = math::Clamp01(liquid.viscosity);
         c.radius = kernel.radius;
         c.h = kernel.h;
         c.h2 = kernel.h * kernel.h;

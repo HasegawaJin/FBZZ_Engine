@@ -10,11 +10,6 @@
 namespace fbzz::physics {
 namespace {
 
-bool IsFinitePoint(const math::Vector3& point)
-{
-    return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
-}
-
 math::Vector3 VelocityAtAnchor(const RigidBody* body, const math::Vector3& anchorOffset)
 {
     if (body == nullptr) {
@@ -29,7 +24,7 @@ bool XPBDGrip::Bind(RigidBody* body, RigidBody* other, const math::Vector3& poin
                     const XPBDGripSettings& settings)
 {
     // 自分自身への把持や、姿勢が有限でない剛体との把持は作らない。
-    if (!body || body == other || !IsFinitePoint(point)) {
+    if (!body || body == other || !math::IsFinite(point)) {
         return false;
     }
     if (!body->IsFiniteState() || (other && !other->IsFiniteState())) {
