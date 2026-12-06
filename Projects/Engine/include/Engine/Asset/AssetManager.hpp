@@ -311,11 +311,6 @@ public:
     /// @}
 
 private:
-    FBZZ_ENGINE_API static renderer::ResourceManager* s_resources; ///< アセットの GPU 資源作成に使う ResourceManager の非所有参照。
-    FBZZ_ENGINE_API static std::string                s_basePath; ///< プロジェクトの相対アセット参照を展開する基準ディレクトリ。
-    FBZZ_ENGINE_API static std::string                s_engineBasePath; ///< Engine 共通の相対アセット参照を展開する基準ディレクトリ。
-    FBZZ_ENGINE_API static bool                       s_initialized; ///< アセット索引と型別ロード経路を初期化済みか。
-
     FBZZ_ENGINE_API static std::string Normalize(const std::string& path);
 
     /// @brief キャッシュキーを 1 つに寄せる。解決できる guid 参照は `"Assets/..."` 相対へ畳む。
@@ -325,7 +320,7 @@ private:
     FBZZ_ENGINE_API static std::string ResolvePath(const std::string& key, const std::string& basePath);
 
     /// @name DLL 境界ヘルパー
-    /// @note static データメンバーは DLL 境界を直接越えられないため、ヘッダーインラインの Load<T> 等はこれらのエクスポート関数を呼ぶ。
+    /// @note 状態は Engine DLL 内の AssetManagerState (src/Asset/AssetManagerState.hpp) が持つ。ヘッダーインラインの Load<T> 等は DLL 境界を越えられないため、これらのエクスポート関数越しに読む。
     /// @{
     FBZZ_ENGINE_API static bool                        S_init() noexcept;
     FBZZ_ENGINE_API static const std::string&          S_base() noexcept;

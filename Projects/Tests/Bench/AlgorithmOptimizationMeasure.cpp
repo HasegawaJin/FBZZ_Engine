@@ -10,7 +10,9 @@
 #include <wrl/client.h>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/Profiler.hpp>
+#include <optional>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/Registry/AssetSession.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Core/Timing/Time.hpp>
@@ -1076,7 +1078,9 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
         result.valid = false;
         return result;
     }
-    asset::AssetManager::Init(resources, directory.generic_string() + "/");
+    // ResourceManager の後に AssetSession を所有し、Scene を畳む前の従来位置 (計測ループ直後) で reset() する。
+    std::optional<asset::AssetSession> assets;
+    assets.emplace(resources, directory.generic_string() + "/");
     const auto materialReference = materialPath.generic_string();
     renderer::EffectRenderInputs output;
     output.fibers.reserve(count * 4);
@@ -1111,7 +1115,7 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
             for (uint32_t key : {effect.sourceIndex, effect.sourceGeneration, effect.layerMask})
                 result.checksum = (result.checksum ^ key) * 1099511628211ULL;
     }
-    asset::AssetManager::UnloadAll();
+    assets.reset();
     std::filesystem::remove(materialPath, error);
     auto metaPath = materialPath;
     metaPath += ".meta";

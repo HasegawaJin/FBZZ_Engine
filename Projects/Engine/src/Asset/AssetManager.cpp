@@ -13,6 +13,7 @@
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationImporter.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include "AssetManagerState.hpp"
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimCtrlImporter.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
@@ -83,8 +84,7 @@ std::string DiscoverEngineAssetRoot()
 /// @note 押し出して「エラーが出ている」こと自体が見えなくなる。
 std::unordered_set<std::string>& BrokenRefReports()
 {
-    static std::unordered_set<std::string> reported;
-    return reported;
+    return detail::GetAssetManagerState().brokenRefReports;
 }
 
 bool ShouldReportBrokenRef(const std::string& ref)
@@ -282,31 +282,35 @@ std::unique_ptr<Model> LoadFzMeshModel(
 
 } // namespace
 
-/// @name 速度場アセットの寿命通知
-/// @note 定数初期化のため、上位モジュールの静的初期化がどの順序で登録しても安全。
+/// @name 状態の入口
+
+namespace detail {
+
+AssetManagerState& GetAssetManagerState() noexcept
+{
+    static AssetManagerState state;
+    return state;
+}
+
+} // namespace detail
+
 namespace {
-VectorFieldObserver s_vectorFieldObserver;
+/// @brief 全状態への短縮入口。状態の実体と各フィールドの意味は AssetManagerState.hpp にある。
+inline detail::AssetManagerState& Mgr() noexcept { return detail::GetAssetManagerState(); }
 } // namespace
+
+/// @name 速度場アセットの寿命通知
 
 void AssetManager::SetVectorFieldObserver(const VectorFieldObserver& observer)
 {
-    s_vectorFieldObserver = observer;
+    Mgr().vectorFieldObserver = observer;
 }
 
-/// @name 静的メンバ定義
+/// @name DLL 境界ヘルパー
 
-renderer::ResourceManager* AssetManager::s_resources   = nullptr;
-std::string                AssetManager::s_basePath     = "Assets/";
-std::string                AssetManager::s_engineBasePath;
-bool                       AssetManager::s_initialized  = false;
-
-bool                       AssetManager::S_init() noexcept { return s_initialized; }
-const std::string&         AssetManager::S_base() noexcept { return s_basePath; }
-renderer::ResourceManager* AssetManager::S_res()  noexcept { return s_resources; }
-static int                 s_flushGeneration             = 0;
-/// @brief 中身が変わるたびに進む。失敗キャッシュの掃除 (FlushFailed) と
-/// @brief ファイル変更による差し替え (ReloadPath) の両方で進める。
-static int                 s_assetGeneration             = 0;
+bool                       AssetManager::S_init() noexcept { return Mgr().initialized; }
+const std::string&         AssetManager::S_base() noexcept { return Mgr().basePath; }
+renderer::ResourceManager* AssetManager::S_res()  noexcept { return Mgr().resources; }
 
 /// @name パスユーティリティ
 
@@ -602,8 +606,8 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
     if (util::FileSystem::Exists(full)) {
         return full;
     }
-    if (!s_engineBasePath.empty()) {
-        std::string enginePath = s_engineBasePath;
+    if (!Mgr().engineBasePath.empty()) {
+        std::string enginePath = Mgr().engineBasePath;
         if (enginePath.back() != '/') {
             enginePath.push_back('/');
         }
@@ -624,12 +628,12 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
 
 std::string AssetManager::ResolveAssetPath(const std::string& path)
 {
-    return ResolvePath(Normalize(path), s_basePath);
+    return ResolvePath(Normalize(path), Mgr().basePath);
 }
 
 std::string AssetManager::BakedDirForSource(const std::string& sourceAbsPath)
 {
-    if (!EndsWithCI(s_basePath, "assets/")) {
+    if (!EndsWithCI(Mgr().basePath, "assets/")) {
         return {};
     }
 
@@ -638,7 +642,7 @@ std::string AssetManager::BakedDirForSource(const std::string& sourceAbsPath)
         return {};
     }
 
-    const std::string projectRoot = s_basePath.substr(0, s_basePath.size() - 7);
+    const std::string projectRoot = Mgr().basePath.substr(0, Mgr().basePath.size() - 7);
     return projectRoot + "Library/Baked/" + guid;
 }
 
@@ -691,20 +695,20 @@ std::unique_ptr<Model> detail::BuildBundledModel(std::unique_ptr<ModelAsset> ass
 
 void AssetManager::Init(renderer::ResourceManager& resources, const std::string& basePath)
 {
-    assert(!s_initialized && "AssetManager::Init() must be called once");
-    s_resources   = &resources;
-    s_basePath    = Normalize(basePath);
-    if (!s_basePath.empty() && s_basePath.back() != '/') {
-        s_basePath.push_back('/');
+    assert(!Mgr().initialized && "AssetManager::Init() must be called once");
+    Mgr().resources   = &resources;
+    Mgr().basePath    = Normalize(basePath);
+    if (!Mgr().basePath.empty() && Mgr().basePath.back() != '/') {
+        Mgr().basePath.push_back('/');
     }
-    s_engineBasePath = Normalize(DiscoverEngineAssetRoot());
-    s_initialized = true;
+    Mgr().engineBasePath = Normalize(DiscoverEngineAssetRoot());
+    Mgr().initialized = true;
     // プロジェクトを切り替えたら、前プロジェクトで報告済みの参照は関係なくなる。
     BrokenRefReports().clear();
 
     // GUID ⇄ パス索引を構築する (.meta の自己修復もここで走る)。
     // ResolvePath の "guid:" 分岐が使う前提なので、importer 登録より先に済ませる。
-    AssetDatabase::Init(s_basePath, s_engineBasePath);
+    AssetDatabase::Init(Mgr().basePath, Mgr().engineBasePath);
 
     // インポーター登録
 #define FBZZ_ASSET_TYPE(Type, Importer, Reloadable) RegisterImporter<Type>(std::make_unique<Importer>());
@@ -734,13 +738,13 @@ void AssetManager::UnloadAll()
 #define FBZZ_ASSET_TYPE(Type, Importer, Reloadable) AssetStore<Type>::Get().Clear();
 #include <Engine/Asset/Registry/AssetTypes.inl>
 #undef FBZZ_ASSET_TYPE
-    if (s_vectorFieldObserver.onUnloadAll != nullptr) {
-        s_vectorFieldObserver.onUnloadAll();
+    if (Mgr().vectorFieldObserver.onUnloadAll != nullptr) {
+        Mgr().vectorFieldObserver.onUnloadAll();
     }
 
-    s_resources   = nullptr;
-    s_engineBasePath.clear();
-    s_initialized = false;
+    Mgr().resources   = nullptr;
+    Mgr().engineBasePath.clear();
+    Mgr().initialized = false;
     BrokenRefReports().clear();
 
     // GUID 索引もアセットと同じライフサイクルで破棄する (再 Init で再構築)。
@@ -809,16 +813,16 @@ AssetHandle<T> AssetManager::LoadFromStore(const std::string& relativePath)
 
 std::string AssetManager::StreamCacheDir()
 {
-    if (!EndsWithCI(s_basePath, "assets/")) {
+    if (!EndsWithCI(Mgr().basePath, "assets/")) {
         return {};
     }
     // "assets/" を除去
-    return s_basePath.substr(0, s_basePath.size() - 7) + "Library/StreamCache";
+    return Mgr().basePath.substr(0, Mgr().basePath.size() - 7) + "Library/StreamCache";
 }
 
 std::string AssetManager::ResolveImportPath(const std::string& key, bool modelContainer)
 {
-    return modelContainer ? ResolveModelAssetPath(key, s_basePath) : ResolvePath(key, s_basePath);
+    return modelContainer ? ResolveModelAssetPath(key, Mgr().basePath) : ResolvePath(key, Mgr().basePath);
 }
 
 template<typename T>
@@ -868,13 +872,13 @@ void AssetManager::FlushFailed()
 #include <Engine/Asset/Registry/AssetTypes.inl>
 #undef FBZZ_ASSET_TYPE
 
-    ++s_flushGeneration;
-    ++s_assetGeneration;
+    ++Mgr().flushGeneration;
+    ++Mgr().assetGeneration;
 }
 
-int AssetManager::GetFlushGeneration() { return s_flushGeneration; }
-int  AssetManager::GetAssetGeneration()  { return s_assetGeneration; }
-void AssetManager::BumpAssetGeneration() { ++s_assetGeneration; }
+int AssetManager::GetFlushGeneration() { return Mgr().flushGeneration; }
+int  AssetManager::GetAssetGeneration()  { return Mgr().assetGeneration; }
+void AssetManager::BumpAssetGeneration() { ++Mgr().assetGeneration; }
 
 /// @brief 監視イベントの絶対パスと、キャッシュキーを解決した実パスを同じ土俵で比べる。
 /// @note キャッシュキーは `guid:...` / `Assets/...` / 絶対パスが混在し、解決結果も区切り
@@ -901,7 +905,7 @@ int AssetManager::ReloadFromStore(const std::string& absPath)
         // FlushFailed の役目。
         if (!it->second.IsValid() && AssetDatabase::IsGuidRef(it->first)) { ++it; continue; }
 
-        const std::string resolved = ResolvePath(it->first, s_basePath);
+        const std::string resolved = ResolvePath(it->first, Mgr().basePath);
         if (!SameFilePathCI(resolved, absPath)) { ++it; continue; }
 
         // 失敗として焼き付いている項目は、消しておけば次の Load が取り直す。
@@ -912,7 +916,7 @@ int AssetManager::ReloadFromStore(const std::string& absPath)
         }
 
         (void)core::NotifyBeforeExternalCallback();
-        std::unique_ptr<T> fresh = store.importer->Import(resolved, s_resources);
+        std::unique_ptr<T> fresh = store.importer->Import(resolved, Mgr().resources);
         if (!fresh) {
             // 書き込み途中のファイルを掴んだ可能性がある。動いている中身を捨てない。
             FBZZ_LOG_WARN("AssetManager: reload failed, keeping previous content [%s]",
@@ -968,7 +972,7 @@ bool AssetManager::IsHotReloadableExtension(std::string_view extension)
 
 int AssetManager::ReloadPath(const std::string& absPath)
 {
-    if (!s_initialized || absPath.empty()) {
+    if (!Mgr().initialized || absPath.empty()) {
         return 0;
     }
     const std::string target = Normalize(absPath);
@@ -987,12 +991,12 @@ int AssetManager::ReloadPath(const std::string& absPath)
     }
 #include <Engine/Asset/Registry/AssetTypes.inl>
 #undef FBZZ_ASSET_TYPE
-    if (fields > 0 && s_resources != nullptr && s_vectorFieldObserver.onReloaded != nullptr) {
-        s_vectorFieldObserver.onReloaded(*s_resources);
+    if (fields > 0 && Mgr().resources != nullptr && Mgr().vectorFieldObserver.onReloaded != nullptr) {
+        Mgr().vectorFieldObserver.onReloaded(*Mgr().resources);
     }
 
     if (reloaded > 0) {
-        ++s_assetGeneration;
+        ++Mgr().assetGeneration;
         FBZZ_LOG_INFO("AssetManager: reloaded %d asset(s) from [%s]",
                       reloaded, target.c_str());
     }

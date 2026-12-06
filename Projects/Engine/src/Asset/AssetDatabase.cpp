@@ -4,6 +4,7 @@
 /// @date    2026-07-08
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include "AssetDatabaseState.hpp"
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
@@ -25,36 +26,29 @@
 
 namespace fbzz::asset {
 
+namespace detail {
+
+AssetDatabaseState& GetAssetDatabaseState() noexcept
+{
+    static AssetDatabaseState state;
+    return state;
+}
+
+} // namespace detail
+
 namespace {
 
-/// @note 双方向インデックス。キーは正規化 (小文字ドライブ + '/' 区切り) した絶対パス。
-std::unordered_map<std::string, std::string> s_guidToPath;
-std::unordered_map<std::string, std::string> s_pathToGuid;
-/// @brief 不変の Engine アセットはプロジェクトのインデックスと書き戻しファイルの対象外。
-std::unordered_map<std::string, std::string> s_sharedGuidToPath;
-std::unordered_map<std::string, std::string> s_sharedPathToGuid;
-std::unordered_set<std::string> s_ambiguousSharedGuids;
-/// @note リネーム直後に開いている Scene が旧パスを保持していても、保存時に GUID 化できるよう
-/// @note 旧パスを一時的に GUID へ解決する。新しいアセットが同じ場所へ作られたら消費する。
-std::unordered_map<std::string, std::string> s_movedPathAliases;
-std::mutex  s_mutex;
-uint64_t    s_revision = 0;
-bool        s_initialized = false;
-std::string s_assetsRoot;  ///< @note Init に渡された Assets ルート (末尾 '/' 付き正規化)
-std::string s_sharedAssetsRoot; ///< @brief 読み取り専用 Engine Assets ルート (末尾 '/' 付き正規化)
-/// @note 索引が最後の書き出し以降に変わったか。FlushIndexFile が見る。
-bool        s_indexDirty = false;
-/// @note 先勝ちで弾いた重複の記録。修復ツールと通知バーが読む。
-std::vector<AssetDatabase::GuidConflict> s_conflicts;
+/// @brief 全状態への短縮入口。状態の実体と各フィールドの意味は AssetDatabaseState.hpp にある。
+inline detail::AssetDatabaseState& Db() noexcept { return detail::GetAssetDatabaseState(); }
 
-/// @pre 呼び出し側が s_mutex を保持していること。
+/// @pre 呼び出し側が 状態の mutex を保持していること。
 void SetMappingLocked(std::unordered_map<std::string, std::string>& index,
                        const std::string& key, const std::string& value, bool overwrite = true)
 {
     // 新しい対応を追加した場合だけ索引の版を進める。
     const auto [entry, inserted] = index.try_emplace(key, value);
     if (inserted) {
-        ++s_revision;
+        ++Db().revision;
         return;
     }
 
@@ -63,27 +57,27 @@ void SetMappingLocked(std::unordered_map<std::string, std::string>& index,
         return;
     }
     entry->second = value;
-    ++s_revision;
+    ++Db().revision;
 }
 
-/// @pre 呼び出し側が s_mutex を保持していること。
+/// @pre 呼び出し側が 状態の mutex を保持していること。
 void EraseMappingLocked(std::unordered_map<std::string, std::string>& index,
                          const std::string& key)
 {
     if (index.erase(key) != 0) {
-        ++s_revision;
+        ++Db().revision;
     }
 }
 
-/// @pre 呼び出し側が s_mutex を保持していること。
+/// @pre 呼び出し側が 状態の mutex を保持していること。
 void ClearSharedMappingsLocked()
 {
-    if (!s_sharedGuidToPath.empty() || !s_sharedPathToGuid.empty() || !s_ambiguousSharedGuids.empty()) {
-        ++s_revision;
+    if (!Db().sharedGuidToPath.empty() || !Db().sharedPathToGuid.empty() || !Db().ambiguousSharedGuids.empty()) {
+        ++Db().revision;
     }
-    s_sharedGuidToPath.clear();
-    s_sharedPathToGuid.clear();
-    s_ambiguousSharedGuids.clear();
+    Db().sharedGuidToPath.clear();
+    Db().sharedPathToGuid.clear();
+    Db().ambiguousSharedGuids.clear();
 }
 
 std::string NormalizePath(std::string path)
@@ -190,12 +184,12 @@ void RecordConflictLocked(const std::string& guid, const std::string& keptPath,
                           const std::string& duplicatePath)
 {
     const std::string dupKey = PathKey(duplicatePath);
-    for (const AssetDatabase::GuidConflict& c : s_conflicts) {
+    for (const AssetDatabase::GuidConflict& c : Db().conflicts) {
         if (c.guid == guid && PathKey(c.duplicatePath) == dupKey) {
             return;
         }
     }
-    s_conflicts.push_back({ guid, NormalizePath(keptPath), NormalizePath(duplicatePath) });
+    Db().conflicts.push_back({ guid, NormalizePath(keptPath), NormalizePath(duplicatePath) });
 }
 
 /// @brief `…/Assets/` 以降を返す。含まなければ空。
@@ -235,18 +229,18 @@ bool IsSameAssetCopyLocked(const std::string& firstPath, const std::string& seco
 /// @note absPath が «開いているプロジェクトの» Assets 配下か。
 bool IsUnderProjectAssetsLocked(const std::string& absPath)
 {
-    if (s_assetsRoot.empty()) {
+    if (Db().assetsRoot.empty()) {
         return false;
     }
     const std::string key = PathKey(absPath);
-    return key.rfind(util::StringUtils::ToLowerCopy(s_assetsRoot), 0) == 0;
+    return key.rfind(util::StringUtils::ToLowerCopy(Db().assetsRoot), 0) == 0;
 }
 
 /// @brief 共有 Engine Assets 配下か。
 /// @pre 呼び出し側がロックを保持していること。
 bool IsUnderSharedAssetsLocked(const std::string& absPath)
 {
-    if (s_sharedAssetsRoot.empty()) {
+    if (Db().sharedAssetsRoot.empty()) {
         return false;
     }
     std::error_code error;
@@ -254,7 +248,7 @@ bool IsUnderSharedAssetsLocked(const std::string& absPath)
     const auto canonical = std::filesystem::weakly_canonical(path, error);
     const std::string key = PathKey(util::FileSystem::PathToUtf8(
         error ? path.lexically_normal() : canonical));
-    const std::string root = util::StringUtils::ToLowerCopy(s_sharedAssetsRoot);
+    const std::string root = util::StringUtils::ToLowerCopy(Db().sharedAssetsRoot);
     return key == root.substr(0, root.size() - 1) || key.rfind(root, 0) == 0;
 }
 
@@ -263,11 +257,11 @@ bool IsUnderSharedAssetsLocked(const std::string& absPath)
 void RegisterSharedLocked(const std::string& guid, const std::string& absPath)
 {
     const std::string key = PathKey(absPath);
-    if (s_ambiguousSharedGuids.contains(guid)) {
+    if (Db().ambiguousSharedGuids.contains(guid)) {
         return;
     }
 
-    if (const auto project = s_guidToPath.find(guid); project != s_guidToPath.end()) {
+    if (const auto project = Db().guidToPath.find(guid); project != Db().guidToPath.end()) {
         const std::string projectKey = PathKey(project->second);
         std::error_code equivalentError;
         const bool sameFile = std::filesystem::equivalent(
@@ -275,38 +269,38 @@ void RegisterSharedLocked(const std::string& guid, const std::string& absPath)
             util::FileSystem::PathFromUtf8(absPath), equivalentError) && !equivalentError;
         if (projectKey == key || sameFile
             || IsSameAssetCopyLocked(project->second, absPath)) {
-            SetMappingLocked(s_sharedPathToGuid, key, guid, false);
+            SetMappingLocked(Db().sharedPathToGuid, key, guid, false);
             return;
         }
 
         FBZZ_LOG_ERROR("AssetDatabase: duplicate guid [%s]\n  kept: %s\n  dup : %s",
                        guid.c_str(), project->second.c_str(), absPath.c_str());
         RecordConflictLocked(guid, project->second, absPath);
-        SetMappingLocked(s_sharedPathToGuid, key, guid, false);
+        SetMappingLocked(Db().sharedPathToGuid, key, guid, false);
         return;
     }
 
-    const auto it = s_sharedGuidToPath.find(guid);
-    if (it != s_sharedGuidToPath.end() && PathKey(it->second) != key) {
+    const auto it = Db().sharedGuidToPath.find(guid);
+    if (it != Db().sharedGuidToPath.end() && PathKey(it->second) != key) {
         if (std::error_code error; std::filesystem::equivalent(
                 util::FileSystem::PathFromUtf8(it->second),
                 util::FileSystem::PathFromUtf8(absPath), error) && !error) {
-            SetMappingLocked(s_sharedPathToGuid, key, guid, false);
+            SetMappingLocked(Db().sharedPathToGuid, key, guid, false);
             return;
         }
 
-        s_sharedGuidToPath.erase(it);
-        ++s_revision;
-        if (s_ambiguousSharedGuids.insert(guid).second) {
-            ++s_revision;
+        Db().sharedGuidToPath.erase(it);
+        ++Db().revision;
+        if (Db().ambiguousSharedGuids.insert(guid).second) {
+            ++Db().revision;
         }
-        EraseMappingLocked(s_sharedPathToGuid, PathKey(absPath));
+        EraseMappingLocked(Db().sharedPathToGuid, PathKey(absPath));
         FBZZ_LOG_ERROR("AssetDatabase: ambiguous shared Engine guid [%s]", guid.c_str());
         return;
     }
 
-    SetMappingLocked(s_sharedGuidToPath, guid, NormalizePath(absPath), false);
-    SetMappingLocked(s_sharedPathToGuid, key, guid, false);
+    SetMappingLocked(Db().sharedGuidToPath, guid, NormalizePath(absPath), false);
+    SetMappingLocked(Db().sharedPathToGuid, key, guid, false);
 }
 
 /// @brief ロック取得済み前提でインデックスに登録する。guid 重複はエラーログを出し先勝ち。
@@ -318,17 +312,17 @@ void RegisterSharedLocked(const std::string& guid, const std::string& absPath)
 void RegisterLocked(const std::string& guid, const std::string& absPath, bool primary = true)
 {
     const std::string key = PathKey(absPath);
-    EraseMappingLocked(s_movedPathAliases, key);
-    s_indexDirty = true;
-    const auto it = s_guidToPath.find(guid);
-    if (it != s_guidToPath.end() && PathKey(it->second) != key) {
+    EraseMappingLocked(Db().movedPathAliases, key);
+    Db().indexDirty = true;
+    const auto it = Db().guidToPath.find(guid);
+    if (it != Db().guidToPath.end() && PathKey(it->second) != key) {
         // 外部ツールの移動で Renamed 通知が欠落した場合、古い実体が消えていれば
         // 新しいパスを同じアセットとして受け入れる。両方が存在する場合は本当の
         // GUID 重複なので、先勝ちを維持して誤った参照の乗っ取りを防ぐ。
         if (!util::FileSystem::Exists(it->second)) {
-            EraseMappingLocked(s_pathToGuid, PathKey(it->second));
-            SetMappingLocked(s_guidToPath, guid, NormalizePath(absPath));
-            SetMappingLocked(s_pathToGuid, key, guid, primary);
+            EraseMappingLocked(Db().pathToGuid, PathKey(it->second));
+            SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
+            SetMappingLocked(Db().pathToGuid, key, guid, primary);
             return;
         }
         // 同じ実体を 2 通りのパス表記で登録しただけなら、そもそも衝突ではない。相対と
@@ -339,7 +333,7 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
                 util::FileSystem::PathFromUtf8(it->second),
                 util::FileSystem::PathFromUtf8(absPath), ec) && !ec) {
             // 実体は 1 つ。guid→path は先に入った表記を保ち、逆引きだけ増やす。
-            SetMappingLocked(s_pathToGuid, key, guid, primary);
+            SetMappingLocked(Db().pathToGuid, key, guid, primary);
             return;
         }
         // エンジン内蔵 Assets とプロジェクト Assets に配られた同じアセット。
@@ -347,10 +341,10 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
         if (IsSameAssetCopyLocked(it->second, absPath)) {
             if (IsUnderProjectAssetsLocked(absPath)
                 && !IsUnderProjectAssetsLocked(it->second)) {
-                SetMappingLocked(s_guidToPath, guid, NormalizePath(absPath));
+                SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
             }
             // 逆引きはどちらのパスからも引けてよい。参照はパスで来ることがある。
-            SetMappingLocked(s_pathToGuid, key, guid, primary);
+            SetMappingLocked(Db().pathToGuid, key, guid, primary);
             return;
         }
         FBZZ_LOG_ERROR("AssetDatabase: duplicate guid [%s]\n  kept: %s\n  dup : %s",
@@ -358,8 +352,8 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
         RecordConflictLocked(guid, it->second, NormalizePath(absPath));
         return;
     }
-    SetMappingLocked(s_guidToPath, guid, NormalizePath(absPath));
-    SetMappingLocked(s_pathToGuid, key, guid, primary);
+    SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
+    SetMappingLocked(Db().pathToGuid, key, guid, primary);
 }
 
 }
@@ -500,7 +494,7 @@ std::string AssetDatabase::DeriveGuid(std::string_view sourceGuid, std::string_v
     return std::string(buf, 32);
 }
 
-/// @brief s_mutex を呼び出し側が保持している前提の実体。
+/// @brief 状態の mutex を呼び出し側が保持している前提の実体。
 /// @note Init は索引の登録中にロックを持つため、そこから公開 API を呼ぶと std::mutex は
 /// @note 再帰不可なのでデッドロックする。分けて内部専用にすることでそれを避ける。
 static void IndexBakedLibraryLocked(const std::string& libraryBakedRoot)
@@ -570,7 +564,7 @@ static void IndexBakedLibraryLocked(const std::string& libraryBakedRoot)
 
 void AssetDatabase::IndexBakedLibrary(const std::string& libraryBakedRoot)
 {
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     IndexBakedLibraryLocked(libraryBakedRoot);
 }
 
@@ -606,15 +600,15 @@ std::string NormalizeSharedAssetsRoot(const std::string& sharedAssetsRoot)
 void IndexSharedAssetsLocked()
 {
     namespace fs = std::filesystem;
-    if (s_sharedAssetsRoot.empty()) {
+    if (Db().sharedAssetsRoot.empty()) {
         return;
     }
 
-    const fs::path root = util::FileSystem::PathFromUtf8(s_sharedAssetsRoot);
+    const fs::path root = util::FileSystem::PathFromUtf8(Db().sharedAssetsRoot);
     std::error_code error;
     if (!fs::is_directory(root, error) || error) {
         FBZZ_LOG_WARN("AssetDatabase: shared Engine assets unavailable [%s]",
-                      s_sharedAssetsRoot.c_str());
+                      Db().sharedAssetsRoot.c_str());
         return;
     }
 
@@ -707,7 +701,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
         }
     }
     // ワーカーで実行するのは独立した読み込みだけ。修復と重複時の採用順は探索順を保つ。
-    // キュー内のアセット処理と共有プールがデッドロックしないよう、s_mutex を取る前に完了を待つ。
+    // キュー内のアセット処理と共有プールがデッドロックしないよう、状態の mutex を取る前に完了を待つ。
     const size_t readerCount = metaReads.size() < 64 ? 0
         : static_cast<size_t>((std::min)(8, TaskSystem::WorkerCount()));
     std::vector<std::future<void>> reads;
@@ -726,25 +720,25 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     for (auto& read : reads) {
         read.get();
     }
-    std::lock_guard lock(s_mutex);
-    ++s_revision;
-    s_guidToPath.clear();
-    s_pathToGuid.clear();
-    s_sharedGuidToPath.clear();
-    s_sharedPathToGuid.clear();
-    s_ambiguousSharedGuids.clear();
-    s_movedPathAliases.clear();
-    s_conflicts.clear();
-    s_assetsRoot = NormalizePath(assetsRoot);
-    if (!s_assetsRoot.empty() && s_assetsRoot.back() != '/') {
-        s_assetsRoot.push_back('/');
+    std::lock_guard lock(Db().mutex);
+    ++Db().revision;
+    Db().guidToPath.clear();
+    Db().pathToGuid.clear();
+    Db().sharedGuidToPath.clear();
+    Db().sharedPathToGuid.clear();
+    Db().ambiguousSharedGuids.clear();
+    Db().movedPathAliases.clear();
+    Db().conflicts.clear();
+    Db().assetsRoot = NormalizePath(assetsRoot);
+    if (!Db().assetsRoot.empty() && Db().assetsRoot.back() != '/') {
+        Db().assetsRoot.push_back('/');
     }
-    s_sharedAssetsRoot = NormalizeSharedAssetsRoot(sharedAssetsRoot);
+    Db().sharedAssetsRoot = NormalizeSharedAssetsRoot(sharedAssetsRoot);
 
     if (!util::FileSystem::Exists(root)) {
         FBZZ_LOG_WARN("AssetDatabase: assets root not found [%s]", assetsRoot.c_str());
         IndexSharedAssetsLocked();
-        s_initialized = true;
+        Db().initialized = true;
         return;
     }
 
@@ -824,9 +818,9 @@ void AssetDatabase::Init(const std::string& assetsRoot,
         }
     }
 
-    s_initialized = true;
+    Db().initialized = true;
     FBZZ_LOG_INFO("AssetDatabase: indexed %zu assets (%zu meta healed, %zu orphan meta kept) under [%s]",
-                  s_guidToPath.size(), healed, orphans, assetsRoot.c_str());
+                  Db().guidToPath.size(), healed, orphans, assetsRoot.c_str());
     // 孤児が多い＝本体がローカルに揃っていない (LFS 未取得 / 素材が git 管理外) 状態。
     // 参照切れの原因がここにあると分かるよう、黙って進めずに一度だけ警告する。
     if (orphans > 0)
@@ -835,62 +829,62 @@ void AssetDatabase::Init(const std::string& assetsRoot,
                       orphans);
     // 重複は 1 件ごとにエラーを出しているが、スキャン中の行は起動ログに流れて気づかれない。
     // 総数だけをもう一度、通知バーと同じ文言で残す。
-    if (!s_conflicts.empty())
+    if (!Db().conflicts.empty())
         FBZZ_LOG_ERROR("AssetDatabase: %zu duplicate guid(s). "
                        "References resolve to one side only \xe2\x80\x94 "
                        "fix them in Tools > Asset Maintenance.",
-                       s_conflicts.size());
+                       Db().conflicts.size());
 
     // Library/Baked の生成物を導出 GUID で索引する
     // Assets の後に索引する。同じ実体が両方に居る移行期に、Assets 側 (人が編集しうる方)
     // の path→guid を優先させるため。RegisterLocked は先勝ちではないが、guid が違えば
     // 衝突しないので順序で意味を持つのは path→guid だけ。
-    if (s_assetsRoot.size() > 7) {
-        const std::string projectRoot = s_assetsRoot.substr(0, s_assetsRoot.size() - 7);
+    if (Db().assetsRoot.size() > 7) {
+        const std::string projectRoot = Db().assetsRoot.substr(0, Db().assetsRoot.size() - 7);
         IndexBakedLibraryLocked(projectRoot + "Library/Baked");
     }
     IndexSharedAssetsLocked();
-    s_indexDirty = true;
+    Db().indexDirty = true;
 }
 
 void AssetDatabase::Shutdown()
 {
-    std::lock_guard lock(s_mutex);
-    if (s_initialized || !s_guidToPath.empty() || !s_pathToGuid.empty()
-        || !s_sharedGuidToPath.empty() || !s_sharedPathToGuid.empty()
-        || !s_ambiguousSharedGuids.empty() || !s_movedPathAliases.empty()
-        || !s_sharedAssetsRoot.empty()) {
-        ++s_revision;
+    std::lock_guard lock(Db().mutex);
+    if (Db().initialized || !Db().guidToPath.empty() || !Db().pathToGuid.empty()
+        || !Db().sharedGuidToPath.empty() || !Db().sharedPathToGuid.empty()
+        || !Db().ambiguousSharedGuids.empty() || !Db().movedPathAliases.empty()
+        || !Db().sharedAssetsRoot.empty()) {
+        ++Db().revision;
     }
-    s_guidToPath.clear();
-    s_pathToGuid.clear();
-    s_sharedGuidToPath.clear();
-    s_sharedPathToGuid.clear();
-    s_ambiguousSharedGuids.clear();
-    s_movedPathAliases.clear();
-    s_conflicts.clear();
-    s_sharedAssetsRoot.clear();
-    s_initialized = false;
+    Db().guidToPath.clear();
+    Db().pathToGuid.clear();
+    Db().sharedGuidToPath.clear();
+    Db().sharedPathToGuid.clear();
+    Db().ambiguousSharedGuids.clear();
+    Db().movedPathAliases.clear();
+    Db().conflicts.clear();
+    Db().sharedAssetsRoot.clear();
+    Db().initialized = false;
 }
 
 uint64_t AssetDatabase::Revision()
 {
-    std::lock_guard lock(s_mutex);
-    return s_revision;
+    std::lock_guard lock(Db().mutex);
+    return Db().revision;
 }
 
 std::string AssetDatabase::PathFromGuid(const std::string& guid)
 {
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     const std::string key = util::StringUtils::ToLowerCopy(guid);
-    if (const auto it = s_guidToPath.find(key); it != s_guidToPath.end()) {
+    if (const auto it = Db().guidToPath.find(key); it != Db().guidToPath.end()) {
         return it->second;
     }
-    if (s_ambiguousSharedGuids.contains(key)) {
+    if (Db().ambiguousSharedGuids.contains(key)) {
         return {};
     }
-    const auto shared = s_sharedGuidToPath.find(key);
-    return shared != s_sharedGuidToPath.end() ? shared->second : std::string{};
+    const auto shared = Db().sharedGuidToPath.find(key);
+    return shared != Db().sharedGuidToPath.end() ? shared->second : std::string{};
 }
 
 std::string AssetDatabase::GuidFromPath(const std::string& absPath)
@@ -901,7 +895,7 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
     }
 
     {
-        std::lock_guard lock(s_mutex);
+        std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
             return {};
         }
@@ -936,7 +930,7 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
             return {};
         }
     }
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     RegisterLocked(guid, absPath);
     return guid;
 }
@@ -944,7 +938,7 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
 std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
 {
     {
-        std::lock_guard lock(s_mutex);
+        std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
             return ReadGuidFromMeta(absPath + ".meta");
         }
@@ -964,19 +958,19 @@ std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
 std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
 {
     {
-        std::lock_guard lock(s_mutex);
+        std::lock_guard lock(Db().mutex);
         const std::string key = PathKey(absPath);
-        const auto it = s_pathToGuid.find(key);
-        if (it != s_pathToGuid.end()) {
+        const auto it = Db().pathToGuid.find(key);
+        if (it != Db().pathToGuid.end()) {
             return it->second;
         }
-        const auto shared = s_sharedPathToGuid.find(key);
-        if (shared != s_sharedPathToGuid.end()
-            && !s_ambiguousSharedGuids.contains(shared->second)) {
+        const auto shared = Db().sharedPathToGuid.find(key);
+        if (shared != Db().sharedPathToGuid.end()
+            && !Db().ambiguousSharedGuids.contains(shared->second)) {
             return shared->second;
         }
-        const auto alias = s_movedPathAliases.find(key);
-        if (alias != s_movedPathAliases.end()) {
+        const auto alias = Db().movedPathAliases.find(key);
+        if (alias != Db().movedPathAliases.end()) {
             return alias->second;
         }
     }
@@ -990,10 +984,10 @@ std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
         return {};
     }
 
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     if (IsUnderSharedAssetsLocked(absPath)) {
         RegisterSharedLocked(guid, absPath);
-        return s_ambiguousSharedGuids.contains(guid) ? std::string{} : guid;
+        return Db().ambiguousSharedGuids.contains(guid) ? std::string{} : guid;
     }
     RegisterLocked(guid, absPath);
     return guid;
@@ -1001,17 +995,17 @@ std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
 
 void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::string& newAbsPath)
 {
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
 
     // 単一ファイル、または移動元フォルダ自身の GUID を先に付け替える。フォルダにも
     // .meta を発行しているため、フォルダ参照は配下のファイルとは別の GUID を持つ
     // (従来は配下だけを更新し、フォルダ自身の参照が切れていた)。
-    const auto it = s_pathToGuid.find(PathKey(oldAbsPath));
-    if (it != s_pathToGuid.end()) {
+    const auto it = Db().pathToGuid.find(PathKey(oldAbsPath));
+    if (it != Db().pathToGuid.end()) {
         const std::string guid = it->second;
-        SetMappingLocked(s_movedPathAliases, PathKey(oldAbsPath), guid);
-        s_pathToGuid.erase(it);
-        ++s_revision;
+        SetMappingLocked(Db().movedPathAliases, PathKey(oldAbsPath), guid);
+        Db().pathToGuid.erase(it);
+        ++Db().revision;
         RegisterLocked(guid, NormalizePath(newAbsPath));
         // ファイルの移動ならここで完了。ディレクトリなら配下も続けて更新する。
         if (!util::FileSystem::IsDirectory(newAbsPath)) {
@@ -1026,18 +1020,18 @@ void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::strin
     const std::string newBase      = NormalizePath(newAbsPath) + "/";
     // guid, 新絶対パス
     std::vector<std::pair<std::string, std::string>> moved;
-    for (auto iter = s_pathToGuid.begin(); iter != s_pathToGuid.end(); ) {
+    for (auto iter = Db().pathToGuid.begin(); iter != Db().pathToGuid.end(); ) {
         if (iter->first.rfind(oldPrefixKey, 0) == 0) {
             // 元の大文字小文字を保った登録パスから相対部分を取り出す (キーと同じ長さ)。
-            const auto [guidEntry, inserted] = s_guidToPath.try_emplace(iter->second);
+            const auto [guidEntry, inserted] = Db().guidToPath.try_emplace(iter->second);
             if (inserted) {
-                ++s_revision;
+                ++Db().revision;
             }
             const std::string& stored = guidEntry->second;
-            SetMappingLocked(s_movedPathAliases, iter->first, iter->second);
+            SetMappingLocked(Db().movedPathAliases, iter->first, iter->second);
             moved.emplace_back(iter->second, newBase + stored.substr(oldPrefixKey.size()));
-            iter = s_pathToGuid.erase(iter);
-            ++s_revision;
+            iter = Db().pathToGuid.erase(iter);
+            ++Db().revision;
         } else {
             ++iter;
         }
@@ -1049,18 +1043,18 @@ void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::strin
 
 void AssetDatabase::OnAssetRemoved(const std::string& absPath)
 {
-    std::lock_guard lock(s_mutex);
-    s_indexDirty = true;
+    std::lock_guard lock(Db().mutex);
+    Db().indexDirty = true;
     const std::string key = PathKey(absPath);
     const std::string prefix = key + "/";
     std::vector<std::string> removedGuids;
 
     // 本体と配下を path 索引から取り除く。
-    for (auto iter = s_pathToGuid.begin(); iter != s_pathToGuid.end(); ) {
+    for (auto iter = Db().pathToGuid.begin(); iter != Db().pathToGuid.end(); ) {
         if (iter->first == key || iter->first.rfind(prefix, 0) == 0) {
             removedGuids.push_back(iter->second);
-            iter = s_pathToGuid.erase(iter);
-            ++s_revision;
+            iter = Db().pathToGuid.erase(iter);
+            ++Db().revision;
         } else {
             ++iter;
         }
@@ -1068,28 +1062,28 @@ void AssetDatabase::OnAssetRemoved(const std::string& absPath)
 
     // guid → path と、移動直後の旧パス alias も同じ GUID 単位で掃除する。
     for (const std::string& guid : removedGuids) {
-        const auto guidIt = s_guidToPath.find(guid);
-        if (guidIt != s_guidToPath.end()
+        const auto guidIt = Db().guidToPath.find(guid);
+        if (guidIt != Db().guidToPath.end()
             && (PathKey(guidIt->second) == key
                 || PathKey(guidIt->second).rfind(prefix, 0) == 0)) {
-            s_guidToPath.erase(guidIt);
-            ++s_revision;
+            Db().guidToPath.erase(guidIt);
+            ++Db().revision;
         }
     }
-    for (auto iter = s_movedPathAliases.begin(); iter != s_movedPathAliases.end(); ) {
+    for (auto iter = Db().movedPathAliases.begin(); iter != Db().movedPathAliases.end(); ) {
         const bool sameTree = iter->first == key || iter->first.rfind(prefix, 0) == 0;
         const bool sameGuid = std::find(removedGuids.begin(), removedGuids.end(), iter->second)
                               != removedGuids.end();
         if (sameTree || sameGuid) {
-            iter = s_movedPathAliases.erase(iter);
-            ++s_revision;
+            iter = Db().movedPathAliases.erase(iter);
+            ++Db().revision;
         } else {
             ++iter;
         }
     }
 
     // 消えた実体を巻き込んだ衝突は、もう衝突ではない。
-    std::erase_if(s_conflicts, [&](const GuidConflict& c) {
+    std::erase_if(Db().conflicts, [&](const GuidConflict& c) {
         const std::string dupKey  = PathKey(c.duplicatePath);
         const std::string keptKey = PathKey(c.keptPath);
         return dupKey == key || dupKey.rfind(prefix, 0) == 0
@@ -1099,29 +1093,29 @@ void AssetDatabase::OnAssetRemoved(const std::string& absPath)
 
 std::vector<AssetDatabase::GuidConflict> AssetDatabase::GuidConflicts()
 {
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     // 記録した後にどちらかが消えた / 振り直された場合を、読み出しのたびに落とす。
     // 衝突が解けるきっかけ (外部ツールでの削除、手での .meta 編集) は索引を通らずに
     // 起きるため、「まだ残っているか」の判定は結局ディスクを読むしかなく、読む場所を
     // ここ 1 つに寄せる。
-    std::erase_if(s_conflicts, [](const GuidConflict& c) {
+    std::erase_if(Db().conflicts, [](const GuidConflict& c) {
         return ReadGuidFromMeta(c.keptPath + ".meta") != c.guid
             || ReadGuidFromMeta(c.duplicatePath + ".meta") != c.guid;
     });
-    return s_conflicts;
+    return Db().conflicts;
 }
 
 size_t AssetDatabase::GuidConflictCount()
 {
-    std::lock_guard lock(s_mutex);
-    return s_conflicts.size();
+    std::lock_guard lock(Db().mutex);
+    return Db().conflicts.size();
 }
 
 namespace {
 
 /// @note import 生成物のコンテナ `Library/Baked/<guid>/` を新しい guid の名前へ移す。
 /// @note 生成物が無い (未 import / 生成物を持たない種類) 場合も成功として扱う。
-/// @note s_mutex を «取っていない» 状態で呼ぶこと。AssetsRoot() が内部でロックを取る。
+/// @note 状態の mutex を «取っていない» 状態で呼ぶこと。AssetsRoot() が内部でロックを取る。
 bool MoveBakedContainer(const std::string& oldGuid, const std::string& newGuid)
 {
     if (oldGuid.empty() || newGuid.empty() || oldGuid == newGuid) {
@@ -1158,7 +1152,7 @@ bool MoveBakedContainer(const std::string& oldGuid, const std::string& newGuid)
 bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNewGuid)
 {
     {
-        std::lock_guard lock(s_mutex);
+        std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
             FBZZ_LOG_WARN("AssetDatabase: cannot reassign read-only Engine guid [%s]",
                           absPath.c_str());
@@ -1191,23 +1185,23 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
         return false;
     }
 
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     const std::string key = PathKey(absPath);
 
     // 旧 guid の guid→path は «先勝ちした別の実体» を指していることがある。
     // 自分が指されている場合だけ外す。
-    if (const auto it = s_pathToGuid.find(key); it != s_pathToGuid.end()) {
-        if (const auto g = s_guidToPath.find(it->second);
-            g != s_guidToPath.end() && PathKey(g->second) == key) {
-            s_guidToPath.erase(g);
-            ++s_revision;
+    if (const auto it = Db().pathToGuid.find(key); it != Db().pathToGuid.end()) {
+        if (const auto g = Db().guidToPath.find(it->second);
+            g != Db().guidToPath.end() && PathKey(g->second) == key) {
+            Db().guidToPath.erase(g);
+            ++Db().revision;
         }
-        s_pathToGuid.erase(it);
-        ++s_revision;
+        Db().pathToGuid.erase(it);
+        ++Db().revision;
     }
     RegisterLocked(newGuid, absPath);
 
-    std::erase_if(s_conflicts, [&](const GuidConflict& c) {
+    std::erase_if(Db().conflicts, [&](const GuidConflict& c) {
         return PathKey(c.duplicatePath) == key || PathKey(c.keptPath) == key;
     });
 
@@ -1215,7 +1209,7 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
     // 入れ直さないと、衝突を解いたのに誰も索引に載っていない状態になる。
     if (!oldGuid.empty()) {
         std::vector<std::string> pending;
-        for (const GuidConflict& c : s_conflicts) {
+        for (const GuidConflict& c : Db().conflicts) {
             if (c.guid == oldGuid) {
                 pending.push_back(c.duplicatePath);
             }
@@ -1242,34 +1236,34 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
     std::unordered_set<std::string> live;
     std::string bakedRoot;
     {
-        std::lock_guard lock(s_mutex);
-        if (!s_initialized) {
+        std::lock_guard lock(Db().mutex);
+        if (!Db().initialized) {
             result.aborted = true;
             result.abortReason = "asset database not initialized";
             return result;
         }
-        if (s_pathToGuid.empty()) {
+        if (Db().pathToGuid.empty()) {
             result.aborted = true;
             result.abortReason = "asset index is empty";
             return result;
         }
         // "Assets/"
         constexpr size_t kAssetsLen = 7;
-        if (s_assetsRoot.size() <= kAssetsLen) {
+        if (Db().assetsRoot.size() <= kAssetsLen) {
             result.aborted = true;
             result.abortReason = "assets root not resolved";
             return result;
         }
-        if (!util::FileSystem::Exists(s_assetsRoot)) {
+        if (!util::FileSystem::Exists(Db().assetsRoot)) {
             result.aborted = true;
             result.abortReason = "assets root missing on disk";
             return result;
         }
-        live.reserve(s_pathToGuid.size());
-        for (const auto& [path, guid] : s_pathToGuid) {
+        live.reserve(Db().pathToGuid.size());
+        for (const auto& [path, guid] : Db().pathToGuid) {
             live.insert(guid);
         }
-        bakedRoot = s_assetsRoot.substr(0, s_assetsRoot.size() - kAssetsLen)
+        bakedRoot = Db().assetsRoot.substr(0, Db().assetsRoot.size() - kAssetsLen)
                   + "Library/Baked";
     }
 
@@ -1338,28 +1332,28 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
 
 size_t AssetDatabase::Count()
 {
-    std::lock_guard lock(s_mutex);
-    return s_guidToPath.size();
+    std::lock_guard lock(Db().mutex);
+    return Db().guidToPath.size();
 }
 
 std::string AssetDatabase::AssetsRoot()
 {
-    std::lock_guard lock(s_mutex);
-    return s_assetsRoot;
+    std::lock_guard lock(Db().mutex);
+    return Db().assetsRoot;
 }
 
 namespace {
 
-/// @note s_assetsRoot (`<proj>/Assets/`) から `<proj>/` を作る。呼び出し側がロック済みである前提。
+/// @note Db().assetsRoot (`<proj>/Assets/`) から `<proj>/` を作る。呼び出し側がロック済みである前提。
 std::string ProjectRootLocked()
 {
     // "Assets/"
     constexpr size_t kAssetsLen = 7;
-    if (s_assetsRoot.size() > kAssetsLen
-        && util::StringUtils::ToLowerCopy(s_assetsRoot.substr(s_assetsRoot.size() - kAssetsLen)) == "assets/") {
-        return s_assetsRoot.substr(0, s_assetsRoot.size() - kAssetsLen);
+    if (Db().assetsRoot.size() > kAssetsLen
+        && util::StringUtils::ToLowerCopy(Db().assetsRoot.substr(Db().assetsRoot.size() - kAssetsLen)) == "assets/") {
+        return Db().assetsRoot.substr(0, Db().assetsRoot.size() - kAssetsLen);
     }
-    return s_assetsRoot;
+    return Db().assetsRoot;
 }
 
 /// @note TOML の basic string へ落とす。パスは正規化済みで '/' 区切りなので、
@@ -1383,7 +1377,7 @@ std::string TomlQuote(const std::string& value)
 
 std::string AssetDatabase::ProjectRoot()
 {
-    std::lock_guard lock(s_mutex);
+    std::lock_guard lock(Db().mutex);
     return ProjectRootLocked();
 }
 
@@ -1422,8 +1416,8 @@ void AssetDatabase::SaveIndexFile()
     std::vector<std::pair<std::string, std::string>> entries;
     std::string projectRoot;
     {
-        std::lock_guard lock(s_mutex);
-        if (!s_initialized) {
+        std::lock_guard lock(Db().mutex);
+        if (!Db().initialized) {
             return;
         }
         projectRoot = ProjectRootLocked();
@@ -1432,8 +1426,8 @@ void AssetDatabase::SaveIndexFile()
         }
 
         const std::string rootKey = util::StringUtils::ToLowerCopy(projectRoot);
-        entries.reserve(s_guidToPath.size());
-        for (const auto& [guid, absPath] : s_guidToPath) {
+        entries.reserve(Db().guidToPath.size());
+        for (const auto& [guid, absPath] : Db().guidToPath) {
             std::string relative = absPath;
             if (relative.size() > rootKey.size()
                 && util::StringUtils::ToLowerCopy(relative.substr(0, rootKey.size())) == rootKey) {
@@ -1441,7 +1435,7 @@ void AssetDatabase::SaveIndexFile()
             }
             entries.emplace_back(guid, std::move(relative));
         }
-        s_indexDirty = false;
+        Db().indexDirty = false;
     }
 
     // パス順に並べる。関連するアセットが固まって読めるうえ、書き出すたびに
@@ -1468,8 +1462,8 @@ void AssetDatabase::SaveIndexFile()
 void AssetDatabase::FlushIndexFile()
 {
     {
-        std::lock_guard lock(s_mutex);
-        if (!s_indexDirty || !s_initialized) {
+        std::lock_guard lock(Db().mutex);
+        if (!Db().indexDirty || !Db().initialized) {
             return;
         }
     }

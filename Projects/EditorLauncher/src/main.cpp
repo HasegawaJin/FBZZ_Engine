@@ -11,6 +11,7 @@
 #include "EditorPlayLog.hpp"
 #include <Engine/Scene/Runtime/StandaloneProjectModule.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/Registry/AssetSession.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Diagnostics/CrashHandler.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
@@ -34,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -330,7 +332,10 @@ int Run()
         auto& imguiRenderer = app.GetImGuiRenderer();
         renderer::ResourceManager resources(renderer);
         app.SetResourceManager(&resources);
-        asset::AssetManager::Init(resources, StringUtils::PathToUtf8(project.root / L"Assets") + "/");
+        // ResourceManager の直後に AssetSession を所有する。破棄は逆順で、Scene / 実行モジュールの後、ResourceManager の前になる。
+        // 明示 reset() の位置は従来の UnloadAll と同じ。途中 return でも ~optional が同じ順序を守る。
+        std::optional<asset::AssetSession> assets;
+        assets.emplace(resources, StringUtils::PathToUtf8(project.root / L"Assets") + "/");
 
         bool started = true;
         if (args.editorPlay) {
@@ -345,7 +350,7 @@ int Run()
         // `ResourceManager` は app よりスコープが長いため `~ResourceManager()` が
         // `app::Shutdown()` より先に走る。事前に `Reset()` しないとデストラクタの
         // `LogLiveDebugResources` が GPU リソースを「外部保持」と誤判定して報告する。
-        asset::AssetManager::UnloadAll();
+        assets.reset();
         resources.Reset();
         if (args.editorPlay && !started) {
             FBZZ_LOG_ERROR("Standalone Play runtime initialization failed.");
@@ -379,7 +384,10 @@ int Run()
         app.SetResourceManager(&resources);
 
         const std::filesystem::path assetRoot = project.root / L"Assets";
-        asset::AssetManager::Init(resources, StringUtils::PathToUtf8(assetRoot) + "/");
+        // ResourceManager の直後に AssetSession を所有する。EditorApp はこの後に宣言するため、途中 return では
+        // EditorApp、AssetSession、ResourceManager の順に破棄される。正常終了では下の明示 reset() が従来の UnloadAll の位置。
+        std::optional<asset::AssetSession> assets;
+        assets.emplace(resources, StringUtils::PathToUtf8(assetRoot) + "/");
 
         // 隠すのは窓だけ。スワップチェーンと RT はそのまま作られるので、描画と撮影は通常起動と同じ経路を通る。
         if (args.hidden) {
@@ -410,7 +418,7 @@ int Run()
         app.Run(editorApp);
         const int exitCode = editorApp.BatchExitCode();
         // standalone 側と同様、`~ResourceManager()` に先んじて GPU リソースを解放する。
-        asset::AssetManager::UnloadAll();
+        assets.reset();
         resources.Reset();
         app.Shutdown();
         return exitCode;

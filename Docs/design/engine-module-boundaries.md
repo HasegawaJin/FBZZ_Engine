@@ -18,6 +18,17 @@ native DLL の境界は各ライブラリの API マクロで明示する。ヘ�
 
 ホストは ResourceManager、AssetSession、Scene／実行モジュールの順に所有する。破棄時は逆順となり、Scene の解放後にアセットの非同期候補と共有キャッシュを終了し、最後に ResourceManager を破棄する。初期化失敗と早期 return でも AssetSession が同じ順序を守る。
 
+アセット状態の整理は段階的に進める。Stage 1 (2026-12-06) では、AssetManager の static データメンバーとファイル static (ResourceManager 参照、基準パス、初期化フラグ、世代番号、速度場オブザーバー、壊れた参照の報告表) を内部の `AssetManagerState` に、AssetDatabase のグローバル変数 (GUID 索引、共有索引、移動エイリアス、mutex、版番号、ルート、衝突記録) を内部の `AssetDatabaseState` に集約した。どちらも `src/Asset/` の内部ヘッダーにあり、プロセスに 1 つの状態を内部アクセサー越しに読む。公開 static API のシグネチャと挙動は変えず、Init が状態を初期化し、UnloadAll／Shutdown が従来どおり畳む。`AssetSession` は実体 (`Asset/Registry/AssetSession.cpp`) を持つ非コピーの export クラスとなり、このアセット状態の寿命を区切る。Standalone、Sandbox、Editor の全ホストが AssetSession を使う (既存テストは static API を直接呼ぶままで有効)。型別ストア (`AssetStore<T>`)、インポーター登録、`AssetStreamer::Engine()`、`StreamedTextureResolver::Engine()` は Stage 1 ではまだプロセスグローバルである。
+
+後続段階 (未着手)。
+
+- Stage 2: ResourceManager と同様に、Application／SceneManager／Scene へセッションを明示登録する。
+- Stage 3: Engine 内の呼び出し箇所を、暗黙の static 参照から登録済みセッションの参照へ移す。
+- Stage 4: Editor とテストを明示セッションへ移す。
+- Stage 5: static の代替経路を撤去する。
+
+既知のリスク: アセットハンドル (`AssetHandle<T>`) はセッションの識別子を持たない。複数セッションを許す段階では、別セッションのハンドルを検出できる仕組みが先に要る。
+
 GPU の動的バッファプールは単独所有・move のみとし、切り替え・代入・破棄時に記録した作成元へ返す。現在 Active な Manager を解放先として使わない。終了済みの所有者と Reset 済みの世代は解決しない。UI、skinning、instance、fiber のキャッシュも作成元と世代を照合してから置き換える。managed runtime texture の Dispose／世代終了も同じ所有者解決を使う。
 
 地形抽出の GPU キャッシュは Scene 世代ごとに持ち、その中で ResourceManager の寿命 ID と Reset 世代を分離する。複数 Scene と複数 Manager を交互に描画しても、別の地形のデータを再利用したり、生存中の作成元の資源を見失ったりしない。Scene の Clear／破棄で全作成元へ、Entity／TerrainComponent の削除でその個体の資源だけを返す。高さ・スプラットの更新はキャッシュごとの revision と照合し、最初の抽出が dirty を消しても他の作成元へ反映する。キャッシュの所有と終了処理は内部の TerrainRenderCache に閉じ、抽出処理から分離する。
