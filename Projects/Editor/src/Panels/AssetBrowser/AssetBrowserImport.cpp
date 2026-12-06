@@ -298,9 +298,10 @@ void MigrateImportRecord(const std::string& absPath, const FbxImportOptions& opt
 }
 } // namespace
 
-bool AssetBrowserPanel::IsOutdated(const std::string& absPath)
+bool AssetBrowserPanel::IsOutdated(const std::string& absPath, ImportRecordUpdate& recordUpdate)
 {
     namespace fs = std::filesystem;
+    recordUpdate = ImportRecordUpdate::None;
     const fs::path p = util::FileSystem::PathFromUtf8(absPath);
     const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
 
@@ -354,7 +355,7 @@ bool AssetBrowserPanel::IsOutdated(const std::string& absPath)
             if (cache.legacyStamp != FbxMetaSerializer::LegacyStampHash(absPath)) {
                 return true;
             }
-            MigrateImportRecord(absPath, options, size, mtime, haveStamp);
+            recordUpdate = ImportRecordUpdate::WriteRecord;
             return false;
         }
 
@@ -374,11 +375,8 @@ bool AssetBrowserPanel::IsOutdated(const std::string& absPath)
 
         // 触られてはいるが中身は同じかもしれない。ここで初めて原本を読む。 (git pull / clone / コピーはどれも中身を変えずに更新時刻を動かす)
         if (cache.contentHash == FbxMetaSerializer::SourceContentHash(absPath)) {
-            // 次回から上の «更新時刻が同じ» で抜けられるよう、目印だけ今の値にする。
-            const std::string guid = asset::AssetDatabase::TryGetGuidFromPath(absPath);
-            if (!guid.empty()) {
-                ImportCacheStore::RefreshStamp(guid, size, mtime);
-            }
+            // 次回から上の «更新時刻が同じ» で抜けられるよう、目印だけ今の値にする (反映は呼び出し側)。
+            recordUpdate = ImportRecordUpdate::RefreshStamp;
             return false;
         }
         return true;
@@ -398,14 +396,34 @@ bool AssetBrowserPanel::IsOutdated(const std::string& absPath)
         return true;
     }
 
-    // 生成物の方が新しい = 今の原本から焼かれたもの、と見なせるのでここで記録を作っておく。作らないと «記録が無いから mtime を見る» を毎回繰り返しこの経路から永久に抜けられず、mtime は触っただけで動くので git pull のたびに焼き直しが走り続ける。原本を 1 度読む代わりに、以降は «中身が変わったか» で判定できるようになる。
-    FbxImportOptions options{};
-    (void)FbxMetaSerializer::LoadOptions(absPath, options);
+    // 生成物の方が新しい = 今の原本から焼かれたもの、と見なせるので記録を作るよう呼び出し側へ伝える。作らないと «記録が無いから mtime を見る» を毎回繰り返しこの経路から永久に抜けられず、mtime は触っただけで動くので git pull のたびに焼き直しが走り続ける。原本を 1 度読む代わりに、以降は «中身が変わったか» で判定できるようになる。
+    recordUpdate = ImportRecordUpdate::WriteRecord;
+    return false;
+}
+
+void AssetBrowserPanel::ApplyImportRecordUpdate(const std::string& absPath, ImportRecordUpdate update)
+{
+    if (update == ImportRecordUpdate::None) {
+        return;
+    }
+
     uint64_t size = 0;
     int64_t  mtime = 0;
     const bool haveStamp = FbxMetaSerializer::SourceStamp(absPath, size, mtime);
+    if (update == ImportRecordUpdate::RefreshStamp) {
+        if (!haveStamp) {
+            return;
+        }
+        const std::string guid = asset::AssetDatabase::TryGetGuidFromPath(absPath);
+        if (!guid.empty()) {
+            ImportCacheStore::RefreshStamp(guid, size, mtime);
+        }
+        return;
+    }
+
+    FbxImportOptions options{};
+    (void)FbxMetaSerializer::LoadOptions(absPath, options);
     MigrateImportRecord(absPath, options, size, mtime, haveStamp);
-    return false;
 }
 
 bool AssetBrowserPanel::IsAlreadyImported(const std::string& absPath)
@@ -468,7 +486,13 @@ void AssetBrowserPanel::QueueAutomaticReimport(const std::string& absPath)
     const std::string ext = util::StringUtils::ToLower(
         util::FileSystem::GetExtension(absPath));
     if (!IsImportableRaw(ext) || IsExcludedByPattern(absPath) ||
-        !IsAlreadyImported(absPath) || !IsOutdated(absPath)) {
+        !IsAlreadyImported(absPath)) {
+        return;
+    }
+    ImportRecordUpdate recordUpdate = ImportRecordUpdate::None;
+    const bool outdated = IsOutdated(absPath, recordUpdate);
+    ApplyImportRecordUpdate(absPath, recordUpdate);
+    if (!outdated) {
         return;
     }
 

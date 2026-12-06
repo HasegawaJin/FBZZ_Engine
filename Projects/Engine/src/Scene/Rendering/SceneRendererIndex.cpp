@@ -126,25 +126,50 @@ struct RendererEntityIndex {
     }
 };
 
+constexpr size_t RETAINED_SCENES = 4;
+using RetainedRendererIndices = std::array<RendererEntityIndex, RETAINED_SCENES>;
+
 /// @note スレッドごとに最大 4 Scene の ID 列を保持し、退役した個体と Component は参照しない。
-RendererEntityIndex& FindRendererCandidateIndex(const Scene& scene)
+RetainedRendererIndices& RetainedRendererCandidateIndices()
 {
-    constexpr size_t RETAINED_SCENES = 4;
-    static thread_local std::array<RendererEntityIndex, RETAINED_SCENES> indices;
-    static thread_local size_t nextIndex = 0;
-    for (auto& index : indices) {
-        if (index.m_scene != &scene) {
-            continue;
+    static thread_local RetainedRendererIndices indices;
+    return indices;
+}
+
+/// @brief この Scene の候補索引を探す。状態は変えない。
+/// @param[in] scene 候補を取得する Scene。
+/// @return 保持中の索引。この Scene のものが無ければ nullptr。
+[[nodiscard]] RendererEntityIndex* FindRendererCandidateIndex(const Scene& scene)
+{
+    for (auto& index : RetainedRendererCandidateIndices()) {
+        if (index.m_scene == &scene) {
+            return &index;
         }
-        if (index.m_generation != scene.GetRenderSceneGeneration()) {
-            index.Reset(scene);
-        }
-        return index;
     }
+    return nullptr;
+}
+
+/// @brief この Scene の索引を保持枠へ割り当てて空の状態から始める。最も古い枠を押し出す。
+/// @param[in] scene 候補を取得する Scene。
+/// @pre FindRendererCandidateIndex(scene) が nullptr であること。
+RendererEntityIndex& ClaimRendererCandidateIndex(const Scene& scene)
+{
+    static thread_local size_t nextIndex = 0;
+    auto& indices = RetainedRendererCandidateIndices();
     auto& index = indices[nextIndex];
     nextIndex = (nextIndex + 1) % indices.size();
     index.Reset(scene);
     return index;
+}
+
+/// @brief Scene の寿命世代が変わっていたら索引を空に戻す。
+/// @param[in,out] index 保持中の索引。
+/// @param[in]     scene 索引の持ち主の Scene。
+void ResetRendererCandidateIndexIfStale(RendererEntityIndex& index, const Scene& scene)
+{
+    if (index.m_generation != scene.GetRenderSceneGeneration()) {
+        index.Reset(scene);
+    }
 }
 
 bool HasRendererStructureRevisions(const RendererMembershipInputs& inputs, uint64_t ownerRevision)
@@ -292,7 +317,9 @@ std::shared_ptr<const std::vector<EntityID>> Scene::AcquireRendererCandidates(Re
 
     // 候補の構造が同じなら既存の公開版を使う。版が不明な Scene では ID 列と所有順を現在値で照合する。
     const auto mode = RendererWorksetModeForProcess();
-    auto& index = FindRendererCandidateIndex(*this);
+    auto* retained = FindRendererCandidateIndex(*this);
+    auto& index = retained ? *retained : ClaimRendererCandidateIndex(*this);
+    ResetRendererCandidateIndexIfStale(index, *this);
     bool useRevision = mode != RendererWorksetMode::LEGACY && !index.m_revisionRejected;
     if (useRevision && !HasRendererStructureRevisions(inputs, m_rendererOwnerRevision)) {
         index.RejectStructureRevisions("unknown_structure_token");
@@ -331,7 +358,9 @@ std::shared_ptr<const std::vector<EntityID>> Scene::AcquireRendererCandidates(Re
 std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> Scene::AcquireMeshRegistrations() const
 {
     const auto candidates = AcquireRendererCandidates();
-    auto& index = FindRendererCandidateIndex(*this);
+    // AcquireRendererCandidates が索引の割り当てと世代の更新を済ませている。ここでは探すだけ。
+    auto* retained = FindRendererCandidateIndex(*this);
+    auto& index = retained ? *retained : ClaimRendererCandidateIndex(*this);
     const auto& meshes = GetArray<MeshRenderer>();
     const auto& skins = GetArray<SkinnedMeshRenderer>();
     const std::array structure{meshes.GetStructureRevision(), skins.GetStructureRevision()};

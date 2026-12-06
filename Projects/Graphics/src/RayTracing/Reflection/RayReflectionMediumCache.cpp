@@ -66,23 +66,43 @@ bool SameMedium(const SurfaceMaterialData& left, const SurfaceMaterialData& righ
 
 } // namespace
 
-bool RayReflectionMediumCache::IsOriginProvenAir(const RayScene& scene, ResourceManager& resources,
-    const math::Vector3& origin)
+void RayReflectionMediumCache::BindResources(ResourceManager& resources)
 {
     if (m_resources != &resources || m_resetVersion != resources.GetResetVersion()) {
         Reset();
         m_resources = &resources;
         m_resetVersion = resources.GetResetVersion();
     }
+}
+
+void RayReflectionMediumCache::DetachResources()
+{
+    if (m_resources) {
+        Reset();
+    }
+}
+
+void RayReflectionMediumCache::BeginScene(const RayScene& scene)
+{
+    if (!scene.sceneGeneration || !scene.diagnostics.empty() || !scene.surfaceDiagnostics.empty()) {
+        return;
+    }
+    if (m_sceneGeneration != scene.sceneGeneration) { m_geometry.clear(); m_sceneGeneration = scene.sceneGeneration; }
+    std::erase_if(m_geometry, [&](const GeometryEntry& entry) {
+        return std::none_of(scene.geometries.begin(), scene.geometries.end(),
+            [&](const RaySceneGeometry& geometry) { return SameGeometryRange(entry.key, geometry.key); });
+    });
+}
+
+bool RayReflectionMediumCache::IsOriginProvenAir(const RayScene& scene, ResourceManager& resources,
+    const math::Vector3& origin)
+{
     return IsOriginProvenAirImpl(scene, [&](ResourceHandle<BufferTag> handle) { return resources.Get(handle); }, origin);
 }
 
 bool RayReflectionMediumCache::IsOriginProvenAir(const RayScene& scene,
     const RayReflectionMediumBufferLookup& lookup, const math::Vector3& origin)
 {
-    if (m_resources) {
-        Reset();
-    }
     return IsOriginProvenAirImpl(scene, lookup, origin);
 }
 
@@ -353,11 +373,6 @@ bool RayReflectionMediumCache::IsOriginProvenAirImpl(const RayScene& scene,
         || !ValidComponent(origin.x) || !ValidComponent(origin.y) || !ValidComponent(origin.z)) {
         return false;
     }
-    if (m_sceneGeneration != scene.sceneGeneration) { m_geometry.clear(); m_sceneGeneration = scene.sceneGeneration; }
-    std::erase_if(m_geometry, [&](const GeometryEntry& entry) {
-        return std::none_of(scene.geometries.begin(), scene.geometries.end(),
-            [&](const RaySceneGeometry& geometry) { return SameGeometryRange(entry.key, geometry.key); });
-    });
     const Components point{origin.x, origin.y, origin.z};
     for (size_t i = 0; i < scene.instances.size(); ++i) {
         const auto& instance = scene.instances[i];

@@ -359,6 +359,7 @@ TEST_F(EditorIdleWorkTest, MeshRayIndexKeepsTriangleOrderAndRefreshesOnPublicati
     EXPECT_LT(offsets.size(), 32u);
     EXPECT_TRUE(std::is_sorted(offsets.begin(), offsets.end()));
     for (auto& vertex : mesh.cpuVertices) vertex.position.y += 20;
+    mesh.InvalidateCpuGeometry();
     mesh.ComputeBounds();
     EXPECT_FALSE(editor::CollectRayTriangleOffsets(mesh, false, world, ray, offsets));
     mesh.PublishCpuGeometry();

@@ -52,9 +52,18 @@ public:
     void SetPan(uint32_t id, float v) override { Edit(id, [v](Voice& x) { x.pan = v; }); }
     void SetLowPass(uint32_t id, float v) override { Edit(id, [v](Voice& x) { x.cutoff = v; }); }
     void SetSend(uint32_t id, audio::BusIndex, float) override { Edit(id, [](Voice&) {}); }
-    bool IsPlaying(uint32_t id) override {
+    bool IsPlaying(uint32_t id) const override {
         const auto it = voices.find(id); if (it == voices.end()) return false;
-        if (it->second.playing) return true; voices.erase(it); return false;
+        return it->second.playing;
+    }
+    void PruneFinishedVoices() override {
+        for (auto it = voices.begin(); it != voices.end();) {
+            if (it->second.playing) {
+                ++it;
+            } else {
+                it = voices.erase(it);
+            }
+        }
     }
 };
 } /// @note namespace
@@ -282,7 +291,7 @@ TEST_F(AudioSourceTest, OneShotBurstRemainsBoundedAndFinishedVoiceMakesRoom)
     m_device.voices.at(expired).playing = false;
 
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("next.wav");
-    Tick();
+    Tick(); m_audio.Update(0.02f);
 
     EXPECT_EQ(m_device.next, 18U);
     EXPECT_EQ(m_device.voices.size(), 16U);

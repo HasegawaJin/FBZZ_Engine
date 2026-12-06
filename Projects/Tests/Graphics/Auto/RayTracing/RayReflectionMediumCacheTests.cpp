@@ -87,6 +87,8 @@ protected:
     }
     bool Air(math::Vector3 origin = {3, 0, 0})
     {
+        m_cache.DetachResources();
+        m_cache.BeginScene(m_scene);
         return m_cache.IsOriginProvenAir(m_scene, [this](renderer::ResourceHandle<renderer::BufferTag> handle) -> const renderer::IBuffer* {
             if (handle == m_liveVertexHandle) {
                 return m_vertexReader;

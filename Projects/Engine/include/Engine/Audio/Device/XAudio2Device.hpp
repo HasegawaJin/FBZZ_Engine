@@ -46,7 +46,8 @@ public:
     FBZZ_ENGINE_API void SetPan(uint32_t voiceId, float pan) override;
     FBZZ_ENGINE_API void SetSend(uint32_t voiceId, BusIndex bus, float level) override;
     FBZZ_ENGINE_API void SetLowPass(uint32_t voiceId, float normalizedCutoff) override;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsPlaying(uint32_t voiceId) override;
+    [[nodiscard]] FBZZ_ENGINE_API bool IsPlaying(uint32_t voiceId) const override;
+    FBZZ_ENGINE_API void PruneFinishedVoices() override;
 
 private:
     /// @note 鳴り終わった voice を «畳まずに» プールへ戻すための鍵。
@@ -99,6 +100,8 @@ private:
     [[nodiscard]] FBZZ_ENGINE_API IXAudio2SourceVoice* TakePooledVoice(const VoiceKey& key);
 
     FBZZ_ENGINE_API void PurgeFinishedVoices();
+    /// @brief voice が鳴り終わった (または stream が失敗した) か。状態は変えない。
+    [[nodiscard]] static bool IsVoiceFinished(const VoiceEntry& entry);
     FBZZ_ENGINE_API void DestroyAllSourceVoices();
     FBZZ_ENGINE_API void DestroyBuses();
     [[nodiscard]] FBZZ_ENGINE_API IXAudio2Voice* BusVoice(BusIndex bus) const;

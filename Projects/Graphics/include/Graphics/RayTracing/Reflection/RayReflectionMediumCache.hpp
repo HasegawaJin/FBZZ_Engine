@@ -19,8 +19,18 @@ using RayReflectionMediumBufferLookup = std::function<const IBuffer*(ResourceHan
 /// @note Authored closed, consistently wound solids remain a transport precondition; this cache does not validate watertight topology.
 class RayReflectionMediumCache {
 public:
+    /// @brief Binds the cache to the resource manager that supplies the buffers; drops every entry when the manager or its reset version changed.
+    /// @note Call once per frame before IsOriginProvenAir(scene, resources, origin). The query itself never resets the cache.
+    FBZZ_GRAPHICS_API void BindResources(ResourceManager& resources);
+    /// @brief Detaches the cache from any resource manager; drops every entry when one was bound.
+    /// @note Call before the lookup form of IsOriginProvenAir when the same cache may have been used with BindResources.
+    FBZZ_GRAPHICS_API void DetachResources();
+    /// @brief Starts a scene: drops every entry when the scene generation changed and forgets geometry the scene no longer references.
+    /// @note Call once per frame before IsOriginProvenAir. Does nothing for a scene that cannot be used for a proof (no generation or any diagnostic).
+    FBZZ_GRAPHICS_API void BeginScene(const RayScene& scene);
     /// @return true only when the origin is strictly outside every validated solid owner's conservative world bounds; false means unknown or inside.
     /// @note Uses current live CPU-readable, non-UAV buffer versions and never reads back GPU-only geometry.
+    /// @note Cache lifetime (resource binding, scene generation) is updated by BindResources / DetachResources / BeginScene, not here.
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsOriginProvenAir(const RayScene& scene, ResourceManager& resources,
                                        const math::Vector3& origin);
     /// @pre The lookup and CPU buffer updates run on the rendering thread; unchanged nonzero versions denote unchanged content.

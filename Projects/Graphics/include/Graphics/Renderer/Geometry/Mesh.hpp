@@ -88,13 +88,19 @@ struct Mesh {
 
     /// @note CPU 頂点配列からバウンディング球と AABB を計算する。
     /// @note メッシュ生成後・GPU アップロード前に一度だけ呼ぶ想定。
+    /// @note 公開済みの CPU 形状 (CpuGeometryRevision・ClusterLod) は触らない。公開済みメッシュの頂点を編集したときは、先に InvalidateCpuGeometry() を呼ぶ。
     FBZZ_GRAPHICS_API void ComputeBounds();
 
     /// @note boundsExtents と occlusionRadius を CPU 三角形から更新し、外接球は維持する。
     /// @note .mesh / .fzasset は球だけをヘッダーに持つため、そちらから読んだメッシュは AABB を
     /// @note       知らないまま「薄い形」と区別がつかない。フォーマットを変えずに補うため、頂点を
     /// @note       読み終えた直後にこれだけを走らせる。
+    /// @note ComputeBounds と同じく、公開済みの CPU 形状は触らない。
     FBZZ_GRAPHICS_API void ComputeBoundsExtents();
+
+    /// @brief 公開済みの CPU 形状を失効させる (CpuGeometryRevision を 0 に戻し、クラスタ LOD を破棄する)。
+    /// @note 頂点・添字を編集して境界を再計算する前に呼ぶ。公開前のメッシュでは何も変わらない。
+    FBZZ_GRAPHICS_API void InvalidateCpuGeometry();
 
     /// @note CPU の頂点と添字が確定したアセットだけが公開する。編集時は境界を再計算して公開を失効させる。
     FBZZ_GRAPHICS_API void PublishCpuGeometry();

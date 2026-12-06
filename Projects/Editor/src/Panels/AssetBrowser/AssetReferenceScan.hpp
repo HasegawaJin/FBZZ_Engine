@@ -6,6 +6,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -150,8 +151,16 @@ public:
     [[nodiscard]] const GraphReport& Result() const { return m_report; }
 
 private:
-    size_t FindGuidNode(const std::string& guid);
-    size_t FindPathNode(const std::string& path);
+    /// @brief 登録済みの GUID ノードの添字を返す。状態は変えない。無ければ nullopt。
+    [[nodiscard]] std::optional<size_t> FindGuidNode(const std::string& guid) const;
+    /// @brief 登録済みのパスノードの添字を返す。状態は変えない。無ければ nullopt。
+    [[nodiscard]] std::optional<size_t> FindPathNode(const std::string& path) const;
+    /// @brief GUID のノードを登録して添字を返す。
+    /// @pre FindGuidNode(guid) が nullopt であること。
+    size_t AddGuidNode(const std::string& guid);
+    /// @brief パスのノードを登録して添字を返す。パスが解決した先に GUID ノードがあれば、それを使う。
+    /// @pre FindPathNode(path) が nullopt であること。
+    size_t AddPathNode(const std::string& path);
     size_t AddNode(GraphNode node);
     void Complete();
 

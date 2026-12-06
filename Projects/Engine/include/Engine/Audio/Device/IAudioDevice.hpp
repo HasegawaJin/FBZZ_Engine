@@ -66,8 +66,11 @@ public:
     virtual void SetSend(uint32_t voiceId, BusIndex bus, float level) = 0;
     /// @brief normalizedCutoff=1 は無加工、0 に近いほど高域を減衰する。
     virtual void SetLowPass(uint32_t voiceId, float normalizedCutoff) = 0;
-    /// @brief 終了済み voice を AudioSystem が検出してランタイム状態を戻すための問い合わせ。
-    [[nodiscard]] virtual bool IsPlaying(uint32_t voiceId) = 0;
+    /// @brief voice がまだ鳴っているか (一時停止中も true)。状態は変えない。
+    /// @note 終了済み・失敗・未登録の voice は false を返すだけで、デバイス側の登録は PruneFinishedVoices が外す。
+    [[nodiscard]] virtual bool IsPlaying(uint32_t voiceId) const = 0;
+    /// @brief 鳴り終わった・失敗した voice をデバイスから外す。毎フレームの更新処理から呼ぶ。
+    virtual void PruneFinishedVoices() = 0;
 };
 
 } // namespace fbzz::audio

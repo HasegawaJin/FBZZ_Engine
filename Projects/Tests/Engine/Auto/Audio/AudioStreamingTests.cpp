@@ -69,16 +69,21 @@ public:
         voices.at(id).send = bus;
         voices.at(id).sendLevel = level;
     }
-    bool IsPlaying(uint32_t id) override {
+    bool IsPlaying(uint32_t id) const override {
         const auto it = voices.find(id);
         if (it == voices.end()) {
             return false;
         }
-        if (it->second.playing) {
-            return true;
+        return it->second.playing;
+    }
+    void PruneFinishedVoices() override {
+        for (auto it = voices.begin(); it != voices.end();) {
+            if (it->second.playing) {
+                ++it;
+            } else {
+                it = voices.erase(it);
+            }
         }
-        voices.erase(it);
-        return false;
     }
 };
 

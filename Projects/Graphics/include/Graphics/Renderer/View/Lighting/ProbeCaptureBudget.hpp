@@ -11,7 +11,11 @@ namespace fbzz::renderer {
 /// @see Docs/design/RayTracing.md Probe updates share a frame budget across views.
 class ProbeCaptureBudget {
 public:
-    [[nodiscard]] bool CanAttempt(uint64_t frameSerial, uint64_t resourceEpoch, uint32_t limit)
+    /// @brief 試行回数の窓を更新する。フレームまたは資源世代が変わっていたら試行回数を 0 に戻す。
+    /// @param[in] frameSerial   物理フレームの通し番号。
+    /// @param[in] resourceEpoch 資源管理器のリセット世代。
+    /// @note CanAttempt の前に、フレームごと (同じ値なら何度呼んでもよい) に呼ぶ。
+    void BeginFrame(uint64_t frameSerial, uint64_t resourceEpoch)
     {
         if (!m_hasFrame || frameSerial != m_frameSerial || resourceEpoch != m_resourceEpoch) {
             m_hasFrame = true;
@@ -19,6 +23,12 @@ public:
             m_resourceEpoch = resourceEpoch;
             m_attempts = 0;
         }
+    }
+
+    /// @brief 現在の窓でさらに試行できるか。状態は変えない。
+    /// @param[in] limit 1 窓あたりの試行回数の上限。
+    [[nodiscard]] bool CanAttempt(uint32_t limit) const
+    {
         return m_attempts < limit;
     }
 

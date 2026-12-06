@@ -508,32 +508,46 @@ void XAudio2Device::SetLowPass(uint32_t voiceId, float normalizedCutoff)
     it->second.voice->SetFilterParameters(&filter);
 }
 
-bool XAudio2Device::IsPlaying(uint32_t voiceId)
+bool XAudio2Device::IsVoiceFinished(const VoiceEntry& entry)
 {
-    auto it = m_voices.find(voiceId);
-    if (it == m_voices.end()) {
-        return false;
-    }
-    if (it->second.stream && it->second.stream->Failed()) {
-        FBZZ_LOG_ERROR("XAudio2Device: streaming voice failed");
-        m_voices.erase(it);
-        return false;
+    if (entry.stream && entry.stream->Failed()) {
+        return true;
     }
 
     XAUDIO2_VOICE_STATE state{};
-    it->second.voice->GetState(&state);
+    entry.voice->GetState(&state);
     if (state.BuffersQueued != 0) {
-        return true;
+        return false;
     }
-    if (it->second.stream && !it->second.stream->Finished()) {
-        return true;
+    if (entry.stream && !entry.stream->Finished()) {
+        return false;
     }
+    return true;
+}
 
-    if (!it->second.stream) {
-        RecycleVoice(it->second);
+bool XAudio2Device::IsPlaying(uint32_t voiceId) const
+{
+    const auto it = m_voices.find(voiceId);
+    if (it == m_voices.end()) {
+        return false;
     }
-    m_voices.erase(it);
-    return false;
+    return !IsVoiceFinished(it->second);
+}
+
+void XAudio2Device::PruneFinishedVoices()
+{
+    for (auto it = m_voices.begin(); it != m_voices.end();) {
+        if (!IsVoiceFinished(it->second)) {
+            ++it;
+            continue;
+        }
+        if (it->second.stream && it->second.stream->Failed()) {
+            FBZZ_LOG_ERROR("XAudio2Device: streaming voice failed");
+        } else if (!it->second.stream) {
+            RecycleVoice(it->second);
+        }
+        it = m_voices.erase(it);
+    }
 }
 
 void XAudio2Device::RecycleVoice(const VoiceEntry& entry)

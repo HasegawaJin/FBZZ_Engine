@@ -113,6 +113,9 @@ void AudioManager::Update(float dt)
 {
     dt = (std::max)(dt, 0.0f);
 
+    // 鳴り終わった voice のデバイス側の登録はここで外す。IsPlaying は判定だけを返す。
+    m_device.PruneFinishedVoices();
+
     // 停止はクリップの解放まで連鎖して m_voices を書き換えるので、走査中には畳めない。
     std::vector<uint32_t> expired;
     std::vector<uint32_t> fadedOut;
@@ -149,7 +152,7 @@ void AudioManager::Update(float dt)
     for (uint32_t voiceId : fadedOut) {
         StopVoiceImmediate(voiceId);
     }
-    // IsPlaying が false の時点でデバイス側は破棄済み。参照を戻すだけでよい。
+    // デバイス側の登録は更新の先頭の PruneFinishedVoices で外れている。参照を戻すだけでよい。
     for (uint32_t voiceId : finished) {
         ForgetVoice(voiceId);
     }

@@ -136,10 +136,14 @@ float Mesh::SetBoundsRadius(float value)
     return m_shadowInput.Assign(m_shadowInput.radius, value);
 }
 
-void Mesh::ComputeBounds()
+void Mesh::InvalidateCpuGeometry()
 {
     m_cpuGeometryRevision = 0;
     m_clusterLod.reset();
+}
+
+void Mesh::ComputeBounds()
+{
     // CPU 頂点配列 (スキンドメッシュ優先) から AABB と、中心からの最大距離 (球半径) を求める。
     // Frustum は外接球を使い、遮蔽物の登録には別途証明した内接球だけを使う。
     occlusionRadius = 0;
@@ -220,8 +224,6 @@ void Mesh::ComputeBounds()
 
 void Mesh::ComputeBoundsExtents()
 {
-    m_cpuGeometryRevision = 0;
-    m_clusterLod.reset();
     occlusionRadius = 0;
     const bool hasSkinned = !cpuSkinnedVertices.empty();
     const bool hasStatic  = !cpuVertices.empty();

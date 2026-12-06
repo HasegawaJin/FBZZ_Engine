@@ -8,6 +8,7 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cctype>
@@ -27,14 +28,6 @@ constexpr size_t MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 constexpr size_t MAX_CANDIDATES = 8192;
 constexpr size_t MAX_EVIDENCE = 4096;
 constexpr size_t MAX_NODES = 65536;
-
-std::string Lower(std::string value)
-{
-    for (char& c : value) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return value;
-}
 
 struct Parts { std::string base; std::string suffix; };
 
@@ -62,12 +55,12 @@ std::string PathKey(std::string value, const std::string& root)
     if (!path.is_absolute()) {
         path = util::FileSystem::PathFromUtf8(root) / path;
     }
-    return Lower(util::FileSystem::PathToUtf8(path.lexically_normal()));
+    return util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(path.lexically_normal()));
 }
 
 bool IsImage(std::string_view path)
 {
-    const std::string ext = Lower(util::FileSystem::GetExtension(std::string(path)));
+    const std::string ext = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(std::string(path)));
     return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga"
         || ext == ".dds" || ext == ".bmp" || ext == ".hdr" || ext == ".exr"
         || ext == ".ico";
@@ -76,7 +69,7 @@ bool IsImage(std::string_view path)
 /// @note TexDescSerializer が定義する画像 .meta の別名だけを元画像へ揃える。
 std::string SourceBase(std::string base)
 {
-    if (Lower(util::FileSystem::GetExtension(base)) != ".meta") {
+    if (util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(base)) != ".meta") {
         return base;
     }
     std::string source;
@@ -282,7 +275,7 @@ std::string NormalizeGraphGuid(std::string_view input)
         })) {
         return {};
     }
-    return Lower(std::string(input));
+    return util::StringUtils::ToLowerCopy(std::string(input));
 }
 
 void Scan::Begin(Request request)
@@ -302,7 +295,7 @@ void Scan::Begin(Request request)
     m_targetSuffix = target.suffix;
     m_report.metadata = ReadMetadata(source);
     m_targetGuid = m_report.metadata.unreadable ? std::string{}
-        : Lower(asset::AssetDatabase::TryGetGuidFromPath(source));
+        : util::StringUtils::ToLowerCopy(asset::AssetDatabase::TryGetGuidFromPath(source));
     const std::string assetsKey = PathKey(asset::ASSETS_DIRECTORY_NAME, m_report.projectRoot) + "/";
     for (auto& entry : request.entries) {
         const std::string key = PathKey(entry.absolutePath, m_report.projectRoot);
@@ -371,7 +364,7 @@ void Scan::Advance(size_t maxFiles)
             }
             const Parts path = Split(value);
             const std::string normalized = util::FileSystem::NormalizePathSeparators(path.base);
-            const std::string lower = Lower(normalized);
+            const std::string lower = util::StringUtils::ToLowerCopy(normalized);
             if (!lower.starts_with("assets/") && !lower.starts_with("library/")
                 && !util::FileSystem::PathFromUtf8(normalized).is_absolute()) {
                 return nullptr;
@@ -431,7 +424,7 @@ const char* GraphKind(const std::string& path)
     if (path.empty()) {
         return "Unknown";
     }
-    if (const auto* kind = Kind(Lower(util::FileSystem::GetExtension(path)))) {
+    if (const auto* kind = Kind(util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(path)))) {
         return kind;
     }
     return "Asset";
@@ -516,7 +509,7 @@ void GraphScan::Begin(GraphRequest request, size_t maxDepth)
     m_candidates.clear();
     m_guidNodes.clear();
     m_pathNodes.clear();
-    m_report.root = FindGuidNode(request.guid);
+    m_report.root = AddGuidNode(request.guid);
     for (auto& entry : request.entries) {
         if (!PathKey(entry.absolutePath, m_projectDirectory).starts_with(m_assetsDirectory)) {
             continue;
@@ -553,11 +546,25 @@ size_t GraphScan::AddNode(GraphNode node)
     return index;
 }
 
-size_t GraphScan::FindGuidNode(const std::string& guid)
+std::optional<size_t> GraphScan::FindGuidNode(const std::string& guid) const
 {
     if (const auto found = m_guidNodes.find(guid); found != m_guidNodes.end()) {
         return found->second;
     }
+    return std::nullopt;
+}
+
+std::optional<size_t> GraphScan::FindPathNode(const std::string& path) const
+{
+    const auto key = PathKey(path, m_projectDirectory);
+    if (const auto found = m_pathNodes.find(key); found != m_pathNodes.end()) {
+        return found->second;
+    }
+    return std::nullopt;
+}
+
+size_t GraphScan::AddGuidNode(const std::string& guid)
+{
     const auto indexedPath = asset::AssetDatabase::PathFromGuid(guid);
     const auto state = FileState(indexedPath);
     if (state == GraphNodeState::MISSING_PATH) {
@@ -576,12 +583,9 @@ size_t GraphScan::FindGuidNode(const std::string& guid)
     return AddNode({guid, DisplayPath(path, m_projectDirectory), GraphKind(path), state});
 }
 
-size_t GraphScan::FindPathNode(const std::string& path)
+size_t GraphScan::AddPathNode(const std::string& path)
 {
     const auto key = PathKey(path, m_projectDirectory);
-    if (const auto found = m_pathNodes.find(key); found != m_pathNodes.end()) {
-        return found->second;
-    }
     auto resolved = CanonicalPath(path);
     const auto resolvedKey = PathKey(resolved, m_projectDirectory);
     if (resolved.empty() || (!resolvedKey.starts_with(m_assetsDirectory) && !resolvedKey.starts_with(m_bakedDirectory))) {
@@ -605,7 +609,8 @@ size_t GraphScan::FindPathNode(const std::string& path)
         // 保存済み meta を読むだけ。索引に別アセットが登録された GUID は owner に割り当てない。
         const auto guid = StoredGuid(resolved);
         if (!guid.empty() && util::FileSystem::SamePathText(CanonicalPath(asset::AssetDatabase::PathFromGuid(guid)), resolved)) {
-            index = FindGuidNode(guid);
+            const auto existing = FindGuidNode(guid);
+            index = existing ? *existing : AddGuidNode(guid);
         }
     }
     if (index == m_report.nodes.size()) {
@@ -643,7 +648,7 @@ void GraphScan::Advance(size_t maxFiles)
             }
             const bool guidReference = asset::AssetDatabase::IsGuidRef(value);
             const auto normalized = util::FileSystem::NormalizePathSeparators(value);
-            const auto lower = Lower(normalized);
+            const auto lower = util::StringUtils::ToLowerCopy(normalized);
             const bool projectPath = lower.starts_with("assets/") || lower.starts_with("library/baked/");
             if (value.size() > MAX_REFERENCE_BYTES) {
                 if (guidReference || projectPath) {
@@ -657,7 +662,8 @@ void GraphScan::Advance(size_t maxFiles)
                 if (!guid) {
                     return true;
                 }
-                edge.target = FindGuidNode(guid->guid);
+                const auto existing = FindGuidNode(guid->guid);
+                edge.target = existing ? *existing : AddGuidNode(guid->guid);
                 edge.kind = "guid";
                 edge.suffix = guid->suffix;
                 edge.hint = guid->hint;
@@ -679,18 +685,20 @@ void GraphScan::Advance(size_t maxFiles)
                 }
                 const auto target = util::FileSystem::PathToUtf8(absolute.lexically_normal());
                 const auto key = PathKey(target, m_projectDirectory);
-                const auto extension = Lower(util::FileSystem::GetExtension(target));
+                const auto extension = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(target));
                 if ((!key.starts_with(m_assetsDirectory) && !key.starts_with(m_bakedDirectory))
                     || extension.size() < 2 || extension.size() > 17 || extension == ".meta"
                     || !std::all_of(extension.begin() + 1, extension.end(), [](unsigned char c) { return std::isalnum(c) != 0; })) {
                     return true;
                 }
-                edge.target = FindPathNode(target);
+                const auto existing = FindPathNode(target);
+                edge.target = existing ? *existing : AddPathNode(target);
                 edge.kind = "path";
                 edge.suffix = parts.suffix;
             }
             if (!source) {
-                source = FindPathNode(path);
+                const auto existing = FindPathNode(path);
+                source = existing ? *existing : AddPathNode(path);
             }
             edge.source = *source;
             edge.field = field;

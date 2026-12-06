@@ -236,7 +236,8 @@ void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidat
     auto& budget = context.environmentResources->probeCaptureBudget;
     const uint64_t frame = context.resources.FrameStamp();
     const uint64_t epoch = context.resources.GetResetVersion();
-    if (!budget.CanAttempt(frame, epoch, quality.maxProbeCapturesPerFrame)) {
+    budget.BeginFrame(frame, epoch);
+    if (!budget.CanAttempt(quality.maxProbeCapturesPerFrame)) {
         return;
     }
 
@@ -252,7 +253,7 @@ void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidat
         return budget.IsAfterCursor(generation, id.index, id.generation);
     });
     for (size_t count = 0; count < candidates.size(); ++count) {
-        if (!budget.CanAttempt(frame, epoch, quality.maxProbeCapturesPerFrame)) {
+        if (!budget.CanAttempt(quality.maxProbeCapturesPerFrame)) {
             break;
         }
         if (next == candidates.end()) {

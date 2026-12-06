@@ -357,7 +357,12 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         return reject();
     }
     state.provenAirOrigin = {camera.cameraPosition.x, camera.cameraPosition.y, camera.cameraPosition.z};
-    state.cameraOriginProvenAir = hasGlass && !camera.orthographic
+    const bool needsOriginAirProof = hasGlass && !camera.orthographic;
+    if (needsOriginAirProof) {
+        state.mediumCache.BindResources(context.resources);
+        state.mediumCache.BeginScene(state.scene);
+    }
+    state.cameraOriginProvenAir = needsOriginAirProof
         && state.mediumCache.IsOriginProvenAir(state.scene, context.resources, state.provenAirOrigin);
     auto& resources = context.resources;
     if (state.pathScene.emitters.size() > UINT32_MAX || state.pathScene.deltaLights.size() > UINT32_MAX
