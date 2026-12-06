@@ -121,6 +121,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 
 /// @note  imgui_impl_win32.h では #if 0 で隠されているため手動で前方宣言する
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);

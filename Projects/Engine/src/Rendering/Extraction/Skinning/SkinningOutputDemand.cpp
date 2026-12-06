@@ -28,6 +28,7 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
@@ -244,7 +245,7 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
         }
     }
     // 静的インスタンスの抽出はスキンドメッシュが所有する変形バッファを解決しないため、シーン内の存在と実際の需要を区別する。
-    if(!scene.GetUserRenderPasses().empty()) {
+    if(!scene.RenderState().GetUserRenderPasses().empty()) {
         result.globalReasons|=Bit(Reason::NATIVE_SCRIPT_OR_PASS);
     }
     for(EntityID id:scene.GetEntities<ScriptComponent>()) {
@@ -494,7 +495,7 @@ bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
 GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context) : m_previous(s_gpuDemandState)
 {
     s_gpuDemandState = nullptr;
-    if (!renderer::GpuSkinningDemandEnabled() || m_previous || !context.scene.GetUserRenderPasses().empty()
+    if (!renderer::GpuSkinningDemandEnabled() || m_previous || !context.scene.RenderState().GetUserRenderPasses().empty()
         || !renderer::SupportsCapturedSkinning(context.renderer, context.resources)) {
         return;
     }

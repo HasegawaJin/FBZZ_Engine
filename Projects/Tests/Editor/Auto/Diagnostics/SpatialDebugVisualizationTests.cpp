@@ -11,6 +11,7 @@
 #include <Graphics/Renderer/Diagnostics/RenderBvhDebug.hpp>
 #include <limits>
 #include <memory>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 
 namespace fbzz::tests {
 

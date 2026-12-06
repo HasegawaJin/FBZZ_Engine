@@ -21,6 +21,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 namespace {
@@ -66,7 +67,7 @@ void ScriptDebugProxy::DrawLine(const math::Vector3& a, const math::Vector3& b, 
     if (!script || !script->m_scene) {
         return;
     }
-    script->m_scene->QueueScriptDebugDraw(
+    script->m_scene->RenderState().QueueScriptDebugDraw(
         MakeDebugDrawCommand(ScriptDebugDrawType::Line, a, b, color, duration, depthTest));
 }
 
@@ -79,7 +80,7 @@ void ScriptDebugProxy::DrawSphere(const math::Vector3& center, float radius, con
     ScriptDebugDrawCommand command =
         MakeDebugDrawCommand(ScriptDebugDrawType::Sphere, center, {}, color, duration, depthTest);
     command.radius = radius;
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -91,7 +92,7 @@ void ScriptDebugProxy::DrawBox(const math::Vector3& center, const math::Vector3&
     ScriptDebugDrawCommand command =
         MakeDebugDrawCommand(ScriptDebugDrawType::Box, center, {}, color, duration, depthTest);
     command.halfExtents = halfExtents;
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -105,7 +106,7 @@ void ScriptDebugProxy::DrawBox(const math::Vector3& center, const math::Vector3&
         MakeDebugDrawCommand(ScriptDebugDrawType::OrientedBox, center, {}, color, duration, depthTest);
     command.halfExtents = halfExtents;
     command.rotation    = rotation;
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -114,7 +115,7 @@ void ScriptDebugProxy::DrawRay(const math::Vector3& origin, const math::Vector3&
     if (!script || !script->m_scene) {
         return;
     }
-    script->m_scene->QueueScriptDebugDraw(
+    script->m_scene->RenderState().QueueScriptDebugDraw(
         MakeDebugDrawCommand(ScriptDebugDrawType::Ray, origin, origin + dir, color, duration, depthTest));
 }
 
@@ -130,7 +131,7 @@ void ScriptDebugProxy::DrawArrow(const math::Vector3& from, const math::Vector3&
         MakeDebugDrawCommand(ScriptDebugDrawType::Arrow, from, to, color, duration, depthTest);
     command.radius      = headLength;
     command.halfExtents = { headRadius, 0.0f, 0.0f };
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -145,7 +146,7 @@ void ScriptDebugProxy::DrawCone(const math::Vector3& apex, const math::Vector3& 
         MakeDebugDrawCommand(ScriptDebugDrawType::Cone, apex, direction, color, duration, depthTest);
     command.radius      = baseRadius;
     command.halfExtents = { height, 0.0f, 0.0f };
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -161,7 +162,7 @@ void ScriptDebugProxy::DrawCapsule(const math::Vector3& center, float radius, fl
     command.radius      = radius;
     command.halfExtents = { halfHeight, 0.0f, 0.0f };
     command.rotation    = rotation;
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -174,7 +175,7 @@ void ScriptDebugProxy::DrawCircle(const math::Vector3& center, const math::Vecto
     ScriptDebugDrawCommand command =
         MakeDebugDrawCommand(ScriptDebugDrawType::Circle, center, normal, color, duration, depthTest);
     command.radius = radius;
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 
@@ -190,7 +191,7 @@ void ScriptDebugProxy::DrawArc(const math::Vector3& center, const math::Vector3&
     command.halfExtents = fromDirection;
     command.radius      = radius;
     command.angle       = math::ToRad(angleDegrees);
-    script->m_scene->QueueScriptDebugDraw(command);
+    script->m_scene->RenderState().QueueScriptDebugDraw(command);
 }
 
 

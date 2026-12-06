@@ -23,6 +23,7 @@
 #include <cstring>
 #include <mutex>
 #include <utility>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 
 namespace fbzz::scene {
@@ -167,7 +168,7 @@ bool CanShareFrameGeometry(Scene& scene)
     std::optional<profiler::ProfileScope> scriptProfile;
     if (diagnostics) scriptProfile.emplace(
         profiler::ProfilerMarker("RenderSystem::FrameGeometry::ScriptGuard", "Rendering"));
-    if (!scene.GetUserRenderPasses().empty()) {
+    if (!scene.RenderState().GetUserRenderPasses().empty()) {
         return false;
     }
     // C# の描画時コールバックは読み取り専用の Gizmo 問い合わせだけ。

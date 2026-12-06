@@ -19,6 +19,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene::render_extraction_detail {
 
@@ -208,7 +209,7 @@ MaterialDemandTraceScope::MaterialDemandTraceScope(const RenderPassContext& cont
     row.sceneMeshRenderers = context.scene.GetEntities<MeshRenderer>().size();
     row.sceneSkinnedRenderers = context.scene.GetEntities<SkinnedMeshRenderer>().size();
     row.sceneMaterialComponents = context.scene.GetEntities<MaterialComponent>().size();
-    row.userPassesAtExtraction = context.scene.GetUserRenderPasses().size();
+    row.userPassesAtExtraction = context.scene.RenderState().GetUserRenderPasses().size();
     const bool hasProbes = !context.scene.GetEntities<ReflectionProbeComponent>().empty()
         || !context.scene.GetEntities<LightProbeVolumeComponent>().empty();
     if (hasProbes) {

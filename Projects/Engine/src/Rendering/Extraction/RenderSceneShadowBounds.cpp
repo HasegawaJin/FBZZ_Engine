@@ -21,6 +21,7 @@
 #include <vector>
 #if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
 #include <emmintrin.h>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 #endif
 
 namespace fbzz::scene {
@@ -478,7 +479,7 @@ renderer::ShadowBounds shadow_preparation_detail::ResolveSceneBounds(
     // 構造と描画入力の変更番号を先に確認し、無変更時は描画候補を取得しない。
     ShadowBoundsRevision revision{
         scene.GetHierarchyRevision(),
-        scene.GetStaticShadowRevision(),
+        scene.RenderState().GetStaticShadowRevision(),
         meshes.GetStructureRevision(),
         skins.GetStructureRevision(),
         terrains.GetStructureRevision(),

@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 
 namespace fbzz::tests {
 

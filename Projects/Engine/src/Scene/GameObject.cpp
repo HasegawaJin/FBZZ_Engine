@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
@@ -27,7 +28,7 @@ int GameObject::SetLayer(int layer)
     if (m_layer != layer) {
         m_layer = layer;
         if (m_scene) {
-            m_scene->NotifyStaticShadowInputsChanged();
+            m_scene->RenderState().NotifyStaticShadowInputsChanged();
         }
     }
     return m_layer;
@@ -40,7 +41,7 @@ void GameObject::SetActive(bool active)
     }
     m_isActive = active;
     if (m_scene) {
-        m_scene->NotifyStaticShadowInputsChanged();
+        m_scene->RenderState().NotifyStaticShadowInputsChanged();
     }
 }
 bool GameObject::activeSelf() const { return m_isActive; }

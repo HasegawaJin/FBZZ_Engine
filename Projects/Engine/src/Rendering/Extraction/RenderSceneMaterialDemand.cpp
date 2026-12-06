@@ -20,6 +20,7 @@
 #include <bit>
 #include <iterator>
 #include <utility>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
@@ -190,7 +191,7 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
     view.punctualShadowPotential = context.settings.shadowEnabled && context.Lighting().punctualShadowViewCount > 0;
     view.rayPotential = rayTracingInputs;
     view.consumerScopeCertified = material_demand_detail::BindingScopeCertified(context, completing)
-        && context.scene.GetUserRenderPasses().empty() && !context.objectMaskEnabled
+        && context.scene.RenderState().GetUserRenderPasses().empty() && !context.objectMaskEnabled
         && context.settings.objectMaskRequests.empty() && context.settings.selectedObjects.empty();
     // ネイティブのセットアップフックはパス一覧の確認後にも利用先を追加できる。
     // ManagedScriptAdapter はネイティブの描画フックを上書きしない。

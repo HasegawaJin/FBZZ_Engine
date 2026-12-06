@@ -46,6 +46,7 @@
 #include <string>
 #include <vector>
 #include <fstream>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -775,7 +776,7 @@ TEST_F(ManagedServicesBridgeTest, CustomPostProcessParametersOverrideResolvedPro
     const auto resolve = [&] {
         renderer::VolumeSettings resolved;
         profile.ApplyTo(resolved, 1.0f);
-        m_scene.ApplyRuntimeCustomPostProcessParameters(resolved.post);
+        m_scene.RenderState().ApplyRuntimeCustomPostProcessParameters(resolved.post);
         return resolved.post.customEffects;
     };
 

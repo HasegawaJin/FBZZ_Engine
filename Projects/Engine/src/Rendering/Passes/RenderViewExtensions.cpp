@@ -16,6 +16,7 @@
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <cassert>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
@@ -80,7 +81,7 @@ private:
 
 void RegisterUserPasses(RenderPipeline& pipeline, Scene& scene, renderer::UserRenderPassInjectionPoint point)
 {
-    for (const auto& description : scene.GetUserRenderPasses()) {
+    for (const auto& description : scene.RenderState().GetUserRenderPasses()) {
         if (description.injectionPoint == point) {
             assert(!description.name.empty());
             pipeline.AddPass<UserRenderPass>(description);
@@ -111,13 +112,13 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
     extensions.selectionOutline = [&context](renderer::PassResources& resources) {
         ExecuteSelectionOutlinePass(resources, context);
     };
-    extensions.begin = [&scene] { scene.ClearUserRenderPasses(); };
+    extensions.begin = [&scene] { scene.RenderState().ClearUserRenderPasses(); };
     extensions.setup = [&pipeline, &context] { SetupScriptPasses(pipeline, context); };
     extensions.userPasses = [&pipeline, &scene](renderer::UserRenderPassInjectionPoint point) {
         RegisterUserPasses(pipeline, scene, point);
     };
     extensions.depthDebug = [&pipeline, &context, &gizmos] {
-        context.scene.TickScriptDebugDrawCommands(Time::deltaTime);
+        context.scene.RenderState().TickScriptDebugDrawCommands(Time::deltaTime);
         CaptureScriptGizmos(context, gizmos);
         RegisterDepthDebugPasses(pipeline, gizmos);
     };
@@ -160,7 +161,7 @@ void ExecutePostRenderScripts(Scene& scene)
 RenderPipeline::~RenderPipeline()
 {
     m_pipeline.BeginBuild();
-    m_context.scene.ClearUserRenderPasses();
+    m_context.scene.RenderState().ClearUserRenderPasses();
 }
 
 const renderer::ProjectRayQueryScene& RenderPipeline::RequestRayQueryScene()

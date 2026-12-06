@@ -68,6 +68,7 @@
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Lighting/RenderShadowPreparation.hpp"
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -1586,7 +1587,7 @@ TEST_F(ShadowPreparationRenderTest, UserPassCallbacksBelongToOneView)
                 EXPECT_EQ(++*token, 1);
                 targets.push_back(view.outputRT);
             };
-            context.scene.QueueUserRenderPass(std::move(pass));
+            context.scene.RenderState().QueueUserRenderPass(std::move(pass));
         }
     };
 
@@ -1602,7 +1603,7 @@ TEST_F(ShadowPreparationRenderTest, UserPassCallbacksBelongToOneView)
     for (const auto target : {first, second, first}) {
         scene::RenderSystem(m_scene, m_backend, *m_resources, camera, target, &settings);
         EXPECT_TRUE(observer.registration.expired());
-        EXPECT_TRUE(m_scene.GetUserRenderPasses().empty());
+        EXPECT_TRUE(m_scene.RenderState().GetUserRenderPasses().empty());
     }
     const std::vector expected{first, second, first};
     EXPECT_EQ(observer.targets, expected);
@@ -1614,7 +1615,7 @@ TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)
     auto& object = m_scene.CreateGameObject("Shadow bounds geometry");
     object.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
     ASSERT_TRUE(m_scene.GetEntities<scene::ScriptComponent>().empty());
-    ASSERT_TRUE(m_scene.GetUserRenderPasses().empty());
+    ASSERT_TRUE(m_scene.RenderState().GetUserRenderPasses().empty());
     r::RenderSettings settings;
     settings.shadowEnabled = true;
     settings.volumetricLight.enabled = false;

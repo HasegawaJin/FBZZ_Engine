@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <vector>
 #include <string>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
@@ -126,7 +127,7 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
         }
 
         // OnDrawGizmos 内の debug.Draw* もここで拾うため、キューはコールバックの後に読む。
-        for (const auto& command : scene.GetScriptDebugDrawCommands()) {
+        for (const auto& command : scene.RenderState().GetScriptDebugDrawCommands()) {
             DrawQueuedCommand(ctx.renderer, command);
         }
     }

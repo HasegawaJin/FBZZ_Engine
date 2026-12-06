@@ -25,6 +25,7 @@
 #include <vector>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Engine/Scene/Rendering/UserRenderPass.hpp>
 namespace fbzz::scene {
 namespace {
 uint32_t ParseTextureSlot(std::string_view slot)

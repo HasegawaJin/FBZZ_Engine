@@ -32,6 +32,7 @@
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 
 namespace fbzz::tests {
 class ManagedCompletionTest : public testkit::EngineFixture {

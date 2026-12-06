@@ -5,8 +5,6 @@
 /// @note Destroy は遅延キューを通し、フレーム中の参照破壊を避ける。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/Rendering/UserRenderPass.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
 #include "Engine/Scene/References/Entity.hpp"
 #include "Engine/Scene/Components/ComponentArray.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"
@@ -39,37 +37,7 @@ namespace fbzz::renderer { class ResourceManager; }
 namespace fbzz::scene {
 
 template<typename... Ts> class SceneView;
-
-/// @brief Script から要求されたデバッグ描画の形状種別。
-/// @note Managed bridge と Scene scheduler の間で共有する値。既存の数値はシリアライズ契約のため変更しない。
-enum class ScriptDebugDrawType {
-    Line,
-    Sphere,
-    Box,
-    Ray,
-    Arrow,       ///< 始点 a、終点 b、矢尻の長さ radius、矢尻の半径 halfExtents.x。
-    Cone,        ///< 頂点 a、方向 b、高さ halfExtents.x、底面半径 radius。
-    OrientedBox, ///< 中心 a、各軸の半幅 halfExtents、回転 rotation。
-    Capsule,     ///< 中心 a、半径 radius、半高 halfExtents.x。回転前の軸はローカル Y。
-    Circle,      ///< 中心 a、法線 b、半径 radius。
-    Arc,         ///< 中心 a、法線 b、開始方向 halfExtents、半径 radius、角度 angle [rad]。
-};
-
-/// @brief OnUpdate など任意のタイミングで発行されたデバッグ描画要求。
-/// @note DebugDraw は描画パスの区間でしか使えないので、Script は要求を積むだけにする。
-struct ScriptDebugDrawCommand {
-    ScriptDebugDrawType type = ScriptDebugDrawType::Line; ///< 描画する形状。共用の形状引数の解釈を決める。
-    math::Vector3 a = math::Vector3::ZERO; ///< 形状の中心、線の始点、または円錐の頂点のワールド位置 [m]。
-    math::Vector3 b = math::Vector3::ZERO; ///< 形状に応じたワールド終点 [m]、方向、または法線。
-    math::Vector3 halfExtents = math::Vector3::ZERO; ///< 箱の半幅 [m]、弧の開始方向など、形状ごとの補助パラメーター。
-    math::Vector4 color = { 1.0f, 1.0f, 1.0f, 1.0f }; ///< 診断描画に渡す RGBA 色。
-    float radius = 0.0f; ///< 球・円などの半径、または矢印の矢尻の長さ [m]。
-    float duration = 0.0f; ///< 表示を維持する残り時間 [s]。0 でも発行フレーム中は表示する。
-    uint64_t frameCreated = 0; ///< 同じフレーム内の各ビューへ表示できるよう記録する発行フレーム番号。
-    math::Quaternion rotation = math::Quaternion::Identity(); ///< 向き付きの形状に適用するワールド回転。
-    float angle = 0.0f; ///< 弧の開始方向からの角度 [rad]。
-    bool depthTest = false; ///< true ならシーン深度で遮蔽される (HDR 段で描く)。
-};
+class SceneRenderState;
 
 class GameObjectRange {
     using VecT = std::vector<std::unique_ptr<GameObject>>;
@@ -114,9 +82,10 @@ public:
     [[nodiscard]] uint64_t GetRenderSceneGeneration() const { return m_renderSceneGeneration; }
     /// @note Scene 世代と組にして、ルート順・親子関係・生成物表示の索引を失効させる。
     [[nodiscard]] uint64_t GetHierarchyRevision() const { return m_hierarchyRevision; }
-    /// @note 個体の姿勢、表示状態、レイヤーなど、静的な影の境界の入力が変わると進む。
-    [[nodiscard]] uint64_t GetStaticShadowRevision() const { return m_staticShadowRevision.load(std::memory_order_relaxed); }
-    void NotifyStaticShadowInputsChanged() { m_staticShadowRevision.fetch_add(1, std::memory_order_relaxed); }
+    /// @brief 描画側へ渡す実行時状態 (後処理の上書き・追加パス・診断描画・静的な影の変更番号)。常に有効で、移動後も null にならない。
+    /// @note 保存・Prefab・個体複製の対象外。SceneRenderState.hpp を読み込んで使う。
+    [[nodiscard]] FBZZ_ENGINE_API SceneRenderState& RenderState();
+    [[nodiscard]] FBZZ_ENGINE_API const SceneRenderState& RenderState() const;
     /// @note ホストの実行資源を寿命 ID で借用する。保存・個体複製の対象外で、Clear 後も同じホストへ接続する。
     FBZZ_ENGINE_API void SetResourceManager(renderer::ResourceManager* resources);
     [[nodiscard]] FBZZ_ENGINE_API renderer::ResourceManager* GetResourceManager() const;
@@ -189,35 +158,6 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API FlowFieldFrame& FlowFrame();
     FBZZ_ENGINE_API void InvalidateFlowFrame();
 
-    FBZZ_ENGINE_API renderer::PostProcessSettings& GetRuntimePostProcessSettings();
-    FBZZ_ENGINE_API const renderer::PostProcessSettings* TryGetRuntimePostProcessSettings() const;
-    FBZZ_ENGINE_API void SetRuntimePostProcessSettings(const renderer::PostProcessSettings& settings);
-    FBZZ_ENGINE_API void ClearRuntimePostProcessSettings();
-
-    /// @brief シーン内の同名カスタムポストプロセスに適用する、スロット単位の上書きを更新する。
-    /// @param[in] effectName プロファイルなどに設定した効果名。大文字・小文字を区別する。
-    /// @param[in] parameterIndex シェーダーに渡すパラメーター配列の添字 (0〜7)。
-    /// @param[in] value 上書きする有限値。未指定なら対象スロットの上書きを解除する。
-    /// @return 空の名前、範囲外の添字、非有限値の場合は false を返し、状態を保持する。
-    [[nodiscard]] bool SetRuntimeCustomPostProcessParameter(
-        const std::string& effectName, size_t parameterIndex, std::optional<float> value);
-
-    /// @brief ビューのボリュームを合成した後で、同名効果の指定スロットに上書きを適用する。
-    /// @param[in,out] settings 描画するビューが所有する設定。該当するスロットだけを更新する。
-    FBZZ_ENGINE_API void ApplyRuntimeCustomPostProcessParameters(renderer::PostProcessSettings& settings) const;
-
-    /// @brief Script から RenderGraph へ追加するパスを 1 フレーム分キューに積む。
-    /// @note Script が RenderSystem 内部の登録順に直接依存せず、意図した挿入点だけを宣言できるようにする。
-    FBZZ_ENGINE_API void QueueUserRenderPass(UserRenderPassDesc desc);
-    FBZZ_ENGINE_API void ClearUserRenderPasses();
-    FBZZ_ENGINE_API const std::vector<UserRenderPassDesc>& GetUserRenderPasses() const;
-
-    /// @brief ScriptDebugProxy から来た描画要求を RenderSystem まで保持する。
-    /// @note DebugDraw は BeginFrame/Flush の間でしか使えないため、OnUpdate から即時描画せずキューに積む。
-    FBZZ_ENGINE_API void QueueScriptDebugDraw(ScriptDebugDrawCommand command);
-    FBZZ_ENGINE_API void TickScriptDebugDrawCommands(float dt);
-    FBZZ_ENGINE_API const std::vector<ScriptDebugDrawCommand>& GetScriptDebugDrawCommands() const;
-
     /// @name GameObject と SceneView のテンプレート用内部 API
     /// @{
 
@@ -286,7 +226,6 @@ public:
 private:
     uint64_t m_renderSceneGeneration = 0; ///< 作り直したシーンを古い描画キャッシュや処理中のコールバックから区別する世代番号。
     uint64_t m_hierarchyRevision = 0; ///< 個体の作成・削除や階層の変更で進む。前回の階層を記憶した側が再走査の要否を判定する。
-    std::atomic<uint64_t> m_staticShadowRevision{0}; ///< 静的な影の境界に影響する個体の状態の変更番号。
     uint64_t m_resourceOwner = 0; ///< 描画資源を所有する ResourceManager の寿命 ID。所有者が終了していればポインターを取得しない。
     uint64_t m_rendererOwnerRevision = 0; ///< 既存個体の所有位置を変える整理・並べ替え・ムーブで更新する。末尾への追加や削除直後の穴は既存位置を変えない。
     bool m_executionParked = false; ///< Play 用シーンが動いている間、元の編集シーンを保持したまま実行を休止するための状態。
@@ -310,15 +249,7 @@ private:
     };
     std::vector<DestroyEntry> m_destroyQueue; ///< 指定時間が経過した個体を後で破棄する。待機中に添字が再利用されても世代付き ID で区別する。
 
-    /// @brief runtime PostProcess は Script から一時的に上書きされる optional な状態。
-    /// @note 値メンバにすると Clear 時の全体代入で std::vector を破棄/再構築し、レイアウト変更時のクラッシュ地点になりやすい。
-    std::unique_ptr<renderer::PostProcessSettings> m_runtimePostProcessSettings; ///< Script が一時適用した描画後処理の設定。未適用なら null。
-    using CustomPostProcessSlots =
-        std::array<std::optional<float>, std::extent_v<decltype(renderer::CustomPostProcessSettings::parameters)>>;
-    std::map<std::string, CustomPostProcessSlots> m_runtimeCustomPostProcessParameters; ///< 効果名ごとの上書き値。空のスロットはプロファイルの値を使う。
-    std::vector<UserRenderPassDesc> m_userRenderPasses; ///< このシーンに追加された描画パス。描画側が取り出せるようシーン単位で保持する。
-    std::vector<ScriptDebugDrawCommand> m_scriptDebugDrawCommands; ///< スクリプトが要求した診断用の描画と、その表示が続く時間を保持する。
-    uint64_t m_lastScriptDebugDrawTickFrame = 0; ///< 同じフレームで複数回描画しても診断表示の残り時間を二重に減らさないための記録。
+    std::unique_ptr<SceneRenderState> m_renderState; ///< 描画側へ渡す実行時状態の所有元。生成から破棄まで null にならず、移動でも実体は交換しない。
 
     SceneEnvironment m_environment; ///< 保存対象となるシーン全体の環境設定。
     FlowFieldFrame m_flowFrame; ///< このフレームの流れ場を物理や演出に渡す実行時キャッシュ。

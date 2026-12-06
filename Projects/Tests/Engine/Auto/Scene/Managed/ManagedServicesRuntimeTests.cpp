@@ -35,6 +35,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 
 namespace fbzz::tests {
 class ManagedServicesRuntimeTest : public testkit::EngineFixture {

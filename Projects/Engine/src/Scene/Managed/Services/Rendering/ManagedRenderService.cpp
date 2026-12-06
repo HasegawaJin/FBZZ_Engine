@@ -15,6 +15,7 @@
 #include <cmath>
 #include <optional>
 #include <utility>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 namespace fbzz::scene::managed_detail {
 namespace {
 constexpr uint32_t SET_CUSTOM_POST_PROCESS_PARAMETER = 35;
@@ -44,7 +45,7 @@ ManagedBridgeStatus RunCustomPostProcessParameter(Scene& scene, const ManagedBri
     }
 
     const auto value = setting ? std::optional{values.front()} : std::nullopt;
-    if (!scene.SetRuntimeCustomPostProcessParameter(text.front(), static_cast<size_t>(parameterIndex), value)) {
+    if (!scene.RenderState().SetRuntimeCustomPostProcessParameter(text.front(), static_cast<size_t>(parameterIndex), value)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     result = {};

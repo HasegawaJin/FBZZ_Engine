@@ -9,13 +9,14 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <cmath>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
 void Transform::NotifyShadowBoundsChanged(const GameObject& owner)
 {
     if (auto* scene = owner.GetScene()) {
-        scene->NotifyStaticShadowInputsChanged();
+        scene->RenderState().NotifyStaticShadowInputsChanged();
     }
 }
 

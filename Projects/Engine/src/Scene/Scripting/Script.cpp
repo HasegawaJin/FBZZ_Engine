@@ -23,6 +23,7 @@
 #include <utility>
 #if defined(_MSC_VER)
 #include <excpt.h>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 #endif
 
 namespace fbzz::scene {
@@ -576,7 +577,7 @@ void Script::ResetLifecycleState()
 void Script::QueueRenderPass(UserRenderPassDesc desc) const
 {
     if (m_scene) {
-        m_scene->QueueUserRenderPass(std::move(desc));
+        m_scene->RenderState().QueueUserRenderPass(std::move(desc));
     }
 }
 
@@ -604,7 +605,7 @@ const renderer::ShaderDescriptor* Script::GetShaderDescriptor(std::string_view s
 renderer::PostProcessSettings& Script::GetRuntimePostProcessSettings()
 {
     assert(m_scene && "Script context is not set");
-    return m_scene->GetRuntimePostProcessSettings();
+    return m_scene->RenderState().GetRuntimePostProcessSettings();
 }
 
 const renderer::PostProcessSettings* Script::TryGetRuntimePostProcessSettings() const
@@ -612,19 +613,19 @@ const renderer::PostProcessSettings* Script::TryGetRuntimePostProcessSettings() 
     if (!m_scene) {
         return nullptr;
     }
-    return m_scene->TryGetRuntimePostProcessSettings();
+    return m_scene->RenderState().TryGetRuntimePostProcessSettings();
 }
 
 void Script::SetRuntimePostProcessSettings(const renderer::PostProcessSettings& settings)
 {
     assert(m_scene && "Script context is not set");
-    m_scene->SetRuntimePostProcessSettings(settings);
+    m_scene->RenderState().SetRuntimePostProcessSettings(settings);
 }
 
 void Script::ClearRuntimePostProcessSettings()
 {
     if (m_scene) {
-        m_scene->ClearRuntimePostProcessSettings();
+        m_scene->RenderState().ClearRuntimePostProcessSettings();
     }
 }
 

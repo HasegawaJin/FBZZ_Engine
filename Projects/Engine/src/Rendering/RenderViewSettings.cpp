@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene::render_view_detail {
 namespace {
@@ -102,7 +103,7 @@ void ApplyPostProcessVolumes(Scene& scene, const renderer::Camera& camera,
     renderer::RenderSettings& effectiveSettings)
 {
     renderer::VolumeSettings volumeSettings;
-    if (const auto* runtimePostProcess = scene.TryGetRuntimePostProcessSettings()) {
+    if (const auto* runtimePostProcess = scene.RenderState().TryGetRuntimePostProcessSettings()) {
         volumeSettings.post = *runtimePostProcess;
     }
     FBZZ_PROFILE_SCOPE("RenderSystem::PostProcessVolumes");
@@ -152,7 +153,7 @@ void ApplyPostProcessVolumes(Scene& scene, const renderer::Camera& camera,
         entry.profile->ApplyTo(volumeSettings, entry.weight);
     }
 
-    scene.ApplyRuntimeCustomPostProcessParameters(volumeSettings.post);
+    scene.RenderState().ApplyRuntimeCustomPostProcessParameters(volumeSettings.post);
     renderer::ApplyVolumeSettings(volumeSettings, effectiveSettings);
 }
 

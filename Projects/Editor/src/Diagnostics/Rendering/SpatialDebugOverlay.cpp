@@ -14,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 
 namespace fbzz::editor {
 namespace {
