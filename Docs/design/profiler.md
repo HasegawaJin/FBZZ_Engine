@@ -128,13 +128,13 @@ transitionFrame は状態変更操作によりフレーム内で runtimeEpoch、
 | std::function の ExecuteCallback | Event など明示された種別と、所有した診断ラベル |
 | ScriptEventBus の owner 付き購読 | 受信側 Script の EVENT_HANDLER と channel。配信側の呼び出しの子として記録 |
 
-owner 付き Event は kind と channel を指定して共通の guarded callback に渡し、その入口で一度だけ計測する。EventBus と std::function wrapper の双方へ scope を置かない。
+owner 付き Event は kind と channel を指定して共通の guarded callback に渡し、その入口で一度だけ計測する。ScriptEventBus と std::function wrapper の双方へ scope を置かない。
 
 現在の診断名には `collision callback` などがあるため、文字列から種類を推定しない。[C++ の等値比較契約](https://eel.is/c++draft/expr.eq#5.3) は仮想メンバー関数ポインター同士の比較結果を unspecified とするため、既知 callback は呼び出し元から `ScriptCallbackKind` を明示する。Engine の通知、内部 ScriptModules、ゲーム DLL の直接呼び出しもこの入口を使う。任意関数には UNKNOWN と複写したラベルを使い、旧非仮想の呼び出し署名は UNKNOWN の wrapper として維持する。
 
 事前判定でスキップした呼び出しは数えない。呼び出した基底の空コールバックも一回に数える。仮想関数が override されているかを vtable やキャストで調べない。
 
-owner を持たない EventBus ハンドラーにスクリプトの帰属を捏造しない。囲っている Script の時間には含まれるが、専用のスクリプト行は作らない。普通の C++ 関数や ScriptProxy 呼び出しの内訳は自動では得られず、Performance の既存 scope と PIX で調べる。
+owner を持たない ScriptEventBus ハンドラーにスクリプトの帰属を捏造しない。囲っている Script の時間には含まれるが、専用のスクリプト行は作らない。普通の C++ 関数や ScriptProxy 呼び出しの内訳は自動では得られず、Performance の既存 scope と PIX で調べる。
 
 ## 時間と集計の意味
 
@@ -168,7 +168,7 @@ Script の Inclusive はコールバックの子 Script 呼び出しを含む。
 
 識別情報は呼び出し前に取得し、計測終了は token だけで行う。callback の後で Script、Scene、GameObject を再参照しない。計測対象の障害診断処理は区間終了後に行う。
 
-owner 付き EventBus ハンドラーは受信側の保護された入口へ通す。これには、購読ハンドラーの障害を配信元でなく受信側 Script に帰属させる変更を含む。受信側を fault 状態にし、配信中の次の購読の扱いは既存の有効性判定に従う。owner なしのハンドラーには新たな Script の隔離規則を適用しない。
+owner 付き ScriptEventBus ハンドラーは受信側の保護された入口へ通す。これには、購読ハンドラーの障害を配信元でなく受信側 Script に帰属させる変更を含む。受信側を fault 状態にし、配信中の次の購読の扱いは既存の有効性判定に従う。owner なしのハンドラーには新たな Script の隔離規則を適用しない。
 
 ## 履歴と DLL の寿命
 

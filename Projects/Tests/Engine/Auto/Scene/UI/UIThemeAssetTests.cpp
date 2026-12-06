@@ -7,7 +7,6 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/UI/UIThemeAsset.hpp>
@@ -505,14 +504,6 @@ TEST_F(UIThemeAssetTest, LegacySceneFieldsAndInvalidNumbersKeepLegacyDefaultsAva
     invalid.lineSpacing = 0.0f;
     EXPECT_FALSE(asset::IsUIThemeStyleValid(invalid));
     EXPECT_TRUE(asset::IsUIThemeStyleValid(asset::UIThemeStyle{}));
-}
-
-/// @brief Builtin theme creation remains available after managed type unregistration.
-TEST_F(UIThemeAssetTest, BuiltinThemeCreationRemainsAvailableAfterManagedTypeUnregistration)
-{
-    asset::DataAssetFactory::UnregisterScriptTypes();
-    ASSERT_TRUE(asset::DataAssetRegistry::Create(File(), asset::UIThemeAsset::TYPE_NAME));
-    ASSERT_NE(Resolve(File()), nullptr);
 }
 
 } /// @note namespace

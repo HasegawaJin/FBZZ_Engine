@@ -53,5 +53,5 @@ public:
 } // namespace fbzz::asset
 
 /// @note DataAssetFactory への登録は PostProcessProfile.cpp で行う。ヘッダーに置かないのは、
-/// @note FBZZ_REGISTER_DATA_ASSET が無名名前空間の静的初期化を展開するため、置くと include
+/// @note FBZZ_REGISTER_BUILTIN_DATA_ASSET が無名名前空間の静的初期化を展開するため、置くと include
 /// @note した翻訳単位ごとに登録コードが複製されるから。

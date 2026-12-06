@@ -5,7 +5,6 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
@@ -568,14 +567,6 @@ TEST_F(RenderPipelineAssetTest, ProjectTokenTypeFailurePreservesPreviousStateAnd
     ASSERT_TRUE(settings.Load(project));
     EXPECT_TRUE(settings.renderPipelineAssetPath.empty());
     EXPECT_EQ(settings.render.pipeline, renderer::RenderingPipeline::Deferred);
-}
-
-/// @brief Builtin registration survives script factory unregistration.
-TEST_F(RenderPipelineAssetTest, BuiltinRegistrationSurvivesScriptFactoryUnregistration)
-{
-    asset::DataAssetFactory::UnregisterScriptTypes();
-    ASSERT_TRUE(asset::DataAssetRegistry::Create(File(), asset::RenderPipelineAsset::TYPE_NAME));
-    ASSERT_NE(Resolve(File()), nullptr);
 }
 
 /// @brief Reflected list addition persists and snapshot undo keeps the shared asset.

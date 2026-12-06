@@ -109,7 +109,7 @@ Vector2/3/4・Matrix3/4・Quaternion・Ray・Segment・Frustum・Plane を GLM �
 
 ### 3. リフレクションはヘッダーに閉じる
 
-Engine の C++ Component は `FBZZ_FIELD` で reflection schema を宣言できる。ゲーム作成者向け API は C# SDK にあり、native gameplay Script 用マクロは現行 SDK の登録口ではない。
+Engine の C++ Component は `Reflect(IReflector&)` で reflection schema を宣言する。ゲーム作成者向け API は C# SDK にあり、native gameplay Script 用マクロは現行 SDK の登録口ではない。
 
 `SceneSerializer` は各コンポーネントの `Reflect()` を唯一の真実として往復する。手書きの分岐は畳み終えている。
 
@@ -196,7 +196,7 @@ Core: Logger / Memory / Profiler の共通基盤
 | `Time` | `deltaTime` / `fixedDeltaTime` / `timeScale` |
 | `Logger` / `ILogSink` | ログレベル付きログ。`ILogSink` で Console パネルへ転送 |
 | `Input` | キーボード・マウス・ゲームパッドと `.inputactions` によるアクションマップ |
-| `Signal` / `ScriptEvent` / `EventBus` | 型安全なイベント通知 |
+| `ScriptEvent` | 型安全なイベント通知 |
 | `TaskSystem` | スレッドプールによる非同期タスク |
 | `SystemScheduler` | Phase と ComponentAccess に基づく実行順序・並列実行の安全性管理 |
 | `ProjectSettings` / `ProjectResolver` | プロジェクト設定の読み書きとパス解決 |
@@ -373,7 +373,7 @@ graph LR
 | `Matrix3` / `Matrix4` | 合成・逆行列・TRS 分解・ビュー / 投影 (深度 0..1) |
 | `Quaternion` | オイラー変換・Slerp・Look 回転・軸角 |
 | `Ray` / `Segment` / `Plane` / `Frustum` | 交差判定とカリング |
-| `MathUtils` / `Mathf` | 補間・イージング・角度ユーティリティ |
+| `MathUtils` / `Easing` | 補間・イージング・角度ユーティリティ |
 | `MathContract` | 契約違反 (長さ 0 の正規化など) の通報。`assert` で落とさず (0,0,0) を返して**通報**する |
 
 ## 物理エンジン

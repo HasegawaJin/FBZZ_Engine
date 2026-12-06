@@ -11,7 +11,7 @@
 namespace fbzz::scene {
 
 /// @brief 音声クリップとして選べる拡張子。 `.synth` は手続き効果音の定義で、AudioManager が読み込み時に合成するため再生側は他のクリップと区別しない。
-/// @note Editor のアセットピッカー (widgets::kAudioClipAssetFilter) とスクリプトの FBZZ_FIELD_AUDIO が同じ集合を指す必要があるため Engine 側に置く。
+/// @note Editor のアセットピッカー (widgets::kAudioClipAssetFilter) と音声フィールドの SetFileExtensions が同じ集合を指す必要があるため Engine 側に置く。
 inline constexpr const char* kAudioClipExtensions = ".wav,.mp3,.ogg,.flac,.synth";
 
 enum class ScriptAssetType {

@@ -489,7 +489,7 @@ RMS 周波数 `fs/(2π)·√(Σ(Δx)²/Σx²)`。必要なのは「明るいか�
 | 症状 | 原因 | 対処 |
 |---|---|---|
 | 音が鳴らないのに何も出ない | プロキシは対象コンポーネントが無ければ黙って return。`FBZZ_OPTIONAL_COMPONENT` は赤帯も出さない | 書き込み系 API で `(オブジェクト名, API 名)` ごとに一度だけ Console へ警告 |
-| `.synth` / `.mp3` がどのスロットにも入らない | 音声フィールドが `FBZZ_FIELD_FILE(..., ".wav,.ogg")` の手書きで、12 箇所へ複製されていた | `FBZZ_FIELD_AUDIO` を追加し、拡張子の正本を `scene::kAudioClipExtensions` へ一元化。Editor 側の `kAudioClipAssetFilter` もこれを参照する |
+| `.synth` / `.mp3` がどのスロットにも入らない | 音声フィールドが `FBZZ_FIELD_FILE(..., ".wav,.ogg")` の手書きで、12 箇所へ複製されていた | `SetFileExtensions(kAudioClipExtensions)` に統一し、拡張子の正本を `scene::kAudioClipExtensions` へ一元化。Editor 側の `kAudioClipAssetFilter` もこれを参照する |
 | Inspector で設定した clipPath をスクリプトから鳴らせない | 引数なしの `Play()` が無かった | `Play()` を追加 |
 | Pause しても続きから再生できない | `StopVoice` で voice ごと破棄していた | `PauseBuffer`/`ResumeBuffer` (XAudio2 は `FlushSourceBuffers` を呼ばなければ位置を保つ) と `Resume()` |
 | 同フレームの 2 発目の one-shot が消える | `m_oneShotPath` が単一スロットで上書きされていた | `m_pendingOneShots` の列に変更 (上限 16)。BehaviorTree の PlayAudio も同じ経路へ |

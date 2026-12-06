@@ -13,7 +13,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
-#include <Engine/Util/Math/Mathf.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <algorithm>
 #include <cmath>
@@ -149,8 +149,8 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
             return def;
         };
 
-        const float deepDepth = util::Mathf::Max(getF("deepDepth", 5.0f), 0.001f);
-        const float t = util::Mathf::Clamp01(depth / deepDepth);
+        const float deepDepth = std::max(getF("deepDepth", 5.0f), 0.001f);
+        const float t = std::clamp(depth / deepDepth, 0.0f, 1.0f);
         const auto shallowColor = getF3("shallowColor", { 0.20f, 0.60f, 0.70f });
         const auto deepColor    = getF3("deepColor",    { 0.00f, 0.10f, 0.30f });
         const asset::WaterOpticalSettings optics = (material ? asset::ResolveWaterOpticalSettings(*material) : asset::WaterOpticalSettings{});
@@ -168,7 +168,7 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
         best.opticalEnabled = optics.enabled;
         if (optics.enabled) {
             const float transitionDepth = ReadBoundedMaterialFloat(material, "underwaterTransitionDepth", 0.15f, 0.001f, 2.0f);
-            const float transition = util::Mathf::Clamp01(depth / transitionDepth);
+            const float transition = std::clamp(depth / transitionDepth, 0.0f, 1.0f);
             best.strength = transition * transition * (3.0f - 2.0f * transition);
             best.absorption = optics.absorption;
             best.scattering = optics.scattering;
@@ -194,12 +194,12 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
                 best.sinYaw = sinYaw;
             }
         } else {
-            best.strength = util::Mathf::Clamp01(depth / 2.0f);
-            best.fogDensity = util::Mathf::Lerp(0.04f, 0.35f, t);
+            best.strength = std::clamp(depth / 2.0f, 0.0f, 1.0f);
+            best.fogDensity = math::Lerp(0.04f, 0.35f, t);
             best.color = {
-                util::Mathf::Lerp(shallowColor.x, deepColor.x, t),
-                util::Mathf::Lerp(shallowColor.y, deepColor.y, t),
-                util::Mathf::Lerp(shallowColor.z, deepColor.z, t)
+                math::Lerp(shallowColor.x, deepColor.x, t),
+                math::Lerp(shallowColor.y, deepColor.y, t),
+                math::Lerp(shallowColor.z, deepColor.z, t)
             };
         }
     }

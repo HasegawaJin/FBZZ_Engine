@@ -72,7 +72,7 @@ void BuildTable(Language language)
 }
 
 /// 既に日本語 (非 ASCII) を含む文字列か。
-/// @note GreenWare の FBZZ_GROUP / 表示名には最初から日本語で書かれたものがあり、それを «未訳» として記録すると作業リストに «訳し終わっているもの» が並ぶ。
+/// @note GreenWare の Group 見出し / 表示名には最初から日本語で書かれたものがあり、それを «未訳» として記録すると作業リストに «訳し終わっているもの» が並ぶ。
 bool AlreadyLocalized(const char* text)
 {
     for (const char* p = text; *p != '\0'; ++p)

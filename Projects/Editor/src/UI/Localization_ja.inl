@@ -633,7 +633,7 @@
 { "Move Down",                 "下へ" },
 
 /// @note GreenWare のフィールド名・グループ名 (溜め / のけぞり / 弾き / 予告 …) は «そのゲームの語彙» で、エンジンが訳語を持つ筋合いではない。ここに溜めると別プロジェクトを開いてもそのゲームの訳が効き、エンジンのリポジトリが特定タイトルの用語集を抱えることになる。
-/// @note プロジェクト側は表示名を最初から自国語で書く: `FBZZ_GROUP("溜め")` / `FBZZ_FIELD_RANGE(float, hitRadius, 1.2f, "当たり半径", 0.0f, 5.0f)`。`ImGuiReflector::HumanizeName` は非 ASCII の表示名を素通しする (整形も辞書引きもしない) のでそのまま Inspector へ出る。
+/// @note プロジェクト側は表示名を最初から自国語で書く: `r.Group("溜め")` / `r.FloatRange("当たり半径", hitRadius, 0.0f, 5.0f)`。`ImGuiReflector::HumanizeName` は非 ASCII の表示名を素通しする (整形も辞書引きもしない) のでそのまま Inspector へ出る。
 { "Add",                       "追加" },
 { "Remove",                    "削除" },
 { "Reset",                     "リセット" },

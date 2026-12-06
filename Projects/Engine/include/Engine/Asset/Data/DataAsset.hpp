@@ -1,14 +1,14 @@
 /// @file    DataAsset.hpp
-/// @brief   純共有データアセット (Unity の ScriptableObject 相当) の基底とユーザー向けマクロ。
+/// @brief   純共有データアセット (Unity の ScriptableObject 相当) の基底。
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 ///
 /// @note  .fzdata に値を切り出し、複数スクリプトが Asset<T> で同じ実体を共有する (純共有、Unity の
 /// @note  ScriptableObject 相当)。Script と同じ GetTypeName()/Reflect(IReflector&) を持つため、
-/// @note  FBZZ_FIELD 等の登録マクロ・Inspector・TOML リフレクタをそのまま使い回せる。
-/// @note  宣言は FBZZ_DATA_ASSET、参照側は FBZZ_ASSET / FBZZ_REQUIRED_ASSET を使う (下記マクロ参照)。
+/// @note  Inspector・TOML リフレクタをそのまま使い回せる。
+/// @note  型は Engine 内で手書きの GetTypeName()/Reflect() を定義し、DataAssetFactory へ登録する。
 #pragma once
-/// @note IReflector / FBZZ_* 登録マクロ / DataAssetRef を持ち込む。
+/// @note IReflector / DataAssetRef を持ち込む。
 #include <Engine/Reflection/Reflection.hpp>
 /// @note Asset<T>::Get() の解決先。
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
@@ -24,10 +24,10 @@ class DataAsset {
 public:
     virtual ~DataAsset() = default;
 
-    /// @brief 型名 (TYPE_NAME)。FBZZ_DATA_ASSET が定義する。.fzdata の `"type"` キーに保存される。
+    /// @brief 型名 (TYPE_NAME)。.fzdata の `"type"` キーに保存される。
     virtual const char* GetTypeName() const = 0;
 
-    /// @brief フィールドを IReflector へ反映する。FBZZ_REFLECT がフィールド宣言から自動生成する。
+    /// @brief フィールドを IReflector へ反映する。派生型が手書きする。
     virtual void Reflect(scene::IReflector& r) = 0;
 };
 
@@ -80,30 +80,3 @@ template<typename T> using Asset = asset::Asset<T>;
 
 }
 
-/// @name ユーザー向けマクロ
-/// @{
-
-/// @brief クラス先頭に置く。Reflect() 連鎖の土台・型名・仮想 override を生成する。
-/// @note DataAsset は Script を継承せず、共通の FBZZ_REFLECT_CORE_ でフィールド反射を宣言する。
-#define FBZZ_DATA_ASSET(T)                                                      \
-    FBZZ_REFLECT_CORE_(T)                                                       \
-    void _fbzz_reflect(::fbzz::scene::detail::ReflectTag<0>,                    \
-                       ::fbzz::scene::IReflector&) {}
-
-/// @brief 参照側スクリプトのフィールド宣言。Inspector に .fzdata ドラッグ&ドロップスロットを出す。
-/// @note 既定値は不要 (空参照)。Reflect では内包する DataAssetRef を対象にする。
-#define FBZZ_ASSET(Type, Name, Display)                                         \
-    ::fbzz::asset::Asset<Type> Name{};                                          \
-    FBZZ_REFLECT_ENTRY_(Name, r_.Field(FBZZ_DISP_(Display, Name), Name.ref))
-
-/// @brief 必須アセットの設定と型を共通検証へ通知する。保存形式は FBZZ_ASSET と同じ。
-#define FBZZ_REQUIRED_ASSET(Type, Name, Display)                                \
-    ::fbzz::asset::Asset<Type> Name{};                                          \
-    FBZZ_REFLECT_ENTRY_(Name, {                                                 \
-        r_.BeginField(#Name, FBZZ_DISP_(Display, Name));                        \
-        r_.RequireAsset(FBZZ_DISP_(Display, Name), Name.ref);                   \
-        r_.Field(FBZZ_DISP_(Display, Name), Name.ref);                          \
-        r_.EndField();                                                        \
-    })
-
-/// @}

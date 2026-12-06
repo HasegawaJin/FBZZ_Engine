@@ -868,7 +868,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                             std::sort(tags.begin(), tags.end());
                             return tags;
                         };
-                    // 型付き参照 (FBZZ_REF<T>) の型チェック: 対象 GO が typeName の
+                    // 型付き参照 (RefField) の型チェック: 対象 GO が typeName の
                     // Script かコンポーネントを持つか。typeName が空 (任意 GameObject) なら常に true。
                     // ドロップ検証とピッカーの絞り込みが同じ 1 本を使う。
                     reflector.m_refTypeValidator =
@@ -881,7 +881,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                                 return false;
                             }
                             if (auto* sc = target->GetComponent<scene::ScriptComponent>()) {
-                                // 名前一致ではなく IsA で判定するのは、FBZZ_REF(EnemyAiBase, ...) の
+                                // 名前一致ではなく IsA で判定するのは、EnemyAiBase を型に持つ参照の
                                 // スロットへ MiteComponent を持つ GO を落とせるようにするため。
                                 // 基底型で受ける参照は継承鎖のどこで一致してもよい。
                                 for (const auto& entry : sc->scripts)
@@ -889,9 +889,9 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                                         return true;
                                     }
                             }
-                            // コンポーネント参照 (FBZZ_REF(LightComponent, ...) 等)。
+                            // コンポーネント参照 (LightComponent 等)。
                             // 突き合わせるのは ComponentRegistry の serializedName で、
-                            // これは登録マクロの #Type — FBZZ_REF に書いた型名と同じ文字列になる。
+                            // これは登録マクロの #Type と同じ文字列で、参照の型名にもこれを使う。
                             return HasRegisteredComponentByName(*target, typeName);
                         };
                 }

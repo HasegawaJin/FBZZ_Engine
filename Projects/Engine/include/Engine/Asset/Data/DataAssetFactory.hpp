@@ -3,16 +3,16 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 
-/// @note ScriptFactory と同方針: ユーザー定義型 (スクリプト DLL 内) を型名キーで生成する。
+/// @note Engine 組み込みの DataAsset 型だけを型名キーで生成する。C# 側の型は登録しない。
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -35,33 +35,20 @@ struct CreatedDataAsset {
 
 }
 
-/// @brief スクリプト DLL 由来と Engine 組み込みの型を分けて管理するレジストリ。
-/// @note DLL アンロード時に全消しすると、DLL 側は次ロードの静的初期化で復活するが、
-/// @note Engine 側の静的初期化はプロセス起動時の 1 回きりで復活しない。区別せず消すと
-/// @note PostProcessProfile 等が恒久的に失われ `.fzdata` が読めなくなる。
+/// @brief Engine 組み込みの DataAsset 型を型名で管理するレジストリ。
+/// @note 登録は Engine 内の静的初期化 (FBZZ_REGISTER_BUILTIN_DATA_ASSET) だけで行い、実行中に外さない。
+/// @note 未登録の型名 (旧 native 型など) の .fzdata は DataAssetRegistry が型名つきで警告し、読込を失敗させる。
 class DataAssetFactory {
 public:
-    using Factory = std::function<std::unique_ptr<DataAsset>()>;
-
-    /// @note スクリプト DLL 側の型を登録する。UnregisterScriptTypes で外れる。
+    /// @brief Engine 組み込みの型を登録する。
     /// @note 基底として参照する型を Bases に列挙する。T から各基底へ公開かつ曖昧でない変換が必要。
-    template<typename T, typename... Bases>
-    static bool Register()
-    {
-        return RegisterNative(T::TYPE_NAME, &CreateNative<T, Bases...>, false);
-    }
-
-    /// @note Engine 組み込みの型を登録する。DLL ホットリロードをまたいで残る。
-    /// @note 基底型の登録条件は Register<T, Bases...>() と同じ。
+    /// @return 登録できたとき true。型名が空のとき false。
     template<typename T, typename... Bases>
     static bool RegisterBuiltin()
     {
-        return RegisterNative(T::TYPE_NAME, &CreateNative<T, Bases...>, true);
+        return RegisterNative(T::TYPE_NAME, &CreateNative<T, Bases...>);
     }
 
-    /// @note 所有権を消去済みのファクトリーでは型の来歴を保持できず、Asset<T> は厳密な実行時型だけを照合する。
-    FBZZ_ENGINE_API static bool Register(const std::string& typeName, Factory factory);
-    FBZZ_ENGINE_API static bool RegisterBuiltin(const std::string& typeName, Factory factory);
     FBZZ_ENGINE_API static std::unique_ptr<DataAsset> Create(const std::string& typeName);
     FBZZ_ENGINE_API static std::vector<std::string> RegisteredTypeNames();
 
@@ -69,15 +56,10 @@ public:
     /// @note DataAssetRegistry が「生成に失敗した型をもう一度試す価値があるか」の判定に使う。
     FBZZ_ENGINE_API static std::uint64_t RegistrationEpoch();
 
-    /// @note DLL ホットリロード用: スクリプト DLL 由来の登録だけを外す。
-    /// @note 組み込み型の factory は Engine 側のコードを指すため FreeLibrary の影響を受けず、
-    /// @note 外す必要がない。DLL ロード時の登録コードが DLL 側の型を再登録する。
-    FBZZ_ENGINE_API static void UnregisterScriptTypes();
-
 private:
     using NativeFactory = detail::CreatedDataAsset (*)();
 
-    FBZZ_ENGINE_API static bool RegisterNative(const std::string& typeName, NativeFactory factory, bool builtin);
+    FBZZ_ENGINE_API static bool RegisterNative(const std::string& typeName, NativeFactory factory);
 
     template<typename T, typename... Bases>
     static void* QueryNativeType(void* original, const std::type_info& requestedType)
@@ -111,20 +93,10 @@ private:
 
 }
 
-/// @brief DataAsset 型を DataAssetFactory に静的登録するマクロ。
 #define FBZZ_DATA_ASSET_FACTORY_CONCAT_INNER(a, b) a##b
 #define FBZZ_DATA_ASSET_FACTORY_CONCAT(a, b) FBZZ_DATA_ASSET_FACTORY_CONCAT_INNER(a, b)
-#define FBZZ_REGISTER_DATA_ASSET(...) \
-    namespace { \
-        [[maybe_unused]] const bool FBZZ_DATA_ASSET_FACTORY_CONCAT(s_fbzzDataAssetRegistered_, __COUNTER__) = []() { \
-            ::fbzz::asset::DataAssetFactory::Register<__VA_ARGS__>(); \
-            return true; \
-        }(); \
-    }
 
 /// @brief Engine 組み込みの DataAsset 型を静的登録するマクロ。Engine 内の `.cpp` 専用。
-/// @note スクリプト側は FBZZ_REGISTER_DATA_ASSET を使うこと。ここで登録すると
-/// @note DLL アンロード後も解放済みコードを指す factory が残る。
 #define FBZZ_REGISTER_BUILTIN_DATA_ASSET(...) \
     namespace { \
         [[maybe_unused]] const bool FBZZ_DATA_ASSET_FACTORY_CONCAT(s_fbzzBuiltinDataAssetRegistered_, __COUNTER__) = []() { \

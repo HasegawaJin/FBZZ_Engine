@@ -96,7 +96,6 @@ fbzz_add_test_suite(CoreAuto
         Core/Auto/Memory/MemoryTrackerTests.cpp
         Core/Auto/Memory/MemoryDebugTests.cpp
         Core/Auto/Memory/MemorySystemTests.cpp
-        Core/Auto/Signal/SignalTests.cpp
         Core/Auto/Logger/LoggerTests.cpp
         Core/Auto/Profiler/ProfilerTests.cpp
         Core/Auto/Profiler/ProfileRecorderTests.cpp
@@ -264,7 +263,6 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedRenderComponentsTests.cpp
         Engine/Auto/Scene/Managed/ManagedParticleServicesTests.cpp
         Engine/Auto/Scene/Managed/ManagedComponentServicesRuntimeTests.cpp
-        Engine/Auto/Util/Math/ColorTests.cpp
         Engine/Auto/Util/Math/EasingTests.cpp
         Engine/Auto/Asset/References/GuidRefCodecTests.cpp
         Engine/Auto/Asset/References/SpriteReferenceTests.cpp

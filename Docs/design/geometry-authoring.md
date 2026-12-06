@@ -426,7 +426,7 @@ FBX から Library に生成する .mat は再 import で作り直される。�
 
 ワークスペースは左に文書内の tile / mesh part、中央に専用ビュー、右に property / palette、下に診断と job 状態を置く案とする。Terrain ではブラシと layer、Mesh では属性と Cook 設定に内容を切り替える。操作感と保存表示は共通にする。複数文書の tab と、同一文書の複数ビューを区別する。
 
-property descriptor はホストが型・単位・範囲・enum・対象範囲を提供し、変更は対応する操作を発行する。Geometry に IReflector / ImGui を入れず、raw pointer で UI に編集権を渡さない。FBZZ_FIELD / FBZZ_REFLECT を使う上位型と既存 reflection を接続し、廃止した generated header を再導入しない。
+property descriptor はホストが型・単位・範囲・enum・対象範囲を提供し、変更は対応する操作を発行する。Geometry に IReflector / ImGui を入れず、raw pointer で UI に編集権を渡さない。Reflect(IReflector&) を持つ上位型と既存 reflection を接続し、廃止した generated header を再導入しない。
 
 | 表示 | 利用者が判断できること |
 |---|---|

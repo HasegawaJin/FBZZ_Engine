@@ -41,7 +41,7 @@ struct ImGuiReflector : scene::IReflector {
     /// @note D&D だけだと Hierarchy が深い/多いシーンで参照アサインが辛いため、一覧から検索して選べる代替手段を提供する。
     std::function<std::vector<std::pair<scene::EntityID, std::string>>()> m_goListProvider;
 
-    /// @note  型付き参照 (FBZZ_REF) の型チェック。指定 EntityID の GameObject が typeName の Script を
+    /// @note  型付き参照 (RefField) の型チェック。指定 EntityID の GameObject が typeName の Script を
     /// @note  持つかを返す。空 typeName (任意 GameObject) や未設定時は型不問。InspectorCore が配線する。
     std::function<bool(scene::EntityID, const char* typeName)> m_refTypeValidator;
     std::function<std::vector<std::string>()> m_tagListProvider;
@@ -50,7 +50,7 @@ struct ImGuiReflector : scene::IReflector {
     /// @note  InspectorCore から ctx.projectRoot を渡す。空なら検索ボタンを出さない。
     std::string m_projectRoot;
 
-    /// @note  FBZZ_GROUP の折りたたみ状態。Group() が CollapsingHeader の開閉で更新し、
+    /// @note  Group の折りたたみ状態。Group() が CollapsingHeader の開閉で更新し、
     /// @note  各 Field はこれが false (閉) の間は描画をスキップする。グループ前の項目は true (既定)。
     bool m_groupOpen = true;
     bool m_rowDisabled = false;
@@ -444,7 +444,7 @@ struct ImGuiReflector : scene::IReflector {
         RefField(name, value, "");
     }
 
-    /// @note  型付きオブジェクト参照 (FBZZ_REF)。typeName の Script かコンポーネントを持つ GO のみ受理する。
+    /// @note  型付きオブジェクト参照 (RefField)。typeName の Script かコンポーネントを持つ GO のみ受理する。
     void RefField(const char* name, scene::EntityRef& v, const char* typeName) override
     {
         if (!BeginRow(name)) {
@@ -1290,14 +1290,7 @@ struct ImGuiReflector : scene::IReflector {
         }
     }
 
-    void Space(float height) override
-    {
-        if (m_groupOpen) {
-            ImGui::Dummy({ 0.0f, (std::max)(0.0f, height) });
-        }
-    }
-
-    /// @note  編集できない計算値 (FBZZ_COMPUTED / r.Readonly)。値カラムへ淡色テキストで置く (枠付き無効化ウィジェットだと押せそうに見えるため)。
+    /// @note  編集できない計算値 (r.Readonly)。値カラムへ淡色テキストで置く (枠付き無効化ウィジェットだと押せそうに見えるため)。
     /// @note IReflector 側の既定は no-op のため、ここで override しないと宣言されたフィールドが Inspector に一切出ない。
     void Readonly(const char* name, const std::string& v) override
     {
@@ -1357,33 +1350,6 @@ struct ImGuiReflector : scene::IReflector {
         }
     }
 
-    /// @note  アクションボタン (FBZZ_BUTTON)。ラベル列は空けて、値カラムの幅いっぱいに置く。
-    /// @note 押下で m_changed を立てないと Undo スナップショットが取られず、シーンも未保存扱いにならない。
-    void Button(const char* label, ActionCallback action, void* userData) override
-    {
-        if (!m_groupOpen || !FieldVisible() || !action) {
-            return;
-        }
-
-        ImGui::PushID(PersistentKey(label));
-        const widgets::PropertyRowScope row = widgets::BeginPropertyRow();
-        const bool disabled = !FieldEnabled();
-        if (disabled) {
-            ImGui::BeginDisabled();
-        }
-
-        ImGui::SetCursorPosX(ValueColumnX());
-        if (ImGui::Button(label, { -FLT_MIN, 0.0f })) {
-            action(userData);
-            m_changed = true;
-        }
-
-        if (disabled) {
-            ImGui::EndDisabled();
-        }
-        widgets::EndPropertyRow(row);
-        ImGui::PopID();
-    }
     /// @}
 
     /// @name ヒント付きフィールド
@@ -1414,7 +1380,7 @@ struct ImGuiReflector : scene::IReflector {
         EndRow();
     }
 
-    /// @note  直前のフィールドへ説明ツールチップを付ける (FBZZ_TOOLTIP)。
+    /// @note  直前のフィールドへ説明ツールチップを付ける (r.Tooltip)。
     /// @note  直前に描画したアイテム (= 対象フィールド) にホバー中だけ表示する。
     void Tooltip(const char* text) override
     {
@@ -1448,58 +1414,8 @@ struct ImGuiReflector : scene::IReflector {
         EndRow();
     }
 
-    /// @note  複数選択コンボの表示文字列を作る。閉じたままでも中身が読めるようにし、2 件を超えたら件数表示へ畳む。
-    /// @note 従来はプレビューが "Flags" / "Layers" の固定文字で、選択内容を知るには毎回コンボを開くしかなかった。
-    static std::string BitMaskPreview(int value, std::span<const char* const> labels)
-    {
-        int selected = 0;
-        std::string joined;
-        for (int index = 0; index < static_cast<int>(labels.size()); ++index) {
-            if ((value & (1 << index)) == 0) {
-                continue;
-            }
-            ++selected;
-            if (selected <= 2) {
-                if (!joined.empty()) {
-                    joined += ", ";
-                }
-                joined += labels[static_cast<size_t>(index)];
-            }
-        }
-        if (selected == 0) {
-            return "(None)";
-        }
-        if (selected > 2) {
-            return std::to_string(selected) + " selected";
-        }
-        return joined;
-    }
-
-    void Flags(const char* name, int& v, std::span<const char* const> labels) override
-    {
-        if (labels.empty() || !BeginRow(name)) {
-            return;
-        }
-        if (ImGui::BeginCombo("##v", BitMaskPreview(v, labels).c_str())) {
-            for (int index = 0; index < static_cast<int>(labels.size()); ++index) {
-                const int bit = 1 << index;
-                bool selected = (v & bit) != 0;
-                if (ImGui::Checkbox(labels[static_cast<size_t>(index)], &selected)) {
-                    if (selected) {
-                        v |= bit;
-                    } else {
-                        v &= ~bit;
-                    }
-                    m_changed = true;
-                }
-            }
-            ImGui::EndCombo();
-        }
-        EndRow();
-    }
-
-    /// @note  Inspector のグループ見出し。FBZZ_GROUP("Label") から r_.Group() 経由で呼ばれる。見た目は「▾ ラベル ───────」の 1 行だけ。
-    /// @note IReflector::Group の既定は no-op のため、override しないと FBZZ_GROUP の見出しが描画されない。
+    /// @note  Inspector のグループ見出し。Reflect() から r.Group() 経由で呼ばれる。見た目は「▾ ラベル ───────」の 1 行だけ。
+    /// @note IReflector::Group の既定は no-op のため、override しないと Group の見出しが描画されない。
     /// @note 枠付き CollapsingHeader は行高が増え全幅の塗りバーを持ちカードヘッダーと同じ重さに見えるため、枠なし TreeNode + 罫線に落として行高をテキスト 1 行分に抑えた。
     /// @note 折りたたみ状態は ImGui が ID (ラベル) ごとに記憶し、閉じている間は後続フィールドを m_groupOpen で描画スキップする。
     void Group(const char* label) override

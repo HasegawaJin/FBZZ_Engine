@@ -62,12 +62,7 @@ PREDEFINED             = FBZZ_ENABLE_DX12 \
                          "FBZZ_FLUID_API=" \
                          "FBZZ_GRAPHICS_API=" \
                          "FBZZ_ENGINE_API=" \
-                         "FBZZ_PHYSICS_API=" \
-                         "FBZZ_SCRIPT(T)=" \
-                         "FBZZ_REFLECT(T)=" \
-                         "FBZZ_REQUIRE_COMPONENT(...)=" \
-                         "FBZZ_OPTIONAL_COMPONENT(...)=" \
-                         "FBZZ_EXECUTE_ALWAYS()="
+                         "FBZZ_PHYSICS_API="
 # 中に public: を含むため、消すと後続メンバーが private 扱いで隠れる
 EXPAND_AS_DEFINED      = FBZZ_VOLUME_OVERRIDE_BODY
 

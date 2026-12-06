@@ -39,7 +39,7 @@ inline constexpr const char* kSpriteAssetFilter =
     ".sprite,.fztex,.png,.jpg,.jpeg,.tga,.dds,.bmp,.hdr,.exr";
 
 /// @note 音声クリップ選択欄の共通フィルター。
-/// @note 正本は Engine 側 (scene::kAudioClipExtensions) — スクリプトの FBZZ_FIELD_AUDIO と
+/// @note 正本は Engine 側 (scene::kAudioClipExtensions) — 音声フィールドの SetFileExtensions と
 /// @note Editor のピッカーが同じ集合を指す必要があるため、Editor 側では別定義せず参照する。
 inline constexpr const char* kAudioClipAssetFilter = scene::kAudioClipExtensions;
 

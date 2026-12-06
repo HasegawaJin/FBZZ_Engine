@@ -1991,7 +1991,7 @@ std::unique_ptr<ICommand> AddRegisteredComponentWithUndo(scene::GameObject& go,
 }
 
 /// @brief 型名で «そのコンポーネントを持っているか» を答える。
-/// @note 内部型 (addable = false) も対象。Bone のようにエンジンが張るものを FBZZ_REF で指す場面がある。
+/// @note 内部型 (addable = false) も対象。Bone のようにエンジンが張るものを RefField で指す場面がある。
 inline bool HasRegisteredComponentByName(scene::GameObject& go, std::string_view typeName)
 {
     bool found = false;

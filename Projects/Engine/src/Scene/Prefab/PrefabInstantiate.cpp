@@ -613,7 +613,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
         }
 
         // コンポーネント側の «プレファブ内部を指す guid» を新しい実体へ振り替える。参照キー
-        // (targetGuid/poleGuid/skinnedMeshOwnerGuid/skeletonRootGuid や FBZZ_REF のフィールド名)
+        // (targetGuid/poleGuid/skinnedMeshOwnerGuid/skeletonRootGuid や RefField のフィールド名)
         // は際限がないため列挙せず、instanceId と文字列完全一致したものだけを機械的に振り替える。
         // 順序依存: instanceId / parentInstanceId / name / parent の 4 つは直後の識別子処理が
         // 旧値を読んで振り直すため、ここで先に書き換えると «知らない guid» を見て新しい UUID を

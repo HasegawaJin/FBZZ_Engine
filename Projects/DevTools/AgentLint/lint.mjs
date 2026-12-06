@@ -317,7 +317,7 @@ function LintCpp(repoPath, source) {
         { rule: 'no-native-coroutine', re: /\bstd\s*::\s*(?:coroutine_handle|coroutine_traits|suspend_always|suspend_never)\b/, message: '標準 coroutine ABI は使わない' },
         { rule: 'no-coroutine-header', re: /^\s*#\s*include\s*[<"]coroutine[>"]/, message: '<coroutine> は include しない' },
         { rule: 'no-modules', re: /^\s*(export\s+module\b|import\s+[\w.:]+\s*;|import\s*<)/, message: 'C++20 Modules 禁止' },
-        { rule: 'no-generated-hpp', re: /#\s*include\s*[<"][^>"]*\.generated\.hpp[>"]/, message: '.generated.hpp は廃止。FBZZ_FIELD* + FBZZ_REFLECT' },
+        { rule: 'no-generated-hpp', re: /#\s*include\s*[<"][^>"]*\.generated\.hpp[>"]/, message: '.generated.hpp は廃止。Reflect(IReflector&) を手書きする' },
         { rule: 'no-banned-lib', re: /#\s*include\s*[<"](glm\/|GLFW\/|btBulletDynamicsCommon|PxPhysicsAPI|box2d\/|Box2D\/)/, message: 'GLM / GLFW / Bullet / PhysX / Box2D 禁止。自作 Math / Physics' },
         { rule: 'warn-reinterpret-cast', re: /\breinterpret_cast\s*</, message: 'reinterpret_cast は定数バッファ転送のみ可', severity: 'warn' },
     ].filter(({ rule }) => !(isAllocationPrimitive && rule === 'no-new'));

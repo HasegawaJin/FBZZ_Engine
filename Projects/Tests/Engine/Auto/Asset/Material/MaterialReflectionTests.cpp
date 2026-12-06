@@ -41,13 +41,41 @@ renderer::ShaderVarDesc Scalar(std::string name, renderer::ShaderVarType type, u
     return variable;
 }
 
+/// @brief テクスチャー参照の配列を、保存形式の参照配列へ詰め替えて反映する。
+/// @param[in] r 反映先のリフレクター。
+/// @param[in,out] textures 反映するテクスチャー参照の配列。
+void ReflectTextureList(scene::IReflector& r, std::vector<scene::TextureRef>& textures)
+{
+    std::vector<scene::ScriptAssetReference> references;
+    references.reserve(textures.size());
+    for (const auto& texture : textures) {
+        references.push_back(texture.reference);
+    }
+    r.AssetListField("Textures", references, scene::TextureRef::ASSET_TYPE);
+    textures.resize(references.size());
+    for (std::size_t index = 0; index < textures.size(); ++index) {
+        textures[index].reference = references[index];
+    }
+}
+
 class ReflectionData final : public asset::DataAsset {
-    FBZZ_DATA_ASSET(ReflectionData)
-    FBZZ_FIELD(input::KeyCode, key, input::KeyCode::SPACE, "Key")
-    FBZZ_ASSET_LIST_FIELD(scene::TextureRef, textures, "Textures")
-    FBZZ_SERIALIZE_REFERENCE(config, "Config")
+public:
+    const char* GetTypeName() const override { return "ReflectionData"; }
+
+    void Reflect(scene::IReflector& r) override
+    {
+        r.BeginField("key", "Key");
+        r.Field("Key", key);
+        r.BeginField("textures", "Textures");
+        ReflectTextureList(r, textures);
+        r.BeginField("config", "Config");
+        r.ReferenceField("Config", config);
+    }
+
+    input::KeyCode key = input::KeyCode::SPACE; ///< 保存するキーコード。
+    std::vector<scene::TextureRef> textures; ///< 保存するテクスチャー参照の配列。
+    scene::ScriptSerializedReference config; ///< 型名つきで保存する多態データ。
 };
-FBZZ_REFLECT(ReflectionData)
 
 class CheckedAssetBase : public asset::DataAsset {
 public:
@@ -59,12 +87,14 @@ public:
 
 class CheckedAssetImpostor final : public asset::DataAsset {
 public:
-    const char* GetTypeName() const override { return CheckedAssetBase::TYPE_NAME; }
+    static constexpr const char* TYPE_NAME = CheckedAssetBase::TYPE_NAME;
+    const char* GetTypeName() const override { return TYPE_NAME; }
     void Reflect(scene::IReflector&) override {}
 };
 
 class PipelineAssetImpostor final : public asset::DataAsset {
 public:
+    static constexpr const char* TYPE_NAME = "PipelineCodecImpostor";
     const char* GetTypeName() const override { return asset::RenderPipelineAsset::TYPE_NAME; }
     void Reflect(scene::IReflector&) override {}
 };
@@ -81,12 +111,26 @@ public:
     int derivedValue = 97;
 };
 
-class NestedReflectionData final : public scene::IScriptSerializable {
-    FBZZ_SERIALIZABLE(NestedReflectionData)
-    FBZZ_FIELD(int, count, 0, "Count")
-    FBZZ_ASSET_LIST_FIELD(scene::TextureRef, textures, "Textures")
+class CheckedAssetDerivedImpostor final : public asset::DataAsset {
+public:
+    static constexpr const char* TYPE_NAME = CheckedAssetDerived::TYPE_NAME;
+    const char* GetTypeName() const override { return TYPE_NAME; }
+    void Reflect(scene::IReflector&) override {}
 };
-FBZZ_REFLECT(NestedReflectionData)
+
+class NestedReflectionData final : public scene::IScriptSerializable {
+public:
+    void Reflect(scene::IReflector& r) override
+    {
+        r.BeginField("count", "Count");
+        r.Field("Count", count);
+        r.BeginField("textures", "Textures");
+        ReflectTextureList(r, textures);
+    }
+
+    int count = 0; ///< 保存する整数値。
+    std::vector<scene::TextureRef> textures; ///< 保存するテクスチャー参照の配列。
+};
 
 }
 
@@ -94,8 +138,7 @@ class MaterialReflectionTest : public testkit::EngineFixture {};
 
 TEST_F(MaterialReflectionTest, TypedDataAssetRejectsImpostorWithSameSerializedName)
 {
-    ASSERT_TRUE(asset::DataAssetFactory::Register(CheckedAssetBase::TYPE_NAME,
-        [] { return std::make_unique<CheckedAssetImpostor>(); }));
+    ASSERT_TRUE(asset::DataAssetFactory::RegisterBuiltin<CheckedAssetImpostor>());
     testkit::TempDir directory("typed-data-asset-impostor");
     asset::Asset<CheckedAssetBase> reference;
     reference.ref.path = directory.File("impostor.fzdata").generic_string();
@@ -107,7 +150,7 @@ TEST_F(MaterialReflectionTest, TypedDataAssetRejectsImpostorWithSameSerializedNa
 
 TEST_F(MaterialReflectionTest, TypedDataAssetReturnsCompatibleBaseSubobject)
 {
-    ASSERT_TRUE((asset::DataAssetFactory::Register<CheckedAssetDerived, CheckedAssetBase>()));
+    ASSERT_TRUE((asset::DataAssetFactory::RegisterBuiltin<CheckedAssetDerived, CheckedAssetBase>()));
     testkit::TempDir directory("typed-data-asset-derived");
     asset::Asset<CheckedAssetBase> base;
     base.ref.path = directory.File("derived.fzdata").generic_string();
@@ -119,21 +162,8 @@ TEST_F(MaterialReflectionTest, TypedDataAssetReturnsCompatibleBaseSubobject)
     EXPECT_EQ(base.Get(), static_cast<CheckedAssetBase*>(derived.Get()));
     EXPECT_EQ(base->baseValue, 41);
     EXPECT_EQ(derived->derivedValue, 97);
-    ASSERT_TRUE(asset::DataAssetFactory::Register(CheckedAssetDerived::TYPE_NAME,
-        [] { return std::make_unique<CheckedAssetImpostor>(); }));
+    ASSERT_TRUE(asset::DataAssetFactory::RegisterBuiltin<CheckedAssetDerivedImpostor>());
     EXPECT_EQ(base.Get(), static_cast<CheckedAssetBase*>(derived.Get()));
-}
-
-TEST_F(MaterialReflectionTest, TypedDataAssetAcceptsExactLegacyTypeWithoutLineage)
-{
-    ASSERT_TRUE(asset::DataAssetFactory::Register(ReflectionData::TYPE_NAME,
-        [] { return std::make_unique<ReflectionData>(); }));
-    testkit::TempDir directory("typed-data-asset-legacy");
-    asset::Asset<ReflectionData> reference;
-    reference.ref.path = directory.File("legacy.fzdata").generic_string();
-    ASSERT_TRUE(asset::DataAssetRegistry::Create(reference.ref.path, ReflectionData::TYPE_NAME));
-    ASSERT_NE(reference.Get(), nullptr);
-    EXPECT_EQ(reference->key, input::KeyCode::SPACE);
 }
 
 TEST_F(MaterialReflectionTest, TypedDataAssetResolvesBuiltinAcrossEngineDll)
@@ -149,8 +179,8 @@ TEST_F(MaterialReflectionTest, TypedDataAssetResolvesBuiltinAcrossEngineDll)
 
 TEST_F(MaterialReflectionTest, DataAssetRegistryRejectsPipelineCodecImpostor)
 {
-    constexpr auto TYPE_NAME = "PipelineCodecImpostor";
-    ASSERT_TRUE(asset::DataAssetFactory::Register(TYPE_NAME, [] { return std::make_unique<PipelineAssetImpostor>(); }));
+    constexpr auto TYPE_NAME = PipelineAssetImpostor::TYPE_NAME;
+    ASSERT_TRUE(asset::DataAssetFactory::RegisterBuiltin<PipelineAssetImpostor>());
     testkit::TempDir directory("typed-data-asset-pipeline-impostor");
     const auto path = directory.File("impostor.fzdata");
     EXPECT_FALSE(asset::DataAssetRegistry::Create(path.generic_string(), TYPE_NAME));

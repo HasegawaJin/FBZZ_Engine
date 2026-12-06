@@ -4,7 +4,7 @@
 /// @date    2026-07-20
 
 /// @note Inspector の ImGuiReflector・SceneSerializer の TOML リフレクタと同じ IReflector ビジターを AI 境界にも
-/// @note 通し、component.set / node.components を既存の FBZZ_FIELD 宣言に自動追従させる。
+/// @note 通し、component.set / node.components を既存の Reflect() 宣言に自動追従させる。
 /// @note Script 観測は getter を明示的に有効化し、参照解決を呼び出し元から注入する。保存用収集では getter を呼ばない。
 #pragma once
 #include <Editor/Ai/Serialization/Json.hpp>
@@ -589,14 +589,6 @@ public:
         range.Set("max", JsonValue(labels.empty() ? 0 : static_cast<int>(labels.size() - 1)));
         field.Set("range", std::move(range));
         CurrentFields().Push(std::move(field));
-    }
-
-    void Flags(const char* name, int& v, std::span<const char* const> labels) override
-    {
-        Enum(name, v, labels);
-        if (!CurrentFields().AsArray().empty()) {
-            CurrentFields().AsArray().back().Set("flags", JsonValue(true));
-        }
     }
 
     void Tooltip(const char* text) override

@@ -4,7 +4,7 @@
 /// @date    2026-06-29
 ///
 /// @note Ref<T> は EntityRef (シリアライズされる EntityID) を保持し、所有 Script 経由で
-///       GameObject* / Script 派生型* / コンポーネント* を解決する。FBZZ_REF で宣言すると
+///       GameObject* / Script 派生型* / コンポーネント* を解決する。RefField で反映すると
 ///       Inspector にドラッグ&ドロップスロットが出て、参照は ID 保持のためリネームに耐える。
 /// @note T にコンポーネントを指定する場合、解決は GetComponent<T> のため完全型の include が要る。
 #pragma once
@@ -19,7 +19,7 @@ class GameObject;
 template<typename T = GameObject>
 struct Ref {
     EntityRef ref{}; ///< シリアライズ対象。Inspector でアサインされた EntityID を保持する。
-    Script* owner = nullptr; ///< 解決に使う所有 Script。FBZZ_REF が { this } で初期化する。シリアライズしない。
+    Script* owner = nullptr; ///< 解決に使う所有 Script。宣言側が { this } で初期化する。シリアライズしない。
 
     Ref() = default;
     explicit Ref(Script* o) : owner(o) {}

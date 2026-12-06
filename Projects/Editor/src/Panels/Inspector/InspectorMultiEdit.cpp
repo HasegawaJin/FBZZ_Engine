@@ -268,14 +268,6 @@ struct MultiEditReflector final : ImGuiReflector {
             Record(name, Change::Kind::Int, [&](Change& c) { c.i = v; });
         }
     }
-    void Flags(const char* name, int& v, std::span<const char* const> labels) override
-    {
-        const int before = v;
-        ImGuiReflector::Flags(name, v, labels);
-        if (v != before) {
-            Record(name, Change::Kind::Int, [&](Change& c) { c.i = v; });
-        }
-    }
 
 private:
     template<typename Fill>
