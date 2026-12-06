@@ -32,6 +32,7 @@ export function CreateEditorMcpServer(bus: EditorBus, permission: PermissionMode
         instructions: [
             'FBZZ Editor をローカル Command Bus 経由で操作します。',
             `現在の権限モードは ${permission} です。`,
+            '作業の最初に editor_op_query に id="authoring.context" を渡し、接続先プロジェクト・シーン・SDK を確認します。editor_get_state で Play 状態と未保存の変更を確認します。',
             'editor_op_list で操作の種類・必須引数・ダイアログの要否を調べ、照会操作は editor_op_query で呼び出します。',
             'Prefab を含む一括移動・改名は asset.move_batch.preview で本体と .meta の新旧パス・GUID を確認します。',
             'GUID の参照先・影響する参照元と参照切れは asset_dependencies_scan と asset_dependencies_status で調べます。',
@@ -46,6 +47,7 @@ export function CreateEditorMcpServer(bus: EditorBus, permission: PermissionMode
             ]),
             ...(permission === 'write' ? [
                 '確認済みの一括移動・改名は asset.move_batch.apply に直近の preview が返した receipt を渡して実行します。',
+                'C# の変更は build_run に target="managed" を渡し、build_get_status で同じ要求 ID が適用済みになったことを確認します。',
                 'ファイルに保存された Playtest は scenario_run で開始し、scenario_status で今回の合否を確認します。',
                 '新規の流体エフェクトは fluid_create_effect で作り、fluid_preview と fluid_job_status で見た目を確認してから fluid_bake を実行します。',
             ] : []),

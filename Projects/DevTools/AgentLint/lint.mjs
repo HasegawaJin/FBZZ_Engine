@@ -2,7 +2,7 @@
 /// @brief   規約違反の増分とツール登録を手動・フック・CI で検査する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-18
-/// @note 引数は対象ファイル、--all、--changed、--base、--hook。既定では基準版から増えた指摘だけを返す。
+/// @note 引数は対象ファイル、--all、--changed、--base、--hook、--codex-hook。既定では基準版から増えた指摘だけを返す。
 /// @see Docs/design/ai-verification-loop.md
 
 import { execFileSync } from 'node:child_process';
@@ -498,25 +498,75 @@ async function ReadStdin() {
     return Buffer.concat(chunks).toString('utf8');
 }
 
+/**
+ * @brief Codex の apply_patch 通知から、検査対象のリポジトリ相対パスを取り出す。
+ * @see https://developers.openai.com/codex/hooks#posttooluse Hooks の PostToolUse
+ */
+function CodexEditedFiles(payload) {
+    const command = payload?.tool_input?.command;
+    if (payload?.tool_name !== 'apply_patch' || typeof command !== 'string') {
+        return [];
+    }
+
+    // 差分に記録された相対パスは、フックの起動位置でなく編集時の作業ディレクトリで解決する。
+    const workingDirectory = typeof payload.cwd === 'string' && path.isAbsolute(payload.cwd)
+        ? payload.cwd : REPO_ROOT;
+    const files = new Set();
+    for (const line of command.split(/\r?\n/)) {
+        // 削除済みのファイルは検査せず、改名後は Move to のパスで検査する。
+        const match = /^\*\*\* (?:Add File|Update File|Move to): (.+)$/.exec(line);
+        if (!match) {
+            continue;
+        }
+
+        const repoPath = ToRepoPath(path.resolve(workingDirectory, match[1]));
+        if (!repoPath || path.isAbsolute(repoPath) || repoPath === '..' || repoPath.startsWith('../')) {
+            continue;
+        }
+        files.add(repoPath);
+    }
+    return [...files];
+}
+
+/** @brief 編集されたファイルを検査し、クライアントが受け取れる形式で診断を返す。 */
+async function RunEditHook(isCodex, all) {
+    let payload;
+    try {
+        payload = JSON.parse(await ReadStdin());
+    } catch {
+        return 0;
+    }
+
+    const input = payload?.tool_input ?? {};
+    const claudeFile = input.file_path ?? input.path ?? input.notebook_path;
+    const files = isCodex ? CodexEditedFiles(payload) : [claudeFile].filter(file => typeof file === 'string');
+    const findings = files.flatMap(file => LintFile(file, { all }));
+    if (findings.length === 0) {
+        return 0;
+    }
+
+    const { text, errors } = Format(findings, 15);
+    if (errors > 0) {
+        const reason = `[AgentLint] この編集で規約違反が増えた。直してから続ける:\n${text}`;
+        if (isCodex) {
+            process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+            return 0;
+        }
+        process.stderr.write(`${reason}\n`);
+        return 2;
+    }
+
+    process.stdout.write(JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `[AgentLint] 警告:\n${text}` },
+    }));
+    return 0;
+}
+
 async function Main(argv) {
     const all = argv.includes('--all');
-    if (argv.includes('--hook')) {
-        let payload = {};
-        try { payload = JSON.parse(await ReadStdin()); } catch { return 0; }
-        const input = payload.tool_input ?? {};
-        const file = input.file_path ?? input.path ?? input.notebook_path;
-        if (typeof file !== 'string') return 0;
-        const findings = LintFile(file, { all });
-        if (findings.length === 0) return 0;
-        const { text, errors } = Format(findings, 15);
-        if (errors > 0) {
-            process.stderr.write(`[AgentLint] この編集で規約違反が増えた。直してから続ける:\n${text}\n`);
-            return 2;
-        }
-        process.stdout.write(JSON.stringify({
-            hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `[AgentLint] 警告:\n${text}` },
-        }));
-        return 0;
+    const isCodex = argv.includes('--codex-hook');
+    if (isCodex || argv.includes('--hook')) {
+        return RunEditHook(isCodex, all);
     }
 
     const baseIndex = argv.indexOf('--base');
@@ -531,7 +581,7 @@ async function Main(argv) {
     }
 
     if (files.length === 0) {
-        console.log('usage: lint.mjs <file...> | --changed | --base <ref> | --hook  [--all]');
+        console.log('usage: lint.mjs <file...> | --changed | --base <ref> | --hook | --codex-hook  [--all]');
         return 2;
     }
     const findings = files.flatMap((file) => LintFile(file, { all, base: base ?? 'HEAD' }));

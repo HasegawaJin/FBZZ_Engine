@@ -43,3 +43,8 @@ size_t m_ownedStringBytes = 0; ///< 登録した名前と分類の合計バイ�
 2. C++ を変更したら `Tools/AgentBuild.ps1 check <ファイル...>` でコンパイルし、`tidy <ファイル...>` で可読性の警告を確認する。VS Code では開いたファイルに **C++: clang-tidy (Current File)** を使える。
 3. `build <target>` と `test -Filter <regex>` も同じ入口を使う。ビルドは SDK 公開を含めて同時に 1 本。競合時は完了を待ち、同じ構成で一度だけ再実行する。
 4. Playtest は対象 Editor の MCP から実行する。最後に `git status` を確認する。[ビルド・テスト・Git の詳細](Docs/conventions/project-workflows.md#verification)
+
+## AI から Editor と検証ツールを使う
+
+- Editor MCP の作業前に `editor_op_query(id="authoring.context")` でプロジェクト・シーン・SDK を照合し、`editor_get_state` で Play 状態と未保存の変更を確認する。Editor の操作 ID と引数は `editor_op_list` で確認する。
+- Codex で編集フックが使えない場合やシェルで編集した場合は、自分が変更したファイルを `node Projects/DevTools/AgentLint/lint.mjs <ファイル...>` に渡す。Editor MCP の登録と編集フックは [Codex のセットアップ](Docs/conventions/codex.md) を参照。

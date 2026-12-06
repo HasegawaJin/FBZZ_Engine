@@ -53,8 +53,12 @@ for (const permission of ['read', 'dry-run', 'write']) {
             const mentioned = identifiers.filter(name => name.includes('_') && !name.includes('.'));
             assert.ok(mentioned.includes('editor_op_list'));
             assert.deepEqual([...new Set(mentioned.filter(tool => !tools.has(tool)))], []);
+            assert.ok(instructions.includes('authoring.context'));
+            assert.ok(mentioned.includes('editor_get_state'));
             assert.ok(identifiers.includes('asset.move_batch.preview'));
             assert.equal(identifiers.includes('asset.move_batch.apply'), permission === 'write');
+            assert.equal(mentioned.includes('build_run'), permission === 'write');
+            assert.equal(mentioned.includes('scenario_run'), permission === 'write');
         } finally {
             await client.close();
         }

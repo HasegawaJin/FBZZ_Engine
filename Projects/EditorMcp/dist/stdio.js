@@ -1,6 +1,6 @@
 // FBZZ Engine
 // stdio.ts | EditorMcp
-// Claude Desktop / Claude Code がローカル起動する stdio MCP エントリ
+// Codex、Claude Code などがローカル起動する stdio MCP エントリ
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { EditorBusClient } from './busClient.js';
 import { LoadConfig } from './config.js';

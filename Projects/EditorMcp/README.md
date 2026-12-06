@@ -23,6 +23,7 @@ SFX の自動試聴と Fluid の表示・視点設定は個人設定へ保存す
 - Node.js 24.10以降。SQLは組み込み `node:sqlite` を使う。
 - Roslyn解析には .NET 10 runtimeを使う。helperのビルドには `Projects/Managed/global.json` で固定した .NET SDK 10.0.403 が必要。
 - 起動先は `dist/stdio.js`。Named Pipeと権限は既存 `FBZZ_EDITOR_PIPE` / `FBZZ_MCP_PERMISSION`で指定する。
+- [Codex のプロジェクト設定](../../Docs/conventions/codex.md#ローカル-codex-の設定) に、MCP の登録と編集フックの設定例がある。
 
 このディレクトリで次を実行する。managed buildは共通AgentBuildの排他を使う。
 
