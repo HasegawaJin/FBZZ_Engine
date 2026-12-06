@@ -16,6 +16,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
 
 namespace fbzz::scene::managed_detail {
 namespace {
@@ -39,7 +40,7 @@ std::map<uint64_t, Job>& Jobs() { static std::map<uint64_t, Job> jobs; return jo
 bool Live(const Job& job)
 {
     return job.owner && job.owner->Generation() == job.generation && job.owner->HasLiveContext()
-        && job.owner->scene.IsActiveAndEnabled();
+        && ScriptProxyFor<ScriptSceneProxy>(job.owner).IsActiveAndEnabled();
 }
 }
 
@@ -178,7 +179,7 @@ void TickManagedJobs(Scene& scene, float scaledDelta, float unscaledDelta)
     }
     std::vector<uint64_t> tokens;
     for (const auto& [token, job] : Jobs())
-        if (job.kind != 4 && job.owner->HasLiveContext() && job.owner->scene.Self()->GetScene() == &scene) {
+        if (job.kind != 4 && job.owner->HasLiveContext() && ScriptProxyFor<ScriptSceneProxy>(job.owner).Self()->GetScene() == &scene) {
             tokens.push_back(token);
         }
     for (uint64_t token : tokens) {

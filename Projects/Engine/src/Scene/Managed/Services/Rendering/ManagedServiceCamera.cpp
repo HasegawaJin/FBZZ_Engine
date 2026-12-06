@@ -7,6 +7,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptCameraProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Math/Scalar/MathUtils.hpp>
@@ -161,7 +162,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetAsMain();
+        ScriptProxyFor<ScriptCameraProxy>(view).SetAsMain();
         break;
     }
     case 1: {
@@ -171,7 +172,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         if (p[0] <= 0 || p[0] >= 180) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetFOV(p[0]);
+        ScriptProxyFor<ScriptCameraProxy>(view).SetFOV(p[0]);
         break;
     }
     case 2: {
@@ -181,7 +182,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         if (p[0] <= math::EPSILON) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetAspectRatio(p[0]);
+        ScriptProxyFor<ScriptCameraProxy>(view).SetAspectRatio(p[0]);
         break;
     }
     case 3: {
@@ -191,7 +192,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         if (p[0] <= 0 || p[1] <= p[0] || !std::isfinite(p[0] * p[1] / (p[1] - p[0]))) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetNearFar(p[0], p[1]);
+        ScriptProxyFor<ScriptCameraProxy>(view).SetNearFar(p[0], p[1]);
         break;
     }
     case 4: {
@@ -204,14 +205,14 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetCullingMask(static_cast<uint32_t>(integer));
+        ScriptProxyFor<ScriptCameraProxy>(view).SetCullingMask(static_cast<uint32_t>(integer));
         break;
     }
     case 5: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetBackgroundColor(math::Vector4{p[0], p[1], p[2], p[3]});
+        ScriptProxyFor<ScriptCameraProxy>(view).SetBackgroundColor(math::Vector4{p[0], p[1], p[2], p[3]});
         break;
     }
     case 6: {
@@ -224,91 +225,91 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.camera.SetClearMode(static_cast<renderer::CameraClearMode>(integer));
+        ScriptProxyFor<ScriptCameraProxy>(view).SetClearMode(static_cast<renderer::CameraClearMode>(integer));
         break;
     }
     case 7: {
         if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.camera.WorldToScreenPoint(math::Vector3{p[0], p[1], p[2]}); output.values = {value.x, value.y, value.z};
+        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).WorldToScreenPoint(math::Vector3{p[0], p[1], p[2]}); output.values = {value.x, value.y, value.z};
         break;
     }
     case 8: {
         if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.camera.ScreenToWorldPoint(math::Vector3{p[0], p[1], p[2]}); output.values = {value.x, value.y, value.z};
+        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).ScreenToWorldPoint(math::Vector3{p[0], p[1], p[2]}); output.values = {value.x, value.y, value.z};
         break;
     }
     case 9: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.camera.GetFOV()};
+        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFOV()};
         break;
     }
     case 10: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.camera.GetNearZ()};
+        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetNearZ()};
         break;
     }
     case 11: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.camera.GetFarZ()};
+        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFarZ()};
         break;
     }
     case 12: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.camera.GetAspectRatio()};
+        output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetAspectRatio()};
         break;
     }
     case 13: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.camera.GetCullingMask());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetCullingMask());
         break;
     }
     case 14: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.camera.GetBackgroundColor(); output.values = {value.x, value.y, value.z, value.w};
+        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).GetBackgroundColor(); output.values = {value.x, value.y, value.z, value.w};
         break;
     }
     case 15: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.camera.GetClearMode());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetClearMode());
         break;
     }
     case 16: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.camera.IsMain());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsMain());
         break;
     }
     case 17: {
         if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.camera.IsVisible(math::Vector3{p[0], p[1], p[2]}));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsVisible(math::Vector3{p[0], p[1], p[2]}));
         break;
     }
     case 18: {
         if (!MatchesServiceArguments(request, arguments, 1u, 2, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.camera.ScreenPointToRay(p[0], p[1]); output.values = {value.origin.x, value.origin.y, value.origin.z, value.direction.x, value.direction.y, value.direction.z};
+        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).ScreenPointToRay(p[0], p[1]); output.values = {value.origin.x, value.origin.y, value.origin.z, value.direction.x, value.direction.y, value.direction.z};
         break;
     }
     case 19: {
@@ -316,7 +317,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         math::Vector3 value;
-        output.integer = view.camera.TryWorldToViewportPoint(math::Vector3{p[0], p[1], p[2]}, value, &target) ? 1 : 0;
+        output.integer = ScriptProxyFor<ScriptCameraProxy>(view).TryWorldToViewportPoint(math::Vector3{p[0], p[1], p[2]}, value, &target) ? 1 : 0;
         if (output.integer) {
             output.values = {value.x, value.y, value.z};
         }
@@ -327,7 +328,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         math::Vector3 value;
-        output.integer = view.camera.TryViewportToWorldPoint(math::Vector2{p[0], p[1]}, p[2], value, &target) ? 1 : 0;
+        output.integer = ScriptProxyFor<ScriptCameraProxy>(view).TryViewportToWorldPoint(math::Vector2{p[0], p[1]}, p[2], value, &target) ? 1 : 0;
         if (output.integer) {
             output.values = {value.x, value.y, value.z};
         }

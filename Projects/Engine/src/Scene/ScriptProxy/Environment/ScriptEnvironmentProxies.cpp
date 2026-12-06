@@ -5,6 +5,13 @@
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptCloudProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptEnvironmentProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptFlowFieldProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptSunMoonProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptTerrainProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptWaterProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptWindProxy.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Input/Input.hpp>
@@ -50,7 +57,7 @@ WaterComponent* SelfWater(const Script* script)
 bool ResolveScriptWaterSurface(Script* script, Scene* sceneContext, WaterComponent*& water, GameObject*& object)
 {
     water = SelfWater(script);
-    object = script ? script->scene.Self() : nullptr;
+    object = script ? ScriptProxyFor<ScriptSceneProxy>(script).Self() : nullptr;
     if (!water || !object) {
         return false;
     }

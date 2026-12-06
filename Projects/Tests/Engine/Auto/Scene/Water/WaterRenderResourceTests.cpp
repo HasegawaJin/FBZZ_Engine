@@ -18,6 +18,7 @@
 #include <Engine/Scene/Components/Water/WaterZoneComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptWaterProxy.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Scene/Water/Surface/WaterTerrainInfo.hpp>
@@ -1961,23 +1962,23 @@ TEST_F(WaterRenderResourceTest, ScriptWaterMemberKeepsLocalHeightAndRippleOnTheS
             {world.x, ownerObject.transform.worldPosition.y, world.z}, 0.0f, sample));
         return sample.position.y - memberObject.transform.worldPosition.y;
     };
-    const float actualMemberHeight = caller.water.GetSurfaceHeightLocal(0.5f, 0.25f, 0.0f);
+    const float actualMemberHeight = scene::ScriptProxyFor<scene::ScriptWaterProxy>(caller).GetSurfaceHeightLocal(0.5f, 0.25f, 0.0f);
     const float expectedMemberHeight = relativeSurfaceHeight(memberObject.transform, 0.5f, 0.25f);
     const float ownerLocalHeight = relativeSurfaceHeight(ownerObject.transform, 0.5f, 0.25f);
     EXPECT_GT(std::abs(expectedMemberHeight - ownerLocalHeight), 0.1f);
     EXPECT_NEAR(actualMemberHeight, expectedMemberHeight, testkit::kTolerance);
 
-    caller.water.AddRipple({4.625f, 15.0f, 1.0f}, 0.5f);
+    scene::ScriptProxyFor<scene::ScriptWaterProxy>(caller).AddRipple({4.625f, 15.0f, 1.0f}, 0.5f);
     ASSERT_EQ(ownerWater.ripples.size(), 1u);
     EXPECT_TRUE(memberWater.ripples.empty());
-    caller.water.Splash({4.625f, 15.0f, 1.0f}, 0.5f);
+    scene::ScriptProxyFor<scene::ScriptWaterProxy>(caller).Splash({4.625f, 15.0f, 1.0f}, 0.5f);
     EXPECT_EQ(ownerWater.ripples.size(), 2u);
     EXPECT_TRUE(memberWater.ripples.empty());
 
     ownerObject.transform.position.y = 12.0f;
     memberObject.transform.position.y = 17.0f;
     scene::FlushWorldTransforms(scene);
-    const float movedActual = caller.water.GetSurfaceHeightLocal(0.5f, 0.25f, 0.0f);
+    const float movedActual = scene::ScriptProxyFor<scene::ScriptWaterProxy>(caller).GetSurfaceHeightLocal(0.5f, 0.25f, 0.0f);
     const float movedExpected = relativeSurfaceHeight(memberObject.transform, 0.5f, 0.25f);
     EXPECT_NEAR(movedActual, movedExpected, testkit::kTolerance);
 }

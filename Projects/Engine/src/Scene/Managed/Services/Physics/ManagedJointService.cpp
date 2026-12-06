@@ -7,6 +7,7 @@
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Physics/ScriptJointProxy.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <cmath>
@@ -63,9 +64,9 @@ ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObje
         else if (request.index == 1) output.integer = row->enabled;
         else if (request.index == 3) output.integer = static_cast<int>(row->type);
         else if (request.index == 4) output.object = scene.GetGameObject(row->connectedBody.id);
-        else if (request.index == 5) output.values = {proxy.joint.GetDistance()};
+        else if (request.index == 5) output.values = {ScriptProxyFor<ScriptJointProxy>(proxy).GetDistance()};
         else {
-            output.values = {proxy.joint.GetCurrentDistance()};
+            output.values = {ScriptProxyFor<ScriptJointProxy>(proxy).GetCurrentDistance()};
         }
     } else {
         for (float value : values) if (!std::isfinite(value)) return ManagedBridgeStatus::INVALID_ARGUMENT;

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Input/ScriptInputProxy.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Input/Gamepad.hpp>

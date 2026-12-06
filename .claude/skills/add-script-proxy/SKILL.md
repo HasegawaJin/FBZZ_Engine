@@ -15,6 +15,9 @@ description: C#ゲームからEngine機能を呼べる公開APIを拡張する�
 
 ## 新しい Engine service 接続
 
+- ScriptProxy を足すときは `Engine/Scene/ScriptProxy/<領域>/ScriptXxxProxy.hpp` に `Script* script` だけを持つ struct を置き、実装は領域の `Script*Proxies.cpp` へ書く。Script.hpp への登録やメンバー追加は要らない。Script の private を読む場合だけ Script.hpp に `friend struct` と前方宣言を足す。
+- 使う側は個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。Script 個体ごとの状態 (アロケーター、解放が要る要求台帳など) を持つ場合だけ、Script のメンバーとして宣言する。
+
 - 既存 Component / System / ScriptProxy kernel を再利用し、ゲーム規則を Engine service に移さない。
 - 更新した API catalog / SDK XML と必要な source generator binding を同期する。
 - C ABI に CLR object や所有ポインターを渡さない。Entity・Script・Component の寿命と callback 権限を検証する。

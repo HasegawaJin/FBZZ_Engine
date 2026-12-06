@@ -485,8 +485,7 @@ config が違うときだけ `OnStart` で切り替える。ボーダーレス�
 | 9 | `ScriptGraphicsProxy` 新設 | 7, 8 | 済 |
 | 10 | GreenWare に Option 画面を実装して通しで確認 | 3, 6, 9 | スクリプトのみ済 |
 
-新規プロキシは `ScriptProxyMembers.inl` の**末尾へ追加**する
-([同ファイル L59 の注意書き](../../Projects/Engine/include/Engine/Scene/ScriptProxy/ScriptProxyMembers.inl))。
+新規プロキシは Script のメンバーにせず、使う側が `ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する (手順は `.claude/skills/add-script-proxy/SKILL.md`)。
 段 3 / 6 / 9 の後は **FBZZSDK を先にビルドしてから** Scripts.dll をビルドすること。
 
 ---

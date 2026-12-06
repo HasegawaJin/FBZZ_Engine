@@ -6,6 +6,7 @@
 #include "../ManagedServicesBridge.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptParticleProxy.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Serialization/SceneAssetReferences.hpp>
@@ -95,7 +96,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         case 21: output.values = {settings.colorStart.x, settings.colorStart.y, settings.colorStart.z, settings.colorStart.w,
             settings.colorEnd.x, settings.colorEnd.y, settings.colorEnd.z, settings.colorEnd.w}; break;
         case 23: output.values = {settings.sizeStart, settings.sizeEnd}; break;
-        case 25: output.integer = view.particle.GetMaxParticles(); if (output.integer < 1) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
+        case 25: output.integer = ScriptProxyFor<ScriptParticleProxy>(view).GetMaxParticles(); if (output.integer < 1) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
         case 27: output.integer = (settings.loop ? 1 : 0) | (settings.clearOnStop ? 2 : 0); output.values = {settings.duration}; break;
         case 29:
             output.integer = static_cast<int>(settings.shape); if (!Enum(output.integer, 4)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
@@ -111,7 +112,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         case 41:
             output.integer = static_cast<int>(settings.sortMode); if (!Enum(output.integer, 1)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
         case 43:
-            output.integer = static_cast<int>(view.particle.GetSimulationMode()); if (!Enum(output.integer, 1)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
+            output.integer = static_cast<int>(ScriptProxyFor<ScriptParticleProxy>(view).GetSimulationMode()); if (!Enum(output.integer, 1)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
         case 45:
             output.integer = static_cast<int>(settings.simulationSpace); if (!Enum(output.integer, 1)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
         case 47:
@@ -124,7 +125,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             }
             output.integer = mode | (response << 8); output.values = {settings.collisionRadius, settings.collisionBounciness}; break;
         }
-        case 51: output.integer = view.particle.GetCollisionCount(); break;
+        case 51: output.integer = ScriptProxyFor<ScriptParticleProxy>(view).GetCollisionCount(); break;
         case 52: output.values = {settings.rateOverDistance}; break;
         case 54: output.integer = settings.prewarm; break;
         case 56: output.integer = settings.subEmitterBurstCount; output.text = {settings.birthSubEmitter, settings.deathSubEmitter, settings.collisionSubEmitter}; break;
@@ -135,12 +136,12 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             output.values = noise ? std::vector<float>{noise->strength, noise->noiseFrequency, noise->noiseSpeed} : std::vector<float>{0, 0.5f, 1}; break;
         }
         case 64: output.integer = settings.receiveFlowFields; break;
-        case 66: output.integer = view.particle.GetFlowFieldChannels(); break;
-        case 68: output.integer = view.particle.IsGpuSimulated(); break;
+        case 66: output.integer = ScriptProxyFor<ScriptParticleProxy>(view).GetFlowFieldChannels(); break;
+        case 68: output.integer = ScriptProxyFor<ScriptParticleProxy>(view).IsGpuSimulated(); break;
         case 69:
-            output.integer = static_cast<int>(view.particle.GetGpuFallbackReason()); if (!Enum(output.integer, 12)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
-        case 70: output.text = {view.particle.GetGpuFallbackField()}; break;
-        case 71: output.text = {view.particle.GetGpuFallbackDescription()}; break;
+            output.integer = static_cast<int>(ScriptProxyFor<ScriptParticleProxy>(view).GetGpuFallbackReason()); if (!Enum(output.integer, 12)) return ManagedBridgeStatus::INVALID_ARGUMENT; break;
+        case 70: output.text = {ScriptProxyFor<ScriptParticleProxy>(view).GetGpuFallbackField()}; break;
+        case 71: output.text = {ScriptProxyFor<ScriptParticleProxy>(view).GetGpuFallbackDescription()}; break;
         case 72: {
             const auto status = Reference(settings.materialPath, output.text); if (status != ManagedBridgeStatus::OK) return status; break;
         }
@@ -152,13 +153,13 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 14) {
-            view.particle.SetEmitPosition(vector());
+            ScriptProxyFor<ScriptParticleProxy>(view).SetEmitPosition(vector());
         }
         if (request.index == 16) {
-            view.particle.SetEmitVelocity(vector());
+            ScriptProxyFor<ScriptParticleProxy>(view).SetEmitVelocity(vector());
         }
         if (request.index == 20) {
-            view.particle.SetGravity(vector());
+            ScriptProxyFor<ScriptParticleProxy>(view).SetGravity(vector());
         }
         break;
     case 18: case 32: case 40: case 53: case 59:
@@ -166,72 +167,72 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 18) {
-            view.particle.SetVelocitySpread(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetVelocitySpread(p[0]);
         }
         if (request.index == 32) {
-            view.particle.SetSphereShape(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSphereShape(p[0]);
         }
         if (request.index == 40) {
-            view.particle.SetMeshShapeNormalVelocity(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetMeshShapeNormalVelocity(p[0]);
         }
         if (request.index == 53) {
-            view.particle.SetRateOverDistance(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetRateOverDistance(p[0]);
         }
         if (request.index == 59) {
-            view.particle.SetVelocityDamping(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetVelocityDamping(p[0]);
         }
         break;
     case 22:
         if (!args(8)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
     case 24: case 34: case 61:
         if (!args(2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 24) {
-            view.particle.SetSize(p[0], p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSize(p[0], p[1]);
         }
         if (request.index == 34) {
-            view.particle.SetConeShape(p[0], p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetConeShape(p[0], p[1]);
         }
         if (request.index == 61) {
-            view.particle.SetAngularVelocity(p[0], p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetAngularVelocity(p[0], p[1]);
         }
         break;
     case 26:
         if (!args(0, 0, true) || integer < INT32_MIN || integer > INT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetMaxParticles(static_cast<int>(integer)); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetMaxParticles(static_cast<int>(integer)); break;
     case 28:
         if (!args(1, 0, true) || !Enum(integer, 3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetPlayback((integer & 1) != 0, p[0], (integer & 2) != 0); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetPlayback((integer & 1) != 0, p[0], (integer & 2) != 0); break;
     case 30: case 42: case 44: case 46:
         if (!args(0, 0, true) || !Enum(integer, request.index == 30 ? 4 : 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 30) {
-            view.particle.SetShape(static_cast<ParticleEmitterShape>(integer));
+            ScriptProxyFor<ScriptParticleProxy>(view).SetShape(static_cast<ParticleEmitterShape>(integer));
         }
         if (request.index == 42) {
-            view.particle.SetSortMode(static_cast<ParticleSortMode>(integer));
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSortMode(static_cast<ParticleSortMode>(integer));
         }
         if (request.index == 44) {
-            view.particle.SetSimulationMode(static_cast<ParticleSimulationMode>(integer));
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSimulationMode(static_cast<ParticleSimulationMode>(integer));
         }
         if (request.index == 46) {
-            view.particle.SetSimulationSpace(static_cast<ParticleSimulationSpace>(integer));
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSimulationSpace(static_cast<ParticleSimulationSpace>(integer));
         }
         break;
     case 36:
         if (!args(3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetBoxShape(vector()); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetBoxShape(vector()); break;
     case 38: {
         if (!args(3, 1, true) || integer < INT32_MIN || integer > INT32_MAX || (p[2] != 0 && p[2] != 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -244,7 +245,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             }
         }
         if (output.integer) {
-            view.particle.SetMeshShape(path, static_cast<int>(integer), p[0], p[2] != 0, p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetMeshShape(path, static_cast<int>(integer), p[0], p[2] != 0, p[1]);
         }
         break;
     }
@@ -252,37 +253,37 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         if (!args(1, 0, true) || !Enum(integer, 3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetRenderMode(static_cast<ParticleRenderMode>(integer), p[0]); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetRenderMode(static_cast<ParticleRenderMode>(integer), p[0]); break;
     case 50: {
         if (!args(2, 0, true) || integer < 0 || integer > 0x203 || (integer & 0xFC) || !Enum(integer >> 8, 2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetCollision(static_cast<ParticleCollisionMode>(integer & 3), static_cast<ParticleCollisionResponse>(integer >> 8), p[0], p[1]); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetCollision(static_cast<ParticleCollisionMode>(integer & 3), static_cast<ParticleCollisionResponse>(integer >> 8), p[0], p[1]); break;
     }
     case 55: case 65:
         if (!args(0, 0, true) || !Enum(integer, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 55) {
-            view.particle.SetPrewarm(integer != 0);
-        } else view.particle.SetReceiveFlowFields(integer != 0);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetPrewarm(integer != 0);
+        } else ScriptProxyFor<ScriptParticleProxy>(view).SetReceiveFlowFields(integer != 0);
         break;
     case 57:
         if (!args(0, 3, true) || integer < INT32_MIN || integer > INT32_MAX
             || std::any_of(t.begin(), t.end(), [](const auto& name) { return name.find('\0') != std::string::npos; })) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetSubEmitters(t[0], t[1], t[2], static_cast<int>(integer)); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetSubEmitters(t[0], t[1], t[2], static_cast<int>(integer)); break;
     case 63:
         if (!args(3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetNoise(p[0], p[1], p[2]); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetNoise(p[0], p[1], p[2]); break;
     case 67:
         if (!args(0, 0, true) || integer < 0 || integer > UINT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.particle.SetFlowFieldChannels(static_cast<uint32_t>(integer)); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetFlowFieldChannels(static_cast<uint32_t>(integer)); break;
     case 73: {
         if (!args(0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

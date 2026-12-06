@@ -8,6 +8,7 @@
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Audio/ScriptAudioProxy.hpp>
 #include <algorithm>
 #include <bit>
 #include <charconv>
@@ -80,7 +81,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         if (!p.empty() || !t.empty() || preset > 6) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        EncodeSpec(view.audio.MakeSpec(static_cast<audio::SynthPreset>(preset), seed), output); return ManagedBridgeStatus::OK;
+        EncodeSpec(ScriptProxyFor<ScriptAudioProxy>(view).MakeSpec(static_cast<audio::SynthPreset>(preset), seed), output); return ManagedBridgeStatus::OK;
     case 30: {
         if (p.size() != 20 || t.size() != 1 || p[19] < 0 || p[19] > 1 || !DecodeSpec(p, integer, spec)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -89,13 +90,13 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         if (parsed.ec != std::errc{} || parsed.ptr != t[0].data() + t[0].size()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        EncodeSpec(view.audio.MutateSpec(spec, p[19], mutationSeed), output); return ManagedBridgeStatus::OK;
+        EncodeSpec(ScriptProxyFor<ScriptAudioProxy>(view).MutateSpec(spec, p[19], mutationSeed), output); return ManagedBridgeStatus::OK;
     }
     case 31:
         if (!p.empty() || t.size() != 1 || integer) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (view.audio.LoadSpec(t[0], spec)) EncodeSpec(spec, output); return ManagedBridgeStatus::OK;
+        if (ScriptProxyFor<ScriptAudioProxy>(view).LoadSpec(t[0], spec)) EncodeSpec(spec, output); return ManagedBridgeStatus::OK;
     case 32: case 33: {
         if (!t.empty() || (request.index == 32 ? p.size() != 19 || !DecodeSpec(p, integer, spec) : !p.empty() || preset > 6)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -103,7 +104,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         if (m_nextHandle == INT64_MAX) {
             return ManagedBridgeStatus::PENDING_LIMIT;
         }
-        const SynthClip clip = request.index == 32 ? view.audio.Synthesize(spec) : view.audio.Synthesize(static_cast<audio::SynthPreset>(preset), seed);
+        const SynthClip clip = request.index == 32 ? ScriptProxyFor<ScriptAudioProxy>(view).Synthesize(spec) : ScriptProxyFor<ScriptAudioProxy>(view).Synthesize(static_cast<audio::SynthPreset>(preset), seed);
         if (!clip.IsValid()) {
             return ManagedBridgeStatus::OK;
         }
@@ -119,7 +120,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         if (!requireClip()) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        view.audio.ReleaseClip(clipRecord->second.clip); m_clips.erase(clipRecord); return ManagedBridgeStatus::OK;
+        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(clipRecord->second.clip); m_clips.erase(clipRecord); return ManagedBridgeStatus::OK;
     case 35: case 36:
         if (!p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -131,8 +132,8 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
             return ManagedBridgeStatus::NOT_FOUND;
         }
         if (request.index == 35) {
-            view.audio.PlayClip(clipRecord->second.clip);
-        } else view.audio.PlayClipAsSource(clipRecord->second.clip);
+            ScriptProxyFor<ScriptAudioProxy>(view).PlayClip(clipRecord->second.clip);
+        } else ScriptProxyFor<ScriptAudioProxy>(view).PlayClipAsSource(clipRecord->second.clip);
         return ManagedBridgeStatus::OK;
     case 37: case 38: case 39:
         if ((request.index == 39 ? t.size() != 1 : !t.empty())
@@ -143,11 +144,11 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
             return ManagedBridgeStatus::NOT_FOUND;
         }
         if (request.index == 37) {
-            view.audio.PlaySynth(spec);
+            ScriptProxyFor<ScriptAudioProxy>(view).PlaySynth(spec);
         }
-        else if (request.index == 38) view.audio.PlaySynth(static_cast<audio::SynthPreset>(preset), seed);
+        else if (request.index == 38) ScriptProxyFor<ScriptAudioProxy>(view).PlaySynth(static_cast<audio::SynthPreset>(preset), seed);
         else {
-            view.audio.PlaySynth2D(spec, t[0]);
+            ScriptProxyFor<ScriptAudioProxy>(view).PlaySynth2D(spec, t[0]);
         }
         return ManagedBridgeStatus::OK;
     case 40: case 41:
@@ -158,17 +159,17 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
             return ManagedBridgeStatus::NOT_FOUND;
         }
         if (request.index == 40) {
-            view.audio.PlayClip2D(clipRecord->second.clip, t[0]);
+            ScriptProxyFor<ScriptAudioProxy>(view).PlayClip2D(clipRecord->second.clip, t[0]);
         }
         else {
-            view.audio.PlayClipAtPoint(clipRecord->second.clip, {p[0], p[1], p[2]}, p[3]);
+            ScriptProxyFor<ScriptAudioProxy>(view).PlayClipAtPoint(clipRecord->second.clip, {p[0], p[1], p[2]}, p[3]);
         }
         return ManagedBridgeStatus::OK;
     case 42: {
         if (p.size() != 5 || t.size() != 3 || (integer && !requireLoop())) {
             return integer ? ManagedBridgeStatus::NOT_FOUND : ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (caller.scene.Self() != &target) {
+        if (ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
         if (m_nextHandle == INT64_MAX || !std::isfinite(std::max(p[3], 0.0f) + 0.001f)) {
@@ -176,7 +177,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         }
         AudioLoopSettings settings; settings.label = t[1]; settings.bus = t[2]; settings.spatialBlend = p[2]; settings.minDistance = p[3]; settings.maxDistance = p[4];
         AudioLoop loop = integer ? loopRecord->second.loop : AudioLoop{};
-        const bool succeeded = caller.audio.UpdateLoop(loop, t[0], p[0], p[1], settings);
+        const bool succeeded = ScriptProxyFor<ScriptAudioProxy>(caller).UpdateLoop(loop, t[0], p[0], p[1], settings);
         output.integer = succeeded ? 1 : 0;
         if (succeeded) {
             const int64_t handle = integer ? integer : m_nextHandle++;
@@ -191,7 +192,7 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
         if (!p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (caller.scene.Self() != &target) {
+        if (ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
         if (!integer) { output.integer = 0; return ManagedBridgeStatus::OK; }
@@ -199,9 +200,9 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
             return ManagedBridgeStatus::NOT_FOUND;
         }
         if (request.index == 43) {
-            output.integer = caller.audio.StopLoop(loopRecord->second.loop) ? 1 : 0;
+            output.integer = ScriptProxyFor<ScriptAudioProxy>(caller).StopLoop(loopRecord->second.loop) ? 1 : 0;
         }
-        else if (request.index == 44) { caller.audio.ReleaseLoop(loopRecord->second.loop); m_loops.erase(loopRecord); }
+        else if (request.index == 44) { ScriptProxyFor<ScriptAudioProxy>(caller).ReleaseLoop(loopRecord->second.loop); m_loops.erase(loopRecord); }
         else {
             output.integer = loopRecord->second.loop.IsValid() ? 1 : 0;
         }
@@ -231,105 +232,105 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.Play();
+        ScriptProxyFor<ScriptAudioProxy>(view).Play();
         break;
     }
     case 1: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.Stop();
+        ScriptProxyFor<ScriptAudioProxy>(view).Stop();
         break;
     }
     case 2: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.Pause();
+        ScriptProxyFor<ScriptAudioProxy>(view).Pause();
         break;
     }
     case 3: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.Resume();
+        ScriptProxyFor<ScriptAudioProxy>(view).Resume();
         break;
     }
     case 4: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.audio.IsPlaying());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsPlaying());
         break;
     }
     case 5: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.audio.GetVolume()};
+        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetVolume()};
         break;
     }
     case 6: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.audio.GetPitch()};
+        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetPitch()};
         break;
     }
     case 7: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.audio.GetLoop());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).GetLoop());
         break;
     }
     case 8: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.audio.IsPaused());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsPaused());
         break;
     }
     case 9: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.audio.GetSpatialBlend()};
+        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetSpatialBlend()};
         break;
     }
     case 10: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.text.emplace_back(view.audio.GetBus());
+        output.text.emplace_back(ScriptProxyFor<ScriptAudioProxy>(view).GetBus());
         break;
     }
     case 11: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.audio.IsBGMPlaying());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).IsBGMPlaying());
         break;
     }
     case 12: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.Play(t[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).Play(t[0]);
         break;
     }
     case 13: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.audio.Preload(t[0]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAudioProxy>(view).Preload(t[0]));
         break;
     }
     case 14: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetVolume(p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetVolume(p[0]);
         break;
     }
     case 15: {
@@ -342,42 +343,42 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetLoop(integer != 0);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetLoop(integer != 0);
         break;
     }
     case 16: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetPitch(p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetPitch(p[0]);
         break;
     }
     case 17: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetSpatialBlend(p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetSpatialBlend(p[0]);
         break;
     }
     case 18: {
         if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.Set3DDistances(p[0], p[1], p[2]);
+        ScriptProxyFor<ScriptAudioProxy>(view).Set3DDistances(p[0], p[1], p[2]);
         break;
     }
     case 19: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.PlayOneShot(t[0], p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).PlayOneShot(t[0], p[0]);
         break;
     }
     case 20: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.PlayAtPoint(t[0], math::Vector3{p[0], p[1], p[2]}, p[3]);
+        ScriptProxyFor<ScriptAudioProxy>(view).PlayAtPoint(t[0], math::Vector3{p[0], p[1], p[2]}, p[3]);
         break;
     }
     case 21: {
@@ -390,56 +391,56 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.PlayBGM(t[0], integer != 0, p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).PlayBGM(t[0], integer != 0, p[0]);
         break;
     }
     case 22: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.StopBGM(p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).StopBGM(p[0]);
         break;
     }
     case 23: {
         if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.FadeTo(p[0], p[1]);
+        ScriptProxyFor<ScriptAudioProxy>(view).FadeTo(p[0], p[1]);
         break;
     }
     case 24: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.FadeOutAndStop(p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).FadeOutAndStop(p[0]);
         break;
     }
     case 25: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetBus(t[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetBus(t[0]);
         break;
     }
     case 26: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetBusVolume(t[0], p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetBusVolume(t[0], p[0]);
         break;
     }
     case 27: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.audio.GetBusVolume(t[0])};
+        output.values = {ScriptProxyFor<ScriptAudioProxy>(view).GetBusVolume(t[0])};
         break;
     }
     case 28: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.audio.SetBusLowPass(t[0], p[0]);
+        ScriptProxyFor<ScriptAudioProxy>(view).SetBusLowPass(t[0], p[0]);
         break;
     }
     default: return ManagedBridgeStatus::UNSUPPORTED;
@@ -451,12 +452,12 @@ void ManagedServiceAudio::CancelOwner(uint64_t ownerId, Script* caller, Script& 
 {
     for (auto it = m_clips.begin(); it != m_clips.end();) {
         if (it->second.owner != ownerId) { ++it; continue; }
-        view.audio.ReleaseClip(it->second.clip); it = m_clips.erase(it);
+        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(it->second.clip); it = m_clips.erase(it);
     }
     for (auto it = m_loops.begin(); it != m_loops.end();) {
         if (it->second.owner != ownerId) { ++it; continue; }
         if (caller) {
-            caller->audio.ReleaseLoop(it->second.loop);
+            ScriptProxyFor<ScriptAudioProxy>(caller).ReleaseLoop(it->second.loop);
         }
         it = m_loops.erase(it);
     }
@@ -466,7 +467,7 @@ void ManagedServiceAudio::RetireGeneration(uint64_t generation, Script& view)
 {
     for (auto it = m_clips.begin(); it != m_clips.end();) {
         if (it->second.generation != generation) { ++it; continue; }
-        view.audio.ReleaseClip(it->second.clip); it = m_clips.erase(it);
+        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(it->second.clip); it = m_clips.erase(it);
     }
     std::erase_if(m_loops, [generation](const auto& entry) { return entry.second.generation == generation; });
 }

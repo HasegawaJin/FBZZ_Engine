@@ -6,6 +6,8 @@
 #include "ManagedRenderService.hpp"
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptGraphicsProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -83,12 +85,12 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
     }
     ManagedServiceResult output;
     switch (request.index) {
-    case 1: output.values = {proxy.graphics.GetBrightness()}; break;
-    case 2: proxy.graphics.SetBrightness(values[0]); break;
-    case 3: output.values = {proxy.graphics.GetBloomScale()}; break;
-    case 4: proxy.graphics.SetBloomScale(values[0]); break;
-    case 5: output.values = {proxy.graphics.GetRenderScale()}; break;
-    case 6: proxy.graphics.SetRenderScale(values[0]); break;
+    case 1: output.values = {ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetBrightness()}; break;
+    case 2: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetBrightness(values[0]); break;
+    case 3: output.values = {ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetBloomScale()}; break;
+    case 4: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetBloomScale(values[0]); break;
+    case 5: output.values = {ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetRenderScale()}; break;
+    case 6: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetRenderScale(values[0]); break;
     case 7: case 8: {
         const auto runtime = ScriptRuntime::GetCurrent();
         if (!runtime.viewportWidth || !runtime.viewportHeight) {
@@ -98,44 +100,44 @@ ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const M
         renderer::ResolveRenderResolution(runtime.viewportWidth, runtime.viewportHeight, settings->renderScale, width, height);
         output.integer = request.index == 7 ? width : height; break;
     }
-    case 9: output.integer = static_cast<int>(proxy.graphics.GetQualityPreset()); break;
+    case 9: output.integer = static_cast<int>(ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetQualityPreset()); break;
     case 10:
         if (values[0] < 0 || values[0] > 3) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        proxy.graphics.SetQualityPreset(static_cast<renderer::QualityPreset>(static_cast<int>(values[0]))); break;
-    case 11: output.integer = proxy.graphics.GetShadowsEnabled(); break;
-    case 12: proxy.graphics.SetShadowsEnabled(values[0] != 0); break;
-    case 13: output.integer = proxy.graphics.GetShadowResolution(); break;
+        ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetQualityPreset(static_cast<renderer::QualityPreset>(static_cast<int>(values[0]))); break;
+    case 11: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetShadowsEnabled(); break;
+    case 12: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetShadowsEnabled(values[0] != 0); break;
+    case 13: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetShadowResolution(); break;
     case 14:
         if (integer < 1 || integer > UINT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        proxy.graphics.SetShadowResolution(static_cast<uint32_t>(integer)); break;
-    case 15: output.integer = proxy.graphics.GetShadowCascades(); break;
+        ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetShadowResolution(static_cast<uint32_t>(integer)); break;
+    case 15: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetShadowCascades(); break;
     case 16:
         if (integer < INT32_MIN || integer > INT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        proxy.graphics.SetShadowCascades(static_cast<int>(integer)); break;
-    case 17: output.integer = proxy.graphics.GetSSR(); break;
-    case 18: proxy.graphics.SetSSR(values[0] != 0); break;
-    case 19: output.integer = proxy.graphics.GetGTAO(); break;
-    case 20: proxy.graphics.SetGTAO(values[0] != 0); break;
-    case 21: output.integer = proxy.graphics.GetSSAO(); break;
-    case 22: proxy.graphics.SetSSAO(values[0] != 0); break;
-    case 23: output.integer = proxy.graphics.GetTAA(); break;
-    case 24: proxy.graphics.SetTAA(values[0] != 0); break;
-    case 25: output.integer = proxy.graphics.GetFXAA(); break;
-    case 26: proxy.graphics.SetFXAA(values[0] != 0); break;
-    case 27: output.integer = proxy.graphics.GetBloom(); break;
-    case 28: proxy.graphics.SetBloom(values[0] != 0); break;
-    case 29: output.integer = proxy.graphics.GetMotionBlur(); break;
-    case 30: proxy.graphics.SetMotionBlur(values[0] != 0); break;
-    case 31: output.integer = proxy.graphics.GetVolumetricLight(); break;
-    case 32: proxy.graphics.SetVolumetricLight(values[0] != 0); break;
-    case 33: output.integer = proxy.graphics.GetContactShadow(); break;
-    case 34: proxy.graphics.SetContactShadow(values[0] != 0); break;
+        ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetShadowCascades(static_cast<int>(integer)); break;
+    case 17: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetSSR(); break;
+    case 18: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetSSR(values[0] != 0); break;
+    case 19: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetGTAO(); break;
+    case 20: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetGTAO(values[0] != 0); break;
+    case 21: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetSSAO(); break;
+    case 22: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetSSAO(values[0] != 0); break;
+    case 23: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetTAA(); break;
+    case 24: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetTAA(values[0] != 0); break;
+    case 25: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetFXAA(); break;
+    case 26: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetFXAA(values[0] != 0); break;
+    case 27: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetBloom(); break;
+    case 28: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetBloom(values[0] != 0); break;
+    case 29: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetMotionBlur(); break;
+    case 30: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetMotionBlur(values[0] != 0); break;
+    case 31: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetVolumetricLight(); break;
+    case 32: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetVolumetricLight(values[0] != 0); break;
+    case 33: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetContactShadow(); break;
+    case 34: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetContactShadow(values[0] != 0); break;
     }
     result = std::move(output); return ManagedBridgeStatus::OK;
 }
@@ -158,7 +160,7 @@ ManagedBridgeStatus RunManagedDisplayService(Scene& scene, Script& proxy, const 
         if (!app.GetWindowWidth()) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        const auto size = proxy.display.GetMonitorSize(); output.integer = size.width; output.text = {std::to_string(size.height)};
+        const auto size = ScriptProxyFor<ScriptDisplayProxy>(proxy).GetMonitorSize(); output.integer = size.width; output.text = {std::to_string(size.height)};
     } else if (request.index == 4) {
         if (!app.GetWindowWidth()) {
             return ManagedBridgeStatus::NOT_FOUND;

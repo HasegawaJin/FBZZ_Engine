@@ -5,6 +5,9 @@
 #include "../ScriptProxyCommon.hpp"
 #include "ScriptPhysicsProxyHelpers.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Physics/ScriptCharacterProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Physics/ScriptColliderProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Physics/ScriptPhysicsProxy.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

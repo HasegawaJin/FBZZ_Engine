@@ -27,6 +27,10 @@
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <Engine/Scene/ScriptProxy/Input/ScriptInputProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptTimeProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
 
 namespace fbzz::scene {
 
@@ -515,12 +519,12 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         switch (request->op) {
         case ManagedBridgeOp::REGISTER_DELAY:
         case ManagedBridgeOp::REGISTER_TWEEN:
-            if (!receiver->scene.IsActiveAndEnabled()) {
+            if (!ScriptProxyFor<ScriptSceneProxy>(receiver).IsActiveAndEnabled()) {
                 return finish(ManagedBridgeStatus::INVALID_SCOPE);
             }
             return finish(managed_detail::RegisterManagedJob(*receiver, *request));
         case ManagedBridgeOp::SUBSCRIBE_EVENT:
-            if (!receiver->scene.IsActiveAndEnabled() || request->flags || request->index) {
+            if (!ScriptProxyFor<ScriptSceneProxy>(receiver).IsActiveAndEnabled() || request->flags || request->index) {
                 return finish(ManagedBridgeStatus::INVALID_SCOPE);
             }
             return finish(managed_detail::SubscribeManagedEvent(*receiver, token, input.substr(offset)));
@@ -693,7 +697,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (!core::Application::Get().GetWindowWidth()) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        const auto modes = adapter.display.EnumResolutions(); if (modes.size() > UINT32_MAX) return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
+        const auto modes = ScriptProxyFor<ScriptDisplayProxy>(adapter).EnumResolutions(); if (modes.size() > UINT32_MAX) return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         std::string bytes; managed_detail::Append(bytes, static_cast<uint32_t>(modes.size()));
         for (const auto& mode : modes) { managed_detail::Append(bytes, mode.width); managed_detail::Append(bytes, mode.height); }
         reply->index = static_cast<uint32_t>(modes.size()); reply->callId = scene.GetRenderSceneGeneration();
@@ -781,7 +785,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             }
             serviceOwner = receiver->second;
             if (request->index == 0 && (serviceOwner->IsRuntimeFaulted() || serviceOwner->RequirementsBlocked()
-                || !serviceOwner->scene.IsActiveAndEnabled())) {
+                || !ScriptProxyFor<ScriptSceneProxy>(serviceOwner).IsActiveAndEnabled())) {
                 return finish(ManagedBridgeStatus::INVALID_SCOPE);
             }
             serviceRequest.ownerId = receiverOwner;
@@ -1456,7 +1460,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             return finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
         reply->valueKind = ManagedValueKind::FLOAT;
-        reply->x = usesFixedTime ? adapter.time.FixedDeltaTime() : adapter.time.DeltaTime();
+        reply->x = usesFixedTime ? ScriptProxyFor<ScriptTimeProxy>(adapter).FixedDeltaTime() : ScriptProxyFor<ScriptTimeProxy>(adapter).DeltaTime();
         break;
     }
     case ManagedBridgeOp::INPUT_KEY: {
@@ -1465,12 +1469,12 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         }
         const auto key = static_cast<input::KeyCode>(request->integer);
         reply->valueKind = ManagedValueKind::BOOL;
-        reply->integer = request->index == static_cast<uint32_t>(ManagedInputValue::HELD) ? adapter.input.GetKey(key)
-            : request->index == static_cast<uint32_t>(ManagedInputValue::DOWN) ? adapter.input.GetKeyDown(key) : adapter.input.GetKeyUp(key);
+        reply->integer = request->index == static_cast<uint32_t>(ManagedInputValue::HELD) ? ScriptProxyFor<ScriptInputProxy>(adapter).GetKey(key)
+            : request->index == static_cast<uint32_t>(ManagedInputValue::DOWN) ? ScriptProxyFor<ScriptInputProxy>(adapter).GetKeyDown(key) : ScriptProxyFor<ScriptInputProxy>(adapter).GetKeyUp(key);
         break;
     }
     case ManagedBridgeOp::INPUT_VIBRATION:
-        return finish(SetPadVibration(*request, adapter.input));
+        return finish(SetPadVibration(*request, ScriptProxyFor<ScriptInputProxy>(adapter)));
     case ManagedBridgeOp::INPUT_ACTION: {
         if (request->flags) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);

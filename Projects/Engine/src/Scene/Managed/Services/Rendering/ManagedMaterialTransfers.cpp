@@ -8,6 +8,7 @@
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <charconv>
 #include <cmath>
@@ -84,7 +85,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Open(Scene& scene, GameObject& tar
     record.slotOwner = slotSnapshot;
     if (read) {
         size_t count = 0;
-        const bool available = proxy.material.Instance(record.slot).TryGetValueCount(MaterialPropertyId(record.property), count);
+        const bool available = ScriptProxyFor<ScriptMaterialProxy>(proxy).Instance(record.slot).TryGetValueCount(MaterialPropertyId(record.property), count);
         const auto status = Impl::ValidateOwner(scene, record, material, true);
         if (status != ManagedBridgeStatus::OK) {
             return status;
@@ -153,7 +154,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
             if (needed && !record.captured) {
                 const auto ownedRecord = record;
                 std::vector<double> capturedValues;
-                const bool available = proxy.material.Instance(ownedRecord.slot).TryGetValues(MaterialPropertyId(ownedRecord.property), capturedValues);
+                const bool available = ScriptProxyFor<ScriptMaterialProxy>(proxy).Instance(ownedRecord.slot).TryGetValues(MaterialPropertyId(ownedRecord.property), capturedValues);
                 const auto current = m_impl->records.find(token);
                 if (current == m_impl->records.end()) {
                     return ManagedBridgeStatus::NOT_FOUND;
@@ -186,7 +187,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
     }
     if (request.index != 34 || record.read || bytes.size() != 8 || record.values.size() != record.expected) { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; }
     const auto ownedRecord = record;
-    const bool written = proxy.material.Instance(ownedRecord.slot).SetValues(MaterialPropertyId(ownedRecord.property), ownedRecord.values);
+    const bool written = ScriptProxyFor<ScriptMaterialProxy>(proxy).Instance(ownedRecord.slot).SetValues(MaterialPropertyId(ownedRecord.property), ownedRecord.values);
     const auto current = m_impl->records.find(token);
     if (current == m_impl->records.end()) {
         return ManagedBridgeStatus::NOT_FOUND;

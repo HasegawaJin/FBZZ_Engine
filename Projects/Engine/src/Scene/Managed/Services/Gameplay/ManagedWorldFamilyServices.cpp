@@ -7,6 +7,10 @@
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptSequenceProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptVFXProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptTerrainProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptWaterProxy.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
@@ -113,7 +117,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             if (request.index == 8) {
                 math::Vector3 position, normal;
-                output.integer = view.terrain.TryGetSurfaceWorld(p[0], p[1], position, normal);
+                output.integer = ScriptProxyFor<ScriptTerrainProxy>(view).TryGetSurfaceWorld(p[0], p[1], position, normal);
                 if (output.integer) {
                     output.values = {position.x, position.y, position.z, normal.x, normal.y, normal.z};
                 }
@@ -140,8 +144,8 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             math::Vector3 position, normal;
             const math::Vector3 reference{p[0], p[1], p[2]};
             output.integer = request.index == 16
-                ? view.terrain.TryGetFloorWorld(reference, p[3], position, normal)
-                : view.terrain.TryGetCeilingWorld(reference, p[3], position, normal);
+                ? ScriptProxyFor<ScriptTerrainProxy>(view).TryGetFloorWorld(reference, p[3], position, normal)
+                : ScriptProxyFor<ScriptTerrainProxy>(view).TryGetCeilingWorld(reference, p[3], position, normal);
             if (output.integer) {
                 output.values = {position.x, position.y, position.z, normal.x, normal.y, normal.z};
             }
@@ -250,12 +254,12 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (integer || p.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            view.water.SetWaveAmplitudeScale(p[0]); break;
+            ScriptProxyFor<ScriptWaterProxy>(view).SetWaveAmplitudeScale(p[0]); break;
         case 9: case 10:
             if (integer || p.size() != 3) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.values = {request.index == 9 ? view.water.GetSurfaceHeightWorld(p[0], p[1], p[2]) : view.water.GetSurfaceHeightLocal(p[0], p[1], p[2])}; break;
+            output.values = {request.index == 9 ? ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightWorld(p[0], p[1], p[2]) : ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightLocal(p[0], p[1], p[2])}; break;
         case 11: case 12:
             if (!Script::IsInPlayMode()) {
                 return ManagedBridgeStatus::INVALID_SCOPE;
@@ -264,10 +268,10 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 11) {
-                view.water.AddRipple({p[0], p[1], p[2]}, p[3]);
+                ScriptProxyFor<ScriptWaterProxy>(view).AddRipple({p[0], p[1], p[2]}, p[3]);
             }
             else {
-                view.water.Splash({p[0], p[1], p[2]}, p[3]);
+                ScriptProxyFor<ScriptWaterProxy>(view).Splash({p[0], p[1], p[2]}, p[3]);
             }
             if (request.index == 11) {
                 static_cast<void>(QueueWaterSurfaceInteraction(scene, target.GetID(), {p[0], p[1], p[2]}, p[3]));
@@ -337,12 +341,12 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (integer || p.size() != 1 || !t.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            view.vfx.SetSpeed(p[0]); break;
+            ScriptProxyFor<ScriptVFXProxy>(view).SetSpeed(p[0]); break;
         case 7:
             if (!Flag(integer) || !p.empty() || !t.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            view.vfx.Play(integer != 0); break;
+            ScriptProxyFor<ScriptVFXProxy>(view).Play(integer != 0); break;
         case 8: case 9: case 10:
             if (integer || !p.empty() || !t.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -457,7 +461,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (integer || !p.empty() || t.size() != 1 || t[0].empty() || (related && related->GetScene() != &scene)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            view.sequence.Bind(t[0], related); break;
+            ScriptProxyFor<ScriptSequenceProxy>(view).Bind(t[0], related); break;
         }
         break;
     }

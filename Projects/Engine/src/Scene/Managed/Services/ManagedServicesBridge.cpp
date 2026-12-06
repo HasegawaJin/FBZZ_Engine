@@ -33,7 +33,10 @@
 namespace fbzz::scene::managed_detail {
 namespace {
 
-class ProxyScript final : public Script {
+/// @brief C# service 呼び出しが ScriptProxy を使うために借りる、callback を駆動しない Script 文脈。
+/// @note ScriptProxy は Script* を通して実行スコープの照合を行い、Script が所有する音声ループ (m_ownedAudioLoops) とコルーチン / Tween (m_coroutines) を操作する。service 呼び出しはゲーム Script の外で届くため、Scene と対象だけを束ねた最小の Script を 1 つ持ち、`ScriptProxyFor<ScriptUIProxy>(view)` のように都度プロキシを構築する。
+/// @see Docs/design/csharp-scripting.md «ScriptProxy と生成する API»
+class ManagedServiceScriptView final : public Script {
 public:
     /// @note callback を駆動しない facade 専用文脈。Profiler 登録や作者 lifecycle は発生させない。
     void Bind(Scene& scene, GameObject& target)
@@ -41,20 +44,21 @@ public:
     void Clear() { m_scene = nullptr; m_gameObject = nullptr; }
 };
 
+/// @brief ManagedServiceScriptView へ Scene と対象を借りる間だけ結び付ける RAII。
 /// @note スクリプトのライフサイクルを駆動せず、経路の終了時に借用した Scene と対象を解除する。
-class ProxyBindingScope {
+class ManagedServiceBindingScope {
 public:
-    ProxyBindingScope(ProxyScript& view, Scene& scene, GameObject& target) : m_view(view)
+    ManagedServiceBindingScope(ManagedServiceScriptView& view, Scene& scene, GameObject& target) : m_view(view)
     {
         m_view.Bind(scene, target);
     }
 
-    ~ProxyBindingScope() { m_view.Clear(); }
-    ProxyBindingScope(const ProxyBindingScope&) = delete;
-    ProxyBindingScope& operator=(const ProxyBindingScope&) = delete;
+    ~ManagedServiceBindingScope() { m_view.Clear(); }
+    ManagedServiceBindingScope(const ManagedServiceBindingScope&) = delete;
+    ManagedServiceBindingScope& operator=(const ManagedServiceBindingScope&) = delete;
 
 private:
-    ProxyScript& m_view;
+    ManagedServiceScriptView& m_view;
 };
 
 bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& arguments)
@@ -97,7 +101,7 @@ struct ManagedServicesBridge::Impl {
     ManagedStoreTransfers storeTransfers;
     ManagedMaterialTransfers materialTransfers;
     ManagedRuntimeServices runtimeServices;
-    ProxyScript view;
+    ManagedServiceScriptView view;
     ManagedPhysicsBridge physics;
     ManagedServiceAudio audio;
 };
@@ -163,7 +167,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return m_impl->materialTransfers.Run(scene, target, m_impl->view, request, result);
     }
     if (store && request.index >= 23 && request.index <= 25) {
@@ -183,7 +187,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         if ((arguments.relatedId != 0) != (related != nullptr)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index >= 40 && request.index <= 43) {
             if (related) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -218,28 +222,28 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         if (integer) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedJointService(scene, m_impl->view, target, related, request, p, t, result, fixedUpdate);
     }
     if (request.op == ManagedBridgeOp::SERVICE_RENDER) {
-        if (related || arguments.relatedId || caller.scene.Self() != &target) {
+        if (related || arguments.relatedId || ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedRenderService(scene, m_impl->view, request, integer, p, t, result);
     }
     if (request.op == ManagedBridgeOp::SERVICE_DISPLAY) {
-        if (related || arguments.relatedId || caller.scene.Self() != &target) {
+        if (related || arguments.relatedId || ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedDisplayService(scene, m_impl->view, request, integer, p, t, result);
     }
     if (request.op == ManagedBridgeOp::SERVICE_MATERIAL && (request.index == 30 || request.index == 32)) {
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return m_impl->materialTransfers.Open(scene, target, m_impl->view, request, integer, p, t, result);
     }
     if (store && (request.index == 22 || request.index == 26)) {
@@ -252,7 +256,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunManagedAuthoringService(scene, m_impl->view, target, request, integer, p, t, result);
     }
     if (request.op >= ManagedBridgeOp::SERVICE_CURSOR && request.op <= ManagedBridgeOp::SERVICE_SCENE) {
@@ -260,7 +264,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.op == ManagedBridgeOp::SERVICE_PARTICLE && request.index >= 13) {
-            const ProxyBindingScope binding(m_impl->view, scene, target);
+            const ManagedServiceBindingScope binding(m_impl->view, scene, target);
             return RunParticleServices(m_impl->view, target, request, integer, p, t, result);
         }
         return m_impl->runtimeServices.Run(scene, caller, target, request, integer, p, t, result);
@@ -269,7 +273,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         if ((arguments.relatedId != 0) != (related != nullptr)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return RunWorldFamilyServices(scene, m_impl->view, target, related, request, integer, p, t, result, fixedUpdate);
     }
     // 所有者サービスも予約除去中の row を proxy 経由で読まない。global/2D 操作は row を要求しない。
@@ -364,7 +368,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return status;
         }
     } else {
-        const ProxyBindingScope binding(m_impl->view, scene, target);
+        const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         ManagedBridgeStatus status;
         switch (request.op) {
         case ManagedBridgeOp::SERVICE_ANIMATOR:
@@ -408,7 +412,7 @@ void ManagedServicesBridge::EndCall(uint64_t call)
 ManagedBridgeStatus ManagedServicesBridge::ReadMaterialPacket(Scene& scene, Script& caller, GameObject& target,
     const ManagedBridgeRequest& request, ManagedBridgeReply& reply)
 {
-    const ProxyBindingScope binding(m_impl->view, scene, target);
+    const ManagedServiceBindingScope binding(m_impl->view, scene, target);
     ManagedServiceResult ignored;
     return m_impl->materialTransfers.Run(scene, target, m_impl->view, request, ignored, &reply);
 }

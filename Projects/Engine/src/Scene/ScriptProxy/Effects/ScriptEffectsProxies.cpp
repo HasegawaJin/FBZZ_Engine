@@ -4,6 +4,13 @@
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptDecalProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptMeshTrailProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptParticleProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptTrailProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptVFXProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Environment/ScriptVolumeProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptReflectionProbeProxy.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

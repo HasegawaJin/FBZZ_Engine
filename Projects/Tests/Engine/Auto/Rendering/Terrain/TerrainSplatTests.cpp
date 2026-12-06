@@ -1282,14 +1282,14 @@ TEST_F(TerrainSplatTest, SceneTerrainProxyKeepsAncestorActivityFirstTieAndFalseO
         }
         if(expected){expectedPosition=best.position;expectedNormal=best.normal;}
         auto actualPosition=sentinel,actualNormal=sentinel;
-        const bool actual=ceiling?probe.scene.TryGetTerrainCeilingAt(reference,10,actualPosition,actualNormal)
-            :probe.scene.TryGetTerrainFloorAt(reference,10,actualPosition,actualNormal);
+        const bool actual=ceiling?scene::ScriptProxyFor<scene::ScriptSceneProxy>(probe).TryGetTerrainCeilingAt(reference,10,actualPosition,actualNormal)
+            :scene::ScriptProxyFor<scene::ScriptSceneProxy>(probe).TryGetTerrainFloorAt(reference,10,actualPosition,actualNormal);
         EXPECT_EQ(actual,expected);EXPECT_VEC3_NEAR(actualPosition,expectedPosition,testkit::kTolerance);
         EXPECT_VEC3_NEAR(actualNormal,expectedNormal,testkit::kTolerance);
     };
     compare(false);compare(true);
     math::Vector3 point,normal;
-    ASSERT_TRUE(probe.scene.TryGetTerrainFloorAt({.5f,5,.5f},10,point,normal));
+    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptSceneProxy>(probe).TryGetTerrainFloorAt({.5f,5,.5f},10,point,normal));
     EXPECT_VEC3_NEAR(normal,math::Vector3::UP,testkit::kTolerance);
     flat.enabled=false;compare(false);compare(true);
     ancestor.SetActive(false);compare(false);compare(true);

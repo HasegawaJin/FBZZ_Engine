@@ -18,6 +18,7 @@
 #include <limits>
 #include <utility>
 #include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
+#include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
 
 namespace fbzz::scene {
 
@@ -46,10 +47,10 @@ void AppendTimedNotificationHeader(std::string& payload, int32_t integer, float 
 /// @note 通知の配布先を取得した後に除去・無効化された受信者には、マネージドコードを呼ばない。
 bool AttachedNotificationReceiver(const ManagedScriptAdapter& adapter)
 {
-    if (!adapter.HasLiveContext() || !adapter.scene.IsActiveAndEnabled()) {
+    if (!adapter.HasLiveContext() || !ScriptProxyFor<ScriptSceneProxy>(adapter).IsActiveAndEnabled()) {
         return false;
     }
-    const auto* scripts = adapter.scene.Self()->GetComponent<ScriptComponent>();
+    const auto* scripts = ScriptProxyFor<ScriptSceneProxy>(adapter).Self()->GetComponent<ScriptComponent>();
     if (!scripts) {
         return false;
     }
@@ -129,7 +130,7 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
 {
     // 現在の Play 世代でコールバックを配送できるインスタンスか確認する。
     if (!Script::IsInPlayMode() || adapter.Generation() != m_impl->generation || !adapter.HasLiveContext()
-        || !adapter.scene.IsActiveAndEnabled()) {
+        || !ScriptProxyFor<ScriptSceneProxy>(adapter).IsActiveAndEnabled()) {
         return false;
     }
 

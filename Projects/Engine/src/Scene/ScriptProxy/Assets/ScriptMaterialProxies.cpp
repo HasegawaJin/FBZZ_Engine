@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>

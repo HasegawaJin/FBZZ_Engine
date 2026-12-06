@@ -8,6 +8,7 @@
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Scene/Serialization/SceneAssetReferences.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
@@ -38,7 +39,7 @@ struct TextureReception {
 };
 bool OwnedTexture(const TextureRecord& record, Scene& scene, Script& caller, const ManagedBridgeRequest& request)
 {
-    const auto* owner = caller.scene.Self();
+    const auto* owner = ScriptProxyFor<ScriptSceneProxy>(caller).Self();
     return owner && owner->GetScene() == &scene && record.entity == owner->GetID()
         && record.owner == request.ownerId && record.generation == request.generation
         && record.instance == request.instanceId && record.scene == scene.GetRenderSceneGeneration();
@@ -100,7 +101,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (!Script::IsInPlayMode() || !request.ownerId || !request.instanceId || !request.generation
-        || (!binding && caller.scene.Self() != &target)) {
+        || (!binding && ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     ManagedServiceResult output;
@@ -200,7 +201,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         }
         if (TextureAvailable(record)) {
             TextureProxy view; view.Bind(scene, target);
-            output.integer = view.material.Instance(static_cast<uint32_t>(integer)).SetRuntimeTexture(
+            output.integer = ScriptProxyFor<ScriptMaterialProxy>(view).Instance(static_cast<uint32_t>(integer)).SetRuntimeTexture(
                 MaterialPropertyId(text[0]), record.texture, record.resourceOwner, record.reset) ? 1 : 0;
         }
     } else if (request.index == 11) {
@@ -250,7 +251,7 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
         || (request.op == ManagedBridgeOp::SERVICE_MATERIAL && request.index == 42)) {
         return m_impl->RunTexture(scene, caller, target, request, integer, values, text, result);
     }
-    if (caller.scene.Self() != &target || !request.ownerId || !request.generation || !request.instanceId) {
+    if (ScriptProxyFor<ScriptSceneProxy>(caller).Self() != &target || !request.ownerId || !request.generation || !request.instanceId) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     if (request.flags > 1 || request.index > 6 || (request.flags == 1) != (request.index == 1 || request.index == 6)) {

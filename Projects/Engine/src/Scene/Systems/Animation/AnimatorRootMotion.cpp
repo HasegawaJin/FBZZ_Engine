@@ -15,6 +15,7 @@
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Engine/Core/Timing/Time.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptMotionWarpProxy.hpp>
 
 namespace fbzz::scene {
 

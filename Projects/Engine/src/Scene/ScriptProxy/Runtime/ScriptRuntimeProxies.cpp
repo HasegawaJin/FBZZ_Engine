@@ -5,6 +5,14 @@
 #include "../ScriptProxyCommon.hpp"
 #include "../../Scripting/CoroutineFrameLoop.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Input/ScriptCursorProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptApplicationProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptEventProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptRandomProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptTimeProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptTweenProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Scene/ScriptTransformProxy.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
@@ -58,8 +66,8 @@ float TweenStepDelta(const Script* script, TweenClock clock)
     if (!script) {
         return 0.0f;
     }
-    return clock == TweenClock::Unscaled ? script->time.UnscaledDeltaTime()
-                                         : script->time.DeltaTime();
+    return clock == TweenClock::Unscaled ? ScriptProxyFor<ScriptTimeProxy>(script).UnscaledDeltaTime()
+                                         : ScriptProxyFor<ScriptTimeProxy>(script).DeltaTime();
 }
 
 
@@ -354,7 +362,7 @@ CursorRequest ScriptCursorProxy::Push(CursorLockMode mode, bool visible, int pri
     // 0 を «無所属» に使っている Cursor 側と衝突させない。
     std::uint32_t owner = 0;
     if (script) {
-        if (GameObject* self = script->scene.Self(); self && self->IsValid()) {
+        if (GameObject* self = ScriptProxyFor<ScriptSceneProxy>(script).Self(); self && self->IsValid()) {
             owner = self->GetID().index + 1;
         }
     }
@@ -413,7 +421,7 @@ void ScriptCursorProxy::ResetForEditor() const
 
 void ScriptApplicationProxy::Quit() const
 {
-    const GameObject* self = script ? script->scene.Self() : nullptr;
+    const GameObject* self = script ? ScriptProxyFor<ScriptSceneProxy>(script).Self() : nullptr;
     if (!self || !self->GetScene() || !ScriptRuntime::RequestQuit(self->GetScene()->GetRenderSceneGeneration()))
         FBZZ_LOG_WARN("Application.Quit requires a live Play Scene.");
 }
@@ -680,18 +688,18 @@ Coroutine ScriptTweenProxy::MoveTo(math::Vector3 target, float duration,
         return {};
     }
     if (std::isnan(duration) || duration <= 0.0f) {
-        owner->transform.position = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
         return {};
     }
-    const math::Vector3 start = owner->transform.position;
+    const math::Vector3 start = ScriptProxyFor<ScriptTransformProxy>(owner).position;
     return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
         elapsed += TweenStepDelta(owner, clock);
         const float t = Evaluate(ease, elapsed / duration);
-        owner->transform.position = math::Vector3::Lerp(start, target, t);
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = math::Vector3::Lerp(start, target, t);
         if (elapsed < duration) {
             return true;
         }
-        owner->transform.position = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
         return false;
     });
 }
@@ -703,20 +711,20 @@ Coroutine ScriptTweenProxy::MoveBy(math::Vector3 delta, float duration,
     if (!owner) {
         return {};
     }
-    const math::Vector3 start = owner->transform.position;
+    const math::Vector3 start = ScriptProxyFor<ScriptTransformProxy>(owner).position;
     const math::Vector3 target = start + delta;
     if (std::isnan(duration) || duration <= 0.0f) {
-        owner->transform.position = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
         return {};
     }
     return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
         elapsed += TweenStepDelta(owner, clock);
         const float t = Evaluate(ease, elapsed / duration);
-        owner->transform.position = math::Vector3::Lerp(start, target, t);
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = math::Vector3::Lerp(start, target, t);
         if (elapsed < duration) {
             return true;
         }
-        owner->transform.position = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = target;
         return false;
     });
 }
@@ -729,18 +737,18 @@ Coroutine ScriptTweenProxy::ScaleTo(math::Vector3 target, float duration,
         return {};
     }
     if (std::isnan(duration) || duration <= 0.0f) {
-        owner->transform.scale = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).scale = target;
         return {};
     }
-    const math::Vector3 start = owner->transform.scale;
+    const math::Vector3 start = ScriptProxyFor<ScriptTransformProxy>(owner).scale;
     return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
         elapsed += TweenStepDelta(owner, clock);
         const float t = Evaluate(ease, elapsed / duration);
-        owner->transform.scale = math::Vector3::Lerp(start, target, t);
+        ScriptProxyFor<ScriptTransformProxy>(owner).scale = math::Vector3::Lerp(start, target, t);
         if (elapsed < duration) {
             return true;
         }
-        owner->transform.scale = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).scale = target;
         return false;
     });
 }
@@ -753,18 +761,18 @@ Coroutine ScriptTweenProxy::RotateTo(math::Quaternion target, float duration,
         return {};
     }
     if (std::isnan(duration) || duration <= 0.0f) {
-        owner->transform.rotation = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).rotation = target;
         return {};
     }
-    const math::Quaternion start = owner->transform.rotation;
+    const math::Quaternion start = ScriptProxyFor<ScriptTransformProxy>(owner).rotation;
     return coroutine_detail::RunFrames([owner, start, target, duration, ease, clock, elapsed = 0.0f]() mutable {
         elapsed += TweenStepDelta(owner, clock);
         const float t = Evaluate(ease, elapsed / duration);
-        owner->transform.rotation = math::Quaternion::Slerp(start, target, t);
+        ScriptProxyFor<ScriptTransformProxy>(owner).rotation = math::Quaternion::Slerp(start, target, t);
         if (elapsed < duration) {
             return true;
         }
-        owner->transform.rotation = target;
+        ScriptProxyFor<ScriptTransformProxy>(owner).rotation = target;
         return false;
     });
 }
@@ -797,7 +805,7 @@ Coroutine ScriptTweenProxy::ShakePosition(float amplitude, float duration,
     if (!owner || std::isnan(duration) || duration <= 0.0f || amplitude <= 0.0f) {
         return {};
     }
-    const math::Vector3 origin = owner->transform.position;
+    const math::Vector3 origin = ScriptProxyFor<ScriptTransformProxy>(owner).position;
     // 固定した二軸を正弦で進め、フレームレートによらず同じ位相と減衰を使う。
     util::RandomStream rng{static_cast<uint64_t>(static_cast<uint32_t>(amplitude * 1000.0f) + 1u)};
     const math::Vector3 axisA = rng.OnUnitSphere();
@@ -810,11 +818,11 @@ Coroutine ScriptTweenProxy::ShakePosition(float amplitude, float duration,
         const float phase = elapsed * frequency;
         const math::Vector3 offset = axisA * (std::sin(phase) * amplitude * decay)
             + axisB * (std::cos(phase * 1.37f) * amplitude * decay);
-        owner->transform.position = origin + offset;
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = origin + offset;
         if (elapsed < duration) {
             return true;
         }
-        owner->transform.position = origin;
+        ScriptProxyFor<ScriptTransformProxy>(owner).position = origin;
         return false;
     });
 }

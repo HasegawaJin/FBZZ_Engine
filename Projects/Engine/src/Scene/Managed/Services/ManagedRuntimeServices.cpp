@@ -101,8 +101,8 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             math::Vector3 position, normal;
             const math::Vector3 reference{p[0], p[1], p[2]};
             output.integer = request.index == 2
-                ? caller.scene.TryGetTerrainFloorAt(reference, p[3], position, normal)
-                : caller.scene.TryGetTerrainCeilingAt(reference, p[3], position, normal);
+                ? ScriptProxyFor<ScriptSceneProxy>(caller).TryGetTerrainFloorAt(reference, p[3], position, normal)
+                : ScriptProxyFor<ScriptSceneProxy>(caller).TryGetTerrainCeilingAt(reference, p[3], position, normal);
             if (output.integer) {
                 output.values = {position.x, position.y, position.z, normal.x, normal.y, normal.z};
             }
@@ -160,7 +160,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         if (request.index == 0) {
             int priority = 0;
             if (!Policy(p) || t.size() != 1 || !util::ParseInteger(t[0], priority) || std::bit_cast<uint64_t>(integer) != request.ownerId
-                || !caller.scene.IsActiveAndEnabled() || caller.RequirementsBlocked()) {
+                || !ScriptProxyFor<ScriptSceneProxy>(caller).IsActiveAndEnabled() || caller.RequirementsBlocked()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (m_impl->nextCursor == std::numeric_limits<int64_t>::max()) {

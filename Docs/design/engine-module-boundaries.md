@@ -54,7 +54,7 @@ AnimatorControllerAsset は AnimatorControllerDefinition の保存用値型だ�
 
 IReflector、IScriptSerializable とフィールド宣言の共通処理は Reflection.hpp が所有する。Component・DataAsset・Serializer はこのヘッダーを読み、Script と ScriptProxy を反射のために読み込まない。Script.hpp は既存の利用側との互換性を保つため Reflection.hpp を公開する。衝突情報は CollisionInfo.hpp、粒子の共有列挙型は Components/ParticleTypes.hpp に置き、接地制御やアセット形式から ScriptProxy への依存を作らない。
 
-ScriptProxy の実装は Runtime、Input、Physics、Joint、Audio、Camera、Material、Effects、UI、Scene、Animation、Debug、Rendering、Navigation、Environment、Store の各 Script*Proxies.cpp に分ける。領域固有のヘルパーはその翻訳単位の匿名名前空間へ閉じ、複数領域が使う非所有の解決処理だけを内部 ScriptProxyCommon.hpp に置く。剛体と制御点の共有ヘルパーはそれぞれ ScriptPhysicsProxyHelpers.hpp と ScriptControlPointProxyHelpers.hpp へ置き、その領域の利用側だけが読み込む。
+ScriptProxy の実装は Runtime、Input、Physics、Joint、Audio、Camera、Material、Effects、UI、Scene、Animation、Debug、Rendering、Navigation、Environment、Store の各 Script*Proxies.cpp に分ける。領域固有のヘルパーはその翻訳単位の匿名名前空間へ閉じ、複数領域が使う非所有の解決処理だけを内部 ScriptProxyCommon.hpp に置く。剛体と制御点の共有ヘルパーはそれぞれ ScriptPhysicsProxyHelpers.hpp と ScriptControlPointProxyHelpers.hpp へ置き、その領域の利用側だけが読み込む。ScriptProxy は Script* だけを保持する軽い値型で、Script のメンバーにはしない。使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。Script.hpp が完全型で持つのは、Script 個体ごとの状態を持つ debug / memory / assets / gizmo の 4 つだけである。
 
 Tween のフレーム待機は内部 CoroutineFrameLoop.cpp の RunFrames に集約する。更新 callback は Coroutine フレームが値で所有し、Tween は開始値・終値・時間軸・経過時間を捕捉して渡す。C++ の中断構文と標準 coroutine ABI は Coroutine.hpp と CoroutineFrameLoop.cpp だけで扱い、プロキシや他の利用側に独自の coroutine 実装を作らない。公開 API とハンドルの所有方式は変更しない。
 

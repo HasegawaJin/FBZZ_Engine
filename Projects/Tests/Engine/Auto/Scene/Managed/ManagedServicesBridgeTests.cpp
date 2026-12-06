@@ -145,8 +145,8 @@ void ExpectSceneTerrainEquivalent(scene::Scene& queryScene,scene::Script& caller
         const scene::TerrainSurfaceSample sentinel{{77,88,99},{1,2,3}};
         auto old=sentinel,actual=sentinel;
         const bool oldHit=ReferenceSceneTerrain(queryScene,reference,distance,ceiling,old);
-        const bool newHit=ceiling ? caller.scene.TryGetTerrainCeilingAt(reference,distance,actual.position,actual.normal)
-            : caller.scene.TryGetTerrainFloorAt(reference,distance,actual.position,actual.normal);
+        const bool newHit=ceiling ? scene::ScriptProxyFor<scene::ScriptSceneProxy>(caller).TryGetTerrainCeilingAt(reference,distance,actual.position,actual.normal)
+            : scene::ScriptProxyFor<scene::ScriptSceneProxy>(caller).TryGetTerrainFloorAt(reference,distance,actual.position,actual.normal);
         ASSERT_EQ(newHit,oldHit);EXPECT_VEC3_NEAR(actual.position,old.position,1e-5f);EXPECT_VEC3_NEAR(actual.normal,old.normal,1e-5f);
     }
 }
@@ -907,7 +907,7 @@ TEST_F(ManagedServicesBridgeTest, SceneTerrainPoolMatchesFlatOrderTiesAfterReord
     thirdTerrain.enabled=false;ExpectSceneTerrainEquivalent(m_scene,m_caller,{.5f,-4,.5f});
     m_caller.SetContext(nullptr,nullptr);
     math::Vector3 position{77,88,99},normal{1,2,3};
-    EXPECT_FALSE(m_caller.scene.TryGetTerrainFloorAt({0,-4,.5f},10,position,normal));EXPECT_VEC3_NEAR(position,math::Vector3(77,88,99),0);
+    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptSceneProxy>(m_caller).TryGetTerrainFloorAt({0,-4,.5f},10,position,normal));EXPECT_VEC3_NEAR(position,math::Vector3(77,88,99),0);
     scene::Scene other;auto& otherObserver=other.CreateGameObject("New observer");m_caller.SetContext(&other,&otherObserver);
     ExpectSceneTerrainEquivalent(other,m_caller,{0,-4,.5f});m_caller.SetContext(nullptr,nullptr);
 }

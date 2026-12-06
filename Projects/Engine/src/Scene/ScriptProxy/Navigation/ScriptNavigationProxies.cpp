@@ -5,6 +5,8 @@
 #include "../ScriptProxyCommon.hpp"
 #include "ScriptControlPointProxyHelpers.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Navigation/ScriptNavigationProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Navigation/ScriptPatrolProxy.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

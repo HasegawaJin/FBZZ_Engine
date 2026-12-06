@@ -24,8 +24,15 @@
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
 /// @note 型安全オブジェクト参照ハンドル `Ref<T>`。
 #include <Engine/Scene/References/Ref.hpp>
-/// @note 全プロキシヘッダーのアンブレラインクルード。新プロキシ追加時はこちらを編集する。
-#include <Engine/Scene/ScriptProxy/AllScriptProxies.hpp>
+/// @note Script 個体が状態を持つ 4 つのプロキシ (debug / memory / assets / gizmo) だけを完全型で取り込む。それ以外のプロキシは使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。
+#include <Engine/Scene/ScriptProxy/Assets/ScriptAssetProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/GizmoProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptDebugProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptMemoryProxy.hpp>
+/// @note Ref<T> の解決 (Script.hpp 末尾の定義) が ScriptSceneProxy の完全型を要るため取り込む。軽量ヘッダー。
+#include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
+/// @note FBZZ_EVENT マクロ (SequenceEvent) の定義元。
+#include <Engine/Scene/Scripting/ScriptEvent.hpp>
 #include <Engine/Scene/Scripting/Coroutine.hpp>
 #include <Engine/Input/KeyCode.hpp>
 /// @note ユーザースクリプトは Script.hpp のみ include する前提のため、パッド入力に要る列挙をここで供給する。
@@ -54,6 +61,53 @@ namespace fbzz::scene {
 
 class ScriptProfiler;
 
+/// @note Script の private メンバーへ届く friend 用の前方宣言。完全型は各プロキシヘッダーにある。
+struct ScriptTransformProxy;
+struct ScriptInputProxy;
+struct ScriptCursorProxy;
+struct ScriptApplicationProxy;
+struct ScriptTimeProxy;
+struct ScriptPhysicsProxy;
+struct ScriptColliderProxy;
+struct ScriptAudioProxy;
+struct ScriptLightProxy;
+struct ScriptCameraProxy;
+struct ScriptMaterialProxy;
+struct ScriptParticleProxy;
+struct ScriptFlowFieldProxy;
+struct ScriptCloudProxy;
+struct ScriptSunMoonProxy;
+struct ScriptPatrolProxy;
+struct ScriptWindProxy;
+struct ScriptTrailProxy;
+struct ScriptMeshTrailProxy;
+struct ScriptSceneProxy;
+struct ScriptAnimatorProxy;
+struct ScriptDebugProxy;
+struct ScriptPostProcessProxy;
+struct ScriptUIProxy;
+struct ScriptUIAnimatorProxy;
+struct ScriptNavigationProxy;
+struct ScriptCharacterProxy;
+struct ScriptMeshProxy;
+struct ScriptIKProxy;
+struct ScriptWaterProxy;
+struct ScriptTerrainProxy;
+struct ScriptEnvironmentProxy;
+struct ScriptDecalProxy;
+struct ScriptVolumeProxy;
+struct ScriptReflectionProbeProxy;
+struct ScriptMotionWarpProxy;
+struct ScriptLifetimeProxy;
+struct ScriptSaveProxy;
+struct ScriptEventProxy;
+struct ScriptRandomProxy;
+struct ScriptTweenProxy;
+struct ScriptSequenceProxy;
+struct ScriptObjectMaskProxy;
+struct ScriptSpringBoneProxy;
+struct ScriptJointProxy;
+
 struct ColliderComponent;
 struct Transform;
 class GameObject;
@@ -64,6 +118,10 @@ struct IReflector;
 
 namespace fbzz::physics {
 class World;
+}
+
+namespace fbzz::audio {
+struct VoiceLifetime;
 }
 
 namespace fbzz::renderer {
@@ -242,12 +300,12 @@ public:
 
     bool enabled = true; ///< Script を実行してよいか。
 
-    /// @note Proxy はカテゴリごとに責務を分け、Script.hpp の肥大化を避ける。新プロキシを追加する際は ScriptProxyMembers.inl を編集すること (このファイルは触らなくてよい)。
-#define FBZZ_PROXY_MEMBER(Type, Name)     Type Name { this };
-#define FBZZ_PROXY_STANDALONE(Type, Name) Type Name;
-#include <Engine/Scene/ScriptProxy/ScriptProxyMembers.inl>
-#undef FBZZ_PROXY_MEMBER
-    #undef FBZZ_PROXY_STANDALONE
+    /// @note 状態を持たないプロキシは Script のメンバーにしない。`ScriptProxyFor<ScriptUIProxy>(script)` のように使う側が都度構築する (Script* だけを保持するため、構築は無料で挙動も同じ)。
+    /// @note 以下の 4 つは Script 個体と同じ寿命で状態を持つので、メンバーとして残す。
+    ScriptDebugProxy  debug  { this }; ///< Debug.SetDepthTest の設定 (depthTest) を Script 個体ごとに保持するため、メンバーに残す。
+    ScriptMemoryProxy memory { this }; ///< フレーム / プール アロケーターを Script 個体が所有するため、メンバーに残す。
+    ScriptAssetProxy  assets { this }; ///< 要求台帳の解放をデストラクターで Script の破棄時に行うため、メンバーに残す。
+    GizmoProxy        gizmo;           ///< エンジンが OnDrawGizmos の前後に renderer を注入する状態を持つため、メンバーに残す。
 
 
     /// @note Invoke / タイマー
@@ -428,8 +486,23 @@ private:
     FBZZ_ENGINE_API static PrefabInstantiateFn s_instantiateFn; ///< 現在のホストから登録されたプレファブ生成処理。
 };
 
+/// @brief 状態を持たないプロキシを Script から都度構築する。`ScriptProxyFor<ScriptUIProxy>(script).SetText(...)` のように使う。
+/// @tparam Proxy `Script*` だけを保持するプロキシ型 (ScriptUIProxy など)。使う側が個別ヘッダーを include する。
+/// @note プロキシは Script* しか持たないので、構築は無料で Script のメンバーだったころと挙動が同じ。状態を持つ debug / memory / assets / gizmo は Script のメンバーのまま使う。
+/// @note const な Script からも使えるよう const_cast する。元のメンバーも内部で非 const の Script* を保持していたため、権限は広がらない。
+/// @{
+template<typename Proxy>
+[[nodiscard]] inline Proxy ScriptProxyFor(Script& script) { return Proxy{&script}; }
+template<typename Proxy>
+[[nodiscard]] inline Proxy ScriptProxyFor(const Script& script) { return Proxy{const_cast<Script*>(&script)}; }
+template<typename Proxy>
+[[nodiscard]] inline Proxy ScriptProxyFor(Script* script) { return Proxy{script}; }
+template<typename Proxy>
+[[nodiscard]] inline Proxy ScriptProxyFor(const Script* script) { return Proxy{const_cast<Script*>(script)}; }
+/// @}
+
 /// @brief Script / ScriptSceneProxy が完全型になったここで定義する。
-/// @note `object()` は `owner->scene` (Script のメンバー)、`Get()` は `GetScript<T>` のテンプレート定義 (Scene.hpp 末尾) を必要とするため、宣言と分けてここへ置く。
+/// @note `object()` は `ScriptProxyFor<ScriptSceneProxy>(owner)` (Script* だけを持つ都度構築のプロキシ)、`Get()` は `GetScript<T>` のテンプレート定義 (Scene.hpp 末尾) を必要とするため、宣言と分けてここへ置く。
 template<typename T>
 inline GameObject* Ref<T>::object() const
 {
@@ -437,7 +510,7 @@ inline GameObject* Ref<T>::object() const
         return nullptr;
     }
     // スクリプトのシーン参照から EntityRef を解決する。
-    return ref.Resolve(owner->scene);
+    return ref.Resolve(ScriptProxyFor<ScriptSceneProxy>(owner));
 }
 
 template<typename T>
@@ -452,11 +525,11 @@ inline T* Ref<T>::Get() const
     }
     else if constexpr (detail::kIsScriptQueryable<T>)
         // Script 派生と横断インターフェースは同じ取得経路を使う。
-        return owner->scene.template GetScript<T>(go);
+        return ScriptProxyFor<ScriptSceneProxy>(owner).template GetScript<T>(go);
     else
         // それ以外はコンポーネント。GameObject を完全型にしないで済むよう
         // プロキシ経由で引く (Script.hpp は GameObject.hpp を include していない)。
-        return owner->scene.template GetComponent<T>(go);
+        return ScriptProxyFor<ScriptSceneProxy>(owner).template GetComponent<T>(go);
 }
 
 } // namespace fbzz::scene

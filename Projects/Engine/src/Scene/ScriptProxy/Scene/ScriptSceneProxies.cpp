@@ -5,6 +5,8 @@
 #include "../ScriptProxyCommon.hpp"
 #include "../Navigation/ScriptControlPointProxyHelpers.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptGameplayProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptLifetimeProxy.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
@@ -590,7 +592,7 @@ bool ScriptGameplayProxy::HasLineRenderer() const
 size_t ScriptGameplayProxy::GetLinePointCount() const
 {
     auto* component = SelfComponent<LineRendererComponent>(script);
-    auto* owner = ScriptSceneProxy{script}.Self();
+    auto* owner = ScriptProxyFor<ScriptSceneProxy>(script).Self();
     if (!component || !owner || !owner->GetScene()) {
         return 0;
     }
@@ -602,7 +604,7 @@ size_t ScriptGameplayProxy::GetLinePointCount() const
 bool ScriptGameplayProxy::TryGetLinePoint(size_t index, math::Vector3& point) const
 {
     auto* component = SelfComponent<LineRendererComponent>(script);
-    auto* owner = ScriptSceneProxy{script}.Self();
+    auto* owner = ScriptProxyFor<ScriptSceneProxy>(script).Self();
     if (!component || !owner || !owner->GetScene()) {
         return false;
     }

@@ -7,6 +7,7 @@
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
 #include <algorithm>
 #include <cmath>
+#include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
 
 namespace fbzz::scene {
 namespace {
@@ -16,7 +17,7 @@ AudioSourceComponent* ResolveLoop(Script* owner, EntityID id,
     if (!owner || !lifetime || !lifetime->active) {
         return nullptr;
     }
-    auto* object = owner->scene.GetGameObject(id);
+    auto* object = ScriptProxyFor<ScriptSceneProxy>(owner).GetGameObject(id);
     if (!object) {
         return nullptr;
     }
@@ -45,7 +46,7 @@ bool ScriptAudioProxy::UpdateLoop(AudioLoop& loop, std::string_view clipPath, fl
         StopLoop(loop);
         return true;
     }
-    if (!script->m_scene || !script->m_gameObject || !script->scene.IsActiveAndEnabled()) {
+    if (!script->m_scene || !script->m_gameObject || !ScriptProxyFor<ScriptSceneProxy>(script).IsActiveAndEnabled()) {
         return false;
     }
 

@@ -12,6 +12,7 @@
 #include <Engine/Scene/Components/UI/UIText.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/UI/ScriptUIProxy.hpp>
 #include <cmath>
 
 namespace fbzz::scene::managed_detail {
@@ -50,119 +51,119 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasClicked());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasClicked());
         break;
     }
     case 1: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasHoverEnter());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasHoverEnter());
         break;
     }
     case 2: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasHoverExit());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasHoverExit());
         break;
     }
     case 3: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsHovered());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsHovered());
         break;
     }
     case 4: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsPressed());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsPressed());
         break;
     }
     case 5: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsInteractable());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsInteractable());
         break;
     }
     case 6: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsImageEnabled());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsImageEnabled());
         break;
     }
     case 7: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsTextEnabled());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsTextEnabled());
         break;
     }
     case 8: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsPointerOverridden());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsPointerOverridden());
         break;
     }
     case 9: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsPointerOverUI());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsPointerOverUI());
         break;
     }
     case 10: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.GetButtonPhase());
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetButtonPhase());
         break;
     }
     case 11: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.ui.GetCanvasMousePosition(); output.values = {value.x, value.y};
+        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetCanvasMousePosition(); output.values = {value.x, value.y};
         break;
     }
     case 12: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.ui.GetImageFillAmount()};
+        output.values = {ScriptProxyFor<ScriptUIProxy>(view).GetImageFillAmount()};
         break;
     }
     case 13: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.ui.GetImageColor(); output.values = {value.x, value.y, value.z, value.w};
+        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetImageColor(); output.values = {value.x, value.y, value.z, value.w};
         break;
     }
     case 14: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.text.emplace_back(view.ui.GetText());
+        output.text.emplace_back(ScriptProxyFor<ScriptUIProxy>(view).GetText());
         break;
     }
     case 15: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.ui.GetTextColor(); output.values = {value.x, value.y, value.z, value.w};
+        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetTextColor(); output.values = {value.x, value.y, value.z, value.w};
         break;
     }
     case 16: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.object = view.ui.GetFocus();
+        output.object = ScriptProxyFor<ScriptUIProxy>(view).GetFocus();
         break;
     }
     case 17: {
@@ -175,28 +176,28 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetButtonInteractable(integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetButtonInteractable(integer != 0);
         break;
     }
     case 18: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetImageColor(math::Vector4{p[0], p[1], p[2], p[3]});
+        ScriptProxyFor<ScriptUIProxy>(view).SetImageColor(math::Vector4{p[0], p[1], p[2], p[3]});
         break;
     }
     case 19: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetText(t[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetText(t[0]);
         break;
     }
     case 20: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetTextColor(math::Vector4{p[0], p[1], p[2], p[3]});
+        ScriptProxyFor<ScriptUIProxy>(view).SetTextColor(math::Vector4{p[0], p[1], p[2], p[3]});
         break;
     }
     case 21: {
@@ -209,7 +210,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetCanvasSortOrder(static_cast<int>(integer));
+        ScriptProxyFor<ScriptUIProxy>(view).SetCanvasSortOrder(static_cast<int>(integer));
         break;
     }
     case 22: {
@@ -222,35 +223,35 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetPointer(math::Vector2{p[0], p[1]}, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetPointer(math::Vector2{p[0], p[1]}, integer != 0);
         break;
     }
     case 23: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.ClearPointer();
+        ScriptProxyFor<ScriptUIProxy>(view).ClearPointer();
         break;
     }
     case 24: {
         if (!MatchesServiceArguments(request, arguments, 0u, 6, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetImageSpriteRect(p[0], p[1], p[2], p[3], p[4], p[5]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetImageSpriteRect(p[0], p[1], p[2], p[3], p[4], p[5]);
         break;
     }
     case 25: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetImageTexture(t[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetImageTexture(t[0]);
         break;
     }
     case 26: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetImageFillAmount(p[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetImageFillAmount(p[0]);
         break;
     }
     case 27: {
@@ -263,7 +264,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetImageEnabled(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetImageEnabled(&target, integer != 0);
         break;
     }
     case 28: {
@@ -276,35 +277,35 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetTextEnabled(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetTextEnabled(&target, integer != 0);
         break;
     }
     case 29: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.ui.GetSliderValue(&target)};
+        output.values = {ScriptProxyFor<ScriptUIProxy>(view).GetSliderValue(&target)};
         break;
     }
     case 30: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetSliderValue(&target, p[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetSliderValue(&target, p[0]);
         break;
     }
     case 31: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasSliderChanged(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasSliderChanged(&target));
         break;
     }
     case 32: {
         if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetSliderRange(&target, p[0], p[1]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetSliderRange(&target, p[0], p[1]);
         break;
     }
     case 33: {
@@ -317,14 +318,14 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetSliderInteractable(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetSliderInteractable(&target, integer != 0);
         break;
     }
     case 34: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsToggleOn(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsToggleOn(&target));
         break;
     }
     case 35: {
@@ -337,14 +338,14 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetToggleOn(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetToggleOn(&target, integer != 0);
         break;
     }
     case 36: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasToggleChanged(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasToggleChanged(&target));
         break;
     }
     case 37: {
@@ -357,70 +358,70 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetToggleInteractable(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetToggleInteractable(&target, integer != 0);
         break;
     }
     case 38: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = view.ui.GetScrollPosition(&target); output.values = {value.x, value.y};
+        const auto value = ScriptProxyFor<ScriptUIProxy>(view).GetScrollPosition(&target); output.values = {value.x, value.y};
         break;
     }
     case 39: {
         if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetScrollPosition(&target, math::Vector2{p[0], p[1]});
+        ScriptProxyFor<ScriptUIProxy>(view).SetScrollPosition(&target, math::Vector2{p[0], p[1]});
         break;
     }
     case 40: {
         if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetScrollContentSize(&target, math::Vector2{p[0], p[1]});
+        ScriptProxyFor<ScriptUIProxy>(view).SetScrollContentSize(&target, math::Vector2{p[0], p[1]});
         break;
     }
     case 41: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasScrollChanged(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasScrollChanged(&target));
         break;
     }
     case 42: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.text.emplace_back(view.ui.GetFieldText(&target));
+        output.text.emplace_back(ScriptProxyFor<ScriptUIProxy>(view).GetFieldText(&target));
         break;
     }
     case 43: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetFieldText(&target, t[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetFieldText(&target, t[0]);
         break;
     }
     case 44: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasFieldChanged(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasFieldChanged(&target));
         break;
     }
     case 45: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasSubmitted(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasSubmitted(&target));
         break;
     }
     case 46: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsFieldFocused(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsFieldFocused(&target));
         break;
     }
     case 47: {
@@ -433,21 +434,21 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetFieldFocused(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetFieldFocused(&target, integer != 0);
         break;
     }
     case 48: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {view.ui.GetGroupAlpha(&target)};
+        output.values = {ScriptProxyFor<ScriptUIProxy>(view).GetGroupAlpha(&target)};
         break;
     }
     case 49: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetGroupAlpha(&target, p[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetGroupAlpha(&target, p[0]);
         break;
     }
     case 50: {
@@ -460,7 +461,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetGroupInteractable(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetGroupInteractable(&target, integer != 0);
         break;
     }
     case 51: {
@@ -473,77 +474,77 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetGroupBlocksRaycasts(&target, integer != 0);
+        ScriptProxyFor<ScriptUIProxy>(view).SetGroupBlocksRaycasts(&target, integer != 0);
         break;
     }
     case 52: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetFocus(&target);
+        ScriptProxyFor<ScriptUIProxy>(view).SetFocus(&target);
         break;
     }
     case 53: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsFocused(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsFocused(&target));
         break;
     }
     case 54: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.ClearFocus(&target);
+        ScriptProxyFor<ScriptUIProxy>(view).ClearFocus(&target);
         break;
     }
     case 55: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsDragging(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsDragging(&target));
         break;
     }
     case 56: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasDropped(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasDropped(&target));
         break;
     }
     case 57: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.object = view.ui.GetDropTarget(&target);
+        output.object = ScriptProxyFor<ScriptUIProxy>(view).GetDropTarget(&target);
         break;
     }
     case 58: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.WasReceived(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).WasReceived(&target));
         break;
     }
     case 59: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.object = view.ui.GetReceivedFrom(&target);
+        output.object = ScriptProxyFor<ScriptUIProxy>(view).GetReceivedFrom(&target);
         break;
     }
     case 60: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.text.emplace_back(view.ui.GetReceivedPayload(&target));
+        output.text.emplace_back(ScriptProxyFor<ScriptUIProxy>(view).GetReceivedPayload(&target));
         break;
     }
     case 61: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.IsDropHovered(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).IsDropHovered(&target));
         break;
     }
     case 62: {
@@ -556,91 +557,91 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetVisibleCharacters(&target, static_cast<int>(integer));
+        ScriptProxyFor<ScriptUIProxy>(view).SetVisibleCharacters(&target, static_cast<int>(integer));
         break;
     }
     case 63: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.GetVisibleCharacters(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetVisibleCharacters(&target));
         break;
     }
     case 64: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.GetCharacterCount(&target));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).GetCharacterCount(&target));
         break;
     }
     case 65: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetMaterial(&target, t[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetMaterial(&target, t[0]);
         break;
     }
     case 66: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetMaterialFloat(&target, t[0], p[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialFloat(&target, t[0], p[0]);
         break;
     }
     case 67: {
         if (!MatchesServiceArguments(request, arguments, 0u, 2, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetMaterialVector2(&target, t[0], p[0], p[1]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialVector2(&target, t[0], p[0], p[1]);
         break;
     }
     case 68: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetMaterialVector4(&target, t[0], math::Vector4{p[0], p[1], p[2], p[3]});
+        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialVector4(&target, t[0], math::Vector4{p[0], p[1], p[2], p[3]});
         break;
     }
     case 69: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetMaterialColor(&target, t[0], math::Vector4{p[0], p[1], p[2], p[3]});
+        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialColor(&target, t[0], math::Vector4{p[0], p[1], p[2], p[3]});
         break;
     }
     case 70: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.SetMaterialTexture(&target, t[0], t[1]);
+        ScriptProxyFor<ScriptUIProxy>(view).SetMaterialTexture(&target, t[0], t[1]);
         break;
     }
     case 71: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.ClearMaterialOverride(&target, t[0]);
+        ScriptProxyFor<ScriptUIProxy>(view).ClearMaterialOverride(&target, t[0]);
         break;
     }
     case 72: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        view.ui.ClearMaterialOverrides(&target);
+        ScriptProxyFor<ScriptUIProxy>(view).ClearMaterialOverrides(&target);
         break;
     }
     case 73: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(view.ui.HasMaterialOverride(&target, t[0]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptUIProxy>(view).HasMaterialOverride(&target, t[0]));
         break;
     }
     case 74: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.object = view.ui.Find(&target, t[0]);
+        output.object = ScriptProxyFor<ScriptUIProxy>(view).Find(&target, t[0]);
         break;
     }
     case 75: {
@@ -648,7 +649,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         math::Vector2 value;
-        output.integer = view.ui.TryGetCanvasSize(value, &target) ? 1 : 0;
+        output.integer = ScriptProxyFor<ScriptUIProxy>(view).TryGetCanvasSize(value, &target) ? 1 : 0;
         if (output.integer) {
             output.values = {value.x, value.y};
         }

@@ -20,8 +20,7 @@ INPUT                  = Projects/Math/include \
                          Projects/Editor/include
 RECURSIVE              = YES
 FILE_PATTERNS          = *.hpp *.inl
-EXCLUDE_PATTERNS       = */ScriptProxyMembers.inl \
-                         */AllScriptProxies.hpp
+EXCLUDE_PATTERNS       =
 
 STRIP_FROM_PATH        = Projects/Math/include \
                          Projects/Core/include \

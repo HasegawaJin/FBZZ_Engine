@@ -25,6 +25,7 @@
 #include <Engine/Asset/Material/MatAssetImporter.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedMaterialTransfers.hpp"
@@ -865,7 +866,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     ASSERT_EQ(run(37, true, {}), scene::ManagedBridgeStatus::OK); EXPECT_EQ(result.integer, 1);
     ASSERT_EQ(run(39, true, {}), scene::ManagedBridgeStatus::OK); EXPECT_EQ(result.integer, 1);
     ASSERT_EQ(run(41, true, {}), scene::ManagedBridgeStatus::OK); EXPECT_EQ(result.integer, 2450);
-    size_t count = 73; ASSERT_TRUE(caller.material.Instance().TryGetValueCount(scene::MaterialPropertyId("values"), count)); EXPECT_EQ(count, 9004u);
+    size_t count = 73; ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().TryGetValueCount(scene::MaterialPropertyId("values"), count)); EXPECT_EQ(count, 9004u);
     ASSERT_EQ(run(30, true, {"values"}), scene::ManagedBridgeStatus::OK); const auto token = static_cast<uint64_t>(result.integer);
     ASSERT_GT(token, 0u); ASSERT_EQ(result.text.size(), 1u); EXPECT_EQ(result.text[0], "9004");
     std::string packet; append(packet, token); append(packet, uint64_t{0}); append(packet, uint32_t{8189}); append(packet, uint32_t{0});
@@ -894,8 +895,8 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     EXPECT_EQ(services.Run(scene, caller, target, nullptr, request(33, false, invalid), result, false), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").front(), 42); EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
     math::Matrix4 matrix; for (unsigned row = 0; row < 4; ++row) for (unsigned column = 0; column < 4; ++column) matrix.m[row][column] = static_cast<float>(row * 4 + column);
-    ASSERT_TRUE(caller.material.Instance().SetMatrix(scene::MaterialPropertyId("matrix"), matrix)); math::Matrix4 copied;
-    ASSERT_TRUE(caller.material.Instance().TryGetMatrix(scene::MaterialPropertyId("matrix"), copied)); EXPECT_EQ(copied.m[2][3], 11); EXPECT_EQ(copied.m[3][3], 15);
+    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().SetMatrix(scene::MaterialPropertyId("matrix"), matrix)); math::Matrix4 copied;
+    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().TryGetMatrix(scene::MaterialPropertyId("matrix"), copied)); EXPECT_EQ(copied.m[2][3], 11); EXPECT_EQ(copied.m[3][3], 15);
 }
 
 /// @brief Managed asset leases bind to caller and cancel before owner retirement.

@@ -4,6 +4,7 @@
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Audio/ScriptAudioProxy.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
@@ -72,7 +73,7 @@ void WarnMissingAudioSource(const Script* script, const char* api)
     static std::unordered_set<std::string> reported;
     // m_gameObject は protected で、friend なのは Proxy 型だけ。free function から
     // 直接は引けないため、公開されている scene プロキシ経由で取り出す。
-    const GameObject* go = script ? script->scene.Self() : nullptr;
+    const GameObject* go = script ? ScriptProxyFor<ScriptSceneProxy>(script).Self() : nullptr;
     std::string key = go ? go->name : std::string("<no object>");
     key += '/';
     key += api;

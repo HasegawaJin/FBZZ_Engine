@@ -4,6 +4,8 @@
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/UI/ScriptUIAnimatorProxy.hpp>
+#include <Engine/Scene/ScriptProxy/UI/ScriptUIProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/UI/UIPointer.hpp>
 #include <Engine/Input/Input.hpp>
@@ -241,7 +243,7 @@ bool ScriptUIProxy::TryGetCanvasSize(math::Vector2& outSize, GameObject* canvasO
     if (!canvasObject) {
         canvasObject = script ? script->m_gameObject : nullptr;
         if (!ObjectComponent<UICanvas>(canvasObject)) {
-            canvasObject = ScriptSceneProxy{script}.FindObjectOfType<UICanvas>();
+            canvasObject = ScriptProxyFor<ScriptSceneProxy>(script).FindObjectOfType<UICanvas>();
         }
     }
     const auto* canvas = ObjectComponent<UICanvas>(canvasObject);
@@ -556,7 +558,7 @@ GameObject* ScriptUIProxy::Find(GameObject* parent, std::string_view childName) 
 
 bool ScriptUIProxy::IsPointerOverUI() const
 {
-    const auto* self = script ? script->scene.Self() : nullptr;
+    const auto* self = script ? ScriptProxyFor<ScriptSceneProxy>(script).Self() : nullptr;
     const auto* owner = self ? self->GetScene() : nullptr;
     return owner && ScriptRuntime::IsPointerOverUI(owner->GetRenderSceneGeneration());
 }

@@ -10,6 +10,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Audio/ScriptAudioProxy.hpp>
 #include <Engine/Scene/Systems/Audio/AudioSystem.hpp>
 #include <Engine/Scene/Components/Audio/AudioListenerComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
@@ -98,7 +99,7 @@ TEST_F(AudioSourceTest, OneShotTracksMovingSourceAndListenerWithoutRestart)
     Source().volume = 0.8f; Source().airAbsorption = 0.4f; Source().SetLowPassCutoff(0.6f);
     m_object->transform.worldPosition = {5, 0, 0};
 
-    m_view.audio.PlayOneShot("effect.wav", 0.5f);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav", 0.5f);
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
@@ -124,17 +125,17 @@ TEST_F(AudioSourceTest, MissingListenerPreserves2DAndSuppresses3DContribution)
 {
     Source().volume = 0.8f;
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
 
     EXPECT_NEAR(m_device.voices.at(id).volume, 0.8f, testkit::kTolerance);
-    m_view.audio.SetSpatialBlend(0.25f);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetSpatialBlend(0.25f);
     Tick();
 
     EXPECT_NEAR(m_device.voices.at(id).volume, 0.6f, testkit::kTolerance);
-    m_view.audio.SetSpatialBlend(1);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetSpatialBlend(1);
     Tick();
 
     EXPECT_NEAR(m_device.voices.at(id).volume, 0, testkit::kTolerance);
@@ -147,24 +148,24 @@ TEST_F(AudioSourceTest, MissingListenerPreserves2DAndSuppresses3DContribution)
 TEST_F(AudioSourceTest, PauseResumeAndStopControlOwnedOneShotsWithoutRestart)
 {
 
-    m_view.audio.PlayOneShot("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
 
-    m_view.audio.Pause();
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Pause();
     Tick();
 
     EXPECT_TRUE(m_device.voices.at(id).paused);
 
-    m_view.audio.Resume();
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Resume();
     Tick();
 
     EXPECT_FALSE(m_device.voices.at(id).paused);
 
     EXPECT_EQ(m_device.next, 2U);
 
-    m_view.audio.Stop();
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Stop();
     Tick(); m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty());
@@ -176,41 +177,41 @@ TEST_F(AudioSourceTest, PauseResumeAndStopControlOwnedOneShotsWithoutRestart)
 TEST_F(AudioSourceTest, BusRebuildClearsPausedSourceStateAndAllowsReplay)
 {
 
-    m_view.audio.Play("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("effect.wav");
 
-    m_view.audio.PlayOneShot("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
 
-    m_view.audio.Pause();
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Pause();
     Tick();
 
-    EXPECT_TRUE(m_view.audio.IsPaused());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).IsPaused());
     m_audio.ApplyBusLayout(audio::DefaultBusLayout());
     Tick();
 
-    EXPECT_FALSE(m_view.audio.IsPaused());
-    EXPECT_FALSE(m_view.audio.IsPlaying());
+    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).IsPaused());
+    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).IsPlaying());
 
-    m_view.audio.Play("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("effect.wav");
     Tick();
 
-    EXPECT_TRUE(m_view.audio.IsPlaying());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).IsPlaying());
 
     EXPECT_EQ(m_device.voices.size(), 1U);
 }
 /// @brief Disabled source discards queued sounds and stops existing voices.
 TEST_F(AudioSourceTest, DisabledSourceDiscardsQueuedSoundsAndStopsExistingVoices)
 {
-    m_view.audio.SetLoop(true);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetLoop(true);
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
 
-    m_view.audio.PlayOneShot("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 2U);
 
-    m_view.audio.PlayOneShot("queued.wav"); Source().enabled = false;
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("queued.wav"); Source().enabled = false;
     Tick(); m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty()); Source().enabled = true;
@@ -224,41 +225,41 @@ TEST_F(AudioSourceTest, ExplicitStopBeforeFirstUpdateCancelsPlayOnAwakeAndQueued
 {
     Source().playOnAwake = true; Source().clipPath = "effect.wav";
 
-    m_view.audio.PlayOneShot("queued.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("queued.wav");
 
-    m_view.audio.Stop();
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Stop();
     Tick();
     Tick();
 
     EXPECT_TRUE(m_device.voices.empty());
     EXPECT_EQ(m_device.next, 1U);
 
-    m_view.audio.Play();
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play();
     Tick();
 
     EXPECT_EQ(m_device.voices.size(), 1U);
 
-    EXPECT_TRUE(m_view.audio.IsPlaying());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).IsPlaying());
 }
 /// @brief Removed source and destroyed owner retire their loop and one shots.
 TEST_F(AudioSourceTest, RemovedSourceAndDestroyedOwnerRetireTheirLoopAndOneShots)
 {
-    m_view.audio.SetLoop(true);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetLoop(true);
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
 
-    m_view.audio.PlayOneShot("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
     m_object->RemoveComponent<scene::AudioSourceComponent>();
     Tick(); m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty());
     m_object->AddComponent<scene::AudioSourceComponent>().streaming = true;
-    m_view.audio.SetLoop(true);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetLoop(true);
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
 
-    m_view.audio.PlayOneShot("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
     m_view.SetContext(nullptr, nullptr);
 
@@ -272,7 +273,7 @@ TEST_F(AudioSourceTest, RemovedSourceAndDestroyedOwnerRetireTheirLoopAndOneShots
 TEST_F(AudioSourceTest, OneShotBurstRemainsBoundedAndFinishedVoiceMakesRoom)
 {
     for (int frame = 0; frame < 100; ++frame) {
-        for (int i = 0; i < 1000; ++i) m_view.audio.PlayOneShot("effect.wav");
+        for (int i = 0; i < 1000; ++i) scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
         Tick();
 
         ASSERT_LE(m_device.voices.size(), 16U);
@@ -280,7 +281,7 @@ TEST_F(AudioSourceTest, OneShotBurstRemainsBoundedAndFinishedVoiceMakesRoom)
     EXPECT_EQ(m_device.next, 17U); const auto expired = m_device.voices.begin()->first;
     m_device.voices.at(expired).playing = false;
 
-    m_view.audio.PlayOneShot("next.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("next.wav");
     Tick();
 
     EXPECT_EQ(m_device.next, 18U);
@@ -317,7 +318,7 @@ TEST_F(AudioSourceTest, GlobalPriorityBudgetKeepsLoopsAndIgnoresStolenHandles)
 TEST_F(AudioSourceTest, NonfiniteVoiceParametersAreIgnoredAndDopplerPitchKeepsBackendRange)
 {
 
-    m_view.audio.Play("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("effect.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
@@ -338,11 +339,11 @@ TEST_F(AudioSourceTest, NonfiniteVoiceParametersAreIgnoredAndDopplerPitchKeepsBa
 /// @brief New scene generation retires old voices without reusing owner.
 TEST_F(AudioSourceTest, NewSceneGenerationRetiresOldVoicesWithoutReusingOwner)
 {
-    m_view.audio.SetLoop(true);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetLoop(true);
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
 
-    m_view.audio.PlayOneShot("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 2U); m_view.SetContext(nullptr, nullptr); m_scene.Clear();
@@ -352,7 +353,7 @@ TEST_F(AudioSourceTest, NewSceneGenerationRetiresOldVoicesWithoutReusingOwner)
 
     EXPECT_TRUE(m_device.voices.empty());
 
-    m_view.audio.PlayOneShot("new.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("new.wav");
     Tick();
 
     EXPECT_EQ(m_device.voices.size(), 1U);
@@ -364,7 +365,7 @@ TEST_F(AudioSourceTest, FilterFadeIsLocalAndVolumeFadeRemainsIndependent)
 {
     Source().volume = 0.8f;
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
@@ -448,7 +449,7 @@ TEST_F(AudioSourceTest, AudioSettingsValidatePacketAndScopeBeforeMutation)
 
     ASSERT_EQ(Settings(49, false, 1), Status::OK);
 
-    m_view.audio.Play("loop.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
     Tick(0.5f);
 
     ASSERT_EQ(m_device.voices.size(), 1U);
@@ -459,7 +460,7 @@ TEST_F(AudioSourceTest, AudioSettingsValidatePacketAndScopeBeforeMutation)
 TEST_F(AudioSourceTest, RejectedFilterChangesPreserveAnInProgressFade)
 {
 
-    m_view.audio.Play("effect.wav");
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("effect.wav");
     Tick();
 
     ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;

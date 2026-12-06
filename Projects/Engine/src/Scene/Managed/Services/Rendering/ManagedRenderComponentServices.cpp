@@ -8,6 +8,10 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMeshProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptMeshTrailProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Effects/ScriptTrailProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptGameplayProxy.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
@@ -254,17 +258,17 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (!Packet(read, false, integer, p, t, 6, 0, true) || (integer != 0 && integer != 1)) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.gameplay.SetLine({p[0], p[1], p[2]}, {p[3], p[4], p[5]}, integer != 0); status = Status::OK; break;
+            out.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetLine({p[0], p[1], p[2]}, {p[3], p[4], p[5]}, integer != 0); status = Status::OK; break;
         case 29:
             if (!Packet(read, false, integer, p, t, 8, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.gameplay.SetLineColors({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); status = Status::OK; break;
+            out.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetLineColors({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); status = Status::OK; break;
         case 30:
             if (!Packet(read, false, integer, p, t, 2, 0) || p[0] < 0 || p[1] < 0) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.gameplay.SetLineWidth(p[0], p[1]); status = Status::OK; break;
+            out.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetLineWidth(p[0], p[1]); status = Status::OK; break;
         case 54: {
             uint64_t count = 0;
             if (!Packet(read, true, integer, p, t, 0, 1, true) || integer < 0) {
@@ -333,7 +337,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
                 }
             }
             if (out.integer) {
-                view.gameplay.SetSprite(path);
+                ScriptProxyFor<ScriptGameplayProxy>(view).SetSprite(path);
             }
             status = Status::OK; break;
         }
@@ -372,12 +376,12 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (!Packet(read, true, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.trail.IsEnabled(); break;
+            out.integer = ScriptProxyFor<ScriptTrailProxy>(view).IsEnabled(); break;
         case 1:
             if (!Packet(read, false, integer, p, t, 1, 0, true) || (integer != 0 && integer != 1) || (p[0] != 0 && p[0] != 1)) {
                 return Status::INVALID_ARGUMENT;
             }
-            view.trail.SetEnabled(integer != 0, p[0] != 0); break;
+            ScriptProxyFor<ScriptTrailProxy>(view).SetEnabled(integer != 0, p[0] != 0); break;
         case 2: case 3:
             if (!Packet(read, request.index == 2, integer, p, t, request.index == 2 ? 0U : 1U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -385,19 +389,19 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->duration};
             }
-            else { if (p[0] < 0) return Status::INVALID_ARGUMENT; view.trail.SetDuration(p[0]); } break;
+            else { if (p[0] < 0) return Status::INVALID_ARGUMENT; ScriptProxyFor<ScriptTrailProxy>(view).SetDuration(p[0]); } break;
         case 4:
             if (!Packet(read, true, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.trail.GetPointCount(); break;
+            out.integer = ScriptProxyFor<ScriptTrailProxy>(view).GetPointCount(); break;
         case 5: case 26:
             if (!Packet(read, false, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
             if (request.index == 5) {
-                view.trail.Clear();
-            } else view.trail.ClearAttachBone(); break;
+                ScriptProxyFor<ScriptTrailProxy>(view).Clear();
+            } else ScriptProxyFor<ScriptTrailProxy>(view).ClearAttachBone(); break;
         case 6:
             if (!Packet(read, true, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -407,7 +411,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (!Packet(read, false, integer, p, t, 0, 0, true) || integer < 2 || integer > (std::numeric_limits<int>::max)()) {
                 return Status::INVALID_ARGUMENT;
             }
-            view.trail.SetMaxPoints(static_cast<int>(integer)); break;
+            ScriptProxyFor<ScriptTrailProxy>(view).SetMaxPoints(static_cast<int>(integer)); break;
         case 8: case 9:
             if (!Packet(read, request.index == 8, integer, p, t, request.index == 8 ? 0U : 2U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -415,7 +419,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->sampleInterval, row->minVertexDist};
             }
-            else { if (p[0] < 0 || p[1] < 0) return Status::INVALID_ARGUMENT; view.trail.SetSampling(p[0], p[1]); } break;
+            else { if (p[0] < 0 || p[1] < 0) return Status::INVALID_ARGUMENT; ScriptProxyFor<ScriptTrailProxy>(view).SetSampling(p[0], p[1]); } break;
         case 10: case 11:
             if (!Packet(read, request.index == 10, integer, p, t, request.index == 10 ? 0U : 2U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -423,7 +427,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->widthStart, row->widthEnd};
             }
-            else { if (p[0] < 0 || p[1] < 0) return Status::INVALID_ARGUMENT; view.trail.SetWidth(p[0], p[1]); } break;
+            else { if (p[0] < 0 || p[1] < 0) return Status::INVALID_ARGUMENT; ScriptProxyFor<ScriptTrailProxy>(view).SetWidth(p[0], p[1]); } break;
         case 12: case 13:
             if (!Packet(read, request.index == 12, integer, p, t, request.index == 12 ? 0U : 8U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -431,7 +435,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->colorStart.x, row->colorStart.y, row->colorStart.z, row->colorStart.w, row->colorEnd.x, row->colorEnd.y, row->colorEnd.z, row->colorEnd.w};
             }
-            else view.trail.SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
+            else ScriptProxyFor<ScriptTrailProxy>(view).SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
         case 14: case 15:
             status = Enum(row->widthEasing, read, request.index == 14, integer, p, t, out, 0, 3); if (status != Status::OK) return status; break;
         case 16: case 17:
@@ -449,7 +453,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (!Packet(read, false, integer, p, t, 3, 1) || t[0].empty()) {
                 return Status::INVALID_ARGUMENT;
             }
-            view.trail.SetAttachBone(t[0], {p[0], p[1], p[2]}); break;
+            ScriptProxyFor<ScriptTrailProxy>(view).SetAttachBone(t[0], {p[0], p[1], p[2]}); break;
         case 24: case 25:
             if (read != (request.index == 24)) {
                 return Status::INVALID_ARGUMENT;
@@ -482,12 +486,12 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (!Packet(read, true, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.meshTrail.IsEnabled(); break;
+            out.integer = ScriptProxyFor<ScriptMeshTrailProxy>(view).IsEnabled(); break;
         case 1:
             if (!Packet(read, false, integer, p, t, 1, 0, true) || (integer != 0 && integer != 1) || (p[0] != 0 && p[0] != 1)) {
                 return Status::INVALID_ARGUMENT;
             }
-            view.meshTrail.SetEnabled(integer != 0, p[0] != 0); break;
+            ScriptProxyFor<ScriptMeshTrailProxy>(view).SetEnabled(integer != 0, p[0] != 0); break;
         case 2: case 3:
             if (!Packet(read, request.index == 2, integer, p, t, request.index == 2 ? 0U : 1U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -495,19 +499,19 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->duration};
             }
-            else { if (p[0] < 0) return Status::INVALID_ARGUMENT; view.meshTrail.SetDuration(p[0]); } break;
+            else { if (p[0] < 0) return Status::INVALID_ARGUMENT; ScriptProxyFor<ScriptMeshTrailProxy>(view).SetDuration(p[0]); } break;
         case 4:
             if (!Packet(read, true, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
-            out.integer = view.meshTrail.GetSampleCount(); break;
+            out.integer = ScriptProxyFor<ScriptMeshTrailProxy>(view).GetSampleCount(); break;
         case 5: case 15:
             if (!Packet(read, false, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
             if (request.index == 5) {
-                view.meshTrail.Clear();
-            } else view.meshTrail.ClearExcludedMeshIndices(); break;
+                ScriptProxyFor<ScriptMeshTrailProxy>(view).Clear();
+            } else ScriptProxyFor<ScriptMeshTrailProxy>(view).ClearExcludedMeshIndices(); break;
         case 6:
             if (!Packet(read, true, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -517,7 +521,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (!Packet(read, false, integer, p, t, 0, 0, true) || integer < 1 || integer > (std::numeric_limits<int>::max)()) {
                 return Status::INVALID_ARGUMENT;
             }
-            view.meshTrail.SetMaxSamples(static_cast<int>(integer)); break;
+            ScriptProxyFor<ScriptMeshTrailProxy>(view).SetMaxSamples(static_cast<int>(integer)); break;
         case 8: case 9:
             if (!Packet(read, request.index == 8, integer, p, t, request.index == 8 ? 0U : 2U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -525,7 +529,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->sampleInterval, row->minVertexDist};
             }
-            else { if (p[0] < 0 || p[1] < 0) return Status::INVALID_ARGUMENT; view.meshTrail.SetSampling(p[0], p[1]); } break;
+            else { if (p[0] < 0 || p[1] < 0) return Status::INVALID_ARGUMENT; ScriptProxyFor<ScriptMeshTrailProxy>(view).SetSampling(p[0], p[1]); } break;
         case 10: case 11:
             if (!Packet(read, request.index == 10, integer, p, t, request.index == 10 ? 0U : 8U, 0)) {
                 return Status::INVALID_ARGUMENT;
@@ -533,14 +537,14 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (read) {
                 out.values = {row->colorStart.x, row->colorStart.y, row->colorStart.z, row->colorStart.w, row->colorEnd.x, row->colorEnd.y, row->colorEnd.z, row->colorEnd.w};
             }
-            else view.meshTrail.SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
+            else ScriptProxyFor<ScriptMeshTrailProxy>(view).SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
         case 12: case 13:
             status = Bool(row->doubleSided, read, request.index == 12, integer, p, t, out); if (status != Status::OK) return status; break;
         case 14:
             if (!Packet(read, false, integer, p, t, 0, 0, true) || integer < 0 || integer > (std::numeric_limits<int>::max)()) {
                 return Status::INVALID_ARGUMENT;
             }
-            view.meshTrail.AddExcludedMeshIndex(static_cast<int>(integer)); break;
+            ScriptProxyFor<ScriptMeshTrailProxy>(view).AddExcludedMeshIndex(static_cast<int>(integer)); break;
         case 16: case 17:
             if (read != (request.index == 16)) {
                 return Status::INVALID_ARGUMENT;
@@ -589,11 +593,11 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             }
             if (out.integer) {
                 if (skinned) {
-                    view.mesh.SetModelPath(path);
+                    ScriptProxyFor<ScriptMeshProxy>(view).SetModelPath(path);
                 }
                 else {
                     target.RemoveComponent<ProceduralMeshComponent>();
-                    view.mesh.SetMeshPath(path.empty() ? path : path + ":" + std::to_string(integer));
+                    ScriptProxyFor<ScriptMeshProxy>(view).SetMeshPath(path.empty() ? path : path + ":" + std::to_string(integer));
                 }
             }
             status = Status::OK; break;
@@ -604,7 +608,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             }
             static constexpr const char* PRIMITIVES[] = {"cube", "sphere", "plane", "quad", "cylinder", "cone", "torus", "capsule"};
             target.RemoveComponent<ProceduralMeshComponent>();
-            view.mesh.SetMeshPath(std::string("primitive:") + PRIMITIVES[integer]); status = Status::OK; break;
+            ScriptProxyFor<ScriptMeshProxy>(view).SetMeshPath(std::string("primitive:") + PRIMITIVES[integer]); status = Status::OK; break;
         }
         case 7: case 8: case 55: case 56: {
             if (skinned) {
@@ -645,7 +649,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             if (skinned || !Packet(read, false, integer, p, t, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
-            { const bool enabled = mesh->enabled; view.mesh.Clear(); mesh->enabled = enabled; }
+            { const bool enabled = mesh->enabled; ScriptProxyFor<ScriptMeshProxy>(view).Clear(); mesh->enabled = enabled; }
             mesh->mesh = nullptr; mesh->meshPath.clear(); mesh->meshPathDirty = false; status = Status::OK; break;
         case 11: {
             if (skinned || !Packet(read, false, integer, p, t, 0, 1)) {
@@ -653,7 +657,7 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             }
             std::string path; out.integer = AssetPath(t[0], SceneAssetKind::Material, path);
             if (out.integer) {
-                view.mesh.SetProceduralMaterial(path);
+                ScriptProxyFor<ScriptMeshProxy>(view).SetProceduralMaterial(path);
             }
             status = Status::OK; break;
         }

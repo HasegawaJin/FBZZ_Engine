@@ -6,6 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptTweenProxy.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Math/Scalar/MathUtils.hpp>
@@ -57,7 +58,7 @@ protected:
 TEST_F(TweenCoroutineTest, DoesNotConsumeTheCreationFrame)
 {
     Time::deltaTime = 0.5f;
-    m_owner->StartCoroutine(m_owner->tween.MoveTo({8, 0, 0}, 1.0f));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).MoveTo({8, 0, 0}, 1.0f));
 
     m_owner->UpdateCoroutines();
 
@@ -90,7 +91,7 @@ TEST_F(TweenCoroutineTest, CapturesStartAndTargetBeforeTheProxyOrArgumentsGoAway
 TEST_F(TweenCoroutineTest, RelativeMovementUsesThePositionAtCreation)
 {
     m_object->transform.position = {1, 2, 3};
-    m_owner->StartCoroutine(m_owner->tween.MoveBy({2, 4, 6}, 1.0f));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).MoveBy({2, 4, 6}, 1.0f));
 
     Advance(0.5f);
 
@@ -102,7 +103,7 @@ TEST_F(TweenCoroutineTest, RelativeMovementUsesThePositionAtCreation)
 /// @brief Scale uses the selected easing and finishes at the exact target.
 TEST_F(TweenCoroutineTest, ScaleUsesTheSelectedEasingAndFinishesAtTheExactTarget)
 {
-    m_owner->StartCoroutine(m_owner->tween.ScaleTo({5, 9, 13}, 1.0f, scene::TweenEase::InQuad));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).ScaleTo({5, 9, 13}, 1.0f, scene::TweenEase::InQuad));
 
     Advance(0.5f);
 
@@ -116,7 +117,7 @@ TEST_F(TweenCoroutineTest, RotationUsesSlerpAndFinishesAtTheTarget)
 {
     const auto start = math::Quaternion::Identity();
     const auto target = math::Quaternion::FromAxisAngle(math::Vector3::UP, math::PI * 0.75f);
-    m_owner->StartCoroutine(m_owner->tween.RotateTo(target, 1.0f));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).RotateTo(target, 1.0f));
 
     Advance(0.5f);
 
@@ -131,8 +132,8 @@ TEST_F(TweenCoroutineTest, RotationUsesSlerpAndFinishesAtTheTarget)
 TEST_F(TweenCoroutineTest, ScaledTimeCanPauseWhileUnscaledTimeContinues)
 {
     float scaled = -1.0f, unscaled = -1.0f;
-    m_owner->StartCoroutine(m_owner->tween.Value(0, 1, 1, [&](float value) { scaled = value; }));
-    m_owner->StartCoroutine(m_owner->tween.Value(0, 1, 1, [&](float value) { unscaled = value; },
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(0, 1, 1, [&](float value) { scaled = value; }));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(0, 1, 1, [&](float value) { unscaled = value; },
         scene::TweenEase::Linear, scene::TweenClock::Unscaled));
 
     Advance(0.0f, 0.5f);
@@ -151,15 +152,15 @@ TEST_F(TweenCoroutineTest, ScaledTimeCanPauseWhileUnscaledTimeContinues)
 /// @brief Nonpositive duration applies synchronously without an active coroutine.
 TEST_F(TweenCoroutineTest, NonpositiveDurationAppliesSynchronouslyWithoutAnActiveCoroutine)
 {
-    EXPECT_TRUE(m_owner->tween.MoveTo({2, 4, 6}, 0).Done());
-    EXPECT_TRUE(m_owner->tween.MoveBy({1, 2, 3}, -1).Done());
-    EXPECT_TRUE(m_owner->tween.ScaleTo({3, 4, 5}, 0).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).MoveTo({2, 4, 6}, 0).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).MoveBy({1, 2, 3}, -1).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).ScaleTo({3, 4, 5}, 0).Done());
     const auto target = math::Quaternion::FromAxisAngle(math::Vector3::UP, 1.0f);
-    EXPECT_TRUE(m_owner->tween.RotateTo(target, -1).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).RotateTo(target, -1).Done());
     float observed = 0.0f;
     int calls = 0;
 
-    EXPECT_TRUE(m_owner->tween.Value(1, 7, 0, [&](float value) { ++calls; observed = value; }).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(1, 7, 0, [&](float value) { ++calls; observed = value; }).Done());
 
     EXPECT_VEC3_NEAR(m_object->transform.position, (math::Vector3{3, 6, 9}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(m_object->transform.scale, (math::Vector3{3, 4, 5}), testkit::kTolerance);
@@ -181,7 +182,7 @@ TEST_F(TweenCoroutineTest, MissingOwnerAndMissingCallbackProduceCompletedCorouti
     EXPECT_TRUE(missing.RotateTo(math::Quaternion::Identity(), 1).Done());
     EXPECT_TRUE(missing.Value(0, 1, 1, [&](float) { ++calls; }).Done());
     EXPECT_TRUE(missing.ShakePosition(1, 1).Done());
-    EXPECT_TRUE(m_owner->tween.Value(0, 1, 1, {}).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(0, 1, 1, {}).Done());
 
     EXPECT_EQ(calls, 0);
 }
@@ -193,8 +194,8 @@ TEST_F(TweenCoroutineTest, NaNDurationPreservesImmediateCompletionWithoutEnterin
     float observed = 0.0f;
     int calls = 0;
 
-    EXPECT_TRUE(m_owner->tween.MoveTo({2, 4, 6}, duration).Done());
-    EXPECT_TRUE(m_owner->tween.Value(1, 7, duration, [&](float value) { ++calls; observed = value; }).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).MoveTo({2, 4, 6}, duration).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(1, 7, duration, [&](float value) { ++calls; observed = value; }).Done());
 
     EXPECT_VEC3_NEAR(m_object->transform.position, (math::Vector3{2, 4, 6}), testkit::kTolerance);
     EXPECT_NEAR(observed, 7.0f, testkit::kTolerance);
@@ -207,7 +208,7 @@ TEST_F(TweenCoroutineTest, CompletionPublishesOncePerFrameAndReleasesCaptures)
     std::vector<float> published;
     auto lifetime = std::make_shared<int>(1);
     const std::weak_ptr<int> observed = lifetime;
-    m_owner->StartCoroutine(m_owner->tween.Value(2, 6, 1,
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(2, 6, 1,
         [&, lifetime](float value) { published.push_back(value); }));
     lifetime.reset();
 
@@ -227,7 +228,7 @@ TEST_F(TweenCoroutineTest, CompletionPublishesOncePerFrameAndReleasesCaptures)
 TEST_F(TweenCoroutineTest, OvershootingCompletionPublishesTheExactTargetOnce)
 {
     std::vector<float> published;
-    m_owner->StartCoroutine(m_owner->tween.Value(-10, 3, 0.1f,
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(-10, 3, 0.1f,
         [&](float value) { published.push_back(value); }, scene::TweenEase::InOutBack));
 
     Advance(0.5f);
@@ -243,7 +244,7 @@ TEST_F(TweenCoroutineTest, StoppingInsideACallbackDefersDestructionAndStopsFurth
     int calls = 0;
     auto lifetime = std::make_shared<int>(1);
     const std::weak_ptr<int> observed = lifetime;
-    m_owner->StartCoroutine(m_owner->tween.Value(0, 1, 1, [&, lifetime](float) {
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(0, 1, 1, [&, lifetime](float) {
         ++calls;
         m_owner->StopAllCoroutines();
     }));
@@ -262,7 +263,7 @@ TEST_F(TweenCoroutineTest, DestroyingTheOwnerReleasesSuspendedCallbacksWithoutRu
     int calls = 0;
     auto lifetime = std::make_shared<int>(1);
     const std::weak_ptr<int> observed = lifetime;
-    m_owner->StartCoroutine(m_owner->tween.Value(0, 1, 1, [&, lifetime](float) { ++calls; }));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(0, 1, 1, [&, lifetime](float) { ++calls; }));
     lifetime.reset();
     EXPECT_FALSE(observed.expired());
 
@@ -276,12 +277,12 @@ TEST_F(TweenCoroutineTest, DestroyingTheOwnerReleasesSuspendedCallbacksWithoutRu
 TEST_F(TweenCoroutineTest, ACoroutineStartedDuringResumeWaitsForTheNextFrame)
 {
     bool started = false;
-    m_owner->StartCoroutine(m_owner->tween.Value(0, 1, 1, [&](float) {
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).Value(0, 1, 1, [&](float) {
         if (started) {
             return;
         }
         started = true;
-        m_owner->StartCoroutine(m_owner->tween.MoveBy({4, 0, 0}, 1.0f));
+        m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).MoveBy({4, 0, 0}, 1.0f));
     }));
 
     Advance(0.5f);
@@ -297,7 +298,7 @@ TEST_F(TweenCoroutineTest, ShakeStaysBoundedAndRestoresTheInitialPosition)
 {
     const math::Vector3 origin{2, 3, 4};
     m_object->transform.position = origin;
-    m_owner->StartCoroutine(m_owner->tween.ShakePosition(1.0f, 1.0f));
+    m_owner->StartCoroutine(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).ShakePosition(1.0f, 1.0f));
 
     Advance(0.25f);
 
@@ -305,7 +306,7 @@ TEST_F(TweenCoroutineTest, ShakeStaysBoundedAndRestoresTheInitialPosition)
     EXPECT_GT((m_object->transform.position - origin).LengthSq(), testkit::kTolerance);
     Advance(1.0f);
     EXPECT_VEC3_NEAR(m_object->transform.position, origin, testkit::kTolerance);
-    EXPECT_TRUE(m_owner->tween.ShakePosition(0.0f, 1.0f).Done());
-    EXPECT_TRUE(m_owner->tween.ShakePosition(1.0f, 0.0f).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).ShakePosition(0.0f, 1.0f).Done());
+    EXPECT_TRUE(scene::ScriptProxyFor<scene::ScriptTweenProxy>(*m_owner).ShakePosition(1.0f, 0.0f).Done());
 }
 } /// @note namespace fbzz::tests

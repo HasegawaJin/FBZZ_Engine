@@ -42,6 +42,6 @@ struct Ref {
 };
 
 /// @note メソッド実体は Script / ScriptSceneProxy が完全型になる Script.hpp 末尾で定義する
-///       (owner->scene へのアクセスと GetScript<T> のテンプレート実体化のため)。
+///       (ScriptProxyFor<ScriptSceneProxy>(owner) の構築と GetScript<T> のテンプレート実体化のため)。
 
 } // namespace fbzz::scene

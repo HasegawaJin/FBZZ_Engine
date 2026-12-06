@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Runtime/ScriptSaveProxy.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Input/Input.hpp>

@@ -3,6 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMeshProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptGraphicsProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptObjectMaskProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptPostProcessProxy.hpp>
 #include <Engine/Asset/RenderSettings/PostProcessProfile.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Core/Platform/Application.hpp>

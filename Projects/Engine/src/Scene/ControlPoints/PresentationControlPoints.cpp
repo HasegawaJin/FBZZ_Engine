@@ -17,6 +17,7 @@
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptMotionWarpProxy.hpp>
 
 namespace fbzz::scene {
 namespace {

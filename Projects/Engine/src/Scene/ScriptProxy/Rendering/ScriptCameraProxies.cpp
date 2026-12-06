@@ -4,6 +4,8 @@
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptCameraProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Rendering/ScriptLightProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
@@ -49,9 +51,9 @@ renderer::Camera BuildCameraFromComponent(const GameObject* gameObject, const Ca
 bool ResolveProjectionCamera(const Script* script, GameObject* object, renderer::Camera& out)
 {
     if (!object && script) {
-        object = script->scene.Self();
+        object = ScriptProxyFor<ScriptSceneProxy>(script).Self();
         if (!ObjectComponent<CameraComponent>(object)) {
-            object = script->scene.GetMainCameraObject();
+            object = ScriptProxyFor<ScriptSceneProxy>(script).GetMainCameraObject();
         }
     }
     const auto* component = ObjectComponent<CameraComponent>(object);

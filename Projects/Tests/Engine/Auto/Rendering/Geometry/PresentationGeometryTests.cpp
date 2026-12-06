@@ -15,6 +15,7 @@
 #include <Engine/Scene/Systems/Geometry/RuntimeMeshSystem.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMeshProxy.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
@@ -665,15 +666,15 @@ TEST_F(PresentationGeometryTest, VertexOnlyUpdateCopiesChangedTopologyIntoAltern
     auto& owner = scene.CreateGameObject("Alternating topology"); scene::Script view; view.SetContext(&scene, &owner);
     scene::MeshBuilder first; first.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP);
     scene::RuntimeMeshSystem system; SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
-    view.mesh.Apply(first); system.Update(context);
+    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Apply(first); system.Update(context);
     auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>(); ASSERT_NE(procedural, nullptr);
     const auto firstSlot = procedural->runtimeMesh.Current(); ASSERT_NE(firstSlot, nullptr);
     ASSERT_TRUE(firstSlot->indexBuffer.IsValid());
     scene::MeshBuilder second = first; std::swap(second.Indices()[1], second.Indices()[2]);
     const auto expected = second.Indices(); ASSERT_NE(expected, first.Indices());
-    view.mesh.Apply(second); system.Update(context); EXPECT_NE(procedural->runtimeMesh.Current(), firstSlot);
-    auto vertices = view.mesh.Vertices(); ASSERT_FALSE(vertices.empty()); vertices[0].position.z = 2;
-    view.mesh.Touch(scene::MeshDirty::Vertices); system.Update(context);
+    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Apply(second); system.Update(context); EXPECT_NE(procedural->runtimeMesh.Current(), firstSlot);
+    auto vertices = scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Vertices(); ASSERT_FALSE(vertices.empty()); vertices[0].position.z = 2;
+    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Touch(scene::MeshDirty::Vertices); system.Update(context);
     ASSERT_EQ(procedural->runtimeMesh.Current(), firstSlot);
     EXPECT_EQ(firstSlot->cpuIndices, expected); EXPECT_FLOAT_EQ(firstSlot->cpuVertices[0].position.z, 2);
     const auto* buffer = resources.Get(firstSlot->indexBuffer); ASSERT_NE(buffer, nullptr);
@@ -691,17 +692,17 @@ TEST_F(PresentationGeometryTest, ProceduralDefaultAssignmentPreservesDisabledMat
     material.enabled = false; EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.2f}; });
     EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "explicit.png"; });
     scene::Script view; view.SetContext(&scene, &owner); scene::MeshBuilder builder;
-    builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP); view.mesh.Apply(builder);
+    builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP); scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Apply(builder);
     scene::RuntimeMeshSystem system; SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
     system.Update(context); EXPECT_FALSE(material.enabled);
     auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>(); ASSERT_NE(procedural, nullptr);
     EXPECT_EQ(material.GetMaterialPath(), procedural->materialPath);
     EditMaterialAuthoring(material, [&](auto& values) { values.hasPresentationMaterialOverride = true; }); material.SetMaterialPath("explicit.mat");
-    view.mesh.SetProceduralMaterial("new-default.mat"); system.Update(context);
+    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).SetProceduralMaterial("new-default.mat"); system.Update(context);
     EXPECT_FALSE(material.enabled); EXPECT_EQ(material.GetMaterialPath(), "explicit.mat");
     EXPECT_EQ(material.Authoring().paramOverrides.at("albedo"), (std::vector<float>{0, 1, 0, 0.2f}));
     EXPECT_EQ(material.Authoring().textureOverrides.at("albedo"), "explicit.png");
-    material.SetMaterialPath(""); view.mesh.SetProceduralMaterial("another-default.mat"); system.Update(context);
+    material.SetMaterialPath(""); scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).SetProceduralMaterial("another-default.mat"); system.Update(context);
     EXPECT_TRUE(material.GetMaterialPath().empty()); EXPECT_FALSE(material.enabled);
     view.SetContext(nullptr, nullptr);
 }

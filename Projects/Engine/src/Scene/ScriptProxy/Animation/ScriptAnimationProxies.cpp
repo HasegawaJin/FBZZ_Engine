@@ -4,6 +4,12 @@
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptAnimatorProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptIKProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptMotionWarpProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptSequenceProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Animation/ScriptSpringBoneProxy.hpp>
+#include <Engine/Scene/ScriptProxy/Physics/ScriptRagdollProxy.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
@@ -83,7 +89,7 @@ SequencePlayerComponent* SelfSequencePlayer(const Script* script, bool ensure)
     }
     // m_gameObject は protected で、friend なのは Proxy 型だけ。free function から
     // 直接は引けないため、公開されている scene プロキシ経由で取り出す。
-    GameObject* object = script->scene.Self();
+    GameObject* object = ScriptProxyFor<ScriptSceneProxy>(script).Self();
     if (!object || !object->IsValid()) {
         return nullptr;
     }
@@ -142,7 +148,7 @@ RagdollComponent* EnsureRagdoll(const Script* script)
     }
     // m_gameObject は protected で、friend なのは Proxy 型だけ。free function から
     // 直接は引けないため、公開されている scene プロキシ経由で取り出す。
-    GameObject* object = script->scene.Self();
+    GameObject* object = ScriptProxyFor<ScriptSceneProxy>(script).Self();
     if (!object || !object->IsValid()) {
         return nullptr;
     }

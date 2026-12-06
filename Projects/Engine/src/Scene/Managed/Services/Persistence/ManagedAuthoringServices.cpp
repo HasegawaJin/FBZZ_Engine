@@ -13,6 +13,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
 #include <Core/Util/FileSystem.hpp>
@@ -93,7 +94,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
     }
     const uint32_t slot = static_cast<uint32_t>(integer);
     auto& row = component->RawSlotAt(slot);
-    const MaterialInstance instance = proxy.material.Instance(slot);
+    const MaterialInstance instance = ScriptProxyFor<ScriptMaterialProxy>(proxy).Instance(slot);
     if (request.index >= 36) {
         const bool needsShared = read && ((request.index == 37 && !row.Authoring().hasBlendModeOverride)
             || (request.index == 39 && !row.Authoring().hasDoubleSidedOverride && !row.Authoring().hasPresentationDefaults)
@@ -171,7 +172,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         if (!t[0].empty() && !ResolveTypedAsset(t[0], true, path)) { out.integer = 0; return ManagedBridgeStatus::OK; }
         MaterialRef reference;
         if (!path.empty()) { reference.reference.guid = t[0].substr(5); reference.reference.path = path; }
-        out.integer = proxy.material.SetSharedMaterial(reference, slot);
+        out.integer = ScriptProxyFor<ScriptMaterialProxy>(proxy).SetSharedMaterial(reference, slot);
         return ManagedBridgeStatus::OK;
     }
     const size_t strings = request.index == 9 || request.index == 11 || request.index == 26 ? 2U : 1U;

@@ -5,6 +5,7 @@
 #include "../ScriptProxyCommon.hpp"
 #include "ScriptPhysicsProxyHelpers.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
+#include <Engine/Scene/ScriptProxy/Physics/ScriptJointProxy.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -37,7 +38,7 @@ JointComponent* EnsureJointComponent(const Script* script)
     if (auto* joint = SelfComponent<JointComponent>(script)) {
         return joint;
     }
-    GameObject* self = script->scene.Self();
+    GameObject* self = ScriptProxyFor<ScriptSceneProxy>(script).Self();
     if (self == nullptr || !self->IsValid()) {
         return nullptr;
     }
