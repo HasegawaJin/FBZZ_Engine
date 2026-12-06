@@ -142,12 +142,11 @@ private:
     std::vector<std::string> m_scope;
 };
 
-/// @note  1 グループ (必須 or 任意) ぶんの走査。要求名を名前引きして、持っていなければ 1 件積む。
-void CollectGroup(GameObject& go,
-                  const Script& script,
-                  std::span<const std::string> requirements,
-                  bool optional,
-                  std::vector<ScriptRequirementIssue>& out)
+/// @note  必須コンポーネントの走査。要求名を名前引きして、持っていなければ 1 件積む。
+void CollectRequiredComponents(GameObject& go,
+                               const Script& script,
+                               std::span<const std::string> requirements,
+                               std::vector<ScriptRequirementIssue>& out)
 {
     for (const std::string& typeName : requirements) {
         if (typeName.empty()) {
@@ -167,7 +166,6 @@ void CollectGroup(GameObject& go,
         issue.scriptType       = script.GetTypeName();
         issue.componentType    = typeName;
         issue.componentDisplay = ops ? ops->displayName : typeName;
-        issue.optional         = optional;
         issue.unknown          = (ops == nullptr);
         issue.addable          = ops && ops->addable;
         out.push_back(std::move(issue));
@@ -179,19 +177,9 @@ void CollectGroup(GameObject& go,
 void CollectScriptRequirementIssues(GameObject& go,
                                     const Script& script,
                                     std::vector<ScriptRequirementIssue>& out,
-                                    bool includeOptional, bool resolveAssets)
+                                    bool resolveAssets)
 {
-    CollectGroup(go, script, script.RequiredComponents(), false, out);
-    if (includeOptional) {
-        CollectGroup(go, script, script.OptionalComponents(), true, out);
-    }
-    for (const auto& type : script.RequiredScripts()) {
-        const auto matches = CountScriptMatches(go, type.c_str());
-        if (matches != 1) {
-            out.push_back(MakeIssue(go, script, ScriptRequirementKind::Script, type,
-                "requires one attached script '" + type + "', found " + std::to_string(matches)));
-        }
-    }
+    CollectRequiredComponents(go, script, script.RequiredComponents(), out);
     if (auto* adapter = ManagedScriptRuntime::Instance().FindAdapter(const_cast<Script*>(&script))) {
         // 所有者の割り当て後、Host が入れ子の必須参照を既存トークンと照合する。Inspector の収集では停止状態を確定しない。
         adapter->SetContext(go.GetScene(), &go);
@@ -226,7 +214,7 @@ bool ValidateScriptRequirementsForStart(GameObject& go, Script& script)
         return false;
     }
     std::vector<ScriptRequirementIssue> issues;
-    CollectScriptRequirementIssues(go, script, issues, false, true);
+    CollectScriptRequirementIssues(go, script, issues, true);
     bool blocked = false;
     for (const auto& issue : issues) {
         FBZZ_LOG_ERROR("Script requirement: %s", FormatScriptRequirementIssue(issue).c_str());
@@ -238,8 +226,7 @@ bool ValidateScriptRequirementsForStart(GameObject& go, Script& script)
     return !blocked;
 }
 
-std::vector<ScriptRequirementIssue> ValidateSceneScriptRequirements(Scene& scene,
-                                                                    bool includeOptional)
+std::vector<ScriptRequirementIssue> ValidateSceneScriptRequirements(Scene& scene)
 {
     std::vector<ScriptRequirementIssue> issues;
 
@@ -256,7 +243,7 @@ std::vector<ScriptRequirementIssue> ValidateSceneScriptRequirements(Scene& scene
             if (!entry.script) {
                 continue;
             }
-            CollectScriptRequirementIssues(*go, *entry.script, issues, includeOptional, true);
+            CollectScriptRequirementIssues(*go, *entry.script, issues, true);
         }
     }
 
@@ -275,11 +262,7 @@ std::string FormatScriptRequirementIssue(const ScriptRequirementIssue& issue)
                 "' in RequireComponentAttribute";
         return text;
     }
-    text += (issue.optional ? "optional component '" : "requires '")
-          + issue.componentDisplay + "'";
-    if (!issue.optional) {
-        text += " but it is not attached";
-    }
+    text += "requires '" + issue.componentDisplay + "' but it is not attached";
     return text;
 }
 

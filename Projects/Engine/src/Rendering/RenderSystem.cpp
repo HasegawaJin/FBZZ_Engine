@@ -318,9 +318,6 @@ void RenderSystem(Scene& scene,
     renderer::BuildViewPipeline(pipeline, passCtx, viewTargets, shared, pipelineOptions, extensions);
     material_demand_detail::CompleteBindings(passCtx);
 
-    render_view_detail::ExecutePreRenderScripts(scene);
-
-
     // GPU query 領域は renderer の物理フレームが所有する。ビュー開始で再初期化しない。
     const auto gpuView = renderer::PrepareViewGpuProfiling(passCtx, viewTargets, viewKey, scene.GetRenderSceneGeneration());
     cpuTrace.SetPhase(cpu_trace::Phase::GRAPH);
@@ -337,8 +334,6 @@ void RenderSystem(Scene& scene,
     assert(graphExecuted);
     (void)graphExecuted;
     renderer::CommitViewRenderState(passCtx, viewTargets, graphExecuted);
-
-    render_view_detail::ExecutePostRenderScripts(scene);
 
     renderer::RenderDebugOverlay::PublishView(passCtx, viewTargets, graphExecuted);
     cleanupProfile.emplace(profiler::ProfilerMarker("RenderSystem::Cleanup", "Rendering"));

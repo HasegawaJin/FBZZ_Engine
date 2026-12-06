@@ -1,5 +1,5 @@
 /// @file    SceneRenderState.hpp
-/// @brief   Scene が保持する描画側へ渡す実行時状態 (後処理の上書き・追加パス・診断描画・静的な影の変更番号)。
+/// @brief   Scene が保持する描画側へ渡す実行時状態 (後処理の上書き・診断描画・静的な影の変更番号)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 /// @note Scene のエンティティ保存領域から分け、Scene.hpp が Graphics の RenderSettings を読み込まずに済むようにする。
@@ -7,7 +7,6 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
-#include <Engine/Scene/Rendering/UserRenderPass.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <array>
 #include <atomic>
@@ -24,8 +23,8 @@ namespace fbzz::scene {
 
 /// @brief Scene 1 つぶんの描画向け実行時状態。Scene が std::unique_ptr で所有し、Scene::RenderState() から借用する。
 /// @note 生成時はすべて空で、静的な影の変更番号は 0 から始まる。個体の複製・コピーはこの状態へ触れない。
-/// @note Clear() は上書き・パス・コマンドと最終 Tick フレームを捨て、静的な影の変更番号は単調に保つ。
-/// @note Scene の移動代入は TransferRuntimeStateFrom() で後処理の上書き・パス・コマンド・最終 Tick フレームだけを引き継ぐ。
+/// @note Clear() は上書き・コマンドと最終 Tick フレームを捨て、静的な影の変更番号は単調に保つ。
+/// @note Scene の移動代入は TransferRuntimeStateFrom() で後処理の上書き・コマンド・最終 Tick フレームだけを引き継ぐ。
 ///   カスタム後処理の上書きと静的な影の変更番号は従来どおり引き継がず、実体の unique_ptr も交換しないので移動後に null にならない。
 class SceneRenderState {
 public:
@@ -61,12 +60,6 @@ public:
     /// @param[in,out] settings 描画するビューが所有する設定。該当するスロットだけを更新する。
     FBZZ_ENGINE_API void ApplyRuntimeCustomPostProcessParameters(renderer::PostProcessSettings& settings) const;
 
-    /// @brief Script から RenderGraph へ追加するパスを 1 フレーム分キューに積む。
-    /// @note Script が RenderSystem 内部の登録順に直接依存せず、意図した挿入点だけを宣言できるようにする。
-    FBZZ_ENGINE_API void QueueUserRenderPass(UserRenderPassDesc desc);
-    FBZZ_ENGINE_API void ClearUserRenderPasses();
-    FBZZ_ENGINE_API const std::vector<UserRenderPassDesc>& GetUserRenderPasses() const;
-
     /// @brief ScriptDebugProxy から来た描画要求を RenderSystem まで保持する。
     /// @note DebugDraw は BeginFrame/Flush の間でしか使えないため、OnUpdate から即時描画せずキューに積む。
     FBZZ_ENGINE_API void QueueScriptDebugDraw(ScriptDebugDrawCommand command);
@@ -85,7 +78,6 @@ private:
     /// @note 値メンバにすると Clear 時の全体代入で std::vector を破棄/再構築し、レイアウト変更時のクラッシュ地点になりやすい。
     std::unique_ptr<renderer::PostProcessSettings> m_runtimePostProcessSettings; ///< Script が一時適用した描画後処理の設定。未適用なら null。
     std::map<std::string, CustomPostProcessSlots> m_runtimeCustomPostProcessParameters; ///< 効果名ごとの上書き値。空のスロットはプロファイルの値を使う。
-    std::vector<UserRenderPassDesc> m_userRenderPasses; ///< このシーンに追加された描画パス。描画側が取り出せるようシーン単位で保持する。
     std::vector<ScriptDebugDrawCommand> m_scriptDebugDrawCommands; ///< スクリプトが要求した診断用の描画と、その表示が続く時間を保持する。
     uint64_t m_lastScriptDebugDrawTickFrame = 0; ///< 同じフレームで複数回描画しても診断表示の残り時間を二重に減らさないための記録。
     std::atomic<uint64_t> m_staticShadowRevision{0}; ///< 静的な影の境界に影響する個体の状態の変更番号。

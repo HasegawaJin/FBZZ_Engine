@@ -26,7 +26,7 @@ C3 は actor ごとに入力を準備し、全 actor の走査後に ExecuteSkin
 
 需要はカメラだけで決めない。GBuffer の layer/LOD/frustum/distance、各 directional cascade と punctual shadow の提出範囲、mask、ray、fiber を和集合にする。無効な bounds、未知の view/pipeline/native consumer、現在の登録状態から閉じない callback、未対応 backend/facade、bake/morph 等の未対応入力は全経路へ戻す。既存 pass と同じ判定を共有し、shadow の式を別実装へ複製しない。
 
-旧 `PROBE_GI` は count-only 診断の保守的な reason であり、実 consumer の判定ではない。上表の組込み probe は skinned object を除外するので、この存在だけでは GPU 出力を要求しない。初期 native Script/user pass、mask/outline、Fiber、morph/bake、owned-batch 比較モードは今回の対象外として元経路を保つ。
+旧 `PROBE_GI` は count-only 診断の保守的な reason であり、実 consumer の判定ではない。上表の組込み probe は skinned object を除外するので、この存在だけでは GPU 出力を要求しない。初期 native Script、mask/outline、Fiber、morph/bake、owned-batch 比較モードは今回の対象外として元経路を保つ。
 
 ## 入力と GPU 命令の所有
 

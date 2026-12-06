@@ -217,26 +217,6 @@ bool Script::ExecuteProfiledCallback(void (Script::*callback)(const RootMotionIn
     return ExecuteProfiledCallbackWithArgument(callback, info, kind, callbackName);
 }
 
-bool Script::ExecuteCallback(void (Script::*callback)(RenderPipeline&, RenderPassContext&), RenderPipeline& pipeline, RenderPassContext& context)
-{
-    return ExecuteProfiledCallback(callback, pipeline, context, ScriptCallbackKind::UNKNOWN, "OnSetupRenderPasses");
-}
-
-bool Script::ExecuteProfiledCallback(void (Script::*callback)(RenderPipeline&, RenderPassContext&), RenderPipeline& pipeline, RenderPassContext& context, ScriptCallbackKind kind, const char* callbackName)
-{
-    if (!callback || m_runtimeFaulted || m_requirementsBlocked) {
-        return false;
-    }
-    const auto invocation = ScriptProfiler::BeginInvocation(*this, kind, callbackName);
-    const bool succeeded = GuardedInvoke([&] { (this->*callback)(pipeline, context); });
-    ScriptProfiler::EndInvocation(invocation, succeeded);
-    if (!succeeded) {
-        m_runtimeFaulted = true;
-        HandleRuntimeFault(*this, callbackName);
-    }
-    return succeeded;
-}
-
 bool Script::ExecuteCallback(const std::function<void()>& function, const char* callbackName)
 {
     return ExecuteProfiledCallback(function, ScriptCallbackKind::UNKNOWN, callbackName);
@@ -573,13 +553,6 @@ void Script::ResetLifecycleState()
 
 
 /// @name Animator ショートハンド
-
-void Script::QueueRenderPass(UserRenderPassDesc desc) const
-{
-    if (m_scene) {
-        m_scene->RenderState().QueueUserRenderPass(std::move(desc));
-    }
-}
 
 const renderer::ShaderDescriptor* Script::GetShaderDescriptor(std::string_view shaderPath) const
 {

@@ -510,7 +510,7 @@ F の意図的な画像差分は、挿入点・SSR・被覆など原因ごとに
 
 Scene と Component の所有 GPU 資源はハンドルの作成元へ返却する。作成元が終了済みならハンドルだけを手放し、現在の `Active()` へ返さない。複製先の所有権を切る処理は返却せずハンドルだけを消す。水面のキャッシュも記録済みの作成元を使い、ImGui のディスクリプタキーには作成元を含める。生存 Manager の照会は既存の資源管理スレッド上で行う。
 
-`Scene.hpp` は軽量な `UserRenderPass.hpp` だけを読み、実行文脈と GPU 定数を include しない。パスを実行する側が `RenderPassContext.hpp` を明示的に読む。フレーム内の callback と資源アクセス申告の契約は §6.3 を維持する。
+`Scene.hpp` は実行文脈と GPU 定数を include しない。パスを実行する側が `RenderPassContext.hpp` を明示的に読む。フレーム内の callback と資源アクセス申告の契約は §6.3 を維持する。
 
 Engine の OBJECT モジュールは依存先と追加 include を個別に宣言する。Platform へ Graphics・Physics・Fluid・ImGui の依存を一括配布しない。Application を使う Cursor の実装は合成側の Engine に置く。configure 時に Core・Math・Graphics・Physics・Fluid と EnginePlatform の直接 include を検査し、§3 と逆向きの依存を拒否する。
 

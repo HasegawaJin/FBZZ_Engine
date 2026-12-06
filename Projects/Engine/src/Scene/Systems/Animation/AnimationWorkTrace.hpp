@@ -286,7 +286,7 @@ struct AnimationSkinningCpuRow {
     uint64_t renderersVisited=0,renderersEligible=0,alreadyCurrentReuse=0;
     uint64_t requestedDispatches=0,requestedVertexCount=0;
     uint64_t demandScopeActive=0,sceneObjectCount=0,sceneAnimatorComponentCount=0,sceneSkinnedRendererComponentCount=0; ///< 需要の件数だけを任意収集する。理由は重複するため、合計値を内訳や省略可能件数として扱わない。
-    uint64_t activeNativeScriptEntries=0,activeManagedScriptEntries=0,activeReflectionProbes=0,activeReflectionSceneProbes=0;
+    uint64_t activeManagedScriptEntries=0,activeReflectionProbes=0,activeReflectionSceneProbes=0;
     uint64_t activeLightProbeVolumes=0,activeLightProbeBakeConsumers=0,activeInstancedComponents=0;
     uint64_t demandObservedRenderers=0,provisionalColorExcludedRenderers=0,conservativeNonColorRequiredRenderers=0;
     uint64_t provisionalNoKnownConsumerRenderers=0,legacyEnteredRenderers=0,renderersWithOutputRequests=0,nativePublishedRenderers=0;

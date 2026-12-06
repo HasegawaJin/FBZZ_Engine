@@ -23,7 +23,6 @@ namespace fbzz::scene {
 class Script;
 struct MaterialSlot;
 struct ScriptMaterialProxy;
-struct UserRenderPassDesc;
 
 /// @brief Shader property 名を constexpr hash へ変換する軽量 ID。
 /// @note name も保持し、Shader reflection 検証と衝突時の照合に使う。
@@ -204,8 +203,6 @@ struct ScriptMaterialProxy {
     [[nodiscard]] FBZZ_ENGINE_API std::string GetSharedMaterialPath(EntityRef target, uint32_t slot) const;
     /// @return MaterialComponent が持つ submesh スロット数。
     [[nodiscard]] FBZZ_ENGINE_API uint32_t GetSlotCount() const;
-
-    FBZZ_ENGINE_API void QueueRenderPass(UserRenderPassDesc desc) const;
 };
 
 }

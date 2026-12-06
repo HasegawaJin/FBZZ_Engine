@@ -191,10 +191,8 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
     view.punctualShadowPotential = context.settings.shadowEnabled && context.Lighting().punctualShadowViewCount > 0;
     view.rayPotential = rayTracingInputs;
     view.consumerScopeCertified = material_demand_detail::BindingScopeCertified(context, completing)
-        && context.scene.RenderState().GetUserRenderPasses().empty() && !context.objectMaskEnabled
-        && context.settings.objectMaskRequests.empty() && context.settings.selectedObjects.empty();
-    // ネイティブのセットアップフックはパス一覧の確認後にも利用先を追加できる。
-    // ManagedScriptAdapter はネイティブの描画フックを上書きしない。
+        && !context.objectMaskEnabled && context.settings.objectMaskRequests.empty() && context.settings.selectedObjects.empty();
+    // ManagedScriptAdapter 以外の Script は描画時の挙動を証明できないため、利用先を確定済みとして扱わない。
     if (view.consumerScopeCertified) {
         for (EntityID id : context.scene.GetEntities<ScriptComponent>()) {
             const auto* scripts = context.scene.GetComponent<ScriptComponent>(id);

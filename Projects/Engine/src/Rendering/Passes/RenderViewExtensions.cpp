@@ -6,39 +6,17 @@
 #include "Debug/DebugPasses.hpp"
 #include "Debug/SelectionPasses.hpp"
 #include "PostProcess/UIPass.hpp"
-#include "../Extraction/RenderSceneMaterialDemand.hpp"
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Core/Profiler/ProfileScope.hpp>
+#include <Engine/Scene/GameObject.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
-#include <cassert>
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {
 
 namespace {
-
-template<typename Callback>
-void ForEachActiveRenderScript(Scene& scene, Callback&& callback)
-{
-    for (EntityID id : scene.GetEntities<ScriptComponent>()) {
-        auto* sc = scene.GetComponent<ScriptComponent>(id);
-        auto* go = scene.GetGameObject(id);
-        if (!sc || !go || !go->activeInHierarchy()) {
-            continue;
-        }
-        for (auto& entry : sc->scripts) {
-            if (!entry.script || !entry.script->enabled) {
-                continue;
-            }
-            entry.script->SetContext(&scene, go);
-            callback(*entry.script);
-        }
-    }
-}
 
 /// @pre パイプラインの実行が終わるまで passCtx と scriptGizmoCapture は有効であること。
 void AppendUISelectionMask(RenderPassContext& context)
@@ -53,50 +31,6 @@ void AppendUISelectionMask(RenderPassContext& context)
         camera.m_position, camera.m_rotation, camera.GetViewProjection(), ui.targetView);
 }
 
-/// @brief ユーザーの申告とコールバックを登録時にコピーし、描画時に当該ビューの文脈で実行する。
-class UserRenderPass final : public IRenderPass {
-public:
-    explicit UserRenderPass(const UserRenderPassDesc& description) : m_description(description) {}
-    std::string_view Name() const override { return m_description.name; }
-    bool AllowCulling() const override { return m_description.allowCulling; }
-
-    void Setup(renderer::PassBuilder& builder, const RenderPassContext&) const override
-    {
-        for (const auto& access : m_description.accesses) {
-            builder.Declare(access);
-        }
-    }
-
-    void Execute(renderer::PassResources&, RenderPassContext& context) override
-    {
-        if (m_description.execute) {
-            m_description.execute(context);
-        }
-    }
-
-private:
-    UserRenderPassDesc m_description; ///< Scene 側の登録簿が変化しても有効な、このパスの実行内容。
-};
-
-void RegisterUserPasses(RenderPipeline& pipeline, Scene& scene, renderer::UserRenderPassInjectionPoint point)
-{
-    for (const auto& description : scene.RenderState().GetUserRenderPasses()) {
-        if (description.injectionPoint == point) {
-            assert(!description.name.empty());
-            pipeline.AddPass<UserRenderPass>(description);
-        }
-    }
-}
-
-void SetupScriptPasses(RenderPipeline& pipeline, RenderPassContext& context)
-{
-    material_demand_detail::CompleteBindings(context);
-    ForEachActiveRenderScript(context.scene, [&pipeline, &context](Script& script) {
-        script.ExecuteProfiledCallback(&Script::OnSetupRenderPasses, pipeline, context,
-            ScriptCallbackKind::SETUP_RENDER_PASSES, "OnSetupRenderPasses");
-    });
-}
-
 }
 
 namespace render_view_detail {
@@ -105,16 +39,10 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
     RenderPipeline& pipeline, RenderPassContext& context, renderer::DebugDrawCapture& gizmos,
     const RenderSystemUIOptions* uiOptions)
 {
-    auto& scene = context.scene;
     renderer::ViewPipelineExtensions extensions;
     extensions.selectionMask = [&pipeline] { pipeline.AddPass<SelectionMaskPass>(); };
     extensions.selectionOutline = [&context](renderer::PassResources& resources) {
         ExecuteSelectionOutlinePass(resources, context);
-    };
-    extensions.begin = [&scene] { scene.RenderState().ClearUserRenderPasses(); };
-    extensions.setup = [&pipeline, &context] { SetupScriptPasses(pipeline, context); };
-    extensions.userPasses = [&pipeline, &scene](renderer::UserRenderPassInjectionPoint point) {
-        RegisterUserPasses(pipeline, scene, point);
     };
     extensions.depthDebug = [&pipeline, &context, &gizmos] {
         context.scene.RenderState().TickScriptDebugDrawCommands(context.deltaTime);
@@ -139,28 +67,11 @@ void AppendUISelectionMaskIfEnabled(RenderPassContext& context)
     }
 }
 
-void ExecutePreRenderScripts(Scene& scene)
-{
-    FBZZ_PROFILE_SCOPE("RenderSystem::ScriptPreRender");
-    ForEachActiveRenderScript(scene, [](Script& script) {
-        script.ExecuteProfiledCallback(&Script::OnPreRender, ScriptCallbackKind::PRE_RENDER, "OnPreRender");
-    });
-}
-
-void ExecutePostRenderScripts(Scene& scene)
-{
-    FBZZ_PROFILE_SCOPE("RenderSystem::ScriptPostRender");
-    ForEachActiveRenderScript(scene, [](Script& script) {
-        script.ExecuteProfiledCallback(&Script::OnPostRender, ScriptCallbackKind::POST_RENDER, "OnPostRender");
-    });
-}
-
 }
 
 RenderPipeline::~RenderPipeline()
 {
     m_pipeline.BeginBuild();
-    m_context.scene.RenderState().ClearUserRenderPasses();
 }
 
 const renderer::ProjectRayQueryScene& RenderPipeline::RequestRayQueryScene()

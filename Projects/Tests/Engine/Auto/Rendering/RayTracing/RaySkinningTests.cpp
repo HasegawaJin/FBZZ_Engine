@@ -441,6 +441,7 @@ protected:
     uint32_t m_lastDispatches = 0, m_lastPaletteUploads = 0;
     size_t m_directReuse = 0, m_fullPreparation = 0;
     uint64_t m_lastPaletteBytes = 0;
+    uint64_t m_frame = 0; ///< 抽出文脈へ渡すフレーム番号。BeginFrame のたびに進め、Time のグローバルは書き換えない。
 private:
     void OnLog(const core::LogEntry& entry) override
     {
@@ -454,7 +455,6 @@ private:
     renderer::ResourceHandle<renderer::PipelineStateTag> m_copyState;
     HWND m_window = nullptr;
     HRESULT m_comResult = E_FAIL;
-    uint64_t m_frame = 0; ///< 抽出文脈へ渡すフレーム番号。BeginFrame のたびに進め、Time のグローバルは書き換えない。
     bool m_frameOpen = false;
 };
 
@@ -2702,12 +2702,8 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
     snapshot=demand::ObserveSceneDemand(context);
     EXPECT_EQ(snapshot.activeInstancedComponents,1u);
     EXPECT_EQ(snapshot.globalReasons&demand::Bit(demand::Reason::FIBER_OR_PROCEDURAL),0u);
-    auto& scripts=Object().AddComponent<scene::ScriptComponent>();
-    scripts.scripts.emplace_back();scripts.scripts.back().script=std::make_unique<scene::Script>();
-    executeNewPose(demand::Reason::NATIVE_SCRIPT_OR_PASS,6);
-    EXPECT_EQ(m_lastDemandScene.activeNativeScriptEntries,1u);
     EXPECT_EQ(m_lastDemandScene.activeManagedScriptEntries,0u);
-    auto pixels=ReadAndEndFrame();ASSERT_EQ(pixels.size(),4u);EXPECT_NEAR(pixels[2],7,0.001f);
+    auto pixels=ReadAndEndFrame();ASSERT_EQ(pixels.size(),4u);EXPECT_NEAR(pixels[2],6,0.001f);
 }
 
 /// @brief 件数観測はネイティブ処理なしで、スロット、マスク、格納順、入れ子の状態を読む。

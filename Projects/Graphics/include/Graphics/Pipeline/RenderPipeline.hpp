@@ -170,7 +170,7 @@ public:
                 std::forward<Fn>(fn), allowCulling);
     }
 
-    /// @note accesses を `vector<ResourceAccess>` で指定 — UserRenderPassDesc 経由
+    /// @note accesses を `vector<ResourceAccess>` で指定する。実行時に組み立てた資源宣言を渡す呼び出し側向け。
     template<typename Fn>
     void AddRawPass(std::string_view name,
                     std::vector<renderer::RenderGraph::ResourceAccess> accesses,

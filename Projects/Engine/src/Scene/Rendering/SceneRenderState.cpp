@@ -17,7 +17,6 @@ void SceneRenderState::Clear()
     // 実行時の上書きと要求列だけを捨てる。静的な影の変更番号は単調に保つ。
     ClearRuntimePostProcessSettings();
     m_runtimeCustomPostProcessParameters.clear();
-    ClearUserRenderPasses();
     m_scriptDebugDrawCommands.clear();
     m_lastScriptDebugDrawTickFrame = 0;
 }
@@ -26,7 +25,6 @@ void SceneRenderState::TransferRuntimeStateFrom(SceneRenderState& other) noexcep
 {
     // 従来の Scene の移動代入と同じ範囲だけを移す。カスタム後処理の上書きと静的な影の変更番号は移さない。
     m_runtimePostProcessSettings = std::move(other.m_runtimePostProcessSettings);
-    m_userRenderPasses = std::move(other.m_userRenderPasses);
     m_scriptDebugDrawCommands = std::move(other.m_scriptDebugDrawCommands);
     m_lastScriptDebugDrawTickFrame = other.m_lastScriptDebugDrawTickFrame;
 }
@@ -110,21 +108,6 @@ void SceneRenderState::ApplyRuntimeCustomPostProcessParameters(renderer::PostPro
             }
         }
     }
-}
-
-void SceneRenderState::QueueUserRenderPass(UserRenderPassDesc desc)
-{
-    m_userRenderPasses.push_back(std::move(desc));
-}
-
-void SceneRenderState::ClearUserRenderPasses()
-{
-    m_userRenderPasses.clear();
-}
-
-const std::vector<UserRenderPassDesc>& SceneRenderState::GetUserRenderPasses() const
-{
-    return m_userRenderPasses;
 }
 
 void SceneRenderState::QueueScriptDebugDraw(ScriptDebugDrawCommand command)

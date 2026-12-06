@@ -7,14 +7,14 @@
 #include <cstdint>
 namespace fbzz::scene::skinning_demand_detail {
 enum class Reason : uint32_t {
-    COLOR, SHADOW, RAY, OBJECT_MASK, PROBE_GI, NATIVE_SCRIPT_OR_PASS,
+    COLOR, SHADOW, RAY, OBJECT_MASK, PROBE_GI,
     FIBER_OR_PROCEDURAL, MORPH_OR_BAKE, UNPROVEN_BOUNDS,
     MATERIAL_PROOF_PENDING, INPUT_PROOF_PENDING, INITIAL_OR_FAILED,
     UNSCOPED_OR_REENTRY, COUNT
 };
 inline constexpr uint32_t REASON_COUNT = static_cast<uint32_t>(Reason::COUNT);
 inline constexpr std::array<const char*, REASON_COUNT> REASON_NAMES{
-    "color", "shadow", "ray", "objectMask", "probeGi", "nativeScriptOrPass",
+    "color", "shadow", "ray", "objectMask", "probeGi",
     "fiberOrProcedural", "morphOrBake", "unprovenBounds",
     "materialProofPending", "inputProofPending", "initialOrFailed", "unscopedOrReentry"
 };
@@ -44,7 +44,7 @@ inline constexpr std::array<const char*,INPUT_FLAG_COUNT> INPUT_NAMES{
 /// @note スタック上の値のみ。件数は現在の Scene 内で数え、全体のフラグは候補を保守的に残す。
 struct SceneDemandSnapshot {
     uint64_t sceneObjects=0,animatorComponents=0,skinnedRendererComponents=0;
-    uint64_t activeNativeScriptEntries=0,activeManagedScriptEntries=0;
+    uint64_t activeManagedScriptEntries=0;
     uint64_t activeReflectionProbes=0,activeReflectionSceneProbes=0;
     uint64_t activeLightProbeVolumes=0,activeLightProbeBakeConsumers=0,activeInstancedComponents=0;
     uint32_t globalReasons=0;

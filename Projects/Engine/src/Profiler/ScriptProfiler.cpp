@@ -163,11 +163,11 @@ const char* ScriptProfiler::GetCallbackName(ScriptCallbackKind kind)
 {
     static constexpr const char* names[] = {
         "Unknown", "OnAwake", "OnStart", "OnEnable", "OnDisable", "OnUpdate", "OnFixedUpdate", "OnLateUpdate", "OnDestroy",
-        "OnDrawGizmos", "OnDrawGizmosSelected", "OnPreRender", "OnPostRender", "OnSetupRenderPasses",
+        "OnDrawGizmos", "OnDrawGizmosSelected",
         "OnCollisionEnter", "OnCollisionStay", "OnCollisionExit", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit",
         "OnNavMeshDestinationReached", "OnNavMeshPathFailed", "OnNavMeshTargetSpotted", "OnNavMeshTargetLost",
         "OnAnimationEvent", "OnAnimatorMove", "OnSequenceEvent", "OnSequenceFinished",
-        "OnValidate", "OnBeforeSerialize", "OnAfterDeserialize", "OnSpawn", "OnDespawn",
+        "OnValidate", "OnBeforeSerialize", "OnAfterDeserialize",
         "Deferred", "FrameDelay", "EventHandler", "CoroutineStep"
     };
     const size_t index = static_cast<size_t>(kind);

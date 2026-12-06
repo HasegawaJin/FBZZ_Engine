@@ -244,9 +244,6 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
         }
     }
     // 静的インスタンスの抽出はスキンドメッシュが所有する変形バッファを解決しないため、シーン内の存在と実際の需要を区別する。
-    if(!scene.RenderState().GetUserRenderPasses().empty()) {
-        result.globalReasons|=Bit(Reason::NATIVE_SCRIPT_OR_PASS);
-    }
     for(EntityID id:scene.GetEntities<ScriptComponent>()) {
         const auto* object=scene.GetGameObject(id);const auto* scripts=scene.GetComponent<ScriptComponent>(id);
         if(!object || !object->activeInHierarchy() || !scripts) {
@@ -259,13 +256,7 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
             if(ManagedScriptRuntime::Instance().FindAdapter(entry.script.get())) {
                 ++result.activeManagedScriptEntries;
             }
-            else {
-                ++result.activeNativeScriptEntries;
-            }
         }
-    }
-    if(result.activeNativeScriptEntries) {
-        result.globalReasons|=Bit(Reason::NATIVE_SCRIPT_OR_PASS);
     }
     return result;
 }
@@ -305,7 +296,7 @@ Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& o
         result.reasons|=Bit(Reason::INPUT_PROOF_PENDING);
     }
     constexpr uint32_t nonColorReasons=Bit(Reason::SHADOW)|Bit(Reason::RAY)|Bit(Reason::OBJECT_MASK)|Bit(Reason::PROBE_GI)
-        |Bit(Reason::NATIVE_SCRIPT_OR_PASS)|Bit(Reason::FIBER_OR_PROCEDURAL)|Bit(Reason::MORPH_OR_BAKE)|Bit(Reason::UNSCOPED_OR_REENTRY);
+        |Bit(Reason::FIBER_OR_PROCEDURAL)|Bit(Reason::MORPH_OR_BAKE)|Bit(Reason::UNSCOPED_OR_REENTRY);
     result.conservativeNonColorRequired=(result.reasons&nonColorReasons)!=0;
     const uint32_t layer=static_cast<uint32_t>(object.layer);
     bool color=skin.lodVisible && layer<32 && (context.cullingMask&(uint32_t{1}<<layer))!=0;
@@ -494,7 +485,7 @@ bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
 GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context) : m_previous(s_gpuDemandState)
 {
     s_gpuDemandState = nullptr;
-    if (!renderer::GpuSkinningDemandEnabled() || m_previous || !context.scene.RenderState().GetUserRenderPasses().empty()
+    if (!renderer::GpuSkinningDemandEnabled() || m_previous
         || !renderer::SupportsCapturedSkinning(context.renderer, context.resources)) {
         return;
     }

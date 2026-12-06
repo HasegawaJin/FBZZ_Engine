@@ -82,7 +82,7 @@ public:
     [[nodiscard]] uint64_t GetRenderSceneGeneration() const { return m_renderSceneGeneration; }
     /// @note Scene 世代と組にして、ルート順・親子関係・生成物表示の索引を失効させる。
     [[nodiscard]] uint64_t GetHierarchyRevision() const { return m_hierarchyRevision; }
-    /// @brief 描画側へ渡す実行時状態 (後処理の上書き・追加パス・診断描画・静的な影の変更番号)。常に有効で、移動後も null にならない。
+    /// @brief 描画側へ渡す実行時状態 (後処理の上書き・診断描画・静的な影の変更番号)。常に有効で、移動後も null にならない。
     /// @note 保存・Prefab・個体複製の対象外。SceneRenderState.hpp を読み込んで使う。
     [[nodiscard]] FBZZ_ENGINE_API SceneRenderState& RenderState();
     [[nodiscard]] FBZZ_ENGINE_API const SceneRenderState& RenderState() const;

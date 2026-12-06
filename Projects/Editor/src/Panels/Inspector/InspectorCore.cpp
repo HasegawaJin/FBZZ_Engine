@@ -176,23 +176,20 @@ bool DrawScriptRequirementBanner(scene::GameObject& go,
                                  EditorContext& ctx)
 {
     std::vector<scene::ScriptRequirementIssue> issues;
-    // 任意コンポーネント (FBZZ_OPTIONAL_COMPONENT) も拾って情報として並べる。
-    scene::CollectScriptRequirementIssues(go, script, issues, true);
+    scene::CollectScriptRequirementIssues(go, script, issues);
     if (issues.empty()) {
         return false;
     }
 
-    // 「足せば直る」必須のものだけを Fix の対象にする。
+    // 「足せば直る」ものだけを Fix の対象にする。
     // unknown (宣言側の綴り違い) と addable=false (内部型) はボタンを出しても直らない。
     std::vector<std::string> fixable;
     for (const auto& issue : issues)
-        if (!issue.optional && !issue.unknown && issue.addable) {
+        if (!issue.unknown && issue.addable) {
             fixable.push_back(issue.componentType);
         }
 
-    const bool hasError = std::any_of(issues.begin(), issues.end(),
-        [](const scene::ScriptRequirementIssue& i) { return !i.optional; });
-    const ImVec4 accent = EditorTheme::Color(hasError ? ThemeColor::Danger : ThemeColor::Warning);
+    const ImVec4 accent = EditorTheme::Color(ThemeColor::Danger);
 
     ImGui::PushStyleColor(ImGuiCol_Text, accent);
     ImGui::PushTextWrapPos(0.0f);
@@ -202,9 +199,6 @@ bool DrawScriptRequirementBanner(scene::GameObject& go,
         } else if (issue.unknown) {
             ImGui::Text("Unknown component type '%s' in FBZZ_REQUIRE_COMPONENT",
                         issue.componentType.c_str());
-        } else if (issue.optional) {
-            ImGui::Text("Optional: '%s' is not attached (this script degrades without it)",
-                        issue.componentDisplay.c_str());
         } else if (!issue.addable) {
             ImGui::Text("Missing: '%s' (internal component — cannot be added by hand)",
                         issue.componentDisplay.c_str());

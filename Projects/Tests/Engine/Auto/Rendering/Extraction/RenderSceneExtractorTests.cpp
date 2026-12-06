@@ -2513,8 +2513,8 @@ TEST_F(MaterialDemandContractTest, StaticProbePotentialIgnoresMainCameraFrustumA
     EXPECT_FALSE(scene::material_demand_detail::Evaluate(m_view, m_object, m_item).KnownConsumerPotential());
 }
 
-/// @brief Ray and uncertified user pass scope never authorize camera only omission.
-TEST_F(MaterialDemandContractTest, RayAndUncertifiedUserPassScopeNeverAuthorizeCameraOnlyOmission)
+/// @brief Ray and uncertified consumer scope never authorize camera only omission.
+TEST_F(MaterialDemandContractTest, RayAndUncertifiedConsumerScopeNeverAuthorizeCameraOnlyOmission)
 {
     m_view.rayPotential = true;
     m_view.mask = 0;

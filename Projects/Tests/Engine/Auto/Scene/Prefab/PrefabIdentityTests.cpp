@@ -36,7 +36,6 @@ protected:
 
     void TearDown() override
     {
-        scene::PrefabPool::ClearAll();
         asset::AssetDatabase::Shutdown();
         EngineFixture::TearDown();
     }
@@ -151,8 +150,8 @@ TEST_F(PrefabIdentityTest, MissingGuidKeepsIdentityAndNeverUsesExistingHint)
     EXPECT_TRUE(scene::ResolvePrefabAssetPath(object->prefabAssetPath).empty());
 }
 
-/// @brief Pool reuses same bucket and limit across GUID hint changes.
-TEST_F(PrefabIdentityTest, PoolReusesSameBucketAndLimitAcrossGuidHintChanges)
+/// @brief Pool reuses same bucket across GUID hint changes.
+TEST_F(PrefabIdentityTest, PoolReusesSameBucketAcrossGuidHintChanges)
 {
     scene::Scene source;
     auto& object = source.CreateGameObject("Pooled");
@@ -160,18 +159,15 @@ TEST_F(PrefabIdentityTest, PoolReusesSameBucketAndLimitAcrossGuidHintChanges)
     auto& child = source.CreateGameObject("Child");
     child.SetParent(&object);
     child.transform.position = { 1.0f, 0.0f, 0.0f };
-    scene::PrefabPool::SetLimit(m_reference, 2);
     ASSERT_TRUE(scene::PrefabPool::Despawn(source, object));
     const auto updatedReference = scene::CanonicalPrefabAssetRef(MoveAsset());
 
     EXPECT_EQ(scene::PrefabPool::AvailableCount(source, updatedReference), 1u);
-    EXPECT_EQ(scene::PrefabPool::GetLimit(updatedReference), 2);
     auto* spawned = scene::PrefabPool::Spawn(source, updatedReference,
                                              { 5.0f, 0.0f, 0.0f }, math::Quaternion::Identity());
     ASSERT_EQ(spawned, &object);
     EXPECT_VEC3_NEAR(spawned->transform.worldPosition, (math::Vector3{ 5.0f, 0.0f, 0.0f }), 1e-5f);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{ 6.0f, 0.0f, 0.0f }), 1e-5f);
-    EXPECT_EQ(scene::PrefabPool::LiveCount(source, m_reference), 1u);
     EXPECT_EQ(scene::PrefabPool::AvailableCount(source, m_reference), 0u);
 }
 
@@ -208,7 +204,6 @@ TEST_F(PrefabIdentityTest, ClearAndMoveDoNotCarryPoolEntriesIntoAnotherSceneLife
     ASSERT_TRUE(scene::PrefabPool::Despawn(destination, *moved));
     destination.Clear();
     EXPECT_EQ(scene::PrefabPool::AvailableCount(destination, m_reference), 0u);
-    EXPECT_EQ(scene::PrefabPool::LiveCount(destination, m_reference), 0u);
 }
 
 /// @brief Rejects returning an object owned by another scene.

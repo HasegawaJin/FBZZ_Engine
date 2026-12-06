@@ -52,7 +52,7 @@ void RefreshScriptRequirementReview(EditorContext& ctx)
             }
             ++review.scriptsChecked;
             std::vector<scene::ScriptRequirementIssue> issues;
-            scene::CollectScriptRequirementIssues(*go, *entry.script, issues, false, true);
+            scene::CollectScriptRequirementIssues(*go, *entry.script, issues, true);
             for (auto& issue : issues) {
                 review.rows.push_back({std::move(issue), entry.script->InspectionId()});
             }

@@ -365,7 +365,7 @@ private:
     X(punctualShadowPotentialItems) X(reflectionProbePotentialItems) X(lightProbePotentialItems) X(rayPotentialItems) \
     X(numericFallbackItems) X(cameraVisibleItems) X(cameraMaskOrLodRejectedItems) X(cameraDistanceRejectedItems) \
     X(cameraSmallRejectedItems) X(cameraFrustumRejectedItems) X(probeCensusObjects) X(activeReflectionProbes) \
-    X(activeLightProbeVolumes) X(userPassesAtExtraction) X(consumerScopeCertified) X(identityChangedDuringInvocation) \
+    X(activeLightProbeVolumes) X(consumerScopeCertified) X(identityChangedDuringInvocation) \
     X(omittedBindingItems) X(restoredBindingItems) X(bindingFallbacks) X(complete)
 
 struct Row {

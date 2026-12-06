@@ -130,10 +130,6 @@ struct PostProcessSettings;
 }
 
 namespace fbzz::scene {
-struct RenderPassContext;
-struct UserRenderPassDesc;
-class RenderPipeline;
-
 /// @brief AnimationClip の Event Track から Script へ渡す DLL 安全な値型。
 struct AnimationEventInfo {
     const char* name = ""; ///< イベントを受け手で振り分ける名前の非所有文字列。
@@ -205,9 +201,6 @@ public:
     virtual void OnLateUpdate() {}
     virtual void OnDestroy() {}
     virtual void OnDrawGizmos() {}
-    virtual void OnPreRender()  {}
-    virtual void OnPostRender() {}
-    virtual void OnSetupRenderPasses(RenderPipeline&, RenderPassContext&) {}
     virtual void OnCollisionEnter(const CollisionInfo&) {}
     virtual void OnCollisionStay(const CollisionInfo&) {}
     virtual void OnCollisionExit(const CollisionInfo&) {}
@@ -259,20 +252,13 @@ public:
     virtual void OnFixedUpdate() {}
     /// @}
 
-    /// @name オブジェクトプール
+    /// @name 実行の前提
     /// @{
-    /// @note scene.Spawn() で貸し出された / scene.Despawn() で返却された瞬間に呼ばれる。
-    /// @note 再利用インスタンスでは OnAwake / OnStart は再発火しないため、
-    /// @note 「毎回リセットしたい状態」(HP・経過時間・軌跡バッファ) はここで初期化する。
-    virtual void OnSpawn() {}
-    virtual void OnDespawn() {}
-
     /// @note このスクリプトが成立するために同じ GameObject へ必要なコンポーネント型名。
     /// @note ManagedScriptAdapter が managed `RequireComponentAttribute` の型名を返す。
     /// @note 返す名前は ComponentRegistry の serializedName (= 型名そのもの) と同じ綴り。
 
     virtual std::span<const std::string> RequiredComponents() const { return {}; }
-    virtual std::span<const std::string> OptionalComponents() const { return {}; }
 
     /// @note true を返すと Play 中でなくても ScriptSystem が回す。ManagedScriptAdapter が managed `ExecuteAlwaysAttribute` を反映する。
     /// @note 既定は false。編集中の実行はシーンの中身を書き換えるので、ゲームロジックが走ると
@@ -292,8 +278,6 @@ public:
     /// @brief エディターで自分 (または祖先) が選択されているときだけ、OnDrawGizmos の後に呼ばれる。
     /// @note 描くのは gizmo 経由。Scene View の «Script Gizmos» が点いているときだけ呼ばれる。
     virtual void OnDrawGizmosSelected() {}
-
-    virtual std::span<const std::string> RequiredScripts() const { return {}; }
 
     /// @note 小さい値を先に配送し、同値は従来の個体順を保つ。teardown や物理通知の順序は変えない。
     virtual int ExecutionOrder() const { return 0; }
@@ -322,8 +306,7 @@ public:
     /// @note ティックを抜けてから実際に畳む。
     FBZZ_ENGINE_API void StopAllCoroutines();
 
-    /// @note 描画パスの登録とシェーダー記述子の取得。
-    FBZZ_ENGINE_API void QueueRenderPass(UserRenderPassDesc desc) const;
+    /// @note シェーダー記述子の取得。
     FBZZ_ENGINE_API const renderer::ShaderDescriptor* GetShaderDescriptor(std::string_view shaderPath) const;
 
     /// @note Engine の実行時コールバック共通経路
@@ -348,9 +331,6 @@ public:
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(const char*),
                          const char* argument,
                          const char* callbackName);
-    FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(RenderPipeline&, RenderPassContext&),
-                         RenderPipeline& pipeline,
-                         RenderPassContext& context);
     FBZZ_ENGINE_API bool ExecuteCallback(const std::function<void()>& function, const char* callbackName);
     /// @note 既知 callback は明示 kind を渡す。互換入口は UNKNOWN として記録する。
     /// @see https://eel.is/c++draft/expr.eq#5.3 仮想メンバー関数ポインターの等値比較は unspecified。
@@ -360,7 +340,6 @@ public:
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const SequenceEventInfo&), const SequenceEventInfo& info, ScriptCallbackKind kind, const char* callbackName);
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const char*), const char* argument, ScriptCallbackKind kind, const char* callbackName);
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const RootMotionInfo&), const RootMotionInfo& info, ScriptCallbackKind kind, const char* callbackName);
-    FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(RenderPipeline&, RenderPassContext&), RenderPipeline& pipeline, RenderPassContext& context, ScriptCallbackKind kind, const char* callbackName);
     /// @note 明示した種別を一度だけ計測し、障害を受信側 Script に帰属させる。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(const std::function<void()>& function, ScriptCallbackKind kind, const char* callbackName);
     FBZZ_ENGINE_API bool ResumeCoroutine(Coroutine& coroutine);

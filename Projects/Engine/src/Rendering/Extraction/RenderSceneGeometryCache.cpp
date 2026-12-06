@@ -167,9 +167,6 @@ bool CanShareFrameGeometry(Scene& scene)
     std::optional<profiler::ProfileScope> scriptProfile;
     if (diagnostics) scriptProfile.emplace(
         profiler::ProfilerMarker("RenderSystem::FrameGeometry::ScriptGuard", "Rendering"));
-    if (!scene.RenderState().GetUserRenderPasses().empty()) {
-        return false;
-    }
     // C# の描画時コールバックは読み取り専用の Gizmo 問い合わせだけ。
     // Native の型と未解決のエントリは、副作用がないと判断できるまで共有しない。
     for (const auto id : scene.GetEntities<ScriptComponent>()) {

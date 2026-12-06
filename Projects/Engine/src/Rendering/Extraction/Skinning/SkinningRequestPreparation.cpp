@@ -185,7 +185,6 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
         trace->sceneObjectCount=demand.sceneObjects;
         trace->sceneAnimatorComponentCount=demand.animatorComponents;
         trace->sceneSkinnedRendererComponentCount=demand.skinnedRendererComponents;
-        trace->activeNativeScriptEntries=demand.activeNativeScriptEntries;
         trace->activeManagedScriptEntries=demand.activeManagedScriptEntries;
         trace->activeReflectionProbes=demand.activeReflectionProbes;
         trace->activeReflectionSceneProbes=demand.activeReflectionSceneProbes;

@@ -1524,44 +1524,11 @@ protected:
     uint64_t m_frame = 0; ///< 抽出文脈へ渡すフレーム番号。Time のグローバルは書き換えず、テストが決める。
 };
 
-/// @note This hook is deliberately unregistered and does not opt into edit-mode execution. Native render
-/// @note hooks still run under those conditions, even when the entry has been marked for pending removal.
-class GeometryRenderWriter final : public scene::Script {
-public:
-    std::vector<std::shared_ptr<const r::RenderInputs>> views;
-    std::function<void()> afterFirstView;
-    void OnSetupRenderPasses(scene::RenderPipeline&, scene::RenderPassContext& context) override {
-        views.push_back(context.renderInputs);
-    }
-    void OnPostRender() override {
-        if (views.size() == 1 && afterFirstView) afterFirstView();
-    }
-};
-
-class ShadowContextObserver final : public scene::Script {
-public:
-    int calls = 0;
-    r::RenderLightingInput lighting;
-    std::shared_ptr<const r::RenderInputs> snapshot;
-    void OnSetupRenderPasses(scene::RenderPipeline&, scene::RenderPassContext& context) override {
-        ++calls;
-        lighting = context.Lighting();
-        snapshot = context.renderInputs;
-    }
-};
-
 class ShadowPreparationRenderTest : public MaterialExtractionSharingTest {
 protected:
     void SetUp() override {
         MaterialExtractionSharingTest::SetUp();
         m_backend.allowRenderTargets = true;
-    }
-    ShadowContextObserver& Observe(scene::GameObject& owner) {
-        auto& component = owner.AddComponent<scene::ScriptComponent>();
-        auto observer = std::make_unique<ShadowContextObserver>();
-        auto* result = observer.get();
-        component.scripts.emplace_back().script = std::move(observer);
-        return *result;
     }
     void Render(const r::RenderSettings& settings, LayerMask mask = Layer::Everything) {
         r::Camera camera;
@@ -1569,55 +1536,12 @@ protected:
     }
 };
 
-/// @brief 複数ビューで、登録時のコールバックをそのビュー内だけで実行・破棄する。
-TEST_F(ShadowPreparationRenderTest, UserPassCallbacksBelongToOneView)
-{
-    class ViewScript final : public scene::Script {
-    public:
-        std::vector<r::ResourceHandle<r::RenderTargetTag>> targets; ///< 実行されたビューの出力順。
-        std::weak_ptr<int> registration; ///< 登録が残っていれば生存する確認用トークン。
-
-        void OnSetupRenderPasses(scene::RenderPipeline&, scene::RenderPassContext& context) override
-        {
-            EXPECT_TRUE(registration.expired());
-            auto token = std::make_shared<int>(0);
-            registration = token;
-            scene::UserRenderPassDesc pass;
-            pass.name = "ObserveView";
-            pass.allowCulling = false;
-            pass.execute = [this, token](scene::RenderPassContext& view) {
-                EXPECT_EQ(++*token, 1);
-                targets.push_back(view.outputRT);
-            };
-            context.scene.RenderState().QueueUserRenderPass(std::move(pass));
-        }
-    };
-
-    auto script = std::make_unique<ViewScript>();
-    auto& observer = *script;
-    auto& owner = m_scene.CreateGameObject("Per-view registration");
-    owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script = std::move(script);
-    const auto first = m_resources->CreateRenderTarget(32, 32);
-    const auto second = m_resources->CreateRenderTarget(64, 64);
-    ASSERT_TRUE(first && second);
-    r::Camera camera;
-    r::RenderSettings settings;
-    for (const auto target : {first, second, first}) {
-        scene::RenderSystem(m_scene, m_backend, *m_resources, camera, target, &settings);
-        EXPECT_TRUE(observer.registration.expired());
-        EXPECT_TRUE(m_scene.RenderState().GetUserRenderPasses().empty());
-    }
-    const std::vector expected{first, second, first};
-    EXPECT_EQ(observer.targets, expected);
-}
-
 /// @brief 描画レイヤーが空のビューでは境界計算を省き、レイヤーを戻すと再開する。
 TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)
 {
     auto& object = m_scene.CreateGameObject("Shadow bounds geometry");
     object.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
     ASSERT_TRUE(m_scene.GetEntities<scene::ScriptComponent>().empty());
-    ASSERT_TRUE(m_scene.RenderState().GetUserRenderPasses().empty());
     r::RenderSettings settings;
     settings.shadowEnabled = true;
     settings.volumetricLight.enabled = false;
@@ -1642,142 +1566,6 @@ TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)
     EXPECT_EQ(countBoundsScopes(Layer::Everything), 1u);
     EXPECT_TRUE(profiler::Profiler::RequestCaptureFilter(captureFilter));
     profiler::Profiler::SetEnabled(profilerEnabled);
-}
-
-/// @brief 影無効でもネイティブ利用側へ元の投影範囲を公開する。
-TEST_F(ShadowPreparationRenderTest, ShadowsOffStillPublishesTheOriginalFitToANativeConsumer)
-{
-    auto& object = AddObject(0);
-    auto& observer = Observe(m_scene.CreateGameObject("Native shadow input reader"));
-    r::RenderSettings settings;
-    settings.shadowEnabled = false;
-    Render(settings);
-    ASSERT_EQ(observer.calls, 1);
-    r::Camera camera;
-    const r::ShadowBounds firstBounds{{0, 0, 0}, 1, true};
-    const auto expected = r::PrepareShadows(camera, settings, firstBounds,
-        observer.lighting.lightData.lightDir.Normalized(), 0, 1);
-    EXPECT_MAT4_NEAR(observer.lighting.lightVP, expected.lightVP, testkit::kTolerance);
-    EXPECT_MAT4_NEAR(observer.lighting.lightView, expected.lightView, testkit::kTolerance);
-    EXPECT_EQ(observer.lighting.shadowCascadeCount, expected.count);
-    object.transform.position = object.transform.worldPosition = {90, 0, 0};
-    Render(settings);
-    ASSERT_EQ(observer.calls, 2);
-    const r::ShadowBounds currentBounds{{90, 0, 0}, 1, true};
-    const auto current = r::PrepareShadows(camera, settings, currentBounds,
-        observer.lighting.lightData.lightDir.Normalized(), 0, 1);
-    EXPECT_MAT4_NEAR(observer.lighting.lightVP, current.lightVP, testkit::kTolerance);
-    ASSERT_NE(observer.snapshot, nullptr);
-    EXPECT_MAT4_NEAR(observer.snapshot->View().lighting->lightVP, current.lightVP, testkit::kTolerance);
-}
-
-/// @brief 同じフレームの連続ビューでも公開フィールドを直接編集すると影の投影を更新する。
-TEST_F(ShadowPreparationRenderTest, DirectEditsRefreshShadowFitAcrossEligibleViews)
-{
-    auto& object = AddObject(0);
-    auto& observer = Observe(m_scene.CreateGameObject("Native shadow input reader"));
-    r::RenderSettings settings;
-    settings.shadowEnabled = true;
-    settings.volumetricLight.enabled = false;
-    settings.froxelFog.enabled = false;
-    r::Camera camera;
-
-    const auto checkFit = [&](const r::ShadowBounds& expectedBounds) {
-        const int previousCalls = observer.calls;
-        Render(settings);
-        ASSERT_EQ(observer.calls, previousCalls + 1);
-        const auto expected = r::PrepareShadows(camera, settings, expectedBounds,
-            observer.lighting.lightData.lightDir.Normalized(), 0, 1);
-        EXPECT_MAT4_NEAR(observer.lighting.lightVP, expected.lightVP, testkit::kTolerance);
-        EXPECT_VEC3_NEAR(observer.lighting.lightEyePos, expected.lightPos, testkit::kTolerance);
-        ASSERT_NE(observer.snapshot, nullptr);
-        EXPECT_MAT4_NEAR(observer.snapshot->View().lighting->lightVP, expected.lightVP, testkit::kTolerance);
-    };
-
-    const r::ShadowBounds initial{{0, 0, 0}, 1, true};
-    checkFit(initial);
-    checkFit(initial);
-    object.transform.position = object.transform.worldPosition = {90, 0, 0};
-    checkFit({{90, 0, 0}, 1, true});
-    m_mesh.boundsCenter = {2, 0, 0};
-    m_mesh.boundsRadius = 6;
-    checkFit({{92, 0, 0}, 6, true});
-    checkFit({{92, 0, 0}, 6, true});
-}
-
-/// @brief Late native consumer keeps the initial fit without reextracting geometry.
-TEST_F(ShadowPreparationRenderTest, LateNativeConsumerKeepsTheInitialFitWithoutReextractingGeometry)
-{
-    r::RenderSettings settings;
-    settings.shadowEnabled = false;
-    settings.volumetricLight.enabled = false;
-    settings.froxelFog.enabled = false;
-    auto& initialObserver = Observe(m_scene.CreateGameObject("Initial full-fit reference"));
-    Render(settings);
-    ASSERT_EQ(initialObserver.calls, 1);
-    const auto expected = initialObserver.lighting;
-    m_scene.Clear();
-    ShadowContextObserver* lateObserver = nullptr;
-    int callbacks = 0;
-    m_backend.afterConstantBufferUpdate = [&](size_t bytes) {
-        if (bytes != sizeof(r::AdvancedGraphicsCB)) {
-            return;
-        }
-        m_backend.afterConstantBufferUpdate = {};
-        ++callbacks;
-        AddObject(10000);
-        lateObserver = &Observe(m_scene.CreateGameObject("Late native shadow reader"));
-    };
-    Render(settings);
-    m_backend.afterConstantBufferUpdate = {};
-    ASSERT_EQ(callbacks, 1);
-    ASSERT_NE(lateObserver, nullptr);
-    ASSERT_EQ(lateObserver->calls, 1);
-    EXPECT_MAT4_NEAR(lateObserver->lighting.lightVP, expected.lightVP, testkit::kTolerance);
-    EXPECT_MAT4_NEAR(lateObserver->lighting.lightView, expected.lightView, testkit::kTolerance);
-    EXPECT_VEC3_NEAR(lateObserver->lighting.lightEyePos, expected.lightEyePos, testkit::kTolerance);
-    EXPECT_EQ(lateObserver->lighting.shadowCascadeCount, expected.shadowCascadeCount);
-    ASSERT_NE(lateObserver->snapshot, nullptr);
-    EXPECT_TRUE(lateObserver->snapshot->Objects().empty());
-    EXPECT_MAT4_NEAR(lateObserver->snapshot->View().lighting->lightVP, expected.lightVP, testkit::kTolerance);
-}
-
-/// @brief 後から登録した利用側にも、既存の遮蔽物のビュー開始時の影投影を公開する。
-TEST_F(ShadowPreparationRenderTest, LateNativeConsumerKeepsTheInitialFitOfAnExistingCaster)
-{
-    auto& caster = m_scene.CreateGameObject("Initial shadow caster");
-    caster.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
-    ASSERT_TRUE(m_scene.GetEntities<scene::ScriptComponent>().empty());
-    r::RenderSettings settings;
-    settings.shadowEnabled = false;
-    settings.volumetricLight.enabled = false;
-    settings.froxelFog.enabled = false;
-    ShadowContextObserver* lateObserver = nullptr;
-    int callbacks = 0;
-    m_backend.afterConstantBufferUpdate = [&](size_t bytes) {
-        if (bytes != sizeof(r::AdvancedGraphicsCB) || callbacks != 0) {
-            return;
-        }
-        ++callbacks;
-        caster.transform.position = caster.transform.worldPosition = {90, 0, 0};
-        lateObserver = &Observe(m_scene.CreateGameObject("Late native shadow reader"));
-    };
-    Render(settings);
-    m_backend.afterConstantBufferUpdate = {};
-    ASSERT_EQ(callbacks, 1);
-    ASSERT_NE(lateObserver, nullptr);
-    ASSERT_EQ(lateObserver->calls, 1);
-
-    r::Camera camera;
-    const r::ShadowBounds initial{{0, 0, 0}, 1, true};
-    const auto expected = r::PrepareShadows(camera, settings, initial,
-        lateObserver->lighting.lightData.lightDir.Normalized(), 0, 1);
-    EXPECT_MAT4_NEAR(lateObserver->lighting.lightVP, expected.lightVP, testkit::kTolerance);
-    EXPECT_MAT4_NEAR(lateObserver->lighting.lightView, expected.lightView, testkit::kTolerance);
-    EXPECT_VEC3_NEAR(lateObserver->lighting.lightEyePos, expected.lightPos, testkit::kTolerance);
-    EXPECT_EQ(lateObserver->lighting.shadowCascadeCount, expected.count);
-    ASSERT_NE(lateObserver->snapshot, nullptr);
-    EXPECT_MAT4_NEAR(lateObserver->snapshot->View().lighting->lightVP, expected.lightVP, testkit::kTolerance);
 }
 
 /// @brief スキン付きの平行光影と局所光影では現在姿勢の境界を使う。
@@ -2321,13 +2109,13 @@ protected:
         return adapter && adapter->RefreshOwnerBinding() ? adapter : nullptr;
     }
 
-    GeometryRenderWriter& AttachNative(scene::GameObject& go)
+    scene::Script& AttachNative(scene::GameObject& go)
     {
         auto& component = go.AddComponent<scene::ScriptComponent>();
         auto& entry = component.scripts.emplace_back();
-        auto writer = std::make_unique<GeometryRenderWriter>();
-        auto* result = writer.get();
-        entry.script = std::move(writer);
+        auto script = std::make_unique<scene::Script>();
+        auto* result = script.get();
+        entry.script = std::move(script);
         return *result;
     }
 
@@ -2434,74 +2222,6 @@ TEST_F(ManagedFrameGeometryTest, SharesManagedGeometryAndKeepsViewBindingsIndepe
     EXPECT_EQ(secondDeformed->items[skinnedObject->firstItem].Geometry().deformedVertexBuffer, secondBuffer);
 }
 
-/// @brief Retires no script geometry across native mutation and removal within the same frame.
-TEST_F(ManagedFrameGeometryTest, RetiresNoScriptGeometryAcrossNativeMutationAndRemovalWithinTheSameFrame)
-{
-    auto& firstOwner = AddObject(2);
-    const auto firstId = firstOwner.GetID();
-    auto& hidden = AddObject(4);
-    const auto hiddenId = hidden.GetID();
-    auto& removed = AddObject(6);
-    const auto removedId = removed.GetID();
-    scene::RenderFrameGeometryCache cache;
-    // Prime from a no-script view, then introduce a writer without changing the frame or Scene generation.
-    RenderView(cache);
-    ASSERT_NE(cache.geometry, nullptr);
-    const auto earlier = cache.geometry;
-    auto& hookOwner = m_scene.CreateGameObject("Unregistered native render hook");
-    auto& writer = AttachNative(hookOwner);
-    hookOwner.GetComponent<scene::ScriptComponent>()->scripts.front().m_pendingRemoval = true;
-    scene::EntityID addedId;
-    writer.afterFirstView = [&]() {
-        firstOwner.transform.position = firstOwner.transform.worldPosition = {10, 0, 7};
-        hidden.SetActive(false);
-        removed.RemoveComponent<scene::MeshRenderer>();
-        auto* material = asset::AssetManager::Get<asset::MaterialAsset>(m_asset);
-        ASSERT_NE(material, nullptr);
-        EditMaterialAuthoring(*material, [&](auto& values) { values.params["roughness"] = {0.92f}; });
-        addedId = AddObject(9).GetID();
-    };
-    RenderView(cache);
-    EXPECT_EQ(cache.geometry, nullptr);
-    RenderView(cache, {}, 1200, 700, scene::UIRenderTargetView::GameViewport);
-    ASSERT_EQ(writer.views.size(), 2u);
-    const auto nativeFirst = writer.views[0];
-    const auto nativeSecond = writer.views[1];
-    const auto* initial = Object(*nativeFirst, firstId);
-    const auto* changed = Object(*nativeSecond, firstId);
-    ASSERT_NE(initial, nullptr);
-    ASSERT_NE(changed, nullptr);
-    EXPECT_FLOAT_EQ(initial->sortPosition.x, 0);
-    EXPECT_FLOAT_EQ(changed->sortPosition.x, 10);
-    EXPECT_NE(Object(*nativeFirst, hiddenId), nullptr);
-    EXPECT_EQ(Object(*nativeSecond, hiddenId), nullptr);
-    EXPECT_NE(Object(*nativeFirst, removedId), nullptr);
-    EXPECT_EQ(Object(*nativeSecond, removedId), nullptr);
-    EXPECT_EQ(Object(*nativeFirst, addedId), nullptr);
-    EXPECT_NE(Object(*nativeSecond, addedId), nullptr);
-    EXPECT_FLOAT_EQ(Roughness(nativeFirst->items[initial->firstItem].material), 0.65f);
-    EXPECT_FLOAT_EQ(Roughness(nativeSecond->items[changed->firstItem].material), 0.92f);
-    EXPECT_EQ(earlier->Objects().size(), 3u);
-    ASSERT_NE(Object(*earlier, firstId), nullptr);
-    EXPECT_FLOAT_EQ(Object(*earlier, firstId)->sortPosition.x, 0);
-
-    // Removing the last script permits sharing again, but must never resurrect the pre-writer pose.
-    hookOwner.RemoveComponent<scene::ScriptComponent>();
-    RenderView(cache);
-    ASSERT_NE(cache.geometry, nullptr);
-    EXPECT_NE(cache.geometry, earlier);
-    ASSERT_NE(Object(*cache.geometry, firstId), nullptr);
-    EXPECT_FLOAT_EQ(Object(*cache.geometry, firstId)->sortPosition.x, 10);
-    EXPECT_EQ(Object(*cache.geometry, hiddenId), nullptr);
-    EXPECT_EQ(Object(*cache.geometry, removedId), nullptr);
-    EXPECT_NE(Object(*cache.geometry, addedId), nullptr);
-    const auto afterRemoval = cache.geometry;
-    RenderView(cache);
-    EXPECT_EQ(cache.geometry, afterRemoval);
-    EXPECT_FLOAT_EQ(initial->sortPosition.x, 0);
-    EXPECT_FLOAT_EQ(changed->sortPosition.x, 10);
-}
-
 /// @brief Native と未解決のスクリプトを対象外とし、Canvas 配下の形状を保護する。
 TEST_F(ManagedFrameGeometryTest, RejectsNativeOrUnknownScriptsAndProtectsCanvasGeometry)
 {
@@ -2522,11 +2242,9 @@ TEST_F(ManagedFrameGeometryTest, RejectsNativeOrUnknownScriptsAndProtectsCanvasG
     nativeOwner.SetActive(false);
     RenderView(cache);
     EXPECT_EQ(cache.geometry, nullptr);
-    EXPECT_TRUE(native.views.empty());
     nativeOwner.SetActive(true);
     RenderView(cache);
     EXPECT_EQ(cache.geometry, nullptr);
-    ASSERT_EQ(native.views.size(), 1u);
     native.enabled = false;
     RenderView(cache);
     EXPECT_EQ(cache.geometry, nullptr);
@@ -3396,12 +3114,12 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsUnscopedAndNestedExtrac
     EXPECT_TRUE(nested->items[0].material.valid);
 }
 
-/// @brief Material demand keeps native setup hooks and object mask fallback.
-TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsNativeSetupHooksAndObjectMaskFallback)
+/// @brief Material demand keeps native scripts and object mask fallback.
+TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsNativeScriptsAndObjectMaskFallback)
 {
     auto& object = AddObject(10);
     auto& scripts = object.AddComponent<scene::ScriptComponent>();
-    scripts.scripts.emplace_back().script = std::make_unique<GeometryRenderWriter>();
+    scripts.scripts.emplace_back().script = std::make_unique<scene::Script>();
     scripts.scripts.front().script->enabled = false;
     r::RenderSettings settings;
     settings.shadowEnabled = false;
@@ -3463,15 +3181,15 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierOffCameraBind
     EXPECT_TRUE(output->items[0].material.valid);EXPECT_TRUE(output->items[1].material.valid);
 }
 
-/// @brief Material demand restores earlier binding after later slot adds a native setup hook.
-TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierBindingAfterLaterSlotAddsANativeSetupHook)
+/// @brief Material demand restores earlier binding after later slot adds a native script.
+TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierBindingAfterLaterSlotAddsANativeScript)
 {
     auto& masked=AddObject(10);masked.layer=1;auto& visible=AddObject(10);
     r::RenderSettings settings;settings.shadowEnabled=false;bool changed=false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
         m_backend.beforeConstantBufferCreate=[&]{
-            visible.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script=std::make_unique<GeometryRenderWriter>();
+            visible.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script=std::make_unique<scene::Script>();
             changed=true;
         };
     });
@@ -3569,8 +3287,8 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandCompletionSharesPublishedVie
     EXPECT_NE(completed->snapshotSerial, original->snapshotSerial);
 }
 
-/// @brief Material demand late native setup hook completes a previously published snapshot.
-TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeSetupHookCompletesAPreviouslyPublishedSnapshot)
+/// @brief Material demand late native script completes a previously published snapshot.
+TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeScriptCompletesAPreviouslyPublishedSnapshot)
 {
     auto& object=AddObject(10);
     r::RenderSettings settings;settings.shadowEnabled=false;r::Camera camera;r::RenderPassHandles handles;
@@ -3580,7 +3298,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeSetupHookCompletes
     ASSERT_FALSE(original->items[0].material.valid);
     scene::material_demand_detail::CompleteBindings(context);
     scene::material_demand_detail::CompleteBindings(context);
-    object.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script=std::make_unique<GeometryRenderWriter>();
+    object.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script=std::make_unique<scene::Script>();
     scene::material_demand_detail::CompleteBindings(context);
     ASSERT_NE(context.renderInputs,original);EXPECT_TRUE(context.renderInputs->items[0].material.valid);
     EXPECT_FALSE(original->items[0].material.valid);
