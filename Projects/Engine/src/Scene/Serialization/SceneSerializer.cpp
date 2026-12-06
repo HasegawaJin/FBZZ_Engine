@@ -8,6 +8,13 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include "SceneLoadWork.hpp"
 #include "SceneAnimationCodec.hpp"
+#include "SceneCodecSupport.hpp"
+#include "SceneScriptCodec.hpp"
+#include "SceneRigCodec.hpp"
+#include "SceneTerrainWaterCodec.hpp"
+#include "SceneVisualCodec.hpp"
+#include "SceneFlowFieldCodec.hpp"
+#include "SceneNavigationCodec.hpp"
 #include "ScenePhysicsCodec.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
@@ -119,35 +126,6 @@ std::size_t CountSceneObjects(const toml::array& objects, bool skipRuntimeNames)
     return count;
 }
 
-/// @note 全 owner を構築前に検査し、重複 ID で append の既存 Scene や user constructor を変更しない。
-bool ValidateSavedScriptIds(const toml::array& objects)
-{
-    for (const auto& item : objects) {
-        const auto* owner = item.as_table();
-        const auto* scripts = owner ? (*owner)["ScriptComponents"].as_array() : nullptr;
-        if (!scripts) {
-            continue;
-        }
-        std::unordered_set<std::string> ids;
-        for (const auto& node : *scripts) {
-            const auto* script = node.as_table();
-            if (!script || (*script)["type"].value_or(std::string{}).empty()) {
-                continue;
-            }
-            if (!script->contains("savedScriptId")) {
-                continue;
-            }
-            const auto id = (*script)["savedScriptId"].value<std::string>();
-            if (!id || !ScriptFactory::IsValidSavedScriptId(*id) || !ids.insert(*id).second) {
-                FBZZ_LOG_ERROR("SceneSerializer: invalid or duplicate saved Script identity in owner '%s'",
-                    (*owner)["instanceId"].value_or(std::string{}).c_str());
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 /// @note Prefab の GUID と適用済み定義は編集の正本なので、コンポーネント用のパス復号から外す。
 /// @note C# 設定は managed codec が GUID 値を所有するため、native のアセットパス変換を適用しない。
 /// @see Docs/design/prefab-safety.md
@@ -225,172 +203,6 @@ void TransformSceneAssetRefs(toml::table& document, const Fn& transform)
     }
 }
 
-/// @note LightComponent を読む。`type` が文字列で書かれた旧シーンをここで吸収する。
-/// @note 旧コーデックは `type` を文字列で書いていたが、`Reflect()` は他の enum と同じく int を
-/// @note 読むため、そのままでは既定値の 0 (Directional) に落ち、次の保存で元に戻せない形で消える。
-void ReadLightComponent(GameObject& go, const toml::table& goTbl)
-{
-    const auto* lightTbl = goTbl["LightComponent"].as_table();
-    if (lightTbl == nullptr) {
-        return;
-    }
-
-    LightComponent light{};
-    if (const auto* typeStr = (*lightTbl)["type"].as_string()) {
-        static constexpr std::string_view kTypeNames[] = {
-            "Directional", "Point", "Spot", "Area", "Sphere", "Tube" };
-        constexpr int kTypeCount = 6;
-        toml::table migrated = *lightTbl;
-        int index = 0;
-        for (int i = 0; i < kTypeCount; ++i) {
-            if (kTypeNames[i] == typeStr->get()) { index = i; break; }
-        }
-        migrated.insert_or_assign("type", index);
-        DeserializeReflected(migrated, light);
-    } else {
-        DeserializeReflected(*lightTbl, light);
-    }
-    go.AddComponent<LightComponent>(light);
-}
-
-/// @note 流れの場コンポーネントを読む。旧い 4 つの形をここで吸収する: (a) FlowField (現行。strength は
-/// @note 流速 [m/s])、(b) ForceField (strength は加速度 [m/s^2]。単位を換算)、(c) ForceField フラット
-/// @note (力 1 本ぶんのキーが直下に並ぶ)、(d) WindZoneComponent (廃止。SceneEnvironment へ写す)。
-/// @note 捨てると既存シーンの風が黙って止まり «風が弱い» と区別が付かないため、値は移して
-/// @note 言い方だけを 1 つにする。
-/// @param[out] outEnvironment 旧 WindZoneComponent を見つけたらここへ書く。
-void ReadFlowFieldComponent(GameObject& go, const toml::table& goTbl,
-                            SceneEnvironment& outEnvironment)
-{
-    std::vector<FlowFieldSettings> forces;
-
-    // 型が ParticleForceField → ForceField → FlowField と変わり、そのたびキーも変わった。
-    // 出荷済みシーンは旧キーで書かれているので全部を受ける。
-    bool legacyUnits = false;
-    const auto* fieldTbl = goTbl["FlowField"].as_table();
-    if (fieldTbl == nullptr) {
-        legacyUnits = true;
-        fieldTbl = goTbl["ForceField"].as_table();
-        if (fieldTbl == nullptr) {
-            fieldTbl = goTbl["ParticleForceField"].as_table();
-        }
-    }
-    if (fieldTbl != nullptr) {
-        if (fieldTbl->contains("forces")) {
-            FlowField component{};
-            DeserializeReflected(*fieldTbl, component);
-            forces = std::move(component.forces);
-        } else {
-            // 旧フラット形式。1 本ぶんとして読む。
-            FlowFieldSettings single{};
-            DeserializeReflected(*fieldTbl, single);
-            forces.push_back(single);
-        }
-    }
-
-    if (const auto* windTbl = goTbl["WindZoneComponent"].as_table()) {
-        // 環境風は GameObject ではなくシーン設定になった。GameObject の並び順で
-        // «どれが環境風か» が決まる状態をやめるのがこの移行の目的なので、場としては残さない。
-        if ((*windTbl)["enabled"].value_or(true)) {
-            outEnvironment.enabled   = true;
-            outEnvironment.direction =
-                util::ArrToVec3((*windTbl)["direction"].as_array(), { 0.7071f, 0.0f, 0.7071f });
-            outEnvironment.speed = (float)(*windTbl)["strength"].value_or(1.0)
-                                 * kLegacyAccelerationToFlowSpeed;
-            outEnvironment.turbulence = (float)(*windTbl)["turbulence"].value_or(0.0)
-                                      * kLegacyAccelerationToFlowSpeed;
-            outEnvironment.pulseFrequency = (float)(*windTbl)["pulseFrequency"].value_or(1.0);
-            FBZZ_LOG_INFO("SceneSerializer: WindZoneComponent [%s] を環境流へ移しました",
-                          go.name.c_str());
-        }
-    }
-
-    if (legacyUnits) {
-        // 旧 strength は加速度 [m/s^2]。静止粒子で dv を等置して流速へ写す。
-        // LegacyDrag は «空間の性質» ではなく結合係数だったので、場としては残さない。
-        std::vector<FlowFieldSettings> converted;
-        converted.reserve(forces.size());
-        for (FlowFieldSettings& force : forces) {
-            if (force.fieldType == FlowFieldType::LegacyDrag) {
-                continue;
-            }
-            force.strength *= kLegacyAccelerationToFlowSpeed;
-            converted.push_back(force);
-        }
-        forces = std::move(converted);
-    }
-
-    if (forces.empty()) {
-        return;
-    }
-    FlowField component{};
-    component.forces = std::move(forces);
-    go.AddComponent<FlowField>(component);
-}
-
-/// @note [environment] を持たないシーンから環境流を救い出す。
-/// @note «半径 0 の Uniform (+ 同じ GameObject の Curl)» が旧 «環境風» の書き方だった。
-/// @note 残したままにすると環境流と局所の場で二重に掛かるので、写したら FlowField から取り除く。
-/// @note 最初に見つかった 1 体だけを環境流とする。2 つ置いてあったシーンでは
-/// @note «GameObject の並び順で勝者が決まる» 旧挙動をそのまま引き継ぐことになるが、
-/// @note 移行後は Inspector に 1 本だけ見えるので «沈黙» ではなくなる。
-void MigrateAmbientFlowFields(Scene& scene)
-{
-    for (auto& go : scene.GameObjects()) {
-        auto* field = go.GetComponent<FlowField>();
-        if (field == nullptr) {
-            continue;
-        }
-
-        // 添字で覚える。remove_if は要素を動かすので、ポインタで印を付けると移動後に別物を指す。
-        std::size_t uniformIndex = field->forces.size();
-        std::size_t curlIndex    = field->forces.size();
-        for (std::size_t index = 0; index < field->forces.size(); ++index) {
-            const FlowFieldSettings& force = field->forces[index];
-            if (force.radius > 0.0f) {
-                continue;
-            }
-            if (force.fieldType == FlowFieldType::Uniform && uniformIndex == field->forces.size()) {
-                uniformIndex = index;
-            }
-            else if (force.fieldType == FlowFieldType::Curl && curlIndex == field->forces.size())
-                curlIndex = index;
-        }
-        if (uniformIndex == field->forces.size()) {
-            continue;
-        }
-
-        const FlowFieldSettings& uniform = field->forces[uniformIndex];
-        const bool hasCurl = curlIndex != field->forces.size();
-
-        SceneEnvironment& environment = scene.Environment();
-        environment.enabled        = uniform.enabled;
-        environment.direction      = uniform.direction;
-        environment.speed          = uniform.strength;
-        environment.turbulence     = hasCurl ? field->forces[curlIndex].strength : 0.0f;
-        environment.pulseFrequency = hasCurl ? field->forces[curlIndex].noiseSpeed : 1.0f;
-
-        // 後ろから消す。前から消すと残りの添字がずれる。
-        if (hasCurl && curlIndex > uniformIndex) {
-            field->forces.erase(field->forces.begin() + static_cast<std::ptrdiff_t>(curlIndex));
-            field->forces.erase(field->forces.begin() + static_cast<std::ptrdiff_t>(uniformIndex));
-        } else if (hasCurl) {
-            field->forces.erase(field->forces.begin() + static_cast<std::ptrdiff_t>(uniformIndex));
-            field->forces.erase(field->forces.begin() + static_cast<std::ptrdiff_t>(curlIndex));
-        } else {
-            field->forces.erase(field->forces.begin() + static_cast<std::ptrdiff_t>(uniformIndex));
-        }
-        if (field->forces.empty()) {
-            go.RemoveComponent<FlowField>();
-        }
-
-        FBZZ_LOG_INFO("SceneSerializer: [%s] の半径なしの流れを環境流へ移しました "
-                      "(速度 %.2f m/s / 乱れ %.2f)",
-                      go.name.c_str(), environment.speed, environment.turbulence);
-        return;
-    }
-}
-
 /// @note 値型 ⇔ TOML 配列の変換は util 共通版を使う (Engine/Scene/Serialization/TomlReflector.hpp)。
 using util::ArrToQuat;
 using util::ArrToVec2;
@@ -401,354 +213,18 @@ using util::Vec2ToArr;
 using util::Vec3ToArr;
 using util::Vec4ToArr;
 
-/// @note MaterialComponent を TOML から復元する。
-/// @note LoadScene と AppendObjects の 2 経路が同じ表を読むため、スロット配列の読み取りを
-/// @note 1 か所に集約して差異が生まれないようにする。
-MaterialComponent ReadMaterialComponent(const toml::table& matTbl)
-{
-    MaterialComponent material;
-    material.SetEnabled(matTbl["enabled"].value_or(true));
-    material.SetVisible(matTbl["visible"].value_or(true));
-    material.SetMaterialPath(matTbl["material"].value_or(std::string{}));
-    if (!material.GetMaterialPath().empty()) {
-        (void)material.EnsureMaterialAsset();
-    }
-    if (const auto* slots = matTbl["slots"].as_array()) {
-        for (const auto& node : *slots) {
-            const auto* table = node.as_table();
-            if (!table) {
-                continue;
-            }
-            const size_t index = material.SlotCount();
-            material.ResizeSlots(index + 1u);
-            auto& slot = material.RawSlotAt(index);
-            slot.SetMaterialPath((*table)["material"].value_or(std::string{}));
-            slot.SetVisible((*table)["visible"].value_or(true));
-            if (!slot.GetMaterialPath().empty()) {
-                (void)material.EnsureRawMaterialAsset(index);
-            }
-        }
-    }
-    return material;
-}
-
-std::string TomlTableToString(const toml::table& table);
-toml::table TomlTableFromString(const std::string& text);
-
-/// @note instanceId → GameObject の索引。Scene::FindByGuid は線形探索なので、
-/// @note 参照解決を GameObject ごとに呼ぶと全体で O(n^2) になる。
-/// @note Scene へ常駐させないのは、同期漏れが「解決できない」ではなく
-/// @note 「別のオブジェクトに解決される」形で出るため。ロード中だけ作って捨てる。
-class GuidIndex {
-public:
-    /// @param[in] reportDuplicates 同じ instanceId が 2 つ以上あったらエラーとして出すか。
-    /// @note 重複はシーンファイルの性質なので、報告はファイルを読んだ経路 1 回で足りる。
-    /// @note ロード後に索引を作り直す場面 (複製など) で出し直すと、同じ 1 件が操作のたびに
-    /// @note 並ぶだけで、新しいことは何も判らない。
-    explicit GuidIndex(Scene& scene, bool reportDuplicates = true)
-        : m_sceneGeneration(scene.GetRenderSceneGeneration())
-    {
-        for (GameObject& go : scene.GameObjects()) {
-            if (go.instanceId.empty()) {
-                continue;
-            }
-
-            // emplace は先勝ちなので、重複した id の GameObject は辿れなくなり、
-            // その id への参照はすべて先頭のオブジェクトへ解決される。
-            // 新しい id を振って直しはしない — 参照は既に先頭を指しており、読み込みの
-            // 副作用でシーンを書き換えると事故がそのまま保存される。両方の名前を出すまで。
-            const auto [it, inserted] = m_objects.emplace(go.instanceId, &go);
-            if (!inserted && reportDuplicates) {
-                FBZZ_LOG_ERROR("SceneSerializer: duplicate instanceId %s "
-                               "('%s' and '%s'). Every reference to it resolves to '%s'.",
-                               go.instanceId.c_str(), it->second->name.c_str(),
-                               go.name.c_str(), it->second->name.c_str());
-            }
-        }
-    }
-
-    [[nodiscard]] GameObject* Find(const std::string& guid) const
-    {
-        const auto it = m_objects.find(guid);
-        return it == m_objects.end() ? nullptr : it->second;
-    }
-
-    [[nodiscard]] uint64_t SceneGeneration() const { return m_sceneGeneration; }
-
-private:
-    std::unordered_map<std::string, GameObject*> m_objects;
-    uint64_t m_sceneGeneration = 0;
-};
-
-/// @note GameObject 参照とアセット参照を Scene の文脈で解決する書き込みリフレクタ。
-/// @note 値型・リスト・入れ子スコープは util::TomlWriteReflector が受け持つ。
-class SceneWriteReflector : public util::TomlWriteReflector {
-public:
-    /// @note GameObject 参照は EntityID (並び順の番号) ではなく instanceId で保存する。
-    /// @note 番号は 1 つ増減しただけで以降が全部ずれ、しかも無効にならず別のオブジェクトを
-    /// @note 指したまま有効になる。EntityID → instanceId の変換に Scene が要る。
-    /// @note 挿入が先勝ちなのは従来の保存結果と一致させるため。
-    explicit SceneWriteReflector(toml::table& table, const Scene* scene = nullptr)
-        : util::TomlWriteReflector(table, false)
-        , m_scene(scene)
-    {
-    }
-
-    /// @note 基底の値型オーバーロードを派生スコープへ引き上げる (名前隠蔽の回避)。
-    using util::TomlWriteReflector::Field;
-    using util::TomlWriteReflector::ListField;
-
-    void Field(const char* name, EntityID& v) override
-    {
-        Put(name, GuidOfEntity(v));
-    }
-
-    void Field(const char* name, EntityRef& value) override
-    {
-        Put(name, value.guid.empty() ? GuidOfEntity(value.id) : value.guid);
-    }
-
-    void ListField(const char* name, std::vector<EntityRef>& values) override
-    {
-        toml::array array;
-        for (const auto& value : values) {
-            array.push_back(value.guid.empty() ? GuidOfEntity(value.id) : value.guid);
-        }
-        Put(name, std::move(array));
-    }
-
-    void ObjectReferenceField(const char* name, ObjectReference& value) override
-    {
-        Put(name, GuidOfReference(value));
-    }
-
-    void ObjectReferenceListField(const char* name, std::vector<ObjectReference>& values) override
-    {
-        toml::array array;
-        for (const ObjectReference& value : values) {
-            array.push_back(GuidOfReference(value));
-        }
-        Put(name, std::move(array));
-    }
-
-    void ReferenceField(const char* name, ScriptSerializedReference& value) override
-    {
-        toml::table reference;
-        reference.insert("type", value.type);
-        toml::table fields;
-        if (value.value) {
-            SceneWriteReflector child(fields, m_scene);
-            value.value->Reflect(child);
-            value.preservedFieldsToml = TomlTableToString(fields);
-        } else if (!value.preservedFieldsToml.empty()) {
-            fields = TomlTableFromString(value.preservedFieldsToml);
-        }
-        reference.insert("fields", std::move(fields));
-        Put(name, std::move(reference));
-    }
-
-private:
-    /// @note 解決できない参照は空文字列。読み込み側は空を「未設定」として扱う。
-    [[nodiscard]] std::string GuidOfEntity(EntityID id) const
-    {
-        if (!m_scene || !id.IsValid()) {
-            return {};
-        }
-        const GameObject* go = m_scene->GetGameObject(id);
-        return go ? go->instanceId : std::string{};
-    }
-
-    [[nodiscard]] std::string GuidOfReference(const ObjectReference& reference) const
-    {
-        return reference.guid;
-    }
-
-    const Scene* m_scene = nullptr;
-};
-
-/// @note 書き込み側と対称の読み込みリフレクタ。値型は util::TomlReadReflector が読み、
-/// @note ここは GameObject 参照とアセット参照だけを Scene の文脈で解決する。
-class SceneReadReflector : public util::TomlReadReflector {
-public:
-    /// @note guids が null の場合、GameObject 参照は解決されず無効のまま残る。
-    /// @note 参照先がまだ生成されていない Pass 1 では正常な状態で、あとの解決パスが埋め直す。
-    explicit SceneReadReflector(const toml::table& table, const GuidIndex* guids = nullptr)
-        : util::TomlReadReflector(table)
-        , m_guids(guids)
-        , m_sceneGeneration(guids ? guids->SceneGeneration() : 0)
-    {
-    }
-
-    /// @note 基底の値型オーバーロードを派生スコープへ引き上げる (名前隠蔽の回避)。
-    using util::TomlReadReflector::Field;
-    using util::TomlReadReflector::ListField;
-
-    void Field(const char* name, EntityID& v) override
-    {
-        if (const toml::node* node = FindNode(name)) {
-            v = EntityFromGuid(*node);
-        }
-    }
-
-    void Field(const char* name, EntityRef& value) override
-    {
-        if (const toml::node* node = FindNode(name)) {
-            value.guid = node->value_or(value.guid);
-            value.id = EntityFromGuid(*node);
-            value.sceneGeneration = m_sceneGeneration;
-        }
-    }
-
-    void ListField(const char* name, std::vector<EntityRef>& values) override
-    {
-        const toml::array* array = FindArray(name);
-        if (!array) {
-            return;
-        }
-        values.clear();
-        values.reserve(array->size());
-        for (const auto& node : *array) {
-            values.push_back(EntityRef{EntityFromGuid(node), node.value_or(std::string{}), m_sceneGeneration});
-        }
-    }
-
-    void ObjectReferenceField(const char* name, ScriptObjectReference& value) override
-    {
-        const toml::node* node = FindNode(name);
-        if (!node) {
-            return;
-        }
-        value.guid = node->value_or(value.guid);
-        value.id = EntityFromGuid(*node);
-        value.sceneGeneration = m_sceneGeneration;
-    }
-
-    void ObjectReferenceListField(const char* name, std::vector<ScriptObjectReference>& values) override
-    {
-        const toml::array* array = FindArray(name);
-        if (!array) {
-            return;
-        }
-        values.clear();
-        values.reserve(array->size());
-        for (const auto& node : *array) {
-            values.push_back(ObjectReference{node.value_or(std::string{}), EntityFromGuid(node), m_sceneGeneration});
-        }
-    }
-
-    void ReferenceField(const char* name, ScriptSerializedReference& value) override
-    {
-        const toml::node* node = FindNode(name);
-        const toml::table* reference = node ? node->as_table() : nullptr;
-        if (!reference) {
-            return;
-        }
-        value.type = (*reference)["type"].value_or(std::string{});
-        const toml::table* fields = (*reference)["fields"].as_table();
-        value.preservedFieldsToml = fields ? TomlTableToString(*fields) : std::string{};
-        value.value = ScriptSerializableFactory::Create(value.type);
-        if (value.value && fields) {
-            SceneReadReflector child(*fields, m_guids);
-            value.value->Reflect(child);
-        }
-    }
-
-protected:
-    [[nodiscard]] EntityID EntityFromGuid(const toml::node& node) const
-    {
-        if (!m_guids) {
-            return EntityID::INVALID;
-        }
-        const std::string guid = node.value_or(std::string{});
-        if (guid.empty()) {
-            return EntityID::INVALID;
-        }
-        const GameObject* go = m_guids->Find(guid);
-        return go ? go->GetID() : EntityID::INVALID;
-    }
-
-    const GuidIndex* m_guids = nullptr;
-    uint64_t m_sceneGeneration = 0;
-};
-
-/// @note GameObject 参照だけを解決し直す読み込みリフレクタ。
-/// @note 参照先が参照元より後ろに並ぶことがあるので 1 パスでは解決できない。patch 先の
-/// @note アドレスも覚えられない (コンポーネントはローカル変数から ComponentArray へ move される)。
-/// @note 全 GameObject を生成し終えてから参照フィールドだけを流し直すのが、追加の状態を
-/// @note 持たずに済む唯一の形。
-/// @note 値フィールドを無効化してあるのは「解決のためだけのパス」だと型で示すため。
-class EntityRefResolveReflector : public SceneReadReflector {
-public:
-    explicit EntityRefResolveReflector(const toml::table& table, const GuidIndex* guids)
-        : SceneReadReflector(table, guids)
-    {
-        SetResolveObjectReferences(true);
-    }
-
-    void Field(const char*, float&) override {}
-    void Field(const char*, int&) override {}
-    void Field(const char*, bool&) override {}
-    void Field(const char*, math::Vector2&) override {}
-    void Field(const char*, math::Vector3&) override {}
-    void Field(const char*, math::Vector4&) override {}
-    void Field(const char*, std::string&) override {}
-    void Field(const char*, math::Quaternion&) override {}
-    void Field(const char*, input::KeyCode&) override {}
-
-    void ObjectReferenceField(const char* name, ObjectReference& value) override
-    {
-        SceneReadReflector::ObjectReferenceField(name, value);
-        if (value.guid.empty()) {
-            value.id = EntityID::INVALID;
-            value.sceneGeneration = m_sceneGeneration;
-        }
-    }
-
-    void ListField(const char*, std::vector<float>&) override {}
-    void ListField(const char*, std::vector<int>&) override {}
-    void ListField(const char*, std::vector<bool>&) override {}
-    void ListField(const char*, std::vector<std::string>&) override {}
-    void ListField(const char*, std::vector<math::Vector2>&) override {}
-    void ListField(const char*, std::vector<math::Vector3>&) override {}
-    void ListField(const char*, std::vector<math::Vector4>&) override {}
-
-    /// @note 入れ子の Serializable は作り直さず、既にある実体の参照だけを解決する。
-    /// @note 基底の実装はファクトリで作り直すので、Pass 1 で読んだオブジェクトが差し替わる。
-    void ReferenceField(const char* name, ScriptSerializedReference& value) override
-    {
-        if (!value.value) {
-            return;
-        }
-        const toml::node* node = FindNode(name);
-        const toml::table* reference = node ? node->as_table() : nullptr;
-        if (!reference) {
-            return;
-        }
-        const toml::table* fields = (*reference)["fields"].as_table();
-        if (!fields) {
-            return;
-        }
-
-        EntityRefResolveReflector child(*fields, m_guids);
-        value.value->Reflect(child);
-    }
-};
-
-/// @brief 独自形式で読んだコンポーネントの反射対象にある GameObject 参照を復元する。
-template<class T>
-void ResolveReflectedComponentReferences(GameObject& go,
-                                         const toml::table& gameObjectTable,
-                                         const GuidIndex& guids,
-                                         const char* key)
-{
-    const toml::table* componentTable = gameObjectTable[key].as_table();
-    T* component = go.GetComponent<T>();
-    if (!componentTable || !component) {
-        return;
-    }
-    EntityRefResolveReflector reflector(*componentTable, &guids);
-    component->Reflect(reflector);
-}
+using scene_codec::EntityRefResolveReflector;
+using scene_codec::GuidIndex;
+using scene_codec::PlayTerrainSnapshots;
+using scene_codec::ResolveAssetDiskPathForScene;
+using scene_codec::ResolveMesh;
+using scene_codec::ResolveReflectedComponentReferences;
+using scene_codec::ScriptRestoreOptions;
+using scene_codec::ScriptSaveSnapshots;
+using scene_codec::SceneReadReflector;
+using scene_codec::SceneWriteReflector;
+using scene_codec::TomlTableFromString;
+using scene_codec::TomlTableToString;
 
 /// @note Registry で Automatic 指定された標準コンポーネントを Reflect() だけで保存する。
 /// @note 新型追加時に SceneSerializer へ型別 if ブロックを増やさず、単純データを共通経路へ流す。
@@ -782,294 +258,6 @@ void ReadAutomaticComponents(GameObject& go, const toml::table& gameObjectTable)
             }
         }
     });
-}
-
-/// @brief シーンの読み込みとオブジェクトの追加で共通の水面形式を読む。
-WaterComponent ReadWaterComponent(const toml::table& waterTable)
-{
-    WaterComponent water{};
-    water.enabled = waterTable["enabled"].value_or(true);
-    water.materialPath = waterTable["materialPath"].value_or(std::string{});
-    water.wavesAssetRef.path = waterTable["wavesAssetRef"].value_or(std::string{});
-    water.extentX = static_cast<float>(waterTable["extentX"].value_or(100.0));
-    water.extentZ = static_cast<float>(waterTable["extentZ"].value_or(100.0));
-    water.resolutionX = static_cast<uint32_t>(
-        std::max<int64_t>(1, waterTable["resolutionX"].value_or(int64_t{64})));
-    water.resolutionZ = static_cast<uint32_t>(
-        std::max<int64_t>(1, waterTable["resolutionZ"].value_or(int64_t{64})));
-    water.chunkCount = static_cast<uint32_t>(
-        std::max<int64_t>(1, waterTable["chunkCount"].value_or(int64_t{4})));
-    water.cameraFocusedGrid = waterTable["cameraFocusedGrid"].value_or(false);
-    const float nearCellSize = static_cast<float>(waterTable["nearCellSize"].value_or(2.0));
-    water.nearCellSize = std::isfinite(nearCellSize)
-        ? std::clamp(nearCellSize, 0.25f, 10.0f) : 2.0f;
-    const auto lodInteger = [&waterTable](const char* key, int64_t fallback, int64_t minimum, int64_t maximum) {
-        const auto* node = waterTable[key].as_integer();
-        return static_cast<uint32_t>((std::clamp)(node ? node->get() : fallback, minimum, maximum));
-    };
-    const auto lodFloat = [&waterTable](const char* key, float fallback, double minimum, double maximum) {
-        const double value = waterTable[key].value_or(static_cast<double>(fallback));
-        return std::isfinite(value) ? static_cast<float>((std::clamp)(value, minimum, maximum)) : fallback;
-    };
-    water.adaptivePatchLod = waterTable["adaptivePatchLod"].value_or(false);
-    const uint32_t patchResolution = lodInteger("lodPatchResolution", 16, 2, 64);
-    water.lodPatchResolution = 2;
-    while (water.lodPatchResolution < patchResolution) {
-        water.lodPatchResolution *= 2;
-    }
-    water.lodMaxDepth = lodInteger("lodMaxDepth", 9, 0, 10);
-    water.lodMaxPatches = lodInteger("lodMaxPatches", 1024, 1, 4096);
-    water.lodTargetPixels = lodFloat("lodTargetPixels", 8.0f, 1.0, 64.0);
-    water.lodNearDistance = lodFloat("lodNearDistance", 256.0f, 0.0, 10000.0);
-    water.lodNearCellSize = lodFloat("lodNearCellSize", 2.0f, 0.25, 100.0);
-    water.lodMorphEnabled = waterTable["lodMorphEnabled"].value_or(false);
-    water.lodMorphTransitionWidth = lodFloat("lodMorphTransitionWidth", 0.25f, 0.05, 1.0);
-    water.surfaceShape = static_cast<WaterSurfaceShape>(lodInteger("surfaceShape", 0, 0, 2));
-    water.bakedSurfaceShape = static_cast<WaterSurfaceShape>(lodInteger(
-        "bakedSurfaceShape", static_cast<int64_t>(water.surfaceShape), 0, 2));
-    water.splineSamplesPerSegment = lodInteger("splineSamplesPerSegment", 8, 1, 64);
-    water.splineMeshCellSize = lodFloat("splineMeshCellSize", 2.0f, 0.05, 100.0);
-    SceneReadReflector pointReader(waterTable);
-    ReflectControlPointSourceMode(pointReader, "pointSourceMode", water.pointSourceMode);
-    ReflectControlPointRuntimeMode(pointReader, "pointRuntimeMode", water.pointRuntimeMode);
-    pointReader.Field("lakePlaneHeight", water.lakePlaneHeight);
-    pointReader.Field("bakedLakePlaneHeight", water.bakedLakePlaneHeight);
-    ReflectWaterControlPointBindings(pointReader, water.pointBindings);
-    ReflectWaterControlPointValues(pointReader, "bakedSplinePoints", water.bakedSplinePoints);
-    ReflectControlPointSignature(pointReader, "bakedInputSignature", water.bakedInputSignature);
-    ReflectControlPointSourceMode(pointReader, "bakedSourceMode", water.bakedSourceMode);
-    ReflectControlPointVersion(pointReader, "bakedAdapterVersion", water.bakedAdapterVersion);
-    pointReader.Field("bakeValid", water.bakeValid);
-    if (water.pointSourceMode == ControlPointSourceMode::INLINE) {
-        ReflectWaterControlPointValues(pointReader, "splinePoints", water.splinePoints);
-    }
-    ReflectWaterLakeIslandPoints(pointReader, water.lakeIslandPoints);
-    water.farOceanEnabled = waterTable["farOceanEnabled"].value_or(false);
-    water.farOceanCoverageScale = lodFloat("farOceanCoverageScale", 1.05f, 1.0, 2.0);
-    water.farOceanRippleFadeDistance = lodFloat("farOceanRippleFadeDistance", 4.0f, 0.1, 1000.0);
-    pointReader.Field("horizonMaterialReceiver", water.horizonMaterialReceiver);
-    water.horizonMaterialAtStart = waterTable["horizonMaterialAtStart"].value_or(false);
-    water.horizonMaterialBlendLength = lodFloat("horizonMaterialBlendLength",
-        water.horizonMaterialBlendLength, 0.1, 10000.0);
-    water.enableGerstnerWaves = waterTable["enableGerstnerWaves"].value_or(true);
-    water.waveAmplitudeScale = static_cast<float>(waterTable["waveAmplitudeScale"].value_or(1.0));
-    if (const toml::table* waveTable = waterTable["waveAuthoring"].as_table()) {
-        SceneReadReflector waveReader(*waveTable);
-        water.waveAuthoring.Reflect(waveReader);
-    } else if (water.wavesAssetRef.path.empty()) {
-        // 波の設定がない旧データでは、外洋にうねり、有限の湖と川に弱い波を設定する。
-        water.waveAuthoring.preset = water.farOceanEnabled ? WaterSeaPreset::OFFSHORE : WaterSeaPreset::CALM;
-    }
-    water.buoyancyEnabled = waterTable["buoyancyEnabled"].value_or(true);
-    water.buoyancy = static_cast<float>(waterTable["buoyancy"].value_or(15.0));
-    water.waterDrag = static_cast<float>(waterTable["waterDrag"].value_or(2.0));
-    water.buoyancyDepth = static_cast<float>(waterTable["buoyancyDepth"].value_or(10.0));
-    water.waveAttenuationDepth = lodFloat("waveAttenuationDepth", 0.0f, 0.0, 10000.0);
-    water.splashEnabled = waterTable["splashEnabled"].value_or(true);
-    if (const toml::table* interactionTable = waterTable["interactionSettings"].as_table()) {
-        SceneReadReflector interactionReader(*interactionTable);
-        water.interactionSettings.Reflect(interactionReader);
-    }
-    water.meshDirty = true;
-    water.foamDirty = true;
-    water.texDirty = true;
-    return water;
-}
-
-/// @brief LOD の距離段階と切り替え中心への参照を復元する。
-LODGroupComponent ReadLODGroupComponent(const toml::table& lodTable)
-{
-    LODGroupComponent lodGroup{};
-    lodGroup.fadeDuration = 0.0f;
-    SceneReadReflector reflector(lodTable);
-    lodGroup.Reflect(reflector);
-    if (const auto* levels = lodTable["levels"].as_array()) {
-        for (const auto& levelNode : *levels) {
-            const auto* levelTable = levelNode.as_table();
-            if (!levelTable) {
-                continue;
-            }
-            LODLevel level{};
-            level.screenRelativeHeight = static_cast<float>(
-                (*levelTable)["screenRelativeHeight"].value_or(0.5));
-            if (const auto* renderers = (*levelTable)["renderers"].as_array()) {
-                for (const auto& rendererNode : *renderers) {
-                    LODRendererReference reference{};
-                    reference.instanceId = rendererNode.value_or(std::string{});
-                    level.renderers.push_back(std::move(reference));
-                }
-            }
-            lodGroup.levels.push_back(std::move(level));
-        }
-    }
-    return lodGroup;
-}
-
-/// @brief 巡回経路の参照を復元し、旧形式の埋め込みウェイポイント配列も読む。
-NavMeshPatrolComponent ReadNavMeshPatrolComponent(const toml::table& patrolTable)
-{
-    NavMeshPatrolComponent patrol{};
-    const std::string mode = patrolTable["mode"].value_or(std::string{"Loop"});
-    patrol.mode = mode == "PingPong"
-        ? NavMeshPatrolComponent::Mode::PING_PONG : NavMeshPatrolComponent::Mode::LOOP;
-    SceneReadReflector reflector(patrolTable);
-    patrol.Reflect(reflector);
-    if (patrol.pointSourceMode == ControlPointSourceMode::INLINE) {
-        if (const auto* waypoints = patrolTable["waypoints"].as_array()) {
-            for (const auto& node : *waypoints) {
-                patrol.waypoints.push_back(ArrToVec3(node.as_array(), math::Vector3::ZERO));
-            }
-        }
-        if (const auto* waits = patrolTable["waypointWaitTimes"].as_array()) {
-            for (const auto& node : *waits) {
-                patrol.waypointWaitTimes.push_back(static_cast<float>(node.value_or(0.0)));
-            }
-        }
-        if (const auto* speeds = patrolTable["waypointSpeeds"].as_array()) {
-            for (const auto& node : *speeds) {
-                patrol.waypointSpeeds.push_back(static_cast<float>(node.value_or(0.0)));
-            }
-        }
-    }
-    return patrol;
-}
-
-/// @brief IK チェーンを復元し、正規の参照フィールドがあるかを旧形式の別名と区別する。
-IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
-{
-    IKSolverComponent ikSolver{};
-    SceneReadReflector componentReader(ikTable);
-    ikSolver.Reflect(componentReader);
-    if (const auto* chains = ikTable["chains"].as_array()) {
-        for (const auto& chainNode : *chains) {
-            const auto* chainTable = chainNode.as_table();
-            if (!chainTable) {
-                continue;
-            }
-            IKChain chain{};
-            const int64_t solverType = (*chainTable)["type"].value_or(
-                static_cast<int64_t>(IKSolverType::TwoBone));
-            chain.type = solverType >= static_cast<int64_t>(IKSolverType::TwoBone) &&
-                         solverType <= static_cast<int64_t>(IKSolverType::FullBodyBiped)
-                ? static_cast<IKSolverType>(solverType) : IKSolverType::TwoBone;
-            chain.order = static_cast<int>((*chainTable)["order"].value_or(int64_t{0}));
-            chain.weight = static_cast<float>((*chainTable)["weight"].value_or(1.0));
-            chain.enabled = (*chainTable)["enabled"].value_or(true);
-            if (const auto* boneNames = (*chainTable)["boneNames"].as_array()) {
-                for (const auto& boneName : *boneNames)
-                    if (auto value = boneName.value<std::string>()) {
-                        chain.boneNames.push_back(*value);
-                    }
-            }
-            chain.maxExtension = static_cast<float>((*chainTable)["maxExtension"].value_or(0.98));
-            chain.softness = static_cast<float>((*chainTable)["softness"].value_or(0.05));
-            chain.minBendAngleDegrees = static_cast<float>(
-                (*chainTable)["minBendAngleDegrees"].value_or(0.0));
-            chain.maxBendAngleDegrees = static_cast<float>(
-                (*chainTable)["maxBendAngleDegrees"].value_or(175.0));
-            chain.targetOffset = ArrToVec3((*chainTable)["targetOffset"].as_array(), math::Vector3::ZERO);
-            chain.autoPoleLocalDirection = ArrToVec3(
-                (*chainTable)["autoPoleLocalDirection"].as_array(), math::Vector3::ZERO);
-            if (const auto* rotation = (*chainTable)["handRotationOffset"].as_array()) {
-                chain.handRotationOffset = ArrToQuat(rotation);
-            }
-            chain.handRotationWeight = static_cast<float>(
-                (*chainTable)["handRotationWeight"].value_or(1.0));
-            chain.fullBodyIterations = static_cast<int>(
-                (*chainTable)["fullBodyIterations"].value_or(int64_t{4}));
-            chain.fullBodyMaxRotationDegrees = static_cast<float>(
-                (*chainTable)["fullBodyMaxRotationDegrees"].value_or(75.0));
-            chain.fullBodyTolerance = static_cast<float>(
-                (*chainTable)["fullBodyTolerance"].value_or(0.005));
-            chain.targetName = (*chainTable)["targetName"].value_or(std::string{});
-            chain.targetGuid = (*chainTable)["targetGuid"].value_or(std::string{});
-            chain.poleName = (*chainTable)["poleName"].value_or(std::string{});
-            chain.poleGuid = (*chainTable)["poleGuid"].value_or(std::string{});
-            chain.autoPole = (*chainTable)["autoPole"].value_or(false);
-            chain.useAnimatorIKWeight = (*chainTable)["useAnimatorIKWeight"].value_or(true);
-            chain.rayUpRatio = static_cast<float>((*chainTable)["rayUpRatio"].value_or(0.5));
-            chain.rayDownRatio = static_cast<float>((*chainTable)["rayDownRatio"].value_or(1.2));
-            chain.footSurfaceOffset = static_cast<float>(
-                (*chainTable)["footSurfaceOffset"].value_or(0.05));
-            chain.correctionDeadZone = static_cast<float>(
-                (*chainTable)["correctionDeadZone"].value_or(0.025));
-            chain.maxCorrection = static_cast<float>((*chainTable)["maxCorrection"].value_or(0.12));
-            chain.footPlantDistance = static_cast<float>(
-                (*chainTable)["footPlantDistance"].value_or(0.06));
-            chain.smoothTime = static_cast<float>((*chainTable)["smoothTime"].value_or(0.10));
-            chain.footNormalAxis = ArrToVec3(
-                (*chainTable)["footNormalAxis"].as_array(), math::Vector3::ZERO);
-            chain.adjustHip = (*chainTable)["adjustHip"].value_or(true);
-            chain.hipBoneName = (*chainTable)["hipBoneName"].value_or(std::string{"Hips"});
-            chain.hipWeight = static_cast<float>((*chainTable)["hipWeight"].value_or(1.0));
-            chain.maxHipLowering = static_cast<float>((*chainTable)["maxHipLowering"].value_or(0.10));
-            chain.maxHipRaising = static_cast<float>((*chainTable)["maxHipRaising"].value_or(0.0));
-            chain.hipBendReserve = static_cast<float>((*chainTable)["hipBendReserve"].value_or(0.0));
-            chain.useRagdollFootShape = (*chainTable)["useRagdollFootShape"].value_or(true);
-            chain.spineAutoWeight = (*chainTable)["spineAutoWeight"].value_or(false);
-            chain.spineFlatWeight = static_cast<float>(
-                (*chainTable)["spineFlatWeight"].value_or(0.05));
-            chain.spineSlopeRampMeters = static_cast<float>(
-                (*chainTable)["spineSlopeRampMeters"].value_or(0.10));
-            chain.lookAtAxis = ArrToVec3(
-                (*chainTable)["lookAtAxis"].as_array(), math::Vector3::FORWARD);
-            chain.lookAtUpAxis = ArrToVec3(
-                (*chainTable)["lookAtUpAxis"].as_array(), math::Vector3::UP);
-            chain.lookAtClampAngle = static_cast<float>(
-                (*chainTable)["lookAtClampAngle"].value_or(90.0));
-            chain.lookAtSpeed = static_cast<float>((*chainTable)["lookAtSpeed"].value_or(10.0));
-
-            SceneReadReflector chainReader(*chainTable);
-            chainReader.ObjectReferenceField("targetReference", chain.targetReference);
-            chainReader.ObjectReferenceField("poleReference", chain.poleReference);
-            chain.targetReferenceMigrationPending = !chainTable->contains("targetReference");
-            chain.poleReferenceMigrationPending = !chainTable->contains("poleReference");
-            ikSolver.chains.push_back(std::move(chain));
-        }
-    }
-    return ikSolver;
-}
-
-/// @brief 解除済みの IK 参照をキャッシュ済み EntityID から復活させず、保存用の GUID を選ぶ。
-std::string SavedIKReferenceGuid(const ObjectReference& reference,
-                                 bool migrationPending,
-                                 EntityID legacyEntity,
-                                 const std::string& legacyGuid,
-                                 const Scene& scene)
-{
-    if (!migrationPending) {
-        return reference.guid;
-    }
-    if (!reference.guid.empty()) {
-        return reference.guid;
-    }
-    if (legacyEntity.IsValid()) {
-        const GameObject* target = scene.GetGameObject(legacyEntity);
-        if (target && !target->instanceId.empty()) {
-            return target->instanceId;
-        }
-    }
-    return legacyGuid;
-}
-
-/// @brief 正規の IK ターゲットが設定されている場合だけ、旧形式用の名前を保存する。
-std::string SavedIKReferenceName(const std::string& guid,
-                                 const std::string& legacyName,
-                                 bool migrationPending,
-                                 Scene& scene,
-                                 std::optional<GuidIndex>& guids)
-{
-    if (guid.empty()) {
-        return migrationPending ? legacyName : std::string{};
-    }
-    if (!legacyName.empty()) {
-        return legacyName;
-    }
-    if (!guids) {
-        guids.emplace(scene, false);
-    }
-    const GameObject* target = guids->Find(guid);
-    return target ? target->name : legacyName;
 }
 
 /// @note 全 GameObject 生成後に呼ぶ。コンポーネントとスクリプトの GameObject 参照を
@@ -1152,94 +340,6 @@ void ResolveEntityReferences(GameObject& go,
     }
 }
 
-std::string TomlTableToString(const toml::table& table)
-{
-    std::ostringstream oss;
-    oss << table;
-    return oss.str();
-}
-
-toml::table TomlTableFromString(const std::string& text)
-{
-    if (text.empty()) {
-        return {};
-    }
-
-    auto result = toml::parse(text);
-    if (!result) {
-        FBZZ_LOG_WARN("SceneSerializer: failed to parse preserved Script fields");
-        return {};
-    }
-    return std::move(result.table());
-}
-
-toml::table MakeScriptEntryTable(const SerializedScriptData& saved, toml::table fieldsTbl)
-{
-    toml::table scTbl;
-    scTbl.insert("type", saved.type);
-    scTbl.insert("enabled", saved.enabled);
-    scTbl.insert("savedScriptId", saved.savedScriptId);
-    scTbl.insert("fields", std::move(fieldsTbl));
-    return scTbl;
-}
-
-/// @note 実体は Scene/MeshResolver.cpp。実行中の meshPath 差し替えからも同じ解決を使うため、
-/// @note ここから括り出してある。
-/// @note resources == nullptr は «GPU リソースを作らない» 復元 (SceneSerializer::LoadData)。
-/// @note メッシュは張らず、meshPath だけをコンポーネントに残す。
-renderer::Mesh* ResolveMesh(const std::string& path, renderer::ResourceManager* resources)
-{
-    if (resources == nullptr) {
-        return nullptr;
-    }
-    return ResolveMeshPath(path, *resources);
-}
-
-/// @note SceneSerializer が扱う Asset パスを、現在保存/読込している Scene の場所から解決する。
-/// @note FileSystem はプロジェクトルートを知らないので、"Assets/..." をそのまま読むと
-/// @note カレントディレクトリ次第で見失う。Scene が Assets 配下にある前提から逆算する。
-std::string ResolveAssetDiskPathForScene(const std::string& scenePath, const std::string& assetPath)
-{
-    if (assetPath.empty()) {
-        return {};
-    }
-
-    std::string normalizedAsset = assetPath;
-    for (char& c : normalizedAsset) {
-        if (c == '\\') {
-            c = '/';
-        }
-    }
-
-    const bool isWindowsAbsolute =
-        normalizedAsset.size() >= 3
-        && std::isalpha(static_cast<unsigned char>(normalizedAsset[0]))
-        && normalizedAsset[1] == ':'
-        && normalizedAsset[2] == '/';
-    if (isWindowsAbsolute || normalizedAsset.starts_with("/")) {
-        return normalizedAsset;
-    }
-
-    if (!normalizedAsset.starts_with("Assets/")) {
-        return normalizedAsset;
-    }
-
-    std::string normalizedScene = scenePath;
-    for (char& c : normalizedScene) {
-        if (c == '\\') {
-            c = '/';
-        }
-    }
-
-    const std::string marker = "/Assets/";
-    const size_t assetsPos = normalizedScene.find(marker);
-    if (assetsPos == std::string::npos) {
-        return normalizedAsset;
-    }
-
-    return normalizedScene.substr(0, assetsPos + 1) + normalizedAsset;
-}
-
 /// @note 共有 SDK の材質は参照として保存し、シーンの保存から上書きしない。
 std::string ResolveTerrainLayerWritePath(const std::string& scenePath, const std::string& reference)
 {
@@ -1266,202 +366,6 @@ std::string ResolveTerrainLayerWritePath(const std::string& scenePath, const std
 
 }
 
-/// @note ScriptComponent の複製
-ScriptComponent CloneScriptComponent(const ScriptComponent& src,
-                                     const Scene* srcScene,
-                                     Scene* dstScene,
-                                     GameObject* dstOwner)
-{
-    // GuidIndex の構築は GameObject 数に比例するため、Script ごとに作ると階層複製で
-    // GameObject 数 × Script 数になる。重複 id の報告は切る。複製先はロード済みの
-    // シーンで、重複があるならそのとき出ている。
-    std::optional<GuidIndex> guids;
-    if (dstScene) {
-        guids.emplace(*dstScene, false);
-    }
-
-    ScriptComponent dst{};
-    std::unordered_set<std::string> savedIds;
-    for (const auto& entry : src.scripts) {
-        if (!ScriptFactory::IsValidSavedScriptId(entry.savedScriptId) || !savedIds.insert(entry.savedScriptId).second) {
-            FBZZ_LOG_ERROR("CloneScriptComponent: invalid or duplicate saved Script identity");
-            return {};
-        }
-    }
-    for (const auto& srcEntry : src.scripts) {
-        std::string type;
-        bool        enabled = true;
-        std::string fieldsToml;
-
-        if (srcEntry.script) {
-            Script& script = *srcEntry.script;
-            script.ExecuteProfiledCallback(&Script::OnBeforeSerialize, ScriptCallbackKind::BEFORE_SERIALIZE, "OnBeforeSerialize");
-
-            toml::table fields;
-            SceneWriteReflector writer(fields, srcScene);
-            script.Reflect(writer);
-
-            type       = script.GetTypeName();
-            enabled    = script.enabled;
-            fieldsToml = TomlTableToString(fields);
-        } else if (srcEntry.serialized) {
-            // DLL 未登録で実体が無い Script。保持している値をそのまま引き継ぐ。
-            type       = srcEntry.serialized->type;
-            enabled    = srcEntry.serialized->enabled;
-            fieldsToml = srcEntry.serialized->fieldsToml;
-        }
-        if (type.empty()) {
-            continue;
-        }
-
-        ScriptEntry& dstEntry = dst.scripts.emplace_back();
-        dstEntry.savedScriptId = srcEntry.savedScriptId;
-        dstEntry.serialized = core::MakeUnique<SerializedScriptData>();
-        dstEntry.serialized->type       = type;
-        dstEntry.serialized->enabled    = enabled;
-        dstEntry.serialized->fieldsToml = fieldsToml;
-        dstEntry.serialized->savedScriptId = dstEntry.savedScriptId;
-
-        dstEntry.script = ScriptFactory::Create(type, dstEntry.savedScriptId);
-        if (!dstEntry.script) {
-            continue;
-        }
-
-        dstEntry.script->SetContext(dstScene, dstOwner);
-        dstEntry.script->enabled = enabled;
-
-        const toml::table fields = TomlTableFromString(fieldsToml);
-        SceneReadReflector reader(fields, guids ? &*guids : nullptr);
-        dstEntry.script->Reflect(reader);
-        // 呼出元が全 entry を ComponentArray へ登録した後に callback と typed reference 接続を行う。
-    }
-    return dst;
-}
-
-ScriptComponent CloneScriptComponentPassive(const ScriptComponent& src, const Scene* srcScene)
-{
-    ScriptComponent dst{};
-    std::unordered_set<std::string> savedIds;
-    for (const auto& entry : src.scripts) {
-        if (!ScriptFactory::IsValidSavedScriptId(entry.savedScriptId) || !savedIds.insert(entry.savedScriptId).second) {
-            FBZZ_LOG_ERROR("CloneScriptComponentPassive: invalid or duplicate saved Script identity");
-            return {};
-        }
-    }
-    for (const auto& srcEntry : src.scripts) {
-        std::string type;
-        bool enabled = true;
-        std::string fieldsToml;
-        if (srcEntry.script) {
-            Script& script = *srcEntry.script;
-            toml::table fields;
-            SceneWriteReflector writer(fields, srcScene);
-            script.Reflect(writer);
-            type = script.GetTypeName();
-            enabled = script.enabled;
-            fieldsToml = TomlTableToString(fields);
-        } else if (srcEntry.serialized) {
-            type = srcEntry.serialized->type;
-            enabled = srcEntry.serialized->enabled;
-            fieldsToml = srcEntry.serialized->fieldsToml;
-        }
-        if (type.empty()) {
-            continue;
-        }
-
-        ScriptEntry& dstEntry = dst.scripts.emplace_back();
-        dstEntry.savedScriptId = srcEntry.savedScriptId;
-        dstEntry.serialized = core::MakeUnique<SerializedScriptData>();
-        dstEntry.serialized->type = type;
-        dstEntry.serialized->enabled = enabled;
-        dstEntry.serialized->fieldsToml = std::move(fieldsToml);
-        dstEntry.serialized->savedScriptId = dstEntry.savedScriptId;
-    }
-    return dst;
-}
-
-void PreparePassiveCopiedScripts(Scene& scene, std::span<const EntityID> owners)
-{
-    GuidIndex guids(scene, false);
-    for (EntityID ownerId : owners) {
-        GameObject* owner = scene.GetGameObject(ownerId);
-        ScriptComponent* scripts = owner ? owner->GetComponent<ScriptComponent>() : nullptr;
-        if (!scripts) {
-            continue;
-        }
-        for (ScriptEntry& entry : scripts->scripts) {
-            if (entry.script || !entry.serialized || entry.serialized->type.empty()) {
-                continue;
-            }
-            entry.script = ScriptFactory::Create(entry.serialized->type, entry.savedScriptId);
-            if (!entry.script) {
-                continue;
-            }
-            entry.script->SetContext(&scene, owner);
-            entry.script->enabled = entry.serialized->enabled;
-            const toml::table fields = TomlTableFromString(entry.serialized->fieldsToml);
-            SceneReadReflector reader(fields, &guids);
-            entry.script->Reflect(reader);
-        }
-    }
-}
-
-void FinalizePassiveCopiedScripts(Scene& scene, std::span<const EntityID> owners)
-{
-    struct Identity {
-        EntityID owner;
-        std::string entry;
-        std::string birth;
-    };
-    std::vector<Identity> identities;
-    for (EntityID ownerId : owners) {
-        GameObject* owner = scene.GetGameObject(ownerId);
-        ScriptComponent* scripts = owner ? owner->GetComponent<ScriptComponent>() : nullptr;
-        if (!scripts) {
-            continue;
-        }
-        for (ScriptEntry& entry : scripts->scripts) {
-            if (!entry.script || entry.m_pendingRemoval) {
-                continue;
-            }
-            identities.push_back({ownerId, entry.inspectionId, entry.script->InspectionId()});
-            if (auto* adapter = ManagedScriptRuntime::Instance().FindAdapter(entry.script.get())) {
-                adapter->RefreshOwnerBinding();
-            }
-        }
-    }
-
-    const auto findEntry = [&scene](const Identity& identity) -> ScriptEntry* {
-        GameObject* owner = scene.GetGameObject(identity.owner);
-        ScriptComponent* scripts = owner ? owner->GetComponent<ScriptComponent>() : nullptr;
-        if (!scripts) {
-            return nullptr;
-        }
-        const auto found = std::find_if(scripts->scripts.begin(), scripts->scripts.end(),
-            [&identity](const ScriptEntry& entry) {
-                return entry.inspectionId == identity.entry && !entry.m_pendingRemoval
-                    && entry.script && entry.script->InspectionId() == identity.birth;
-            });
-        return found == scripts->scripts.end() ? nullptr : &*found;
-    };
-
-    for (const Identity& identity : identities) {
-        ScriptEntry* entry = findEntry(identity);
-        if (entry) {
-            if (auto* adapter = ManagedScriptRuntime::Instance().FindAdapter(entry->script.get())) {
-                adapter->ResolveSavedComponentReferences();
-            }
-        }
-    }
-    for (const Identity& identity : identities) {
-        ScriptEntry* entry = findEntry(identity);
-        if (entry) {
-            entry->script->ExecuteProfiledCallback(&Script::OnAfterDeserialize,
-                ScriptCallbackKind::AFTER_DESERIALIZE, "OnAfterDeserialize");
-        }
-    }
-}
-
 bool SceneSerializer::Save(Scene& scene, const std::string& path)
 {
     const std::string text = SaveToText(scene, path);
@@ -1480,8 +384,6 @@ std::string SceneSerializer::SaveToText(Scene& scene, const std::string& scenePa
 
 namespace {
 
-using PlayTerrainSnapshots = std::unordered_map<size_t, TerrainComponent>;
-
 struct SceneDocumentOptions {
     bool passiveClone = false; ///< 編集元のスクリプトを実行せず、保存用キャッシュも更新せずに採取する。
     std::function<bool()>* writeAssets = nullptr; ///< @note 外部地形・材質を後で保存する処理の受け渡し先。
@@ -1495,6 +397,143 @@ std::unique_ptr<Scene> LoadSceneFromText(const std::string& tomlText, renderer::
 
 std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer::ResourceManager* resources,
     const std::string& sourcePath, bool passiveScripts, PlayTerrainSnapshots* playTerrains, void (*pump)());
+
+/// @brief 保存中に集める、TOML の外へ書き出す地形と材質。
+struct InlineTerrain {
+    size_t objectIndex; ///< 文書内の個体番号。
+    TerrainComponent data; ///< 埋め込む地形。
+};
+struct ExternalTerrain {
+    TerrainComponent data; ///< 外部ファイルへ書く地形。
+    std::filesystem::file_time_type writeTime; ///< 集めた時点のファイル更新時刻。
+};
+struct ExternalMaterial {
+    asset::MaterialAsset::AuthoringSnapshotPtr data; ///< 外部ファイルへ書く材質。
+    std::filesystem::file_time_type writeTime; ///< 集めた時点のファイル更新時刻。
+};
+struct TerrainSaveSink {
+    std::vector<InlineTerrain> inlineTerrains; ///< 文書を文字列にするときに差し込む埋め込み地形。
+    std::unordered_map<std::string, ExternalTerrain> externalTerrains; ///< ディスクパスから引く外部地形。
+    std::unordered_map<std::string, ExternalMaterial> externalMaterials; ///< ディスクパスから引く外部材質。
+    std::unordered_set<std::string> resolvedLayerMaterials; ///< 処理済みの層の材質参照。同じ参照は 1 回だけ集める。
+};
+
+/// @brief 1 個体分の TerrainComponent を goTbl へ書き、TOML の外へ出す配列や資産を sink へ集める。
+/// @param[in] objectIndex 文書内の個体番号。Play 用の表や、後から差し込む埋め込み地形の位置に使う。
+/// @return 地形の表面形状が不正で保存できないとき false。理由は diagnostic へ書く。TerrainComponent がなければ何もせず true。
+bool WriteTerrainComponent(GameObject& go, toml::table& goTbl, size_t objectIndex, const std::string& path,
+    PlayTerrainSnapshots* playTerrains, bool validatePlay, std::function<bool()>* writeAssets,
+    TerrainSaveSink& sink, std::string& diagnostic)
+{
+    if (auto* tc = go.GetComponent<TerrainComponent>()) {
+        toml::table terrainTbl;
+        terrainTbl.insert("enabled",          tc->enabled);
+        terrainTbl.insert("terrainAssetPath", tc->terrainAssetPath);
+        if (std::isfinite(tc->farLodDistance) && tc->farLodDistance > 0.0f) {
+            terrainTbl.insert("farLodDistance", tc->farLodDistance);
+        }
+
+        if ((playTerrains || validatePlay) && !IsValidTerrainSurfaceGeometry(tc->surfacePositions, tc->surfaceIndices)) {
+            diagnostic = "Invalid terrain surface geometry on " + go.name;
+            return false;
+        }
+        if (playTerrains) {
+            // TOML にはアセット参照を残し、編集時点の地形配列は別途 Play 用に渡す。
+            terrainTbl.insert("surfaceMaterial", tc->surfaceMaterial);
+            playTerrains->emplace(objectIndex, *tc);
+        } else if (!validatePlay && (tc->terrainAssetPath.empty() || path.empty())) {
+            sink.inlineTerrains.push_back({objectIndex, *tc});
+        } else if (writeAssets) {
+            const auto diskPath = ResolveAssetDiskPathForScene(path, tc->terrainAssetPath);
+            const auto found = sink.externalTerrains.find(diskPath);
+            if (found != sink.externalTerrains.end()) {
+                found->second.data = *tc;
+            }
+            else sink.externalTerrains.emplace(diskPath, ExternalTerrain{*tc,
+                util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(diskPath))});
+        }
+        toml::array layerMatArr;
+        for (const std::string& layerMaterial : tc->layerMaterials) {
+            layerMatArr.push_back(layerMaterial);
+            if (writeAssets && !path.empty() && !layerMaterial.empty() && sink.resolvedLayerMaterials.insert(layerMaterial).second) {
+                const auto matDiskPath = ResolveTerrainLayerWritePath(path, layerMaterial);
+                if (matDiskPath.empty() || sink.externalMaterials.contains(matDiskPath)) {
+                    continue;
+                }
+                auto matHandle = asset::AssetManager::Load<asset::MaterialAsset>(layerMaterial);
+                if (auto snapshot = asset::ReadMaterialAuthoring(matHandle)) {
+                    sink.externalMaterials.emplace(matDiskPath, ExternalMaterial{std::move(snapshot),
+                        util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(matDiskPath))});
+                }
+            }
+        }
+        terrainTbl.insert("layerMaterials", std::move(layerMatArr));
+
+        goTbl.insert("TerrainComponent", std::move(terrainTbl));
+    }
+    return true;
+}
+
+/// @brief 外部の地形ファイルと材質ファイルを保存先へ書く処理を作る。書く直前に、集めた時点から変更されていないか確かめる。
+std::function<bool()> MakeAssetWriter(std::unordered_map<std::string, ExternalTerrain> externalTerrains,
+    std::unordered_map<std::string, ExternalMaterial> externalMaterials)
+{
+    return [terrains = std::move(externalTerrains), materials = std::move(externalMaterials)] {
+        const auto unchanged = [](const std::string& path, std::filesystem::file_time_type expected) {
+            if (util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(path)) == expected) {
+                return true;
+            }
+            FBZZ_LOG_WARN("SceneSerializer: asset changed during save: %s", path.c_str());
+            return false;
+        };
+        for (const auto& [path, terrain] : terrains) {
+            std::string text;
+            if (!TerrainAssetSerializer::Serialize(terrain.data, text)) {
+                return false;
+            }
+            std::string existing;
+            const bool same = util::FileSystem::ReadText(path, existing) && existing == text;
+            if (!unchanged(path, terrain.writeTime)) {
+                return false;
+            }
+            if (!same && !util::FileSystem::WriteTextAtomic(path, text)) {
+                return false;
+            }
+        }
+        for (const auto& [path, material] : materials)
+            if (!unchanged(path, material.writeTime) || !asset::SaveMaterialAssetToFile(path, material.data->Data())) {
+                return false;
+            }
+        return true;
+    };
+}
+
+/// @brief 集めた TOML 文書を、埋め込み地形の差し込みと整形をして文字列にする処理を作る。
+std::function<std::string()> MakeSceneFormatter(toml::table doc, std::vector<InlineTerrain> inlineTerrains)
+{
+    return [doc = std::move(doc), terrains = std::move(inlineTerrains)]() mutable {
+        auto& objects = *doc["gameobjects"].as_array();
+        for (const auto& terrain : terrains) {
+            std::string text;
+            if (!TerrainAssetSerializer::Serialize(terrain.data, text)) {
+                return std::string{};
+            }
+            auto data = toml::parse(text);
+            auto* inlineData = data ? data.table()["terrain"].as_table() : nullptr;
+            if (!inlineData) {
+                return std::string{};
+            }
+            auto& object = *objects[terrain.objectIndex].as_table();
+            object["TerrainComponent"].as_table()->insert("inlineData", std::move(*inlineData));
+        }
+
+        util::NormalizeTomlFloats(doc);
+        TransformSceneAssetRefs(doc, asset::EncodeGuidRefs);
+        std::ostringstream stream;
+        stream << doc;
+        return std::move(stream).str();
+    };
+}
 
 std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::string& path,
     std::string& diagnostic, const SceneDocumentOptions& options)
@@ -1510,190 +549,12 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
             }
     }
     const auto& objects = subtree ? *subtree : sceneObjects;
-    struct ScriptSnapshot {
-        EntityID owner;
-        std::string ownerGuid;
-        std::string entryId;
-        std::string savedScriptId;
-        Script* expected = nullptr;
-        toml::table fields;
-        SerializedScriptData saved;
-    };
-    std::unordered_map<std::string, ScriptSnapshot> scriptSnapshots;
-    std::vector<std::string> scriptOrder;
-    std::unordered_map<std::string, EntityID> objectIdentities;
-    objectIdentities.reserve(objects.size());
-    for (EntityID id : objects) {
-        auto& go = *scene.GetGameObject(id);
-        objectIdentities.emplace(go.instanceId, go.GetID());
-        auto* scripts = go.GetComponent<ScriptComponent>();
-        if (!scripts) {
-            continue;
-        }
-        std::unordered_set<std::string> savedIds;
-        for (auto& entry : scripts->scripts) {
-            const auto* adapter = ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
-            if (!ScriptFactory::IsValidSavedScriptId(entry.savedScriptId) || !savedIds.insert(entry.savedScriptId).second
-                || (adapter && adapter->SavedScriptId() != entry.savedScriptId)) {
-                diagnostic = "Invalid, duplicate or mismatched saved Script identity for owner " + go.instanceId;
-                FBZZ_LOG_ERROR("SceneSerializer: %s", diagnostic.c_str());
-                return {};
-            }
-            ScriptSnapshot snapshot;
-            snapshot.owner = go.GetID();
-            snapshot.ownerGuid = go.instanceId;
-            snapshot.entryId = entry.inspectionId;
-            snapshot.savedScriptId = entry.savedScriptId;
-            snapshot.expected = entry.script.get();
-            scriptOrder.push_back(entry.inspectionId);
-            if (!scriptSnapshots.emplace(entry.inspectionId, std::move(snapshot)).second) {
-                diagnostic = "Script inspection identities are not unique.";
-                FBZZ_LOG_ERROR("SceneSerializer: Script serialization failed: %s", diagnostic.c_str());
-                return {};
-            }
-        }
-    }
-    const auto resolveEntry = [&](const ScriptSnapshot& snapshot) -> ScriptEntry* {
-        GameObject* owner = scene.GetGameObject(snapshot.owner);
-        if (!owner || owner->IsRuntimeGenerated() || owner->instanceId != snapshot.ownerGuid) {
-            return nullptr;
-        }
-        auto* scripts = owner->GetComponent<ScriptComponent>();
-        if (!scripts) {
-            return nullptr;
-        }
-        for (auto& entry : scripts->scripts)
-            if (entry.inspectionId == snapshot.entryId && entry.savedScriptId == snapshot.savedScriptId
-                && entry.script.get() == snapshot.expected) {
-                return &entry;
-            }
-        return nullptr;
-    };
-    const auto collectionUnchanged = [&]() {
-        size_t objectCount = 0;
-        size_t scriptCount = 0;
-        const auto verifyObject = [&](GameObject& go) {
-            ++objectCount;
-            const auto object = objectIdentities.find(go.instanceId);
-            if (object == objectIdentities.end() || object->second != go.GetID()) {
-                return false;
-            }
-            auto* scripts = go.GetComponent<ScriptComponent>();
-            if (!scripts) {
-                return true;
-            }
-            for (auto& entry : scripts->scripts) {
-                ++scriptCount;
-                const auto snapshot = scriptSnapshots.find(entry.inspectionId);
-                if (snapshot == scriptSnapshots.end() || snapshot->second.owner != go.GetID()
-                    || snapshot->second.savedScriptId != entry.savedScriptId
-                    || snapshot->second.expected != entry.script.get()) {
-                    return false;
-                }
-            }
-            return true;
-        };
-        if (subtree) {
-            for (EntityID id : objects) {
-                auto* go = scene.GetGameObject(id);
-                if (!go || go->IsRuntimeGenerated() || !verifyObject(*go)) {
-                    return false;
-                }
-            }
-        } else {
-            for (auto& go : scene.GameObjects())
-                if (!go.IsRuntimeGenerated() && !verifyObject(go)) {
-                    return false;
-                }
-        }
-        return objectCount == objectIdentities.size() && scriptCount == scriptSnapshots.size();
-    };
-    const auto changedCollection = [&]() -> std::function<std::string()> {
-        diagnostic = "GameObject or Script collection changed during serialization.";
-        FBZZ_LOG_ERROR("SceneSerializer: Script serialization failed: %s", diagnostic.c_str());
-        return {};
-    };
     // Script の全取得を外部 Terrain 等の書き出しより前に終え、途中失敗で旧設定やディスクを変更しない。
-    for (const auto& entryId : scriptOrder) {
-        auto& snapshot = scriptSnapshots.find(entryId)->second;
-        ScriptEntry* entry = resolveEntry(snapshot);
-        if (!entry) {
-            return changedCollection();
-        }
-        if (!entry->script) {
-            if (entry->serialized) {
-                snapshot.saved = *entry->serialized;
-                snapshot.saved.savedScriptId = entry->savedScriptId;
-                snapshot.fields = TomlTableFromString(entry->serialized->fieldsToml);
-            }
-            continue;
-        }
-        GameObject* owner = scene.GetGameObject(snapshot.owner);
-        const std::string ownerName = owner->name;
-        entry->script->SetContext(&scene, owner);
-        SceneWriteReflector reflector(snapshot.fields, &scene);
-        auto* adapter = ManagedScriptRuntime::Instance().FindAdapter(entry->script.get());
-        if (adapter) {
-            if (!adapter->ReflectForSerialization(reflector, diagnostic, !passiveClone)) {
-                diagnostic = ownerName + ": " + diagnostic;
-                FBZZ_LOG_ERROR("SceneSerializer: Script serialization failed: %s", diagnostic.c_str());
-                return {};
-            }
-        } else {
-            if (!passiveClone) {
-                entry->script->ExecuteProfiledCallback(&Script::OnBeforeSerialize, ScriptCallbackKind::BEFORE_SERIALIZE, "OnBeforeSerialize");
-            }
-            entry = resolveEntry(snapshot);
-            if (!entry) {
-                return changedCollection();
-            }
-            entry->script->Reflect(reflector);
-        }
-        // user callback を越えて ScriptEntry や GameObject の pointer を保持しない。
-        entry = resolveEntry(snapshot);
-        if (!entry) {
-            return changedCollection();
-        }
-        if (adapter && entry->serialized) {
-            const toml::parse_result parsed = toml::parse(entry->serialized->fieldsToml);
-            if (!parsed) {
-                diagnostic = ownerName + ": " + entry->script->GetTypeName() + ": Previous saved fields are malformed.";
-                FBZZ_LOG_ERROR("SceneSerializer: Script serialization failed: %s", diagnostic.c_str());
-                return {};
-            }
-            const toml::table& preserved = parsed.table();
-            for (const auto& [key, value] : preserved) {
-                const std::string_view savedKey = key.str();
-                const bool recognized = std::any_of(adapter->Fields().begin(), adapter->Fields().end(), [&](const ManagedFieldDescriptor& field) {
-                    return field.name == savedKey || std::find(field.previousKeys.begin(), field.previousKeys.end(), savedKey) != field.previousKeys.end();
-                });
-                if (!recognized) {
-                    snapshot.fields.insert(key, value);
-                }
-            }
-        }
-        snapshot.saved = {entry->script->GetTypeName(), passiveClone ? std::string{} : TomlTableToString(snapshot.fields),
-                          entry->script->enabled, entry->savedScriptId};
+    ScriptSaveSnapshots scriptSnapshots(scene, objects, subtree != nullptr);
+    if (!scriptSnapshots.Collect(diagnostic) || !scriptSnapshots.Capture(passiveClone, diagnostic)) {
+        return {};
     }
-    if (!scriptOrder.empty() && !collectionUnchanged()) {
-        return changedCollection();
-    }
-    struct InlineTerrain {
-        size_t objectIndex;
-        TerrainComponent data;
-    };
-    struct ExternalTerrain {
-        TerrainComponent data;
-        std::filesystem::file_time_type writeTime;
-    };
-    struct ExternalMaterial {
-        asset::MaterialAsset::AuthoringSnapshotPtr data;
-        std::filesystem::file_time_type writeTime;
-    };
-    std::vector<InlineTerrain> inlineTerrains;
-    std::unordered_map<std::string, ExternalTerrain> externalTerrains;
-    std::unordered_map<std::string, ExternalMaterial> externalMaterials;
-    std::unordered_set<std::string> resolvedLayerMaterials;
+    TerrainSaveSink terrainSink;
     std::optional<GuidIndex> ikReferenceGuids;
     toml::table doc;
 
@@ -1744,489 +605,31 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
             goTbl.insert("transform", std::move(tfTbl));
         }
 
-        if (auto* mr = go.GetComponent<MeshRenderer>(); mr) {
-            if (mr->mesh && mr->meshPath.empty())
-                FBZZ_LOG_WARN("SceneSerializer: MeshRenderer '%s' has mesh but no meshPath; it cannot be restored", go.name.c_str());
-            toml::table mrTbl;
-            mrTbl.insert("mesh",        mr->meshPath);
-            mrTbl.insert("enabled",     mr->enabled);
-            mrTbl.insert("castShadows", mr->castShadows);
-            mrTbl.insert("bakeStaticShadow", mr->bakeStaticShadow);
-            if (!mr->directLightmap.empty()) {
-                mrTbl.insert("directLightmap", mr->directLightmap);
-            }
-            goTbl.insert("MeshRenderer", std::move(mrTbl));
-        }
-
-        if (auto* mc = go.GetComponent<MaterialComponent>(); mc) {
-            toml::table matTbl;
-            matTbl.insert("material", mc->GetMaterialPath());
-            matTbl.insert("enabled",  mc->IsEnabled());
-            matTbl.insert("visible",  mc->IsVisible());
-            // submesh 1 以降のマテリアルスロット。単一マテリアルのオブジェクトでは
-            // 空配列を書かず、既存シーンの diff を増やさない。
-            if (mc->SlotCount() > 1u) {
-                toml::array slotArr;
-                for (size_t index = 1; index < mc->SlotCount(); ++index) {
-                    const auto& slot = mc->RawSlotAt(index);
-                    toml::table slotTbl;
-                    slotTbl.insert("material", slot.GetMaterialPath());
-                    slotTbl.insert("visible",  slot.IsVisible());
-                    slotArr.push_back(std::move(slotTbl));
-                }
-                matTbl.insert("slots", std::move(slotArr));
-            }
-            goTbl.insert("MaterialComponent", std::move(matTbl));
-        }
-
-        if (auto* decal = go.GetComponent<DecalComponent>()) {
-            toml::table decalTbl;
-            decalTbl.insert("enabled",           decal->enabled);
-            decalTbl.insert("material",          decal->materialPath);
-            decalTbl.insert("albedoTex",         decal->albedoTexPath);
-            decalTbl.insert("normalTex",         decal->normalTexPath);
-            decalTbl.insert("emissiveTex",       decal->emissiveTexPath);
-            decalTbl.insert("albedo",            Vec4ToArr({
-                decal->albedoColor[0],
-                decal->albedoColor[1],
-                decal->albedoColor[2],
-                decal->albedoColor[3]
-            }));
-            decalTbl.insert("normalStrength",    (double)decal->normalStrength);
-            decalTbl.insert("angleFadeStrength", (double)decal->angleFadeStrength);
-            decalTbl.insert("angleFadeDegrees",  (double)decal->angleFadeDegrees);
-            decalTbl.insert("emissiveColor",     Vec3ToArr({
-                decal->emissiveColor[0],
-                decal->emissiveColor[1],
-                decal->emissiveColor[2]
-            }));
-            decalTbl.insert("emissiveScale",     (double)decal->emissiveScale);
-            decalTbl.insert("lifetime",          (double)decal->lifetime);
-            decalTbl.insert("fadeTime",          (double)decal->fadeTime);
-            decalTbl.insert("fadeInTime",        (double)decal->fadeInTime);
-            decalTbl.insert("age",               (double)decal->age);
-            decalTbl.insert("frameCount",        (int64_t)decal->frameCount);
-            decalTbl.insert("framesPerRow",      (int64_t)decal->framesPerRow);
-            decalTbl.insert("frameRate",         (double)decal->frameRate);
-            decalTbl.insert("frameLoop",         decal->frameLoop);
-            decalTbl.insert("sortOrder",         (int64_t)decal->sortOrder);
-            decalTbl.insert("receiverLayerMask", (int64_t)decal->receiverLayerMask);
-            goTbl.insert("DecalComponent", std::move(decalTbl));
-        }
-
-        WriteComponentReflected<LightComponent>(go, goTbl, "LightComponent");
-
-        if (auto* cc = go.GetComponent<CameraComponent>()) {
-            toml::table ccTbl;
-            ccTbl.insert("fovY",    (double)cc->fovY);
-            ccTbl.insert("aspectRatio", (double)cc->aspectRatio);
-            ccTbl.insert("nearZ",   (double)cc->nearZ);
-            ccTbl.insert("farZ",    (double)cc->farZ);
-            ccTbl.insert("isMain",  cc->isMain);
-            ccTbl.insert("enabled", cc->enabled);
-            ccTbl.insert("cullingMask", (int64_t)cc->cullingMask);
-            ccTbl.insert("frustumCulling", cc->frustumCulling);
-            ccTbl.insert("occlusionCulling", cc->occlusionCulling);
-            ccTbl.insert("cullingBoundsPadding", (double)cc->cullingBoundsPadding);
-            ccTbl.insert("maxDrawDistance", (double)cc->maxDrawDistance);
-            ccTbl.insert("cullDistanceSpherical", cc->cullDistanceSpherical);
-            ccTbl.insert("smallObjectScreenHeight", (double)cc->smallObjectScreenHeight);
-            ccTbl.insert("backgroundColor", Vec4ToArr(cc->backgroundColor));
-            ccTbl.insert("clearMode", (int64_t)cc->clearMode);
-            // レイヤー別距離は「1 つでも設定されているとき」だけ 32 要素の配列を書く。既定
-            // (全 0) のカメラすべてに 32 個のゼロが並ぶと、シーンの差分が読めなくなるため。
-            {
-                bool anyLayerDistance = false;
-                for (int i = 0; i < kCullLayerCount; ++i)
-                    if (cc->layerCullDistances[i] > 0.0f) { anyLayerDistance = true; break; }
-                if (anyLayerDistance) {
-                    toml::array layerArr;
-                    for (int i = 0; i < kCullLayerCount; ++i) {
-                        layerArr.push_back((double)cc->layerCullDistances[i]);
-                    }
-                    ccTbl.insert("layerCullDistances", std::move(layerArr));
-                }
-            }
-            goTbl.insert("CameraComponent", std::move(ccTbl));
-        }
-
-        if (auto* lodGroup = go.GetComponent<LODGroupComponent>()) {
-            toml::table lodTbl;
-            SceneWriteReflector lodWriter(lodTbl, &scene);
-            lodGroup->Reflect(lodWriter);
-            toml::array levelsArr;
-            for (auto& level : lodGroup->levels) {
-                toml::table levelTbl;
-                levelTbl.insert("screenRelativeHeight", (double)level.screenRelativeHeight);
-                toml::array renderersArr;
-                for (auto& reference : level.renderers) {
-                    if (scene.IsValid(reference.entity)) {
-                        if (const auto* rendererGo = scene.GetGameObject(reference.entity)) {
-                            reference.instanceId = rendererGo->instanceId;
-                        }
-                    }
-                    renderersArr.push_back(reference.instanceId);
-                }
-                levelTbl.insert("renderers", std::move(renderersArr));
-                levelsArr.push_back(std::move(levelTbl));
-            }
-            lodTbl.insert("levels", std::move(levelsArr));
-            goTbl.insert("LODGroupComponent", std::move(lodTbl));
-        }
-
-        WriteComponentReflected<EnvironmentLightComponent>(go, goTbl, "EnvironmentLightComponent");
-
-        WriteComponentReflected<ReflectionProbeComponent>(go, goTbl, "ReflectionProbeComponent");
-
-        // PostProcessVolumeComponent — ルック本体は .fzdata プロファイル側にあるため、
-        // シーンにはボリュームの掛かり方 (参照・領域・優先度) だけを保存する。
-        WriteComponentReflected<PostProcessVolumeComponent>(go, goTbl, "PostProcessVolumeComponent");
-
-        // ParticleEmitter。表を手書きで二重管理すると、.vfx 側にだけ項目が足されて
-        // シーン直置きの Emitter が Play 往復で既定値へ戻る。コーデックへ委譲する。
-        if (auto* pe = go.GetComponent<ParticleEmitter>()) {
-            goTbl.insert("ParticleEmitter", asset::SerializeParticleEmitterSettings(pe->settings));
-        }
-
-        // FlowField (読み込みは旧 ForceField / ParticleForceField / WindZoneComponent も受ける)
-        WriteComponentReflected<FlowField>(go, goTbl, "FlowField");
-
-        WriteComponentReflected<TrailComponent>(go, goTbl, "TrailComponent");
-
-        WriteComponentReflected<MeshTrailComponent>(go, goTbl, "MeshTrailComponent");
+        scene_codec::WriteVisualComponents(go, goTbl, scene);
 
         scene_codec::WritePhysicsComponents(go, goTbl);
 
-        WriteComponentReflected<SkyRenderer>(go, goTbl, "SkyRenderer");
-
-        WriteComponentReflected<SunMoonRenderer>(go, goTbl, "SunMoonRenderer");
-
-        WriteComponentReflected<VolumetricCloudComponent>(go, goTbl, "VolumetricCloudComponent");
+        scene_codec::WriteSkyComponents(go, goTbl);
 
         scene_codec::WriteSkeletonAndAnimator(go, goTbl, scene);
 
-        // IKSolverComponent: targetEntity / poleEntity は EntityID (実行ごとに変わる) ため、
-        // 参照先 GameObject の名前として保存し、ロード後の Pass 3 で解決する。
-        if (auto* ikSolver = go.GetComponent<IKSolverComponent>()) {
-            toml::table ikTbl;
-            SceneWriteReflector ikWriter(ikTbl, &scene);
-            ikSolver->Reflect(ikWriter);
-            toml::array chainsArr;
-            for (const auto& chain : ikSolver->chains) {
-                toml::table chainTbl;
-                chainTbl.insert("type",          static_cast<int64_t>(chain.type));
-                chainTbl.insert("order",         (int64_t)chain.order);
-                chainTbl.insert("weight",        (double)chain.weight);
-                chainTbl.insert("enabled",       chain.enabled);
-                toml::array boneNames;
-                for (const auto& boneName : chain.boneNames) {
-                    boneNames.push_back(boneName);
-                }
-                chainTbl.insert("boneNames",      std::move(boneNames));
-                chainTbl.insert("maxExtension",   (double)chain.maxExtension);
-                chainTbl.insert("softness",       (double)chain.softness);
-                chainTbl.insert("minBendAngleDegrees", (double)chain.minBendAngleDegrees);
-                chainTbl.insert("maxBendAngleDegrees", (double)chain.maxBendAngleDegrees);
-                chainTbl.insert("targetOffset",   Vec3ToArr(chain.targetOffset));
-                chainTbl.insert("autoPoleLocalDirection", Vec3ToArr(chain.autoPoleLocalDirection));
-                chainTbl.insert("handRotationOffset", QuatToArr(chain.handRotationOffset));
-                chainTbl.insert("handRotationWeight", (double)chain.handRotationWeight);
-                chainTbl.insert("fullBodyIterations", (int64_t)chain.fullBodyIterations);
-                chainTbl.insert("fullBodyMaxRotationDegrees",
-                                (double)chain.fullBodyMaxRotationDegrees);
-                chainTbl.insert("fullBodyTolerance", (double)chain.fullBodyTolerance);
-                chainTbl.insert("useAnimatorIKWeight", chain.useAnimatorIKWeight);
-                chainTbl.insert("rayUpRatio",          (double)chain.rayUpRatio);
-                chainTbl.insert("rayDownRatio",        (double)chain.rayDownRatio);
-                chainTbl.insert("footSurfaceOffset",   (double)chain.footSurfaceOffset);
-                chainTbl.insert("correctionDeadZone",  (double)chain.correctionDeadZone);
-                chainTbl.insert("maxCorrection",       (double)chain.maxCorrection);
-                chainTbl.insert("footPlantDistance",   (double)chain.footPlantDistance);
-                chainTbl.insert("smoothTime",          (double)chain.smoothTime);
-                chainTbl.insert("footNormalAxis",      Vec3ToArr(chain.footNormalAxis));
-                chainTbl.insert("adjustHip",           chain.adjustHip);
-                chainTbl.insert("hipBoneName",         chain.hipBoneName);
-                chainTbl.insert("hipWeight",           (double)chain.hipWeight);
-                chainTbl.insert("maxHipLowering",      (double)chain.maxHipLowering);
-                chainTbl.insert("maxHipRaising",       (double)chain.maxHipRaising);
-                chainTbl.insert("hipBendReserve",      (double)chain.hipBendReserve);
-                chainTbl.insert("useRagdollFootShape", chain.useRagdollFootShape);
-                chainTbl.insert("spineAutoWeight",      chain.spineAutoWeight);
-                chainTbl.insert("spineFlatWeight",     (double)chain.spineFlatWeight);
-                chainTbl.insert("spineSlopeRampMeters",(double)chain.spineSlopeRampMeters);
-                chainTbl.insert("lookAtAxis",          Vec3ToArr(chain.lookAtAxis));
-                chainTbl.insert("lookAtUpAxis",        Vec3ToArr(chain.lookAtUpAxis));
-                chainTbl.insert("lookAtClampAngle",    (double)chain.lookAtClampAngle);
-                chainTbl.insert("lookAtSpeed",         (double)chain.lookAtSpeed);
-                const std::string savedTargetGuid = SavedIKReferenceGuid(
-                    chain.targetReference, chain.targetReferenceMigrationPending,
-                    chain.targetEntity, chain.targetGuid, scene);
-                if (!chain.targetReferenceMigrationPending || !savedTargetGuid.empty()) {
-                    ObjectReference targetReference = chain.targetReference;
-                    targetReference.guid = savedTargetGuid;
-                    SceneWriteReflector chainWriter(chainTbl, &scene);
-                    chainWriter.ObjectReferenceField("targetReference", targetReference);
-                }
-                const std::string savedTargetName = SavedIKReferenceName(
-                    savedTargetGuid, chain.targetName,
-                    chain.targetReferenceMigrationPending, scene, ikReferenceGuids);
-                chainTbl.insert("targetName", savedTargetName);
-                chainTbl.insert("targetGuid", savedTargetGuid);
+        scene_codec::WriteRigComponents(go, goTbl, scene, ikReferenceGuids);
 
-                const std::string savedPoleGuid = SavedIKReferenceGuid(
-                    chain.poleReference, chain.poleReferenceMigrationPending,
-                    chain.poleEntity, chain.poleGuid, scene);
-                if (!chain.poleReferenceMigrationPending || !savedPoleGuid.empty()) {
-                    ObjectReference poleReference = chain.poleReference;
-                    poleReference.guid = savedPoleGuid;
-                    SceneWriteReflector chainWriter(chainTbl, &scene);
-                    chainWriter.ObjectReferenceField("poleReference", poleReference);
-                }
-                const std::string savedPoleName = SavedIKReferenceName(
-                    savedPoleGuid, chain.poleName,
-                    chain.poleReferenceMigrationPending, scene, ikReferenceGuids);
-                chainTbl.insert("poleName", savedPoleName);
-                chainTbl.insert("poleGuid", savedPoleGuid);
-                chainTbl.insert("autoPole", chain.autoPole);
-                chainsArr.push_back(std::move(chainTbl));
-            }
-            ikTbl.insert("chains",      std::move(chainsArr));
-            goTbl.insert("IKSolverComponent", std::move(ikTbl));
+        if (!WriteTerrainComponent(go, goTbl, goArr.size(), path, playTerrains, validatePlay, writeAssets,
+                                   terrainSink, diagnostic)) {
+            return {};
         }
 
-        if (auto* spring = go.GetComponent<SpringBoneComponent>()) {
-            toml::table springTbl;
-            springTbl.insert("enabled",               spring->enabled);
-            springTbl.insert("simulateInEditor",      spring->simulateInEditor);
-            springTbl.insert("teleportResetDistance", (double)spring->teleportResetDistance);
+        scene_codec::WriteTerrainGridComponent(go, goTbl, scene);
 
-            toml::array chainsArr;
-            for (const auto& chain : spring->chains) {
-                toml::table chainTbl;
-                chainTbl.insert("enabled",          chain.enabled);
-                chainTbl.insert("rootBoneName",     chain.rootBoneName);
-                chainTbl.insert("maxDepth",         (int64_t)chain.maxDepth);
-                chainTbl.insert("stiffness",        (double)chain.stiffness);
-                chainTbl.insert("damping",          (double)chain.damping);
-                chainTbl.insert("gravityPower",     (double)chain.gravityPower);
-                chainTbl.insert("gravityDirection", Vec3ToArr(chain.gravityDirection));
-                chainTbl.insert("radius",           (double)chain.radius);
-                chainTbl.insert("limitAngle",       (double)chain.limitAngle);
-                chainTbl.insert("weight",           (double)chain.weight);
-                chainTbl.insert("leafTailLength",   (double)chain.leafTailLength);
-                chainsArr.push_back(std::move(chainTbl));
-            }
-            springTbl.insert("chains", std::move(chainsArr));
+        scene_codec::WriteWaterComponent(go, goTbl, scene);
 
-            toml::array collidersArr;
-            for (const auto& collider : spring->colliders) {
-                toml::table colliderTbl;
-                colliderTbl.insert("enabled",    collider.enabled);
-                colliderTbl.insert("boneName",   collider.boneName);
-                colliderTbl.insert("shape",      (int64_t)collider.shape);
-                colliderTbl.insert("offset",     Vec3ToArr(collider.offset));
-                colliderTbl.insert("tailOffset", Vec3ToArr(collider.tailOffset));
-                colliderTbl.insert("radius",     (double)collider.radius);
-                collidersArr.push_back(std::move(colliderTbl));
-            }
-            springTbl.insert("colliders", std::move(collidersArr));
-
-            goTbl.insert("SpringBoneComponent", std::move(springTbl));
-        }
-
-        WriteComponentReflected<RagdollComponent>(go, goTbl, "RagdollComponent");
-
-        if (auto* tc = go.GetComponent<TerrainComponent>()) {
-            toml::table terrainTbl;
-            terrainTbl.insert("enabled",          tc->enabled);
-            terrainTbl.insert("terrainAssetPath", tc->terrainAssetPath);
-            if (std::isfinite(tc->farLodDistance) && tc->farLodDistance > 0.0f) {
-                terrainTbl.insert("farLodDistance", tc->farLodDistance);
-            }
-
-            if ((playTerrains || validatePlay) && !IsValidTerrainSurfaceGeometry(tc->surfacePositions, tc->surfaceIndices)) {
-                diagnostic = "Invalid terrain surface geometry on " + go.name;
-                return {};
-            }
-            if (playTerrains) {
-                // TOML にはアセット参照を残し、編集時点の地形配列は別途 Play 用に渡す。
-                terrainTbl.insert("surfaceMaterial", tc->surfaceMaterial);
-                playTerrains->emplace(goArr.size(), *tc);
-            } else if (!validatePlay && (tc->terrainAssetPath.empty() || path.empty())) {
-                inlineTerrains.push_back({goArr.size(), *tc});
-            } else if (writeAssets) {
-                const auto diskPath = ResolveAssetDiskPathForScene(path, tc->terrainAssetPath);
-                const auto found = externalTerrains.find(diskPath);
-                if (found != externalTerrains.end()) {
-                    found->second.data = *tc;
-                }
-                else externalTerrains.emplace(diskPath, ExternalTerrain{*tc,
-                    util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(diskPath))});
-            }
-            toml::array layerMatArr;
-            for (const std::string& layerMaterial : tc->layerMaterials) {
-                layerMatArr.push_back(layerMaterial);
-                if (writeAssets && !path.empty() && !layerMaterial.empty() && resolvedLayerMaterials.insert(layerMaterial).second) {
-                    const auto matDiskPath = ResolveTerrainLayerWritePath(path, layerMaterial);
-                    if (matDiskPath.empty() || externalMaterials.contains(matDiskPath)) {
-                        continue;
-                    }
-                    auto matHandle = asset::AssetManager::Load<asset::MaterialAsset>(layerMaterial);
-                    if (auto snapshot = asset::ReadMaterialAuthoring(matHandle)) {
-                        externalMaterials.emplace(matDiskPath, ExternalMaterial{std::move(snapshot),
-                            util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(matDiskPath))});
-                    }
-                }
-            }
-            terrainTbl.insert("layerMaterials", std::move(layerMatArr));
-
-            goTbl.insert("TerrainComponent", std::move(terrainTbl));
-        }
-
-        if (auto* tgc = go.GetComponent<TerrainGridComponent>()) {
-            tgc->SyncInstanceIds(scene);
-            toml::table tbl;
-            tbl.insert("enabled",    tgc->enabled);
-            tbl.insert("cellCountX", (int64_t)tgc->cellCountX);
-            tbl.insert("cellCountZ", (int64_t)tgc->cellCountZ);
-            tbl.insert("defaultColumns",   (int64_t)tgc->defaultColumns);
-            tbl.insert("defaultRows",      (int64_t)tgc->defaultRows);
-            tbl.insert("defaultCellSize",  (double)tgc->defaultCellSize);
-            tbl.insert("defaultChunkSize", (int64_t)tgc->defaultChunkSize);
-            toml::array cellArr;
-            for (const auto& guid : tgc->cellInstanceIds) {
-                cellArr.push_back(guid);
-            }
-            tbl.insert("cells", std::move(cellArr));
-            goTbl.insert("TerrainGridComponent", std::move(tbl));
-        }
-
-        // 解決済み波・水深snapshot・GPU資源は保存せず、材質と型指定波Assetへの参照を保存する。
-        if (auto* water = go.GetComponent<WaterComponent>()) {
-            toml::table waterTbl;
-            waterTbl.insert("enabled",             water->enabled);
-            waterTbl.insert("materialPath",        water->materialPath);
-            waterTbl.insert("wavesAssetRef",       water->wavesAssetRef.path);
-            waterTbl.insert("surfaceShape", static_cast<int64_t>(water->surfaceShape));
-            waterTbl.insert("bakedSurfaceShape", static_cast<int64_t>(water->bakedSurfaceShape));
-            waterTbl.insert("splineSamplesPerSegment", static_cast<int64_t>(water->splineSamplesPerSegment));
-            waterTbl.insert("splineMeshCellSize", static_cast<double>(water->splineMeshCellSize));
-            SceneWriteReflector waterPointWriter(waterTbl, &scene);
-            ReflectControlPointSourceMode(waterPointWriter, "pointSourceMode", water->pointSourceMode);
-            ReflectControlPointRuntimeMode(waterPointWriter, "pointRuntimeMode", water->pointRuntimeMode);
-            waterPointWriter.Field("lakePlaneHeight", water->lakePlaneHeight);
-            waterPointWriter.Field("bakedLakePlaneHeight", water->bakedLakePlaneHeight);
-            ReflectWaterControlPointBindings(waterPointWriter, water->pointBindings);
-            ReflectWaterControlPointValues(waterPointWriter, "bakedSplinePoints", water->bakedSplinePoints);
-            ReflectControlPointSignature(waterPointWriter, "bakedInputSignature", water->bakedInputSignature);
-            ReflectControlPointSourceMode(waterPointWriter, "bakedSourceMode", water->bakedSourceMode);
-            ReflectControlPointVersion(waterPointWriter, "bakedAdapterVersion", water->bakedAdapterVersion);
-            waterPointWriter.Field("bakeValid", water->bakeValid);
-            if (water->pointSourceMode == ControlPointSourceMode::INLINE) {
-                ReflectWaterControlPointValues(waterPointWriter, "splinePoints", water->splinePoints);
-            }
-            if (!water->lakeIslandPoints.empty()) {
-                ReflectWaterLakeIslandPoints(waterPointWriter, water->lakeIslandPoints);
-            }
-            waterTbl.insert("extentX",             static_cast<double>(water->extentX));
-            waterTbl.insert("extentZ",             static_cast<double>(water->extentZ));
-            waterTbl.insert("resolutionX",         static_cast<int64_t>(water->resolutionX));
-            waterTbl.insert("resolutionZ",         static_cast<int64_t>(water->resolutionZ));
-            waterTbl.insert("chunkCount",          static_cast<int64_t>(water->chunkCount));
-            waterTbl.insert("cameraFocusedGrid",   water->cameraFocusedGrid);
-            waterTbl.insert("nearCellSize",        static_cast<double>(water->nearCellSize));
-            waterTbl.insert("adaptivePatchLod",    water->adaptivePatchLod);
-            waterTbl.insert("lodPatchResolution",  static_cast<int64_t>(water->lodPatchResolution));
-            waterTbl.insert("lodMaxDepth",         static_cast<int64_t>(water->lodMaxDepth));
-            waterTbl.insert("lodMaxPatches",       static_cast<int64_t>(water->lodMaxPatches));
-            waterTbl.insert("lodTargetPixels",     static_cast<double>(water->lodTargetPixels));
-            waterTbl.insert("lodNearDistance",     static_cast<double>(water->lodNearDistance));
-            waterTbl.insert("lodNearCellSize",     static_cast<double>(water->lodNearCellSize));
-            waterTbl.insert("lodMorphEnabled",     water->lodMorphEnabled);
-            waterTbl.insert("lodMorphTransitionWidth", static_cast<double>(water->lodMorphTransitionWidth));
-            waterTbl.insert("farOceanEnabled",      water->farOceanEnabled);
-            waterTbl.insert("farOceanCoverageScale", static_cast<double>(water->farOceanCoverageScale));
-            waterTbl.insert("farOceanRippleFadeDistance", static_cast<double>(water->farOceanRippleFadeDistance));
-            waterPointWriter.Field("horizonMaterialReceiver", water->horizonMaterialReceiver);
-            waterPointWriter.Field("horizonMaterialAtStart", water->horizonMaterialAtStart);
-            waterPointWriter.Field("horizonMaterialBlendLength", water->horizonMaterialBlendLength);
-            waterTbl.insert("enableGerstnerWaves", water->enableGerstnerWaves);
-            waterTbl.insert("waveAmplitudeScale",  static_cast<double>(water->waveAmplitudeScale));
-            waterPointWriter.BeginObject("waveAuthoring");
-            water->waveAuthoring.Reflect(waterPointWriter);
-            waterPointWriter.EndObject();
-            waterTbl.insert("buoyancyEnabled",     water->buoyancyEnabled);
-            waterTbl.insert("buoyancy",            static_cast<double>(water->buoyancy));
-            waterTbl.insert("waterDrag",           static_cast<double>(water->waterDrag));
-            waterTbl.insert("buoyancyDepth",       static_cast<double>(water->buoyancyDepth));
-            waterTbl.insert("waveAttenuationDepth", static_cast<double>(water->waveAttenuationDepth));
-            waterTbl.insert("splashEnabled",       water->splashEnabled);
-            waterPointWriter.BeginObject("interactionSettings");
-            water->interactionSettings.Reflect(waterPointWriter);
-            waterPointWriter.EndObject();
-            goTbl.insert("WaterComponent", std::move(waterTbl));
-        }
-
-        // NavMeshSurfaceComponent — Bake 設定のみ保存。navMesh は再 Bake で再生成するため非保存。
-        WriteComponentReflected<NavMeshSurfaceComponent>(go, goTbl, "NavMeshSurfaceComponent");
-
-        WriteComponentReflected<NavMeshModifierComponent>(go, goTbl, "NavMeshModifierComponent");
-
-        // NavMeshAgentComponent — 移動パラメータのみ保存。目的地・パス等はランタイム状態のため非保存。
-        WriteComponentReflected<NavMeshAgentComponent>(go, goTbl, "NavMeshAgentComponent");
-
-        // NavMeshOffMeshLinkComponent — 非連続ポリゴン接続の設計値のみ保存する。Bake 後の
-        // 内部接続は navMesh と同じランタイム生成物なので、Prefab/Scene には編集可能な
-        // 端点・方向・通過条件だけを永続化する。
-        WriteComponentReflected<NavMeshOffMeshLinkComponent>(go, goTbl, "NavMeshOffMeshLinkComponent");
-
-        // NavMeshPatrolComponent — ウェイポイント・巡回設定を保存。進行状態はランタイムのため非保存。
-        if (auto* patrol = go.GetComponent<NavMeshPatrolComponent>()) {
-            toml::table patrolTbl;
-            SceneWriteReflector patrolWriter(patrolTbl, &scene);
-            patrol->Reflect(patrolWriter);
-            patrolTbl.insert("mode",     patrol->mode == NavMeshPatrolComponent::Mode::PING_PONG ? "PingPong" : "Loop");
-            if (patrol->pointSourceMode == ControlPointSourceMode::INLINE) {
-                toml::array waypoints;
-                for (const auto& waypoint : patrol->waypoints) {
-                    waypoints.push_back(Vec3ToArr(waypoint));
-                }
-                patrolTbl.insert("waypoints", std::move(waypoints));
-                toml::array waits;
-                for (float wait : patrol->waypointWaitTimes) {
-                    waits.push_back(static_cast<double>(wait));
-                }
-                patrolTbl.insert("waypointWaitTimes", std::move(waits));
-                toml::array speeds;
-                for (float speed : patrol->waypointSpeeds) {
-                    speeds.push_back(static_cast<double>(speed));
-                }
-                patrolTbl.insert("waypointSpeeds", std::move(speeds));
-            }
-            goTbl.insert("NavMeshPatrolComponent", std::move(patrolTbl));
-        }
-
-        // NavMeshSensorComponent — 検知設定のみ保存。検知状態はランタイムのため非保存。
-        WriteComponentReflected<NavMeshSensorComponent>(go, goTbl, "NavMeshSensorComponent");
+        scene_codec::WriteNavigationComponents(go, goTbl, scene);
 
         WriteAutomaticComponents(go, goTbl, &scene);
 
-        if (auto* sc = go.GetComponent<ScriptComponent>()) {
-            toml::array scriptsArr;
-            for (auto& entry : sc->scripts) {
-                const auto found = scriptSnapshots.find(entry.inspectionId);
-                if (found == scriptSnapshots.end() || found->second.expected != entry.script.get()) {
-                    return changedCollection();
-                }
-                auto& snapshot = found->second;
-                if (!snapshot.saved.type.empty()) {
-                    scriptsArr.push_back(MakeScriptEntryTable(snapshot.saved, std::move(snapshot.fields)));
-                }
-            }
-
-            if (!scriptsArr.empty()) {
-                goTbl.insert("ScriptComponents", std::move(scriptsArr));
-            }
+        if (!scriptSnapshots.WriteScriptComponents(go, goTbl, diagnostic)) {
+            return {};
         }
 
         goArr.push_back(std::move(goTbl));
@@ -2234,75 +637,14 @@ std::function<std::string()> PrepareSceneDocument(Scene& scene, const std::strin
 
     doc.insert("gameobjects", std::move(goArr));
 
-    if (!collectionUnchanged()) {
-        return changedCollection();
+    if (!scriptSnapshots.Commit(passiveClone, diagnostic)) {
+        return {};
     }
-    for (auto& [entryId, snapshot] : scriptSnapshots) {
-        if (passiveClone) {
-            break;
-        }
-        if (!snapshot.expected) {
-            continue;
-        }
-        ScriptEntry* entry = resolveEntry(snapshot);
-        if (!entry->serialized) {
-            entry->serialized = core::MakeUnique<SerializedScriptData>();
-        }
-        *entry->serialized = std::move(snapshot.saved);
-    }
-    if (writeAssets && (!externalTerrains.empty() || !externalMaterials.empty())) {
-        *writeAssets = [terrains = std::move(externalTerrains), materials = std::move(externalMaterials)] {
-            const auto unchanged = [](const std::string& path, std::filesystem::file_time_type expected) {
-                if (util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(path)) == expected) {
-                    return true;
-                }
-                FBZZ_LOG_WARN("SceneSerializer: asset changed during save: %s", path.c_str());
-                return false;
-            };
-            for (const auto& [path, terrain] : terrains) {
-                std::string text;
-                if (!TerrainAssetSerializer::Serialize(terrain.data, text)) {
-                    return false;
-                }
-                std::string existing;
-                const bool same = util::FileSystem::ReadText(path, existing) && existing == text;
-                if (!unchanged(path, terrain.writeTime)) {
-                    return false;
-                }
-                if (!same && !util::FileSystem::WriteTextAtomic(path, text)) {
-                    return false;
-                }
-            }
-            for (const auto& [path, material] : materials)
-                if (!unchanged(path, material.writeTime) || !asset::SaveMaterialAssetToFile(path, material.data->Data())) {
-                    return false;
-                }
-            return true;
-        };
+    if (writeAssets && (!terrainSink.externalTerrains.empty() || !terrainSink.externalMaterials.empty())) {
+        *writeAssets = MakeAssetWriter(std::move(terrainSink.externalTerrains), std::move(terrainSink.externalMaterials));
     }
 
-    return [doc = std::move(doc), terrains = std::move(inlineTerrains)]() mutable {
-        auto& objects = *doc["gameobjects"].as_array();
-        for (const auto& terrain : terrains) {
-            std::string text;
-            if (!TerrainAssetSerializer::Serialize(terrain.data, text)) {
-                return std::string{};
-            }
-            auto data = toml::parse(text);
-            auto* inlineData = data ? data.table()["terrain"].as_table() : nullptr;
-            if (!inlineData) {
-                return std::string{};
-            }
-            auto& object = *objects[terrain.objectIndex].as_table();
-            object["TerrainComponent"].as_table()->insert("inlineData", std::move(*inlineData));
-        }
-
-        util::NormalizeTomlFloats(doc);
-        TransformSceneAssetRefs(doc, asset::EncodeGuidRefs);
-        std::ostringstream stream;
-        stream << doc;
-        return std::move(stream).str();
-    };
+    return MakeSceneFormatter(std::move(doc), std::move(terrainSink.inlineTerrains));
 }
 
 }
@@ -2442,538 +784,6 @@ std::unique_ptr<Scene> LoadSceneFromText(
     return RestoreSceneDocument(toml::parse(tomlText), resources, sourcePath, passiveScripts, playTerrains, nullptr);
 }
 
-/// @note 全オブジェクト生成後に保存 ID を EntityID へ戻す。旧データの名前参照はフォールバックに限る。
-void ResolveBoneOwners(Scene& scene, const toml::array& objects, const GuidIndex& guids)
-{
-    for (const auto& item : objects) {
-        const auto* object = item.as_table();
-        if (!object) {
-            continue;
-        }
-        const auto* boneTable = (*object)["BoneComponent"].as_table();
-        if (!boneTable) {
-            continue;
-        }
-
-        const std::string ownerGuid = (*boneTable)["skinnedMeshOwnerGuid"].value_or(std::string{});
-        const std::string ownerName = (*boneTable)["skinnedMeshOwner"].value_or(std::string{});
-        if (ownerGuid.empty() && ownerName.empty()) {
-            continue;
-        }
-
-        // 同じモデルを複数配置するとボーン名が重複するため、ボーン自身の検索にも GUID を優先する。
-        const std::string boneGuid = (*object)["instanceId"].value_or(std::string{});
-        auto* boneObject = boneGuid.empty() ? nullptr : guids.Find(boneGuid);
-        if (!boneObject) {
-            boneObject = scene.Find((*object)["name"].value_or(std::string{}));
-        }
-        if (!boneObject) {
-            continue;
-        }
-        auto* bone = boneObject->GetComponent<BoneComponent>();
-        if (!bone) {
-            continue;
-        }
-
-        auto* owner = ownerGuid.empty() ? nullptr : guids.Find(ownerGuid);
-        if (!owner && !ownerName.empty()) {
-            owner = scene.Find(ownerName);
-        }
-        if (owner) {
-            bone->skinnedMeshEntity = owner->GetID();
-        }
-    }
-}
-
-struct ScriptRestoreOptions {
-    const char* logSource;
-    bool passive = false;
-    std::vector<std::string>* unresolvedTypes = nullptr;
-};
-
-/// @note 先に保存データを保持する。型が未登録、設定が不正、または passive の場合も保存値は失われない。
-void ReadSavedScriptComponents(Scene& scene, GameObject& owner, const toml::table& object,
-                               std::vector<Script*>& pending, const ScriptRestoreOptions& options)
-{
-    const auto* savedScripts = object["ScriptComponents"].as_array();
-    if (!savedScripts) {
-        return;
-    }
-
-    ScriptComponent component{};
-    for (const auto& item : *savedScripts) {
-        const auto* saved = item.as_table();
-        if (!saved) {
-            continue;
-        }
-        const std::string type = (*saved)["type"].value_or(std::string{});
-        if (type.empty()) {
-            continue;
-        }
-
-        const bool enabled = (*saved)["enabled"].value_or(true);
-        const auto* fields = (*saved)["fields"].as_table();
-        const std::string fieldsToml = fields ? TomlTableToString(*fields) : std::string{};
-
-        ScriptEntry& entry = component.scripts.emplace_back();
-        entry.savedScriptId = (*saved)["savedScriptId"].value_or(entry.savedScriptId);
-        entry.serialized = core::MakeUnique<SerializedScriptData>();
-        entry.serialized->type = type;
-        entry.serialized->enabled = enabled;
-        entry.serialized->fieldsToml = fieldsToml;
-        entry.serialized->savedScriptId = entry.savedScriptId;
-        if (options.passive) {
-            continue;
-        }
-
-        auto script = ScriptFactory::Create(type, entry.savedScriptId);
-        if (!script) {
-            FBZZ_LOG_DEBUG("%s: script type pending registration '%s'", options.logSource, type.c_str());
-            auto* unresolved = options.unresolvedTypes;
-            if (unresolved && std::find(unresolved->begin(), unresolved->end(), type) == unresolved->end()) {
-                unresolved->push_back(type);
-            }
-            continue;
-        }
-
-        script->SetContext(&scene, &owner);
-        script->enabled = enabled;
-        auto& runtime = ManagedScriptRuntime::Instance();
-        if (auto* adapter = runtime.FindAdapter(script.get())) {
-            if (!runtime.RestoreSettingsToml(*adapter, fieldsToml)) {
-                FBZZ_LOG_ERROR("%s: invalid managed settings retained as Missing Script '%s'",
-                               options.logSource, type.c_str());
-                continue;
-            }
-        } else if (fields) {
-            SceneReadReflector reflector(*fields);
-            script->Reflect(reflector);
-        }
-
-        // 参照とコールバックは、後続の GameObject と Script も作成してから処理する。
-        pending.push_back(script.get());
-        entry.script = std::move(script);
-    }
-
-    if (!component.scripts.empty()) {
-        owner.AddComponent<ScriptComponent>(std::move(component));
-    }
-}
-
-void RebindScriptContexts(Scene& scene)
-{
-    for (auto& gameObject : scene.GameObjects()) {
-        auto* scripts = gameObject.GetComponent<ScriptComponent>();
-        if (!scripts) {
-            continue;
-        }
-        for (auto& entry : scripts->scripts)
-            if (entry.script) {
-                entry.script->SetContext(&scene, &gameObject);
-            }
-    }
-}
-
-/// @note 所有先の登録 → 保存参照の接続 → 検証とコールバック。後から生成した Script も最初のコールバックから参照できる。
-void FinalizeDeserializedScripts(const std::vector<Script*>& scripts, void (*pump)() = nullptr)
-{
-    if (scripts.empty()) {
-        return;
-    }
-    auto& runtime = ManagedScriptRuntime::Instance();
-    for (Script* script : scripts)
-        if (auto* adapter = runtime.FindAdapter(script)) {
-            adapter->RefreshOwnerBinding();
-        }
-    for (Script* script : scripts)
-        if (auto* adapter = runtime.FindAdapter(script)) {
-            adapter->ResolveSavedComponentReferences();
-        }
-
-    for (Script* script : scripts) {
-        if (pump) {
-            pump();
-        }
-        if (auto* adapter = runtime.FindAdapter(script); adapter && !adapter->ValidateReferences()) {
-            adapter->BlockForMissingRequirements();
-        }
-        script->ExecuteProfiledCallback(&Script::OnAfterDeserialize, ScriptCallbackKind::AFTER_DESERIALIZE, "OnAfterDeserialize");
-        script->ExecuteProfiledCallback(&Script::OnValidate, ScriptCallbackKind::VALIDATE, "OnValidate");
-    }
-}
-
-void ReadParticleEmitter(GameObject& go, const toml::table& object)
-{
-    const auto* table = object["ParticleEmitter"].as_table();
-    if (!table) {
-        return;
-    }
-
-    ParticleEmitter emitter{};
-    asset::DeserializeParticleEmitterSettings(*table, emitter.settings);
-
-    // シーンではキー配列の有無にかかわらず、現行形式の整数を旧形式の平坦なキーより優先する。
-    auto space = (*table)["colorGradient"]["space"].value<int64_t>();
-    if (!space) {
-        space = (*table)["gradientColorSpace"].value<int64_t>();
-    }
-    if (space) {
-        emitter.settings.colorGradient.colorSpace = static_cast<ParticleColorSpace>(
-            std::clamp(*space, int64_t{0}, static_cast<int64_t>(ParticleColorSpace::Oklab)));
-    }
-
-    // 確定済みの色空間で実行時グラデーションを初期化し、保存されていた再生状態を戻す。
-    const bool playing = emitter.settings.playing;
-    emitter.ResetPlayback();
-    emitter.settings.playing = playing;
-    go.AddComponent<ParticleEmitter>(std::move(emitter));
-}
-
-void ReadVisualComponents(GameObject& go, const toml::table& object, Scene& scene, renderer::ResourceManager* resources)
-{
-    if (auto* tfTbl = object["transform"].as_table()) {
-        auto& t = go.transform;
-        t.position = ArrToVec3(((*tfTbl)["position"].as_array()
-                          ? (*tfTbl)["position"].as_array()
-                          : (*tfTbl)["localPosition"].as_array()));
-        t.rotation = ArrToQuat(((*tfTbl)["rotation"].as_array()
-                          ? (*tfTbl)["rotation"].as_array()
-                          : (*tfTbl)["localRotation"].as_array()));
-        t.scale     = ArrToVec3(((*tfTbl)["scale"].as_array() ? (*tfTbl)["scale"].as_array() : (*tfTbl)["localScale"].as_array()), { 1.0f, 1.0f, 1.0f });
-    }
-
-    if (auto* mrTbl = object["MeshRenderer"].as_table()) {
-        MeshRenderer mr{};
-        mr.meshPath = (*mrTbl)["mesh"].value_or(std::string{});
-        mr.enabled  = (*mrTbl)["enabled"].value_or(true);
-        // 既存シーンにキーが無い場合は true (従来どおり全メッシュが影を落とす)。
-        mr.castShadows = (*mrTbl)["castShadows"].value_or(true);
-        mr.bakeStaticShadow = (*mrTbl)["bakeStaticShadow"].value_or(false);
-        mr.directLightmap = (*mrTbl)["directLightmap"].value_or(std::string{});
-
-        if (!mr.meshPath.empty()) {
-            mr.mesh = ResolveMesh(mr.meshPath, resources);
-            if (resources && !mr.mesh)
-                FBZZ_LOG_WARN("SceneSerializer: failed to resolve mesh '%s'", mr.meshPath.c_str());
-        }
-        go.AddComponent<MeshRenderer>(std::move(mr));
-    }
-
-    if (auto* matTbl = object["MaterialComponent"].as_table()) {
-        go.AddComponent<MaterialComponent>(ReadMaterialComponent(*matTbl));
-    }
-
-    if (auto* decalTbl = object["DecalComponent"].as_table()) {
-        DecalComponent decal{};
-        decal.enabled         = (*decalTbl)["enabled"].value_or(true);
-        decal.materialPath    = (*decalTbl)["material"].value_or(std::string{});
-        decal.albedoTexPath   = (*decalTbl)["albedoTex"].value_or(std::string{});
-        decal.normalTexPath   = (*decalTbl)["normalTex"].value_or(std::string{});
-        decal.emissiveTexPath = (*decalTbl)["emissiveTex"].value_or(std::string{});
-
-        const math::Vector4 albedo = ArrToVec4(
-            (*decalTbl)["albedo"].as_array(),
-            { 1.0f, 1.0f, 1.0f, 1.0f });
-        decal.albedoColor[0] = albedo.x;
-        decal.albedoColor[1] = albedo.y;
-        decal.albedoColor[2] = albedo.z;
-        decal.albedoColor[3] = albedo.w;
-
-        decal.normalStrength = (float)(*decalTbl)["normalStrength"].value_or(1.0);
-        decal.angleFadeStrength = (float)(*decalTbl)["angleFadeStrength"].value_or(1.0);
-        decal.angleFadeDegrees  = (float)(*decalTbl)["angleFadeDegrees"].value_or(70.0);
-
-        const math::Vector3 emissive = ArrToVec3(
-            (*decalTbl)["emissiveColor"].as_array(),
-            { 1.0f, 1.0f, 1.0f });
-        decal.emissiveColor[0] = emissive.x;
-        decal.emissiveColor[1] = emissive.y;
-        decal.emissiveColor[2] = emissive.z;
-        decal.emissiveScale    = (float)(*decalTbl)["emissiveScale"].value_or(0.0);
-
-        decal.lifetime          = (float)(*decalTbl)["lifetime"].value_or(-1.0);
-        decal.fadeTime          = (float)(*decalTbl)["fadeTime"].value_or(1.0);
-        decal.fadeInTime        = (float)(*decalTbl)["fadeInTime"].value_or(0.0);
-        decal.age               = (float)(*decalTbl)["age"].value_or(0.0);
-        decal.frameCount        = (int)(*decalTbl)["frameCount"].value_or((int64_t)0);
-        decal.framesPerRow      = (int)(*decalTbl)["framesPerRow"].value_or((int64_t)1);
-        decal.frameRate         = (float)(*decalTbl)["frameRate"].value_or(0.0);
-        decal.frameLoop         = (*decalTbl)["frameLoop"].value_or(false);
-        decal.sortOrder         = (int)(*decalTbl)["sortOrder"].value_or((int64_t)0);
-        decal.receiverLayerMask = static_cast<fbzz::LayerMask>(
-            static_cast<uint32_t>((*decalTbl)["receiverLayerMask"].value_or((int64_t)fbzz::Layer::Everything)));
-        go.AddComponent<DecalComponent>(std::move(decal));
-    }
-
-    ReadLightComponent(go, object);
-
-    if (auto* ccTbl = object["CameraComponent"].as_table()) {
-        CameraComponent cc{};
-        cc.fovY    = (float)(*ccTbl)["fovY"].value_or(60.0);
-        cc.aspectRatio = (float)(*ccTbl)["aspectRatio"].value_or(16.0 / 9.0);
-        cc.nearZ   = (float)(*ccTbl)["nearZ"].value_or(0.1);
-        cc.farZ    = (float)(*ccTbl)["farZ"].value_or(static_cast<double>(cc.farZ));
-        cc.isMain  = (*ccTbl)["isMain"].value_or(true);
-        cc.enabled = (*ccTbl)["enabled"].value_or(true);
-        cc.cullingMask = (fbzz::LayerMask)(*ccTbl)["cullingMask"].value_or((int64_t)fbzz::Layer::Everything);
-        // 既定値は「これまでの挙動」= 両方有効・余白なし。旧シーンを読んでも絵は変わらない。
-        cc.frustumCulling   = (*ccTbl)["frustumCulling"].value_or(true);
-        // 既定はコンポーネント側と揃える (未記載の古いシーンも無効で読む)。
-        cc.occlusionCulling = (*ccTbl)["occlusionCulling"].value_or(false);
-        cc.cullingBoundsPadding = (float)(*ccTbl)["cullingBoundsPadding"].value_or(0.0);
-        cc.maxDrawDistance = (float)(*ccTbl)["maxDrawDistance"].value_or(0.0);
-        cc.cullDistanceSpherical = (*ccTbl)["cullDistanceSpherical"].value_or(true);
-        cc.smallObjectScreenHeight = (float)(*ccTbl)["smallObjectScreenHeight"].value_or(0.0);
-        // 未記載の旧シーンはこれまでの背景色のまま読む (絵が変わらない)。
-        cc.backgroundColor = ArrToVec4((*ccTbl)["backgroundColor"].as_array(),
-                                       renderer::kDefaultBackgroundColor);
-        {
-            int clearMode = (int)(*ccTbl)["clearMode"].value_or((int64_t)0);
-            clearMode = clearMode < 0 ? 0 : (clearMode > 1 ? 1 : clearMode);
-            cc.clearMode = static_cast<renderer::CameraClearMode>(clearMode);
-        }
-        // 要素数が足りない / 多い旧データでも壊れないよう、書ける範囲だけ読む。
-        if (const auto* layerArr = (*ccTbl)["layerCullDistances"].as_array()) {
-            const size_t count =
-                (std::min)(layerArr->size(), (size_t)kCullLayerCount);
-            for (size_t i = 0; i < count; ++i) {
-                cc.layerCullDistances[i] = (float)(*layerArr)[i].value_or(0.0);
-            }
-        }
-        go.AddComponent<CameraComponent>(cc);
-    }
-
-    // LOD の切替距離は専用形式で読み、中心となる個体の参照は全個体の生成後に復元する。
-    if (const auto* lodTable = object["LODGroupComponent"].as_table()) {
-        go.AddComponent<LODGroupComponent>(ReadLODGroupComponent(*lodTable));
-    }
-
-    ReadComponentReflected<EnvironmentLightComponent>(go, object, "EnvironmentLightComponent");
-
-    ReadComponentReflected<ReflectionProbeComponent>(go, object, "ReflectionProbeComponent");
-
-    // PostProcessVolumeComponent — pp サブテーブルから PostProcessSettings を復元する。
-    ReadComponentReflected<PostProcessVolumeComponent>(go, object, "PostProcessVolumeComponent");
-
-    ReadParticleEmitter(go, object);
-
-    // 流れの場 (旧 WindZoneComponent と旧フラット形式もここで吸収する)
-    ReadFlowFieldComponent(go, object, scene.Environment());
-
-    ReadComponentReflected<TrailComponent>(go, object, "TrailComponent");
-
-    ReadComponentReflected<MeshTrailComponent>(go, object, "MeshTrailComponent");
-}
-
-void ReadRigComponents(GameObject& go, const toml::table& object)
-{
-    // シーン全体の復元と追加入力で同じ IK 参照形式を読む。
-    if (const auto* ikTable = object["IKSolverComponent"].as_table()) {
-        go.AddComponent<IKSolverComponent>(ReadIKSolverComponent(*ikTable));
-    }
-
-    if (auto* springTbl = object["SpringBoneComponent"].as_table()) {
-        SpringBoneComponent spring{};
-        spring.enabled          = (*springTbl)["enabled"].value_or(true);
-        spring.simulateInEditor = (*springTbl)["simulateInEditor"].value_or(true);
-        spring.teleportResetDistance =
-            (float)(*springTbl)["teleportResetDistance"].value_or(1.0);
-
-        if (const auto* chainsArr = (*springTbl)["chains"].as_array()) {
-            for (const auto& elem : *chainsArr) {
-                const auto* chainTbl = elem.as_table();
-                if (!chainTbl) {
-                    continue;
-                }
-                SpringBoneChain chain{};
-                chain.enabled      = (*chainTbl)["enabled"].value_or(true);
-                chain.rootBoneName = (*chainTbl)["rootBoneName"].value_or(std::string{});
-                chain.maxDepth     = (int)(*chainTbl)["maxDepth"].value_or((int64_t)0);
-                chain.stiffness    = (float)(*chainTbl)["stiffness"].value_or(0.6);
-                chain.damping      = (float)(*chainTbl)["damping"].value_or(0.4);
-                chain.gravityPower = (float)(*chainTbl)["gravityPower"].value_or(0.0);
-                chain.gravityDirection =
-                    ArrToVec3((*chainTbl)["gravityDirection"].as_array(),
-                              math::Vector3{ 0.0f, -1.0f, 0.0f });
-                chain.radius         = (float)(*chainTbl)["radius"].value_or(0.02);
-                chain.limitAngle     = (float)(*chainTbl)["limitAngle"].value_or(60.0);
-                chain.weight         = (float)(*chainTbl)["weight"].value_or(1.0);
-                chain.leafTailLength = (float)(*chainTbl)["leafTailLength"].value_or(0.03);
-                spring.chains.push_back(std::move(chain));
-            }
-        }
-
-        if (const auto* collidersArr = (*springTbl)["colliders"].as_array()) {
-            for (const auto& elem : *collidersArr) {
-                const auto* colliderTbl = elem.as_table();
-                if (!colliderTbl) {
-                    continue;
-                }
-                SpringBoneCollider collider{};
-                collider.enabled  = (*colliderTbl)["enabled"].value_or(true);
-                collider.boneName = (*colliderTbl)["boneName"].value_or(std::string{});
-                const int64_t shape = (*colliderTbl)["shape"].value_or((int64_t)0);
-                collider.shape = shape == 1
-                    ? SpringBoneColliderShape::Capsule
-                    : SpringBoneColliderShape::Sphere;
-                collider.offset =
-                    ArrToVec3((*colliderTbl)["offset"].as_array(), math::Vector3::ZERO);
-                collider.tailOffset =
-                    ArrToVec3((*colliderTbl)["tailOffset"].as_array(), math::Vector3::ZERO);
-                collider.radius = (float)(*colliderTbl)["radius"].value_or(0.05);
-                spring.colliders.push_back(std::move(collider));
-            }
-        }
-        go.AddComponent<SpringBoneComponent>(std::move(spring));
-    }
-
-    // 実行状態 (rig / phase) は保存しない。ラグドールは倒れる数秒のための一時状態で、
-    // シーンに焼き付いていると Play した瞬間に崩れている。
-    ReadComponentReflected<RagdollComponent>(go, object, "RagdollComponent");
-}
-
-bool ReadTerrainAndWaterComponents(GameObject& go, const toml::table& object, const std::string& sourcePath,
-    bool passiveScripts, PlayTerrainSnapshots* playTerrains, size_t objectIndex, void (*pump)())
-{
-    if (auto* terrainTbl = object["TerrainComponent"].as_table()) {
-        TerrainComponent tc{};
-        tc.terrainAssetPath = (*terrainTbl)["terrainAssetPath"].value_or(std::string{});
-        const auto* inlineData = (*terrainTbl)["inlineData"].as_table();
-        // 複製に地形が埋め込まれていれば、その編集時点の形を使う。外部ファイルには未保存の変更が含まれない。
-        const bool passiveSnapshot = passiveScripts && inlineData;
-
-        if (playTerrains) {
-            const auto captured = playTerrains->find(objectIndex);
-            if (captured == playTerrains->end()) {
-                return false;
-            }
-            tc = std::move(captured->second);
-            tc.surfaceMaterial = (*terrainTbl)["surfaceMaterial"].value_or(std::string{});
-            if (tc.heightData.size() != tc.VertexCount()) {
-                tc.heightData.assign(tc.VertexCount(), 0.0f);
-            }
-            if (tc.holeData.size() != tc.CellCount()) {
-                tc.holeData.clear();
-            }
-            tc.EnsureSplat();
-            tc.heightDirty = tc.splatDirty = tc.materialParamDirty = true;
-        } else if (!tc.terrainAssetPath.empty() && !passiveSnapshot) {
-            const std::string terrainDiskPath =
-                ResolveAssetDiskPathForScene(sourcePath, tc.terrainAssetPath);
-            const bool loaded = passiveScripts ? TerrainAssetSerializer::LoadStrict(terrainDiskPath, tc)
-                : TerrainAssetSerializer::LoadWithProgress(terrainDiskPath, tc, pump);
-            if (!loaded) {
-                // 通常の読込は平地で続行できるが、複製では元と異なる地形を渡すことになるため失敗を返す。
-                if (passiveScripts) {
-                    return false;
-                }
-                FBZZ_LOG_WARN("SceneSerializer: failed to load terrain asset '%s'",
-                              terrainDiskPath.c_str());
-                tc.InitFlat(0.0f);
-            }
-        } else if (!passiveSnapshot) {
-            tc.InitFlat(0.0f);
-        }
-        if (inlineData) {
-            std::ostringstream text;
-            text << *inlineData;
-            const auto serialized = text.str();
-            const bool loaded = passiveScripts ? TerrainAssetSerializer::DeserializeStrict(serialized, tc)
-                : TerrainAssetSerializer::Deserialize(serialized, tc);
-            if (!loaded) {
-                if (passiveScripts) {
-                    return false;
-                }
-                FBZZ_LOG_WARN("SceneSerializer: invalid inline terrain geometry");
-            }
-        }
-
-        tc.enabled          = (*terrainTbl)["enabled"].value_or(true);
-        tc.terrainAssetPath = (*terrainTbl)["terrainAssetPath"].value_or(std::string{});
-        const auto farLodDistance = (*terrainTbl)["farLodDistance"].value_or(0.0f);
-        tc.farLodDistance = std::isfinite(farLodDistance) && farLodDistance > 0.0f ? farLodDistance : 0.0f;
-
-        // 層数は可変。配列の長さをそのまま層数にする (番号が層数を超える頂点は描画が既定層で補う)。
-        if (const auto* layerArr = (*terrainTbl)["layerMaterials"].as_array()) {
-            const size_t layerCount = (std::min)(layerArr->size(), static_cast<size_t>(TERRAIN_MAX_LAYERS));
-            tc.layerMaterials.resize(layerCount);
-            for (size_t li = 0; li < layerCount; ++li) {
-                tc.layerMaterials[li] = (*layerArr)[li].value_or(std::string{});
-            }
-        }
-
-        // ロード後にコライダー再構築をトリガーする
-        tc.colliderDirty = true;
-        go.AddComponent<TerrainComponent>(std::move(tc));
-    }
-
-    // TerrainGridComponent — cells は全 GO ロード後に ResolveFromScene() で解決する
-    if (auto* tgcTbl = object["TerrainGridComponent"].as_table()) {
-        TerrainGridComponent tgc;
-        tgc.enabled    = (*tgcTbl)["enabled"].value_or(true);
-        tgc.cellCountX = (int)(*tgcTbl)["cellCountX"].value_or((int64_t)4);
-        tgc.cellCountZ = (int)(*tgcTbl)["cellCountZ"].value_or((int64_t)4);
-        tgc.defaultColumns   = (int)(*tgcTbl)["defaultColumns"].value_or((int64_t)65);
-        tgc.defaultRows      = (int)(*tgcTbl)["defaultRows"].value_or((int64_t)65);
-        tgc.defaultCellSize  = (float)(*tgcTbl)["defaultCellSize"].value_or(2.0);
-        tgc.defaultChunkSize = (int)(*tgcTbl)["defaultChunkSize"].value_or((int64_t)32);
-        if (const auto* cellArr = (*tgcTbl)["cells"].as_array()) {
-            for (const auto& node : *cellArr) {
-                tgc.cellInstanceIds.push_back(node.value_or(std::string{}));
-            }
-        }
-        tgc.EnsureSize();
-        go.AddComponent<TerrainGridComponent>(std::move(tgc));
-    }
-
-    // 旧シーンの波Asset・浅水減衰・モーフは無効として、材質4基波との互換を維持する。
-    if (auto* waterTbl = object["WaterComponent"].as_table()) {
-        go.AddComponent<WaterComponent>(ReadWaterComponent(*waterTbl));
-    }
-    return true;
-}
-
-void ReadNavigationComponents(GameObject& go, const toml::table& object)
-{
-    // navMesh は Bake で再生成するため needsBake=true で登録し非保存。
-    {
-        // 値の読み込みは Reflect() が担う。既定は NavMeshSurfaceComponent{} から来るので、
-        // キーの無い古いシーンも構造体の既定で開く。
-        // (maxClimb は既定 0.4。0 で読むと «段差を無視して繋がる» 旧 NavMesh の状態が
-        // 固定され、しかも Inspector には 0 と出て設定として正しく見えてしまう。)
-        if (const auto* surfTbl = object["NavMeshSurfaceComponent"].as_table()) {
-            NavMeshSurfaceComponent surface{};
-            DeserializeReflected(*surfTbl, surface);
-            // ベイク結果 (navMesh) は保存しないので、開いた直後は «設定はあるが面が無い»。
-            // シーンを開いたら必ず焼き直す。
-            surface.needsBake = true;
-            go.AddComponent<NavMeshSurfaceComponent>(std::move(surface));
-        }
-    }
-
-    {
-        const toml::table* modTbl = object["NavMeshModifierComponent"].as_table();
-        if (modTbl) {
-            NavMeshModifierComponent modifier{};
-            modifier.enabled = (*modTbl)["enabled"].value_or(true);
-            modifier.mode    = static_cast<NavMeshModifierMode>(
-                static_cast<uint8_t>((*modTbl)["mode"].value_or(int64_t{0})));
-            modifier.areaType = static_cast<int>((*modTbl)["areaType"].value_or(int64_t{0}));
-            go.AddComponent<NavMeshModifierComponent>(std::move(modifier));
-        }
-    }
-
-    ReadComponentReflected<NavMeshAgentComponent>(go, object, "NavMeshAgentComponent");
-
-    ReadComponentReflected<NavMeshOffMeshLinkComponent>(go, object, "NavMeshOffMeshLinkComponent");
-
-    if (const auto* patrolTable = object["NavMeshPatrolComponent"].as_table()) {
-        go.AddComponent<NavMeshPatrolComponent>(ReadNavMeshPatrolComponent(*patrolTable));
-    }
-
-    ReadComponentReflected<NavMeshSensorComponent>(go, object, "NavMeshSensorComponent");
-}
-
 void RestoreParentLinks(const toml::array& objects, const GuidIndex& guids, void (*pump)())
 {
     // 親が子より後に保存される場合もあるため、全個体が揃った索引を使う。
@@ -3033,7 +843,7 @@ void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidI
         }
 
     // nodeEntities は Animator が nodeIndex から再構築するため、ここではボーンの所有先だけを復元する。
-    ResolveBoneOwners(scene, objects, guids);
+    scene_codec::ResolveBoneOwners(scene, objects, guids);
 
     // 起点のボーンは Pass 1 では未生成のことがあるので、全 GO を揃えてから変換する。
     // 解決できていれば AnimatorSystem は子孫を探さずに共有スケルトンへ束縛できる。
@@ -3121,7 +931,7 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
     if (!savedObjects) {
         return scene;
     }
-    if (!ValidateSavedScriptIds(*savedObjects)) {
+    if (!scene_codec::ValidateSavedScriptIds(*savedObjects)) {
         return nullptr;
     }
     if (!scene->CanCreateGameObjects(CountSceneObjects(*savedObjects, true))) {
@@ -3171,7 +981,7 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
         go.prefabSourceId  = (*savedObject)["prefabSourceId"].value_or(std::string{});
         go.prefabSourceSnapshot = (*savedObject)["prefabSourceSnapshot"].value_or(std::string{});
 
-        ReadVisualComponents(go, *savedObject, *scene, resources);
+        scene_codec::ReadVisualComponents(go, *savedObject, *scene, resources);
         scene_codec::ReadPhysicsComponents(go, *savedObject);
         ReadComponentReflected<SkyRenderer>(go, *savedObject, "SkyRenderer");
 
@@ -3181,14 +991,14 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
 
         scene_codec::ReadSkeletonComponents(go, *savedObject, passiveScripts);
         scene_codec::ReadAnimatorComponent(go, *savedObject);
-        ReadRigComponents(go, *savedObject);
-        if (!ReadTerrainAndWaterComponents(go, *savedObject, sourcePath, passiveScripts, playTerrains, objectIndex, pump)) {
+        scene_codec::ReadRigComponents(go, *savedObject);
+        if (!scene_codec::ReadTerrainAndWaterComponents(go, *savedObject, sourcePath, passiveScripts, playTerrains, objectIndex, pump)) {
             return nullptr;
         }
-        ReadNavigationComponents(go, *savedObject);
+        scene_codec::ReadNavigationComponents(go, *savedObject);
         ReadAutomaticComponents(go, *savedObject);
 
-        ReadSavedScriptComponents(*scene, go, *savedObject, pendingDeserializedScripts,
+        scene_codec::ReadSavedScriptComponents(*scene, go, *savedObject, pendingDeserializedScripts,
             { .logSource = "SceneSerializer", .passive = passiveScripts, .unresolvedTypes = &unresolvedScriptTypes });
     }
 
@@ -3200,11 +1010,11 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
 
     // [environment] を持たないシーンは «半径 0 の Uniform» を環境風と読んでいた頃のもの。
     if (!passiveScripts && !hasEnvironmentTable) {
-        MigrateAmbientFlowFields(*scene);
+        scene_codec::MigrateAmbientFlowFields(*scene);
     }
     // GameObject 配列の最終位置へ Script を接続してから、保存参照とコールバックを処理する。
-    RebindScriptContexts(*scene);
-    FinalizeDeserializedScripts(pendingDeserializedScripts, pump);
+    scene_codec::RebindScriptContexts(*scene);
+    scene_codec::FinalizeDeserializedScripts(pendingDeserializedScripts, pump);
 
     // 未登録の型は保存値を保ったまま型名をまとめて報告する。登録が空ならスクリプトの初回読み込みを待つ。
     if (!unresolvedScriptTypes.empty()) {
@@ -3262,7 +1072,7 @@ bool SceneSerializer::LoadInPlace(
     }
     scene = std::move(*newScene);
     // Load がコールバックまで済ませている。移動で変わった Scene の参照だけを接続し直す。
-    RebindScriptContexts(scene);
+    scene_codec::RebindScriptContexts(scene);
     return true;
 }
 
@@ -3293,7 +1103,7 @@ bool SceneSerializer::AppendObjects(
     if (!goArr || goArr->empty()) {
         return false;
     }
-    if (!ValidateSavedScriptIds(*goArr)) {
+    if (!scene_codec::ValidateSavedScriptIds(*goArr)) {
         return false;
     }
     const std::size_t objectCount = CountSceneObjects(*goArr, false);
@@ -3365,10 +1175,10 @@ bool SceneSerializer::AppendObjects(
         }
 
         if (auto* matTbl = (*goTbl)["MaterialComponent"].as_table()) {
-            go.AddComponent<MaterialComponent>(ReadMaterialComponent(*matTbl));
+            go.AddComponent<MaterialComponent>(scene_codec::ReadMaterialComponent(*matTbl));
         }
 
-        ReadLightComponent(go, *goTbl);
+        scene_codec::ReadLightComponent(go, *goTbl);
 
         ReadComponentReflected<EnvironmentLightComponent>(go, *goTbl, "EnvironmentLightComponent");
 
@@ -3376,28 +1186,28 @@ bool SceneSerializer::AppendObjects(
 
         ReadComponentReflected<PostProcessVolumeComponent>(go, *goTbl, "PostProcessVolumeComponent");
 
-        ReadParticleEmitter(go, *goTbl);
+        scene_codec::ReadParticleEmitter(go, *goTbl);
 
         // 追記 (Prefab / クリップボード) では環境流を書き換えない。
         // «部品を 1 つ足しただけでシーン全体の風が変わる» のは事故になる。
         SceneEnvironment discardedEnvironment;
-        ReadFlowFieldComponent(go, *goTbl, discardedEnvironment);
+        scene_codec::ReadFlowFieldComponent(go, *goTbl, discardedEnvironment);
 
         scene_codec::ReadColliders(go, *goTbl);
 
         if (const auto* waterTbl = (*goTbl)["WaterComponent"].as_table()) {
-            go.AddComponent<WaterComponent>(ReadWaterComponent(*waterTbl));
+            go.AddComponent<WaterComponent>(scene_codec::ReadWaterComponent(*waterTbl));
         }
 
         ReadComponentReflected<NavMeshAgentComponent>(go, *goTbl, "NavMeshAgentComponent");
         if (const auto* lodTable = (*goTbl)["LODGroupComponent"].as_table()) {
-            go.AddComponent<LODGroupComponent>(ReadLODGroupComponent(*lodTable));
+            go.AddComponent<LODGroupComponent>(scene_codec::ReadLODGroupComponent(*lodTable));
         }
         if (const auto* ikTable = (*goTbl)["IKSolverComponent"].as_table()) {
-            go.AddComponent<IKSolverComponent>(ReadIKSolverComponent(*ikTable));
+            go.AddComponent<IKSolverComponent>(scene_codec::ReadIKSolverComponent(*ikTable));
         }
         if (const auto* patrolTable = (*goTbl)["NavMeshPatrolComponent"].as_table()) {
-            go.AddComponent<NavMeshPatrolComponent>(ReadNavMeshPatrolComponent(*patrolTable));
+            go.AddComponent<NavMeshPatrolComponent>(scene_codec::ReadNavMeshPatrolComponent(*patrolTable));
         }
 
         scene_codec::ReadRigidBody(go, *goTbl);
@@ -3406,7 +1216,7 @@ bool SceneSerializer::AppendObjects(
 
         ReadAutomaticComponents(go, *goTbl);
 
-        ReadSavedScriptComponents(scene, go, *goTbl, pendingDeserializedScripts, { .logSource = "AppendObjects" });
+        scene_codec::ReadSavedScriptComponents(scene, go, *goTbl, pendingDeserializedScripts, { .logSource = "AppendObjects" });
     }
 
     // 以降の解決パスはすべてこの索引を引く。全 GameObject 生成後に一度だけ作る。
@@ -3464,8 +1274,8 @@ bool SceneSerializer::AppendObjects(
         }
     }
 
-    ResolveBoneOwners(scene, *goArr, guids);
-    FinalizeDeserializedScripts(pendingDeserializedScripts);
+    scene_codec::ResolveBoneOwners(scene, *goArr, guids);
+    scene_codec::FinalizeDeserializedScripts(pendingDeserializedScripts);
 
     // root 収集。guid を正とし、フォールバックだけ名前引きにする。
     // Find(name) だと同名ルートが並んだとき常に先頭の 1 体しか拾えない。

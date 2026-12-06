@@ -1,0 +1,300 @@
+/// @file    SceneTerrainWaterCodec.cpp
+/// @brief   シーンの保存形式から TerrainComponent / TerrainGridComponent / WaterComponent を復元するコーデック。
+/// @author  Hasegawa Jin
+/// @date    2026-12-06
+#include "SceneTerrainWaterCodec.hpp"
+#include "SceneCodecSupport.hpp"
+#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
+#include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
+#include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+
+namespace fbzz::scene::scene_codec {
+
+WaterComponent ReadWaterComponent(const toml::table& waterTable)
+{
+    WaterComponent water{};
+    water.enabled = waterTable["enabled"].value_or(true);
+    water.materialPath = waterTable["materialPath"].value_or(std::string{});
+    water.wavesAssetRef.path = waterTable["wavesAssetRef"].value_or(std::string{});
+    water.extentX = static_cast<float>(waterTable["extentX"].value_or(100.0));
+    water.extentZ = static_cast<float>(waterTable["extentZ"].value_or(100.0));
+    water.resolutionX = static_cast<uint32_t>(
+        std::max<int64_t>(1, waterTable["resolutionX"].value_or(int64_t{64})));
+    water.resolutionZ = static_cast<uint32_t>(
+        std::max<int64_t>(1, waterTable["resolutionZ"].value_or(int64_t{64})));
+    water.chunkCount = static_cast<uint32_t>(
+        std::max<int64_t>(1, waterTable["chunkCount"].value_or(int64_t{4})));
+    water.cameraFocusedGrid = waterTable["cameraFocusedGrid"].value_or(false);
+    const float nearCellSize = static_cast<float>(waterTable["nearCellSize"].value_or(2.0));
+    water.nearCellSize = std::isfinite(nearCellSize)
+        ? std::clamp(nearCellSize, 0.25f, 10.0f) : 2.0f;
+    const auto lodInteger = [&waterTable](const char* key, int64_t fallback, int64_t minimum, int64_t maximum) {
+        const auto* node = waterTable[key].as_integer();
+        return static_cast<uint32_t>((std::clamp)(node ? node->get() : fallback, minimum, maximum));
+    };
+    const auto lodFloat = [&waterTable](const char* key, float fallback, double minimum, double maximum) {
+        const double value = waterTable[key].value_or(static_cast<double>(fallback));
+        return std::isfinite(value) ? static_cast<float>((std::clamp)(value, minimum, maximum)) : fallback;
+    };
+    water.adaptivePatchLod = waterTable["adaptivePatchLod"].value_or(false);
+    const uint32_t patchResolution = lodInteger("lodPatchResolution", 16, 2, 64);
+    water.lodPatchResolution = 2;
+    while (water.lodPatchResolution < patchResolution) {
+        water.lodPatchResolution *= 2;
+    }
+    water.lodMaxDepth = lodInteger("lodMaxDepth", 9, 0, 10);
+    water.lodMaxPatches = lodInteger("lodMaxPatches", 1024, 1, 4096);
+    water.lodTargetPixels = lodFloat("lodTargetPixels", 8.0f, 1.0, 64.0);
+    water.lodNearDistance = lodFloat("lodNearDistance", 256.0f, 0.0, 10000.0);
+    water.lodNearCellSize = lodFloat("lodNearCellSize", 2.0f, 0.25, 100.0);
+    water.lodMorphEnabled = waterTable["lodMorphEnabled"].value_or(false);
+    water.lodMorphTransitionWidth = lodFloat("lodMorphTransitionWidth", 0.25f, 0.05, 1.0);
+    water.surfaceShape = static_cast<WaterSurfaceShape>(lodInteger("surfaceShape", 0, 0, 2));
+    water.bakedSurfaceShape = static_cast<WaterSurfaceShape>(lodInteger(
+        "bakedSurfaceShape", static_cast<int64_t>(water.surfaceShape), 0, 2));
+    water.splineSamplesPerSegment = lodInteger("splineSamplesPerSegment", 8, 1, 64);
+    water.splineMeshCellSize = lodFloat("splineMeshCellSize", 2.0f, 0.05, 100.0);
+    SceneReadReflector pointReader(waterTable);
+    ReflectControlPointSourceMode(pointReader, "pointSourceMode", water.pointSourceMode);
+    ReflectControlPointRuntimeMode(pointReader, "pointRuntimeMode", water.pointRuntimeMode);
+    pointReader.Field("lakePlaneHeight", water.lakePlaneHeight);
+    pointReader.Field("bakedLakePlaneHeight", water.bakedLakePlaneHeight);
+    ReflectWaterControlPointBindings(pointReader, water.pointBindings);
+    ReflectWaterControlPointValues(pointReader, "bakedSplinePoints", water.bakedSplinePoints);
+    ReflectControlPointSignature(pointReader, "bakedInputSignature", water.bakedInputSignature);
+    ReflectControlPointSourceMode(pointReader, "bakedSourceMode", water.bakedSourceMode);
+    ReflectControlPointVersion(pointReader, "bakedAdapterVersion", water.bakedAdapterVersion);
+    pointReader.Field("bakeValid", water.bakeValid);
+    if (water.pointSourceMode == ControlPointSourceMode::INLINE) {
+        ReflectWaterControlPointValues(pointReader, "splinePoints", water.splinePoints);
+    }
+    ReflectWaterLakeIslandPoints(pointReader, water.lakeIslandPoints);
+    water.farOceanEnabled = waterTable["farOceanEnabled"].value_or(false);
+    water.farOceanCoverageScale = lodFloat("farOceanCoverageScale", 1.05f, 1.0, 2.0);
+    water.farOceanRippleFadeDistance = lodFloat("farOceanRippleFadeDistance", 4.0f, 0.1, 1000.0);
+    pointReader.Field("horizonMaterialReceiver", water.horizonMaterialReceiver);
+    water.horizonMaterialAtStart = waterTable["horizonMaterialAtStart"].value_or(false);
+    water.horizonMaterialBlendLength = lodFloat("horizonMaterialBlendLength",
+        water.horizonMaterialBlendLength, 0.1, 10000.0);
+    water.enableGerstnerWaves = waterTable["enableGerstnerWaves"].value_or(true);
+    water.waveAmplitudeScale = static_cast<float>(waterTable["waveAmplitudeScale"].value_or(1.0));
+    if (const toml::table* waveTable = waterTable["waveAuthoring"].as_table()) {
+        SceneReadReflector waveReader(*waveTable);
+        water.waveAuthoring.Reflect(waveReader);
+    } else if (water.wavesAssetRef.path.empty()) {
+        // 波の設定がない旧データでは、外洋にうねり、有限の湖と川に弱い波を設定する。
+        water.waveAuthoring.preset = water.farOceanEnabled ? WaterSeaPreset::OFFSHORE : WaterSeaPreset::CALM;
+    }
+    water.buoyancyEnabled = waterTable["buoyancyEnabled"].value_or(true);
+    water.buoyancy = static_cast<float>(waterTable["buoyancy"].value_or(15.0));
+    water.waterDrag = static_cast<float>(waterTable["waterDrag"].value_or(2.0));
+    water.buoyancyDepth = static_cast<float>(waterTable["buoyancyDepth"].value_or(10.0));
+    water.waveAttenuationDepth = lodFloat("waveAttenuationDepth", 0.0f, 0.0, 10000.0);
+    water.splashEnabled = waterTable["splashEnabled"].value_or(true);
+    if (const toml::table* interactionTable = waterTable["interactionSettings"].as_table()) {
+        SceneReadReflector interactionReader(*interactionTable);
+        water.interactionSettings.Reflect(interactionReader);
+    }
+    water.meshDirty = true;
+    water.foamDirty = true;
+    water.texDirty = true;
+    return water;
+}
+
+bool ReadTerrainAndWaterComponents(GameObject& go, const toml::table& object, const std::string& sourcePath,
+    bool passiveScripts, PlayTerrainSnapshots* playTerrains, size_t objectIndex, void (*pump)())
+{
+    if (auto* terrainTbl = object["TerrainComponent"].as_table()) {
+        TerrainComponent tc{};
+        tc.terrainAssetPath = (*terrainTbl)["terrainAssetPath"].value_or(std::string{});
+        const auto* inlineData = (*terrainTbl)["inlineData"].as_table();
+        // 複製に地形が埋め込まれていれば、その編集時点の形を使う。外部ファイルには未保存の変更が含まれない。
+        const bool passiveSnapshot = passiveScripts && inlineData;
+
+        if (playTerrains) {
+            const auto captured = playTerrains->find(objectIndex);
+            if (captured == playTerrains->end()) {
+                return false;
+            }
+            tc = std::move(captured->second);
+            tc.surfaceMaterial = (*terrainTbl)["surfaceMaterial"].value_or(std::string{});
+            if (tc.heightData.size() != tc.VertexCount()) {
+                tc.heightData.assign(tc.VertexCount(), 0.0f);
+            }
+            if (tc.holeData.size() != tc.CellCount()) {
+                tc.holeData.clear();
+            }
+            tc.EnsureSplat();
+            tc.heightDirty = tc.splatDirty = tc.materialParamDirty = true;
+        } else if (!tc.terrainAssetPath.empty() && !passiveSnapshot) {
+            const std::string terrainDiskPath =
+                ResolveAssetDiskPathForScene(sourcePath, tc.terrainAssetPath);
+            const bool loaded = passiveScripts ? TerrainAssetSerializer::LoadStrict(terrainDiskPath, tc)
+                : TerrainAssetSerializer::LoadWithProgress(terrainDiskPath, tc, pump);
+            if (!loaded) {
+                // 通常の読込は平地で続行できるが、複製では元と異なる地形を渡すことになるため失敗を返す。
+                if (passiveScripts) {
+                    return false;
+                }
+                FBZZ_LOG_WARN("SceneSerializer: failed to load terrain asset '%s'",
+                              terrainDiskPath.c_str());
+                tc.InitFlat(0.0f);
+            }
+        } else if (!passiveSnapshot) {
+            tc.InitFlat(0.0f);
+        }
+        if (inlineData) {
+            std::ostringstream text;
+            text << *inlineData;
+            const auto serialized = text.str();
+            const bool loaded = passiveScripts ? TerrainAssetSerializer::DeserializeStrict(serialized, tc)
+                : TerrainAssetSerializer::Deserialize(serialized, tc);
+            if (!loaded) {
+                if (passiveScripts) {
+                    return false;
+                }
+                FBZZ_LOG_WARN("SceneSerializer: invalid inline terrain geometry");
+            }
+        }
+
+        tc.enabled          = (*terrainTbl)["enabled"].value_or(true);
+        tc.terrainAssetPath = (*terrainTbl)["terrainAssetPath"].value_or(std::string{});
+        const auto farLodDistance = (*terrainTbl)["farLodDistance"].value_or(0.0f);
+        tc.farLodDistance = std::isfinite(farLodDistance) && farLodDistance > 0.0f ? farLodDistance : 0.0f;
+
+        // 層数は可変。配列の長さをそのまま層数にする (番号が層数を超える頂点は描画が既定層で補う)。
+        if (const auto* layerArr = (*terrainTbl)["layerMaterials"].as_array()) {
+            const size_t layerCount = (std::min)(layerArr->size(), static_cast<size_t>(TERRAIN_MAX_LAYERS));
+            tc.layerMaterials.resize(layerCount);
+            for (size_t li = 0; li < layerCount; ++li) {
+                tc.layerMaterials[li] = (*layerArr)[li].value_or(std::string{});
+            }
+        }
+
+        // ロード後にコライダー再構築をトリガーする
+        tc.colliderDirty = true;
+        go.AddComponent<TerrainComponent>(std::move(tc));
+    }
+
+    // TerrainGridComponent — cells は全 GO ロード後に ResolveFromScene() で解決する
+    if (auto* tgcTbl = object["TerrainGridComponent"].as_table()) {
+        TerrainGridComponent tgc;
+        tgc.enabled    = (*tgcTbl)["enabled"].value_or(true);
+        tgc.cellCountX = (int)(*tgcTbl)["cellCountX"].value_or((int64_t)4);
+        tgc.cellCountZ = (int)(*tgcTbl)["cellCountZ"].value_or((int64_t)4);
+        tgc.defaultColumns   = (int)(*tgcTbl)["defaultColumns"].value_or((int64_t)65);
+        tgc.defaultRows      = (int)(*tgcTbl)["defaultRows"].value_or((int64_t)65);
+        tgc.defaultCellSize  = (float)(*tgcTbl)["defaultCellSize"].value_or(2.0);
+        tgc.defaultChunkSize = (int)(*tgcTbl)["defaultChunkSize"].value_or((int64_t)32);
+        if (const auto* cellArr = (*tgcTbl)["cells"].as_array()) {
+            for (const auto& node : *cellArr) {
+                tgc.cellInstanceIds.push_back(node.value_or(std::string{}));
+            }
+        }
+        tgc.EnsureSize();
+        go.AddComponent<TerrainGridComponent>(std::move(tgc));
+    }
+
+    // 旧シーンの波Asset・浅水減衰・モーフは無効として、材質4基波との互換を維持する。
+    if (auto* waterTbl = object["WaterComponent"].as_table()) {
+        go.AddComponent<WaterComponent>(ReadWaterComponent(*waterTbl));
+    }
+    return true;
+}
+
+void WriteTerrainGridComponent(GameObject& go, toml::table& goTbl, Scene& scene)
+{
+    if (auto* tgc = go.GetComponent<TerrainGridComponent>()) {
+        tgc->SyncInstanceIds(scene);
+        toml::table tbl;
+        tbl.insert("enabled",    tgc->enabled);
+        tbl.insert("cellCountX", (int64_t)tgc->cellCountX);
+        tbl.insert("cellCountZ", (int64_t)tgc->cellCountZ);
+        tbl.insert("defaultColumns",   (int64_t)tgc->defaultColumns);
+        tbl.insert("defaultRows",      (int64_t)tgc->defaultRows);
+        tbl.insert("defaultCellSize",  (double)tgc->defaultCellSize);
+        tbl.insert("defaultChunkSize", (int64_t)tgc->defaultChunkSize);
+        toml::array cellArr;
+        for (const auto& guid : tgc->cellInstanceIds) {
+            cellArr.push_back(guid);
+        }
+        tbl.insert("cells", std::move(cellArr));
+        goTbl.insert("TerrainGridComponent", std::move(tbl));
+    }
+}
+
+void WriteWaterComponent(GameObject& go, toml::table& goTbl, Scene& scene)
+{
+    // 解決済み波・水深snapshot・GPU資源は保存せず、材質と型指定波Assetへの参照を保存する。
+    if (auto* water = go.GetComponent<WaterComponent>()) {
+        toml::table waterTbl;
+        waterTbl.insert("enabled",             water->enabled);
+        waterTbl.insert("materialPath",        water->materialPath);
+        waterTbl.insert("wavesAssetRef",       water->wavesAssetRef.path);
+        waterTbl.insert("surfaceShape", static_cast<int64_t>(water->surfaceShape));
+        waterTbl.insert("bakedSurfaceShape", static_cast<int64_t>(water->bakedSurfaceShape));
+        waterTbl.insert("splineSamplesPerSegment", static_cast<int64_t>(water->splineSamplesPerSegment));
+        waterTbl.insert("splineMeshCellSize", static_cast<double>(water->splineMeshCellSize));
+        SceneWriteReflector waterPointWriter(waterTbl, &scene);
+        ReflectControlPointSourceMode(waterPointWriter, "pointSourceMode", water->pointSourceMode);
+        ReflectControlPointRuntimeMode(waterPointWriter, "pointRuntimeMode", water->pointRuntimeMode);
+        waterPointWriter.Field("lakePlaneHeight", water->lakePlaneHeight);
+        waterPointWriter.Field("bakedLakePlaneHeight", water->bakedLakePlaneHeight);
+        ReflectWaterControlPointBindings(waterPointWriter, water->pointBindings);
+        ReflectWaterControlPointValues(waterPointWriter, "bakedSplinePoints", water->bakedSplinePoints);
+        ReflectControlPointSignature(waterPointWriter, "bakedInputSignature", water->bakedInputSignature);
+        ReflectControlPointSourceMode(waterPointWriter, "bakedSourceMode", water->bakedSourceMode);
+        ReflectControlPointVersion(waterPointWriter, "bakedAdapterVersion", water->bakedAdapterVersion);
+        waterPointWriter.Field("bakeValid", water->bakeValid);
+        if (water->pointSourceMode == ControlPointSourceMode::INLINE) {
+            ReflectWaterControlPointValues(waterPointWriter, "splinePoints", water->splinePoints);
+        }
+        if (!water->lakeIslandPoints.empty()) {
+            ReflectWaterLakeIslandPoints(waterPointWriter, water->lakeIslandPoints);
+        }
+        waterTbl.insert("extentX",             static_cast<double>(water->extentX));
+        waterTbl.insert("extentZ",             static_cast<double>(water->extentZ));
+        waterTbl.insert("resolutionX",         static_cast<int64_t>(water->resolutionX));
+        waterTbl.insert("resolutionZ",         static_cast<int64_t>(water->resolutionZ));
+        waterTbl.insert("chunkCount",          static_cast<int64_t>(water->chunkCount));
+        waterTbl.insert("cameraFocusedGrid",   water->cameraFocusedGrid);
+        waterTbl.insert("nearCellSize",        static_cast<double>(water->nearCellSize));
+        waterTbl.insert("adaptivePatchLod",    water->adaptivePatchLod);
+        waterTbl.insert("lodPatchResolution",  static_cast<int64_t>(water->lodPatchResolution));
+        waterTbl.insert("lodMaxDepth",         static_cast<int64_t>(water->lodMaxDepth));
+        waterTbl.insert("lodMaxPatches",       static_cast<int64_t>(water->lodMaxPatches));
+        waterTbl.insert("lodTargetPixels",     static_cast<double>(water->lodTargetPixels));
+        waterTbl.insert("lodNearDistance",     static_cast<double>(water->lodNearDistance));
+        waterTbl.insert("lodNearCellSize",     static_cast<double>(water->lodNearCellSize));
+        waterTbl.insert("lodMorphEnabled",     water->lodMorphEnabled);
+        waterTbl.insert("lodMorphTransitionWidth", static_cast<double>(water->lodMorphTransitionWidth));
+        waterTbl.insert("farOceanEnabled",      water->farOceanEnabled);
+        waterTbl.insert("farOceanCoverageScale", static_cast<double>(water->farOceanCoverageScale));
+        waterTbl.insert("farOceanRippleFadeDistance", static_cast<double>(water->farOceanRippleFadeDistance));
+        waterPointWriter.Field("horizonMaterialReceiver", water->horizonMaterialReceiver);
+        waterPointWriter.Field("horizonMaterialAtStart", water->horizonMaterialAtStart);
+        waterPointWriter.Field("horizonMaterialBlendLength", water->horizonMaterialBlendLength);
+        waterTbl.insert("enableGerstnerWaves", water->enableGerstnerWaves);
+        waterTbl.insert("waveAmplitudeScale",  static_cast<double>(water->waveAmplitudeScale));
+        waterPointWriter.BeginObject("waveAuthoring");
+        water->waveAuthoring.Reflect(waterPointWriter);
+        waterPointWriter.EndObject();
+        waterTbl.insert("buoyancyEnabled",     water->buoyancyEnabled);
+        waterTbl.insert("buoyancy",            static_cast<double>(water->buoyancy));
+        waterTbl.insert("waterDrag",           static_cast<double>(water->waterDrag));
+        waterTbl.insert("buoyancyDepth",       static_cast<double>(water->buoyancyDepth));
+        waterTbl.insert("waveAttenuationDepth", static_cast<double>(water->waveAttenuationDepth));
+        waterTbl.insert("splashEnabled",       water->splashEnabled);
+        waterPointWriter.BeginObject("interactionSettings");
+        water->interactionSettings.Reflect(waterPointWriter);
+        waterPointWriter.EndObject();
+        goTbl.insert("WaterComponent", std::move(waterTbl));
+    }
+}
+
+} // namespace fbzz::scene::scene_codec
