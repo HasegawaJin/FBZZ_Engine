@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
@@ -202,7 +203,7 @@ TEST_F(ManagedScriptRuntimeTest, DoesNotHideHostOnlyFaultsBehindAnAbsentUpdateAf
     auto* adapter = Attach(owner, "cs-internal:ManagedFixtures.LifecyclePresenceComponent");
     auto* healthy = Attach(healthyOwner, "cs-internal:ManagedFixtures.HealthComponent");
     ASSERT_NE(adapter, nullptr); ASSERT_NE(healthy, nullptr);
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"failAwake\":true}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"failAwake\":true}"));
     EXPECT_FALSE(runtime.Invoke(*adapter, scene::ManagedCallback::AWAKE));
     EXPECT_FALSE(adapter->IsRuntimeFaulted());
     EXPECT_FALSE(runtime.Invoke(*adapter, scene::ManagedCallback::FIXED_UPDATE));
@@ -271,12 +272,14 @@ TEST_F(ManagedScriptRuntimeTest, RejectsInvalidSaveFieldsWithoutChangingEarlierS
     ASSERT_NE(firstSaved.find("futureSetting"), std::string::npos);
     std::string originalFile;
     ASSERT_TRUE(util::FileSystem::ReadText(path, originalFile));
-    ASSERT_TRUE(first->ApplySettingsJson("{\"speed\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*first, "{\"speed\":4}"));
 
     // Mode 7 is malformed UTF-16, not a valid large string; total field length is no longer a save rejection criterion.
     for (const int mode : {1, 2, 3, 5, 6, 7}) {
         SCOPED_TRACE(mode);
-        ASSERT_TRUE(second->ApplySettingsJson("{\"failureMode\":" + std::to_string(mode)
+        // 直前の保存で OnBeforeSerialize が設定を壊すため、現在値を読む本番経路で書く前に保存済みの正常値へ戻す。
+        ASSERT_TRUE(runtime.RestoreSettingsToml(*second, secondSaved)) << runtime.LastDiagnostic();
+        ASSERT_TRUE(testkit::WriteManagedSettings(*second, "{\"failureMode\":" + std::to_string(mode)
             + ",\"settings\":{\"value\":1,\"label\":\"valid\",\"next\":null},\"speed\":2,\"values\":[],\"note\":\"valid\"}"));
         std::string diagnostic;
         const std::string failed = scene::SceneSerializer::SaveToText(m_scene, {}, diagnostic);
@@ -291,7 +294,8 @@ TEST_F(ManagedScriptRuntimeTest, RejectsInvalidSaveFieldsWithoutChangingEarlierS
         ASSERT_TRUE(util::FileSystem::ReadText(path, afterFailure));
         EXPECT_EQ(afterFailure, originalFile);
     }
-    ASSERT_TRUE(second->ApplySettingsJson("{\"failureMode\":0,\"settings\":{\"value\":1,\"label\":\"valid\",\"next\":null},\"speed\":2,\"values\":[],\"note\":\"valid\"}"));
+    ASSERT_TRUE(runtime.RestoreSettingsToml(*second, secondSaved)) << runtime.LastDiagnostic();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*second, "{\"failureMode\":0,\"settings\":{\"value\":1,\"label\":\"valid\",\"next\":null},\"speed\":2,\"values\":[],\"note\":\"valid\"}"));
 
     std::string diagnostic = "previous failure";
     const std::string recovered = scene::SceneSerializer::SaveToText(m_scene, {}, diagnostic);
@@ -314,7 +318,7 @@ TEST_F(ManagedScriptRuntimeTest, RejectsNewBeforeSerializeFaultButCanSaveValidSe
     ASSERT_FALSE(scene::SceneSerializer::SaveToText(m_scene).empty());
     auto& entry = owner.GetComponent<scene::ScriptComponent>()->scripts.front();
     const std::string preserved = entry.serialized->fieldsToml;
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"failureMode\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"failureMode\":4}"));
 
     std::string diagnostic;
     const std::string failed = scene::SceneSerializer::SaveToText(m_scene, {}, diagnostic);
@@ -538,7 +542,7 @@ TEST_F(ManagedScriptRuntimeTest, PreservesReferenceSlotsAndArraysAndRejectsStale
         + "\",null,\"" + missingGuid + "\",\"" + targetGuid
         + "\"],\"weights\":[2.5,4.0],\"counts\":[-2,4],\"toggles\":[false,true],"
           "\"labels\":[\"a\",\"b\"],\"offsets\":[[1.0,2.0,3.0]],\"modes\":[1],\"moveCached\":false}";
-    ASSERT_TRUE(references->ApplySettingsJson(config)) << runtime.LastDiagnostic();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*references, config)) << runtime.LastDiagnostic();
     auto fields = Fields(*references);
     ASSERT_NE(fields["targets"].as_array(), nullptr);
     const auto& slots = *fields["targets"].as_array();
@@ -555,11 +559,11 @@ TEST_F(ManagedScriptRuntimeTest, PreservesReferenceSlotsAndArraysAndRejectsStale
     EXPECT_DOUBLE_EQ((*(*fields["offsets"].as_array())[0].as_array())[2].value_or(0.0), 3.0);
     EXPECT_EQ((*fields["modes"].as_array())[0].value_or(int64_t{}), 1);
 
-    EXPECT_FALSE(references->ApplySettingsJson("{\"counts\":[99],\"weights\":[2.0,100.0]}"));
+    EXPECT_FALSE(testkit::WriteManagedSettings(*references, "{\"counts\":[99],\"weights\":[2.0,100.0]}"));
     EXPECT_EQ((*Fields(*references)["counts"].as_array())[0].value_or(int64_t{}), -2);
-    EXPECT_FALSE(references->ApplySettingsJson("{\"weights\":null}"));
-    EXPECT_FALSE(references->ApplySettingsJson("{\"labels\":[null]}"));
-    EXPECT_FALSE(references->ApplySettingsJson("{\"modes\":[999]}"));
+    EXPECT_FALSE(testkit::WriteManagedSettings(*references, "{\"weights\":null}"));
+    EXPECT_FALSE(testkit::WriteManagedSettings(*references, "{\"labels\":[null]}"));
+    EXPECT_FALSE(testkit::WriteManagedSettings(*references, "{\"modes\":[999]}"));
     Tick();
     EXPECT_VEC3_NEAR(target.transform.position, (math::Vector3{1, 0, 0}), testkit::kTolerance);
     EXPECT_EQ(Fields(*health)["health"].value_or(int64_t{}), 7);
@@ -640,7 +644,7 @@ TEST_F(ManagedScriptRuntimeTest, PreservesReferenceSlotsAndArraysAndRejectsStale
     EXPECT_FALSE(references->IsRuntimeFaulted());
 
     // optional 参照は非 null の欠損 wrapper のまま。古い Transform を使うと native 操作は拒否される。
-    ASSERT_TRUE(references->ApplySettingsJson("{\"moveCached\":true}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*references, "{\"moveCached\":true}"));
     EXPECT_FALSE(references->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate"));
     EXPECT_TRUE(references->IsRuntimeFaulted());
     EXPECT_VEC3_NEAR(reused.transform.position, math::Vector3::ZERO, testkit::kTolerance);
@@ -664,7 +668,7 @@ TEST_F(ManagedScriptRuntimeTest, PreservesReferenceSlotsAndArraysAndRejectsStale
         << "Stage the current managed fixture assembly before running native integration tests.";
     auto* query = Attach(queryOwner, queryType.c_str());
     ASSERT_NE(query, nullptr) << runtime.LastDiagnostic();
-    ASSERT_TRUE(query->ApplySettingsJson("{\"root\":\"" + hierarchyRoot.instanceId + "\",\"segments\":" + segments + "}")) << runtime.LastDiagnostic();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*query, "{\"root\":\"" + hierarchyRoot.instanceId + "\",\"segments\":" + segments + "}")) << runtime.LastDiagnostic();
     ASSERT_TRUE(query->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate")) << runtime.LastDiagnostic();
     EXPECT_TRUE(Fields(*query)["succeeded"].value_or(false));
     EXPECT_EQ(Fields(*query)["found"].value_or(std::string{}), leaf->instanceId);
@@ -683,7 +687,7 @@ TEST_F(ManagedScriptRuntimeTest, RebindsOnlySavedReferencesWhenSceneOwnershipMov
     auto& owner = m_scene.CreateGameObject("MovingOwner");
     auto* references = Attach(owner, "cs-internal:ManagedFixtures.ReferenceComponent");
     ASSERT_NE(references, nullptr);
-    ASSERT_TRUE(references->ApplySettingsJson("{\"target\":\"" + target.instanceId + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*references, "{\"target\":\"" + target.instanceId + "\"}"));
     Tick();
     EXPECT_TRUE(Fields(*references)["cachedTargetAlive"].value_or(false));
     auto serialized = scene::SceneSerializer::SaveToText(m_scene);
@@ -720,7 +724,7 @@ TEST_F(ManagedScriptRuntimeTest, RebindsOnlySavedReferencesWhenSceneOwnershipMov
     EXPECT_TRUE(runtime.Shutdown());
 }
 
-/// @brief Validates required references and keeps unknown and renamed saved fields.
+/// @brief Rejects missing required references in RUNTIME validation and keeps unknown and renamed saved fields.
 TEST_F(ManagedScriptRuntimeTest, ValidatesRequiredReferencesAndKeepsUnknownAndRenamedSavedFields)
 {
     auto& runtime = scene::ManagedScriptRuntime::Instance();
@@ -731,17 +735,16 @@ TEST_F(ManagedScriptRuntimeTest, ValidatesRequiredReferencesAndKeepsUnknownAndRe
     auto* required = Attach(requiredOwner, "cs-internal:ManagedFixtures.RequiredComponent");
     ASSERT_NE(required, nullptr);
     EXPECT_FALSE(required->ValidateSettingsJson("{}"));
-    EXPECT_FALSE(required->ApplySettingsJson("{\"updateCount\":9,\"target\":null}"));
-    EXPECT_EQ(Fields(*required)["updateCount"].value_or(int64_t{}), 0);
-    EXPECT_TRUE(required->RestoreSettingsJson("{\"updateCount\":0,\"target\":null}"));
-    ASSERT_TRUE(required->ApplySettingsJson("{\"target\":\"" + target.instanceId + "\"}"));
+    EXPECT_FALSE(required->ValidateSettingsJson("{\"updateCount\":9,\"target\":null}"));
+    EXPECT_TRUE(testkit::WriteManagedSettings(*required, "{\"updateCount\":0,\"target\":null}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*required, "{\"target\":\"" + target.instanceId + "\"}"));
     EXPECT_TRUE(required->ValidateReferences());
     auto& arrayOwner = m_scene.CreateGameObject("RequiredArray");
     auto* array = Attach(arrayOwner, "cs-internal:ManagedFixtures.RequiredArrayComponent");
     ASSERT_NE(array, nullptr);
-    EXPECT_FALSE(array->ApplySettingsJson("{\"targets\":[]}"));
-    EXPECT_FALSE(array->ApplySettingsJson("{\"targets\":[null]}"));
-    ASSERT_TRUE(array->ApplySettingsJson("{\"targets\":[\"" + target.instanceId + "\"]}"));
+    EXPECT_FALSE(array->ValidateSettingsJson("{\"targets\":[]}"));
+    EXPECT_FALSE(array->ValidateSettingsJson("{\"targets\":[null]}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*array, "{\"targets\":[\"" + target.instanceId + "\"]}"));
     EXPECT_TRUE(array->ValidateReferences());
 
     auto& settingsOwner = m_scene.CreateGameObject("UnknownSettings");

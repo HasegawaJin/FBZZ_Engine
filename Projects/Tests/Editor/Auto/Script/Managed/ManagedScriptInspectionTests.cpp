@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Ai/Bus/EditorBusDispatcher.hpp>
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
@@ -182,7 +183,7 @@ TEST_F(ManagedScriptInspectionTest, ReturnsSafeFieldsAndOriginalFaultWithoutRunn
     nested.Set("rotations", std::move(rotations));
     settings.Set("settings", std::move(nested));
     settings.Set("weapon", JsonValue("guid:missing-weapon-guid"));
-    ASSERT_TRUE(adapter->ApplySettingsJson(editor::ai::SerializeJson(settings))) << runtime.LastDiagnostic();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, editor::ai::SerializeJson(settings))) << runtime.LastDiagnostic();
     adapter->enabled = false;
     const auto handle = Handle(owner);
     ASSERT_FALSE(handle.empty());
@@ -307,7 +308,7 @@ TEST_F(ManagedScriptInspectionTest, LargeArraySummaryAndSnapshotPagesUseTheActua
         values += std::to_string(index);
     }
     values += "]}}";
-    ASSERT_TRUE(adapter->ApplySettingsJson(values)) << runtime.LastDiagnostic();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, values)) << runtime.LastDiagnostic();
     const std::string handle = Handle(owner);
     ASSERT_FALSE(handle.empty());
     const auto summary = Send("script.inspect", owner.instanceId, handle);
@@ -326,7 +327,7 @@ TEST_F(ManagedScriptInspectionTest, LargeArraySummaryAndSnapshotPagesUseTheActua
     EXPECT_EQ(observation->Find("items")->AsArray().front().AsInt(), 45000);
     EXPECT_EQ(observation->Find("nextStart")->AsInt64(), 45003);
     const std::string token = observation->Find("observationId")->AsString();
-    ASSERT_TRUE(adapter->ApplySettingsJson(R"({"settings":{"weights":[-1]}})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"settings":{"weights":[-1]}})"));
     page.Set("observationId", JsonValue(token)); page.Set("start", JsonValue(45003));
     const auto next = Send("script.inspect", owner.instanceId, handle, &page);
     ASSERT_NE(next.Find("result"), nullptr) << editor::ai::SerializeJson(next);
@@ -353,7 +354,7 @@ TEST_F(ManagedScriptInspectionTest, PublicSavedScriptIdsReacquireDuplicateTypesA
         ASSERT_NE(entry.script, nullptr);
         entry.script->SetContext(AttachedScene(), &owner);
         auto* adapter = runtime.FindAdapter(entry.script.get()); ASSERT_NE(adapter, nullptr);
-        ASSERT_TRUE(adapter->ApplySettingsJson("{\"health\":" + std::to_string(health) + "}"));
+        ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"health\":" + std::to_string(health) + "}"));
     }
     const auto initial = Send("node.components", ownerGuid);
     ASSERT_NE(initial.Find("result"), nullptr);

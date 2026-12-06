@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
@@ -130,7 +131,7 @@ TEST_F(GeneratedManagedBridgeTest, ConnectsAllGeneratedCallsToNativeHierarchyInp
 
     // Application と同じく、観測後に前フレーム状態を進めて Held と Down を区別する。
     input::Input::Update();
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":1})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":1})"));
     ASSERT_TRUE(Tick()) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_VEC3_NEAR(ReadVector("initialLocal"), (math::Vector3{2, 3, 4}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(ReadVector("initialWorld"), (math::Vector3{12, 3, 4}), testkit::kTolerance);
@@ -140,7 +141,7 @@ TEST_F(GeneratedManagedBridgeTest, ConnectsAllGeneratedCallsToNativeHierarchyInp
     ExpectKeyState(true, false, false);
 
     ASSERT_TRUE(input::Input::InjectKey('W', false));
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":2})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":2})"));
     ASSERT_TRUE(Tick()) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_VEC3_NEAR(ReadVector("initialLocal"), (math::Vector3{5, 7, 9}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(ReadVector("initialWorld"), (math::Vector3{15, 7, 9}), testkit::kTolerance);
@@ -155,7 +156,7 @@ TEST_F(GeneratedManagedBridgeTest, ConnectsAllGeneratedCallsToNativeHierarchyInp
 TEST_F(GeneratedManagedBridgeTest, TypedInputDiscoveryDistinguishesRegisteredDisabledZeroFromMissingNames)
 {
     input::InputActionMap::SetEnabled(false);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":3})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":3})"));
     ASSERT_TRUE(Tick()) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_TRUE(ReadBool("buttonExists"));
     EXPECT_TRUE(ReadBool("axisExists"));
@@ -177,14 +178,14 @@ TEST_F(GeneratedManagedBridgeTest, CachedTypedInputRejectsNamesRemovedFromCurren
     input::InputAxis axis;
     axis.name = "CustomMove";
     ASSERT_TRUE(input::InputActionMap::AddAxis(axis));
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":3,"buttonName":"CustomJump","axisName":"CustomMove"})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":3,"buttonName":"CustomJump","axisName":"CustomMove"})"));
     ASSERT_TRUE(Tick()) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_TRUE(ReadBool("buttonExists"));
     EXPECT_TRUE(ReadBool("axisExists"));
     EXPECT_TRUE(ReadBool("buttonNameListed"));
     EXPECT_TRUE(ReadBool("axisNameListed"));
     ASSERT_TRUE(input::InputActionMap::RemoveAction("CustomJump"));
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":4})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":4})"));
     EXPECT_FALSE(Tick());
     const auto& diagnostic = scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_NE(diagnostic.find("CustomJump"), std::string::npos);
@@ -195,7 +196,7 @@ TEST_F(GeneratedManagedBridgeTest, CachedTypedInputRejectsNamesRemovedFromCurren
 /// @brief Unknown typed axis includes name and discovery hint through core CLR.
 TEST_F(GeneratedManagedBridgeTest, UnknownTypedAxisIncludesNameAndDiscoveryHintThroughCoreClr)
 {
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":5,"axisName":"Horizontal"})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":5,"axisName":"Horizontal"})"));
     EXPECT_FALSE(Tick());
     const auto& diagnostic = scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_NE(diagnostic.find("Horizontal"), std::string::npos);
@@ -231,7 +232,7 @@ TEST_F(GeneratedManagedBridgeTest, WorldPositionRejectsOffsetOverflowThroughCore
     ASSERT_NE(parent, nullptr);
     parent->transform.position = {-3e38f, 0, 0};
     parent->transform.scale = {0, 1, 1};
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":1,"worldDestination":[3e38,7,9]})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":1,"worldDestination":[3e38,7,9]})"));
     const math::Vector3 previousParent = parent->transform.worldPosition;
     const math::Vector3 previousLocal = m_child->transform.position;
     const math::Vector3 previousWorld = m_child->transform.worldPosition;
@@ -251,7 +252,7 @@ TEST_F(GeneratedManagedBridgeTest, LocalTranslationRejectsAccumulationOverflowTh
 {
     Time::deltaTime = 1.0f;
     m_child->transform.position = {3e38f, 2, 3};
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"operation":2,"localVelocity":[3e38,0,0]})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"operation":2,"localVelocity":[3e38,0,0]})"));
     const math::Vector3 previousLocal = m_child->transform.position;
     const math::Vector3 previousWorld = m_child->transform.worldPosition;
     const math::Vector3 previousChild = m_descendant->transform.worldPosition;

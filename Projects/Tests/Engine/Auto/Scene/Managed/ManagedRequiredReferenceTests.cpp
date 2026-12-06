@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-05
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -106,14 +107,14 @@ TEST_F(ManagedRequiredReferenceTest, InspectorDiagnosesDefaultsWithoutLatchingAn
     std::string after;
     Read(*adapter, "settings", &after);
     EXPECT_EQ(after, before);
-    ASSERT_TRUE(adapter->RestoreSettingsJson("{\"requiredList\":[\"" + target.instanceId + "\"]}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"requiredList\":[\"" + target.instanceId + "\"]}"));
     issues.clear();
     scene::CollectScriptRequirementIssues(owner, *adapter, issues);
     ASSERT_EQ(issues.size(), 1u);
     EXPECT_EQ(issues.front().fieldKey, "settings");
     EXPECT_NE(issues.front().reason.find(".settings."), std::string::npos);
     EXPECT_FALSE(adapter->RequirementsBlocked());
-    ASSERT_TRUE(adapter->ApplySettingsJson(Settings(target)));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, Settings(target)));
     EXPECT_TRUE(scene::ValidateSceneScriptRequirements(m_scene).empty());
 
     Tick(m_scene);
@@ -135,7 +136,7 @@ TEST_F(ManagedRequiredReferenceTest, DeletedRequiredTokensBlockStartEvenWhenThei
     auto* adapter = Add(owner);
     ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->ApplySettingsJson(Settings(target)));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, Settings(target)));
     ASSERT_TRUE(scene::ValidateSceneScriptRequirements(m_scene).empty());
     ASSERT_TRUE(m_scene.DestroyGameObject(targetId));
     m_scene.CreateGameObject("Replacement").instanceId = targetGuid;
@@ -165,7 +166,7 @@ TEST_F(ManagedRequiredReferenceTest, RechecksNestedReferencesAfterAwakeBeforeSta
     auto* adapter = Add(owner);
     ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->ApplySettingsJson(Settings(target, true)));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, Settings(target, true)));
     ASSERT_TRUE(scene::ValidateSceneScriptRequirements(m_scene).empty());
 
     Tick(m_scene);
@@ -189,7 +190,7 @@ TEST_F(ManagedRequiredReferenceTest, SavesDisconnectedNestedSettingsAndBlocksThe
     auto* adapter = Add(owner);
     ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->RestoreSettingsJson("{\"requiredList\":[\"" + target.instanceId + "\"]}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"requiredList\":[\"" + target.instanceId + "\"]}"));
     std::string originalSettings;
     Read(*adapter, "settings", &originalSettings);
 

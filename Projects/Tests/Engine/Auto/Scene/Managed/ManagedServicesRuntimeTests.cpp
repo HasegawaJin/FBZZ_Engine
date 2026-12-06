@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
@@ -77,7 +78,7 @@ protected:
         scene::ScriptRuntime::Override(m_previousRuntime);
         EngineFixture::TearDown();
     }
-    bool Configure(std::string_view json) { return m_adapter->ApplySettingsJson(json); }
+    bool Configure(std::string_view json) { return testkit::WriteManagedSettings(*m_adapter, json); }
     bool Call(bool fixed = false)
     {
         return fixed

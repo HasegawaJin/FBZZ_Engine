@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
@@ -635,7 +636,7 @@ protected:
         child.SetParent(root);
         auto* adapter = Attach(definition, root, "cs-internal:ObjectLifecycleChildComponent");
         if (!adapter) { ADD_FAILURE() << "Cannot create managed Prefab Script"; return {}; }
-        EXPECT_TRUE(adapter->ApplySettingsJson(R"({"target":"managed-source-child"})"));
+        EXPECT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"target":"managed-source-child"})"));
         const std::string path = m_temp.File("Assets/Managed.prefab").generic_string();
         EXPECT_TRUE(util::FileSystem::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
         definition.Clear();
@@ -653,7 +654,7 @@ protected:
 /// @brief Actual callbacks create instantiate and destroy without replacing the caller.
 TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDestroyWithoutReplacingTheCaller)
 {
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":1,"usePose":true,"rotationW":2})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":1,"usePose":true,"rotationW":2})"));
     const auto ownerId = m_owner->GetID();
     Tick();
     ASSERT_FALSE(m_caller->IsRuntimeFaulted()) << m_caller->FaultDiagnostic();
@@ -663,10 +664,10 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDes
     const auto createdId = created->GetID();
     EXPECT_VEC3_NEAR(created->transform.worldPosition, (math::Vector3{7, 8, 9}), testkit::kTolerance);
     EXPECT_QUAT_NEAR(created->transform.worldRotation, math::Quaternion::Identity(), testkit::kTolerance);
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":3,"delay":1})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":3,"delay":1})"));
     Tick();
     EXPECT_EQ(Read(*m_caller, "aliveAfterRequest").integer, 1);
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":0})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":0})"));
     m_scene.FlushDestroyQueue(0.5f);
     Tick();
     EXPECT_EQ(Read(*m_caller, "aliveAfterRequest").integer, 1);
@@ -676,7 +677,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDes
     EXPECT_EQ(m_scene.GetGameObject(createdId), nullptr);
     const std::string reference = ManagedPrefab();
     ASSERT_FALSE(reference.empty());
-    ASSERT_TRUE(m_caller->ApplySettingsJson("{\"operation\":2,\"prefab\":\"" + reference + "\",\"usePose\":true}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, "{\"operation\":2,\"prefab\":\"" + reference + "\",\"usePose\":true}"));
     Tick();
     ASSERT_FALSE(m_caller->IsRuntimeFaulted()) << m_caller->FaultDiagnostic();
     auto* instance = m_scene.Find("ManagedPrefabRoot");
@@ -696,7 +697,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDes
     EXPECT_EQ(targetGuid, child->instanceId);
     EXPECT_NE(targetGuid, "managed-source-child");
     EXPECT_VEC3_NEAR(child->transform.worldPosition, (math::Vector3{8, 8, 9}), testkit::kTolerance);
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":0})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":0})"));
     Tick();
     EXPECT_EQ(Read(*spawned, "awakeCount").integer, 1);
     EXPECT_EQ(Read(*spawned, "startCount").integer, 1);
@@ -704,7 +705,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDes
     EXPECT_EQ(Read(*spawned, "internalReferenceAlive").integer, 1);
     const auto instanceId = instance->GetID();
     const std::string instanceGuid = instance->instanceId;
-    ASSERT_TRUE(m_caller->ApplySettingsJson("{\"operation\":4,\"delay\":0,\"targets\":[\"" + instanceGuid
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, "{\"operation\":4,\"delay\":0,\"targets\":[\"" + instanceGuid
         + "\",null,\"" + instanceGuid + "\"]}"));
     Tick();
     EXPECT_EQ(Read(*m_caller, "batchApplied").integer, 1);
@@ -712,7 +713,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDes
     EXPECT_EQ(Read(*m_caller, "aliveAfterRequest").integer, 1);
     EXPECT_EQ(m_scene.GetGameObject(instanceId), instance);
     m_scene.FlushDestroyQueue(0);
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":0})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":0})"));
     Tick();
     EXPECT_EQ(Read(*m_caller, "aliveAfterRequest").integer, 0);
     EXPECT_EQ(Read(*m_caller, "observedDestroyed").integer, 1);
@@ -724,7 +725,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualCallbacksCreateInstantiateAndDes
 /// @brief Actual managed creation and query return five thousand unique objects.
 TEST_F(ManagedObjectLifecycleRuntimeTest, ActualManagedCreationAndQueryReturnFiveThousandUniqueObjects)
 {
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":5,"requestedCapacity":5001,"objectName":"BulkManaged"})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":5,"requestedCapacity":5001,"objectName":"BulkManaged"})"));
     scene::Script::SetInPlayMode(true);
     Tick();
     ASSERT_FALSE(m_caller->IsRuntimeFaulted()) << m_caller->FaultDiagnostic();
@@ -742,7 +743,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualManagedCreationAndQueryReturnFiv
         ++observed;
     }
     EXPECT_EQ(observed, 5001u);
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":6})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":6})"));
     Tick();
     ASSERT_FALSE(m_caller->IsRuntimeFaulted()) << m_caller->FaultDiagnostic();
     EXPECT_EQ(Read(*m_caller, "queriedCount").integer, 5001);
@@ -791,7 +792,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, BulkManagedPrefabsKeepPerInstanceRefer
 /// @brief Edit callback cannot mutate world through the new lifecycle bridge.
 TEST_F(ManagedObjectLifecycleRuntimeTest, EditCallbackCannotMutateWorldThroughTheNewLifecycleBridge)
 {
-    ASSERT_TRUE(m_caller->ApplySettingsJson(R"({"operation":1})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, R"({"operation":1})"));
     EXPECT_FALSE(m_caller->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate"));
     EXPECT_TRUE(m_caller->IsRuntimeFaulted());
     EXPECT_EQ(m_scene.GameObjectCount(), 1u);
@@ -804,7 +805,7 @@ TEST_F(ManagedObjectLifecycleRuntimeTest, ActualDestroyManySkipsRestoredMissingG
     auto& target = m_scene.CreateGameObject("DestroyTarget");
     const auto targetId = target.GetID();
     const std::string missingGuid = "missing-destroy-target";
-    ASSERT_TRUE(m_caller->ApplySettingsJson("{\"operation\":4,\"delay\":0,\"targets\":[\"" + missingGuid
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_caller, "{\"operation\":4,\"delay\":0,\"targets\":[\"" + missingGuid
         + "\",\"" + target.instanceId + "\"]}"));
     std::string restored;
     Read(*m_caller, "targets", &restored);

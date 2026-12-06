@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -49,7 +50,7 @@ protected:
     }
     bool Update(int operation)
     {
-        if (!m_adapter->ApplySettingsJson("{\"operation\":" + std::to_string(operation) + "}")) {
+        if (!testkit::WriteManagedSettings(*m_adapter, "{\"operation\":" + std::to_string(operation) + "}")) {
             return false;
         }
         return m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate");

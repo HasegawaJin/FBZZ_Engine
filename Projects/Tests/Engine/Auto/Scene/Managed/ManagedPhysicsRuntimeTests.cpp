@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
@@ -87,7 +88,7 @@ protected:
         return adapter.ExecuteProfiledCallback(&scene::Script::OnFixedUpdate, kind, "OnFixedUpdate");
     }
     bool Fixed() { return Call(*m_adapter, scene::ScriptCallbackKind::FIXED_UPDATE); }
-    bool Configure(std::string_view json) { return m_adapter->ApplySettingsJson(json); }
+    bool Configure(std::string_view json) { return testkit::WriteManagedSettings(*m_adapter, json); }
     scene::ManagedBridgeReply Field(std::string_view field, std::string* bytes = nullptr)
     {
         scene::ManagedBridgeRequest request;
@@ -270,7 +271,7 @@ TEST_F(ManagedPhysicsRuntimeTest, UpdateMutationAndDisabledBodyFaultWithoutParti
     auto& disabled = Body(other); disabled.Sleep(); other.GetComponent<scene::RigidBodyComponent>()->enabled = false;
     auto* adapter = Attach(other); ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(Call(*adapter, scene::ScriptCallbackKind::AWAKE));
-    ASSERT_TRUE(adapter->ApplySettingsJson(R"({"operation":7,"value":[4,5,6]})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"operation":7,"value":[4,5,6]})"));
     EXPECT_FALSE(Call(*adapter, scene::ScriptCallbackKind::FIXED_UPDATE)); EXPECT_TRUE(adapter->IsRuntimeFaulted());
     EXPECT_TRUE(disabled.IsSleeping()); EXPECT_VEC3_NEAR(disabled.GetVelocity(), math::Vector3::ZERO, testkit::kTolerance);
 }

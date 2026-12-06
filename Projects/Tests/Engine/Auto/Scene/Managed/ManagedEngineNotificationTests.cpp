@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Core/Scheduler/SystemScheduler.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
@@ -107,7 +108,7 @@ protected:
 /// @brief Transfers typed values and live scope without physics or frame time authority.
 TEST_F(ManagedEngineNotificationTest, TransfersTypedValuesAndLiveScopeWithoutPhysicsOrFrameTimeAuthority)
 {
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"verifyScope":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"verifyScope":true})"));
     const scene::AnimationEventInfo animation{"足音\"\\合図", std::numeric_limits<int32_t>::min(), 0.25f, 2.5f};
     ASSERT_TRUE(Animation(*m_adapter, animation));
     EXPECT_EQ(Text("eventName"), animation.name);
@@ -165,7 +166,7 @@ TEST_F(ManagedEngineNotificationTest, NavigationCallbacksCanGrowAgentStorageWith
     auto* thirdAdapter = Attach(third);
     ASSERT_NE(thirdAdapter, nullptr);
     Tick();
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"growAgentsOnPathFailure":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"growAgentsOnPathFailure":true})"));
     SystemContext context{m_scene, m_world, nullptr, nullptr, 0.02f, 0.02f, true, true};
     scene::NavigationSystem navigation;
     navigation.Update(context);
@@ -206,7 +207,7 @@ TEST_F(ManagedEngineNotificationTest, SkipsEditInactiveAndPendingRemovalNotifica
 TEST_F(ManagedEngineNotificationTest, OwnsBothSequenceChannelsThroughDisableEnableAndReload)
 {
     ASSERT_EQ(scene::ScriptEventBus::SubscriptionCount(), m_previousSubscriptions + 2);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"verifyScope":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"verifyScope":true})"));
     PublishGlobal("全体\"\\合図");
     EXPECT_EQ(Count("globalCount"), 1); EXPECT_EQ(Text("eventName"), "全体\"\\合図");
     EXPECT_EQ(Text("sequenceName"), "Global Sequence");
@@ -225,7 +226,7 @@ TEST_F(ManagedEngineNotificationTest, OwnsBothSequenceChannelsThroughDisableEnab
     EXPECT_EQ(scene::ScriptEventBus::SubscriptionCount(), m_previousSubscriptions + 2);
     PublishGlobal(); EXPECT_EQ(Count("globalCount"), 3);
     EXPECT_EQ(Count("connectCount"), 3);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"publishManaged":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"publishManaged":true})"));
     Tick();
     EXPECT_EQ(Count("globalCount"), 4); EXPECT_EQ(Text("eventName"), "Managed Cue");
     EXPECT_EQ(Text("sequenceName"), "Managed Sequence");
@@ -235,7 +236,7 @@ TEST_F(ManagedEngineNotificationTest, OwnsBothSequenceChannelsThroughDisableEnab
 /// @brief Managed failure returns `false` preserves its cause and cancels both subscriptions.
 TEST_F(ManagedEngineNotificationTest, ManagedFailureReturnsFalsePreservesItsCauseAndCancelsBothSubscriptions)
 {
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"throwOnAnimation":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"throwOnAnimation":true})"));
     const scene::AnimationEventInfo info{"Cue", 1, 2, 3};
     EXPECT_FALSE(Animation(*m_adapter, info));
     EXPECT_TRUE(m_adapter->IsRuntimeFaulted()); EXPECT_FALSE(m_adapter->enabled);
@@ -252,7 +253,7 @@ TEST_F(ManagedEngineNotificationTest, NativeGlobalFailureStopsOnlyItsReceiverAnd
     auto& healthyObject = m_scene.CreateGameObject("HealthyReceiver");
     auto* healthy = Attach(healthyObject); ASSERT_NE(healthy, nullptr); Tick();
     ASSERT_EQ(scene::ScriptEventBus::SubscriptionCount(), m_previousSubscriptions + 4);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"throwOnGlobal":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"throwOnGlobal":true})"));
     PublishGlobal();
     EXPECT_TRUE(m_adapter->IsRuntimeFaulted()); EXPECT_FALSE(healthy->IsRuntimeFaulted());
     EXPECT_EQ(Read(*healthy, "globalCount").integer, 1);

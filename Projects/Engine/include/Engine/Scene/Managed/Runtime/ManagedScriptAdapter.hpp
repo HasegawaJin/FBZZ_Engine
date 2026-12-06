@@ -89,10 +89,6 @@ public:
     /// @note Authoring は未完成の必須参照を許容する。Runtime は開始・候補公開前の必須参照生存を要求する。
     FBZZ_ENGINE_API bool ValidateSettingsJson(std::string_view json, SettingsValidationPurpose purpose = SettingsValidationPurpose::RUNTIME,
         const std::vector<std::string>& rebindReferences = {});
-    FBZZ_ENGINE_API bool ApplySettingsJson(std::string_view json, SettingsValidationPurpose purpose = SettingsValidationPurpose::RUNTIME,
-        const std::vector<std::string>& rebindReferences = {});
-    /// @note Editor undo の内部復元。値型の検証は保ち、未接続の必須設定も元の状態へ戻す。
-    FBZZ_ENGINE_API bool RestoreSettingsJson(std::string_view json);
     FBZZ_ENGINE_API bool ValidateReferences();
     /// @note Scene の全 entry 構築後、ディスクから復元した未解決 ComponentRef だけを明示的に接続する。
     FBZZ_ENGINE_API bool ResolveSavedComponentReferences();

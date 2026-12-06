@@ -103,25 +103,6 @@ bool ManagedScriptAdapter::ValidateSettingsJson(std::string_view json, SettingsV
     return m_runtime.DispatchPrepared(*this, request, reply);
 }
 
-bool ManagedScriptAdapter::ApplySettingsJson(std::string_view json, SettingsValidationPurpose purpose,
-    const std::vector<std::string>& rebindReferences)
-{
-    if (purpose != SettingsValidationPurpose::AUTHORING && !rebindReferences.empty()) {
-        return false;
-    }
-    const std::string authoring = purpose == SettingsValidationPurpose::AUTHORING ? AuthoringInput(json, rebindReferences) : std::string{};
-    if (purpose == SettingsValidationPurpose::AUTHORING) {
-        json = authoring;
-    }
-    ManagedBridgeRequest request;
-    request.op = ManagedBridgeOp::WRITE_FIELDS;
-    request.flags = static_cast<uint32_t>(purpose);
-    request.input = json.data();
-    request.inputBytes = static_cast<uint32_t>(json.size());
-    ManagedBridgeReply reply;
-    return m_runtime.DispatchPrepared(*this, request, reply);
-}
-
 bool ManagedScriptAdapter::ValidateReferences()
 {
     ManagedBridgeRequest request;
@@ -133,17 +114,6 @@ bool ManagedScriptAdapter::ValidateReferences()
 bool ManagedScriptAdapter::ResolveSavedComponentReferences()
 {
     ManagedBridgeRequest request; request.op = ManagedBridgeOp::RESOLVE_SAVED_COMPONENT_REFERENCES;
-    ManagedBridgeReply reply;
-    return m_runtime.DispatchPrepared(*this, request, reply);
-}
-
-bool ManagedScriptAdapter::RestoreSettingsJson(std::string_view json)
-{
-    ManagedBridgeRequest request;
-    request.op = ManagedBridgeOp::WRITE_FIELDS;
-    request.flags = 1;
-    request.input = json.data();
-    request.inputBytes = static_cast<uint32_t>(json.size());
     ManagedBridgeReply reply;
     return m_runtime.DispatchPrepared(*this, request, reply);
 }

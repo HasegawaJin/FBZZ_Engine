@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
@@ -51,7 +52,7 @@ protected:
 
     void Evaluate(std::string_view settings = "{}")
     {
-        ASSERT_TRUE(m_adapter->ApplySettingsJson(settings)) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
+        ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, settings)) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
         ASSERT_TRUE(m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate,
             scene::ScriptCallbackKind::UPDATE, "OnUpdate")) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     }

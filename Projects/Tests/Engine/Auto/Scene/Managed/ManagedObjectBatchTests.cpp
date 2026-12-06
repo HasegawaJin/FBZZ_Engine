@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -106,7 +107,7 @@ protected:
             scene::ScriptCallbackKind::UPDATE, "OnUpdate");
     }
 
-    bool Configure(std::string_view json) { return m_adapter->ApplySettingsJson(json); }
+    bool Configure(std::string_view json) { return testkit::WriteManagedSettings(*m_adapter, json); }
 
     scene::ManagedBridgeReply Field(std::string_view name, std::string* bytes = nullptr)
     {
@@ -367,8 +368,8 @@ TEST_F(ManagedObjectBatchTest, SkipsInactiveHierarchyButRejectsActivePhysicsAndF
     auto& foreign = otherScene.CreateGameObject("Foreign");
     auto* other = Attach(otherScene, foreign);
     ASSERT_NE(other, nullptr);
-    ASSERT_TRUE(other->ApplySettingsJson(Targets({&foreign})));
-    ASSERT_TRUE(other->ApplySettingsJson(R"({"operation":3})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*other, Targets({&foreign})));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*other, R"({"operation":3})"));
     ASSERT_TRUE(Tick(other));
     ASSERT_TRUE(Configure(Targets({&ordinary})));
     ASSERT_TRUE(Configure(R"({"operation":4})"));

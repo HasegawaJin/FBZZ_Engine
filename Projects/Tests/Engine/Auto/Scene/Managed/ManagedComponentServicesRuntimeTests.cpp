@@ -4,6 +4,7 @@
 /// @date    2026-10-07
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -55,7 +56,7 @@ protected:
         entry.script = scene::ScriptFactory::Create("cs-internal:ManagedFixtures.RuntimeComponentsComponent", entry.savedScriptId);
         ASSERT_NE(entry.script, nullptr); entry.script->SetContext(&m_scene, m_owner);
         m_adapter = runtime.FindAdapter(entry.script.get()); ASSERT_NE(m_adapter, nullptr); ASSERT_TRUE(m_adapter->RefreshOwnerBinding());
-        ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"related\":\"" + m_related->instanceId + "\",\"splineObject\":\"" + m_spline->instanceId + "\"}"));
+        ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"related\":\"" + m_related->instanceId + "\",\"splineObject\":\"" + m_spline->instanceId + "\"}"));
     }
     void TearDown() override
     {
@@ -65,7 +66,7 @@ protected:
     }
     bool Call(int operation, bool fixed = false)
     {
-        if (!m_adapter->ApplySettingsJson("{\"operation\":" + std::to_string(operation) + "}")) {
+        if (!testkit::WriteManagedSettings(*m_adapter, "{\"operation\":" + std::to_string(operation) + "}")) {
             return false;
         }
         return fixed ? m_adapter->ExecuteProfiledCallback(&scene::Script::OnFixedUpdate, scene::ScriptCallbackKind::FIXED_UPDATE, "OnFixedUpdate")
@@ -135,7 +136,7 @@ TEST_F(ManagedComponentServicesRuntimeTest, ActualClrRelatedObjectRejectsForeign
     EXPECT_EQ(ik->chains[0].targetEntity, m_related->GetID());
     EXPECT_NE(Field("parentChanged").integer, 0); EXPECT_EQ(m_owner->GetParent(), m_related);
     scene::Scene foreignScene; auto& foreign = foreignScene.CreateGameObject("Foreign grip");
-    ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"related\":\"" + foreign.instanceId + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"related\":\"" + foreign.instanceId + "\"}"));
     ASSERT_TRUE(Call(3)) << m_adapter->FaultDiagnostic();
     EXPECT_NE(Field("relatedRejected").integer, 0); EXPECT_EQ(ik->chains[0].targetEntity, m_related->GetID());
     EXPECT_NE(Field("parentRejected").integer, 0); EXPECT_EQ(m_owner->GetParent(), m_related); EXPECT_FALSE(m_adapter->IsRuntimeFaulted());

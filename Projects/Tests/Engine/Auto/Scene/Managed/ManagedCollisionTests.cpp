@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Core/Scheduler/SystemScheduler.hpp>
@@ -144,7 +145,7 @@ protected:
 /// @brief Transfers six typed callbacks and null target with current scope.
 TEST_F(ManagedCollisionTest, TransfersSixTypedCallbacksAndNullTargetWithCurrentScope)
 {
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"readTime":true,"touchTransform":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"readTime":true,"touchTransform":true})"));
     const auto collision = Snapshot();
     ASSERT_TRUE(Call(&scene::Script::OnCollisionEnter, collision, scene::ScriptCallbackKind::COLLISION_ENTER));
     EXPECT_VEC3_NEAR(Vector(*m_adapter, "point"), collision.contactPoint, testkit::kTolerance);
@@ -313,7 +314,7 @@ TEST_F(ManagedCollisionTest, ManagedExceptionFaultsOnlyItsEntryAndProfilerReport
 {
     auto* healthy = Attach(*m_owner);
     ASSERT_NE(healthy, nullptr);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"throwOnEnter":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"throwOnEnter":true})"));
     profiler::Profiler::SetEnabled(true);
     scene::ScriptProfiler::RequestClear();
     scene::ScriptProfiler::RequestRecording(true);
@@ -349,7 +350,7 @@ TEST_F(ManagedCollisionTest, RetainedOtherDoesNotReviveWhenTheSameGuidIsRecreate
     m_other->instanceId = guid;
     ASSERT_TRUE(m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "cached target"));
     EXPECT_FALSE(Read(*m_adapter, "cachedOtherAlive").integer);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson(R"({"attemptCachedMutation":true})"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, R"({"attemptCachedMutation":true})"));
     EXPECT_FALSE(m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "expired target"));
     EXPECT_TRUE(m_adapter->IsRuntimeFaulted());
     EXPECT_VEC3_NEAR(m_other->transform.position, math::Vector3::ZERO, testkit::kTolerance);

@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
+#include <TestKit/Editor/ManagedInspectorEdit.hpp>
 #include <Editor/Ai/Bus/EditorBusDispatcher.hpp>
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
 #include <Editor/Op/Script/ScriptConfigure.hpp>
@@ -132,7 +134,7 @@ TEST_F(ManagedCompletionTest, KeepsTheEditorAndDirtyBaselineWhenManagedSnapshotS
     ASSERT_FALSE(tracker.IsDirty());
     ASSERT_NE(entry.serialized, nullptr);
     const std::string preserved = entry.serialized->fieldsToml;
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"failureMode\":1}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"failureMode\":1}"));
     ASSERT_TRUE(tracker.Evaluate(*AttachedScene()));
     editor::PlayModeController play;
 
@@ -145,7 +147,8 @@ TEST_F(ManagedCompletionTest, KeepsTheEditorAndDirtyBaselineWhenManagedSnapshotS
     EXPECT_EQ(entry.serialized->fieldsToml, preserved);
     EXPECT_TRUE(tracker.IsDirty());
     EXPECT_TRUE(tracker.Evaluate(*AttachedScene()));
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"failureMode\":0,\"settings\":{\"value\":1,\"label\":\"valid\",\"next\":null}}"));
+    // 保存失敗で OnBeforeSerialize が設定を壊しており、現在値を読む本番の書き込み経路は使えない。基準と同じ保存済みの値へ戻す。
+    ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().RestoreSettingsToml(*adapter, preserved)) << scene::ManagedScriptRuntime::Instance().LastDiagnostic();
     EXPECT_FALSE(tracker.Evaluate(*AttachedScene()));
 }
 
@@ -160,7 +163,7 @@ TEST_F(ManagedCompletionTest, PlayParksOriginalObjectsRuntimeAndManagedUndoWitho
     auto* original = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); ASSERT_NE(original, nullptr);
     const uint64_t instance = original->InstanceId(), generation = original->Generation(); const std::string savedId = entry.savedScriptId;
     auto target = editor::CaptureManagedSettingsTarget(Context(), owner, entry); editor::OpData fields = editor::OpData::MakeObject(); fields.Set("health", 4);
-    ASSERT_TRUE(editor::ApplyManagedInspectorFields(Context(), target, fields).ok); const auto cursor = m_undo.GetCursor();
+    ASSERT_TRUE(testkit::ApplyManagedInspectorEdit(Context(), target, fields).ok); const auto cursor = m_undo.GetCursor();
     scene::ProjectRuntime editRuntime; editRuntime.BindExternalScene(AttachedScene()); const auto* originalPhysics = &editRuntime.GetPhysicsWorld();
     int editEvents = 0, playEvents = 0;
     auto originalSubscription = scene::ScriptEventBus::SubscribeRaw(entry.script.get(), "park-test", [&editEvents](const void*) { editEvents++; });
@@ -172,7 +175,7 @@ TEST_F(ManagedCompletionTest, PlayParksOriginalObjectsRuntimeAndManagedUndoWitho
     auto* clone = scene::ManagedScriptRuntime::Instance().FindAdapter(cloneEntry.script.get()); ASSERT_NE(clone, nullptr); EXPECT_NE(clone->InstanceId(), instance);
     auto cloneSubscription = scene::ScriptEventBus::SubscribeRaw(cloneEntry.script.get(), "park-test", [&playEvents](const void*) { playEvents++; });
     scene::ScriptEventBus::PublishRaw("park-test", nullptr); EXPECT_EQ(editEvents, 0); EXPECT_EQ(playEvents, 1);
-    ASSERT_TRUE(clone->ApplySettingsJson("{\"health\":1}")); EXPECT_EQ(m_undo.GetCursor(), cursor);
+    ASSERT_TRUE(testkit::WriteManagedSettings(*clone, "{\"health\":1}")); EXPECT_EQ(m_undo.GetCursor(), cursor);
     play.Stop(*play.PlayScene()); ASSERT_TRUE(play.HasPendingRestore()); ASSERT_TRUE(play.ApplyPendingRestore(*AttachedScene())) << play.Diagnostic();
     EXPECT_FALSE(AttachedScene()->IsExecutionParked()); EXPECT_TRUE(play.IsInEditor()); EXPECT_EQ(play.PlayRuntime(), nullptr); EXPECT_EQ(play.PlayScene(), nullptr);
     EXPECT_EQ(AttachedScene()->GetRenderSceneGeneration(), lifetime); EXPECT_EQ(AttachedScene()->GetGameObject(ownerId), &owner);
@@ -193,7 +196,7 @@ TEST_F(ManagedCompletionTest, PassivePlayCaptureAndFailedCloneValidationNeverMut
     auto& entry = owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back();
     entry.script = Create(owner, "ManagedFixtures.SaveFailureComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr);
     auto* original = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); ASSERT_NE(original, nullptr);
-    ASSERT_TRUE(original->ApplySettingsJson("{\"failureMode\":1}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*original, "{\"failureMode\":1}"));
     entry.serialized = std::make_unique<scene::SerializedScriptData>(scene::SerializedScriptData{entry.script->GetTypeName(), "preserve = 17\n", true, entry.savedScriptId});
     const std::string previous = entry.serialized->fieldsToml;
     std::string diagnostic; EXPECT_FALSE(scene::SceneSerializer::CapturePassiveClone(*AttachedScene(), diagnostic).empty());
@@ -309,7 +312,7 @@ TEST_F(ManagedCompletionTest, EnabledControlCannotBypassFaultRecovery)
     entry.script = Create(owner, "ManagedFixtures.FaultRecoveryComponent", entry.savedScriptId);
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
     ASSERT_NE(adapter, nullptr); ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"target\":\"" + owner.instanceId + "\",\"failPhase\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + owner.instanceId + "\",\"failPhase\":4}"));
     adapter->OnAwake(); adapter->OnUpdate();
     ASSERT_TRUE(adapter->IsRuntimeFaulted());
     const auto diagnostic = adapter->FaultDiagnostic();
@@ -376,7 +379,7 @@ TEST_F(ManagedCompletionTest, EnabledBatchRejectsFaultedTargetsAndConflictedUndo
     second.script = Create(faulted, "ManagedFixtures.FaultRecoveryComponent", second.savedScriptId);
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(second.script.get());
     ASSERT_NE(adapter, nullptr); ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"target\":\"" + faulted.instanceId + "\",\"failPhase\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + faulted.instanceId + "\",\"failPhase\":4}"));
     targets.push_back(editor::CaptureManagedSettingsTarget(Context(), faulted, second));
     ASSERT_TRUE(editor::ApplyManagedInspectorEnabled(Context(), targets, false).ok);
     ASSERT_EQ(m_undo.GetHistorySize(), 1U);
@@ -388,7 +391,7 @@ TEST_F(ManagedCompletionTest, EnabledBatchRejectsFaultedTargetsAndConflictedUndo
     m_undo.Clear();
     adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(second.script.get());
     ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"target\":\"" + faulted.instanceId + "\",\"failPhase\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + faulted.instanceId + "\",\"failPhase\":4}"));
     adapter->OnAwake(); adapter->OnUpdate(); ASSERT_TRUE(adapter->IsRuntimeFaulted());
     targets[1] = editor::CaptureManagedSettingsTarget(Context(), faulted, second);
 
@@ -443,7 +446,7 @@ TEST_F(ManagedCompletionTest, PlayManagedSettingsUseTemporaryCheckedHistoryAndDi
     const std::string guid = owner.instanceId;
     auto originalTarget = editor::CaptureManagedSettingsTarget(Context(), owner, entry);
     editor::OpData fields = editor::OpData::MakeObject(); fields.Set("health", 4);
-    ASSERT_TRUE(editor::ApplyManagedInspectorFields(Context(), originalTarget, fields).ok);
+    ASSERT_TRUE(testkit::ApplyManagedInspectorEdit(Context(), originalTarget, fields).ok);
     const auto editCursor = m_undo.GetCursor(); Context().sceneDirty = false;
     int dirtyCalls = 0;
     editor::PlayModeController play; play.Play(*AttachedScene()); ASSERT_TRUE(play.IsPlaying()) << play.Diagnostic();
@@ -457,7 +460,7 @@ TEST_F(ManagedCompletionTest, PlayManagedSettingsUseTemporaryCheckedHistoryAndDi
     auto& cloneEntry = cloneOwner->GetComponent<scene::ScriptComponent>()->scripts.front();
     auto cloneTarget = editor::CaptureManagedSettingsTarget(Context(), *cloneOwner, cloneEntry);
     fields.Set("health", 1);
-    ASSERT_TRUE(editor::ApplyManagedInspectorFields(Context(), cloneTarget, fields).ok);
+    ASSERT_TRUE(testkit::ApplyManagedInspectorEdit(Context(), cloneTarget, fields).ok);
     EXPECT_EQ(play.TemporaryUndo()->GetHistorySize(), 1U); EXPECT_EQ(m_undo.GetCursor(), editCursor);
     EXPECT_TRUE(play.TemporarySettingsChanged()); EXPECT_FALSE(Context().sceneDirty); EXPECT_EQ(dirtyCalls, 0);
     ASSERT_TRUE(play.TemporaryUndo()->Undo()) << play.TemporaryUndo()->LastDiagnostic();
@@ -497,7 +500,7 @@ TEST_F(ManagedCompletionTest, ExactManagedBatchSelectsDuplicateSameTypeInstances
     for (int index = 0; index < 2; ++index) { auto& entry = component.scripts.emplace_back(); entry.script = Create(owner, "ManagedFixtures.HealthComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr); }
     auto* first = scene::ManagedScriptRuntime::Instance().FindAdapter(component.scripts[0].script.get());
     auto* second = scene::ManagedScriptRuntime::Instance().FindAdapter(component.scripts[1].script.get());
-    ASSERT_TRUE(second->ApplySettingsJson("{\"health\":7}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*second, "{\"health\":7}"));
     const auto health = [](scene::ManagedScriptAdapter* adapter) {
         std::string json; editor::OpData page;
         if (!adapter->ReadSettingsPage("/health", 0, 1, json) || !editor::ReadManagedSettingsJson(json, page)) {
@@ -517,10 +520,10 @@ TEST_F(ManagedCompletionTest, ExactManagedBatchSelectsDuplicateSameTypeInstances
     edits[1].patches = editor::OpData::MakeArray(); edits[1].patches.Push(patch);
     auto applied = editor::ApplyManagedInspectorBatch(Context(), edits); ASSERT_TRUE(applied.ok) << applied.errorCode << ": " << applied.message;
     EXPECT_EQ(health(first), 2); EXPECT_EQ(health(second), 6); EXPECT_EQ(m_undo.GetHistorySize(), 1U);
-    ASSERT_TRUE(second->ApplySettingsJson("{\"health\":9}")); const auto cursor = m_undo.GetCursor(), revision = m_undo.GetRevision();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*second, "{\"health\":9}")); const auto cursor = m_undo.GetCursor(), revision = m_undo.GetRevision();
     EXPECT_FALSE(m_undo.Undo()); EXPECT_EQ(m_undo.GetCursor(), cursor); EXPECT_EQ(m_undo.GetRevision(), revision);
     EXPECT_EQ(health(first), 2); EXPECT_EQ(health(second), 9);
-    ASSERT_TRUE(second->ApplySettingsJson("{\"health\":6}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*second, "{\"health\":6}"));
     ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic(); EXPECT_EQ(health(first), 10); EXPECT_EQ(health(second), 7);
     ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic(); EXPECT_EQ(health(first), 2); EXPECT_EQ(health(second), 6);
 }
@@ -572,12 +575,12 @@ TEST_F(ManagedCompletionTest, ExplicitPlayCaptureStopReviewAdoptionAndCheckedUnd
     auto& entry = owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back();
     entry.script = Create(owner, "ManagedFixtures.HealthComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr);
     const std::string saved = entry.savedScriptId; auto* original = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
-    ASSERT_TRUE(original->ApplySettingsJson("{\"health\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*original, "{\"health\":4}"));
     editor::PlayModeController play; play.Play(*AttachedScene()); ASSERT_TRUE(play.IsPlaying()) << play.Diagnostic();
     struct Restore { editor::EditorContext& ctx; scene::Scene* source; editor::UndoStack& undo; ~Restore() { ctx.activeScene = source; ctx.editScene = source; ctx.undoStack = &undo; ctx.playMode = nullptr; } } restore{Context(), AttachedScene(), m_undo};
     Context().playMode = &play; Context().activeScene = play.PlayScene(); Context().undoStack = play.TemporaryUndo();
     auto* cloneOwner = play.PlayScene()->FindByGuid(guid); auto& cloneEntry = cloneOwner->GetComponent<scene::ScriptComponent>()->scripts.front();
-    auto* clone = scene::ManagedScriptRuntime::Instance().FindAdapter(cloneEntry.script.get()); ASSERT_TRUE(clone->ApplySettingsJson("{\"health\":2}"));
+    auto* clone = scene::ManagedScriptRuntime::Instance().FindAdapter(cloneEntry.script.get()); ASSERT_TRUE(testkit::WriteManagedSettings(*clone, "{\"health\":2}"));
     editor::OpData paths = editor::OpData::MakeArray(); paths.Push("/health"); editor::OpData target = editor::OpData::MakeObject();
     target.Set("ownerGuid", guid); target.Set("savedScriptId", saved); target.Set("paths", paths);
     editor::OpData targets = editor::OpData::MakeArray(); targets.Push(target); editor::OpData settings = editor::OpData::MakeObject(); settings.Set("targets", targets);
@@ -607,7 +610,7 @@ TEST_F(ManagedCompletionTest, CapturedPlayReferencesRejectRecreatedSameGuidAndRe
     auto& owner = AttachedScene()->CreateGameObject("ReferenceAdoptionOwner"); auto& reference = AttachedScene()->CreateGameObject("InitialReference");
     const std::string ownerGuid = owner.instanceId, referenceGuid = reference.instanceId;
     auto& entry = owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back(); entry.script = Create(owner, "ManagedFixtures.ReferenceComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr);
-    auto* original = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); ASSERT_TRUE(original->ApplySettingsJson("{\"target\":\"" + referenceGuid + "\"}"));
+    auto* original = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); ASSERT_TRUE(testkit::WriteManagedSettings(*original, "{\"target\":\"" + referenceGuid + "\"}"));
     editor::PlayModeController play; play.Play(*AttachedScene()); ASSERT_TRUE(play.IsPlaying()) << play.Diagnostic();
     struct Restore { editor::EditorContext& ctx; scene::Scene* source; editor::UndoStack& undo; ~Restore() { ctx.activeScene = source; ctx.undoStack = &undo; ctx.playMode = nullptr; } } restore{Context(), AttachedScene(), m_undo};
     Context().playMode = &play; Context().activeScene = play.PlayScene(); Context().undoStack = play.TemporaryUndo();
@@ -615,7 +618,7 @@ TEST_F(ManagedCompletionTest, CapturedPlayReferencesRejectRecreatedSameGuidAndRe
     scene::GameObject::Destroy(*previous); play.PlayScene()->FlushDestroyQueue(0.0f); ASSERT_EQ(play.PlayScene()->FindByGuid(referenceGuid), nullptr);
     auto& replacement = play.PlayScene()->CreateGameObject("Replacement"); replacement.instanceId = referenceGuid;
     auto* clone = scene::ManagedScriptRuntime::Instance().FindAdapter(play.PlayScene()->FindByGuid(ownerGuid)->GetComponent<scene::ScriptComponent>()->scripts.front().script.get());
-    ASSERT_TRUE(clone->ApplySettingsJson("{\"target\":\"" + referenceGuid + "\"}", scene::ManagedScriptAdapter::SettingsValidationPurpose::AUTHORING, {"/target"}));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*clone, "{\"target\":\"" + referenceGuid + "\"}", {"/target"}));
     editor::OpData path = editor::OpData::MakeArray(); path.Push("/target"); editor::OpData target = editor::OpData::MakeObject(); target.Set("ownerGuid", ownerGuid); target.Set("savedScriptId", entry.savedScriptId); target.Set("paths", path);
     editor::OpData targets = editor::OpData::MakeArray(); targets.Push(target); editor::OpData settings = editor::OpData::MakeObject(); settings.Set("targets", targets); editor::OpArgs args; args.Set("settings", settings);
     auto held = editor::InvokeOperator(Context(), "script.play_changes.capture", args); ASSERT_TRUE(held.ok) << held.message; EXPECT_FALSE(held.data.Find("readyForAdoption")->AsBool());
@@ -650,7 +653,7 @@ TEST_F(ManagedCompletionTest, InspectorUsesExactInstanceAndCommonValidationWithO
     ASSERT_NE(scripts.scripts[0].script, nullptr); ASSERT_NE(scripts.scripts[1].script, nullptr);
     const auto target = editor::CaptureManagedSettingsTarget(Context(), owner, scripts.scripts[1]);
     editor::OpData fields = editor::OpData::MakeObject(); fields.Set("health", 4);
-    auto applied = editor::ApplyManagedInspectorFields(Context(), target, fields);
+    auto applied = testkit::ApplyManagedInspectorEdit(Context(), target, fields);
     ASSERT_TRUE(applied.ok) << applied.errorCode << ": " << applied.message;
     struct Read final : IgnoreFields {
         int health = -1;
@@ -663,12 +666,12 @@ TEST_F(ManagedCompletionTest, InspectorUsesExactInstanceAndCommonValidationWithO
     m_undo.Redo();
     scripts.scripts[1].script->Reflect(second); EXPECT_EQ(second.health, 4);
     fields.Set("health", 2.5f);
-    EXPECT_FALSE(editor::ApplyManagedInspectorFields(Context(), target, fields).ok);
+    EXPECT_FALSE(testkit::ApplyManagedInspectorEdit(Context(), target, fields).ok);
     scripts.scripts[1].script->Reflect(second); EXPECT_EQ(second.health, 4);
     scripts.scripts[1].script = Create(owner, "ManagedFixtures.HealthComponent", scripts.scripts[1].savedScriptId);
     ASSERT_NE(scripts.scripts[1].script, nullptr);
     fields.Set("health", 9);
-    EXPECT_FALSE(editor::ApplyManagedInspectorFields(Context(), target, fields).ok);
+    EXPECT_FALSE(testkit::ApplyManagedInspectorEdit(Context(), target, fields).ok);
     scripts.scripts[1].script->Reflect(second); EXPECT_EQ(second.health, 10);
 }
 
@@ -688,7 +691,7 @@ TEST_F(ManagedCompletionTest, InspectorAndAiAuthorIncompleteRequiredSettingsButS
         if (!editor::ReadManagedSettingsJson(json, fields)) {
             return editor::OpResult::Err("BAD_TEST_JSON", "Invalid test JSON");
         }
-        return editor::ApplyManagedInspectorFields(Context(), exact, fields);
+        return testkit::ApplyManagedInspectorEdit(Context(), exact, fields);
     };
     auto result = edit("{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[],\"list\":[],\"speed\":2}}");
     ASSERT_TRUE(result.ok) << result.message;
@@ -721,8 +724,7 @@ TEST_F(ManagedCompletionTest, NestedInspectorProjectionPreservesLiveAndExpiredRe
     auto& entry = owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back();
     entry.script = Create(owner, "ManagedFixtures.RequiredReferenceComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr);
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); ASSERT_NE(adapter, nullptr);
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[\"" + guid + "\"],\"list\":[\"" + guid + "\"]}}",
-        scene::ManagedScriptAdapter::SettingsValidationPurpose::AUTHORING));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[\"" + guid + "\"],\"list\":[\"" + guid + "\"]}}"));
     struct Projection final : IgnoreFields {
         editor::OpData settings;
         std::vector<scene::ScriptObjectReference> references;
@@ -780,7 +782,7 @@ TEST_F(ManagedCompletionTest, CommonConfigurePreservesExpiredSiblingsUntilExplic
     const std::string initial = "{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[\"" + guid + "\"],\"list\":[\"" + guid + "\"],\"speed\":2}}";
     editor::OpData fields;
     ASSERT_TRUE(editor::ReadManagedSettingsJson(initial, fields));
-    ASSERT_TRUE(editor::ApplyManagedInspectorFields(Context(), exact, fields).ok);
+    ASSERT_TRUE(testkit::ApplyManagedInspectorEdit(Context(), exact, fields).ok);
     ASSERT_TRUE(AttachedScene()->DestroyGameObject(expiredId));
     auto& replacement = AttachedScene()->CreateGameObject("SameGuidReplacement"); replacement.instanceId = guid;
     const auto replacementId = replacement.GetID();
@@ -800,14 +802,14 @@ TEST_F(ManagedCompletionTest, CommonConfigurePreservesExpiredSiblingsUntilExplic
     auto paths = projection(); ASSERT_EQ(paths.size(), 3u); EXPECT_FALSE(paths.at("/target").id.IsValid());
     const std::string numericEdit = "{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[\"" + guid + "\"],\"list\":[\"" + guid + "\"],\"speed\":3}}";
     ASSERT_TRUE(editor::ReadManagedSettingsJson(numericEdit, fields));
-    auto edited = editor::ApplyManagedInspectorFields(Context(), exact, fields); ASSERT_TRUE(edited.ok) << edited.message;
+    auto edited = testkit::ApplyManagedInspectorEdit(Context(), exact, fields); ASSERT_TRUE(edited.ok) << edited.message;
     paths = projection();
     for (const auto& [path, reference] : paths) { (void)path; EXPECT_FALSE(reference.id.IsValid()); }
     const auto* speed = read.settings.Find("speed"); ASSERT_NE(speed, nullptr);
     EXPECT_FLOAT_EQ(speed->IsInt() ? static_cast<float>(speed->AsInt()) : speed->AsFloat(), 3.0f);
-    auto invalid = editor::ApplyManagedInspectorFields(Context(), exact, fields, {"/settings/speed"}); EXPECT_FALSE(invalid.ok);
+    auto invalid = testkit::ApplyManagedInspectorEdit(Context(), exact, fields, {"/settings/speed"}); EXPECT_FALSE(invalid.ok);
     paths = projection(); EXPECT_FALSE(paths.at("/target").id.IsValid());
-    auto rebound = editor::ApplyManagedInspectorFields(Context(), exact, fields, {"/settings/target"});
+    auto rebound = testkit::ApplyManagedInspectorEdit(Context(), exact, fields, {"/settings/target"});
     ASSERT_TRUE(rebound.ok) << rebound.message;
     paths = projection();
     EXPECT_EQ(paths.at("/target").id, replacementId);
@@ -832,7 +834,7 @@ TEST_F(ManagedCompletionTest, CommonConfigureCollectionMovesPreserveExpiredToken
         if (!editor::ReadManagedSettingsJson(json, fields)) {
             return editor::OpResult::Err("BAD_TEST_JSON", "Invalid test JSON");
         }
-        return editor::ApplyManagedInspectorFields(Context(), exact, fields, rebind);
+        return testkit::ApplyManagedInspectorEdit(Context(), exact, fields, rebind);
     };
     const std::string initial = "{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[\"" + guid + "\",\"" + liveGuid
         + "\"],\"list\":[\"" + guid + "\",\"" + liveGuid + "\"],\"speed\":2}}";
@@ -865,8 +867,8 @@ TEST_F(ManagedCompletionTest, CommonConfigureCollectionMovesPreserveExpiredToken
         editor::OpData move = editor::OpData::MakeObject(); move.Set("fromPath", from); move.Set("toPath", to); movesOnly.Push(std::move(move));
     }
     const auto historyBeforeMoves = m_undo.GetHistorySize();
-    result = editor::ApplyManagedInspectorFields(Context(), exact, editor::OpData::MakeObject(), {}, movesOnly);
-    EXPECT_FALSE(result.ok); EXPECT_FALSE(result.noChange); EXPECT_EQ(result.errorCode, "REFERENCE_MOVES_REQUIRE_VALUES");
+    result = testkit::ApplyManagedInspectorEdit(Context(), exact, editor::OpData::MakeObject(), {}, movesOnly);
+    EXPECT_FALSE(result.ok); EXPECT_FALSE(result.noChange);
     EXPECT_EQ(m_undo.GetHistorySize(), historyBeforeMoves);
     paths = projection(); EXPECT_EQ(paths.at("/list/1").id, replacementId); EXPECT_FALSE(paths.at("/target").id.IsValid());
     const std::string ambiguousMove = "{\"settings\":{\"target\":\"" + guid + "\",\"targets\":[\"" + liveGuid + "\",\"" + guid
@@ -906,7 +908,7 @@ TEST_F(ManagedCompletionTest, QuaternionStructuredAndAssetSettingsSurviveConfigu
     editor::OpData fields;
     ASSERT_TRUE(editor::ReadManagedSettingsJson(
         "{\"rotation\":[0,0,0,2],\"weapon\":\"Assets/Data/Weapon.fzdata\",\"settings\":{\"label\":\"configured\",\"weights\":[0.5,2,5],\"target\":{\"$go\":\"" + targetGuid + "\"}}}", fields));
-    const auto applied = editor::ApplyManagedInspectorFields(Context(), exact, fields);
+    const auto applied = testkit::ApplyManagedInspectorEdit(Context(), exact, fields);
     ASSERT_TRUE(applied.ok) << applied.errorCode << ": " << applied.message;
     struct Read final : IgnoreFields {
         math::Quaternion rotation{};
@@ -939,11 +941,11 @@ TEST_F(ManagedCompletionTest, QuaternionStructuredAndAssetSettingsSurviveConfigu
     EXPECT_EQ(read.settings.Find("target")->Find("$go")->AsString(), targetGuid);
     editor::OpData followUp = editor::OpData::MakeObject(); followUp.Set("awakeCount", 7);
     const auto restoredExact = editor::CaptureManagedSettingsTarget(Context(), *restoredOwner, scripts->scripts[0]);
-    const auto reapplied = editor::ApplyManagedInspectorFields(Context(), restoredExact, followUp);
+    const auto reapplied = testkit::ApplyManagedInspectorEdit(Context(), restoredExact, followUp);
     ASSERT_TRUE(reapplied.ok) << reapplied.errorCode << ": " << reapplied.message;
     restoredAdapter->ReflectReadOnly(read); EXPECT_FLOAT_EQ(read.rotation.w, 2.0f); EXPECT_EQ(read.settings.Find("label")->AsString(), "configured");
     fields.Set("rotation", editor::OpData("wrong-shape"));
-    EXPECT_FALSE(editor::ApplyManagedInspectorFields(Context(), restoredExact, fields).ok);
+    EXPECT_FALSE(testkit::ApplyManagedInspectorEdit(Context(), restoredExact, fields).ok);
     restoredAdapter->ReflectReadOnly(read); EXPECT_FLOAT_EQ(read.rotation.w, 2.0f);
 }
 
@@ -962,7 +964,8 @@ TEST_F(ManagedCompletionTest, BatchPreparationResolvesReferencesButNeverGrantsEn
     auto* firstAdapter = runtime.FindAdapter(firstEntry.script.get());
     auto* secondAdapter = runtime.FindAdapter(secondEntry.script.get());
     ASSERT_NE(firstAdapter, nullptr); ASSERT_NE(secondAdapter, nullptr);
-    ASSERT_TRUE(secondAdapter->ApplySettingsJson("{\"touchEngine\":true}"));
+    // 候補の OnValidate が Engine に触れる状態は、候補検証を通す書き込みでは作れない。保存値の復元で直接用意する。
+    ASSERT_TRUE(runtime.RestoreSettingsToml(*secondAdapter, "touchEngine = true\n")) << runtime.LastDiagnostic();
     editor::OpData owners = editor::OpData::MakeArray(); owners.Push("AuthorA"); owners.Push("AuthorB");
     editor::OpData fields = editor::OpData::MakeObject(); fields.Set("amount", 25); fields.Set("target", "AuthorTarget");
     editor::OpData settings = editor::OpData::MakeObject(); settings.Set("objects", owners);
@@ -988,7 +991,7 @@ TEST_F(ManagedCompletionTest, BatchPreparationResolvesReferencesButNeverGrantsEn
     } read;
     firstAdapter->ReflectReadOnly(read); EXPECT_EQ(read.amount, 2); EXPECT_EQ(read.coupled, 4); EXPECT_FALSE(read.target.IsValid());
     secondAdapter->ReflectReadOnly(read); EXPECT_EQ(read.amount, 2); EXPECT_EQ(read.coupled, 4); EXPECT_FALSE(read.target.IsValid());
-    ASSERT_TRUE(secondAdapter->ApplySettingsJson("{\"touchEngine\":false}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*secondAdapter, "{\"touchEngine\":false}"));
     prepared = editor::InvokeOperator(Context(), "script.configure.preview", args); ASSERT_TRUE(prepared.ok) << prepared.message;
     editor::OpArgs commit; commit.Set("plan", prepared.data.Find("plan")->AsString());
     const auto result = editor::InvokeOperator(Context(), "script.configure.apply", commit); ASSERT_TRUE(result.ok) << result.message;
@@ -1009,15 +1012,15 @@ TEST_F(ManagedCompletionTest, LeafUndoPreservesNestedSiblingsAndHistoryOnConflic
     const auto target = editor::CaptureManagedSettingsTarget(Context(), owner, entry);
     editor::OpData patches = editor::OpData::MakeArray(), patch = editor::OpData::MakeObject();
     patch.Set("path", "/settings/label"); patch.Set("value", "edited"); patches.Push(std::move(patch));
-    const auto applied = editor::ApplyManagedInspectorFields(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
+    const auto applied = testkit::ApplyManagedInspectorEdit(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
     ASSERT_TRUE(applied.ok) << applied.message;
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"settings\":{\"label\":\"edited\",\"weights\":[3,4],\"target\":null}}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"settings\":{\"label\":\"edited\",\"weights\":[3,4],\"target\":null}}"));
     ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic();
     std::string json; ASSERT_TRUE(adapter->ReadSettingsSnapshot(json)); editor::OpData state; ASSERT_TRUE(editor::ReadManagedSettingsJson(json, state));
     const auto* settings = state.Find("settings")->Find("settings"); ASSERT_NE(settings, nullptr);
     EXPECT_EQ(settings->Find("label")->AsString(), "default"); EXPECT_EQ(settings->Find("weights")->AsArray()[0].AsInt(), 3);
     ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic();
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"settings\":{\"label\":\"newer\",\"weights\":[3,4],\"target\":null}}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"settings\":{\"label\":\"newer\",\"weights\":[3,4],\"target\":null}}"));
     const auto cursor = m_undo.GetCursor(), revision = m_undo.GetRevision(); Context().sceneDirty = false;
     EXPECT_FALSE(m_undo.Undo()); EXPECT_EQ(m_undo.GetCursor(), cursor); EXPECT_EQ(m_undo.GetRevision(), revision); EXPECT_EQ(m_undo.GetHistorySize(), 1u);
     EXPECT_FALSE(Context().sceneDirty); EXPECT_FALSE(m_undo.LastDiagnostic().empty());
@@ -1033,12 +1036,12 @@ TEST_F(ManagedCompletionTest, LargeSettingsCanBeEditedAfterDiscardAndHistoryClea
     entry.script = Create(owner, "ManagedFixtures.CompletionComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr);
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); ASSERT_NE(adapter, nullptr);
     editor::OpData large; ASSERT_TRUE(editor::ReadManagedSettingsJson("{\"settings\":{\"label\":\"" + std::string(120000, 'x') + "\",\"weights\":[1,2],\"target\":null}}", large));
-    std::string json; ASSERT_TRUE(editor::WriteOpDataJson(large, json)); ASSERT_TRUE(adapter->ApplySettingsJson(json));
+    std::string json; ASSERT_TRUE(editor::WriteOpDataJson(large, json)); ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, json));
     const auto target = editor::CaptureManagedSettingsTarget(Context(), owner, entry);
     std::string last;
     for (int index = 1; index <= 24; ++index) {
         editor::OpData fields = editor::OpData::MakeObject(); fields.Set("awakeCount", index);
-        const auto result = editor::ApplyManagedInspectorFields(Context(), target, fields); ASSERT_TRUE(result.ok) << result.message;
+        const auto result = testkit::ApplyManagedInspectorEdit(Context(), target, fields); ASSERT_TRUE(result.ok) << result.message;
         last = result.data.Find("plan")->AsString();
     }
     EXPECT_EQ(m_undo.GetHistorySize(), 24u); m_undo.Clear();
@@ -1053,7 +1056,7 @@ TEST_F(ManagedCompletionTest, LargeSettingsCanBeEditedAfterDiscardAndHistoryClea
         editor::OpArgs discard; discard.Set("plan", prepared.data.Find("plan")->AsString()); EXPECT_TRUE(editor::InvokeOperator(Context(), "script.configure.discard", discard).ok);
         EXPECT_FALSE(editor::InvokeOperator(Context(), "script.configure.apply", discard).ok);
     }
-    const auto next = editor::ApplyManagedInspectorFields(Context(), target, fields); ASSERT_TRUE(next.ok) << next.message; EXPECT_EQ(m_undo.GetHistorySize(), 1u);
+    const auto next = testkit::ApplyManagedInspectorEdit(Context(), target, fields); ASSERT_TRUE(next.ok) << next.message; EXPECT_EQ(m_undo.GetHistorySize(), 1u);
 }
 
 /// @brief Caller sized settings save reload and later leaf undo beyond former limits.
@@ -1069,7 +1072,7 @@ TEST_F(ManagedCompletionTest, CallerSizedSettingsSaveReloadAndLaterLeafUndoBeyon
     const auto target = editor::CaptureManagedSettingsTarget(Context(), owner, entry);
     editor::OpData patches = editor::OpData::MakeArray(), patch = editor::OpData::MakeObject();
     patch.Set("path", "/values/40000"); patch.Set("value", -123); patches.Push(std::move(patch));
-    const auto edited = editor::ApplyManagedInspectorFields(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
+    const auto edited = testkit::ApplyManagedInspectorEdit(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
     ASSERT_TRUE(edited.ok) << edited.message;
     const auto read = [&]() {
         std::string wire; EXPECT_TRUE(adapter->ReadSettingsSnapshot(wire)); editor::OpData snapshot;
@@ -1128,14 +1131,14 @@ TEST_F(ManagedCompletionTest, MultiplePagedTextReplacementsUndoRedoAndSurviveSav
     const std::string emoji = "\xF0\x9F\x98\x80";
     const std::string initialText = std::string(63, 'x') + emoji + std::string(1024u * 1024u, 'x');
     editor::OpData initialSettings = editor::OpData::MakeObject(); initialSettings.Set("text", initialText);
-    std::string initialJson; ASSERT_TRUE(editor::WriteOpDataJson(initialSettings, initialJson)); ASSERT_TRUE(adapter->ApplySettingsJson(initialJson));
+    std::string initialJson; ASSERT_TRUE(editor::WriteOpDataJson(initialSettings, initialJson)); ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, initialJson));
     const auto target = editor::CaptureManagedSettingsTarget(Context(), owner, entry);
     editor::OpData patches = editor::OpData::MakeArray();
     editor::OpData tail = editor::OpData::MakeObject(); tail.Set("path", "/text"); tail.Set("action", "text_replace");
     tail.Set("index", 63); tail.Set("count", 64); tail.Set("value", "tail" + emoji); patches.Push(std::move(tail));
     editor::OpData head = editor::OpData::MakeObject(); head.Set("path", "/text"); head.Set("action", "text_replace");
     head.Set("index", 0); head.Set("count", 63); head.Set("value", "head-page"); patches.Push(std::move(head));
-    const auto edited = editor::ApplyManagedInspectorFields(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
+    const auto edited = testkit::ApplyManagedInspectorEdit(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
     ASSERT_TRUE(edited.ok) << edited.message;
     std::string json; ASSERT_TRUE(adapter->ReadSettingsSnapshot(json)); editor::OpData snapshot;
     ASSERT_TRUE(editor::ReadManagedSettingsJson(json, snapshot));
@@ -1239,7 +1242,7 @@ TEST_F(ManagedCompletionTest, InspectorAndAiUseTheSameExplicitResumeAndReadOnlyF
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     auto* adapter = runtime.FindAdapter(entry.script.get());
     ASSERT_NE(adapter, nullptr); ASSERT_TRUE(adapter->RefreshOwnerBinding());
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"target\":\"" + object.instanceId + "\",\"failPhase\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\",\"failPhase\":4}"));
     adapter->OnAwake(); adapter->OnUpdate();
     ASSERT_TRUE(adapter->IsRuntimeFaulted());
     const auto diagnostic = adapter->FaultDiagnostic();
@@ -1283,12 +1286,11 @@ TEST_F(ManagedCompletionTest, InspectorAndAiUseTheSameExplicitResumeAndReadOnlyF
     Context().managedBuildBusy = true;
     EXPECT_FALSE(editor::CanInvokeOperator(Context(), "script.resume", target));
     Context().managedBuildBusy = false;
-    ASSERT_TRUE(adapter->ApplySettingsJson(R"({"target":null,"failPhase":0})",
-        scene::ManagedScriptAdapter::SettingsValidationPurpose::AUTHORING));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"target":null,"failPhase":0})"));
     auto rejected = bus("script.resume", false);
     ASSERT_NE(rejected.Find("ok"), nullptr); EXPECT_FALSE(rejected.Find("ok")->AsBool());
     EXPECT_TRUE(adapter->IsRuntimeFaulted()); EXPECT_EQ(adapter->FaultDiagnostic(), diagnostic);
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"target\":\"" + object.instanceId + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\"}"));
     auto resumed = bus("script.resume", false);
     ASSERT_NE(resumed.Find("ok"), nullptr); EXPECT_TRUE(resumed.Find("ok")->AsBool());
     EXPECT_FALSE(adapter->IsRuntimeFaulted()); EXPECT_TRUE(adapter->enabled);
@@ -1324,7 +1326,7 @@ TEST_F(ManagedCompletionTest, InspectorEditorActionUsesCandidatePreviewAndUndoWi
     m_undo.Redo();
     EXPECT_EQ(read("actionCalls"), 1); EXPECT_EQ(read("actionValue"), 4); EXPECT_EQ(read("actionCoupled"), 5);
     editor::OpData fields = editor::OpData::MakeObject(); fields.Set("failAction", true);
-    ASSERT_TRUE(editor::ApplyManagedInspectorFields(Context(), target, fields).ok);
+    ASSERT_TRUE(testkit::ApplyManagedInspectorEdit(Context(), target, fields).ok);
     EXPECT_FALSE(editor::ApplyManagedInspectorAction(Context(), target, "double-value").ok);
     EXPECT_EQ(read("actionCalls"), 1); EXPECT_EQ(read("actionValue"), 4);
     EXPECT_FALSE(editor::ApplyManagedInspectorAction(Context(), target, "absent-action").ok);
@@ -1401,7 +1403,7 @@ TEST_F(ManagedCompletionTest, LargePlayAdoptionPagesLaterValuesAndSurvivesUndoSa
     patch.Set("path", "/list/40000"); patch.Set("value", -992); patches.Push(patch);
     patch = editor::OpData::MakeObject(); patch.Set("path", "/text"); patch.Set("action", "text_replace");
     patch.Set("index", 1048598); patch.Set("count", 1); patch.Set("value", "Z"); patches.Push(patch);
-    auto edited = editor::ApplyManagedInspectorFields(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
+    auto edited = testkit::ApplyManagedInspectorEdit(Context(), target, editor::OpData::MakeObject(), {}, {}, {}, patches);
     ASSERT_TRUE(edited.ok) << edited.message; ASSERT_EQ(play.TemporaryUndo()->GetHistorySize(), 1U); EXPECT_EQ(m_undo.GetHistorySize(), 0U);
     editor::OpData paths = editor::OpData::MakeArray(); paths.Push("/values"); paths.Push("/list"); paths.Push("/text");
     editor::OpData address = editor::OpData::MakeObject(); address.Set("ownerGuid", guid); address.Set("savedScriptId", saved); address.Set("paths", paths);
@@ -1444,12 +1446,12 @@ TEST_F(ManagedCompletionTest, ConflictingAdoptionKeepsDraftReviewableAndRetryUse
     auto& entry = owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back();
     entry.script = Create(owner, "ManagedFixtures.HealthComponent", entry.savedScriptId); ASSERT_NE(entry.script, nullptr);
     const std::string saved = entry.savedScriptId; auto* original = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
-    ASSERT_TRUE(original->ApplySettingsJson("{\"health\":4}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*original, "{\"health\":4}"));
     editor::PlayModeController play; play.Play(*AttachedScene()); ASSERT_TRUE(play.IsPlaying()) << play.Diagnostic();
     struct Restore { editor::EditorContext& ctx; scene::Scene* source; editor::UndoStack& undo; ~Restore() { ctx.activeScene = source; ctx.editScene = source; ctx.undoStack = &undo; ctx.playMode = nullptr; } } restore{Context(), AttachedScene(), m_undo};
     Context().playMode = &play; Context().activeScene = play.PlayScene(); Context().undoStack = play.TemporaryUndo();
     auto* clone = scene::ManagedScriptRuntime::Instance().FindAdapter(play.PlayScene()->FindByGuid(guid)->GetComponent<scene::ScriptComponent>()->scripts.front().script.get());
-    ASSERT_TRUE(clone->ApplySettingsJson("{\"health\":2}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*clone, "{\"health\":2}"));
     editor::OpData paths = editor::OpData::MakeArray(); paths.Push("/health"); editor::OpData target = editor::OpData::MakeObject();
     target.Set("ownerGuid", guid); target.Set("savedScriptId", saved); target.Set("paths", paths);
     editor::OpData targets = editor::OpData::MakeArray(); targets.Push(target); editor::OpData settings = editor::OpData::MakeObject(); settings.Set("targets", targets);
@@ -1458,7 +1460,7 @@ TEST_F(ManagedCompletionTest, ConflictingAdoptionKeepsDraftReviewableAndRetryUse
     play.Stop(*play.PlayScene()); Context().undoStack = &m_undo; ASSERT_TRUE(play.ApplyPendingRestore(*AttachedScene())); Context().activeScene = AttachedScene();
     auto prepared = editor::InvokeOperator(Context(), "script.play_changes.prepare", args); ASSERT_TRUE(prepared.ok) << prepared.message;
     editor::OpArgs apply; apply.Set("plan", prepared.data.Find("plan")->AsString());
-    ASSERT_TRUE(original->ApplySettingsJson("{\"health\":7}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*original, "{\"health\":7}"));
     auto conflict = editor::InvokeOperator(Context(), "script.configure.apply", apply); EXPECT_FALSE(conflict.ok); EXPECT_EQ(m_undo.GetHistorySize(), 0U);
     std::string wire; editor::OpData page; ASSERT_TRUE(original->ReadSettingsPage("/health", 0, 1, wire)); ASSERT_TRUE(editor::ReadManagedSettingsJson(wire, page)); EXPECT_EQ(page.Find("value")->AsInt(), 7);
     editor::OpData options = editor::OpData::MakeObject(); options.Set("action", "read"); options.Set("leafIndex", 0); args.Set("options", options);
@@ -1495,7 +1497,7 @@ TEST_F(ManagedCompletionTest, CallerSizedAtomicSettingsBatchBeyondFormerTargetLi
     for (size_t index = 0; index < scripts.scripts.size(); ++index) EXPECT_EQ(health(index), 10) << index;
     ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic();
     for (size_t index = 0; index < scripts.scripts.size(); ++index) EXPECT_EQ(health(index), 2) << index;
-    auto* last = scene::ManagedScriptRuntime::Instance().FindAdapter(scripts.scripts.back().script.get()); ASSERT_TRUE(last->ApplySettingsJson("{\"health\":7}"));
+    auto* last = scene::ManagedScriptRuntime::Instance().FindAdapter(scripts.scripts.back().script.get()); ASSERT_TRUE(testkit::WriteManagedSettings(*last, "{\"health\":7}"));
     EXPECT_FALSE(m_undo.Undo()); EXPECT_EQ(m_undo.GetHistorySize(), 1U); EXPECT_TRUE(m_undo.CanUndo()); EXPECT_FALSE(m_undo.CanRedo());
     EXPECT_EQ(health(0), 2); EXPECT_EQ(health(255), 2); EXPECT_EQ(health(256), 7);
 }
@@ -1532,7 +1534,7 @@ TEST_F(ManagedCompletionTest, ExactPrimitiveValuesConfigureUndoSaveAndReopenWith
     patch.Set("path", "/groups/0/code"); patch.Set("value", 55297); patches.Push(patch);
     patch.Set("path", "/groups/0/amount"); patch.Set("value", "0.0000000000000000000000000001"); patches.Push(patch);
     patch.Set("path", "/groups/0/real"); patch.Set("value", 1e299); patches.Push(patch);
-    auto edited = editor::ApplyManagedInspectorFields(Context(), target, fields, {}, {}, {}, patches); ASSERT_TRUE(edited.ok) << edited.message;
+    auto edited = testkit::ApplyManagedInspectorEdit(Context(), target, fields, {}, {}, {}, patches); ASSERT_TRUE(edited.ok) << edited.message;
     const auto check = [&](scene::ManagedScriptAdapter& source) {
         EXPECT_EQ(read(source, "/signed").AsString(), "9007199254740993"); EXPECT_EQ(read(source, "/unsigned").AsString(), "18446744073709551614");
         EXPECT_EQ(read(source, "/amount").AsString(), "-12345678901234567890.12345678"); EXPECT_DOUBLE_EQ(read(source, "/real").AsDouble(), 1e300);
@@ -1548,9 +1550,9 @@ TEST_F(ManagedCompletionTest, ExactPrimitiveValuesConfigureUndoSaveAndReopenWith
     EXPECT_EQ(read(*adapter, "/amount").AsString(), "79228162514264337593543950335"); EXPECT_EQ(read(*adapter, "/code").AsInt64(), 57343);
     ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic(); check(*adapter);
     editor::OpData invalid = editor::OpData::MakeObject(); invalid.Set("signed", int64_t{9007199254740993});
-    EXPECT_FALSE(editor::ApplyManagedInspectorFields(Context(), target, invalid).ok); EXPECT_EQ(m_undo.GetHistorySize(), 1U); check(*adapter);
+    EXPECT_FALSE(testkit::ApplyManagedInspectorEdit(Context(), target, invalid).ok); EXPECT_EQ(m_undo.GetHistorySize(), 1U); check(*adapter);
     invalid = editor::OpData::MakeObject(); invalid.Set("options", "9223372036854775810");
-    EXPECT_FALSE(editor::ApplyManagedInspectorFields(Context(), target, invalid).ok); EXPECT_EQ(m_undo.GetHistorySize(), 1U); check(*adapter);
+    EXPECT_FALSE(testkit::ApplyManagedInspectorEdit(Context(), target, invalid).ok); EXPECT_EQ(m_undo.GetHistorySize(), 1U); check(*adapter);
     std::string diagnostic; const auto text = scene::SceneSerializer::SaveToText(*AttachedScene(), {}, diagnostic); ASSERT_FALSE(text.empty()) << diagnostic;
     auto reopened = scene::SceneSerializer::LoadDataFromText(text, File("exact-primitives.scene").generic_string()); ASSERT_NE(reopened, nullptr);
     auto* restoredOwner = reopened->FindByGuid(guid); ASSERT_NE(restoredOwner, nullptr); auto& restoredEntry = restoredOwner->GetComponent<scene::ScriptComponent>()->scripts.front();

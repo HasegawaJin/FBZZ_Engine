@@ -4,6 +4,7 @@
 /// @date    2026-10-08
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
@@ -51,7 +52,7 @@ protected:
         entry.script = scene::ScriptFactory::Create("cs-internal:ManagedFixtures.RuntimeComponentsComponent", entry.savedScriptId);
         ASSERT_NE(entry.script, nullptr); entry.script->SetContext(&m_scene, m_owner);
         m_adapter = runtime.FindAdapter(entry.script.get()); ASSERT_NE(m_adapter, nullptr); ASSERT_TRUE(m_adapter->RefreshOwnerBinding());
-        ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"related\":\"" + m_point->instanceId + "\"}"));
+        ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"related\":\"" + m_point->instanceId + "\"}"));
         scene::FlushWorldTransforms(m_scene);
     }
     void TearDown() override
@@ -63,7 +64,7 @@ protected:
     }
     bool Call(int operation)
     {
-        return m_adapter->ApplySettingsJson("{\"operation\":" + std::to_string(operation) + "}")
+        return testkit::WriteManagedSettings(*m_adapter, "{\"operation\":" + std::to_string(operation) + "}")
             && m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate");
     }
     scene::ManagedBridgeReply Field(std::string_view name)
@@ -175,7 +176,7 @@ TEST_F(ManagedTargetPointRuntimeTest, ActualClrInstantiateAtUsesSignedAncestorSc
     scene::FlushWorldTransforms(m_scene);
     const auto expectedRotation = (m_point->transform.worldRotation
         * math::Quaternion::FromAxisAngle(math::Vector3::RIGHT, math::ToRad(90.0f))).Normalized();
-    ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"prefab\":\"" + prefab
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"prefab\":\"" + prefab
         + "\",\"spawnOffset\":[1,0,0],\"spawnRotationOffset\":[0.70710677,0,0,0.70710677]}"));
     ASSERT_TRUE(Call(12)) << m_adapter->FaultDiagnostic();
     EXPECT_NE(Field("spawnSucceeded").integer, 0);
@@ -199,7 +200,7 @@ TEST_F(ManagedTargetPointRuntimeTest, ActualClrInstantiateAtZeroOffsetDoesNotReq
     const auto prefab = Prefab(); ASSERT_FALSE(prefab.empty());
     m_point->transform.position = {4.0f, 5.0f, 6.0f}; m_point->transform.scale = math::Vector3::ZERO;
     scene::FlushWorldTransforms(m_scene);
-    ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"prefab\":\"" + prefab + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"prefab\":\"" + prefab + "\"}"));
     ASSERT_TRUE(Call(14)) << m_adapter->FaultDiagnostic();
     EXPECT_NE(Field("spawnSucceeded").integer, 0);
     auto* spawned = m_scene.Find("TargetPointSpawnRoot"); ASSERT_NE(spawned, nullptr);
@@ -212,7 +213,7 @@ TEST_F(ManagedTargetPointRuntimeTest, ActualClrInstantiateAtRejectsForeignSceneR
     const auto prefab = Prefab(); ASSERT_FALSE(prefab.empty());
     scene::Scene foreign; auto& target = foreign.CreateGameObject("ForeignPoint"); target.AddComponent<scene::TargetPointComponent>();
     const auto count = m_scene.GameObjectCount();
-    ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"prefab\":\"" + prefab + "\",\"related\":\"" + target.instanceId + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"prefab\":\"" + prefab + "\",\"related\":\"" + target.instanceId + "\"}"));
     ASSERT_TRUE(Call(14)) << m_adapter->FaultDiagnostic();
     EXPECT_NE(Field("spawnRejected").integer, 0); EXPECT_EQ(m_scene.GameObjectCount(), count);
 }

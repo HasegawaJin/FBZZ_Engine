@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
@@ -412,7 +413,7 @@ protected:
     }
     bool Call(int operation)
     {
-        if (!m_adapter->ApplySettingsJson("{\"operation\":" + std::to_string(operation) + "}")) {
+        if (!testkit::WriteManagedSettings(*m_adapter, "{\"operation\":" + std::to_string(operation) + "}")) {
             return false;
         }
         return m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate");
@@ -465,7 +466,7 @@ TEST_F(ManagedRenderComponentsRuntimeTest, TypedFacadeOnAnotherObjectUsesThatObj
     target.AddComponent<scene::LineRendererComponent>(); target.AddComponent<scene::SpriteRendererComponent>();
     target.AddComponent<scene::SortingGroupComponent>(); target.AddComponent<scene::TrailComponent>(); target.AddComponent<scene::MeshTrailComponent>();
     target.AddComponent<scene::MeshRenderer>(); target.AddComponent<scene::SkinnedMeshRenderer>();
-    ASSERT_TRUE(m_adapter->ApplySettingsJson("{\"target\":\"" + target.instanceId + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"target\":\"" + target.instanceId + "\"}"));
     ASSERT_TRUE(Call(1)) << m_adapter->FaultDiagnostic();
     EXPECT_EQ(target.GetComponent<scene::LineRendererComponent>()->points.size(), 2u);
     EXPECT_TRUE(m_owner->GetComponent<scene::LineRendererComponent>()->points.empty());
@@ -535,7 +536,7 @@ TEST_F(ManagedRenderComponentsRuntimeTest, CatalogAndSettingsSnapshotPreserveReg
     auto* restoredOwner = restored->Find("CLR Render"); ASSERT_NE(restoredOwner, nullptr);
     auto* scripts = restoredOwner->GetComponent<scene::ScriptComponent>(); ASSERT_NE(scripts, nullptr); ASSERT_EQ(scripts->scripts.size(), 1u);
     auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(scripts->scripts[0].script.get()); ASSERT_NE(adapter, nullptr);
-    ASSERT_TRUE(adapter->ApplySettingsJson("{\"operation\":2}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"operation\":2}"));
     ASSERT_TRUE(adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate"));
     ASSERT_TRUE(adapter->ReadSettingsSnapshot(snapshot));
     EXPECT_NE(snapshot.find("\"savedReferenceMissing\":false"), std::string::npos);

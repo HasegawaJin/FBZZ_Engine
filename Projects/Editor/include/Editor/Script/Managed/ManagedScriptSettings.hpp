@@ -43,12 +43,6 @@ struct ManagedScriptEnabledState {
 /// @note Scene/CLR 個体の再生成をまたぐ UI draft は保存 GUID が同じでも適用しない。
 [[nodiscard]] ManagedSettingsTarget CaptureManagedSettingsTarget(EditorContext& context,
     scene::GameObject& owner, const scene::ScriptEntry& entry);
-/// @note 生個体へ直接書かず、同じ preview/apply と一回 Undo を使う。fields は変更した key のみ。
-/// @note rebindReferences はピッカーで明示的に選び直した設定 leaf の RFC 6901 path。
-[[nodiscard]] OpResult ApplyManagedInspectorFields(EditorContext& context,
-    const ManagedSettingsTarget& target, const OpData& fields,
-    const std::vector<std::string>& rebindReferences = {}, const OpData& referenceMoves = {},
-    std::string_view expectedRevision = {}, const OpData& patches = {}, uint64_t editSession = 0);
 /// @note 現世代の安定 action ID を独立設定候補に一回実行し、通常の検証・Undo を通す。
 [[nodiscard]] OpResult ApplyManagedInspectorAction(EditorContext& context, const ManagedSettingsTarget& target, std::string_view action);
 } // namespace fbzz::editor

@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -186,7 +187,7 @@ protected:
         EngineFixture::TearDown();
     }
 
-    bool Configure(std::string_view json) { return m_adapter->ApplySettingsJson(json); }
+    bool Configure(std::string_view json) { return testkit::WriteManagedSettings(*m_adapter, json); }
     bool Tick() { return m_adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate"); }
     scene::ManagedBridgeReply Field(std::string_view name, std::string* bytes = nullptr)
     {

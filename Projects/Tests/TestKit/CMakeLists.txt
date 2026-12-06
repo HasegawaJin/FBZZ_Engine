@@ -25,6 +25,7 @@ set_target_properties(FBZZTestKitPhysics PROPERTIES OUTPUT_NAME "FBZZTestKitPhys
 add_library(FBZZTestKitEngine STATIC
     src/Engine/EngineFixture.cpp
     src/Engine/LogSinks.cpp
+    src/Engine/ManagedSettingsWriter.cpp
 )
 target_link_libraries(FBZZTestKitEngine PUBLIC FBZZTestKit FBZZEngine)
 set_target_properties(FBZZTestKitEngine PROPERTIES OUTPUT_NAME "FBZZTestKitEngine" FOLDER "Tests")
@@ -32,6 +33,7 @@ set_target_properties(FBZZTestKitEngine PROPERTIES OUTPUT_NAME "FBZZTestKitEngin
 # @note EditorContext を使うフィクスチャは Editor を検証するスイートだけにリンクする。
 add_library(FBZZTestKitEditor STATIC
     src/Editor/EditorFixture.cpp
+    src/Editor/ManagedInspectorEdit.cpp
 )
 target_link_libraries(FBZZTestKitEditor PUBLIC FBZZTestKitEngine FBZZEditor)
 set_target_properties(FBZZTestKitEditor PROPERTIES OUTPUT_NAME "FBZZTestKitEditor" FOLDER "Tests")
