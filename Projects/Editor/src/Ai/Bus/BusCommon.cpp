@@ -198,14 +198,6 @@ JsonValue SnapshotComponents(GameObject& go, bool observations)
     return array;
 }
 
-std::string LowerAscii(std::string value)
-{
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
-        return static_cast<char>(std::tolower(character));
-    });
-    return value;
-}
-
 /// @brief OperatorBridge の結果を Outcome へ詰め替える。
 /// @note Outcome はこの翻訳単位に閉じた型なので、境界で 1 度だけ変換する。
 Outcome FromBridge(OperatorBridgeResult bridge)
@@ -323,7 +315,7 @@ JsonValue MatrixToJson(const math::Matrix4& matrix)
 
 int VirtualKeyFromName(std::string name)
 {
-    name = LowerAscii(std::move(name));
+    name = util::StringUtils::ToLowerCopy(std::move(name));
     // "#<仮想キーコード>" は入力の記録 (InputRecorder) が名前の無いキーに使う形。
     if (name.size() >= 2 && name[0] == '#') {
         int code = 0;

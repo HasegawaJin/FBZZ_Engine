@@ -263,7 +263,7 @@ void ReassignCopiedGuidsRecursive(const std::string& dirAbsPath)
     while (!ec && it != last) {
         const std::string p = util::FileSystem::NormalizePathSeparators(
             util::FileSystem::PathToUtf8(it->path()));
-        if (p.size() > 5 && util::StringUtils::ToLower(p.substr(p.size() - 5)) == ".meta") {
+        if (p.size() > 5 && asset::IsMetaSidecarPath(p)) {
             ReassignCopiedGuid(p.substr(0, p.size() - 5));
         }
         it.increment(ec);

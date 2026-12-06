@@ -4,6 +4,7 @@
 /// @date    2026-09-16
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include "../../Flipbook/Atlas/FlipbookImageIO.hpp"
 #include <Core/Util/FileSystem.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
@@ -49,7 +50,7 @@ bool HasPngExtension(const std::string& path)
 bool ReadFieldMeta(const std::string& path, toml::table& root)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path + ".meta", text)) {
+    if (!util::FileSystem::ReadText(MetaSidecarPath(path), text)) {
         return false;
     }
     const auto parsed = toml::parse(text);
@@ -86,7 +87,7 @@ bool SaveVectorFieldPng(const std::string& path, const fluid::VectorFieldAsset& 
         pixels[i * 4 + 2] = fluid::EncodeVectorFieldByte(field.data[i].z, field.maxMagnitude);
     }
     toml::table root;
-    if (util::FileSystem::Exists(path + ".meta") && !ReadFieldMeta(path, root)) {
+    if (util::FileSystem::Exists(MetaSidecarPath(path)) && !ReadFieldMeta(path, root)) {
         return false;
     }
     toml::table descriptor;
@@ -111,7 +112,7 @@ bool SaveVectorFieldPng(const std::string& path, const fluid::VectorFieldAsset& 
     }
     std::ostringstream text;
     text << root;
-    return MetaFile::Save(path + ".meta", text.str());
+    return MetaFile::Save(MetaSidecarPath(path), text.str());
 }
 
 bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outField)

@@ -44,11 +44,6 @@ float Transition(float value, float center, float width)
     return t * t * (3.0f - 2.0f * t);
 }
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 /// @brief 指定した下限から地形頂点数と高さサンプル数を検査する。
 /// @param[in] terrain 地形の格子寸法と頂点ごとの高さサンプル。
 /// @param[in] minimumVerticesPerAxis 編集に必要な各軸の最小頂点数。
@@ -95,7 +90,7 @@ bool SampleTerrainAnalysisGrid(std::span<const TerrainAnalysisSurface> surfaces,
 {
     const auto& [seed, width, depth, spacing, tolerance] = settings;
     // 格子の座標と密度を検査し、各軸の点数を求める前に必要な分割数を制限する。
-    const bool finiteGridSettings = Finite(seed) && std::isfinite(width) && std::isfinite(depth)
+    const bool finiteGridSettings = math::IsFinite(seed) && std::isfinite(width) && std::isfinite(depth)
         && std::isfinite(spacing) && std::isfinite(tolerance);
     if (!finiteGridSettings) {
         return false;
@@ -117,7 +112,7 @@ bool SampleTerrainAnalysisGrid(std::span<const TerrainAnalysisSurface> surfaces,
     grid.center = seed;
     grid.ground.assign(static_cast<std::size_t>(grid.Stride()) * (grid.nz + 1), std::numeric_limits<float>::quiet_NaN());
     const int last = static_cast<int>(grid.ground.size() - 1);
-    if (!Finite(grid.Position(0)) || !Finite(grid.Position(last))
+    if (!math::IsFinite(grid.Position(0)) || !math::IsFinite(grid.Position(last))
         || grid.Position(0).x >= grid.Position(1).x || grid.Position(0).z >= grid.Position(grid.Stride()).z
         || grid.Position(last - 1).x >= grid.Position(last).x
         || grid.Position(last - grid.Stride()).z >= grid.Position(last).z) {
@@ -207,7 +202,7 @@ bool PlanTerrainRidge(const scene::TerrainComponent& terrain, const scene::Trans
     math::Vector3 normal;
     const auto up = pose.worldRotation * math::Vector3::UP;
     // 尾根をワールドの水平面に置くため、地形の上方向が Y 軸に沿うことを確認する。
-    if (!Finite(start) || !Finite(end) || !Finite(pose.worldPosition)) {
+    if (!math::IsFinite(start) || !math::IsFinite(end) || !math::IsFinite(pose.worldPosition)) {
         return false;
     }
     if (!scene::TryTerrainNormalToWorld(pose, math::Vector3::UP, normal)) {
@@ -239,7 +234,7 @@ bool PlanTerrainRidge(const scene::TerrainComponent& terrain, const scene::Trans
     for (const float x : {(std::min)(start.x, end.x) - margin, (std::max)(start.x, end.x) + margin}) {
         for (const float z : {(std::min)(start.z, end.z) - margin, (std::max)(start.z, end.z) + margin}) {
             const auto local = ToTerrainLocal(pose, {x, pose.worldPosition.y, z});
-            if (!Finite(local)) {
+            if (!math::IsFinite(local)) {
                 return false;
             }
             minX = (std::min)(minX, local.x);
@@ -394,7 +389,7 @@ bool SculptTerrainMassif(scene::TerrainComponent& terrain, const scene::Transfor
             brush.strength = settings.erosion;
             brush.seed = settings.seed;
             const auto local = ToTerrainLocal(pose, point);
-            if (!Finite(local) || !std::isfinite(brush.radius)) {
+            if (!math::IsFinite(local) || !std::isfinite(brush.radius)) {
                 return restore();
             }
             if (BrushOverlapsTerrainXZ(terrain, local, brush.radius)) {
@@ -445,7 +440,7 @@ bool PlanTerrainRiverCarve(const scene::TerrainComponent& terrain, const scene::
         || !validRange(terrain.cellSize, 0.001f, 100000.0f) || !validRange(terrain.maxHeight, 0.001f, 1000000.0f)) {
         return false;
     }
-    const bool validPose = Finite(pose.worldPosition) && Finite(up)
+    const bool validPose = math::IsFinite(pose.worldPosition) && math::IsFinite(up)
         && std::abs(up.x) <= TERRAIN_UP_AXIS_TOLERANCE && std::abs(up.z) <= TERRAIN_UP_AXIS_TOLERANCE;
     if (!validPose || !scene::TryTerrainNormalToWorld(pose, math::Vector3::UP, normal)) {
         return false;
@@ -532,7 +527,7 @@ bool PlanTerrainRiverCarve(const scene::TerrainComponent& terrain, const scene::
         for (const float x : {(std::min)(a.center.x, b.center.x) - radius, (std::max)(a.center.x, b.center.x) + radius}) {
             for (const float z : {(std::min)(a.center.y, b.center.y) - radius, (std::max)(a.center.y, b.center.y) + radius}) {
                 const auto local = ToTerrainLocal(pose, {x, pose.worldPosition.y, z});
-                if (!Finite(local)) {
+                if (!math::IsFinite(local)) {
                     return false;
                 }
                 minX = (std::min)(minX, local.x);
@@ -704,7 +699,7 @@ bool ResolveTerrainAnalysisSurfaces(scene::Scene& world, const scene::GameObject
             const auto& pose = node->transform;
             const auto scale = pose.scale;
             const double rotationLength = pose.rotation.Length();
-            if (!Finite(pose.position) || !Finite(scale)
+            if (!math::IsFinite(pose.position) || !math::IsFinite(scale)
                 || std::abs(scale.x) <= 1.0e-6f || std::abs(scale.y) <= 1.0e-6f || std::abs(scale.z) <= 1.0e-6f
                 || !std::isfinite(rotationLength) || std::abs(rotationLength - 1.0) > 0.001) {
                 return false;
@@ -954,7 +949,7 @@ bool ReadMapSurface(const TerrainAnalysisSurface& source, MapSurface& out)
     const auto& scale = pose.worldScale;
     const auto& rotation = pose.worldRotation;
     // ワールドの XZ 座標を格子へ直接写すため、各軸が正方向で回転がない地形だけを扱う。
-    const bool validWorldScale = Finite(scale) && Finite(pose.worldPosition)
+    const bool validWorldScale = math::IsFinite(scale) && math::IsFinite(pose.worldPosition)
         && scale.x > 0.0f && scale.y > 0.0f && scale.z > 0.0f;
     if (!validWorldScale) {
         return false;
@@ -1069,7 +1064,7 @@ struct MapFlow {
 bool BuildMapFlow(std::span<const MapSurface> surfaces, const TerrainFlowRegion& region, MapFlow& coarse, MapFlow& fine,
     double minRiverArea = std::numeric_limits<double>::infinity())
 {
-    if (!std::isfinite(region.size) || region.size < 0.0f || !Finite(region.center)) {
+    if (!std::isfinite(region.size) || region.size < 0.0f || !math::IsFinite(region.center)) {
         return false;
     }
     if (!SampleMapGrid(surfaces, coarse.domain, 256, coarse.grid)) {

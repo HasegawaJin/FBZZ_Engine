@@ -6,6 +6,7 @@
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <array>
@@ -16,16 +17,6 @@
 namespace fbzz::asset {
 
 namespace {
-
-std::string LowerCopy(std::string_view s)
-{
-    std::string out;
-    out.reserve(s.size());
-    for (const char c : s) {
-        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
-    return out;
-}
 
 /// @note パスの階層数 ("Hips/Spine" → 1)。エントリの具体度比較と blendDepth 計算に使う。
 int PathDepth(std::string_view path)
@@ -301,7 +292,7 @@ bool BoneNameMatchesBodyPart(std::string_view boneName, HumanoidBodyPart part)
 {
     // `mixamorig:LeftArm` のような接頭辞と区切り記号を落として比較する。
     std::string normalized;
-    const std::string lower = LowerCopy(boneName);
+    const std::string lower = util::StringUtils::ToLowerCopy(std::string(boneName));
     const size_t colon = lower.find_last_of(':');
     const std::string body = colon == std::string::npos ? lower : lower.substr(colon + 1);
     normalized.reserve(body.size());

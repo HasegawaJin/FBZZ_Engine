@@ -66,7 +66,7 @@ bool PropertyValueMatches(const JsonValue& actual, const JsonValue& expected, co
     }
     if (op == "contains") {
         return actual.IsString() && expected.IsString()
-            && LowerAscii(actual.AsString()).find(LowerAscii(expected.AsString())) != std::string::npos;
+            && util::StringUtils::ToLowerCopy(actual.AsString()).find(util::StringUtils::ToLowerCopy(expected.AsString())) != std::string::npos;
     }
     if (!actual.IsNumber() || !expected.IsNumber()) {
         return false;
@@ -129,7 +129,7 @@ Outcome FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
     if (const JsonValue* start = payload.Find("offset"); start && (!start->TryGetInt64(offset) || offset < 0)) {
         return Outcome::Err("BAD_ARG", "offset は 0 以上の整数です");
     }
-    const std::string nameNeedle = LowerAscii(name);
+    const std::string nameNeedle = util::StringUtils::ToLowerCopy(name);
     JsonValue matches = JsonValue::MakeArray();
     int total = 0;
 
@@ -140,7 +140,7 @@ Outcome FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
         }
         const std::string nodePath = parentPath.empty() ? go->name : parentPath + "/" + go->name;
         const bool nameMatches = name.empty()
-            || LowerAscii(go->name).find(nameNeedle) != std::string::npos;
+            || util::StringUtils::ToLowerCopy(go->name).find(nameNeedle) != std::string::npos;
         const bool tagMatches = tag.empty() || go->tag == tag;
         const bool activeMatches = activeValue == nullptr || !activeValue->IsBool()
             || go->activeSelf() == activeValue->AsBool();
@@ -488,16 +488,6 @@ Outcome DoMaterialInspect(editor::EditorContext& ctx, const JsonValue& payload)
     return Outcome::Ok(std::move(result));
 }
 
-bool IsFiniteVector(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool IsFiniteQuaternion(const math::Quaternion& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w);
-}
-
 void AddValidationIssue(JsonValue& issues, const char* severity, const char* code,
                         const GameObject& go, std::string message)
 {
@@ -522,13 +512,13 @@ Outcome DoSceneValidate(editor::EditorContext& ctx)
     int errors = 0;
     int warnings = 0;
     for (GameObject& go : ctx.activeScene->GameObjects()) {
-        names[LowerAscii(go.name)].push_back(&go);
+        names[util::StringUtils::ToLowerCopy(go.name)].push_back(&go);
         if (go.instanceId.empty() || !guids.insert(go.instanceId).second) {
             AddValidationIssue(issues, "error", "DUPLICATE_OR_EMPTY_ID", go, "NodeId が空または重複しています");
             ++errors;
         }
-        if (!IsFiniteVector(go.transform.position) || !IsFiniteQuaternion(go.transform.rotation)
-            || !IsFiniteVector(go.transform.scale) || !IsFiniteVector(go.transform.worldPosition)) {
+        if (!math::IsFinite(go.transform.position) || !math::IsFinite(go.transform.rotation)
+            || !math::IsFinite(go.transform.scale) || !math::IsFinite(go.transform.worldPosition)) {
             AddValidationIssue(issues, "error", "NON_FINITE_TRANSFORM", go, "Transform に NaN または Infinity があります");
             ++errors;
         }
@@ -623,7 +613,7 @@ Outcome DoSceneList(editor::EditorContext& ctx)
             }
             continue;
         }
-        if (LowerAscii(path.extension().string()) != ".scene") {
+        if (util::StringUtils::ToLowerCopy(path.extension().string()) != ".scene") {
             continue;
         }
         const fs::path relative = fs::relative(path, root, ec);
@@ -679,7 +669,7 @@ Outcome DoSceneOpen(editor::EditorContext& ctx, const JsonValue& payload, bool d
     if (!ResolveProjectFile(ctx, requested, absolute, relative)) {
         return Outcome::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
     }
-    if (LowerAscii(absolute.extension().string()) != ".scene") {
+    if (util::StringUtils::ToLowerCopy(absolute.extension().string()) != ".scene") {
         return Outcome::Err("BAD_PATH", ".scene を指定してください: " + relative);
     }
     std::error_code ec;
@@ -736,7 +726,7 @@ Outcome DoSceneSave(editor::EditorContext& ctx, const JsonValue& payload, bool d
         if (!ResolveProjectFile(ctx, requested, resolved, relative)) {
             return Outcome::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
         }
-        if (LowerAscii(resolved.extension().string()) != ".scene") {
+        if (util::StringUtils::ToLowerCopy(resolved.extension().string()) != ".scene") {
             return Outcome::Err("BAD_PATH", ".scene を指定してください: " + relative);
         }
         absolute = resolved.generic_string();
@@ -767,10 +757,10 @@ Outcome DoSceneSave(editor::EditorContext& ctx, const JsonValue& payload, bool d
 /// @note 自力で組み立てさせると毎回中身が変わり、人が置いた Cube と AI が置いた Cube が別物になる。
 Outcome DoPresetCatalog(const JsonValue& payload)
 {
-    const std::string category = LowerAscii(StringField(payload, "category"));
+    const std::string category = util::StringUtils::ToLowerCopy(StringField(payload, "category"));
     JsonValue presets = JsonValue::MakeArray();
     for (const editor::ObjectPreset& preset : editor::ObjectPresetCatalog()) {
-        if (!category.empty() && LowerAscii(std::string(preset.category)) != category) {
+        if (!category.empty() && util::StringUtils::ToLowerCopy(std::string(preset.category)) != category) {
             continue;
         }
         JsonValue entry = JsonValue::MakeObject();
@@ -994,7 +984,7 @@ std::unique_ptr<ICommand> BuildPrefabInstantiateCommand([[maybe_unused]] editor:
             err = Outcome::Err("BAD_PATH", "Prefab は projectRoot 配下を指定してください");
             return nullptr;
         }
-        if (!editor::IsInstantiableAssetExtension(LowerAscii(prefabPath.extension().string()))
+        if (!editor::IsInstantiableAssetExtension(util::StringUtils::ToLowerCopy(prefabPath.extension().string()))
             || !fs::is_regular_file(prefabPath, ec)) {
             err = Outcome::Err("PREFAB_NOT_FOUND", "Prefab が見つかりません: " + requestedPath);
             return nullptr;
@@ -1098,7 +1088,7 @@ std::unique_ptr<ICommand> BuildPrefabCreateCommand([[maybe_unused]] editor::Edit
             err = Outcome::Err("BAD_PATH", "Prefab は projectRoot 配下を指定してください");
             return nullptr;
         }
-        if (!editor::IsInstantiableAssetExtension(LowerAscii(prefabPath.extension().string()))) {
+        if (!editor::IsInstantiableAssetExtension(util::StringUtils::ToLowerCopy(prefabPath.extension().string()))) {
             err = Outcome::Err("BAD_PATH", "保存先は .prefab / .vfx 拡張子にしてください");
             return nullptr;
         }
@@ -1315,7 +1305,7 @@ std::unique_ptr<ICommand> BuildMaterialAssignCommand([[maybe_unused]] editor::Ed
         fs::path materialFile;
         std::string materialPath;
         if (!ResolveProjectFile(ctx, StringField(payload, "path"), materialFile, materialPath)
-            || LowerAscii(materialFile.extension().string()) != ".mat" || !fs::is_regular_file(materialFile)) {
+            || util::StringUtils::ToLowerCopy(materialFile.extension().string()) != ".mat" || !fs::is_regular_file(materialFile)) {
             err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
             return nullptr;
         }
@@ -1544,12 +1534,12 @@ std::unique_ptr<ICommand> BuildMaterialSetShaderCommand([[maybe_unused]] editor:
         fs::path shaderFile;
         std::string shaderPath;
         if (!ResolveProjectFile(ctx, StringField(payload, "path"), materialFile, materialPath)
-            || LowerAscii(materialFile.extension().string()) != ".mat" || !fs::is_regular_file(materialFile)) {
+            || util::StringUtils::ToLowerCopy(materialFile.extension().string()) != ".mat" || !fs::is_regular_file(materialFile)) {
             err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
             return nullptr;
         }
         if (!ResolveProjectFile(ctx, StringField(payload, "shaderPath"), shaderFile, shaderPath)
-            || LowerAscii(shaderFile.extension().string()) != ".hlsl" || !fs::is_regular_file(shaderFile)) {
+            || util::StringUtils::ToLowerCopy(shaderFile.extension().string()) != ".hlsl" || !fs::is_regular_file(shaderFile)) {
             err = Outcome::Err("SHADER_NOT_FOUND", "projectRoot 配下の .hlsl を指定してください");
             return nullptr;
         }

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -39,6 +40,30 @@ inline constexpr char ASSETS_DIRECTORY_NAME[] = "Assets";
     std::filesystem::path result = assetPath;
     result += META_EXTENSION;
     return result;
+}
+
+/// @brief パスが ".meta" サイドカーを指すか (末尾が ".meta" か) を返す。
+/// @param[in] path 判定するパス。区切り文字は問わない。ファイル名だけでもよい。
+/// @return 末尾が ".meta" (ASCII の大小文字は区別しない) なら true。MetaSidecarPath の逆の判定。
+/// @note ファイルの実在は調べない。"Foo.png.meta" のような二重拡張子も true になる。
+/// @note パス全体が ".meta" だけの場合も true (旧来の拡張子比較と同じ)。ステム非空が要る呼び出しは側で長さを見る。
+[[nodiscard]] inline bool IsMetaSidecarPath(std::string_view path)
+{
+    constexpr std::string_view extension = META_EXTENSION;
+    if (path.size() < extension.size()) {
+        return false;
+    }
+    const std::string_view tail = path.substr(path.size() - extension.size());
+    for (std::size_t i = 0; i < extension.size(); ++i) {
+        char c = tail[i];
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (c != extension[i]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// @brief プロジェクトルートの Assets ディレクトリを path で返す。

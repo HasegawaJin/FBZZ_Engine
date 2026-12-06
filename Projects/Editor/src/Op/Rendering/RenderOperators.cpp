@@ -171,8 +171,8 @@ EditorOperator MakeDirectionalShadowMode()
             return nullptr;
         }
         const auto id = args.GetString("node");
-        auto* object = id.empty() ? ctx.GetSelectedGO() : ctx.activeScene->FindByGuid(id);
-        if (!object || object->IsRuntimeGenerated() || ctx.IsLocked(object->GetID())) {
+        auto* object = ctx.ResolveEditable(id.empty() ? ctx.GetSelectedGO() : ctx.activeScene->FindByGuid(id));
+        if (!object) {
             return nullptr;
         }
         const auto* light = object->GetComponent<Light>();
@@ -298,8 +298,8 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         heading.type = OpParamType::Float;
         op.params = {heading};
         const auto resolve = [](const EditorContext& ctx) -> scene::GameObject* {
-            auto* object = ctx.GetSelectedGO();
-            if (!object || object->IsRuntimeGenerated() || ctx.IsLocked(object->GetID())) {
+            auto* object = ctx.ResolveEditable(ctx.GetSelectedGO());
+            if (!object) {
                 return nullptr;
             }
             const auto* water = object->GetComponent<scene::WaterComponent>();

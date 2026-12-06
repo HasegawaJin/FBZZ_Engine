@@ -104,8 +104,8 @@ JsonValue BuildEditorCatalog()
 
 Outcome SearchEditorCatalog(const JsonValue& payload)
 {
-    const std::string query = LowerAscii(StringField(payload, "query"));
-    const std::string category = LowerAscii(StringField(payload, "category"));
+    const std::string query = util::StringUtils::ToLowerCopy(StringField(payload, "query"));
+    const std::string category = util::StringUtils::ToLowerCopy(StringField(payload, "category"));
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 25, 1, 100);
     if (query.empty() && category.empty()) {
@@ -118,10 +118,10 @@ Outcome SearchEditorCatalog(const JsonValue& payload)
     int total = 0;
     if (source != nullptr && source->IsArray()) {
         for (const JsonValue& entry : source->AsArray()) {
-            const std::string entryCategory = LowerAscii(StringField(entry, "category"));
+            const std::string entryCategory = util::StringUtils::ToLowerCopy(StringField(entry, "category"));
             const bool categoryMatches = category.empty() || entryCategory == category;
             const bool queryMatches = query.empty()
-                || LowerAscii(SerializeJson(entry)).find(query) != std::string::npos;
+                || util::StringUtils::ToLowerCopy(SerializeJson(entry)).find(query) != std::string::npos;
             if (!categoryMatches || !queryMatches) {
                 continue;
             }
@@ -345,7 +345,7 @@ Outcome DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload
     } else if (requestedLevel == "error") {
         minimumRank = 3;
     }
-    const std::string contains = LowerAscii(StringField(payload, "contains"));
+    const std::string contains = util::StringUtils::ToLowerCopy(StringField(payload, "contains"));
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 100, 1, 512);
     const JsonValue* afterSequenceValue = payload.Find("afterSequence");
@@ -367,7 +367,7 @@ Outcome DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload
         if (LogLevelRank(iterator->level) < minimumRank) {
             continue;
         }
-        if (!contains.empty() && LowerAscii(iterator->message).find(contains) == std::string::npos) {
+        if (!contains.empty() && util::StringUtils::ToLowerCopy(iterator->message).find(contains) == std::string::npos) {
             continue;
         }
         ++matched;
@@ -728,7 +728,7 @@ Outcome DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
 /// @note MSBuild は数十秒かかるため同期にすると、バスの drain (メインスレッド) が止まり Editor が固まって応答も返らない。
 Outcome DoBuildRun(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
-    std::string target = LowerAscii(StringField(payload, "target"));
+    std::string target = util::StringUtils::ToLowerCopy(StringField(payload, "target"));
     if (target.empty()) {
         target = "managed";
     }

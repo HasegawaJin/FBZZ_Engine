@@ -72,19 +72,6 @@ std::filesystem::file_time_type FileStamp(const std::string& path)
     return error ? std::filesystem::file_time_type{} : stamp;
 }
 
-[[nodiscard]] int FrameCount(const fluid::FluidRecipe& recipe)
-{
-    return (std::max)(recipe.output.columns, 1) * (std::max)(recipe.output.rows, 1);
-}
-
-[[nodiscard]] FluidShading EffectiveShading(const fluid::FluidRecipe& recipe)
-{
-    if (recipe.kind == FluidKind::Liquid) {
-        return FluidShading::Liquid;
-    }
-    return recipe.render.shading == FluidShading::Liquid ? FluidShading::Smoke : recipe.render.shading;
-}
-
 /// @name 色のグラデーション
 
 float LinearToSrgb(float value)
@@ -1059,7 +1046,7 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
     fluid::FluidRenderSettings& look = recipe.render;
     if (recipe.kind == FluidKind::Gas) {
         static constexpr const char* kShadings[] = { "Smoke", "Fire", "Glow", "Distortion" };
-        int shading = static_cast<int>(EffectiveShading(recipe));
+        int shading = static_cast<int>(fluid::EffectiveShading(recipe));
         if (property::Combo("Shading", &shading, kShadings, IM_ARRAYSIZE(kShadings))) {
             look.shading = static_cast<FluidShading>(shading);
             changed = true;
@@ -1231,7 +1218,7 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         }
     }
 
-    const int frames = FrameCount(recipe);
+    const int frames = fluid::FlipbookFrameCount(recipe);
     const int atlasWidth = output.frameSize * output.columns;
     const int atlasHeight = output.frameSize * output.rows;
     ImGui::TextDisabled("%d frames  |  atlas %d x %d px  |  %.1f fps", frames, atlasWidth, atlasHeight,

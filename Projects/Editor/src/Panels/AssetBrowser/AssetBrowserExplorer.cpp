@@ -8,6 +8,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Editor/Util/ComScope.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -21,24 +22,6 @@
 
 namespace fbzz::editor {
 namespace {
-
-/// @note 既存 apartment は保持し、S_FALSE を含む成功呼び出しの分だけ解除する。
-/// @see https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex CoInitializeEx の初期化と解除。
-class ExplorerComScope {
-public:
-    ExplorerComScope() : m_result(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)) {}
-    ~ExplorerComScope() {
-        if (SUCCEEDED(m_result)) {
-            CoUninitialize();
-        }
-    }
-    ExplorerComScope(const ExplorerComScope&) = delete;
-    ExplorerComScope& operator=(const ExplorerComScope&) = delete;
-    HRESULT Result() const { return m_result; }
-
-private:
-    HRESULT m_result;
-};
 
 struct ExplorerPidlDeleter {
     /// @note unique_ptr の所有ポインターにも SDK の __unaligned 修飾子を保持する。
@@ -116,7 +99,7 @@ bool RevealAssetBrowserInExplorer(std::string_view projectRoot, std::string_view
         return ReportExplorerFailure(assetPath, "Target is missing or cannot be resolved");
     }
 
-    const ExplorerComScope com;
+    const ComScope com(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     if (FAILED(com.Result()) && com.Result() != RPC_E_CHANGED_MODE) {
         return ReportExplorerFailure(target.path, "COM initialization failed", static_cast<unsigned long>(com.Result()));
     }

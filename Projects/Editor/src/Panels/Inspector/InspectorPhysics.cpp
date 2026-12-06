@@ -210,6 +210,7 @@ struct MeshColliderValue {
     bool useTransformScale = true;
     bool enabled = true;
 
+    /// @note operator== は = default にしない。math::Vector3::operator== は NearlyEqual による許容誤差比較で、center を許容誤差付きにすると微小な編集が Undo に積まれなくなる。center は成分ごとの厳密比較を保つ。
     /// @note Undo を積むべきかの判定に使う (ComponentSnapshotCompare が検出する)。参照欄をクリックして
     /// @note .physmat を見るだけでも ImGui の ActiveID が動き、それを編集とみなすと中身の変わらない
     /// @note 履歴が残る。PhysicsMaterial は物理側の値型で operator== を持たないため、ここでメンバーごとに比較する。

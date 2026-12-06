@@ -273,7 +273,7 @@ bool ReadTerrainBrush(const JsonValue& payload, TerrainBrush& outBrush, std::str
     if (const JsonValue* v = payload.Find("strength"); v != nullptr && v->IsNumber()) {
         outBrush.strength = static_cast<float>(v->AsNumber());
     }
-    const std::string falloff = LowerAscii(StringField(payload, "falloff"));
+    const std::string falloff = util::StringUtils::ToLowerCopy(StringField(payload, "falloff"));
     if (!falloff.empty()) {
         if (falloff == "linear") {
             outBrush.falloff = TerrainFalloff::Linear;
@@ -1023,7 +1023,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
         float flattenTarget = 0.0f;
         int paintLayer = 0;
         if (isSculpt) {
-            const std::string op = LowerAscii(StringField(payload, "op"));
+            const std::string op = util::StringUtils::ToLowerCopy(StringField(payload, "op"));
             if (op.empty() || op == "raise") {
                 sculptOp = TerrainSculptOp::Raise;
             } else if (op == "lower") {
@@ -1304,7 +1304,7 @@ std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] edit
             std::filesystem::path resolved;
             std::string relative;
             if (!ResolveProjectFile(ctx, materialPath, resolved, relative)
-                || LowerAscii(resolved.extension().string()) != ".mat") {
+                || util::StringUtils::ToLowerCopy(resolved.extension().string()) != ".mat") {
                 err = Outcome::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
                 return nullptr;
             }
@@ -1434,7 +1434,7 @@ std::unique_ptr<ICommand> BuildAudioControlCommand([[maybe_unused]] editor::Edit
             err = Outcome::Err("NOT_PRESENT", "AudioSourceComponent が装着されていません");
             return nullptr;
         }
-        const std::string action = LowerAscii(StringField(payload, "action"));
+        const std::string action = util::StringUtils::ToLowerCopy(StringField(payload, "action"));
         if (action != "play" && action != "stop" && action != "pause" && action != "resume") {
             err = Outcome::Err("BAD_ARG", "action は play / stop / pause / resume です");
             return nullptr;

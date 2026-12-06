@@ -37,6 +37,7 @@ namespace {
 
 enum class Domain : std::uint8_t { PATROL, LINE, NAV_LINK };
 
+/// @note operator== は = default にしない。float は bit 単位 (SameFloat) で比べ、参照は GUID だけで比べて resolver が温めた EntityID キャッシュを編集と見なさない。
 struct AuthoringState {
     scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE;
     scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE;
@@ -135,11 +136,6 @@ bool AuthoringState::operator==(const AuthoringState& other) const
         && SameReference(linkEndTarget, other.linkEndTarget);
 }
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool Finite(const math::Quaternion& value)
 {
     const double lengthSquared = static_cast<double>(value.x) * value.x
@@ -152,7 +148,7 @@ bool FiniteChain(const scene::GameObject* object)
 {
     for (; object; object = object->GetParent()) {
         const auto& pose = object->transform;
-        if (!Finite(pose.position) || !Finite(pose.scale) || !Finite(pose.rotation)
+        if (!math::IsFinite(pose.position) || !math::IsFinite(pose.scale) || !Finite(pose.rotation)
             || std::abs(pose.scale.x) <= 1.0e-6f || std::abs(pose.scale.y) <= 1.0e-6f
             || std::abs(pose.scale.z) <= 1.0e-6f) {
             return false;
@@ -169,7 +165,7 @@ bool FiniteChain(const scene::GameObject* object)
 /// @see Docs/design/script-transform-contract.md
 bool ToOwnerWorld(const scene::Transform& owner, const math::Vector3& local, math::Vector3& world)
 {
-    if (!Finite(local) || !Finite(owner.worldPosition) || !Finite(owner.worldScale)
+    if (!math::IsFinite(local) || !math::IsFinite(owner.worldPosition) || !math::IsFinite(owner.worldScale)
         || !Finite(owner.worldRotation) || std::abs(owner.worldScale.x) <= 1.0e-6f
         || std::abs(owner.worldScale.y) <= 1.0e-6f || std::abs(owner.worldScale.z) <= 1.0e-6f) {
         return false;
@@ -177,7 +173,7 @@ bool ToOwnerWorld(const scene::Transform& owner, const math::Vector3& local, mat
     const math::Vector3 scaled{local.x * owner.worldScale.x, local.y * owner.worldScale.y,
         local.z * owner.worldScale.z};
     world = owner.worldPosition + owner.worldRotation * scaled;
-    return Finite(world);
+    return math::IsFinite(world);
 }
 
 bool NearVector(const math::Vector3& lhs, const math::Vector3& rhs)
@@ -185,7 +181,7 @@ bool NearVector(const math::Vector3& lhs, const math::Vector3& rhs)
     const auto near = [](float a, float b) {
         return std::abs(a - b) <= 1.0e-4f * (std::max)(1.0f, (std::max)(std::abs(a), std::abs(b)));
     };
-    return Finite(lhs) && Finite(rhs) && near(lhs.x, rhs.x) && near(lhs.y, rhs.y) && near(lhs.z, rhs.z);
+    return math::IsFinite(lhs) && math::IsFinite(rhs) && near(lhs.x, rhs.x) && near(lhs.y, rhs.y) && near(lhs.z, rhs.z);
 }
 
 scene::GameObject* ResolveOwner(EditorContext& ctx, const OpArgs& args)
@@ -1123,12 +1119,12 @@ OpResult Add(OpContext& context, Domain domain, const OpArgs& args,
         || owner.GetComponent<scene::LineRendererComponent>()->space == scene::LineSpace::World;
     math::Vector3 position = args.GetVec3("worldPosition");
     if (args.Has("worldPosition")) {
-        if (!worldSpace || !Finite(position)) {
+        if (!worldSpace || !math::IsFinite(position)) {
             return OpResult::Err("BAD_POSITION", "worldPositionはworld座標のPoint Objectsだけに指定できます");
         }
     } else {
         const math::Vector3 localPosition = args.GetVec3("localPosition");
-        if (!Finite(localPosition)) {
+        if (!math::IsFinite(localPosition)) {
             return OpResult::Err("BAD_POSITION", "点位置は有限値である必要があります");
         }
         position = localPosition;

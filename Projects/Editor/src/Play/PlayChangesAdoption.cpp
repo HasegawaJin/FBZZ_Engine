@@ -134,7 +134,6 @@ OpData Values(GameObject& go) {
     }
     return data;
 }
-bool Finite(const math::Vector3& value) { return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z); }
 bool ValidValues(GameObject& go, std::string& reason, bool validateReferences = true) {
     const auto& q = go.transform.rotation;
     const double length = double(q.x)*q.x + double(q.y)*q.y + double(q.z)*q.z + double(q.w)*q.w;
@@ -142,7 +141,7 @@ bool ValidValues(GameObject& go, std::string& reason, bool validateReferences = 
     if (go.name.empty() || go.layer < 0 || go.layer > 31) {
         return Fail(reason, INVALID_OBJECT_VALUES);
     }
-    const bool validLocalPose = Finite(go.transform.position) && Finite(go.transform.scale)
+    const bool validLocalPose = math::IsFinite(go.transform.position) && math::IsFinite(go.transform.scale)
         && std::isfinite(length) && std::abs(length - 1.0) <= 0.002;
     if (!validLocalPose) {
         return Fail(reason, INVALID_OBJECT_VALUES);
@@ -200,9 +199,9 @@ bool ValidValues(GameObject& go, std::string& reason, bool validateReferences = 
         if (mode < 0 || mode > 5 || !std::isfinite(constraint->weight) || constraint->weight < 0 || constraint->weight > 1) {
             return Fail(reason, INVALID_CONSTRAINT);
         }
-        const bool finitePose = Finite(constraint->positionOffset) && Finite(constraint->rotationOffsetDegrees)
-            && Finite(constraint->scaleMultiplier);
-        if (!finitePose || !Finite(constraint->aimAxis) || !Finite(constraint->upAxis)) {
+        const bool finitePose = math::IsFinite(constraint->positionOffset) && math::IsFinite(constraint->rotationOffsetDegrees)
+            && math::IsFinite(constraint->scaleMultiplier);
+        if (!finitePose || !math::IsFinite(constraint->aimAxis) || !math::IsFinite(constraint->upAxis)) {
             return Fail(reason, INVALID_CONSTRAINT);
         }
     }

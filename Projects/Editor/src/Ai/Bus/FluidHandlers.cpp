@@ -75,9 +75,9 @@ constexpr FluidPresetEntry kFluidPresets[] = {
 
 bool FindFluidPreset(const std::string& requested, asset::FluidPreset& outPreset)
 {
-    const std::string wanted = LowerAscii(requested);
+    const std::string wanted = util::StringUtils::ToLowerCopy(requested);
     for (const FluidPresetEntry& entry : kFluidPresets) {
-        if (wanted == LowerAscii(entry.id) || wanted == LowerAscii(asset::FluidPresetName(entry.preset))) {
+        if (wanted == util::StringUtils::ToLowerCopy(entry.id) || wanted == util::StringUtils::ToLowerCopy(asset::FluidPresetName(entry.preset))) {
             outPreset = entry.preset;
             return true;
         }
@@ -136,7 +136,7 @@ bool ResolveFluidPath(const editor::EditorContext& ctx, const std::string& reque
         err = Outcome::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
         return false;
     }
-    if (LowerAscii(outFile.extension().string()) != ".fluid") {
+    if (util::StringUtils::ToLowerCopy(outFile.extension().string()) != ".fluid") {
         err = Outcome::Err("BAD_PATH", ".fluid のパスを指定してください: " + requested);
         return false;
     }
@@ -230,11 +230,11 @@ public:
             return;
         }
         m_found = true;
-        const std::string wanted = LowerAscii(m_label);
+        const std::string wanted = util::StringUtils::ToLowerCopy(m_label);
         std::string accepted;
         for (std::size_t i = 0; i < labels.size(); ++i) {
             const std::string label = labels[i] != nullptr ? labels[i] : "";
-            if (LowerAscii(label) == wanted) {
+            if (util::StringUtils::ToLowerCopy(label) == wanted) {
                 v = static_cast<int>(i);
                 m_applied = true;
                 return;
@@ -627,7 +627,7 @@ struct FluidOperatorList {
 
 bool ReadFluidOperatorList(const JsonValue& payload, FluidOperatorList& out, Outcome& err)
 {
-    const std::string list = LowerAscii(StringField(payload, "list"));
+    const std::string list = util::StringUtils::ToLowerCopy(StringField(payload, "list"));
     if (list == "source") {
         out = { list, "shape", static_cast<std::size_t>(fluid::kMaxFluidSources), "Source" };
         return true;

@@ -4,6 +4,7 @@
 /// @date    2026-07-08
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include "AssetDatabaseState.hpp"
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -160,7 +161,7 @@ bool IsGeneratedModelPackageDir(const std::filesystem::path& dir)
     }
     // 原本が消えていても、内部コンテナが残っていれば生成物と分かる。
     std::error_code ec;
-    return fs::exists(dir / (stem + ".fzasset"), ec);
+    return fs::exists(dir / (stem + FZASSET_EXTENSION), ec);
 }
 
 /// @brief 本体が存在しない孤児 .meta か。索引には載せず、削除もしない。
@@ -395,9 +396,9 @@ bool AssetDatabase::ShouldHaveMeta(std::string_view lowerFileName)
     // .md / .txt / .pdf のような資料も含め、原本は等しく GUID を持たせ、
     // 再生成できる派生物だけを名指しで除外する。
     static constexpr std::string_view kExcludedExts[] = {
-        ".meta",
+        META_EXTENSION,
         // import / shader compile の生成物。GUID は原本の GUID から導出される (DeriveGuid)。
-        ".fzasset", ".mesh", ".skel", ".cso",
+        FZASSET_EXTENSION, ".mesh", ".skel", ".cso",
         // ビルド生成物と作業用の一時ファイル。
         ".dll", ".lib", ".pdb", ".exp", ".ilk", ".exe", ".tmp", ".bak",
     };
@@ -579,7 +580,7 @@ std::string NormalizeSharedAssetsRoot(const std::string& sharedAssetsRoot)
 
     std::filesystem::path root = util::FileSystem::PathFromUtf8(sharedAssetsRoot);
     std::error_code error;
-    const std::filesystem::path nestedAssets = root / L"Assets";
+    const std::filesystem::path nestedAssets = ProjectAssetsDirPath(root);
     if (std::filesystem::is_directory(nestedAssets, error) && !error) {
         root = nestedAssets;
     }
@@ -617,7 +618,7 @@ void IndexSharedAssetsLocked()
         if (!AssetDatabase::ShouldHaveMeta(filename)) {
             return;
         }
-        const std::string guid = ReadGuidFromMeta(absPath + ".meta");
+        const std::string guid = ReadGuidFromMeta(MetaSidecarPath(absPath));
         if (!guid.empty()) {
             RegisterSharedLocked(guid, absPath);
         }
@@ -631,7 +632,7 @@ void IndexSharedAssetsLocked()
         if (entry.is_regular_file(error) && !error) {
             const std::string absPath =
                 NormalizePath(util::FileSystem::PathToUtf8(entry.path()));
-            if (util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(absPath)) != ".meta") {
+            if (!IsMetaSidecarPath(absPath)) {
                 indexFile(absPath);
             }
         } else if (error) {
@@ -660,7 +661,7 @@ void IndexSharedAssetsLocked()
             } else {
                 const std::string absPath =
                     NormalizePath(util::FileSystem::PathToUtf8(entry.path()));
-                const std::string guid = ReadGuidFromMeta(absPath + ".meta");
+                const std::string guid = ReadGuidFromMeta(MetaSidecarPath(absPath));
                 if (!guid.empty()) {
                     RegisterSharedLocked(guid, absPath);
                 }
@@ -708,13 +709,13 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     for (size_t reader = 0; reader < readerCount; ++reader) {
         reads.push_back(TaskSystem::Submit([&, reader] {
             for (size_t i = reader; i < metaReads.size(); i += readerCount) {
-                metaReads[i].guid = ReadGuidFromMeta(metaReads[i].path + ".meta");
+                metaReads[i].guid = ReadGuidFromMeta(MetaSidecarPath(metaReads[i].path));
             }
         }));
     }
     if (readerCount == 0) {
         for (auto& meta : metaReads) {
-            meta.guid = ReadGuidFromMeta(meta.path + ".meta");
+            meta.guid = ReadGuidFromMeta(MetaSidecarPath(meta.path));
         }
     }
     for (auto& read : reads) {
@@ -747,7 +748,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
 
     // .meta を持つべき対象を 1 件処理する共通クロージャ (ファイル / フォルダ共通)。
     const auto indexTarget = [&](const std::string& absPath, std::string guid) {
-        const std::string metaPath = absPath + ".meta";
+        const std::string metaPath = MetaSidecarPath(absPath);
         if (guid.empty()) {
             // モデル原本は Import 実行時に GUID を確定する。AssetBrowser を開いただけで
             // 原本の隣に .meta を生成すると、未 Import と Import 済みの境界が崩れる。
@@ -768,10 +769,8 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     size_t metaIndex = 0;
     for (const fs::path& p : files) {
         const std::string absPath = NormalizePath(util::FileSystem::PathToUtf8(p));
-        const std::string ext = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(absPath));
-
         // 孤児 .meta の検出は索引構築と同じ 1 パスで行う (件数はログにだけ出す)。
-        if (ext == ".meta") {
+        if (IsMetaSidecarPath(absPath)) {
             if (IsOrphanMeta(p)) {
                 ++orphans;
             }
@@ -807,7 +806,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
                 }
                 else {
                     indexTarget(NormalizePath(util::FileSystem::PathToUtf8(dir)),
-                        ReadGuidFromMeta(util::FileSystem::PathToUtf8(dir) + ".meta"));
+                        ReadGuidFromMeta(MetaSidecarPath(util::FileSystem::PathToUtf8(dir))));
                 }
             }
 
@@ -921,7 +920,7 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
         }
     }
 
-    const std::string metaPath = absPath + ".meta";
+    const std::string metaPath = MetaSidecarPath(absPath);
     std::string guid = ReadGuidFromMeta(metaPath);
     if (guid.empty()) {
         guid = GenerateGuid();
@@ -940,13 +939,13 @@ std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
     {
         std::lock_guard lock(Db().mutex);
         if (IsUnderSharedAssetsLocked(absPath)) {
-            return ReadGuidFromMeta(absPath + ".meta");
+            return ReadGuidFromMeta(MetaSidecarPath(absPath));
         }
     }
     if (!util::FileSystem::Exists(absPath)) {
         return {};
     }
-    const std::string metaPath = absPath + ".meta";
+    const std::string metaPath = MetaSidecarPath(absPath);
     std::string guid = ReadGuidFromMeta(metaPath);
     if (!guid.empty()) {
         return guid;
@@ -979,7 +978,7 @@ std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
     if (!util::FileSystem::Exists(absPath)) {
         return {};
     }
-    const std::string guid = ReadGuidFromMeta(absPath + ".meta");
+    const std::string guid = ReadGuidFromMeta(MetaSidecarPath(absPath));
     if (guid.empty()) {
         return {};
     }
@@ -1099,8 +1098,8 @@ std::vector<AssetDatabase::GuidConflict> AssetDatabase::GuidConflicts()
     // 起きるため、「まだ残っているか」の判定は結局ディスクを読むしかなく、読む場所を
     // ここ 1 つに寄せる。
     std::erase_if(Db().conflicts, [](const GuidConflict& c) {
-        return ReadGuidFromMeta(c.keptPath + ".meta") != c.guid
-            || ReadGuidFromMeta(c.duplicatePath + ".meta") != c.guid;
+        return ReadGuidFromMeta(MetaSidecarPath(c.keptPath)) != c.guid
+            || ReadGuidFromMeta(MetaSidecarPath(c.duplicatePath)) != c.guid;
     });
     return Db().conflicts;
 }
@@ -1163,7 +1162,7 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
         return false;
     }
 
-    const std::string metaPath = absPath + ".meta";
+    const std::string metaPath = MetaSidecarPath(absPath);
     const std::string oldGuid  = ReadGuidFromMeta(metaPath);
     const std::string newGuid  = GenerateGuid();
 

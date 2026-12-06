@@ -42,11 +42,6 @@ struct ClusterEdgeCandidate {
     float lengthSquared;
 };
 
-[[nodiscard]] bool ClusterFinite(const Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 [[nodiscard]] bool ClusterDegenerate(const ClusterTriangle& tri)
 {
     return tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0];
@@ -380,7 +375,7 @@ bool BuildClusterLod(std::span<const Vector3> positions, std::span<const uint32_
         return std::tie(pos.x, pos.y, pos.z);
     };
     for (const auto& position : positions) {
-        if (!ClusterFinite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
     }

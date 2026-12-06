@@ -6,6 +6,7 @@
 #include <Editor/UI/Localization.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
@@ -102,11 +103,6 @@ mp::PreviewGpuKey ReadPreviewGpuKey(const asset::MaterialAssetAuthoring& materia
         return std::tie(a.handle.id, a.handle.gen) < std::tie(b.handle.id, b.handle.gen);
     });
     return key;
-}
-
-ImTextureID ToImTextureID(void* ptr)
-{
-    return static_cast<ImTextureID>(std::bit_cast<std::uintptr_t>(ptr));
 }
 
 void DrawChecker(ImDrawList& draw, ImVec2 min, ImVec2 max)
@@ -400,7 +396,7 @@ void MaterialPreviewView::DrawNormalMap(EditorContext& ctx,
     const float scale = (std::min)(maxSize / width, maxSize / height);
     const ImVec2 imageSize{ (std::max)(1.0f, width * scale),
                             (std::max)(1.0f, height * scale) };
-    ImGui::Image(ToImTextureID(rawId), imageSize);
+    ImGui::Image(widgets::ToImTextureID(rawId), imageSize);
 }
 
 void MaterialPreviewView::DrawUnsupported(EditorContext& ctx,
@@ -433,7 +429,7 @@ void MaterialPreviewView::DrawUnsupported(EditorContext& ctx,
             const ImVec2 imageSize{ (std::max)(1.0f, width * scale), (std::max)(1.0f, height * scale) };
             const ImVec2 imageMin{ origin.x + (size - imageSize.x) * 0.5f,
                                    origin.y + (size - imageSize.y) * 0.5f };
-            drawList->AddImage(ToImTextureID(rawId), imageMin,
+            drawList->AddImage(widgets::ToImTextureID(rawId), imageMin,
                                { imageMin.x + imageSize.x, imageMin.y + imageSize.y });
             DrawBadge(drawList, origin, size, badge);
             return;
@@ -589,7 +585,7 @@ bool MaterialPreviewView::Draw(EditorContext& ctx,
         : nullptr;
     draw.PushClipRect(canvasMin, canvasMax, true);
     if (rawId) {
-        draw.AddImage(ToImTextureID(rawId), imageMin, { imageMin.x + height, imageMin.y + height });
+        draw.AddImage(widgets::ToImTextureID(rawId), imageMin, { imageMin.x + height, imageMin.y + height });
     } else {
         m_frameCache.Invalidate();
         DrawUnsupported(ctx, material, imageMin, height);

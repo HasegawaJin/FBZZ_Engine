@@ -8,23 +8,17 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cctype>
 #include <utility>
 
 namespace fbzz::editor {
 namespace {
-std::string Lower(std::string_view text)
-{
-    std::string result(text);
-    std::transform(result.begin(), result.end(), result.begin(),
-        [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-    return result;
-}
 
 std::string PrefabKey(const std::string& path)
 {
-    return Lower(util::FileSystem::NormalizePathSeparators(scene::PrefabAssetKey(path)));
+    return util::StringUtils::ToLowerCopy(util::FileSystem::NormalizePathSeparators(scene::PrefabAssetKey(path)));
 }
 } // namespace
 
@@ -80,7 +74,7 @@ void SceneQueryIndex::Refresh(scene::Scene& source, uint64_t frameSerial)
         const auto parentId = parent ? parent->GetID() : scene::EntityID{};
         if (identityChanged || cached.name != object.name) {
             cached.name = object.name;
-            cached.lowerName = Lower(object.name);
+            cached.lowerName = util::StringUtils::ToLowerCopy(object.name);
             namesChanged = true;
         }
         if (identityChanged || cached.prefabPath != object.prefabAssetPath) {
@@ -176,7 +170,7 @@ std::vector<scene::EntityID> SceneQueryIndex::FindNames(std::string_view query, 
     if (limit == 0) {
         return result;
     }
-    const auto lowerQuery = Lower(query);
+    const auto lowerQuery = util::StringUtils::ToLowerCopy(std::string(query));
     for (const auto id : m_order) {
         const auto& entry = m_entries[id.index];
         if (!entry.live || entry.lowerName.find(lowerQuery) == std::string::npos) {

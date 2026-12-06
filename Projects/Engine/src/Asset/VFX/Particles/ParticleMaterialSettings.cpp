@@ -4,6 +4,7 @@
 /// @date    2026-09-11
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
 
+#include <Core/Util/StringUtils.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>
@@ -19,13 +20,6 @@ constexpr const char* kParticleMaterialDir = "Assets/Materials/Particles";
 constexpr std::array<std::string_view, 5> kTextureExtensions = {
     ".png", ".tga", ".dds", ".jpg", ".jpeg"
 };
-
-[[nodiscard]] std::string ToLower(std::string value)
-{
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return value;
-}
 
 /// ファイル名に使う短い識別子。.mat 本文の正式名 ("AlphaBlend") とは別で、
 /// ファイル名は既存アセットと揃う短い名 ("Alpha") を使う。
@@ -86,7 +80,7 @@ constexpr std::array<std::string_view, 5> kTextureExtensions = {
 
 bool IsParticleTexturePath(std::string_view path)
 {
-    const std::string ext = ToLower(std::string(Extension(path)));
+    const std::string ext = util::StringUtils::ToLowerCopy(std::string(Extension(path)));
     return std::find(kTextureExtensions.begin(), kTextureExtensions.end(), ext)
         != kTextureExtensions.end();
 }

@@ -5,6 +5,7 @@
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
@@ -91,7 +92,7 @@ PreparedShaderReference& PrepareShaderReference(std::string_view reference)
     }
     if (prepared.path != resolvedPath) {
         prepared.path = std::move(resolvedPath);
-        prepared.metaPath = prepared.path + ".meta";
+        prepared.metaPath = MetaSidecarPath(prepared.path);
         prepared.nativeSourcePath = util::FileSystem::PathFromUtf8(prepared.path);
         prepared.nativeMetaPath.clear();
     }

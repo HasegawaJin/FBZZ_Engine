@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
@@ -468,26 +469,20 @@ bool TexDescSerializer::ResolveSourcePath(
     std::string inputPath;
     std::string spriteName;
     (void)ParseSpriteReference(texturePath, inputPath, spriteName);
-    std::string extension = util::FileSystem::GetExtension(inputPath);
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
     // 生画像は既存パスをそのままロードする。
-    if (extension != ".meta") {
+    if (!IsMetaSidecarPath(inputPath)) {
         outSourcePath = inputPath;
         return true;
     }
 
     // 二重拡張子サイドカー: `Foo.png.meta` から末尾 `.meta` を除いた `Foo.png` が元画像。
     // source= を持たず、ファイル名だけで元画像を一意に導出する (TOML パース不要で高速)。
-    constexpr std::string_view kMetaExt = ".meta";
-    outSourcePath = inputPath.substr(0, inputPath.size() - kMetaExt.size());
+    outSourcePath = inputPath.substr(0, inputPath.size() - std::string_view(META_EXTENSION).size());
 
     // メタの入れ子 ("Foo.meta.meta") や拡張子なしは不正。元画像拡張子が再び .meta なら失敗させる。
-    std::string sourceExtension = util::FileSystem::GetExtension(outSourcePath);
-    std::transform(sourceExtension.begin(), sourceExtension.end(), sourceExtension.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (sourceExtension.empty() || sourceExtension == ".meta") {
+    const std::string sourceExtension = util::FileSystem::GetExtension(outSourcePath);
+    if (sourceExtension.empty() || IsMetaSidecarPath(outSourcePath)) {
         FBZZ_LOG_ERROR("TexDescSerializer: invalid .meta source path [%s]", inputPath.c_str());
         outSourcePath.clear();
         return false;

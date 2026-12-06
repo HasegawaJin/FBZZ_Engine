@@ -43,6 +43,7 @@ struct MaterialSlotAuthoring {
     std::unordered_map<std::string, std::string> presentationTextureDefaults;
     bool presentationDoubleSided = true;
     int32_t presentationRenderQueue = renderer::RenderQueue::TRANSPARENT_QUEUE;
+    /// @note = default にしない。float を持つ辞書は std::vector<float> の == ではなくビット単位の MaterialAuthoringFloatMapsEqual で比べ、ゼロの符号や NaN ペイロードも区別する。
     bool operator==(const MaterialSlotAuthoring& other) const
     {
         return materialAsset == other.materialAsset && materialPath == other.materialPath

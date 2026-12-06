@@ -115,16 +115,6 @@ uint64_t NodeKey(const Node& node)
          | (static_cast<uint64_t>(node.x) << 20) | node.z;
 }
 
-bool Finite(math::Vector2 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y);
-}
-
-bool Finite(math::Vector3 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool ValidResolution(uint32_t cells)
 {
     return cells >= 2 && cells <= 256 && (cells & (cells - 1)) == 0;
@@ -149,7 +139,7 @@ bool ValidInput(const SurfacePatchSurface& surface, const SurfacePatchLodSetting
                 const SurfacePatchView& view)
 {
     // パッチのローカル境界を求められる矩形と変位範囲に限る。
-    const bool validRectangle = Finite(surface.localMin) && Finite(surface.localMax)
+    const bool validRectangle = math::IsFinite(surface.localMin) && math::IsFinite(surface.localMax)
         && surface.localMax.x > surface.localMin.x && surface.localMax.y > surface.localMin.y;
     if (!validRectangle) {
         return false;
@@ -180,7 +170,7 @@ bool ValidInput(const SurfacePatchSurface& surface, const SurfacePatchLodSetting
     }
 
     // 視線深度と投影セル幅の計算に使うカメラ値を確認する。
-    if (!Finite(view.cameraPosition) || !Finite(view.cameraForward)) {
+    if (!math::IsFinite(view.cameraPosition) || !math::IsFinite(view.cameraForward)) {
         return false;
     }
     const float forwardLengthSquared = view.cameraForward.LengthSq();
@@ -205,7 +195,7 @@ bool ValidInput(const SurfacePatchSurface& surface, const SurfacePatchLodSetting
         || surface.worldMatrix.m[3][2] != 0.0f || surface.worldMatrix.m[3][3] != 1.0f) {
         return false;
     }
-    if (!Finite(surface.localMax - surface.localMin)) {
+    if (!math::IsFinite(surface.localMax - surface.localMin)) {
         return false;
     }
     for (int column = 0; column < 3; ++column) {
@@ -226,7 +216,7 @@ bool CacheableInput(const SurfacePatchSurface& surface, const SurfacePatchLodSet
     if (view.frustum) {
         for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
             const auto plane = view.frustum->GetPlane(index);
-            if (!Finite(plane.normal) || !std::isfinite(plane.distance)) {
+            if (!math::IsFinite(plane.normal) || !std::isfinite(plane.distance)) {
                 return false;
             }
         }
@@ -297,13 +287,13 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
     const auto& surface = context.surface;
     const auto& settings = context.settings;
     const auto& view = context.view;
-    if (!Finite(patch.aabbMin) || !Finite(patch.aabbMax) || !Finite(patch.cellSize)) {
+    if (!math::IsFinite(patch.aabbMin) || !math::IsFinite(patch.aabbMax) || !math::IsFinite(patch.cellSize)) {
         return false;
     }
     math::Vector3 cullingCenter, cullingHalfExtents;
     WorldBounds(surface, patch.aabbMin, patch.aabbMax, cullingCenter, cullingHalfExtents);
-    if (!Finite(cullingCenter) || !Finite(cullingHalfExtents)
-        || !Finite(cullingCenter - cullingHalfExtents) || !Finite(cullingCenter + cullingHalfExtents)) {
+    if (!math::IsFinite(cullingCenter) || !math::IsFinite(cullingHalfExtents)
+        || !math::IsFinite(cullingCenter - cullingHalfExtents) || !math::IsFinite(cullingCenter + cullingHalfExtents)) {
         return false;
     }
     if (view.frustum && !view.frustum->IntersectsAABB(cullingCenter, cullingHalfExtents)) {
@@ -316,12 +306,12 @@ bool RefinementScore(const SelectionContext& context, const SurfacePatch& patch,
                                 patch.localMin.y - surface.horizontalDisplacement };
     const math::Vector3 lodMax{ patch.localMax.x + surface.horizontalDisplacement, surface.maxHeight,
                                 patch.localMax.y + surface.horizontalDisplacement };
-    if (!Finite(lodMin) || !Finite(lodMax)) {
+    if (!math::IsFinite(lodMin) || !math::IsFinite(lodMax)) {
         return false;
     }
     math::Vector3 center, halfExtents;
     WorldBounds(surface, lodMin, lodMax, center, halfExtents);
-    if (!Finite(center) || !Finite(halfExtents) || !Finite(center - halfExtents) || !Finite(center + halfExtents)) {
+    if (!math::IsFinite(center) || !math::IsFinite(halfExtents) || !math::IsFinite(center - halfExtents) || !math::IsFinite(center + halfExtents)) {
         return false;
     }
     // 巨大な投影要求は無効な幾何ではない。float の積が溢れても予算で縮退できるよう倍精度で測る。
@@ -479,7 +469,7 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
         context.extent.x / cells * Axis(surface.worldMatrix, 0).Length(),
         context.extent.y / cells * Axis(surface.worldMatrix, 2).Length()
     };
-    if (!Finite(rootCell)) {
+    if (!math::IsFinite(rootCell)) {
         return false;
     }
     for (uint32_t depth = 0; depth <= settings.maxDepth; ++depth) {

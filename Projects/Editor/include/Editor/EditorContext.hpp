@@ -189,6 +189,36 @@ struct EditorContext {
         return activeScene->GetGameObject(sel);
     }
 
+    /// @brief  Operator が編集してよい GameObject だけを返す。
+    /// @param[in] object  編集対象の候補。null も渡せる。
+    /// @return 実行時生成物でもロック中でもなければ object。null・実行時生成物・ロック中なら nullptr。
+    /// @note 「null / IsRuntimeGenerated / IsLocked のいずれかなら編集しない」という判定を各 Operator が個別に書いていたため 1 か所に集めた。
+    /// @note Play 中やプレハブ・タグなど Operator 固有の条件は含めない。必要な Operator が戻り値に対して続けて確かめる。
+    scene::GameObject* ResolveEditable(scene::GameObject* object) const
+    {
+        if (!object) {
+            return nullptr;
+        }
+        if (object->IsRuntimeGenerated()) {
+            return nullptr;
+        }
+        if (IsLocked(object->GetID())) {
+            return nullptr;
+        }
+        return object;
+    }
+
+    /// @brief  EntityID から activeScene の GameObject を引き、編集してよいものだけを返す。
+    /// @param[in] id  編集対象の EntityID。無効な ID も渡せる。
+    /// @return 編集できる GameObject。ID が無効・シーンが無い・見つからない・実行時生成物・ロック中なら nullptr。
+    scene::GameObject* ResolveEditable(scene::EntityID id) const
+    {
+        if (!id.IsValid() || !activeScene) {
+            return nullptr;
+        }
+        return ResolveEditable(activeScene->GetGameObject(id));
+    }
+
     /// @note  Inspector が表示する対象を、各パネルのローカル判定ではなくここで解決する。
     /// @note Hierarchy / Asset Browser / Animation Graph がそれぞれ別の優先順位を持つと、Graph 選択後に古い Hierarchy 選択へ戻るなど表示対象と編集対象が食い違う。
     struct InspectorSelection {

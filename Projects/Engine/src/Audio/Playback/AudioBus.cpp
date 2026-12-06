@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-23
 #include <Engine/Audio/Playback/AudioBus.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cctype>
 #include <string_view>
@@ -10,14 +11,6 @@
 
 namespace fbzz::audio {
 namespace {
-
-std::string LowerCopy(std::string_view s)
-{
-    std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
 
 } // namespace
 
@@ -40,13 +33,13 @@ std::vector<BusDesc> NormalizeBusLayout(const std::vector<BusDesc>& descs)
 
     // Master は必ず先頭に 1 本だけ存在させる。入力に無ければ既定値で補う。
     unique.push_back(BusDesc{ kMasterBusName, {}, 1.0f, 1.0f, false });
-    indexByName[LowerCopy(kMasterBusName)] = 0;
+    indexByName[util::StringUtils::ToLowerCopy(kMasterBusName)] = 0;
 
     for (const BusDesc& desc : descs) {
         if (desc.name.empty()) {
             continue;
         }
-        const std::string key = LowerCopy(desc.name);
+        const std::string key = util::StringUtils::ToLowerCopy(desc.name);
         const auto it = indexByName.find(key);
         if (it != indexByName.end()) {
             BusDesc& existing = unique[it->second];
@@ -78,7 +71,7 @@ std::vector<BusDesc> NormalizeBusLayout(const std::vector<BusDesc>& descs)
             if (emitted[i]) {
                 continue;
             }
-            const auto parent = indexByName.find(LowerCopy(unique[i].parent));
+            const auto parent = indexByName.find(util::StringUtils::ToLowerCopy(unique[i].parent));
             if (parent == indexByName.end() || !emitted[parent->second]) {
                 continue;
             }

@@ -6,6 +6,7 @@
 #pragma comment(lib, "ole32.lib")
 
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 #include "../../Asset/Flipbook/Atlas/FlipbookImageIO.hpp"
 
@@ -333,8 +334,9 @@ bool SaveAtlasMeta(const std::filesystem::path& path, TextureType type, TextureC
         texture.settings.srgb = false;
     }
     TexDescSerializer serializer;
-    if (!serializer.Save(texture, texture.sourcePath + ".meta")) {
-        outError = ".meta を書き出せません: " + texture.sourcePath + ".meta";
+    const std::string metaPath = MetaSidecarPath(texture.sourcePath);
+    if (!serializer.Save(texture, metaPath)) {
+        outError = ".meta を書き出せません: " + metaPath;
         return false;
     }
     return true;

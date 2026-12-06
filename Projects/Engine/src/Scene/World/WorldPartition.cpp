@@ -23,6 +23,7 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -72,7 +73,7 @@ bool Inside(const std::filesystem::path& root, const std::filesystem::path& path
 bool ResolvePayload(const std::string& projectRoot, const std::string& relative, std::string& out, std::string& diagnostic)
 {
     std::error_code error;
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(projectRoot) / "Assets", error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)), error);
     if (error) { diagnostic = "Cannot resolve project Assets root"; return false; }
     const auto path = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(projectRoot) / util::FileSystem::PathFromUtf8(relative), error);
     if (error || !Inside(root, path) || root == path) { diagnostic = "Cell payload escapes project Assets: " + relative; return false; }
@@ -455,7 +456,7 @@ struct WorldPartitionRuntime::Impl {
                 if (!ResolvePayload(projectRoot, reference, path, cell.diagnostic)) { Fail(cell, cell.diagnostic); return true; }
             } else {
                 std::error_code error;
-                const auto assets = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(projectRoot) / "Assets", error);
+                const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)), error);
                 const auto source = util::FileSystem::PathFromUtf8(cell.pendingPath).parent_path();
                 const auto resolved = std::filesystem::weakly_canonical(source / util::FileSystem::PathFromUtf8(reference), error);
                 if (error || !Inside(assets, resolved)) { Fail(cell, "Terrain reference escapes project Assets"); return true; }

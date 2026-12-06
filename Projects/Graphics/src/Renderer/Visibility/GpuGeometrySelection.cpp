@@ -10,6 +10,7 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -26,35 +27,30 @@ constexpr uint32_t kFramesInFlight = 3;
 constexpr float kPlaneLengthTolerance = 0.01f;
 constexpr const char* kSelectionShaderPath = "Assets/Shaders/Pipeline/GpuGeometrySelection.cs.hlsl";
 
-bool IsFinite(float value)
-{
-    return std::isfinite(value);
-}
-
 bool ValidateView(const GpuGeometrySelectionView& view)
 {
     for (const auto& plane : view.frustumPlanes) {
         float lengthSquared = 0.0f;
         for (float component : plane) {
-            if (!IsFinite(component)) {
+            if (!math::IsFinite(component)) {
                 return false;
             }
         }
         for (uint32_t axis = 0; axis < 3; ++axis) {
             lengthSquared += plane[axis] * plane[axis];
         }
-        if (!IsFinite(lengthSquared) || std::abs(lengthSquared - 1.0f) > kPlaneLengthTolerance) {
+        if (!math::IsFinite(lengthSquared) || std::abs(lengthSquared - 1.0f) > kPlaneLengthTolerance) {
             return false;
         }
     }
 
     for (float component : view.cameraAndProjectionScale) {
-        if (!IsFinite(component)) {
+        if (!math::IsFinite(component)) {
             return false;
         }
     }
     for (float component : view.projectionMetrics) {
-        if (!IsFinite(component)) {
+        if (!math::IsFinite(component)) {
             return false;
         }
     }
@@ -91,7 +87,7 @@ bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
             return false;
         }
         for (uint32_t axis = 0; axis < 3; ++axis) {
-            if (!IsFinite(candidate.boundsMin[axis]) || !IsFinite(candidate.boundsMax[axis])
+            if (!math::IsFinite(candidate.boundsMin[axis]) || !math::IsFinite(candidate.boundsMax[axis])
                 || candidate.boundsMin[axis] > candidate.boundsMax[axis]) {
                 return false;
             }
@@ -116,7 +112,7 @@ bool ValidateCandidates(std::span<const GpuGeometryCandidate> candidates,
             }
 
             // 同じ候補内の LOD はセル幅の小さい順に並び、GPU が選択順をたどれる必要がある。
-            if (!IsFinite(lod.cellSizeWorld) || lod.cellSizeWorld <= 0.0f) {
+            if (!math::IsFinite(lod.cellSizeWorld) || lod.cellSizeWorld <= 0.0f) {
                 return false;
             }
             if (lodIndex != 0 && lod.cellSizeWorld < previousCellSize) {

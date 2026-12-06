@@ -18,10 +18,6 @@ struct FiberEdge {
     uint32_t m_faces = 0;
 };
 
-bool FiniteFiberVector(math::Vector3 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 } // namespace
 
 bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
@@ -59,7 +55,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     }
 
     for (const auto& vertex : mesh.cpuVertices) {
-        if (!FiniteFiberVector(vertex.position) || !FiniteFiberVector(vertex.normal)
+        if (!math::IsFinite(vertex.position) || !math::IsFinite(vertex.normal)
             || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)) {
             return false;
         }
@@ -118,7 +114,7 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
         const auto& b = mesh.cpuVertices[indices[1]].position;
         const auto& c = mesh.cpuVertices[indices[2]].position;
         const auto normal = math::Vector3::Cross(b - a, c - a);
-        if (!FiniteFiberVector(normal)) {
+        if (!math::IsFinite(normal)) {
             return false;
         }
         if (normal.LengthSq() <= 1.0e-16f) {
@@ -214,8 +210,8 @@ bool BuildFiberBlades(const Mesh& mesh, float density, float width, uint32_t see
         const auto& a = mesh.cpuVertices[mesh.cpuIndices[i]];
         const auto& b = mesh.cpuVertices[mesh.cpuIndices[i+1]];
         const auto& c = mesh.cpuVertices[mesh.cpuIndices[i+2]];
-        if (!FiniteFiberVector(a.position) || !FiniteFiberVector(b.position) || !FiniteFiberVector(c.position)
-            || !FiniteFiberVector(a.normal) || !FiniteFiberVector(b.normal) || !FiniteFiberVector(c.normal)) {
+        if (!math::IsFinite(a.position) || !math::IsFinite(b.position) || !math::IsFinite(c.position)
+            || !math::IsFinite(a.normal) || !math::IsFinite(b.normal) || !math::IsFinite(c.normal)) {
             return false;
         }
         total += math::Vector3::Cross(b.position-a.position, c.position-a.position).Length() * 0.5f;

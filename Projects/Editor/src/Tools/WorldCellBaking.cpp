@@ -83,7 +83,6 @@ struct CellDraft {
     std::vector<scene::WorldPartitionDependency> dependencies;
 };
 
-bool Finite(const math::Vector3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
 uint64_t Hash(std::string_view text)
 {
     uint64_t h = 14695981039346656037ull;
@@ -234,7 +233,7 @@ bool DefinitionBounds(EditorContext& ctx, std::span<const asset::InstanceMeshPar
     for (const auto& part : parts) {
         renderer::Mesh* mesh = ctx.resources ? scene::ResolveMeshPath(part.meshPath, *ctx.resources) : nullptr;
         math::Vector3 center{}, extents{};
-        if (mesh && !mesh->isSkinned && Finite(mesh->boundsCenter) && Finite(mesh->boundsExtents)) {
+        if (mesh && !mesh->isSkinned && math::IsFinite(mesh->boundsCenter) && math::IsFinite(mesh->boundsExtents)) {
             center = mesh->boundsCenter;
             extents = mesh->boundsExtents;
         } else if (part.meshPath == "primitive:cube" || part.meshPath == "primitive:sphere") {
@@ -400,7 +399,7 @@ bool PlanTerrainTiles(const Source& source, size_t index, const scene::WorldCell
     const math::Vector3 scale{world.m[0][0], world.m[1][1], world.m[2][2]};
     const math::Vector3 origin{world.m[0][3], world.m[1][3], world.m[2][3]};
     // タイルの切り出し位置は元の地形の頂点添字から直接計算する。
-    const bool validWorldAxes = Finite(scale) && Finite(origin) && scale.x > 0 && scale.y > 0 && scale.z > 0;
+    const bool validWorldAxes = math::IsFinite(scale) && math::IsFinite(origin) && scale.x > 0 && scale.y > 0 && scale.z > 0;
     if (!validWorldAxes) {
         return false;
     }

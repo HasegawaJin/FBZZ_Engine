@@ -7,6 +7,7 @@
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Streaming/CellAssetStreaming.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 #include "Model/BundledModel.hpp"
 #include "Streaming/ModelStreamChannel.hpp"
@@ -413,7 +414,7 @@ static bool EndsWithCI(const std::string& s, const char* suffix)
 /// @note Assets/Materials/*.mat のような手作りはここで必ず外れ、上の "Assets 優先" 分岐でも守られる。
 static bool IsBakedModelExt(const std::string& key)
 {
-    return EndsWithCI(key, ".fzasset") || EndsWithCI(key, ".mesh") ||
+    return EndsWithCI(key, FZASSET_EXTENSION) || EndsWithCI(key, ".mesh") ||
            EndsWithCI(key, ".skel")    || EndsWithCI(key, ".anim") ||
            EndsWithCI(key, ".mat");
 }
@@ -502,7 +503,7 @@ static std::string LibraryBakedModelPathFromFbx(const std::string& fbxAbsPath, c
     // "assets/" を除去
     const std::string projectRoot = basePath.substr(0, basePath.size() - 7);
     return projectRoot + "Library/Baked/" + guid + "/" +
-           util::FileSystem::PathToUtf8(fbxPath.stem()) + ".fzasset";
+           util::FileSystem::PathToUtf8(fbxPath.stem()) + FZASSET_EXTENSION;
 }
 
 static std::string ResolveModelAssetPath(const std::string& key, const std::string& basePath)
@@ -670,7 +671,7 @@ public:
             return LoadFzMeshModel(absPath, *resources);
         }
 
-        if (EndsWithCI(absPath, ".fzasset") || asset::IsModelSourcePath(absPath)) {
+        if (EndsWithCI(absPath, FZASSET_EXTENSION) || asset::IsModelSourcePath(absPath)) {
             ModelAssetImporter importer;
             return BuildBundledModelImpl(importer.Import(absPath, resources));
         }

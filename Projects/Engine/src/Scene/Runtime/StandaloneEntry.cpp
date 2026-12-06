@@ -7,6 +7,7 @@
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Diagnostics/CrashHandler.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Project/ProjectResolver.hpp>
@@ -124,7 +125,7 @@ void OpenGameLog(FileLogSink& sink, const char* applicationName)
     auto& renderer = app.GetRenderer();
     fbzz::renderer::ResourceManager resources(renderer);
     app.SetResourceManager(&resources);
-    fbzz::asset::AssetSession assets(resources, FileSystem::PathToUtf8(project.root / L"Assets") + "/");
+    fbzz::asset::AssetSession assets(resources, FileSystem::PathToUtf8(asset::ProjectAssetsDirPath(project.root)) + "/");
 
     fbzz::scene::StandaloneProjectModule module(
         renderer, resources, project.root, project.sceneFile, settings);

@@ -19,6 +19,7 @@
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -623,14 +624,6 @@ bool SplitSequenceStem(const std::string& stem, std::string& prefix, std::string
     return true;
 }
 
-std::string ToLowerAscii(std::string value)
-{
-    for (char& c : value) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return value;
-}
-
 /// @note 1 枚目と同じフォルダー・同じ接頭辞・同じ拡張子の画像を番号順に集める。
 /// @note 番号で並べる: 名前順だと 0 詰めしていない連番 ("fx_9" と "fx_10") が逆転する。
 std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDiskPath, std::string& error)
@@ -644,7 +637,7 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
         error = "ファイル名の末尾が番号ではありません (例: Explosion_000.png)";
         return frames;
     }
-    const std::string extension = ToLowerAscii(util::FileSystem::PathToUtf8(first.extension()));
+    const std::string extension = util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(first.extension()));
 
     std::vector<std::pair<long long, std::string>> numbered;
     std::error_code ec;
@@ -654,7 +647,7 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
             continue;
         }
         const fs::path& path = it->path();
-        if (ToLowerAscii(util::FileSystem::PathToUtf8(path.extension())) != extension) {
+        if (util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(path.extension())) != extension) {
             continue;
         }
         std::string candidatePrefix;

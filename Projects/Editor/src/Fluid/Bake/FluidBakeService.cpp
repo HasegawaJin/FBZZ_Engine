@@ -24,6 +24,7 @@
 #include <Core/Util/FileSystem.hpp>
 
 #include <DirectXTex.h>
+#include <Editor/Util/ComScope.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -54,24 +55,6 @@ constexpr std::size_t kFinishedJobsKept = 32;
 constexpr float kVolumePreviewTimeoutSeconds = 180.0f;
 /// @note 解けたのに読み戻せない (RT が作れていない) まま回り続けないよう、連続失敗の上限を置く。
 constexpr int kVolumePreviewReadbackRetries = 4;
-
-/// @note WIC は呼び出しスレッドで COM が初期化されている必要がある。自分が初期化した分だけ戻す。
-/// @note メインスレッドの STA では RPC_E_CHANGED_MODE で素通りする。
-class ComScope {
-public:
-    ComScope() : m_result(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
-    ~ComScope()
-    {
-        if (SUCCEEDED(m_result)) {
-            CoUninitialize();
-        }
-    }
-    ComScope(const ComScope&) = delete;
-    ComScope& operator=(const ComScope&) = delete;
-
-private:
-    HRESULT m_result;
-};
 
 bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
                   std::vector<std::uint8_t>& pixels, std::string& outError)
@@ -333,14 +316,6 @@ struct PreviewOutcome {
     std::uint32_t seed = 0;
 };
 
-fluid::FluidShading EffectiveShading(const fluid::FluidRecipe& recipe)
-{
-    if (recipe.kind == fluid::FluidKind::Liquid) {
-        return fluid::FluidShading::Liquid;
-    }
-    return recipe.render.shading == fluid::FluidShading::Liquid ? fluid::FluidShading::Smoke : recipe.render.shading;
-}
-
 /// @note Inspector のプレビューと同じ式で市松の上へ合成した、不透明な 8bit の絵にする。
 /// @note 透過のまま出さない: 読む側 (AI・画像ビューアー) ごとに下地が違い、同じ PNG が別の絵に見える。
 std::vector<std::uint8_t> CompositeFrame(const asset::FluidFrameImage& frame, fluid::FluidShading shading)
@@ -404,7 +379,7 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
     const int variants = std::clamp(request.variants, 1, 16);
     const bool seedSheet = request.contactSheet && variants > 1;
     const int sheetSize = std::clamp(request.size, 32, 2048);
-    const fluid::FluidShading shading = EffectiveShading(recipe);
+    const fluid::FluidShading shading = fluid::EffectiveShading(recipe);
 
     int columns = 1;
     int rows = 1;

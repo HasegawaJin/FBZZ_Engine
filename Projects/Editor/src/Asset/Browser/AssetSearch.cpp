@@ -101,15 +101,6 @@ bool MakeEntry(const std::filesystem::path& absolutePath,
     return true;
 }
 
-std::string ToLowerCopy(std::string_view text)
-{
-    std::string lower(text);
-    for (char& c : lower) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return lower;
-}
-
 /// query の全文字が text にこの順で現れるか (連続でなくてよい)。
 /// 一致した場合、文字同士がどれだけ密集しているかをスコアに反映する。
 /// 引数はどちらも小文字化済みであること。
@@ -342,8 +333,8 @@ int AssetSearch::Match(std::string_view text, std::string_view query)
         return 0;
     }
 
-    const std::string lowerText  = ToLowerCopy(text);
-    const std::string lowerQuery = ToLowerCopy(query);
+    const std::string lowerText  = util::StringUtils::ToLowerCopy(std::string(text));
+    const std::string lowerQuery = util::StringUtils::ToLowerCopy(std::string(query));
 
     // 完全一致
     if (lowerText == lowerQuery) {

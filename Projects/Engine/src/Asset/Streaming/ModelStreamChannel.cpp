@@ -12,6 +12,7 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Model/Import/ModelAssetImporter.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
@@ -112,7 +113,7 @@ public:
             return false;
         }
         auto context = std::make_shared<ModelJobContext>();
-        context->syncOnly = !EndsWithCI(resolved, ".fzasset");
+        context->syncOnly = !EndsWithCI(resolved, FZASSET_EXTENSION);
         out.resolvedPath = std::move(resolved);
         out.context = std::move(context);
         return true;

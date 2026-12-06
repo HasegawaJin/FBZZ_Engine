@@ -11,6 +11,7 @@
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -25,8 +26,6 @@ namespace {
 constexpr float kKeyRadius    = 5.0f;  ///< カーブキーの表示半径 [px]
 constexpr float kKeyHitRadius = 9.0f;  ///< キーのヒット判定半径 [px] (表示より広めで掴みやすく)
 constexpr float kMarkerWidth  = 10.0f; ///< グラデーションキーマーカーの幅 [px]
-
-float Clamp01(float value) { return std::clamp(value, 0.0f, 1.0f); }
 
 /// ラベルからファイル名を作る。空白と区切りを詰めるだけで、日本語はそのまま通す。
 std::string CurveAssetFileName(const char* label)
@@ -117,10 +116,10 @@ void SortKeysByTime(Keys& keys, uint32_t count)
 ImU32 ToImColor(const math::Vector4& c, float alphaOverride = -1.0f)
 {
     const float a = alphaOverride >= 0.0f ? alphaOverride : c.w;
-    return IM_COL32(static_cast<int>(Clamp01(c.x) * 255.0f),
-                    static_cast<int>(Clamp01(c.y) * 255.0f),
-                    static_cast<int>(Clamp01(c.z) * 255.0f),
-                    static_cast<int>(Clamp01(a) * 255.0f));
+    return IM_COL32(static_cast<int>(math::Clamp01(c.x) * 255.0f),
+                    static_cast<int>(math::Clamp01(c.y) * 255.0f),
+                    static_cast<int>(math::Clamp01(c.z) * 255.0f),
+                    static_cast<int>(math::Clamp01(a) * 255.0f));
 }
 
 /// カーブ / グラデーションのクリップボード。
@@ -207,7 +206,7 @@ bool CurveEditor(const char* label, scene::ParticleCurve& curve, float maxValue,
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::SetNextItemWidth(70.0f);
                 if (ImGui::DragFloat("##t", &curve.keys[i].time, 0.005f, 0.0f, 1.0f, "t %.3f")) {
-                    curve.keys[i].time = Clamp01(curve.keys[i].time);
+                    curve.keys[i].time = math::Clamp01(curve.keys[i].time);
                     changed = true;
                 }
                 ImGui::SameLine();
@@ -257,12 +256,12 @@ bool CurveEditor(const char* label, scene::ParticleCurve& curve, float maxValue,
 
     // 正規化 (time, value) ⇔ スクリーン座標の相互変換
     auto toScreen = [&](float time, float value) {
-        return ImVec2(rectMin.x + Clamp01(time) * size.x,
-                      rectMax.y - Clamp01(value / maxValue) * size.y);
+        return ImVec2(rectMin.x + math::Clamp01(time) * size.x,
+                      rectMax.y - math::Clamp01(value / maxValue) * size.y);
     };
     auto toNormalized = [&](const ImVec2& p, float& outTime, float& outValue) {
-        outTime  = Clamp01((p.x - rectMin.x) / size.x);
-        outValue = Clamp01((rectMax.y - p.y) / size.y) * maxValue;
+        outTime  = math::Clamp01((p.x - rectMin.x) / size.x);
+        outValue = math::Clamp01((rectMax.y - p.y) / size.y) * maxValue;
     };
 
     // 背景 + 1/4 グリッド
@@ -438,7 +437,7 @@ bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::SetNextItemWidth(80.0f);
                 if (ImGui::DragFloat("##t", &gradient.keys[i].time, 0.005f, 0.0f, 1.0f, "t %.3f")) {
-                    gradient.keys[i].time = Clamp01(gradient.keys[i].time);
+                    gradient.keys[i].time = math::Clamp01(gradient.keys[i].time);
                     changed = true;
                 }
                 ImGui::SameLine();
@@ -504,7 +503,7 @@ bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
     }
 
     // グラデーションバー本体は Evaluate() の等間隔サンプルを細い短冊で並べて描く: カーブ側と同じ理由で、キー間を水平グラデで結ぶ描き方は線形補間専用のため Step / Smooth では表示と実際の色が食い違う。
-    auto timeToX = [&](float time) { return rectMin.x + Clamp01(time) * width; };
+    auto timeToX = [&](float time) { return rectMin.x + math::Clamp01(time) * width; };
     {
         constexpr int kSamples = 128;
         const float stripe = width / static_cast<float>(kSamples);
@@ -556,7 +555,7 @@ bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
     dragKey = storage->GetInt(dragId, -1);
     if (dragKey >= 0 && dragKey < static_cast<int>(gradient.keyCount)
         && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        const float t = Clamp01((mouse.x - rectMin.x) / width);
+        const float t = math::Clamp01((mouse.x - rectMin.x) / width);
         gradient.keys[static_cast<uint32_t>(dragKey)].time = t;
         changed = true;
         ImGui::SetTooltip("t=%.2f", t);
@@ -581,7 +580,7 @@ bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
     const bool barHovered = hovered && mouse.y >= rectMin.y && mouse.y <= barMax.y;
     if (barHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)
         && gradient.keyCount < gradient.keys.size()) {
-        const float t = Clamp01((mouse.x - rectMin.x) / width);
+        const float t = math::Clamp01((mouse.x - rectMin.x) / width);
         gradient.keys[gradient.keyCount] = { t, gradient.Evaluate(t) };
         ++gradient.keyCount;
         SortKeysByTime(gradient.keys, gradient.keyCount);

@@ -270,13 +270,6 @@ static std::filesystem::path ResolveModelGeneratedDir(const std::string& sourceP
     return util::FileSystem::PathFromUtf8(bakedDir) / generatedName;
 }
 
-static ImTextureID ToImTextureID(void* ptr)
-{
-    // このプロジェクトの ImGui は ImTextureID を ImU64 として扱う。
-    // void* のビット列を整数 ID に移すだけなので、所有権や型変換の意味を持たせない。
-    return static_cast<ImTextureID>(std::bit_cast<std::uintptr_t>(ptr));
-}
-
 static std::string SelectMaterialPreviewTexture(const asset::MaterialAssetAuthoring& mat)
 {
     return matpreview::RepresentativeTexturePath(mat);
@@ -329,7 +322,7 @@ static void DrawTextureThumbnail(void* rawID, uint32_t width, uint32_t height, I
         origin.y + (frameH - imageSize.y) * 0.5f
     };
     ImGui::GetWindowDrawList()->AddImage(
-        ToImTextureID(rawID),
+        widgets::ToImTextureID(rawID),
         imageMin,
         { imageMin.x + imageSize.x, imageMin.y + imageSize.y });
 }
@@ -373,7 +366,7 @@ static void DrawSpriteThumbnail(void* rawID, uint32_t width, uint32_t height,
         origin.y + (sz - imageSize.y) * 0.5f
     };
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->AddImage(ToImTextureID(rawID), imageMin,
+    drawList->AddImage(widgets::ToImTextureID(rawID), imageMin,
                        { imageMin.x + imageSize.x, imageMin.y + imageSize.y },
                        uvMin, uvMax);
 
@@ -482,7 +475,7 @@ static void DrawRenderTargetThumbnail(
     const float frameH = sz;
     const float margin = std::max(4.0f, sz * 0.06f);
     ImGui::GetWindowDrawList()->AddImage(
-        ToImTextureID(rawID),
+        widgets::ToImTextureID(rawID),
         { origin.x + margin, origin.y + margin },
         { origin.x + sz - margin, origin.y + frameH - margin });
 

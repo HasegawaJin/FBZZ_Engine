@@ -5,6 +5,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
@@ -55,7 +56,7 @@ std::unordered_set<std::string>& BrokenSpriteReports()
 /// 元画像パス / Sprite 参照 / .meta パスのどれを渡しても .meta の実パスを返す。呼ぶ側は
 /// «今持っている文字列» を渡すだけにしたいため 3 種類を受ける。ここで受けないと、
 /// 書き込んだ側が `.meta.meta` を作るような取り違えが起きる。
-std::string MetaPathFor(std::string_view texturePathOrRef)
+std::string TextureMetaPathFromAnyRef(std::string_view texturePathOrRef)
 {
     std::string texturePath;
     std::string token;
@@ -69,8 +70,8 @@ std::string MetaPathFor(std::string_view texturePathOrRef)
     if (texturePath.empty()) {
         return {};
     }
-    if (!texturePath.ends_with(".meta")) {
-        texturePath += ".meta";
+    if (!texturePath.ends_with(META_EXTENSION)) {
+        return MetaSidecarPath(texturePath);
     }
     return texturePath;
 }
@@ -338,7 +339,7 @@ bool GetCachedTextureImportSettings(
     std::string_view texturePathOrRef, TextureImportSettings& outSettings)
 {
     const std::lock_guard lock(MetaCacheMutex());
-    const CachedMeta* meta = AcquireMeta(MetaPathFor(texturePathOrRef));
+    const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(texturePathOrRef));
     if (meta == nullptr || !meta->valid) {
         return false;
     }
@@ -349,7 +350,7 @@ bool GetCachedTextureImportSettings(
 void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
 {
     const std::lock_guard lock(MetaCacheMutex());
-    MetaCache().erase(MetaPathFor(texturePathOrRef));
+    MetaCache().erase(TextureMetaPathFromAnyRef(texturePathOrRef));
     // 切り直した直後は «壊れている» の判定もやり直す。
     BrokenSpriteReports().clear();
 }
@@ -357,7 +358,7 @@ void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
 std::string LookupSpriteId(std::string_view texturePath, std::string_view spriteToken)
 {
     const std::lock_guard lock(MetaCacheMutex());
-    const CachedMeta* meta = AcquireMeta(MetaPathFor(texturePath));
+    const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(texturePath));
     if (meta == nullptr || !meta->valid) {
         return {};
     }
@@ -369,7 +370,7 @@ std::string LookupSpriteId(std::string_view texturePath, std::string_view sprite
 std::string LookupSpriteName(std::string_view texturePath, std::string_view spriteToken)
 {
     const std::lock_guard lock(MetaCacheMutex());
-    const CachedMeta* meta = AcquireMeta(MetaPathFor(texturePath));
+    const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(texturePath));
     if (meta == nullptr || !meta->valid) {
         return {};
     }
@@ -402,7 +403,7 @@ ResolvedSprite ResolveSpriteReference(
     }
 
     const std::lock_guard lock(MetaCacheMutex());
-    const CachedMeta* meta = AcquireMeta(MetaPathFor(result.texturePath));
+    const CachedMeta* meta = AcquireMeta(TextureMetaPathFromAnyRef(result.texturePath));
     if (meta == nullptr || !meta->valid) {
         result.status = SpriteResolveStatus::MetaMissing;
         ReportBrokenSprite(reference, "元画像の .meta を読めません (Sprite 型でインポートされていますか)");

@@ -174,6 +174,34 @@ TEST(AssetSidecarPathTest, ProjectAssetsDirectoryFunctionsKeepTheLegacyShape)
               std::filesystem::path("proj") / "Assets");
 }
 
+/// @brief .meta の判定は末尾の拡張子だけを見る (大小文字は区別せず、実在は調べない)。
+TEST(AssetSidecarPathTest, IsMetaSidecarPathLooksOnlyAtTheTrailingExtension)
+{
+    EXPECT_TRUE(asset::IsMetaSidecarPath("Assets/Textures/Logo.png.meta"));
+    EXPECT_TRUE(asset::IsMetaSidecarPath("C:\\proj\\Assets\\Models.meta"));
+    EXPECT_TRUE(asset::IsMetaSidecarPath("Logo.META"));
+    EXPECT_TRUE(asset::IsMetaSidecarPath("Assets/Logo.Meta"));
+    EXPECT_TRUE(asset::IsMetaSidecarPath(".meta"));
+    EXPECT_TRUE(asset::IsMetaSidecarPath("Assets/Logo.meta.meta"));
+    EXPECT_FALSE(asset::IsMetaSidecarPath(""));
+    EXPECT_FALSE(asset::IsMetaSidecarPath("meta"));
+    EXPECT_FALSE(asset::IsMetaSidecarPath("Assets/Logo.png"));
+    EXPECT_FALSE(asset::IsMetaSidecarPath("Assets/Logo.metadata"));
+    EXPECT_FALSE(asset::IsMetaSidecarPath("Assets/Logo.meta/Child.png"));
+    EXPECT_FALSE(asset::IsMetaSidecarPath("Assets/Logo_meta"));
+}
+
+/// @brief MetaSidecarPath で付けたパスは IsMetaSidecarPath が true にし、元のパスは false にする。
+TEST(AssetSidecarPathTest, IsMetaSidecarPathRecognisesWhatMetaSidecarPathProduces)
+{
+    const std::string source = "Assets/Textures/移動 Logo.png";
+    EXPECT_FALSE(asset::IsMetaSidecarPath(source));
+    EXPECT_TRUE(asset::IsMetaSidecarPath(asset::MetaSidecarPath(source)));
+    // std::filesystem::path を std::string から作ると実行環境のコードページで解釈されるため、path 版は ASCII の名前で確かめる。
+    const std::string asciiSource = "Assets/Textures/Logo.png";
+    EXPECT_TRUE(asset::IsMetaSidecarPath(asset::MetaSidecarFsPath(std::filesystem::path(asciiSource)).generic_string()));
+}
+
 /// @brief 拡張子・ディレクトリ名の定数は既存データのファイル名と一致する。
 TEST(AssetSidecarPathTest, ConstantsMatchTheOnDiskNames)
 {

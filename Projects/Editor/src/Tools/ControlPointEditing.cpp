@@ -34,11 +34,6 @@
 namespace fbzz::editor {
 namespace {
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool SameLocal(const scene::Transform& lhs, const scene::Transform& rhs)
 {
     return lhs.position == rhs.position && lhs.rotation == rhs.rotation && lhs.scale == rhs.scale;
@@ -59,7 +54,7 @@ bool UnitRotation(const math::Quaternion& rotation)
 
 bool ValidLocal(const scene::Transform& transform)
 {
-    return Finite(transform.position) && Finite(transform.scale) && UnitRotation(transform.rotation)
+    return math::IsFinite(transform.position) && math::IsFinite(transform.scale) && UnitRotation(transform.rotation)
         && std::fabs(transform.scale.x) > 1e-6f && std::fabs(transform.scale.y) > 1e-6f && std::fabs(transform.scale.z) > 1e-6f;
 }
 
@@ -74,7 +69,7 @@ bool ValidHierarchy(scene::GameObject& object)
 
 bool Invertible(const scene::Transform& transform)
 {
-    return ValidLocal(transform) && Finite(transform.worldPosition) && Finite(transform.worldScale) && UnitRotation(transform.worldRotation)
+    return ValidLocal(transform) && math::IsFinite(transform.worldPosition) && math::IsFinite(transform.worldScale) && UnitRotation(transform.worldRotation)
         && std::fabs(transform.worldScale.x) > 1e-6f
         && std::fabs(transform.worldScale.y) > 1e-6f
         && std::fabs(transform.worldScale.z) > 1e-6f;
@@ -96,7 +91,7 @@ bool ReadVector(const OpData* value, math::Vector3& result)
     }
     if (value->IsVec3()) {
         result = value->AsVec3();
-        return Finite(result);
+        return math::IsFinite(result);
     }
     if (!value->IsArray() || value->AsArray().size() != 3) {
         return false;
@@ -111,7 +106,7 @@ bool ReadVector(const OpData* value, math::Vector3& result)
         }
     }
     result = {numbers[0], numbers[1], numbers[2]};
-    return Finite(result);
+    return math::IsFinite(result);
 }
 
 OpData RotationData(const math::Quaternion& rotation)
@@ -1090,7 +1085,7 @@ OpResult ExecuteMove(OpContext& context, const OpArgs& args)
             return OpResult::Err("DUPLICATE_TARGET", "同じ点を複数回指定できません");
         }
         auto record = CaptureRecord(*ctx.activeScene, *target);
-        if (!Finite(record.before.position) || !Invertible(record.before)
+        if (!math::IsFinite(record.before.position) || !Invertible(record.before)
             || (record.parent.IsValid() && !Invertible(record.parentTransform))) {
             return OpResult::Err("INVALID_TRANSFORM", "制御点または親のTransformが不正です");
         }
@@ -1310,7 +1305,7 @@ bool ControlPointMoveSession::Begin(EditorContext& ctx)
             continue;
         }
         auto record = CaptureRecord(*ctx.activeScene, *object);
-        if (!Finite(record.before.position) || !Invertible(record.before)
+        if (!math::IsFinite(record.before.position) || !Invertible(record.before)
             || (record.parent.IsValid() && !Invertible(record.parentTransform))) {
             Cancel();
             return false;
@@ -1357,7 +1352,7 @@ bool ControlPointMoveSession::Validate(EditorContext& ctx) const
 
 bool ControlPointMoveSession::SetWorldDelta(EditorContext& ctx, const math::Vector3& delta)
 {
-    if (!Finite(delta) || !Validate(ctx)) {
+    if (!math::IsFinite(delta) || !Validate(ctx)) {
         Cancel();
         return false;
     }
@@ -1387,7 +1382,7 @@ bool ControlPointMoveSession::SetWorldDelta(EditorContext& ctx, const math::Vect
                           localDelta.z / record.parentTransform.worldScale.z};
         }
         record.afterPosition = record.before.position + localDelta;
-        if (!Finite(record.afterPosition)) {
+        if (!math::IsFinite(record.afterPosition)) {
             Cancel();
             return false;
         }

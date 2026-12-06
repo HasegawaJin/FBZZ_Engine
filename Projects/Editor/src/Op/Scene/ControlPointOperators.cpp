@@ -43,17 +43,12 @@
 namespace fbzz::editor {
 namespace {
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool FinitePose(const scene::Transform& pose)
 {
     const auto& q = pose.rotation;
     const double lengthSquared = static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y
         + static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w;
-    return Finite(pose.position) && Finite(pose.scale) && std::isfinite(lengthSquared)
+    return math::IsFinite(pose.position) && math::IsFinite(pose.scale) && std::isfinite(lengthSquared)
         && std::abs(lengthSquared - 1.0) <= 2.0e-3
         && std::abs(pose.scale.x) > 1.0e-6f && std::abs(pose.scale.y) > 1.0e-6f && std::abs(pose.scale.z) > 1.0e-6f;
 }
@@ -82,7 +77,7 @@ bool SameQuaternion(const math::Quaternion& lhs, const math::Quaternion& rhs)
 bool EquivalentPosition(const math::Vector3& lhs, const math::Vector3& rhs)
 {
     const auto near = [](float a, float b) { return std::abs(a - b) <= 1.0e-5f * (std::max)(1.0f, (std::max)(std::abs(a), std::abs(b))); };
-    return Finite(lhs) && Finite(rhs) && near(lhs.x, rhs.x) && near(lhs.y, rhs.y) && near(lhs.z, rhs.z);
+    return math::IsFinite(lhs) && math::IsFinite(rhs) && near(lhs.x, rhs.x) && near(lhs.y, rhs.y) && near(lhs.z, rhs.z);
 }
 
 template<typename T, typename Equal>
@@ -832,7 +827,7 @@ OpResult Add(OpContext& context, const OpArgs& args)
         return OpResult::Err("INVALID_TRANSFORM", "所有者のTransformが不正です");
     }
     math::Vector3 position = args.GetVec3("localPosition");
-    if (!Finite(position)) {
+    if (!math::IsFinite(position)) {
         return OpResult::Err("BAD_POSITION", "位置は有限なowner-local座標です");
     }
     const size_t count = plan->waterKind ? plan->after.waterBindings.size() : plan->after.splineBindings.size();
@@ -1047,14 +1042,14 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
         auto* parent = point->GetParent();
         CaptureChain(scene, parent, plan->dependencies);
         const auto scale = parent->transform.worldScale;
-        if (!Finite(scale) || std::abs(scale.x) <= 1.0e-6f || std::abs(scale.y) <= 1.0e-6f || std::abs(scale.z) <= 1.0e-6f) {
+        if (!math::IsFinite(scale) || std::abs(scale.x) <= 1.0e-6f || std::abs(scale.y) <= 1.0e-6f || std::abs(scale.z) <= 1.0e-6f) {
             return OpResult::Err("INVALID_TRANSFORM", "点の親scaleが逆変換できません");
         }
         const auto worldDelta = owner->transform.worldRotation * math::Vector3{0.0f,
             (height - resolved[index].ownerLocalPosition.y) * owner->transform.worldScale.y, 0.0f};
         const auto delta = parent->transform.worldRotation.Inverse() * worldDelta;
         const math::Vector3 position = point->transform.position + math::Vector3{delta.x / scale.x, delta.y / scale.y, delta.z / scale.z};
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return OpResult::Err("INVALID_TRANSFORM", "高さを有限なlocal位置へ戻せません");
         }
         if (position != point->transform.position) {
@@ -1092,7 +1087,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
     scene::FlushWorldTransforms(world);
     const auto& pose = owner->transform;
     const auto up = pose.worldRotation * math::Vector3::UP;
-    if (!Finite(pose.worldPosition) || !Finite(pose.worldScale)
+    if (!math::IsFinite(pose.worldPosition) || !math::IsFinite(pose.worldScale)
         || std::abs(pose.worldScale.x) <= 1.0e-6f || std::abs(pose.worldScale.y) <= 1.0e-6f || std::abs(pose.worldScale.z) <= 1.0e-6f
         || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f) {
         return OpResult::Err("INVALID_TRANSFORM", "池のワールド変換は直立かつ可逆である必要があります。");
@@ -1194,7 +1189,7 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     const auto& pose = owner->transform;
     const auto up = pose.worldRotation * math::Vector3::UP;
     const float horizontalScale = std::abs(pose.worldScale.x);
-    if (!Finite(pose.worldPosition) || !Finite(pose.worldScale) || horizontalScale < 0.0001f
+    if (!math::IsFinite(pose.worldPosition) || !math::IsFinite(pose.worldScale) || horizontalScale < 0.0001f
         || std::abs(pose.worldScale.y) < 0.0001f || std::abs(horizontalScale - std::abs(pose.worldScale.z)) > horizontalScale * 1.0e-5f
         || std::abs(up.x) > 0.00001f || std::abs(up.z) > 0.00001f) {
         return OpResult::Err("INVALID_TRANSFORM", "川は直立かつ水平等倍のワールド変換が必要です。");
@@ -1448,7 +1443,7 @@ OpResult PrepareClothBinding(ClothBindingPlan& plan, const scene::ClothComponent
         }
         const auto offset = args.GetVec3("localPosition");
         const float radius = args.GetFloat("maxDistance", row != plan.after.end() ? row->maxDistance : 0.0f);
-        if (!Finite(offset) || !std::isfinite(radius) || radius < 0.0f) {
+        if (!math::IsFinite(offset) || !std::isfinite(radius) || radius < 0.0f) {
             return OpResult::Err("BAD_ATTRIBUTES", "offsetはtarget-local、maxDistanceは非負のworld mです");
         }
         if (row == plan.after.end()) {
@@ -1537,7 +1532,7 @@ OpResult CreateClothAnchor(OpContext& context, const OpArgs& args)
         return OpResult::Err("INVALID_TRANSFORM", "Clothの親Transformが不正です");
     }
     const auto markerPosition = args.GetVec3("markerPosition");
-    if (!Finite(markerPosition)) {
+    if (!math::IsFinite(markerPosition)) {
         return OpResult::Err("BAD_POSITION", "固定先の位置は有限なowner-local座標です");
     }
     auto plan = MakeClothBindingPlan(ctx, *owner);
@@ -1726,7 +1721,7 @@ void RegisterControlPointOperators(OperatorRegistry& registry)
             return OpResult::Err("INVALID_TRANSFORM", "親のTransformが不正です");
         }
         const auto position = args.GetVec3("localPosition");
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return OpResult::Err("BAD_POSITION", "位置は有限なlocal座標です");
         }
         auto plan = std::make_shared<PointPlan>();

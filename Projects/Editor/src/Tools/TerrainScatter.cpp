@@ -21,16 +21,11 @@ namespace fbzz::editor {
 namespace terrain_scatter_detail {
 constexpr uint32_t MAX_CANDIDATES = 1000000;
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool ValidTransform(const scene::Transform& transform)
 {
     const auto scale = transform.worldScale;
     const float length = transform.worldRotation.Length();
-    return Finite(transform.worldPosition) && Finite(scale)
+    return math::IsFinite(transform.worldPosition) && math::IsFinite(scale)
         && std::abs(scale.x) >= 0.00001f && std::abs(scale.y) >= 0.00001f && std::abs(scale.z) >= 0.00001f
         && std::isfinite(length) && std::abs(length - 1.0f) <= 0.001f;
 }
@@ -338,7 +333,7 @@ bool ValidateTerrainRegion(const scene::Transform& terrain, const TerrainScatter
         return false;
     }
     for (const auto& center : brush.centers) {
-        if (!Finite(center)) {
+        if (!math::IsFinite(center)) {
             return false;
         }
     }
@@ -353,7 +348,7 @@ bool ValidateTerrainRegion(const scene::Transform& terrain, const TerrainScatter
     points.reserve(brush.centers.size());
     for (const auto& p : brush.centers) {
         const auto point = inverse * (p - terrain.worldPosition);
-        if (!Finite(point)) {
+        if (!math::IsFinite(point)) {
             return false;
         }
         points.push_back(point);
@@ -509,7 +504,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
         centers.reserve(brush->centers.size());
         for (const auto& point : brush->centers) {
             const auto center = plane.Project(point);
-            if (!Finite(point) || !Finite(center)) {
+            if (!math::IsFinite(point) || !math::IsFinite(center)) {
                 return fail("ブラシの座標が不正です。");
             }
             centers.push_back(center);
@@ -628,7 +623,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
                 return record(TerrainPaintReason::DENSITY);
             }
             math::Vector3 worldNormal;
-            if (!Finite(worldPosition) || !scene::TryTerrainNormalToWorld(terrainTransform, terrain.GetNormalAt(localX, localZ), worldNormal)) {
+            if (!math::IsFinite(worldPosition) || !scene::TryTerrainNormalToWorld(terrainTransform, terrain.GetNormalAt(localX, localZ), worldNormal)) {
                 return fail("配置点の座標または法線を有限の値で表せません。");
             }
             const float slope = math::ToDeg(std::acos(std::clamp(worldNormal.y, -1.0f, 1.0f)));
@@ -675,7 +670,7 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
             renderer::InstancePlacement placement{instanceId,
                 (targetInverseRotation * (embeddedPosition - targetTransform.worldPosition)) / targetScale.x,
                 EulerRadians((targetInverseRotation * rotation).Normalized()), {scale, scale, scale}, true};
-            if (!Finite(placement.position) || !Finite(placement.eulerRadians) || !Finite(placement.scale)) {
+            if (!math::IsFinite(placement.position) || !math::IsFinite(placement.eulerRadians) || !math::IsFinite(placement.scale)) {
                 return fail("配置先のローカル変換を有限の値で表せません。");
             }
             record(TerrainPaintReason::ACCEPTED);

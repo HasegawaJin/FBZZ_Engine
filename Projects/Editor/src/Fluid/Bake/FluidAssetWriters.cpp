@@ -9,6 +9,7 @@
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <toml++/toml.hpp>
@@ -61,11 +62,6 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
     }
     outError = "アセット GUID を保存できません: " + diskPath;
     return false;
-}
-
-bool EndsWith(const std::string& text, const std::string& suffix)
-{
-    return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
 std::string PreferPngSibling(const std::string& bakedPath)
@@ -139,7 +135,7 @@ bool ApplyFlat(const asset::FluidBakeResult& bake, asset::MaterialAssetAuthoring
         emissivePath = asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(emissivePath));
     }
     if (emissive != material.textures.end()
-        && (EndsWith(emissivePath, "_6wayN.dds") || EndsWith(emissivePath, "_6wayN.png"))) {
+        && (util::StringUtils::EndsWith(emissivePath, "_6wayN.dds") || util::StringUtils::EndsWith(emissivePath, "_6wayN.png"))) {
         material.textures.erase(emissive);
     }
     return true;
@@ -240,7 +236,7 @@ bool ApplyVolume(const FluidMaterialSource& source, asset::MaterialAssetAuthorin
             emissivePath = asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(emissivePath));
         }
         if (emissive != material.textures.end()
-            && (EndsWith(emissivePath, "_6wayN.dds") || EndsWith(emissivePath, "_6wayN.png"))) {
+            && (util::StringUtils::EndsWith(emissivePath, "_6wayN.dds") || util::StringUtils::EndsWith(emissivePath, "_6wayN.png"))) {
             material.textures.erase(emissive);
         }
     }

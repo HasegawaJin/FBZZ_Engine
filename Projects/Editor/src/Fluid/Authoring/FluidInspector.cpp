@@ -143,11 +143,6 @@ void LoadIfNeeded(const std::string& absPath)
     }
 }
 
-[[nodiscard]] int FrameCount(const fluid::FluidRecipe& recipe)
-{
-    return (std::max)(recipe.output.columns, 1) * (std::max)(recipe.output.rows, 1);
-}
-
 [[nodiscard]] const char* ShadingName(const fluid::FluidRecipe& recipe)
 {
     if (recipe.kind == FluidKind::Liquid) {
@@ -283,7 +278,7 @@ void DrawRecipeSummary()
         }
 
         const fluid::FluidOutputSettings& output = recipe.output;
-        const int frames = FrameCount(recipe);
+        const int frames = fluid::FlipbookFrameCount(recipe);
         SummaryRow("Frame", "%d px  x%d supersampling", output.frameSize, output.supersampling);
         SummaryRow("Frames", "%d x %d = %d  (atlas %d x %d px)", output.columns, output.rows, frames,
                    output.frameSize * output.columns, output.frameSize * output.rows);

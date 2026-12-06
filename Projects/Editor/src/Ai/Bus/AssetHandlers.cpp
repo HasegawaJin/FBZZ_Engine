@@ -88,7 +88,7 @@ bool IsTextAssetExtension(const std::string& extension)
         ".scene", ".prefab", ".mat", ".tex", ".terrain", ".animcontroller", ".vfx", ".fluid",
         ".toml", ".json", ".meta", ".hpp", ".cpp", ".cs", ".csproj", ".hlsl", ".hlsli"
     };
-    return extensions.contains(LowerAscii(extension));
+    return extensions.contains(util::StringUtils::ToLowerCopy(extension));
 }
 
 bool ReadSmallTextFile(const std::filesystem::path& path, std::string& outText)
@@ -110,7 +110,7 @@ bool ReadSmallTextFile(const std::filesystem::path& path, std::string& outText)
 std::vector<std::string> ExtractAssetReferences(const std::string& text)
 {
     std::vector<std::string> references;
-    const std::string lower = LowerAscii(text);
+    const std::string lower = util::StringUtils::ToLowerCopy(text);
     size_t position = 0;
     while ((position = lower.find("assets/", position)) != std::string::npos) {
         size_t end = position;
@@ -151,10 +151,10 @@ Outcome DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
 
     JsonValue result = JsonValue::MakeObject();
     result.Set("path", JsonValue(relative));
-    result.Set("extension", JsonValue(LowerAscii(path.extension().string())));
+    result.Set("extension", JsonValue(util::StringUtils::ToLowerCopy(path.extension().string())));
     result.Set("sizeBytes", JsonValue(static_cast<std::int64_t>(fs::file_size(path, ec))));
     result.Set("modifiedTicks", JsonValue(static_cast<std::int64_t>(fs::last_write_time(path, ec).time_since_epoch().count())));
-    const std::string extension = LowerAscii(path.extension().string());
+    const std::string extension = util::StringUtils::ToLowerCopy(path.extension().string());
     result.Set("directThumbnail", JsonValue(extension == ".png" || extension == ".jpg" || extension == ".jpeg"));
 
     std::string text;
@@ -168,7 +168,7 @@ Outcome DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
 
     JsonValue referencedBy = JsonValue::MakeArray();
     int totalReferrers = 0;
-    const std::string needle = LowerAscii(relative);
+    const std::string needle = util::StringUtils::ToLowerCopy(relative);
     const fs::path assetsRoot = asset::ProjectAssetsDirPath(fs::path(ctx.projectRoot));
     for (fs::recursive_directory_iterator iterator(assetsRoot, fs::directory_options::skip_permission_denied, ec), end;
          iterator != end; iterator.increment(ec)) {
@@ -181,7 +181,7 @@ Outcome DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
         }
         std::string candidateText;
         if (!ReadSmallTextFile(iterator->path(), candidateText)
-            || LowerAscii(candidateText).find(needle) == std::string::npos) {
+            || util::StringUtils::ToLowerCopy(candidateText).find(needle) == std::string::npos) {
             continue;
         }
         ++totalReferrers;
@@ -219,7 +219,7 @@ Outcome DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
         if (!iterator->is_regular_file(ec)) {
             continue;
         }
-        const std::string extension = LowerAscii(iterator->path().extension().string());
+        const std::string extension = util::StringUtils::ToLowerCopy(iterator->path().extension().string());
         if (candidateExtensions.contains(extension)) {
             candidates.push_back(iterator->path());
         }
@@ -228,7 +228,7 @@ Outcome DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
             continue;
         }
         for (const std::string& reference : ExtractAssetReferences(text)) {
-            referenced.insert(LowerAscii(reference));
+            referenced.insert(util::StringUtils::ToLowerCopy(reference));
         }
     }
 
@@ -236,7 +236,7 @@ Outcome DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
     int total = 0;
     for (const fs::path& candidate : candidates) {
         const std::string relative = fs::relative(candidate, projectRoot, ec).generic_string();
-        if (referenced.contains(LowerAscii(relative))) {
+        if (referenced.contains(util::StringUtils::ToLowerCopy(relative))) {
             continue;
         }
         ++total;
@@ -260,7 +260,7 @@ Outcome DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), path, relative)) {
         return Outcome::Err("BAD_PATH", "projectRoot 配下の画像を指定してください");
     }
-    const std::string extension = LowerAscii(path.extension().string());
+    const std::string extension = util::StringUtils::ToLowerCopy(path.extension().string());
     const char* mime = extension == ".png" ? "image/png"
         : (extension == ".jpg" || extension == ".jpeg" ? "image/jpeg" : nullptr);
     std::error_code ec;
@@ -686,7 +686,7 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
         const bool applyToMaterial = !StringField(payload, "materialPath").empty();
         if (applyToMaterial) {
             if (!ResolveProjectFile(ctx, StringField(payload, "materialPath"), materialFile, materialPath)
-                || LowerAscii(materialFile.extension().string()) != ".mat"
+                || util::StringUtils::ToLowerCopy(materialFile.extension().string()) != ".mat"
                 || !fs::is_regular_file(materialFile)) {
                 err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
                 return nullptr;

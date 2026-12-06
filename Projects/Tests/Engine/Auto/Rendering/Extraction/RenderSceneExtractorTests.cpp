@@ -42,6 +42,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -1273,7 +1274,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     checkRoughness(*extract(), offsetof(ShaderLayout, m_reloadedRoughness));
     EXPECT_EQ(device.m_shaderDescriptorsShared, 2u);
 
-    const std::filesystem::path metadataPath(shaderPath + ".meta");
+    const std::filesystem::path metadataPath(asset::MetaSidecarPath(shaderPath));
     std::error_code error;
     const auto originalTime = std::filesystem::last_write_time(metadataPath, error);
     ASSERT_FALSE(error);
@@ -1309,7 +1310,7 @@ TEST_F(RenderSceneExtractorMaterialTest, RechecksChangedAndRemovedShaderMetadata
     ASSERT_TRUE(handle.IsValid());
     AddMaterialObject(handle);
     AddMaterialObject(handle);
-    const std::filesystem::path metaPath(material.shaderPath + ".meta");
+    const std::filesystem::path metaPath(asset::MetaSidecarPath(material.shaderPath));
     std::error_code error;
     const auto originalTime = std::filesystem::last_write_time(metaPath, error);
     ASSERT_FALSE(error);
@@ -1428,7 +1429,7 @@ TEST_F(RenderSceneExtractorMaterialTest, FullViewsRecheckMetadataAndSlotEditsWit
     ASSERT_TRUE(handle.IsValid());
     auto& component = AddMaterialObject(handle);
     component.RawSlotAt(0).visible = false;
-    const auto meta = std::filesystem::path(material.shaderPath + ".meta");
+    const auto meta = std::filesystem::path(asset::MetaSidecarPath(material.shaderPath));
     std::error_code error;
     const auto originalTime = std::filesystem::last_write_time(meta, error);
     ASSERT_FALSE(error);

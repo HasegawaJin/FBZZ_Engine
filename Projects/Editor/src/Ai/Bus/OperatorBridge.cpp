@@ -7,6 +7,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -18,21 +19,6 @@
 namespace fbzz::editor::ai {
 
 namespace {
-
-std::string LowerAscii(std::string text)
-{
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return text;
-}
-
-bool ContainsCI(const std::string& haystack, const std::string& lowerNeedle)
-{
-    if (lowerNeedle.empty()) {
-        return true;
-    }
-    return LowerAscii(haystack).find(lowerNeedle) != std::string::npos;
-}
 
 const char* KindName(OpKind kind)
 {
@@ -424,7 +410,7 @@ OperatorBridgeResult ListOperators(editor::EditorContext& context, const JsonVal
     const JsonValue* categoryValue = payload.Find("category");
     const JsonValue* includeValue  = payload.Find("includeUnavailable");
 
-    const std::string search   = LowerAscii(
+    const std::string search   = util::StringUtils::ToLowerCopy(
         (searchValue != nullptr && searchValue->IsString()) ? searchValue->AsString() : std::string{});
     const std::string category =
         (categoryValue != nullptr && categoryValue->IsString()) ? categoryValue->AsString() : std::string{};
@@ -442,9 +428,9 @@ OperatorBridgeResult ListOperators(editor::EditorContext& context, const JsonVal
             continue;
         }
         if (!search.empty()
-            && !ContainsCI(op.id, search)
-            && !ContainsCI(op.label, search)
-            && !ContainsCI(op.desc, search)) {
+            && !util::StringUtils::ContainsCI(op.id, search)
+            && !util::StringUtils::ContainsCI(op.label, search)
+            && !util::StringUtils::ContainsCI(op.desc, search)) {
             continue;
         }
 

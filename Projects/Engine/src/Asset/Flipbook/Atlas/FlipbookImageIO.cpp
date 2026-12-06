@@ -8,6 +8,7 @@
 #include "FlipbookImageIO.hpp"
 
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #include <atomic>
@@ -140,7 +141,7 @@ bool SaveTextureMeta(const std::filesystem::path& sourcePath, TextureType type,
 {
     TextureAsset texture;
     texture.sourcePath = util::FileSystem::PathToUtf8(sourcePath);
-    const std::string metaPath = util::FileSystem::PathToUtf8(sourcePath) + ".meta";
+    const std::string metaPath = MetaSidecarPath(util::FileSystem::PathToUtf8(sourcePath));
     TexDescSerializer serializer;
     TextureAsset existing;
     const bool hasExistingSettings = util::FileSystem::Exists(metaPath) && serializer.Load(metaPath, existing);
@@ -279,7 +280,7 @@ bool SaveFlipbookMeta(const std::filesystem::path& sourcePath, TextureType type,
         texture.settings.srgb = false;
     }
 
-    const std::string metaPath = sourcePath.string() + ".meta";
+    const std::string metaPath = MetaSidecarPath(sourcePath.string());
     TexDescSerializer serializer;
     if (!serializer.Save(texture, metaPath)) {
         outError = "テクスチャ .meta を書き出せません: " + metaPath;

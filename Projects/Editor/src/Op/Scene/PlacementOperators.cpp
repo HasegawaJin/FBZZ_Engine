@@ -43,11 +43,6 @@ struct PlacementPlan {
     std::string expected;
 };
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool Finite(const math::Quaternion& value)
 {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z)
@@ -73,7 +68,7 @@ bool ReadWorld(scene::GameObject& object, scene::Transform& output)
         if (ancestors.size() >= 4096 || std::find(ancestors.begin(), ancestors.end(), current) != ancestors.end()) {
             return false;
         }
-        if (!Finite(current->transform.position) || !Finite(current->transform.scale)
+        if (!math::IsFinite(current->transform.position) || !math::IsFinite(current->transform.scale)
             || !Finite(current->transform.rotation)) {
             return false;
         }
@@ -84,7 +79,7 @@ bool ReadWorld(scene::GameObject& object, scene::Transform& output)
     for (auto iterator = ancestors.rbegin(); iterator != ancestors.rend(); ++iterator) {
         scene::Transform next = (*iterator)->transform;
         scene::UpdateWorldTransform(next, hasParent ? &world : nullptr);
-        if (!Finite(next.worldPosition) || !Finite(next.worldScale) || !Finite(next.worldRotation)) {
+        if (!math::IsFinite(next.worldPosition) || !math::IsFinite(next.worldScale) || !Finite(next.worldRotation)) {
             return false;
         }
         world = next;
@@ -145,7 +140,7 @@ bool MeshBottom(scene::GameObject& object, const scene::Transform& world, float&
         const math::Vector3 scaled{vertex.position.x * world.worldScale.x,
             vertex.position.y * world.worldScale.y, vertex.position.z * world.worldScale.z};
         const math::Vector3 position = world.worldPosition + world.worldRotation * scaled;
-        if (!Finite(position)) {
+        if (!math::IsFinite(position)) {
             return false;
         }
         minimum = (std::min)(minimum, position.y);
@@ -257,7 +252,7 @@ OpResult PreparePlacement(OpContext& context, const OpArgs& args, PlacementPlan&
         after.rotation = edit.before.rotation;
         after.scale = edit.before.scale;
         edit.afterLocal = after.position;
-        if (!Finite(edit.afterWorld) || !Finite(edit.afterLocal)) {
+        if (!math::IsFinite(edit.afterWorld) || !math::IsFinite(edit.afterLocal)) {
             return OpResult::Err("INVALID_TRANSFORM", "配置結果が非有限です");
         }
         const bool willChange = !Same(edit.before.position, edit.afterLocal);

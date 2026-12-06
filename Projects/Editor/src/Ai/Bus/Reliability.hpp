@@ -240,7 +240,7 @@ inline const JsonValue* Node(const JsonValue& snapshot, const std::string& id)
     }
     const JsonValue* found = nullptr;
     for (const auto& node : nodes->AsArray()) {
-        if (LowerAscii(StringField(node, "id")) != LowerAscii(id)) {
+        if (util::StringUtils::ToLowerCopy(StringField(node, "id")) != util::StringUtils::ToLowerCopy(id)) {
             continue;
         }
         if (found) {
@@ -294,7 +294,7 @@ inline bool AddWrite(std::vector<ExpectedWrite>& writes, const JsonValue& snapsh
 
 inline bool DescribeWrites(const JsonValue& cmd, const JsonValue& snapshot, std::vector<ExpectedWrite>& writes)
 {
-    const auto type = StringField(cmd, "t"), id = LowerAscii(StringField(cmd, "id"));
+    const auto type = StringField(cmd, "t"), id = util::StringUtils::ToLowerCopy(StringField(cmd, "id"));
     const char* field = nullptr;
     if (type == "node.rename") {
         field = "name";

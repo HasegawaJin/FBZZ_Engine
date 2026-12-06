@@ -25,8 +25,7 @@
 
 namespace fbzz::editor {
 namespace terrain_instance_editing {
-bool Finite(const math::Vector3& p) { return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z); }
-bool ValidScale(const math::Vector3& p) { return Finite(p)&&std::abs(p.x)>=0.00001f&&std::abs(p.y)>=0.00001f&&std::abs(p.z)>=0.00001f; }
+bool ValidScale(const math::Vector3& p) { return math::IsFinite(p)&&std::abs(p.x)>=0.00001f&&std::abs(p.y)>=0.00001f&&std::abs(p.z)>=0.00001f; }
 math::Vector3 Euler(const math::Quaternion& rotation)
 {
     const auto m=math::Matrix4::Rotate(rotation);
@@ -71,14 +70,14 @@ bool Vector(const OpData* value,math::Vector3& out)
     }
     if(value->IsVec3()) {
         out=value->AsVec3();
-        return Finite(out);
+        return math::IsFinite(out);
     }
     if(!value->IsArray()||value->AsArray().size()!=3) {
         return false;
     }
     float* fields[]{&out.x,&out.y,&out.z};
     for(size_t i=0;i<3;++i){const auto& n=value->AsArray()[i];if(n.IsInt())*fields[i]=static_cast<float>(n.AsInt64());else if(!n.TryGetFloat(*fields[i]))return false;}
-    return Finite(out);
+    return math::IsFinite(out);
 }
 struct LinkedGroup {
     math::Vector3 root;
@@ -135,7 +134,7 @@ LinkedGroups GroupRows(scene::Scene& scene,const scene::TerrainComponent& terrai
         for(const auto& p:snapshot->placements){if(!p.active)continue;
             const auto w=world*math::Vector4{p.position,1},local=groundInverse*w;
             const math::Vector3 root{w.x,w.y,w.z};
-            if(!Finite(root)||local.x<0||local.z<0||local.x>(terrain.columns-1)*terrain.cellSize||local.z>(terrain.rows-1)*terrain.cellSize
+            if(!math::IsFinite(root)||local.x<0||local.z<0||local.x>(terrain.columns-1)*terrain.cellSize||local.z>(terrain.rows-1)*terrain.cellSize
                 ||(brush&&TerrainRegionCoverage(ground,*brush,root)<=0)) {
                 continue;
             }
@@ -492,7 +491,7 @@ bool DecomposeTerrainPlacement(const math::Matrix4& matrix, renderer::InstancePl
     using namespace terrain_instance_editing;
     math::Vector3 axes[]{{matrix.m[0][0],matrix.m[1][0],matrix.m[2][0]}, {matrix.m[0][1],matrix.m[1][1],matrix.m[2][1]}, {matrix.m[0][2],matrix.m[1][2],matrix.m[2][2]}};
     math::Vector3 scale{axes[0].Length(),axes[1].Length(),axes[2].Length()};
-    if(!Finite(scale)||scale.x<0.00001f||scale.y<0.00001f||scale.z<0.00001f) {
+    if(!math::IsFinite(scale)||scale.x<0.00001f||scale.y<0.00001f||scale.z<0.00001f) {
         return false;
     }
     if(math::Vector3::Dot(math::Vector3::Cross(axes[0],axes[1]),axes[2])<0) {
@@ -513,7 +512,7 @@ bool DecomposeTerrainPlacement(const math::Matrix4& matrix, renderer::InstancePl
     placement.position={matrix.m[0][3],matrix.m[1][3],matrix.m[2][3]};
     placement.scale=scale;
     placement.eulerRadians=Euler(math::Quaternion::FromMatrix4(rotation));
-    return Finite(placement.position)&&Finite(placement.eulerRadians);
+    return math::IsFinite(placement.position)&&math::IsFinite(placement.eulerRadians);
 }
 
 void RegisterTerrainInstanceEditingOperators(OperatorRegistry& registry)

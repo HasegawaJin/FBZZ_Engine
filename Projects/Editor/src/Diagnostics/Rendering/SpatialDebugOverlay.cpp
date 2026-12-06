@@ -24,20 +24,15 @@ constexpr math::Vector4 DYNAMIC_COLOR{1.0f, 0.65f, 0.2f, 1.0f};
 constexpr math::Vector4 UNOBSERVED_COLOR{0.55f, 0.55f, 0.65f, 1.0f};
 constexpr math::Vector4 CANDIDATE_COLOR{1.0f, 0.9f, 0.2f, 1.0f};
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool Bounds(const math::Vector3& low, const math::Vector3& high,
     math::Vector3& center, math::Vector3& halfExtents)
 {
-    if (!Finite(low) || !Finite(high) || low.x > high.x || low.y > high.y || low.z > high.z) {
+    if (!math::IsFinite(low) || !math::IsFinite(high) || low.x > high.x || low.y > high.y || low.z > high.z) {
         return false;
     }
     center = low * 0.5f + high * 0.5f;
     halfExtents = high * 0.5f - low * 0.5f;
-    return Finite(center) && Finite(halfExtents);
+    return math::IsFinite(center) && math::IsFinite(halfExtents);
 }
 
 /// @note This bounded sink is shared by every enabled content of one target.

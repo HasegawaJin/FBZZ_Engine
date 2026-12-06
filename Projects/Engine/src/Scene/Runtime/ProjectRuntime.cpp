@@ -4,6 +4,7 @@
 /// @date    2026-06-22
 #include <Engine/Scene/Runtime/ProjectRuntime.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -47,7 +48,7 @@ void ProjectRuntime::RegisterScenes(const std::filesystem::path& projectRoot,
 {
     m_sceneManager.SetResourceManager(&resources);
     ProjectLauncher::RegisterScenesFromDirectory(
-        m_sceneManager, projectRoot / L"Assets" / L"Scenes", resources);
+        m_sceneManager, asset::ProjectAssetsDirPath(projectRoot) / L"Scenes", resources);
 }
 
 void ProjectRuntime::BindExternalScene(Scene* scene)

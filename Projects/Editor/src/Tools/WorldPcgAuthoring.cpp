@@ -73,7 +73,6 @@ void AddHash(uint64_t& hash,std::string_view value) {
 void AddFloat(uint64_t& hash,float value) { AddHash(hash,std::bit_cast<uint32_t>(value)); }
 void AddVector(uint64_t& hash,const math::Vector3& value) { AddFloat(hash,value.x);AddFloat(hash,value.y);AddFloat(hash,value.z); }
 std::string Hex(uint64_t hash) { std::ostringstream text;text<<std::hex<<hash;return text.str(); }
-bool Finite(const math::Vector3& p) { return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z); }
 
 std::string HashText(std::string_view text) {uint64_t hash=1469598103934665603ull;for(unsigned char c:text)AddHash(hash,c);return Hex(hash);}
 bool Editable(EditorContext& context)
@@ -117,7 +116,7 @@ bool ReadWorld(const scene::GameObject& object,scene::Transform& out)
     if (!object.GetParent()) {
         out = object.transform;
         scene::UpdateWorldTransform(out, nullptr);
-        return Finite(out.worldPosition) && Finite(out.worldScale)
+        return math::IsFinite(out.worldPosition) && math::IsFinite(out.worldScale)
             && std::isfinite(out.worldRotation.Length()) && out.worldRotation.Length() >= 0.000001f;
     }
     std::vector<const scene::GameObject*> chain;
@@ -129,7 +128,7 @@ bool ReadWorld(const scene::GameObject& object,scene::Transform& out)
     }
     scene::Transform world;bool parent=false;
     for(auto iterator=chain.rbegin();iterator!=chain.rend();++iterator){auto next=(*iterator)->transform;
-        scene::UpdateWorldTransform(next,parent?&world:nullptr);if(!Finite(next.worldPosition)||!Finite(next.worldScale)||!std::isfinite(next.worldRotation.Length())||next.worldRotation.Length()<0.000001f)return false;
+        scene::UpdateWorldTransform(next,parent?&world:nullptr);if(!math::IsFinite(next.worldPosition)||!math::IsFinite(next.worldScale)||!std::isfinite(next.worldRotation.Length())||next.worldRotation.Length()<0.000001f)return false;
         world=next;
         parent=true;}
     out=world;
@@ -436,7 +435,7 @@ std::optional<scene::WorldCellBounds> SplineWaterQueryBounds(const scene::WaterC
     scene::WorldCellBounds bounds{{geometry->worldBoundsMin.x - margin - tolerance, 0.0f,
         geometry->worldBoundsMin.z - margin - tolerance}, {geometry->worldBoundsMax.x + margin + tolerance, 0.0f,
         geometry->worldBoundsMax.z + margin + tolerance}};
-    if (!Finite(bounds.min) || !Finite(bounds.max) || bounds.min.x > bounds.max.x || bounds.min.z > bounds.max.z) {
+    if (!math::IsFinite(bounds.min) || !math::IsFinite(bounds.max) || bounds.min.x > bounds.max.x || bounds.min.z > bounds.max.z) {
         return {};
     }
     return bounds;
@@ -927,7 +926,7 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
         constexpr char INVALID_BIOME[] = "Biome volume bounds or density are invalid";
         const auto& minimum = data->boundsMin;
         const auto& maximum = data->boundsMax;
-        const bool validBounds = Finite(minimum) && Finite(maximum)
+        const bool validBounds = math::IsFinite(minimum) && math::IsFinite(maximum)
             && minimum.x < maximum.x && minimum.y <= maximum.y && minimum.z < maximum.z;
         if (!validBounds) {
             return OpResult::Err("BAD_BIOME", INVALID_BIOME);
@@ -2010,7 +2009,7 @@ void AppendTerrainPcgBounds(const scene::Transform& world, const scene::TerrainC
         for (const auto& point : terrain.surfacePositions) {
             IncludeTerrainWorldPoint(result, world, point);
         }
-    if (!world_pcg_authoring::Finite(result.min) || !world_pcg_authoring::Finite(result.max)) {
+    if (!math::IsFinite(result.min) || !math::IsFinite(result.max)) {
         return;
     }
     // The terrain query accepts sites on the outer edge; PCG bounds are half-open.

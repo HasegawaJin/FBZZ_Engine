@@ -202,11 +202,6 @@ void WriteSlot(scene::Scene& scene, scene::GameObject& owner, const SlotKey& key
     }
 }
 
-bool Finite(math::Vector3 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool SameFloat(float lhs, float rhs) { return std::bit_cast<uint32_t>(lhs) == std::bit_cast<uint32_t>(rhs); }
 bool SameVector(math::Vector3 lhs, math::Vector3 rhs)
 {
@@ -303,7 +298,7 @@ bool PrepareCreation(ReferencePlan& plan)
         const auto& q = object->transform.rotation;
         const double norm = static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y
             + static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w;
-        if (!Finite(object->transform.position) || !Finite(object->transform.scale)
+        if (!math::IsFinite(object->transform.position) || !math::IsFinite(object->transform.scale)
             || !std::isfinite(norm) || std::abs(norm - 1.0) > 2.0e-3
             || object->transform.scale.x == 0.0f || object->transform.scale.y == 0.0f || object->transform.scale.z == 0.0f) {
             return false;
@@ -318,14 +313,14 @@ bool PrepareCreation(ReferencePlan& plan)
     math::Vector3 parentDelta = delta;
     if (parent) {
         const auto parentScale = parent->transform.worldScale;
-        if (!Finite(parentScale) || parentScale.x == 0.0f || parentScale.y == 0.0f || parentScale.z == 0.0f) {
+        if (!math::IsFinite(parentScale) || parentScale.x == 0.0f || parentScale.y == 0.0f || parentScale.z == 0.0f) {
             return false;
         }
         const auto rotated = parent->transform.worldRotation.Inverse() * delta;
         parentDelta = {rotated.x / parentScale.x, rotated.y / parentScale.y, rotated.z / parentScale.z};
     }
     plan.createdPosition = owner->transform.position + parentDelta;
-    return Finite(delta) && Finite(plan.createdPosition);
+    return math::IsFinite(delta) && math::IsFinite(plan.createdPosition);
 }
 
 void CaptureChainIdentity(ReferencePlan& plan, scene::GameObject& owner, const Slot& slot)
@@ -639,9 +634,9 @@ std::shared_ptr<ReferencePlan> MakePlan(EditorContext& ctx, const OpArgs& args)
     if (!IsControlPointAuthoringAllowed(ctx)) {
         return {};
     }
-    auto* owner = Owner(ctx, args);
+    auto* owner = ctx.ResolveEditable(Owner(ctx, args));
     SlotKey key;
-    if (!owner || owner->IsRuntimeGenerated() || ctx.IsLocked(owner->GetID()) || !ParseKey(args, key)) {
+    if (!owner || !ParseKey(args, key)) {
         return {};
     }
     if (key.kind == ReferenceKind::IK)
@@ -679,7 +674,7 @@ OpResult Bind(OpContext& context, const OpArgs& args, bool create)
         plan->createdGuid = util::GenerateUUID();
         plan->createdPosition = args.GetVec3("localPosition");
         plan->createdName = args.GetString("name", "TargetPoint");
-        if (!Finite(plan->createdPosition) || plan->createdName.empty()) {
+        if (!math::IsFinite(plan->createdPosition) || plan->createdName.empty()) {
             return OpResult::Err("BAD_POINT", "有限なlocalPositionと名前が必要です");
         }
         plan->after = plan->createdGuid;
@@ -723,10 +718,10 @@ OpResult Bind(OpContext& context, const OpArgs& args, bool create)
 OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
 {
     auto& ctx = context.ctx;
-    auto* owner = Owner(ctx, args);
+    auto* owner = ctx.ResolveEditable(Owner(ctx, args));
     const auto kind = args.GetString("kind");
     constexpr char MISSING_OWNER[] = "LightまたはFlowFieldが必要です";
-    if (!owner || owner->IsRuntimeGenerated() || ctx.IsLocked(owner->GetID())) {
+    if (!owner) {
         return OpResult::Err("NO_OWNER", MISSING_OWNER);
     }
     const bool matchesRequestedKind = kind == "light"
@@ -766,7 +761,7 @@ OpResult ConfigureAnchor(OpContext& context, const OpArgs& args)
         plan->createdGuid = util::GenerateUUID();
         plan->createdName = args.GetString("name", "TargetPoint");
         plan->createdPosition = args.GetVec3("localPosition");
-        if (!Finite(plan->createdPosition) || plan->createdName.empty()) {
+        if (!math::IsFinite(plan->createdPosition) || plan->createdName.empty()) {
             return OpResult::Err("BAD_POINT", "有限なlocalPositionと名前が必要です");
         }
     }

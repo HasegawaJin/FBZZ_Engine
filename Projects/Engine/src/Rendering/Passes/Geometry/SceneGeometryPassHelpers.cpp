@@ -5,6 +5,7 @@
 #include "SceneGeometryPasses.hpp"
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/State/IPipelineState.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
@@ -842,7 +843,7 @@ bool IsEffectTextureSrgb(const std::string& texturePath)
     if (!asset::TexDescSerializer::ResolveSourcePath(resolved, sourcePath)) {
         return true;
     }
-    const std::string metaPath = sourcePath + ".meta";
+    const std::string metaPath = asset::MetaSidecarPath(sourcePath);
     std::error_code ec;
     const auto metaWriteTime = std::filesystem::last_write_time(metaPath, ec);
 

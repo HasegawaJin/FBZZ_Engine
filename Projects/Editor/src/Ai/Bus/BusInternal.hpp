@@ -6,6 +6,7 @@
 #pragma once
 #include <Editor/Ai/Serialization/Json.hpp>
 #include <Editor/EditorContext.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -157,7 +158,6 @@ bool WriteComponentField(GameObject& go, const std::string& comp, const std::str
 [[nodiscard]] JsonValue SnapshotComponents(GameObject& go, bool observations = false);
 /// @brief Script の識別子と状態のみを列挙する。保存用スナップショットからは呼ばない。
 [[nodiscard]] JsonValue InspectScriptList(GameObject& go);
-[[nodiscard]] std::string LowerAscii(std::string value);
 /// @brief OperatorBridge の結果を Outcome へ詰め替える。Operator 層へ Outcome を見せないため境界で 1 度だけ変換する。
 [[nodiscard]] Outcome FromBridge(OperatorBridgeResult bridge);
 /// @brief dryRun の応答。変更せず «何をする予定か» を返す。

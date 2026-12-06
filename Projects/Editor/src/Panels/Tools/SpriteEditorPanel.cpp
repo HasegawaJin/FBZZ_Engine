@@ -6,6 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
@@ -29,12 +30,6 @@
 
 namespace fbzz::editor {
 namespace {
-
-/// @note Rendererのopaque pointerをImGuiのTexture IDへ安全に変換する。
-ImTextureID ToTextureId(void* ptr)
-{
-    return static_cast<ImTextureID>(std::bit_cast<std::uintptr_t>(ptr));
-}
 
 /// @note ハンドル選択に使うscreen-space距離の二乗を返す。
 float DistanceSquared(ImVec2 lhs, ImVec2 rhs)
@@ -679,7 +674,7 @@ void SpriteEditorPanel::DrawCanvas(EditorContext& ctx, void* textureId,
         canvasMin.y + (canvasSize.y - imageSize.y) * 0.5f + m_pan.y
     };
     const ImVec2 imageMax = { imageMin.x + imageSize.x, imageMin.y + imageSize.y };
-    drawList->AddImage(ToTextureId(textureId), imageMin, imageMax);
+    drawList->AddImage(widgets::ToImTextureID(textureId), imageMin, imageMax);
     drawList->AddRect(imageMin, imageMax, IM_COL32(180, 180, 185, 220));
 
     const auto toScreen = [&](float x, float y) {

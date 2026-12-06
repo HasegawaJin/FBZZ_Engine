@@ -13,16 +13,6 @@ namespace {
 
 constexpr float MAX_GRID_COORDINATE = 10000000.0f;
 
-bool Finite(math::Vector2 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y);
-}
-
-bool Finite(math::Vector3 value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 float Dot(math::Vector3 a, math::Vector3 b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -166,7 +156,7 @@ bool ValidSettings(const SurfacePatchLodSettings& settings)
 
 bool ValidView(const SurfacePatchView& view, math::Vector3& normalizedForward)
 {
-    if (!Finite(view.cameraPosition) || !Finite(view.cameraForward)) {
+    if (!math::IsFinite(view.cameraPosition) || !math::IsFinite(view.cameraForward)) {
         return false;
     }
     const float forwardLengthSquared = view.cameraForward.LengthSq();
@@ -180,7 +170,7 @@ bool ValidView(const SurfacePatchView& view, math::Vector3& normalizedForward)
     }
 
     normalizedForward = view.cameraForward.Normalized();
-    return Finite(normalizedForward);
+    return math::IsFinite(normalizedForward);
 }
 
 }
@@ -190,7 +180,7 @@ bool ValidView(const SurfacePatchView& view, math::Vector3& normalizedForward)
 bool EvaluateSurfacePatchParentMap(math::Vector2 gridCoordinate, uint8_t axisMask,
                                    math::Vector2& out)
 {
-    if (!Finite(gridCoordinate) || std::abs(gridCoordinate.x) > MAX_GRID_COORDINATE
+    if (!math::IsFinite(gridCoordinate) || std::abs(gridCoordinate.x) > MAX_GRID_COORDINATE
         || std::abs(gridCoordinate.y) > MAX_GRID_COORDINATE || !ValidAxisMask(axisMask)) {
         return false;
     }
@@ -204,7 +194,7 @@ bool EvaluateSurfacePatchParentMap(math::Vector2 gridCoordinate, uint8_t axisMas
         out.x += triangle.target[index].x * triangle.weight[index];
         out.y += triangle.target[index].y * triangle.weight[index];
     }
-    return Finite(out);
+    return math::IsFinite(out);
 }
 
 bool ComputeSurfacePatchMorphAlpha(math::Vector3 worldPosition, math::Vector2 parentCellSize,
@@ -212,7 +202,7 @@ bool ComputeSurfacePatchMorphAlpha(math::Vector3 worldPosition, math::Vector2 pa
     float& outAlpha)
 {
     math::Vector3 forward;
-    if (!Finite(worldPosition) || !Finite(parentCellSize)
+    if (!math::IsFinite(worldPosition) || !math::IsFinite(parentCellSize)
         || !ValidSettings(settings) || !ValidView(view, forward)
         || parentCellSize.x <= 0.0f || parentCellSize.y <= 0.0f) {
         return false;

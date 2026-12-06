@@ -14,14 +14,9 @@
 namespace fbzz::renderer {
 namespace {
 
-bool Finite(const math::Vector3& value)
-{
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 bool Nonnegative(const math::Vector3& value)
 {
-    return Finite(value) && value.x >= 0 && value.y >= 0 && value.z >= 0;
+    return math::IsFinite(value) && value.x >= 0 && value.y >= 0 && value.z >= 0;
 }
 
 double TransformDeterminant(const math::Matrix4& transform)
@@ -206,13 +201,13 @@ bool MakeEmitter(const std::array<math::Vector3, 3>& local, const RaySceneInstan
     for (size_t i = 0; i < world.size(); ++i) {
         const auto value = instance.world * math::Vector4{local[i].x, local[i].y, local[i].z, 1};
         world[i] = {value.x, value.y, value.z};
-        if (!Finite(world[i])) {
+        if (!math::IsFinite(world[i])) {
             return false;
         }
     }
     const math::Vector3 edge1 = world[1] - world[0];
     const math::Vector3 edge2 = world[2] - world[0];
-    if (!Finite(edge1) || !Finite(edge2)) {
+    if (!math::IsFinite(edge1) || !math::IsFinite(edge2)) {
         return false;
     }
     const std::array<double, 3> cross{
@@ -310,7 +305,7 @@ math::Vector3 Vector(const std::array<float, 3>& value)
 
 bool Normalize(const math::Vector3& input, math::Vector3& output)
 {
-    if (!Finite(input)) {
+    if (!math::IsFinite(input)) {
         return false;
     }
     const double length = std::sqrt(static_cast<double>(input.x) * input.x
@@ -320,7 +315,7 @@ bool Normalize(const math::Vector3& input, math::Vector3& output)
     }
     output = {static_cast<float>(input.x / length), static_cast<float>(input.y / length),
         static_cast<float>(input.z / length)};
-    return Finite(output);
+    return math::IsFinite(output);
 }
 
 bool Radiance(const RayLightInput& light, math::Vector3& radiance)
@@ -350,7 +345,7 @@ bool ValidLight(RayLightInput& light, math::Vector3& radiance)
     }
     if (light.type == RayLightType::SPHERE || light.type == RayLightType::TUBE) {
         return Nonnegative(light.color) && std::isfinite(light.intensity) && light.intensity >= 0
-            && Finite(light.position) && std::isfinite(light.sourceRadius) && light.sourceRadius > 0
+            && math::IsFinite(light.position) && std::isfinite(light.sourceRadius) && light.sourceRadius > 0
             && (light.type == RayLightType::SPHERE || (std::isfinite(light.sourceLength)
                 && light.sourceLength >= 0 && Normalize(light.tangent, light.tangent)));
     }
@@ -360,7 +355,7 @@ bool ValidLight(RayLightInput& light, math::Vector3& radiance)
     if (light.type == RayLightType::DIRECTIONAL) {
         return Normalize(light.direction, light.direction);
     }
-    if (!Finite(light.position)) {
+    if (!math::IsFinite(light.position)) {
         return false;
     }
     if (light.type == RayLightType::POINT) {
@@ -462,7 +457,7 @@ bool BindAreaMesh(const RayLightInput& light, const math::Vector3& radiance,
         const std::array<math::Vector3, 3> vertices{v0, v0 + Vector(emitter.edge1), v0 + Vector(emitter.edge2)};
         std::array<uint32_t, 3> ids{};
         for (size_t i = 0; i < vertices.size(); ++i) {
-            if (!Finite(vertices[i])) {
+            if (!math::IsFinite(vertices[i])) {
                 return false;
             }
             const double x = Projection(vertices[i], light.position, light.tangent);
@@ -508,7 +503,7 @@ bool BindAreaMesh(const RayLightInput& light, const math::Vector3& radiance,
         }
         const auto v0 = Vector(emitter.v0);
         for (const auto& vertex : std::array<math::Vector3, 3>{v0, v0 + Vector(emitter.edge1), v0 + Vector(emitter.edge2)}) {
-            if (!Finite(vertex)) {
+            if (!math::IsFinite(vertex)) {
                 return false;
             }
             const double projection = Projection(vertex, light.position, light.direction);
@@ -617,7 +612,7 @@ bool RayPathSceneBuilder::ReadGeometry(const RayGeometryKey& key, const RayPathB
             return false;
         }
         positions[i] = {position[0], position[1], position[2]};
-        if (!Finite(positions[i])) {
+        if (!math::IsFinite(positions[i])) {
             return false;
         }
     }
@@ -683,7 +678,7 @@ RayPathScene RayPathSceneBuilder::Build(const RayScene& scene, const RayPathBuff
         + static_cast<double>(lighting.direction.z) * lighting.direction.z;
     const bool directionalEnabled = lighting.directionalRadiance.x > 0 || lighting.directionalRadiance.y > 0
         || lighting.directionalRadiance.z > 0;
-    if ((!lighting.useSceneLights && (!Finite(lighting.direction) || (directionalEnabled && directionLength == 0)
+    if ((!lighting.useSceneLights && (!math::IsFinite(lighting.direction) || (directionalEnabled && directionLength == 0)
         || !Nonnegative(lighting.directionalRadiance))) || !Nonnegative(lighting.environmentRadiance)) {
         diagnose(UINT32_MAX, RayPathSceneIssue::INVALID_LIGHTING);
     }

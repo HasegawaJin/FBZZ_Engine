@@ -8,6 +8,8 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -17,21 +19,13 @@ namespace fbzz::scene {
 
 namespace {
 
-std::string ToLower(std::string_view text)
-{
-    std::string lower(text);
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return lower;
-}
-
 std::optional<SceneAssetKind> KindOfPath(std::string_view path)
 {
     const std::size_t dot = path.find_last_of('.');
     if (dot == std::string_view::npos) {
         return std::nullopt;
     }
-    const std::string ext = ToLower(path.substr(dot));
+    const std::string ext = util::StringUtils::ToLowerCopy(std::string(path.substr(dot)));
     static constexpr std::string_view kTextures[] = {
         ".png", ".jpg", ".jpeg", ".tga", ".dds", ".bmp", ".hdr", ".exr",
     };
@@ -39,7 +33,7 @@ std::optional<SceneAssetKind> KindOfPath(std::string_view path)
         if (ext == candidate) {
             return SceneAssetKind::Texture;
         }
-    if (asset::IsModelSourcePath(ext) || ext == ".fzasset") {
+    if (asset::IsModelSourcePath(ext) || ext == asset::FZASSET_EXTENSION) {
         return SceneAssetKind::Model;
     }
     if (ext == ".mat") {

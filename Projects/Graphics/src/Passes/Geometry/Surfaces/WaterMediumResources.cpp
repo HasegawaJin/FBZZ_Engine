@@ -14,6 +14,7 @@
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -77,10 +78,7 @@ struct Bounds3 {
 
 using ScreenTileRows = std::array<uint16_t, SCREEN_TILE_COUNT>;
 
-[[nodiscard]] bool IsFinite(float value)
-{
-    return std::isfinite(value);
-}
+using math::IsFinite;
 
 [[nodiscard]] bool IsFinite(const std::array<math::Vector4, 3>& rows)
 {

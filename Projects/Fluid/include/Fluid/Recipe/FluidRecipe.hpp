@@ -23,6 +23,7 @@
 #include <Fluid/Recipe/FluidBakeSettings.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -335,5 +336,25 @@ struct FluidRecipe {
 
 /// @brief 2D ベイクで実際に使う格子の 1 辺 (Auto を解決した値)。
 [[nodiscard]] FBZZ_FLUID_API int ResolveGasResolution(const FluidRecipe& recipe);
+
+/// @brief 描画に実際に使う着色方式を返す。
+/// @param[in] recipe 調べるレシピ。
+/// @return 液体なら Liquid。気体なら render.shading を返すが、気体に Liquid が指定されていれば Smoke に落とす。
+/// @note 液体は Liquid でしか描けず、気体に Liquid を指定しても描けない。焼きとプレビューが同じ丸めを使う。
+[[nodiscard]] inline FluidShading EffectiveShading(const FluidRecipe& recipe)
+{
+    if (recipe.kind == FluidKind::Liquid) {
+        return FluidShading::Liquid;
+    }
+    return recipe.render.shading == FluidShading::Liquid ? FluidShading::Smoke : recipe.render.shading;
+}
+
+/// @brief フリップブックのコマ数 (横タイル数 × 縦タイル数) を返す。
+/// @param[in] recipe 調べるレシピ。
+/// @return output.columns と output.rows をそれぞれ 1 以上に丸めた積。
+[[nodiscard]] inline int FlipbookFrameCount(const FluidRecipe& recipe)
+{
+    return (std::max)(recipe.output.columns, 1) * (std::max)(recipe.output.rows, 1);
+}
 
 } /// @note namespace fbzz::fluid

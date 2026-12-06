@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-19
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Streaming/AssetStreamChannel.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
@@ -109,7 +110,7 @@ public:
 
         auto context = std::make_shared<TextureJobContext>();
         TextureAsset scratch;
-        const std::string metaPath = sourcePath + ".meta";
+        const std::string metaPath = MetaSidecarPath(sourcePath);
         bool settingsLoaded = false;
         if (util::FileSystem::Exists(metaPath)) {
             TexDescSerializer serializer;

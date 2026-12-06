@@ -251,20 +251,12 @@ float CombineInvalidation(float a, float b)
 
 /// @name プレビューのレシピ
 
-FluidShading EffectiveShading(const fluid::FluidRecipe& recipe)
-{
-    if (recipe.kind == FluidKind::Liquid) {
-        return FluidShading::Liquid;
-    }
-    return recipe.render.shading == FluidShading::Liquid ? FluidShading::Smoke : recipe.render.shading;
-}
-
 /// @note 焼き (BakeFluid) と同じ丸め。違えるとコマの時刻が焼いたアトラスとずれる。
 fluid::FluidRecipe NormalizedForPreview(const fluid::FluidRecipe& source)
 {
     fluid::FluidRecipe recipe = source;
     fluid::NormalizeFluidOutput(recipe.output);
-    recipe.render.shading = EffectiveShading(recipe);
+    recipe.render.shading = fluid::EffectiveShading(recipe);
     return recipe;
 }
 
@@ -885,7 +877,7 @@ struct FluidPreviewCache::Impl {
         }
 
         jobGeneration = generation;
-        jobShading = EffectiveShading(preview);
+        jobShading = fluid::EffectiveShading(preview);
         channel = std::make_shared<Channel>();
         worker = std::thread([shared = channel, job = std::move(job)]() { RunJob(job, *shared); });
     }

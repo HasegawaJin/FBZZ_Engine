@@ -346,9 +346,9 @@ void RegisterClothOperators(OperatorRegistry& registry)
     motion.params.push_back(std::move(windParameter));
     motion.poll = [](const OpContext& c, const OpArgs&) { return IsControlPointAuthoringAllowed(c.ctx); };
     motion.exec = [](OpContext& c, const OpArgs& args) {
-        auto* object = args.GetString("node").empty() ? c.ctx.GetSelectedGO() : c.ctx.activeScene->FindByGuid(args.GetString("node"));
+        auto* object = c.ctx.ResolveEditable(args.GetString("node").empty() ? c.ctx.GetSelectedGO() : c.ctx.activeScene->FindByGuid(args.GetString("node")));
         auto* cloth = object ? object->GetComponent<scene::ClothComponent>() : nullptr;
-        if (!cloth || object->IsRuntimeGenerated() || c.ctx.IsLocked(object->GetID())) {
+        if (!cloth) {
             return OpResult::Err("NO_CLOTH", "編集できる布を選択してください。");
         }
         const auto before = cloth->settings;

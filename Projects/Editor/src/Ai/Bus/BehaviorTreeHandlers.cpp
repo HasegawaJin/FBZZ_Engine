@@ -1409,7 +1409,7 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
             node->editorY = asFloat();
         } else if (field == "abortMode") {
             // 純粋条件以外へ付けると Validate が保存を拒否する。理由を先に返す。
-            const std::string mode = LowerAscii(value->AsString());
+            const std::string mode = util::StringUtils::ToLowerCopy(value->AsString());
             const bool canAbort = fbzz::ai::BTNodeIsPureCondition(node->type)
                                || node->type == fbzz::ai::BTNodeType::BlackboardCondition;
             if (!canAbort && mode != "none") {
@@ -1443,7 +1443,7 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
             node->compareOp = static_cast<fbzz::ai::BTCompareOp>(found);
         } else if (field == "successPolicy") {
             // Parallel の成否。bt.schema が受理値として公開しているので、ここでも受ける。
-            const std::string policy = LowerAscii(value->AsString());
+            const std::string policy = util::StringUtils::ToLowerCopy(value->AsString());
             if (policy == "requireone") {
                 node->successPolicy = fbzz::ai::BTParallelPolicy::RequireOne;
             } else if (policy == "requireall") {
@@ -1565,10 +1565,10 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
                     if (wanted.empty()) {
                         return {};
                     }
-                    const std::string lowered = LowerAscii(wanted);
+                    const std::string lowered = util::StringUtils::ToLowerCopy(wanted);
                     std::string best;
                     for (const auto& def : newTree.blackboard) {
-                        const std::string candidate = LowerAscii(def.name);
+                        const std::string candidate = util::StringUtils::ToLowerCopy(def.name);
                         if (candidate == lowered) {
                             return def.name;
                         }
@@ -1628,7 +1628,7 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
         }
         fbzz::ai::BlackboardDef def;
         def.name = name;
-        const std::string typeName = LowerAscii(StringField(payload, "type"));
+        const std::string typeName = util::StringUtils::ToLowerCopy(StringField(payload, "type"));
         if (typeName == "int") {
             def.type = fbzz::ai::BlackboardType::Int;
         } else if (typeName == "float") {

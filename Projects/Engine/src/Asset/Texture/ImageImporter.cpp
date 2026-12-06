@@ -7,6 +7,7 @@
 /// サイドカーが無ければ GuessTextureType で設定を推定して GPU ロード
 #include <Engine/Asset/Texture/ImageImporter.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -32,7 +33,7 @@ std::unique_ptr<TextureAsset> ImageImporter::Import(
 
     // 元画像の隣にある "<画像>.meta" サイドカーがあればインポート設定を読む。
     //       無ければファイル名からタイプを推定してデフォルト設定を適用する。
-    const std::string metaPath = sourcePath + ".meta";
+    const std::string metaPath = MetaSidecarPath(sourcePath);
     bool settingsLoaded = false;
     if (util::FileSystem::Exists(metaPath)) {
         // guid のみの .meta ([texture] セクションなし) は false が返り、デフォルト設定に落ちる。

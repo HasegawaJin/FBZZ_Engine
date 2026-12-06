@@ -12,7 +12,6 @@
 
 namespace fbzz::renderer {
 namespace {
-bool Finite(const math::Vector3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
 math::Vector3 Point(const math::Matrix4& m, const math::Vector3& p)
 {
     const auto v = m * math::Vector4{p.x,p.y,p.z,1};
@@ -224,7 +223,7 @@ uint64_t FiberMeshSignature(const Mesh& mesh)
     uint64_t hash = 1;
     Hash(hash,mesh.cpuVertices.size()); Hash(hash,mesh.cpuIndices.size());
     for (const auto& vertex : mesh.cpuVertices) {
-        if (!Finite(vertex.position)) {
+        if (!math::IsFinite(vertex.position)) {
             return 0;
         }
         HashFloat(hash,vertex.position.x); HashFloat(hash,vertex.position.y); HashFloat(hash,vertex.position.z);
@@ -370,7 +369,7 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
         return false;
     }
 
-    const bool validBrushVolume = Finite(stroke.from) && Finite(stroke.to)
+    const bool validBrushVolume = math::IsFinite(stroke.from) && math::IsFinite(stroke.to)
         && std::isfinite(stroke.radius) && stroke.radius > 0 && stroke.radius <= 128;
     if (!validBrushVolume) {
         return false;
@@ -454,7 +453,7 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
 bool RaycastFiberSurface(const Mesh& mesh, const math::Matrix4& world, const math::Vector3& origin,
                          const math::Vector3& direction, float& distance, uint32_t& triangle)
 {
-    if (!Finite(origin) || !Finite(direction) || !Affine(world) || mesh.isSkinned || mesh.cpuIndices.size()%3 != 0) {
+    if (!math::IsFinite(origin) || !math::IsFinite(direction) || !Affine(world) || mesh.isSkinned || mesh.cpuIndices.size()%3 != 0) {
         return false;
     }
     bool hit = false;

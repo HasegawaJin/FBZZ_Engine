@@ -35,10 +35,12 @@
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Physics/World/World.hpp>
 #include <imgui.h>
 
 #include <DirectXTex.h>
+#include <Editor/Util/ComScope.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -81,33 +83,6 @@ constexpr int   kFluidGalleryMaxThumbs = 48;
 
 constexpr float kFluidAutoSaveDelay = 3.0f;
 
-/// @note WIC は呼び出しスレッドで COM が初期化されている必要がある。自分が初期化した分だけ戻す
-/// @note (メインスレッドの STA では RPC_E_CHANGED_MODE で素通りする)。
-class FluidExtrasComScope {
-public:
-    FluidExtrasComScope() : m_result(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
-    ~FluidExtrasComScope()
-    {
-        if (SUCCEEDED(m_result)) {
-            CoUninitialize();
-        }
-    }
-    FluidExtrasComScope(const FluidExtrasComScope&) = delete;
-    FluidExtrasComScope& operator=(const FluidExtrasComScope&) = delete;
-
-private:
-    HRESULT m_result;
-};
-
-std::string FluidExtrasLowerAscii(std::string text)
-{
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    return text;
-}
-
 std::string FluidExtrasTrim(const std::string& text)
 {
     std::size_t first = 0;
@@ -138,9 +113,9 @@ bool FluidExtrasLoadRgba8(const std::filesystem::path& file, FluidExtrasImage& o
         return false;
     }
 
-    const FluidExtrasComScope com;
+    const ComScope com;
     const std::wstring native = file.wstring();
-    const std::string extension = FluidExtrasLowerAscii(util::FileSystem::PathToUtf8(file.extension()));
+    const std::string extension = util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(file.extension()));
     DirectX::ScratchImage loaded;
     DirectX::TexMetadata metadata{};
     const HRESULT hr = extension == ".dds"
@@ -232,20 +207,10 @@ struct FluidThumbRequest {
     fluid::FluidRecipe recipe;
 };
 
-/// @note 液体は Liquid でしか描けず、気体に Liquid を指定しても描けない (FluidPreviewCache と同じ丸め)。
-fluid::FluidShading FluidExtrasEffectiveShading(const fluid::FluidRecipe& recipe)
-{
-    if (recipe.kind == fluid::FluidKind::Liquid) {
-        return fluid::FluidShading::Liquid;
-    }
-    return recipe.render.shading == fluid::FluidShading::Liquid ? fluid::FluidShading::Smoke
-                                                                : recipe.render.shading;
-}
-
 fluid::FluidRecipe FluidExtrasThumbnailRecipe(const fluid::FluidRecipe& source)
 {
     fluid::FluidRecipe recipe = source;
-    recipe.render.shading = FluidExtrasEffectiveShading(recipe);
+    recipe.render.shading = fluid::EffectiveShading(recipe);
     recipe.output.duration = (std::max)(recipe.output.duration, 0.05f);
     recipe.liquid.maxParticles = (std::min)(recipe.liquid.maxParticles, kFluidThumbParticles);
     return recipe;
@@ -288,7 +253,7 @@ void FluidExtrasThumbnailWorker(std::vector<FluidThumbRequest> requests,
 {
     // Texture 形状の発生源は画像を WIC で読む。COM を初期化していないスレッドでは読めず、
     // «板の形に湧く» 別の絵になってしまう。
-    const FluidExtrasComScope com;
+    const ComScope com;
     for (const FluidThumbRequest& request : requests) {
         if (channel->Cancelled()) {
             break;
@@ -460,7 +425,7 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
         entry.label = asset::FluidPresetName(preset);
         entry.description = FluidExtrasPresetDescription(preset);
         entry.recipe = asset::MakeFluidPreset(preset);
-        entry.shading = FluidExtrasEffectiveShading(entry.recipe);
+        entry.shading = fluid::EffectiveShading(entry.recipe);
         entry.section = entry.recipe.kind == fluid::FluidKind::Liquid ? FluidGallerySection::Liquid
                                                                      : FluidGallerySection::Gas;
         gallery.entries.push_back(std::move(entry));
@@ -471,7 +436,7 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
             util::FileSystem::PathFromUtf8(ctx.projectRoot) / kFluidTemplateFolder;
         if (util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(folder))) {
             for (const std::filesystem::path& file : util::FileSystem::ListFilesRecursive(folder)) {
-                if (FluidExtrasLowerAscii(util::FileSystem::PathToUtf8(file.extension())) != kFluidExtension) {
+                if (util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(file.extension())) != kFluidExtension) {
                     continue;
                 }
                 FluidGalleryEntry entry;
@@ -482,7 +447,7 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
                 entry.valid = asset::LoadFluidRecipe(entry.sourcePath, entry.recipe, &error);
                 entry.description = entry.valid ? NormalizeAssetPath(entry.sourcePath)
                                                 : "Cannot read this template: " + error;
-                entry.shading = FluidExtrasEffectiveShading(entry.recipe);
+                entry.shading = fluid::EffectiveShading(entry.recipe);
                 gallery.entries.push_back(std::move(entry));
             }
         }
@@ -613,7 +578,7 @@ bool FluidExtrasValidateName(const std::string& input, std::string& outFile, std
         outError = "The name cannot end with a dot.";
         return false;
     }
-    const std::string lower = FluidExtrasLowerAscii(name);
+    const std::string lower = util::StringUtils::ToLowerCopy(name);
     const bool hasExtension = lower.size() > 6
         && lower.compare(lower.size() - 6, 6, kFluidExtension) == 0;
     outFile = hasExtension ? name : name + kFluidExtension;
@@ -1708,7 +1673,7 @@ void SetFluidBakedResult(EditorContext& ctx, const std::string& fluidPath,
         return;
     }
     baked.volume = baked.recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
-    baked.shading = FluidExtrasEffectiveShading(baked.recipe);
+    baked.shading = fluid::EffectiveShading(baked.recipe);
     baked.materialPath = SiblingMaterialPath(fluidPath);
     if (!util::FileSystem::Exists(baked.materialPath)) {
         baked.materialPath.clear();
@@ -1941,7 +1906,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
         error = ".fluid を読めません: " + fluidPath;
         return false;
     }
-    baked.shading = FluidExtrasEffectiveShading(baked.recipe);
+    baked.shading = fluid::EffectiveShading(baked.recipe);
     // レシピの Bake mode と別の Atlas を撮るとき、隣の材質は別モードの設定を保持している。
     if (volume == (baked.recipe.bake.mode == fluid::FluidBakeMode::Volume3D)) {
         baked.materialPath = SiblingMaterialPath(fluidPath);
