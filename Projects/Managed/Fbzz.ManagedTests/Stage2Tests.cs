@@ -142,10 +142,9 @@ internal static class Stage2Tests
             BridgeRequest bind = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.BIND_OWNER, Generation = 700, InstanceId = created.InstanceId, OwnerId = 101, Integer = 101, CallId = 1 };
             Program.Check(Dispatch(bind, "owner-101\n22222222-2222-4222-8222-222222222222").Status == BridgeStatus.OK, "The reference fixture must bind before preparation.");
             string guid = new('g', 300);
-            BridgeRequest write = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.WRITE_FIELDS, Generation = 700, InstanceId = created.InstanceId, OwnerId = 101 };
-            Program.Check(Dispatch(write, JsonSerializer.Serialize(new { target = guid })).Status == BridgeStatus.OK && s_referenceQueryCalls == 2,
+            Program.Check(CommitFields(created.InstanceId, JsonSerializer.Serialize(new { target = guid })) && s_referenceQueryCalls == 2,
                 "Read-only GUID queries must allocate output capacity and retry a larger native payload exactly once.");
-            Program.Check(Dispatch(write, "{\"counts\":[9]}").Status == BridgeStatus.OK && s_referenceQueryCalls == 2,
+            Program.Check(CommitFields(created.InstanceId, "{\"counts\":[9]}") && s_referenceQueryCalls == 2,
                 "Unrelated field deltas must preserve retained reference identity without resolving GUIDs again.");
             BridgeRequest read = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.READ_FIELD, Generation = 700, InstanceId = created.InstanceId };
             byte[] output = new byte[300];
@@ -158,6 +157,33 @@ internal static class Stage2Tests
             BridgeRequest shutdown = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.SHUTDOWN };
             Program.Check(Dispatch(shutdown).Status == BridgeStatus.OK, "The regression Host session must release after execution.");
         }
+    }
+
+    /// @brief 本番の設定書き込み経路 (GET_SETTINGS_SNAPSHOT、PREPARE_SETTINGS、COMMIT_SETTINGS) で field の差分を 1 件確定する。
+    /// @param[in] instanceId 対象の個体 ID。
+    /// @param[in] fieldsJson 書き込む field の JSON object。
+    /// @return 準備と確定がともに成功したとき true。
+    static bool CommitFields(ulong instanceId, string fieldsJson)
+    {
+        BridgeRequest snapshot = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.GET_SETTINGS_SNAPSHOT, Generation = 700, InstanceId = instanceId };
+        byte[] page = new byte[65536];
+        BridgeReply snapshotReply = Dispatch(snapshot, "", page);
+        if (snapshotReply.Status != BridgeStatus.OK)
+        {
+            return false;
+        }
+        using JsonDocument document = JsonDocument.Parse(new ReadOnlyMemory<byte>(page, 0, (int)snapshotReply.OutputBytes));
+        string revision = document.RootElement.GetProperty("revision").GetString()!;
+        using JsonDocument fields = JsonDocument.Parse(fieldsJson);
+        string request = JsonSerializer.Serialize(new { targets = new[] { new { instanceId = instanceId.ToString(), expectedRevision = revision, fields = fields.RootElement } } });
+        BridgeRequest prepare = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.PREPARE_SETTINGS, Generation = 700 };
+        BridgeReply prepared = Dispatch(prepare, request);
+        if (prepared.Status != BridgeStatus.OK)
+        {
+            return false;
+        }
+        BridgeRequest commit = new() { AbiVersion = BridgeAbi.VERSION, Op = BridgeOp.COMMIT_SETTINGS, Generation = 700, Integer = prepared.Integer };
+        return Dispatch(commit).Status == BridgeStatus.OK;
     }
 
     static unsafe BridgeReply Dispatch(BridgeRequest request, string input = "", byte[]? output = null)

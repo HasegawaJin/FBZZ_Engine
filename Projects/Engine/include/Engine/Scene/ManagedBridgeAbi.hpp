@@ -14,7 +14,7 @@ namespace fbzz::scene {
 /// @see https://learn.microsoft.com/en-us/dotnet/core/tutorials/netcore-hosting .NET native hosting。
 /// @note Live native 操作の generation/instanceId/ownerId/callId は caller の権限、integer は対象 object ID。対象 0 は欠損。BIND_OWNER のみ callId が Scene lifetime、input が所有者 GUID。
 /// @note 配列 payload は little endian uint32 count の後、float32/int32/bool8/Vector3(float32*3)、文字列と GUID は uint32 UTF-8 byte length + bytes。length=UINT32_MAX は null スロットで GameObject[] だけに許可。
-/// @note 複合 WRITE_FIELD は key + NUL + payload、GameObject 単体は GUID。VALIDATE_FIELDS/WRITE_FIELDS は JSON object、MANAGED_COMPONENTS は uint32 count + uint64 managed instance IDs。
+/// @note 複合 WRITE_FIELD は key + NUL + payload、GameObject 単体は GUID。VALIDATE_FIELDS は JSON object、MANAGED_COMPONENTS は uint32 count + uint64 managed instance IDs。
 /// @note outputBytes は終端 NUL を含まない必要長。容量不足は出力なしで BUFFER_TOO_SMALL。GET_TYPE / GET_FIELD の index は全件数。FLOAT / VECTOR3 は x/y/z/w、INT / BOOL は integer を使う。
 /// @note Objects batch の index は入力数、input は ObjectId + Scene lifetime の little endian uint64 行。位置設定は XYZ float32 を続ける。read は status uint32 + XYZ、set は status uint32 を output へ返し、reply index/flags は適用数/スキップ数。変更前に全件を検証し、再送しない。
 /// @see Engine/Scene/ManagedBridgeContract.inl 両言語の宣言と全 field offset の正本。

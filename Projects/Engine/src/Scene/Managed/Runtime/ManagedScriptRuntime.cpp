@@ -497,7 +497,7 @@ bool ManagedScriptRuntime::DispatchPrepared(ManagedScriptAdapter& adapter, Manag
                                           ManagedBridgeReply& reply, std::string* output)
 {
     if (request.op != ManagedBridgeOp::WRITE_FIELD && request.op != ManagedBridgeOp::VALIDATE_FIELDS
-        && request.op != ManagedBridgeOp::WRITE_FIELDS && request.op != ManagedBridgeOp::VALIDATE_REFERENCES
+        && request.op != ManagedBridgeOp::VALIDATE_REFERENCES
         && request.op != ManagedBridgeOp::RESTORE_RELOAD && request.op != ManagedBridgeOp::RESUME_INSTANCE
         && request.op != ManagedBridgeOp::RESOLVE_SAVED_COMPONENT_REFERENCES) {
         reply.status = ManagedBridgeStatus::INVALID_ARGUMENT;

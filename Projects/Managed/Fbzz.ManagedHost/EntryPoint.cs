@@ -282,7 +282,6 @@ public static unsafe partial class EntryPoint
                 else Complete(reviewRead, ref request, ref reply);
                 break;
             case BridgeOp.VALIDATE_FIELDS:
-            case BridgeOp.WRITE_FIELDS:
             {
                 if (request.Flags > (uint)SettingsValidationPurpose.AUTHORING) { reply.Status = BridgeStatus.INVALID_ARGUMENT; break; }
                 string input = ReadInput(request);
@@ -295,10 +294,10 @@ public static unsafe partial class EntryPoint
                         reply.Status = BridgeStatus.INVALID_ARGUMENT; break;
                     }
                     string[] paths = rebind.EnumerateArray().Select(static (JsonElement path) => path.GetString() ?? throw new InvalidDataException("Reference paths must be strings.")).ToArray();
-                    Complete(runtime.ConfigureFields(request.Generation, request.InstanceId, fields.GetRawText(), request.Op == BridgeOp.VALIDATE_FIELDS,
+                    Complete(runtime.ConfigureFields(request.Generation, request.InstanceId, fields.GetRawText(), validateOnly: true,
                         SettingsValidationPurpose.AUTHORING, paths), ref request, ref reply);
                 } else
-                    Complete(runtime.ConfigureFields(request.Generation, request.InstanceId, input, request.Op == BridgeOp.VALIDATE_FIELDS,
+                    Complete(runtime.ConfigureFields(request.Generation, request.InstanceId, input, validateOnly: true,
                         (SettingsValidationPurpose)request.Flags), ref request, ref reply);
                 break;
             }
