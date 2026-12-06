@@ -662,9 +662,4 @@ bool InspectManagedPage(scene::ManagedScriptAdapter& adapter, const JsonValue& o
     return true;
 }
 
-void CatalogManagedFields(scene::ManagedScriptAdapter& adapter, JsonValue& result)
-{
-    ProjectFields(adapter, nullptr, result, true);
-}
-
 } // namespace fbzz::editor::ai::bus

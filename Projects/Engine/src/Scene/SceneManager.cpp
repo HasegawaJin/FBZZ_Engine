@@ -200,14 +200,6 @@ asset::AssetLeaseSet::Progress SceneManager::GetScenePrefetchProgress(const std:
     return it != m_sceneLeases.end() ? it->second.GetProgress() : asset::AssetLeaseSet::Progress{};
 }
 
-void SceneManager::CancelScenePrefetch(const std::string& name)
-{
-    if (name == m_activeName) {
-        return;
-    }
-    m_sceneLeases.erase(name);
-}
-
 bool SceneManager::LoadScene(const std::string& name)
 {
     // 遷移先の名前はシーンやスクリプトが持つデータで、綴り間違いや「まだ作っていないシーン」

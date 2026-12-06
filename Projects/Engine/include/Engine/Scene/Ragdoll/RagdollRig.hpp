@@ -150,10 +150,6 @@ public:
     {
         m_contactSettings = settings;
     }
-    [[nodiscard]] const RagdollContactSettings& GetContactSettings() const
-    {
-        return m_contactSettings;
-    }
 
     /// @note このフレームの接触を作り直す。**Step の前に毎フレーム呼ぶ。**
 

@@ -15,7 +15,6 @@ struct EditorSettings;
 
 /// @note Inspector 埋め込みと Preview パネルで共有する Animation プレビュー。
 bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight);
-bool HasAnimationPreviewTarget();
 /// @note Preview ウィンドウが閉じていても、選択対象と再生時刻を保持・更新する。
 /// @note Unity の Inspector Preview に合わせ、パネルの表示状態に依存せず対象を保持し、
 /// @note       再表示や Inspector への再接続なしで同じクリップを続きから確認できるようにする。

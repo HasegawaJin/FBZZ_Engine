@@ -41,17 +41,6 @@ std::string LowerPreviewExtension(std::string_view path)
 
 }
 
-bool PreviewPanel::Supports(std::string_view extension) const
-{
-    std::string normalized(extension);
-    std::transform(normalized.begin(), normalized.end(), normalized.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return normalized == ".anim" || normalized == ".animcontroller" ||
-           normalized == ".fbx" || normalized == ".obj" || normalized == ".gltf" ||
-           normalized == ".glb" || normalized == ".fzasset" || normalized == ".mat" ||
-           normalized == ".mask" || normalized == ".maskpreset" || normalized == ".ico";
-}
-
 bool PreviewPanel::DrawPreview(EditorContext& ctx,
                                std::string_view assetPath,
                                float previewHeight)

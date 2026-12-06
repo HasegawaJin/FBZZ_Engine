@@ -66,7 +66,6 @@ struct EditorTheme {
     /// UI 全体 (フォント + 余白/サイズ) のスケールを実行時に適用する。高 DPI 対応も兼ねる。
     /// @note Apply() で確保した基準スタイルから毎回スケールし直すため累積しない。永続化は EditorSettings。
     static void  SetUiScale(float scale);
-    static float GetUiScale();
 };
 
 } // namespace fbzz::editor

@@ -279,11 +279,6 @@ public:
         const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
         return source ? source->Authoring().shaderPath : empty;
     }
-    asset::MeshType GetMeshType() const
-    {
-        const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
-        return source ? source->Authoring().meshType : asset::MeshType::Any;
-    }
 
 private:
     /// @note ここではインポーターやネイティブのコールバックを呼ばない。移動した所有者は取得し直した ID にだけ公開できる。

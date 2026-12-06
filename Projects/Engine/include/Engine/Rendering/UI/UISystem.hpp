@@ -173,9 +173,6 @@ struct UISystemContext : UIInteractionContext {
     renderer::DynamicVertexBufferPool vertexPool{ 1 };
 };
 
-/// @note UIText.fontPath が空のときに使用するデフォルトフォントアトラスのベースパス (拡張子なし) を設定する。
-FBZZ_ENGINE_API void UISystemSetDefaultFontPath(UISystemContext& ctx, const std::string& basePath);
-
 /// @note Context の定数バッファ・PSO・フォント・描画キャッシュを各作成元へ返す。
 /// @note 頂点プールは自動解放するが、ホストの終了時は全 GPU キャッシュを明示的に畳む。
 FBZZ_ENGINE_API void UISystemReleaseGpuResources(UISystemContext& ctx, renderer::ResourceManager& resources);

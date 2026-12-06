@@ -92,15 +92,6 @@ void ToggleSelection(EditorContext& ctx, scene::EntityID id, SelectionReveal rev
     RequestReveal(ctx, id, reveal);
 }
 
-void RemoveSelection(EditorContext& ctx, scene::EntityID id)
-{
-    auto& selected = ctx.selectedEntities;
-    selected.erase(std::remove(selected.begin(), selected.end(), id), selected.end());
-    if (selected.empty()) {
-        DropEntityBoundGraphSelection(ctx);
-    }
-}
-
 void ClearEntitySelection(EditorContext& ctx)
 {
     ctx.selectedEntities.clear();

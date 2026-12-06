@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 /// @note /// Window の Win32 メッセージから現在状態を更新し、Update で前フレーム状態を保存する。
-/// @note KeyDown / KeyUp は 1 フレームだけ true になる。
+/// @note KeyDown は 1 フレームだけ true になる。
 #pragma once
 #include <Engine/Api.hpp>
 #include "KeyCode.hpp"
@@ -39,12 +39,9 @@ public:
     /// @note キーボード
     FBZZ_ENGINE_API static bool KeyDown(KeyCode key);   ///< @note 押した瞬間 (1 フレームのみ true)
     FBZZ_ENGINE_API static bool KeyHeld(KeyCode key);   ///< @note 押し続け
-    FBZZ_ENGINE_API static bool KeyUp  (KeyCode key);   ///< @note 離した瞬間 (1 フレームのみ true)
 
     /// @note マウスボタン (0=左, 1=右, 2=中)
     FBZZ_ENGINE_API static bool MouseButton    (int button);
-    FBZZ_ENGINE_API static bool MouseButtonDown(int button);
-    FBZZ_ENGINE_API static bool MouseButtonUp  (int button);
 
     /// @note マウス座標 (クライアント座標)
     FBZZ_ENGINE_API static math::Vector2 MousePosition();
@@ -82,8 +79,6 @@ public:
     FBZZ_ENGINE_API static float GetVirtualAxis(std::string_view name);
     FBZZ_ENGINE_API static bool SetVirtualButton(std::string_view name, bool pressed);
     FBZZ_ENGINE_API static bool GetVirtualButton(std::string_view name);
-    FBZZ_ENGINE_API static bool GetVirtualButtonDown(std::string_view name);
-    FBZZ_ENGINE_API static bool GetVirtualButtonUp(std::string_view name);
     FBZZ_ENGINE_API static void ClearInjected();
 
 private:
@@ -130,7 +125,6 @@ private:
     static std::array<bool, 3>         s_injectedMouseButtons;
     static std::unordered_map<std::string, float> s_virtualAxes;
     static std::unordered_map<std::string, bool> s_virtualButtons;
-    static std::unordered_map<std::string, bool> s_previousVirtualButtons;
     FBZZ_ENGINE_API static std::string s_textInput;
 };
 

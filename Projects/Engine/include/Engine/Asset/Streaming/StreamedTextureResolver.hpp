@@ -45,12 +45,6 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API static AssetQuality QualityForScreenSize(uint32_t textureWidth, uint32_t textureHeight,
                                                            float screenPixels, AssetQuality lowest);
 
-    /// @brief 画面上の大きさによる品質の自動選択を切り替える。既定は有効。
-    /// @note 自動ミップを有効にした PNG / JPEG が対象。UI / Sprite と投影サイズが不明な利用は原寸を要求する。
-    /// @note 有効にしても、切り替えは台帳のヒステリシス (qualityHoldPumps) を経てから起きる。
-    void SetAutoQuality(bool enabled) { m_autoQuality = enabled; }
-    [[nodiscard]] bool GetAutoQuality() const { return m_autoQuality; }
-
     /// @brief 公開済みの TextureAsset。未完成・失敗なら nullptr。元画像寸法 (sourceWidth) を引く用途。
     [[nodiscard]] FBZZ_ENGINE_API const TextureAsset* ResolveAsset(renderer::ResourceManager& resources, std::string_view reference);
 

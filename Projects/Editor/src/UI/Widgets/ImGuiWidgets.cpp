@@ -485,57 +485,6 @@ ImTextureID ToImTextureID(void* ptr)
     return static_cast<ImTextureID>(std::bit_cast<std::uintptr_t>(ptr));
 }
 
-void* ResolveAssetThumbnail(const std::string& relativePath,
-                            renderer::ResourceManager* resources,
-                            renderer::IImGuiRenderer* imguiRenderer)
-{
-    if (relativePath.empty() || resources == nullptr || imguiRenderer == nullptr) {
-        return nullptr;
-    }
-
-    // デバイスリセット後は過去のテクスチャ ID が全て無効になる。世代が変わったら丸ごと捨てる。
-    static std::unordered_map<std::string, void*> cache;
-    static std::uint64_t cachedResetVersion = 0;
-    if (const std::uint64_t version = resources->GetResetVersion(); version != cachedResetVersion) {
-        cachedResetVersion = version;
-        cache.clear();
-    }
-    if (auto found = cache.find(relativePath); found != cache.end()) {
-        return found->second;
-    }
-
-    void* textureId = nullptr;
-    std::string texturePath;
-    std::string spriteName;
-    (void)asset::ParseSpriteReference(relativePath, texturePath, spriteName);
-    const std::string extension =
-        util::StringUtils::ToLower(util::FileSystem::GetExtension(texturePath));
-    if (IsImageExt(extension)) {
-        const auto handle = resources->LoadTexture(asset::AssetManager::ResolveAssetPath(texturePath));
-        if (handle.IsValid()) {
-            textureId = imguiRenderer->GetImTextureID(handle, *resources);
-        }
-    } else if (extension == ".mat") {
-        // .mat は albedo を代表画にする。マテリアルを割り当てた Particle でも
-        // 「どんな絵が出るのか」がノードから読めるようにするため。
-        const auto materialHandle = asset::AssetManager::Load<asset::MaterialAsset>(relativePath);
-        if (const auto snapshot = asset::ReadMaterialAuthoring(materialHandle)) {
-            const auto* material = &snapshot->Data();
-            if (auto albedo = material->textures.find("albedo");
-                albedo != material->textures.end() && !albedo->second.empty()) {
-                const auto handle = resources->LoadTexture(
-                    asset::AssetManager::ResolveAssetPath(albedo->second));
-                if (handle.IsValid()) {
-                    textureId = imguiRenderer->GetImTextureID(handle, *resources);
-                }
-            }
-        }
-    }
-    // 解決できなかった場合も nullptr を覚える。毎フレーム同じ探索を繰り返さないため。
-    cache.emplace(relativePath, textureId);
-    return textureId;
-}
-
 bool FilterAcceptsSprites(const char* filterExts)
 {
     return AllowsSprites(SplitFilterExts(filterExts));
@@ -2333,11 +2282,6 @@ bool ListAddButton(std::size_t count, bool addable)
     }
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x);
     return ListGlyphButton("##add", ListGlyph::Add, true, "Add an item");
-}
-
-bool ListRemoveButton()
-{
-    return ListGlyphButton("##remove", ListGlyph::Remove, true, "Remove this item");
 }
 
 RightReserveScope BeginRightReserve(float reserve)

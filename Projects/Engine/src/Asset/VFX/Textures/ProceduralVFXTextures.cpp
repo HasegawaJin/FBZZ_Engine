@@ -1,5 +1,5 @@
 /// @file    ProceduralVFXTextures.cpp
-/// @brief   VFX向けFlipbookとImpact DecalテクスチャのCPUプロシージャル生成実装。
+/// @brief   VFX向けFlipbookテクスチャのCPUプロシージャル生成実装。
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 #include <Engine/Asset/VFX/Textures/ProceduralVFXTextures.hpp>
@@ -223,48 +223,6 @@ void GenerateDistortionPixel(float x, float y, float time,
     a = mask;
 }
 
-/// 角度の周期境界を考慮した最短距離を返す。
-float AngleDistance(float a, float b)
-{
-    float difference = std::fmod(std::abs(a - b), PI * 2.0f);
-    if (difference > PI) {
-        difference = PI * 2.0f - difference;
-    }
-    return difference;
-}
-
-/// Seedから放射状の亀裂群を作り、指定座標でのマスク値を返す。
-float DecalCracks(float x, float y, const ProceduralImpactDecalSettings& settings)
-{
-    const float angle = std::atan2(y, x);
-    const float distance = std::sqrt(x * x + y * y);
-    float cracks = 0.0f;
-    for (int index = 0; index < settings.crackCount; ++index) {
-        const float crackAngle = Hash01(index, 17, settings.seed) * PI * 2.0f;
-        const float bend = (Fbm(distance * 6.0f, static_cast<float>(index), settings.seed + 307u, 3) - 0.5f)
-            * 0.32f;
-        const float angularDistance = AngleDistance(angle, crackAngle + bend);
-        const float thickness = 0.012f + Hash01(index, 29, settings.seed) * 0.018f;
-        const float line = 1.0f - SmoothStep(thickness, thickness * 2.8f, angularDistance * distance);
-        const float start = 0.10f + Hash01(index, 43, settings.seed) * 0.18f;
-        const float end = settings.radius * (0.78f + Hash01(index, 59, settings.seed) * 0.52f);
-        const float radialMask = SmoothStep(start - 0.04f, start + 0.04f, distance)
-            * SmoothStep(end + 0.06f, end - 0.03f, distance);
-        cracks = (std::max)(cracks, line * radialMask);
-    }
-    return cracks;
-}
-
-/// クレーターの凹み・盛り上がった縁・亀裂を合成した高さを返す。
-float DecalHeight(float x, float y, const ProceduralImpactDecalSettings& settings)
-{
-    const float distance = std::sqrt(x * x + y * y);
-    const float irregular = (Fbm(x * 4.0f, y * 4.0f, settings.seed + 401u) - 0.5f) * 0.12f;
-    const float crater = SmoothStep(settings.radius, 0.0f, distance + irregular);
-    const float rim = std::exp(-std::pow((distance - settings.radius * 0.72f) / 0.075f, 2.0f));
-    return -crater * 0.32f + rim * 0.20f - DecalCracks(x, y, settings) * 0.16f;
-}
-
 /// 回復可能エラーをUIへ返す共通失敗結果を作る。
 ProceduralVFXTextureResult Fail(std::string message)
 {
@@ -384,105 +342,6 @@ ProceduralVFXTextureResult GenerateProceduralFlipbook(
     result.albedoPath = destination.string();
     result.message = std::string(ProceduralFlipbookPresetName(settings.preset)) + " Flipbookを生成しました: "
         + std::to_string(settings.columns) + " frames x " + std::to_string(settings.rows) + " variants";
-    return result;
-}
-
-/// Impact Decal用Albedo・Normal・Emissiveセットを同一Seedから生成する。
-ProceduralVFXTextureResult GenerateProceduralImpactDecal(
-    const std::string& outputDirectory, const ProceduralImpactDecalSettings& inputSettings)
-{
-    ProceduralImpactDecalSettings settings = inputSettings;
-    settings.textureSize = std::clamp(settings.textureSize, 64, 2048);
-    settings.radius = std::clamp(settings.radius, 0.15f, 0.95f);
-    settings.crackCount = std::clamp(settings.crackCount, 0, 64);
-    settings.emissiveStrength = std::clamp(settings.emissiveStrength, 0.0f, 4.0f);
-
-    std::filesystem::path directory(outputDirectory);
-    std::error_code error;
-    std::filesystem::create_directories(directory, error);
-    if (error) {
-        return Fail("出力ディレクトリを作成できません: " + directory.string());
-    }
-
-    const std::string baseName = "ProceduralImpact_" + std::to_string(settings.seed);
-    const std::filesystem::path base = FindAvailableBase(
-        directory, baseName, { "_albedo.png", "_normal.png", "_emissive.png" });
-    if (base.empty()) {
-        return Fail("空いている出力ファイル名を確保できません");
-    }
-
-    RgbaImage albedo{ settings.textureSize, settings.textureSize };
-    RgbaImage normal{ settings.textureSize, settings.textureSize };
-    RgbaImage emissive{ settings.textureSize, settings.textureSize };
-    const std::size_t byteCount = static_cast<std::size_t>(settings.textureSize)
-        * settings.textureSize * 4;
-    albedo.pixels.resize(byteCount);
-    normal.pixels.resize(byteCount);
-    emissive.pixels.resize(byteCount);
-
-    const float epsilon = 2.0f / static_cast<float>(settings.textureSize);
-    for (int pixelY = 0; pixelY < settings.textureSize; ++pixelY) {
-        for (int pixelX = 0; pixelX < settings.textureSize; ++pixelX) {
-            const float x = (static_cast<float>(pixelX) + 0.5f)
-                / static_cast<float>(settings.textureSize) * 2.0f - 1.0f;
-            const float y = (static_cast<float>(pixelY) + 0.5f)
-                / static_cast<float>(settings.textureSize) * 2.0f - 1.0f;
-            const float distance = std::sqrt(x * x + y * y);
-            const float noise = Fbm(x * 4.0f, y * 4.0f, settings.seed + 503u);
-            const float distortedDistance = distance + (noise - 0.5f) * 0.13f;
-            const float craterMask = SmoothStep(settings.radius + 0.08f,
-                                                settings.radius - 0.08f, distortedDistance);
-            const float cracks = DecalCracks(x, y, settings);
-            const float alpha = Saturate((std::max)(craterMask * 0.88f, cracks));
-
-            const float soot = 0.55f + noise * 0.45f;
-            albedo.Set(pixelX, pixelY, 0.13f * soot, 0.075f * soot, 0.045f * soot, alpha);
-
-            const float heightLeft = DecalHeight(x - epsilon, y, settings);
-            const float heightRight = DecalHeight(x + epsilon, y, settings);
-            const float heightDown = DecalHeight(x, y - epsilon, settings);
-            const float heightUp = DecalHeight(x, y + epsilon, settings);
-            float nx = -(heightRight - heightLeft) / (epsilon * 2.0f);
-            float ny = -(heightUp - heightDown) / (epsilon * 2.0f);
-            float nz = 1.0f;
-            const float inverseLength = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz);
-            nx *= inverseLength;
-            ny *= inverseLength;
-            nz *= inverseLength;
-            normal.Set(pixelX, pixelY, nx * 0.5f + 0.5f, ny * 0.5f + 0.5f,
-                       nz * 0.5f + 0.5f, alpha);
-
-            const float glow = Saturate(cracks * settings.emissiveStrength);
-            emissive.Set(pixelX, pixelY, glow, glow * 0.20f, glow * 0.025f, alpha);
-        }
-    }
-
-    const std::filesystem::path albedoPath = base.string() + "_albedo.png";
-    const std::filesystem::path normalPath = base.string() + "_normal.png";
-    const std::filesystem::path emissivePath = base.string() + "_emissive.png";
-    std::string saveError;
-    if (!SavePng(albedo, albedoPath, saveError)
-        || !SavePng(normal, normalPath, saveError)
-        || !SavePng(emissive, emissivePath, saveError)) {
-        return Fail(std::move(saveError));
-    }
-    if (!SaveTextureMeta(albedoPath, TextureType::Color, TextureCompression::Auto,
-                         AlphaMode::Straight, true, saveError)
-        // Decal.hlslはZを再構築せずRGBを直接読むため、Bを保持できるBC7を使う。
-        || !SaveTextureMeta(normalPath, TextureType::Normal, TextureCompression::BC7,
-                            AlphaMode::None, true, saveError)
-        || !SaveTextureMeta(emissivePath, TextureType::Color, TextureCompression::Auto,
-                            AlphaMode::None, true, saveError)) {
-        return Fail(std::move(saveError));
-    }
-
-    ProceduralVFXTextureResult result;
-    result.success = true;
-    result.albedoPath = albedoPath.string();
-    result.normalPath = normalPath.string();
-    result.emissivePath = emissivePath.string();
-    result.message = "Impact Decalを生成しました: " + std::to_string(settings.textureSize) + "x"
-        + std::to_string(settings.textureSize);
     return result;
 }
 

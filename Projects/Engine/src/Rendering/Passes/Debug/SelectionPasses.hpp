@@ -67,8 +67,4 @@ private:
 FBZZ_ENGINE_API void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& ctx);
 FBZZ_ENGINE_API void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext& ctx);
 
-/// @note 選択輪郭を出す対象か。UI 要素の選択マスクも同じ判定で拾う。
-[[nodiscard]] FBZZ_ENGINE_API bool IsSelectedForOutline(const GameObject& go,
-                                        const renderer::RenderSettings& settings);
-
 } // namespace fbzz::scene

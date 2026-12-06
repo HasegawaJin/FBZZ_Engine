@@ -16,8 +16,6 @@ namespace fbzz::editor {
 ///       IPreviewPanel の小さな実装へ集約する。
 class AnimationMaskPreview final : public IPreviewPanel {
 public:
-    [[nodiscard]] const char* GetPreviewName() const override { return "Animation Mask Preview"; }
-    [[nodiscard]] bool Supports(std::string_view extension) const override;
     [[nodiscard]] bool DrawPreview(EditorContext& ctx,
                                    std::string_view assetPath,
                                    float previewHeight) override;

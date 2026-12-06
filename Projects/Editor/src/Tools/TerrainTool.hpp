@@ -107,10 +107,6 @@ public:
     SculptMode    GetSculptMode()   const { return m_sculpt; }
     /// @note サブモードを選ぶと Ramp は解除される。
     void          SetSculptMode(SculptMode s) { m_sculpt = s; m_rampMode = false; }
-    bool          IsRampMode()      const { return m_rampMode; }
-    void          SetRampMode(bool ramp)  { m_rampMode = ramp; }
-    bool          IsHoleErase()     const { return m_holeErase; }
-    void          SetHoleErase(bool erase) { m_holeErase = erase; }
     uint32_t      GetPaintLayer()   const { return m_paintLayer; }
     void          SetPaintLayer(uint32_t layer) { m_paintLayer = layer; m_paintTarget = PaintTarget::Materials; }
     /// @return Sculpt ならサブモード名 (Ramp 含む)、Paint なら "Layer N"、Hole なら "Cut" / "Fill"。

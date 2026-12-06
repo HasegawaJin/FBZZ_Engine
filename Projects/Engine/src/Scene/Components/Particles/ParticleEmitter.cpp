@@ -54,14 +54,6 @@ FlowFieldSettings& ParticleEmitterSettings::EnsureLocalForce(FlowFieldType type)
     return localForces.back();
 }
 
-void ParticleEmitterSettings::RemoveLocalForce(FlowFieldType type)
-{
-    localForces.erase(
-        std::remove_if(localForces.begin(), localForces.end(),
-                       [type](const FlowFieldSettings& f) { return f.fieldType == type; }),
-        localForces.end());
-}
-
 void ParticleEmitterSettings::Reflect(IReflector& r)
 {
     r.Field("enabled", enabled);

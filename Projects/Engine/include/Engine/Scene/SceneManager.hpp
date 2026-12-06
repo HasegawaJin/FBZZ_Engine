@@ -64,8 +64,6 @@ public:
     /// @note 切り替えは待たない。GetScenePrefetchProgress が揃ってから LoadScene すれば同期ロードが起きない。
     FBZZ_ENGINE_API bool PrefetchScene(const std::string& name);
     [[nodiscard]] FBZZ_ENGINE_API asset::AssetLeaseSet::Progress GetScenePrefetchProgress(const std::string& name) const;
-    /// @brief 先読みの利用権を手放す。現在のシーンの束は手放さない。
-    FBZZ_ENGINE_API void CancelScenePrefetch(const std::string& name);
     /// @}
 
     /// @note 固定タイムステップの Hz (デフォルト 60)

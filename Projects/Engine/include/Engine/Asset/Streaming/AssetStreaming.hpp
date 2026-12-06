@@ -309,7 +309,6 @@ public:
 
     /// @brief 予算・猶予などを差し替える。次の Pump から効く。
     FBZZ_ENGINE_API void Configure(const Config& config);
-    [[nodiscard]] FBZZ_ENGINE_API const Config& GetConfig() const;
 
     /// @brief 非同期ロードを要求する。I/O を待たない。
     /// @return 受け付けたら予約済みハンドルを持つ利用権。拒否なら無効ハンドルと RequestError。

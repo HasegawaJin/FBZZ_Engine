@@ -38,9 +38,6 @@ void AddToSelection(EditorContext& ctx, scene::EntityID id,
 void ToggleSelection(EditorContext& ctx, scene::EntityID id,
                      SelectionReveal reveal = SelectionReveal::Show);
 
-/// 選択リストから 1 件取り除く。
-void RemoveSelection(EditorContext& ctx, scene::EntityID id);
-
 /// GameObject の選択を解除する。アセット選択には触れない。
 void ClearEntitySelection(EditorContext& ctx);
 

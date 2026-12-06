@@ -48,7 +48,6 @@ private:
     void DrawSection(EditorContext& ctx, Section section);
     void TrackUndo(EditorContext& ctx, const ProjectSettings& beforeDraw,
                    ImGuiID activeBefore, std::uint64_t generationBefore);
-    void TrackInputUndo(EditorContext& ctx, const input::InputBindingsDocument& beforeDraw, ImGuiID activeBefore);
     /// @}
 
     /// @name 行の枠組み

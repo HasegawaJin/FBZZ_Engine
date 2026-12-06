@@ -23,7 +23,7 @@ namespace managed_detail { class ManagedObjectControls; }
 class GameObject {
 public:
     std::string name = "GameObject"; ///< 階層表示と名前検索に使う表示名。複数の個体で同じ名前を持てる。
-    std::string tag = "Untagged"; ///< CompareTag と FindWithTag が使う分類名。
+    std::string tag = "Untagged"; ///< 分類名。
     std::string instanceId; ///< Scene が発行する個体の永続 UUID。改名後も IK などの参照解決に使う。
     /// @note 空なら非インスタンス。改名・移動時も同じ GUID の定義を Apply/Revert が参照する。
     std::string prefabAssetPath; ///< 出所プレファブのアセット参照。GUID が正本で、旧データは Assets 相対パスも受け付ける。
@@ -45,9 +45,6 @@ public:
     FBZZ_ENGINE_API void SetActive(bool active);
     FBZZ_ENGINE_API bool activeSelf()        const;
     FBZZ_ENGINE_API bool activeInHierarchy() const;
-
-    /// @note  Unity で対応する API は CompareTag。
-    FBZZ_ENGINE_API bool CompareTag(const std::string& t) const;
 
     /// @note  Unity で対応する API は AddComponent<T> と GetComponent<T>。
     /// @note  template 本体は Scene.hpp の末尾で定義する (Scene が完全型である必要があるため)
@@ -78,7 +75,6 @@ public:
     /// @note Unity と同じく既定では親ごと無効化された GameObject を返さない。FindByGuid は参照解決用なので無効な物も返す。
     FBZZ_ENGINE_API static GameObject*              Find(const std::string& n, bool includeInactive = false);
     FBZZ_ENGINE_API static GameObject*              FindByGuid(const std::string& guid);
-    FBZZ_ENGINE_API static GameObject*              FindWithTag(const std::string& t, bool includeInactive = false);
     template<typename T>
     static std::vector<GameObject*> FindObjectsOfType();
 

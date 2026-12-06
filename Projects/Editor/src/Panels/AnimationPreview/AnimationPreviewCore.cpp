@@ -2311,11 +2311,6 @@ void AdvancePlayback()
 
 namespace fbzz::editor {
 
-bool HasAnimationPreviewTarget()
-{
-    return animpreview::g_state.target.mode != animpreview::PreviewTarget::Mode::None;
-}
-
 void TickAnimationPreview(EditorContext& ctx)
 {
     // Mask Preview の一時対象を通常 Animation の選択追従で上書きしない。

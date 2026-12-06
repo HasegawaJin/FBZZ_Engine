@@ -1063,19 +1063,6 @@ int SceneSerializer::ResolveMeshes(Scene& scene, renderer::ResourceManager& reso
     return resolved;
 }
 
-bool SceneSerializer::LoadInPlace(
-    Scene& scene, const std::string& path, renderer::ResourceManager& resources)
-{
-    auto newScene = Load(path, &resources);
-    if (!newScene) {
-        return false;
-    }
-    scene = std::move(*newScene);
-    // Load がコールバックまで済ませている。移動で変わった Scene の参照だけを接続し直す。
-    scene_codec::RebindScriptContexts(scene);
-    return true;
-}
-
 /// @note AppendObjects — シーンを破棄せず新規 GO の追記だけを行う。
 /// @note OnUpdate 内の Instantiate() でシーン全体を再構築すると呼び出し元 Script が
 /// @note 解放されて use-after-free になる。

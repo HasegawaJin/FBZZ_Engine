@@ -81,11 +81,6 @@ public:
 
     /// @note これ以降に積む頂点の既定色。形状ヘルパーもこの色を使う。
     void SetColor(const math::Vector4& color) { m_color = color; }
-    [[nodiscard]] math::Vector4 GetColor() const { return m_color; }
-
-    /// @note 既に積んだ頂点を塗り直す。
-    FBZZ_ENGINE_API void ColorizeAll(const math::Vector4& color);
-    FBZZ_ENGINE_API void ColorizeRange(uint32_t firstVertex, uint32_t count, const math::Vector4& color);
     /// @}
 
     /// @name 形状
@@ -96,54 +91,13 @@ public:
     FBZZ_ENGINE_API void AddQuad(const math::Vector3& center,
                  const math::Vector3& right,
                  const math::Vector3& up);
-    /// @note 分割した板。subdivisions は 1 辺あたりの分割数 (1 で AddQuad と同じ)。
-    FBZZ_ENGINE_API void AddPlane(const math::Vector3& center,
-                  const math::Vector3& right,
-                  const math::Vector3& up,
-                  int subdivisions);
-    FBZZ_ENGINE_API void AddBox(const math::Vector3& center, const math::Vector3& halfExtents);
     /// @note 経緯度分割の球。rings は極から極までの段数。
     FBZZ_ENGINE_API void AddSphere(const math::Vector3& center, float radius, int segments = 24, int rings = 16);
-    /// @note 正二十面体を分割した球。極が詰まらないので変形させる用途に向く。
-    FBZZ_ENGINE_API void AddIcoSphere(const math::Vector3& center, float radius, int subdivisions = 2);
-    FBZZ_ENGINE_API void AddCylinder(const math::Vector3& baseCenter, const math::Vector3& axis,
-                     float radius, float height, int segments = 24, bool capped = true);
-    FBZZ_ENGINE_API void AddCone(const math::Vector3& baseCenter, const math::Vector3& axis,
-                 float radius, float height, int segments = 24, bool capped = true);
-    /// @note height は円柱部分の長さ (全長は height + radius * 2)。
-    FBZZ_ENGINE_API void AddCapsule(const math::Vector3& center, const math::Vector3& axis,
-                    float radius, float height, int segments = 24, int rings = 8);
-    FBZZ_ENGINE_API void AddTorus(const math::Vector3& center, const math::Vector3& axis,
-                  float majorRadius, float minorRadius,
-                  int majorSegments = 32, int minorSegments = 12);
     /// @note 円板。innerRadius > 0 でリングになる (衝撃波の輪)。
     FBZZ_ENGINE_API void AddDisc(const math::Vector3& center, const math::Vector3& normal,
                  float radius, int segments = 32, float innerRadius = 0.0f);
     /// @note 平面上の凸多角形を扇状に張る。points は normal 側から見て時計回りに並べること。
     FBZZ_ENGINE_API void AddPolygon(std::span<const math::Vector3> points, const math::Vector3& normal);
-    /// @note 多角形を extrusion ぶん押し出す。capped で上下の蓋を付ける。
-    /// @note points は extrusion 側から見て時計回りに並べること (AddPolygon と同じ規約)。
-    FBZZ_ENGINE_API void ExtrudePolygon(std::span<const math::Vector3> points,
-                        const math::Vector3& extrusion, bool capped = true);
-    /// @note 回転体。profile の x = 軸からの距離、y = 軸方向の位置。
-    FBZZ_ENGINE_API void AddLathe(std::span<const math::Vector2> profile,
-                  const math::Vector3& center, const math::Vector3& axis,
-                  int segments = 24);
-
-    /// @note 折れ線に沿った帯。up が帯の «厚みのない» 面の向きを決める。
-    /// @note widths は points と同数。1 個だけ渡せば全体で一定幅になる。
-    FBZZ_ENGINE_API void AddRibbon(std::span<const math::Vector3> points,
-                   std::span<const float> widths,
-                   const math::Vector3& up);
-    /// @brief 帯を viewPosition の側へ正対させる。斬撃・ビームはこちらを使う。
-    /// @note 固定の up で組んだ帯は真横から見ると消える。視点方向と進行方向の外積で毎フレーム面を作り直し、どの角度からも幅を保つ (LineRenderer と同じ手法)。
-    FBZZ_ENGINE_API void AddRibbonFacing(std::span<const math::Vector3> points,
-                         std::span<const float> widths,
-                         const math::Vector3& viewPosition);
-    /// @note 折れ線に沿った筒。radii は points と同数、または 1 個。
-    FBZZ_ENGINE_API void AddTube(std::span<const math::Vector3> points,
-                 std::span<const float> radii,
-                 int sides = 8, bool capped = false);
     /// @}
 
     /// @name 加工
@@ -160,12 +114,8 @@ public:
     FBZZ_ENGINE_API void RecalculateNormals();
     /// @note UV から接線を求める。法線マップを使うマテリアルで要る。
     FBZZ_ENGINE_API void RecalculateTangents();
-    /// @note 巻き順と法線を同時に裏返す。
-    FBZZ_ENGINE_API void FlipFaces();
     /// @note 法線だけ裏返す (内側から見せる筒など)。
     FBZZ_ENGINE_API void FlipNormals();
-    /// @note epsilon 以内の同一位置の頂点をまとめる。滑らかな法線を作る前に使う。
-    FBZZ_ENGINE_API void Weld(float epsilon = 0.0001f);
     /// @note 三角形を中点で 4 分割する。levels 回繰り返す。
     FBZZ_ENGINE_API void Subdivide(int levels = 1);
     /// @}

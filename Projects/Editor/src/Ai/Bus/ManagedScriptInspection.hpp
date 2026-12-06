@@ -21,7 +21,4 @@ void InspectManagedFields(scene::ManagedScriptAdapter& adapter, scene::Scene& sc
 /// @note snapshot の path/range を Host で取得する。close は値を変更せず保持資源だけを解放する。
 bool InspectManagedPage(scene::ManagedScriptAdapter& adapter, const JsonValue& options, JsonValue& result, std::string& diagnostic);
 
-/// @note 生成済み catalog 個体の既定値を同じ field codec で読む。constructor・callback・getter を再実行しない。
-void CatalogManagedFields(scene::ManagedScriptAdapter& adapter, JsonValue& result);
-
 } // namespace fbzz::editor::ai::bus

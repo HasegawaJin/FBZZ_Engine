@@ -27,9 +27,6 @@ struct ComponentOps {
     bool (*has)(GameObject& go) = nullptr; ///< @note go がこの型を持っているか。型を知らない呼び出し側の唯一の入口。
 };
 
-/// @brief 登録順のテーブル。ComponentRegistry と 1:1 で対応する。
-[[nodiscard]] FBZZ_ENGINE_API std::span<const ComponentOps> ComponentOpsTable();
-
 /// @brief 型名からエントリを引く。未登録なら nullptr。
 /// @note typeName は名前空間修飾を含まない短縮名 (SplitComponentNames が正規化済み)。
 [[nodiscard]] FBZZ_ENGINE_API const ComponentOps* FindComponentOps(std::string_view typeName);

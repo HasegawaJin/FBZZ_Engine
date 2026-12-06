@@ -37,7 +37,6 @@ struct TerrainPaintAsset {
     TerrainPaintPlacement placement;
 };
 
-[[nodiscard]] FBZZ_ENGINE_API const char* TerrainPaintCategoryName(TerrainPaintCategory category);
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateTerrainPaintAsset(const TerrainPaintAsset& asset);
 [[nodiscard]] FBZZ_ENGINE_API bool TerrainPaintAssetsEqual(const TerrainPaintAsset& first, const TerrainPaintAsset& second);
 /// @return 不正形式・未知バージョン・非有限値・I/O 失敗時は false。out は未変更。

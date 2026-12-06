@@ -237,11 +237,6 @@ void LogSkinnedSurfaceFallbackWarningOnce(std::string_view shaderPath)
                   GetFallbackMaterialPath(true));
 }
 
-renderer::Material* GetFallbackMaterial(renderer::ResourceManager& resources, bool skinned)
-{
-    return resources.GetErrorMaterial(skinned);
-}
-
 namespace material_detail {
 
 /// @note ストリーミング前に作る不変データには Sprite の UV、テクスチャの常駐状態・マスク・バインドレス番号、GPU バッファを含めない。

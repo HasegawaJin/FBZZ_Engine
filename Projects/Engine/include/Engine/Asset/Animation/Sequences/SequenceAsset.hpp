@@ -155,6 +155,5 @@ struct SequenceAsset {
 [[nodiscard]] FBZZ_ENGINE_API bool SerializeSequenceAsset(const SequenceAsset& asset, std::string& text);
 
 [[nodiscard]] FBZZ_ENGINE_API const char* SequenceTrackTypeName(SequenceTrackType type);
-[[nodiscard]] FBZZ_ENGINE_API SequenceTrackType SequenceTrackTypeFromName(std::string_view name);
 
 } // namespace fbzz::asset

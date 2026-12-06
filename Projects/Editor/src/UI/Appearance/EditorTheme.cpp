@@ -513,9 +513,4 @@ void EditorTheme::SetUiScale(float scale)
     ImGui::GetIO().FontGlobalScale = s_uiScale;
 }
 
-float EditorTheme::GetUiScale()
-{
-    return s_uiScale;
-}
-
 } // namespace fbzz::editor

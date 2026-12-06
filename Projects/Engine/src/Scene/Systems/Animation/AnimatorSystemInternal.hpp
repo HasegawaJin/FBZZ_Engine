@@ -51,7 +51,6 @@ struct ResolvedRootMotion {
 
     bool HasTrack() const { return trackIndex != UINT32_MAX; }
     bool ExtractsAnyAxis() const { return applyXZ || applyY || applyRotation; }
-    bool StripsAnyAxis() const { return stripXZ || stripY || stripRotation; }
 };
 
 struct WeightedClip {

@@ -1108,11 +1108,6 @@ void AssetStreamer::Configure(const Config& config)
     }
 }
 
-const AssetStreamer::Config& AssetStreamer::GetConfig() const
-{
-    return m_impl->config;
-}
-
 void AssetStreamer::ResetForProjectSwitch()
 {
     Impl& impl = *m_impl;

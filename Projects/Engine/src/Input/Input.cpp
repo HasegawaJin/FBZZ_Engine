@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 /// @note /// Win32 メッセージで現在状態を更新し、Update で前フレーム状態を保存する。
-/// @note KeyDown / MouseButtonDown は現在と前回の差分から判定する。
+/// @note KeyDown / GameMouseButtonDown は現在と前回の差分から判定する。
 #include "Engine/Input/Input.hpp"
 #include "Engine/Input/Gamepad.hpp"
 #include <Engine/Core/Platform/Cursor.hpp>
@@ -75,7 +75,6 @@ std::array<bool, Input::KEY_COUNT> Input::s_injectedKeys = {};
 std::array<bool, 3>                Input::s_injectedMouseButtons = {};
 std::unordered_map<std::string, float> Input::s_virtualAxes;
 std::unordered_map<std::string, bool> Input::s_virtualButtons;
-std::unordered_map<std::string, bool> Input::s_previousVirtualButtons;
 std::string Input::s_textInput;
 std::array<bool, 256> Input::s_previousPhysicalKeys{};
 std::array<bool, 3> Input::s_previousPhysicalMouseButtons{};
@@ -181,7 +180,6 @@ void Input::Reset()
     s_injectedMouseButtons.fill(false);
     s_virtualAxes.clear();
     s_virtualButtons.clear();
-    s_previousVirtualButtons.clear();
     s_textInput.clear();
     s_gameTextInput.clear();
 
@@ -318,7 +316,6 @@ void Input::Update()
         s_previousInjectedMouseButtons[index] = s_injectedMouseButtons[index];
         s_mousePrevious[index] = s_mouseCurrent[index] || s_injectedMouseButtons[index];
     }
-    s_previousVirtualButtons = s_virtualButtons;
     s_injectedMouseDelta = {};
     s_injectedMouseScroll = 0.0f;
     s_hasInjectedMouseDelta = false;
@@ -342,15 +339,7 @@ bool Input::KeyHeld(KeyCode key)
     return s_current[k] || s_injectedKeys[k];
 }
 
-bool Input::KeyUp(KeyCode key)
-{
-    const int k = static_cast<int>(key);
-    return !(s_current[k] || s_injectedKeys[k]) && s_previous[k];
-}
-
 bool Input::MouseButton    (int b) { return  s_mouseCurrent[b] || s_injectedMouseButtons[b]; }
-bool Input::MouseButtonDown(int b) { return (s_mouseCurrent[b] || s_injectedMouseButtons[b]) && !s_mousePrevious[b]; }
-bool Input::MouseButtonUp  (int b) { return !(s_mouseCurrent[b] || s_injectedMouseButtons[b]) && s_mousePrevious[b]; }
 
 math::Vector2 Input::MousePosition() { return s_mousePos; }
 math::Vector2 Input::MouseDelta()
@@ -505,22 +494,6 @@ bool Input::GetVirtualButton(std::string_view name)
 {
     const auto iterator = s_virtualButtons.find(std::string(name));
     return iterator != s_virtualButtons.end() && iterator->second;
-}
-
-bool Input::GetVirtualButtonDown(std::string_view name)
-{
-    const bool current = GetVirtualButton(name);
-    const auto iterator = s_previousVirtualButtons.find(std::string(name));
-    const bool previous = iterator != s_previousVirtualButtons.end() && iterator->second;
-    return current && !previous;
-}
-
-bool Input::GetVirtualButtonUp(std::string_view name)
-{
-    const bool current = GetVirtualButton(name);
-    const auto iterator = s_previousVirtualButtons.find(std::string(name));
-    const bool previous = iterator != s_previousVirtualButtons.end() && iterator->second;
-    return !current && previous;
 }
 
 void Input::ClearInjected()

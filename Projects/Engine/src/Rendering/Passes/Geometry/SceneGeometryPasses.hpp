@@ -98,9 +98,6 @@ FBZZ_ENGINE_API renderer::Material* SyncMaterialSlotPrepared(MaterialComponent& 
     renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
     const PreparedMaterialParams* prepared);
 
-FBZZ_ENGINE_API renderer::Material* GetFallbackMaterial(
-    renderer::ResourceManager& resources, bool skinned);
-
 FBZZ_ENGINE_API const char* GetFallbackMaterialPath(bool skinned);
 
 FBZZ_ENGINE_API void LogSkinnedSurfaceFallbackWarningOnce(std::string_view shaderPath);

@@ -321,13 +321,6 @@ ImVec2 GraphCanvas::ScreenToLogical(ImVec2 screenPos) const
              (screenPos.y - m_canvasOrigin.y - panning.y) / zoom };
 }
 
-ImVec2 GraphCanvas::LogicalToScreen(ImVec2 logicalPos) const
-{
-    const ImVec2 panning = Panning();
-    return { logicalPos.x * m_zoom + panning.x + m_canvasOrigin.x,
-             logicalPos.y * m_zoom + panning.y + m_canvasOrigin.y };
-}
-
 /// ノード下端の進捗帯と、リンク上を進む点。EndNodeEditor の後にだけ呼べる。
 void GraphCanvas::DrawProgressOverlay(const GraphView& view)
 {

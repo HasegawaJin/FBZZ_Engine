@@ -308,11 +308,6 @@ void DrawCanvases(const std::vector<CanvasEntry>& canvases,
 
 } // namespace
 
-void UISystemSetDefaultFontPath(UISystemContext& context, const std::string& basePath)
-{
-    context.defaultFontPath = basePath;
-}
-
 void UISystem(Scene& scene,
               renderer::IRenderer& renderer,
               renderer::ResourceManager& resources,

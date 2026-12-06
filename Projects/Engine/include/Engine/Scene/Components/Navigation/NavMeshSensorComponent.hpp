@@ -15,7 +15,7 @@ namespace fbzz::scene {
 struct NavMeshSensorComponent {
     float viewDistance = 10.0f; ///< この距離を超えると検知しない [m]
     float viewAngleDeg = 90.0f; ///< 視野角 (左右合計) [deg]。360 で全方位
-    std::string targetTag = "Player"; ///< scene.FindWithTag() で検索する対象のタグ。空文字なら検知しない。
+    std::string targetTag = "Player"; ///< 検知対象を探すタグ (親ごと無効な物は除く)。空文字なら検知しない。
     /// @note true のとき Physics::World::Raycast で遮蔽物の有無を確認する。
     /// @note false の場合は距離・角度のみで判定する (壁越しでも検知する簡易モード)。
     bool useLineOfSight = true; ///< 対象の検出に遮蔽物の有無も確認するかどうか。

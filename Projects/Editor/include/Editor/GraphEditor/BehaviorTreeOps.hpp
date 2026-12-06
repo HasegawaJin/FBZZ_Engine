@@ -16,10 +16,6 @@
 
 namespace fbzz::editor::btops {
 
-/// @note 子を order 順に並べて返す。order は優先度そのものなので、表示も評価も必ずこの順。
-[[nodiscard]] std::vector<const fbzz::ai::BTNodeDef*> ChildrenOf(
-    const fbzz::ai::BehaviorTreeAsset& asset, int parentId);
-
 /// @note 親が存在しないノードと parentId == 0 も含め、現在のノード列だけから集計する。
 [[nodiscard]] std::unordered_map<int, int> BuildChildCounts(
     const fbzz::ai::BehaviorTreeAsset& asset);

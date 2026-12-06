@@ -19,8 +19,6 @@ class IPreviewPanel {
 public:
     virtual ~IPreviewPanel() = default;
 
-    [[nodiscard]] virtual const char* GetPreviewName() const = 0;
-    [[nodiscard]] virtual bool Supports(std::string_view extension) const = 0;
     [[nodiscard]] virtual bool DrawPreview(EditorContext& ctx,
                                            std::string_view assetPath,
                                            float previewHeight) = 0;

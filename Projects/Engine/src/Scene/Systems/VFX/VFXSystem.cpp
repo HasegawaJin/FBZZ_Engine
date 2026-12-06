@@ -654,26 +654,4 @@ void VFXSystem::Update(SystemContext& ctx)
     }
 }
 
-GameObject* SpawnVFX(Scene& scene, const std::string& vfxPath,
-                     math::Vector3 position, math::Quaternion rotation)
-{
-    if (vfxPath.empty()) {
-        return nullptr;
-    }
-    GameObject* instance = PrefabPool::Spawn(scene, vfxPath, position, rotation);
-    if (instance == nullptr) {
-        return nullptr;
-    }
-
-    VFXComponent* vfx = instance->GetComponent<VFXComponent>();
-    if (vfx == nullptr) {
-        FBZZ_LOG_WARN("SpawnVFX: root has no VFXComponent -> %s", vfxPath.c_str());
-        return instance;
-    }
-    // playOnAwake ではなくここでの Restart を正とする
-    vfx->initialized = true;
-    vfx->Restart();
-    return instance;
-}
-
 } // namespace fbzz::scene

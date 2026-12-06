@@ -265,11 +265,6 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @brief レイヤーの現在ステート名。
     [[nodiscard]] FBZZ_ENGINE_API std::string GetLayerState(std::string_view layerName) const;
 
-    /// @brief 指定 Layer の現在ステートを、そのステートの実クリップ長で 0..1 に正規化する。
-    /// @note 武器の親差し替えなど、速度・遷移時間の変更に追従するには実クリップ再生位置への
-    /// @note       同期が必要。Base Layer 用 GetNormalizedTime と同じ規則を Layer にも公開する。
-    [[nodiscard]] FBZZ_ENGINE_API float GetLayerNormalizedTime(std::string_view layerName) const;
-
     [[nodiscard]] bool IsLayerInState(std::string_view layerName, std::string_view stateName) const
     {
         return GetLayerState(layerName) == stateName;

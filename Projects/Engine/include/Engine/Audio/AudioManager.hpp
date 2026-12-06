@@ -136,11 +136,6 @@ public:
     /// @note 立ち上げる (クロスフェード)。曲の切り替わりで音が途切れない。
     FBZZ_ENGINE_API void PlayBGM(const std::string& path, bool loop = true, float fadeSeconds = 0.0f);
     FBZZ_ENGINE_API void StopBGM(float fadeSeconds = 0.0f);
-    FBZZ_ENGINE_API void PlaySE(const std::string& path);
-    FBZZ_ENGINE_API void SetBGMVolume(float volume);  ///< @note 0.0f ~ 1.0f
-    FBZZ_ENGINE_API void SetSEVolume(float volume);
-    [[nodiscard]] FBZZ_ENGINE_API float GetBGMVolume() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetSEVolume() const;
     [[nodiscard]] bool  IsBGMPlaying() const { return m_bgmVoiceId != 0; }
     /// @}
 

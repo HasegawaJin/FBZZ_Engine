@@ -129,11 +129,4 @@ struct UIAnchor {
     return rect;
 }
 
-/// @note 基準点そのもの (親の中の位置)。ギズモがアンカーを描くのに使う。
-[[nodiscard]] inline math::Vector2 ResolveUIAnchorPoint(const math::Vector2& parentSize,
-                                                        const UIAnchor& anchoring)
-{
-    return { parentSize.x * anchoring.anchor.x, parentSize.y * anchoring.anchor.y };
-}
-
 }

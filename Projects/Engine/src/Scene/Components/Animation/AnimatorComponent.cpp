@@ -192,65 +192,6 @@ std::string AnimatorComponent::GetLayerState(std::string_view layerName) const
     return l->runtime.currentStateName;
 }
 
-float AnimatorComponent::GetLayerNormalizedTime(std::string_view layerName) const
-{
-    const AnimationLayer* layer = FindLayer(layerName);
-    if (!layer || layer->runtime.currentStateName.empty()) {
-        return 0.0f;
-    }
-
-    const AnimationState* state = nullptr;
-    for (const auto& candidate : layer->states) {
-        if (candidate.name == layer->runtime.currentStateName) {
-            state = &candidate;
-            break;
-        }
-    }
-    if (!state) {
-        return 0.0f;
-    }
-    if (state->mode != AnimationStateMode::Clip) {
-        return layer->runtime.blendDuration > 0.0f
-            ? std::clamp(layer->runtime.stateTime / layer->runtime.blendDuration, 0.0f, 1.0f)
-            : 0.0f;
-    }
-
-    const asset::AnimationClip* clip = nullptr;
-    if (!state->sourcePath.empty()) {
-        for (size_t i = 0; i < ClipCount(); ++i) {
-            if (i >= clipSourcePaths.size() || clipSourcePaths[i] != state->sourcePath) {
-                continue;
-            }
-            if (!clip) {
-                clip = &ClipAt(i);
-            }
-            if (!state->clipName.empty() && ClipAt(i).name == state->clipName) {
-                clip = &ClipAt(i);
-                break;
-            }
-        }
-    }
-    if (!clip && !state->clipName.empty()) {
-        for (const auto& candidate : Clips())
-            if (candidate.name == state->clipName) {
-                clip = &candidate;
-                break;
-            }
-    }
-    if (!clip && state->clipIndex >= 0 &&
-        state->clipIndex < static_cast<int>(ClipCount())) {
-        clip = &ClipAt(static_cast<size_t>(state->clipIndex));
-    }
-    if (!clip) {
-        return 0.0f;
-    }
-
-    const float duration = static_cast<float>(clip->GetDurationSeconds());
-    return duration > 0.0f
-        ? std::clamp(layer->runtime.stateTime / duration, 0.0f, 1.0f)
-        : 0.0f;
-}
-
 void AnimatorComponent::PlayLayerState(std::string_view layerName, std::string_view stateName)
 {
     AnimationLayer* l = FindLayer(layerName);

@@ -1,5 +1,5 @@
 /// @file    ProceduralVFXTextures.hpp
-/// @brief   VFX向けFlipbookとImpact DecalテクスチャのCPUプロシージャル生成API。
+/// @brief   VFX向けFlipbookテクスチャのCPUプロシージャル生成API。
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 #pragma once
@@ -31,30 +31,16 @@ struct ProceduralFlipbookSettings {
     float warpStrength = 0.65f;
 };
 
-struct ProceduralImpactDecalSettings {
-    int textureSize = 512;
-    std::uint32_t seed = 1;
-    float radius = 0.72f;
-    int crackCount = 12;
-    float emissiveStrength = 0.65f;
-};
-
 /// @note 生成結果は実ファイルパスを返す。Editor側でAssets起点パスへ正規化してアセットへ保存する。
 struct ProceduralVFXTextureResult {
     bool success = false;
     std::string message;
     std::string albedoPath;
-    std::string normalPath;
-    std::string emissivePath;
 };
 
 /// @note outputDirectoryへ衝突しない連番名でPNGを書き出す。
 [[nodiscard]] FBZZ_ENGINE_API ProceduralVFXTextureResult GenerateProceduralFlipbook(
     const std::string& outputDirectory, const ProceduralFlipbookSettings& settings);
-
-/// @note Albedo / Normal / Emissiveの3枚を同じベース名で書き出す。
-[[nodiscard]] FBZZ_ENGINE_API ProceduralVFXTextureResult GenerateProceduralImpactDecal(
-    const std::string& outputDirectory, const ProceduralImpactDecalSettings& settings);
 
 [[nodiscard]] FBZZ_ENGINE_API const char* ProceduralFlipbookPresetName(ProceduralFlipbookPreset preset);
 

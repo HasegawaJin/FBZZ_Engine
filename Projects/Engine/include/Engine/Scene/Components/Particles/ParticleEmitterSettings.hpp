@@ -339,8 +339,6 @@ struct ParticleEmitterSettings {
     /// @brief 無ければ既定値で 1 本足して返す。space は型ごとに «その流れが意味を持つ座標系» へ倒す。
     FBZZ_ENGINE_API FlowFieldSettings& EnsureLocalForce(FlowFieldType type);
 
-    FBZZ_ENGINE_API void RemoveLocalForce(FlowFieldType type);
-
     /// @brief 重力加速度 [m/s^2]。
     /// @note 場だった頃の呼び出し側 (プリセット / ScriptProxy / Inspector) を残すための別名。
     [[nodiscard]] math::Vector3 GravityAcceleration() const { return gravity; }

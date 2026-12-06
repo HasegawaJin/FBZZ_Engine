@@ -182,8 +182,8 @@ Blenderの実際の `axis_conversion(to_forward='-Z', to_up='Y')` と、
 RightHandの子のままでも、親の逆行列でローカル姿勢へ変換すれば再現できる。骨の総数は54を維持する。
 
 剣モデルには原点・単位スケールの `Attach_Grip` ノードを出力用に設ける。
-FBZZでは [AttachToSocket](../../Projects/Engine/src/Scene/Animation/SocketAttach.cpp) を使い、
-モデルのインポート時の軸変換も含めたアタッチ相対姿勢を打ち消す。
+FBZZではソケットへ付ける側で、
+モデルのインポート時の軸変換も含めたアタッチ相対姿勢を打ち消す (未使用だった `AttachToSocket` は削除済み)。
 取り込み後に **剣のアタッチ点と出力ソケットのワールド姿勢が一致すること** を確認する。
 生のBlender行列を無変換でゲームのオフセットへ貼り付けない。
 

@@ -565,22 +565,6 @@ std::unique_ptr<ICommand> MakeDuplicateSelectedCommand(EditorContext& ctx)
     });
 }
 
-void DeleteSelectedWithUndo(EditorContext& ctx)
-{
-    auto command = MakeDeleteSelectedCommand(ctx);
-    if (command && ctx.undoStack != nullptr) {
-        ctx.undoStack->Push(std::move(command));
-    }
-}
-
-void DuplicateSelectedWithUndo(EditorContext& ctx)
-{
-    auto command = MakeDuplicateSelectedCommand(ctx);
-    if (command && ctx.undoStack != nullptr) {
-        ctx.undoStack->Push(std::move(command));
-    }
-}
-
 std::unique_ptr<ICommand> MakeRenameNodeCommand(EditorContext& ctx,
                                                 scene::EntityID id,
                                                 std::string newName,
@@ -681,14 +665,6 @@ std::unique_ptr<ICommand> MakePasteClipboardCommand(EditorContext& ctx, scene::E
             SelectEntities(ctx, pastedIds);
         }
     });
-}
-
-void PasteClipboardWithUndo(EditorContext& ctx, scene::EntityID parentId)
-{
-    auto command = MakePasteClipboardCommand(ctx, parentId);
-    if (command && ctx.undoStack != nullptr) {
-        ctx.undoStack->Push(std::move(command));
-    }
 }
 
 namespace {

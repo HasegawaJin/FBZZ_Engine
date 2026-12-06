@@ -81,12 +81,4 @@ struct VFXComponent {
     /// @}
 };
 
-/// @note `.vfx` を 1 発鳴らす。PrefabPool から取り出して位置を合わせ、頭出しまで行う。
-/// @note プールの実体は前回の再生状態のまま非アクティブなだけで、Spawn しただけでは鳴らない。
-/// @note 「取り出す→起こす→頭出し」を呼び出し側に書かせると必ずどれかが抜ける。
-[[nodiscard]] FBZZ_ENGINE_API GameObject* SpawnVFX(Scene& scene,
-                                   const std::string& vfxPath,
-                                   math::Vector3 position,
-                                   math::Quaternion rotation);
-
 }

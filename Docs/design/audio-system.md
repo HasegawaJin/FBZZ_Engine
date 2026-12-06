@@ -522,10 +522,9 @@ SFX Editor はファイルの内容をメモリに持って編集する。Inspec
 片方の未保存の変更をもう片方が黙って上書きする。Inspector は波形の要約と Play、
 「Open in SFX Editor」に絞り、編集面を 1 つに保つ。
 
-**`PlayBGM` / `PlaySE` / `SetBGMVolume` / `SetSEVolume` は残した** (§1 課題 2 では退化と書いた)
-削除ではなく、BGM / SE バスへのショートハンドとして実装し直した。
-`SetBGMVolume` は `SetBusVolume("BGM", …)` に等しく、ProjectSettings のスライダーが
-そのまま効く。BGM の「同時に 1 本だけ」という意味も使いどころがある。
+**`PlayBGM` は残し、`PlaySE` / `SetBGMVolume` / `SetSEVolume` / `GetBGMVolume` / `GetSEVolume` は削除した** (§1 課題 2・3 では退化と書いた)
+`PlayBGM` は ScriptAudioProxy から使われ、BGM の「同時に 1 本だけ」という意味もある。
+残りは呼び出し元が無く、バス音量は `SetBusVolume` / `GetBusVolume` を直接使えば足りるため消した。
 
 **`AudioManager::Update()` は Application が回す** (§6.2 では AudioSystem を想定していた)
 AudioSystem は SimOnly なので Edit モードでは走らない。そこへ回収を任せると、

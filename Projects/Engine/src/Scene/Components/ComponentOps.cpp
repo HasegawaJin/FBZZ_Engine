@@ -36,12 +36,6 @@ const std::vector<ComponentOps>& BuildTable()
 
 } // namespace
 
-std::span<const ComponentOps> ComponentOpsTable()
-{
-    const auto& table = BuildTable();
-    return { table.data(), table.size() };
-}
-
 const ComponentOps* FindComponentOps(std::string_view typeName)
 {
     if (typeName.empty()) {

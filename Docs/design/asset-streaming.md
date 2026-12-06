@@ -21,7 +21,7 @@
 | 専用コピーキュー | `DX12Context` の COPY キューと専用フェンス | RGBA8 の 2D・ミップ、3D、DDS キューブの静的登録で優先する。同期登録は描画キューでコピー完了を待ち、PIXEL_SHADER_RESOURCE への遷移まで完了して返す。非同期登録はフレーム冒頭で遷移し、描画完了まで転送先を保持する。記録開始後にコピーが完了した候補は、次のフレーム境界まで公開を保留する。デバイス削除を通知された候補は破棄する。作れない機械・`FBZZ_COPY_QUEUE=0` では描画キューへ倒す。転送先は PendingUpload が持ち、コピー完了前に破棄されても消えない |
 | チャンク索引・部分 I/O | `Engine/Format/FzChunkFormat.hpp` (.fztc: 索引 = offset・格納サイズ・展開サイズ・CRC32) と `ChunkFileReader` | テクスチャは品質段ごとのチャンクを `<Project>/Library/StreamCache` に持ち、要る段だけ読む。元画像の大きさ・更新時刻・展開規則の版が変われば捨てる。書き込みは一時ファイル → 置き換え |
 | モデルの部分 I/O | `ModelAssetImporter::ImportPartial` | .fzasset は submesh ヘッダーから本体の大きさが決まるので、索引無しで高品質 LOD の本体をシークで飛ばす (形式の版は上げない) |
-| 品質の自動選択 | `StreamedTextureResolver::SetAutoQuality`・`EstimateRenderTexturePixels` | 描画メッシュの投影直径から自動生成ミップの常駐段を選ぶ。既定で有効 |
+| 品質の自動選択 | `EstimateRenderTexturePixels` | 描画メッシュの投影直径から自動生成ミップの常駐段を選ぶ。常に有効 (切り替え口は未使用のため削除) |
 | フレーム境界 | `Application::Run(IModule&)` が OnUpdate の前に `Pump()` | レンダラーのフレーム外 |
 | 同期 `Load<T>` との共存 | 同期 Load が配ったスロットは固定 (`AssetStore::Pin`) し自動解放しない | 予約中スロットを同期 Load が埋めたら非同期結果を棄却して計数・警告 |
 | 常駐予算・LRU 解放 | `Config::residentBudgetBytes` / `evictionGracePumps` | 既定は予算も猶予も 0 (解放しない)。解放した物の再利用が同期ロードの引っかかりになるため、プロジェクトが `Configure` で明示的に有効にする |

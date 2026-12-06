@@ -93,10 +93,6 @@ struct AvatarMaskMatch {
 /// @brief ボーン名がその体パーツに属しそうか推定する。Editor のプリセット生成に使う。
 [[nodiscard]] FBZZ_ENGINE_API bool BoneNameMatchesBodyPart(std::string_view boneName, HumanoidBodyPart part);
 
-/// @brief ボーン名からもっとも当てはまる体パーツを推定する。
-/// @return 判定できなければ Count。
-[[nodiscard]] FBZZ_ENGINE_API HumanoidBodyPart GuessBodyPartForBone(std::string_view boneName);
-
 /// @brief SkeletonNode の親を辿って、Inspector とランタイムで共有できる完全パスを構築する。
 /// @note ノード名だけでは同名ボーンを区別できず、マスクが別ボーンへ誤適用されうる。
 [[nodiscard]] FBZZ_ENGINE_API std::string BuildSkeletonNodePath(const Skeleton& skeleton, int nodeIndex);

@@ -9,17 +9,6 @@
 
 namespace fbzz::asset {
 
-const char* TerrainPaintCategoryName(TerrainPaintCategory category)
-{
-    switch (category) {
-        case TerrainPaintCategory::GRASS: return "Grass";
-        case TerrainPaintCategory::TREE: return "Tree";
-        case TerrainPaintCategory::ROCK: return "Rock";
-        case TerrainPaintCategory::OTHER: return "Other";
-    }
-    return "Unknown";
-}
-
 bool ValidateTerrainPaintAsset(const TerrainPaintAsset& asset)
 {
     constexpr size_t MAX_NAME_BYTES = 256;

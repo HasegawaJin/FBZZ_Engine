@@ -99,7 +99,6 @@ public:
     /// 画面座標 → 論理座標。ツールが独自のドロップ処理を書くとき用。
     /// Draw() の後に呼ぶこと (キャンバス原点が確定している必要がある)。
     [[nodiscard]] ImVec2 ScreenToLogical(ImVec2 screenPos) const;
-    [[nodiscard]] ImVec2 LogicalToScreen(ImVec2 logicalPos) const;
 
 private:
     /// ノード下端の進捗帯とリンク上を進む点。EndNodeEditor の後にだけ呼ぶ。

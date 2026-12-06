@@ -41,18 +41,6 @@ struct FbxImportOptions {
     /// クリップ単位の設定。既定と同じ (loop=false) のものは保存しないため、
     /// ここに無いクリップは既定値として扱う。
     std::vector<AnimationClipImportSettings> clipSettings;
-
-    /// 指定クリップの設定を引く。未登録なら既定値を返す。
-    [[nodiscard]] AnimationClipImportSettings ClipSettingsFor(const std::string& clipName) const
-    {
-        for (const AnimationClipImportSettings& settings : clipSettings)
-            if (settings.name == clipName) {
-                return settings;
-            }
-        AnimationClipImportSettings fallback;
-        fallback.name = clipName;
-        return fallback;
-    }
 };
 
 struct FbxScanResult {

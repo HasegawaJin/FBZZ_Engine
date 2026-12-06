@@ -925,7 +925,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     // Animator を持つ GameObject は Inspector 最下部にプレビューを出す
     // SkinnedMeshRenderer が子に分かれる構成もあるため、判定は Animator の有無だけで行う。
     // 対象解決は DrawAnimationPreviewWidget / TickAnimationPreview が担う。先に
-    // HasAnimationPreviewTarget() で判定すると初回選択時に Preview 側が呼ばれず、
+    // 対象の有無で判定すると初回選択時に Preview 側が呼ばれず、
     // 再選択やパネル再アタッチまで対象が解決されない。
     if (go->GetComponent<scene::AnimatorComponent>()) {
         FBZZ_PROFILE_SCOPE("Inspector::AnimationPreview");

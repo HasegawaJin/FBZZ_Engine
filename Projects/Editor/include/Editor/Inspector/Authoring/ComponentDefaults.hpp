@@ -97,48 +97,6 @@ inline scene::MaterialComponent CreateDefaultMaterialComponent(bool skinned = fa
     return mc;
 }
 
-inline scene::AabbColliderComponent CreateAabbCollider(const math::Vector3& size = math::Vector3::ONE)
-{
-    scene::AabbColliderComponent collider;
-    collider.size = size;
-    collider.collider = std::make_unique<physics::AABBCollider>(size * 0.5f);
-    return collider;
-}
-
-inline scene::BoxColliderComponent CreateBoxCollider(const math::Vector3& halfExtents = { 0.5f, 0.5f, 0.5f })
-{
-    scene::BoxColliderComponent collider;
-    collider.size = halfExtents * 2.0f;
-    collider.collider = std::make_unique<physics::OBBCollider>(halfExtents);
-    return collider;
-}
-
-inline scene::SphereColliderComponent CreateSphereCollider(float radius = 0.5f)
-{
-    scene::SphereColliderComponent collider;
-    collider.radius = radius;
-    collider.collider = std::make_unique<physics::SphereCollider>(radius);
-    return collider;
-}
-
-inline scene::CapsuleColliderComponent CreateCapsuleCollider(float radius = 0.5f, float halfHeight = 1.0f)
-{
-    scene::CapsuleColliderComponent collider;
-    collider.radius = radius;
-    collider.halfHeight = halfHeight;
-    collider.collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight);
-    return collider;
-}
-
-inline scene::CylinderColliderComponent CreateCylinderCollider(float radius = 0.5f, float halfHeight = 1.0f)
-{
-    scene::CylinderColliderComponent collider;
-    collider.radius = radius;
-    collider.halfHeight = halfHeight;
-    collider.collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight);
-    return collider;
-}
-
 /// @brief "path:3" 形式の submesh 指定を解いてモデルのメッシュを返す。
 /// @return 読めない / 範囲外なら nullptr。
 inline renderer::Mesh* MeshFromModelPath(const std::string& path, int meshIndex)

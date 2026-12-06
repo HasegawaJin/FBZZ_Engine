@@ -78,13 +78,6 @@ struct BehaviorTreeComponent {
         r.Field("startPaused", startPaused);
     }
 
-    /// @note 木を差し替える。次の評価で再ロードされ、実行状態はリセットされる。
-    void SwitchTree(std::string_view path)
-    {
-        treePath = path;
-        reloadRequested = true;
-    }
-
     /// @note 木を最初から評価し直す (Blackboard は保持する)。
     void Restart() { restartRequested = true; }
 

@@ -707,16 +707,6 @@ void AudioManager::StopBGM(float fadeSeconds)
     }
 }
 
-void AudioManager::PlaySE(const std::string& path)
-{
-    (void)PlayVoice(path, false, FindBus("SE"));
-}
-
-void AudioManager::SetBGMVolume(float volume) { SetBusVolume("BGM", volume); }
-void AudioManager::SetSEVolume(float volume)  { SetBusVolume("SE",  volume); }
-float AudioManager::GetBGMVolume() const      { return GetBusVolume("BGM"); }
-float AudioManager::GetSEVolume() const       { return GetBusVolume("SE"); }
-
 /// @name 読み込み
 
 bool AudioManager::LoadClipData(const std::string& path,

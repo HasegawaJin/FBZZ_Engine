@@ -116,15 +116,6 @@ inline bool FlowFieldChannelMask(const char* label, std::uint32_t& mask)
     return changed;
 }
 
-/// @note アセットのサムネイル用テクスチャ ID を解決する。画像なら本体、.mat なら albedo を返す。
-/// @note 解決できない (画像でない / 見つからない) 場合は nullptr。
-/// @note パス解決と .mat の albedo 探索は毎フレームやるには重いので結果を覚える。
-/// @note resetVersion が変わったらキャッシュ全体を捨てる (古いテクスチャ ID が無効になるため)。
-/// @param[in] relativePath projectRoot 相対のアセットパス
-[[nodiscard]] void* ResolveAssetThumbnail(const std::string& relativePath,
-                                          renderer::ResourceManager* resources,
-                                          renderer::IImGuiRenderer* imguiRenderer);
-
 /// @note このプロジェクトの ImGui は ImTextureID を ImU64 として扱う。void* からの変換を 1 か所に置く。
 [[nodiscard]] ImTextureID ToImTextureID(void* ptr);
 
@@ -411,9 +402,6 @@ int ListRowDragHandle(ImGuiID listId, int index, bool& outInsertAfter);
 /// @note リスト見出し行の右側に置く「N item(s)」表示と + ボタン。
 /// @return + が押されたら true
 bool ListAddButton(std::size_t count, bool addable);
-
-/// @note 単独の ✕ (削除) ボタン。並び替えを持たない要素見出し (構造体配列) 用。
-bool ListRemoveButton();
 
 /// @note 行の右端に reserve だけ余白を空けたまま値ウィジェットを描くためのスコープ。
 /// @note BeginReferenceSlot / AssetPathField / DragAxes は幅を GetContentRegionAvail() から決める

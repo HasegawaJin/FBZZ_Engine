@@ -349,7 +349,7 @@ bool NormalizeBlenderRootTransforms(const aiScene* constScene, FbxImportContext&
     // Z-up→Y-up のバインド姿勢そのものなので残す。
     // R をノードから消す変更 (左掛け / 基底変換) は失敗する。左掛けは W(bone) を保つため R が
     // 1 段下へ移るだけで無意味、基底変換は offset・アニメキー・ルートモーションが同時にずれる。
-    // 入れ子の二重掛けは scene::AttachToSocket() が吸収するため、回転を残す方針を維持する。
+    // 入れ子の二重掛けはアタッチ時の相対姿勢の打ち消しで吸収するため、回転を残す方針を維持する。
     for (uint32_t i = 0; i < root->mNumChildren; ++i) {
         aiNode* child = root->mChildren[i];
         aiVector3D cs, cp;

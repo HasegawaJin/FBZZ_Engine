@@ -42,19 +42,6 @@ int ChildCount(const fbzz::ai::BehaviorTreeAsset& asset, int parentId)
 
 }
 
-std::vector<const fbzz::ai::BTNodeDef*> ChildrenOf(const fbzz::ai::BehaviorTreeAsset& asset,
-                                                   int parentId)
-{
-    std::vector<const fbzz::ai::BTNodeDef*> children;
-    for (const auto& node : asset.nodes)
-        if (node.parentId == parentId) {
-            children.push_back(&node);
-        }
-    std::sort(children.begin(), children.end(),
-        [](const fbzz::ai::BTNodeDef* a, const fbzz::ai::BTNodeDef* b) { return a->order < b->order; });
-    return children;
-}
-
 std::unordered_map<int, int> BuildChildCounts(const fbzz::ai::BehaviorTreeAsset& asset)
 {
     std::unordered_map<int, int> counts;

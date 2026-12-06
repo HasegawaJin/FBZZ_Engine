@@ -92,12 +92,6 @@ void ProjectRuntime::LateUpdate(float dt)
     m_sceneManager.LateUpdate(dt, m_physicsWorld);
 }
 
-void ProjectRuntime::ResetPhysics(const ProjectSettings& settings)
-{
-    m_physicsWorld = physics::World{};
-    ApplyPhysicsSettings(m_physicsWorld, settings);
-}
-
 void ProjectRuntime::ActivateScriptRuntime(renderer::IRenderer& renderer,
                                            uint32_t viewportWidth,
                                            uint32_t viewportHeight)

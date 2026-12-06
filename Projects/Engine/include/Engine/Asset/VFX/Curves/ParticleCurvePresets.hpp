@@ -56,15 +56,6 @@ struct ParticleCurvePreset {
     return kPresets;
 }
 
-[[nodiscard]] inline const ParticleCurvePreset* FindParticleCurvePreset(std::string_view name)
-{
-    for (const ParticleCurvePreset& preset : ParticleCurvePresets())
-        if (preset.name == name) {
-            return &preset;
-        }
-    return nullptr;
-}
-
 /// maxValue: 対象フィールドの実用上限 (size カーブなら 1.0、velocity なら 10.0 など)。
 inline void ApplyParticleCurvePreset(scene::ParticleCurve& curve,
                                      const ParticleCurvePreset& preset,

@@ -30,21 +30,6 @@
 
 namespace fbzz::scene {
 
-bool IsSelectedForOutline(const GameObject& go, const renderer::RenderSettings& settings)
-{
-    const EntityID id = go.GetID();
-    if (!id.IsValid()) {
-        return false;
-    }
-
-    for (const renderer::RenderSelectionID& selected : settings.selectedObjects) {
-        if (selected.index == id.index && selected.generation == id.generation) {
-            return true;
-        }
-    }
-    return false;
-}
-
 namespace {
 
 renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const renderer::RenderPassHandles& handles)

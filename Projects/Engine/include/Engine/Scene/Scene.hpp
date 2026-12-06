@@ -110,10 +110,6 @@ public:
     /// @note ここは参照解決 (保存・プレハブ・エディター) 用で、無効な GameObject も返す。ゲームスクリプトは ScriptSceneProxy の Find 系 (既定で有効な物だけ) を使う。
     FBZZ_ENGINE_API GameObject*              Find(const std::string& name)     const;
     FBZZ_ENGINE_API GameObject*              FindByGuid(const std::string& guid) const;
-    FBZZ_ENGINE_API GameObject*              FindWithTag(const std::string& t)  const;
-    FBZZ_ENGINE_API GameObject*              FindWithLayer(int layer)            const;
-    FBZZ_ENGINE_API std::vector<GameObject*> FindAllWithTag(const std::string& t) const;
-    FBZZ_ENGINE_API std::vector<GameObject*> FindAllWithLayer(int layer)          const;
     template<typename T>
     std::vector<GameObject*> FindObjectsOfType()               const;
 

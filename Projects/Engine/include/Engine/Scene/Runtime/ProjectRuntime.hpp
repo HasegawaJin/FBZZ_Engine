@@ -67,9 +67,6 @@ public:
     /// @note Update後のLateUpdateフェーズを駆動する。
     FBZZ_ENGINE_API void LateUpdate(float dt);
 
-    /// @note Play終了時に接触キャッシュを含むPhysics Worldを再生成する。
-    FBZZ_ENGINE_API void ResetPhysics(const ProjectSettings& settings);
-
     /// @note ScriptProxyが同じSceneManagerとViewportを参照するようRuntime Contextを有効化する。
     FBZZ_ENGINE_API void ActivateScriptRuntime(renderer::IRenderer& renderer,
                                uint32_t viewportWidth,

@@ -28,9 +28,9 @@ DebugにはScene View Occlusion Culling、Hot Reload、Hot Reload Sound、Shadow
 Editor Command Bus、Developer Mode、開発者用Crash操作を置く。
 File、Edit、GameObject、Help、およびPlayツールバーの役割は維持する。
 
-`InstallNativeMenuBar()`にも同じ分類と表示補助一覧を適用する。現在のEditor起動経路はImGuiメニューを
-使い、ネイティブメニューをインストールしない。ネイティブ側の既存Window APIはchecked/disabled状態や
-スライダーを扱わないため、その制約は変わらない。OSメニュー内の数値IDは保存対象ではない。
+Editor起動経路はImGuiメニューだけを使う。呼び出し元の無かった `InstallNativeMenuBar()` は削除した。
+ネイティブメニューを復活させる場合も、既存Window APIはchecked/disabled状態やスライダーを扱えない。
+OSメニュー内の数値IDは保存対象ではない。
 
 ## 表示・検索・保存
 

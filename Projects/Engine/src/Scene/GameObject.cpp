@@ -60,8 +60,6 @@ bool GameObject::activeInHierarchy() const
     return true;
 }
 
-bool GameObject::CompareTag(const std::string& t) const { return tag == t; }
-
 bool GameObject::IsValid() const
 {
     return m_scene && m_scene->IsValid(m_id);
@@ -261,19 +259,6 @@ GameObject* GameObject::FindByGuid(const std::string& guid)
 {
     auto* s = GetActiveScene();
     return s ? s->FindByGuid(guid) : nullptr;
-}
-
-GameObject* GameObject::FindWithTag(const std::string& t, bool includeInactive)
-{
-    auto* s = GetActiveScene();
-    if (!s) {
-        return nullptr;
-    }
-    for (auto& go : s->GameObjects())
-        if (go.tag == t && (includeInactive || go.activeInHierarchy())) {
-            return &go;
-        }
-    return nullptr;
 }
 
 void GameObject::Destroy(GameObject& go, float delay)

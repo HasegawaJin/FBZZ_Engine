@@ -86,39 +86,4 @@ struct TextureAnalysis {
 [[nodiscard]] FBZZ_ENGINE_API TextureAnalysis AnalyzeTexture(const std::string& sourcePath,
                                              int maxSampleDimension = 512);
 
-/// @name マテリアル解析
-/// @note パーティクルの見た目 (ブレンド・アルファの取り出し方・フリップブック・歪み・煙・自己影) は
-/// @note .mat (blend_mode と [particle]) が唯一の正本で、ParticleEmitter は「いつどこに出すか」しか
-/// @note 持たない。テクスチャも albedo スロットで一元管理するため、.mat まで読まないと推奨が実際の
-/// @note 描画と噛み合わない。
-/// @{
-
-/// @brief .mat とその albedo テクスチャを併せて見た結果。
-struct MaterialAnalysis {
-    bool success = false;
-    std::string message;
-    std::string resolvedPath;
-
-    std::string shaderPath;
-    std::string blendMode; ///< @note 不透明（Opaque）、半透明（Alpha）、加算（Additive）、乗算済みアルファ（Premultiplied）。
-    /// @note "auto" / "deferred" / "forward" / "particle" / "trail"。particle 以外を ParticleEmitter へ
-    /// @note 割り当てると描画パスが噛み合わない。
-    std::string renderPath;
-    bool doubleSided = false;
-    bool depthWrite = true;
-    int renderQueue = 0;
-
-    std::string albedoTexturePath; ///< albedo スロットのテクスチャ。空なら .mat が絵を持たない (色だけのマテリアル)。
-    bool hasAlbedoTexture = false;
-    TextureAnalysis albedoAnalysis; ///< albedo テクスチャの解析。hasAlbedoTexture が false なら success=false のまま。
-
-    bool blendModeConflictsWithTexture = false; ///< .mat の blendMode とテクスチャの中身から導かれる blendMode が食い違うか。
-    std::vector<std::string> findings; ///< 食い違いや設定ミスの説明。空なら健全。
-    std::vector<TextureAnalysis::Recommendation> recommendations; ///< ParticleEmitter へ割り当てたときに実際に効く設定。
-};
-
-/// @brief .mat を読み、albedo テクスチャがあればそれも解析して突き合わせる。
-[[nodiscard]] FBZZ_ENGINE_API MaterialAnalysis AnalyzeMaterial(const std::string& materialPath);
-/// @}
-
 } // namespace fbzz::asset

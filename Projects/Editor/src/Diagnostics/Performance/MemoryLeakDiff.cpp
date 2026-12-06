@@ -238,11 +238,6 @@ MemoryLeakReport MemoryLeakDiff::CompareTo(const Buckets& baseline,
     return report;
 }
 
-void MemoryLeakDiff::SetPinnedReport(MemoryLeakReport report)
-{
-    m_pinned = std::move(report);
-}
-
 void MemoryLeakDiff::ScheduleCompare(int frames, std::string label)
 {
     if (!m_hasBaseline) {

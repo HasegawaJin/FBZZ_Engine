@@ -8,29 +8,9 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <imgui.h>
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 
 namespace fbzz::editor {
-
-namespace {
-
-std::string NormalizeExtension(std::string_view extension)
-{
-    std::string normalized(extension);
-    std::transform(normalized.begin(), normalized.end(), normalized.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return normalized;
-}
-
-} // namespace
-
-bool AnimationMaskPreview::Supports(std::string_view extension) const
-{
-    const std::string normalized = NormalizeExtension(extension);
-    return normalized == ".mask" || normalized == ".maskpreset";
-}
 
 bool AnimationMaskPreview::DrawPreview(EditorContext& ctx,
                                        std::string_view assetPath,

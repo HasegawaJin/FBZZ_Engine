@@ -27,7 +27,6 @@ public:
     uint32_t GetElementCount() const override { return m_elementCount; }
     uint32_t GetStride() const override { return m_stride; }
     size_t GetSize() const override { return static_cast<size_t>(m_elementCount) * m_stride; }
-    bool IsReadWrite() const { return m_readWrite; }
     ID3D12Resource* GetResource() const { return m_resource.Get(); }
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetSrv() const;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetUav() const;

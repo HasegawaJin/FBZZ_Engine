@@ -41,7 +41,7 @@ void SetGameObjectsActive(EditorContext& ctx, std::span<const scene::EntityID> i
 [[nodiscard]] std::vector<scene::EntityID> CollectHierarchyRoots(
     const scene::Scene& scene, std::span<const scene::EntityID> ids);
 
-/// @note RemoveSelection / PruneSelection は Editor/Scene/Editing/Selection.hpp へ移動 (選択の変更は 1 箇所に集約)
+/// @note PruneSelection は Editor/Scene/Editing/Selection.hpp へ移動 (選択の変更は 1 箇所に集約)
 
 /// @note ids の GameObject を破棄して選択リストを整理する (Undo は呼び出し側で包む)
 void DestroySelected(EditorContext& ctx, const std::vector<scene::EntityID>& ids);
@@ -66,12 +66,6 @@ scene::EntityID DuplicateHierarchyRecursive(EditorContext& ctx,
 /// @return 容量不足なら nullptr。Scene と選択は変更しない。
 [[nodiscard]] std::unique_ptr<ICommand> MakePasteClipboardCommand(
     EditorContext& ctx, scene::EntityID parentId = scene::EntityID{});
-
-/// @note 新しい呼び出しは Operator (edit.delete_selected 等) を使うこと。 ここは移行が済んでいない経路のために残している薄い包み。
-
-void DeleteSelectedWithUndo(EditorContext& ctx);
-void DuplicateSelectedWithUndo(EditorContext& ctx);
-void PasteClipboardWithUndo(EditorContext& ctx, scene::EntityID parentId = scene::EntityID{});
 
 /// @note GameObject をリネームする Undo コマンドを返す。名前が変わらないなら nullptr。
 /// @note 以前は名前を 1 つ変えるためにシーン全体を 2 回 TOML シリアライズしていた (ExecuteSceneEditWithUndo 経由)。AI 側 (node.rename) は対象だけを戻す軽いコマンドを既に持っていたため、実体をここへ寄せる。 label は履歴に出る文言。AI 経由は "AI: " 接頭辞を付けて自分の編集を識別できるようにする。

@@ -604,12 +604,6 @@ const char* SequenceTrackTypeName(SequenceTrackType type)
     return EnumToName(static_cast<int>(type), kTrackTypes, "Event");
 }
 
-SequenceTrackType SequenceTrackTypeFromName(std::string_view name)
-{
-    return static_cast<SequenceTrackType>(
-        NameToEnum(name, kTrackTypes, static_cast<int>(SequenceTrackType::Event)));
-}
-
 bool LoadSequenceAsset(const std::string& path, SequenceAsset& outAsset)
 {
     std::string text;

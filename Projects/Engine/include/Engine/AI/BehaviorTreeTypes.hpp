@@ -94,7 +94,6 @@ inline constexpr std::uint16_t kInvalidNode          = 0xFFFF;
 
 [[nodiscard]] FBZZ_ENGINE_API bool BTNodeIsComposite(BTNodeType type) noexcept;
 [[nodiscard]] FBZZ_ENGINE_API bool BTNodeIsDecorator(BTNodeType type) noexcept;
-[[nodiscard]] FBZZ_ENGINE_API bool BTNodeIsLeaf(BTNodeType type) noexcept;
 
 /// @brief 副作用を持たない条件ノードか。
 /// @note observerAborts は Running 中に毎 tick 条件を再評価するため、副作用のあるノードを評価すると中断チェックのたびに世界が変わり木が非決定的になる。ValidateBehaviorTreeAsset がこの述語で abortMode の付与先を制限する。

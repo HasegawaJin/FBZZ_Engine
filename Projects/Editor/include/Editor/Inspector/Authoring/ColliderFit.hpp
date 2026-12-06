@@ -42,15 +42,6 @@ inline bool ExtendMeshLocalBounds(const renderer::Mesh& mesh,
     return any;
 }
 
-/// CPU 頂点からローカル AABB を求める。頂点が無ければ false。
-inline bool MeshLocalBounds(const renderer::Mesh& mesh,
-                            math::Vector3& outMin, math::Vector3& outMax)
-{
-    outMin = {  1e30f,  1e30f,  1e30f };
-    outMax = { -1e30f, -1e30f, -1e30f };
-    return ExtendMeshLocalBounds(mesh, outMin, outMax);
-}
-
 /// GameObject の描画メッシュ全体のローカル AABB。
 /// @note SkinnedMeshRenderer は 1 GameObject = モデル全体を描くため、
 ///       コライダーも先頭 submesh ではなく全 submesh を包む寸法でなければならない。
@@ -98,12 +89,6 @@ inline bool FitFromGameObject(scene::GameObject& go, math::Vector3& outHalf, mat
                 std::max((mx.z - mn.z) * 0.5f, kMinHalf) };
     outCenter = (mn + mx) * 0.5f;
     return true;
-}
-
-inline bool HalfExtentsFromGameObject(scene::GameObject& go, math::Vector3& outHalf)
-{
-    math::Vector3 center;
-    return FitFromGameObject(go, outHalf, center);
 }
 
 inline scene::BoxColliderComponent MakeFittedBoxCollider(scene::GameObject& go)

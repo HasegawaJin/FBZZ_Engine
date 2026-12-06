@@ -70,7 +70,6 @@ public:
     [[nodiscard]] MemoryLeakReport Compare(const renderer::ResourceManager& resources) const;
 
     /// Play→Stop のように「後から読み返したい」結果を保持する。
-    void SetPinnedReport(MemoryLeakReport report);
     [[nodiscard]] const MemoryLeakReport& GetPinnedReport() const { return m_pinned; }
 
     /// @name セッション基準 (最初の Play からの累計)
@@ -87,7 +86,6 @@ public:
     ///       一度きりの -90 MB を 3 で割ると「毎回 -30 MB」という無い傾向が出る。
     [[nodiscard]] std::ptrdiff_t GetLastCycleCountDelta() const { return m_lastCycleCountDelta; }
     [[nodiscard]] std::ptrdiff_t GetLastCycleBytesDelta() const { return m_lastCycleBytesDelta; }
-    void NoteCycleCompleted() { ++m_cycleCount; }
     void ClearSessionBaseline();
     /// セッション基準との差分。基準が無ければ valid == false。
     [[nodiscard]] MemoryLeakReport CompareSession(const renderer::ResourceManager& resources) const;

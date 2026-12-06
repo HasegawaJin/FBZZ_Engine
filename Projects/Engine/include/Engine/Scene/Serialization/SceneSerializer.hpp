@@ -145,10 +145,6 @@ public:
     /// @return 解決できた MeshRenderer の数。
     FBZZ_ENGINE_API static int ResolveMeshes(Scene& scene, renderer::ResourceManager& resources);
 
-    /// @brief 既存の Scene を path の内容で上書きする (PlayMode Stop / File > Open)。
-    FBZZ_ENGINE_API static bool LoadInPlace(Scene& scene, const std::string& path,
-                            renderer::ResourceManager& resources);
-
     /// @brief 既存 Scene に tomlText の GameObject を追記する (既存 GO は破棄しない)。
     /// @param[in,out] scene 新規個体を追加し、保存 ID を追加先の Scene 内 ID へ対応付ける対象。
     /// @param[in] tomlText 追記する `gameobjects` 配列を含む TOML テキスト。

@@ -34,14 +34,6 @@ bool BTNodeIsDecorator(BTNodeType type) noexcept
     }
 }
 
-bool BTNodeIsLeaf(BTNodeType type) noexcept
-{
-    if (type >= BTNodeType::Count) {
-        return false;
-    }
-    return !BTNodeIsComposite(type) && !BTNodeIsDecorator(type);
-}
-
 bool BTNodeIsPureCondition(BTNodeType type) noexcept
 {
     switch (type) {

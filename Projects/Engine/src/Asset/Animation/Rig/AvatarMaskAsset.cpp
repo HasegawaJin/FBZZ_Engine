@@ -331,24 +331,6 @@ bool BoneNameMatchesBodyPart(std::string_view boneName, HumanoidBodyPart part)
     return false;
 }
 
-HumanoidBodyPart GuessBodyPartForBone(std::string_view boneName)
-{
-    // 手 / 足先などのより具体的なパーツを先に判定する。`LeftHandIndex1` のような名前は
-    // Hand を優先しないと LeftArm のパターン (`leftarm`) には当たらず Arm に吸われる。
-    static constexpr HumanoidBodyPart kOrder[] = {
-        HumanoidBodyPart::LeftHand,  HumanoidBodyPart::RightHand,
-        HumanoidBodyPart::LeftArm,   HumanoidBodyPart::RightArm,
-        HumanoidBodyPart::LeftLeg,   HumanoidBodyPart::RightLeg,
-        HumanoidBodyPart::Head,      HumanoidBodyPart::Body,
-        HumanoidBodyPart::Root,
-    };
-    for (const HumanoidBodyPart part : kOrder)
-        if (BoneNameMatchesBodyPart(boneName, part)) {
-            return part;
-        }
-    return HumanoidBodyPart::Count;
-}
-
 bool SaveAvatarMaskAsset(const std::string& path, const AvatarMaskAsset& asset)
 {
     AvatarMaskAsset normalized = asset;

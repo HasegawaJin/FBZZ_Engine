@@ -257,7 +257,7 @@ struct VFXComponent {
 | `VFXGraphComponent` (`graphPath` を持つ) | `VFXComponent` (プレハブ自身がグラフ) |
 | `ScriptVFXProxy` の graph 操作 | `VFXComponent` の Play/Restart/Pause/Resume/Stop/Trigger へ付け替え |
 | `std::vector<VFXParamOverride>` を積んで Emit | Spawn → スクリプトのフィールドへ代入 → Restart |
-| — | `scene.SpawnVFX(VFXRef, position, rotation)` (`PrefabPool::Spawn` + autoDestroy のラッパ) |
+| — | `PrefabPool::Spawn` + `VFXComponent::Restart` (C++ の `SpawnVFX` ラッパは未使用のため削除) |
 
 `ScriptAssetType::VFX` / `VFXRef` はそのまま残る (拡張子を維持するため)。
 

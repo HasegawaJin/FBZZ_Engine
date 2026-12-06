@@ -1528,14 +1528,6 @@ struct ImGuiReflector : scene::IReflector {
         }
     }
 
-    void FieldWithTooltip(const char* name, float& v, const char* tooltip)
-    {
-        ImGui::DragFloat(name, &v, 0.1f);
-        if (ImGui::IsItemHovered() && tooltip && tooltip[0]) {
-            ImGui::SetTooltip("%s", tooltip);
-        }
-    }
-
     void Label(const char* name, const std::string& v)
     {
         ImGui::LabelText(name, "%s", v.c_str());
