@@ -578,7 +578,7 @@ void UpdateRoot(SystemContext& ctx, GameObject& owner, VFXComponent& vfx, bool n
 
     // 書き込みが 2 フレーム以上途絶えたスクラブは «パネルが閉じた» とみなして手放す。
     const bool scrubbing = vfx.editorScrubTime >= 0.0f
-        && vfx.editorScrubFrame + 2 >= Time::frameCount;
+        && vfx.editorScrubFrame + 2 >= ctx.frameCount;
     if (scrubbing) {
         vfx.time = vfx.editorScrubTime;
     }

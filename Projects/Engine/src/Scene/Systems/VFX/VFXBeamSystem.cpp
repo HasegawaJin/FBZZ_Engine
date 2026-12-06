@@ -5,7 +5,6 @@
 #include <Engine/Scene/Systems/VFX/VFXBeamSystem.hpp>
 
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXBeamComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -123,7 +122,7 @@ void VFXBeamSystem::Update(SystemContext& ctx)
         math::Vector3 right{}, up{};
         BuildBasis(direction, right, up);
 
-        beam.phase += Time::deltaTime * beam.jitterFrequency;
+        beam.phase += ctx.deltaTime * beam.jitterFrequency;
 
         trail->beamPoints.clear();
         trail->beamPoints.reserve(static_cast<std::size_t>(segments) + 1);

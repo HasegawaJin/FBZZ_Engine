@@ -11,7 +11,6 @@
 #include <Engine/Asset/Water/WaterWavesAsset.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
@@ -1611,7 +1610,7 @@ void WaterSystem::Update(SystemContext& ctx)
     }
     if (targets.empty()) { m_bodies.clear(); return; }
 
-    const float time = Time::time;
+    const float time = ctx.time;
     for (auto& entry : m_bodies) {
         entry.second.seen = false;
     }

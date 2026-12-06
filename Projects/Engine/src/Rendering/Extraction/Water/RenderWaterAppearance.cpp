@@ -11,7 +11,6 @@
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterZoneComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -340,7 +339,7 @@ renderer::WaterEffectParams BuildWaterEffectParams(const asset::MaterialAssetAut
 
 void ResolveZoneWaterMaterials(Scene& scene, EntityID owner, const WaterComponent& water, const Transform& transform,
     renderer::RenderWaterInput& input, const renderer::WaterDetailNoise& detailNoise,
-    renderer::ResourceManager& resources)
+    renderer::ResourceManager& resources, float time)
 {
     const auto* zone = scene.GetComponent<WaterZoneComponent>(owner);
     if (zone && zone->simulationSnapshot && !zone->simulationSnapshot->materials.empty()) {
@@ -355,7 +354,7 @@ void ResolveZoneWaterMaterials(Scene& scene, EntityID owner, const WaterComponen
             const auto sourceAuthoringSnapshot = LoadWaterMaterial(sourceWater->materialPath);
             const auto* sourceMaterial = sourceAuthoringSnapshot ? &sourceAuthoringSnapshot->Data() : nullptr;
             const auto sourceConstants = BuildWaterConstants(*sourceWater, sourceMaterial, transform,
-                math::Matrix4::Identity(), Time::time, 1.0f, detailNoise, resources);
+                math::Matrix4::Identity(), time, 1.0f, detailNoise, resources);
             input.zoneMaterials.push_back(MakeWaterMaterialBlendTarget(sourceConstants,
                 BuildWaterEffectParams(sourceMaterial)));
         }

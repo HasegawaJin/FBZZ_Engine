@@ -8,7 +8,6 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
 #include "FlowFieldGpu.hpp"
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -40,7 +39,7 @@ void ReleaseFiberTerrainMesh(FiberResources& cache, renderer::ResourceManager& r
 
 }
 
-FiberResources& GetFiberResources(renderer::ResourceManager& resources)
+FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount)
 {
     // 複数の Renderer を交互に抽出しても、既に返した別所有者の非所有ハンドルを失効させない。
     static std::map<uint64_t, FiberResources> resourceCaches;
@@ -60,7 +59,7 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources)
     }
     cache.m_sweptFrame = frame;
     for (auto it = cache.m_placements.begin(); it != cache.m_placements.end();) {
-        if (Time::frameCount > it->second.seen && Time::frameCount-it->second.seen > 120) {
+        if (frameCount > it->second.seen && frameCount-it->second.seen > 120) {
             ReleaseFiberPlacement(it->second,resources);
             it = cache.m_placements.erase(it);
         } else {
@@ -68,7 +67,7 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources)
         }
     }
     for (auto it = cache.m_materials.begin(); it != cache.m_materials.end();) {
-        if (Time::frameCount > it->second.m_frame && Time::frameCount - it->second.m_frame > 120) {
+        if (frameCount > it->second.m_frame && frameCount - it->second.m_frame > 120) {
             auto& buffer = it->second.m_appearance.material.paramsBuffer;
             if (buffer.IsValid()) {
                 resources.Release(buffer);
@@ -90,7 +89,7 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources)
         }
     }
     for (auto it = cache.m_flows.begin(); it != cache.m_flows.end();) {
-        if (Time::frameCount > it->second.m_frame && Time::frameCount - it->second.m_frame > 120) {
+        if (frameCount > it->second.m_frame && frameCount - it->second.m_frame > 120) {
             it = cache.m_flows.erase(it);
         }
         else {
@@ -98,7 +97,7 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources)
         }
     }
     for (auto it=cache.m_contactStates.begin();it!=cache.m_contactStates.end();) {
-        if (Time::frameCount>it->second.m_frame && Time::frameCount-it->second.m_frame>120) {
+        if (frameCount>it->second.m_frame && frameCount-it->second.m_frame>120) {
             it=cache.m_contactStates.erase(it);
         }
         else {
@@ -174,14 +173,14 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
 
 /// @brief シーンの FlowField を今フレームぶん詰め、前フレームと連結して VS 用 StructuredBuffer へ送る。
 /// @note 連続しないフレーム (初回・描画の空白) は前フレーム = 今フレームとし、流れの変化を速度に出さない。
-FiberFlowCache& UpdateFiberFlows(FiberResources& cache, Scene& scene, renderer::ResourceManager& resources)
+FiberFlowCache& UpdateFiberFlows(FiberResources& cache, Scene& scene, renderer::ResourceManager& resources, uint64_t frameCount)
 {
     auto& flowCache = cache.m_flows[scene.GetRenderSceneGeneration()];
-    if (flowCache.m_frame == Time::frameCount) {
+    if (flowCache.m_frame == frameCount) {
         return flowCache;
     }
-    const bool hasPreviousFrame = flowCache.m_frame != (std::numeric_limits<uint64_t>::max)() && Time::frameCount == flowCache.m_frame + 1;
-    flowCache.m_frame = Time::frameCount;
+    const bool hasPreviousFrame = flowCache.m_frame != (std::numeric_limits<uint64_t>::max)() && frameCount == flowCache.m_frame + 1;
+    flowCache.m_frame = frameCount;
     std::swap(flowCache.m_previous, flowCache.m_current);
     std::swap(flowCache.m_previousPacked, flowCache.m_currentPacked);
     const auto& flowFrame = scene.FlowFrame();

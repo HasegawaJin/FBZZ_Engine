@@ -27,10 +27,8 @@ protected:
     void SetUp() override
     {
         EngineFixture::SetUp();
-        m_time = Time::time;
         m_playing = scene::Script::IsInPlayMode();
         scene::Script::SetInPlayMode(true);
-        Time::time = 10.0f;
         ASSERT_TRUE(m_temp.IsValid());
         m_resources = std::make_unique<renderer::ResourceManager>(m_device);
         m_device.m_shaderDescriptor.cbufferSize = 16;
@@ -55,7 +53,6 @@ protected:
         m_resources.reset();
         EXPECT_EQ(m_device.m_constantsAlive, 0u);
         EXPECT_EQ(m_device.m_buffersAlive, 0u);
-        Time::time = m_time;
         scene::Script::SetInPlayMode(m_playing);
         EngineFixture::TearDown();
     }
@@ -83,6 +80,7 @@ protected:
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
         renderer::EffectRenderInputs output;
+        context.time = m_time;
         scene::CollectMeshTrailInputs(context, output);
         EXPECT_EQ(output.meshTrails.size(), 1u);
         return output.meshTrails.empty() ? renderer::RenderMeshTrailInput{} : output.meshTrails.front();
@@ -94,7 +92,7 @@ protected:
     scene::Scene m_scene;
     scene::GameObject* m_object = nullptr;
     std::string m_materialPath;
-    float m_time = 0;
+    float m_time = 10.0f; ///< 抽出文脈へ渡すシミュレーション経過時間 [s]。
     bool m_playing = false;
 };
 

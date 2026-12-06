@@ -601,7 +601,9 @@ AnimationActorScope::AnimationActorScope(animation_actor_detail::ActorRow* row)
     m_previous=s_animationActorRow; s_animationActorRow=row; m_active=true;
 }
 AnimationActorScope::~AnimationActorScope() { if(m_active)s_animationActorRow=m_previous; }
-AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance)
+AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance,
+                                          uint64_t timeFrame,float timeDelta,float unscaledDelta)
+    : m_timeDelta(timeDelta), m_unscaledDelta(unscaledDelta)
 {
     if(!simulating || !AnimationActorTraceRequested()) {
         return;
@@ -618,12 +620,12 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t
         ++c.duplicateFrames; c.CutHistory(); return;
     }
     if(c.ordinal && (c.lastScene!=generation || c.lastEpoch!=epoch || c.lastInstance!=instance)) { ++c.sourceDiscontinuities; c.CutHistory(); }
-    else if(c.ordinal && (c.lastFrame==UINT64_MAX || c.lastTimeFrame==UINT64_MAX || frame!=c.lastFrame+1 || Time::frameCount!=c.lastTimeFrame+1)) {
+    else if(c.ordinal && (c.lastFrame==UINT64_MAX || c.lastTimeFrame==UINT64_MAX || frame!=c.lastFrame+1 || timeFrame!=c.lastTimeFrame+1)) {
         ++c.frameGaps; c.CutHistory();
     }
-    c.lastFrame=frame; c.lastScene=generation; c.lastEpoch=epoch; c.lastInstance=instance; c.lastTimeFrame=Time::frameCount;
+    c.lastFrame=frame; c.lastScene=generation; c.lastEpoch=epoch; c.lastInstance=instance; c.lastTimeFrame=timeFrame;
     ++c.ordinal; c.overlapAtBegin=c.rejectedOverlapFrames.load(); c.pendingCount=0; c.current={}; c.current.resourceFrame=frame; c.current.sceneGeneration=generation;
-    c.current.resourceEpoch=epoch; c.current.resourceInstance=instance; c.current.timeFrame=Time::frameCount; c.current.updateOrdinal=c.ordinal;
+    c.current.resourceEpoch=epoch; c.current.resourceInstance=instance; c.current.timeFrame=timeFrame; c.current.updateOrdinal=c.ordinal;
     c.sampled=c.warmed>=c.warmup; c.frameOpen=true; m_capture=&c; lease.acquired=false;
 }
 void AnimationActorFrame::SetPopulation(uint64_t population) { if(m_capture)m_capture->current.animatorEntityPopulation=population; }
@@ -643,7 +645,7 @@ animation_actor_detail::ActorRow* AnimationActorFrame::BeginActor(uint32_t index
     c.pendingHighWater=(std::max)(c.pendingHighWater,c.pendingCount);
     auto& r=c.pending[slot]; r={}; r.key={c.current.sceneGeneration,c.current.resourceEpoch,c.current.resourceInstance,lifetime,index,generation,0,0};
     r.resourceFrame=c.current.resourceFrame; r.timeFrame=c.current.timeFrame; r.updateOrdinal=c.ordinal;
-    r.ctxDt=dt; r.timeDelta=Time::deltaTime; r.unscaledDelta=Time::unscaledDeltaTime; r.effectiveScale=Time::GetEffectiveTimeScale();
+    r.ctxDt=dt; r.timeDelta=m_timeDelta; r.unscaledDelta=m_unscaledDelta; r.effectiveScale=Time::GetEffectiveTimeScale();
     r.timeScale=Time::timeScale; r.vfxScale=Time::vfxTimeScale; r.localScale=localScale;
     r.clampedLocalScale=std::clamp(localScale,0.0f,8.0f); r.actorDt=dt*r.clampedLocalScale;
     return &r;

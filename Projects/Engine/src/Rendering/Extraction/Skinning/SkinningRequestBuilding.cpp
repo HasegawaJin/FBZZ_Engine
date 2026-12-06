@@ -4,7 +4,6 @@
 /// @date    2026-12-06
 /// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、要求の構築と公開を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
@@ -293,7 +292,7 @@ void PublishComputedOutputs(SkinningPassState& pass)
             continue;
         }
         allWritten &= publication.resourceOwner == resources.GetInstanceId() && publication.resourceEpoch == resources.GetResetVersion()
-            && publication.resourceFrame == resources.FrameStamp() && publication.frame == Time::frameCount;
+            && publication.resourceFrame == resources.FrameStamp() && publication.frame == inputs.frameCount;
         if (!allWritten) {
             InvalidatePublication(*component);
         }

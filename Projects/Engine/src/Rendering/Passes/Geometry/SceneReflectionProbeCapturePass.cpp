@@ -13,7 +13,6 @@
 #include <Graphics/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -176,10 +175,10 @@ renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderInputs& sc
     return atmosphere;
 }
 
-void MarkSurfaceCaptured(ReflectionProbeComponent& probe, uint64_t frame)
+void MarkSurfaceCaptured(ReflectionProbeComponent& probe, uint64_t frame, float time)
 {
     probe.lastSurfaceFrame = frame;
-    probe.lastCaptureTime = Time::time;
+    probe.lastCaptureTime = time;
     probe.refreshRequested = false;
 }
 
@@ -222,7 +221,7 @@ bool CaptureAndBake(RenderPassContext& ctx, GameObject& owner, ReflectionProbeCo
     if (!probe.Update(ctx, input)) {
         return false;
     }
-    probe.lastCaptureTime = Time::time;
+    probe.lastCaptureTime = ctx.time;
     probe.refreshRequested = false;
     return true;
 }
@@ -369,8 +368,8 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context)
             || (context.uiOptions && context.uiOptions->targetView != UIRenderTargetView::GameViewport))) {
             continue;
         }
-        if (!batched && !probe->refreshRequested && probe->updateInterval > 0.0f && Time::time >= probe->lastCaptureTime
-            && Time::time - probe->lastCaptureTime < probe->updateInterval) {
+        if (!batched && !probe->refreshRequested && probe->updateInterval > 0.0f && context.time >= probe->lastCaptureTime
+            && context.time - probe->lastCaptureTime < probe->updateInterval) {
             continue;
         }
 
@@ -397,7 +396,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context)
         input.target = probe->surfaceTarget.Get();
         input.atmosphere = atmosphere;
         if (renderer::CaptureSurfaceView(context, input, camera, excluded)) {
-            MarkSurfaceCaptured(*probe, frame);
+            MarkSurfaceCaptured(*probe, frame, context.time);
         }
     }
     if (auxiliaryViews.empty()) {
@@ -424,7 +423,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context)
     }
     for (const auto id : batchedProbes) {
         if (auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id)) {
-            MarkSurfaceCaptured(*probe, frame);
+            MarkSurfaceCaptured(*probe, frame, context.time);
         }
     }
 }
@@ -447,7 +446,7 @@ ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& c
             continue;
         }
         const bool due = probe->refreshRequested || probe->lastCaptureTime < -1.0e20f
-            || probe->updateInterval <= 0.0f || Time::time - probe->lastCaptureTime >= probe->updateInterval;
+            || probe->updateInterval <= 0.0f || context.time - probe->lastCaptureTime >= probe->updateInterval;
         if (!due) {
             continue;
         }

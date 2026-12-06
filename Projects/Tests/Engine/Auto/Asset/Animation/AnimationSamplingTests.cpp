@@ -370,7 +370,7 @@ std::vector<std::string> ActorTraceTestColumns(const std::string& line)
 /// @note OFF validates real snapshot/update behavior; ON CSV assertions require a fresh process with warmup=0 and samples=3.
 TEST_F(AnimationSamplingTest, ActorCollectorIntegrationPreservesFirstAndSecondHeldSnapshotUpdates)
 {
-    struct RestoreTimeFrame { uint64_t saved=Time::frameCount; ~RestoreTimeFrame(){Time::frameCount=saved;} } restore;
+    struct TimeFrameBase { uint64_t saved=Time::frameCount; } restore;
     ActorTraceTestRenderer renderer; renderer::ResourceManager resources(renderer);
     asset::Model model; model.skeleton=std::make_unique<asset::Skeleton>();
     const auto a=math::Matrix4::Identity(), b=math::Matrix4::Translate({1.0f,0.0f,0.0f});
@@ -395,7 +395,7 @@ TEST_F(AnimationSamplingTest, ActorCollectorIntegrationPreservesFirstAndSecondHe
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_SAMPLES"),"3");
     }
     for(uint32_t frame=0;frame<3;++frame) {
-        resources.AdvanceFrame(); Time::frameCount=restore.saved+frame+1; system.Update(context);
+        resources.AdvanceFrame(); context.frameCount=restore.saved+frame+1; system.Update(context);
         EXPECT_EQ(animator.poseEvaluatedThisFrame,frame==0);
         ASSERT_EQ(animator.boneMatrices.size(),1u);
         EXPECT_EQ(std::memcmp(&animator.boneMatrices[0],&b,sizeof(b)),0);
@@ -445,12 +445,12 @@ TEST_F(AnimationSamplingTest, ActorCollectorIntegrationRejectsNestedFrameAndRemo
     if(scene::AnimationActorTraceRequested()) {
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_WARMUP"),"0");
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_SAMPLES"),"1");
-        scene::AnimationActorFrame frame(true,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
+        scene::AnimationActorFrame frame(true,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
         ASSERT_TRUE(frame.Active()); frame.SetPopulation(1);
         auto* row=frame.BeginActor(entity.index,entity.generation,lifetime,0.01f,1.0f); ASSERT_NE(row,nullptr);
         scene::AnimationActorScope outer(row);
         {
-            scene::AnimationActorFrame nested(true,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
+            scene::AnimationActorFrame nested(true,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
             EXPECT_FALSE(nested.Active()); scene::AnimationActorScope inactive(nullptr); EXPECT_EQ(scene::CurrentAnimationActorRow(),nullptr);
         }
         EXPECT_EQ(scene::CurrentAnimationActorRow(),row);
@@ -766,7 +766,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationPreservesInitialPoseAndFullP
 {
     using namespace scene::animation_phase_detail;
     ASSERT_FALSE(scene::AnimationActorTraceRequested());ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_TRACE_OUTPUT"),"");
-    struct RestoreTimeFrame {uint64_t saved=Time::frameCount;~RestoreTimeFrame(){Time::frameCount=saved;}}restore;
+    struct TimeFrameBase {uint64_t saved=Time::frameCount;}restore;
     ActorTraceTestRenderer renderer;renderer::ResourceManager resources(renderer);scene::Scene worldScene;physics::World physicsWorld;
     asset::Model model;model.skeleton=std::make_unique<asset::Skeleton>();auto& skeleton=*model.skeleton;
     skeleton.rootNodeIndex=0;skeleton.nodes.resize(1);skeleton.nodes[0].name="Root";skeleton.nodes[0].boneIndex=0;
@@ -795,7 +795,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationPreservesInitialPoseAndFullP
     uint32_t firstNext=0,last=0;
     for(uint32_t frame=0;frame<24;++frame) {
         elapsed+=.05f;const bool normal=elapsed+math::EPSILON>=.25f;const bool expected=normal||CreditDue(normal,elapsed,.25f,pending);
-        resources.AdvanceFrame();Time::frameCount=restore.saved+frame+1;system.Update(context);
+        resources.AdvanceFrame();context.frameCount=restore.saved+frame+1;system.Update(context);
         EXPECT_EQ(animator->poseEvaluatedThisFrame,expected);
         if(expected){++expectedCount;elapsed=0;if(frame==0)pending=enabled?InitialCredit(key,.25f):0;else pending=0;
             if(frame && !firstNext)firstNext=frame;if(last)EXPECT_EQ(frame-last,5u);last=frame;}
@@ -818,7 +818,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationRigRendererAndSameValueLodIn
     for(uint32_t reason=0;reason<3;++reason) {
     using namespace scene::animation_phase_detail;
     ASSERT_FALSE(scene::AnimationActorTraceRequested());ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_TRACE_OUTPUT"),"");
-    struct RestoreTimeFrame {uint64_t saved=Time::frameCount;~RestoreTimeFrame(){Time::frameCount=saved;}}restore;
+    struct TimeFrameBase {uint64_t saved=Time::frameCount;}restore;
     ActorTraceTestRenderer renderer;renderer::ResourceManager resources(renderer);scene::Scene worldScene;physics::World physicsWorld;
     asset::Model model;model.skeleton=std::make_unique<asset::Skeleton>();auto& skeleton=*model.skeleton;
     skeleton.rootNodeIndex=0;skeleton.nodes.resize(1);skeleton.nodes[0].name="Root";skeleton.nodes[0].boneIndex=0;
@@ -844,7 +844,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationRigRendererAndSameValueLodIn
     animator->poseUpdateElapsed=.25f;animator->poseSkeleton=&skeleton;animator->boneMatrices={math::Matrix4::Identity()};
 
         scene::AnimatorSystem system;SystemContext context{worldScene,physicsWorld,&resources,nullptr,.05f,.05f,true,true};
-        resources.AdvanceFrame();Time::frameCount=restore.saved+1;system.Update(context);
+        resources.AdvanceFrame();context.frameCount=restore.saved+1;system.Update(context);
         ASSERT_TRUE(animator->poseEvaluatedThisFrame);ASSERT_EQ(animator->poseEvaluationCount,1u);ASSERT_FLOAT_EQ(animator->poseUpdateElapsed,0);
         if(reason==0)ASSERT_TRUE(animator->SetUpdateLod(true,1,2,animator->poseLodMidInterval,.25f));
         else if(reason==1)bone.AddComponent<scene::IKSolverComponent>();
@@ -854,7 +854,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationRigRendererAndSameValueLodIn
         }
         uint64_t expectedCount=1;
         for(uint32_t frame=1;frame<12;++frame) {
-            resources.AdvanceFrame();Time::frameCount=restore.saved+frame+1;system.Update(context);
+            resources.AdvanceFrame();context.frameCount=restore.saved+frame+1;system.Update(context);
             const bool expected=reason==0?(frame==1 || (frame-1)%5==0):frame%5==0;
             EXPECT_EQ(animator->poseEvaluatedThisFrame,expected);if(expected)++expectedCount;
             EXPECT_EQ(animator->poseEvaluationCount,expectedCount);

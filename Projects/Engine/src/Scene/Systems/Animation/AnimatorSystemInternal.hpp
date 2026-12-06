@@ -323,11 +323,13 @@ ResolvedRootMotion ResolveRootMotion(const AnimatorComponent& animator,
 
 /// @brief ルートモーションの抽出・適用・Script 通知をまとめて行う。
 /// @pre ポーズ評価より前に呼ぶ。
+/// @param[in] frameCount 現在のフレーム番号 (SystemContext::frameCount)。ルートモーションの履歴をフレームで識別する。
 void ProcessRootMotion(Scene& scene,
                        AnimatorComponent& animator,
                        GameObject& owner,
                        const std::vector<WeightedClip>& clips,
-                       float dt);
+                       float dt,
+                       std::uint64_t frameCount);
 
 /// @brief ルートモーションの delta・速度・エンジン適用済みフラグを初期値へ戻す。
 void ClearRootMotionDelta(AnimatorComponent& animator);

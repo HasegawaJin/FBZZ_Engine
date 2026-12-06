@@ -9,7 +9,6 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
@@ -24,11 +23,11 @@ namespace {
 
 using namespace fiber_extraction_detail;
 
-renderer::FiberFrameCB BuildFiberFrame(const AmbientWind& wind)
+renderer::FiberFrameCB BuildFiberFrame(const AmbientWind& wind, float time)
 {
     // 風・時刻はパス内で共通。物体・面ごとに検証し直さない。
     renderer::FiberFrameCB frameBase;
-    frameBase.m_time = std::isfinite(Time::time) ? Time::time : 0.0f;
+    frameBase.m_time = std::isfinite(time) ? time : 0.0f;
     if (wind.active && std::isfinite(wind.direction.x) && std::isfinite(wind.direction.y)
         && std::isfinite(wind.direction.z) && std::isfinite(wind.speed)) {
         frameBase.m_wind = wind.direction * wind.speed;
@@ -48,7 +47,7 @@ void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const r
 {
     auto& resources = context.resources;
     auto& placementResources = cache.m_placements[{context.scene.GetRenderSceneGeneration(),owner.instanceId}];
-    UpdateFiberPlacementResources(placementResources,mesh,fiber,input.object.world,resources);
+    UpdateFiberPlacementResources(placementResources,mesh,fiber,input.object.world,resources,context.frameCount);
     if (placementResources.valid) {
         const float maxScale = std::max({std::abs(owner.transform.worldScale.x),std::abs(owner.transform.worldScale.y),std::abs(owner.transform.worldScale.z)});
         for (const auto& [pageKey,placementPage] : placementResources.pages) {
@@ -62,7 +61,7 @@ void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const r
             chunkInput.boundsRadius = placementPage.radius*maxScale+fiberPadding+fiber.m_bladeWidth;
             chunkInput.frame.m_flowCount = CountFiberFlows(flows.m_current,chunkInput.frame.m_flowChannels,chunkInput.boundsCenter,chunkInput.boundsRadius);
             chunkInput.frame.m_flowPreviousCount = CountFiberFlows(flows.m_previous,chunkInput.frame.m_flowChannels,chunkInput.boundsCenter,chunkInput.boundsRadius);
-            chunkInput.contacts = SelectFiberContacts(contacts, chunkInput);
+            chunkInput.contacts = SelectFiberContacts(contacts, chunkInput, context.frameCount);
             output.fibers.push_back(std::move(chunkInput));
         }
     }
@@ -77,14 +76,14 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
     }
     const RenderSelectionLookup selection(context.settings.selectedObjects);
     auto& resources = context.resources;
-    auto& cache = GetFiberResources(resources);
+    auto& cache = GetFiberResources(resources, context.frameCount);
     const auto wind = context.scene.FlowFrame().ambient;
     auto& contacts=cache.m_contactStates[context.scene.GetRenderSceneGeneration()];
-    UpdateFiberContacts(contacts,context.scene);
+    UpdateFiberContacts(contacts,context.scene,context.frameCount,context.time);
 
-    const auto& flows = UpdateFiberFlows(cache, context.scene, resources);
+    const auto& flows = UpdateFiberFlows(cache, context.scene, resources, context.frameCount);
     const auto terrainWaterClip = GetTerrainGrassWaterClip(context.scene);
-    const auto frameBase = BuildFiberFrame(wind);
+    const auto frameBase = BuildFiberFrame(wind, context.time);
 
     static std::vector<FiberSurface> surfaces;
     static uint64_t nextIdentity = 0;
@@ -93,7 +92,7 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
             continue;
         }
         auto& fiber = *owner.GetComponent<FiberComponent>();
-        const auto& materialEntry = GetFiberMaterial(cache, resources, fiber.m_materialPath);
+        const auto& materialEntry = GetFiberMaterial(cache, resources, fiber.m_materialPath, context.frameCount);
         if (!materialEntry.m_valid) {
             continue;
         }
@@ -179,12 +178,12 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
             if (fiber.m_mode == FiberRenderMode::BLADE && !input.skinned) {
                 input.blades = resolveShape(true);
             }
-            input.contacts = SelectFiberContacts(contacts, input);
+            input.contacts = SelectFiberContacts(contacts, input, context.frameCount);
             output.fibers.push_back(std::move(input));
         }
     }
     surfaces.clear();
-    ExtractRayFiberSources(context.scene, resources, output, context.experimentalRayTracingEnabled);
+    ExtractRayFiberSources(context.scene, resources, output, context.experimentalRayTracingEnabled, context.frameCount);
 }
 
 } // namespace fbzz::scene

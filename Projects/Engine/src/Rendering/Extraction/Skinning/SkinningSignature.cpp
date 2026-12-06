@@ -4,7 +4,6 @@
 /// @date    2026-12-06
 /// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、DirectSignature と SignatureWordWriter を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
@@ -227,7 +226,7 @@ StageResult TryReuseRecordedOutput(SkinningPassState& pass, RendererStep& step)
             ++inputs.statsDemandRequired;
         }
         ReportDirectReuse(pass);
-        ReuseCurrentOutput(pass, step, bufferStates, Time::frameCount);
+        ReuseCurrentOutput(pass, step, bufferStates, inputs.frameCount);
         return StageResult::DONE;
     }
     return StageResult::NEXT;

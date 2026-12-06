@@ -10,7 +10,6 @@
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
 #include <Engine/Scene/Animation/BoneBakeRuntime.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Profiler/Profiler.hpp>
@@ -208,7 +207,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
         ctx.skinningRequests, ctx.skinningMatrices, ctx.skinningExecuted, ctx.skinningBatchReceipt,
         ctx.statsSkinningDemandMode, ctx.statsSkinningDemandRequired, ctx.statsSkinningDemandCandidates,
         ctx.statsSkinningDemandPrepared, ctx.statsSkinningDemandSkipped, ctx.statsSkinningPaletteUploads,
-        ctx.statsSkinningPaletteUploadBytes, ctx};
+        ctx.statsSkinningPaletteUploadBytes, ctx.frameCount, ctx};
     auto& resources = inputs.resources;
     auto& h         = inputs.handles;
     renderer::buffer_state_detail::BufferStateReadScope bufferReads(resources, inputs.renderer);
@@ -228,7 +227,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
         return;
     }
 
-    skinning_cache_detail::BeginSkinningCacheFrame(resources, Time::frameCount, trace);
+    skinning_cache_detail::BeginSkinningCacheFrame(resources, inputs.frameCount, trace);
     // EntityID は Scene 内だけで一意。別 Scene の同番号の Animator とパレットを共有しない。
     // 計算済み Renderer は gpuSkinningFrame で再利用するため、既存出力を再 Dispatch しない。
     skinning_cache_detail::ResetSkinningPalettes();

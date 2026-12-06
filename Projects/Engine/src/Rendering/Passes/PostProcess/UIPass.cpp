@@ -53,7 +53,9 @@ void UIPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
              ctx.camera.m_position,
              ctx.camera.m_rotation,
              ctx.camera.GetViewProjection(),
-             ui->targetView);
+             ui->targetView,
+             ctx.frameCount,
+             ctx.unscaledDeltaTime);
 }
 
 } // namespace fbzz::scene

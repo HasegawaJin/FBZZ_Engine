@@ -104,12 +104,6 @@ protected:
     {
         EngineFixture::SetUp();
         ASSERT_TRUE(m_temp.IsValid());
-        m_savedFrame = Time::frameCount;
-        m_savedTime = Time::time;
-        m_savedDelta = Time::deltaTime;
-        Time::frameCount = 10000;
-        Time::time = 0;
-        Time::deltaTime = 1.0f / 60.0f;
         m_resources = std::make_unique<renderer::ResourceManager>(m_renderer);
         asset::AssetManager::Init(*m_resources, m_temp.Path().generic_string() + "/");
         asset::MaterialAssetAuthoring material;
@@ -129,9 +123,6 @@ protected:
         asset::DataAssetRegistry::ClearCache();
         asset::AssetManager::UnloadAll();
         m_resources.reset();
-        Time::frameCount = m_savedFrame;
-        Time::time = m_savedTime;
-        Time::deltaTime = m_savedDelta;
         EngineFixture::TearDown();
     }
 
@@ -170,7 +161,7 @@ protected:
         auto& device = otherRenderer ? *otherRenderer : m_renderer;
         if (advance) {
             resources.AdvanceFrame();
-            if (advanceSimulationTime) ++Time::frameCount;
+            if (advanceSimulationTime) ++m_frame;
         }
         renderer::Camera camera;
         camera.m_position = {cameraX, 3.0f, cameraZ};
@@ -178,7 +169,7 @@ protected:
         camera.LookAt({cameraX, 0, cameraZ + 40.0f});
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.time = m_time; context.deltaTime = m_deltaTime;
         m_output = {};
         if (extractTerrain) scene::CollectTerrainInputs(context, m_output);
         scene::CollectFiberInputs(context, m_output);
@@ -237,8 +228,8 @@ protected:
     {
         if (nextFrame) {
             m_resources->AdvanceFrame();
-            ++Time::frameCount;
-            Time::time += Time::deltaTime;
+            ++m_frame;
+            m_time += m_deltaTime;
         }
         renderer::Camera camera;
         camera.m_position = {cameraX, 3.0f, cameraZ};
@@ -246,7 +237,7 @@ protected:
         camera.LookAt({cameraX, 0, cameraZ + 40.0f});
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.time = m_time; context.deltaTime = m_deltaTime;
         m_output = {};
         TerrainFiberMeasurement result;
         const auto terrainStart = std::chrono::steady_clock::now();
@@ -384,8 +375,9 @@ protected:
     renderer::EffectRenderInputs m_output;
     std::string m_materialPath;
     std::vector<TerrainFiberMeasurementRecord> m_measurements;
-    uint64_t m_savedFrame = 0;
-    float m_savedTime = 0, m_savedDelta = 0;
+    uint64_t m_frame = 10000; ///< 抽出文脈へ渡すフレーム番号。Time のグローバルは書き換えず、テストが進める。
+    float m_time = 0; ///< 抽出文脈へ渡すシミュレーション経過時間 [s]。
+    float m_deltaTime = 1.0f / 60.0f; ///< 抽出文脈へ渡すゲーム時間のフレーム秒 [s]。
 };
 
 /// @brief Capsule contacts use collider center rotation and nonuniform scale.
@@ -514,10 +506,10 @@ TEST_F(TerrainFiberStreamingTest, ContactSnapshotsAreSharedAcrossViewsAndRecover
     ASSERT_EQ(first.size(), m_output.fibers.size());
     for (size_t i = 0; i < first.size(); ++i)
         EXPECT_EQ(std::memcmp(&first[i].contacts, &m_output.fibers[i].contacts, sizeof(renderer::FiberContactCB)), 0);
-    Time::time = 0.5f;
+    m_time = 0.5f;
     ExtractContractFrame(16, 16);
     EXPECT_TRUE(std::any_of(m_output.fibers.begin(), m_output.fibers.end(), [](const auto& input) { return input.contacts.m_count > 0; }));
-    Time::time = 1.1f;
+    m_time = 1.1f;
     ExtractContractFrame(16, 16);
     size_t previous = 0;
     for (const auto& input : m_output.fibers) { EXPECT_EQ(input.contacts.m_count, 0u); previous += input.contacts.m_previousCount; }
@@ -538,7 +530,7 @@ TEST_F(TerrainFiberStreamingTest, FastMotionStampsIntermediateContactsWithoutReg
     const auto roots = Snapshot();
     actor.transform.position = {12, 0, 8};
     scene::FlushWorldTransforms(m_scene);
-    Time::time = 1.0f / 60.0f;
+    m_time = 1.0f / 60.0f;
     ExtractContractFrame(16, 16);
     bool middle = false;
     for (const auto& input : m_output.fibers) for (uint32_t i = 0; i < input.contacts.m_count; ++i)
@@ -556,7 +548,7 @@ TEST_F(TerrainFiberStreamingTest, DiscontinuousFramesAndTimeRewindResetPreviousC
     actor.AddComponent<scene::FiberInteractorComponent>();
     scene::FlushWorldTransforms(m_scene);
     ExtractContractFrame(16, 16);
-    Time::frameCount += 5;
+    m_frame += 5;
     actor.transform.position = {12, 0, 8};
     scene::FlushWorldTransforms(m_scene);
     ExtractContractFrame(16, 16);
@@ -569,7 +561,7 @@ TEST_F(TerrainFiberStreamingTest, DiscontinuousFramesAndTimeRewindResetPreviousC
         }
     }
     EXPECT_GT(found, 0u);
-    Time::time = -1;
+    m_time = -1;
     ExtractContractFrame(16, 16);
     for (const auto& input : m_output.fibers) for (uint32_t i = 0; i < input.contacts.m_count; ++i)
         EXPECT_FLOAT_EQ(input.contacts.m_times[i].x, -1);
@@ -686,10 +678,10 @@ TEST_F(TerrainFiberStreamingTest, TwoViewsRemainLiveUntilResourceFrameRetirement
     for (const auto& [coordinate, patch] : second) EXPECT_FALSE(first.contains(coordinate));
     ExpectPatchResourcesLive(first, true);
     ExpectPatchResourcesLive(second, true);
-    const uint64_t simulationFrame = Time::frameCount;
+    const uint64_t simulationFrame = m_frame;
     for (int frame = 0; frame < 3; ++frame)
         ExtractContractFrame(384, 384, true, nullptr, nullptr, false);
-    EXPECT_EQ(Time::frameCount, simulationFrame);
+    EXPECT_EQ(m_frame, simulationFrame);
     ExpectSamePatchHandles(second, Snapshot());
     ExpectPatchResourcesLive(first, false);
 
@@ -1157,7 +1149,7 @@ TEST_F(TerrainFiberStreamingTest, TerrainRuntimeMaterialHandlesKeepCurrentAuthor
     terrain->layerMaterials = {"Assets/Ground.mat", "Assets/Ground.mat"};
     const auto readRoughness = [&] {
         renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
+        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.time = m_time; context.deltaTime = m_deltaTime;
         renderer::EffectRenderInputs output; scene::CollectTerrainInputs(context, output);
         EXPECT_EQ(output.terrains.size(), 1u);
         for (const auto& [buffer, bytes] : m_renderer.m_structuredBytes) {

@@ -6,6 +6,7 @@
 /// @note RenderSystem は BeginFrame / EndFrame の都合でゲームループ側から呼ぶ。
 #include "Engine/Scene/SceneManager.hpp"
 #include "Engine/Core/Platform/Cursor.hpp"
+#include "Engine/Core/Timing/Time.hpp"
 #include "Engine/Scene/Prefab/PrefabPool.hpp"
 #include "Engine/Scene/Serialization/SceneSerializer.hpp"
 #include <Engine/Scene/World/WorldPartition.hpp>
@@ -326,6 +327,16 @@ Scene* SceneManager::CurrentScene() const
     return m_externalScene ? m_externalScene : m_active.get();
 }
 
+SystemContext SceneManager::MakeSystemContext(Scene& scene, physics::World& world, float dt) const
+{
+    SystemContext context{ scene, world, GetResourceManager(), m_audioManager, dt, 0.0f, m_simulating, m_playing };
+    context.frameCount        = Time::frameCount;
+    context.time              = Time::time;
+    context.deltaTime         = Time::deltaTime;
+    context.unscaledDeltaTime = Time::unscaledDeltaTime;
+    return context;
+}
+
 void SceneManager::Update(float dt, physics::World& world)
 {
     FBZZ_PROFILE_SCOPE("SceneManager::Update");
@@ -409,7 +420,7 @@ void SceneManager::Update(float dt, physics::World& world)
     }
 
     scene->SetResourceManager(GetResourceManager());
-    m_scheduler.Update({ *scene, world, GetResourceManager(), m_audioManager, dt, 0.0f, m_simulating, m_playing });
+    m_scheduler.Update(MakeSystemContext(*scene, world, dt));
 }
 
 void SceneManager::LateUpdate(float dt, physics::World& world)
@@ -428,7 +439,7 @@ void SceneManager::LateUpdate(float dt, physics::World& world)
     }
 
     scene->SetResourceManager(GetResourceManager());
-    m_scheduler.LateUpdate({ *scene, world, GetResourceManager(), m_audioManager, dt, 0.0f, m_simulating, m_playing });
+    m_scheduler.LateUpdate(MakeSystemContext(*scene, world, dt));
 }
 
 Scene* SceneManager::GetActive()

@@ -7,7 +7,6 @@
 ///       足し合わせた «粒子や剛体が実際に受ける流れ» はここでしか見えない。
 /// @see Docs/design/flow-field.md
 #include "DebugPasses.hpp"
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
@@ -170,7 +169,7 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
                                           origin.z + spacing * static_cast<float>(iz) };
                 bool covered = false;
                 // channels は全ビット。特定のエミッターだけが受ける場も «ここに流れがある» として描く。
-                const math::Vector3 v = SampleFlow(p, fields, 0xFFFFFFFFu, Time::time, &covered);
+                const math::Vector3 v = SampleFlow(p, fields, 0xFFFFFFFFu, ctx.time, &covered);
                 if (!covered) {
                     continue;
                 }

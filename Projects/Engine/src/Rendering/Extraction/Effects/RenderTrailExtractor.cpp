@@ -13,7 +13,6 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <algorithm>
@@ -102,7 +101,7 @@ renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailC
 
 void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output)
 {
-    const float currentTime = Time::time;
+    const float currentTime = context.time;
     for (auto [owner, trail] : detail::ActiveRenderComponents<TrailComponent>(context.scene)) {
         if (!trail.enabled && trail.clearOnDisable) {
             trail_extraction_detail::ClearTrailSamples(trail);

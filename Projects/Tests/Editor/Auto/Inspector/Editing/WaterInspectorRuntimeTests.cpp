@@ -76,8 +76,8 @@ protected:
     }
     void Tick()
     {
-        ++Time::frameCount;
         SystemContext context{*Context().activeScene, m_world, nullptr, nullptr, 0.1f, 0.1f, true, true};
+        context.frameCount = ++m_frame;
         m_system.Update(context);
     }
     void Frame(scene::EntityID id, const char* action, bool popup)
@@ -125,6 +125,7 @@ protected:
     editor::UndoStack m_undo;
     editor::PlayModeController m_play;
     physics::World m_world;
+    uint64_t m_frame = 0; ///< WaterInteractionSystem へ渡すフレーム番号。Time のグローバルは使わず Tick ごとに進める。
     scene::WaterInteractionSystem m_system;
     std::string m_lastDrawText;
 };

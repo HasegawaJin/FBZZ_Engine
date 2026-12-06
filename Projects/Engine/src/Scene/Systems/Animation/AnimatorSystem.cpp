@@ -34,7 +34,6 @@
 #include <optional>
 #include <numeric>
 #include <span>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <string>
 #include <string_view>
@@ -109,13 +108,15 @@ static const asset::AnimationClip* AdvanceStateMachineAnimator(AnimatorComponent
 /// @brief クリップのプロパティトラックとイベントを適用する。
 /// @param[in,out] smr モーフトラックが指定したウェイトだけを更新する。null ならモーフ適用を省く。
 /// @param[in] applyTransformTracks スケルトン経路では false。ブレンド済み Bone を単独クリップで上書きすると手と武器が別軌道になる。
+/// @param[in] frameCount 現在のフレーム番号 (SystemContext::frameCount)。イベント記録に刻む。
 static void ApplyClipSideEffects(GameObject& owner,
                                   AnimatorComponent& animator,
                                   const asset::AnimationClip& clip,
                                   SkinnedMeshRenderer* smr,
                                   float previousTime,
                                   float currentTime,
-                                  bool applyTransformTracks)
+                                  bool applyTransformTracks,
+                                  std::uint64_t frameCount)
 {
     const double ticksPerSecond = clip.ticksPerSecond > 0.0 ? clip.ticksPerSecond : 30.0;
     const double ticks = static_cast<double>(currentTime) * ticksPerSecond;
@@ -131,7 +132,7 @@ static void ApplyClipSideEffects(GameObject& owner,
     const bool looped = reverse ? currentTime > previousTime : currentTime < previousTime;
     // イベントの区間判定は同じクリップを続けて再生していることが前提。
     if (animator.previousEventClipName == clip.name) {
-        DispatchAnimationEvents(owner, animator, clip, previousTime, currentTime, looped, reverse);
+        DispatchAnimationEvents(owner, animator, clip, previousTime, currentTime, looped, reverse, frameCount);
     }
     animator.previousEventTime = currentTime;
     animator.previousEventClipName = clip.name;
@@ -238,9 +239,9 @@ static animation_phase_detail::Key PhaseKey(Scene& scene,EntityID id)
     return {scene.GetComponentLifetime<AnimatorComponent>(id),id.index,id.generation};
 }
 static animation_phase_detail::Source PhaseSource(Scene& scene,renderer::ResourceManager& resources,
-                                                const AnimatorComponent& animator,const SkinnedMeshRenderer& renderer,EntityID rendererID)
+                                                const AnimatorComponent& animator,const SkinnedMeshRenderer& renderer,EntityID rendererID,std::uint64_t frameCount)
 {
-    animation_phase_detail::Source source{resources.FrameStamp(),Time::frameCount,scene.GetRenderSceneGeneration(),resources.GetInstanceId(),resources.GetResetVersion()};
+    animation_phase_detail::Source source{resources.FrameStamp(),frameCount,scene.GetRenderSceneGeneration(),resources.GetInstanceId(),resources.GetResetVersion()};
     source.assetGeneration=static_cast<uint64_t>(asset::AssetManager::GetAssetGeneration());
     source.rendererLifetime=scene.GetComponentLifetime<SkinnedMeshRenderer>(rendererID);
     source.rendererIndex=rendererID.index;source.rendererGeneration=rendererID.generation;
@@ -268,7 +269,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
                                         GameObject& go,
                                         SkinnedMeshRenderer& smr,
                                         renderer::ResourceManager& resources,
-                                        float dt, bool evaluatePose, bool allowBoneBake,
+                                        float dt, std::uint64_t frameCount, bool evaluatePose, bool allowBoneBake,
                                         BoneBakeFallback bakeFallback, bool lodGatePassed, bool reducedInterval,
                                         animation_phase_detail::RefreshOutcome* phaseOutcome=nullptr)
 {
@@ -369,7 +370,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     if (skeleton.rootNodeIndex < 0 ||
         skeleton.rootNodeIndex >= static_cast<int>(skeleton.nodes.size())) {
         UploadBindPose(animator, resources, &skeleton);
-        ProcessRootMotion(scene, animator, go, {}, dt);
+        ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
         return;
     }
     bool hierarchyReady = false;
@@ -385,7 +386,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         return hierarchyReady;
     };
     if ((!allowBoneBake || animator.rootMotion.Extracts()) && !ensureHierarchy()) {
-        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt); return;
+        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
     }
 
     // externalPose は Script が骨のローカルを直接書く構成。バインド姿勢へ戻さず、今の骨からパレットを組む。
@@ -403,7 +404,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     // 評価できるクリップが無くても移動量ゼロを公開する。前フレームの delta が残ると ExtractOnly の Script が動き続ける。
     if (!curSt) {
         applyRestPose();
-        ProcessRootMotion(scene, animator, go, {}, dt);
+        ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
         return;
     }
 
@@ -421,7 +422,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     }
     if (currentClips.empty()) {
         applyRestPose();
-        ProcessRootMotion(scene, animator, go, {}, dt);
+        ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
         return;
     }
 
@@ -488,9 +489,9 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     // 遷移中は currentClips に遷移元・遷移先が weight 付きで入るので、移動量も姿勢と同じ比率で混ざる。
     const bool rootControl = std::any_of(currentClips.begin(),currentClips.end(),[](const auto& weighted) { return weighted.rootMotion.HasTrack(); });
     if (rootControl && !ensureHierarchy()) {
-        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt); return;
+        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
     }
-    ProcessRootMotion(scene, animator, go, currentClips, dt);
+    ProcessRootMotion(scene, animator, go, currentClips, dt, frameCount);
 
     if (allowBoneBake && hasSnapshot) {
         animator.boneBake.fallback = BoneBakeFallback::INVALID_SOURCE;
@@ -515,7 +516,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     }
 
     if (!ensureHierarchy()) {
-        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt); return;
+        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
     }
     BlendedLocalPoseWorkspace localPoses(skeleton, currentClips, snapshot.nodes, targetWeight);
     auto& evaluationVisited = localPoses.EvaluationVisited();
@@ -568,7 +569,7 @@ OrderingHints AnimatorSystem::GetOrder() const
 namespace {
 
 /// @note Pause は物理補正済みの姿勢を保持し、前回パレットと移動差分だけを静止状態へ揃える。
-void HoldPausedPose(AnimatorComponent& animator, renderer::ResourceManager& resources)
+void HoldPausedPose(AnimatorComponent& animator, renderer::ResourceManager& resources, std::uint64_t frameCount)
 {
     animator.poseEvaluatedThisFrame = false;
     animator.firedEvents.clear();
@@ -578,8 +579,8 @@ void HoldPausedPose(AnimatorComponent& animator, renderer::ResourceManager& reso
     if (animator.clipsLoaded && animator.appliedAssetGeneration == asset::AssetManager::GetAssetGeneration()
         && animator.loadedControllerPath == animator.controllerPath) {
         for (auto& sample : animator.rootMotionSamples)
-            if (sample.frame + 1 == Time::frameCount) {
-                sample.frame = Time::frameCount;
+            if (sample.frame + 1 == frameCount) {
+                sample.frame = frameCount;
             }
     }
 }
@@ -606,7 +607,7 @@ void PublishStoppedPose(Scene& scene, GameObject& go, AnimatorComponent& animato
 /// @note 骨がなくてもステートを進め、Root Motion・イベント・プロパティの副作用を適用する。
 void AdvanceWithoutSkeleton(Scene& scene, GameObject& go, AnimatorComponent& animator,
                             SkinnedMeshRenderer* smr, renderer::ResourceManager& resources,
-                            float previousTime, float dt)
+                            float previousTime, float dt, std::uint64_t frameCount)
 {
     animator.boneBake = {};
     const asset::AnimationClip* clip = AdvanceStateMachineAnimator(animator, dt);
@@ -618,9 +619,9 @@ void AdvanceWithoutSkeleton(Scene& scene, GameObject& go, AnimatorComponent& ani
                             static_cast<double>(currentTime) * tps, 1.0f, 1.0f,
                             ResolveRootMotion(animator, *clip),
                             animator.speed < 0.0f } },
-            dt);
+            dt, frameCount);
         ApplyClipSideEffects(go, animator, *clip, smr,
-                             previousTime, currentTime, true);
+                             previousTime, currentTime, true, frameCount);
         if (smr) {
             UpdateMorphVertexBuffers(*smr, resources);
         }
@@ -699,8 +700,8 @@ void AnimatorSystem::Update(SystemContext& ctx)
     renderer::ResourceManager& resources = *ctx.resources;
     // Actor 一覧を固定 → 前回姿勢を保存 → 今回の姿勢を評価 → 副作用と境界を更新 → 描画用パレットを送る。
     const bool phaseEnabled = ctx.simulating
-        && BeginAnimationPhaseDistribution(resources.FrameStamp(), Time::frameCount, scene.GetRenderSceneGeneration());
-    AnimationActorFrame actorFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
+        && BeginAnimationPhaseDistribution(resources.FrameStamp(), ctx.frameCount, scene.GetRenderSceneGeneration());
+    AnimationActorFrame actorFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId(),ctx.frameCount,ctx.deltaTime,ctx.unscaledDeltaTime);
     AnimationWorkFrame workFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion());
     // 互換バッチの送信後に最終的な入力情報を読み、新しい時計や所有権は追加しない。
     struct ObservationSourceEnd {
@@ -767,7 +768,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             if (AnimationPhaseDistributionEnabled()) {
                 CancelAnimationPhaseDistribution(PhaseKey(scene, id));
             }
-            HoldPausedPose(*animator, resources);
+            HoldPausedPose(*animator, resources, ctx.frameCount);
             continue;
         }
         auto* actorObservation=actorFrame.Active()?actorFrame.BeginActor(id.index,id.generation,
@@ -876,7 +877,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             if(phaseEnabled) {
                 CancelAnimationPhaseDistribution(PhaseKey(scene,id));
             }
-            AdvanceWithoutSkeleton(scene, go, *animator, smr, resources, previousTime, dt);
+            AdvanceWithoutSkeleton(scene, go, *animator, smr, resources, previousTime, dt, ctx.frameCount);
             if(actorObservation) {
                 actorFrame.FinishActor(actorObservation,scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
             }
@@ -932,7 +933,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             phaseRun.emplace();
             EntityID rendererID=EntityID::INVALID;auto* liveRenderer=LivePhaseRenderer(go,rendererID);
             if(liveRenderer)phaseRun->ticket=PrepareAnimationPhaseDistribution(PhaseKey(scene,id),
-                PhaseSource(scene,resources,*animator,*liveRenderer,rendererID),interval,
+                PhaseSource(scene,resources,*animator,*liveRenderer,rendererID,ctx.frameCount),interval,
                 PhaseEligible(*animator,go,*liveRenderer,safeLod,interval));
             else {
                 CancelAnimationPhaseDistribution(PhaseKey(scene,id));
@@ -955,7 +956,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         const uint64_t bindCallsBefore = observation ? observation->bindPaletteUpdateCalls : 0;
         const uint64_t fkCallsBefore = observation ? observation->poseLegacyFkCalls : 0;
         const uint64_t bakedSuccessesBefore = observation ? observation->poseBakedSuccesses : 0;
-        RunStateMachineAnimatorPath(*animator, *skeleton, scene, go, *smr, resources, dt,
+        RunStateMachineAnimatorPath(*animator, *skeleton, scene, go, *smr, resources, dt, ctx.frameCount,
             evaluatePose || (phaseRun && phaseRun->creditDue), allowBoneBake,
             bakeFallback, safeLod, interval > 0.0f, phaseRun?&phaseRun->outcome:nullptr);
         if (observation && animator->poseEvaluatedThisFrame) {
@@ -996,7 +997,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             if (effectClip) {
                 const float currentTime = animator->stateTime;
                 ApplyClipSideEffects(go, *animator, *effectClip, smr,
-                                     previousTime, currentTime, false);
+                                     previousTime, currentTime, false, ctx.frameCount);
             }
             UpdateMorphVertexBuffers(*smr, resources);
             if (animator->poseEvaluatedThisFrame) {
@@ -1022,7 +1023,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             const auto* live=scene.GetComponent<AnimatorComponent>(id);auto* owner=scene.GetGameObject(id);
             EntityID rendererID=EntityID::INVALID;auto* liveRenderer=owner?LivePhaseRenderer(*owner,rendererID):nullptr;
             const bool coherent=key==phaseRun->ticket.key && live && owner && liveRenderer
-                && PhaseSource(scene,resources,*live,*liveRenderer,rendererID)==phaseRun->ticket.source
+                && PhaseSource(scene,resources,*live,*liveRenderer,rendererID,ctx.frameCount)==phaseRun->ticket.source
                 && PhaseEligible(*live,*owner,*liveRenderer,safeLod,interval)
                 && (!phaseRun->outcome.successfulLegacy || (liveRenderer->model && liveRenderer->model->skeleton
                     && PhaseHierarchyEligible(scene,*liveRenderer->model->skeleton,*liveRenderer)));

@@ -10,7 +10,6 @@
 #include <Engine/Scene/Scene.hpp>
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Asset/Model/Model.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
@@ -205,7 +204,7 @@ void CollectMeshTrailInputs(RenderPassContext& context, renderer::EffectRenderIn
     auto& resources = context.resources;
     auto& cache = BeginMeshTrailMaterialPass(context.scene, resources);
 
-    const float currentTime = Time::time;
+    const float currentTime = context.time;
 
     for (auto [owner, trail] : detail::ActiveRenderComponents<MeshTrailComponent>(context.scene)) {
         if (!trail.enabled && trail.clearOnDisable) {

@@ -7,7 +7,6 @@
 
 #include <Math/Noise/CurlNoise.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
@@ -58,7 +57,7 @@ void VFXLineSystem::Update(SystemContext& ctx)
         return;
     }
     FlushWorldTransforms(ctx.scene);
-    const float dt = (std::max)(Time::deltaTime, 0.0f);
+    const float dt = (std::max)(ctx.deltaTime, 0.0f);
     std::vector<VFXLineStrand> strands;
     for (const EntityID id : ctx.scene.GetEntities<VFXLineComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);

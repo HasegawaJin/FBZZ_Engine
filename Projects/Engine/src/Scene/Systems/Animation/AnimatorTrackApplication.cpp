@@ -6,7 +6,6 @@
 
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Animation/AnimationPropertyBinding.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
@@ -170,7 +169,8 @@ void DispatchAnimationEvents(GameObject& owner,
                              float previousTime,
                              float currentTime,
                              bool looped,
-                             bool reverse)
+                             bool reverse,
+                             std::uint64_t frameCount)
 {
     if (clip.events.empty()) {
         return;
@@ -195,7 +195,7 @@ void DispatchAnimationEvents(GameObject& owner,
             event.name.c_str(), event.intParam, event.floatParam, eventTime
         };
         animator.firedEvents.push_back({
-            event.name, event.intParam, event.floatParam, eventTime, Time::frameCount });
+            event.name, event.intParam, event.floatParam, eventTime, frameCount });
         if (scripts != nullptr)
             for (auto& entry : scripts->scripts)
                 if (entry.script) {

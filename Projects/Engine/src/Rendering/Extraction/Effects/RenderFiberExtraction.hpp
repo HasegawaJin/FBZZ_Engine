@@ -97,10 +97,14 @@ struct FiberSurface {
     bool terrain = false;
 };
 
-FiberResources& GetFiberResources(renderer::ResourceManager& resources);
-FiberFlowCache& UpdateFiberFlows(FiberResources& cache, Scene& scene, renderer::ResourceManager& resources);
+/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。未使用キャッシュの掃除に使う。
+FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount);
+/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。前フレームとの連続判定に使う。
+FiberFlowCache& UpdateFiberFlows(FiberResources& cache, Scene& scene, renderer::ResourceManager& resources, uint64_t frameCount);
 uint32_t CountFiberFlows(const std::vector<ActiveFlowField>& fields, uint32_t channels, const math::Vector3& center, float radius);
-const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::ResourceManager& resources, const std::string& path);
+/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。同一フレームの再読込を省く判定に使う。
+const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::ResourceManager& resources, const std::string& path,
+    uint64_t frameCount);
 asset::FiberMaterialSettings ApplyFiberOverrides(const asset::FiberMaterialSettings& base, const FiberComponent& fiber,
     FiberResources& cache, renderer::ResourceManager& resources);
 const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::ResourceManager& resources,

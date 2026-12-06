@@ -11,7 +11,6 @@
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -261,7 +260,7 @@ void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderP
     cache.materialResolver.reset();
     cache.scene = &context.scene;
     cache.resources = &context.resources;
-    cache.frameStamp = Time::frameCount;
+    cache.frameStamp = context.frameCount;
     cache.resetVersion = resourceResetVersion;
     cache.staticGeometryRevision = staticGeometryRevision;
     cache.rayTracingInputs = rayTracingInputs;
@@ -394,7 +393,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFra
         const bool matchesScene = frameCache->scene == &context.scene
             && frameCache->geometry->sceneGeneration == context.scene.GetRenderSceneGeneration();
         const bool matchesFrame = matchesScene && frameCache->resources == &context.resources
-            && frameCache->frameStamp == Time::frameCount
+            && frameCache->frameStamp == context.frameCount
             && frameCache->resetVersion == resourceResetVersion;
 
         // 手軽に照合できる入力を先に確認し、候補の走査は再利用できそうな場合だけ行う。
@@ -426,7 +425,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFra
         .extractItemMaterialState = false,
         .fuseColorEligibility = fusedScans,
     };
-    BuildSceneMeshInputs(*snapshot, context.scene, Time::frameCount, context.handles.bindPoseSkinningCB,
+    BuildSceneMeshInputs(*snapshot, context.scene, context.frameCount, context.handles.bindPoseSkinningCB,
         options, &builtStaticRevision, skinnedObjects ? &*skinnedObjects : nullptr);
     if (frameCache) {
         CacheMeshInputsForLaterViews(*frameCache, context, snapshot, rayTracingInputs, resourceResetVersion,

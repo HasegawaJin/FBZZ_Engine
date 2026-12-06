@@ -35,7 +35,6 @@
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -304,12 +303,14 @@ bool PoseChanged(const RigidBodyComponent& component, const Transform& transform
 /// @note 法則そのものは Physics が持つ (physics::FluidVolume)。ここに残すのは配線だけ。
 /// @note 波・境界・流速 callback は同じ水面 snapshot を共有し、物理 substep 中に Scene と編集値を触らない。
 /// @note 流速の callback は不変の場を shared_ptr で共有し、全 substep と全水面で同じ配列を読む。
+/// @param[in] frameTime フレーム終端の累積秒 (SystemContext::time)。流速と startTime の基準。
 /// @see Docs/design/buoyancy.md
 /// @see Docs/design/water-waves.md 「流れの場が水面に出る 3 つの道」
 physics::FluidVolumeDesc MakeWaterFluidDesc(const WaterComponent& water,
                                             const Transform& transform,
                                             std::shared_ptr<const std::vector<ActiveFlowField>> fields,
                                             std::shared_ptr<const physics::BodyRadiusMap> radii,
+                                            float frameTime,
                                             float fixedDt)
 {
     physics::FluidVolumeDesc desc;
@@ -348,7 +349,7 @@ physics::FluidVolumeDesc MakeWaterFluidDesc(const WaterComponent& water,
     // これで浮いた物は flowCoupling を立てなくても Vortex の周りを回る。
     desc.flowVelocity = [snapshot, snapshotFields = fields,
          baseY = transform.worldPosition.y,
-         time = Time::time](const math::Vector3& p) {
+         time = frameTime](const math::Vector3& p) {
         return WaterFlowVelocityAt(*snapshot, *snapshotFields, baseY, p, time,
             WaterSurfaceReadView::SIMULATION);
     };
@@ -377,7 +378,7 @@ physics::FluidVolumeDesc MakeWaterFluidDesc(const WaterComponent& water,
     desc.depthLimit = water.buoyancyDepth;
     // Time::Tick はフレーム終端時刻を公開済みで、World は各サブステップ前に水域を更新する。
     // 区間の始めからサンプリングし、最後の浮力計算を描画時の波の時刻に合わせる。
-    desc.startTime  = Time::time - fixedDt;
+    desc.startTime  = frameTime - fixedDt;
     desc.surfaceHeightBound = water.SurfaceHeightBound(WaterSurfaceReadView::SIMULATION);
     desc.radii      = std::move(radii);
     return desc;
@@ -390,9 +391,10 @@ physics::FluidVolumeDesc MakeWaterFluidDesc(const WaterComponent& water,
 /// @note flowVelocity は不変のスナップショットを共有し、物理ステップ中に Scene を参照しない。
 /// @note 場が 1 本も無いフレームは申告しない。無いことは «流速 0» ではなく «媒質について
 /// @note 何も言っていない» 意味で、0 を渡すと flowCoupling を立てた体が理由もなく減速する。
+/// @param[in] frameTime フレーム終端の累積秒 (SystemContext::time)。場のスクロール時刻として固定する。
 /// @see Docs/design/flow-field.md §9-6
 physics::VolumeHandle SyncFlowVolume(Scene& scene, physics::World& world,
-                                     physics::VolumeHandle handle)
+                                     physics::VolumeHandle handle, float frameTime)
 {
     const FlowFieldFrame& frame = scene.FlowFrame();
     if (frame.fields->empty()) {
@@ -403,7 +405,7 @@ physics::VolumeHandle SyncFlowVolume(Scene& scene, physics::World& world,
     // channels は全ビット。剛体にはチャンネルの申告が無いので «どの場も受ける»。
     // 時刻を捕まえ時に固定するのは、Curl のスクロールが substep ごとに進むと
     // 同じフレームの中で場が動いてしまうため。
-    desc.flowVelocity = MakeFlowSampler(frame, {}, Time::time);
+    desc.flowVelocity = MakeFlowSampler(frame, {}, frameTime);
     return world.SyncVolume(handle, std::make_unique<physics::FlowVolume>(std::move(desc)));
 }
 
@@ -859,13 +861,13 @@ void PhysicsSystem::Update(SystemContext& ctx)
             water->volumeHandle = world.SyncVolume(
                 water->volumeHandle,
                 std::make_unique<physics::FluidVolume>(
-                    MakeWaterFluidDesc(*water, pose, scene.FlowFrame().fields, radii, dt)));
+                    MakeWaterFluidDesc(*water, pose, scene.FlowFrame().fields, radii, ctx.time, dt)));
         }
     }
 
     {
         FBZZ_PROFILE_SCOPE("PhysicsSystem::SyncFlowVolume");
-        m_flowVolumeHandle = SyncFlowVolume(scene, world, m_flowVolumeHandle);
+        m_flowVolumeHandle = SyncFlowVolume(scene, world, m_flowVolumeHandle, ctx.time);
     }
 
     // 関節は剛体と同じ «毎フレーム申告» で寿命を持つ。申告が途切れた制約は

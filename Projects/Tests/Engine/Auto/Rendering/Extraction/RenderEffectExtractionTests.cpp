@@ -21,27 +21,14 @@ namespace {
 
 class RenderEffectExtractionTest : public testkit::EngineFixture {
 protected:
-    void SetUp() override
-    {
-        EngineFixture::SetUp();
-        m_previousTime = Time::time;
-        m_previousDeltaTime = Time::deltaTime;
-        Time::time = 1.0f;
-        Time::deltaTime = 0.25f;
-    }
-
-    void TearDown() override
-    {
-        Time::time = m_previousTime;
-        Time::deltaTime = m_previousDeltaTime;
-        EngineFixture::TearDown();
-    }
 
     renderer::EffectRenderInputs Extract(void (*extractor)(scene::RenderPassContext&, renderer::EffectRenderInputs&))
     {
         renderer::Camera camera;
         scene::RenderPassContext context(m_scene, m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles);
         renderer::EffectRenderInputs output;
+        context.time = m_time;
+        context.deltaTime = m_deltaTime;
         extractor(context, output);
         return output;
     }
@@ -51,8 +38,8 @@ protected:
     scene::Scene m_scene;
     renderer::RenderSettings m_settings;
     renderer::RenderPassHandles m_handles;
-    float m_previousTime = 0.0f;
-    float m_previousDeltaTime = 0.0f;
+    float m_time = 1.0f; ///< 抽出文脈へ渡すシミュレーション経過時間 [s]。
+    float m_deltaTime = 0.25f; ///< 抽出文脈へ渡すゲーム時間のフレーム秒 [s]。
 };
 
 /// @brief コンポーネントを後付けしても、有効なデカールをシーンの所有順に抽出する。

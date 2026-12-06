@@ -5,7 +5,6 @@
 /// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、チケットと所有バッチの処理を分けた。振る舞いは変えていない。
 /// @note 需要経路の設計は Docs/design/gpu-skinning-demand.md を参照。
 #include "SkinningPreparationInternal.hpp"
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
@@ -40,7 +39,7 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
     auto& frameStamp = step.frameStamp;
     auto& demandRequired = step.demandRequired;
 
-    frameStamp = Time::frameCount;
+    frameStamp = inputs.frameCount;
     demandRequired = !gpuDemand || gpuDemand->cancelled
         || skinning_demand_detail::NeedsCurrentOutput(inputs.legacyContext, go, *smr, anim);
     if (inputs.statsDemandMode != 0) {
@@ -212,7 +211,7 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
     if (ownedBatchRequested) {
         // 同期パス中もシーンと資源管理者は呼び出し側が所有する。Win32 メッセージによる再入後にコンポーネントを解決し直す。
         for (const auto& publication : pendingPublications) {
-            if (publication.sceneGeneration != inputs.scene.GetRenderSceneGeneration() || publication.frame != Time::frameCount
+            if (publication.sceneGeneration != inputs.scene.GetRenderSceneGeneration() || publication.frame != inputs.frameCount
                 || publication.resourceOwner != resources.GetInstanceId() || publication.resourceEpoch != resources.GetResetVersion()
                 || publication.resourceFrame != resources.FrameStamp()) {
                 continue;

@@ -28,6 +28,7 @@
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
+#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Platform/Window.hpp>
@@ -968,7 +969,7 @@ void EditorApp::StartPlayMode(bool shadowBakePrepared, bool allowPhysicalInput)
 
     if (!shadowBakePrepared) {
         const auto cacheDir = util::FileSystem::PathFromUtf8(m_ctx.projectRoot) / "Library" / "DirectionalShadowBake";
-        const auto status = scene::RequestDirectionalShadowBake(*m_scene, cacheDir);
+        const auto status = scene::RequestDirectionalShadowBake(*m_scene, cacheDir, Time::frameCount);
         if (status == scene::DirectionalShadowBakeStatus::PENDING) {
             m_pendingShadowBakePlayScene = m_scene->GetRenderSceneGeneration();
             m_pendingShadowBakeAllowPhysicalInput = allowPhysicalInput;
@@ -1068,7 +1069,7 @@ void EditorApp::TickPendingShadowBakePlay()
     (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
         m_ctx.projectSettings.renderPipelineAssetPath, settings);
     settings.StripDebugVisualization();
-    scene::ProcessDirectionalShadowBake(*m_scene, *m_renderer, *m_resources, settings);
+    scene::ProcessDirectionalShadowBake(*m_scene, *m_renderer, *m_resources, settings, Time::frameCount);
     const auto status = scene::GetDirectionalShadowBakeStatus(*m_scene);
     if (status == scene::DirectionalShadowBakeStatus::PENDING) {
         return;

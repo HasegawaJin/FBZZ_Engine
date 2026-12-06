@@ -6,7 +6,6 @@
 #include "RenderFiberExtraction.hpp"
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -48,13 +47,13 @@ namespace fiber_extraction_detail {
 
 /// @note DX12 の CB は Update のたびに次の提出でアリーナへ複製し直す。同じ内容の再転送を省く。
 const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::ResourceManager& resources,
-    const std::string& path)
+    const std::string& path, uint64_t frameCount)
 {
     auto& materialEntry = cache.m_materials[path];
-    if (materialEntry.m_frame == Time::frameCount) {
+    if (materialEntry.m_frame == frameCount) {
         return materialEntry;
     }
-    materialEntry.m_frame = Time::frameCount;
+    materialEntry.m_frame = frameCount;
     const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);
     const auto authoringSnapshot = asset::ReadMaterialAuthoring(handle);
     const auto* material = authoringSnapshot ? &authoringSnapshot->Data() : nullptr;

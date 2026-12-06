@@ -91,7 +91,6 @@ protected:
     void SetUp() override
     {
         EngineFixture::SetUp();
-        m_previousTime = Time::time;
         m_com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         ASSERT_TRUE(SUCCEEDED(m_com));
         m_window = CreateWindowExW(0, L"STATIC", L"Water render sync", WS_POPUP,
@@ -143,7 +142,6 @@ protected:
 
     void TearDown() override
     {
-        Time::time = m_previousTime;
         m_resources.reset();
         if (m_bundle.renderer) m_bundle.renderer->Shutdown();
         m_bundle.imguiRenderer.reset();
@@ -200,9 +198,9 @@ protected:
 
     renderer::RenderWaterInput Extract(scene::Scene& source, const renderer::Camera& camera, float time)
     {
-        Time::time = time;
         scene::RenderPassContext context(source, *m_bundle.renderer, *m_resources, camera, m_settings,
             m_rasterTarget, UINT32_MAX, m_handles);
+        context.time = time;
         renderer::EffectRenderInputs result;
         scene::CollectWaterInputs(context, result);
         EXPECT_EQ(result.water.size(), 1u);
@@ -336,7 +334,6 @@ protected:
     renderer::ResourceHandle<renderer::ConstantBufferTag> m_frameCB, m_waterCB, m_lightCB, m_shadowCB, m_advancedCB, m_rasterOptionsCB;
     HWND m_window = nullptr;
     HRESULT m_com = E_FAIL;
-    float m_previousTime = 0.0f;
 };
 
 /// @brief Dynamic production vertex matches world queries at moving ship probe locations.

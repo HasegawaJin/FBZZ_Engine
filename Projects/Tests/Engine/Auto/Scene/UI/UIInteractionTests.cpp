@@ -26,7 +26,6 @@ protected:
     void SetUp() override
     {
         EngineFixture::SetUp();
-        m_frame = Time::frameCount;
         m_pointerActive = scene::UIPointer::IsActive();
         m_pointer = scene::UIPointer::Position();
         m_pressed = scene::UIPointer::Pressed();
@@ -48,12 +47,11 @@ protected:
     {
         scene::UIPointer::Clear();
         if (m_pointerActive) scene::UIPointer::Set(m_pointer, m_pressed);
-        Time::frameCount = m_frame;
         EngineFixture::TearDown();
     }
     void Step(bool pressed)
     {
-        ++Time::frameCount;
+        ++m_view.frameCount;
         scene::UpdateUIInteraction(m_scene, m_context, m_view, pressed);
     }
     scene::Scene m_scene;
@@ -61,7 +59,6 @@ protected:
     scene::UIInputView m_view;
     scene::GameObject* m_buttonObject = nullptr;
     scene::UIButton* m_button = nullptr;
-    uint64_t m_frame = 0;
     math::Vector2 m_pointer;
     bool m_pointerActive = false, m_pressed = false;
 };
@@ -75,7 +72,7 @@ TEST_F(UIInteractionTest, HeadlessClickSurvivesRepeatedViewsAndIsReadOnTheNextUp
     EXPECT_TRUE(m_button->onClick);
     scene::UpdateUIInteraction(m_scene, m_context, m_view, false);
     EXPECT_TRUE(m_button->onClick);
-    ++Time::frameCount;
+    ++m_view.frameCount;
     EXPECT_TRUE(m_button->onClick);
     scene::UpdateUIInteraction(m_scene, m_context, m_view, false);
     EXPECT_FALSE(m_button->onClick);
@@ -112,12 +109,12 @@ TEST_F(UIInteractionTest, FailedGpuInitializationStillProcessesInputAndSceneView
     context.gameplayInput = false;
     const auto draw = [&](bool pressed, scene::UIRenderTargetView view) {
         scene::UISystem(m_scene, device, resources, context, 100, 100, {20, 20}, pressed,
-            math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(), view);
+            math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(), view, m_view.frameCount);
     };
-    ++Time::frameCount;
+    ++m_view.frameCount;
     draw(true, scene::UIRenderTargetView::GameViewport);
     EXPECT_EQ(m_button->state, scene::UIButtonState::PRESSED);
-    ++Time::frameCount;
+    ++m_view.frameCount;
     draw(false, scene::UIRenderTargetView::GameViewport);
     EXPECT_TRUE(m_button->onClick);
     draw(false, scene::UIRenderTargetView::SceneViewport);
@@ -160,8 +157,9 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
         ASSERT_TRUE(glyphTexture.IsValid());
 
         drawCalls.clear();
-        ++Time::frameCount;
-        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false);
+        ++m_view.frameCount;
+        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false, math::Vector3::ZERO,
+            math::Quaternion::Identity(), math::Matrix4::Identity(), scene::UIRenderTargetView::GameViewport, m_view.frameCount);
         ASSERT_EQ(drawCalls.size(), 2u);
         const auto& imageDraw = drawCalls[0];
         const auto& textDraw = drawCalls[1];
@@ -244,7 +242,7 @@ TEST_F(UIInteractionTest, ReusingContextForAnotherSceneInTheSameFrameProcessesTh
     auto& button = object.AddComponent<scene::UIButton>();
     scene::UpdateUIInteraction(other, m_context, m_view, true);
     EXPECT_EQ(button.state, scene::UIButtonState::PRESSED);
-    ++Time::frameCount;
+    ++m_view.frameCount;
     scene::UpdateUIInteraction(other, m_context, m_view, false);
     EXPECT_TRUE(button.onClick);
 }

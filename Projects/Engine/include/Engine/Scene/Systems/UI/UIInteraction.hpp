@@ -44,6 +44,8 @@ struct UIInputView {
     math::Quaternion cameraRotation;
     bool gameplayInput = true;
     bool sceneDepthAvailable = true;
+    std::uint64_t frameCount = 0; ///< 現在のフレーム番号。UpdateUIInteraction を 1 フレーム 1 回に絞る判定に使う。
+    float unscaledDeltaTime = 0.0f; ///< TimeScale 未適用のフレーム秒。ポーズ中も進めたい方向入力の繰り返しに使う。
 };
 
 /// @note 描画・GPU・イベント更新を待たず、現在のポインターと表示用の UI 矩形から判定する。

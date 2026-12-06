@@ -216,7 +216,7 @@ protected:
     void SetUp() override
     {
         RenderSceneExtractorTest::SetUp();
-        m_previousFrame = Time::frameCount;
+        m_frame = Time::frameCount;
         m_wasProfilerEnabled = profiler::Profiler::IsEnabled();
         profiler::Profiler::SetEnabled(false);
         profiler::Profiler::SetEnabled(true);
@@ -231,7 +231,6 @@ protected:
         m_scene.Clear();
         if (m_assetsInitialized) asset::AssetManager::UnloadAll();
         m_resources.reset();
-        Time::frameCount = m_previousFrame;
         profiler::Profiler::SetEnabled(false);
         profiler::Profiler::SetEnabled(m_wasProfilerEnabled);
         RenderSceneExtractorTest::TearDown();
@@ -290,17 +289,18 @@ protected:
         scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, layerMask, handles);
         context.experimentalRayTracingEnabled = experimentalRayTracing;
         context.cullingBoundsPadding = boundsPadding;
+        context.frameCount = m_frame;
         scene::PrepareViewRenderInputs(context, &cache);
         return context.renderInputs;
     }
 
     testkit::TempDir m_temp{"render-scene-materials"};
+    uint64_t m_frame = 0; ///< 抽出文脈へ渡すフレーム番号。Time のグローバルは書き換えず、テストが進める。
 private:
     ExtractionCpuRenderer m_renderer;
     std::unique_ptr<renderer::ResourceManager> m_resources;
     bool m_assetsInitialized = false;
     bool m_wasProfilerEnabled = true;
-    uint64_t m_previousFrame = 0;
 };
 
 /// @brief Retained snapshots stay immutable after worker retirement and scene clear.
@@ -314,7 +314,7 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     object.transform.position = object.transform.worldPosition = {1, 0, 0};
     renderer::RenderSettings settings;
     scene::RenderFrameGeometryCache firstCache;
-    Time::frameCount = 1;
+    m_frame = 1;
     const auto retained = ExtractView(settings, firstCache);
     ASSERT_EQ(retained->Objects().size(), 1u);
     ASSERT_EQ(retained->items.size(), 1u);
@@ -322,7 +322,7 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
 
     object.transform.position = object.transform.worldPosition = {2, 0, 0};
     scene::RenderFrameGeometryCache secondCache;
-    Time::frameCount = 2;
+    m_frame = 2;
     auto retiring = ExtractView(settings, secondCache);
     ASSERT_EQ(retiring->items.size(), 1u);
     secondCache = {};
@@ -333,7 +333,7 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     m_mesh.vertexCount = 6; m_mesh.indexCount = 12;
     material.SetVisible(false);
     scene::RenderFrameGeometryCache thirdCache;
-    Time::frameCount = 3;
+    m_frame = 3;
     auto current = ExtractView(settings, thirdCache);
     ASSERT_EQ(current->Objects().size(), 1u);
     ASSERT_EQ(current->items.size(), 1u);
@@ -349,7 +349,7 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     current.reset(); thirdCache = {};
     m_scene.Clear();
     scene::RenderFrameGeometryCache emptyCache;
-    Time::frameCount = 4;
+    m_frame = 4;
     const auto empty = ExtractView(settings, emptyCache);
     EXPECT_TRUE(empty->Objects().empty());
     EXPECT_TRUE(empty->items.empty());
@@ -844,7 +844,7 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindMaterialEditsRebuildSharedGeome
     auto& material = go.AddComponent<scene::MaterialComponent>();
     renderer::RenderSettings settings;
     scene::RenderFrameGeometryCache cache;
-    Time::frameCount = 10;
+    m_frame = 10;
     const auto first = ExtractView(settings, cache, UINT32_MAX, false, 7.0f);
     ASSERT_EQ(first->Objects().size(), 1u);
     EXPECT_FLOAT_EQ(first->Objects()[0].boundsRadius, 4);
@@ -1170,8 +1170,9 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
     renderer::RenderPassHandles handles;
     scene::RenderFrameGeometryCache cache;
     const auto profileDefaults = [&](uint64_t frame) {
-        Time::frameCount = frame;
+        m_frame = frame;
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
         scene::PrepareViewRenderInputs(context, &cache);
         profiler::Profiler::EndFrame();
@@ -1237,6 +1238,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     scene::RenderFrameGeometryCache cache;
     const auto extract = [&] {
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
         scene::PrepareViewRenderInputs(context, &cache);
         profiler::Profiler::EndFrame();
@@ -1834,7 +1836,7 @@ TEST_F(RenderSceneExtractorMaterialTest, MixedAndRayCachesKeepEagerSeedsAndCurre
     skinnedOwner.AddComponent<scene::MaterialComponent>().SetVisible(false);
     auto& skinned = *skinnedOwner.GetComponent<scene::SkinnedMeshRenderer>();
     skinned.gpuSkinnedThisFrame = true;
-    skinned.gpuSkinningFrame = Time::frameCount;
+    skinned.gpuSkinningFrame = m_frame;
     skinned.skinnedBufferModel = &m_model;
     skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
     scene::RenderFrameGeometryCache mixedCache;
@@ -1864,7 +1866,7 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryPreservesStaticAndS
     rigid.transform.scale = rigid.transform.worldScale = {2, 3, 4};
     auto& skinnedOwner = SkinnedObject();
     auto& skinned = *skinnedOwner.GetComponent<scene::SkinnedMeshRenderer>();
-    skinned.gpuSkinningFrame = Time::frameCount;
+    skinned.gpuSkinningFrame = m_frame;
     skinned.skinnedBufferModel = &m_model;
     skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
     scene::RenderFrameGeometryCache cache;
@@ -1926,7 +1928,7 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansKeepInterleavedSkinnedInputsF
     mixedOwner.AddComponent<scene::MeshRenderer>(staticRenderer);
     auto& mixed = *mixedOwner.GetComponent<scene::SkinnedMeshRenderer>();
     mixed.gpuSkinnedThisFrame = true;
-    mixed.gpuSkinningFrame = Time::frameCount;
+    mixed.gpuSkinningFrame = m_frame;
     mixed.skinnedBufferModel = &m_model;
     mixed.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
     ASSERT_EQ(mixed.ResolveSlotSkinnedVertexBuffer(0), (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
@@ -1937,7 +1939,7 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansKeepInterleavedSkinnedInputsF
     secondRenderer.submeshIndices = {1};
     auto& second = secondOwner.AddComponent<scene::SkinnedMeshRenderer>(secondRenderer);
     second.gpuSkinnedThisFrame = true;
-    second.gpuSkinningFrame = Time::frameCount;
+    second.gpuSkinningFrame = m_frame;
     second.skinnedBufferModel = &m_model;
     second.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{81, 5}, {82, 5}, {83, 5}});
     ASSERT_EQ(second.ResolveSlotSkinnedVertexBuffer(0), (renderer::ResourceHandle<renderer::BufferTag>{82, 5}));
@@ -1972,7 +1974,7 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansFallBackForLegacyReplacedAndI
     auto& owner = SkinnedObject();
     auto& skinned = *owner.GetComponent<scene::SkinnedMeshRenderer>();
     skinned.gpuSkinnedThisFrame = true;
-    skinned.gpuSkinningFrame = Time::frameCount;
+    skinned.gpuSkinningFrame = m_frame;
     skinned.skinnedBufferModel = &m_model;
     skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
     ASSERT_EQ(skinned.ResolveSlotSkinnedVertexBuffer(0), (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
@@ -1984,8 +1986,8 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansFallBackForLegacyReplacedAndI
     EXPECT_EQ(fromLegacyCache->Objects().data(), legacy->Objects().data());
     EXPECT_EQ(fromLegacyCache->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
 
-    ++Time::frameCount;
-    skinned.gpuSkinningFrame = Time::frameCount;
+    ++m_frame;
+    skinned.gpuSkinningFrame = m_frame;
     (void)ExtractView({}, cache);
     // A caller-replaced immutable geometry owner does not inherit the original producer's range certificate.
     cache.geometry = std::make_shared<renderer::RenderInputs>(*cache.geometry);
@@ -1993,8 +1995,8 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedScansFallBackForLegacyReplacedAndI
     const auto replaced = ExtractView({}, cache);
     EXPECT_EQ(replaced->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{101, 7}));
 
-    ++Time::frameCount;
-    skinned.gpuSkinningFrame = Time::frameCount;
+    ++m_frame;
+    skinned.gpuSkinningFrame = m_frame;
     (void)ExtractView({}, cache);
     cache.skinnedObjectBegin = cache.geometry->Objects().size();
     cache.skinnedObjectEnd = cache.skinnedObjectBegin + 1;
@@ -2037,7 +2039,7 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedColorEligibilityKeepsMissingDisabl
     EXPECT_FALSE(current->Objects()[3].colorEligible);
     EXPECT_FALSE(first->Objects()[1].colorEligible);
     EXPECT_TRUE(first->Objects()[3].colorEligible);
-    const auto standalone = scene::CollectSceneMeshInputs(m_scene, Time::frameCount);
+    const auto standalone = scene::CollectSceneMeshInputs(m_scene, m_frame);
     ASSERT_EQ(standalone.Objects().size(), current->Objects().size());
     for (size_t index = 0; index < standalone.Objects().size(); ++index)
         EXPECT_EQ(standalone.Objects()[index].colorEligible, current->Objects()[index].colorEligible);
@@ -2060,7 +2062,7 @@ TEST_F(RenderSceneExtractorMaterialTest, ScanModesKeepGeometryAndSkinnedInputsIn
         auto& owner = SkinnedObject();
         auto& skinned = *owner.GetComponent<scene::SkinnedMeshRenderer>();
         skinned.gpuSkinnedThisFrame = true;
-        skinned.gpuSkinningFrame = Time::frameCount;
+        skinned.gpuSkinningFrame = m_frame;
         skinned.skinnedBufferModel = &m_model;
         skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
         ASSERT_EQ(skinned.ResolveSlotSkinnedVertexBuffer(0), (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
@@ -2098,7 +2100,7 @@ TEST_F(RenderSceneExtractorMaterialTest, ManagedMeshWritesInvalidateSharedViewsW
     auto& owner = StaticObject();
     scene::RenderFrameGeometryCache cache;
     (void)ExtractView({}, cache);
-    ++Time::frameCount;
+    ++m_frame;
     const auto retained = ExtractView({}, cache);
     const bool previousPlay = scene::Script::IsInPlayMode();
     scene::Script::SetInPlayMode(true);
@@ -2166,7 +2168,7 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryRebuildsMovedBounds
     owner.GetComponent<scene::MeshRenderer>()->castShadows = false;
     m_mesh.boundsRadius = 7;
     m_mesh.vertexBuffer = {99, 3};
-    ++Time::frameCount;
+    ++m_frame;
     const auto moved = ExtractView({}, cache);
     ASSERT_EQ(moved->Objects().size(), 1u);
     EXPECT_NE(moved->Objects().data(), first->Objects().data());
@@ -2179,24 +2181,24 @@ TEST_F(RenderSceneExtractorMaterialTest, CompactFrameGeometryRebuildsMovedBounds
     EXPECT_EQ(first->items[0].Geometry().vertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{11, 2}));
 
     owner.GetComponent<scene::MeshRenderer>()->enabled = false;
-    ++Time::frameCount;
+    ++m_frame;
     EXPECT_TRUE(ExtractView({}, cache)->Objects().empty());
     owner.GetComponent<scene::MeshRenderer>()->enabled = true;
     owner.SetActive(false);
-    ++Time::frameCount;
+    ++m_frame;
     EXPECT_TRUE(ExtractView({}, cache)->Objects().empty());
     owner.SetActive(true);
     renderer::Mesh replacement = m_mesh;
     replacement.vertexBuffer = {98, 4};
     owner.GetComponent<scene::MeshRenderer>()->mesh = &replacement;
-    ++Time::frameCount;
+    ++m_frame;
     const auto replaced = ExtractView({}, cache);
     ASSERT_EQ(replaced->items.size(), 1u);
     EXPECT_EQ(replaced->items[0].Geometry().vertexBuffer, replacement.vertexBuffer);
     ASSERT_TRUE(m_scene.DestroyGameObject(ownerId));
     auto& reused = StaticObject();
     reused.transform.position = reused.transform.worldPosition = {-4, 0, 1};
-    ++Time::frameCount;
+    ++m_frame;
     const auto recreated = ExtractView({}, cache);
     ASSERT_EQ(recreated->Objects().size(), 1u);
     EXPECT_EQ(recreated->Objects()[0].sourceIndex, reused.GetID().index);
@@ -3151,8 +3153,8 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesSpatialJournalAcrossViewsAndPrese
 {
     const SpatialProducerEnvironment journal;
     auto& owner = StaticObject();
-    (void)scene::CollectSceneMeshInputs(m_scene, Time::frameCount);
-    (void)scene::CollectSceneMeshInputs(m_scene, Time::frameCount);
+    (void)scene::CollectSceneMeshInputs(m_scene, m_frame);
+    (void)scene::CollectSceneMeshInputs(m_scene, m_frame);
     scene::RenderFrameGeometryCache cache;
     const auto first = ExtractView({}, cache);
     const auto second = ExtractView({}, cache);

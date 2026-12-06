@@ -203,6 +203,8 @@ FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& ctx, renderer::Resource
 /// @note WorldSpace / ScreenSpaceCamera を使わない場合はデフォルト値でよい。
 /// @note viewProjection: WorldSpace / ScreenSpaceCamera canvas 用のカメラ VP 行列。
 /// @note targetView: Game / UI Editor など、呼び出し元 Viewport の役割に応じて描画対象 Canvas を絞る。
+/// @note frameCount: 現在のフレーム番号。入力処理を 1 フレーム 1 回に絞る判定に使う。呼び出し側が毎フレーム渡す。
+/// @note unscaledDeltaTime: TimeScale 未適用のフレーム秒。方向入力の繰り返しに使う。
 FBZZ_ENGINE_API void UISystem(Scene& scene,
               renderer::IRenderer& renderer,
               renderer::ResourceManager& resources,
@@ -214,7 +216,9 @@ FBZZ_ENGINE_API void UISystem(Scene& scene,
               math::Vector3    cameraWorldPos = math::Vector3::ZERO,
               math::Quaternion cameraWorldRot = math::Quaternion::Identity(),
               const math::Matrix4& viewProjection = math::Matrix4::Identity(),
-              UIRenderTargetView targetView = UIRenderTargetView::GameViewport);
+              UIRenderTargetView targetView = UIRenderTargetView::GameViewport,
+              std::uint64_t frameCount = 0,
+              float unscaledDeltaTime = 0.0f);
 
 /// @note isSelected が true を返した UI 要素の矩形を、いま束ねられている選択マスク RT へ白で塗る。
 /// @note 呼び出し側が選択マスク RT をバインドしてから呼ぶこと。

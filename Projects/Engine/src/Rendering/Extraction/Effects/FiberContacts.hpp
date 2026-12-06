@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
 #pragma once
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
@@ -44,7 +43,8 @@ inline bool FiberContactFinite(const math::Vector3& value)
 }
 
 /// @note 編集を停止中でもオーサリング設定を読み、物理資源には変更を加えない。
-inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& actor, FiberContactSample& sample)
+/// @param[in] time 接触を刻む累積秒 (RenderPassContext::time)。
+inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& actor, FiberContactSample& sample, float time)
 {
     if (!std::isfinite(actor.m_strength) || !std::isfinite(actor.m_recoverySeconds)
         || actor.m_strength <= 0.0f) {
@@ -58,7 +58,7 @@ inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& act
         return false;
     }
     math::Vector3 center = go.transform.worldPosition;
-    sample.m_time = {Time::time, std::clamp(actor.m_strength, 0.0f, 1.0f),
+    sample.m_time = {time, std::clamp(actor.m_strength, 0.0f, 1.0f),
         std::clamp(actor.m_recoverySeconds, 0.05f, 30.0f), 0.0f};
     bool hasCollider = false, resolved = false;
     const auto tryShape = [&]<class T>(T* collider) {
@@ -191,7 +191,8 @@ inline void BuildFiberContactIndex(FiberContactIndex& index, const std::vector<F
 }
 
 /// @note 形状の最小厚さの半分を間隔として並進・回転をサンプリングし、長距離移動でワールドを横断する跡が付くのを避ける。
-inline void StampFiberContact(FiberActorContacts& state, const FiberContactSample& current, bool consecutive)
+inline void StampFiberContact(FiberActorContacts& state, const FiberContactSample& current, bool consecutive,
+    uint64_t frameCount)
 {
     float thickness = current.m_center.w;
     if (current.m_time.w == 2.0f) {
@@ -239,22 +240,24 @@ inline void StampFiberContact(FiberActorContacts& state, const FiberContactSampl
         state.m_travelSinceStamp = 0;
     }
     state.m_last = current;
-    state.m_seen = Time::frameCount;
+    state.m_seen = frameCount;
 }
 
 /// @note 現在と前回の状態の不変スナップショットを、同一フレームの全ビューと影パスで共有する。
-inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene)
+/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。
+/// @param[in] time 現在の累積秒 (RenderPassContext::time)。
+inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene, uint64_t frameCount, float time)
 {
-    if (cache.m_frame == Time::frameCount) {
+    if (cache.m_frame == frameCount) {
         return;
     }
-    if (!std::isfinite(Time::time)) { cache = {}; return; }
-    if (Time::time < cache.m_time || (cache.m_frame != UINT64_MAX && Time::frameCount < cache.m_frame)) {
+    if (!std::isfinite(time)) { cache = {}; return; }
+    if (time < cache.m_time || (cache.m_frame != UINT64_MAX && frameCount < cache.m_frame)) {
         cache = {};
     }
-    const bool consecutive = cache.m_frame != UINT64_MAX && Time::frameCount == cache.m_frame + 1;
+    const bool consecutive = cache.m_frame != UINT64_MAX && frameCount == cache.m_frame + 1;
     cache.m_previousTime = cache.m_time;
-    cache.m_time = Time::time; cache.m_frame = Time::frameCount;
+    cache.m_time = time; cache.m_frame = frameCount;
     std::swap(cache.m_previous, cache.m_current);
     std::swap(cache.m_previousIndex, cache.m_currentIndex);
     cache.m_current.clear();
@@ -268,17 +271,17 @@ inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene)
             continue;
         }
         FiberContactSample sample;
-        if (!ReadFiberContact(*go, *actor, sample)) {
+        if (!ReadFiberContact(*go, *actor, sample, time)) {
             continue;
         }
         const uint64_t key = (static_cast<uint64_t>(id.generation) << 32) | id.index;
         auto& state = cache.m_actors[key];
-        StampFiberContact(state, sample, consecutive && state.m_seen + 1 == Time::frameCount);
+        StampFiberContact(state, sample, consecutive && state.m_seen + 1 == frameCount, frameCount);
     }
     for (auto it = cache.m_actors.begin(); it != cache.m_actors.end();) {
         bool alive = false;
         for (const auto& sample : it->second.m_samples) {
-            const float age = Time::time - sample.m_time.x;
+            const float age = time - sample.m_time.x;
             if (sample.m_center.w <= 0 || age < 0 || age >= sample.m_time.z) {
                 continue;
             }
@@ -295,7 +298,7 @@ inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene)
         cache.m_previousIndex = cache.m_currentIndex;
     }
     std::erase_if(cache.m_surfaces, [&](const auto& item) {
-        return Time::frameCount > item.second.m_frame && Time::frameCount - item.second.m_frame > 2;
+        return frameCount > item.second.m_frame && frameCount - item.second.m_frame > 2;
     });
 }
 
@@ -354,7 +357,9 @@ inline void SelectFiberContactSide(FiberContactCache& cache, const std::vector<F
 }
 
 /// @note 現在と前回の選択はそれぞれの変形済み境界を使い、草の所有者が移動した場合も時点を混ぜない。
-inline renderer::FiberContactCB SelectFiberContacts(FiberContactCache& cache, const renderer::RenderFiberInput& input)
+/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。面ごとの前フレーム履歴の連続判定に使う。
+inline renderer::FiberContactCB SelectFiberContacts(FiberContactCache& cache, const renderer::RenderFiberInput& input,
+    uint64_t frameCount)
 {
     renderer::FiberContactCB output;
     if (input.material.m_planarShading <= 0 || (cache.m_current.empty() && cache.m_previous.empty())) {
@@ -365,12 +370,12 @@ inline renderer::FiberContactCB SelectFiberContacts(FiberContactCache& cache, co
         ? (static_cast<uint64_t>(input.blades.m_blades.gen) << 32) | input.blades.m_blades.id
         : (static_cast<uint64_t>(input.vertices.gen) << 32) | input.vertices.id;
     auto& surface = cache.m_surfaces[{input.identity, geometry}];
-    if (surface.m_frame != Time::frameCount) {
-        const bool consecutive = surface.m_frame != UINT64_MAX && surface.m_frame + 1 == Time::frameCount;
+    if (surface.m_frame != frameCount) {
+        const bool consecutive = surface.m_frame != UINT64_MAX && surface.m_frame + 1 == frameCount;
         surface.m_previousCenter = consecutive ? surface.m_center : input.boundsCenter;
         surface.m_previousRadius = consecutive ? surface.m_radius : input.boundsRadius;
         surface.m_center = input.boundsCenter; surface.m_radius = input.boundsRadius;
-        surface.m_frame = Time::frameCount;
+        surface.m_frame = frameCount;
     }
     SelectFiberContactSide(cache, cache.m_current, cache.m_currentIndex, input.boundsCenter,
         input.boundsRadius, input.hasBounds, cache.m_time, 0, output);

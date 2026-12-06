@@ -23,7 +23,6 @@ namespace fbzz::tests {
 class ParticlePlaybackTest : public testkit::EngineFixture {
 protected:
     void SetUp() override { EngineFixture::SetUp(); m_frame = Time::frameCount; }
-    void TearDown() override { Time::frameCount = m_frame; EngineFixture::TearDown(); }
     scene::ParticleEmitter& Create(const char* name)
     {
         m_object = &m_scene.CreateGameObject(name);
@@ -40,15 +39,15 @@ protected:
     void Run(scene::ParticleEmitter& emitter, scene::GameObject& object, int frames)
     {
         for (int index = 0; index < frames; ++index) {
-            ++Time::frameCount;
-            (void)scene::AdvanceParticleEmitterPlayback(emitter, object.transform, 1.0f / 60.0f);
-            scene::UpdateParticleCpuSimulation(m_scene, m_world, 1.0f / 60.0f, static_cast<float>(index + 1) / 60.0f);
+            ++m_frame;
+            (void)scene::AdvanceParticleEmitterPlayback(emitter, object.transform, 1.0f / 60.0f, m_frame);
+            scene::UpdateParticleCpuSimulation(m_scene, m_world, 1.0f / 60.0f, static_cast<float>(index + 1) / 60.0f, m_frame);
         }
     }
     scene::Scene m_scene;
     scene::GameObject* m_object = nullptr;
     physics::World m_world;
-    uint64_t m_frame = 0;
+    uint64_t m_frame = 0; ///< System と抽出へ渡すフレーム番号。Time のグローバルは書き換えず、テストが進める。
 };
 
 /// @brief Checks timed burst without duration fires once in playback and scrub.
@@ -62,7 +61,7 @@ TEST_F(ParticlePlaybackTest, TimedBurstWithoutDurationFiresOnceInPlaybackAndScru
     ASSERT_EQ(emitter.runtime.particles.size(), 3u);
     const auto particles = emitter.runtime.particles;
     const auto playTime = emitter.runtime.playTime;
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f);
+    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, m_frame);
     ASSERT_EQ(emitter.runtime.particles.size(), 3u);
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     for (size_t index = 0; index < particles.size(); ++index) {
@@ -87,8 +86,8 @@ TEST_F(ParticlePlaybackTest, CompactsExpiredAndKilledParticlesInTheirOriginalOrd
     emitter.runtime.particles[0].lifetime = 0;
     emitter.runtime.particles[2].position.y = -1;
     emitter.runtime.particles[4].lifetime = 0;
-    ++Time::frameCount;
-    scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.1f, 0.1f);
+    ++m_frame;
+    scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.1f, 0.1f, m_frame);
     ASSERT_EQ(emitter.runtime.particles.size(), 2u);
     EXPECT_FLOAT_EQ(emitter.runtime.particles[0].position.x, 1);
     EXPECT_FLOAT_EQ(emitter.runtime.particles[1].position.x, 3);
@@ -112,7 +111,7 @@ TEST_F(ParticlePlaybackTest, DelayLoopAndPrewarmUseTheSamePlaybackStep)
     const auto playTime = emitter.runtime.playTime;
     const auto fired = emitter.runtime.burstCyclesFired;
     ASSERT_GT(count, 2u);
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f);
+    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, m_frame);
     EXPECT_EQ(emitter.runtime.particles.size(), count);
     EXPECT_EQ(emitter.runtime.burstCyclesFired, fired);
     EXPECT_TRUE(emitter.runtime.prewarmed);
@@ -126,9 +125,9 @@ TEST_F(ParticlePlaybackTest, RepeatedPlaybackInOneFrameDoesNotAdvanceTimeOrRepea
     auto& object = *m_object;
     emitter.settings.duration = 0.0f;
     emitter.settings.bursts = {{0.05f, 2, 1, 0.0f, 1.0f}};
-    ++Time::frameCount;
-    EXPECT_TRUE(scene::AdvanceParticleEmitterPlayback(emitter, object.transform, 0.1f));
-    EXPECT_TRUE(scene::AdvanceParticleEmitterPlayback(emitter, object.transform, 0.1f));
+    ++m_frame;
+    EXPECT_TRUE(scene::AdvanceParticleEmitterPlayback(emitter, object.transform, 0.1f, m_frame));
+    EXPECT_TRUE(scene::AdvanceParticleEmitterPlayback(emitter, object.transform, 0.1f, m_frame));
     EXPECT_NEAR(emitter.runtime.playTime, 0.1f, testkit::kTolerance);
     EXPECT_EQ(emitter.runtime.burstPending, 2);
 }
@@ -144,7 +143,7 @@ TEST_F(ParticlePlaybackTest, RoundedWholeFrameScrubDoesNotLoseTheLastEmission)
     ASSERT_EQ(emitter.runtime.particles.size(), 31u);
     const auto particles = emitter.runtime.particles;
     const float target = 31.0f / 60.0f;
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, target, target);
+    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, target, target, m_frame);
     ASSERT_EQ(emitter.runtime.particles.size(), 31u);
     for (size_t index = 0; index < particles.size(); ++index)
         EXPECT_VEC3_NEAR(emitter.runtime.particles[index].position, particles[index].position, testkit::kTolerance);
@@ -165,7 +164,8 @@ TEST_F(ParticlePlaybackTest, SchedulerUpdatesCpuParticlesWithoutRenderContextOrA
     emitter.settings.velocitySpread = 0.0f;
     scene::ParticleSimulationSystem system;
     SystemContext context{m_scene, m_world, nullptr, nullptr, 1.0f / 60.0f, 0, true, true};
-    ++Time::frameCount;
+    ++m_frame;
+    context.frameCount = m_frame;
     system.Update(context);
     ASSERT_EQ(emitter.runtime.particles.size(), 1u);
     const auto first = emitter.runtime.particles[0];
@@ -174,7 +174,8 @@ TEST_F(ParticlePlaybackTest, SchedulerUpdatesCpuParticlesWithoutRenderContextOrA
     ASSERT_EQ(emitter.runtime.particles.size(), 1u);
     EXPECT_NEAR(emitter.runtime.playTime, time, testkit::kTolerance);
     EXPECT_NEAR(emitter.runtime.particles[0].age, first.age, testkit::kTolerance);
-    ++Time::frameCount;
+    ++m_frame;
+    context.frameCount = m_frame;
     system.Update(context);
     ASSERT_EQ(emitter.runtime.particles.size(), 2u);
     EXPECT_GT(emitter.runtime.particles[0].position.x, first.position.x);
@@ -201,7 +202,8 @@ TEST_F(ParticlePlaybackTest, HeadlessSimulationReadsFlipbookSettingsBeforeAnyGpu
     emitter.settings.emitRate = 60.0f;
     scene::ParticleSimulationSystem system;
     SystemContext context{m_scene, m_world, nullptr, nullptr, 1.0f / 60.0f, 0, true, true};
-    ++Time::frameCount;
+    ++m_frame;
+    context.frameCount = m_frame;
     system.Update(context);
     ASSERT_EQ(emitter.runtime.particles.size(), 1u);
     EXPECT_EQ(emitter.runtime.material.flipbook.spriteColumns, 4);
@@ -225,7 +227,8 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     emitter.settings.emitRate = 60.0f;
     scene::ParticleSimulationSystem system;
     SystemContext context{m_scene, m_world, nullptr, nullptr, 1.0f / 60.0f, 0, true, true};
-    ++Time::frameCount;
+    ++m_frame;
+    context.frameCount = m_frame;
     system.Update(context);
     ASSERT_EQ(emitter.runtime.particles.size(), 1u);
     const auto particle = emitter.runtime.particles.front();
@@ -237,13 +240,15 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     const uint32_t indices[]{0, 1, 2};
     handles.particleIB = resources.CreateIndexBuffer(indices, 3);
     scene::RenderPassContext render(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+    render.frameCount = m_frame;
     renderer::EffectRenderInputs output;
     for (int view = 0; view < 2; ++view) scene::CollectParticleInputs(render, output);
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     ASSERT_EQ(emitter.runtime.particles.size(), 1u);
     EXPECT_NEAR(emitter.runtime.particles.front().age, particle.age, testkit::kTolerance);
     EXPECT_VEC3_NEAR(emitter.runtime.particles.front().position, particle.position, testkit::kTolerance);
-    ++Time::frameCount;
+    ++m_frame;
+    render.frameCount = m_frame;
     scene::CollectParticleInputs(render, output);
     EXPECT_NEAR(emitter.runtime.playTime, playTime, testkit::kTolerance);
     EXPECT_NEAR(emitter.runtime.particles.front().age, particle.age, testkit::kTolerance);

@@ -10,7 +10,6 @@
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterfallComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
@@ -176,9 +175,6 @@ void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCach
     // 抽出開始時の資源フレームとリセット版を基準に、材質 callback 後の資源状態を照合する。
     const uint64_t resourceFrame = context.resources.FrameStamp();
     context.frameStamp = resourceFrame;
-    context.time = Time::time;
-    context.deltaTime = Time::deltaTime;
-    context.unscaledDeltaTime = Time::unscaledDeltaTime;
     MaterialDemandTraceScope materialDemandTrace(context);
     const RenderSelectionLookup selection(context.settings.selectedObjects);
 

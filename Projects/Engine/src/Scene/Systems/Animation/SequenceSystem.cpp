@@ -9,7 +9,6 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Animation/AnimationPropertyBinding.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
@@ -535,6 +534,7 @@ struct PlayerContext {
     const asset::SequenceAsset&  sequence;
     double                       duration = 0.0;
     std::string                  displayName;
+    std::uint64_t                frameCount = 0; ///< 評価中のフレーム番号 (SystemContext::frameCount)。VFX スクラブの鮮度に使う。
 };
 
 GameObject* TrackTarget(PlayerContext& pc, size_t index)
@@ -609,7 +609,7 @@ void EvaluateContinuous(PlayerContext& pc, double t, bool scrubbing)
                     vfx->editorScrubTime = static_cast<float>(t - clip.start);
                     // VFXSystem は «書き込みが途絶えたスクラブ» を手放すため、
                     // 時刻と一緒に鮮度も更新しないと 2 フレームで通常再生へ戻る。
-                    vfx->editorScrubFrame = Time::frameCount;
+                    vfx->editorScrubFrame = pc.frameCount;
                     inside = true;
                     break;
                 }
@@ -808,7 +808,8 @@ void UpdatePlayer(SystemContext& ctx, GameObject& owner, SequencePlayerComponent
 
     PlayerContext pc{ ctx.scene, owner, player, *sequence,
                       sequence->GetDurationSeconds(),
-                      sequence->name.empty() ? player.sequencePath : sequence->name };
+                      sequence->name.empty() ? player.sequencePath : sequence->name,
+                      ctx.frameCount };
 
     const asset::SequenceWrapMode wrapMode =
         player.overrideAssetSettings ? player.wrapMode : sequence->wrapMode;
@@ -879,7 +880,7 @@ void UpdatePlayer(SystemContext& ctx, GameObject& owner, SequencePlayerComponent
     // シーケンスから timeScale は書かない — 書き手を 2 つにすると、どちらが最後に
     // 書いたかで結果が決まる。スローをかけるのは TimeManager 側の仕事。
     const float rawDt = timeMode == asset::SequenceTimeMode::Unscaled
-        ? Time::unscaledDeltaTime
+        ? ctx.unscaledDeltaTime
         : ctx.dt;
     const double delta = static_cast<double>(rawDt) * static_cast<double>(player.speed);
 

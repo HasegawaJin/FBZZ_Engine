@@ -20,7 +20,6 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Physics/World/World.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
 #include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>
@@ -493,7 +492,7 @@ void ClothSystem::Update(SystemContext& ctx)
             }
         const auto contacts = Contacts(ctx.scene, *cloth, id, ctx.world, ctx.fixedDt);
         const auto wind = MakeFlowSampler(ctx.scene.FlowFrame(),
-            {cloth->receiveFlowFields, cloth->flowFieldChannels}, Time::time);
+            {cloth->receiveFlowFields, cloth->flowFieldChannels}, ctx.time);
         if (!state.solver.Step(ctx.fixedDt, contacts.shapes, motion, wind)) {
             Fail(*cloth);
         }

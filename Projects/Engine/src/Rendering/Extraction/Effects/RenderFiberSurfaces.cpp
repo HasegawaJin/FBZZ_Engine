@@ -13,7 +13,6 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <utility>
 
 namespace fbzz::scene::fiber_extraction_detail {
@@ -63,7 +62,7 @@ void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float 
             FiberSurface surface{mesh,skinnedRenderer->ResolveSlotVertexBuffer(submeshSlot,mesh->vertexBuffer),skin,previousSkin,skinnedRenderer->castShadows,hasPreviousSkin,skinnedRenderer->lodDither};
             surface.skinnedVertices=skinnedRenderer->ResolveSlotSkinnedVertexBuffer(submeshSlot);
             const uint32_t submesh = skinnedRenderer->SubmeshAt(submeshSlot);
-            if (skinnedRenderer->preparedSkinning && skinnedRenderer->preparedSkinningFrame == Time::frameCount
+            if (skinnedRenderer->preparedSkinning && skinnedRenderer->preparedSkinningFrame == context.frameCount
                 && submesh < skinnedRenderer->preparedSkinningRows.size()) {
                 surface.preparedSkinning = skinnedRenderer->preparedSkinning;
                 surface.preparedSkinningWrite = skinnedRenderer->preparedSkinningRows[submesh];

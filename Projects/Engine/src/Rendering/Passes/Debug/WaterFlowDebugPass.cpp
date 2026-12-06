@@ -7,7 +7,6 @@
 ///       .mat の値を読むと環境風や倍率を掛ける前の «効いていない» 値になる。
 /// @see Docs/design/water-waves.md
 #include "DebugPasses.hpp"
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
@@ -81,7 +80,7 @@ bool WaterFlowDebugPass::IsEnabled(const RenderPassContext& ctx) const
 void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     PrepareWaterSceneSurfaces(ctx.scene);
-    const float time = Time::time;
+    const float time = ctx.time;
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
     if (ctx.debugView.showWaterFlow) for (EntityID id : ctx.scene.GetEntities<WaterComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);

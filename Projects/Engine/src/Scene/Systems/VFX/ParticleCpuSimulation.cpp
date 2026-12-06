@@ -22,7 +22,6 @@
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include "Engine/Asset/Model/Model.hpp"
 #include <Core/Logger/Logger.hpp>
-#include "Engine/Core/Timing/Time.hpp"
 #include <Physics/World/World.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -960,13 +959,14 @@ void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& tf)
 }
 
 /// @note world が null なら物理衝突を解決しない。Scene の更新と検証ツールは同じ CPU 経路を使う。
+/// @param[in] frameCount 現在のフレーム番号。lastCpuSimulationFrame に刻み、同一フレームの二重更新を防ぐ。
 void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
-                        const AnimatorComponent* animator, float dt, float time,
+                        const AnimatorComponent* animator, float dt, float time, uint64_t frameCount,
                         const std::vector<ActiveFlowField>& flowFields,
                         const physics::World& world, Scene& scene,
                         std::optional<physics::World::SphereCastBatch>& sphereCasts)
 {
-    emitter.runtime.lastCpuSimulationFrame = Time::frameCount;
+    emitter.runtime.lastCpuSimulationFrame = frameCount;
     emitter.runtime.collisionCountThisFrame = 0;
     emitter.runtime.deathCountThisFrame = 0;
     const int particleCapacity = (std::max)(emitter.settings.maxParticles, 0);
@@ -1145,7 +1145,7 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
 }
 }
 using namespace particle_simulation_detail;
-void UpdateParticleCpuSimulation(Scene& scene, physics::World& world, float deltaTime, float time)
+void UpdateParticleCpuSimulation(Scene& scene, physics::World& world, float deltaTime, float time, uint64_t frameCount)
 {
     // 場はカメラに属さない。Scene のフレームキャッシュを 3 経路 (CPU 更新・エディタの
     // スクラブ・描画パス) で共有し、simulationMode やビューで軌道が割れないようにする。
@@ -1169,13 +1169,13 @@ void UpdateParticleCpuSimulation(Scene& scene, physics::World& world, float delt
         if (emitter->settings.culling.pauseWhenCulled && emitter->runtime.isCulledThisFrame) {
             continue;
         }
-        if (emitter->runtime.lastCpuSimulationFrame == Time::frameCount) {
+        if (emitter->runtime.lastCpuSimulationFrame == frameCount) {
             continue;
         }
         const auto* animator = FindParticleAnimator(*gameObject);
         // VFX Editor のプレビュー速度 (一時停止 / スロー / 倍速) をエミッター単位で dt へ注入する。
-        const float scaledDt = deltaTime * emitter->GetEditorTimeScale(Time::frameCount);
-        SimulateCpuEmitter(*emitter, gameObject->transform, animator, scaledDt, time,
+        const float scaledDt = deltaTime * emitter->GetEditorTimeScale(frameCount);
+        SimulateCpuEmitter(*emitter, gameObject->transform, animator, scaledDt, time, frameCount,
                            flowFields, world, scene, sphereCasts);
     }
 }
@@ -1206,7 +1206,8 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
         const float time = static_cast<float>(frame + 1) * dt;
         (void)AdvanceParticleEmitterPlaybackAtFrame(emitter, gameObject.transform, dt,
                                                      static_cast<std::uint64_t>(frame));
-        SimulateCpuEmitter(emitter, gameObject.transform, animator, dt, time, flowFields, world, scene, sphereCasts);
+        SimulateCpuEmitter(emitter, gameObject.transform, animator, dt, time, static_cast<std::uint64_t>(frame),
+                           flowFields, world, scene, sphereCasts);
         bool visible = false;
         for (const Particle& particle : emitter.runtime.particles) {
             if (particle.size <= 0.0f || particle.color.w <= 0.01f) {
@@ -1241,7 +1242,7 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
 
 void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
                                    GameObject& gameObject, ParticleEmitter& emitter,
-                                   float targetTime, float time)
+                                   float targetTime, float time, uint64_t frameCount)
 {
     // 巻き戻し。randomState が randomSeed に戻るため、同じ targetTime へのスクラブは常に同じ結果になる。
     emitter.ResetPlayback();
@@ -1273,7 +1274,7 @@ void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
     std::optional<physics::World::SphereCastBatch> sphereCasts;
     const auto simulateStep = [&](float step) {
         (void)StepParticleEmitterPlayback(emitter, gameObject.transform, step);
-        SimulateCpuEmitter(emitter, gameObject.transform, animator, step, time,
+        SimulateCpuEmitter(emitter, gameObject.transform, animator, step, time, frameCount,
                            flowFields, world, scene, sphereCasts);
     };
     for (int index = 0; index < wholeSteps; ++index) {
@@ -1286,7 +1287,7 @@ void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
 
     // スクラブ後に Prewarm の一括投入や同フレームの通常再生が重なって状態を壊さないようにする。
     emitter.runtime.prewarmed              = true;
-    emitter.runtime.lastPlaybackFrame      = Time::frameCount;
-    emitter.runtime.lastCpuSimulationFrame = Time::frameCount;
+    emitter.runtime.lastPlaybackFrame      = frameCount;
+    emitter.runtime.lastCpuSimulationFrame = frameCount;
 }
 }

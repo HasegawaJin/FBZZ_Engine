@@ -6,7 +6,6 @@
 #include "ParticleRandom.hpp"
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitterSpace.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <cmath>
 namespace fbzz::scene {
 namespace particle_runtime_detail {
@@ -121,8 +120,8 @@ bool AdvanceParticleEmitterPlaybackAtFrame(ParticleEmitter& emitter, const Trans
     return StepParticleEmitterPlayback(emitter, transform, deltaTime);
 }
 } // namespace particle_runtime_detail
-bool AdvanceParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& transform, float deltaTime)
+bool AdvanceParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& transform, float deltaTime, uint64_t frameCount)
 {
-    return particle_runtime_detail::AdvanceParticleEmitterPlaybackAtFrame(emitter, transform, deltaTime, Time::frameCount);
+    return particle_runtime_detail::AdvanceParticleEmitterPlaybackAtFrame(emitter, transform, deltaTime, frameCount);
 }
 } // namespace fbzz::scene

@@ -223,7 +223,7 @@ void ScriptSystem::Update(SystemContext& ctx)
     }
     if (playMode) {
         FBZZ_PROFILE_SCOPE("ScriptSystem::OwnedJobs");
-        managed_detail::TickManagedJobs(scene, ctx.dt, Time::unscaledDeltaTime);
+        managed_detail::TickManagedJobs(scene, ctx.dt, ctx.unscaledDeltaTime);
     }
 
     {

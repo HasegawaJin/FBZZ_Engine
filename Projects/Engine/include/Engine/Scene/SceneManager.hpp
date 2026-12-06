@@ -99,6 +99,9 @@ public:
 
 private:
     FBZZ_ENGINE_API Scene* CurrentScene() const;
+    /// @brief Scheduler へ渡す SystemContext を組む。フレーム時間はここで Time から 1 度だけ写す。
+    /// @note System は Time を直接読まず、この写しだけを見る。
+    [[nodiscard]] SystemContext MakeSystemContext(Scene& scene, physics::World& world, float dt) const;
     FBZZ_ENGINE_API void BuildScheduler();
     /// @brief シーン本文から参照を拾って利用権の束を作る。既にあれば優先度だけ上げる。
     FBZZ_ENGINE_API bool AcquireSceneLeases(const std::string& name, asset::AssetPriority priority);

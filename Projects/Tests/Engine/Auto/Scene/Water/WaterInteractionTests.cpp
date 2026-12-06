@@ -57,11 +57,13 @@ protected:
     void Update(scene::Scene& source, scene::WaterInteractionSystem& system,
         float dt = 0.1f, bool playing = true, bool simulating = true)
     {
-        ++Time::frameCount;
+        ++m_frame;
         SystemContext context{source, m_world, nullptr, nullptr, dt, dt, simulating, playing};
+        context.frameCount = m_frame;
         system.Update(context);
     }
     physics::World m_world;
+    uint64_t m_frame = 0; ///< System と粒子更新へ渡すフレーム番号。Time のグローバルは書き換えず、テストが進める。
 };
 } /// @note namespace
 
@@ -92,7 +94,7 @@ TEST_F(WaterInteractionTest, QueueOnlyChangesValuesAndCleanupFeedsTheExistingPar
     EXPECT_EQ(emitter->settings.materialPath, scene::WATER_BUBBLE_MATERIAL);
     EXPECT_TRUE(source.GetGameObject(emitterId)->IsRuntimeGenerated());
     EXPECT_EQ(source.GetGameObject(emitterId)->GetParent(), nullptr);
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f, m_frame);
     EXPECT_TRUE(emitter->runtime.injectedSpawns.empty());
     EXPECT_GT(emitter->runtime.particles.size(), 0u);
     EXPECT_LE(emitter->runtime.particles.size(), 64u);
@@ -313,7 +315,7 @@ TEST_F(WaterInteractionTest, MixedEventLifetimesRemainDistinctInsideOneReusedPar
     scene::WaterInteractionSystem system;
     Update(source, system);
     const auto emitterId = source.GetComponent<scene::WaterComponent>(owner)->interactionRuntime.emitters[0].id;
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f, m_frame);
     auto* emitter = source.GetComponent<scene::ParticleEmitter>(emitterId);
     ASSERT_NE(emitter, nullptr);
     EXPECT_GT(std::count_if(emitter->runtime.particles.begin(), emitter->runtime.particles.end(),
@@ -327,8 +329,8 @@ TEST_F(WaterInteractionTest, MixedEventLifetimesRemainDistinctInsideOneReusedPar
     ASSERT_NE(emitter, nullptr);
     EXPECT_FLOAT_EQ(emitter->settings.lifetime, 7);
     EXPECT_EQ(source.GameObjectCount(), 2u);
-    ++Time::frameCount;
-    scene::UpdateParticleCpuSimulation(source, m_world, 2.5f, 2.6f);
+    ++m_frame;
+    scene::UpdateParticleCpuSimulation(source, m_world, 2.5f, 2.6f, m_frame);
     EXPECT_FALSE(std::any_of(emitter->runtime.particles.begin(), emitter->runtime.particles.end(),
         [](const auto& particle) { return particle.lifetime == 2; }));
     EXPECT_TRUE(std::any_of(emitter->runtime.particles.begin(), emitter->runtime.particles.end(),
@@ -416,7 +418,7 @@ TEST_F(WaterInteractionTest, MovingDryVolumePrunesBothOwnedEmittersOnResumeWitho
     ASSERT_TRUE(scene::QueueWaterInteraction(source, owner, sediment));
     scene::WaterInteractionSystem system;
     Update(source, system);
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f, m_frame);
     const auto states = source.GetComponent<scene::WaterComponent>(owner)->interactionRuntime.emitters;
     for (const auto& state : states) ASSERT_GT(source.GetComponent<scene::ParticleEmitter>(state.id)->runtime.particles.size(), 0u);
     auto& dry = source.CreateGameObject("Moving dry room");
@@ -455,8 +457,8 @@ TEST_F(WaterInteractionTest, AdvectedParticlesLeavingTheirWaterFootprintArePrune
     Update(source, system);
     const auto state = source.GetComponent<scene::WaterComponent>(owner)->interactionRuntime.emitters[0];
     for (int frame = 0; frame < 8; ++frame) {
-        ++Time::frameCount;
-        scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, (frame + 1) * 0.1f);
+        ++m_frame;
+        scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, (frame + 1) * 0.1f, m_frame);
     }
     auto* emitter = source.GetComponent<scene::ParticleEmitter>(state.id);
     ASSERT_GT(emitter->runtime.particles.size(), 0u);
@@ -505,7 +507,7 @@ TEST_F(WaterInteractionTest, RectangleCarrierAdvectsPlumesAndOwnedParticlesWhile
     ASSERT_TRUE(scene::QueueWaterInteraction(source, owner, impulse));
     scene::WaterInteractionSystem system;
     Update(source, system);
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f, m_frame);
     auto* water = source.GetComponent<scene::WaterComponent>(owner);
     const auto emitterId = water->interactionRuntime.emitters[0].id;
     Update(source, system, 0.2f);
@@ -535,7 +537,7 @@ TEST_F(WaterInteractionTest, SplineLocalFlowReplacesMaterialCurrentForPlumeAndPa
     ASSERT_TRUE(scene::QueueWaterInteraction(source, owner, impulse));
     scene::WaterInteractionSystem system;
     Update(source, system);
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f, m_frame);
     water = source.GetComponent<scene::WaterComponent>(owner);
     const auto emitterId = water->interactionRuntime.emitters[0].id;
     const auto before = source.GetComponent<scene::ParticleEmitter>(emitterId)->runtime.particles[0].position;
@@ -569,7 +571,7 @@ TEST_F(WaterInteractionTest, SceneFlowAdvectsPlumeAndRelaxesParticleVelocityOnce
     ASSERT_TRUE(scene::QueueWaterInteraction(source, owner, impulse));
     scene::WaterInteractionSystem system;
     Update(source, system);
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.1f, m_frame);
     auto* water = source.GetComponent<scene::WaterComponent>(owner);
     const auto emitterId = water->interactionRuntime.emitters[0].id;
     auto* emitter = source.GetComponent<scene::ParticleEmitter>(emitterId);
@@ -580,7 +582,7 @@ TEST_F(WaterInteractionTest, SceneFlowAdvectsPlumeAndRelaxesParticleVelocityOnce
     const auto carrierPosition = emitter->runtime.particles[0].position;
     EXPECT_NEAR(carrierPosition.x - before.position.x, 0.4f, 0.002f);
     const float expectedVelocity = before.velocity.x + (1.0f - before.velocity.x) * emitter->settings.flowCoupling * 0.1f;
-    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.2f);
+    scene::UpdateParticleCpuSimulation(source, m_world, 0.1f, 0.2f, m_frame);
     EXPECT_NEAR(emitter->runtime.particles[0].velocity.x, expectedVelocity, 0.002f);
     EXPECT_NEAR(emitter->runtime.particles[0].position.x, carrierPosition.x + expectedVelocity * 0.1f, 0.002f);
 }

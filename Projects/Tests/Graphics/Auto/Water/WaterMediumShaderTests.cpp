@@ -420,8 +420,8 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     ASSERT_TRUE(scene::QueueWaterInteraction(source, waterID, sediment));
     physics::World world;
     scene::WaterInteractionSystem interactionSystem;
-    ++Time::frameCount;
     SystemContext interactionContext{source, world, nullptr, nullptr, 0.1f, 0.1f, true, true};
+    interactionContext.frameCount = 1;
     interactionSystem.Update(interactionContext);
 
     renderer::Camera camera;

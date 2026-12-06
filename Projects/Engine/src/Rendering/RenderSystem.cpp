@@ -82,6 +82,11 @@ void RenderSystem(Scene& scene,
                   const RenderSystemOptions& options)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem");
+    // フレーム時間は呼び出しの先頭で Time から 1 度だけ写す。以降の抽出・パスは文脈の値だけを読む。
+    const uint64_t frameCount = Time::frameCount;
+    const float frameTime = Time::time;
+    const float frameDeltaTime = Time::deltaTime;
+    const float frameUnscaledDeltaTime = Time::unscaledDeltaTime;
     // 本体は従来の名前で読む。借用物は呼び出しの間だけ有効で、ここでは複製しない。
     const RenderSystemUIOptions* const uiOptions = options.ui;
     const physics::World* const physicsWorld = options.physicsWorld;
@@ -130,7 +135,8 @@ void RenderSystem(Scene& scene,
         UpdateUIInteraction(scene, *uiOptions->context,
             {width, height, uiOptions->mouseInCanvasSpace, camera.GetViewProjection(),
              camera.m_position, camera.m_rotation, uiOptions->gameplayInput,
-             !outputRT.IsValid() || resources.GetDepthTexture(outputRT).IsValid()}, uiOptions->mousePressed);
+             !outputRT.IsValid() || resources.GetDepthTexture(outputRT).IsValid(),
+             frameCount, frameUnscaledDeltaTime}, uiOptions->mousePressed);
     }
 
     const auto sharedResourcesProfile = profiler::Profiler::BeginScope(
@@ -165,7 +171,7 @@ void RenderSystem(Scene& scene,
     }
     const math::Vector3 lightDir = lighting.lightData.lightDir.Normalized();
     const auto shadowPreparation = shadow_preparation_detail::PrepareViewShadows(scene, renderer, resources, camera, rs,
-        shared, viewTargets, lighting, lightDir, cullingMask);
+        shared, viewTargets, lighting, lightDir, cullingMask, frameCount);
     const auto& shadows = shadowPreparation.shadows;
 
     renderer::RenderPassHandles passHandles{};
@@ -214,6 +220,10 @@ void RenderSystem(Scene& scene,
         scene, renderer, resources, camera, rs,
         outputRT, cullingMask, passHandles
     };
+    passCtx.frameCount        = frameCount;
+    passCtx.time              = frameTime;
+    passCtx.deltaTime         = frameDeltaTime;
+    passCtx.unscaledDeltaTime = frameUnscaledDeltaTime;
     // パッチ選択の借用期間中は値渡しの所有者が生存し、所有者がなければビュー内で選択する。
     renderer::SurfacePatchSelectionCacheOwner localSurfacePatchPlans;
     const auto surfacePatchLease = (surfacePatchPlans ? *surfacePatchPlans : localSurfacePatchPlans).Borrow(
@@ -243,7 +253,7 @@ void RenderSystem(Scene& scene,
     renderer::PrepareViewPassContext(passCtx, viewTargets, shared);
     const bool previewSelection = uiOptions && std::any_of(uiOptions->instancePreviews.begin(), uiOptions->instancePreviews.end(),
         [](const auto& preview) { return preview.erase && preview.data && !preview.data->placements.empty(); });
-    const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, shared, previewSelection, Time::frameCount);
+    const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, shared, previewSelection, frameCount);
     const char* objectMaskOffReason = screenEffects.objectMaskDisabledReason;
     {
         const char* reason = passCtx.objectMaskEnabled ? "(有効)" : objectMaskOffReason;
@@ -263,9 +273,9 @@ void RenderSystem(Scene& scene,
     // Scene から解決済みのライト・影・Cookie をまとめて描画入力へ渡す。
     lighting.shadowStrength = rs.shadowEnabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
     lighting.punctualShadowResolution = punctualShadowRes;
-    lighting.cloudShadowTime = Time::time;
+    lighting.cloudShadowTime = frameTime;
     auto& lightingInput = static_cast<renderer::RenderLightingInput&>(lighting);
-    renderer::PrepareViewLighting(passCtx, viewTargets, std::move(lightingInput), shadows, Time::frameCount);
+    renderer::PrepareViewLighting(passCtx, viewTargets, std::move(lightingInput), shadows, frameCount);
     passCtx.cameraFrustum = &cameraFrustum;
     passCtx.lightFrustum = &lightFrustum;
     passCtx.occlusionCuller = &occlusionCuller;

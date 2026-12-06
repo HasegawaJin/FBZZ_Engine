@@ -1503,6 +1503,7 @@ protected:
         context.isDeferred = true;
         context.cullProjScaleY = 1;
         context.height = 600;
+        context.frameCount = m_frame;
         if (configure) configure(context);
         if (scoped) {
             scene::material_demand_detail::BindingDemandScope demand(context);
@@ -1520,6 +1521,7 @@ protected:
     r::Mesh m_mesh;
     asset::AssetHandle<asset::MaterialAsset> m_asset;
     std::string m_materialPath;
+    uint64_t m_frame = 0; ///< 抽出文脈へ渡すフレーム番号。Time のグローバルは書き換えず、テストが決める。
 };
 
 /// @note This hook is deliberately unregistered and does not opt into edit-mode execution. Native render
@@ -2286,7 +2288,8 @@ protected:
         m_previousFrame = Time::frameCount;
         m_previousPlay = scene::Script::IsInPlayMode();
         scene::Script::SetInPlayMode(false);
-        Time::frameCount = 1701;
+        m_frame = 1701;
+        Time::frameCount = m_frame; // RenderView は RenderSystem 経由でホスト側の Time を文脈へ写すため、抽出文脈と同じ値に揃える。
         m_backend.allowRenderTargets = true;
         auto& runtime = scene::ManagedScriptRuntime::Instance();
         ASSERT_TRUE(runtime.Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY)) << runtime.LastDiagnostic();
@@ -2351,6 +2354,7 @@ protected:
         context.isDeferred = true;
         context.height = 600;
         context.cullProjScaleY = 1;
+        context.frameCount = m_frame;
         scene::PrepareViewRenderInputs(context, cache);
         return context.renderInputs;
     }
@@ -2364,7 +2368,7 @@ protected:
         return nullptr;
     }
 
-    uint64_t m_previousFrame = 0;
+    uint64_t m_previousFrame = 0; ///< SetUp 前の Time::frameCount。RenderSystem 経由の描画を m_frame に揃えるため退避する。
     bool m_previousPlay = false;
     scene::UISystemContext m_ui;
     asset::Model m_skinnedModel;
@@ -2419,7 +2423,7 @@ TEST_F(ManagedFrameGeometryTest, SharesManagedGeometryAndKeepsViewBindingsIndepe
     ASSERT_TRUE(firstBuffer.IsValid());
     ASSERT_TRUE(secondBuffer.IsValid());
     skinned.gpuSkinnedThisFrame = true;
-    skinned.gpuSkinningFrame = Time::frameCount;
+    skinned.gpuSkinningFrame = m_frame;
     skinned.skinnedBufferModel = skinned.model;
     skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({firstBuffer});
     const auto firstDeformed = ExtractView(settings, &cache);
@@ -3270,14 +3274,10 @@ TEST_F(MaterialExtractionSharingTest, LiveFallbackAndSlotRelocationUseTheCurrent
 /// @brief Material demand skips masked bindings and restores them for the next view.
 TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestoresThemForTheNextView)
 {
-    struct RestoreFrameCount {
-        uint64_t value;
-        ~RestoreFrameCount() { Time::frameCount = value; }
-    } restoreFrame{Time::frameCount};
     // Scene publication and resource retirement use independent frame clocks.
     const auto resourceFrame = m_resources->FrameStamp();
-    Time::frameCount = resourceFrame + 17;
-    ASSERT_NE(Time::frameCount, resourceFrame);
+    m_frame = resourceFrame + 17;
+    ASSERT_NE(m_frame, resourceFrame);
     auto& object = AddObject(10);
     auto* component = object.GetComponent<scene::MaterialComponent>();
     const auto authoring = component->SlotAt(0).ReadAuthoring();
@@ -3286,7 +3286,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestor
     const auto skipped = ExtractDemand(settings, [](auto& context) { context.cullingMask = 0; });
     ASSERT_EQ(skipped->Objects().size(), 1u);
     ASSERT_EQ(skipped->items.size(), 1u);
-    EXPECT_EQ(skipped->frameStamp, Time::frameCount);
+    EXPECT_EQ(skipped->frameStamp, m_frame);
     EXPECT_EQ(m_resources->FrameStamp(), resourceFrame);
     EXPECT_TRUE(skipped->items[0].visible);
     EXPECT_FALSE(skipped->items[0].material.valid);
@@ -3309,7 +3309,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresOmissionsWhenTheReso
     r::RenderSettings settings;
     settings.shadowEnabled = false;
     const auto resourceFrame = m_resources->FrameStamp();
-    const auto sceneFrame = Time::frameCount;
+    const auto sceneFrame = m_frame;
     bool advanced = false;
     const auto output = ExtractDemand(settings, [&](auto& context) {
         context.cullingMask = 1;
@@ -3321,7 +3321,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresOmissionsWhenTheReso
     ASSERT_TRUE(advanced);
     ASSERT_EQ(output->items.size(), 2u);
     EXPECT_EQ(m_resources->FrameStamp(), resourceFrame + 1);
-    EXPECT_EQ(Time::frameCount, sceneFrame);
+    EXPECT_EQ(m_frame, sceneFrame);
     EXPECT_EQ(output->frameStamp, sceneFrame);
     EXPECT_TRUE(output->items[0].material.valid);
     EXPECT_TRUE(output->items[1].material.valid);

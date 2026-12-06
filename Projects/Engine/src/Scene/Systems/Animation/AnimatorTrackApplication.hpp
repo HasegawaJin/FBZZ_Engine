@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #pragma once
+#include <cstdint>
 #include <string_view>
 
 namespace fbzz::asset {
@@ -26,8 +27,9 @@ void ApplyTransformTracks(GameObject& root, const asset::AnimationClip& clip, do
 void ApplyPropertyTracks(GameObject& root, const asset::AnimationClip& clip, double ticks, SkinnedMeshRenderer* smr);
 
 /// @note 前回時刻は含めず、現在時刻までに通過したイベントをクリップの格納順で通知する。
+/// @param[in] frameCount イベント記録に刻むフレーム番号 (SystemContext::frameCount)。
 void DispatchAnimationEvents(GameObject& owner, AnimatorComponent& animator, const asset::AnimationClip& clip,
-    float previousTime, float currentTime, bool looped, bool reverse);
+    float previousTime, float currentTime, bool looped, bool reverse, std::uint64_t frameCount);
 
 }
 }

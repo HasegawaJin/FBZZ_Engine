@@ -8,7 +8,6 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -69,7 +68,7 @@ void ExtractCloud(RenderPassContext& context, renderer::RenderEnvironmentInput& 
         1.0f / cloudSize,
         // シェーダー内で 1/cloudSize と掛けて 1/detailSize になる
         cloudSize / detailSize,
-        Time::time,
+        context.time,
         (std::max)(cloud->maxDistance, 100.0f)
     };
     constants.cloudWind = {

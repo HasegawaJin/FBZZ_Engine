@@ -56,6 +56,7 @@ struct SkinningPreparationInputs {
     uint64_t& statsDemandSkipped; ///< 元の dispatch を省略した要求数の計測先。
     uint32_t& statsPaletteUploads; ///< ボーンパレットを転送した回数の計測先。
     uint64_t& statsPaletteUploadBytes; ///< ボーンパレットの転送量 [byte] の計測先。
+    uint64_t frameCount; ///< 現在のアプリケーションのフレーム番号。RenderPassContext::frameCount の写しで、公開の同一フレーム判定に使う。
     RenderPassContext& legacyContext; ///< 引数に文脈全体を要求する既存 API (需要観測・Graphics の実行入口など) への受け渡し専用。
 };
 

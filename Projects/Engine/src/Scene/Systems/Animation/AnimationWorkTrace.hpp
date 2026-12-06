@@ -135,7 +135,11 @@ private:
 };
 class AnimationActorFrame {
 public:
-    FBZZ_ENGINE_API AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance);
+    /// @param[in] timeFrame 現在のフレーム番号 (SystemContext::frameCount)。resource の frame とは別物。
+    /// @param[in] timeDelta TimeScale 適用済みフレーム秒 (SystemContext::deltaTime)。診断の記録用。
+    /// @param[in] unscaledDelta TimeScale 未適用フレーム秒 (SystemContext::unscaledDeltaTime)。診断の記録用。
+    FBZZ_ENGINE_API AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance,
+                                        uint64_t timeFrame,float timeDelta,float unscaledDelta);
     FBZZ_ENGINE_API ~AnimationActorFrame();
     bool Active() const { return m_capture!=nullptr; }
     FBZZ_ENGINE_API void SetPopulation(uint64_t population);
@@ -149,6 +153,8 @@ public:
     AnimationActorFrame& operator=(const AnimationActorFrame&)=delete;
 private:
     animation_actor_detail::ActorCapture* m_capture=nullptr;
+    float m_timeDelta=0.0f;     ///< 診断行へ写す TimeScale 適用済みフレーム秒。
+    float m_unscaledDelta=0.0f; ///< 診断行へ写す TimeScale 未適用フレーム秒。
 };
 
 enum class AnimationWorkPart : uint32_t {

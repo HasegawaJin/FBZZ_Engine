@@ -14,7 +14,6 @@
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>
 #include <Math/Scalar/MathUtils.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/ScriptProxy/Animation/ScriptMotionWarpProxy.hpp>
 
 namespace fbzz::scene {
@@ -487,9 +486,9 @@ void ProcessRootMotion(Scene& scene,
                        AnimatorComponent& animator,
                        GameObject& owner,
                        const std::vector<WeightedClip>& clips,
-                       float dt)
+                       float dt,
+                       std::uint64_t frame)
 {
-    const std::uint64_t frame = Time::frameCount;
     const RootMotionDelta delta = AccumulateRootMotion(animator, clips, frame);
     PruneRootMotionSamples(animator, frame);
     ApplyRootMotionResult(scene, animator, owner, delta, dt);

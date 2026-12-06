@@ -8,7 +8,6 @@
 #include "RenderWaterResources.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -140,7 +139,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
         {
             FBZZ_PROFILE_SCOPE("WaterPrepare::Constants");
             input.constants = BuildWaterConstants(water, material, surfaceTransform,
-                math::Matrix4::Identity(), Time::time, 1.0f, detailNoise, resources);
+                math::Matrix4::Identity(), context.time, 1.0f, detailNoise, resources);
             input.constants.waterfallSeams = water.EffectiveWaterfallSeams(WaterSurfaceReadView::SIMULATION);
             input.constants.horizonWaveSeams = water.EffectiveHorizonWaveSeams(WaterSurfaceReadView::SIMULATION);
         }
@@ -163,7 +162,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
         }
         input.medium.depthIsUniform = cache.TerrainTexturesFor(cacheKey).depthIsUniform;
         input.effects = BuildWaterEffectParams(material);
-        ResolveZoneWaterMaterials(scene, entity, water, surfaceTransform, input, detailNoise, resources);
+        ResolveZoneWaterMaterials(scene, entity, water, surfaceTransform, input, detailNoise, resources, context.time);
         input.detailNoise = detailNoise.texture;
         input.foam = cache.TerrainTexturesFor(cacheKey).terrainInfoTexture;
         input.ripple = rippleState.texture;

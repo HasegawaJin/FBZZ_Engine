@@ -11,7 +11,6 @@
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
@@ -118,7 +117,7 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
         RegisterUserPasses(pipeline, scene, point);
     };
     extensions.depthDebug = [&pipeline, &context, &gizmos] {
-        context.scene.RenderState().TickScriptDebugDrawCommands(Time::deltaTime);
+        context.scene.RenderState().TickScriptDebugDrawCommands(context.deltaTime);
         CaptureScriptGizmos(context, gizmos);
         RegisterDepthDebugPasses(pipeline, gizmos);
     };

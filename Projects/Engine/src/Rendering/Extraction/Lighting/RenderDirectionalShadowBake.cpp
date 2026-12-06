@@ -7,7 +7,6 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
 #include <Engine/Asset/Storage/ChunkFile.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Animation/SequencePlayerComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -251,9 +250,8 @@ thread_local std::array<DirectionMotion, 4> s_motion;
 thread_local std::unordered_map<uint32_t, BufferFingerprint> s_bufferFingerprints;
 thread_local uint64_t s_bufferOwner = 0;
 
-bool SunStationary(uint64_t sceneGeneration, EntityID light, const math::Vector3& direction)
+bool SunStationary(uint64_t sceneGeneration, EntityID light, const math::Vector3& direction, uint64_t frame)
 {
-    const uint64_t frame = Time::frameCount;
     auto motion = std::find_if(s_motion.begin(), s_motion.end(), [&](const DirectionMotion& value) {
         return value.sceneGeneration == sceneGeneration && value.light == light;
     });
@@ -473,22 +471,23 @@ void WriteBake(const std::string& path, const std::string& key, DirectionalBakeD
 }
 
 bool BakeOutsideFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    const renderer::RenderInputs& snapshot, const DirectionalBakeData& expected, DirectionalBakeData& data)
+    const renderer::RenderInputs& snapshot, const DirectionalBakeData& expected, DirectionalBakeData& data,
+    uint64_t frameCount)
 {
     // ThreadedRenderer::EndFrame が CPU 記録枠を閉じる。失敗経路も通常フレームへ戻す。
     renderer.WaitForCpuFrame();
     renderer.CancelCpuFrame();
-    renderer.BeginCpuFrame(Time::frameCount);
+    renderer.BeginCpuFrame(frameCount);
     const bool baked = renderer::BakeDirectionalStaticShadow(renderer, resources, snapshot, expected.coverage,
         expected.lightDirection, expected.resolution, expected.cullingMask, data);
     renderer.WaitForCpuFrame();
     renderer.CancelCpuFrame();
-    renderer.BeginCpuFrame(Time::frameCount);
+    renderer.BeginCpuFrame(frameCount);
     return baked;
 }
 
 bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    const std::string& content, size_t preset, uint32_t resolution)
+    const std::string& content, size_t preset, uint32_t resolution, uint64_t frameCount)
 {
     const DirectionalBakeData expected{s_pending.directions[preset], s_pending.coverage, resolution, s_pending.mask, {}};
     const std::string key = MakeDiskKey(content, expected, renderer.GetBackendName());
@@ -511,7 +510,7 @@ bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& res
     }
     if (!texture.IsValid()) {
         fromDisk = false;
-        if (!BakeOutsideFrame(renderer, resources, *s_pending.snapshot, expected, data)) {
+        if (!BakeOutsideFrame(renderer, resources, *s_pending.snapshot, expected, data, frameCount)) {
             return false;
         }
         const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(expected.coverage, resolution);
@@ -534,7 +533,8 @@ bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& res
 
 }
 
-DirectionalShadowBakeStatus RequestDirectionalShadowBake(Scene& scene, const std::filesystem::path& cacheDirectory)
+DirectionalShadowBakeStatus RequestDirectionalShadowBake(Scene& scene, const std::filesystem::path& cacheDirectory,
+    uint64_t frameCount)
 {
     const auto lightId = SelectBakeLight(scene);
     auto* object = scene.GetGameObject(lightId);
@@ -548,7 +548,7 @@ DirectionalShadowBakeStatus RequestDirectionalShadowBake(Scene& scene, const std
     }
     s_pending = {};
     s_pending.sceneGeneration = scene.GetRenderSceneGeneration();
-    s_pending.requestedFrame = Time::frameCount;
+    s_pending.requestedFrame = frameCount;
     s_pending.light = lightId;
     s_pending.directory = cacheDirectory;
     asset::BakeFingerprint diskOwner;
@@ -573,7 +573,7 @@ void CancelDirectionalShadowBake(const Scene& scene)
 }
 
 void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
-    renderer::ResourceManager& resources, const renderer::RenderSettings& settings)
+    renderer::ResourceManager& resources, const renderer::RenderSettings& settings, uint64_t frameCount)
 {
     if (GetDirectionalShadowBakeStatus(scene) != Status::PENDING) {
         return;
@@ -585,7 +585,7 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
     }
     if (!s_pending.snapshot) {
         // ゲームビューから描画スナップショットを取得できない場合も Play を開始できるようにする。
-        if (Time::frameCount - s_pending.requestedFrame >= SNAPSHOT_WAIT_FRAMES) {
+        if (frameCount - s_pending.requestedFrame >= SNAPSHOT_WAIT_FRAMES) {
             s_pending.status = Status::UNAVAILABLE;
         }
         return;
@@ -608,7 +608,7 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
     const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(s_pending.coverage, resolution);
     const std::string content = StaticContent(*s_pending.snapshot, resources, s_pending.mask, includeMeshes, true);
     if (content.empty()
-        || !PreparePreset(renderer, resources, content, s_pending.nextPreset, resolution)) {
+        || !PreparePreset(renderer, resources, content, s_pending.nextPreset, resolution, frameCount)) {
         s_pending.status = Status::UNAVAILABLE;
         s_pending.snapshot.reset();
         FBZZ_LOG_WARN("DirectionalShadowBake: static shadow unavailable; realtime shadows remain active");
@@ -630,7 +630,7 @@ void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID 
     }
     const uint64_t sceneGeneration = context.scene.GetRenderSceneGeneration();
     const auto direction = BakeDirection(lightDirection);
-    const bool stationary = SunStationary(sceneGeneration, light, direction);
+    const bool stationary = SunStationary(sceneGeneration, light, direction, context.frameCount);
     const bool gameView = !context.uiOptions || context.uiOptions->targetView == UIRenderTargetView::GameViewport;
     if (s_pending.status == Status::PENDING && s_pending.sceneGeneration == sceneGeneration
         && s_pending.light == light && gameView && !s_pending.snapshot) {

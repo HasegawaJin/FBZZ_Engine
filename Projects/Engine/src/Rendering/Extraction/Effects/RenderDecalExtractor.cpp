@@ -9,7 +9,6 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
@@ -119,7 +118,7 @@ void CollectDecalInputs(RenderPassContext& context, renderer::EffectRenderInputs
     auto& resources = context.resources;
     auto& handles = context.handles;
     BeginDecalMaterialPass();
-    const float deltaTime = Time::deltaTime;
+    const float deltaTime = context.deltaTime;
     std::vector<EntityID> expiredDecals;
     for (auto [owner, decal] : detail::ActiveRenderComponents<DecalComponent>(context.scene)) {
         if (!decal.enabled) {

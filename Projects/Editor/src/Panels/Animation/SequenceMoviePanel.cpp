@@ -11,6 +11,7 @@
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
+#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Scene/Components/Animation/SequencePlayerComponent.hpp>
@@ -300,6 +301,11 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
         // 連番の時刻を 1 回だけ確定し、カットとシークを含むすべての境界で履歴を切る。
         job.player->editorScrubTime = static_cast<float>(job.clock.TimeSeconds());
         SystemContext system{*job.scene, job.world, job.resources, nullptr, 0.0f, 0.0f, false};
+        // Scheduler を通らない単発評価でも、フレーム時間はホストとしてここで Time から写す。
+        system.frameCount        = Time::frameCount;
+        system.time              = Time::time;
+        system.deltaTime         = Time::deltaTime;
+        system.unscaledDeltaTime = Time::unscaledDeltaTime;
         scene::SequenceSystem sequence;
         sequence.Update(system);
         scene::FlushWorldTransforms(*job.scene);

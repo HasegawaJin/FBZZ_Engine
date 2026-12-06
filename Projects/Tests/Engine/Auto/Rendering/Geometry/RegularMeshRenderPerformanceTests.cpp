@@ -336,17 +336,19 @@ protected:
             const auto path = m_temp.File(label + ".mat").generic_string();
             EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, values));
             fiber.m_materialPath = path;
-            resources.AdvanceFrame(); Time::frameCount = ++m_serial; Time::time = 2;
+            resources.AdvanceFrame(); ++m_serial;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            context.frameCount = m_serial; context.time = 2;
             auto result = std::make_shared<r::RenderInputs>();
             scene::CollectFiberInputs(context, result->EditView());
             for (auto& input : result->EditView().fibers) input.selected = true;
             return result;
         };
         const auto draw = [&](const std::shared_ptr<r::RenderInputs>& inputs, const std::string& label, bool otherPasses) {
-            resources.AdvanceFrame(); Time::frameCount = ++m_serial;
+            resources.AdvanceFrame(); ++m_serial;
             device.WaitForCpuFrame(); device.BeginCpuFrame(resources.FrameStamp()); device.BeginFrame(); m_frameOpen = true;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            context.frameCount = m_serial;
             context.renderInputs = inputs; context.width = width; context.height = height;
             context.frameStamp = resources.FrameStamp();
             context.resourceRegistry.BindTarget("HDR", color);
@@ -556,7 +558,7 @@ protected:
         const std::string prefix = animated ? "AnimatedFur" : deferred ? "DeferredHybrid" : "Hybrid";
         const auto render = [&](const std::string& label, float currentX, float previousX, bool builtinFinal, bool finOnly = false) {
             Outputs out;
-            resources.AdvanceFrame(); Time::frameCount = ++m_serial; Time::time = 2;
+            resources.AdvanceFrame(); ++m_serial;
             if (animator) {
                 std::array<math::Matrix4, asset::MAX_SKINNING_BONES> current, previous;
                 current.fill(math::Matrix4::Identity()); previous.fill(math::Matrix4::Identity());
@@ -569,6 +571,7 @@ protected:
             EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, authored)); fiber.m_materialPath = path;
             device.WaitForCpuFrame(); device.BeginCpuFrame(resources.FrameStamp()); device.BeginFrame(); m_frameOpen = true;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
+            context.frameCount = m_serial; context.time = 2;
             auto inputs = std::make_shared<r::RenderInputs>();
             scene::CollectFiberInputs(context, inputs->EditView());
             EXPECT_EQ(inputs->EditView().fibers.size(), 1u);

@@ -617,7 +617,7 @@ struct BoneBakeLodTestWorld {
     scene::AnimatorSystem system;
     scene::GameObject* actor = nullptr;
     scene::GameObject* camera = nullptr;
-    uint64_t savedFrame = Time::frameCount;
+    uint64_t frame = Time::frameCount; ///< System に渡すフレーム番号。Step のたびに進め、Time のグローバルは書き換えない。
     std::string path;
 
     explicit BoneBakeLodTestWorld(scene::BoneBakeMode mode, const asset::AnimationClip& clip = MakeBoneBakeTestSwim())
@@ -641,14 +641,15 @@ struct BoneBakeLodTestWorld {
     }
     ~BoneBakeLodTestWorld()
     {
-        renderer.Drain();asset::AssetManager::UnloadAll();Time::frameCount=savedFrame;
+        renderer.Drain();asset::AssetManager::UnloadAll();
     }
     scene::AnimatorComponent& Animator() { return *actor->GetComponent<scene::AnimatorComponent>(); }
     scene::SkinnedMeshRenderer& SkinnedRenderer() { return *actor->GetComponent<scene::SkinnedMeshRenderer>(); }
     void Step(float dt=0.0625f)
     {
-        resources.AdvanceFrame();++Time::frameCount;
+        resources.AdvanceFrame();++frame;
         SystemContext context{scene,physics,&resources,nullptr,dt,dt,true,true};
+        context.frameCount = frame;
         system.Update(context);renderer.Drain();
     }
 };
@@ -833,9 +834,10 @@ TEST_F(BakedBoneAnimationTest, PausePreservesTheFinalIkSpringAndRagdollPoseUntil
     ASSERT_TRUE(scheduler.Build());
     const auto tick = [&](float dt, bool simulating) {
         world.resources.AdvanceFrame();
-        ++Time::frameCount;
+        ++world.frame;
         SystemContext context{world.scene, world.physics, &world.resources, nullptr,
                               dt, dt, simulating, true};
+        context.frameCount = world.frame;
         scheduler.LateUpdate(context);
         world.renderer.Drain();
     };
@@ -892,6 +894,7 @@ TEST_F(BakedBoneAnimationTest, PausePreservesTheFinalIkSpringAndRagdollPoseUntil
     EXPECT_GT(spring.runtimeUpdateCount, springUpdates);
     SystemContext editContext{world.scene, world.physics, &world.resources, nullptr,
                               0.0625f, 0.0625f, false, false};
+    editContext.frameCount = world.frame;
     world.system.Update(editContext);
     world.renderer.Drain();
     const auto* editBody = world.scene.GetGameObject(world.SkinnedRenderer().nodeEntities[1]);
@@ -915,9 +918,10 @@ TEST_F(BakedBoneAnimationTest, PauseKeepsTheFirstResumedRootMotionDeltaWithoutRe
         world.Animator().rootMotion.mode = scene::RootMotionMode::ExtractOnly;
         const auto tick = [&](float dt, bool simulating) {
             world.resources.AdvanceFrame();
-            ++Time::frameCount;
+            ++world.frame;
             SystemContext context{world.scene, world.physics, &world.resources, nullptr,
                                   dt, dt, simulating, true};
+            context.frameCount = world.frame;
             world.system.Update(context);
             world.renderer.Drain();
         };
@@ -925,7 +929,7 @@ TEST_F(BakedBoneAnimationTest, PauseKeepsTheFirstResumedRootMotionDeltaWithoutRe
         tick(0.25f, true);
         ASSERT_NEAR(world.Animator().rootMotionDeltaPosition.x, 0.25f, 0.000001f);
         const float pausedTime = world.Animator().stateTime;
-        if (interruption == 1) ++Time::frameCount;
+        if (interruption == 1) ++world.frame;
         if (interruption == 2) asset::AssetManager::BumpAssetGeneration();
 
         for (int frame = 0; frame < 2; ++frame) {

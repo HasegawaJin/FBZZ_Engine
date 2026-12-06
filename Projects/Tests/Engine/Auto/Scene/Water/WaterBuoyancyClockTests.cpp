@@ -72,16 +72,13 @@ protected:
     void SetUp() override
     {
         EngineFixture::SetUp();
-        m_previousTime = Time::time;
         m_previousWorld = scene::Script::GetPhysicsWorld();
     }
     void TearDown() override
     {
-        Time::time = m_previousTime;
         scene::Script::SetPhysicsWorld(m_previousWorld);
         EngineFixture::TearDown();
     }
-    float m_previousTime = 0.0f;
     physics::World* m_previousWorld = nullptr;
 };
 
@@ -115,18 +112,19 @@ TEST_F(WaterBuoyancyClockTest, EndsOneAndFourBuoyancySubstepsAtThePublishedScene
         component.rigidBody->m_allowSleeping = false;
         scene::FlushWorldTransforms(source);
         scene::PrepareWaterSimulationSurfaces(source);
-        Time::time = 1.375f;
+        const float frameTime = 1.375f;
         const auto& currentWater = *source.GetComponent<scene::WaterComponent>(waterId);
         const auto& pose = source.GetGameObject(waterId)->transform;
         const auto position = source.GetGameObject(shipId)->transform.worldPosition;
-        const auto expected = IntegrateReference(currentWater, pose, position, Time::time - STEP, substeps, repeats);
-        const auto oneStepAhead = IntegrateReference(currentWater, pose, position, Time::time, substeps, repeats);
+        const auto expected = IntegrateReference(currentWater, pose, position, frameTime - STEP, substeps, repeats);
+        const auto oneStepAhead = IntegrateReference(currentWater, pose, position, frameTime, substeps, repeats);
         physics::World world;
         world.SetGravity(math::Vector3::ZERO);
         world.SetSubsteps(substeps);
         scene::PhysicsSystem system;
         SystemContext context{source, world, nullptr, nullptr, STEP, STEP, true, true};
-        // スケジューラの追いつき更新は Time::time を再利用する。現在より先の波をサンプリングしないことを確かめる。
+        context.time = frameTime;
+        // スケジューラの追いつき更新は SystemContext::time を再利用する。現在より先の波をサンプリングしないことを確かめる。
         for (int repeat = 0; repeat < repeats; ++repeat) system.Update(context);
         const auto actual = source.GetComponent<scene::RigidBodyComponent>(shipId)->rigidBody->GetVelocity();
         maximumError = (std::max)(maximumError, (actual - expected).Length());

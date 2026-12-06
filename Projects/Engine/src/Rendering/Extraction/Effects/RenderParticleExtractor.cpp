@@ -18,7 +18,6 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include "../RenderExtractionPhases.hpp"
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -238,7 +237,7 @@ void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInp
     if (!handles.particleShader.IsValid() || !handles.particleIB.IsValid()) {
         return;
     }
-    const float deltaTime = Time::deltaTime, time = Time::time;
+    const float deltaTime = context.deltaTime, time = context.time;
     const auto flowSnapshot = context.scene.FlowFrame().fields;
     const std::vector<ActiveFlowField>& flowFields = *flowSnapshot;
     // 設定値が正の場合だけ予算を適用する。残数がゼロになった後も制限は有効。
@@ -257,7 +256,7 @@ void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInp
         ++context.statsParticleEmitters;
 
         // VFX Editor のプレビュー速度 (一時停止 / スロー / 倍速)。ゲーム実行時は常に 1.0。
-        const float emitterDeltaTime = deltaTime * emitter->GetEditorTimeScale(Time::frameCount);
+        const float emitterDeltaTime = deltaTime * emitter->GetEditorTimeScale(context.frameCount);
 
         if (!UpdateParticleVisibility(*emitter, transform, context)) {
             continue;

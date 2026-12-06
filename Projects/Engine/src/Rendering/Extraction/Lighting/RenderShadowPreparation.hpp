@@ -18,10 +18,12 @@ struct ViewShadowPreparation {
     renderer::StaticShadowCacheView cache; ///< Graphics が準備した静的カスケードの状態。
 };
 
+/// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。静的カスケードのキャッシュ世代に使う。
 [[nodiscard]] ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
     renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
     const renderer::RenderSharedResources& shared, renderer::RenderViewResources& viewTargets,
-    const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask);
+    const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask,
+    uint64_t frameCount);
 
 /// @note 現在の描画候補だけを読み、同じ Entity の static・skinned・terrain の合成順を保つ。
 [[nodiscard]] FBZZ_ENGINE_API renderer::ShadowBounds ComputeSceneBounds(Scene& scene, fbzz::LayerMask cullingMask);

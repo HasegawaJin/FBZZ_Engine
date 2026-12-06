@@ -6,7 +6,6 @@
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -53,12 +52,12 @@ std::vector<uint32_t> ResolveViewSkinningAndRayInputs(RenderPassContext& context
             auto& geometry = item.EditGeometry();
             geometry.preparedSkinning.reset();
             geometry.preparedSkinningWrite = UINT32_MAX;
-            geometry.deformedVertexBuffer = skinnedRenderer && skinnedRenderer->gpuSkinningFrame == Time::frameCount
+            geometry.deformedVertexBuffer = skinnedRenderer && skinnedRenderer->gpuSkinningFrame == context.frameCount
                 && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model ? skinnedRenderer->ResolveSlotSkinnedVertexBuffer(geometry.materialSlot)
                 : renderer::ResourceHandle<renderer::BufferTag>{};
             // 当該フレームの同じモデルから生成したスキニング結果だけを参照する。
             const bool currentPreparation = skinnedRenderer && skinnedRenderer->preparedSkinning
-                && skinnedRenderer->preparedSkinningFrame == Time::frameCount
+                && skinnedRenderer->preparedSkinningFrame == context.frameCount
                 && skinnedRenderer->skinnedBufferModel == skinnedRenderer->model;
             if (!currentPreparation) {
                 continue;

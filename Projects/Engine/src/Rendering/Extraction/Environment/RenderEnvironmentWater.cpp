@@ -13,7 +13,6 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Util/Math/Mathf.hpp>
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <algorithm>
@@ -92,7 +91,7 @@ bool GetWaterYaw(const Transform& transform, float& cosYaw, float& sinYaw)
 renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& context)
 {
     renderer::RenderUnderwaterInput best{};
-    const float time = Time::time;
+    const float time = context.time;
 
     // 親ごと無効化された水面は拾わない。View は GameObject を返さないので実体から引く。
     for (const EntityID waterId : context.scene.GetEntities<WaterComponent>()) {
@@ -305,7 +304,7 @@ renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context)
         result.maxDistance = ReadBoundedMaterialFloat(material, "underwaterMaxDistance", 120.0f, 1.0f, 10000.0f);
         result.tiling      = getF("causticsTiling", 4.0f);
         result.surfaceY    = transform.worldPosition.y;
-        result.timeOffset  = Time::time * getF("causticsSpeed", 0.5f);
+        result.timeOffset  = context.time * getF("causticsSpeed", 0.5f);
         result.centerX     = transform.worldPosition.x;
         result.centerZ     = transform.worldPosition.z;
         const bool horizon = WaterSurfaceUsesHorizon(water, WaterSurfaceReadView::SIMULATION);

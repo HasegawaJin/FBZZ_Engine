@@ -19,7 +19,6 @@
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
@@ -385,9 +384,9 @@ void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, con
 
     PrepareGpuParticleStorage(emitter, particleCapacity, resources);
 
-    const bool simulateThisFrame = emitter.runtime.lastGpuSimulationFrame != Time::frameCount;
+    const bool simulateThisFrame = emitter.runtime.lastGpuSimulationFrame != context.frameCount;
     if (simulateThisFrame) {
-        emitter.runtime.lastGpuSimulationFrame = Time::frameCount;
+        emitter.runtime.lastGpuSimulationFrame = context.frameCount;
         StageGpuParticleSpawns(emitter, transform, animator, canEmit, deltaTime, particleCapacity, resources);
         input.simulation = BuildGpuSimulationConstants(emitter, transform, deltaTime, time, particleCapacity, flowFields, context);
         input.simulate = true;

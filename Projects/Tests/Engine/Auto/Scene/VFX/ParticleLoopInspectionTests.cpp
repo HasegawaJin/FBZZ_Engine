@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-24
 #include <TestKit/TestKit.hpp>
+#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterPresets.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
 #include <limits>
@@ -84,11 +85,11 @@ TEST_F(ParticleLoopInspectionTest, EveryStarterProducesFiniteBoundedParticlesAnd
         scene::ParticleEmitter& emitter = object.AddComponent<scene::ParticleEmitter>();
         asset::ApplyParticleEmitterPreset(emitter.settings, preset.id);
         emitter.settings.simulationMode = scene::ParticleSimulationMode::Cpu;
-        scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f);
+        scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, Time::frameCount);
         const auto before = emitter.runtime.particles;
         ASSERT_FALSE(before.empty());
         ASSERT_LE(before.size(), static_cast<std::size_t>(emitter.settings.maxParticles));
-        scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f);
+        scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, emitter, 0.5f, 0.5f, Time::frameCount);
         ASSERT_EQ(emitter.runtime.particles.size(), before.size());
         for (std::size_t index = 0; index < before.size(); ++index) {
             const auto& particle = emitter.runtime.particles[index];
@@ -128,7 +129,7 @@ TEST_F(ParticleLoopInspectionTest, BurstRequestsSaturateWithoutIntegerOverflow)
     scheduled.settings.receiveFlowFields = false;
     scheduled.settings.bursts = {{0.0f, (std::numeric_limits<int>::max)(), 1, 0.0f, 1.0f},
                                 {0.0f, (std::numeric_limits<int>::max)(), 1, 0.0f, 1.0f}};
-    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, scheduled, 0.05f, 0.05f);
+    scene::ScrubParticleEmitterForEditor(m_scene, m_world, object, scheduled, 0.05f, 0.05f, Time::frameCount);
     EXPECT_EQ(scheduled.runtime.particles.size(), 16u);
 }
 
@@ -163,7 +164,7 @@ TEST_F(ParticleLoopInspectionTest, StretchedRotatedCardsFitTheAutomaticBounds)
     particle.size = particle.startSize = particle.endSize = 2.0f;
     particle.rotation = 0.7853981634f;
     emitter.runtime.particles.push_back(particle);
-    scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f);
+    scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f, Time::frameCount);
     // 回転後の隅 (1,1) は上方向に √2 の位置にある。伸びは 2 + 4 × 0.5 = 4 になる。
     const math::Vector3 renderedCorner = particle.position + math::Vector3{0.0f, std::sqrt(2.0f) * 12.0f, 0.0f};
     EXPECT_LE((renderedCorner - emitter.runtime.boundsCenter).Length(), emitter.runtime.boundsRadius);
@@ -196,7 +197,7 @@ TEST_F(ParticleLoopInspectionTest, BillboardAndRibbonHistoryBoundsFollowSimulati
             particle.trailPoints[0] = {-2.0f, 2.0f, -3.0f};
             particle.trailPoints[1] = {-3.0f, 1.0f, -4.0f};
             emitter.runtime.particles.push_back(particle);
-            scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f);
+            scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f, Time::frameCount);
             const math::Vector3 expectedCenter = localSpace ? math::Vector3{11.5f, 9.0f, 0.0f} : particle.position;
             const math::Vector3 tail = localSpace ? math::Vector3{8.0f, 6.0f, -8.0f} : particle.trailPoints[1];
             EXPECT_VEC3_NEAR(emitter.runtime.boundsCenter, expectedCenter, testkit::kLooseTolerance);
@@ -226,7 +227,7 @@ TEST_F(ParticleLoopInspectionTest, EmptyPoolBoundsContainSpawnShapeAndLocalMotio
     emitter.settings.emitVelocity = {1.0f, 0.0f, 0.0f};
     emitter.settings.lifetime = 2.0f;
     emitter.settings.culling.cullingBoundsPadding = 0.0f;
-    scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f);
+    scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f, Time::frameCount);
     EXPECT_VEC3_NEAR(emitter.runtime.boundsCenter, object.transform.worldPosition, testkit::kTolerance);
     // X 軸方向の倍率が −3 なので、発生点の 5 m とローカル移動の 2 m を合わせて原点から 21 m に達する。
     EXPECT_GE(emitter.runtime.boundsRadius, 21.0f);
@@ -251,7 +252,7 @@ TEST_F(ParticleLoopInspectionTest, NonFiniteInputsAndHugeFiniteDistancesDoNotPoi
         particle.trailPoints[0] = invalid ? math::Vector3{std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f}
             : math::Vector3{-(std::numeric_limits<float>::max)() * 0.75f, 0.0f, 0.0f};
         emitter.runtime.particles.push_back(particle);
-        scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f);
+        scene::UpdateParticleCpuSimulation(m_scene, m_world, 0.0f, 0.0f, Time::frameCount);
         EXPECT_TRUE(std::isfinite(emitter.runtime.boundsCenter.x) && std::isfinite(emitter.runtime.boundsCenter.y)
             && std::isfinite(emitter.runtime.boundsCenter.z));
         EXPECT_TRUE(std::isfinite(emitter.runtime.boundsRadius));

@@ -324,11 +324,14 @@ void UISystem(Scene& scene,
               math::Vector3    cameraWorldPos,
               math::Quaternion cameraWorldRot,
               const math::Matrix4& viewProjection,
-              UIRenderTargetView targetView)
+              UIRenderTargetView targetView,
+              std::uint64_t frameCount,
+              float unscaledDeltaTime)
 {
     if (targetView == UIRenderTargetView::GameViewport) {
         UpdateUIInteraction(scene, context, {viewportWidth, viewportHeight, mouseInViewport,
-            viewProjection, cameraWorldPos, cameraWorldRot, context.gameplayInput, context.sceneDepthAvailable}, mousePressed);
+            viewProjection, cameraWorldPos, cameraWorldRot, context.gameplayInput, context.sceneDepthAvailable,
+            frameCount, unscaledDeltaTime}, mousePressed);
     } else {
         UpdateUILayout(scene, context, viewportWidth, viewportHeight);
     }

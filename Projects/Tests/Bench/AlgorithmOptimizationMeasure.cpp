@@ -309,6 +309,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
             const auto viewBegin = Clock::now();
             scene::RenderPassContext context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
             context.experimentalRayTracingEnabled = ray;
+            context.frameCount = Time::frameCount;
             scene::PrepareViewRenderInputs(context, &cache); held[view] = std::move(context.renderInputs);
             if (retireFirst && view == 0) held[view].reset();
             const auto viewEnd = Clock::now();
@@ -1098,7 +1099,7 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
     for (int sample = -warmup; sample < samples; ++sample) {
         output.rayUnsupportedEffects.clear();
         const auto begin = Clock::now();
-        scene::ExtractRayFiberSources(scene, resources, output, true);
+        scene::ExtractRayFiberSources(scene, resources, output, true, Time::frameCount);
         const auto end = Clock::now();
         if (sample < 0) {
             continue;

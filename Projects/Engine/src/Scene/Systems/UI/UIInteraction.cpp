@@ -16,7 +16,6 @@
 #include <Engine/Scene/Components/UI/UIElement.hpp>
 #include <Engine/Scene/UI/UITheme.hpp>
 #include <Engine/Asset/UI/UIThemeAsset.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/Utf8.hpp>
 #include <algorithm>
@@ -1089,10 +1088,11 @@ bool ReadNavigationSubmit(bool gameplayInput)
 
 /// @note フォーカスを更新し、決まった位置へポインターを移す。
 /// @note 動かしたら true (呼び出し側はこのフレームのポインターをフォーカスへ寄せる)。
+/// @param[in] unscaledDeltaTime TimeScale 未適用のフレーム秒。方向入力の繰り返し間隔を進める。
 bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
                         const UITransform2D& canvasRoot,
                         std::vector<UINavCandidate>& scratch, UIInteractionContext& ctx, bool gameplayInput,
-                        math::Vector2& pointerPosition, bool& pointerPressed)
+                        math::Vector2& pointerPosition, bool& pointerPressed, float unscaledDeltaTime)
 {
     if (gameplayInput && !core::Cursor::CanReadGameInput()) {
         bool injectedNavigation = false;
@@ -1140,7 +1140,7 @@ bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
     } else {
         // 未スケールの時間を使う。ポーズ中のメニューは timeScale = 0 で動くため、
         // スケール済みの刻みだと方向キーの連続入力が止まる。
-        ctx.navRepeatTimer -= fbzz::Time::unscaledDeltaTime;
+        ctx.navRepeatTimer -= unscaledDeltaTime;
         if (ctx.navRepeatTimer <= 0.0f) {
             ctx.navRepeatTimer = canvas.navigationRepeatInterval;
             step = true;
@@ -1229,7 +1229,8 @@ void UIEventSystem(Scene& scene,
                    const math::Matrix4& viewProjection,
                    math::Vector3 cameraWorldPos,
                    math::Quaternion cameraWorldRot,
-                   UIRenderTargetView targetView)
+                   UIRenderTargetView targetView,
+                   float unscaledDeltaTime)
 {
     // ドラッグの持ち越しはフレームごとに作り直す。
     // 前フレームの受け皿が残っていると、離した瞬間に古い相手へ落ちる。
@@ -1266,7 +1267,7 @@ void UIEventSystem(Scene& scene,
             const UITransform2D canvasRoot =
                 BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
             if (UINavigationSystem(scene, *entry.canvas, *entry.go, canvasRoot, navScratch,
-                                   ctx, ctx.gameplayInput, navigationPointerPosition, navigationPointerPressed))
+                                   ctx, ctx.gameplayInput, navigationPointerPosition, navigationPointerPressed, unscaledDeltaTime))
                 // フォーカスは画面に 1 つ。最初に受け持った Canvas が持つ。
                 { navigationPointerActive = true; break; }
         }
@@ -1437,15 +1438,15 @@ void UpdateUIInteraction(Scene& scene, UIInteractionContext& ctx, const UIInputV
                 CancelUIInteractionsRecursive(*entry.go);
             }
     }
-    if (ctx.lastInputFrame == Time::frameCount) {
+    if (ctx.lastInputFrame == view.frameCount) {
         return;
     }
-    ctx.lastInputFrame = Time::frameCount;
+    ctx.lastInputFrame = view.frameCount;
     ctx.gameplayInput = view.gameplayInput;
     UpdateUILayout(scene, ctx, view.width, view.height);
     std::vector<CanvasEntry> canvases;
     CollectCanvases(scene, canvases);
     UIEventSystem(scene, canvases, ctx, view.width, view.height, view.pointer, pressed,
-        view.viewProjection, view.cameraPosition, view.cameraRotation, UIRenderTargetView::GameViewport);
+        view.viewProjection, view.cameraPosition, view.cameraRotation, UIRenderTargetView::GameViewport, view.unscaledDeltaTime);
 }
 }

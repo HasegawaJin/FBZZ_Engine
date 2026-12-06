@@ -221,6 +221,9 @@ protected:
         return go.GetID();
     }
 
+    /// @note 抽出文脈と Emitter の再生トークンへ同じ値を渡し、収集処理だけを検証する。
+    static constexpr uint64_t FRAME = 1; ///< 抽出文脈へ渡すフレーム番号。
+
     void ConfigureEmitter(scene::EntityID id, int priority)
     {
         auto& emitter = m_scene.GetGameObject(id)->AddComponent<scene::ParticleEmitter>();
@@ -233,7 +236,7 @@ protected:
         emitter.settings.culling.lodEnabled = false;
         emitter.runtime.particles.resize(1);
         // 収集処理を単独で検証できるように、再生時のフレームトークンに依存させない。
-        emitter.runtime.lastPlaybackFrame = Time::frameCount;
+        emitter.runtime.lastPlaybackFrame = FRAME;
     }
 
     scene::EntityID AddEmitter(math::Vector3 position, int priority = 1, int layer = 3)
@@ -255,6 +258,7 @@ protected:
     renderer::EffectRenderInputs Particles(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
         scene::RenderPassContext ctx(m_scene, m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles);
+        ctx.frameCount = FRAME;
         renderer::EffectRenderInputs output;
         scene::CollectParticleInputs(ctx, output);
         return output;
@@ -525,7 +529,7 @@ protected:
     renderer::RenderInputs Snapshot(renderer::RenderInputs output = {}, bool experimentalRayTracingEnabled = true)
     {
         output.sceneGeneration = m_scene.GetRenderSceneGeneration();
-        scene::ExtractRayFiberSources(m_scene, m_resources, output.EditView(), experimentalRayTracingEnabled);
+        scene::ExtractRayFiberSources(m_scene, m_resources, output.EditView(), experimentalRayTracingEnabled, Time::frameCount);
         return output;
     }
 };

@@ -8,7 +8,6 @@
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
@@ -443,7 +442,7 @@ bool GpuOutputDemandState::Complete()
                 && writes[row].resultingVersion > writes[row].previousVersion && publication.ticket->IsWriteCurrent(row);
         }
         component->gpuSkinnedThisFrame = written;
-        component->gpuSkinningFrame = written ? Time::frameCount : (std::numeric_limits<uint64_t>::max)();
+        component->gpuSkinningFrame = written ? context.frameCount : (std::numeric_limits<uint64_t>::max)();
         component->gpuSkinningVertexCount = written ? publication.vertices : 0;
         component->gpuSkinningDispatchCount = written ? publication.dispatches : 0;
         if (!written) {

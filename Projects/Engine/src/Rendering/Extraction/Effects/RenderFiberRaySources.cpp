@@ -106,12 +106,12 @@ bool HasRayFiberMesh(const renderer::Mesh& mesh, const FiberComponent& fiber,
 }
 
 void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output,
-    bool experimentalRayTracingEnabled)
+    bool experimentalRayTracingEnabled, uint64_t frameCount)
 {
     if (!experimentalRayTracingEnabled) {
         return;
     }
-    auto& cache = GetFiberResources(resources);
+    auto& cache = GetFiberResources(resources, frameCount);
     constexpr uint8_t SHELL = 1u << 0;
     constexpr uint8_t FIN = 1u << 1;
     constexpr uint8_t BLADE = 1u << 2;
@@ -123,7 +123,7 @@ void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, 
         if (!ownerObject || !ownerObject->activeInHierarchy() || !fiber || !fiber->m_enabled || fiber->m_materialPath.empty()) {
             continue;
         }
-        const auto& material = GetFiberMaterial(cache, resources, fiber->m_materialPath);
+        const auto& material = GetFiberMaterial(cache, resources, fiber->m_materialPath, frameCount);
         if (!material.m_valid) {
             continue;
         }

@@ -40,7 +40,8 @@ void ApplySplineWaterConstants(const WaterComponent& water, const WaterSplineSna
     const renderer::WaterWaveMargin& margin, renderer::WaterCB& constants);
 [[nodiscard]] renderer::WaterEffectParams BuildWaterEffectParams(const asset::MaterialAssetAuthoring* material);
 void ResolveZoneWaterMaterials(Scene& scene, EntityID owner, const WaterComponent& water, const Transform& transform,
-    renderer::RenderWaterInput& input, const renderer::WaterDetailNoise& noise, renderer::ResourceManager& resources);
+    renderer::RenderWaterInput& input, const renderer::WaterDetailNoise& noise, renderer::ResourceManager& resources,
+    float time);
 void BindWaterAppearance(const asset::MaterialAssetAuthoring* material, WaterRenderCache& cache,
     const WaterCacheKey& key, renderer::RenderWaterInput& input, renderer::ResourceManager& resources);
 void LinkHorizonWaterMaterials(std::vector<renderer::RenderWaterInput>& waterInputs,

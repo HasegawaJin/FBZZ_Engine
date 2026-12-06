@@ -7,7 +7,6 @@
 #include "ParticleSimulationHelpers.hpp"
 
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
@@ -49,7 +48,7 @@ void ParticleSimulationSystem::Update(SystemContext& ctx)
         if (emitter->runtime.editorScrubTime >= 0.0f) {
             const float target = emitter->runtime.editorScrubTime;
             emitter->runtime.editorScrubTime = -1.0f;
-            ScrubParticleEmitterForEditor(ctx.scene, ctx.world, *gameObject, *emitter, target, Time::time);
+            ScrubParticleEmitterForEditor(ctx.scene, ctx.world, *gameObject, *emitter, target, ctx.time, ctx.frameCount);
             continue;
         }
 
@@ -60,11 +59,12 @@ void ParticleSimulationSystem::Update(SystemContext& ctx)
         // 再生進行の実体は AdvanceParticleEmitterPlayback が持つ (描画パスと共用)。
         // VFX Editor のプレビュー速度 (一時停止 / スロー / 倍速) だけここで dt へ掛ける。
         (void)AdvanceParticleEmitterPlayback(*emitter, gameObject->transform,
-                                             ctx.dt * emitter->GetEditorTimeScale(Time::frameCount));
+                                             ctx.dt * emitter->GetEditorTimeScale(ctx.frameCount),
+                                             ctx.frameCount);
     }
 
     // 描画されないScene Viewや非表示Viewportでも寿命・衝突を進めるため、CPU更新はScheduler側で完結させる。
-    UpdateParticleCpuSimulation(ctx.scene, ctx.world, ctx.dt, Time::time);
+    UpdateParticleCpuSimulation(ctx.scene, ctx.world, ctx.dt, ctx.time, ctx.frameCount);
 }
 
 } // namespace fbzz::scene

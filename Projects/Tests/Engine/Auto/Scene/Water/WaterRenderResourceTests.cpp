@@ -372,10 +372,13 @@ TEST_F(DynamicPoolOwnershipTest, ManagedTextureDisposeAndRetirementUseTheirCreat
 
 class WaterRenderResourceTest : public testkit::EngineFixture {
 protected:
+    float m_time = 0.0f; ///< 抽出文脈へ渡すシミュレーション経過時間 [s]。Time のグローバルは書き換えない。
+    uint64_t m_frame = 0; ///< System へ渡すフレーム番号。Time のグローバルは書き換えず、テストが進める。
     renderer::RenderWaterInput ExtractWithOwner(scene::Scene& source, WaterCpuRenderer& device, renderer::ResourceManager& resources)
     {
         renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
         scene::RenderPassContext context(source, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        context.time = m_time;
         renderer::EffectRenderInputs output; scene::CollectWaterInputs(context, output);
         EXPECT_EQ(output.water.size(), 1u);
         return output.water.empty() ? renderer::RenderWaterInput{} : std::move(output.water.front());
@@ -421,6 +424,7 @@ protected:
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
         context.frameStamp = frameStamp;
+        context.time = m_time;
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
         EXPECT_EQ(output.water.size(), 1u);
@@ -1104,10 +1108,10 @@ TEST_F(WaterRenderResourceTest, RippleSignatureTracksInputsAndClearsOnceAfterThe
     const auto first = Extract(scene, 1u);
     renderer::Camera otherCamera;
     otherCamera.m_position = {19.0f, 7.0f, -13.0f};
-    const float previousTime = Time::time;
-    Time::time += 7.0f;
+    const float previousTime = m_time;
+    m_time += 7.0f;
     const auto otherView = Extract(scene, 2u, &otherCamera);
-    Time::time = previousTime;
+    m_time = previousTime;
     EXPECT_EQ(otherView.ripple, first.ripple);
     EXPECT_EQ(*rippleUploads, 1u);
 
@@ -1587,7 +1591,7 @@ TEST_F(WaterRenderResourceTest, ExtractsAuthoredOpticsExclusionsAndSedimentIntoT
 
     scene::FlushWorldTransforms(scene);
     scene::PrepareWaterSceneSurfaces(scene);
-    const uint64_t frameCountBefore = Time::frameCount;
+    const uint64_t frameCountBefore = m_frame;
     scene::WaterInteractionImpulse sediment;
     sediment.kind = scene::WaterInteractionKind::SEDIMENT;
     sediment.worldPosition = {0.0f, -3.0f, 0.0f};
@@ -1598,8 +1602,9 @@ TEST_F(WaterRenderResourceTest, ExtractsAuthoredOpticsExclusionsAndSedimentIntoT
     ASSERT_TRUE(scene::QueueWaterInteraction(scene, waterID, sediment));
     physics::World world;
     scene::WaterInteractionSystem interactionSystem;
-    ++Time::frameCount;
+    ++m_frame;
     SystemContext interactionContext{scene, world, nullptr, nullptr, 0.1f, 0.1f, true, true};
+    interactionContext.frameCount = m_frame;
     interactionSystem.Update(interactionContext);
     water = scene.GetComponent<scene::WaterComponent>(waterID);
     ASSERT_NE(water, nullptr);
@@ -1659,7 +1664,7 @@ TEST_F(WaterRenderResourceTest, ExtractsAuthoredOpticsExclusionsAndSedimentIntoT
     EXPECT_NEAR(medium.plumes[0].scatteringDensity.y, 0.19f, 1.0e-6f);
     EXPECT_NEAR(medium.plumes[0].scatteringDensity.z, 0.08f, 1.0e-6f);
     EXPECT_NEAR(medium.plumes[0].scatteringDensity.w, 0.8f, 1.0e-6f);
-    EXPECT_EQ(Time::frameCount, frameCountBefore + 1);
+    EXPECT_EQ(m_frame, frameCountBefore + 1);
 }
 
 /// @brief Spline river uploads the shared snapshot and invalidates on authoring changes.
