@@ -137,16 +137,6 @@ Passiveでは把持を維持し、End完了・無効化・非active階層・再�
 CapturePointは一定重心高さの近似で、無支持・無重力・高さ不足ではCaptureValid=false。
 歩行生成・自立保証・起き上がりはこのAPIに含めない。
 
-## GreenWareへの旧移行記録 (SDK 0.9.1)
-
-`Assets/Scripts/Utils/RagdollPresentation.hpp`が立位設定セットと演出用の並進／回転配分を持つ。
-Playerの周期的な揺れと入力タイミングはPlayerComponentに残す。
-Boss01の除外名Yaw_FR / Yaw_FL / Yaw_BR / Yaw_BLはBossRigComponentとStage_01.sceneが指定する。
-
-旧preserveLegAnimationとSetLegAnimationPreservedは削除し、該当シーン・スクリプトを移行した。
-旧SetStandingGuard(distance, degrees, human)は独立した設定APIへ置き換えた。
-当時追加したユーティリティは Engine の C++ API であり、ゲーム作者向け Script API ではない。
-
 ## 検証
 
 回帰テストに設定の非干渉、制約の解除、Passive要求の保持、任意名の枝の除外、

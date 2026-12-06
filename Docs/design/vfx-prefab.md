@@ -2,8 +2,6 @@
 
 この文書から廃止・移動されたファイルへ移るリンクは Git 履歴を開く。現行コードの入口は [機能別ソース索引](../source-reading-guide.md#機能からコードを探す) から引ける。
 
-> SDK 0.9.1 の GreenWare に関する C++ Script 例は旧作の履歴資料であり、現行 SDK の authoring 手順ではない。現行のゲームコードは C# SDK を使う。
-
 エフェクトを**シーンに置く普通の GameObject 階層**として作り、`.vfx` (= プレハブ) として保存・生成する。
 専用のグラフ言語・専用のエディタ・専用の設定構造体をすべて捨て、
 「シーンに置けるものはエフェクトにも置ける / エフェクトに置けるものはシーンにも置ける」を成立させる。
@@ -242,46 +240,13 @@ struct VFXComponent {
 
 ---
 
-## 6. パラメーター — 旧作の公開フィールド接続
+## 6. パラメーター
 
 `VFXParamDefinition` / `VFXParamBinding` / `VFXVariantSet` / `VFXSubGraphForward` /
 `VFXSignalNode` / `VFXSignalOutput` / `VFXParamOverride` をすべて削除する。
 
-SDK 0.9.1 の GreenWare では **`.vfx` のルートに置いた C++ Script の公開フィールド**を入口としていた。これは現行 SDK の C# API 契約ではない。
-
-```cpp
-// GreenWare/Assets/Scripts/Vfx/ImpactVfxComponent.hpp
-class ImpactVfxComponent : public Script {
-    FBZZ_SCRIPT(ImpactVfxComponent)
-public:
-    FBZZ_FIELD(Vector4, polarityColor, "Polarity Color")
-    FBZZ_FIELD_RANGE(float, sparkPower,  11.0f, "Spark Power",  2.0f, 26.0f)
-    FBZZ_FIELD_RANGE(float, smokeAmount,  4.2f, "Smoke Amount", 0.0f,  8.0f)
-    FBZZ_FIELD_RANGE(float, blastLight,  22.0f, "Blast Light",  0.0f, 60.0f)
-    FBZZ_ASSET_FIELD(TextureRef, groundMark, "Ground Mark")
-
-    void OnStart() override;   // 子を名前で引いて値を書く
-};
-```
-
-呼び出し側 ([VfxManagerComponent.hpp](https://github.com/HasegawaJin/GreenWare/blob/main/Assets/Scripts/Game/VfxManagerComponent.hpp)) は:
-
-```cpp
-GameObject* go = PrefabPool::Spawn(scene, impactVfxPath, point, rotation);
-if (auto* p = go->GetComponent<ImpactVfxComponent>()) {
-    p->polarityColor = ColorOf(polarity);
-    p->sparkPower    = Lerp(sparkPowerMin, sparkPowerMax, strength01);
-    p->blastLight    = ...;
-    p->groundMark    = againstAnchor ? kMarkCrack : kMarkScorch;
-}
-go->GetComponent<VFXComponent>()->Restart();
-```
-
-**WHY**: `schemaPath` 文字列が消えて型が効く。ライトの強度を変えるつもりでパーティクルの色へ書く事故が
-構造上起こらなくなり、Inspector の範囲・ツールチップ・グループもスクリプト側の宣言 1 箇所で決まる。
-
-**注意**: スクリプトのフィールドは `Reflect` されていれば `.vfx` に保存される。
-未 Reflect のフィールドは Play/Stop と DLL リロードで既定値へ戻る (既知の性質)。
+パラメーターは `.vfx` のルートに載せたスクリプトの公開フィールドで受け取る。
+生成した個体のフィールドへ代入してから `VFXComponent` を `Restart` する (§7)。
 
 ---
 

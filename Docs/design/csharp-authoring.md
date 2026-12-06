@@ -935,7 +935,7 @@ script.inspect / script.catalog は読み取りの接続点で、Script 追加�
 
 ## 評価手順
 
-[GreenWare の旧計測](../measurements/greenware-script-authoring-2026-09-29.md)は SDK 0.9.1 の C++ Script authoring 時点の記録であり、現行 SDK の C# の記述量や互換性を示さない。C# の制作時間、AI の成功率、一括 API の処理速度は別に評価する。
+C# の制作時間、AI の成功率、一括 API の処理速度は次の課題で評価する。
 
 | 課題 | 合格条件 |
 |---|---|

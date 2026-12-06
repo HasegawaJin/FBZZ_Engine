@@ -19,7 +19,6 @@ SDK 0.10.0以降のゲーム Script はC#で追加する。現行 authoring の�
 ## 削除
 
 - `.cs` と対応 `.meta`、参照するScene/Prefabを確認し、既存ファイルへ差分で修正する。
-- [旧 GreenWare](https://github.com/HasegawaJin/GreenWare) のC++ Script資料はSDK 0.9.1の履歴記録であり、現行 Script の削除・移行手順として扱わない。
 
 ## 検証
 

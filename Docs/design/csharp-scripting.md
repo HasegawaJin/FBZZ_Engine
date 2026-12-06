@@ -164,7 +164,7 @@ CLR 内の解決情報は論理アセンブリー名と完全修飾型名とす�
 | 障害 | managed 入口の失敗を既存の Script 停止状態へ反映 |
 | 反射 | managed 値を native 一時値へコピーし、既存 Inspector / Serializer へ渡す |
 
-native OnEnable と OnAwake の順も含め、通知順は現行 ScriptSystem に合わせる。Unity と同じ順序という新しい保証は追加しない。required Component は自動追加しない。開始時検証後の相手の破棄は GameObject.IsAlive または一括 API の要素 status で扱う。[初期化と必須設定](greenware-script-feedback.md)に従う。
+native OnEnable と OnAwake の順も含め、通知順は現行 ScriptSystem に合わせる。Unity と同じ順序という新しい保証は追加しない。required Component は自動追加しない。開始時検証後の相手の破棄は GameObject.IsAlive または一括 API の要素 status で扱う。
 
 Awake / Start / 有効化 / 無効化 / 破棄も専用の入口として検出し、初期化を Update 内の一度だけの分岐へ押し込まない。Time.DeltaSeconds は Update / LateUpdate でフレーム差、FixedUpdate と衝突・Trigger 通知で固定時間差とする。開始、その他のイベント、延期完了では時間積分用の差を公開せず、利用を診断する。
 

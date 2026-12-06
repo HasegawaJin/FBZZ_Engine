@@ -179,8 +179,6 @@ owner 付き EventBus ハンドラーは受信側の保護された入口へ通�
 
 DLL 更新、対象削除、Play 終了後も古い履歴は表示できる。対象選択は現在の runtimeEpoch、Scene 世代、GameObject UUID と EntityID、Script InspectionId が一致するときだけ行う。見つからなければ「対象は現在存在しない」と表示する。同名の新しいオブジェクトへ移動しない。
 
-旧 Script DLL の設計では、既存識別子と Engine 側の外部表を使い、[当時の Script DLL ABI](https://github.com/HasegawaJin/FBZZ_Engine/blob/3bd7421899413be2f926c1ee3ae19f362d756ed3/Projects/Engine/include/Engine/Scene/ScriptDllAbi.hpp) のレイアウトを維持していた。公開署名や値型の変更時は ABI の世代更新と SDK 配布を行う。再読み込み失敗時の動作は [DLL 復帰の設計](script-dll-recovery.md) を参照する。
-
 履歴採取とスパイク判定は Editor の毎フレーム処理で行い、OnRenderContent の外に置く。収集器、captureSessionId、application serial の組ごとに確定 snapshot を一度だけ採り、そのフレームの文脈表を丸ごと保持する。非表示パネルや背面タブでも採取を続け、表示更新間隔を計測間隔にしない。Freeze した snapshot と現在のデータを混ぜない。
 
 初期の容量は各収集器 8,192 samples / frame、128 段の active stack、各画面の履歴 240 frames 以内とする。Editor の保持 snapshot は Freeze 分を含め全体 64 MiB を上限に、未選択の古いフレームから退役する。固定したフレームで上限を満たせなければ新規採取を停止し、理由を表示する。

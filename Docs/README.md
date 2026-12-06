@@ -167,7 +167,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 
 ### GreenWare (SDK 0.9.1 の旧作資料)
 
-GreenWare は SDK 0.9.1 で作られた旧作で、C++ ゲーム Script の資料・測定は現行 SDK の使用例ではない。ゲームの**仕様**は[専用リポジトリ](https://github.com/HasegawaJin/GreenWare/tree/main/Assets/Docs)が正本。
+GreenWare は SDK 0.9.1 で作られた旧作。ゲームの**仕様**は[専用リポジトリ](https://github.com/HasegawaJin/GreenWare/tree/main/Assets/Docs)が正本。
 
 この索引以降に残る GreenWare 固有のパス・実行記録は、別記がなければ専用リポジトリのルートからの相対パスであり、SDK 0.9.1 時点の履歴を表す。
 
