@@ -100,12 +100,17 @@ private:
 
 class TestConstantBuffer final : public r::IConstantBuffer {
 public:
-    TestConstantBuffer(size_t size, uint32_t& updates, std::function<void(size_t)>& callback)
-        : m_size((size + 255) & ~size_t(255)), m_updates(updates), m_callback(callback) {}
+    TestConstantBuffer(size_t size, uint32_t& updates, std::function<void(size_t)>& callback,
+        std::function<void(const void*, size_t)>& dataCallback)
+        : m_size((size + 255) & ~size_t(255)), m_updates(updates), m_callback(callback), m_dataCallback(dataCallback) {}
     size_t GetSize() const override { return m_size; }
-    void Update(const void*, size_t size) override {
+    void Update(const void* data, size_t size) override {
         EXPECT_LE(size, m_size);
         ++m_updates;
+        auto dataCallback = m_dataCallback;
+        if (dataCallback) {
+            dataCallback(data, size);
+        }
         auto callback = m_callback;
         if (callback) callback(size);
     }
@@ -113,6 +118,7 @@ private:
     size_t m_size;
     uint32_t& m_updates;
     std::function<void(size_t)>& m_callback;
+    std::function<void(const void*, size_t)>& m_dataCallback; ///< 更新された内容を観測するテスト側の受け口。
 };
 
 class ExtractionBuffer final : public r::IBuffer {
@@ -190,6 +196,7 @@ public:
     uint32_t drawSubmits = 0;
     std::function<void()> beforeConstantBufferCreate;
     std::function<void(size_t)> afterConstantBufferUpdate;
+    std::function<void(const void*, size_t)> onConstantBufferData; ///< 定数バッファの更新ごとに、書き込まれた内容と大きさを受け取る。
     TestShader* lastCreatedShader = nullptr;
 
     bool PrepareShaderReload() override {
@@ -214,7 +221,7 @@ public:
         if (failConstantBuffers) {
             return {};
         }
-        return std::make_unique<TestConstantBuffer>(size, constantBufferUpdates, afterConstantBufferUpdate);
+        return std::make_unique<TestConstantBuffer>(size, constantBufferUpdates, afterConstantBufferUpdate, onConstantBufferData);
     }
     void Shutdown() override {}
     void BeginFrame() override {}
@@ -1530,10 +1537,48 @@ protected:
         MaterialExtractionSharingTest::SetUp();
         m_backend.allowRenderTargets = true;
     }
+    void TearDown() override {
+        m_backend.onConstantBufferData = {};
+        MaterialExtractionSharingTest::TearDown();
+    }
+    /// @brief 1 回描画し、そのビューで GPU へ渡った影と光源の定数を m_published に残す。
     void Render(const r::RenderSettings& settings, LayerMask mask = Layer::Everything) {
+        m_published = {};
+        m_backend.onConstantBufferData = [this](const void* data, size_t size) {
+            if (size == sizeof(r::ShadowConstantsCB) && !m_published.hasShadow) {
+                std::memcpy(&m_published.shadow, data, size);
+                m_published.hasShadow = true;
+            }
+            if (size == sizeof(r::LightConstantsCB) && !m_published.hasLight) {
+                std::memcpy(&m_published.light, data, size);
+                m_published.hasLight = true;
+            }
+        };
         r::Camera camera;
         scene::RenderSystem(m_scene, m_backend, *m_resources, camera, {}, &settings, mask);
+        m_backend.onConstantBufferData = {};
     }
+    /// @brief 直前の描画が公開した影の投影が、境界から PrepareShadows で作る投影と一致することを確かめる。
+    /// @param[in] settings 描画に使った設定。
+    /// @param[in] bounds そのビューの開始時点で Scene が持つ描画候補の境界。
+    void ExpectPublishedFit(const r::RenderSettings& settings, const r::ShadowBounds& bounds) {
+        ASSERT_TRUE(m_published.hasShadow);
+        ASSERT_TRUE(m_published.hasLight);
+        r::Camera camera;
+        const auto expected = r::PrepareShadows(camera, settings, bounds,
+            m_published.light.lightDir.Normalized(), 0, 1);
+        EXPECT_MAT4_NEAR(m_published.shadow.lightViewProjection, expected.lightVP, testkit::kTolerance);
+        EXPECT_EQ(m_published.shadow.cascadeCount, std::clamp(expected.count, 1, r::kMaxShadowCascades));
+    }
+
+    /// @brief 1 回の描画で GPU へ渡った影と光源の定数。
+    struct PublishedConstants {
+        bool hasShadow = false; ///< 影の定数を受け取ったとき true。
+        bool hasLight = false; ///< 光源の定数を受け取ったとき true。
+        r::ShadowConstantsCB shadow{}; ///< そのビューで最初に書かれた影の定数。
+        r::LightConstantsCB light{}; ///< そのビューで最初に書かれた光源の定数。
+    };
+    PublishedConstants m_published; ///< 直前の Render が観測した定数。
 };
 
 /// @brief 描画レイヤーが空のビューでは境界計算を省き、レイヤーを戻すと再開する。
@@ -1566,6 +1611,97 @@ TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)
     EXPECT_EQ(countBoundsScopes(Layer::Everything), 1u);
     EXPECT_TRUE(profiler::Profiler::RequestCaptureFilter(captureFilter));
     profiler::Profiler::SetEnabled(profilerEnabled);
+}
+
+/// @brief 影無効でも、Scene の境界から作った元の投影を影の定数へ公開し、描画ごとに更新する。
+TEST_F(ShadowPreparationRenderTest, ShadowsOffStillPublishesTheSceneFitToTheShadowConstants)
+{
+    auto& object = AddObject(0);
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    Render(settings);
+    ExpectPublishedFit(settings, {{0, 0, 0}, 1, true});
+    object.transform.position = object.transform.worldPosition = {90, 0, 0};
+    Render(settings);
+    ExpectPublishedFit(settings, {{90, 0, 0}, 1, true});
+}
+
+/// @brief 同じフレーム番号の連続ビューでも、公開フィールドを直接編集すると影の投影を更新する。
+TEST_F(ShadowPreparationRenderTest, DirectEditsRefreshShadowFitAcrossRepeatedViews)
+{
+    auto& object = AddObject(0);
+    r::RenderSettings settings;
+    settings.shadowEnabled = true;
+    settings.volumetricLight.enabled = false;
+    settings.froxelFog.enabled = false;
+
+    const auto checkFit = [&](const r::ShadowBounds& expectedBounds) {
+        Render(settings);
+        ExpectPublishedFit(settings, expectedBounds);
+    };
+
+    const r::ShadowBounds initial{{0, 0, 0}, 1, true};
+    checkFit(initial);
+    checkFit(initial);
+    object.transform.position = object.transform.worldPosition = {90, 0, 0};
+    checkFit({{90, 0, 0}, 1, true});
+    m_mesh.boundsCenter = {2, 0, 0};
+    m_mesh.boundsRadius = 6;
+    checkFit({{92, 0, 0}, 6, true});
+    checkFit({{92, 0, 0}, 6, true});
+}
+
+/// @brief ビュー開始後に増えた物体は、そのビューの影の投影を変えない。
+TEST_F(ShadowPreparationRenderTest, ObjectAddedAfterViewStartDoesNotChangeTheShadowFit)
+{
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    settings.volumetricLight.enabled = false;
+    settings.froxelFog.enabled = false;
+    Render(settings);
+    ASSERT_TRUE(m_published.hasShadow);
+    const auto expected = m_published.shadow;
+    m_scene.Clear();
+    int callbacks = 0;
+    m_backend.afterConstantBufferUpdate = [&](size_t bytes) {
+        if (bytes != sizeof(r::AdvancedGraphicsCB)) {
+            return;
+        }
+        m_backend.afterConstantBufferUpdate = {};
+        ++callbacks;
+        AddObject(10000);
+    };
+    Render(settings);
+    m_backend.afterConstantBufferUpdate = {};
+    ASSERT_EQ(callbacks, 1);
+    ASSERT_TRUE(m_published.hasShadow);
+    EXPECT_MAT4_NEAR(m_published.shadow.lightViewProjection, expected.lightViewProjection, testkit::kTolerance);
+    EXPECT_EQ(m_published.shadow.cascadeCount, expected.cascadeCount);
+}
+
+/// @brief ビュー開始後に動いた遮蔽物は、そのビューの影の投影を変えず、次のビューで反映する。
+TEST_F(ShadowPreparationRenderTest, CasterMovedAfterViewStartKeepsTheInitialShadowFit)
+{
+    auto& caster = m_scene.CreateGameObject("Initial shadow caster");
+    caster.AddComponent<scene::MeshRenderer>().mesh = &m_mesh;
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    settings.volumetricLight.enabled = false;
+    settings.froxelFog.enabled = false;
+    int callbacks = 0;
+    m_backend.afterConstantBufferUpdate = [&](size_t bytes) {
+        if (bytes != sizeof(r::AdvancedGraphicsCB) || callbacks != 0) {
+            return;
+        }
+        ++callbacks;
+        caster.transform.position = caster.transform.worldPosition = {90, 0, 0};
+    };
+    Render(settings);
+    m_backend.afterConstantBufferUpdate = {};
+    ASSERT_EQ(callbacks, 1);
+    ExpectPublishedFit(settings, {{0, 0, 0}, 1, true});
+    Render(settings);
+    ExpectPublishedFit(settings, {{90, 0, 0}, 1, true});
 }
 
 /// @brief スキン付きの平行光影と局所光影では現在姿勢の境界を使う。
@@ -2220,6 +2356,56 @@ TEST_F(ManagedFrameGeometryTest, SharesManagedGeometryAndKeepsViewBindingsIndepe
     EXPECT_EQ(firstDeformed->Objects().data(), secondDeformed->Objects().data());
     EXPECT_EQ(firstDeformed->items[skinnedObject->firstItem].Geometry().deformedVertexBuffer, firstBuffer);
     EXPECT_EQ(secondDeformed->items[skinnedObject->firstItem].Geometry().deformedVertexBuffer, secondBuffer);
+}
+
+/// @brief 共有できないビューで退役した形状は、共有が再開しても使い回さず、公開済みの形状も書き換えない。
+TEST_F(ManagedFrameGeometryTest, DoesNotResurrectRetiredGeometryWhenSharingResumes)
+{
+    auto& firstOwner = AddObject(2);
+    const auto firstId = firstOwner.GetID();
+    auto& hidden = AddObject(4);
+    const auto hiddenId = hidden.GetID();
+    auto& removed = AddObject(6);
+    const auto removedId = removed.GetID();
+    scene::RenderFrameGeometryCache cache;
+    RenderView(cache);
+    ASSERT_NE(cache.geometry, nullptr);
+    const auto earlier = cache.geometry;
+
+    // 同じフレーム・同じ Scene 世代のまま、共有を妨げる Native スクリプトを加えて Scene を編集する。
+    auto& blockerOwner = m_scene.CreateGameObject("Unresolved native script");
+    AttachNative(blockerOwner);
+    firstOwner.transform.position = firstOwner.transform.worldPosition = {10, 0, 7};
+    hidden.SetActive(false);
+    removed.RemoveComponent<scene::MeshRenderer>();
+    const auto addedId = AddObject(9).GetID();
+    RenderView(cache);
+    EXPECT_EQ(cache.geometry, nullptr);
+    const auto unshared = ExtractView({}, nullptr);
+    const auto* current = Object(*unshared, firstId);
+    ASSERT_NE(current, nullptr);
+    EXPECT_FLOAT_EQ(current->sortPosition.x, 10);
+    EXPECT_EQ(Object(*unshared, hiddenId), nullptr);
+    EXPECT_EQ(Object(*unshared, removedId), nullptr);
+    EXPECT_NE(Object(*unshared, addedId), nullptr);
+    EXPECT_EQ(earlier->Objects().size(), 3u);
+    ASSERT_NE(Object(*earlier, firstId), nullptr);
+    EXPECT_FLOAT_EQ(Object(*earlier, firstId)->sortPosition.x, 0);
+
+    // 最後のスクリプトを外すと共有が再開するが、退役前の姿勢は戻らない。
+    blockerOwner.RemoveComponent<scene::ScriptComponent>();
+    RenderView(cache);
+    ASSERT_NE(cache.geometry, nullptr);
+    EXPECT_NE(cache.geometry, earlier);
+    ASSERT_NE(Object(*cache.geometry, firstId), nullptr);
+    EXPECT_FLOAT_EQ(Object(*cache.geometry, firstId)->sortPosition.x, 10);
+    EXPECT_EQ(Object(*cache.geometry, hiddenId), nullptr);
+    EXPECT_EQ(Object(*cache.geometry, removedId), nullptr);
+    EXPECT_NE(Object(*cache.geometry, addedId), nullptr);
+    const auto afterRemoval = cache.geometry;
+    RenderView(cache);
+    EXPECT_EQ(cache.geometry, afterRemoval);
+    EXPECT_FLOAT_EQ(Object(*earlier, firstId)->sortPosition.x, 0);
 }
 
 /// @brief Native と未解決のスクリプトを対象外とし、Canvas 配下の形状を保護する。
