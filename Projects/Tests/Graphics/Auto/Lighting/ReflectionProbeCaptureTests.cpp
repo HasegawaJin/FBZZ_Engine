@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>

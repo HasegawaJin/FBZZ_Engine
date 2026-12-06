@@ -5,7 +5,7 @@
 ///
 /// @note DataAssetRegistry は .fzdata の型名から復元に使うファクトリーを選ぶ。
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

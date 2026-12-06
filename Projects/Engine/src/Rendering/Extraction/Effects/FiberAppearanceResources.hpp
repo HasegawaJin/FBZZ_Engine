@@ -10,7 +10,7 @@
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cstring>
 #include <filesystem>

@@ -5,7 +5,7 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include "../../Flipbook/Atlas/FlipbookImageIO.hpp"
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -13,7 +13,7 @@
 #include <DirectXTex.h>
 #include <toml++/toml.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cmath>

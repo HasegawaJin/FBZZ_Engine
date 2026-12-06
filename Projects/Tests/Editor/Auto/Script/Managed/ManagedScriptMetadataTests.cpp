@@ -7,7 +7,7 @@
 #include <Editor/Ai/Serialization/Json.hpp>
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include "../../../../../Editor/src/Script/Managed/ManagedScriptMetadata.hpp"
 #include <filesystem>
 #include <string>

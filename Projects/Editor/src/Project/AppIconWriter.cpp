@@ -4,8 +4,8 @@
 /// @date    2026-09-15
 #include <Editor/Project/AppIconWriter.hpp>
 
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <stb_image.h>
 

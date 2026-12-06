@@ -7,7 +7,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cctype>
 #include <utility>

@@ -13,9 +13,9 @@
 #include "../RenderSettings/RenderPipelineAssetCodec.hpp"
 /// @note scene::IReflector / DataAssetRef を使う。
 #include <Engine/Reflection/Reflection.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Serialization/TomlReflector.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

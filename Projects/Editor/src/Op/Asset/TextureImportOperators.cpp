@@ -15,8 +15,8 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

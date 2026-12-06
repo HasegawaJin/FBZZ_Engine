@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Engine/Core/Diagnostics/ILogSink.hpp>
+#include <Core/Logger/ILogSink.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>

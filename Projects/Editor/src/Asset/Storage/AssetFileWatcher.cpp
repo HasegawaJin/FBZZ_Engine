@@ -7,9 +7,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 
 namespace fbzz::editor {

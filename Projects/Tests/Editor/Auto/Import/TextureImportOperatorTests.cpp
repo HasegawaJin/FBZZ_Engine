@@ -7,7 +7,7 @@
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Playtest/ImageCompare.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <fstream>

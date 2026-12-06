@@ -17,7 +17,7 @@
 | 実装 | 実装前の責務と不足 |
 |---|---|
 | [Core の Profiler](../../Projects/Core/include/Core/Profiler/Profiler.hpp) | CPU のフレーム収集と入れ子の計測。記録は名前、カテゴリ、経過時間、フレーム、深さ、色で、開始位置と対象識別子がない |
-| [Engine の Profiler ヘッダー](../../Projects/Engine/include/Engine/Profiler/Profiler.hpp) | Core への互換 include。別の CPU 収集器ではない |
+| `Engine/Profiler/Profiler.hpp` (現在は削除済み) | Core への互換 include。別の CPU 収集器ではない |
 | [ScriptSystem](../../Projects/Engine/src/Scene/Systems/Scripting/ScriptSystem.cpp) | ScriptSystem、FixedScriptSystem、LateScriptSystem 全体の計測。個々のスクリプトやコールバックは計測しない |
 | [Script の呼び出し入口](../../Projects/Engine/src/Scene/Scripting/Script.cpp) | ExecuteCallback と ResumeCoroutine で障害を隔離する。個別計測はない |
 | [AnalysisPanel](../../Projects/Editor/src/Panels/Diagnostics/AnalysisPanel.cpp) | CPU の Profiler、Memory、Rendering の 3 タブと各履歴を一つの実装に保持。Scripts は文字列から推定する分類 |

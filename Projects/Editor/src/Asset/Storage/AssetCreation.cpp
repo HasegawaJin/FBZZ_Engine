@@ -15,7 +15,7 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 
 namespace fbzz::editor {

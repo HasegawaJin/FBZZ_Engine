@@ -5,7 +5,7 @@
 #include <Engine/Scene/ScriptProxy/Assets/ScriptAssetProxy.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Serialization/SceneAssetReferences.hpp>
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>

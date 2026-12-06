@@ -5,8 +5,8 @@
 /// @note SceneSerializer.hpp で公開している関数の実装を、SceneSerializer.cpp から移した。シグネチャと動作は変えていない。
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include "SceneCodecSupport.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Core/Memory/Allocators/MakeUnique.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Memory/Allocators/MakeUnique.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>

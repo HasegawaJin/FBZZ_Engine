@@ -12,9 +12,9 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Script/Authoring/SourceOpen.hpp>
-#include <Engine/Core/Diagnostics/ILogSink.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/ILogSink.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 
 #include <algorithm>

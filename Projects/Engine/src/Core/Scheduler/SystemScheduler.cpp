@@ -7,9 +7,9 @@
 /// @note 同バッチの System は TaskSystem 経由で並列実行される。
 #include "Engine/Core/Scheduler/SystemScheduler.hpp"
 #include "Engine/Core/Concurrency/TaskSystem.hpp"
-#include "Engine/Profiler/ProfileScope.hpp"
-#include "Engine/Profiler/Profiler.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/Profiler.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cassert>
 #include <chrono>

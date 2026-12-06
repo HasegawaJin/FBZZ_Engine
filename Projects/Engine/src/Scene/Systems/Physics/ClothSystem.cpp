@@ -5,7 +5,7 @@
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Systems/Physics/ClothSystem.hpp>
 #include "../Geometry/RuntimeMeshUpload.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>

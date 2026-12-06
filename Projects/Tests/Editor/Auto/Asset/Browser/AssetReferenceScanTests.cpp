@@ -5,7 +5,7 @@
 #include "Panels/AssetBrowser/AssetReferenceScan.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/TestKit.hpp>
 #include <filesystem>

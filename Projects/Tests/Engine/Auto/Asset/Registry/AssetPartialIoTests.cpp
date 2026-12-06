@@ -8,7 +8,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/LogSinks.hpp>
 #include "../../../../../Engine/src/Asset/Storage/AtomicChunkFileWrite.hpp"
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <Engine/Asset/Storage/BinaryReader.hpp>
 #include <Engine/Asset/Storage/ChunkFile.hpp>

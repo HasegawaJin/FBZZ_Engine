@@ -7,7 +7,7 @@
 /// @note sandbox や editor は Get() から各サブシステムへアクセスする。
 #pragma once
 #include <Engine/Api.hpp>
-#include "Engine/Core/Memory/MemorySystem.hpp"
+#include <Core/Memory/MemorySystem.hpp>
 #include "Engine/Core/Platform/Window.hpp"
 #include "Graphics/Renderer/UI/IImGuiRenderer.hpp"
 #include "Graphics/Renderer/IRenderer.hpp"

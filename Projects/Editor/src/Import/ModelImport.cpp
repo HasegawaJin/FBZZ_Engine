@@ -4,7 +4,7 @@
 /// @date    2026-11-03
 #include <Editor/Import/ModelImport.hpp>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 #include <mutex>
 

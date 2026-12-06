@@ -5,8 +5,8 @@
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <sstream>
 

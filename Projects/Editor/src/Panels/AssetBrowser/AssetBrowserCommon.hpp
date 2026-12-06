@@ -18,10 +18,10 @@
 #include <Editor/Viewport/SelectionVisuals.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>

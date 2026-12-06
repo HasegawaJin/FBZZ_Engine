@@ -17,8 +17,8 @@
 #include <Engine/Scene/UI/UITheme.hpp>
 #include <Engine/Asset/UI/UIThemeAsset.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Text/Utf8.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/Utf8.hpp>
 #include <algorithm>
 #include <cmath>
 #include <optional>

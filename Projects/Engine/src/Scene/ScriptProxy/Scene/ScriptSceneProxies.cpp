@@ -39,7 +39,7 @@
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 namespace fbzz::scene {
 using namespace script_proxy_detail;
 namespace {

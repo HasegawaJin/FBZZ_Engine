@@ -5,7 +5,7 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldImporter.hpp>
 
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cctype>
 

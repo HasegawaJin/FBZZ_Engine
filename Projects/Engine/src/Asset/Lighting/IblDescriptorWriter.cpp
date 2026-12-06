@@ -4,7 +4,7 @@
 /// @date    2026-09-21
 #include <Engine/Asset/Lighting/IblDescriptorWriter.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <array>
 #include <bit>
 #include <cstring>

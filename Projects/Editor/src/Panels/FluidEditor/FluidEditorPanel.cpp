@@ -21,8 +21,8 @@
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Fluid/Baking/FluidBakeBudget.hpp>
 #include <Engine/Asset/Fluid/Baking/FluidVolumeBake.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 
 #include <algorithm>

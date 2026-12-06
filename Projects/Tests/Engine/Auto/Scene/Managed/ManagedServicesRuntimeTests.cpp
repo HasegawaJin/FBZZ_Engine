@@ -19,7 +19,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>

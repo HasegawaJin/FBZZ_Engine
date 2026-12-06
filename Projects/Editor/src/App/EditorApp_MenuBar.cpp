@@ -29,14 +29,14 @@
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Platform/Window.hpp>
 #include <Engine/Audio/AudioManager.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui_internal.h>
 #include <string_view>
 #include <algorithm>

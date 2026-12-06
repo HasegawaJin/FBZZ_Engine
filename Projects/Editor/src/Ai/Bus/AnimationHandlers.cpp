@@ -5,8 +5,8 @@
 #include "BusInternal.hpp"
 
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>

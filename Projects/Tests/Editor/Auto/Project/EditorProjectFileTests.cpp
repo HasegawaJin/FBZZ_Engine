@@ -8,7 +8,7 @@
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include "../../../../Editor/src/Ai/Bus/BusInternal.hpp"
 #include <filesystem>
 #include <memory>

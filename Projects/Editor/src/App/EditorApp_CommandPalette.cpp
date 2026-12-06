@@ -17,8 +17,8 @@
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <imgui.h>
 #include <algorithm>

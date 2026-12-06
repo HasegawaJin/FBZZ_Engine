@@ -9,12 +9,12 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
 #include <sstream>

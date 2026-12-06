@@ -4,7 +4,7 @@
 /// @date    2026-10-11
 #include <Editor/Panels/AssetBrowser/AssetBrowserThumbnail.hpp>
 #include <Editor/Project/IcoImage.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <DirectXTex.h>
 #include <stb_image.h>
 #include <algorithm>

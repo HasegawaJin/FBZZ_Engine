@@ -6,7 +6,7 @@
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 #include <algorithm>
 #include <utility>

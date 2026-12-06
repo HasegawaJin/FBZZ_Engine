@@ -8,7 +8,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <toml++/toml.hpp>
 

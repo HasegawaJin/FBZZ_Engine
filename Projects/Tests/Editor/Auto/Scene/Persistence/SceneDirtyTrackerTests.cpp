@@ -17,7 +17,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <array>
 
 namespace fbzz::tests {

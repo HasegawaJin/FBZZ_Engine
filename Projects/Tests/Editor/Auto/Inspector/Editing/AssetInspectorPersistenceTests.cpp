@@ -29,7 +29,7 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <fstream>

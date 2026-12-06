@@ -6,7 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <limits>
 
 namespace fbzz::tests {

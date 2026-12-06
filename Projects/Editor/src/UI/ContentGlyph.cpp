@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-24
 #include "ContentGlyph.hpp"
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 
 namespace fbzz::editor::ui

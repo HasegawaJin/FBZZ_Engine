@@ -27,7 +27,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>

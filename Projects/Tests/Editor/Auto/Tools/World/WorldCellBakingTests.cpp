@@ -29,7 +29,7 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/World/WorldPartition.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <functional>
 #include <limits>

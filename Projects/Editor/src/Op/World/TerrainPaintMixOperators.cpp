@@ -11,7 +11,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 
 namespace fbzz::editor {

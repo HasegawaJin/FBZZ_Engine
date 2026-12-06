@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-23
 #include <Engine/Scene/Serialization/TomlReflector.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <sstream>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
 #include <limits>

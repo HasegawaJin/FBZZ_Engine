@@ -6,7 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Project/ProjectSettingsEditing.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 namespace fbzz::editor {
 

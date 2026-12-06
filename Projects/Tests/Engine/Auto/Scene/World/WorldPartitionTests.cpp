@@ -10,7 +10,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Asset/Streaming/AssetStreamChannel.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <functional>
 #include <limits>
 #include <memory>

@@ -4,7 +4,7 @@
 /// @date    2026-09-21
 #include "XAudio2Stream.hpp"
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 

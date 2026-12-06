@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include "Panels/Inspector/InspectorCommon.hpp"
 #include "Panels/Viewport/ViewportCommon.hpp"
 #include <imgui.h>

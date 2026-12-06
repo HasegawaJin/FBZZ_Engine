@@ -7,8 +7,8 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <cctype>
 #include <string>
 

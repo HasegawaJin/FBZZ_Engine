@@ -4,8 +4,8 @@
 /// @date    2026-06-03
 #include <Engine/Project/ProjectResolver.hpp>
 
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <toml++/toml.hpp>
 

@@ -11,7 +11,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <filesystem>
 #include <initializer_list>

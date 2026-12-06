@@ -14,8 +14,8 @@
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <string>
 #include <utility>

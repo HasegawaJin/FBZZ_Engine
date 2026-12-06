@@ -4,8 +4,8 @@
 /// @date    2026-08-12
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <array>

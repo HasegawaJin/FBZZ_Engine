@@ -5,7 +5,7 @@
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Engine/Scene/Ragdoll/RagdollControls.hpp>
 #include <Engine/Scene/Ragdoll/StandingPose.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 
 #include <Math/Scalar/MathUtils.hpp>
 #include <Physics/Debug/ColliderDebugGeometry.hpp>

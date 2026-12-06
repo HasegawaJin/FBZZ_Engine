@@ -7,7 +7,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 #include <string>
 #include <system_error>

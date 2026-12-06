@@ -8,7 +8,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 /// @note プレビューの実装は Editor 内へ閉じ、Graphics DLL の第三者ライブラリシンボルへ依存しない。
 #define STBTT_STATIC

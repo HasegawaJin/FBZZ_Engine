@@ -6,7 +6,7 @@
 /// @note Open は FileSystem::ReadBinary の Unicode path を使い、MSVC の ANSI narrow path を避ける。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

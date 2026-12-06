@@ -9,7 +9,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Util/Text/Utf8.hpp>
+#include <Core/Util/Utf8.hpp>
 
 #include <cstdint>
 #include <string>

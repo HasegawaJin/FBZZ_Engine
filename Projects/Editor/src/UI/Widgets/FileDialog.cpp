@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Editor/UI/Widgets/FileDialog.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Windows.h>
 #include <commdlg.h>
 #pragma comment(lib, "comdlg32.lib")

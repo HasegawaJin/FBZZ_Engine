@@ -5,7 +5,7 @@
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include "ViewportCommon.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Editor/Inspector/Authoring/TransformAuthoringValues.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>

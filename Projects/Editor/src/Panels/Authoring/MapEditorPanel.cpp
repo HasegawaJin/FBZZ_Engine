@@ -14,8 +14,8 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Inspector/Authoring/TerrainWaterDefaults.hpp>

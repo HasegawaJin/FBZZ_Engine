@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::scene {
 

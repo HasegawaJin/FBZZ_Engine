@@ -12,7 +12,7 @@
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
 
 #include <Editor/EditorContext.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>
 #include <charconv>

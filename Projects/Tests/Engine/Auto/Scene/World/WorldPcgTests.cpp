@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <algorithm>

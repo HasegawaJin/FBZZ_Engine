@@ -22,7 +22,7 @@
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Core/Platform/Application.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Input/Gamepad.hpp>
@@ -33,8 +33,8 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>

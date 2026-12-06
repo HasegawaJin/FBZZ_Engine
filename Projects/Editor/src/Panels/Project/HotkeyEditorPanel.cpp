@@ -8,7 +8,7 @@
 #include <Editor/Op/HotkeyManager.hpp>
 #include <Editor/UI/Localization.hpp>
 #include "../../UI/PanelToolbar.hpp"
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 
 namespace fbzz::editor {

@@ -8,8 +8,8 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 
 #include <algorithm>

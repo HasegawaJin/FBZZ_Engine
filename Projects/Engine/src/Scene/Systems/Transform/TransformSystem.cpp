@@ -7,7 +7,7 @@
 #include "Engine/Core/Scheduler/SystemContext.hpp"
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
 #include "Engine/Scene/Scene.hpp"
-#include "Engine/Profiler/ProfileScope.hpp"
+#include <Core/Profiler/ProfileScope.hpp>
 #include "Engine/Scene/Systems/Gameplay/GameplayComponentSystems.hpp"
 #include <cmath>
 #include <vector>

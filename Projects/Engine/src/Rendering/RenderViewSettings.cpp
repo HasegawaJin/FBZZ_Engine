@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Rendering/PostProcessVolumeComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXScreenEffect.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <algorithm>
 #include <cmath>

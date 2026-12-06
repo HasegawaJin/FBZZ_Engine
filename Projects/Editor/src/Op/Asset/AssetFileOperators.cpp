@@ -16,8 +16,8 @@
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Physics/Dynamics/PhysicsMaterial.hpp>
 #include <toml++/toml.hpp>

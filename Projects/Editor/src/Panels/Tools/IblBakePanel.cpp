@@ -4,7 +4,7 @@
 /// @date    2026-06-23
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
 #include <Editor/Op/EditorOperator.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Editor/Panels/Tools/IblBakePanel.hpp>
 #include <Editor/Import/HdriLoader.hpp>
 #include <Editor/UI/Widgets/FileDialog.hpp>
@@ -12,7 +12,7 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/View/Lighting/IIblBaker.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Lighting/IblDescriptorWriter.hpp>
 #include <filesystem>
 #include <imgui.h>

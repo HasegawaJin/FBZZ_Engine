@@ -6,7 +6,7 @@
 #include "TerrainBrush.hpp"
 #include "TerrainHistory.hpp"
 #include <Editor/Op/OpData.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>

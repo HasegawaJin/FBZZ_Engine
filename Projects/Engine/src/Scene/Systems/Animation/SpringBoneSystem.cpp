@@ -15,7 +15,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>

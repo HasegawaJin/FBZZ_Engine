@@ -4,7 +4,7 @@
 /// @date    2026-08-26
 #include <Engine/Scene/Systems/VFX/VFXSystem.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>

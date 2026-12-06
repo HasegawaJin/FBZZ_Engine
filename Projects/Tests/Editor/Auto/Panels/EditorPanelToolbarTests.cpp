@@ -6,7 +6,7 @@
 #include <Editor/Panels/AssetBrowser/AssetBrowserPanel.hpp>
 #include <Editor/Panels/Diagnostics/ConsolePanel.hpp>
 #include <Editor/Project/EditorSettings.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <fstream>
 #include <Editor/Panels/Project/HotkeyEditorPanel.hpp>

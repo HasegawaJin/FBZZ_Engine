@@ -11,7 +11,7 @@
 #include <Engine/Scene/Prefab/PrefabPool.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <filesystem>
 #include <optional>

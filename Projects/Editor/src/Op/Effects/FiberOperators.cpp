@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <optional>
 #include <cmath>
 

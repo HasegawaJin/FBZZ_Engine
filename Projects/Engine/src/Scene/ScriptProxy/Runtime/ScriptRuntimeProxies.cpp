@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 namespace fbzz::scene {
 using namespace script_proxy_detail;
 namespace {

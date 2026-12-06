@@ -9,7 +9,7 @@
 #include <Engine/Rendering/Extraction/Lighting/SceneLightmapInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <atomic>

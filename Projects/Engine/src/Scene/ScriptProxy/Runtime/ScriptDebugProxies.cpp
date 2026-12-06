@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Renderer/Diagnostics/Gizmo.hpp>

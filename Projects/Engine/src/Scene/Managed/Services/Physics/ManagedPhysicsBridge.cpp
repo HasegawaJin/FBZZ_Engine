@@ -11,7 +11,7 @@
 #include "Engine/Scene/Systems/Transform/TransformSystem.hpp"
 #include "Math/Scalar/MathUtils.hpp"
 #include "Physics/World/World.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/ScriptProxy/Physics/ScriptColliderProxy.hpp>
 #include <algorithm>
 #include <cmath>

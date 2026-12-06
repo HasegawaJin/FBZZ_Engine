@@ -12,7 +12,7 @@
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

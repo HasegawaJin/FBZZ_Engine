@@ -10,7 +10,7 @@
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <charconv>
 #include <filesystem>
 namespace fbzz::editor {

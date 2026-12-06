@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-16
 #include <Engine/Asset/Physics/PhysicsMaterialImporter.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::asset {
 

@@ -10,10 +10,10 @@
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Editor/Project/AppIconWriter.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN

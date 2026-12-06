@@ -15,7 +15,7 @@
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/GraphEditor/AnimatorGraphOps.hpp>
 #include <Editor/GraphEditor/GraphLayoutAlgo.hpp>
@@ -28,12 +28,12 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstdint>

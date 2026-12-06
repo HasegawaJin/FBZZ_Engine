@@ -5,7 +5,7 @@
 #include <Editor/Diagnostics/Logging/LogListView.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Script/Authoring/SourceOpen.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <imgui.h>
 

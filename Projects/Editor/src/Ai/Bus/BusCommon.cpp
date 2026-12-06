@@ -9,7 +9,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>

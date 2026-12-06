@@ -14,7 +14,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Physics/World/World.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectLifecycle.hpp"
 #include <array>

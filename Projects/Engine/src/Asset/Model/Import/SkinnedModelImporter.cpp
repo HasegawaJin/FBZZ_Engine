@@ -8,7 +8,7 @@
 /// @note SkinnedVertex レイアウトへ変換する。
 #include "ModelImporterInternal.hpp"
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <array>
 #include <string>
 #include <string_view>

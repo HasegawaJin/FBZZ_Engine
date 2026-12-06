@@ -7,7 +7,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <algorithm>
 #include <chrono>

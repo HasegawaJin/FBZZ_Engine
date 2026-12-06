@@ -6,7 +6,7 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Effects/Fiber/RenderFiberInput.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
@@ -34,8 +34,8 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Core/Memory/Allocators/MakeUnique.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Memory/Allocators/MakeUnique.hpp>
 
 #include <algorithm>
 #include <array>

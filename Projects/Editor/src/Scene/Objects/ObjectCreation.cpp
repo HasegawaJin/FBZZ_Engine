@@ -9,14 +9,14 @@
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/Script/Authoring/ScriptObjectFactory.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/UI/UICanvas.hpp>
 #include <Engine/Scene/Environment/SceneEnvironment.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
 #include <cctype>

@@ -13,7 +13,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 

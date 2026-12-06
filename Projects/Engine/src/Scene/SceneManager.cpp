@@ -43,9 +43,9 @@
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include "Engine/Asset/AssetDatabase.hpp"
 #include "Engine/Scene/Serialization/SceneAssetReferences.hpp"
-#include "Engine/Util/Files/FileSystem.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <fstream>
 #include <iterator>
 #include <string>

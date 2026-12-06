@@ -4,7 +4,7 @@
 /// @date    2026-10-11
 #include "Panels/AssetBrowser/AssetBrowserExplorer.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <TestKit/TestKit.hpp>

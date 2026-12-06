@@ -14,7 +14,7 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldImporter.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <TestKit/Support/TempDir.hpp>
 
 namespace fbzz::tests {

@@ -4,8 +4,8 @@
 /// @date    2026-05-31
 #include <Editor/Project/StandaloneLauncher.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <Windows.h>
 #include <string>

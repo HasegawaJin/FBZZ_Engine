@@ -9,7 +9,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>

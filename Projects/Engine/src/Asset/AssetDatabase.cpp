@@ -5,10 +5,10 @@
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cctype>

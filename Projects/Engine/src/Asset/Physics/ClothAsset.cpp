@@ -5,8 +5,8 @@
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Format/ClothFormat.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Physics/Cloth/ClothSolver.hpp>
 #include <toml++/toml.hpp>
 #include <atomic>

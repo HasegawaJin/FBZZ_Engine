@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-16
 #include <Engine/Asset/Physics/PhysicsMaterialAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <toml++/toml.hpp>
 

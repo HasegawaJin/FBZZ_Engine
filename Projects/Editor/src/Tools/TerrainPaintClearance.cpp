@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
 #include "TerrainPaintClearance.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainSplat.hpp>

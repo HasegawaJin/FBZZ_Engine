@@ -20,7 +20,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <DirectXTex.h>
 #include <Windows.h>

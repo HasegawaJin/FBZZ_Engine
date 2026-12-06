@@ -60,7 +60,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Inspector/Authoring/ColliderFit.hpp>
 #include <Editor/Inspector/Authoring/TerrainWaterDefaults.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>

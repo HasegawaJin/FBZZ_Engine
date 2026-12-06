@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #include "SceneCodecSupport.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <cctype>

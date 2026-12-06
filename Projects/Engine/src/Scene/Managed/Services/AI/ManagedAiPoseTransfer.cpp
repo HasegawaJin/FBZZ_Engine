@@ -4,7 +4,7 @@
 /// @date    2026-10-11
 #include "ManagedAiPoseTransfer.hpp"
 #include "../../../Systems/Transform/WorldPoseHelpers.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/Systems/Transform/TransformSystem.hpp"

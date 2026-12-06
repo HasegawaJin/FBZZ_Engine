@@ -7,8 +7,8 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/LogSinks.hpp>
 
-#include <Engine/Core/Diagnostics/ILogSink.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/ILogSink.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Core/Util/HResult.hpp>
 

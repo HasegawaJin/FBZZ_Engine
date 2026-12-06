@@ -4,7 +4,7 @@
 /// @date    2026-06-26
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/Application.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Input/Gamepad.hpp>

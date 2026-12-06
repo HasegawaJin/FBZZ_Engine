@@ -4,8 +4,8 @@
 /// @date    2026-05-21
 #include <Editor/Project/EditorSettings.hpp>
 #include <toml++/toml.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>

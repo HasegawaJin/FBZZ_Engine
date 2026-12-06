@@ -8,7 +8,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <string>
 #include <vector>

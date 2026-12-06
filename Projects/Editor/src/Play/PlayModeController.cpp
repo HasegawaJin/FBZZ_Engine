@@ -14,7 +14,7 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>

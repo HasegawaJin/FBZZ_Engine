@@ -27,7 +27,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 
 #include <algorithm>

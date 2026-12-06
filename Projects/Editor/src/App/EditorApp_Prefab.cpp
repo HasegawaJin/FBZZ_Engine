@@ -13,10 +13,10 @@
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 
 #include <algorithm>

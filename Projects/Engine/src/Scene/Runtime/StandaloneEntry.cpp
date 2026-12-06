@@ -7,14 +7,14 @@
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Diagnostics/CrashHandler.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
-#include <Engine/Core/Diagnostics/ILogSink.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/ILogSink.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Scene/Runtime/StandaloneProjectModule.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

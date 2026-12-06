@@ -4,7 +4,7 @@
 /// @date    2026-07-20
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>

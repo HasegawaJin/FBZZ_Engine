@@ -7,7 +7,7 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>

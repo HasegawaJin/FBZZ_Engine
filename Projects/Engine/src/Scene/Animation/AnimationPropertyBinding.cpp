@@ -2,7 +2,7 @@
 /// @brief   propertyName から Reflect() の 1 フィールドを引き当てて読み書きする
 /// @author  Hasegawa Jin
 /// @date    2026-08-26
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Animation/AnimationPropertyBinding.hpp>
 
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>

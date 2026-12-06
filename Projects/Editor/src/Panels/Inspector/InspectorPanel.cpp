@@ -24,9 +24,9 @@
 #include <Editor/UI/Localization.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <imgui_internal.h>

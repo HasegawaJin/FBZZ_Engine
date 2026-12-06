@@ -8,7 +8,7 @@
 #include <Editor/Panels/Animation/SequenceMovieClock.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include "../../../../../Editor/src/Panels/Animation/SequenceCurveEditing.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>

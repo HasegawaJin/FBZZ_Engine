@@ -41,7 +41,7 @@
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Physics/World/World.hpp>

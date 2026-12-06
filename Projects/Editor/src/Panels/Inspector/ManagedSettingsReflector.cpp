@@ -7,7 +7,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Script/Managed/ManagedSettingsCodec.hpp>
 #include <Editor/Script/Managed/ManagedPrimitiveWidgets.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
@@ -18,7 +18,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <imgui_internal.h>
 #include <algorithm>
 #include <charconv>

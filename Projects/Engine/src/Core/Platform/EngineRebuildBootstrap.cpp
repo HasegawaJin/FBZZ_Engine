@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include <Engine/Core/Platform/EngineRebuildBootstrap.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <Windows.h>
 #include <shellapi.h>

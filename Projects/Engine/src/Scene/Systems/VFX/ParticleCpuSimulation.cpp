@@ -21,7 +21,7 @@
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include "Engine/Asset/Model/Model.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Core/Timing/Time.hpp"
 #include <Physics/World/World.hpp>
 #include <Math/Scalar/MathUtils.hpp>

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "Lighting/RenderShadowPreparation.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>

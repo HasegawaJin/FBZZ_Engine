@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
@@ -35,7 +35,7 @@
 #include <numeric>
 #include <span>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <string>
 #include <string_view>
 #include <utility>

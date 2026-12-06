@@ -10,8 +10,8 @@
 #include "Engine/Scene/Systems/Animation/SpringBoneSystem.hpp"
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>

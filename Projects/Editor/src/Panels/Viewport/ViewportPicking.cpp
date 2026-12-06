@@ -7,12 +7,12 @@
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include "ViewportCommon.hpp"
 #include "../../Material/MaterialAuthoringEditing.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Editor/Asset/Authoring/ModelPlacement.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Physics/Collision/BroadPhase/BVHNode.hpp>
 #include <cmath>
 #include <deque>

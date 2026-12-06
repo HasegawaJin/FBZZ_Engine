@@ -4,9 +4,9 @@
 /// @date    2026-08-12
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
 #include <cctype>

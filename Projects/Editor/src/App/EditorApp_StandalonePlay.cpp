@@ -6,8 +6,8 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

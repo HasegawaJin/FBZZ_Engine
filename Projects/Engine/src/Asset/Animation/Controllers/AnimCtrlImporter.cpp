@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #include <Engine/Asset/Animation/Controllers/AnimCtrlImporter.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::asset {
 

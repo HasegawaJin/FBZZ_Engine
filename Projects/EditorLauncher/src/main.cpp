@@ -16,14 +16,14 @@
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Core/Platform/EngineRebuildBootstrap.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Diagnostics/PixCapture.hpp>
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Editor/EditorApp.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN

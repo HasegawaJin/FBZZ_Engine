@@ -4,7 +4,7 @@
 /// @date    2026-09-10
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 

@@ -7,7 +7,7 @@
 #include <Engine/Asset/Animation/Clips/AnimationImporter.hpp>
 #include <Engine/Asset/Storage/BinaryReader.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::asset {
 

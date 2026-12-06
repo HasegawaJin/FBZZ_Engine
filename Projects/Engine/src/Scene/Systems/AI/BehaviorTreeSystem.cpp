@@ -5,7 +5,7 @@
 #include "Engine/Scene/Systems/AI/BehaviorTreeSystem.hpp"
 
 #include "Engine/Core/Scheduler/SystemContext.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/GameObject.hpp"
 #include "Engine/Scene/Scripting/ScriptComponent.hpp"

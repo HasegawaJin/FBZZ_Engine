@@ -13,7 +13,7 @@
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <fstream>
 #include <utility>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 
 namespace fbzz::editor {
 

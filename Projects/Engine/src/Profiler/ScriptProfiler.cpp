@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-03
 #include <Engine/Profiler/ScriptProfiler.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scene.hpp>

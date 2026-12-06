@@ -13,7 +13,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include "EffectMaterialBinding.hpp"
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>

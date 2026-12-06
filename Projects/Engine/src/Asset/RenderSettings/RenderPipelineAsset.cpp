@@ -6,7 +6,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include "RenderPipelineAssetCodec.hpp"
 #include <cmath>

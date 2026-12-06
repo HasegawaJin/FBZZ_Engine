@@ -6,7 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Physics/Collision/Shapes/Collider.hpp>
 #include <Physics/Collision/Shapes/OBBCollider.hpp>
 #include <Physics/Collision/Shapes/HeightFieldCollider.hpp>

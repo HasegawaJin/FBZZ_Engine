@@ -4,7 +4,7 @@
 /// @date    2026-08-26
 #include <Engine/Asset/Animation/Sequences/SequenceImporter.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::asset {
 

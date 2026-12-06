@@ -4,11 +4,11 @@
 /// @date    2025-01-01
 #include "Engine/Audio/AudioManager.hpp"
 #include "Engine/Audio/Synthesis/Synth.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/References/AssetPath.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

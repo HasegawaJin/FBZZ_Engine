@@ -11,7 +11,7 @@
 #include <Engine/Scene/Runtime/ProjectRuntime.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>

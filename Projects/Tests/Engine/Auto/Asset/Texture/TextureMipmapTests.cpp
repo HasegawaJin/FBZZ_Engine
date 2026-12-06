@@ -12,7 +12,7 @@
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
 #include <Engine/Scene/SceneManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>

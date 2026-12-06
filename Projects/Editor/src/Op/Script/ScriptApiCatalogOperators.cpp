@@ -5,7 +5,7 @@
 #include <Editor/Op/Script/ScriptApiCatalog.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 namespace fbzz::editor {
 void RegisterScriptApiCatalogOperator(OperatorRegistry& registry)

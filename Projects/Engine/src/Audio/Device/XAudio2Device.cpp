@@ -4,8 +4,8 @@
 /// @date    2025-01-01
 #include "Engine/Audio/Device/XAudio2Device.hpp"
 #include "XAudio2Stream.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <xaudio2fx.h>
 #include <algorithm>
 #include <cassert>

@@ -14,7 +14,7 @@
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>

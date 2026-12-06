@@ -31,7 +31,7 @@
 #include "Engine/Core/Platform/Application.hpp"
 #include "Engine/Core/Timing/Time.hpp"
 #include <Engine/Core/Platform/DeveloperMode.hpp>
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Scene/Scene.hpp"
 #include "Graphics/Renderer/IRenderer.hpp"
 #include "Graphics/Renderer/View/Camera.hpp"
@@ -39,7 +39,7 @@
 #include "Engine/Rendering/Passes/RenderPipeline.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

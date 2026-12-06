@@ -6,7 +6,7 @@
 /// 生成から破棄までの経過時間を計測し、軽量な性能確認に使う。
 /// 本格的なプロファイラではなく局所計測用の補助。
 #pragma once
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <chrono>
 #include <string>
 

@@ -7,7 +7,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <memory>

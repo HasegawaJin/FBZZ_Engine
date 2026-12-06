@@ -14,7 +14,7 @@
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <cstring>
 #include <limits>
 

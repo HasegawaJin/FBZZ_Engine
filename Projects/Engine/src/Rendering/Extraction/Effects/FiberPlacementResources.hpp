@@ -7,7 +7,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <bit>
 #include <map>

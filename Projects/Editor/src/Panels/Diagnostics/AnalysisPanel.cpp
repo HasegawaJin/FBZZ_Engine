@@ -16,14 +16,14 @@
 #include <Editor/Script/Authoring/SourceOpen.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 
-#include <Engine/Core/Memory/MemorySystem.hpp>
+#include <Core/Memory/MemorySystem.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Engine/Profiler/Profiler.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <imgui.h>
 #include <implot.h>

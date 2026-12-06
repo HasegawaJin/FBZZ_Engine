@@ -17,8 +17,8 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>

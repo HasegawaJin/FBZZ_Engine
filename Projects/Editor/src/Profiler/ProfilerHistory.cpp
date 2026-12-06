@@ -6,7 +6,7 @@
 #include "PassiveFrameElapsedCapture.hpp"
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/EditorContext.hpp>
-#include <Engine/Core/Memory/MemorySystem.hpp>
+#include <Core/Memory/MemorySystem.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <algorithm>

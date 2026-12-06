@@ -16,16 +16,16 @@
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCompileDiagnostics.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Profiler/Profiler.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Diagnostics/Logging/ConsoleSink.hpp>
-#include <Engine/Core/Memory/MemorySystem.hpp>
+#include <Core/Memory/MemorySystem.hpp>
 
 #include <algorithm>
 #include <cstdint>

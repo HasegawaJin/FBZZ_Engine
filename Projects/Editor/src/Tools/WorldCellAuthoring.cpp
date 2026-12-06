@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/World/WorldPartition.hpp>
 #include <Engine/Scene/Components/World/WorldPartitionComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

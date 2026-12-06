@@ -10,7 +10,7 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

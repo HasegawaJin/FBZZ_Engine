@@ -5,7 +5,7 @@
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <toml++/toml.hpp>
 #include <fstream>
 #include <sstream>

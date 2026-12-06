@@ -15,7 +15,7 @@
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Scene/UI/UIPointer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>

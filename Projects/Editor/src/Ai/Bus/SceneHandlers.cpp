@@ -13,7 +13,7 @@
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>

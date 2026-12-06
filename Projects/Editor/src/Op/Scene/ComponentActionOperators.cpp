@@ -13,7 +13,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 namespace fbzz::editor {
 void RegisterDiagnosticOperators(OperatorRegistry& registry);

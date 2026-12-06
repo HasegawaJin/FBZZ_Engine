@@ -5,7 +5,7 @@
 #include <Engine/Scene/Systems/Gameplay/GameplayComponentSystems.hpp>
 #include "../Geometry/RuntimeMeshUpload.hpp"
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Engine/Core/Memory/Allocators/MakeUnique.hpp>
+#include <Core/Memory/Allocators/MakeUnique.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
@@ -31,7 +31,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cmath>
 #include <functional>

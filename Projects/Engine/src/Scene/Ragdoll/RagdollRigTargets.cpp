@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Engine/Scene/Ragdoll/RagdollControls.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 
 #include <Physics/Solver/XPBD/XPBDConstraint.hpp>
 

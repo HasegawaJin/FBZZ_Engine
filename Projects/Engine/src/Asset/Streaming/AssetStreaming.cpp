@@ -4,7 +4,7 @@
 /// @date    2026-09-19
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 #include <algorithm>
 #include <mutex>

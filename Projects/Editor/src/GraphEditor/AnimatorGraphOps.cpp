@@ -11,7 +11,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <memory>
 #include <string>

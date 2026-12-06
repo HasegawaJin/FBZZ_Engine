@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include <Engine/Core/Diagnostics/PixCapture.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/StringUtils.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

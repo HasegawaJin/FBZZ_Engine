@@ -7,7 +7,7 @@
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <cctype>
 #include <filesystem>
 #include <set>

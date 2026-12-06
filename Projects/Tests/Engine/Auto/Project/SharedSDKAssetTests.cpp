@@ -9,7 +9,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDependencyTracker.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>

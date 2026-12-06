@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-02
 #include <Engine/Profiler/ProfilerViewer.hpp>
-#include <Engine/Profiler/Profiler.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <imgui.h>
 #include <algorithm>
 namespace fbzz::profiler {

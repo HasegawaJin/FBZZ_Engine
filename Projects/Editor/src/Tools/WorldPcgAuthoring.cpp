@@ -14,8 +14,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -29,7 +29,7 @@
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/World/WorldPartitionManifest.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 #include <array>

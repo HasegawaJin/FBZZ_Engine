@@ -6,7 +6,7 @@
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Physics/World/World.hpp>
 #include <filesystem>
 

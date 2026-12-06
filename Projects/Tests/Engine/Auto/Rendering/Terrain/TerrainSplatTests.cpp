@@ -24,7 +24,7 @@
 #include <Physics/Dynamics/PhysicsMaterial.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Terrain/TerrainSurfacePatch.hpp"
 #include <limits>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

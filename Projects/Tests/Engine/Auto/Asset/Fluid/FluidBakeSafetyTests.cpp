@@ -10,7 +10,7 @@
 #include <Engine/Asset/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMips.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include "Asset/Flipbook/Atlas/FlipbookImageIO.hpp"
 

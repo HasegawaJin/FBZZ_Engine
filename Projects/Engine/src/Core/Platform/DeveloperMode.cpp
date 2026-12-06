@@ -4,7 +4,7 @@
 /// @date    2026-09-19
 /// @see Docs/design/developer-mode.md
 #include "Engine/Core/Platform/DeveloperMode.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "DeveloperModeLaunch.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN

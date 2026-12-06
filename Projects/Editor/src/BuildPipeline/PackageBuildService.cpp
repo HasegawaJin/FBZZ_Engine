@@ -11,7 +11,7 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Project/StandaloneLauncher.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

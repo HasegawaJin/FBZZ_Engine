@@ -13,7 +13,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <algorithm>
 #include <string>

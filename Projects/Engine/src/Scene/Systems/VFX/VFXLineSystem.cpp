@@ -2,7 +2,7 @@
 /// @brief   VFX Line の端点の解決・形の生成・帯メッシュと per-instance パラメーターの書き込み
 /// @author  Hasegawa Jin
 /// @date    2026-09-12
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Systems/VFX/VFXLineSystem.hpp>
 
 #include <Math/Noise/CurlNoise.hpp>

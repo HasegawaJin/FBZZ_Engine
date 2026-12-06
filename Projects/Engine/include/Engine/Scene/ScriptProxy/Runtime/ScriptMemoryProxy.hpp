@@ -5,9 +5,9 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Engine/Core/Memory/Allocators/Allocator.hpp>
-#include <Engine/Core/Memory/Allocators/FrameAllocator.hpp>
-#include <Engine/Core/Memory/Allocators/PoolAllocator.hpp>
+#include <Core/Memory/Allocators/Allocator.hpp>
+#include <Core/Memory/Allocators/FrameAllocator.hpp>
+#include <Core/Memory/Allocators/PoolAllocator.hpp>
 #include <cstddef>
 #include <memory>
 #include <type_traits>

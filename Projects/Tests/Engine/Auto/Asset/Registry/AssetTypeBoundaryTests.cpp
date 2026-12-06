@@ -9,7 +9,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 

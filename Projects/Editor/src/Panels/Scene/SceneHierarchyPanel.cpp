@@ -55,8 +55,8 @@
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <cstring>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Physics/Collision/Shapes/CapsuleCollider.hpp>
 #include <Physics/Collision/Shapes/OBBCollider.hpp>
 #include <Physics/Collision/Shapes/SphereCollider.hpp>

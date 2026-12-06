@@ -15,7 +15,7 @@
 #include <Engine/Core/Platform/Window.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 namespace fbzz::scene {
 ProjectRuntime::ProjectRuntime() : m_gameUICtx(std::make_unique<UISystemContext>()) {}

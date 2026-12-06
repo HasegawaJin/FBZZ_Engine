@@ -9,9 +9,9 @@
 #include <Windows.h>
 #include "Engine/Core/Platform/Window.hpp"
 #include "Engine/Core/Platform/Cursor.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Input/Input.hpp"
-#include "Engine/Util/Files/FileSystem.hpp"
+#include <Core/Util/FileSystem.hpp>
 #include "LockedMouseMotion.hpp"
 #include "WindowClientCursor.hpp"
 

@@ -10,7 +10,7 @@
 #include "Engine/Scene/Scene.hpp"
 #include "../../Managed/Objects/ManagedObjectControls.hpp"
 
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Physics/World/World.hpp>

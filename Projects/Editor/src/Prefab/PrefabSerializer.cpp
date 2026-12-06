@@ -5,7 +5,7 @@
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Persistence/SceneIO.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/References/EntityRef.hpp>
 #include <Engine/Scene/References/ObjectReference.hpp>
@@ -26,7 +26,7 @@
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>

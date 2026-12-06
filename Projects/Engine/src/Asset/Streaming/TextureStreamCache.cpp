@@ -5,13 +5,13 @@
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
 #include <Graphics/Renderer/Resources/AssetPathService.hpp>
 #include <Engine/Asset/Storage/ChunkFile.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 
 namespace fbzz::asset::texturecache {

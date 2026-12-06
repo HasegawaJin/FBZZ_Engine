@@ -4,9 +4,9 @@
 /// @date    2026-12-01
 #include "UIVideo.hpp"
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>

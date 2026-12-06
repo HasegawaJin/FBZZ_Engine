@@ -13,7 +13,7 @@
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>
 #include <cmath>

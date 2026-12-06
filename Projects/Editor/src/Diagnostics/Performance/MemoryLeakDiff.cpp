@@ -4,8 +4,8 @@
 /// @date    2026-09-02
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Core/Memory/Diagnostics/AllocationInfo.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Memory/Diagnostics/AllocationInfo.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 
 #include <algorithm>

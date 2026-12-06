@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 
 namespace fbzz::editor {

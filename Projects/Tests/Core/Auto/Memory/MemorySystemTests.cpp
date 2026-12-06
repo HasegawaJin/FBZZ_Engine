@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Core/Memory/MemorySystem.hpp>
+#include <Core/Memory/MemorySystem.hpp>
 
 #include <utility>
 

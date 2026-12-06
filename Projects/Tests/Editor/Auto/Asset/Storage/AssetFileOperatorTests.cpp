@@ -9,7 +9,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <fstream>
 
 namespace fbzz::tests {

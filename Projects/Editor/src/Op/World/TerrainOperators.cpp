@@ -18,7 +18,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Serialization/ComponentReflectionCodec.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -35,7 +35,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Geometry/MeshBuilder.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>
 #include <array>

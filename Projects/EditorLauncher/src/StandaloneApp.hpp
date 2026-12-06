@@ -4,7 +4,7 @@
 /// @date    2026-05-31
 /// @note フレームの境界で必要な入力更新・イベント処理・計測は、IModule を呼ぶ Application::Run が担当する。
 #pragma once
-#include <Engine/Core/Diagnostics/ILogSink.hpp>
+#include <Core/Logger/ILogSink.hpp>
 #include <Engine/Core/Platform/IModule.hpp>
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>

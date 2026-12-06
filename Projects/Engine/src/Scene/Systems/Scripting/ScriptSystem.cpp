@@ -11,9 +11,9 @@
 #include "Engine/Scene/Scripting/ScriptComponent.hpp"
 #include "Engine/Scene/Scripting/ScriptValidation.hpp"
 #include "Engine/Scene/Systems/Physics/PhysicsSystem.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
 #include "../../Managed/Runtime/ManagedScriptJobs.hpp"
 #include <span>

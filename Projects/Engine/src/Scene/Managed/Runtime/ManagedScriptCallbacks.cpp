@@ -6,7 +6,7 @@
 #include "../Interop/ManagedFieldCodec.hpp"
 #include "ManagedScriptJobs.hpp"
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>

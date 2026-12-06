@@ -37,7 +37,7 @@
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Physics/Volumes/ColliderVolume.hpp>

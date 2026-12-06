@@ -15,7 +15,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cmath>

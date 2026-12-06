@@ -6,7 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Input/InputActionMap.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <fstream>
 

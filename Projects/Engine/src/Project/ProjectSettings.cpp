@@ -4,8 +4,8 @@
 /// @date    2026-05-23
 /// @note タグ・レイヤーなどエディタとランタイムで共有する設定を読み書きする。失敗時は bool を返す。
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include "../Asset/RenderSettings/RenderPipelineAssetCodec.hpp"

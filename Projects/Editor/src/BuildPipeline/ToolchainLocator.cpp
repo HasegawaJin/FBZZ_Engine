@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-02
 #include <Editor/BuildPipeline/ToolchainLocator.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Windows.h>
 #include <filesystem>
 #include <sstream>

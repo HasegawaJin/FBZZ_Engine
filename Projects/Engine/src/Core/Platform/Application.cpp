@@ -15,14 +15,14 @@
 #include "Engine/Core/Concurrency/TaskSystem.hpp"
 #include "Engine/Core/Platform/Cursor.hpp"
 #include "Engine/Core/Platform/IModule.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Core/Timing/Time.hpp"
 #include "Engine/Audio/AudioManager.hpp"
 #include "Engine/Audio/Device/XAudio2Device.hpp"
 #include "Engine/Input/Input.hpp"
 #include "Engine/Input/InputActionMap.hpp"
-#include "Engine/Profiler/ProfileScope.hpp"
-#include "Engine/Profiler/Profiler.hpp"
+#include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <Engine/Profiler/ProfilerFrame.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <ApplicationFrameElapsedObserver.hpp>

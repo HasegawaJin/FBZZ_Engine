@@ -15,7 +15,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Audio/Playback/VoiceLifetime.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <algorithm>

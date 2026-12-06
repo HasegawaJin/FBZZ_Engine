@@ -10,7 +10,7 @@
 #include "Engine/Scene/Rendering/SceneRenderResources.hpp"
 #include "Engine/Scene/Scripting/ScriptComponent.hpp"
 #include "Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Core/Timing/Time.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include "Engine/Util/Types/Uuid.hpp"

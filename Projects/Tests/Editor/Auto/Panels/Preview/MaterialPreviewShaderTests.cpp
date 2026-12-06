@@ -25,7 +25,7 @@
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>

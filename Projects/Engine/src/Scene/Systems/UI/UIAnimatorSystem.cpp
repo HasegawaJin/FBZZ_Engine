@@ -14,7 +14,7 @@
 #include "Engine/Scene/Components/UI/UIAnimator.hpp"
 #include "Engine/Scene/Components/UI/UIImage.hpp"
 #include "Engine/Scene/Components/UI/UIText.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Math/LinearAlgebra/Quaternion.hpp"
 #include "Math/LinearAlgebra/Vector3.hpp"
 #include <algorithm>

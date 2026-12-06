@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-03
 #include <Editor/Script/Authoring/ScriptCodeGen.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <ctime>
 #include <sstream>

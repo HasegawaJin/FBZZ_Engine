@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #include <Engine/Asset/Material/MatAssetImporter.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::asset {
 

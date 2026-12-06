@@ -5,7 +5,7 @@
 #include <Engine/Scene/Systems/Navigation/NavMeshPatrolSystem.hpp>
 
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshAgentComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSensorComponent.hpp>

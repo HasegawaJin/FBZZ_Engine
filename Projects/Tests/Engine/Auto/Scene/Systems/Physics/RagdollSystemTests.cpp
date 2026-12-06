@@ -8,7 +8,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>

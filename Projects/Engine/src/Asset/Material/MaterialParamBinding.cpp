@@ -8,7 +8,7 @@
 #include <cstring>
 #include <cmath>
 #include <limits>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 
 namespace fbzz::asset {
 

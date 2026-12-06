@@ -11,7 +11,7 @@
 #include "ManagedScriptJobs.hpp"
 
 #include <Engine/Core/Platform/Application.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Input/Gamepad.hpp>
 #include <Engine/Input/KeyCode.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>

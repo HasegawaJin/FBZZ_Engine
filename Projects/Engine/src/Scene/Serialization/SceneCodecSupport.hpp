@@ -4,7 +4,7 @@
 /// @date    2026-12-06
 /// @note SceneSerializer.cpp の匿名名前空間にあった定義を、領域別コーデックが読めるよう移した。振る舞いは変えていない。
 #pragma once
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Input/KeyCode.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

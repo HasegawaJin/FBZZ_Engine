@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <algorithm>
 #include <vector>

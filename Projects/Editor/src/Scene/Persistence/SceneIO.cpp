@@ -5,11 +5,11 @@
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Editor/Scene/Editing/EditorSceneState.hpp>
 #include <Editor/Project/EditorSerializer.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <utility>
 #include <vector>
 

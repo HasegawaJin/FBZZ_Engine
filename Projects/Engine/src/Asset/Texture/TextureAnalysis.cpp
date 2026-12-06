@@ -16,7 +16,7 @@
 
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <DirectXTex.h>
 #include <Windows.h>

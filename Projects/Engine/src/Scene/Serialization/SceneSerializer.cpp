@@ -18,7 +18,7 @@
 #include "ScenePhysicsCodec.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Engine/Core/Memory/Allocators/MakeUnique.hpp>
+#include <Core/Memory/Allocators/MakeUnique.hpp>
 #include <Engine/Scene/Serialization/TomlReflector.hpp>
 #include <cstddef>
 #include <vector>
@@ -74,8 +74,8 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Input/KeyCode.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
@@ -84,7 +84,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

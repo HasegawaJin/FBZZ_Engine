@@ -14,7 +14,7 @@
 #include "Engine/Asset/Streaming/StreamedTextureResolver.hpp"
 #include "Engine/Asset/Texture/TexDescSerializer.hpp"
 #include "Engine/Asset/Texture/TextureAsset.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/Components/Animation/AnimatorComponent.hpp"
 #include "Engine/Scene/Components/Geometry/MaterialComponent.hpp"
@@ -26,7 +26,7 @@
 #include "Graphics/Renderer/Resources/Textures/ITexture.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include "Graphics/Renderer/State/RenderState.hpp"
-#include "Engine/Util/Files/FileSystem.hpp"
+#include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>

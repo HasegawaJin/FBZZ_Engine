@@ -10,8 +10,8 @@
 #include <Engine/Scene/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
 #include <cmath>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include "../../Util/Files/TomlFloatNormalization.hpp"
 #include <toml++/toml.hpp>
 #include <algorithm>

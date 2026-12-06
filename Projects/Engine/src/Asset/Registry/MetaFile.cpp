@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-06
 #include <Engine/Asset/Registry/MetaFile.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
 #include <string_view>

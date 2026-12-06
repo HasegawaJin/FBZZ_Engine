@@ -31,7 +31,7 @@
 #include <Editor/Inspector/Editing/InspectorValueSnapshot.hpp>
 #include <Editor/Inspector/Editing/InspectorEditSession.hpp>
 #include <Editor/Inspector/Authoring/WaterAuthoringValues.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -100,7 +100,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Physics/Collision/Shapes/AABBCollider.hpp>
 #include <Physics/Collision/Shapes/CapsuleCollider.hpp>
 #include <Physics/Volumes/ColliderVolume.hpp>

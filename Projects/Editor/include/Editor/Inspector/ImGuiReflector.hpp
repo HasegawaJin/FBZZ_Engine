@@ -16,7 +16,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>

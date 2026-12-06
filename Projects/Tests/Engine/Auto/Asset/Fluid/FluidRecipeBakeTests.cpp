@@ -18,7 +18,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <toml++/toml.hpp>
 #include <algorithm>

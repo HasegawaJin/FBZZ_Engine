@@ -10,8 +10,8 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <DirectXTex.h>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

@@ -7,7 +7,7 @@
 #endif
 #include <Windows.h>
 #include <Editor/BuildPipeline/Compiler.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <string>
 
 namespace fbzz::editor {

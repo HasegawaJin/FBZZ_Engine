@@ -4,7 +4,7 @@
 /// @date    2026-12-06
 #include "SceneTerrainWaterCodec.hpp"
 #include "SceneCodecSupport.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>

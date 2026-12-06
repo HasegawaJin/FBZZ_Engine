@@ -5,7 +5,7 @@
 #include <Engine/Scene/Components/VFX/VFXElement.hpp>
 #include <Engine/Scene/Systems/Lighting/LightFlickerSystem.hpp>
 
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Scene.hpp>

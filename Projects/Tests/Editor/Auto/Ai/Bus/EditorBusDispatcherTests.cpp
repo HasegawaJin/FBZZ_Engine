@@ -20,11 +20,11 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Engine/Profiler/Profiler.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <filesystem>
 #include <fstream>

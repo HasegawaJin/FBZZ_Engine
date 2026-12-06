@@ -15,7 +15,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointResolver.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cmath>
 

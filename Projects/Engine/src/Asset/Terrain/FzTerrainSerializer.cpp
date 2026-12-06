@@ -5,8 +5,8 @@
 /// @see Docs/design/terrain-layers.md (§7 保存形式)
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Asset/Terrain/FzTerrainFormat.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
 #include <algorithm>

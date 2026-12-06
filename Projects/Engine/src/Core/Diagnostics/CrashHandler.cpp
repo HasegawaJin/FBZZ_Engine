@@ -6,9 +6,9 @@
 #include "Engine/Core/Diagnostics/CrashHandler.hpp"
 #include "CrashLogTail.hpp"
 #include "Engine/Core/Platform/DeveloperMode.hpp"
-#include "Engine/Core/Diagnostics/ILogSink.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
-#include "Engine/Util/Text/StringUtils.hpp"
+#include <Core/Logger/ILogSink.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

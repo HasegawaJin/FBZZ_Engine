@@ -6,7 +6,7 @@
 
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Engine/Core/Diagnostics/PixCapture.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <filesystem>
 #include <string>

@@ -11,7 +11,7 @@
 #include "Engine/Core/Scheduler/SystemContext.hpp"
 #include "Engine/Scene/Systems/Navigation/NavMeshQuery.hpp"
 #include "Engine/Scene/Systems/Navigation/NavMeshPatrolSystem.hpp"
-#include "Engine/Core/Diagnostics/Logger.hpp"
+#include <Core/Logger/Logger.hpp>
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/GameObject.hpp"
 #include "Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp"

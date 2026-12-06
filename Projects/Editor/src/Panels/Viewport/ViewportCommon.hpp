@@ -11,7 +11,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
@@ -29,7 +29,7 @@
 #include <Engine/Scene/Components/UI/UIText.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/Geometry/Ray.hpp>

@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include <Engine/Scene/Components/Physics/CharacterControllerComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Physics/Collision/Shapes/AABBCollider.hpp>
 #include <Physics/Collision/Shapes/OBBCollider.hpp>
 #include <Physics/Collision/Shapes/CapsuleCollider.hpp>

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Engine/Audio/Playback/AudioStreamReader.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cstring>
 #define WIN32_LEAN_AND_MEAN

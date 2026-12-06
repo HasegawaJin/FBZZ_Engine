@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-02
 #include <Engine/Asset/Model/LightmapBaker.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <DirectXTex.h>
 #include <algorithm>
 #include <bit>

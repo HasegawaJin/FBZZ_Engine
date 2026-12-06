@@ -13,7 +13,7 @@
 #include <Engine/Asset/Flipbook/Atlas/FlipbookAtlasBaker.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/VFX/Textures/ProceduralVFXTextures.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <cmath>
 #include <filesystem>
 namespace fbzz::editor {

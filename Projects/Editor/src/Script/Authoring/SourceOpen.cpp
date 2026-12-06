@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 #include <Editor/Script/Authoring/SourceOpen.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 /// @note ShellExecuteW / SearchPathW の呼び出しに使う。
 #ifndef WIN32_LEAN_AND_MEAN

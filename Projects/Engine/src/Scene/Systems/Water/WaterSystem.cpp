@@ -8,7 +8,7 @@
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Water/WaterWavesAsset.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/GameObject.hpp>

@@ -9,8 +9,8 @@
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <assimp/config.h>
 #include <assimp/anim.h>
 #include <assimp/scene.h>

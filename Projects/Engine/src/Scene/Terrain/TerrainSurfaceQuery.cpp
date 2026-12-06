@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Math/Geometry/Ray.hpp>

@@ -8,7 +8,7 @@
 #include "FlipbookImageIO.hpp"
 
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <atomic>
 #include <cstdio>

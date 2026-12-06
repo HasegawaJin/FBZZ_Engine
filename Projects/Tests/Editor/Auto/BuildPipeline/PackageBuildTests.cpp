@@ -13,7 +13,7 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Project/EditorSettings.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <string>
 

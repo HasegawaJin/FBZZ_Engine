@@ -6,8 +6,8 @@
 #include <Editor/Project/EditorSerializer.hpp>
 #include <Editor/Scene/Editing/EditorSceneState.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <sstream>

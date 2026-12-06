@@ -4,12 +4,12 @@
 /// @date    2026-12-02
 #include "RenderDirectLightmaps.hpp"
 #include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Rendering/Extraction/Lighting/SceneLightmapInputs.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>

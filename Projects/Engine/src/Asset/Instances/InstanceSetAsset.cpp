@@ -4,7 +4,7 @@
 /// @date    2026-10-10
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <cmath>
 #include <bit>
 #include <limits>

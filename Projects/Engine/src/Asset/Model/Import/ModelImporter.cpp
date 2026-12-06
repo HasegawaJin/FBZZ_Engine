@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Engine/Asset/Model/Import/ModelImporter.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include "ModelImporterInternal.hpp"
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>

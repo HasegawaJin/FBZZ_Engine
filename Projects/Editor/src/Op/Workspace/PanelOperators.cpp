@@ -22,7 +22,7 @@
 #include <Editor/Script/Authoring/SourceOpen.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 
 #include <imgui.h>
 

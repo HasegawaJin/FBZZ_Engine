@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include "ManagedAiCrowdTransfer.hpp"
-#include <Engine/Profiler/ProfileScope.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <array>
 #include <bit>
 #include <cstring>

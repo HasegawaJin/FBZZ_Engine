@@ -4,8 +4,8 @@
 /// @date    2026-12-06
 #include "SceneScriptCodec.hpp"
 #include "SceneCodecSupport.hpp"
-#include <Engine/Core/Diagnostics/Logger.hpp>
-#include <Engine/Core/Memory/Allocators/MakeUnique.hpp>
+#include <Core/Logger/Logger.hpp>
+#include <Core/Memory/Allocators/MakeUnique.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>

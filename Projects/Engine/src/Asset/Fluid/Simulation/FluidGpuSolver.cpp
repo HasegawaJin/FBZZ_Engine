@@ -9,12 +9,12 @@
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Engine/Asset/Flipbook/Volume/VolumeFlipbookFluid.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>
 #include <cmath>

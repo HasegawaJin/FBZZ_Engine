@@ -9,7 +9,7 @@
 #include <Editor/Project/EditorSettings.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>

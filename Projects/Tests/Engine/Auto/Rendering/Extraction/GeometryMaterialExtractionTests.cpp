@@ -9,7 +9,7 @@
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <array>
 #include <string>
 #include <type_traits>

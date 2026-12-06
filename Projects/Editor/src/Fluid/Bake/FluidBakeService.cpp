@@ -20,7 +20,7 @@
 #include <Engine/Asset/Flipbook/Volume/VolumeFlipbookBaker.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 
 #include <DirectXTex.h>
 #ifndef WIN32_LEAN_AND_MEAN

@@ -4,7 +4,7 @@
 /// @date    2026-11-07
 #include <TestKit/TestKit.hpp>
 #include <Engine/Scene/World/WorldPartitionManifest.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <limits>
 #include <string>

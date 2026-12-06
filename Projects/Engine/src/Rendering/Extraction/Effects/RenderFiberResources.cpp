@@ -7,7 +7,7 @@
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
 #include "FlowFieldGpu.hpp"

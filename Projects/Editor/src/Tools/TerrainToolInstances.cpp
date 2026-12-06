@@ -12,7 +12,7 @@
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <ImGuizmo.h>
 #include <algorithm>

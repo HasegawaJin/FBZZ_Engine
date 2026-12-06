@@ -2,7 +2,7 @@
 /// @brief   画面を開かない文書編集・ログ選択・時刻固定・グリッド操作を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
-#include <Engine/Util/Files/FileSystem.hpp>
+#include <Core/Util/FileSystem.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Panels/FluidEditor/FluidEditorPanel.hpp>

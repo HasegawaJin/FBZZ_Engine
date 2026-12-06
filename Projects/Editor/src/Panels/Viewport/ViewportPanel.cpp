@@ -15,7 +15,7 @@
 #include <Editor/Viewport/ViewportCamera.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
-#include <Engine/Util/Text/StringUtils.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <cstdio>
 #include <iterator>
 #include <string_view>

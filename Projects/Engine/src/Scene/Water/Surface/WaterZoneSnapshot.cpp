@@ -5,7 +5,7 @@
 #include <Engine/Scene/Water/Surface/WaterZoneSnapshot.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Water/Surface/WaterSplineMesh.hpp>
-#include <Engine/Core/Diagnostics/Logger.hpp>
+#include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
