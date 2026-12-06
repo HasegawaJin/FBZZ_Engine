@@ -198,7 +198,7 @@ internal static class SettingsPageAndUploadTests
         using World world = new();
         string json = JsonSerializer.Serialize(new { targets = Enumerable.Repeat("target-guid", 32769).ToArray() });
         string[] paths = Enumerable.Range(0, 32769).Select(index => "/targets/" + index).ToArray();
-        ManagedRuntimeResult result = world.Runtime.ConfigureFields(1, 1, json, validateOnly: true, SettingsValidationPurpose.AUTHORING, paths);
+        ManagedRuntimeResult result = world.Runtime.ValidateFields(1, 1, json, SettingsValidationPurpose.AUTHORING, paths);
         Program.Check(result.Success && world.Value.targets.Length == 0, result.Message.Length == 0
             ? "Explicit reconnect path capacity must follow the caller-sized array and remain nonmutating during validation." : result.Message);
     }

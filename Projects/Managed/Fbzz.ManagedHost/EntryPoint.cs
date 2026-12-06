@@ -294,10 +294,10 @@ public static unsafe partial class EntryPoint
                         reply.Status = BridgeStatus.INVALID_ARGUMENT; break;
                     }
                     string[] paths = rebind.EnumerateArray().Select(static (JsonElement path) => path.GetString() ?? throw new InvalidDataException("Reference paths must be strings.")).ToArray();
-                    Complete(runtime.ConfigureFields(request.Generation, request.InstanceId, fields.GetRawText(), validateOnly: true,
+                    Complete(runtime.ValidateFields(request.Generation, request.InstanceId, fields.GetRawText(),
                         SettingsValidationPurpose.AUTHORING, paths), ref request, ref reply);
                 } else
-                    Complete(runtime.ConfigureFields(request.Generation, request.InstanceId, input, validateOnly: true,
+                    Complete(runtime.ValidateFields(request.Generation, request.InstanceId, input,
                         (SettingsValidationPurpose)request.Flags), ref request, ref reply);
                 break;
             }

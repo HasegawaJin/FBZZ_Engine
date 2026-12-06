@@ -36,11 +36,11 @@ internal static class CompletionContractsTests
         ScriptFieldDescriptor field = type.Fields.Single((ScriptFieldDescriptor field) => field.Name == "settings");
         Program.Check(field.Kind == ScriptFieldKind.STRUCTURED && type.Fields.Single((ScriptFieldDescriptor field) => field.Name == "rotation").Kind == ScriptFieldKind.QUATERNION,
             "Serializable classes, List and Quaternion must use real supported codecs.");
-        Program.Check(world.Runtime.ConfigureFields(1, id, "{\"settings\":{\"label\":\"changed\",\"weights\":[3,4],\"target\":\"target-guid\"},\"rotation\":[0,0,0,1]}", false).Success,
+        Program.Check(Program.CommitFields(world.Runtime, 1, id, "{\"settings\":{\"label\":\"changed\",\"weights\":[3,4],\"target\":\"target-guid\"},\"rotation\":[0,0,0,1]}").Success,
             "Nested values must configure atomically through ordinary JSON.");
         Script instance = world.Instance(1, id);
         string before = StructuredFieldCodec.Encode(field.Read(instance), field.ValueType);
-        Program.Check(!world.Runtime.ConfigureFields(1, id, "{\"settings\":{\"label\":\"bad\",\"weights\":[1e100]}}", false).Success,
+        Program.Check(!Program.CommitFields(world.Runtime, 1, id, "{\"settings\":{\"label\":\"bad\",\"weights\":[1e100]}}").Success,
             "A nonfinite nested value must reject the entire write.");
         Program.Check(before == StructuredFieldCodec.Encode(field.Read(instance), field.ValueType), "Failed nested configure must not modify the previous value.");
         object? copy = StructuredFieldCodec.Decode(before, field.ValueType, (string guid) => new GameObject(0, 1, guid));
@@ -235,7 +235,7 @@ internal static class CompletionContractsTests
         Program.Check(world.Runtime.InvokeOwned(1, receiverId, 202, 5, eventToken, true, "{\"$version\":1,\"value\":7}", 0, false).Success,
             "Typed synchronous events must execute in the receiver scope.");
         Program.Check(Equals(world.Field(receiverId, "eventSum"), 7), "Event payload must reach the real game handler.");
-        Program.Check(world.Runtime.ConfigureFields(1, callerId, "{\"failConnect\":true}", false).Success, "Failure fixture must configure.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, callerId, "{\"failConnect\":true}").Success, "Failure fixture must configure.");
         Program.Check(!world.Runtime.TryInvoke(1, callerId, 101, 6, ScriptCallback.CONNECT).Success && world.Bridge.Subscriptions.Count == 1,
             "Failed Connect must not publish pending subscriptions or delete another receiver's subscriptions.");
         Program.Check(world.Runtime.CancelOwnedJobs(1, receiverId).Success

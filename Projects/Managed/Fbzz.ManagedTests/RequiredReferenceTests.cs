@@ -30,6 +30,9 @@ internal static class RequiredReferenceTests
          "optional":null,"optionalList":[null,"missing-guid"]}
         """;
 
+    /// @note 本番の書き込み経路は保持済みの参照 token を再解決しないため、再生成された GUID へ付け替える書き込みは全 leaf を明示的に rebind する。
+    static readonly string[] REBIND_ALL = ["/settings/target", "/settings/targets/0", "/settings/list/0", "/branches/0/leaves/0/target", "/requiredList/0"];
+
     /// @brief Defaults and binding.
     static void DefaultsAndBinding()
     {
@@ -42,7 +45,7 @@ internal static class RequiredReferenceTests
         Program.BindFixture(world.Runtime, 1, world.Id);
         Program.Check(!world.Runtime.ValidateReferences(1, world.Id).Success,
             "Binding an owner must not make unset nested required references valid.");
-        Program.Check(world.Runtime.ConfigureFields(1, world.Id, VALID, validateOnly: true).Success
+        Program.Check(world.Runtime.ValidateFields(1, world.Id, VALID).Success
             && world.Settings == defaults, "A valid nested Inspector preview must not change the instance.");
         world.Configure(VALID);
         Program.Check(world.Runtime.ValidateReferences(1, world.Id).Success,
@@ -73,8 +76,7 @@ internal static class RequiredReferenceTests
             foreach (JsonProperty property in parsed.RootElement.EnumerateObject()) settings[property.Name] = property.Value;
             settings[field] = JsonSerializer.Deserialize<JsonElement>(value);
             string delta = JsonSerializer.Serialize(new { settings });
-            Program.Check(!world.Runtime.ConfigureFields(1, world.Id, delta, validateOnly: true).Success
-                && !world.Runtime.ConfigureFields(1, world.Id, delta, validateOnly: false).Success,
+            Program.Check(!world.Runtime.ValidateFields(1, world.Id, delta).Success,
                 "Nested required configuration must reject " + field + "=" + value);
             Program.Check(world.Settings == before, "Rejected nested writes must retain every prior field.");
         }
@@ -86,7 +88,7 @@ internal static class RequiredReferenceTests
             "{\"requiredList\":[\"target-guid\",\"missing-guid\"]}"
         })
         {
-            Program.Check(!world.Runtime.ConfigureFields(1, world.Id, delta, false).Success,
+            Program.Check(!world.Runtime.ValidateFields(1, world.Id, delta).Success,
                 "Required references must be checked through class arrays, List<struct> and direct Lists.");
             Program.Check(world.Settings == before && world.FieldValue("branches") == branches && world.FieldValue("requiredList") == list,
                 "Rejected deep collection writes must preserve the complete setting state.");
@@ -109,7 +111,7 @@ internal static class RequiredReferenceTests
             "Recursive liveness validation must inspect retained tokens without resolving a recreated GUID.");
         Program.Check(ReferenceEquals(retained, target.GetValue(settings)) && retained.ObjectId == 202,
             "A missing required wrapper must not mutate into its same-GUID replacement.");
-        world.Configure(VALID);
+        world.Configure(VALID, REBIND_ALL);
         settings = world.Field("settings").Read(world.Instance)!;
         target.SetValue(settings, new GameObject(303, 2, "target-guid"));
         resolves = world.Bridge.ResolveCount;
@@ -118,7 +120,7 @@ internal static class RequiredReferenceTests
         target.SetValue(settings, new GameObject(0, 1, "target-guid"));
         Program.Check(!world.Runtime.ValidateReferences(1, world.Id).Success,
             "An unresolved nested token must fail even if its GUID now names a live entity.");
-        world.Configure(VALID);
+        world.Configure(VALID, REBIND_ALL);
     }
 
     /// @brief Reload capture must retain the representable missing-reference state.
@@ -128,12 +130,12 @@ internal static class RequiredReferenceTests
         Program.Check(world.Runtime.CaptureReload(1, world.Id, out string missing).Success,
             "Reload capture must retain the representable missing-reference state.");
         world.Configure(VALID);
-        Program.Check(world.Runtime.ConfigureFields(1, world.Id,
-            "{\"settings\":{\"target\":null,\"targets\":[],\"list\":[]}}", false, purpose: SettingsValidationPurpose.SNAPSHOT).Success
+        Program.Check(Program.CommitFields(world.Runtime, 1, world.Id,
+            "{\"settings\":{\"target\":null,\"targets\":[],\"list\":[]}}").Success
             && !world.Runtime.ValidateReferences(1, world.Id).Success,
             "Undo restores nested missing references, while publication validation still rejects them.");
-        Program.Check(!world.Runtime.ConfigureFields(1, world.Id,
-            "{\"settings\":{\"speed\":1e100}}", false, purpose: SettingsValidationPurpose.SNAPSHOT).Success,
+        Program.Check(!Program.CommitFields(world.Runtime, 1, world.Id,
+            "{\"settings\":{\"speed\":1e100}}").Success,
             "Deferring required liveness must retain finite-value validation.");
         Program.Check(world.Runtime.LoadCandidate(Program.FixturePath("V2"), 2, internalMode: true).Success,
             "A reload candidate with unconnected nested defaults must prepare.");
@@ -143,7 +145,7 @@ internal static class RequiredReferenceTests
         Program.Check(world.Runtime.RestoreReload(2, next, missing).Success
             && !world.Runtime.ValidateReferences(2, next).Success,
             "Reload restores state first and rejects missing required references before native commit.");
-        Program.Check(world.Runtime.ConfigureFields(2, next, VALID, false).Success
+        Program.Check(Program.CommitFields(world.Runtime, 2, next, VALID).Success
             && world.Runtime.ValidateReferences(2, next).Success,
             "The same candidate must pass publication checks after explicit live reference connection.");
     }
@@ -190,7 +192,7 @@ internal static class RequiredReferenceTests
         internal ScriptFieldDescriptor Field(string name) => Program.Field(Runtime.GetCatalog(1)!.Find(TYPE)!, name);
         internal string FieldValue(string name) { ScriptFieldDescriptor field = Field(name); return StructuredFieldCodec.Encode(field.Read(Instance), field.ValueType); }
         internal string Settings => FieldValue("settings");
-        internal void Configure(string json) { ManagedRuntimeResult result = Runtime.ConfigureFields(1, Id, json, false); Program.Check(result.Success, result.Message); }
+        internal void Configure(string json, string[]? rebind = null) { ManagedRuntimeResult result = Program.CommitFields(Runtime, 1, Id, json, rebind); Program.Check(result.Success, result.Message); }
         public void Dispose() => Runtime.Dispose();
     }
 }

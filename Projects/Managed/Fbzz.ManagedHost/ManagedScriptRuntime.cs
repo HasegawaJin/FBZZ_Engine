@@ -287,9 +287,16 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
         return new(BridgeStatus.OK);
     }
 
-    /// @note current + delta を全件検証し、validateOnly は何も書かない。required 生存条件は明示した検証段階で決める。
+    /// @brief current + delta を全件検証する。何も書き込まない。
+    /// @param[in] generation 対象の世代。
+    /// @param[in] instanceId 対象の個体 ID。
+    /// @param[in] json 検証する field の差分 (JSON object)。
+    /// @param[in] purpose 検証段階。required 生存条件は段階ごとに決める。
+    /// @param[in] rebindReferences Authoring のとき、現在の Scene で解決し直す参照の leaf path。
+    /// @return 検証結果。
     /// @note Authoring/Snapshot も型・数値・範囲を全件検証し、Runtime だけ開始要件の生存を要求する。
-    public ManagedRuntimeResult ConfigureFields(ulong generation, ulong instanceId, string json, bool validateOnly,
+    /// @note 設定の書き込みは PrepareSettings / PublishSettings (PREPARE_SETTINGS / COMMIT_SETTINGS) だけが行う。
+    public ManagedRuntimeResult ValidateFields(ulong generation, ulong instanceId, string json,
         SettingsValidationPurpose purpose = SettingsValidationPurpose.RUNTIME, IReadOnlyCollection<string>? rebindReferences = null)
     {
         if (!IsPreparationThread()) return new(BridgeStatus.INVALID_SCOPE);
@@ -376,10 +383,6 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
                     && !field.ValidateRequired(value, (GameObject reference) => IsAlivePrepared(record, reference), identity => IsComponentAlivePrepared(record, identity), out string path))
                     return new(BridgeStatus.INVALID_ARGUMENT, $"CS_REQUIRED_REFERENCE {record.Type.TypeName}.{field.Key}{path}: a required reference must be live; required collections must be nonempty with every element live.");
             }
-            if (!validateOnly) {
-                foreach (KeyValuePair<ScriptFieldDescriptor, object?> write in prepared) write.Key.AssignPrepared(record.Instance, write.Value);
-                if (prepared.Count != 0) record.SettingsRevision++;
-            }
             return new(BridgeStatus.OK);
         }
         catch (Exception exception) { return new(BridgeStatus.INVALID_ARGUMENT, Describe(exception)); }
@@ -387,7 +390,7 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
 
     public ManagedRuntimeResult ValidateReferences(ulong generation, ulong instanceId)
     {
-        ManagedRuntimeResult settings = ConfigureFields(generation, instanceId, "{}", validateOnly: true, SettingsValidationPurpose.RUNTIME);
+        ManagedRuntimeResult settings = ValidateFields(generation, instanceId, "{}", SettingsValidationPurpose.RUNTIME);
         if (!settings.Success) return settings;
         if (!TryInstance(generation, instanceId, out ScriptInstance? record)) return new(BridgeStatus.STALE_GENERATION);
         try { return ValidateComponentRequirements(record); }

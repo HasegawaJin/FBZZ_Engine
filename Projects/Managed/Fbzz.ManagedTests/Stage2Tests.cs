@@ -85,19 +85,20 @@ internal static class Stage2Tests
         ScriptTypeDescriptor type = world.Type("ManagedFixtures.ReferenceComponent");
         Script instance = world.Instance(id);
         const string valid = "{\"target\":\"target-guid\",\"targets\":[\"target-guid\",null,\"missing-guid\",\"target-guid\"],\"counts\":[3,-2],\"weights\":[1,2],\"toggles\":[false,true],\"labels\":[\"日本語\",\"second\"],\"offsets\":[[1,2,3]],\"modes\":[0,1]}";
-        Program.Check(world.Runtime.ConfigureFields(1, id, valid, validateOnly: true).Success, "A preview must validate every field without requiring a user getter.");
+        Program.Check(world.Runtime.ValidateFields(1, id, valid).Success, "A preview must validate every field without requiring a user getter.");
         Program.Check(Program.Field(type, "target").Read(instance) is null, "Preview must leave the live instance unchanged.");
-        Program.Check(world.Runtime.ConfigureFields(1, id, valid, validateOnly: false).Success, "A validated batch must apply directly to the existing instance.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, id, valid).Success, "A validated batch must apply directly to the existing instance.");
         GameObject[] targets = (GameObject[])Program.Field(type, "targets").Read(instance)!;
         Program.Check(targets[1] is null && targets[2].ObjectId == 0 && targets[2].Guid == "missing-guid", "Missing references must not become CLR null.");
-        Program.Check(!world.Runtime.ConfigureFields(1, id, "{\"counts\":[99],\"weights\":[50]}", false).Success, "One invalid field must reject the entire batch.");
+        Program.Check(!Program.CommitFields(world.Runtime, 1, id, "{\"counts\":[99],\"weights\":[50]}").Success, "One invalid field must reject the entire batch.");
         Program.Check(((int[])Program.Field(type, "counts").Read(instance)!).SequenceEqual([3, -2]), "Invalid batches must not leave earlier writes applied.");
-        Program.Check(!world.Runtime.ConfigureFields(1, id, "{\"counts\":[99],\"counts\":[88]}", false).Success, "Duplicate JSON keys must not silently select a value.");
+        Program.Check(!Program.CommitFields(world.Runtime, 1, id, "{\"counts\":[99],\"counts\":[88]}").Success, "Duplicate JSON keys must not silently select a value.");
 
         ulong requiredId = world.Create("ManagedFixtures.RequiredComponent");
         Program.Check(!world.Runtime.ValidateReferences(1, requiredId).Success, "Default missing RequiredReference must block restoration, without rejecting the type catalog.");
-        Program.Check(!world.Runtime.ConfigureFields(1, requiredId, "{\"target\":\"missing-guid\"}", false).Success, "Unresolved required GUIDs must be rejected.");
-        Program.Check(world.Runtime.ConfigureFields(1, requiredId, "{\"target\":\"target-guid\"}", false).Success, "A live required reference must configure.");
+        Program.Check(!world.Runtime.ValidateFields(1, requiredId, "{\"target\":\"missing-guid\"}").Success, "Unresolved required GUIDs must be rejected.");
+        Program.Check(world.Runtime.ValidateFields(1, requiredId, "{\"target\":\"target-guid\"}").Success
+            && Program.CommitFields(world.Runtime, 1, requiredId, "{\"target\":\"target-guid\"}").Success, "A live required reference must configure.");
         Script required = world.Instance(requiredId);
         ScriptFieldDescriptor targetField = Program.Field(world.Type("ManagedFixtures.RequiredComponent"), "target");
         GameObject old = (GameObject)targetField.Read(required)!;
@@ -108,16 +109,20 @@ internal static class Stage2Tests
         Program.Check(!world.Runtime.ValidateReferences(1, requiredId).Success && world.Bridge.ResolveCount == resolves,
             "Required validation must inspect the old token without resolving its GUID again.");
         Program.Check(old.ObjectId == 202 && ((GameObject)targetField.Read(required)!).ObjectId == 202, "Same-GUID recreation must not revive retained wrappers.");
-        Program.Check(world.Runtime.ConfigureFields(1, requiredId, "{\"target\":\"target-guid\"}", false).Success
-            && ((GameObject)targetField.Read(required)!).ObjectId == 303, "Only an explicit new setting may resolve a recreated GUID.");
-        Program.Check(world.Runtime.ConfigureFields(1, requiredId, "{\"target\":null}", false, purpose: SettingsValidationPurpose.SNAPSHOT).Success
+        Program.Check(Program.CommitFields(world.Runtime, 1, requiredId, "{\"target\":\"target-guid\"}").Success
+            && ((GameObject)targetField.Read(required)!).ObjectId == 202 && world.Bridge.ResolveCount == resolves,
+            "An unchanged GUID in a production write must keep its retained token without resolving it again.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, requiredId, "{\"target\":\"target-guid\"}", ["/target"]).Success
+            && ((GameObject)targetField.Read(required)!).ObjectId == 303, "Only an explicit rebind may resolve a recreated GUID.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, requiredId, "{\"target\":null}").Success
             && !world.Runtime.ValidateReferences(1, requiredId).Success, "Internal Undo restoration must restore an earlier missing required field without permitting normal publication.");
-        Program.Check(!world.Runtime.ConfigureFields(1, id, "{\"weights\":[50]}", false, purpose: SettingsValidationPurpose.SNAPSHOT).Success,
+        Program.Check(!Program.CommitFields(world.Runtime, 1, id, "{\"weights\":[50]}").Success,
             "Snapshot restoration must retain numeric and structural validation.");
         ulong arrayId = world.Create("ManagedFixtures.RequiredArrayComponent");
-        Program.Check(!world.Runtime.ConfigureFields(1, arrayId, "{\"targets\":[]}", false).Success
-            && !world.Runtime.ConfigureFields(1, arrayId, "{\"targets\":[null]}", false).Success, "Required arrays must be nonempty with every element live.");
-        Program.Check(world.Runtime.ConfigureFields(1, arrayId, "{\"targets\":[\"owner-101\",\"target-guid\"]}", false).Success, "Required reference arrays must accept an ordered live set.");
+        Program.Check(!world.Runtime.ValidateFields(1, arrayId, "{\"targets\":[]}").Success
+            && !world.Runtime.ValidateFields(1, arrayId, "{\"targets\":[null]}").Success, "Required arrays must be nonempty with every element live.");
+        Program.Check(world.Runtime.ValidateFields(1, arrayId, "{\"targets\":[\"owner-101\",\"target-guid\"]}").Success
+            && Program.CommitFields(world.Runtime, 1, arrayId, "{\"targets\":[\"owner-101\",\"target-guid\"]}").Success, "Required reference arrays must accept an ordered live set.");
     }
 
     static int s_referenceQueryCalls;
@@ -235,7 +240,7 @@ internal static class Stage2Tests
                 && world.Runtime.BindOwner(1, targetId, 202, 202, 2, "target-guid").Status == BridgeStatus.INVALID_SCOPE
                 && world.Runtime.BindOwner(1, targetId, 202, 0, 0, "").Status == BridgeStatus.INVALID_SCOPE,
                 "Live metadata binding must reject other generations, scenes and detached targets.");
-            Program.Check(world.Runtime.ConfigureFields(1, targetId, "{\"health\":5}", false).Status == BridgeStatus.INVALID_SCOPE,
+            Program.Check(world.Runtime.PrepareSettings(1, "{\"targets\":[{\"instanceId\":\"" + targetId + "\",\"expectedRevision\":\"\",\"fields\":{\"health\":5}}]}", out _).Status == BridgeStatus.INVALID_SCOPE,
                 "The metadata exception must not authorize setting writes during a callback.");
             Program.Check(world.Runtime.BindOwner(1, targetId, 202, 202, 1, "target-guid").Success,
                 "Native lookup must be able to bind an unstarted target inside the current caller scope.");
@@ -254,7 +259,7 @@ internal static class Stage2Tests
     {
         using World world = new();
         ulong caller = world.Create("ManagedFixtures.ReferenceComponent");
-        Program.Check(world.Runtime.ConfigureFields(1, caller, "{\"target\":\"target-guid\"}", false).Success, "The paging caller must connect its translate target.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, caller, "{\"target\":\"target-guid\"}").Success, "The paging caller must connect its translate target.");
         const int total = 4103;
         ulong[] ids = new ulong[total];
         for (int index = 0; index < total; index++) ids[index] = world.Create("ManagedFixtures.HealthComponent", 202, 202, "target-guid");
@@ -291,7 +296,7 @@ internal static class Stage2Tests
         MalformedComponentBridge bridge = new();
         using World world = new(bridge);
         ulong caller = world.Create("ManagedFixtures.ReferenceComponent");
-        Program.Check(world.Runtime.ConfigureFields(1, caller, "{\"target\":\"target-guid\"}", false).Success, "The caller must enter a real synchronous scope.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, caller, "{\"target\":\"target-guid\"}").Success, "The caller must enter a real synchronous scope.");
         ulong[] ids = new ulong[65];
         for (int index = 0; index < ids.Length; index++) ids[index] = world.Create("ManagedFixtures.HealthComponent", 202, 202, "target-guid");
         bridge.Components[202] = ids;
@@ -336,7 +341,7 @@ internal static class Stage2Tests
         world.Bridge.Components[202] = [second, first];
         world.Runtime.TryInstance(1, second, out ManagedScriptRuntime.ScriptInstance? secondRecord);
         secondRecord!.Faulted = true;
-        Program.Check(world.Runtime.ConfigureFields(1, caller, "{\"target\":\"target-guid\"}", false).Success, "The caller must connect to another GameObject.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, caller, "{\"target\":\"target-guid\"}").Success, "The caller must connect to another GameObject.");
         world.Invoke(caller, ScriptCallback.AWAKE);
         Script instance = world.Instance(caller);
         ScriptTypeDescriptor type = world.Type("ManagedFixtures.ReferenceComponent");
@@ -428,7 +433,7 @@ internal static class Stage2Tests
         Program.Check(catalog.Find("ManagedFixtures.PlainMovementHelper") is null,
             "An ordinary static helper must not become an attachable Script catalog entry.");
         ulong id = world.Create("ManagedFixtures.PlainHelperComponent");
-        Program.Check(world.Runtime.ConfigureFields(1, id, "{\"target\":\"target-guid\"}", false).Success,
+        Program.Check(Program.CommitFields(world.Runtime, 1, id, "{\"target\":\"target-guid\"}").Success,
             "The caller must configure a target distinct from its own GameObject.");
 
         world.Invoke(id, ScriptCallback.UPDATE);

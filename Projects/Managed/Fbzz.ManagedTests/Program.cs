@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using Fbzz;
 using Fbzz.ManagedHost;
@@ -430,6 +431,38 @@ static class Program
     static ManagedRuntimeResult LoadFixture(ManagedScriptRuntime runtime, string path, ulong generation) => runtime.LoadCandidate(path, generation, internalMode: true);
     internal static void BindFixture(ManagedScriptRuntime runtime, ulong generation, ulong id, ulong owner = 101, ulong objectId = 101, string guid = "owner-101", ulong scene = 1)
         => Check(runtime.BindOwner(generation, id, owner, objectId, scene, guid).Success, "Fixture owner must bind to a live scene.");
+    /// @brief 本番の設定書き込み経路 (GET_SETTINGS_SNAPSHOT、PREPARE_SETTINGS、COMMIT_SETTINGS) と同じ順序で field の差分を 1 件確定する。
+    /// @param[in] runtime 対象の Host runtime。
+    /// @param[in] generation 対象の世代。
+    /// @param[in] instanceId 対象の個体 ID。
+    /// @param[in] fieldsJson 書き込む field の JSON object。重複キーの検査を残すため文字列のまま request へ埋め込む。
+    /// @param[in] rebind 明示的に現在の Scene で解決し直す参照の leaf path。null なら指定しない。
+    /// @return 最初に失敗した段階の結果。準備と確定がともに成功したとき OK。
+    /// @note EntryPoint の各 op と同じく、Script の callback scope 内では INVALID_SCOPE を返す。確定後は transaction を破棄し、undo 履歴を残さない。
+    internal static ManagedRuntimeResult CommitFields(ManagedScriptRuntime runtime, ulong generation, ulong instanceId, string fieldsJson, string[]? rebind = null)
+    {
+        if (ScriptApiRuntime.Current is not null)
+        {
+            return new(BridgeStatus.INVALID_SCOPE);
+        }
+        if (!runtime.TryInstance(generation, instanceId, out ManagedScriptRuntime.ScriptInstance? record))
+        {
+            return new(BridgeStatus.STALE_GENERATION);
+        }
+        using JsonDocument snapshot = JsonDocument.Parse(ManagedSettingsSnapshot.Read(record, generation, instanceId));
+        string revision = snapshot.RootElement.GetProperty("revision").GetString()!;
+        string rebindJson = rebind is null ? "" : ",\"rebind\":" + JsonSerializer.Serialize(rebind);
+        string request = "{\"targets\":[{\"instanceId\":\"" + instanceId + "\",\"expectedRevision\":" + JsonSerializer.Serialize(revision)
+            + ",\"fields\":" + fieldsJson + rebindJson + "}]}";
+        ManagedRuntimeResult prepared = runtime.PrepareSettings(generation, request, out ulong token);
+        if (!prepared.Success)
+        {
+            return prepared;
+        }
+        ManagedRuntimeResult committed = runtime.PublishSettings(generation, token, restore: false);
+        runtime.DiscardSettings(generation, token);
+        return committed;
+    }
     internal static ScriptFieldDescriptor Field(ScriptTypeDescriptor type, string name) => type.Fields.Single((ScriptFieldDescriptor field) => field.Name == name);
     internal static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     internal static void Throws<T>(Action action) where T : Exception

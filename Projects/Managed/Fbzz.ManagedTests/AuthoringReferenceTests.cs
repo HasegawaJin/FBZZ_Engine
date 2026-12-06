@@ -45,8 +45,8 @@ internal static class AuthoringReferenceTests
         world.Edit("{\"requiredList\":[]}");
         Program.Check(!world.Runtime.ValidateReferences(1, world.Id).Success,
             "Authoring may clear a required collection without accidentally passing runtime validation.");
-        Program.Check(world.Runtime.ConfigureFields(1, world.Id, "{\"settings\":{\"target\":null,\"targets\":[],\"list\":[]}}",
-            false, SettingsValidationPurpose.SNAPSHOT).Success, "Undo must restore an incomplete setting state.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, world.Id, "{\"settings\":{\"target\":null,\"targets\":[],\"list\":[]}}").Success,
+            "Undo must restore an incomplete setting state.");
     }
 
     /// @brief Values remain atomic.
@@ -56,12 +56,12 @@ internal static class AuthoringReferenceTests
         string before = world.Value("settings");
         string list = world.Value("requiredList");
         foreach (string bad in new[] { "11", "1e100", "\"fast\"" }) {
-            ManagedRuntimeResult result = world.Runtime.ConfigureFields(1, world.Id,
-                "{\"requiredList\":[\"target-guid\"],\"settings\":{\"speed\":" + bad + "}}", false, SettingsValidationPurpose.AUTHORING);
+            ManagedRuntimeResult result = Program.CommitFields(world.Runtime, 1, world.Id,
+                "{\"requiredList\":[\"target-guid\"],\"settings\":{\"speed\":" + bad + "}}");
             Program.Check(!result.Success && world.Value("settings") == before && world.Value("requiredList") == list,
                 "Authoring must retain finite, type, range and all-or-nothing write validation: " + bad);
         }
-        Program.Check(!world.Runtime.ConfigureFields(1, world.Id, "{}", false, (SettingsValidationPurpose)99).Success,
+        Program.Check(!world.Runtime.ValidateFields(1, world.Id, "{}", (SettingsValidationPurpose)99).Success,
             "An unknown validation purpose must be rejected.");
     }
 
@@ -136,24 +136,23 @@ internal static class AuthoringReferenceTests
             new[] { "/settings/missing" }, new[] { "/settings/speed" },
             new[] { "/settings/target", "/settings/target" }, new[] { "/settings/target/$go" }
         }) {
-            ManagedRuntimeResult invalid = world.Runtime.ConfigureFields(1, world.Id,
-                SETTINGS.Replace("\"speed\":2", "\"speed\":4", StringComparison.Ordinal), false, SettingsValidationPurpose.AUTHORING, paths);
+            ManagedRuntimeResult invalid = Program.CommitFields(world.Runtime, 1, world.Id,
+                SETTINGS.Replace("\"speed\":2", "\"speed\":4", StringComparison.Ordinal), paths);
             Program.Check(!invalid.Success && world.Value("settings") == before,
                 "Unknown, non-reference, token-member or duplicated paths must reject the complete transaction.");
             object retained = world.Field("settings").Read(world.Instance)!;
             Program.Check(StructuredFieldCodec.ReferenceIdentities(retained, retained.GetType(), 1).SequenceEqual([202UL, 202UL, 202UL]),
                 "Rejected intents must not replace any existing reference identity.");
         }
-        ManagedRuntimeResult preview = world.Runtime.ConfigureFields(1, world.Id, SETTINGS, true,
+        ManagedRuntimeResult preview = world.Runtime.ValidateFields(1, world.Id, SETTINGS,
             SettingsValidationPurpose.AUTHORING, new[] { "/settings/target" });
         Program.Check(preview.Success && world.Value("settings") == before, "Explicit rebind preview must not modify fields.");
-        Program.Check(world.Runtime.ConfigureFields(1, world.Id, SETTINGS, false,
-            SettingsValidationPurpose.AUTHORING, new[] { "/settings/target" }).Success, "An explicit same-GUID leaf rebind must succeed.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, world.Id, SETTINGS, new[] { "/settings/target" }).Success, "An explicit same-GUID leaf rebind must succeed.");
         object settings = world.Field("settings").Read(world.Instance)!;
         Program.Check(StructuredFieldCodec.ReferenceIdentities(settings, settings.GetType(), 1).SequenceEqual(new ulong[] { 202, 303, 202 }),
             "Only the explicitly rebound leaf may receive the replacement identity.");
-        Program.Check(world.Runtime.ConfigureFields(1, world.Id, SETTINGS, false, SettingsValidationPurpose.SNAPSHOT).Success,
-            "Snapshot restore must keep its existing GUID restoration contract.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, world.Id, SETTINGS, new[] { "/settings/list/0", "/settings/targets/0" }).Success,
+            "Restoring saved GUIDs must resolve every leaf that the caller explicitly rebinds.");
         settings = world.Field("settings").Read(world.Instance)!;
         Program.Check(StructuredFieldCodec.ReferenceIdentities(settings, settings.GetType(), 1).SequenceEqual([303UL, 303UL, 303UL]),
             "Internal snapshot restore must resolve its saved GUID values.");
@@ -189,7 +188,7 @@ internal static class AuthoringReferenceTests
         string before = world.Value("settings");
         string moved = "{\"settings\":{\"target\":\"target-guid\",\"targets\":[\"target-guid\"],\"list\":[null,\"target-guid\"],\"speed\":4}}";
         int resolves = world.Bridge.ResolveCount;
-        Program.Check(!world.Runtime.ConfigureFields(1, world.Id, moved, false, SettingsValidationPurpose.AUTHORING).Success
+        Program.Check(!Program.CommitFields(world.Runtime, 1, world.Id, moved).Success
             && world.Value("settings") == before && world.Bridge.ResolveCount == resolves,
             "A moved GUID with different retained token identities must reject the complete edit instead of resolving a replacement.");
         world.Edit(SETTINGS.Replace("\"speed\":2", "\"speed\":3", StringComparison.Ordinal));
@@ -198,9 +197,9 @@ internal static class AuthoringReferenceTests
             "Numeric siblings may still change while same-GUID distinct tokens remain attached to their existing paths.");
         string reduced = "{\"settings\":{\"target\":\"target-guid\",\"targets\":[],\"list\":[\"target-guid\"],\"speed\":4}}";
         string numericBefore = world.Value("settings");
-        Program.Check(!world.Runtime.ConfigureFields(1, world.Id, reduced, false, SettingsValidationPurpose.AUTHORING).Success
+        Program.Check(!world.Runtime.ValidateFields(1, world.Id, reduced, SettingsValidationPurpose.AUTHORING).Success
             && world.Value("settings") == numericBefore, "Removing an ambiguous duplicate must not silently select a different retained token by its new position.");
-        Program.Check(world.Runtime.ConfigureFields(1, world.Id, moved, false, SettingsValidationPurpose.AUTHORING,
+        Program.Check(Program.CommitFields(world.Runtime, 1, world.Id, moved,
             new[] { "/settings/list/1", "/settings/target", "/settings/targets/0" }).Success,
             "Explicit intents for every ambiguous incoming leaf must resolve the selected current Scene identity.");
         settings = world.Field("settings").Read(world.Instance)!;
@@ -225,7 +224,7 @@ internal static class AuthoringReferenceTests
         internal Script Instance { get { Program.Check(Runtime.TryInstance(1, Id, out ManagedScriptRuntime.ScriptInstance? record), "The authoring fixture must remain registered."); return record!.Instance; } }
         internal ScriptFieldDescriptor Field(string name) => Program.Field(Runtime.GetCatalog(1)!.Find(TYPE)!, name);
         internal string Value(string name) { ScriptFieldDescriptor field = Field(name); return StructuredFieldCodec.Encode(field.Read(Instance), field.ValueType); }
-        internal void Edit(string json) { ManagedRuntimeResult result = Runtime.ConfigureFields(1, Id, json, false, SettingsValidationPurpose.AUTHORING); Program.Check(result.Success, result.Message); }
+        internal void Edit(string json) { ManagedRuntimeResult result = Program.CommitFields(Runtime, 1, Id, json); Program.Check(result.Success, result.Message); }
         public void Dispose() => Runtime.Dispose();
     }
 }

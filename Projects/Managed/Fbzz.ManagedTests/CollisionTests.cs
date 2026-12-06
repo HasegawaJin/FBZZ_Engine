@@ -57,7 +57,7 @@ internal static class CollisionTests
     {
         using World world = new();
         ulong id = world.Create();
-        Program.Check(world.Runtime.ConfigureFields(1, id, "{\"touchTransform\":true,\"readTime\":true}", false).Success, "Callback options must configure normally.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, id, "{\"touchTransform\":true,\"readTime\":true}").Success, "Callback options must configure normally.");
         Collision collision = Snapshot(new GameObject(202, 1, "target-guid"));
         ScriptCallback[] callbacks = [ScriptCallback.ON_COLLISION_ENTER, ScriptCallback.ON_COLLISION_STAY, ScriptCallback.ON_COLLISION_EXIT,
             ScriptCallback.ON_TRIGGER_ENTER, ScriptCallback.ON_TRIGGER_STAY, ScriptCallback.ON_TRIGGER_EXIT];
@@ -98,7 +98,7 @@ internal static class CollisionTests
         Program.Check(world.Runtime.TryInvoke(1, id, 101, 20, ScriptCallback.UPDATE).Success
             && Equals(Program.Field(world.Type, "cachedOtherAlive").Read(world.Instance(id)), false)
             && retained.ObjectId == 202 && world.Bridge.ResolveCount == 0, "A cached event target must expire without reviving its GUID or resolving again.");
-        Program.Check(world.Runtime.ConfigureFields(1, id, "{\"attemptCachedMutation\":true}", false).Success, "The fault path must configure through ordinary settings.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, id, "{\"attemptCachedMutation\":true}").Success, "The fault path must configure through ordinary settings.");
         ManagedRuntimeResult fault = world.Runtime.TryInvoke(1, id, 101, 21, ScriptCallback.UPDATE);
         Program.Check(fault.Status == BridgeStatus.CALLBACK_FAILED && fault.Message.Contains("expired", StringComparison.Ordinal)
             && ScriptApiRuntime.Current is null, "Expired target operations must stop the receiving instance and always clear its scope.");
@@ -109,7 +109,7 @@ internal static class CollisionTests
         Program.Check(Equals(Program.Field(world.Type, "triggerEnterCount").Read(world.Instance(healthy)), 1)
             && Program.Field(world.Type, "other").Read(world.Instance(healthy)) is null,
             "A missing event target must remain null and a sibling instance must remain runnable.");
-        Program.Check(world.Runtime.ConfigureFields(1, healthy, "{\"throwOnEnter\":true}", false).Success, "An intentional callback failure must be configurable.");
+        Program.Check(Program.CommitFields(world.Runtime, 1, healthy, "{\"throwOnEnter\":true}").Success, "An intentional callback failure must be configurable.");
         ManagedRuntimeResult thrown = world.Runtime.TryInvokeCollision(1, healthy, 101, 23, ScriptCallback.ON_COLLISION_ENTER, Snapshot(null));
         Program.Check(thrown.Status == BridgeStatus.CALLBACK_FAILED && thrown.Message.Contains("Intentional collision callback failure.", StringComparison.Ordinal)
             && ScriptApiRuntime.Current is null, "Managed exceptions must cross the Host boundary as one callback failure.");
