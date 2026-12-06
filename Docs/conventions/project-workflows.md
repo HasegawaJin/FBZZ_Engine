@@ -64,14 +64,14 @@
 
 ### ビルドと解析
 
-AI は `Tools/AgentBuild.ps1`、人は VS Code / VS のタスクを使う。`cmake` / `msbuild` を直接実行しない。Visual Studio の場所を知るのは `Tools/VsEnvironment.ps1` だけにする。
+AI は `Tools/AgentBuild.ps1`、人は VS Code / VS のタスクを使う。`cmake` / `msbuild` を直接実行しない。Visual Studio の場所を知るのは `Tools/VsEnvironment.ps1` だけにする。標準の検証構成は Release とし、実行した構成を `RESULT` 行で確認する。
 
 | 目的 | AgentBuild の引数 |
 | --- | --- |
-| 変更箇所をコンパイル | `check <ファイル...>` |
-| C++ の可読性を検査 | `tidy <ファイル...>` |
-| リンクまで実行 | `build <target>` |
-| 関連テストを実行 | `test -Filter <regex>` |
+| 変更箇所をコンパイル | `check <ファイル...> -Preset release` |
+| C++ の可読性を検査 | `tidy <ファイル...> -Preset release` |
+| リンクまで実行 | `build <target> -Preset release` |
+| 関連テストを実行 | `test -Filter <regex> -Preset release` |
 
 **ビルドは SDK 公開を含めて同時に 1 本。** `RESULT busy` / `HINT CONTENDED` が出たら完了を待つかユーザーに確認し、同じ構成で一度だけ再実行する。競合中にプロセスを止めたり、コード・ビルドツリー・preset を変更したりしない。
 

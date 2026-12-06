@@ -39,9 +39,11 @@ size_t m_ownedStringBytes = 0; ///< 登録した名前と分類の合計バイ�
 
 ## 変更を確認する
 
+検証の標準構成は **Release**。`Tools/AgentBuild.ps1` の `check`・`tidy`・`build`・`test` には `-Preset release` を明示する。別の構成が指定された場合は、その構成でビルドとテストを揃える。
+
 1. 機能追加・不具合修正では、まず契約を示すテストを書き、変更前に意図した理由で失敗することを確認する。
-2. C++ を変更したら `Tools/AgentBuild.ps1 check <ファイル...>` でコンパイルし、`tidy <ファイル...>` で可読性の警告を確認する。VS Code では開いたファイルに **C++: clang-tidy (Current File)** を使える。
-3. `build <target>` と `test -Filter <regex>` も同じ入口を使う。ビルドは SDK 公開を含めて同時に 1 本。競合時は完了を待ち、同じ構成で一度だけ再実行する。
+2. C++ を変更したら `Tools/AgentBuild.ps1 check <ファイル...> -Preset release` でコンパイルし、`tidy <ファイル...> -Preset release` で可読性の警告を確認する。VS Code では開いたファイルに **C++: clang-tidy (Current File)** を使える。
+3. `build <target> -Preset release` で対象をビルドし、`test -Filter <regex> -Preset release` で関連テストを実行する。ビルドは SDK 公開を含めて同時に 1 本。競合時は完了を待ち、同じ構成で一度だけ再実行する。
 4. Playtest は対象 Editor の MCP から実行する。最後に `git status` を確認する。[ビルド・テスト・Git の詳細](Docs/conventions/project-workflows.md#verification)
 
 ## AI から Editor と検証ツールを使う
