@@ -103,7 +103,6 @@ TEST_F(AnalysisProfilerGpuTest, AddsAllSameNameIntervalsBeforeHistoryDeduplicati
     EXPECT_FALSE(groups.front().partial);
     const auto repeated = editor::detail::BuildGpuPassGroups(m_snapshot);
     ASSERT_EQ(repeated.size(), 1u);
-    EXPECT_EQ(editor::detail::GpuPassRowKey(*groups.front().source), editor::detail::GpuPassRowKey(*repeated.front().source));
     EXPECT_DOUBLE_EQ(repeated.front().gpuMs, 5.0);
 }
 
@@ -173,24 +172,21 @@ TEST_F(AnalysisProfilerGpuTest, KeepsEveryViewAndGenerationInGroupAndSeriesIdent
         m_snapshot.passes = {first, variant};
         EXPECT_EQ(editor::detail::BuildGpuPassGroups(m_snapshot).size(), 2u);
         EXPECT_NE(editor::detail::GpuPassSeriesKey(first), editor::detail::GpuPassSeriesKey(variant));
-        EXPECT_NE(editor::detail::GpuPassRowKey(first), editor::detail::GpuPassRowKey(variant));
     }
 }
 
-/// @brief Uses stable series but distinct row identity for source frames.
-TEST_F(AnalysisProfilerGpuTest, UsesStableSeriesButDistinctRowIdentityForSourceFrames)
+/// @brief Uses stable series but distinct groups for source frames.
+TEST_F(AnalysisProfilerGpuTest, UsesStableSeriesButDistinctGroupsForSourceFrames)
 {
     const auto first = Pass(1.0);
     auto next = first;
     next.metadata.applicationFrameSerial++;
     EXPECT_EQ(editor::detail::GpuPassSeriesKey(first), editor::detail::GpuPassSeriesKey(next));
-    EXPECT_NE(editor::detail::GpuPassRowKey(first), editor::detail::GpuPassRowKey(next));
     m_snapshot.passes = {first, next};
     EXPECT_EQ(editor::detail::BuildGpuPassGroups(m_snapshot).size(), 2u);
     next = first;
     next.physicalFrameSerial++;
     EXPECT_EQ(editor::detail::GpuPassSeriesKey(first), editor::detail::GpuPassSeriesKey(next));
-    EXPECT_NE(editor::detail::GpuPassRowKey(first), editor::detail::GpuPassRowKey(next));
 }
 
 /// @brief Reports age range and rejects unknown or future age.
@@ -233,7 +229,6 @@ TEST_F(AnalysisProfilerGpuTest, KeepsDisplayIdentityAcrossNewSourcesAndChangingI
 {
     m_snapshot.passes = {Pass(1.0)};
     const auto before = editor::detail::BuildGpuDisplayRows(m_snapshot);
-    const auto observation = editor::detail::GpuPassRowKey(m_snapshot.passes.front());
 
     ++m_snapshot.physicalFrameSerial;
     for (int interval = 0; interval < 2; ++interval) {
@@ -248,7 +243,6 @@ TEST_F(AnalysisProfilerGpuTest, KeepsDisplayIdentityAcrossNewSourcesAndChangingI
     ASSERT_EQ(before.size(), 1u);
     ASSERT_EQ(after.size(), 1u);
     EXPECT_EQ(before.front().key, after.front().key);
-    EXPECT_NE(observation, editor::detail::GpuPassRowKey(m_snapshot.passes.front()));
     EXPECT_EQ(after.front().intervalCount, 2u);
     EXPECT_DOUBLE_EQ(after.front().gpuMs, 6.0);
 }

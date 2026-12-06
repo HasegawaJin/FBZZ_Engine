@@ -616,13 +616,4 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
 
 }
 
-renderer::RenderInputs CollectSceneMeshInputs(Scene& scene, uint64_t frameStamp,
-    renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, bool rayTracingInputs)
-{
-    renderer::RenderInputs output;
-    render_extraction_detail::BuildSceneMeshInputs(output, scene, frameStamp, identityPalette,
-        { .rayTracingInputs = rayTracingInputs });
-    return output;
-}
-
 }

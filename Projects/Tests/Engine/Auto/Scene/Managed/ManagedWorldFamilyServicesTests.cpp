@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -110,7 +111,7 @@ TEST_F(ManagedWorldFamilyServicesTest, CaveDirectionalQueriesTransferFloorCeilin
     auto& terrain = m_object->AddComponent<scene::TerrainComponent>();
     terrain.columns = terrain.rows = 2; terrain.cellSize = 2; terrain.InitFlat();
     ASSERT_TRUE(terrain.SetHoleCell(0, 0, true));
-    ASSERT_TRUE(terrain.SetSurfaceGeometry(
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, 
         {{0,-6,0},{0,-6,2},{2,-6,0},{2,-6,2},{0,-2,0},{2,-2,0},{0,-2,2},{2,-2,2}},
         {0,1,2,2,1,3,4,5,6,6,5,7}));
     const std::array<float, 4> reference{.5f,-4,.5f,10};

@@ -190,16 +190,6 @@ public:
         edit.Draft().materialPath = std::move(path); edit.Draft().materialAsset = {};
         CommitSetter(edit);
     }
-    void SetMaterialReference(std::string path, asset::AssetHandle<asset::MaterialAsset> handle)
-    {
-        auto edit = BeginAuthoringEdit();
-        edit.Draft().materialPath = std::move(path); edit.Draft().materialAsset = handle;
-        CommitSetter(edit);
-    }
-    void SetMaterialAsset(asset::AssetHandle<asset::MaterialAsset> handle)
-    {
-        auto edit = BeginAuthoringEdit(); edit.Draft().materialAsset = handle; CommitSetter(edit);
-    }
     void SetVisible(bool visible)
     {
         this->visible = visible;
@@ -250,16 +240,6 @@ public:
         }
         const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
         return source && source->Authoring().doubleSided;
-    }
-    int32_t GetDepthBias() const
-    {
-        const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
-        return source ? source->Authoring().depthBias : 0;
-    }
-    float GetDepthBiasSlope() const
-    {
-        const auto* source = asset::AssetManager::Get<asset::MaterialAsset>(GetMaterialAsset());
-        return source ? source->Authoring().depthBiasSlope : 0.0f;
     }
     int32_t GetRenderQueue() const
     {

@@ -5,6 +5,7 @@
 /// @see Docs/design/terrain-layers.md
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Terrain/FzTerrainFormat.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
@@ -578,7 +579,7 @@ TEST_F(TerrainAssetSerializerTest, HoleAndMissingFloorReturnFalseWithoutChanging
     EXPECT_VEC3_NEAR(sample.position, sentinel.position, 0);
     EXPECT_FALSE(scene::TrySampleTerrainCeilingWorld(tc, transform, {6,-4,7}, -1, sample));
     EXPECT_VEC3_NEAR(sample.normal, sentinel.normal, 0);
-    ASSERT_TRUE(tc.SetSurfaceGeometry({}, {}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(tc, {}, {}));
     EXPECT_FALSE(scene::TrySampleTerrainWorld(tc, transform, 6, 2, sample));
     // The legacy scalar is intentionally an authoring sample, and preserves its prior heightfield contract.
     EXPECT_FLOAT_EQ(tc.GetHeightAt(6,2), 0);
@@ -616,7 +617,7 @@ TEST_F(TerrainAssetSerializerTest, CaveColliderHasOpenEntranceSolidWallsFloorAnd
     ASSERT_TRUE(world.Raycast({6,-4,7}, {0,-1,0}, 10, hit)); EXPECT_NEAR(hit.point.y,-6,1e-4f);
     ASSERT_TRUE(world.Raycast({6,-4,7}, {0,1,0}, 10, hit)); EXPECT_NEAR(hit.point.y,-2,1e-4f);
     EXPECT_FALSE(world.Raycast({6,1,2}, {0,-1,0}, 2, hit));
-    go.GetComponent<scene::TerrainComponent>()->SetSurfaceGeometry({}, {});
+    testkit::SetTerrainSurfaceGeometry(*go.GetComponent<scene::TerrainComponent>(), {}, {});
     ASSERT_TRUE(scene::PrepareCollider(scene, go, col));
     EXPECT_EQ(col.collider->GetType(), physics::ColliderType::HEIGHT_FIELD);
 }
@@ -657,10 +658,7 @@ TEST_F(TerrainAssetSerializerTest, CaveTomlBinaryAndInlineSceneRoundTripsPreserv
 /// @brief Cave invalid geometry is rejected transactionally.
 TEST_F(TerrainAssetSerializerTest, CaveInvalidGeometryIsRejectedTransactionally)
 {
-    auto tc=CaveTerrain(); const auto original=tc.surfaceIndices; const auto revision=tc.surfaceRevision;
-    EXPECT_FALSE(tc.SetSurfaceGeometry({{0,0,0},{1,0,0},{2,0,0}},{0,1,2}));
-    EXPECT_FALSE(tc.SetSurfaceGeometry({{0,0,0}},{0,1,2}));
-    EXPECT_EQ(tc.surfaceIndices,original); EXPECT_EQ(tc.surfaceRevision,revision);
+    auto tc=CaveTerrain(); const auto original=tc.surfaceIndices;
     EXPECT_FALSE(scene::TerrainAssetSerializer::Deserialize(
         "[terrain]\ncolumns=2\nrows=2\nheightData=[0.0,0.0,0.0,0.0]\nsurfacePositions=[0.0,0.0,0.0]\nsurfaceIndices=[0,1,2]\n",tc));
     EXPECT_EQ(tc.surfaceIndices,original);
@@ -749,7 +747,7 @@ TEST_F(TerrainAssetSerializerTest, CaveSphereCanTravelThroughEntranceAndStopsAtW
 TEST_F(TerrainAssetSerializerTest, SurfaceOutsideHeightfieldAndExactContactAreQueryable)
 {
     auto terrain = CaveTerrain();
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{20,-6,4},{20,-6,6},{22,-6,4}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{20,-6,4},{20,-6,6},{22,-6,4}}, {0,1,2}));
     scene::TerrainSurfaceSample floor;
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(terrain, {}, {20.5f,-6,4.5f}, 0, floor));
     EXPECT_FLOAT_EQ(floor.position.y, -6); EXPECT_GT(floor.normal.y, .99f);
@@ -776,7 +774,7 @@ TEST_F(TerrainAssetSerializerTest, CaveRenderPatchBoundsIncludeUndergroundFloorA
 TEST_F(TerrainSplatTest, PreservesFirstTriangleNormalsAtSharedFloorAndRoofSeams)
 {
     auto terrain = SurfaceOnlyTerrain();
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,0,0},{0,0,2},{2,0,0},{2,2,2},
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,0,0},{0,0,2},{2,0,0},{2,2,2},
         {0,4,0},{0,4,2},{2,4,0},{2,6,2}}, {0,1,2,2,1,3,4,6,5,6,7,5}));
     scene::TerrainSurfaceSample floor, ceiling, top;
 
@@ -808,7 +806,7 @@ TEST_F(TerrainSplatTest, PreservesFirstTriangleNormalsAtSharedFloorAndRoofSeams)
 TEST_F(TerrainSplatTest, ReflectsRawSurfaceAndPoseChangesAcrossAlternatingTerrains)
 {
     auto terrain = SurfaceOnlyTerrain();
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,1,0},{0,1,2},{2,1,0},{2,1,2}}, {0,1,2,2,1,3}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,1,0},{0,1,2},{2,1,0},{2,1,2}}, {0,1,2,2,1,3}));
     auto other = terrain;
     for (auto& position : other.surfacePositions) position.y = 4;
     const auto revision = terrain.surfaceRevision;
@@ -850,7 +848,7 @@ TEST_F(TerrainSplatTest, ReflectsRawSurfaceAndPoseChangesAcrossAlternatingTerrai
 TEST_F(TerrainSplatTest, PreservesSlopedSurfaceHeightAndNormalUnderYawPitchRollAndNonuniformScale)
 {
     auto terrain = SurfaceOnlyTerrain();
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,2,0},{0,3,2},{2,4,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,2,0},{0,3,2},{2,4,0}}, {0,1,2}));
     scene::Transform pose;
     pose.worldPosition = {7,-3,9};
     pose.worldScale = {2,3,.5f};
@@ -882,7 +880,7 @@ TEST_F(TerrainSplatTest, PreservesSlopedSurfaceHeightAndNormalUnderYawPitchRollA
 TEST_F(TerrainSplatTest, SkipsUnusedWorldOverflowButRejectsUnusedNanWithoutChangingOutputs)
 {
     auto terrain = SurfaceOnlyTerrain();
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,1,0},{0,1,1},{1,1,0},
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,1,0},{0,1,1},{1,1,0},
         {std::numeric_limits<float>::max(),0,0}}, {0,1,2}));
     scene::Transform pose;
     pose.worldScale = {2,1,1};
@@ -919,7 +917,7 @@ TEST_F(TerrainSplatTest, PreservesHighIndexQueriesAt512And513SurfaceVertices)
         positions[a] = {0,2,0};
         positions[b] = {0,2,2};
         positions[c] = {2,2,0};
-        ASSERT_TRUE(terrain.SetSurfaceGeometry(positions, {a,b,c,a,b,c}));
+        ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, positions, {a,b,c,a,b,c}));
         scene::Transform pose;
         scene::TerrainSurfaceSample sample;
 
@@ -946,7 +944,7 @@ TEST_F(TerrainSplatTest, MatchesLargeSurfaceFallbackBitsAcrossRepeatedFloorCeili
     std::vector<math::Vector3> positions(512);
     positions[0] = {0,0,0}; positions[1] = {0,0,2}; positions[2] = {2,0,0}; positions[3] = {2,2,2};
     positions[4] = {0,4,0}; positions[5] = {0,4,2}; positions[6] = {2,4,0}; positions[7] = {2,6,2};
-    ASSERT_TRUE(small.SetSurfaceGeometry(positions, {0,1,2,2,1,3,4,6,5,6,7,5}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, positions, {0,1,2,2,1,3,4,6,5,6,7,5}));
     auto large = small;
     large.surfacePositions.resize(513);
     std::array<scene::Transform, 2> poses;
@@ -981,7 +979,7 @@ TEST_F(TerrainSplatTest, MatchesLargeSurfaceFallbackBitsAcrossRepeatedFloorCeili
 TEST_F(TerrainSplatTest, PreservesProjectionEpsilonAndDeterminantBoundariesAcrossRepeatedQueries)
 {
     auto small = SurfaceOnlyTerrain();
-    ASSERT_TRUE(small.SetSurfaceGeometry({{0,0,0},{0,0,1},{1,0,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, {{0,0,0},{0,0,1},{1,0,0}}, {0,1,2}));
     auto large = small;
     large.surfacePositions.resize(513);
     struct Probe { float x, z; bool hit; };
@@ -1025,7 +1023,7 @@ TEST_F(TerrainSplatTest, PreservesProjectionEpsilonAndDeterminantBoundariesAcros
 TEST_F(TerrainSplatTest, ProjectionMissRejectionPreservesEdgeSlackAndLargeSurfaceOracle)
 {
     auto small = SurfaceOnlyTerrain();
-    ASSERT_TRUE(small.SetSurfaceGeometry({{0,1,0},{0,3,1},{1,2,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, {{0,1,0},{0,3,1},{1,2,0}}, {0,1,2}));
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
     // u may exceed 1+epsilon when v is negative within epsilon; a one-sided upper-u test would lose these contacts.
     const std::array<math::Vector3, 11> probes{{{0,1.5f,0}, {-.75e-6f,1.5f,1+1.5e-6f},
@@ -1080,7 +1078,7 @@ TEST_F(TerrainSplatTest, ProjectionBlocksKeepPartialBlocksAndFirstTriangleHeight
     }
     positions[0]={0,0,0}; positions[1]={0,0,1}; positions[2]={1,1,0};
     positions[48]={0,.5f,0}; positions[49]={0,.5f,1}; positions[50]={1,-.5f,0};
-    ASSERT_TRUE(small.SetSurfaceGeometry(positions,indices));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, positions,indices));
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
     for (unsigned winding = 0; winding < 2; ++winding) {
         if (winding) for (size_t i=0; i<small.surfaceIndices.size(); i+=3) std::swap(small.surfaceIndices[i+1],small.surfaceIndices[i+2]);
@@ -1124,7 +1122,7 @@ TEST_F(TerrainSplatTest, UncertainProjectionKeepsItsWholeBlockSearchable)
         indices.insert(indices.end(),{3*triangle,3*triangle+1,3*triangle+2});
     }
     positions[21]={10000,7,10000}; positions[22]={1010001,7,1010001.0625f}; positions[23]={1010000,7,1010000};
-    ASSERT_TRUE(small.SetSurfaceGeometry(positions,indices));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, positions,indices));
     auto large=small; large.surfacePositions.resize(513);
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
     for (const auto point : {math::Vector3{10000,7,10000},math::Vector3{510000.25f,7,510000.25f},
@@ -1141,7 +1139,7 @@ TEST_F(TerrainSplatTest, UncertainProjectionKeepsItsWholeBlockSearchable)
 TEST_F(TerrainSplatTest, RevalidatesSameSizeInvalidIndicesAndUnusedNanOnTheNextQuery)
 {
     auto terrain = SurfaceOnlyTerrain();
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,2,0},{0,2,2},{2,2,0},{7,8,9}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,2,0},{0,2,2},{2,2,0},{7,8,9}}, {0,1,2}));
     const auto revision = terrain.surfaceRevision;
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
     scene::TerrainSurfaceSample sample;
@@ -1186,7 +1184,7 @@ TEST_F(TerrainSplatTest, PreservesQueriesAcross2046And2049SurfaceIndices)
         for (size_t i = 0; i < indexCount; i += 3) {
             indices[i] = 0; indices[i+1] = 1; indices[i+2] = 2;
         }
-        ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,2,0},{0,2,2},{2,2,0}}, indices));
+        ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,2,0},{0,2,2},{2,2,0}}, indices));
         scene::TerrainSurfaceSample sample;
 
         ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(terrain, {}, {.5f,3,.5f}, 1, sample));
@@ -1209,9 +1207,9 @@ TEST_F(TerrainSplatTest, RejectsCallbackMutatedGeometryAfterNestedQueryWithoutCh
     outer.columns = outer.rows = 2;
     outer.cellSize = outer.maxHeight = 1;
     outer.InitFlat();
-    ASSERT_TRUE(outer.SetSurfaceGeometry({{0,2,0},{0,2,1},{1,2,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(outer, {{0,2,0},{0,2,1},{1,2,0}}, {0,1,2}));
     auto nested = SurfaceOnlyTerrain();
-    ASSERT_TRUE(nested.SetSurfaceGeometry({{0,8,0},{0,8,1},{1,8,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(nested, {{0,8,0},{0,8,1},{1,8,0}}, {0,1,2}));
     scene::TerrainSurfaceSample sample;
 
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(outer, {}, {.25f,3,.25f}, 3, sample));

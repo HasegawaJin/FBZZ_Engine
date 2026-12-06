@@ -556,21 +556,6 @@ std::deque<VolumeSourceDesc>& Registry()
 
 } // namespace
 
-void RegisterVolumeSource(VolumeSourceDesc desc)
-{
-    if (desc.name.empty() || !desc.build) {
-        return;
-    }
-    std::deque<VolumeSourceDesc>& registry = Registry();
-    for (VolumeSourceDesc& existing : registry) {
-        if (existing.name == desc.name) {
-            existing = std::move(desc);
-            return;
-        }
-    }
-    registry.push_back(std::move(desc));
-}
-
 const VolumeSourceDesc* FindVolumeSource(std::string_view name)
 {
     for (const VolumeSourceDesc& desc : Registry())

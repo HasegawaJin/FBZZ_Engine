@@ -3,8 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 ///
-/// AssetManager が内部で使う。型ごとに SupportedExtensions() を自己申告し、
-/// Load<T> の特殊化がディスパッチする。
+/// AssetManager が内部で使う。Load<T> の特殊化が型ごとにディスパッチする。
 #pragma once
 #include <memory>
 #include <span>
@@ -25,9 +24,6 @@ public:
     [[nodiscard]] virtual std::unique_ptr<T> Import(
         const std::string&         absPath,
         renderer::ResourceManager* resources) = 0;
-
-    /// このインポーターが処理できる拡張子（ドット付き小文字、例: ".fzasset"）
-    virtual std::span<const std::string_view> SupportedExtensions() const = 0;
 };
 
 } // namespace fbzz::asset

@@ -80,6 +80,24 @@ const editor::OpData* FindNatureIssue(const editor::OpResult& result, std::strin
     return nullptr;
 }
 
+/// @brief 本番の演算子と同じ PlanTerrainHeightStamp の結果を、履歴なしで地形へ書き込む。
+/// @return 計画に失敗したら false。その場合、地形は変更しない。
+bool ApplyHeightStamp(scene::TerrainComponent& terrain, const scene::TerrainComponent& image,
+    const editor::TerrainHeightStampSettings& settings)
+{
+    editor::TerrainHeightEdit changes;
+    if (!editor::PlanTerrainHeightStamp(terrain, image, settings, changes)) {
+        return false;
+    }
+    for (const auto& vertex : changes.vertices) {
+        terrain.heightData[vertex.index] = vertex.normalizedHeight;
+    }
+    if (!changes.vertices.empty()) {
+        terrain.RequestHeightRebuild();
+    }
+    return true;
+}
+
 } /// @note namespace
 
 /// @brief River rules allow high ground and follow signed flow.
@@ -1029,7 +1047,7 @@ TEST_F(TerrainAuthoringTest, HeightStampChangesOnlyItsRectangleAndPreservesOther
     settings.heightScale = 20.0f;
     settings.edgeFade = 0.0f;
     settings.blend = editor::TerrainHeightStampBlend::REPLACE;
-    ASSERT_TRUE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    ASSERT_TRUE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_FLOAT_EQ(terrain.GetHeightAt(20.0f, 30.0f), 0.0f);
     EXPECT_NEAR(terrain.GetHeightAt(30.0f, 30.0f), 10.0f, 0.0001f);
     EXPECT_NEAR(terrain.GetHeightAt(40.0f, 30.0f), 20.0f, 0.0001f);
@@ -1060,7 +1078,7 @@ TEST_F(TerrainAuthoringTest, RotatedRectangularStampUsesImageOrientationAndClips
     settings.heightScale = 20.0f;
     settings.rotationDegrees = 90.0f;
     settings.edgeFade = 0.0f;
-    ASSERT_TRUE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    ASSERT_TRUE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_NEAR(terrain.GetHeightAt(0.0f, 20.0f), 15.0f, 0.0001f);
     EXPECT_NEAR(terrain.GetHeightAt(0.0f, 40.0f), 5.0f, 0.0001f);
     EXPECT_FLOAT_EQ(terrain.GetHeightAt(20.0f, 30.0f), 0.0f);
@@ -1082,20 +1100,20 @@ TEST_F(TerrainAuthoringTest, StampFadeBlendsIntoExistingTerrainAndSupportsHeight
     settings.heightScale = 20.0f;
     settings.edgeFade = 0.25f;
     settings.strength = 0.5f;
-    ASSERT_TRUE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    ASSERT_TRUE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_NEAR(terrain.GetHeightAt(0.0f, 40.0f), 10.0f, 0.0001f);
     EXPECT_NEAR(terrain.GetHeightAt(10.0f, 40.0f), 15.0f, 0.0001f);
     EXPECT_NEAR(terrain.GetHeightAt(40.0f, 40.0f), 20.0f, 0.0001f);
     settings.blend = editor::TerrainHeightStampBlend::MAXIMUM;
     settings.heightScale = 5.0f;
-    ASSERT_TRUE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    ASSERT_TRUE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_NEAR(terrain.GetHeightAt(40.0f, 40.0f), 20.0f, 0.0001f);
     settings.blend = editor::TerrainHeightStampBlend::MINIMUM;
-    ASSERT_TRUE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    ASSERT_TRUE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_NEAR(terrain.GetHeightAt(40.0f, 40.0f), 12.5f, 0.0001f);
     settings.heightScale = -1000.0f;
     settings.strength = 1.0f;
-    ASSERT_TRUE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    ASSERT_TRUE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_FLOAT_EQ(terrain.GetHeightAt(40.0f, 40.0f), -terrain.maxHeight);
 }
 
@@ -1110,13 +1128,13 @@ TEST_F(TerrainAuthoringTest, InvalidStampLeavesAllHeightsAndRevisionUnchanged)
     image.heightData.assign(4, 1.0f);
     editor::TerrainHeightStampSettings settings;
     settings.width = 0.0f;
-    EXPECT_FALSE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    EXPECT_FALSE(ApplyHeightStamp(terrain, image, settings));
     settings.width = 20.0f;
     settings.rotationDegrees = std::numeric_limits<float>::infinity();
-    EXPECT_FALSE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    EXPECT_FALSE(ApplyHeightStamp(terrain, image, settings));
     settings.rotationDegrees = 0.0f;
     image.heightData.back() = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_FALSE(editor::ApplyTerrainHeightStamp(terrain, image, settings));
+    EXPECT_FALSE(ApplyHeightStamp(terrain, image, settings));
     EXPECT_EQ(terrain.heightData, heights);
     EXPECT_EQ(terrain.surfaceRevision, revision);
 }
@@ -1497,7 +1515,7 @@ TEST_F(TerrainAuthoringTest, FlowNetworkSharesBankHeightsAndUndoesRiverCreationW
         EXPECT_TRUE(tile->colliderDirty);
         EXPECT_TRUE(tile->heightPreview.pending);
         EXPECT_FALSE(tile->heightPreview.region.Empty());
-        EXPECT_FALSE(tile->HasPendingSplatUpdate());
+        EXPECT_FALSE(tile->splatDirty || tile->splatPreview.pending);
     }
     EXPECT_LT(a.heightData[2 * 13 + 12], beforeA[2 * 13 + 12]);
     EXPECT_FLOAT_EQ(a.heightData[13 + 12], beforeA[13 + 12]);

@@ -45,7 +45,7 @@ TEST(EditorBusProtocol, AcceptsAWellFormedQuery)
     ASSERT_TRUE(request.has_value()) << error;
     EXPECT_EQ(request->id, "req-1");
     EXPECT_TRUE(request->IsQuery());
-    EXPECT_FALSE(request->IsCommand());
+    EXPECT_EQ(request->kind, "query");
     EXPECT_EQ(request->PayloadType(), "scene.list");
 }
 
@@ -55,7 +55,7 @@ TEST(EditorBusProtocol, AcceptsAWellFormedCommand)
     const auto request = ParseBusRequest(MakeEnvelope("command"), nullptr);
 
     ASSERT_TRUE(request.has_value());
-    EXPECT_TRUE(request->IsCommand());
+    EXPECT_EQ(request->kind, "command");
     EXPECT_FALSE(request->IsQuery());
 }
 

@@ -676,12 +676,6 @@ public:
         }
         return ModelImporter::Import(absPath, *resources);
     }
-
-    std::span<const std::string_view> SupportedExtensions() const override
-    {
-        static constexpr std::string_view kExts[] = { ".mesh", ".fzasset", ".fbx", ".obj", ".gltf", ".glb" };
-        return kExts;
-    }
 };
 
 } // namespace

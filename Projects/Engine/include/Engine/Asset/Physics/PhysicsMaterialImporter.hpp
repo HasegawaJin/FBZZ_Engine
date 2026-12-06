@@ -14,11 +14,6 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API std::unique_ptr<PhysicsMaterialAsset> Import(
         const std::string&         absPath,
         renderer::ResourceManager* resources) override;
-
-    std::span<const std::string_view> SupportedExtensions() const override {
-        static constexpr std::string_view kExts[] = { ".physmat" };
-        return kExts;
-    }
 };
 
 } // namespace fbzz::asset

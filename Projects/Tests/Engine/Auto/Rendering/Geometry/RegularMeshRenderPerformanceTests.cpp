@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
@@ -720,7 +721,7 @@ protected:
         for (uint32_t index = 0; index < count; ++index) {
             auto& object = m_scene.CreateGameObject("Regular mesh");
             object.AddComponent<scene::MeshRenderer>().mesh = m_mesh;
-            object.AddComponent<scene::MaterialComponent>().SetMaterialAsset(m_material);
+            testkit::BindMaterialAsset(object.AddComponent<scene::MaterialComponent>(), m_material);
             m_entities.push_back(object.GetID());
             object.transform.position = {
                 (static_cast<float>(index % columns) - static_cast<float>(columns - 1) * 0.5f) * 1.1f
@@ -873,7 +874,7 @@ protected:
             }
             auto& replacement = m_scene.CreateGameObject("Regular mesh churn");
             replacement.AddComponent<scene::MeshRenderer>().mesh = m_mesh;
-            replacement.AddComponent<scene::MaterialComponent>().SetMaterialAsset(m_material);
+            testkit::BindMaterialAsset(replacement.AddComponent<scene::MaterialComponent>(), m_material);
             replacement.transform.position = replacement.transform.worldPosition = position;
             m_entities[index] = replacement.GetID();
             ++result.createdObjects;

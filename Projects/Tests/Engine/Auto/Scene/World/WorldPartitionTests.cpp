@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/World/WorldPartition.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -407,7 +408,7 @@ TEST_F(WorldPartitionTest, PreservesCustomTerrainDataThroughThePreparedCellAppen
     terrain.maxHeight = 20;
     terrain.InitFlat(5);
     ASSERT_TRUE(terrain.SetHoleCell(0, 0, true));
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0, -2, 0}, {0, -2, 4}, {4, -2, 0}}, {0, 1, 2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0, -2, 0}, {0, -2, 4}, {4, -2, 0}}, {0, 1, 2}));
     root.AddComponent<scene::TerrainComponent>(std::move(terrain));
     const std::string text = scene::SceneSerializer::SaveToText(source);
     ASSERT_FALSE(text.empty());

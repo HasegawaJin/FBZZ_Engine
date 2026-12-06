@@ -1056,7 +1056,7 @@ TEST_F(TerrainFiberStreamingTest, SavingTerrainWritesIndexedProjectMaterialAndPr
     ASSERT_TRUE(asset::LoadMaterialAssetFromFile(shared, sharedOnDisk));
     EXPECT_FLOAT_EQ(localOnDisk.params.at("roughness").at(0), 0.2f);
     EXPECT_FLOAT_EQ(sharedOnDisk.params.at("roughness").at(0), 0.7f);
-    ASSERT_NE(scene::SceneSerializer::LoadData(scenePath), nullptr);
+    ASSERT_NE(scene::SceneSerializer::Load(scenePath, nullptr), nullptr);
 }
 
 /// @brief Indexed runtime placements observe edits reload unload and moves.

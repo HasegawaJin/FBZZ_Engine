@@ -89,11 +89,6 @@ TEST_F(AssetTypeBoundaryTest, ClientImporterRegistrationIsUsedByEngineReload)
             field->maxMagnitude = static_cast<float>(++m_imports);
             return field;
         }
-        std::span<const std::string_view> SupportedExtensions() const override
-        {
-            static constexpr std::string_view EXTENSIONS[]{".fga"};
-            return EXTENSIONS;
-        }
     private:
         int& m_imports;
     };

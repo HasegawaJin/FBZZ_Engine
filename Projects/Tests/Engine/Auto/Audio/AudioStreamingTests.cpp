@@ -270,7 +270,7 @@ TEST_F(AudioStreamingTest, StreamingAndSendSettingsSurviveSceneSerialization)
     go.AddComponent<scene::AudioMixerSendComponent>(send);
     const auto path = m_temp.File("audio.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
-    auto loaded = scene::SceneSerializer::LoadData(path);
+    auto loaded = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(loaded, nullptr);
     const auto entities = loaded->GetEntities<scene::AudioSourceComponent>();
     ASSERT_EQ(entities.size(), 1u);

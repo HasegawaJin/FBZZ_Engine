@@ -15,7 +15,7 @@ TOML .terrain は terrain_asset.format_version = 3。terrain テーブルの既�
 
 両geometry配列が空なら旧高さ場。片方だけ、非有限座標、範囲外添字、退化三角形を拒否する。TOMLとFZTNの失敗は既存出力を変更しない。FZTN書き出しはv3、v1/v2を引き続き読み込み、追加面は空に戻す。v3は既存48byte headerの最後の予約8byteを頂点数・添字数に使い、穴列の後に256byte material path、float3頂点列、uint32添字列を追加する。
 
-三角形のcross(b-a,c-a)は空間側へ向く。床は上、天井は下、壁は洞窟内側。法線はTRS逆転置でworldへ変換する。洞窟の外皮、入口の切断側面、天井の厚みと床の継ぎ目は生成側が作る。自己交差、manifold、地面との継ぎ目の一致は自動修復しない。TerrainColliderを同じObjectに付ける。surfacePositions/Indicesを直接編集した場合はRequestSurfaceRebuild()を呼ぶ。SetSurfaceGeometry()は検証とrevision更新をまとめて行う。
+三角形のcross(b-a,c-a)は空間側へ向く。床は上、天井は下、壁は洞窟内側。法線はTRS逆転置でworldへ変換する。洞窟の外皮、入口の切断側面、天井の厚みと床の継ぎ目は生成側が作る。自己交差、manifold、地面との継ぎ目の一致は自動修復しない。TerrainColliderを同じObjectに付ける。surfacePositions/Indicesを直接編集した場合はRequestSurfaceRebuild()を呼ぶ。配列を差し替える前に`IsValidTerrainSurfaceGeometry`で検証する。
 
 ## 床・天井照会
 

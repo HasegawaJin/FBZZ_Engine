@@ -115,7 +115,7 @@ TEST_F(WaterZonePersistenceTest, HorizonLinkSurvivesReloadAndSharesTheSimulatedM
     ASSERT_EQ(riverWater->horizonMaterialReceiver.Resolve(*restored), restoredOcean);
     EXPECT_FLOAT_EQ(riverWater->horizonMaterialBlendLength, 12.0f);
     scene::FlushWorldTransforms(*restored);
-    scene::EnsureWaterSimulationSurfaces(*restored);
+    scene::PrepareWaterSimulationSurfaces(*restored);
     for (const float time : {0.0f, 1.5f, 3.0f}) {
         scene::WaterSurfaceHeightSample riverSample, oceanSample;
         const math::Vector3 point{0.0f, -0.5f, 3.0f};

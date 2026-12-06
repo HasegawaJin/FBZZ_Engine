@@ -55,18 +55,14 @@ struct TerrainHeightEdit {
 /// @return 地形寸法・設定が不正なら false。画像の読み込み前と範囲プレビューでも共用する。
 bool IsValidTerrainHeightStamp(const scene::TerrainComponent& terrain, const TerrainHeightStampSettings& settings);
 
-/// @return 失敗時は out 未変更。頂点は行優先順の正規化高さ。
-bool PlanTerrainHeightStamp(const scene::TerrainComponent& terrain, const scene::TerrainComponent& image,
-    const TerrainHeightStampSettings& settings, TerrainHeightEdit& out);
-
-/// @return 不正な設定・配列・非有限値では false、地形と実行時世代は未変更。
+/// @return 不正な設定・配列・非有限値では false、out は未変更。頂点は行優先順の正規化高さ。
 /// @note 寸法・高さは地形ローカルの m、回転は +Y 軸の度数。画像上端を -Z、右端を +X に写す。
 /// @note image.heightData は線形の正規化値。双線形補間し、矩形の外は保持、内側は strength と edgeFade [0,0.5] で合成する。
 /// @note ADD は画像高さを加算、他は heightOffset + image * heightScale を目標高にする。結果は地形の [-maxHeight,+maxHeight] 内へ収める。
 /// @see https://speakerdeck.com/cygames/dainamitukunabian-geng-woke-neng-nisurucyllista-game-enginefalseopunwarudoxiang-kepurosiziyarubei-jing-zhi-zuo-turutomiao-hua-ji-neng Cygames Tech Conference 2021、スライド21の画像ブラシ。
 /// @see Docs/design/terrain-authoring.md
-bool ApplyTerrainHeightStamp(scene::TerrainComponent& terrain, const scene::TerrainComponent& image,
-    const TerrainHeightStampSettings& settings);
+bool PlanTerrainHeightStamp(const scene::TerrainComponent& terrain, const scene::TerrainComponent& image,
+    const TerrainHeightStampSettings& settings, TerrainHeightEdit& out);
 
 struct TerrainBiomeSettings {
     int grassLayer = 0;

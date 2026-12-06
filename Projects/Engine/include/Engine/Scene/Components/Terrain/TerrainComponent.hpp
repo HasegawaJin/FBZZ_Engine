@@ -238,14 +238,10 @@ struct TerrainComponent {
             splatPreview = {region, vegetationRevision, 0, true};
         }
     }
-    [[nodiscard]] bool HasPendingSplatUpdate() const { return splatDirty || splatPreview.pending; }
     void RequestMaterialRebuild() { materialParamDirty = true; }
     /// @note 穴は三角形の有無なので、描画メッシュとコライダーを作り直す。
     void RequestHoleRebuild() { RequestHeightRebuild(); }
 
-    /// @return 不正な形状では現在の表面と各版を維持する。空の配列は追加面を削除する。
-    FBZZ_ENGINE_API bool SetSurfaceGeometry(std::vector<math::Vector3> positions, std::vector<uint32_t> indices,
-        std::string material = {});
     /// @note 追加面の配列を直接編集した後に呼ぶ。描画、コライダーと水面境界が同じ版を参照する。
     void RequestSurfaceRebuild() { RequestHeightRebuild(); }
 

@@ -7,7 +7,7 @@
 /// @note 片側だけ書き忘れると、保存はできるのに開くと既定値へ戻る ── エディタで
 /// @note 作業した内容が «静かに» 消え、履歴からも追えない。
 ///
-/// @note ここでは LoadData (GPU リソースを作らない復元) を使う。デバイスを要求しないので、
+/// @note ここでは resources を渡さない Load (GPU リソースを作らない復元) を使う。デバイスを要求しないので、
 /// @note 往復の検証そのものがテストとして成立する。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
@@ -64,7 +64,7 @@ protected:
         if (!scene::SceneSerializer::Save(source, path)) {
             return nullptr;
         }
-        return scene::SceneSerializer::LoadData(path);
+        return scene::SceneSerializer::Load(path, nullptr);
     }
 
 private:
@@ -678,7 +678,7 @@ TEST_F(SceneSerializerTest, RejectsTextThatIsNotToml)
 /// @brief ファイルがなければ読み込みに失敗する。
 TEST_F(SceneSerializerTest, RejectsAMissingFile)
 {
-    EXPECT_EQ(scene::SceneSerializer::LoadData(ScenePath("does_not_exist.scene")), nullptr);
+    EXPECT_EQ(scene::SceneSerializer::Load(ScenePath("does_not_exist.scene"), nullptr), nullptr);
 }
 
 /// @brief 空の文書を読み込める。

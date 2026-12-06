@@ -186,7 +186,7 @@ TEST_F(FiberPlacementTest, SavesNewComponentSettingsAndPreservesLegacyDefaults)
     fiber.m_paintPath = "Assets/Fiber/Ground.fiberpaint";
     const auto file = temp.File("Fiber.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(scene,file));
-    const auto loaded = scene::SceneSerializer::LoadData(file);
+    const auto loaded = scene::SceneSerializer::Load(file, nullptr);
     ASSERT_TRUE(loaded); auto* target = loaded->FindByGuid(go.instanceId);
     ASSERT_TRUE(target); const auto* result = target->GetComponent<scene::FiberComponent>(); ASSERT_TRUE(result);
     EXPECT_TRUE(result->m_chunkedPlacement); EXPECT_FLOAT_EQ(result->m_chunkSize,6); EXPECT_FLOAT_EQ(result->m_maxSlope,30);

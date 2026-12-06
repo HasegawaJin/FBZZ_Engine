@@ -100,7 +100,6 @@ public:
     [[nodiscard]] float         GetTime() const { return m_time; }
 
     [[nodiscard]] std::size_t Size() const { return m_entries.size(); }
-    [[nodiscard]] bool IsValidKey(BlackboardKey key) const { return key < m_entries.size(); }
     [[nodiscard]] FBZZ_ENGINE_API BlackboardType TypeOf(BlackboardKey key) const;
 
 private:

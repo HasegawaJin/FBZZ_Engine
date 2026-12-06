@@ -97,10 +97,6 @@ struct VolumeSample {
 /// @note 生まれてから age 秒後の中心の速度。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector3 PuffCenterVelocityAt(const VolumePuff& puff, float age);
 
-/// @note 物体座標での密度 (envelope を掛ける前)。|y| > kVolumePuffBodyCullRadius では必ず 0。
-[[nodiscard]] FBZZ_ENGINE_API float EvaluatePuffBodyDensity(const math::Vector3& bodyPosition, float noiseSeedOffset,
-                                            const VolumeNoiseSettings& noise, float noiseScale = 1.0f);
-
 /// @note 時刻 time に envelope が 0 でない puff の数。
 [[nodiscard]] FBZZ_ENGINE_API std::uint32_t CountLiveVolumePuffs(std::span<const VolumePuff> puffs, float time);
 

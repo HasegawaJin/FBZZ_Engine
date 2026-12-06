@@ -32,7 +32,6 @@ struct FluidEffectLayer {
     math::Vector3 position = { 0.0f, 1.0f, 0.0f };
 };
 
-[[nodiscard]] const char* FluidEffectTemplateName(FluidEffectTemplate preset);
 [[nodiscard]] std::vector<FluidEffectLayer> MakeFluidEffectLayers(FluidEffectTemplate preset);
 /// @brief materialPaths は各層の .mat の実パス。同数かつ全て実在すること。既存の .vfx は上書きしない。
 [[nodiscard]] bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& rootName,

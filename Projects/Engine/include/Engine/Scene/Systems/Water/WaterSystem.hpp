@@ -36,8 +36,6 @@ FBZZ_ENGINE_API void PrepareWaterZoneSnapshots(Scene& scene);
 FBZZ_ENGINE_API void PrepareWaterSceneSurfaces(Scene& scene);
 /// @brief 現在のシーンの水面入力を、一つの不変なシミュレーション読み取り境界として公開する。
 FBZZ_ENGINE_API void PrepareWaterSimulationSurfaces(Scene& scene);
-/// @brief 最初に固定ステップから公開する前に、シミュレーションの読み取り境界を初期化する。
-FBZZ_ENGINE_API void EnsureWaterSimulationSurfaces(Scene& scene);
 /// @brief Zone メンバーの有効な共有所有者を返す。存在しない場合は自身の Water を返す。
 [[nodiscard]] FBZZ_ENGINE_API WaterComponent* ResolveWaterZoneOwner(Scene& scene, EntityID entity);
 /// @brief ワールド空間の現在値を照会する前に、水面の不変なスプライン形状を構築または再利用する。

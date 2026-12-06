@@ -252,7 +252,7 @@ TEST_F(FiberTest, PreservesFiberModesAndMaterialThroughSceneSave)
     fiber.m_maskPath = "Assets/Textures/FurMask.png";
     const auto path = temp.File("fiber.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
-    const auto restored = scene::SceneSerializer::LoadData(path);
+    const auto restored = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(restored, nullptr);
     const auto entities = restored->GetEntities<scene::FiberComponent>();
     ASSERT_EQ(entities.size(), 1u);
@@ -278,7 +278,7 @@ TEST_F(FiberTest, PreservesFiberModesAndMaterialThroughSceneSave)
     ASSERT_NE(shadowFlagAt, std::string::npos);
     legacyText.erase(shadowFlagAt, shadowFlag.size());
     ASSERT_TRUE(util::FileSystem::WriteText(path, legacyText));
-    const auto legacy = scene::SceneSerializer::LoadData(path);
+    const auto legacy = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(legacy, nullptr);
     const auto legacyEntities = legacy->GetEntities<scene::FiberComponent>();
     ASSERT_EQ(legacyEntities.size(), 1u);
@@ -528,7 +528,7 @@ TEST_F(FiberTest, SavesBladeTerrainLodAndInteractorSettings)
     actor.m_recoverySeconds=3;
     const auto path=temp.File("blade.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source,path));
-    auto restored=scene::SceneSerializer::LoadData(path);
+    auto restored=scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(restored,nullptr);
     const auto entities=restored->GetEntities<scene::FiberComponent>();
     ASSERT_EQ(entities.size(),1u);

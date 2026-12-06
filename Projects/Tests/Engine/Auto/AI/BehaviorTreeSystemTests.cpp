@@ -69,7 +69,7 @@ TEST_F(BehaviorTreeSystemTest, PatrolPermissionPersistsBetweenTicksAndPauseDisab
     EXPECT_TRUE(bt->patrolRequested); EXPECT_TRUE(agent->hasDestination); EXPECT_EQ(bt->tickCount, 1U);
     bt->startPaused = true; behavior.Update(ctx); patrol.Update(ctx);
     EXPECT_FALSE(bt->patrolRequested); EXPECT_FALSE(agent->hasDestination);
-    bt->startPaused = false; bt->RequestEvaluation(); behavior.Update(ctx); patrol.Update(ctx);
+    bt->startPaused = false; bt->evaluationRequested = true; behavior.Update(ctx); patrol.Update(ctx);
     EXPECT_TRUE(bt->patrolRequested); EXPECT_TRUE(agent->hasDestination);
     bt->enabled = false; behavior.Update(ctx); patrol.Update(ctx);
     EXPECT_FALSE(bt->patrolRequested); EXPECT_FALSE(agent->hasDestination);
@@ -108,7 +108,7 @@ TEST_F(BehaviorTreeSystemTest, FarTickIntervalYieldsToWakeAndToAnyNearbyCamera)
     ASSERT_EQ(bt->tickCount, 1u);
     behavior.Update(ctx);
     EXPECT_EQ(bt->tickCount, 1u);
-    bt->RequestEvaluation();
+    bt->evaluationRequested = true;
     behavior.Update(ctx);
     EXPECT_EQ(bt->tickCount, 2u);
 

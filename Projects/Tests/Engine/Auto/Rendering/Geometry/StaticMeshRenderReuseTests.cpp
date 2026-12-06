@@ -449,7 +449,7 @@ TEST_F(StaticMeshRenderReuseTest, RevalidatesAfterBoundedSceneEvictionAndRendere
     std::array<std::unique_ptr<scene::Scene>, 5> others;
     for (auto& owner : others) {
         owner = std::make_unique<scene::Scene>(); Object(*owner);
-        (void)scene::CollectSceneMeshInputs(*owner, 1);
+        (void)CollectSceneMeshInputs(*owner, 1);
     }
     (void)Extract(2);
     EXPECT_EQ(Rebuilds(), 0u);

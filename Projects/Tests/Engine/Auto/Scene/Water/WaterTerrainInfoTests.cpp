@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -530,7 +531,7 @@ TEST_F(WaterTerrainInfoTest, CaveSurfaceExpandsBoundsAndInvalidatesExteriorDepth
     const auto id = AddTerrain(source, 0).GetID();
     auto* terrain = source.GetComponent<scene::TerrainComponent>(id);
     ASSERT_TRUE(terrain->SetHoleCell(0,0,true));
-    ASSERT_TRUE(terrain->SetSurfaceGeometry({{0,-6,0},{0,-6,1},{1,-6,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(*terrain, {{0,-6,0},{0,-6,1},{1,-6,0}}, {0,1,2}));
     scene::WaterTerrainInfoCache cache;
     scene::WaterTerrainInfoInputs inputs;
     ASSERT_TRUE(cache.TryCollect(source, inputs));
@@ -541,7 +542,7 @@ TEST_F(WaterTerrainInfoTest, CaveSurfaceExpandsBoundsAndInvalidatesExteriorDepth
     ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, 2, 20, .3f, .5f, sample));
     EXPECT_TRUE(sample.hasBottom); EXPECT_FLOAT_EQ(sample.bottomY, -6); EXPECT_FLOAT_EQ(sample.depth, 8);
     // このアトラスには外部から見た最上面を格納する。カメラ位置の内外判定には方向付きの床面クエリを使う。
-    ASSERT_TRUE(terrain->SetSurfaceGeometry({{0,-2,0},{0,-2,1},{1,-2,0}}, {0,1,2}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(*terrain, {{0,-2,0},{0,-2,1},{1,-2,0}}, {0,1,2}));
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     EXPECT_NE(inputs.signature, signature);
     ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, 2, 20, .3f, .5f, sample));

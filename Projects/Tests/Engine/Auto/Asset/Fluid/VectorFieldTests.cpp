@@ -44,10 +44,6 @@ TEST_F(VectorFieldTest, UnsupportedExtensionsDoNotReadOrOverwriteFiles)
     EXPECT_FLOAT_EQ(field.maxMagnitude, 123.0f);
     asset::VectorFieldImporter importer;
     EXPECT_EQ(importer.Import(path, nullptr), nullptr);
-    const auto extensions = importer.SupportedExtensions();
-    ASSERT_EQ(extensions.size(), 2u);
-    EXPECT_EQ(extensions[0], ".png");
-    EXPECT_EQ(extensions[1], ".fga");
 }
 
 /// @brief External fga import remains available.

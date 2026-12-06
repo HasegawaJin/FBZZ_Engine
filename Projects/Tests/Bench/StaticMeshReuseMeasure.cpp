@@ -8,6 +8,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include "../Engine/Fixtures/SceneMeshInputs.hpp"
 #include <Engine/Scene/References/Entity.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -133,8 +134,8 @@ int Measure(int argc, char** argv)
         if (service) serviceView.SetContext(nullptr, nullptr);
         const auto start = std::chrono::steady_clock::now();
         const uint64_t stamp = static_cast<uint64_t>(frame + 1) * (pair ? 2 : 1);
-        if (pair) { const auto first = scene::CollectSceneMeshInputs(scene, stamp - 1); valid = valid && first.items.size() == static_cast<size_t>(count); }
-        const auto snapshot = scene::CollectSceneMeshInputs(scene, stamp);
+        if (pair) { const auto first = tests::CollectSceneMeshInputs(scene, stamp - 1); valid = valid && first.items.size() == static_cast<size_t>(count); }
+        const auto snapshot = tests::CollectSceneMeshInputs(scene, stamp);
         const auto end = std::chrono::steady_clock::now();
         valid = valid && snapshot.Objects().size() == static_cast<size_t>(count) && snapshot.items.size() == static_cast<size_t>(count);
         if (frame >= warmup) {

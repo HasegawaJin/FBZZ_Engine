@@ -385,7 +385,7 @@ TEST_F(ManagedScriptRuntimeTest, RunsSavesReloadsAndRejectsInvalidCodeWithoutRep
 
     const auto savedPath = m_temp.File("managed.fbzz").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(m_scene, savedPath));
-    auto restored = scene::SceneSerializer::LoadData(savedPath);
+    auto restored = scene::SceneSerializer::Load(savedPath, nullptr);
     ASSERT_NE(restored, nullptr);
     auto* restoredSettings = restored->Find("Settings");
     ASSERT_NE(restoredSettings, nullptr);

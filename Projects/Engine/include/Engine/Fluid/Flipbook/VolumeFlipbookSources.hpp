@@ -5,7 +5,7 @@
 
 /// @note ソースは «設定と焼く時間範囲から VolumePuff の列を返す関数» に名前を付けたもの。
 /// @note 同梱ソース (Puff / RisingPlume / Fireball / Torch / Fountain / WaterSplash / BloodSpray /
-/// @note BloodBurst / Emitter) も RegisterVolumeSource で登録されており、足したソースと区別しない。
+/// @note BloodBurst / Emitter) を同梱する。
 
 /// @note 登録ソースは設定と時間範囲から VolumePuff 列を返し、中心位置と FlowMap は共通の解析式が評価する。
 /// @pre 出力する puff は正規化された箱 [-1,1]^3 に収める。
@@ -61,7 +61,7 @@ struct VolumeEmitterSettings {
 };
 
 struct VolumeSourceSettings {
-    std::string preset = "RisingPlume"; ///< 登録名 (RegisterVolumeSource)。見つからなければ puff は 0 個。
+    std::string preset = "RisingPlume"; ///< 登録名 (VolumeSources の name)。見つからなければ puff は 0 個。
     std::uint32_t seed = 1; ///< 放出パフの乱数列を再現するシード。
     bool loop = false; ///< ループできるソース (VolumeSourceCanLoop) だけが見る。frameCount·frameDt 後に場が完全に元へ戻る。
     float startTime = -1.0f; ///< 負ならソースの既定 (DefaultVolumeStartTime)。
@@ -89,9 +89,6 @@ struct VolumeSourceDesc {
     std::function<void(VolumeFlipbookBakeSettings&)> applyLook;
 };
 
-/// @note 同じ名前が既にあれば置き換える。メインスレッドから呼ぶこと。
-/// @note FindVolumeSource が返したポインタは、同名の置き換え後も同じ要素を指し続ける。
-FBZZ_ENGINE_API void RegisterVolumeSource(VolumeSourceDesc desc);
 [[nodiscard]] FBZZ_ENGINE_API const VolumeSourceDesc* FindVolumeSource(std::string_view name);
 /// @note 登録順 (同梱ソースが先頭)。
 [[nodiscard]] FBZZ_ENGINE_API const std::deque<VolumeSourceDesc>& VolumeSources();

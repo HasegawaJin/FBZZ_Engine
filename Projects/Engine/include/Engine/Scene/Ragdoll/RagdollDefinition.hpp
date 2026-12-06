@@ -22,8 +22,6 @@ struct RagdollDefinition {
 /// @note 失敗時は out を変更しない。GUID 参照と相対パスの解決順は他アセットと共通。
 [[nodiscard]] FBZZ_ENGINE_API bool LoadRagdollDefinition(
     const std::string& reference, RagdollDefinition& out, std::string* error = nullptr);
-[[nodiscard]] FBZZ_ENGINE_API bool SaveRagdollDefinition(
-    const std::string& path, const RagdollDefinition& value, std::string* error = nullptr);
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateRagdollDefinition(
     const RagdollDefinition& value, std::string* error = nullptr);
 FBZZ_ENGINE_API void ApplyRagdollDefinition(const RagdollDefinition& value, RagdollProfile& profile);

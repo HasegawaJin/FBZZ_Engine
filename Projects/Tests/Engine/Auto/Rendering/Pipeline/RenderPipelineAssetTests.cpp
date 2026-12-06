@@ -287,7 +287,7 @@ TEST_F(RenderPipelineAssetTest, NativeRegistryRoundTripPreservesEveryOwnedSettin
 TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAndVolumeSettings)
 {
     using Settings = renderer::RenderSettings;
-    // Graphics が読む診断表示。コライダー・NavMesh・ギズモ等は DebugViewSettings 側にあり、CopyFrom の検証は RenderSettingsTests が持つ。
+    // Graphics が読む診断表示。コライダー・NavMesh・ギズモ等は DebugViewSettings 側にあり、値コピーの検証は RenderSettingsTests が持つ。
     static constexpr bool Settings::* FLAGS[] = {
         &Settings::showSelectionOutline, &Settings::passViewerEnabled,
         &Settings::particleOverdrawView, &Settings::particleOverdrawIncludeModels,

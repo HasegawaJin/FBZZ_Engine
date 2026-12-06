@@ -26,7 +26,6 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/RayTracing/Scene/RayScene.hpp>
-#include "../../../../../Engine/src/Rendering/Extraction/RenderEntitySlotMask.hpp"
 #include <array>
 
 namespace fbzz::tests {
@@ -416,66 +415,6 @@ TEST_F(SparseRenderCollectionTest, ParticleEligibilityAndEmptyCollectionsRemainF
     output = Particles();
     ASSERT_EQ(output.particles.size(), 1u);
     EXPECT_EQ(output.particles[0].position, (math::Vector3{9, 0, 0}));
-}
-
-/// @brief Bounded candidate membership uses conservative fallback for unknown and nested slots.
-TEST_F(SparseRenderCollectionTest, BoundedCandidateMembershipUsesConservativeFallbackForUnknownAndNestedSlots)
-{
-    const std::array<scene::EntityID, 2> sky{{{1, 1}, {65, 1}}};
-    const std::array<scene::EntityID, 2> sun{{{65, 8}, {130, 1}}};
-    {
-        const scene::detail::RenderEntitySlotMask outer(sky, sun);
-        EXPECT_TRUE(outer.MayContain({1, 99}));
-        EXPECT_TRUE(outer.MayContain({65, 1}));
-        EXPECT_TRUE(outer.MayContain({130, 1}));
-        EXPECT_FALSE(outer.MayContain({64, 1}));
-        const std::array<scene::EntityID, 1> innerIds{{{64, 1}}};
-        {
-            const scene::detail::RenderEntitySlotMask nested(innerIds);
-            EXPECT_TRUE(nested.MayContain({64, 1}));
-            EXPECT_TRUE(nested.MayContain({999, 1}));
-        }
-        EXPECT_FALSE(outer.MayContain({64, 1}));
-        EXPECT_TRUE(outer.MayContain({130, 1}));
-        EXPECT_TRUE(outer.MayContain(scene::EntityID::INVALID));
-        EXPECT_TRUE(outer.MayContain({scene::detail::RenderEntitySlotMask::kSlotCapacity, 1}));
-    }
-    const std::array<scene::EntityID, 1> freshIds{{{64, 2}}};
-    {
-        const scene::detail::RenderEntitySlotMask fresh(freshIds);
-        EXPECT_TRUE(fresh.MayContain({64, 2}));
-        EXPECT_FALSE(fresh.MayContain({1, 1}));
-        EXPECT_FALSE(fresh.MayContain({130, 1}));
-    }
-    const scene::detail::RenderEntitySlotMask empty(std::span<const scene::EntityID>{});
-    EXPECT_FALSE(empty.MayContain({0, 1}));
-    EXPECT_FALSE(empty.MayContain({130, 1}));
-}
-
-/// @brief Candidate capacity boundary and malformed typed IDs keep original scan available.
-TEST_F(SparseRenderCollectionTest, CandidateCapacityBoundaryAndMalformedTypedIdsKeepOriginalScanAvailable)
-{
-    constexpr auto capacity = scene::detail::RenderEntitySlotMask::kSlotCapacity;
-    const std::array<scene::EntityID, 1> highest{{{capacity - 1, 1}}};
-    {
-        const scene::detail::RenderEntitySlotMask mask(highest);
-        EXPECT_TRUE(mask.MayContain({capacity - 1, 2}));
-        EXPECT_FALSE(mask.MayContain({capacity - 2, 1}));
-    }
-    const std::array<scene::EntityID, 1> oversized{{{capacity, 1}}};
-    {
-        const scene::detail::RenderEntitySlotMask mask(oversized);
-        EXPECT_TRUE(mask.MayContain({0, 1}));
-        EXPECT_TRUE(mask.MayContain({capacity - 1, 1}));
-    }
-    const std::array<scene::EntityID, 1> malformed{{scene::EntityID::INVALID}};
-    {
-        const scene::detail::RenderEntitySlotMask mask(malformed);
-        EXPECT_TRUE(mask.MayContain({0, 1}));
-        EXPECT_TRUE(mask.MayContain({capacity - 1, 1}));
-    }
-    const scene::detail::RenderEntitySlotMask empty(std::span<const scene::EntityID>{});
-    EXPECT_FALSE(empty.MayContain({capacity - 1, 1}));
 }
 
 class RayFiberCoverageTest : public testkit::EngineFixture {

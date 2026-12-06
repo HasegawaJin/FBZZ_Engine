@@ -287,7 +287,7 @@ TEST_F(ClothSystemTest, SceneRoundTripKeepsSettingsWithoutRuntimeState)
     ASSERT_TRUE(temp.IsValid());
     const std::string path = temp.File("cloth.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(m_scene, path));
-    const auto restored = scene::SceneSerializer::LoadData(path);
+    const auto restored = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(restored, nullptr);
     auto* go = restored->Find("Curtain");
     ASSERT_NE(go, nullptr);

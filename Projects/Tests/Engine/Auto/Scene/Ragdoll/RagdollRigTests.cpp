@@ -174,7 +174,7 @@ TEST_F(RagdollRigTest, DebugChildAxisStartsAtActualChildSocket)
     const auto bones = HorizontalChain(3);
     scene::RagdollRig rig;
     rig.Build(bones, SoftProfile());
-    auto* child = rig.BodyOfBone(1);
+    auto* child = rig.GetBody(rig.BodyIndexOfBone(1));
     ASSERT_NE(child, nullptr);
     const auto turn = math::Quaternion::FromAxisAngle(math::Vector3::UP, 0.4f);
     const auto childAnchor = bones[1].position + math::Vector3{ 0.01f, 0.02f, 0.03f };
@@ -196,7 +196,7 @@ TEST_F(RagdollRigTest, DebugBodyWireUsesCurrentBodyPose)
 {
     scene::RagdollRig rig;
     rig.Build(HorizontalChain(2), SoftProfile());
-    auto* body = rig.BodyOfBone(0);
+    auto* body = rig.GetBody(rig.BodyIndexOfBone(0));
     ASSERT_NE(body, nullptr);
     const math::Vector3 solvedCenter{ 0.3f, 0.6f, 0.15f };
     body->SetPosition(solvedCenter);
@@ -967,21 +967,6 @@ TEST_F(RagdollRigTest, MechProfileGivesTheKneeAOneWayHinge)
     EXPECT_GT(knee.servo.torqueScale, 0.0f);
 }
 
-/// @brief Center of mass sits inside the chain.
-TEST_F(RagdollRigTest, CenterOfMassSitsInsideTheChain)
-{
-    const auto bones = StraightChain(4);
-
-    scene::RagdollRig rig;
-    rig.Build(bones, SoftProfile());
-    rig.Capture(bones);
-
-    const math::Vector3 com = rig.CenterOfMass();
-    EXPECT_GT(com.y, 0.0f);
-    EXPECT_LT(com.y, 3.0f);
-    EXPECT_NEAR(com.x, 0.0f, 1.0e-3f);
-}
-
 /// @brief Zero root strength does not become an unlimited anchor.
 TEST_F(RagdollRigTest, ZeroRootStrengthDoesNotBecomeAnUnlimitedAnchor)
 {
@@ -994,8 +979,8 @@ TEST_F(RagdollRigTest, ZeroRootStrengthDoesNotBecomeAnUnlimitedAnchor)
     rig.SetRootAnchor(0.0f, 0.04f, 0.05f);
     rig.SetDrive(true, 0.0f, 1.0f, 1.0f);
     for (int i = 0; i < 60; ++i) rig.Step(1.0f / 60.0f);
-    ASSERT_NE(rig.BodyOfBone(0), nullptr);
-    EXPECT_LT(rig.BodyOfBone(0)->GetPosition().y, -2.0f);
+    ASSERT_NE(rig.GetBody(rig.BodyIndexOfBone(0)), nullptr);
+    EXPECT_LT(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().y, -2.0f);
 }
 
 /// @brief Zero gravity does not turn computed zero force into an unlimited anchor.
@@ -1012,8 +997,8 @@ TEST_F(RagdollRigTest, ZeroGravityDoesNotTurnComputedZeroForceIntoAnUnlimitedAnc
     rig.SetDrive(true, 1.0f, 1.0f, 1.0f);
     rig.ApplyImpulse(math::Vector3::ZERO, {1.0f, 0.0f, 0.0f}, 0.0f);
     for (int i = 0; i < 60; ++i) rig.Step(1.0f / 60.0f);
-    ASSERT_NE(rig.BodyOfBone(0), nullptr);
-    EXPECT_NEAR(rig.BodyOfBone(0)->GetPosition().x, 1.0f, 0.001f);
+    ASSERT_NE(rig.GetBody(rig.BodyIndexOfBone(0)), nullptr);
+    EXPECT_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().x, 1.0f, 0.001f);
 }
 
 /// @brief Linear and angular inputs have the same meaning in either guard mode.
@@ -1026,12 +1011,12 @@ TEST_F(RagdollRigTest, LinearAndAngularInputsHaveTheSameMeaningInEitherGuardMode
         rig.Capture(bones);
         rig.SetStandingGuard(guarded, 0.12f, 0.25f);
         rig.ApplyImpulse(math::Vector3::ZERO, math::Vector3::RIGHT, 0.0f);
-        EXPECT_VEC3_NEAR(rig.BodyOfBone(0)->GetVelocity(), math::Vector3::RIGHT, 1.0e-6f);
-        EXPECT_VEC3_NEAR(rig.BodyOfBone(0)->GetAngularVelocity(), math::Vector3::ZERO, 1.0e-6f);
+        EXPECT_VEC3_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetVelocity(), math::Vector3::RIGHT, 1.0e-6f);
+        EXPECT_VEC3_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetAngularVelocity(), math::Vector3::ZERO, 1.0e-6f);
         const math::Vector3 angular{0.0f, 0.0f, 12.0f};
         rig.ApplyAngularVelocity(math::Vector3::ZERO, angular, 0.0f);
-        EXPECT_VEC3_NEAR(rig.BodyOfBone(0)->GetAngularVelocity(), angular, 1.0e-6f);
-        EXPECT_VEC3_NEAR(rig.BodyOfBone(0)->GetVelocity(), math::Vector3::RIGHT, 1.0e-6f);
+        EXPECT_VEC3_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetAngularVelocity(), angular, 1.0e-6f);
+        EXPECT_VEC3_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetVelocity(), math::Vector3::RIGHT, 1.0e-6f);
     }
 }
 
@@ -1072,7 +1057,7 @@ TEST_F(RagdollRigTest, StandingRootMotionDoesNotCreateASpuriousImpulse)
     std::vector<math::Quaternion> rotations;
     rig.WritePose(bones, positions, rotations);
     EXPECT_VEC3_NEAR(positions[0], bones[0].position, 0.0001f);
-    EXPECT_VEC3_NEAR(rig.BodyOfBone(0)->GetVelocity(), math::Vector3::ZERO, 0.0001f);
+    EXPECT_VEC3_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetVelocity(), math::Vector3::ZERO, 0.0001f);
 }
 
 /// @brief Standing projection preserves lengths and physical body centers.
@@ -1102,7 +1087,7 @@ TEST_F(RagdollRigTest, StandingProjectionPreservesLengthsAndPhysicalBodyCenters)
             largestResponse = std::max(largestResponse, response);
             EXPECT_LE(response, 0.1201f);
             EXPECT_NEAR((positions[i] - positions[i - 1]).Length(), 1.0f, 0.0001f);
-            EXPECT_VEC3_NEAR(rig.BodyOfBone(static_cast<int>(i - 1))->GetPosition(),
+            EXPECT_VEC3_NEAR(rig.GetBody(rig.BodyIndexOfBone(static_cast<int>(i - 1)))->GetPosition(),
                              (positions[i - 1] + positions[i]) * 0.5f, 0.0001f);
         }
     }

@@ -4,6 +4,7 @@
 /// @date    2026-10-12
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/ManagedSettingsWriter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -70,7 +71,7 @@ TEST_F(ManagedAiCohortRuntimeTest, CrowdAndPoseReachNativeThroughActualCoreClrAn
 TEST_F(ManagedAiCohortRuntimeTest, TerrainFloorCeilingComponentAndSceneFacadesUseActualCoreClrWithoutPhysics) {
     auto& terrain = m_owner->AddComponent<scene::TerrainComponent>(); terrain.columns = terrain.rows = 2; terrain.cellSize = 2; terrain.InitFlat();
     ASSERT_TRUE(terrain.SetHoleCell(0, 0, true));
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,-6,0},{0,-6,2},{2,-6,0},{2,-6,2},{0,-2,0},{2,-2,0},{0,-2,2},{2,-2,2}}, {0,1,2,2,1,3,4,5,6,6,5,7}));
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,-6,0},{0,-6,2},{2,-6,0},{2,-6,2},{0,-2,0},{2,-2,0},{0,-2,2},{2,-2,2}}, {0,1,2,2,1,3,4,5,6,6,5,7}));
     scene::FlushWorldTransforms(m_scene);
     ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"operation\":1}"));
     scene::Script::SetInPlayMode(false);

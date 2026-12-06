@@ -334,16 +334,6 @@ bool WriteFluidParticleMaterial(const std::string& materialPath, const FluidMate
     return true;
 }
 
-const char* FluidEffectTemplateName(FluidEffectTemplate preset)
-{
-    switch (preset) {
-    case FluidEffectTemplate::LANDING: return "Landing";
-    case FluidEffectTemplate::CHARGE_RELEASE: return "Charge Release";
-    case FluidEffectTemplate::MAGIC_ERUPTION: return "Magic Eruption";
-    default: return "";
-    }
-}
-
 std::vector<FluidEffectLayer> MakeFluidEffectLayers(FluidEffectTemplate preset)
 {
     std::vector<FluidEffectLayer> layers;

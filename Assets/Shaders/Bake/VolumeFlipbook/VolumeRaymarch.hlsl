@@ -360,7 +360,7 @@ float3 EmissionAt(float temperature)
         * EvaluateRamp(gEmissionRamp[0], gEmissionRamp[1], gEmissionRamp[2], gEmissionRamp[3], t);
 }
 
-/// @brief FluidFireRendering.hpp と同じ一定消散区間の平均透過率。
+/// @brief 一定消散区間の平均透過率。
 float FluidFireMeanTransmittance(float transmittance, float extinction, float segmentLength)
 {
     const float opticalDepth = max(extinction, 0.0f) * max(segmentLength, 0.0f);

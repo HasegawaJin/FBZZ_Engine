@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Panels/Inspector/InspectorPanel.hpp>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
@@ -662,12 +663,12 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsSceneSwitchDuringNa
     values.shaderPath = shader;
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, values));
     const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);
-    original.AddComponent<scene::MaterialComponent>().SetMaterialReference(path, handle);
+    testkit::BindMaterialReference(original.AddComponent<scene::MaterialComponent>(), path, handle);
     scene::Scene replacement;
     auto& other = replacement.CreateGameObject("SameGuidOtherScene");
     other.instanceId = id;
     auto& otherMaterial = other.AddComponent<scene::MaterialComponent>();
-    otherMaterial.SetMaterialReference(path, handle);
+    testkit::BindMaterialReference(otherMaterial, path, handle);
     const auto otherBefore = otherMaterial.ReadAuthoring();
     struct RestoreContext {
         editor::EditorContext& context;
@@ -710,7 +711,7 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsReplacementOwnerDur
     values.shaderPath = shader;
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, values));
     const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);
-    object.AddComponent<scene::MaterialComponent>().SetMaterialReference(path, handle);
+    testkit::BindMaterialReference(object.AddComponent<scene::MaterialComponent>(), path, handle);
     struct RestoreResources {
         editor::EditorContext& context;
         renderer::ResourceManager* resources;
@@ -720,7 +721,7 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsReplacementOwnerDur
     m_renderer.beforeShaderCreate = [&] {
         object.RemoveComponent<scene::MaterialComponent>();
         auto& replacement = object.AddComponent<scene::MaterialComponent>();
-        replacement.SetMaterialReference(path, handle);
+        testkit::BindMaterialReference(replacement, path, handle);
         replacementSnapshot = replacement.ReadAuthoring();
     };
     editor::ai::bus::BusHandlerTable table;

@@ -186,7 +186,7 @@ TEST_F(InstanceSetTest, SceneSerializationPreservesAuthoringAndDoesNotPersistRun
     component.m_castShadows=false; component.m_maxDistance=85;
     ASSERT_TRUE(component.SetTransform(7,{50,40,30},{},{1,1,1}));
     const auto path=m_temp.File("Instances.scene").generic_string(); ASSERT_TRUE(scene::SceneSerializer::Save(source,path));
-    const auto loaded=scene::SceneSerializer::LoadData(path); ASSERT_NE(loaded,nullptr);
+    const auto loaded=scene::SceneSerializer::Load(path, nullptr); ASSERT_NE(loaded,nullptr);
     const auto entities=loaded->GetEntities<scene::InstancedMeshComponent>(); ASSERT_EQ(entities.size(),1u);
     const auto* restored=loaded->GetComponent<scene::InstancedMeshComponent>(entities[0]);
     ASSERT_NE(restored,nullptr); EXPECT_FALSE(restored->m_castShadows); EXPECT_FLOAT_EQ(restored->m_maxDistance,85);

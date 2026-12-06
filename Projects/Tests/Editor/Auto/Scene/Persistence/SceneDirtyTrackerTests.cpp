@@ -198,7 +198,7 @@ TEST_F(SceneDirtyTrackerTest, PreparedSaveOwnsTheCapturedValuesAndCleanHash)
     const auto result = save();
     ASSERT_TRUE(result.succeeded);
 
-    auto loaded = scene::SceneSerializer::LoadData(path);
+    auto loaded = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(loaded, nullptr);
     const auto* saved = loaded->FindByGuid(object.instanceId);
     ASSERT_NE(saved, nullptr);
@@ -250,7 +250,7 @@ TEST_F(SceneDirtyTrackerTest, BackupIncludesTerrainWithoutWritingTheAsset)
     ASSERT_TRUE(scene::TerrainAssetSerializer::Load(assetPath, assetTerrain));
     ASSERT_FALSE(assetTerrain.heightData.empty());
     EXPECT_FLOAT_EQ(assetTerrain.heightData.front(), 0.0f);
-    auto loaded = scene::SceneSerializer::LoadData(path);
+    auto loaded = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(loaded, nullptr);
     auto* object = loaded->Find("Ground");
     ASSERT_NE(object, nullptr);

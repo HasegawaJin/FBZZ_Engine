@@ -28,11 +28,6 @@ public:
         uint32_t                   firstResidentLod,
         uint64_t*                  outBytesRead = nullptr);
 
-    std::span<const std::string_view> SupportedExtensions() const override {
-        static constexpr std::string_view kExts[] = { ".fzasset" };
-        return kExts;
-    }
-
 private:
     [[nodiscard]] FBZZ_ENGINE_API static std::unique_ptr<ModelAsset> ImportFromReader(
         BinaryReader& reader, const std::string& absPath,

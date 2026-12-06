@@ -15,7 +15,6 @@
 namespace fbzz::asset {
 
 inline constexpr std::size_t kFluidFireColorLutSamples = 256;
-inline constexpr float kFluidFireReferencePathLength = 2.0f;
 
 /// @brief ParticleBlackbodyChroma と同じ色を 2D と HLSL で補間する LUT。
 class FluidFireColorLut {
@@ -77,27 +76,6 @@ private:
 [[nodiscard]] inline math::Vector3 FluidFireRampRadiance(const math::Vector3& rampColor, float intensity)
 {
     return rampColor * (std::max)(intensity, 0.0f);
-}
-
-/// @brief 一定消散区間を通る平均透過率を解析的に積分する。
-[[nodiscard]] inline float FluidFireMeanTransmittance(float transmittance, float extinction, float segmentLength)
-{
-    const float length = (std::max)(segmentLength, 0.0f);
-    const float opticalDepth = (std::max)(extinction, 0.0f) * length;
-    const float meanAttenuation = opticalDepth > 1.0e-5f
-        ? (1.0f - std::exp(-opticalDepth)) / opticalDepth
-        : 1.0f - 0.5f * opticalDepth;
-    return std::clamp(transmittance, 0.0f, 1.0f) * meanAttenuation;
-}
-
-/// @brief 体積の放射密度を遮蔽率と経路長で積分する。長さ 2 の一様場は 2D の q(T) と一致する。
-[[nodiscard]] inline math::Vector3 FluidFireSegmentContribution(const math::Vector3& radiance,
-                                                                float transmittance, float extinction,
-                                                                float segmentLength)
-{
-    const float weight = FluidFireMeanTransmittance(transmittance, extinction, segmentLength)
-        * (std::max)(segmentLength, 0.0f) / kFluidFireReferencePathLength;
-    return radiance * weight;
 }
 
 /// @brief 2D Fire と 3D の積分後に同じ 1 − exp(−q) を適用する。

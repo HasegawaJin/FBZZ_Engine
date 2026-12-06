@@ -13,7 +13,6 @@
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
-#include <array>
 #include <cstring>
 
 namespace fbzz::asset {
@@ -101,12 +100,6 @@ std::unique_ptr<Skeleton> SkeletonImporter::Import(
     // 無アニメ時の既定パレット。単位行列を使わないための前提データ。
     BuildReferencePose(*skel);
     return skel;
-}
-
-std::span<const std::string_view> SkeletonImporter::SupportedExtensions() const
-{
-    static constexpr std::array<std::string_view, 1> exts{ ".skel" };
-    return exts;
 }
 
 } // namespace fbzz::asset

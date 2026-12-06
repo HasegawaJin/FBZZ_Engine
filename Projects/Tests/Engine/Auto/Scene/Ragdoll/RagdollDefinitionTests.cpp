@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
+#include "../../../Fixtures/RagdollDefinitionFile.hpp"
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Physics/Collision/Shapes/Collider.hpp>
@@ -37,7 +38,7 @@ TEST_F(RagdollDefinitionTest, RoundTripRetainsShapesMassJointFramesExclusionsAnd
     value.collisionExclusions.push_back({"Body0","Body2"});
     const auto path=temp.File("Test.ragdoll").string();
     std::string error;
-    ASSERT_TRUE(scene::SaveRagdollDefinition(path,value,&error)) << error;
+    ASSERT_TRUE(WriteRagdollDefinition(path,value,&error)) << error;
     scene::RagdollDefinition loaded;
     ASSERT_TRUE(scene::LoadRagdollDefinition(path,loaded,&error)) << error;
     ASSERT_EQ(loaded.bodies.size(),3U);
@@ -89,7 +90,7 @@ TEST_F(RagdollDefinitionTest, ExplicitLeafShapesAndInertiaDriveActualRigidBodies
     ASSERT_EQ(rig.GetBodyCount(),3);
     const physics::ColliderType types[]={physics::ColliderType::CAPSULE,physics::ColliderType::SPHERE,physics::ColliderType::OBB};
     for (int i=0;i<3;++i) {
-        auto* body=rig.BodyOfBone(i);
+        auto* body=rig.GetBody(rig.BodyIndexOfBone(i));
         ASSERT_NE(body,nullptr);
         ASSERT_NE(body->GetInertiaCollider(),nullptr);
         EXPECT_EQ(body->GetInertiaCollider()->GetType(),types[i]);
@@ -169,7 +170,7 @@ TEST_F(RagdollDefinitionTest, ContinuousWorldContactsHoldStaticLoadAndSlipAboveF
         std::vector<scene::RagdollBonePose> bones(1); bones[0].name="Foot"; bones[0].position={0,0.1f,0};
         scene::RagdollRig rig; rig.Build(bones,profile); rig.Capture(bones);
         rig.SetDrive(false,1,1,1); rig.SetGravity({horizontal,-9.81f,0});
-        rig.BodyOfBone(0)->SetFreezeRotation({true,true,true});
+        rig.GetBody(rig.BodyIndexOfBone(0))->SetFreezeRotation({true,true,true});
         scene::RagdollContactSettings contacts;
         contacts.surface=material; contacts.allowRest=false; contacts.self=false;
         rig.SetContactSettings(contacts);
@@ -178,18 +179,18 @@ TEST_F(RagdollDefinitionTest, ContinuousWorldContactsHoldStaticLoadAndSlipAboveF
             rig.Step(1.0f/120);
             rig.ApplyContactReactions();
         }
-        if (horizontal<2) EXPECT_LT(std::abs(rig.BodyOfBone(0)->GetPosition().x),0.002f);
-        else EXPECT_GT(rig.BodyOfBone(0)->GetPosition().x,1.0f);
-        EXPECT_NEAR(rig.BodyOfBone(0)->GetPosition().y,0.1f,0.002f);
-        EXPECT_TRUE(rig.BodyOfBone(0)->IsFiniteState());
+        if (horizontal<2) EXPECT_LT(std::abs(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().x),0.002f);
+        else EXPECT_GT(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().x,1.0f);
+        EXPECT_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().y,0.1f,0.002f);
+        EXPECT_TRUE(rig.GetBody(rig.BodyIndexOfBone(0))->IsFiniteState());
         // 支持を離した後に別の場所で再接触しても、過去の固着点へ戻らない。
-        rig.BodyOfBone(0)->SetPosition({-3,2,0});
-        rig.BodyOfBone(0)->SetVelocity(math::Vector3::ZERO);
+        rig.GetBody(rig.BodyIndexOfBone(0))->SetPosition({-3,2,0});
+        rig.GetBody(rig.BodyIndexOfBone(0))->SetVelocity(math::Vector3::ZERO);
         rig.RefreshContacts(nullptr); rig.Step(1.0f/120);
-        rig.BodyOfBone(0)->SetPosition({-3,0.099f,0});
-        rig.BodyOfBone(0)->SetVelocity(math::Vector3::ZERO);
+        rig.GetBody(rig.BodyIndexOfBone(0))->SetPosition({-3,0.099f,0});
+        rig.GetBody(rig.BodyIndexOfBone(0))->SetVelocity(math::Vector3::ZERO);
         rig.RefreshContacts(&world); rig.Step(1.0f/120); rig.ApplyContactReactions();
-        EXPECT_NEAR(rig.BodyOfBone(0)->GetPosition().x,-3,0.01f);
+        EXPECT_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().x,-3,0.01f);
     }
 }
 
@@ -205,17 +206,17 @@ TEST_F(RagdollDefinitionTest, PerBodyDriveWorksWithoutGuardAndPassiveDisablesIt)
     scene::RagdollRig rig; rig.Build(bones,profile); rig.Capture(bones); rig.UpdateDriveTargets(bones);
     rig.SetDrive(true,1,1,1); rig.SetStandingGuard(false,0,0);
     for (int i=0;i<240;++i) rig.Step(1.0f/120);
-    EXPECT_NEAR(rig.BodyOfBone(0)->GetPosition().y,2,0.02f);
+    EXPECT_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().y,2,0.02f);
     auto disabled=body.drive; disabled.enabled=false;
     EXPECT_TRUE(rig.SetBodyDrive("Hips",disabled));
     EXPECT_FALSE(rig.SetBodyDrive("Missing",body.drive));
     rig.Step(0.1f);
-    EXPECT_LT(rig.BodyOfBone(0)->GetPosition().y,1.98f);
+    EXPECT_LT(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().y,1.98f);
     EXPECT_TRUE(rig.ClearBodyDrive("Hips"));
     for (int i=0;i<240;++i) rig.Step(1.0f/120);
-    EXPECT_NEAR(rig.BodyOfBone(0)->GetPosition().y,2,0.02f);
+    EXPECT_NEAR(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().y,2,0.02f);
     rig.SetDrive(false,1,1,1);
     rig.Step(0.1f);
-    EXPECT_LT(rig.BodyOfBone(0)->GetPosition().y,1.98f);
+    EXPECT_LT(rig.GetBody(rig.BodyIndexOfBone(0))->GetPosition().y,1.98f);
 }
 }

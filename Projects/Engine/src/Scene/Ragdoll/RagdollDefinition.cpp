@@ -1,5 +1,5 @@
 /// @file    RagdollDefinition.cpp
-/// @brief   モデル別物理設定の検証と TOML 入出力。
+/// @brief   モデル別物理設定の検証と TOML 読み込み。
 /// @author  Hasegawa Jin
 /// @date    2026-11-03
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
@@ -8,7 +8,6 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #include <cmath>
-#include <sstream>
 #include <unordered_set>
 
 namespace fbzz::scene {
@@ -29,8 +28,6 @@ bool Rotation(const math::Quaternion& q)
     return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w)
         && q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w > 1.0e-8f;
 }
-toml::array Array(const math::Vector3& v) { return toml::array{v.x, v.y, v.z}; }
-toml::array Array(const math::Quaternion& q) { return toml::array{q.x, q.y, q.z, q.w}; }
 bool ReadVector(const toml::table& t, std::string_view key, math::Vector3& v)
 {
     const auto node = t[key];
@@ -232,43 +229,6 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
     for (unsigned char c:text) { value.signature^=c; value.signature*=1099511628211ull; }
     out=std::move(value);
     return true;
-}
-
-bool SaveRagdollDefinition(const std::string& path, const RagdollDefinition& value, std::string* error)
-{
-    if (!ValidateRagdollDefinition(value,error)) {
-        return false;
-    }
-    toml::table root;
-    root.insert("ragdoll",toml::table{{"version",1},{"name",value.name},{"skeleton_source",value.skeletonSource},{"definitions_only",value.definitionsOnly}});
-    toml::array bodies;
-    for (const auto& b:value.bodies) {
-        toml::table t{{"bone",b.bone},{"shape",b.shape==RagdollBodyShape::CAPSULE?"capsule":b.shape==RagdollBodyShape::SPHERE?"sphere":"box"},
-            {"center",Array(b.center)},{"rotation",Array(b.rotation.Normalized())},{"radius",b.radius},{"half_height",b.halfHeight},
-            {"half_extents",Array(b.halfExtents)},{"mass",b.mass},{"inertia",Array(b.inertia)},{"density",b.settings.density},
-            {"joint_anchor",Array(b.jointAnchor)},{"joint_rotation",Array(b.jointRotation.Normalized())}};
-        const auto& l=b.settings.limits;
-        t.insert("limits_enabled",l.enabled); t.insert("limit_compliance",l.compliance);
-        t.insert("twist_min",l.twistMin*math::RAD2DEG); t.insert("twist_max",l.twistMax*math::RAD2DEG);
-        t.insert("swing_y_min",l.swingMinY*math::RAD2DEG); t.insert("swing_y_max",l.swingMaxY*math::RAD2DEG);
-        t.insert("swing_z_min",l.swingMinZ*math::RAD2DEG); t.insert("swing_z_max",l.swingMaxZ*math::RAD2DEG);
-        t.insert("servo_enabled",b.settings.servo.enabled); t.insert("servo_torque_scale",b.settings.servo.torqueScale);
-        t.insert("servo_hold_sag",b.settings.servo.holdSag); t.insert("servo_damping",b.settings.servo.damping);
-        const auto& d=b.drive;
-        t.insert("drive_enabled",d.enabled); t.insert("drive_space",d.space==RagdollDriveSpace::WORLD?"world":"parent");
-        t.insert("linear_frequency",d.linearFrequency); t.insert("angular_frequency",d.angularFrequency);
-        t.insert("linear_damping_ratio",d.linearDampingRatio); t.insert("angular_damping_ratio",d.angularDampingRatio);
-        t.insert("max_force",d.maxForce); t.insert("max_torque",d.maxTorque); t.insert("target_velocity_multiplier",d.targetVelocityMultiplier);
-        bodies.push_back(std::move(t));
-    }
-    root.insert("bodies",std::move(bodies));
-    toml::array exclusions;
-    for (const auto& p:value.collisionExclusions) {
-        exclusions.push_back(toml::table{{"body_a",p.bodyA},{"body_b",p.bodyB}});
-    }
-    root.insert("collision_exclusions",std::move(exclusions));
-    std::ostringstream stream; stream<<root;
-    return util::FileSystem::WriteTextAtomic(path,stream.str()) || Fail(error,"Cannot save "+path);
 }
 
 void ApplyRagdollDefinition(const RagdollDefinition& value, RagdollProfile& profile)

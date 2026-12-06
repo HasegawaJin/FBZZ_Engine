@@ -934,7 +934,7 @@ TEST_F(MaterialPreviewShaderTest, StandardPbrParallaxChangesShadingAndPreservesC
 /// @brief Surface example scene save reload retains shared geometry settings.
 TEST_F(MaterialPreviewShaderTest, SurfaceExampleSceneSaveReloadRetainsSharedGeometrySettings)
 {
-    auto source = scene::SceneSerializer::LoadData((m_root / "Assets/Samples/SurfaceExamples/SurfaceExamples.scene").generic_string());
+    auto source = scene::SceneSerializer::Load((m_root / "Assets/Samples/SurfaceExamples/SurfaceExamples.scene").generic_string(), nullptr);
     ASSERT_NE(source, nullptr);
     const auto baseMaterial = asset::DecodeGuidRef(
         "guid:25b2f0a66c604b23925727eb9031d8fa|Assets/Materials/Samples/SurfaceExamples/BaseSurface.mat");
@@ -977,7 +977,7 @@ TEST_F(MaterialPreviewShaderTest, SurfaceExampleSceneSaveReloadRetainsSharedGeom
     EXPECT_TRUE(water->interactionSettings.sedimentMaterialPath.empty());
     const auto savedPath = (m_project / "SurfaceExamplesReloaded.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(*source, savedPath));
-    const auto loaded = scene::SceneSerializer::LoadData(savedPath);
+    const auto loaded = scene::SceneSerializer::Load(savedPath, nullptr);
     ASSERT_NE(loaded, nullptr);
     checkBaseMaterials(*loaded);
     const auto reloadedWater = loaded->GetEntities<scene::WaterComponent>();

@@ -136,7 +136,7 @@ TEST_F(EditorProjectFileTest, AiSaveToNewFilePreservesNamedObjectsAndMissingScri
     ASSERT_TRUE(parsed->Find("ok")->AsBool()) << response;
     ASSERT_TRUE(std::filesystem::is_regular_file(File("Assets/Scenes/NewSaved.scene")));
 
-    auto restored = scene::SceneSerializer::LoadData(File("Assets/Scenes/NewSaved.scene").generic_string());
+    auto restored = scene::SceneSerializer::Load(File("Assets/Scenes/NewSaved.scene").generic_string(), nullptr);
     ASSERT_NE(restored, nullptr);
     EXPECT_NE(restored->Find("Player"), nullptr);
     auto* restoredActor = restored->Find("Enemy");

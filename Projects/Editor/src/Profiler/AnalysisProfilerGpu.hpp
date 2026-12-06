@@ -40,11 +40,10 @@ struct GpuPassGroup {
 [[nodiscard]] bool IsGpuPassMeasured(const renderer::GpuProfilerSnapshot& snapshot, const renderer::GpuPassProfile& pass);
 [[nodiscard]] GpuDisplaySummary SummarizeGpuDisplay(const renderer::GpuProfilerSnapshot& snapshot, uint64_t applicationSerial);
 [[nodiscard]] std::vector<GpuPassGroup> BuildGpuPassGroups(const renderer::GpuProfilerSnapshot& snapshot);
-/// @note History identity excludes source frame serials; the row identity includes them for distinct observations in one snapshot.
+/// @note History identity excludes source frame serials.
 [[nodiscard]] std::string GpuPassSeriesKey(const renderer::GpuPassProfile& pass);
-[[nodiscard]] std::string GpuPassRowKey(const renderer::GpuPassProfile& pass);
 
-/// @note Observation keys retain frame provenance; display keys use stable source slots within each semantic series.
+/// @note Display keys use stable source slots within each semantic series.
 struct GpuDisplayRow {
     std::string key;
     std::string seriesKey;

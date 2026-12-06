@@ -122,11 +122,11 @@ TEST_F(RenderSettingsTest, DebugViewCopyFollowsWheelColliderOverlay)
     EXPECT_FALSE(sceneView.showWheelColliders);
 
     sceneView.showWheelColliders = true;
-    playView.CopyFrom(sceneView);
+    playView = sceneView;
     EXPECT_TRUE(playView.showWheelColliders);
 
     sceneView.showWheelColliders = false;
-    playView.CopyFrom(sceneView);
+    playView = sceneView;
     EXPECT_FALSE(playView.showWheelColliders);
 }
 
@@ -139,7 +139,7 @@ TEST_F(RenderSettingsTest, DebugViewCopyCarriesEverySwitchAndMode)
     source.skeletonSelectedOnly = false;
 
     DebugViewSettings destination;
-    destination.CopyFrom(source);
+    destination = source;
 
     EXPECT_TRUE(destination.showColliders);
     EXPECT_TRUE(destination.showUIRects);

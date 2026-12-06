@@ -28,6 +28,19 @@ namespace fbzz::bench {
 
 namespace {
 
+/// 全剛体の重心 (質量加重)。剛体が無ければ原点。
+math::Vector3 CenterOfMass(const scene::RagdollRig& rig)
+{
+    math::Vector3 weighted = math::Vector3::ZERO;
+    float totalMass = 0.0f;
+    for (int i = 0; i < rig.GetBodyCount(); ++i) {
+        const physics::RigidBody* body = rig.GetBody(i);
+        weighted += body->GetPosition() * body->GetMass();
+        totalMass += body->GetMass();
+    }
+    return totalMass > 0.0f ? weighted * (1.0f / totalMass) : math::Vector3::ZERO;
+}
+
 /// バインドポーズ 1 本。位置は «親からの相対» で持つ ── ワールド位置を直に持つと、
 /// 骨を回したときに子の位置を動かし忘れて «骨格が伸び縮みするクリップ» になる
 /// (RagdollRigTests で実際にやった失敗)。
@@ -153,7 +166,7 @@ public:
             return;
         }
 
-        if (!log.CheckFinite("重心", m_rig->CenterOfMass(), 1.0e3f)) {
+        if (!log.CheckFinite("重心", CenterOfMass(*m_rig), 1.0e3f)) {
             return;
         }
         if (!log.CheckFinite("クリップとのずれ", m_deviation, 1.0e3f)) {
@@ -303,7 +316,7 @@ public:
             }
         }
 
-        if (m_rig && m_showCom) view.DrawPoint(m_rig->CenterOfMass(), colors::kContact, 5.0f);
+        if (m_rig && m_showCom) view.DrawPoint(CenterOfMass(*m_rig), colors::kContact, 5.0f);
     }
 
     void ConfigureView(Viewport2D& view) override

@@ -212,11 +212,6 @@ public:
 
     [[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const std::vector<EntityID>> AcquireRendererCandidates(
         RendererEntitySet set = RendererEntitySet::GEOMETRY) const;
-    /// @brief Renderer を持つ Entity を GameObjects と同じ相対順で重複なくコピーする。
-    /// @note 非アクティブ・無効 Renderer も含む。所属と所有位置の構造識別値だけを再利用し、Component の値や借用 span を保持しない。
-    /// @note 呼出し後の Scene 変更で output は変わらない。利用時は現在の Entity と Component を再解決する。
-    /// @pre コピー中に Component の所属や Scene の所有順を並行変更しないこと。
-    FBZZ_ENGINE_API void CopyRendererEntities(std::vector<EntityID>& output, RendererEntitySet set = RendererEntitySet::GEOMETRY) const;
     /// @}
 
 private:

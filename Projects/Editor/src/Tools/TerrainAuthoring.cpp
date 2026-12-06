@@ -2205,22 +2205,6 @@ bool PlanTerrainHeightStamp(const scene::TerrainComponent& terrain, const scene:
     return true;
 }
 
-bool ApplyTerrainHeightStamp(scene::TerrainComponent& terrain, const scene::TerrainComponent& image,
-    const TerrainHeightStampSettings& settings)
-{
-    TerrainHeightEdit changes;
-    if (!PlanTerrainHeightStamp(terrain, image, settings, changes)) {
-        return false;
-    }
-    for (const auto& vertex : changes.vertices) {
-        terrain.heightData[vertex.index] = vertex.normalizedHeight;
-    }
-    if (!changes.vertices.empty()) {
-        terrain.RequestHeightRebuild();
-    }
-    return true;
-}
-
 bool BakeTerrainBiome(scene::TerrainComponent& terrain, const scene::Transform& transform,
     const TerrainBiomeSettings& settings)
 {

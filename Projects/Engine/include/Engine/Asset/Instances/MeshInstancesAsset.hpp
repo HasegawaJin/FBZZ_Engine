@@ -39,10 +39,5 @@ public:
         auto result = std::make_unique<MeshInstancesAsset>();
         return LoadMeshInstancesAsset(path, *result) ? std::move(result) : nullptr;
     }
-    std::span<const std::string_view> SupportedExtensions() const override
-    {
-        static constexpr std::string_view EXTENSIONS[]{".meshinstances"};
-        return EXTENSIONS;
-    }
 };
 } // namespace fbzz::asset

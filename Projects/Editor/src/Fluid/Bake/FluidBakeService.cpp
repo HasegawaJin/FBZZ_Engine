@@ -1315,11 +1315,6 @@ bool FluidBakeService::IsBusy(const std::string& fluidPath) const
     return m_impl->KeyBusy(PathKey(abs));
 }
 
-bool FluidBakeService::IsAnyBusy() const
-{
-    return !m_impl->active.empty() || !m_impl->orphans.empty();
-}
-
 void FluidBakeService::Tick(EditorContext& ctx)
 {
     Impl& impl = *m_impl;

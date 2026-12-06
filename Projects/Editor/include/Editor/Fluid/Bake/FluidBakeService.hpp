@@ -145,7 +145,6 @@ public:
     [[nodiscard]] const FluidJobStatus* Find(std::uint32_t id) const;
     /// @brief その .fluid を焼いている / 焼く予定のジョブがあるか。
     [[nodiscard]] bool IsBusy(const std::string& fluidPath) const;
-    [[nodiscard]] bool IsAnyBusy() const;
 
     /// @brief EditorApp が毎フレーム、レンダラーのフレーム内で呼ぶ (3D の焼きは GPU を記録する)。
     void Tick(EditorContext& ctx);

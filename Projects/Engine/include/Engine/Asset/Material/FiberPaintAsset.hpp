@@ -27,10 +27,5 @@ public:
         }
         return result;
     }
-    std::span<const std::string_view> SupportedExtensions() const override
-    {
-        static constexpr std::string_view extensions[]{".fiberpaint"};
-        return extensions;
-    }
 };
 } // namespace fbzz::asset

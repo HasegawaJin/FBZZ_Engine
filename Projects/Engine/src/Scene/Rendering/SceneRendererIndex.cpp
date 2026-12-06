@@ -360,14 +360,4 @@ std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> Scene::Acquire
     return index.m_meshRegistrations;
 }
 
-void Scene::CopyRendererEntities(std::vector<EntityID>& output, RendererEntitySet set) const
-{
-    const auto candidates = AcquireRendererCandidates(set);
-    if (!candidates) {
-        output.clear();
-        return;
-    }
-    output.assign(candidates->begin(), candidates->end());
-}
-
 }

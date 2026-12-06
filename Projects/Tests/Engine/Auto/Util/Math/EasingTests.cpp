@@ -24,7 +24,7 @@ using EaseFn = float (*)(float);
 struct Curve {
     const char* name;
     EaseFn      fn;
-    bool        monotonic;   ///< 行き過ぎ (Back / Elastic) を含まないか
+    bool        monotonic;   ///< 行き過ぎを含まないか
 };
 
 /// 全カーブの表。関数を足したらここへ 1 行足すだけで、端点と鏡像の検査が掛かる。
@@ -38,30 +38,9 @@ std::vector<Curve> AllCurves()
         { "EaseInCubic",      util::Easing::EaseInCubic,      true  },
         { "EaseOutCubic",     util::Easing::EaseOutCubic,     true  },
         { "EaseInOutCubic",   util::Easing::EaseInOutCubic,   true  },
-        { "EaseInQuart",      util::Easing::EaseInQuart,      true  },
-        { "EaseOutQuart",     util::Easing::EaseOutQuart,     true  },
-        { "EaseInOutQuart",   util::Easing::EaseInOutQuart,   true  },
-        { "EaseInQuint",      util::Easing::EaseInQuint,      true  },
-        { "EaseOutQuint",     util::Easing::EaseOutQuint,     true  },
-        { "EaseInOutQuint",   util::Easing::EaseInOutQuint,   true  },
         { "EaseInSine",       util::Easing::EaseInSine,       true  },
         { "EaseOutSine",      util::Easing::EaseOutSine,      true  },
         { "EaseInOutSine",    util::Easing::EaseInOutSine,    true  },
-        { "EaseInExpo",       util::Easing::EaseInExpo,       true  },
-        { "EaseOutExpo",      util::Easing::EaseOutExpo,      true  },
-        { "EaseInOutExpo",    util::Easing::EaseInOutExpo,    true  },
-        { "EaseInCirc",       util::Easing::EaseInCirc,       true  },
-        { "EaseOutCirc",      util::Easing::EaseOutCirc,      true  },
-        { "EaseInOutCirc",    util::Easing::EaseInOutCirc,    true  },
-        { "EaseInBack",       util::Easing::EaseInBack,       false },
-        { "EaseOutBack",      util::Easing::EaseOutBack,      false },
-        { "EaseInOutBack",    util::Easing::EaseInOutBack,    false },
-        { "EaseInElastic",    util::Easing::EaseInElastic,    false },
-        { "EaseOutElastic",   util::Easing::EaseOutElastic,   false },
-        { "EaseInOutElastic", util::Easing::EaseInOutElastic, false },
-        { "EaseInBounce",     util::Easing::EaseInBounce,     false },
-        { "EaseOutBounce",    util::Easing::EaseOutBounce,    false },
-        { "EaseInOutBounce",  util::Easing::EaseInOutBounce,  false },
     };
 }
 
@@ -98,8 +77,7 @@ TEST_F(EasingTest, EveryCurveIsFiniteAcrossTheUnitInterval)
 /// @brief Plain curves stay inside the unit range.
 TEST_F(EasingTest, PlainCurvesStayInsideTheUnitRange)
 {
-    // 行き過ぎるのは Back / Elastic / Bounce だけ。ほかが 1 を超えると
-    //       «フェードが一瞬白飛びする» ような形で出る。
+    // 1 を超えると «フェードが一瞬白飛びする» ような形で出る。
     for (const Curve& curve : AllCurves()) {
         if (!curve.monotonic) {
             continue;
@@ -142,11 +120,7 @@ TEST_F(EasingTest, InAndOutAreMirrorImages)
     const std::pair<EaseFn, EaseFn> pairs[] = {
         { util::Easing::EaseInQuad,   util::Easing::EaseOutQuad   },
         { util::Easing::EaseInCubic,  util::Easing::EaseOutCubic  },
-        { util::Easing::EaseInQuart,  util::Easing::EaseOutQuart  },
-        { util::Easing::EaseInQuint,  util::Easing::EaseOutQuint  },
         { util::Easing::EaseInSine,   util::Easing::EaseOutSine   },
-        { util::Easing::EaseInCirc,   util::Easing::EaseOutCirc   },
-        { util::Easing::EaseInBounce, util::Easing::EaseOutBounce },
     };
 
     for (const auto& [easeIn, easeOut] : pairs) {
@@ -164,9 +138,7 @@ TEST_F(EasingTest, InOutCurvesPassThroughTheMidpoint)
 {
     const EaseFn inOut[] = {
         util::Easing::EaseInOutQuad,  util::Easing::EaseInOutCubic,
-        util::Easing::EaseInOutQuart, util::Easing::EaseInOutQuint,
-        util::Easing::EaseInOutSine,  util::Easing::EaseInOutCirc,
-        util::Easing::EaseInOutExpo,  util::Easing::EaseInOutBounce,
+        util::Easing::EaseInOutSine,
     };
 
     for (const EaseFn fn : inOut) EXPECT_NEAR(fn(0.5f), 0.5f, testkit::kLooseTolerance);
@@ -185,21 +157,11 @@ TEST_F(EasingTest, EaseInStartsSlowerThanLinear)
 /// @brief Checks higher powers bite harder.
 TEST_F(EasingTest, HigherPowersBiteHarder)
 {
-    // Quad < Cubic < Quart < Quint の順に «出だしが遅い»。式の写し間違いで
+    // Quad < Cubic の順に «出だしが遅い»。式の写し間違いで
     //       次数が入れ替わっても端点は通るので、ここでしか捕まらない。
     const float t = 0.4f;
 
     EXPECT_GT(util::Easing::EaseInQuad(t), util::Easing::EaseInCubic(t));
-    EXPECT_GT(util::Easing::EaseInCubic(t), util::Easing::EaseInQuart(t));
-    EXPECT_GT(util::Easing::EaseInQuart(t), util::Easing::EaseInQuint(t));
-}
-
-/// @brief Back overshoots past the ends.
-TEST_F(EasingTest, BackOvershootsPastTheEnds)
-{
-    // 行き過ぎることが Back の存在理由。抑えると «ただの Cubic» になる。
-    EXPECT_LT(util::Easing::EaseInBack(0.3f), 0.0f);
-    EXPECT_GT(util::Easing::EaseOutBack(0.7f), 1.0f);
 }
 
 /// @brief Linear is the identity.

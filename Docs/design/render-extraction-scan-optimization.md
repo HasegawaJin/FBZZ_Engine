@@ -32,7 +32,7 @@ markerは回数の証跡であり、0msの処理時間と解釈しない。親�
 
 Sceneは所有位置を変えるCompact、MoveToIndex、Fixup、Clearでowner tokenを更新する。末尾への非Renderer生成や削除中のhole化は既存位置を変えず、Rendererの所属変化は配列側tokenで検出する。並べ替え、親子操作、serializer・Undo復元、複製・Play用Sceneの生成も既存の正規構造APIを通る。
 
-`AcquireRendererCandidates` は、要求された種類の Component 配列と所有順の構造識別値を照合する。一致時は ID 列を共有し、呼び出し側が取得済みの列は Scene の後続編集やキャッシュの退役後も保持される。メッシュ抽出、影境界、スキニングはこの入口を使う。値コピーが必要な呼び出し側は `CopyRendererEntities` を使う。構造識別値が違えば現在の所属と順序を照合し、必要な集合だけを作り直す。
+`AcquireRendererCandidates` は、要求された種類の Component 配列と所有順の構造識別値を照合する。一致時は ID 列を共有し、呼び出し側が取得済みの列は Scene の後続編集やキャッシュの退役後も保持される。メッシュ抽出、影境界、スキニングはこの入口を使う。値コピーが必要な呼び出し側は返された列を自分の vector へコピーする。構造識別値が違えば現在の所属と順序を照合し、必要な集合だけを作り直す。
 
 `validate`はtokenを信用しない別の旧索引へ現在のID/ownerを全照合し、その都度整列して比較する。不一致または未知tokenではready状態を破棄してlegacyから再構築し、そのScene世代ではlegacyに固定する。validateは追加コストを持ち、速度計測用ではない。
 

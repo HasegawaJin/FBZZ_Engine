@@ -1045,7 +1045,7 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
 /// @note 既存 Scene への読み込み
 int SceneSerializer::ResolveMeshes(Scene& scene, renderer::ResourceManager& resources)
 {
-    // LoadData で復元した Scene を «描けるようにする» ための後段。
+    // resources なしの Load で復元した Scene を «描けるようにする» ための後段。
     // 既に mesh を持つものは触らない ─ 二重に載せると同じ頂点バッファが 2 本になる。
     int resolved = 0;
     for (auto& gameObject : scene.GameObjects()) {

@@ -87,8 +87,10 @@ public:
 
     /// @brief `.fbzz` ファイルから Scene を復元する。
     /// @param[in] path 復元する `.fbzz` ファイルのパス。相対アセット参照の解決にも使う。
-    /// @param[in,out] resources nullptr ならデータだけ復元する。詳細は LoadData を参照。
+    /// @param[in,out] resources nullptr なら GPU リソースを作らず、シーンのデータだけを復元する。
     /// @return 復元した Scene の所有権。読み込みや復元に失敗した場合は nullptr。
+    /// @note TOML から GameObject/Component を組み立てることと Mesh を GPU へ載せることは別の関心事。デバイスを要求するのは後者だけなので、resources が nullptr ならヘッドレス (CI・アセット変換ツール) でも読める。
+    /// @note resources が nullptr だと復元後 MeshRenderer::mesh は nullptr のまま meshPath だけが残る。描画に使うなら ResolveMeshes() を通すこと。
     FBZZ_ENGINE_API static std::unique_ptr<Scene> Load(const std::string& path,
                                        renderer::ResourceManager* resources);
 
@@ -119,14 +121,6 @@ public:
                                                const std::string& sourcePath)
     {
         return LoadFromText(tomlText, &resources, sourcePath);
-    }
-
-    /// @brief GPU リソースを作らず、シーンのデータだけを復元する。
-    /// @note TOML から GameObject/Component を組み立てることと Mesh を GPU へ載せることは別の関心事。デバイスを要求するのは後者だけなので、ヘッドレス (CI・アセット変換ツール) でも読める。
-    /// @note 復元後 MeshRenderer::mesh は nullptr のまま meshPath だけが残る。描画に使うなら ResolveMeshes() を通すこと。
-    static std::unique_ptr<Scene> LoadData(const std::string& path)
-    {
-        return Load(path, nullptr);
     }
 
     static std::unique_ptr<Scene> LoadDataFromText(const std::string& tomlText,

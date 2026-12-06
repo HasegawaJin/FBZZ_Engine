@@ -997,8 +997,8 @@ TEST(FluidRecipeBakeTest, FireKelvinMatchesNormalizedVolumeTemperature)
     EXPECT_FLOAT_EQ(settings.blackbodyLutMaxKelvin, recipe.render.fireKelvin * 4.0f);
 }
 
-/// @brief Fire radiance uses shared color and unit box path integral.
-TEST(FluidRecipeBakeTest, FireRadianceUsesSharedColorAndUnitBoxPathIntegral)
+/// @brief Fire radiance uses shared color.
+TEST(FluidRecipeBakeTest, FireRadianceUsesSharedColor)
 {
     constexpr float referenceKelvin = 1500.0f;
     constexpr float temperature = 1.6f;
@@ -1011,20 +1011,8 @@ TEST(FluidRecipeBakeTest, FireRadianceUsesSharedColorAndUnitBoxPathIntegral)
     EXPECT_NEAR(chroma.z, directChroma.z, 0.01f);
 
     const math::Vector3 planarRadiance = asset::FluidFireBlackbodyRadiance(temperature, intensity, chroma);
-    math::Vector3 volumeRadiance = math::Vector3::ZERO;
-    constexpr int segmentCount = 128;
-    constexpr float segmentLength = asset::kFluidFireReferencePathLength / static_cast<float>(segmentCount);
-    for (int i = 0; i < segmentCount; ++i)
-        volumeRadiance = volumeRadiance + asset::FluidFireSegmentContribution(planarRadiance, 1.0f, 0.0f,
-                                                                              segmentLength);
-
-    const math::Vector3 planarFire = asset::FluidFireSoftKnee(planarRadiance);
-    const math::Vector3 volumeFire = asset::FluidFireSoftKnee(volumeRadiance);
-    EXPECT_NEAR(volumeFire.x, planarFire.x, 1.0e-5f);
-    EXPECT_NEAR(volumeFire.y, planarFire.y, 1.0e-5f);
-    EXPECT_NEAR(volumeFire.z, planarFire.z, 1.0e-5f);
-    EXPECT_NEAR(asset::FluidFireMeanTransmittance(1.0f, 2.0f, 1.0f),
-                (1.0f - std::exp(-2.0f)) / 2.0f, 1.0e-6f);
+    const float temperatureFourth = temperature * temperature * temperature * temperature;
+    EXPECT_NEAR(planarRadiance.x, chroma.x * temperatureFourth * intensity, 1.0e-4f);
 
     const math::Vector3 rampColor{ 0.2f, 0.4f, 0.8f };
     const math::Vector3 rampRadiance = asset::FluidFireRampRadiance(rampColor, 3.0f);

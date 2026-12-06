@@ -345,7 +345,7 @@ Engine 側の `GeometryPassHelpers` は従来どおり Transform・Animator か�
 - `RenderMaterial`: GBuffer の 96 バイトへ正規化した定数と描画状態。Surface 材質誤指定時の Forward 用フォールバックも抽出中に解決する。
 - `RenderMaskGroup`: 有効な要求を階層展開したオブジェクト添字と payload。描画中に GameObject を解決し直さない。
 
-Engine の `RenderSceneExtractor` は二段階で動く。`CollectSceneMeshInputs` が GPU 操作なしに候補・姿勢・資源ハンドルを収集し、`PrepareViewRenderInputs` が材質・テクスチャ・選択／マスク要求を解決して `shared_ptr<const RenderInputs>` として公開する。候補はカメラ・レイヤー・LOD で絞らず、非アクティブ階層と無効 Renderer を除く。公開した配列は、その RenderSystem 呼び出しのプローブとグラフ記録が終わるまで不変とする。
+Engine の `RenderSceneExtractor` は二段階で動く。`BuildSceneMeshInputs` が GPU 操作なしに候補・姿勢・資源ハンドルを収集し、`PrepareViewRenderInputs` が材質・テクスチャ・選択／マスク要求を解決して `shared_ptr<const RenderInputs>` として公開する。候補はカメラ・レイヤー・LOD で絞らず、非アクティブ階層と無効 Renderer を除く。公開した配列は、その RenderSystem 呼び出しのプローブとグラフ記録が終わるまで不変とする。
 
 Forward、GBuffer、Deferred 内 Forward、Shadow、Velocity、Reflection Probe / Light Probe のメッシュ捕捉、選択輪郭・オブジェクトマスク・Decal 受信レイヤーのメッシュ描画を接続した。スキニング Dispatch と履歴更新は frameStamp により同一フレームで再実行しない。Editor が同じフレームで Scene と Game を描くときは、呼び出し元が所有する `RenderFrameGeometryCache` を渡し、同じ Scene・ResourceManager・資源世代・フレーム・スキニングパレットのメッシュ候補と姿勢を共有する。キャッシュはフレーム末尾で破棄し、描画コールバックで Scene を変更できる ScriptComponent がある場合は使わない。各ビューは候補を複製してから材質・テクスチャ品質・選択／マスク要求・環境・ライトを個別に解決し、カリング・影アトラス・描画パスもそれぞれ実行する。
 
@@ -420,7 +420,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 
 配置と名前だけの変更で、描画結果・パス名・登録順・保存形式は変えない。
 
-- 撤去: `Graphics/Scene/RenderScene.hpp`、`RenderInputsFwd.hpp` の `RenderScene` 別名、`Engine/Rendering/Extraction/RenderSceneExtractor.hpp` の inline 別名を削除した。呼び出し元はテストとベンチだけで、`ExtractRenderScene` は `PrepareViewRenderInputs`、`ExtractRenderSceneGeometry` は `CollectSceneMeshInputs`、`CompletePreparedSkinningSnapshot` は `PublishCompletedSkinningOutputs`、`NotifyMeshRendererChanged` は `InvalidateCachedMeshInputs`、型名は `RenderInputs` へ置き換えた。プロファイラーのマーカー名 (`RenderSystem::ExtractRenderScene`、`RenderSceneExtractor::*`) は過去の計測記録との対応を保つため変えていない。
+- 撤去: `Graphics/Scene/RenderScene.hpp`、`RenderInputsFwd.hpp` の `RenderScene` 別名、`Engine/Rendering/Extraction/RenderSceneExtractor.hpp` の inline 別名を削除した。呼び出し元はテストとベンチだけで、`ExtractRenderScene` は `PrepareViewRenderInputs`、`ExtractRenderSceneGeometry` は `BuildSceneMeshInputs`、`CompletePreparedSkinningSnapshot` は `PublishCompletedSkinningOutputs`、`NotifyMeshRendererChanged` は `InvalidateCachedMeshInputs`、型名は `RenderInputs` へ置き換えた。プロファイラーのマーカー名 (`RenderSystem::ExtractRenderScene`、`RenderSceneExtractor::*`) は過去の計測記録との対応を保つため変えていない。
 - 移動 (Graphics): `Scene/RenderInstanceInput.hpp` と `Scene/RenderProbeInput.hpp` は `RenderData/` へ、`Scene/ReflectionProbeResources.hpp` は GPU 資源の保持なので `Pipeline/Resources/` へ移した。空になった `Graphics/Scene/` は削除した。`RenderProbeInput.hpp` は値入力に加えて `RenderPassContext&` を受ける捕捉・ベイク関数も宣言している。値と関数の分離は `RenderPassContext` を分ける段で行う。この分離はフェーズ 3 で行った (8.6)。
 - 移動 (Engine/src/Rendering): `Passes/Geometry/` にあった `FiberContacts` / `FiberSurfaceSources` / `FiberAppearanceResources` / `FiberPlacementResources` / `FlowFieldGpu` を `Extraction/Effects/` へ、`TerrainPatchIndices` / `TerrainSurfacePatch` を `Extraction/Terrain/` へ移した。中身は変えていない。ヘッダー内のロジックを .cpp へ分ける作業は、コンパイルで確かめられる段へ回した。
 - SDK: 旧ヘッダー互換から `Graphics/Renderer/RenderScene.hpp` の転送を外し、`Graphics/Effects/` の `RenderInstanceInput.hpp` と `RenderProbeInput.hpp` の転送先を `Graphics/RenderData/` へ変えた。SDK 検証 (`ValidateFBZZSDK.cmake`、`TestSharedSDKTemplates.cmake`) と GameHub の SDK 照合 (`SdkFreshness.mjs`、`configStore.ts`) の必須ヘッダーも同じ組へ更新した。ネイティブ利用側の include パスが変わるため、同じ SDK の全利用側を再ビルドする。公開 C# SDK と managed POD ABI は変えていない。

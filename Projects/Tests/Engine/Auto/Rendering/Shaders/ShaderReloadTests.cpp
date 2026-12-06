@@ -5,6 +5,7 @@
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDependencyTracker.hpp>
@@ -732,7 +733,7 @@ TEST_F(ShaderReloadTest, WireframePreservesMaterialSidednessBlendAndDepthBias)
     }
     const auto slotWirePso = [&] {
         return renderer::GetOrCreateMaterialPSO(resources, slot.GetBlendMode(), slot.IsDoubleSided(),
-            slot.GetDepthBias(), slot.GetDepthBiasSlope(), true);
+            0, 0.0f, true);
     };
     auto wire = slotWirePso();
     ASSERT_NE(resources.Get(wire), nullptr);
@@ -1474,7 +1475,7 @@ protected:
         scene::MeshRenderer mesh;
         mesh.mesh = &m_mesh;
         go.AddComponent<scene::MeshRenderer>(mesh);
-        go.AddComponent<scene::MaterialComponent>().SetMaterialAsset(m_asset);
+        testkit::BindMaterialAsset(go.AddComponent<scene::MaterialComponent>(), m_asset);
         go.transform.position = go.transform.worldPosition = {0, 0, z};
         return go;
     }
@@ -2314,7 +2315,7 @@ TEST_F(ManagedFrameGeometryTest, SharesManagedGeometryAndKeepsViewBindingsIndepe
     skinned.model = &m_skinnedModel;
     skinned.lodVisible = false;
     skinned.lodDither = 0.25f;
-    skinnedOwner.AddComponent<scene::MaterialComponent>().SetMaterialAsset(m_asset);
+    testkit::BindMaterialAsset(skinnedOwner.AddComponent<scene::MaterialComponent>(), m_asset);
     scene::RenderFrameGeometryCache cache;
     RenderView(cache);
     ASSERT_NE(cache.geometry, nullptr);
@@ -2571,7 +2572,7 @@ TEST_F(ManagedFrameGeometryTest, RebuildsColorEligibilityForDirectMaterialEnable
     EXPECT_FALSE(disabledAgain->Objects()[0].colorEligible);
     const auto missingGeometry = cache.geometry;
     auto& added = owner.AddComponent<scene::MaterialComponent>();
-    added.SetMaterialAsset(m_asset);
+    testkit::BindMaterialAsset(added, m_asset);
     added.enabled = false;
     const auto addedDisabled = ExtractView({}, &cache);
     EXPECT_NE(cache.geometry, missingGeometry);
@@ -2788,7 +2789,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialStateResolvesLazyAssetsAndKeepsMis
         state.doubleSidedOverride = false;
     });
     auto& missing = *AddObject().GetComponent<scene::MaterialComponent>();
-    missing.SetMaterialReference("", {});
+    testkit::BindMaterialReference(missing, "", asset::AssetHandle<asset::MaterialAsset>{});
     missing.visible = false;
     EditMaterialAuthoring(missing, [&](auto& state) {
         state.hasBlendModeOverride = true;
@@ -2835,10 +2836,10 @@ TEST_F(MaterialExtractionSharingTest, MaterialStateRejectsMovedSlotEditsAndSameH
     skinned.model = &model;
     owner.AddComponent<scene::SkinnedMeshRenderer>(skinned);
     auto& component = owner.AddComponent<scene::MaterialComponent>();
-    component.SetMaterialAsset(m_asset);
+    testkit::BindMaterialAsset(component, m_asset);
     component.ResizeSlots(2);
     component.RawSlotAt(0).visible = false;
-    component.RawSlotAt(1).SetMaterialReference("Selected.mat", m_asset);
+    testkit::BindMaterialReference(component.RawSlotAt(1), "Selected.mat", m_asset);
     component.RawSlotAt(1).visible = false;
     const auto oldSlot = component.RawSlotAt(1).ReadAuthoring();
     const auto oldAsset = asset::ReadMaterialAuthoring(m_asset);
@@ -3150,7 +3151,7 @@ TEST_F(MaterialExtractionSharingTest, LiveFallbackAndSlotRelocationUseTheCurrent
 {
     auto& component = *AddObject().GetComponent<scene::MaterialComponent>();
     component.extraSlots.resize(1);
-    component.extraSlots[0].SetMaterialReference("extra.mat", m_asset);
+    testkit::BindMaterialReference(component.extraSlots[0], "extra.mat", m_asset);
     EditMaterialAuthoring(component.extraSlots[0], [&](auto& values) { values.paramOverrides["roughness"] = {0.22f}; });
     const auto readRoughness = [](const r::Material& material) {
         float value = 0; std::memcpy(&value, material.paramData.data() + 20, sizeof(value)); return value;
@@ -3164,7 +3165,7 @@ TEST_F(MaterialExtractionSharingTest, LiveFallbackAndSlotRelocationUseTheCurrent
     const auto* fallback = scene::SyncMaterialSlotPrepared(component, 1, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(fallback, nullptr); EXPECT_FLOAT_EQ(readRoughness(*fallback), 0.65f);
     scene::MaterialSlot replacement;
-    replacement.SetMaterialReference("replacement.mat", m_asset);
+    testkit::BindMaterialReference(replacement, "replacement.mat", m_asset);
     EditMaterialAuthoring(replacement, [&](auto& values) { values.paramOverrides["roughness"] = {0.91f}; });
     component.extraSlots[0] = replacement;
     component.extraSlots.reserve(component.extraSlots.capacity() + 8);

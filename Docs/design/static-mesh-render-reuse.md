@@ -40,7 +40,7 @@ geometryの走査はcallbackを呼ばない。再利用領域への参照は走�
 
 スレッドごとのorigin poolはitem用を最大2本・各16MiB、object用を最大2本・各8MiBまで保持し、空き容量の上限は合計48MiB。上限を超える配列や空きslotがない配列は従来どおり解放する。全所有者が保持しているsnapshot自体の必要容量は、この空き容量上限とは別に存在する。退役が別スレッドでもorigin poolへmutexで返し、poolの寿命はleaseが保持する。返却前にitemをclearして変形ticket等の所有権を解放するため、空きpoolはScene・Component・GPU leaseを保持しない。
 
-値返しの`CollectSceneMeshInputs`は従来どおり呼び手がvectorを所有する。同一フレーム共有用のcompact item配列は現在もフレームごとに確保する。変更は公開layout/APIに加えず、CPU保存領域の確保とページの初回使用を減らす。[変更あり1万体の調査と同条件比較](../benchmarks/2026-10-23-moving-mesh-tail/Report.md)。
+`BuildSceneMeshInputs`は従来どおり呼び手が渡す`RenderInputs`がvectorを所有する。同一フレーム共有用のcompact item配列は現在もフレームごとに確保する。変更は公開layout/APIに加えず、CPU保存領域の確保とページの初回使用を減らす。[変更あり1万体の調査と同条件比較](../benchmarks/2026-10-23-moving-mesh-tail/Report.md)。
 
 ## 検証と計測
 

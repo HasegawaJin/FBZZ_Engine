@@ -41,7 +41,7 @@ TEST_F(FluidEffectTemplateTest, EveryTemplateCreatesIndependentRecipesAndReserve
 {
     for (int i = 0; i < static_cast<int>(editor::FluidEffectTemplate::COUNT); ++i) {
         const auto preset = static_cast<editor::FluidEffectTemplate>(i);
-        SCOPED_TRACE(editor::FluidEffectTemplateName(preset));
+        SCOPED_TRACE("template " + std::to_string(i));
         const auto layers = editor::MakeFluidEffectLayers(preset);
         ASSERT_EQ(layers.size(), 3u);
         const std::string folder = "Assets/Effects/Pack" + std::to_string(i);
@@ -64,7 +64,9 @@ TEST_F(FluidEffectTemplateTest, EveryTemplateCreatesIndependentRecipesAndReserve
         }
         EXPECT_TRUE(service.Cancel(id));
         EXPECT_EQ(service.Find(id)->state, editor::FluidJobState::Cancelled);
-        EXPECT_FALSE(service.IsAnyBusy());
+        for (const auto& layer : layers) {
+            EXPECT_FALSE(service.IsBusy(util::FileSystem::PathToUtf8(ProjectRoot() / folder / (layer.name + ".fluid"))));
+        }
         EXPECT_EQ(service.EnqueueEffectTemplate(Context(), preset, folder, error), 0u);
         EXPECT_EQ(error.code, "ALREADY_EXISTS");
         EXPECT_FALSE(std::filesystem::exists(ProjectRoot() / folder / ("Pack" + std::to_string(i) + ".vfx")));

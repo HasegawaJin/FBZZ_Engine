@@ -215,8 +215,6 @@ public:
 
     /// @note 与えられた姿勢から一番離れた剛体の距離 [m]。«どれだけ効いているか» の物差し。
     [[nodiscard]] FBZZ_ENGINE_API float MeasureDeviation(const std::vector<RagdollBonePose>& bones) const;
-    /// @note 全剛体の重心 (質量加重)。バランス判定と «どちらへ倒れるか» に使う。
-    [[nodiscard]] FBZZ_ENGINE_API math::Vector3 CenterOfMass() const;
     /// @note トルク上限に張り付いている関節の数。0 でない ＝ どこかが力負けしている。
     [[nodiscard]] FBZZ_ENGINE_API int CountSaturatedJoints() const;
     /// @note 可動域に食い込んで押し戻されている関節の数。
@@ -246,8 +244,6 @@ public:
     /// @note 腰を吊る演出、片持ち梁としての試験 ─ は、拘束を足すのではなく剛体側を
     /// @note 止める方が素直に書ける。
     [[nodiscard]] FBZZ_ENGINE_API physics::RigidBody* GetBody(int bodyIndex) const;
-    /// @note 骨の添字から直接引く。剛体を持たない骨で nullptr。
-    [[nodiscard]] FBZZ_ENGINE_API physics::RigidBody* BodyOfBone(int boneIndex) const;
 
     [[nodiscard]] physics::XPBDSolver& Solver() { return m_solver; }
 

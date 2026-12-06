@@ -85,12 +85,6 @@ std::string GpuPassSeriesKey(const renderer::GpuPassProfile& pass)
     return std::to_string(pass.name.size()) + ":" + pass.name + context;
 }
 
-std::string GpuPassRowKey(const renderer::GpuPassProfile& pass)
-{
-    return GpuPassSeriesKey(pass) + "/source/" + std::to_string(pass.metadata.applicationFrameSerial)
-        + "/" + std::to_string(pass.physicalFrameSerial);
-}
-
 std::vector<GpuDisplayRow> BuildGpuDisplayRows(const renderer::GpuProfilerSnapshot& snapshot)
 {
     if (!snapshot.supported || !snapshot.available) {

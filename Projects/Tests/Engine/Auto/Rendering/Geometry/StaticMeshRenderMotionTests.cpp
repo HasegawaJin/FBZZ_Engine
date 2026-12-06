@@ -38,7 +38,7 @@ TEST_F(StaticMeshRenderReuseTest, LeavesColdScenesOnTheOriginalPathBeforeCreatin
     Object(cold);
     for (uint64_t frame = 1; frame <= 3; ++frame) {
         profiler::Profiler::BeginFrame();
-        const auto result = scene::CollectSceneMeshInputs(cold, frame);
+        const auto result = CollectSceneMeshInputs(cold, frame);
         profiler::Profiler::EndFrame();
         ASSERT_EQ(result.items.size(), 1u);
         EXPECT_VEC3_NEAR(result.items[0].Geometry().boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);

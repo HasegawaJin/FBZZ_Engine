@@ -1009,29 +1009,6 @@ void PrepareWaterSimulationSurfaces(Scene& scene)
     CaptureWaterSimulationSurfaces(scene);
 }
 
-void EnsureWaterSimulationSurfaces(Scene& scene)
-{
-    bool needsInitialPublication = false;
-    for (const EntityID id : scene.GetEntities<WaterComponent>()) {
-        const WaterComponent* water = scene.GetComponent<WaterComponent>(id);
-        if (water && !water->simulationSurfacePublished) {
-            needsInitialPublication = true;
-            break;
-        }
-    }
-    if (!needsInitialPublication) {
-        return;
-    }
-    for (const EntityID id : scene.GetEntities<WaterComponent>()) {
-        if (WaterComponent* water = scene.GetComponent<WaterComponent>(id)) {
-            water->simulationReadEnabled = true;
-        }
-    }
-    PrepareWaterSceneSurfaces(scene);
-    PrepareWaterDepthFields(scene, WaterSurfaceReadView::LIVE_QUERY);
-    CaptureWaterSimulationSurfaces(scene, true);
-}
-
 WaterComponent* ResolveWaterZoneOwner(Scene& scene, EntityID entity)
 {
     WaterComponent* water = scene.GetComponent<WaterComponent>(entity);

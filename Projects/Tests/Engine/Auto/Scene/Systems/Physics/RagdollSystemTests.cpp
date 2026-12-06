@@ -5,6 +5,7 @@
 #include <Engine/Scene/Components/Physics/RagdollComponent.hpp>
 #include <Engine/Scene/Ragdoll/RagdollControls.hpp>
 #include <TestKit/TestKit.hpp>
+#include "../../../../Fixtures/RagdollDefinitionFile.hpp"
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -203,7 +204,7 @@ TEST_F(RagdollSystemTest, PhysicsAssetReloadIsTransactionalAndSerializedReferenc
     scene::RagdollDefinition definition;
     scene::RagdollBodyDefinition body; body.bone="Body"; body.shape=scene::RagdollBodyShape::SPHERE; body.mass=7;
     definition.bodies.push_back(body);
-    ASSERT_TRUE(scene::SaveRagdollDefinition(path,definition));
+    ASSERT_TRUE(WriteRagdollDefinition(path,definition));
     Ragdoll().physicsAssetPath=path; Ragdoll().activateOnStart=true;
     Tick();
     ASSERT_EQ(Ragdoll().runtimeStatus,scene::RagdollStatus::Running);
@@ -214,7 +215,7 @@ TEST_F(RagdollSystemTest, PhysicsAssetReloadIsTransactionalAndSerializedReferenc
     EXPECT_EQ(Ragdoll().runtime.rig.get(),original);
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),7,1.0e-6f);
     definition.bodies[0].mass=11;
-    ASSERT_TRUE(scene::SaveRagdollDefinition(path,definition));
+    ASSERT_TRUE(WriteRagdollDefinition(path,definition));
     asset::AssetManager::BumpAssetGeneration(); Tick();
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),11,1.0e-6f);
     EXPECT_EQ(Ragdoll().runtimeStatus,scene::RagdollStatus::Running);
@@ -242,7 +243,7 @@ TEST_F(RagdollSystemTest, StandingGuardTransportsOwnerMotionWithoutTransportingA
         definition.bodies.push_back(body);
     }
     const auto path = temp.File("OwnerFrame.ragdoll").string();
-    ASSERT_TRUE(scene::SaveRagdollDefinition(path, definition));
+    ASSERT_TRUE(WriteRagdollDefinition(path, definition));
     Ragdoll().physicsAssetPath = path;
     Ragdoll().gravity = 0.0f;
     Ragdoll().standingGuard = true;
@@ -341,7 +342,7 @@ TEST_F(RagdollSystemTest, SamplesMovingDriveTargetsAtPhysicalTimesAcrossFrameRat
     body.drive.maxTorque = 0.0f;
     definition.bodies.push_back(body);
     const auto path = temp.File("MovingTarget.ragdoll").string();
-    ASSERT_TRUE(scene::SaveRagdollDefinition(path, definition));
+    ASSERT_TRUE(WriteRagdollDefinition(path, definition));
     Ragdoll().physicsAssetPath = path;
     Ragdoll().gravity = 0.0f;
     Ragdoll().substeps = 12;
@@ -436,8 +437,8 @@ TEST_F(RagdollSystemTest, FifteenFpsAdvancesAFullSecondOfGravityAndFinalBounds)
     Ragdoll().beginRequested = true;
     for (int frame = 0; frame < 15; ++frame) Tick(1.0f / 15.0f);
     ASSERT_NE(Ragdoll().runtime.rig, nullptr);
-    ASSERT_NE(Ragdoll().runtime.rig->BodyOfBone(0), nullptr);
-    const auto* body = Ragdoll().runtime.rig->BodyOfBone(0);
+    ASSERT_NE(Ragdoll().runtime.rig->GetBody(Ragdoll().runtime.rig->BodyIndexOfBone(0)), nullptr);
+    const auto* body = Ragdoll().runtime.rig->GetBody(Ragdoll().runtime.rig->BodyIndexOfBone(0));
     EXPECT_NEAR(body->GetPosition().y, -4.5f, 0.2f);
     const auto* animator = Actor().GetComponent<scene::AnimatorComponent>();
     EXPECT_NEAR(animator->skinnedBoundsCenter.y, body->GetPosition().y, 0.001f);
@@ -555,10 +556,10 @@ TEST_F(RagdollSystemTest, PauseDoesNotAdvancePhysicsOrPlayback)
     PrepareBones();
     Ragdoll().beginRequested = true;
     Tick();
-    const auto before = Ragdoll().runtime.rig->BodyOfBone(0)->GetPosition();
+    const auto before = Ragdoll().runtime.rig->GetBody(Ragdoll().runtime.rig->BodyIndexOfBone(0))->GetPosition();
     const float phaseTimer = Ragdoll().phaseTimer;
     Tick(1.0f, false);
-    EXPECT_VEC3_NEAR(Ragdoll().runtime.rig->BodyOfBone(0)->GetPosition(), before, 1.0e-6f);
+    EXPECT_VEC3_NEAR(Ragdoll().runtime.rig->GetBody(Ragdoll().runtime.rig->BodyIndexOfBone(0))->GetPosition(), before, 1.0e-6f);
     EXPECT_NEAR(Ragdoll().phaseTimer, phaseTimer, 1.0e-6f);
 }
 
@@ -574,7 +575,7 @@ TEST_F(RagdollSystemTest, PausePreservesGuardPoseAndDefersPendingInputUntilResum
     Ragdoll().activeRequested = true;
     Tick();
     ASSERT_NE(Ragdoll().runtime.rig, nullptr);
-    const auto* body = Ragdoll().runtime.rig->BodyOfBone(0);
+    const auto* body = Ragdoll().runtime.rig->GetBody(Ragdoll().runtime.rig->BodyIndexOfBone(0));
     ASSERT_NE(body, nullptr);
     const auto position = body->GetPosition();
     const auto rotation = body->GetRotation();

@@ -6,6 +6,7 @@
 #include <Engine/Asset/RenderSettings/PostProcessProfile.hpp>
 #include <Engine/Asset/RenderSettings/VolumeOverrides.hpp>
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
@@ -154,7 +155,7 @@ void SetQueryPlanes(scene::TerrainComponent& terrain,float slope)
 {
     terrain.columns=terrain.rows=2;terrain.cellSize=2;terrain.InitFlat();
     ASSERT_TRUE(terrain.SetHoleCell(0,0,true));
-    ASSERT_TRUE(terrain.SetSurfaceGeometry({{0,-6,0},{0,-6,2},{2,-6+slope,0},{2,-6+slope,2},
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,-6,0},{0,-6,2},{2,-6+slope,0},{2,-6+slope,2},
         {0,-2,0},{2,-2+slope,0},{0,-2,2},{2,-2+slope,2}}, {0,1,2,2,1,3,4,5,6,6,5,7}));
 }
 } /// @note namespace
@@ -168,7 +169,7 @@ TEST_F(ManagedServicesBridgeTest, SceneCaveQueriesSelectNearestActiveSurfacesWit
     auto& terrain = cave.AddComponent<scene::TerrainComponent>();
     terrain.columns = terrain.rows = 2; terrain.cellSize = 2; terrain.InitFlat();
     ASSERT_TRUE(terrain.SetHoleCell(0,0,true));
-    ASSERT_TRUE(terrain.SetSurfaceGeometry(
+    ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, 
         {{0,-6,0},{0,-6,2},{2,-6,0},{2,-6,2},{0,-2,0},{2,-2,0},{0,-2,2},{2,-2,2}},
         {0,1,2,2,1,3,4,5,6,6,5,7}));
     auto& ledge = m_scene.CreateGameObject("Near floor");

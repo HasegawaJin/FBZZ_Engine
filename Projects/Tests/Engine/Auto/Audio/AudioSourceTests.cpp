@@ -488,7 +488,7 @@ TEST_F(AudioSourceTest, FilterRoundTripsAndOldSceneDefaultsToUnfiltered)
     const auto path = m_temp.File("audio.scene").generic_string();
 
     ASSERT_TRUE(scene::SceneSerializer::Save(m_scene, path));
-    auto loaded = scene::SceneSerializer::LoadData(path);
+    auto loaded = scene::SceneSerializer::Load(path, nullptr);
 
     ASSERT_NE(loaded, nullptr);
     auto entities = loaded->GetEntities<scene::AudioSourceComponent>();
@@ -500,7 +500,7 @@ TEST_F(AudioSourceTest, FilterRoundTripsAndOldSceneDefaultsToUnfiltered)
     EXPECT_EQ(source->priority, 30);
     std::ifstream input(path); std::string old, line;
     while (std::getline(input, line)) if (line.find("lowPassCutoff") == std::string::npos) old += line + "\n";
-    std::ofstream(path, std::ios::trunc) << old; loaded = scene::SceneSerializer::LoadData(path);
+    std::ofstream(path, std::ios::trunc) << old; loaded = scene::SceneSerializer::Load(path, nullptr);
 
     ASSERT_NE(loaded, nullptr);
     entities = loaded->GetEntities<scene::AudioSourceComponent>();

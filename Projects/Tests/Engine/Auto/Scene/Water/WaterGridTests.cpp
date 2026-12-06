@@ -327,7 +327,7 @@ TEST_F(WaterGridPersistenceTest, KeepsFocusedGridSettingsAcrossSceneSaveAndReloa
     const auto path = m_temp.File("focused.scene").generic_string();
 
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
-    const auto restored = scene::SceneSerializer::LoadData(path);
+    const auto restored = scene::SceneSerializer::Load(path, nullptr);
 
     ASSERT_NE(restored, nullptr);
     auto* object = restored->Find("FocusedWater");
@@ -346,7 +346,7 @@ TEST_F(WaterGridPersistenceTest, LoadsLegacyScenesWithUniformGridDefaults)
         "[scene]\nformat_version = 2\n\n[[gameobjects]]\nname = 'LegacyWater'\n"
         "[gameobjects.WaterComponent]\nenabled = true\n"));
 
-    const auto restored = scene::SceneSerializer::LoadData(path);
+    const auto restored = scene::SceneSerializer::Load(path, nullptr);
 
     ASSERT_NE(restored, nullptr);
     auto* object = restored->Find("LegacyWater");
@@ -416,7 +416,7 @@ TEST_F(WaterGridPersistenceTest, KeepsAdaptivePatchLodSettingsAcrossSaveAndReloa
     water.farOceanRippleFadeDistance = 7.0f;
     const auto path = m_temp.File("adaptive.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
-    const auto restored = scene::SceneSerializer::LoadData(path);
+    const auto restored = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(restored, nullptr);
     auto* object = restored->Find("AdaptiveWater");
     ASSERT_NE(object, nullptr);
@@ -453,7 +453,7 @@ TEST_F(WaterGridPersistenceTest, KeepsSplineRiverPointIdsDimensionsDepthAndFlowA
         {scene::WATER_SPLINE_MAX_POINT_ID, {10.0f, 1.0f, 0.0f}, 4.0f, 3.0f, 0.0f}};
     const auto path = m_temp.File("spline-river.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
-    const auto restored = scene::SceneSerializer::LoadData(path);
+    const auto restored = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(restored, nullptr);
     auto* object = restored->Find("SplineRiver");
     ASSERT_NE(object, nullptr);

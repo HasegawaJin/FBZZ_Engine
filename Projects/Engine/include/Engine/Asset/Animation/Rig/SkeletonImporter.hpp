@@ -18,8 +18,6 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API std::unique_ptr<Skeleton> Import(
         const std::string&         absPath,
         renderer::ResourceManager* resources) override;
-
-    FBZZ_ENGINE_API std::span<const std::string_view> SupportedExtensions() const override;
 };
 
 } // namespace fbzz::asset

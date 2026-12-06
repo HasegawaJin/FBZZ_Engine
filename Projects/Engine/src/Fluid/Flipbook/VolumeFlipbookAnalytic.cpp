@@ -4,8 +4,6 @@
 /// @date    2026-09-11
 #include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
 
-#include <Math/Noise/CurlNoise.hpp>
-
 #include <algorithm>
 #include <cmath>
 
@@ -143,26 +141,6 @@ float Envelope(const VolumePuff& puff, float age)
     return in * out;
 }
 
-/// ParticleNoise.hlsli の FbmNoise3D と同じ (オクターブ間の周波数は 2.03 倍)。
-float FbmNoise3D(const math::Vector3& p, int octaves)
-{
-    float sum = 0.0f;
-    float amplitude = 0.5f;
-    float frequency = 1.0f;
-    for (int i = 0; i < octaves; ++i) {
-        sum += math::ValueNoise3D(p * frequency) * amplitude;
-        frequency *= 2.03f;
-        amplitude *= 0.5f;
-    }
-    return sum;
-}
-
-float SmoothStep(float edge0, float edge1, float x)
-{
-    const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 float Saturate(float x) { return std::clamp(x, 0.0f, 1.0f); }
 
 } // namespace
@@ -186,17 +164,6 @@ math::Vector3 PuffCenterVelocityAt(const VolumePuff& puff, float age)
     const float k = puff.drag;
     const float decay = std::exp(-k * age);
     return puff.velocity * decay + puff.acceleration * ((1.0f - decay) / k);
-}
-
-float EvaluatePuffBodyDensity(const math::Vector3& bodyPosition, float noiseSeedOffset,
-                              const VolumeNoiseSettings& noise, float noiseScale)
-{
-    const float amplitude = std::clamp(noise.amplitude * noiseScale, 0.0f, 1.0f);
-    const math::Vector3 seedShift = { noiseSeedOffset, noiseSeedOffset * 1.31f, noiseSeedOffset * 0.73f };
-    const float n = FbmNoise3D(bodyPosition * noise.frequency + seedShift, 4);
-    // FBM の振幅合計は 0.9375。縁は最大 0.375 外へずれるので、|y| < 1.375 に収まる。
-    const float r = bodyPosition.Length() - amplitude * 0.4f * n;
-    return Saturate(1.0f - SmoothStep(0.3f, 1.0f, r)) * Saturate(0.65f + 0.5f * n);
 }
 
 std::uint32_t CountLiveVolumePuffs(std::span<const VolumePuff> puffs, float time)

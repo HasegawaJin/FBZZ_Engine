@@ -48,7 +48,7 @@ using PlayTerrainSnapshots = std::unordered_map<size_t, TerrainComponent>;
 
 /// @note 実体は Scene/MeshResolver.cpp。実行中の meshPath 差し替えからも同じ解決を使うため、
 /// @note ここから括り出してある。
-/// @note resources == nullptr は «GPU リソースを作らない» 復元 (SceneSerializer::LoadData)。
+/// @note resources == nullptr は «GPU リソースを作らない» 復元 (SceneSerializer::Load の resources が nullptr)。
 /// @note メッシュは張らず、meshPath だけをコンポーネントに残す。
 renderer::Mesh* ResolveMesh(const std::string& path, renderer::ResourceManager* resources);
 

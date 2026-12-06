@@ -51,9 +51,11 @@ protected:
 
     std::vector<scene::EntityID> Ids(scene::Scene& scene, RendererSet set = RendererSet::GEOMETRY)
     {
-        std::vector<scene::EntityID> ids;
-        scene.CopyRendererEntities(ids, set);
-        return ids;
+        const auto candidates = scene.AcquireRendererCandidates(set);
+        if (!candidates) {
+            return {};
+        }
+        return std::vector<scene::EntityID>(candidates->begin(), candidates->end());
     }
 
     void ExpectCurrent(scene::Scene& scene)

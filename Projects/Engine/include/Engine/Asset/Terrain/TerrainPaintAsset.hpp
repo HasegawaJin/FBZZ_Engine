@@ -50,10 +50,5 @@ public:
         auto result = std::make_unique<TerrainPaintAsset>();
         return LoadTerrainPaintAsset(path, *result) ? std::move(result) : nullptr;
     }
-    std::span<const std::string_view> SupportedExtensions() const override
-    {
-        static constexpr std::string_view EXTENSIONS[]{".terrainpaint"};
-        return EXTENSIONS;
-    }
 };
 } // namespace fbzz::asset

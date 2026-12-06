@@ -904,7 +904,7 @@ substep の中で動かすと 1 フレームに 2 回進む**。そこで M4 で
 | `braceStiffness` / `boneRadius` / `iterations` / `damping` | 撤去。太さと重さはプロファイル、`iterations` は `substeps`、`damping` は剛体の `linearDrag` / `angularDrag` へ |
 | `groundHeight` / `groundThickness` / `SolveGround` | 撤去。`XPBDPlaneContact` へ (M3 で実接触に差し替え) |
 | `muscleStiffness` / `muscleFalloff` / `muscleDamping` | `driveScale` / `driveFalloff` / `driveDamping` へ改名。**プロファイルの値への «倍率»** になり、`SetMuscle()` の引数の意味だけが変わる (シグネチャは同じ) |
-| `collapseDistance` | 据え置き。COM ベースの判定は M3 以降 (`RagdollRig::CenterOfMass` は実装済み) |
+| `collapseDistance` | 据え置き。COM ベースの判定は M3 以降 |
 
 ---
 

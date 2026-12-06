@@ -61,8 +61,6 @@ protected:
 TEST_F(BlackboardTest, ResetCreatesOneEntryPerDefinition)
 {
     EXPECT_EQ(board.Size(), MixedLayout().size());
-    EXPECT_TRUE(board.IsValidKey(kString));
-    EXPECT_FALSE(board.IsValidKey(kString + 1));
 }
 
 /// @brief Remembers the declared type of each key.
@@ -78,7 +76,6 @@ TEST_F(BlackboardTest, ResetReplacesTheWholeLayout)
     board.Reset({ Define("only", ai::BlackboardType::Float) });
 
     EXPECT_EQ(board.Size(), 1u);
-    EXPECT_FALSE(board.IsValidKey(1));
 }
 
 /// @name 読み書き

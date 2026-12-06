@@ -305,12 +305,6 @@ physics::RigidBody* RagdollRig::GetBody(int bodyIndex) const
     return m_bodies[static_cast<std::size_t>(bodyIndex)].body.get();
 }
 
-physics::RigidBody* RagdollRig::BodyOfBone(int boneIndex) const
-{
-    const int index = BodyIndexOfBone(boneIndex);
-    return index < 0 ? nullptr : m_bodies[static_cast<std::size_t>(index)].body.get();
-}
-
 void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile)
 {
     Clear();
@@ -1478,17 +1472,6 @@ float RagdollRig::MeasureDeviation(const std::vector<RagdollBonePose>& bones) co
         worst = std::max(worst, (link.body->GetPosition() - position).Length());
     }
     return worst;
-}
-
-math::Vector3 RagdollRig::CenterOfMass() const
-{
-    math::Vector3 weighted = math::Vector3::ZERO;
-    float totalMass = 0.0f;
-    for (const BodyLink& link : m_bodies) {
-        weighted += link.body->GetPosition() * link.mass;
-        totalMass += link.mass;
-    }
-    return totalMass > 0.0f ? weighted * (1.0f / totalMass) : math::Vector3::ZERO;
 }
 
 void RagdollRig::BuildDebugLines(std::vector<RagdollDebugLine>& out) const

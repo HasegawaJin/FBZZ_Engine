@@ -118,33 +118,6 @@ TEST_F(VolumeFlipbookAnalyticTest, PackDropsPuffsBeyondTheBufferCapacity)
     EXPECT_EQ(frame.header.puffCount, asset::kVolumeFillMaxPuffs);
 }
 
-/// @brief Registered source is built and replaced by name.
-TEST_F(VolumeFlipbookAnalyticTest, RegisteredSourceIsBuiltAndReplacedByName)
-{
-    const auto makeSource = [](std::size_t count) {
-        asset::VolumeSourceDesc desc;
-        desc.name = "Test.Custom";
-        desc.build = [count](const asset::VolumeSourceSettings&, const asset::VolumeSourceRange& range) {
-            std::vector<asset::VolumePuff> puffs(count);
-            for (asset::VolumePuff& puff : puffs) puff.birthTime = range.start;
-            return puffs;
-        };
-        return desc;
-    };
-    asset::VolumeSourceSettings source;
-    source.preset = "Test.Custom";
-
-    asset::RegisterVolumeSource(makeSource(2));
-    EXPECT_EQ(asset::BuildVolumePuffs(source).size(), 2u);
-    asset::RegisterVolumeSource(makeSource(3));
-    EXPECT_EQ(asset::BuildVolumePuffs(source).size(), 3u);
-
-    int sameName = 0;
-    for (const asset::VolumeSourceDesc& desc : asset::VolumeSources())
-        if (desc.name == "Test.Custom") ++sameName;
-    EXPECT_EQ(sameName, 1);
-}
-
 /// @brief Unknown source builds nothing.
 TEST_F(VolumeFlipbookAnalyticTest, UnknownSourceBuildsNothing)
 {
@@ -188,23 +161,6 @@ TEST_F(VolumeFlipbookAnalyticTest, RandomConeStaysInsideItsAngle)
         const math::Vector3 direction = asset::VolumeRandomInCone(axis, halfAngle, 9, i, 0);
         EXPECT_NEAR(direction.Length(), 1.0f, testkit::kLooseTolerance);
         EXPECT_GE(math::Vector3::Dot(direction, axis), std::cos(halfAngle) - testkit::kLooseTolerance);
-    }
-}
-
-/// @brief Density vanishes outside the cull radius.
-TEST_F(VolumeFlipbookAnalyticTest, DensityVanishesOutsideTheCullRadius)
-{
-    asset::VolumeNoiseSettings noise;
-    noise.amplitude = 1.0f;
-    const math::Vector3 directions[] = {
-        { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f },
-        { 0.577f, 0.577f, 0.577f }, { -0.707f, 0.0f, 0.707f }, { 0.0f, -0.6f, 0.8f } };
-
-    for (const float seed : { 0.0f, 13.0f, 71.5f }) {
-        for (const math::Vector3& direction : directions) {
-            const math::Vector3 y = direction * (asset::kVolumePuffBodyCullRadius + 0.001f);
-            EXPECT_EQ(asset::EvaluatePuffBodyDensity(y, seed, noise), 0.0f) << "seed=" << seed;
-        }
     }
 }
 

@@ -115,7 +115,7 @@ TEST_F(ManagedScriptAssetPersistenceTest, MissingManagedSettingsKeepGuidValuesAn
     ASSERT_TRUE(util::FileSystem::ReadText(path, text));
     ExpectNativeReferenceEncoded(text);
 
-    auto loaded = scene::SceneSerializer::LoadData(path);
+    auto loaded = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(loaded, nullptr);
     auto* loadedOwner = loaded->FindByGuid(ownerGuid);
     ASSERT_NE(loadedOwner, nullptr);

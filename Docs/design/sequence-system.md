@@ -562,10 +562,8 @@ keys = [
 
 ```cpp
 class SequenceImporter final : public IAssetImporter<SequenceAsset> {
-    std::span<const std::string_view> SupportedExtensions() const override {
-        static constexpr std::string_view kExts[] = { ".sequence" };
-        return kExts;
-    }
+    std::unique_ptr<SequenceAsset> Import(const std::string& absPath,
+                                          renderer::ResourceManager* resources) override;
 };
 ```
 

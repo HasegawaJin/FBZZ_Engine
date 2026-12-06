@@ -5,7 +5,6 @@
 /// @note GPU メッシュ生成・描画は TerrainRenderPass.cpp が持つ。ここは純粋なデータ操作だけ。
 #include "Engine/Scene/Components/Terrain/TerrainComponent.hpp"
 #include <Math/LinearAlgebra/Vector3.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -305,19 +304,6 @@ size_t TerrainComponent::CountHoles() const
 {
     return static_cast<size_t>(std::count_if(holeData.begin(), holeData.end(),
                                              [](std::uint8_t v) { return v != 0; }));
-}
-
-bool TerrainComponent::SetSurfaceGeometry(std::vector<math::Vector3> positions,
-    std::vector<uint32_t> indices, std::string material)
-{
-    if (!IsValidTerrainSurfaceGeometry(positions, indices)) {
-        return false;
-    }
-    surfacePositions = std::move(positions);
-    surfaceIndices = std::move(indices);
-    surfaceMaterial = std::move(material);
-    RequestSurfaceRebuild();
-    return true;
 }
 
 bool TerrainComponent::SetHeightAtGrid(int x, int z, float worldHeight)

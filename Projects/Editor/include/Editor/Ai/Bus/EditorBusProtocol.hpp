@@ -24,7 +24,6 @@ struct BusRequest {
     bool        dryRun = false; ///< true の Command は実変更せず試算のみ
 
     bool        IsQuery()   const { return kind == "query"; }
-    bool        IsCommand() const { return kind == "command"; }
 
     /// payload["t"] を返す (無ければ空文字)。ディスパッチの分岐キー。
     std::string PayloadType() const

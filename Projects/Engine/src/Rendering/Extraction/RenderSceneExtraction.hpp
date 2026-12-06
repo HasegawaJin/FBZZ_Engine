@@ -47,8 +47,9 @@ void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot);
 /// @param[in] previous 元の公開版。メッシュ項目以外の入力を新しい版と共有する。
 [[nodiscard]] std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
     const std::shared_ptr<const renderer::RenderInputs>& previous);
+/// @note GPU 操作と材質ロードを行わず、全レイヤーの候補・姿勢・資源ハンドルを抽出する。更新・スキニング完了後に呼ぶ。
 /// @param[in,out] output 空の描画入力。既に確保した項目と姿勢の配列容量は再利用する。
-void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
+FBZZ_ENGINE_API void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
     uint64_t* staticGeometryRevision = nullptr, SkinnedObjectRange* skinnedObjects = nullptr);
 [[nodiscard]] FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,

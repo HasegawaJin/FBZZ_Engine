@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
@@ -275,11 +276,6 @@ public:
         values.params["albedo"] = {0.2f, 0.3f, 0.4f, 1.0f};
         return std::make_unique<asset::MaterialAsset>(values);
     }
-    std::span<const std::string_view> SupportedExtensions() const override
-    {
-        static constexpr std::string_view extensions[] = {".mat"};
-        return extensions;
-    }
 private:
     std::string m_shaderPath;
 };
@@ -505,7 +501,7 @@ TEST_F(MaterialPathScratchTest, TextureBackendCallbackPreservesOuterSnapshotAcro
     EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"]=first; });
     EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"]=previous; });
     scene::MaterialComponent outer,inner;
-    outer.SetMaterialAsset(handle); inner.SetMaterialAsset(handle);
+    testkit::BindMaterialAsset(outer, handle); testkit::BindMaterialAsset(inner, handle);
     EditMaterialAuthoring(outer, [&](auto& values) { values.presentationTextureDefaults["albedo"]=previous; });
     EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["albedo"]=first; });
     EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["metallic"]=previous; });
@@ -562,7 +558,7 @@ TEST_F(MaterialPathScratchTest, LateTextureCallbackAfterEmptySlotsReacquiresTheR
     });
     scene::MaterialComponent component;
     component.ResizeSlots(2);
-    component.RawSlotAt(1).SetMaterialReference(materialPath, handle);
+    testkit::BindMaterialReference(component.RawSlotAt(1), materialPath, handle);
     ASSERT_EQ(&component.SlotAt(1), &component.RawSlotAt(1));
     const auto oldOwner = component.RawSlotAt(1).ReadAuthoring()->OwnerToken();
     const auto oldCapacity = component.extraSlots.capacity();
@@ -571,7 +567,7 @@ TEST_F(MaterialPathScratchTest, LateTextureCallbackAfterEmptySlotsReacquiresTheR
         ++callbacks;
         component.extraSlots.reserve(oldCapacity + 16u);
         component.RawSlotAt(1) = scene::MaterialSlot{};
-        component.RawSlotAt(1).SetMaterialReference(materialPath, handle);
+        testkit::BindMaterialReference(component.RawSlotAt(1), materialPath, handle);
         EditMaterialAuthoring(component.RawSlotAt(1), [&](auto& values) {
             values.paramOverrides["albedo"] = {0.75f, 0.5f, 0.25f, 1.0f};
         });
@@ -610,7 +606,7 @@ TEST_F(MaterialPathScratchTest, ShortEmptyAndOversizedReferencesKeepIndependentB
     ASSERT_NE(source,nullptr);
     EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"]=longPath; });EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"]=shortPath; });
     scene::MaterialComponent component;
-    component.SetMaterialAsset(handle);
+    testkit::BindMaterialAsset(component, handle);
     auto* material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     auto& resolver=asset::StreamedTextureResolver::Engine();
@@ -654,7 +650,7 @@ TEST_F(MaterialPathScratchTest, ShaderReleaseAndResourceResetDoNotReuseRetiredBi
     const auto handle=MakeMaterial("Lifecycle.mat");
     ASSERT_TRUE(handle.IsValid());
     scene::MaterialComponent component;
-    component.SetMaterialAsset(handle);
+    testkit::BindMaterialAsset(component, handle);
     auto* material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     const auto shader=material->shader;
@@ -958,7 +954,7 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
     auto* source = asset::AssetManager::Get<asset::MaterialAsset>(handle);
     ASSERT_NE(source, nullptr);
     EditMaterialAuthoring(*source, [&](auto& values) { values.shaderPath = shaderPath; });
-    scene::MaterialComponent component; component.SetMaterialAsset(handle);
+    scene::MaterialComponent component; testkit::BindMaterialAsset(component, handle);
     EditMaterialAuthoring(component, [&](auto& values) {
         values.textureOverrides["albedo"] = first; values.textureOverrides["metallic"] = previous;
     });

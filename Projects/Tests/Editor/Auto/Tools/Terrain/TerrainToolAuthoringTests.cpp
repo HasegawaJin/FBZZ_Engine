@@ -267,7 +267,7 @@ TEST_F(TerrainToolAuthoringTest, PaintUndoPreservesGeometryRevisionsAndSavedRefe
     EXPECT_EQ(terrain.vegetationRevision, 60u);
     EXPECT_FALSE(terrain.heightDirty);
     EXPECT_FALSE(terrain.colliderDirty);
-    EXPECT_TRUE(terrain.HasPendingSplatUpdate());
+    EXPECT_TRUE(terrain.splatDirty || terrain.splatPreview.pending);
     EXPECT_EQ(terrain.terrainAssetPath, "guid:saved-after-stroke");
     terrain.vegetationRevision = 61;
     terrain.splatDirty = false;
@@ -277,7 +277,7 @@ TEST_F(TerrainToolAuthoringTest, PaintUndoPreservesGeometryRevisionsAndSavedRefe
     EXPECT_EQ(terrain.vegetationRevision, 61u);
     EXPECT_FALSE(terrain.heightDirty);
     EXPECT_FALSE(terrain.colliderDirty);
-    EXPECT_TRUE(terrain.HasPendingSplatUpdate());
+    EXPECT_TRUE(terrain.splatDirty || terrain.splatPreview.pending);
 }
 
 /// @brief Sculpt undo invalidates geometry with a new revision.
@@ -337,7 +337,7 @@ TEST_F(TerrainToolAuthoringTest, SaturatedPaintDoesNotInvalidateTerrainOrRecordH
     BrushFrame(true);
     BrushFrame(false);
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
-    EXPECT_FALSE(terrain.HasPendingSplatUpdate());
+    EXPECT_FALSE(terrain.splatDirty || terrain.splatPreview.pending);
 }
 
 /// @brief Brush ray passes through hole to negative height terrain.

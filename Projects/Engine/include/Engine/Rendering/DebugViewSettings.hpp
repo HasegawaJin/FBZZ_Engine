@@ -121,11 +121,6 @@ struct DebugViewSettings {
         view.StripForGameView();
         return view;
     }
-
-    /// @brief Scene View の診断表示を丸ごと写す。
-    /// @note Play 中も Scene View の診断表示は生かしつつ、実行時のパイプライン・品質・Volume の値は
-    /// @note       差し替えない (それらは RenderSettings 側にあり、ここでは触れない)。
-    void CopyFrom(const DebugViewSettings& source) { *this = source; }
 };
 
 static_assert(std::is_trivially_copyable_v<DebugViewSettings>,
