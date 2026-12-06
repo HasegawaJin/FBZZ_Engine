@@ -103,9 +103,6 @@ void ApplyPostProcessVolumes(Scene& scene, const renderer::Camera& camera,
     renderer::RenderSettings& effectiveSettings)
 {
     renderer::VolumeSettings volumeSettings;
-    if (const auto* runtimePostProcess = scene.RenderState().TryGetRuntimePostProcessSettings()) {
-        volumeSettings.post = *runtimePostProcess;
-    }
     FBZZ_PROFILE_SCOPE("RenderSystem::PostProcessVolumes");
     struct VolumeEntry {
         const PostProcessVolumeComponent* volume  = nullptr;

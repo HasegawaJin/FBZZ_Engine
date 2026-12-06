@@ -5,6 +5,10 @@
 セーブデータ (進行) と環境設定 (Option) を、ゲーム側がスキーマを決められる形で
 永続化する。あわせて Option 画面から触る必要のある表示・画質の口を ScriptProxy へ出す。
 
+> 2026-12-07 の注記: C# から一度も使われなかった C++ の `ScriptSaveProxy` / `ScriptConfigProxy` / `ScriptStoreProxyBase` /
+> `ScriptApplicationProxy` と `ScriptStoreProxies.cpp` は削除した。保存先の実体 `util::SaveStore` と
+> `Application::GetSaveStore()` / `GetConfigStore()` は残る。以下のプロキシ名は設計当時の記録である。
+
 ---
 
 ## 1. 現状と課題

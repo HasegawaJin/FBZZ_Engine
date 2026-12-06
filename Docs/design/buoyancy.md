@@ -145,7 +145,7 @@ callback で渡すか `FluidParams` に箱を持たせる。
 (`ColliderVolume.hpp:14` / `ColliderVolume.cpp:78-81` / `SceneSerializer.cpp:384,395` /
 `PhysicsSystem.cpp:295,300-303` / `VolumeComponent.hpp:27,41,50` /
 `InspectorPhysics.cpp:474,485` / `InspectorTerrainWater.cpp:276-286` /
-`ScriptVolumeProxy::SetBuoyancy`) と、テストが 2 件 (`ColliderVolumeTests.cpp:188,301`)。
+C# から使われないまま残っていた旧 C++ 転送 `ScriptVolumeProxy::SetBuoyancy` (プロキシごと削除済み)) と、テストが 2 件 (`ColliderVolumeTests.cpp:188,301`)。
 列挙値を消すと `type` の int 保存 (`VolumeComponent.hpp:41` の上限 5) もずれるので、
 **Serializer は文字列 ↔ 列挙を持っている** (`SceneSerializer.cpp:384-395`) ことを利用して
 旧文字列を読み捨てる経路だけ残す。

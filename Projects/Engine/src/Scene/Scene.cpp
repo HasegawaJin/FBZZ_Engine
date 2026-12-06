@@ -91,8 +91,6 @@ Scene& Scene::operator=(Scene&& other) noexcept
 
     m_components->MoveFrom(*other.m_components);
     m_destroyQueue = std::move(other.m_destroyQueue);
-    // 描画向け実行時状態は実体を交換せず、従来の移動範囲だけを引き継ぐ (m_renderState は常に有効)。
-    m_renderState->TransferRuntimeStateFrom(*other.m_renderState);
     m_environment = other.m_environment;
     // 同一フレームでも移動元と内容が異なるため、流れは移動先で集め直す。
     InvalidateFlowFrame();

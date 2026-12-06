@@ -24,11 +24,9 @@
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
 /// @note 型安全オブジェクト参照ハンドル `Ref<T>`。
 #include <Engine/Scene/References/Ref.hpp>
-/// @note Script 個体が状態を持つ 4 つのプロキシ (debug / memory / assets / gizmo) だけを完全型で取り込む。それ以外のプロキシは使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。
+/// @note Script 個体が状態を持つ 2 つのプロキシ (assets / gizmo) だけを完全型で取り込む。それ以外のプロキシは使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。
 #include <Engine/Scene/ScriptProxy/Assets/ScriptAssetProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Runtime/GizmoProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Runtime/ScriptDebugProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Runtime/ScriptMemoryProxy.hpp>
 /// @note Ref<T> の解決 (Script.hpp 末尾の定義) が ScriptSceneProxy の完全型を要るため取り込む。軽量ヘッダー。
 #include <Engine/Scene/ScriptProxy/Scene/ScriptSceneProxy.hpp>
 /// @note FBZZ_EVENT マクロ (SequenceEvent) の定義元。
@@ -63,46 +61,26 @@ class ScriptProfiler;
 /// @note Script の private メンバーへ届く friend 用の前方宣言。完全型は各プロキシヘッダーにある。
 struct ScriptTransformProxy;
 struct ScriptInputProxy;
-struct ScriptCursorProxy;
-struct ScriptApplicationProxy;
 struct ScriptTimeProxy;
-struct ScriptPhysicsProxy;
 struct ScriptColliderProxy;
 struct ScriptAudioProxy;
-struct ScriptLightProxy;
 struct ScriptCameraProxy;
 struct ScriptMaterialProxy;
 struct ScriptParticleProxy;
 struct ScriptFlowFieldProxy;
-struct ScriptCloudProxy;
-struct ScriptSunMoonProxy;
 struct ScriptPatrolProxy;
-struct ScriptWindProxy;
 struct ScriptTrailProxy;
 struct ScriptMeshTrailProxy;
 struct ScriptSceneProxy;
 struct ScriptAnimatorProxy;
-struct ScriptDebugProxy;
-struct ScriptPostProcessProxy;
 struct ScriptUIProxy;
-struct ScriptUIAnimatorProxy;
 struct ScriptNavigationProxy;
-struct ScriptCharacterProxy;
 struct ScriptMeshProxy;
 struct ScriptIKProxy;
 struct ScriptWaterProxy;
 struct ScriptTerrainProxy;
-struct ScriptEnvironmentProxy;
-struct ScriptDecalProxy;
-struct ScriptVolumeProxy;
-struct ScriptReflectionProbeProxy;
 struct ScriptMotionWarpProxy;
-struct ScriptLifetimeProxy;
-struct ScriptSaveProxy;
-struct ScriptEventProxy;
-struct ScriptRandomProxy;
 struct ScriptSequenceProxy;
-struct ScriptObjectMaskProxy;
 struct ScriptSpringBoneProxy;
 struct ScriptJointProxy;
 
@@ -277,11 +255,9 @@ public:
     bool enabled = true; ///< Script を実行してよいか。
 
     /// @note 状態を持たないプロキシは Script のメンバーにしない。`ScriptProxyFor<ScriptUIProxy>(script)` のように使う側が都度構築する (Script* だけを保持するため、構築は無料で挙動も同じ)。
-    /// @note 以下の 4 つは Script 個体と同じ寿命で状態を持つので、メンバーとして残す。
-    ScriptDebugProxy  debug  { this }; ///< Debug.SetDepthTest の設定 (depthTest) を Script 個体ごとに保持するため、メンバーに残す。
-    ScriptMemoryProxy memory { this }; ///< フレーム / プール アロケーターを Script 個体が所有するため、メンバーに残す。
-    ScriptAssetProxy  assets { this }; ///< 要求台帳の解放をデストラクターで Script の破棄時に行うため、メンバーに残す。
-    GizmoProxy        gizmo;           ///< エンジンが OnDrawGizmos の前後に renderer を注入する状態を持つため、メンバーに残す。
+    /// @note 以下の 2 つは Script 個体と同じ寿命で状態を持つので、メンバーとして残す。
+    ScriptAssetProxy assets { this }; ///< 要求台帳の解放をデストラクターで Script の破棄時に行うため、メンバーに残す。
+    GizmoProxy       gizmo;           ///< エンジンが OnDrawGizmos の前後に renderer を注入する状態を持つため、メンバーに残す。
 
 
     /// @note シェーダー記述子の取得。
@@ -342,10 +318,6 @@ public:
     /// @}
 
 protected:
-    FBZZ_ENGINE_API renderer::PostProcessSettings& GetRuntimePostProcessSettings();
-    FBZZ_ENGINE_API const renderer::PostProcessSettings* TryGetRuntimePostProcessSettings() const;
-    FBZZ_ENGINE_API void SetRuntimePostProcessSettings(const renderer::PostProcessSettings& settings);
-    FBZZ_ENGINE_API void ClearRuntimePostProcessSettings();
 
     Scene*      m_scene      = nullptr; ///< 実行中の Script が操作するシーンの非所有参照。
     GameObject* m_gameObject = nullptr; ///< この Script を所有する GameObject の非所有参照。
@@ -365,47 +337,27 @@ private:
     friend struct ScriptTransformProxy;
     friend class ScriptProfiler;
     friend struct ScriptInputProxy;
-    friend struct ScriptCursorProxy;
-    friend struct ScriptApplicationProxy;
     friend struct ScriptTimeProxy;
-    friend struct ScriptPhysicsProxy;
     friend struct ScriptColliderProxy;
     friend struct ScriptAudioProxy;
-    friend struct ScriptLightProxy;
     friend struct ScriptCameraProxy;
     friend struct ScriptMaterialProxy;
     friend class MaterialInstance;
     friend struct ScriptParticleProxy;
     friend struct ScriptFlowFieldProxy;
-    friend struct ScriptCloudProxy;
-    friend struct ScriptSunMoonProxy;
     friend struct ScriptPatrolProxy;
-    friend struct ScriptWindProxy;
     friend struct ScriptTrailProxy;
     friend struct ScriptMeshTrailProxy;
     friend struct ScriptSceneProxy;
     friend struct ScriptAnimatorProxy;
-    friend struct ScriptDebugProxy;
-    friend struct ScriptPostProcessProxy;
     friend struct ScriptUIProxy;
-    friend struct ScriptUIAnimatorProxy;
     friend struct ScriptNavigationProxy;
-    friend struct ScriptCharacterProxy;
     friend struct ScriptMeshProxy;
     friend struct ScriptIKProxy;
     friend struct ScriptWaterProxy;
     friend struct ScriptTerrainProxy;
-    friend struct ScriptEnvironmentProxy;
-    friend struct ScriptDecalProxy;
-    friend struct ScriptVolumeProxy;
-    friend struct ScriptReflectionProbeProxy;
     friend struct ScriptMotionWarpProxy;
-    friend struct ScriptLifetimeProxy;
-    friend struct ScriptSaveProxy;
-    friend struct ScriptEventProxy;
-    friend struct ScriptRandomProxy;
     friend struct ScriptSequenceProxy;
-    friend struct ScriptObjectMaskProxy;
     friend struct ScriptSpringBoneProxy;
     friend struct ScriptJointProxy;
 

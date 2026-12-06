@@ -125,11 +125,6 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
                 script->gizmo.renderer = nullptr;
             }
         }
-
-        // OnDrawGizmos 内の debug.Draw* もここで拾うため、キューはコールバックの後に読む。
-        for (const auto& command : scene.RenderState().GetScriptDebugDrawCommands()) {
-            DrawQueuedCommand(ctx.renderer, command);
-        }
     }
 
     constexpr std::size_t MAX_SPATIAL_COMMANDS = 8192;

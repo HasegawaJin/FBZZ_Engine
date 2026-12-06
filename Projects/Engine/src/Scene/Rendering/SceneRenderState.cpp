@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #include "Engine/Scene/Rendering/SceneRenderState.hpp"
-#include "Engine/Core/Timing/Time.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -14,47 +13,8 @@ namespace fbzz::scene {
 
 void SceneRenderState::Clear()
 {
-    // 実行時の上書きと要求列だけを捨てる。静的な影の変更番号は単調に保つ。
-    ClearRuntimePostProcessSettings();
+    // 実行時の上書きだけを捨てる。静的な影の変更番号は単調に保つ。
     m_runtimeCustomPostProcessParameters.clear();
-    m_scriptDebugDrawCommands.clear();
-    m_lastScriptDebugDrawTickFrame = 0;
-}
-
-void SceneRenderState::TransferRuntimeStateFrom(SceneRenderState& other) noexcept
-{
-    // 従来の Scene の移動代入と同じ範囲だけを移す。カスタム後処理の上書きと静的な影の変更番号は移さない。
-    m_runtimePostProcessSettings = std::move(other.m_runtimePostProcessSettings);
-    m_scriptDebugDrawCommands = std::move(other.m_scriptDebugDrawCommands);
-    m_lastScriptDebugDrawTickFrame = other.m_lastScriptDebugDrawTickFrame;
-}
-
-renderer::PostProcessSettings& SceneRenderState::GetRuntimePostProcessSettings()
-{
-    if (!m_runtimePostProcessSettings) {
-        m_runtimePostProcessSettings = std::make_unique<renderer::PostProcessSettings>();
-    }
-    return *m_runtimePostProcessSettings;
-}
-
-const renderer::PostProcessSettings* SceneRenderState::TryGetRuntimePostProcessSettings() const
-{
-    return m_runtimePostProcessSettings.get();
-}
-
-void SceneRenderState::SetRuntimePostProcessSettings(const renderer::PostProcessSettings& settings)
-{
-    if (!m_runtimePostProcessSettings) {
-        m_runtimePostProcessSettings = std::make_unique<renderer::PostProcessSettings>(settings);
-    }
-    else {
-        *m_runtimePostProcessSettings = settings;
-    }
-}
-
-void SceneRenderState::ClearRuntimePostProcessSettings()
-{
-    m_runtimePostProcessSettings.reset();
 }
 
 bool SceneRenderState::SetRuntimeCustomPostProcessParameter(
@@ -108,41 +68,6 @@ void SceneRenderState::ApplyRuntimeCustomPostProcessParameters(renderer::PostPro
             }
         }
     }
-}
-
-void SceneRenderState::QueueScriptDebugDraw(ScriptDebugDrawCommand command)
-{
-    // 発行フレームを記録して、duration=0 の描画も同一フレーム内の複数ビューに表示する。
-    command.frameCreated = Time::frameCount;
-    m_scriptDebugDrawCommands.push_back(command);
-}
-
-void SceneRenderState::TickScriptDebugDrawCommands(float dt)
-{
-    const uint64_t currentFrame = Time::frameCount;
-    if (m_lastScriptDebugDrawTickFrame == currentFrame) {
-        return;
-    }
-
-    // 発行済みのコマンドだけ残り時間を減らし、期限切れを取り除く。
-    m_lastScriptDebugDrawTickFrame = currentFrame;
-    for (auto& command : m_scriptDebugDrawCommands) {
-        if (command.frameCreated < currentFrame) {
-            command.duration -= dt;
-        }
-    }
-
-    m_scriptDebugDrawCommands.erase(
-        std::remove_if(m_scriptDebugDrawCommands.begin(), m_scriptDebugDrawCommands.end(),
-            [currentFrame](const ScriptDebugDrawCommand& command) {
-                return command.frameCreated < currentFrame && command.duration <= 0.0f;
-            }),
-        m_scriptDebugDrawCommands.end());
-}
-
-const std::vector<ScriptDebugDrawCommand>& SceneRenderState::GetScriptDebugDrawCommands() const
-{
-    return m_scriptDebugDrawCommands;
 }
 
 } // namespace fbzz::scene

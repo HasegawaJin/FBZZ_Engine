@@ -49,8 +49,8 @@ struct VFXScreenEffect {
 
     /// @name 露出・彩度・コントラストの一時押し
     /// @{
-    /// @note 止めの瞬間だけ露出を落とす演出は、丸ごと組み直す破壊的経路 (ScriptPostProcessProxy)
-    /// @note でしか作れなかった。«唯一の書き手» が居ると他のボリュームや .vfx を踏み潰す。
+    /// @note 止めの瞬間だけ露出を落とす演出を、ランタイムの描画後処理設定を丸ごと組み直す破壊的な書き込みで作ると、
+    /// @note «唯一の書き手» が他のボリュームや .vfx を踏み潰す。そのため加算オフセットで重ねる。
     float exposureOffset = 0.0f; ///< postProcess.exposure へ加算 (下限 0)
     float saturationOffset = 0.0f; ///< colorGrading.saturation へ加算 (1=素、0=無彩色)
     float contrastOffset = 0.0f; ///< colorGrading.contrast へ加算 (0=素)

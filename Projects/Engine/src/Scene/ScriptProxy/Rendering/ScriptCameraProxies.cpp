@@ -5,14 +5,12 @@
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptCameraProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Rendering/ScriptLightProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
-#include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <limits>
 #include <type_traits>
 #include <string_view>
@@ -95,111 +93,6 @@ bool ProjectToViewport(const renderer::Camera& camera, const math::Vector3& worl
 
 
 } // namespace
-void ScriptLightProxy::SetColor(const math::Vector3& color) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->color = color;
-    }
-}
-
-
-void ScriptLightProxy::SetType(LightType type) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->type = static_cast<LightComponent::Type>(static_cast<int>(type));
-    }
-}
-
-
-void ScriptLightProxy::SetIntensity(float intensity) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->intensity = intensity;
-    }
-}
-
-
-void ScriptLightProxy::SetRange(float range) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->range = range;
-    }
-}
-
-
-void ScriptLightProxy::SetInnerCone(float degrees) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->innerCone = degrees;
-    }
-}
-
-
-void ScriptLightProxy::SetOuterCone(float degrees) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->outerCone = degrees;
-    }
-}
-
-
-void ScriptLightProxy::SetEnabled(bool enabled) const
-{
-    if (auto* l = SelfComponent<LightComponent>(script)) {
-        l->enabled = enabled;
-    }
-}
-
-
-math::Vector3 ScriptLightProxy::GetColor() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l ? l->color : math::Vector3::ONE;
-}
-
-
-LightType ScriptLightProxy::GetType() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l ? static_cast<LightType>(static_cast<int>(l->type)) : LightType::Directional;
-}
-
-
-float ScriptLightProxy::GetIntensity() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l ? l->intensity : 0.0f;
-}
-
-
-float ScriptLightProxy::GetRange() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l ? l->range : 0.0f;
-}
-
-
-float ScriptLightProxy::GetInnerCone() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l ? l->innerCone : 0.0f;
-}
-
-
-float ScriptLightProxy::GetOuterCone() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l ? l->outerCone : 0.0f;
-}
-
-
-bool ScriptLightProxy::IsEnabled() const
-{
-    const auto* l = SelfComponent<LightComponent>(script);
-    return l && l->enabled;
-}
-
-
 void ScriptCameraProxy::SetAsMain() const
 {
     if (!script || !script->m_scene || !script->m_gameObject) {

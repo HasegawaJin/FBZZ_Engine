@@ -346,33 +346,4 @@ const renderer::ShaderDescriptor* Script::GetShaderDescriptor(std::string_view s
     return nullptr;
 }
 
-/// @name ポストプロセス
-
-renderer::PostProcessSettings& Script::GetRuntimePostProcessSettings()
-{
-    assert(m_scene && "Script context is not set");
-    return m_scene->RenderState().GetRuntimePostProcessSettings();
-}
-
-const renderer::PostProcessSettings* Script::TryGetRuntimePostProcessSettings() const
-{
-    if (!m_scene) {
-        return nullptr;
-    }
-    return m_scene->RenderState().TryGetRuntimePostProcessSettings();
-}
-
-void Script::SetRuntimePostProcessSettings(const renderer::PostProcessSettings& settings)
-{
-    assert(m_scene && "Script context is not set");
-    m_scene->RenderState().SetRuntimePostProcessSettings(settings);
-}
-
-void Script::ClearRuntimePostProcessSettings()
-{
-    if (m_scene) {
-        m_scene->RenderState().ClearRuntimePostProcessSettings();
-    }
-}
-
 }

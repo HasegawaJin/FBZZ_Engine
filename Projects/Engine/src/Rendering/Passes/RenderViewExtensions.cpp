@@ -45,7 +45,6 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
         ExecuteSelectionOutlinePass(resources, context);
     };
     extensions.depthDebug = [&pipeline, &context, &gizmos] {
-        context.scene.RenderState().TickScriptDebugDrawCommands(context.deltaTime);
         CaptureScriptGizmos(context, gizmos);
         RegisterDepthDebugPasses(pipeline, gizmos);
     };

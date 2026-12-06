@@ -6,7 +6,6 @@
 #include "../Navigation/ScriptControlPointProxyHelpers.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Runtime/ScriptGameplayProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Runtime/ScriptLifetimeProxy.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
@@ -18,7 +17,6 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
-#include <Engine/Scene/Components/Gameplay/LifetimeComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
@@ -53,12 +51,6 @@ LineControlPointSnapshot ResolveScriptLinePoints(
 }
 
 /// @brief 解決済みの経路を従来の数値配列へコピーする。失敗時は配列を変更しない。
-
-
-LifetimeComponent* SelfLifetime(const Script* script)
-{
-    return SelfComponent<LifetimeComponent>(script);
-}
 
 }
 GameObject* ScriptSceneProxy::Find(std::string_view name, bool includeInactive) const
@@ -510,47 +502,6 @@ GameObject* EntityRef::Resolve(Scene& scene) const
 GameObject* ScriptSceneProxy::ResolveReference(const EntityRef& reference) const
 {
     return script && script->m_scene ? reference.Resolve(*script->m_scene) : nullptr;
-}
-
-/// @brief スクリプトからキャラクターを操作する。
-
-void ScriptLifetimeProxy::SetRemaining(float seconds) const
-{
-    if (auto* lc = SelfLifetime(script)) {
-        lc->remaining = seconds;
-    }
-}
-
-float ScriptLifetimeProxy::GetRemaining() const
-{
-    auto* lc = SelfLifetime(script);
-    return lc ? lc->remaining : 0.0f;
-}
-
-void ScriptLifetimeProxy::SetEnabled(bool enabled) const
-{
-    if (auto* lc = SelfLifetime(script)) {
-        lc->enabled = enabled;
-    }
-}
-
-bool ScriptLifetimeProxy::IsEnabled() const
-{
-    const auto* lc = SelfLifetime(script);
-    return lc && lc->enabled;
-}
-
-bool ScriptLifetimeProxy::HasLifetime() const
-{
-    return SelfLifetime(script) != nullptr;
-}
-
-void ScriptLifetimeProxy::Kill() const
-{
-    // remaining = 0 にして LifetimeSystem に次フレームで GO を破棄させる。
-    if (auto* lc = SelfLifetime(script)) {
-        lc->remaining = 0.0f;
-    }
 }
 
 /// @brief スクリプトから流れ場を操作する。

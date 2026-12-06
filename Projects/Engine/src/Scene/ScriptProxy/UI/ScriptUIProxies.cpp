@@ -4,7 +4,6 @@
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Engine/Scene/ScriptProxy/UI/ScriptUIAnimatorProxy.hpp>
 #include <Engine/Scene/ScriptProxy/UI/ScriptUIProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/UI/UIPointer.hpp>
@@ -15,7 +14,6 @@
 #include <Engine/Scene/Components/UI/UICanvas.hpp>
 #include <Engine/Scene/Components/UI/UIImage.hpp>
 #include <Engine/Scene/Components/UI/UIText.hpp>
-#include <Engine/Scene/Components/UI/UIAnimator.hpp>
 #include <Engine/Scene/Components/UI/UIControls.hpp>
 #include <Engine/Scene/Components/UI/UICanvasGroup.hpp>
 #include <limits>
@@ -871,92 +869,5 @@ int ScriptUIProxy::GetCharacterCount(GameObject* go) const
     }
     return static_cast<int>(UITextVisibleLength(t->text, t->richText));
 }
-
-
-void ScriptUIAnimatorProxy::PlayColor(const math::Vector4& from, const math::Vector4& to, float duration) const
-{
-    PlayColor(from, to, duration, UIEasingType::Linear);
-}
-
-
-void ScriptUIAnimatorProxy::PlayColor(const math::Vector4& from, const math::Vector4& to,
-                                      float duration, UIEasingType easing, bool loop, bool pingPong) const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->PlayColor(from, to, duration, easing, loop, pingPong);
-    }
-}
-
-
-void ScriptUIAnimatorProxy::PlayPosition(const math::Vector2& from, const math::Vector2& to, float duration) const
-{
-    PlayPosition(from, to, duration, UIEasingType::Linear);
-}
-
-
-void ScriptUIAnimatorProxy::PlayPosition(const math::Vector2& from, const math::Vector2& to,
-                                         float duration, UIEasingType easing, bool loop, bool pingPong) const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->PlayPosition(from, to, duration, easing, loop, pingPong);
-    }
-}
-
-
-void ScriptUIAnimatorProxy::PlayScale(const math::Vector2& from, const math::Vector2& to, float duration) const
-{
-    PlayScale(from, to, duration, UIEasingType::Linear);
-}
-
-
-void ScriptUIAnimatorProxy::PlayScale(const math::Vector2& from, const math::Vector2& to,
-                                      float duration, UIEasingType easing, bool loop, bool pingPong) const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->PlayScale(from, to, duration, easing, loop, pingPong);
-    }
-}
-
-
-void ScriptUIAnimatorProxy::StopColor() const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->StopColor();
-    }
-}
-
-
-void ScriptUIAnimatorProxy::StopPosition() const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->StopPosition();
-    }
-}
-
-
-void ScriptUIAnimatorProxy::StopScale() const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->StopScale();
-    }
-}
-
-
-void ScriptUIAnimatorProxy::StopAll() const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        anim->StopAll();
-    }
-}
-
-
-bool ScriptUIAnimatorProxy::IsPlaying() const
-{
-    if (auto* anim = SelfComponent<UIAnimator>(script)) {
-        return anim->IsPlaying();
-    }
-    return false;
-}
-
 
 } // namespace fbzz::scene

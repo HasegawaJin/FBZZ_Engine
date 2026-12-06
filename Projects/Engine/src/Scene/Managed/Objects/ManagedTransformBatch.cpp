@@ -454,8 +454,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.op == ManagedBridgeOp::TRANSFORM_ROTATE) {
-            // C++ ScriptTransformProxy と同じ親のローカル軸・度単位・左積の回転。
-            /// @see Projects/Engine/src/Scene/ScriptProxy/Runtime/ScriptRuntimeProxies.cpp ScriptTransformProxy::Rotate。
+            // 回転軸は親のローカル空間、角度は度単位。現在のローカル回転へ左から掛ける (新しい回転 = delta * 現在の回転)。
             const math::Quaternion delta = math::Quaternion::FromAxisAngle(value.Normalized(), request.w * math::DEG2RAD);
             const math::Quaternion rotation = delta * transform->rotation;
             if (!FiniteNormalization(rotation)) {

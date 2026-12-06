@@ -155,8 +155,9 @@ Layer::Contains(mask, go.layer)`)。ForceField は描かれない。ここで絞
 → `SceneEnvironment` のシーン設定にする。**重力が `ProjectSettings` にあるのと同じ位置づけ。**
 局所の `FlowField` は必ず半径を持つ GameObject とし、「半径 0 なら環境風」という暗黙の規約をやめる。
 
-- `ScriptWindProxy` (`Engine/Scene/ScriptProxy/Environment/ScriptWindProxy.hpp`) は残す。スクリプトから見た
-  `SetDirection` / `SetStrength` / `SetTurbulence` の語彙はそのままで、触る先を `SceneEnvironment` にする
+- `ScriptWindProxy` は、スクリプトから見た `SetDirection` / `SetStrength` / `SetTurbulence` の語彙を保ち、
+  触る先を `SceneEnvironment` にする形で残していた。C# から一度も使われなかったため、2026-12-07 にプロキシごと削除した。
+  環境風の設定は `SceneEnvironment` を直接読み書きする
 - Create メニューの `env.windZone` "Wind Zone" (`Projects/Editor/src/Scene/Objects/ObjectPresets.cpp` 882 行) は
   **"Ambient Wind" へ改名**。`WindZoneComponent` という型はもう無く、`MakeWindZone` は
   `ForceField` + `MakeAmbientWindForces()` を置いているだけ (同 280〜287 行) なので、

@@ -65,9 +65,8 @@ FBZZ_ENGINE_API void DrawDebugSphere(renderer::IRenderer& r, const math::Vector3
 FBZZ_ENGINE_API void DrawDebugSwirl(renderer::IRenderer& r, const math::Vector3& center, const math::Vector3& axis,
                     float radius, float sign, const math::Vector4& color);
 
-/// @brief スクリプトの OnDrawGizmos / OnDrawGizmosSelected と debug.Draw* を記録する。
+/// @brief スクリプトの OnDrawGizmos / OnDrawGizmosSelected を記録する。
 /// @note グラフ実行前に 1 ビュー 1 回だけ呼ぶ。深度ありと深度なしを別パスで描き分けるため。
-/// @note duration の減算は Scene::TickScriptDebugDrawCommands が別途フレーム 1 回で行う。
 FBZZ_ENGINE_API void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out);
 
 /// @brief CaptureScriptGizmos の結果のうち 1 層を描き先へ流す。

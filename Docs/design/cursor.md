@@ -4,7 +4,7 @@
 「絵」だけを残す。あわせて Editor の Game View に状態オーバーレイを置く。
 
 対象: [Cursor.hpp](../../Projects/Engine/include/Engine/Core/Platform/Cursor.hpp) /
-[ScriptCursorProxy.hpp](../../Projects/Engine/include/Engine/Scene/ScriptProxy/Input/ScriptCursorProxy.hpp) /
+[ManagedScriptNativeDispatch.cpp](../../Projects/Engine/src/Scene/Managed/Runtime/ManagedScriptNativeDispatch.cpp) (C# の `SERVICE_CURSOR` 受け口) /
 [ProjectSettings.hpp](../../Projects/Engine/include/Engine/Project/ProjectSettings.hpp) /
 [ViewportPanel.cpp](../../Projects/Editor/src/Panels/Viewport/ViewportPanel.cpp)
 

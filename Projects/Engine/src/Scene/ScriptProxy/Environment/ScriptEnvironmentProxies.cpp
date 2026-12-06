@@ -5,25 +5,17 @@
 #include "../ScriptProxyCommon.hpp"
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Engine/Scene/ScriptProxy/Environment/ScriptCloudProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Environment/ScriptEnvironmentProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Environment/ScriptFlowFieldProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Environment/ScriptSunMoonProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Environment/ScriptTerrainProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Environment/ScriptWaterProxy.hpp>
-#include <Engine/Scene/ScriptProxy/Environment/ScriptWindProxy.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
-#include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
-#include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
-#include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <limits>
 #include <type_traits>
 #include <string_view>
@@ -100,28 +92,6 @@ math::Vector3 WorldToTerrainLocal(const GameObject* gameObject, const math::Vect
         t.worldScale.z != 0.0f ? local.z / t.worldScale.z : local.z
     };
 }
-
-
-/// @brief シーン全体から最初のコンポーネントを検索する汎用ヘルパー。
-/// @note EnvironmentLight/SkyRenderer は通常シーンに 1 つで、どの Script
-/// @note からでもアクセスできるよう全探索する。enabled は見ない (SetEnabled(false) を呼ぶために
-/// @note コンポーネント自体を見つける必要があるため)。
-/// @note Script* でなく Scene* を受け取る: Script::m_scene は protected で free function から
-/// @note 直接アクセスできないため、呼び出し側 (friend の proxy メソッド) で取り出して渡す。
-template<typename T>
-T* FindFirstInScene(Scene* scene)
-{
-    if (!scene) {
-        return nullptr;
-    }
-    for (EntityID eid : scene->GetEntities<T>()) {
-        if (auto* c = scene->GetComponent<T>(eid)) {
-            return c;
-        }
-    }
-    return nullptr;
-}
-
 
 
 FlowFieldSettings* SelfPrimaryForce(const Script* script)
@@ -426,104 +396,7 @@ void ScriptTerrainProxy::RequestRebuild() const
     }
 }
 
-/// @brief スクリプトから環境設定を操作する。
-
-void ScriptEnvironmentProxy::SetIBLEnabled(bool enabled) const
-{
-    if (auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene)) {
-        c->enabled = enabled;
-    }
-}
-
-void ScriptEnvironmentProxy::SetIBLIntensity(float intensity) const
-{
-    if (auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene)) {
-        c->intensity = intensity;
-    }
-}
-
-void ScriptEnvironmentProxy::SetIBLDiffuseScale(float scale) const
-{
-    if (auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene)) {
-        c->diffuseScale = scale;
-    }
-}
-
-void ScriptEnvironmentProxy::SetIBLSpecularScale(float scale) const
-{
-    if (auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene)) {
-        c->specularScale = scale;
-    }
-}
-
-
-void ScriptEnvironmentProxy::SetSunIntensity(float intensity) const
-{
-    // 対象は大気散乱の明るさ。太陽ディスクは ScriptSunMoonProxy::SetSun が持つ。
-    if (auto* c = FindFirstInScene<SkyRenderer>(script->m_scene)) {
-        c->skyScatterIntensity = intensity;
-    }
-}
-
-void ScriptEnvironmentProxy::SetMieScattering(float mie) const
-{
-    if (auto* c = FindFirstInScene<SkyRenderer>(script->m_scene)) {
-        c->mieScattering = mie;
-    }
-}
-
-void ScriptEnvironmentProxy::SetMieG(float g) const
-{
-    if (auto* c = FindFirstInScene<SkyRenderer>(script->m_scene)) {
-        c->mieG = g;
-    }
-}
-
-float ScriptEnvironmentProxy::GetSunIntensity() const
-{
-    auto* c = FindFirstInScene<SkyRenderer>(script->m_scene);
-    return c ? c->skyScatterIntensity : 0.0f;
-}
-
-float ScriptEnvironmentProxy::GetMieScattering() const
-{
-    auto* c = FindFirstInScene<SkyRenderer>(script->m_scene);
-    return c ? c->mieScattering : 0.0f;
-}
-
-float ScriptEnvironmentProxy::GetMieG() const
-{
-    auto* c = FindFirstInScene<SkyRenderer>(script->m_scene);
-    return c ? c->mieG : 0.0f;
-}
-
-
-bool ScriptEnvironmentProxy::IsIBLEnabled() const
-{
-    auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene);
-    return c && c->enabled;
-}
-
-float ScriptEnvironmentProxy::GetIBLIntensity() const
-{
-    auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene);
-    return c ? c->intensity : 0.0f;
-}
-
-float ScriptEnvironmentProxy::GetIBLDiffuseScale() const
-{
-    auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene);
-    return c ? c->diffuseScale : 0.0f;
-}
-
-float ScriptEnvironmentProxy::GetIBLSpecularScale() const
-{
-    auto* c = FindFirstInScene<EnvironmentLightComponent>(script->m_scene);
-    return c ? c->specularScale : 0.0f;
-}
-
-
-/// @brief スクリプトからデカールを操作する。
+/// @brief スクリプトから流れ場を操作する。
 
 void ScriptFlowFieldProxy::SetEnabled(bool enabled) const
 {
@@ -614,126 +487,5 @@ uint32_t ScriptFlowFieldProxy::GetChannels() const
     const auto* force = SelfPrimaryForce(script);
     return force ? force->channels : 0u;
 }
-
-/// @brief スクリプトから雲の設定を操作する。
-
-void ScriptCloudProxy::SetEnabled(bool enabled) const
-{
-    if (auto* cloud = SelfComponent<VolumetricCloudComponent>(script)) {
-        cloud->enabled = enabled;
-    }
-}
-
-void ScriptCloudProxy::SetLayer(float bottomHeight, float thickness) const
-{
-    if (auto* cloud = SelfComponent<VolumetricCloudComponent>(script)) {
-        cloud->bottomHeight = bottomHeight;
-        cloud->thickness = (std::max)(thickness, 1.0f);
-    }
-}
-
-void ScriptCloudProxy::SetCoverage(float coverage, float density) const
-{
-    if (auto* cloud = SelfComponent<VolumetricCloudComponent>(script)) {
-        cloud->coverage = (std::max)(0.0f, (std::min)(coverage, 1.0f));
-        cloud->density = (std::max)(density, 0.0f);
-    }
-}
-
-void ScriptCloudProxy::SetWind(const math::Vector2& direction, float speed) const
-{
-    if (auto* cloud = SelfComponent<VolumetricCloudComponent>(script)) {
-        cloud->windDirection = direction;
-        cloud->windSpeed = speed;
-    }
-}
-
-void ScriptCloudProxy::SetLighting(float absorption, float ambientStrength,
-                                   float silverLining, const math::Vector3& albedo) const
-{
-    if (auto* cloud = SelfComponent<VolumetricCloudComponent>(script)) {
-        cloud->lightAbsorption = (std::max)(absorption, 0.0f);
-        cloud->ambientStrength = (std::max)(0.0f, (std::min)(ambientStrength, 1.0f));
-        cloud->silverLining = (std::max)(silverLining, 0.0f);
-        cloud->albedo = albedo;
-    }
-}
-
-void ScriptCloudProxy::SetQuality(int stepCount, float maxDistance) const
-{
-    if (auto* cloud = SelfComponent<VolumetricCloudComponent>(script)) {
-        cloud->stepCount = (std::max)(8, (std::min)(stepCount, 96));
-        cloud->maxDistance = (std::max)(maxDistance, 100.0f);
-    }
-}
-
-/// @brief スクリプトから太陽と月の設定を操作する。
-
-void ScriptSunMoonProxy::SetEnabled(bool enabled) const
-{
-    if (auto* sunMoon = SelfComponent<SunMoonRenderer>(script)) {
-        sunMoon->enabled = enabled;
-    }
-}
-
-void ScriptSunMoonProxy::SetSun(bool enabled, float intensity) const
-{
-    if (auto* sunMoon = SelfComponent<SunMoonRenderer>(script)) {
-        sunMoon->sunEnabled = enabled;
-        sunMoon->sunDiskIntensity = (std::max)(intensity, 0.0f);
-    }
-}
-
-void ScriptSunMoonProxy::SetMoon(bool enabled, float size, float brightness,
-                                 const math::Vector3& color) const
-{
-    if (auto* sunMoon = SelfComponent<SunMoonRenderer>(script)) {
-        sunMoon->moonEnabled = enabled;
-        sunMoon->moonSize = (std::max)(size, 0.0f);
-        sunMoon->moonBrightness = (std::max)(brightness, 0.0f);
-        sunMoon->moonColor = color;
-    }
-}
-
-/// @brief スクリプトから巡回経路を操作する。
-
-void ScriptWindProxy::SetEnabled(bool enabled) const
-{
-    // 風という概念全体の on/off。乱れも一緒に切る。
-    if (script && script->m_scene) {
-        script->m_scene->Environment().enabled = enabled;
-    }
-}
-
-void ScriptWindProxy::SetDirection(const math::Vector3& direction) const
-{
-    if (script && script->m_scene) {
-        script->m_scene->Environment().direction = direction;
-    }
-}
-
-void ScriptWindProxy::SetStrength(float strength) const
-{
-    // 旧 API 名のまま。中身は流速 [m/s]。
-    if (script && script->m_scene) {
-        script->m_scene->Environment().speed = strength;
-    }
-}
-
-void ScriptWindProxy::SetTurbulence(float turbulence) const
-{
-    if (script && script->m_scene) {
-        script->m_scene->Environment().turbulence = (std::max)(turbulence, 0.0f);
-    }
-}
-
-void ScriptWindProxy::SetPulseFrequency(float frequency) const
-{
-    // 脈動の速さ = 乱流のノイズ時間スクロール速度 (旧 WindZone と同じ対応)。
-    if (script && script->m_scene) {
-        script->m_scene->Environment().pulseFrequency = (std::max)(frequency, 0.0f);
-    }
-}
-
 
 }

@@ -3,13 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include "../ScriptProxyCommon.hpp"
-#include "ScriptPhysicsProxyHelpers.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Physics/ScriptJointProxy.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
+#include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Engine/Scene/References/EntityRef.hpp>
 #include <Physics/Dynamics/RigidBody.hpp>
 #include <limits>
@@ -28,6 +28,13 @@
 namespace fbzz::scene {
 using namespace script_proxy_detail;
 namespace {
+
+/// @brief 自分の剛体を、有効なときだけ非所有で返す。
+physics::RigidBody* SelfRigidBody(const Script* script)
+{
+    auto* component = SelfComponent<RigidBodyComponent>(script);
+    return component && component->enabled ? component->rigidBody.get() : nullptr;
+}
 
 
 JointComponent* EnsureJointComponent(const Script* script)
