@@ -6,6 +6,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -151,7 +152,7 @@ ReadResult ReadBounded(const std::string& path, size_t limit, std::string& text)
 ImportMetadata ReadMetadata(const std::string& base)
 {
     ImportMetadata metadata;
-    const std::string path = base + ".meta";
+    const std::string path = asset::MetaSidecarPath(base);
     std::error_code error;
     if (!std::filesystem::exists(util::FileSystem::PathFromUtf8(path), error) && !error) {
         return metadata;
@@ -302,7 +303,7 @@ void Scan::Begin(Request request)
     m_report.metadata = ReadMetadata(source);
     m_targetGuid = m_report.metadata.unreadable ? std::string{}
         : Lower(asset::AssetDatabase::TryGetGuidFromPath(source));
-    const std::string assetsKey = PathKey("Assets", m_report.projectRoot) + "/";
+    const std::string assetsKey = PathKey(asset::ASSETS_DIRECTORY_NAME, m_report.projectRoot) + "/";
     for (auto& entry : request.entries) {
         const std::string key = PathKey(entry.absolutePath, m_report.projectRoot);
         if (!key.starts_with(assetsKey) || key == m_targetBase) {
@@ -455,7 +456,7 @@ GraphNodeState FileState(const std::string& path)
 std::string StoredGuid(const std::string& path)
 {
     std::string text;
-    if (ReadBounded(path + ".meta", 64 * 1024, text) != ReadResult::OK) {
+    if (ReadBounded(asset::MetaSidecarPath(path), 64 * 1024, text) != ReadResult::OK) {
         return {};
     }
     const auto parsed = toml::parse(text);
@@ -510,7 +511,7 @@ void GraphScan::Begin(GraphRequest request, size_t maxDepth)
     m_report.databaseRevision = request.databaseRevision;
     m_report.maxDepth = maxDepth;
     m_projectDirectory = CanonicalPath(m_report.projectRoot);
-    m_assetsDirectory = PathKey("Assets", m_projectDirectory) + "/";
+    m_assetsDirectory = PathKey(asset::ASSETS_DIRECTORY_NAME, m_projectDirectory) + "/";
     m_bakedDirectory = PathKey("Library/Baked", m_projectDirectory) + "/";
     m_candidates.clear();
     m_guidNodes.clear();

@@ -15,6 +15,7 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <toml++/toml.hpp>
 #include <chrono>
 #include <sstream>
@@ -163,7 +164,7 @@ bool SavePreset(const std::string& presetsDir, const std::string& name, const Fb
 /// @note 二重拡張子で元画像を一意に保持する。replace_extension は末尾拡張子を潰すため使わない。
 std::string GetTexDescPath(const std::string& texAbsPath)
 {
-    return texAbsPath + ".meta";
+    return asset::MetaSidecarPath(texAbsPath);
 }
 
 std::filesystem::path GetExistingImportedModelPath(const std::filesystem::path& sourcePath)
@@ -177,7 +178,7 @@ std::filesystem::path GetExistingImportedModelPath(const std::filesystem::path& 
     if (guid.empty() || projectRoot.empty()) {
         return {};
     }
-    const std::string resolved = projectRoot + "Library/Baked/" + guid + "/" + stem + ".fzasset";
+    const std::string resolved = projectRoot + "Library/Baked/" + guid + "/" + stem + asset::FZASSET_EXTENSION;
     if (util::FileSystem::Exists(resolved)) {
         return util::FileSystem::PathFromUtf8(resolved);
     }

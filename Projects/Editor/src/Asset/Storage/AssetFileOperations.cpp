@@ -16,6 +16,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <algorithm>
 #include <array>
 #include <ctime>
@@ -66,8 +67,8 @@ bool MoveAssetWithSidecar(const std::string& fromAbs, const std::string& toAbs, 
         return false;
     }
 
-    const std::string fromMeta = fromAbs + ".meta";
-    const std::string toMeta = toAbs + ".meta";
+    const std::string fromMeta = asset::MetaSidecarPath(fromAbs);
+    const std::string toMeta = asset::MetaSidecarPath(toAbs);
     const bool hasMeta = util::FileSystem::Exists(fromMeta);
     // 本体だけ移動して既存の .meta と結び付くと GUID の所有者が変わるため、先に拒否する。
     if (util::FileSystem::Exists(toMeta)) {
@@ -242,7 +243,7 @@ std::string UniqueDestPath(const std::string& srcPath, const std::string& destDi
 /// @note guid が原本と衝突して «複製への参照が原本へ吸われる»。設定は残し guid だけ新しくする。
 void ReassignCopiedGuid(const std::string& assetAbsPath)
 {
-    if (!util::FileSystem::Exists(assetAbsPath + ".meta")) {
+    if (!util::FileSystem::Exists(asset::MetaSidecarPath(assetAbsPath))) {
         return;
     }
     std::string newGuid;
@@ -295,9 +296,9 @@ bool CopyAssetPath(const std::string& srcPath, const std::string& dstPath, bool 
     // モデル原本のサイドカーは持ち込まない。原本の隣の .meta は «Import 済み» の印で、
     // 複製に付けて回ると Baked 生成物を持たないまま Import 済みに見える (AssetDatabase.hpp)。
     if (!asset::IsModelSourcePath(srcPath)
-        && util::FileSystem::Exists(srcPath + ".meta")) {
-        util::FileSystem::CopyFile(util::FileSystem::PathFromUtf8(srcPath + ".meta"),
-                                   util::FileSystem::PathFromUtf8(dstPath + ".meta"));
+        && util::FileSystem::Exists(asset::MetaSidecarPath(srcPath))) {
+        util::FileSystem::CopyFile(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(srcPath)),
+                                   util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(dstPath)));
         ReassignCopiedGuid(dstPath);
     }
     return true;

@@ -13,6 +13,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 namespace fbzz::editor {
@@ -146,10 +147,10 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             if (file.is_relative()) {
                 file = root / file;
             }
-            std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(root / "Assets", error);
+            std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = file.lexically_relative(assets);
             if (error || file.extension() != ".animcontroller" || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
-                || util::FileSystem::Exists(file) || util::FileSystem::Exists(file.string() + ".meta")) {
+                || util::FileSystem::Exists(file) || util::FileSystem::Exists(asset::MetaSidecarPath(file.string()))) {
                 return OpResult::Err("BAD_PATH", "Assets内の未使用.animcontrollerを指定してください。");
             }
             if (!util::FileSystem::EnsureDirectory(file.parent_path())) {

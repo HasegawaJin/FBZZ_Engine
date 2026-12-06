@@ -12,6 +12,7 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cmath>
@@ -231,7 +232,7 @@ std::string ResolveModelSource(const EditorContext& ctx, const std::string& inpu
     }
     std::error_code error;
     fs::path source = util::FileSystem::PathFromUtf8(path);
-    const fs::path root = fs::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+    const fs::path root = fs::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
     if (error) {
         return {};
     }

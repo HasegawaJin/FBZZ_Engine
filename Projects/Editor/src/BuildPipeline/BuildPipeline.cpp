@@ -12,6 +12,7 @@
 #include <Editor/Project/AppIconWriter.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
@@ -1156,9 +1157,9 @@ void BuildPipeline::BeginEnumerateFiles()
     };
 
     // 1) プロジェクトの Assets
-    const std::filesystem::path assetsDir = root / L"Assets";
+    const std::filesystem::path assetsDir = asset::ProjectAssetsDirPath(root);
     const size_t skipped =
-        enqueueTree(assetsDir, m_tmpDir / L"Assets", m_settings.stripEditorAssets).filtered;
+        enqueueTree(assetsDir, asset::ProjectAssetsDirPath(m_tmpDir), m_settings.stripEditorAssets).filtered;
     if (skipped > 0)
         FBZZ_LOG_INFO("BuildPipeline: skipped %zu editor-only asset files", skipped);
 

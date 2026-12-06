@@ -50,6 +50,7 @@
 #include <Engine/Scene/Components/UI/UIAnimator.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
@@ -295,7 +296,7 @@ void SelectMoved(EditorContext& ctx, std::vector<scene::EntityID> moved, scene::
 std::string UniqueAssetPath(const EditorContext& ctx, const std::string& objectName,
                             const char* subDirectory, const char* extension)
 {
-    const std::string assetRoot = ctx.projectRoot.empty() ? "Assets" : ctx.projectRoot + "/Assets";
+    const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     const std::string directory = assetRoot + "/" + subDirectory;
     util::FileSystem::EnsureDirectory(directory);
 

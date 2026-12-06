@@ -35,6 +35,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Geometry/MeshBuilder.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>
@@ -1065,7 +1066,7 @@ std::filesystem::path TerrainAuthoringAssetPath(const EditorContext& context, co
     }
     const auto project = util::FileSystem::PathFromUtf8(context.projectRoot);
     std::error_code error;
-    const auto root = std::filesystem::weakly_canonical(project / "Assets", error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(project), error);
     if (error) {
         return {};
     }

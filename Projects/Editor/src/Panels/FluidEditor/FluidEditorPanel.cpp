@@ -21,6 +21,7 @@
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
@@ -136,9 +137,7 @@ std::string TrimFileName(std::string name)
 /// @note 選んでいるアセット (フォルダならそれ、ファイルならその親) を使い、Assets の外なら既定の置き場へ戻す。
 std::string DefaultNewFolder(const EditorContext& ctx)
 {
-    const std::string assetsRoot = ctx.projectRoot.empty()
-        ? std::string("Assets")
-        : util::FileSystem::NormalizePathSeparators(ctx.projectRoot) + "/Assets";
+    const std::string assetsRoot = asset::ProjectAssetsDirTextOrRelative(util::FileSystem::NormalizePathSeparators(ctx.projectRoot));
     if (!ctx.selectedAssetPath.empty()) {
         std::string folder = util::FileSystem::IsDirectory(ctx.selectedAssetPath)
             ? ctx.selectedAssetPath
@@ -409,9 +408,7 @@ bool FluidEditorPanel::WriteDocumentToDisk(EditorContext& ctx)
 
 void FluidEditorPanel::BeginSaveAs(EditorContext& ctx)
 {
-    const std::string assetsRoot = ctx.projectRoot.empty()
-        ? std::string("Assets")
-        : util::FileSystem::NormalizePathSeparators(ctx.projectRoot) + "/Assets";
+    const std::string assetsRoot = asset::ProjectAssetsDirTextOrRelative(util::FileSystem::NormalizePathSeparators(ctx.projectRoot));
     std::string folder = DefaultNewFolder(ctx);
     // 既定がテンプレート置き場のままだと、そのまま確定したときに原本がもう 1 本増えるだけになる。
     if (folder.empty() || fluideditor::IsFluidTemplatePath(ctx, folder)) {

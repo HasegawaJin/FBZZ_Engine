@@ -12,6 +12,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
@@ -146,7 +147,7 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
         util::FileSystem::GetExtension(selected));
     if (selected != lastSelectedAsset) {
         lastSelectedAsset = selected;
-        if (asset::IsModelSourcePath(selectedExt) || selectedExt == ".fzasset" || selectedExt == ".asset") {
+        if (asset::IsModelSourcePath(selectedExt) || selectedExt == asset::FZASSET_EXTENSION || selectedExt == ".asset") {
             modelPath = selected;
         } else if (selectedExt == ".mask" || selectedExt == ".maskpreset") {
             maskPath = selected;

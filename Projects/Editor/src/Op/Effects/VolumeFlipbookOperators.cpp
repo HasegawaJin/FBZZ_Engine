@@ -9,6 +9,7 @@
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 #include <cmath>
@@ -324,7 +325,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (name == "apply") {
                     std::error_code error;
                     const auto output = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(m_lastBakeSettings.outputDirectory), error);
-                    const auto assets = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+                    const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
                     const auto relative = output.lexically_relative(assets);
                     if (ctx.projectRoot.empty() || error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                         return OpResult::Err("NO_BAKE", "現在のプロジェクトでベイクしてください。");
@@ -340,7 +341,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
                 std::error_code error;
                 file = std::filesystem::weakly_canonical(file, error);
-                const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+                const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
                 const auto relative = file.lexically_relative(root);
 
                 // プロジェクトに属するマテリアルを指定した場合だけ、既存ファイルを調べる。

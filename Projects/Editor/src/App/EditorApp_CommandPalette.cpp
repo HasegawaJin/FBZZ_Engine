@@ -17,6 +17,7 @@
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -39,7 +40,7 @@ void EditorApp::RefreshPaletteAssetIndex()
     }
 
     const std::filesystem::path assetsDir =
-        util::FileSystem::PathFromUtf8(m_ctx.projectRoot) / L"Assets";
+        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(m_ctx.projectRoot));
     if (!util::FileSystem::Exists(assetsDir)) {
         return;
     }

@@ -8,6 +8,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 namespace fbzz::editor {
 void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
@@ -38,7 +39,7 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
                 const std::string guid = args.GetString("guid");
                 std::error_code error;
-                const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / "Assets", error);
+                const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)), error);
                 if (error) {
                     return OpResult::Err("BAD_PATH", "Assetsのルートを解決できません。");
                 }

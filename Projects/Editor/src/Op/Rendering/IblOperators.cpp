@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 namespace fbzz::editor {
 void IblBakePanel::OnUpdate(EditorContext& ctx, float dt)
@@ -140,7 +141,7 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                         if (error) {
                             return OpResult::Err("BAD_PATH", "出力先を解決できません。");
                         }
-                        const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / "Assets", error);
+                        const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)), error);
                         const auto relative = destination.lexically_relative(root);
                         if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                             return OpResult::Err("BAD_PATH", "出力先はAssets配下です。");

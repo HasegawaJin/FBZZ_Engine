@@ -12,6 +12,7 @@
 #include <Editor/Import/Fbx/SkelSubExporter.hpp>
 #include <Editor/Import/Fbx/TexSubExporter.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -537,7 +538,7 @@ bool FbxImportTool::Import(const std::string& fbxPath,
                 util::FileSystem::RemoveAll(stale);
             }
             // ディレクトリの .meta も道連れにする (残すと孤児 meta になる)。
-            const std::string staleMeta = stale + ".meta";
+            const std::string staleMeta = asset::MetaSidecarPath(stale);
             if (util::FileSystem::Exists(staleMeta)) {
                 util::FileSystem::RemoveAll(staleMeta);
             }

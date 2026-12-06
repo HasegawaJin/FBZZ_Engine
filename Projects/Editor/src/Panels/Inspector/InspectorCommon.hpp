@@ -100,6 +100,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Physics/Collision/Shapes/AABBCollider.hpp>
 #include <Physics/Collision/Shapes/CapsuleCollider.hpp>
@@ -1847,9 +1848,7 @@ inline std::string SanitizeTerrainAssetName(const std::string& name)
 }
 inline std::string UniqueTerrainAssetPath(const EditorContext& ctx, const std::string& objectName)
 {
-    const std::string assetRoot = ctx.projectRoot.empty()
-        ? "Assets"
-        : ctx.projectRoot + "/Assets";
+    const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     const std::string terrainDir = assetRoot + "/Terrain";
     util::FileSystem::EnsureDirectory(terrainDir);
 

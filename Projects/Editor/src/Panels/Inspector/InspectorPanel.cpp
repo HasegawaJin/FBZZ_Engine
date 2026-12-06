@@ -29,6 +29,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <imgui_internal.h>
 
 namespace fbzz::editor {
@@ -388,9 +389,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - btnW);
         if (ImGui::SmallButton(kSaveLabel) && !ctx.selectedEntities.empty() && ctx.activeScene) {
             // 保存先: `<projectRoot>/Assets/Prefabs/<name>.prefab` (重複時は連番付き)
-            const std::string assetRoot = ctx.projectRoot.empty()
-                ? "Assets"
-                : ctx.projectRoot + "/Assets";
+            const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
             const std::string prefabDir = assetRoot + "/Prefabs";
             util::FileSystem::EnsureDirectory(prefabDir);
 

@@ -9,6 +9,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <cmath>
 #include <filesystem>
@@ -71,7 +72,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
             // 正規化した Assets からの相対パスを確認してから、読み書き可能な形式を判定する。
             std::error_code error;
             file = std::filesystem::weakly_canonical(file, error);
-            const auto assets = std::filesystem::weakly_canonical(root / "Assets", error);
+            const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = file.lexically_relative(assets);
             constexpr char INVALID_ASSET_PATH[] = "Assets内のPNG/FGAを指定してください。";
             if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
@@ -110,7 +111,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 if (util::FileSystem::Exists(file) && (!args.GetBool("overwrite") || !asset::IsVectorFieldPng(path))) {
                     return OpResult::Err("EXISTS", "既存の速度場だけoverwrite=trueで焼き直せます。");
                 }
-                if (!util::FileSystem::Exists(file) && util::FileSystem::Exists(path + ".meta")) {
+                if (!util::FileSystem::Exists(file) && util::FileSystem::Exists(asset::MetaSidecarPath(path))) {
                     return OpResult::Err("EXISTS", "出力先にmetaが残っています。");
                 }
                 const auto recipe = args.GetString("recipe");

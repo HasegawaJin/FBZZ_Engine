@@ -7,6 +7,7 @@
 #include <Editor/Import/Fbx/ModelSubExporter.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Model/Format/FzModelFormat.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include "SkeletonExport.hpp"
 #include <assimp/scene.h>
@@ -659,7 +660,7 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
     // .fzasset も materials/anims/textures と同じ import 生成物フォルダ内へ置く。Foo/Foo.fzasset
     // 構造に統一すると、移動・削除・再 import の単位が Foo/ だけで完結する。
     const std::string outputPath = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(ctx.manifestDir) / (ctx.baseName + ".fzasset"));
+        util::FileSystem::PathFromUtf8(ctx.manifestDir) / (ctx.baseName + asset::FZASSET_EXTENSION));
     const std::string mergedMeshPath = util::FileSystem::PathToUtf8(
         util::FileSystem::PathFromUtf8(ctx.manifestDir) / (ctx.baseName + ".mesh"));
     ctx.outputModelPath = outputPath;

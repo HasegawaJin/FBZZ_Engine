@@ -11,6 +11,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -105,7 +106,7 @@ bool Store(const std::string& path, const asset::TerrainPaintAsset& value)
 OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
 {
     const auto path = ToProjectAssetDiskPath(context.ctx.projectRoot, args.GetString("path"));
-    const auto assets = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / "Assets");
+    const auto assets = util::FileSystem::PathToUtf8(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)));
     if (path.empty() || !util::FileSystem::IsChildPathText(path, assets)
         || util::FileSystem::GetExtension(path) != ".terrainpaint") {
         return OpResult::Err("BAD_PATH", "プロジェクト Assets 内の .terrainpaint 保存先を指定してください。");

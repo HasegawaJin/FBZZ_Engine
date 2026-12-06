@@ -13,6 +13,7 @@
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <cmath>
 #include <filesystem>
@@ -39,10 +40,10 @@ std::string ResolveFluid(const EditorContext& ctx, std::string path, bool create
     if (error || file.extension() != ".fluid" || (!create && !std::filesystem::is_regular_file(file, error))) {
         return {};
     }
-    if (create && (util::FileSystem::Exists(file) || util::FileSystem::Exists(file.string() + ".meta"))) {
+    if (create && (util::FileSystem::Exists(file) || util::FileSystem::Exists(asset::MetaSidecarPath(file.string())))) {
         return {};
     }
-    const auto assets = std::filesystem::weakly_canonical(root / "Assets", error);
+    const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
     const auto relative = file.lexically_relative(assets);
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
         return {};

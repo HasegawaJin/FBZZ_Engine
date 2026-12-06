@@ -32,6 +32,7 @@
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui_internal.h>
@@ -377,7 +378,7 @@ bool IsAnimationSourceAsset(const std::string& path)
     const std::string lower = util::StringUtils::ToLower(path);
     return util::StringUtils::EndsWith(lower, ".anim")
         || asset::IsModelSourcePath(lower)
-        || util::StringUtils::EndsWith(lower, ".fzasset")
+        || util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION)
         || util::StringUtils::EndsWith(lower, ".asset");
 }
 

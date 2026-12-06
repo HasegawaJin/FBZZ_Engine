@@ -10,6 +10,7 @@
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/World/WorldPartition.hpp>
 #include <Engine/Scene/Components/World/WorldPartitionComponent.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cmath>
@@ -72,7 +73,7 @@ bool ProjectAssetPath(const EditorContext& ctx, std::string reference, std::stri
     }
     path = path.lexically_normal();
     std::error_code ec;
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", ec);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), ec);
     if (ec) {
         return false;
     }

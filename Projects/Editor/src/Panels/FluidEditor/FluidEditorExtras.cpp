@@ -29,6 +29,7 @@
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
@@ -1623,7 +1624,7 @@ std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defa
         gallery.name = "NewFluid";
         gallery.directory = !defaultDirectory.empty() ? defaultDirectory
                           : ctx.projectRoot.empty()   ? std::string{}
-                                                      : ctx.projectRoot + "/Assets";
+                                                      : asset::ProjectAssetsDirText(ctx.projectRoot);
         gallery.error.clear();
         ImGui::OpenPopup(kFluidGalleryPopupId);
     }

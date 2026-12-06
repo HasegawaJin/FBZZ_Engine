@@ -11,6 +11,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 
@@ -45,7 +46,7 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
             }
             path = path.lexically_normal();
             const auto absolute = util::FileSystem::PathToUtf8(path);
-            if (path.extension() != ".terrainmix" || !util::FileSystem::IsChildPathText(absolute, ctx.projectRoot + "/Assets")) {
+            if (path.extension() != ".terrainmix" || !util::FileSystem::IsChildPathText(absolute, asset::ProjectAssetsDirText(ctx.projectRoot))) {
                 return OpResult::Err("BAD_PATH", "配合はプロジェクトの Assets 内の .terrainmix を指定してください。");
             }
             if (save) {

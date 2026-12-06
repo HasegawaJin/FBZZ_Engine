@@ -26,6 +26,7 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCompileDiagnostics.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
@@ -1070,7 +1071,7 @@ void EditorApp::InitHlslHotReload()
     if (error) {
         return;
     }
-    const auto shaderDir = projectRoot / L"Assets" / L"Shaders";
+    const auto shaderDir = asset::ProjectAssetsDirPath(projectRoot) / L"Shaders";
     const auto realShaderDir = std::filesystem::weakly_canonical(shaderDir, error);
     if (error || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(realShaderDir),
                                                   util::FileSystem::PathToUtf8(projectRoot))) {

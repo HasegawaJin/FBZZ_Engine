@@ -7,6 +7,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -44,7 +45,7 @@ std::string ResolveTarget(EditorContext& ctx, const std::string& input)
     if (error || !std::filesystem::is_regular_file(absolute, error)) {
         return {};
     }
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
     const auto relative = absolute.lexically_relative(root);
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
         return {};

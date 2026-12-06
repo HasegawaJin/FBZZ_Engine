@@ -13,6 +13,7 @@
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 
@@ -99,7 +100,7 @@ void DrawCreateMenuPrefabs(EditorContext& ctx, const std::string& parentGuid, Pe
         return;
     }
 
-    const std::string assetRoot = ctx.projectRoot.empty() ? "Assets" : ctx.projectRoot + "/Assets";
+    const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     bool anyFound = false;
     for (const std::string& path : util::FileSystem::ListAll(assetRoot + "/Prefabs")) {
         const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));

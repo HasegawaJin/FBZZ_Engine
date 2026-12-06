@@ -32,6 +32,7 @@
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -183,7 +184,7 @@ bool ConfirmPopup(const char* id, const char* message, const char* confirmLabel)
 
 std::string ImportPresetsDir(const EditorContext& ctx)
 {
-    const std::string root = ctx.projectRoot.empty() ? "Assets" : ctx.projectRoot + "/Assets";
+    const std::string root = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(root) / ".import_presets");
 }
 
@@ -907,7 +908,7 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
                 auto absolute = util::FileSystem::PathFromUtf8(destination);
                 absolute.replace_extension(".fzdata");
                 const auto assetsRoot = std::filesystem::weakly_canonical(
-                    util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+                    asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
                 const auto canonical = error ? std::filesystem::path{}
                     : std::filesystem::weakly_canonical(absolute, error);
                 const auto relative = error ? std::filesystem::path{} : canonical.lexically_relative(assetsRoot);

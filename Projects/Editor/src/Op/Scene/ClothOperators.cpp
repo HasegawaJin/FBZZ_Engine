@@ -12,6 +12,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <charconv>
@@ -95,7 +96,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
             }
             cloth = std::move(bound);
         }
-        const auto path = util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / "Assets" / "Cloth"
+        const auto path = asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)) / "Cloth"
             / (asset::AssetDatabase::GenerateGuid() + ".cloth");
         const std::string filename = util::FileSystem::PathToUtf8(path);
         if (!asset::SaveClothAssetToFile(filename, cloth)) {

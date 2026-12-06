@@ -6,6 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Editor/Asset/Storage/AssetPath.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Util/FileSystem.hpp>
 
@@ -134,6 +135,51 @@ TEST_F(AssetPathGuidTest, MissingGuidDoesNotRedirectAnOperationToHint)
 {
     EXPECT_TRUE(ToProjectAssetDiskPath("C:/proj/GreenWare",
         "guid:ffffffffffffffffffffffffffffffff|Assets/Original.prefab").empty());
+}
+
+/// @brief .meta サイドカーのパスは本体パスの末尾へ連結するだけで、区切り文字と相対/絶対を変えない。
+TEST(AssetSidecarPathTest, MetaSidecarPathAppendsExtensionWithoutChangingTheBasePath)
+{
+    EXPECT_EQ(asset::MetaSidecarPath("Assets/Textures/Logo.png"), "Assets/Textures/Logo.png.meta");
+    EXPECT_EQ(asset::MetaSidecarPath("C:\\proj\\Assets\\Logo.png"), "C:\\proj\\Assets\\Logo.png.meta");
+    EXPECT_EQ(asset::MetaSidecarPath("Assets/Scenes/Main.scene"), "Assets/Scenes/Main.scene.meta");
+    EXPECT_EQ(asset::MetaSidecarPath("Assets/Models"), "Assets/Models.meta");
+    EXPECT_EQ(asset::MetaSidecarPath(""), ".meta");
+    // 既に .meta で終わっていても検査せず付ける (旧来の `path + ".meta"` と同じ)。
+    EXPECT_EQ(asset::MetaSidecarPath("Assets/Logo.png.meta"), "Assets/Logo.png.meta.meta");
+}
+
+/// @brief path 版は文字列版と同じ結果を返し、元の path を変更しない。
+TEST(AssetSidecarPathTest, MetaSidecarFsPathMatchesTheStringVersion)
+{
+    const std::filesystem::path source = std::filesystem::path("Assets") / "Textures" / "Logo.png";
+    const std::filesystem::path meta = asset::MetaSidecarFsPath(source);
+    EXPECT_EQ(meta.generic_string(), "Assets/Textures/Logo.png.meta");
+    EXPECT_EQ(meta.generic_string(), asset::MetaSidecarPath(source.generic_string()));
+    EXPECT_EQ(source.generic_string(), "Assets/Textures/Logo.png");
+    EXPECT_EQ(meta.filename().generic_string(), "Logo.png.meta");
+    EXPECT_EQ(meta.parent_path(), source.parent_path());
+}
+
+/// @brief Assets ディレクトリの関数は旧来の連結と同じ文字列・path を返す。
+TEST(AssetSidecarPathTest, ProjectAssetsDirectoryFunctionsKeepTheLegacyShape)
+{
+    EXPECT_EQ(asset::ProjectAssetsDirText("C:/proj/GreenWare"), "C:/proj/GreenWare/Assets");
+    EXPECT_EQ(asset::ProjectAssetsDirText(""), "/Assets");
+    EXPECT_EQ(asset::ProjectAssetsDirTextOrRelative("C:/proj/GreenWare"), "C:/proj/GreenWare/Assets");
+    EXPECT_EQ(asset::ProjectAssetsDirTextOrRelative(""), "Assets");
+    EXPECT_EQ(asset::ProjectAssetsDirPath(std::filesystem::path("proj")).generic_string(), "proj/Assets");
+    EXPECT_EQ(asset::ProjectAssetsDirPath(std::filesystem::path()).generic_string(), "Assets");
+    EXPECT_EQ(asset::ProjectAssetsDirPath(std::filesystem::path("proj")),
+              std::filesystem::path("proj") / "Assets");
+}
+
+/// @brief 拡張子・ディレクトリ名の定数は既存データのファイル名と一致する。
+TEST(AssetSidecarPathTest, ConstantsMatchTheOnDiskNames)
+{
+    EXPECT_EQ(std::string(asset::META_EXTENSION), ".meta");
+    EXPECT_EQ(std::string(asset::FZASSET_EXTENSION), ".fzasset");
+    EXPECT_EQ(std::string(asset::ASSETS_DIRECTORY_NAME), "Assets");
 }
 
 } /// @note namespace fbzz::tests

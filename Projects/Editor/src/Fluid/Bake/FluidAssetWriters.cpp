@@ -10,6 +10,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -45,7 +46,7 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
     // 同じ GUID の別アセットと誤判定されるので、既存 GUID は sidecar から読む。
     std::string guid;
     std::string metaText;
-    if (util::FileSystem::ReadText(diskPath + ".meta", metaText)) {
+    if (util::FileSystem::ReadText(asset::MetaSidecarPath(diskPath), metaText)) {
         std::istringstream stream(metaText);
         const auto parsed = toml::parse(stream);
         if (parsed) {

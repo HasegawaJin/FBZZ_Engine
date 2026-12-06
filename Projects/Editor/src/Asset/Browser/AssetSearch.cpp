@@ -12,6 +12,7 @@
 #include <cctype>
 #include <filesystem>
 #include <unordered_set>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 namespace fbzz::editor {
 
@@ -262,7 +263,7 @@ void AssetSearch::ApplyFileEvents(std::span<const AssetFileWatcher::FileEvent> e
 
     const auto watcherRoot = [&]() -> fs::path {
         // AssetFileWatcher は Assets/ を監視する。相対パスの起点を合わせる。
-        const fs::path assets = root / L"Assets";
+        const fs::path assets = asset::ProjectAssetsDirPath(root);
         return util::FileSystem::Exists(assets) ? assets : root;
     }();
 

@@ -6,6 +6,7 @@
 #include <Editor/Import/Settings/ImportCacheStore.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
@@ -328,7 +329,7 @@ void WriteOptionsToRoot(toml::table& root, const FbxImportOptions& options)
 
 std::string FbxMetaSerializer::MetaPathForSource(const std::string& fbxAbsPath)
 {
-    return fbxAbsPath + ".meta";
+    return asset::MetaSidecarPath(fbxAbsPath);
 }
 
 bool FbxMetaSerializer::LoadOptions(const std::string& fbxAbsPath, FbxImportOptions& outOptions)

@@ -15,13 +15,14 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
 
 namespace fbzz::editor {
 bool CreateEditorAsset(std::string_view kind, const std::string& path, const std::string& preset)
 {
-    if (path.empty() || util::FileSystem::Exists(path) || util::FileSystem::Exists(path + ".meta")) {
+    if (path.empty() || util::FileSystem::Exists(path) || util::FileSystem::Exists(asset::MetaSidecarPath(path))) {
         return false;
     }
     if (kind == "folder") {

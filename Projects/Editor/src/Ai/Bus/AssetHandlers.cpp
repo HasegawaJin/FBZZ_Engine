@@ -13,6 +13,7 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <stb_image.h>
 #include <miniz.h>
 
@@ -168,7 +169,7 @@ Outcome DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
     JsonValue referencedBy = JsonValue::MakeArray();
     int totalReferrers = 0;
     const std::string needle = LowerAscii(relative);
-    const fs::path assetsRoot = fs::path(ctx.projectRoot) / "Assets";
+    const fs::path assetsRoot = asset::ProjectAssetsDirPath(fs::path(ctx.projectRoot));
     for (fs::recursive_directory_iterator iterator(assetsRoot, fs::directory_options::skip_permission_denied, ec), end;
          iterator != end; iterator.increment(ec)) {
         if (ec) {
@@ -202,7 +203,7 @@ Outcome DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 100, 1, 500);
     const fs::path projectRoot(ctx.projectRoot);
-    const fs::path assetsRoot = projectRoot / "Assets";
+    const fs::path assetsRoot = asset::ProjectAssetsDirPath(projectRoot);
     std::error_code ec;
     std::unordered_set<std::string> referenced;
     std::vector<fs::path> candidates;
@@ -503,7 +504,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
         return nullptr;
     }
 
-    const std::string metaPath = absolute.generic_string() + ".meta";
+    const std::string metaPath = asset::MetaSidecarPath(absolute.generic_string());
     const asset::TextureImportSettings before = settings;
 
     if (type == "sprite.rename") {

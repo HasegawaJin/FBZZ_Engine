@@ -14,6 +14,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -562,8 +563,7 @@ FluidFileSnapshot CaptureFluidFile(const std::filesystem::path& file)
     if (snapshot.existed) {
         (void)util::FileSystem::ReadText(file, snapshot.text);
     }
-    std::filesystem::path metaFile = file;
-    metaFile += ".meta";
+    const std::filesystem::path metaFile = asset::MetaSidecarFsPath(file);
     snapshot.metaExisted = std::filesystem::exists(metaFile, ec);
     return snapshot;
 }
@@ -578,8 +578,7 @@ void RestoreFluidFile(const std::filesystem::path& file, const FluidFileSnapshot
     std::filesystem::remove(file, ec);
     // 書いた直後に Asset Browser が .meta を発行する。本体だけ消すと持ち主の無い GUID が残る。
     if (!snapshot.metaExisted) {
-        std::filesystem::path metaFile = file;
-        metaFile += ".meta";
+        const std::filesystem::path metaFile = asset::MetaSidecarFsPath(file);
         std::filesystem::remove(metaFile, ec);
     }
 }

@@ -7,6 +7,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
@@ -318,7 +319,7 @@ bool LoadManagedScriptDisplayNames(const std::filesystem::path& projectRoot, std
     diagnostic.clear();
     std::vector<MetadataFile> files;
     std::error_code error;
-    std::filesystem::recursive_directory_iterator iterator(projectRoot / "Assets", error);
+    std::filesystem::recursive_directory_iterator iterator(asset::ProjectAssetsDirPath(projectRoot), error);
     if (error) {
         diagnostic = "Cannot inspect project Script metadata";
         return false;
@@ -368,7 +369,7 @@ bool PrepareManagedScriptManifest(const std::filesystem::path& projectRoot,
     std::vector<MetadataFile> files;
     std::map<std::string, std::size_t> fileBySource;
     std::error_code error;
-    std::filesystem::recursive_directory_iterator iterator(projectRoot / "Assets", error);
+    std::filesystem::recursive_directory_iterator iterator(asset::ProjectAssetsDirPath(projectRoot), error);
     if (error) {
         diagnostic = "Cannot inspect project Script metadata";
         return false;
@@ -469,7 +470,7 @@ bool PrepareManagedScriptManifest(const std::filesystem::path& projectRoot,
             sourcePaths.insert(path->AsString());
             if (!fileBySource.contains(path->AsString())) {
                 MetadataFile file;
-                if (!ReadMetadata(std::filesystem::path(absolute.wstring() + L".meta"), projectRoot, file, diagnostic)) {
+                if (!ReadMetadata(asset::MetaSidecarFsPath(absolute), projectRoot, file, diagnostic)) {
                     return false;
                 }
                 fileBySource.emplace(file.relativeSource, files.size());

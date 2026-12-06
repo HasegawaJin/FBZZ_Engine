@@ -9,6 +9,7 @@
 #include <Engine/Rendering/Extraction/Lighting/SceneLightmapInputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -157,7 +158,7 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
     // 公開済みのアトラスを上書きせず、DDS と GUID がそろってから対応表を保存する。
     const auto project = util::FileSystem::PathFromUtf8(editor.projectRoot);
     std::error_code error;
-    const auto assetRoot = std::filesystem::weakly_canonical(project / "Assets", error);
+    const auto assetRoot = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(project), error);
     if (error) {
         return OpResult::Err("BAD_PATH", "Assets を解決できません。");
     }

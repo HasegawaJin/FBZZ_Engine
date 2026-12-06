@@ -16,6 +16,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <bit>
@@ -456,7 +457,7 @@ void SpriteEditorPanel::RefreshReferrerCount(const EditorContext& ctx)
 
     std::error_code ec;
     const std::filesystem::path assetsRoot =
-        util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets";
+        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot));
     for (std::filesystem::recursive_directory_iterator
              it(assetsRoot, std::filesystem::directory_options::skip_permission_denied, ec), end;
          it != end; it.increment(ec)) {

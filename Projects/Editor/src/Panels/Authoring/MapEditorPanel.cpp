@@ -14,6 +14,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
@@ -49,9 +50,7 @@ std::string SanitizeTerrainAssetName(std::string name)
 std::string UniqueGridTerrainAssetPath(const EditorContext& ctx, const std::string& objectName)
 {
     // Grid Terrain はセル単位で独立編集されるため、Scene に埋め込まず Assets/Terrain/Grid 配下の外部 .terrain として管理する。
-    const std::string assetRoot = ctx.projectRoot.empty()
-        ? "Assets"
-        : ctx.projectRoot + "/Assets";
+    const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     const std::string terrainDir = assetRoot + "/Terrain/Grid";
     util::FileSystem::EnsureDirectory(terrainDir);
 

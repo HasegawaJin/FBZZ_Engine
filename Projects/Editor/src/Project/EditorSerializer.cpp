@@ -6,6 +6,7 @@
 #include <Editor/Project/EditorSerializer.hpp>
 #include <Editor/Scene/Editing/EditorSceneState.hpp>
 #include <Engine/Asset/Registry/MetaFile.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
@@ -95,7 +96,7 @@ EditorSceneState::InstanceIds ReadIdArray(const toml::node_view<const toml::node
 std::string EditorSerializer::MetadataPath(const std::string& scenePath)
 {
     // .metaの移動・リネームはScene本体と対で扱う。
-    return scenePath + ".meta";
+    return asset::MetaSidecarPath(scenePath);
 }
 
 bool EditorSerializer::Save(const EditorSceneState& state, const std::string& scenePath)

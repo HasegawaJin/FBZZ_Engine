@@ -19,6 +19,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Physics/Dynamics/PhysicsMaterial.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -55,7 +56,7 @@ std::string ResolvePath(EditorContext& ctx, const std::string& input, bool missi
     if (error || path.extension() == ".meta") {
         return {};
     }
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / (baked ? "Library/Baked" : "Assets"), error);
+    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / (baked ? "Library/Baked" : asset::ASSETS_DIRECTORY_NAME), error);
     if (error) {
         return {};
     }
@@ -67,7 +68,7 @@ std::string ResolvePath(EditorContext& ctx, const std::string& input, bool missi
         return {};
     }
     if (missing && (!std::filesystem::is_directory(path.parent_path(), error) || std::filesystem::exists(path, error)
-        || std::filesystem::exists(path.string() + ".meta", error))) {
+        || std::filesystem::exists(asset::MetaSidecarPath(path.string()), error))) {
         return {};
     }
     return error ? std::string{} : util::FileSystem::PathToUtf8(path);
@@ -125,7 +126,7 @@ bool SameFilePath(const fs::path& left, const fs::path& right)
 
 fs::path WithMeta(fs::path path)
 {
-    return path += L".meta";
+    return asset::MetaSidecarFsPath(path);
 }
 
 fs::path ResolveBatchPath(const fs::path& project, std::string input, bool isSource)
@@ -152,7 +153,7 @@ fs::path ResolveBatchPath(const fs::path& project, std::string input, bool isSou
     }
     const auto relative = FileSystem::PathFromUtf8(input);
     if (relative.has_root_path() || !relative.has_filename() || relative.parent_path().empty() ||
-        !SameFilePath(*relative.begin(), L"Assets")) {
+        !SameFilePath(*relative.begin(), asset::ASSETS_DIRECTORY_NAME)) {
         return {};
     }
     for (const auto& component : relative) {
@@ -471,7 +472,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             const auto root = util::FileSystem::PathFromUtf8(context.ctx.projectRoot);
             std::error_code error;
             const auto destination = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(directory), error);
-            const auto assets = std::filesystem::weakly_canonical(root / "Assets", error);
+            const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = destination.lexically_relative(assets);
             if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                 return OpResult::Err("BAD_PATH", "Assets/Shadersを確認してください。");
@@ -480,7 +481,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             const auto candidate = std::filesystem::weakly_canonical(destination / subdirectory / (name + (kind == "compute" ? ".cs.hlsl" : ".hlsl")), error);
             const auto outputRelative = candidate.lexically_relative(assets);
             if (error || outputRelative.empty() || outputRelative.is_absolute() || *outputRelative.begin() == ".."
-                || util::FileSystem::Exists(candidate.string() + ".meta")) {
+                || util::FileSystem::Exists(asset::MetaSidecarPath(candidate.string()))) {
                 return OpResult::Err("BAD_PATH", "出力先と既存metaを確認してください。");
             }
             const auto path = ScriptCodeGen::CreateHlsl(name, directory, type);

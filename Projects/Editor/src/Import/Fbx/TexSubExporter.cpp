@@ -8,6 +8,7 @@
 #include <Editor/Import/Fbx/TexSubExporter.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cctype>
@@ -73,7 +74,7 @@ bool TexSubExporter::Export(FbxImportContext& ctx)
 
         // "Foo.png" -> "Foo.png.meta" のように末尾へ付加する
         // (replace_extension は末尾拡張子を置換してしまうため)。
-        const std::string metaPath = absPath + ".meta";
+        const std::string metaPath = asset::MetaSidecarPath(absPath);
         // 既存はスキップ
         if (util::FileSystem::Exists(metaPath)) {
             continue;

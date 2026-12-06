@@ -10,6 +10,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
@@ -141,7 +142,7 @@ void DependencyViewPanel::OnRenderContent(EditorContext& ctx)
 {
     const std::string& cur = ctx.selectedAssetPath;
     const std::string assetsRoot =
-        ctx.projectRoot.empty() ? "Assets" : ctx.projectRoot + "/Assets";
+        asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     if (cur != m_scannedPath || assetsRoot != m_rootPath) {
         RequestScan(cur, assetsRoot);
     }

@@ -14,6 +14,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -197,7 +198,7 @@ bool Resolve(EditorContext& ctx, const std::string& input, std::string& output)
     if (error || !std::filesystem::is_regular_file(path, error)) {
         return false;
     }
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
     if (error) {
         return false;
     }
@@ -221,7 +222,7 @@ bool SaveSettings(const std::string& path, const TextureImportSettings& settings
         return false;
     }
     asset::TextureAsset texture; texture.sourcePath = path; texture.settings = settings;
-    return asset::TexDescSerializer{}.Save(texture, path + ".meta");
+    return asset::TexDescSerializer{}.Save(texture, asset::MetaSidecarPath(path));
 }
 } // namespace
 
@@ -262,7 +263,7 @@ void SpriteEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (!Resolve(ctx, args.GetString("path"), path)) {
                     return OpResult::Err("BAD_PATH", "path");
                 }
-                if (!OpenWorkingCopy(path + ".meta")) {
+                if (!OpenWorkingCopy(asset::MetaSidecarPath(path))) {
                     return OpResult::Err("SPRITE_OPEN_FAILED", m_status);
                 }
             } else if (action == "inspect") {
@@ -366,7 +367,7 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
             if (!Resolve(ctx, args.GetString("path"), path)) {
                 return OpResult::Err("BAD_PATH", "Assets配下のテクスチャ原本を指定してください。");
             }
-            if (name != "inspect" && (AssetDirtyRegistry::IsDirty(path) || AssetDirtyRegistry::IsDirty(path + ".meta"))) {
+            if (name != "inspect" && (AssetDirtyRegistry::IsDirty(path) || AssetDirtyRegistry::IsDirty(asset::MetaSidecarPath(path)))) {
                 return OpResult::Err("UNSAVED_ASSET", "編集中のテクスチャを先に保存してください。");
             }
             const auto before = LoadSettings(path);

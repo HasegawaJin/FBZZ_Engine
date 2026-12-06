@@ -31,6 +31,7 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 namespace fbzz::editor {
 
@@ -334,7 +335,7 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
     ImGui::BeginDisabled(ctx.projectRoot.empty());
     if (ImGui::Button("Add All Scenes")) {
         const std::filesystem::path scenesDir =
-            util::FileSystem::PathFromUtf8(ctx.projectRoot) / L"Assets";
+            asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot));
         for (const std::filesystem::path& file : util::FileSystem::ListFilesRecursive(scenesDir)) {
             if (file.extension() == L".scene") {
                 AddScene(ctx, util::FileSystem::PathToUtf8(file));

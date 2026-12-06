@@ -13,6 +13,7 @@
 #include <Engine/Asset/Flipbook/Atlas/FlipbookAtlasBaker.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/VFX/Textures/ProceduralVFXTextures.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <cmath>
 #include <filesystem>
@@ -34,7 +35,7 @@ std::string Path(const EditorContext& ctx, std::string value, const char* extens
     if (file.is_relative()) {
         file = root / file;
     }
-    std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(root / "Assets", error);
+    std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
     const auto relative = file.lexically_relative(assets);
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == ".." || (*extension && file.extension() != extension)) {
         return {};

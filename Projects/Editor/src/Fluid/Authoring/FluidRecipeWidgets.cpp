@@ -12,6 +12,7 @@
 #include <Fluid/Recipe/FluidRecipe.hpp>
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 #include <algorithm>
@@ -179,7 +180,7 @@ const SourceMaskPreview* FindSourceMaskPreview(const std::string& path)
         std::filesystem::file_time_type stamp = FileStamp(imageFile);
         // 切り直し (.meta) でも矩形が変わる。新しいほうを代表にする。
         if (isSprite) {
-            stamp = (std::max)(stamp, FileStamp(imageFile + ".meta"));
+            stamp = (std::max)(stamp, FileStamp(asset::MetaSidecarPath(imageFile)));
         }
         if (!it->checked || stamp != it->stamp) {
             it->stamp = stamp;

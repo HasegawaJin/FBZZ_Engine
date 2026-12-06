@@ -8,6 +8,7 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
@@ -28,7 +29,7 @@ long long MetaWriteTicks(const std::string& assetPath)
 {
     std::error_code ec;
     const auto ft = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(assetPath + ".meta"), ec);
+        util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(assetPath)), ec);
     return ec ? 0 : static_cast<long long>(ft.time_since_epoch().count());
 }
 
@@ -36,7 +37,7 @@ std::string MetaWriteText(const std::string& assetPath)
 {
     std::error_code ec;
     const auto ft = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(assetPath + ".meta"), ec);
+        util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(assetPath)), ec);
     if (ec) {
         return "-";
     }

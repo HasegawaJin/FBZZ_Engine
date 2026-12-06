@@ -18,6 +18,7 @@
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
@@ -155,7 +156,7 @@ bool PrepareFluidBakeStage(const std::filesystem::path& finalDirectory,
     }
     if (includeDerived && !vfxPath.empty()) {
         const auto vfx = util::FileSystem::PathFromUtf8(vfxPath);
-        for (const auto& source : { vfx, std::filesystem::path(vfx.string() + ".meta") }) {
+        for (const auto& source : { vfx, std::filesystem::path(asset::MetaSidecarPath(vfx.string())) }) {
             if (!std::filesystem::exists(source, error)) {
                 error.clear();
                 continue;
@@ -201,7 +202,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
             }
         }
         const bool isVfx = !vfxPath.empty() && (file == util::FileSystem::GetFilename(vfxPath)
-            || file == util::FileSystem::GetFilename(vfxPath) + ".meta");
+            || file == asset::MetaSidecarPath(util::FileSystem::GetFilename(vfxPath)));
         const auto target = isVfx
             ? util::FileSystem::PathFromUtf8(vfxPath + (file.ends_with(".meta") ? ".meta" : ""))
             : finalDirectory / name;
@@ -631,7 +632,7 @@ struct FluidBakeService::Impl {
         job.outputStem = job.volume ? job.volumeSettings.baseName : StemOf(job.fluidAbs);
         std::filesystem::path stageParent = job.finalDirectory;
         if (!job.projectRoot.empty()) {
-            const auto assets = util::FileSystem::PathFromUtf8(job.projectRoot) / "Assets";
+            const auto assets = asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(job.projectRoot));
             if (util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(job.finalDirectory),
                                                    util::FileSystem::PathToUtf8(assets))) {
                 stageParent = util::FileSystem::PathFromUtf8(job.projectRoot) / "Library" / "FluidBakeStage";
@@ -1142,7 +1143,7 @@ std::uint32_t FluidBakeService::EnqueueEffectTemplate(const EditorContext& ctx, 
     }
     std::error_code error;
     const auto assets = std::filesystem::weakly_canonical(
-        util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Assets", error);
+        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
     if (error) {
         outError = { "BAD_PATH", "Assets の場所を解決できません" };
         return 0;

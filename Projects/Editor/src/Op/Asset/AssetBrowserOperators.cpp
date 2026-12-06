@@ -23,6 +23,7 @@
 #include <system_error>
 #include <utility>
 
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 namespace fbzz::editor {
 
 std::string FormatAssetBrowserFolderColor(std::uint32_t color)
@@ -79,7 +80,7 @@ std::optional<ColorFolder> ResolveColorFolder(const EditorContext& ctx, const st
         return std::nullopt;
     }
 
-    const auto assetsRoot = FileSystem::PathToUtf8((project / "Assets").lexically_normal());
+    const auto assetsRoot = FileSystem::PathToUtf8((asset::ProjectAssetsDirPath(project)).lexically_normal());
     std::string root = assetsRoot;
     if (!FileSystem::IsChildPathText(absolute, root)) {
         const auto mounts = ResolveAssetBrowserMounts(ctx, assetsRoot);

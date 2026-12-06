@@ -35,6 +35,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cmath>
@@ -343,7 +344,7 @@ std::optional<OpResult> StageSet(EditorContext& ctx, const asset::InstanceSetAss
 {
     asset::MeshInstancesAsset staged;
     bool reuse = reusable && previous && util::FileSystem::IsChildPathText(
-            asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path), ctx.projectRoot + "/Assets")
+            asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path), asset::ProjectAssetsDirText(ctx.projectRoot))
         && util::FileSystem::GetExtension(asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path)) == ".meshinstances";
     if (reuse) {
         for (auto id : ctx.activeScene->GetEntities<scene::InstancedMeshComponent>()) {

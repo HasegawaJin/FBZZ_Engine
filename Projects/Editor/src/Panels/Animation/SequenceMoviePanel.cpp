@@ -19,6 +19,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Systems/Animation/SequenceSystem.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -49,7 +50,7 @@ std::filesystem::path ResolveMovieAsset(const std::string& project, const char* 
 {
     const auto root = FileSystem::PathFromUtf8(project);
     std::error_code error;
-    const auto assets = std::filesystem::weakly_canonical(root / "Assets", error);
+    const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
     if (error) {
         return {};
     }

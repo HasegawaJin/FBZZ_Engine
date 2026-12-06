@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <unordered_map>
 #include <utility>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 namespace fbzz::editor {
 
@@ -378,7 +379,7 @@ void ConsolePanel::JumpToSource(EditorContext& ctx, const std::string& message)
         ctx.engineRoot
     };
     const ManagedSourceLocation managed = ResolveManagedSourceLocation(
-        message, roots, ctx.projectRoot + "/Assets");
+        message, roots, asset::ProjectAssetsDirText(ctx.projectRoot));
     if (!managed.file.empty()) {
         OpenSourceInExternalEditor(managed.file, managed.line);
         return;

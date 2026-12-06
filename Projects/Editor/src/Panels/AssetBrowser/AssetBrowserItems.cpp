@@ -33,6 +33,7 @@
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -76,7 +77,7 @@ bool MoveProjectAssetToDirectory(const std::string& srcProjectPath,
         dstDir + "/" + util::FileSystem::GetFilename(srcAbs));
     if (srcAbs.empty() || !util::FileSystem::IsDirectory(dstDir) ||
         util::FileSystem::SamePathText(srcAbs, dstAbs) ||
-        util::FileSystem::Exists(dstAbs) || util::FileSystem::Exists(dstAbs + ".meta")) {
+        util::FileSystem::Exists(dstAbs) || util::FileSystem::Exists(asset::MetaSidecarPath(dstAbs))) {
         return false;
     }
     if (util::FileSystem::IsDirectory(srcAbs) &&
@@ -1232,7 +1233,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
                     return;
                 }
                 SpritePreview& spritePreview = m_spritePreviews[texturePath];
-                const std::string metaPath = texturePath + ".meta";
+                const std::string metaPath = asset::MetaSidecarPath(texturePath);
                 std::filesystem::file_time_type metaWriteTime;
                 {
                     FBZZ_PROFILE_SCOPE("AssetBrowser::SpriteMetaStat");
@@ -1457,7 +1458,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
             if (!fbxGuid.empty()) {
                 const std::filesystem::path bakedPath =
                     util::FileSystem::PathFromUtf8(ctx.projectRoot)
-                    / "Library" / "Baked" / fbxGuid / (stem + ".fzasset");
+                    / "Library" / "Baked" / fbxGuid / (stem + asset::FZASSET_EXTENSION);
                 const std::string resolved = util::FileSystem::NormalizePathSeparators(
                     util::FileSystem::PathToUtf8(bakedPath));
                 if (util::FileSystem::Exists(resolved)) {
@@ -2488,7 +2489,7 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
     }
 
     if (e.isSpriteSubAsset && ctx.openSpriteEditor) {
-        ctx.openSpriteEditor(e.sourceAssetPath + ".meta");
+        ctx.openSpriteEditor(asset::MetaSidecarPath(e.sourceAssetPath));
     } else if (ext == ".scene" && ctx.activeScene) {
         if (ctx.requestOpenScene) {
             ctx.requestOpenScene(path);
@@ -2687,7 +2688,7 @@ std::string AssetBrowserPanel::ExtractSubAsset(const Entry& e, EditorContext& ct
         destDir = util::FileSystem::GetDirectory(e.sourceAssetPath);
     }
     if (destDir.empty()) {
-        destDir = ctx.projectRoot + "/Assets";
+        destDir = asset::ProjectAssetsDirText(ctx.projectRoot);
     }
     // GetDirectory は末尾に '/' を付けて返す。連結で "//" にならないよう落とす。
     while (!destDir.empty() && (destDir.back() == '/' || destDir.back() == '\\')) {
@@ -2930,7 +2931,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
     // 元画像を編集する操作と安定参照のコピーだけを提供する。
     if (e.isSpriteSubAsset) {
         if (ctx.openSpriteEditor && ImGui::MenuItem(LOC("Open in Sprite Editor"))) {
-            ctx.openSpriteEditor(e.sourceAssetPath + ".meta");
+            ctx.openSpriteEditor(asset::MetaSidecarPath(e.sourceAssetPath));
         }
         if (ImGui::MenuItem(LOC("Copy Sprite Reference"))) {
             const std::string projectReference = ToProjectAssetPath(e.path, ctx);
@@ -3020,7 +3021,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         ImGui::Separator();
     }
     if (!e.isPackageAsset && !IsBakedLibraryPath(e.path) && IsTextureRaw(e.ext)) {
-        const std::string metaPath = e.path + ".meta";
+        const std::string metaPath = asset::MetaSidecarPath(e.path);
         const bool hasPendingImportSettings = AssetDirtyRegistry::IsDirty(metaPath);
         if (ctx.openSpriteEditor) {
             if (hasPendingImportSettings) {

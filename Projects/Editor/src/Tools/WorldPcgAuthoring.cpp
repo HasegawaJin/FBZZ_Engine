@@ -29,6 +29,7 @@
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/World/WorldPartitionManifest.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
@@ -94,7 +95,7 @@ std::string ProfilePath(EditorContext& context,const std::string& input,bool all
         path=util::FileSystem::PathFromUtf8(context.projectRoot)/path;
     }
     std::error_code error;path=std::filesystem::weakly_canonical(path,error);if(error||path.extension()!=".pcg")return {};
-    const auto root=std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(context.projectRoot)/"Assets",error);
+    const auto root=std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.projectRoot)),error);
     if(error) {
         return {};
     }
@@ -1871,7 +1872,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             change.beforeMetadata=*owned->metadata;
             change.beforeSignature=owned->signature;
             change.path=owned->path;
-            change.reuse=util::FileSystem::IsChildPathText(change.path,ctx.projectRoot+"/Assets");
+            change.reuse=util::FileSystem::IsChildPathText(change.path,asset::ProjectAssetsDirText(ctx.projectRoot));
             if (change.reuse) {
                 if (!references) {
                     references = CountPlacementReferences(scene);

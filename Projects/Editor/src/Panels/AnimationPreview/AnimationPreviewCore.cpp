@@ -29,6 +29,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -1523,7 +1524,7 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
     }
 
     if (asset::IsModelSourcePath(lower) ||
-        util::StringUtils::EndsWith(lower, ".fzasset") ||
+        util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
         util::StringUtils::EndsWith(lower, ".asset")) {
         const asset::Model* model = asset::AssetManager::LoadAndGet<asset::Model>(path);
         // クリップを持たないモデルでも器として成立させる (バインドポーズを表示し、クリップは後からコンボ/ドロップで指定できる)。FBZZ のスキンメッシュ本体 FBX は clips が常に空なので、clips.empty() で弾くと本体モデルごと弾かれる。
@@ -1592,7 +1593,7 @@ bool AcceptPreviewAssetDrop()
             // モデルのドロップで、既にクリップが載っている場合は器だけ差し替える。
             const bool isModelDrop =
                 asset::IsModelSourcePath(lower) ||
-                util::StringUtils::EndsWith(lower, ".fzasset") ||
+                util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
                 util::StringUtils::EndsWith(lower, ".asset");
             const bool hasClip = !g_state.target.animAssetPath.empty() ||
                                  !g_state.target.clipName.empty();
@@ -1640,7 +1641,7 @@ void UpdatePreviewTarget(EditorContext& ctx)
     const auto isModelAssetPath = [](const std::string& path) {
         const std::string lower = util::StringUtils::ToLower(path);
         return asset::IsModelSourcePath(lower) ||
-               util::StringUtils::EndsWith(lower, ".fzasset") ||
+               util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
                util::StringUtils::EndsWith(lower, ".asset");
     };
 

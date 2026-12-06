@@ -62,6 +62,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -305,7 +306,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
     // Unity と同様に、Project で原本を選択したまま隣接 .meta の Import Settings を描画する。
     // 非表示 sidecar を選び直す操作や別ウィンドウを挟まず、全 raw 形式で同じ編集体験にする。
     const std::string absPath =
-        (isModelSource || isTextureSource) ? assetPath + ".meta" : assetPath;
+        (isModelSource || isTextureSource) ? asset::MetaSidecarPath(assetPath) : assetPath;
     const std::string filename = util::FileSystem::GetFilename(assetPath);
     const std::string ext =
         util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
@@ -611,7 +612,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         // 物理 .fzasset は Library/Baked に隔離されているため、論理パスの解決を通して確認する。
         const bool imported = util::FileSystem::Exists(
             asset::AssetManager::ResolveAssetPath(util::FileSystem::PathToUtf8(
-                p.parent_path() / p.stem() / (stem + ".fzasset"))));
+                p.parent_path() / p.stem() / (stem + asset::FZASSET_EXTENSION))));
 
         ImGui::TextDisabled("Type: 3D Model Source (%s)", ext.c_str());
         ImGui::Spacing();
@@ -647,7 +648,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 ctx.requestOpenImportModal = absPath;
             }
         }
-    } else if (ext == ".fzasset") {
+    } else if (ext == asset::FZASSET_EXTENSION) {
         // .model バイナリ
         ImGui::TextDisabled("Type: FBZZ Model Asset");
         ImGui::Spacing();
@@ -1541,7 +1542,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::Spacing();
 
         // 元画像の隣に "<画像>.meta" サイドカーが存在するか確認 (二重拡張子)
-        const std::string texDescPath = absPath + ".meta";
+        const std::string texDescPath = asset::MetaSidecarPath(absPath);
         const bool hasTexDesc = util::FileSystem::Exists(
             util::FileSystem::PathFromUtf8(texDescPath));
 

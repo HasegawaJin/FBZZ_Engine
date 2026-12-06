@@ -122,6 +122,7 @@
 #include <utility>
 #include <vector>
 #include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 /// @note  imgui_impl_win32.h では #if 0 で隠されているため手動で前方宣言する
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -1173,7 +1174,7 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
     // Assets を指したままになり、消えたパスを一覧しようとする。
     if (!m_projectRoot.empty()) {
         for (AssetBrowserPanel* browser : m_assetBrowserPanels) {
-            browser->SetRootPath(m_projectRoot + "/Assets");
+            browser->SetRootPath(asset::ProjectAssetsDirText(m_projectRoot));
         }
     }
 
@@ -1218,7 +1219,7 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
     m_ctx.projectSettingsSavedClock.clear();
 
     m_ctx.scriptsSourceDir = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(projectRoot) / L"Assets" / L"Scripts");
+        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)) / L"Scripts");
     InitHlslHotReload();
     m_managedScripts = std::make_unique<ManagedScriptEditor>();
     m_managedScripts->Init(util::FileSystem::PathFromUtf8(projectRoot),
@@ -2171,7 +2172,7 @@ void EditorApp::TickPlaytest()
             return false;
         }
         const fs::path assetsRoot = util::FileSystem::MakeAbsolute(
-            util::FileSystem::PathFromUtf8(m_projectRoot) / "Assets");
+            asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(m_projectRoot)));
         const fs::path relativePath = util::FileSystem::PathFromUtf8(fluidPath);
         const fs::path diskPath = util::FileSystem::MakeAbsolute(
             util::FileSystem::PathFromUtf8(m_projectRoot) / relativePath);

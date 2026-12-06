@@ -9,6 +9,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 
 namespace fbzz::editor {
 
@@ -174,7 +175,7 @@ std::string ToProjectAssetPath(const std::string& path, const EditorContext& ctx
     // Asset Browser の内部パスは実ファイル操作のため絶対パスを保持するが、Scene / Prefab に保存する payload は配布後も壊れない Assets 起点の相対パスにする。
     const std::string normalized = util::FileSystem::NormalizePathSeparators(path);
     const std::string projectAssets = util::FileSystem::NormalizePathSeparators(
-        ctx.projectRoot + "/Assets");
+        asset::ProjectAssetsDirText(ctx.projectRoot));
     if (util::FileSystem::IsChildPathText(normalized, projectAssets)) {
         return NormalizeAssetPath(normalized);
     }
@@ -209,7 +210,7 @@ bool ReadAssetDragPayload(const ImGuiPayload* payload, std::string& outPath)
 std::filesystem::path GetPackageModelPath(const std::filesystem::path& dirPath)
 {
     const std::string stem = util::FileSystem::PathToUtf8(dirPath.filename());
-    return dirPath / (stem + ".fzasset");
+    return dirPath / (stem + asset::FZASSET_EXTENSION);
 }
 
 bool IsModelPackageDirectory(const std::filesystem::path& dirPath)
@@ -428,12 +429,12 @@ std::string ResolveFallbackAssetDir(const std::string& assetsRoot, const char* c
 
     // ホットリロードが無効でも、祖先の Assets から Scripts / Shaders を探して表示する。
     for (int depth = 0; depth < 8 && !current.empty(); ++depth) {
-        const auto candidate = current / "Assets" / childDirName;
+        const auto candidate = asset::ProjectAssetsDirPath(current) / childDirName;
         if (util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(candidate))) {
             return util::FileSystem::PathToUtf8(candidate);
         }
 
-        if (current.filename() == "Assets") {
+        if (current.filename() == asset::ASSETS_DIRECTORY_NAME) {
             const auto sibling = current / childDirName;
             if (util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(sibling))) {
                 return util::FileSystem::PathToUtf8(sibling);
@@ -824,7 +825,7 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         modelExt == ".tga" || modelExt == ".dds" || modelExt == ".hdr" ||
         modelExt == ".exr" || modelExt == ".bmp";
     if (isTexture) {
-        const std::string metaPath = sourceAssetPath + ".meta";
+        const std::string metaPath = asset::MetaSidecarPath(sourceAssetPath);
         const auto metaWriteTime = util::FileSystem::LastWriteTime(
             util::FileSystem::PathFromUtf8(metaPath));
         if (cached.lastWriteTime == metaWriteTime && !cached.items.empty()) {
@@ -860,7 +861,7 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         return cached.items;
     }
 
-    if (!IsImportableRaw(modelExt) && modelExt != ".fzasset") {
+    if (!IsImportableRaw(modelExt) && modelExt != asset::FZASSET_EXTENSION) {
         return cached.items;
     }
 
@@ -872,7 +873,7 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     std::string modelWritePath = asset::AssetManager::ResolveAssetPath(sourceAssetPath);
     if (IsImportableRaw(modelExt)) {
         const std::string containerLogical = util::FileSystem::NormalizePathSeparators(
-            util::FileSystem::PathToUtf8(packageDir / (util::FileSystem::PathToUtf8(sourcePath.stem()) + ".fzasset")));
+            util::FileSystem::PathToUtf8(packageDir / (util::FileSystem::PathToUtf8(sourcePath.stem()) + asset::FZASSET_EXTENSION)));
         const std::string containerResolved = asset::AssetManager::ResolveAssetPath(containerLogical);
         if (util::FileSystem::Exists(containerResolved)) {
             modelWritePath = containerResolved;

@@ -27,6 +27,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <toml++/toml.hpp>
@@ -110,7 +111,7 @@ bool ResolvePath(const EditorContext& ctx, const std::string& reference, std::fi
         return false;
     }
     absolute = std::filesystem::weakly_canonical(p, error);
-    if (error || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(absolute), util::FileSystem::PathToUtf8(root / "Assets"))) {
+    if (error || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(absolute), util::FileSystem::PathToUtf8(asset::ProjectAssetsDirPath(root)))) {
         return false;
     }
     relative = util::FileSystem::PathToUtf8(absolute.lexically_relative(root));
@@ -134,7 +135,7 @@ bool EnsureMeta(const std::filesystem::path& path, const std::string& owner, con
     std::string guid;
     {
         std::string existing;
-        if (util::FileSystem::ReadText(utf8 + ".meta", existing)) {
+        if (util::FileSystem::ReadText(asset::MetaSidecarPath(utf8), existing)) {
             const auto parsed = toml::parse(existing);
             if (!parsed || !(parsed["meta"]["guid"].value<std::string>())) {
                 error = "Existing asset metadata is malformed";
@@ -151,14 +152,14 @@ bool EnsureMeta(const std::filesystem::path& path, const std::string& owner, con
                 return false;
             }
         } else {
-            std::error_code ec;if(std::filesystem::exists(util::FileSystem::PathFromUtf8(utf8+".meta"),ec)||ec){error="Cannot read existing asset metadata";return false;}
+            std::error_code ec;if(std::filesystem::exists(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(utf8)),ec)||ec){error="Cannot read existing asset metadata";return false;}
             guid = asset::AssetDatabase::DeriveGuid(owner, relative);
             const std::string other = asset::AssetDatabase::PathFromGuid(guid);
             if (!other.empty() && asset::AssetManager::CanonicalKey(other) != asset::AssetManager::CanonicalKey(utf8)) {
                 error = "Derived asset GUID is already assigned to another file";
                 return false;
             }
-            if (!util::FileSystem::WriteTextAtomic(utf8 + ".meta", "# @file    " + util::FileSystem::PathToUtf8(path.filename()) + ".meta\n# @brief   Stable world-cell asset identity.\n# @author  Hasegawa Jin\n# @date    2026-11-07\n[meta]\nguid = '" + guid + "'\n")) {
+            if (!util::FileSystem::WriteTextAtomic(asset::MetaSidecarPath(utf8), "# @file    " + util::FileSystem::PathToUtf8(path.filename()) + ".meta\n# @brief   Stable world-cell asset identity.\n# @author  Hasegawa Jin\n# @date    2026-11-07\n[meta]\nguid = '" + guid + "'\n")) {
                 error = "Cannot write world asset metadata";
                 return false;
             }

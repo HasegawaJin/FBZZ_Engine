@@ -11,6 +11,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
+#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -188,7 +189,7 @@ const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
 {
     std::error_code ec;
     const auto writeTime = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(absPath + ".meta"), ec);
+        util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(absPath)), ec);
 
     auto found = s_spriteCache.find(absPath);
     if (found != s_spriteCache.end() && found->second.writeTime == writeTime) {
@@ -229,7 +230,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     }
 
     const std::string absPath = asset::AssetManager::ResolveAssetPath(texturePath);
-    const std::string metaPath = absPath + ".meta";
+    const std::string metaPath = asset::MetaSidecarPath(absPath);
     std::error_code ec;
     const auto metaWriteTime = std::filesystem::last_write_time(
         util::FileSystem::PathFromUtf8(metaPath), ec);
@@ -380,7 +381,7 @@ ImVec4 ExtBadgeColor(const std::string& ext)
         return { 0.75f, 0.4f,  0.9f,  1.0f };
     }
     // cyan
-    if (ext == ".asset" || ext == ".fzasset") {
+    if (ext == ".asset" || ext == asset::FZASSET_EXTENSION) {
         return { 0.3f,  0.85f, 0.9f,  1.0f };
     }
     // blue
