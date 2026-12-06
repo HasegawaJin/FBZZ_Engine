@@ -167,23 +167,9 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 
 ### GreenWare (SDK 0.9.1 の旧作資料)
 
-GreenWare は SDK 0.9.1 で作られた旧作。ゲームの**仕様**は[専用リポジトリ](https://github.com/HasegawaJin/GreenWare/tree/main/Assets/Docs)が正本。
+GreenWare は SDK 0.9.1 で作られた旧作で、ゲームの仕様と設計資料は[専用リポジトリ](https://github.com/HasegawaJin/GreenWare/tree/main/Assets/Docs)が正本。エンジン側には置かない。
 
 この索引以降に残る GreenWare 固有のパス・実行記録は、別記がなければ専用リポジトリのルートからの相対パスであり、SDK 0.9.1 時点の履歴を表す。
-
-| ファイル | 内容 |
-|---|---|
-| [greenware-vfx-improvement-inventory.md](design/greenware-vfx-improvement-inventory.md) | エフェクトの改善・制作リスト |
-| [player-camera-follow.md](design/player-camera-follow.md) | プレイヤーの画面内移動とカメラ追従 |
-| [stage03-crown-island.md](design/stage03-crown-island.md) | Stage03 — 六翼の浮遊機兵と海上の孤島 |
-| [boss-entrance.md](design/boss-entrance.md) | ボス登場演出と Stage02 開幕配置 |
-| [boss03-counter-opening.md](design/boss03-counter-opening.md) | Boss03 の羽の反射・落下・反撃機会 |
-| [boss03-ground-fire-and-scoring.md](design/boss03-ground-fire-and-scoring.md) | Boss03 の残り火とステージ別採点 |
-| [greenware-boss-polish.md](design/greenware-boss-polish.md) | 全ボスの攻防調整 |
-| [parry-rush.md](design/parry-rush.md) | パリィ連撃チャンス |
-| [movement-audio.md](design/movement-audio.md) | Player / Boss の移動 SE |
-| [player-combat-audio.md](design/player-combat-audio.md) | Player の戦闘 SE |
-| [player-danger-and-result.md](design/player-danger-and-result.md) | Player の危機・死亡・Result 演出 |
 
 ---
 
