@@ -32,13 +32,6 @@
 namespace fbzz::scene {
 using namespace script_proxy_detail;
 
-void ScriptParticleProxy::SetEmitRate(float rate) const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->settings.emitRate = rate;
-    }
-}
-
 
 void ScriptParticleProxy::SetEmitPosition(const math::Vector3& position) const
 {
@@ -60,46 +53,6 @@ void ScriptParticleProxy::SetVelocitySpread(float spread) const
 {
     if (auto* p = SelfComponent<ParticleEmitter>(script)) {
         p->settings.velocitySpread = (std::max)(spread, 0.0f);
-    }
-}
-
-
-void ScriptParticleProxy::SetEnabled(bool enabled) const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->settings.enabled = enabled;
-    }
-}
-
-
-void ScriptParticleProxy::Play(bool restart) const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->Play(restart);
-    }
-}
-
-
-void ScriptParticleProxy::Stop(bool clear) const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->Stop(clear);
-    }
-}
-
-
-void ScriptParticleProxy::Burst(int count) const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->Burst(count);
-    }
-}
-
-
-void ScriptParticleProxy::Clear() const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->ClearParticles();
     }
 }
 
@@ -126,14 +79,6 @@ void ScriptParticleProxy::SetSize(float start, float end) const
     if (auto* p = SelfComponent<ParticleEmitter>(script)) {
         p->settings.sizeStart = (std::max)(start, 0.0f);
         p->settings.sizeEnd = (std::max)(end, 0.0f);
-    }
-}
-
-
-void ScriptParticleProxy::SetLifetime(float seconds) const
-{
-    if (auto* p = SelfComponent<ParticleEmitter>(script)) {
-        p->settings.lifetime = (std::max)(seconds, 0.01f);
     }
 }
 
@@ -369,34 +314,6 @@ void ScriptParticleProxy::SetFlowFieldChannels(uint32_t channels) const
 }
 
 
-bool ScriptParticleProxy::IsEnabled() const
-{
-    const auto* p = SelfComponent<ParticleEmitter>(script);
-    return p && p->settings.enabled;
-}
-
-
-bool ScriptParticleProxy::IsPlaying() const
-{
-    const auto* p = SelfComponent<ParticleEmitter>(script);
-    return p && p->settings.playing;
-}
-
-
-int ScriptParticleProxy::GetParticleCount() const
-{
-    const auto* p = SelfComponent<ParticleEmitter>(script);
-    return p ? static_cast<int>(p->runtime.particles.size()) : 0;
-}
-
-
-float ScriptParticleProxy::GetEmitRate() const
-{
-    const auto* p = SelfComponent<ParticleEmitter>(script);
-    return p ? p->settings.emitRate : 0.0f;
-}
-
-
 int ScriptParticleProxy::GetMaxParticles() const
 {
     const auto* p = SelfComponent<ParticleEmitter>(script);
@@ -404,24 +321,10 @@ int ScriptParticleProxy::GetMaxParticles() const
 }
 
 
-float ScriptParticleProxy::GetLifetime() const
-{
-    const auto* p = SelfComponent<ParticleEmitter>(script);
-    return p ? p->settings.lifetime : 0.0f;
-}
-
-
 uint32_t ScriptParticleProxy::GetFlowFieldChannels() const
 {
     const auto* p = SelfComponent<ParticleEmitter>(script);
     return p ? p->settings.flowFieldChannels : 0u;
-}
-
-
-float ScriptParticleProxy::GetPlayTime() const
-{
-    const auto* p = SelfComponent<ParticleEmitter>(script);
-    return p ? p->runtime.playTime : 0.0f;
 }
 
 
@@ -476,73 +379,11 @@ void ScriptVFXProxy::Play(bool restart) const
 }
 
 
-void ScriptVFXProxy::Pause() const
-{
-    if (auto* vfx = SelfComponent<VFXComponent>(script)) {
-        vfx->Pause();
-    }
-}
-
-
-void ScriptVFXProxy::Stop() const
-{
-    if (auto* vfx = SelfComponent<VFXComponent>(script)) {
-        vfx->Stop();
-    }
-}
-
-
 void ScriptVFXProxy::SetSpeed(float speed) const
 {
     if (auto* vfx = SelfComponent<VFXComponent>(script)) {
         vfx->speed = (std::max)(speed, 0.0f);
     }
-}
-
-
-bool ScriptVFXProxy::Trigger(std::string_view name) const
-{
-    if (name.empty()) {
-        return false;
-    }
-    auto* vfx = SelfComponent<VFXComponent>(script);
-    if (vfx == nullptr) {
-        return false;
-    }
-    vfx->Trigger(name);
-    return true;
-}
-
-
-bool ScriptVFXProxy::IsPlaying() const
-{
-    const auto* vfx = SelfComponent<VFXComponent>(script);
-    return vfx != nullptr && vfx->playing;
-}
-
-
-float ScriptVFXProxy::GetTime() const
-{
-    const auto* vfx = SelfComponent<VFXComponent>(script);
-    return vfx != nullptr ? vfx->time : 0.0f;
-}
-
-
-float ScriptVFXProxy::GetDuration() const
-{
-    const auto* vfx = SelfComponent<VFXComponent>(script);
-    if (vfx == nullptr) {
-        return 0.0f;
-    }
-    // duration が 0 のときは配下から算出した実効尺が正。
-    return vfx->duration > 0.0f ? vfx->duration : vfx->resolvedDuration;
-}
-
-
-float ScriptVFXProxy::GetSpeed() const
-{
-    const auto* vfx = SelfComponent<VFXComponent>(script);
-    return vfx != nullptr ? vfx->speed : 1.0f;
 }
 
 
@@ -603,65 +444,11 @@ void ScriptTrailProxy::SetWidth(float start, float end) const
 }
 
 
-void ScriptTrailProxy::SetWidthEasing(TrailWidthEasing easing) const
-{
-    if (auto* t = SelfComponent<TrailComponent>(script)) {
-        t->widthEasing = easing;
-    }
-}
-
-
 void ScriptTrailProxy::SetColor(const math::Vector4& start, const math::Vector4& end) const
 {
     if (auto* t = SelfComponent<TrailComponent>(script)) {
         t->colorStart = start;
         t->colorEnd = end;
-    }
-}
-
-
-void ScriptTrailProxy::SetMaterial(std::string_view materialPath) const
-{
-    if (auto* t = SelfComponent<TrailComponent>(script)) {
-        t->materialPath = std::string(materialPath);
-        t->loadedMaterialPath.clear();
-        t->texture = {};
-    }
-}
-
-
-void ScriptTrailProxy::SetUVMode(TrailUVMode mode) const
-{
-    if (auto* t = SelfComponent<TrailComponent>(script)) {
-        t->uvMode = mode;
-    }
-}
-
-
-void ScriptTrailProxy::SetAlignment(TrailAlignment alignment) const
-{
-    if (auto* t = SelfComponent<TrailComponent>(script)) {
-        t->alignment = alignment;
-    }
-}
-
-
-void ScriptTrailProxy::SetCameraFacing() const
-{
-    SetAlignment(TrailAlignment::CameraFacing);
-}
-
-
-void ScriptTrailProxy::SetWorldUp() const
-{
-    SetAlignment(TrailAlignment::WorldUp);
-}
-
-
-void ScriptTrailProxy::SetSmoothSubdivisions(int subdivisions) const
-{
-    if (auto* t = SelfComponent<TrailComponent>(script)) {
-        t->smoothSubdivisions = (std::max)(subdivisions, 0);
     }
 }
 
@@ -688,13 +475,6 @@ bool ScriptTrailProxy::IsEnabled() const
 {
     const auto* t = SelfComponent<TrailComponent>(script);
     return t && t->enabled;
-}
-
-
-float ScriptTrailProxy::GetDuration() const
-{
-    const auto* t = SelfComponent<TrailComponent>(script);
-    return t ? t->duration : 0.0f;
 }
 
 
@@ -759,14 +539,6 @@ void ScriptMeshTrailProxy::SetColor(const math::Vector4& start, const math::Vect
 }
 
 
-void ScriptMeshTrailProxy::SetDoubleSided(bool doubleSided) const
-{
-    if (auto* t = SelfComponent<MeshTrailComponent>(script)) {
-        t->doubleSided = doubleSided;
-    }
-}
-
-
 void ScriptMeshTrailProxy::AddExcludedMeshIndex(int meshIndex) const
 {
     if (auto* t = SelfComponent<MeshTrailComponent>(script)) {
@@ -792,13 +564,6 @@ bool ScriptMeshTrailProxy::IsEnabled() const
 {
     const auto* t = SelfComponent<MeshTrailComponent>(script);
     return t && t->enabled;
-}
-
-
-float ScriptMeshTrailProxy::GetDuration() const
-{
-    const auto* t = SelfComponent<MeshTrailComponent>(script);
-    return t ? t->duration : 0.0f;
 }
 
 

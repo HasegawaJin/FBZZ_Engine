@@ -47,14 +47,6 @@ const ScriptOwnedRequest* FindOwnedRequest(const ScriptAssetProxy* proxy, std::u
     return nullptr;
 }
 
-asset::AssetLoadState OwnedRequestState(const ScriptAssetProxy* proxy, std::uint64_t request)
-{
-    if (!FindOwnedRequest(proxy, request)) {
-        return asset::AssetLoadState::None;
-    }
-    return asset::AssetStreamer::Engine().GetLeaseStatus(request).state;
-}
-
 } // namespace
 
 ScriptAssetProxy::ScriptAssetProxy(Script* owner) : script(owner)
@@ -98,16 +90,6 @@ std::uint64_t ScriptAssetProxy::Request(std::string_view path, bool prefetch) co
     }
     ScriptOwnedRequests()[this].push_back({ request.leaseId, std::string(typeName), request.handle });
     return request.leaseId;
-}
-
-bool ScriptAssetProxy::IsReady(std::uint64_t request) const
-{
-    return OwnedRequestState(this, request) == asset::AssetLoadState::Ready;
-}
-
-bool ScriptAssetProxy::IsFailed(std::uint64_t request) const
-{
-    return OwnedRequestState(this, request) == asset::AssetLoadState::Failed;
 }
 
 void ScriptAssetProxy::SetQuality(std::uint64_t request, int quality) const

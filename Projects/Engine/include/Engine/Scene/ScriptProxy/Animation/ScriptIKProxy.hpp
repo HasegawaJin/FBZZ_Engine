@@ -38,7 +38,6 @@ struct ScriptIKProxy {
 
     /// @brief IKSolverComponent 自体の有効/無効。
     FBZZ_ENGINE_API void SetEnabled(bool enabled) const;
-    FBZZ_ENGINE_API bool IsEnabled() const;
 };
 
 } // namespace fbzz::scene

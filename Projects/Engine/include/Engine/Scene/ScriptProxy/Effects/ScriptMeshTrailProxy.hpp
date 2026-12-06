@@ -35,9 +35,6 @@ struct ScriptMeshTrailProxy {
     /// @brief 最新サンプルと最古サンプルの色を設定する。
     FBZZ_ENGINE_API void SetColor(const math::Vector4& start, const math::Vector4& end) const;
 
-    /// @brief 残像描画の背面カリング有無を切り替える。
-    FBZZ_ENGINE_API void SetDoubleSided(bool doubleSided) const;
-
     /// @brief SkinnedModel の指定 submesh を残像描画から除外する。
     FBZZ_ENGINE_API void AddExcludedMeshIndex(int meshIndex) const;
 
@@ -46,7 +43,6 @@ struct ScriptMeshTrailProxy {
 
     /// @note SetEnabled(false, false) の自然消滅待ちを判定するための状態取得。
     [[nodiscard]] FBZZ_ENGINE_API bool  IsEnabled() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetDuration() const;
     /// @return 現在保持している残像サンプル数。0 なら描画するものが残っていない。
     [[nodiscard]] FBZZ_ENGINE_API int   GetSampleCount() const;
 };

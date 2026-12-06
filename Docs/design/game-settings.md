@@ -36,7 +36,7 @@
 
 | 項目 | エンジン側の現状 |
 |---|---|
-| フレームレート上限 | ✅ `time.SetTargetFps()` ([ScriptTimeProxy.hpp:25](../../Projects/Engine/include/Engine/Scene/ScriptProxy/Runtime/ScriptTimeProxy.hpp)) |
+| フレームレート上限 | 未接続 (旧 `ScriptTimeProxy::SetTargetFps` は C# から呼ばれないため削除済み) |
 | 画質設定の実体 | △ `RenderSettings` に全部あるが script から触る口が無い |
 | 明るさ | △ `postProcess.exposure` で代用できるが後述の理由で不可 |
 | フルスクリーン切替 | ❌ `Window::Config.fullscreen` は `Initialize` 時のみ |
@@ -83,7 +83,7 @@
 
 [Option 画面スクリプト]  OnStart で config を読み、下の setter を呼ぶ
     audio.SetBusVolume("BGM", v)          ← 既存
-    time.SetTargetFps(fps)                ← 既存
+    time.SetTargetFps(fps)                ← 旧 ScriptTimeProxy は削除済み。再導入時は Managed 経路で作る
     display.SetFullscreen(true)           ← Layer 4/5 (新規)
     display.SetVSync(true)
     graphics.SetBrightness(1.2f)          ← Layer 6 (新規)
@@ -272,6 +272,8 @@ DX11 側は既に VSync 無効時の分岐がある ([DX11Renderer.hpp:194](http
 
 ## 8. Layer 5 — `display` プロキシ
 
+> 現状: `ScriptDisplayProxy` に残るのは `GetMonitorSize` / `EnumResolutions` のみ。以下は設計時のスケッチで、C# から呼ばれない setter は削除済み。
+
 ```cpp
 struct ScriptDisplayProxy {
     Script* script = nullptr;
@@ -300,7 +302,7 @@ struct ScriptDisplayProxy {
 `app` に足さず新設する。**WHY:** `app` は「アプリの生死と実行モード」を答える場所で、
 表示設定が混ざると `IsPlaying()` を探すときに 20 個の setter を読むことになる。
 
-`SetTargetFps` は `time` に既にあるので**ここへ複製しない**。
+`SetTargetFps` は `time` 側の責務とし、**ここへ複製しない** (現在の `ScriptTimeProxy` は DeltaTime / FixedDeltaTime のみ)。
 
 ---
 

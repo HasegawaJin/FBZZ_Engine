@@ -12,15 +12,15 @@
 
 書き込みは現在のコールバックの権限と対象の寿命を検証する。祖先と子孫の姿勢を事前に計算し、不正な姿勢・非有限値・計算のオーバーフローを適用前に拒否する。有効で実体を持つ物理ボディの回転・拡縮を Transform から変更する要求は拒否する。位置 setter が更新するのは Transform の姿勢で、物理ボディの位置変更には Play の `FixedUpdate` で `RigidBody.Teleport` を使う。ワールド位置・回転および方向の getter は、描画補間を含む現在のワールドキャッシュを返す。
 
-## native C++ プロキシ
+## Transform 契約
 
-`ScriptTransformProxy` の `position` / `rotation` / `scale` はローカル値であり、姿勢の正本である。これらの代入と `Translate` / `Rotate` / `LookAt` は、戻る前に対象と全子孫のワールド値を更新する。非アクティブな子孫も含み、同じコールバックから更新後の `worldPosition` / `worldRotation` / `forward` を読める。
+Transform の `position` / `rotation` / `scale` はローカル値であり、姿勢の正本である。これらの代入と `Translate` / `Rotate` / `LookAt` は、戻る前に対象と全子孫のワールド値を更新する。非アクティブな子孫も含み、同じコールバックから更新後の `worldPosition` / `worldRotation` / `forward` を読める。
 
 `worldPosition` への代入は、親の位置・回転・非均一スケールを使ってローカル位置を逆算する。ローカル回転とスケールは変更せず、子孫も同期する。ルートでは `position` と `worldPosition` が同じ位置になる。次の `FlushWorldTransforms` や PrePhysics でも、指定した位置がローカル値から再現される。位置を置くために二つのプロパティへ同じ値を代入する必要はない。
 
 親のワールドスケールが絶対値 `1e-6` 以下の軸では逆変換できない。その軸のローカル位置はゼロとし、到達できるワールド位置を返す。たとえば回転のない親の位置が `(10,20,30)`、スケールが `(0,2,3)` なら、子へ `(99,24,36)` を指定した結果は `(10,24,36)` になる。無限大や NaN を姿勢へ混ぜず、回転とローカルスケールは保つ。
 
-native の `ScriptTransformProxy::worldRotation` は読み取り専用。従来の Script とプロキシの配置および仮想関数の並びを維持する。
+`worldRotation` は読み取り専用。
 
 ## 更新の範囲と既存の経路
 
@@ -44,7 +44,7 @@ Animator、IK、SpringBone、Ragdoll は local の直接変更と骨以外の子
 
 ## 検証
 
-既存の `ScriptTransformProxyTests` で未接続時の既定値とルートの即時同期を検証する。`ScriptTransformHierarchyTests` で回転・負の非均一スケール付きの親、同フレームの祖先変更、非アクティブな子孫、非可逆軸、PrePhysics 後の再現、読み取り時の描画姿勢維持を検証する。
+`ScriptTransformHierarchyTests` で回転・負の非均一スケール付きの親、同フレームの祖先変更、非アクティブな子孫、非可逆軸、PrePhysics 後の再現、読み取り時の描画姿勢維持を検証する。
 
 ## CPU同期の作業リストと検証済み算術の再利用
 

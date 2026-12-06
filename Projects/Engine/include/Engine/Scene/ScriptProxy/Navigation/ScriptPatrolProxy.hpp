@@ -35,7 +35,6 @@ struct ScriptPatrolProxy {
     FBZZ_ENGINE_API bool SetWaypoint(size_t index, const math::Vector3& position) const;
     FBZZ_ENGINE_API void Restart(size_t startIndex = 0) const;
     [[nodiscard]] FBZZ_ENGINE_API int GetCurrentIndex() const;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsEnabled() const;
     /// @brief 選択中のランタイムまたは制作時の経路の点数を返す。
     [[nodiscard]] FBZZ_ENGINE_API size_t GetWaypointCount() const;
     /// @brief 経由点のワールド座標を取得する。失敗時は出力を変更しない。

@@ -49,7 +49,6 @@ struct ScriptSpringBoneProxy {
     FBZZ_ENGINE_API void ResetAll() const;
 
     FBZZ_ENGINE_API void SetEnabled(bool enabled) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsEnabled() const;
 };
 
 } // namespace fbzz::scene

@@ -246,7 +246,7 @@ GameObject の Parent、直下の子、子孫、root 相対の名前セグメン
 
 ## ScriptProxy と生成する API
 
-座標、単位、失敗時の値、所有者は既存 Engine の契約を正本にする。native `ScriptTransformProxy` の `position` と `rotation` はローカル値で、`worldRotation` は読み取り専用。[Transform の契約](script-transform-contract.md)を C# API と native 実装で共有する。
+座標、単位、失敗時の値、所有者は既存 Engine の契約を正本にする。Transform の `position` と `rotation` はローカル値で、`worldRotation` は読み取り専用。[Transform の契約](script-transform-contract.md)を C# API と native 実装で共有する。
 
 C# の `Position` / `WorldPosition` と `Rotation` / `WorldRotation` はワールド姿勢を読み書きする。親座標には `LocalPosition` / `LocalRotation` を使う。ワールド回転の setter は向きを正規化し、親の逆回転から対象のローカル回転を求める。各 setter は入力検証、ローカル正本の更新、対象と子孫の即時同期を行う。有効で実体を持つ物理ボディへの回転・拡縮は拒否する。物理ボディの位置変更には専用の `RigidBody.Teleport` を使う。
 

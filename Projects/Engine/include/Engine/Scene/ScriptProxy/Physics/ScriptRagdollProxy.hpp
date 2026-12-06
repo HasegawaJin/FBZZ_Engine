@@ -124,7 +124,6 @@ struct ScriptRagdollProxy {
     FBZZ_ENGINE_API void SetGroundPlane(bool enabled, float offset = 0.0f) const;
 
     FBZZ_ENGINE_API void SetEnabled(bool enabled) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsEnabled() const;
 };
 
 } // namespace fbzz::scene

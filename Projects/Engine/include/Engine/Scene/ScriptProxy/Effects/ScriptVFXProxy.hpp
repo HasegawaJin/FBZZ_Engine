@@ -21,17 +21,8 @@ struct ScriptVFXProxy {
     Script* script = nullptr; ///< VFX操作で実行スコープを照合する、非所有の Script 参照。
 
     FBZZ_ENGINE_API void Play(bool restart = true) const;
-    FBZZ_ENGINE_API void Pause() const;
-    FBZZ_ENGINE_API void Stop() const;
     FBZZ_ENGINE_API void SetSpeed(float speed) const;
-    /// @note trigger 名を持つ VFXElement を開始する。空名は明示的に許可しない。
-    FBZZ_ENGINE_API bool Trigger(std::string_view name) const;
 
-    [[nodiscard]] FBZZ_ENGINE_API bool IsPlaying() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetTime() const;
-    /// @note 全体の尺 [秒]。duration が 0 (自動) なら配下から算出した実効尺を返す。
-    [[nodiscard]] FBZZ_ENGINE_API float GetDuration() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetSpeed() const;
 };
 
 } // namespace fbzz::scene

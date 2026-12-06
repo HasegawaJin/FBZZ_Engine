@@ -39,7 +39,6 @@ struct ScriptAnimatorProxy {
     FBZZ_ENGINE_API int         GetInt  (GameObject* go, std::string_view name) const;
     FBZZ_ENGINE_API bool        GetBool (GameObject* go, std::string_view name) const;
     FBZZ_ENGINE_API float       GetNormalizedTime(GameObject* go) const;
-    FBZZ_ENGINE_API std::vector<std::pair<std::string, float>> GetCurrentBlendWeights() const;
     FBZZ_ENGINE_API std::string GetCurrentState() const;
     FBZZ_ENGINE_API std::string GetCurrentState(GameObject* go) const;
     /// @return クロスフェード遷移先ステート名。遷移中でなければ空。

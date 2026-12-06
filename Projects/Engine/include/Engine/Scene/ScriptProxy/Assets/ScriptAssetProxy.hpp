@@ -28,9 +28,6 @@ struct ScriptAssetProxy {
     /// @param[in] prefetch true なら先読み扱い (予算超過中は後回しにされる)。
     /// @return 要求 ID。種類が分からない・受け付けられない (予算超過など) なら kInvalid。
     FBZZ_ENGINE_API std::uint64_t Request(std::string_view path, bool prefetch = false) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsReady(std::uint64_t request) const;
-    /// @brief 失敗して、Retry しない限り完成しない。
-    [[nodiscard]] FBZZ_ENGINE_API bool IsFailed(std::uint64_t request) const;
     /// @brief 希望品質 (0 が最高、1 段ごとにテクスチャは mip・モデルは LOD を 1 段落とす)。
     FBZZ_ENGINE_API void SetQuality(std::uint64_t request, int quality) const;
     FBZZ_ENGINE_API bool Retry(std::uint64_t request) const;

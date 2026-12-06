@@ -78,22 +78,6 @@ TerrainComponent* SelfTerrain(const Script* script)
 }
 
 
-math::Vector3 WorldToTerrainLocal(const GameObject* gameObject, const math::Vector3& worldPos)
-{
-    if (!gameObject) {
-        return worldPos;
-    }
-    const auto& t = gameObject->transform;
-    const math::Vector3 delta = worldPos - t.worldPosition;
-    const math::Vector3 local = t.worldRotation.Inverse() * delta;
-    return {
-        t.worldScale.x != 0.0f ? local.x / t.worldScale.x : local.x,
-        t.worldScale.y != 0.0f ? local.y / t.worldScale.y : local.y,
-        t.worldScale.z != 0.0f ? local.z / t.worldScale.z : local.z
-    };
-}
-
-
 FlowFieldSettings* SelfPrimaryForce(const Script* script)
 {
     auto* field = SelfComponent<FlowField>(script);
@@ -160,28 +144,6 @@ void ScriptWaterProxy::SetWaveAmplitudeScale(float scale) const
 }
 
 
-float ScriptWaterProxy::GetWaveAmplitudeScale() const
-{
-    const auto* wc = SelfWater(script);
-    return wc ? wc->waveAmplitudeScale : 0.0f;
-}
-
-
-void ScriptWaterProxy::SetGerstnerEnabled(bool enabled) const
-{
-    if (auto* wc = SelfWater(script)) {
-        wc->enableGerstnerWaves = enabled;
-    }
-}
-
-
-math::Vector2 ScriptWaterProxy::GetCurrent() const
-{
-    const auto* wc = SelfWater(script);
-    return wc ? wc->current : math::Vector2::ZERO;
-}
-
-
 void ScriptWaterProxy::AddRipple(const math::Vector3& worldPos, float strength) const
 {
     WaterComponent* surfaceWater = nullptr;
@@ -206,50 +168,6 @@ void ScriptWaterProxy::Splash(const math::Vector3& worldPos, float intensity) co
 }
 
 
-void ScriptWaterProxy::SetBuoyancyEnabled(bool enabled) const
-{
-    if (auto* wc = SelfWater(script)) {
-        wc->buoyancyEnabled = enabled;
-    }
-}
-
-
-void ScriptWaterProxy::SetEnabled(bool enabled) const
-{
-    if (auto* wc = SelfWater(script)) {
-        wc->enabled = enabled;
-    }
-}
-
-
-bool ScriptWaterProxy::IsEnabled() const
-{
-    auto* wc = SelfWater(script);
-    return wc && wc->enabled;
-}
-
-
-float ScriptTerrainProxy::GetHeightLocal(float localX, float localZ) const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain ? terrain->GetHeightAt(localX, localZ) : 0.0f;
-}
-
-
-math::Vector3 ScriptTerrainProxy::GetNormalLocal(float localX, float localZ) const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain ? terrain->GetNormalAt(localX, localZ) : math::Vector3::UP;
-}
-
-
-float ScriptTerrainProxy::GetHeightWorld(const math::Vector3& worldPos) const
-{
-    math::Vector3 position, normal;
-    return TryGetSurfaceWorld(worldPos.x, worldPos.z, position, normal) ? position.y : worldPos.y;
-}
-
-
 bool ScriptTerrainProxy::TryGetSurfaceWorld(float worldX, float worldZ, math::Vector3& position, math::Vector3& normal) const
 {
     const auto* terrain = SelfTerrain(script);
@@ -264,7 +182,6 @@ bool ScriptTerrainProxy::TryGetSurfaceWorld(float worldX, float worldZ, math::Ve
     normal = sample.normal;
     return true;
 }
-
 
 
 bool ScriptTerrainProxy::TryGetFloorWorld(const math::Vector3& reference, float maxDistance,
@@ -297,104 +214,6 @@ bool ScriptTerrainProxy::TryGetCeilingWorld(const math::Vector3& reference, floa
     return true;
 }
 
-
-math::Vector3 ScriptTerrainProxy::GetNormalWorld(const math::Vector3& worldPos) const
-{
-    auto* terrain = SelfTerrain(script);
-    if (!terrain || !script || !script->m_gameObject) {
-        return math::Vector3::UP;
-    }
-    const auto finite = [](const math::Vector3& value) {
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-    };
-    const auto& transform = script->m_gameObject->transform;
-    const auto scale = transform.worldScale;
-    const double rotationLength = transform.worldRotation.Length();
-    if (!finite(worldPos) || !finite(scale) || scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f
-        || !std::isfinite(rotationLength) || std::abs(rotationLength - 1) > 0.001) {
-        return math::Vector3::UP;
-    }
-    // XZ の照会範囲を計算できる格子と、頂点の高さを復元できる設定を確認する。
-    if (terrain->columns < 2 || terrain->rows < 2 || !std::isfinite(terrain->cellSize) || terrain->cellSize <= 0) {
-        return math::Vector3::UP;
-    }
-    if (!std::isfinite(terrain->maxHeight)
-        || (!terrain->heightData.empty() && terrain->heightData.size() != terrain->VertexCount())) {
-        return math::Vector3::UP;
-    }
-
-    const math::Vector3 local = WorldToTerrainLocal(script->m_gameObject, worldPos);
-    if (!finite(local)) {
-        return math::Vector3::UP;
-    }
-    const auto normal = terrain->GetNormalAt((std::clamp)(local.x, 0.0f, (terrain->columns - 1) * terrain->cellSize),
-        (std::clamp)(local.z, 0.0f, (terrain->rows - 1) * terrain->cellSize));
-    math::Vector3 worldNormal;
-    return TryTerrainNormalToWorld(transform, normal, worldNormal) ? worldNormal : math::Vector3::UP;
-}
-
-
-bool ScriptTerrainProxy::SetHeightAtGrid(int x, int z, float worldHeight) const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain && terrain->SetHeightAtGrid(x, z, worldHeight);
-}
-
-
-bool ScriptTerrainProxy::PaintLayerAtGrid(int x, int z, int layer, float weight) const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain && terrain->PaintLayerAtGrid(x, z, layer, weight);
-}
-
-
-bool ScriptTerrainProxy::SetLayerMaterial(int layer, std::string_view materialPath) const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain && terrain->SetLayerMaterial(layer, std::string(materialPath));
-}
-
-
-int ScriptTerrainProxy::GetLayerCount() const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain ? terrain->LayerCount() : 0;
-}
-
-
-float ScriptTerrainProxy::GetLayerWeightAtGrid(int x, int z, int layer) const
-{
-    auto* terrain = SelfTerrain(script);
-    return terrain ? terrain->GetLayerWeightAtGrid(x, z, layer) : 0.0f;
-}
-
-
-bool ScriptTerrainProxy::SetHoleAtGrid(int cellX, int cellZ, bool hole) const
-{
-    auto* terrain = SelfTerrain(script);
-    if (!terrain) {
-        return false;
-    }
-    const bool wasHole = terrain->IsHoleCell(cellX, cellZ);
-    if (!terrain->SetHoleCell(cellX, cellZ, hole)) {
-        return false;
-    }
-    // 変化の無い書き込みでメッシュとコライダーを作り直さない (毎フレーム呼ぶスクリプトを想定)。
-    if (wasHole != hole) {
-        terrain->RequestHoleRebuild();
-    }
-    return true;
-}
-
-
-void ScriptTerrainProxy::RequestRebuild() const
-{
-    if (auto* terrain = SelfTerrain(script)) {
-        terrain->RequestHeightRebuild();
-        terrain->RequestSplatRebuild();
-        terrain->RequestMaterialRebuild();
-    }
-}
 
 /// @brief スクリプトから流れ場を操作する。
 
@@ -453,39 +272,6 @@ void ScriptFlowFieldProxy::SetChannels(uint32_t channels) const
         for (auto& force : field->forces) {
             force.channels = channels;
         }
-}
-
-bool ScriptFlowFieldProxy::IsEnabled() const
-{
-    const auto* force = SelfPrimaryForce(script);
-    return force && force->enabled;
-}
-
-float ScriptFlowFieldProxy::GetSpeed() const
-{
-    const auto* force = SelfPrimaryForce(script);
-    return force ? force->strength : 0.0f;
-}
-
-float ScriptFlowFieldProxy::GetRadius() const
-{
-    const auto* force = SelfPrimaryForce(script);
-    return force ? force->radius : 0.0f;
-}
-
-ScriptFlowFieldType ScriptFlowFieldProxy::GetType() const
-{
-    const auto* force = SelfPrimaryForce(script);
-    if (force == nullptr || force->fieldType > FlowFieldType::Curl) {
-        return ScriptFlowFieldType::UNIFORM;
-    }
-    return static_cast<ScriptFlowFieldType>(static_cast<int>(force->fieldType));
-}
-
-uint32_t ScriptFlowFieldProxy::GetChannels() const
-{
-    const auto* force = SelfPrimaryForce(script);
-    return force ? force->channels : 0u;
 }
 
 }

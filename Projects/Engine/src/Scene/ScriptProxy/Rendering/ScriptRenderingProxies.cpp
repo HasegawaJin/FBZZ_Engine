@@ -39,22 +39,6 @@ ProceduralMeshComponent* EnsureProceduralMesh(GameObject& go)
 }
 
 
-void ApplyProceduralMesh(GameObject& go, const MeshBuilder& builder)
-{
-    ProceduralMeshComponent* procedural = EnsureProceduralMesh(go);
-    if (!procedural) {
-        return;
-    }
-    // 三角形の数が変われば当然、同数でも繋がり方は変わりうる。値で受けた以上、
-    // 何が変わったかは判別できないので常に全更新として扱う。
-    procedural->builder = builder;
-    procedural->dirty   = MeshDirty::All;
-    procedural->enabled = true;
-}
-
-
-
-
 renderer::RenderSettings* ActiveRenderSettings()
 {
     return core::Application::Get().GetActiveRenderSettings();
@@ -70,66 +54,6 @@ const renderer::RenderSettings& RenderSettingsForRead()
 }
 
 } // namespace
-void ScriptMeshProxy::SetEnabled(bool enabled) const
-{
-    if (!script || !script->m_gameObject) {
-        return;
-    }
-    if (auto* mr = script->m_gameObject->GetComponent<MeshRenderer>()) {
-        mr->enabled = enabled;
-    }
-    if (auto* smr = script->m_gameObject->GetComponent<SkinnedMeshRenderer>()) {
-        smr->enabled = enabled;
-    }
-}
-
-
-bool ScriptMeshProxy::IsEnabled() const
-{
-    if (!script || !script->m_gameObject) {
-        return false;
-    }
-    if (auto* mr = script->m_gameObject->GetComponent<MeshRenderer>())
-        if (mr->enabled) {
-            return true;
-        }
-    if (auto* smr = script->m_gameObject->GetComponent<SkinnedMeshRenderer>())
-        if (smr->enabled) {
-            return true;
-        }
-    return false;
-}
-
-
-void ScriptMeshProxy::SetCastShadows(bool castShadows) const
-{
-    if (!script || !script->m_gameObject) {
-        return;
-    }
-    if (auto* mr = script->m_gameObject->GetComponent<MeshRenderer>()) {
-        mr->castShadows = castShadows;
-    }
-    if (auto* smr = script->m_gameObject->GetComponent<SkinnedMeshRenderer>()) {
-        smr->castShadows = castShadows;
-    }
-}
-
-
-bool ScriptMeshProxy::GetCastShadows() const
-{
-    if (!script || !script->m_gameObject) {
-        return false;
-    }
-    if (auto* mr = script->m_gameObject->GetComponent<MeshRenderer>())
-        if (mr->castShadows) {
-            return true;
-        }
-    if (auto* smr = script->m_gameObject->GetComponent<SkinnedMeshRenderer>())
-        if (smr->castShadows) {
-            return true;
-        }
-    return false;
-}
 
 
 void ScriptMeshProxy::SetMeshPath(std::string_view path) const
@@ -147,16 +71,6 @@ void ScriptMeshProxy::SetMeshPath(std::string_view path) const
 }
 
 
-std::string ScriptMeshProxy::GetMeshPath() const
-{
-    if (!script || !script->m_gameObject) {
-        return {};
-    }
-    const auto* mr = script->m_gameObject->GetComponent<MeshRenderer>();
-    return mr ? mr->meshPath : std::string{};
-}
-
-
 void ScriptMeshProxy::SetModelPath(std::string_view path) const
 {
     if (!script || !script->m_gameObject) {
@@ -164,60 +78,6 @@ void ScriptMeshProxy::SetModelPath(std::string_view path) const
     }
     if (auto* smr = script->m_gameObject->GetComponent<SkinnedMeshRenderer>()) {
         smr->modelPath = std::string(path);
-    }
-}
-
-
-std::string ScriptMeshProxy::GetModelPath() const
-{
-    if (!script || !script->m_gameObject) {
-        return {};
-    }
-    const auto* smr = script->m_gameObject->GetComponent<SkinnedMeshRenderer>();
-    return smr ? smr->modelPath : std::string{};
-}
-
-
-void ScriptMeshProxy::Apply(const MeshBuilder& builder) const
-{
-    if (!script || !script->m_gameObject) {
-        return;
-    }
-    ApplyProceduralMesh(*script->m_gameObject, builder);
-}
-
-
-void ScriptMeshProxy::Apply(GameObject& target, const MeshBuilder& builder) const
-{
-    ApplyProceduralMesh(target, builder);
-}
-
-
-std::span<MeshVertex> ScriptMeshProxy::Vertices() const
-{
-    if (!script || !script->m_gameObject) {
-        return {};
-    }
-    auto* procedural = script->m_gameObject->GetComponent<ProceduralMeshComponent>();
-    if (!procedural) {
-        return {};
-    }
-    return { procedural->builder.Vertices().data(), procedural->builder.Vertices().size() };
-}
-
-
-void ScriptMeshProxy::Touch(MeshDirty dirty) const
-{
-    if (!script || !script->m_gameObject) {
-        return;
-    }
-    auto* procedural = script->m_gameObject->GetComponent<ProceduralMeshComponent>();
-    if (!procedural || dirty == MeshDirty::None) {
-        return;
-    }
-    // 既に全更新が積まれているフレームで «頂点だけ» を要求されても、弱い方へは下げない。
-    if (procedural->dirty != MeshDirty::All) {
-        procedural->dirty = dirty;
     }
 }
 
@@ -294,26 +154,6 @@ void ScriptGraphicsProxy::SetRenderScale(float scale) const
 float ScriptGraphicsProxy::GetRenderScale() const
 {
     return RenderSettingsForRead().renderScale;
-}
-
-
-uint32_t ScriptGraphicsProxy::GetRenderWidth() const
-{
-    uint32_t width = 0, height = 0;
-    auto& app = core::Application::Get();
-    renderer::ResolveRenderResolution(app.GetWindowWidth(), app.GetWindowHeight(),
-                                      RenderSettingsForRead().renderScale, width, height);
-    return width;
-}
-
-
-uint32_t ScriptGraphicsProxy::GetRenderHeight() const
-{
-    uint32_t width = 0, height = 0;
-    auto& app = core::Application::Get();
-    renderer::ResolveRenderResolution(app.GetWindowWidth(), app.GetWindowHeight(),
-                                      RenderSettingsForRead().renderScale, width, height);
-    return height;
 }
 
 

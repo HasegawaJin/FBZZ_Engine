@@ -39,14 +39,6 @@ struct ScriptGraphicsProxy {
     /// @{
     FBZZ_ENGINE_API void  SetRenderScale(float scale) const;  ///< @note 0.5 - 2.0 にクランプされる
     [[nodiscard]] FBZZ_ENGINE_API float GetRenderScale() const;
-    /// @note 現在の内部描画解像度 (倍率と下限を適用した後の実サイズ)。
-    /// @note Option 画面に「1920x1080 → 1344x756」のように出す用。
-
-    /// @note 基準はウィンドウの寸法。Editor の Play ではゲームビューポートが
-    /// @note ウィンドウより小さいため、表示上の数値が実際の内部 RT と一致しない
-    /// @note (配布ゲームでは一致する)。表示専用の値として扱うこと。
-    [[nodiscard]] FBZZ_ENGINE_API uint32_t GetRenderWidth() const;
-    [[nodiscard]] FBZZ_ENGINE_API uint32_t GetRenderHeight() const;
     /// @}
 
     /// @name 画質プリセット

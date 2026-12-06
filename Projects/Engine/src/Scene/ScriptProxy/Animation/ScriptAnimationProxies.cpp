@@ -10,7 +10,6 @@
 #include <Engine/Scene/ScriptProxy/Animation/ScriptSequenceProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Animation/ScriptSpringBoneProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Physics/ScriptRagdollProxy.hpp>
-#include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -67,9 +66,8 @@ MotionWarpComponent* SelfMotionWarp(const Script* script)
 }
 
 
-
 /// @brief Player は「演出の再生窓口」であって、事前に置いておくものとは限らない。
-/// @brief sequence.Play(path) の 1 行で始められるよう、無ければその場で足す。
+/// @brief sequence.Bind(key, target) の 1 行で始められるよう、無ければその場で足す。
 SequencePlayerComponent* EnsureSequencePlayer(GameObject* object)
 {
     if (!object || !object->IsValid()) {
@@ -100,20 +98,6 @@ SequencePlayerComponent* SelfSequencePlayer(const Script* script, bool ensure)
 }
 
 
-const asset::SequenceAsset* ResolveSequenceAsset(const SequencePlayerComponent& player)
-{
-    // SequenceSystem と同じ順序で引く。エディタが編集中なら尺もそちらのもの。
-    if (player.authoringSequence) {
-        return player.authoringSequence.get();
-    }
-    if (player.sequencePath.empty()) {
-        return nullptr;
-    }
-    const auto handle = asset::AssetManager::Load<asset::SequenceAsset>(player.sequencePath);
-    return asset::AssetManager::Get<asset::SequenceAsset>(handle);
-}
-
-
 void BindSequenceKey(SequencePlayerComponent* player,
                      std::string_view key,
                      GameObject* target)
@@ -124,7 +108,6 @@ void BindSequenceKey(SequencePlayerComponent* player,
     player->Bind(key, EntityRef{ target && target->IsValid() ? target->GetID()
                                                              : EntityID::INVALID });
 }
-
 
 
 SpringBoneChain* FindSpringChain(const Script* script, std::string_view rootBoneName)
@@ -290,15 +273,6 @@ float ScriptAnimatorProxy::GetNormalizedTime(GameObject* go) const
 {
     const auto* a = ObjectComponent<AnimatorComponent>(go);
     return a ? a->GetNormalizedTime() : 0.0f;
-}
-
-
-std::vector<std::pair<std::string, float>>
-ScriptAnimatorProxy::GetCurrentBlendWeights() const
-{
-    const auto* a = SelfComponent<AnimatorComponent>(script);
-    return a ? a->currentBlendWeights
-             : std::vector<std::pair<std::string, float>>{};
 }
 
 
@@ -841,12 +815,6 @@ void ScriptIKProxy::SetEnabled(bool enabled) const
 }
 
 
-bool ScriptIKProxy::IsEnabled() const
-{
-    const auto* ik = SelfIK(script);
-    return ik && ik->enabled;
-}
-
 /// @brief スクリプトから水面の設定を操作する。
 
 void ScriptMotionWarpProxy::WarpTo(const math::Vector3& position, float duration) const
@@ -997,136 +965,12 @@ float ScriptMotionWarpProxy::GetRemainingDistance() const
 
 /// @brief スクリプトからオブジェクトの寿命を操作する。
 
-void ScriptSequenceProxy::Play(std::string_view path) const
-{
-    auto* player = SelfSequencePlayer(script, true);
-    if (!player) {
-        return;
-    }
-    if (!path.empty()) {
-        player->sequencePath = std::string(path);
-    }
-    player->Play();
-}
-
-
-void ScriptSequenceProxy::Play() const
-{
-    if (auto* player = SelfSequencePlayer(script, true)) {
-        player->Play();
-    }
-}
-
-
-void ScriptSequenceProxy::Stop() const
-{
-    if (auto* player = SelfSequencePlayer(script, false)) {
-        player->Stop();
-    }
-}
-
-
-void ScriptSequenceProxy::Pause() const
-{
-    if (auto* player = SelfSequencePlayer(script, false)) {
-        player->Pause();
-    }
-}
-
-
-void ScriptSequenceProxy::Resume() const
-{
-    if (auto* player = SelfSequencePlayer(script, false)) {
-        player->Resume();
-    }
-}
-
-
-void ScriptSequenceProxy::SetTime(float seconds) const
-{
-    if (auto* player = SelfSequencePlayer(script, false)) {
-        player->SetTime(static_cast<double>(seconds));
-    }
-}
-
-
-void ScriptSequenceProxy::SetSpeed(float speed) const
-{
-    if (auto* player = SelfSequencePlayer(script, false)) {
-        player->speed = speed;
-    }
-}
-
 
 void ScriptSequenceProxy::Bind(std::string_view key, GameObject* target) const
 {
     BindSequenceKey(SelfSequencePlayer(script, true), key, target);
 }
 
-
-void ScriptSequenceProxy::ClearBindings() const
-{
-    if (auto* player = SelfSequencePlayer(script, false)) {
-        player->bindings.clear();
-    }
-}
-
-
-bool ScriptSequenceProxy::IsPlaying() const
-{
-    const auto* player = SelfSequencePlayer(script, false);
-    return player && player->playing;
-}
-
-
-float ScriptSequenceProxy::Time() const
-{
-    const auto* player = SelfSequencePlayer(script, false);
-    return player ? static_cast<float>(player->time) : 0.0f;
-}
-
-
-float ScriptSequenceProxy::Duration() const
-{
-    const auto* player = SelfSequencePlayer(script, false);
-    if (!player) {
-        return 0.0f;
-    }
-    const asset::SequenceAsset* sequence = ResolveSequenceAsset(*player);
-    return sequence ? static_cast<float>(sequence->GetDurationSeconds()) : 0.0f;
-}
-
-
-void ScriptSequenceProxy::PlayOn(GameObject& owner, std::string_view path) const
-{
-    auto* player = EnsureSequencePlayer(&owner);
-    if (!player) {
-        return;
-    }
-    if (!path.empty()) {
-        player->sequencePath = std::string(path);
-    }
-    player->Play();
-}
-
-
-void ScriptSequenceProxy::StopOn(GameObject& owner) const
-{
-    if (!owner.IsValid()) {
-        return;
-    }
-    if (auto* player = owner.GetComponent<SequencePlayerComponent>()) {
-        player->Stop();
-    }
-}
-
-
-void ScriptSequenceProxy::BindOn(GameObject& owner,
-                                 std::string_view key,
-                                 GameObject* target) const
-{
-    BindSequenceKey(EnsureSequencePlayer(&owner), key, target);
-}
 
 /// @brief スクリプトから描画のオブジェクトマスクを操作する。
 /// @brief 触る先は ScriptGraphicsProxy と同じ「実行中の RenderSettings」。編集中は
@@ -1265,12 +1109,6 @@ void ScriptSpringBoneProxy::SetEnabled(bool enabled) const
     }
 }
 
-
-bool ScriptSpringBoneProxy::IsEnabled() const
-{
-    const auto* spring = SelfComponent<SpringBoneComponent>(script);
-    return spring && spring->enabled;
-}
 
 /// @brief スクリプトからラグドールを操作する。
 
@@ -1626,12 +1464,6 @@ void ScriptRagdollProxy::SetEnabled(bool enabled) const
     }
 }
 
-
-bool ScriptRagdollProxy::IsEnabled() const
-{
-    const auto* ragdoll = SelfComponent<RagdollComponent>(script);
-    return ragdoll && ragdoll->enabled;
-}
 
 /// @brief スクリプトから物理ジョイントを操作する。
 

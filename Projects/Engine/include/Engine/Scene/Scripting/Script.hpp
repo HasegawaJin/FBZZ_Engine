@@ -59,7 +59,6 @@ namespace fbzz::scene {
 class ScriptProfiler;
 
 /// @note Script の private メンバーへ届く friend 用の前方宣言。完全型は各プロキシヘッダーにある。
-struct ScriptTransformProxy;
 struct ScriptInputProxy;
 struct ScriptTimeProxy;
 struct ScriptColliderProxy;
@@ -334,7 +333,6 @@ private:
     std::vector<std::weak_ptr<audio::VoiceLifetime>> m_ownedAudioLoops; ///< Script の停止時に解除するループ音声の生存状態への弱参照列。
     ScriptInspectionIdentity m_inspectionIdentity; ///< Script の生存期間に一致する Inspector・診断用の識別子。
     bool m_requirementsBlocked = false; ///< 前提コンポーネント等が不足し、実行の開始を止めているか。
-    friend struct ScriptTransformProxy;
     friend class ScriptProfiler;
     friend struct ScriptInputProxy;
     friend struct ScriptTimeProxy;

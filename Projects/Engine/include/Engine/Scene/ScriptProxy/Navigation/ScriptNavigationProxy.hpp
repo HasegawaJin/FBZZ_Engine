@@ -24,8 +24,6 @@ struct ScriptNavigationProxy {
     FBZZ_ENGINE_API void Pause() const;
     /// @brief Pause() で止めた移動を同じパスから再開する。
     FBZZ_ENGINE_API void Resume() const;
-    /// @brief パス計算をせずその場へ瞬間移動し、保持していたパスを破棄する。
-    FBZZ_ENGINE_API void Warp(const math::Vector3& worldPos) const;
 
     /// @brief target の現在位置を目的地として追跡し続ける (敵 AI のプレイヤー追跡等に使う)。
     /// @note interval ごと、または target が一定距離動くたびに NavigationSystem が自動で再パスする。

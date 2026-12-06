@@ -691,7 +691,7 @@ Transform.Rotate(Vector3.UP, turnSpeed * Time.DeltaSeconds);
 Transform.LookAt(target.Transform.Position);
 ~~~
 
-Quaternion.FromAxisAngle の角度と FromEuler の各成分はラジアン。FromEuler は native Math と同じ YXZ 内因順 Qy * Qx * Qz。Transform.Rotate(axis, degrees) は度数で、C++ ScriptTransformProxy と同じ delta * LocalRotation の順に回す。自分の軸を回転後の姿勢で解釈する別 overload は増やさない。長さ EPSILON 未満の axis は native の no-op だが、呼び出し権限と対象寿命の検証を省略しない。
+Quaternion.FromAxisAngle の角度と FromEuler の各成分はラジアン。FromEuler は native Math と同じ YXZ 内因順 Qy * Qx * Qz。Transform.Rotate(axis, degrees) は度数で、native の Transform サービスと同じ delta * LocalRotation の順に回す。自分の軸を回転後の姿勢で解釈する別 overload は増やさない。長さ EPSILON 未満の axis は native の no-op だが、呼び出し権限と対象寿命の検証を省略しない。
 
 LookAt の対象はワールド位置 [m]。更新時にローカル正本から親子の姿勢を求め、native Transform.LookAt と同じ親回転の逆算を行う。対象との差の長さ二乗が 1e-6 未満なら回転を維持する。
 

@@ -38,11 +38,6 @@ struct ScriptFlowFieldProxy {
     /// @note 既定は全ビット ON (シーン内の全エミッターへ一律に効く)。
     FBZZ_ENGINE_API void SetChannels(uint32_t channels) const;
 
-    [[nodiscard]] FBZZ_ENGINE_API bool  IsEnabled() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetSpeed() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetRadius() const;
-    [[nodiscard]] FBZZ_ENGINE_API ScriptFlowFieldType GetType() const;
-    [[nodiscard]] FBZZ_ENGINE_API uint32_t GetChannels() const;
 };
 
 } // namespace fbzz::scene

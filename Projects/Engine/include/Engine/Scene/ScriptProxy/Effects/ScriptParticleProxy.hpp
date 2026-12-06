@@ -20,19 +20,12 @@ class Script;
 struct ScriptParticleProxy {
     Script* script = nullptr; ///< 粒子操作で実行スコープを照合する、非所有の Script 参照。
 
-    FBZZ_ENGINE_API void SetEmitRate(float rate) const;
     FBZZ_ENGINE_API void SetEmitPosition(const math::Vector3& position) const;
     FBZZ_ENGINE_API void SetEmitVelocity(const math::Vector3& velocity) const;
     FBZZ_ENGINE_API void SetVelocitySpread(float spread) const;
-    FBZZ_ENGINE_API void SetEnabled(bool enabled) const;
-    FBZZ_ENGINE_API void Play(bool restart = true) const;
-    FBZZ_ENGINE_API void Stop(bool clear = false) const;
-    FBZZ_ENGINE_API void Burst(int count) const;
-    FBZZ_ENGINE_API void Clear() const;
     FBZZ_ENGINE_API void SetGravity(const math::Vector3& gravity) const;
     FBZZ_ENGINE_API void SetColor(const math::Vector4& start, const math::Vector4& end) const;
     FBZZ_ENGINE_API void SetSize(float start, float end) const;
-    FBZZ_ENGINE_API void SetLifetime(float seconds) const;
     FBZZ_ENGINE_API void SetMaxParticles(int maxParticles) const;
     FBZZ_ENGINE_API void SetPlayback(bool loop, float duration, bool clearOnStop = false) const;
     FBZZ_ENGINE_API void SetShape(ParticleEmitterShape shape) const;
@@ -69,19 +62,8 @@ struct ScriptParticleProxy {
     /// @brief 重なった場だけが効く。SetReceiveFlowFields(false) が優先される。
     FBZZ_ENGINE_API void SetFlowFieldChannels(uint32_t channels) const;
 
-    /// @brief enabled は Component の有効/無効、IsPlaying はエフェクトの再生状態で別物。
-    /// @brief Stop() 後も粒子が残っている間は IsPlaying が false で GetParticleCount > 0 になるため、
-    /// @brief 「完全に消えてから GameObject を片付ける」判定はこの 2 つを併せて見る。
-    [[nodiscard]] FBZZ_ENGINE_API bool  IsEnabled() const;
-    [[nodiscard]] FBZZ_ENGINE_API bool  IsPlaying() const;
-    /// @brief 生存中の粒子数。Gpu シミュレーションでは CPU 側に粒子列を持たないため常に 0。
-    [[nodiscard]] FBZZ_ENGINE_API int   GetParticleCount() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetEmitRate() const;
     [[nodiscard]] FBZZ_ENGINE_API int   GetMaxParticles() const;
-    [[nodiscard]] FBZZ_ENGINE_API float GetLifetime() const;
     [[nodiscard]] FBZZ_ENGINE_API uint32_t GetFlowFieldChannels() const;
-    /// @brief Play() からの経過秒。loop = false なら duration に達した時点で発生が止まる。
-    [[nodiscard]] FBZZ_ENGINE_API float GetPlayTime() const;
 
     /// @name CPU / GPU シミュレーション
     /// @note «要求» (SetSimulationMode) と «実際» (IsGpuSimulated) は別物。縮退条件に触れると

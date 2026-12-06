@@ -81,33 +81,8 @@ TEST_F(ManagedRenderComponentServicesTest, RenderingRowsUseBirthsAndPendingRemov
     }
 }
 
-/// @brief Native line proxy rejects unknown enums and keeps point output on failure.
-TEST_F(ManagedRenderComponentServicesTest, NativeLineProxyRejectsUnknownEnumsAndKeepsPointOutputOnFailure)
-{
-    math::Vector3 point{91, 92, 93};
-    EXPECT_EQ(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).GetLinePointCount(), 0u);
-    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(0, point));
-    EXPECT_VEC3_NEAR(point, (math::Vector3{91, 92, 93}), 0.00001f);
-    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineLoop(true));
-    auto& line = m_owner->AddComponent<scene::LineRendererComponent>();
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLine({1, 2, 3}, {4, 5, 6}, false));
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineLoop(true)); ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineBillboard(false));
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineShape(scene::LineShape::Tube)); ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineSpace(scene::LineSpace::World));
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineRadialSegments(32)); ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineSorting(INT32_MIN, INT32_MAX));
-    EXPECT_TRUE(line.loop); EXPECT_FALSE(line.billboard); EXPECT_EQ(line.shape, scene::LineShape::Tube);
-    EXPECT_EQ(line.space, scene::LineSpace::World); EXPECT_EQ(line.radialSegments, 32);
-    EXPECT_EQ(line.sortingLayer, INT32_MIN); EXPECT_EQ(line.orderInLayer, INT32_MAX);
-    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineShape(static_cast<scene::LineShape>(2)));
-    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineSpace(static_cast<scene::LineSpace>(-1)));
-    EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineRadialSegments(2)); EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).SetLineRadialSegments(33));
-    EXPECT_EQ(line.shape, scene::LineShape::Tube); EXPECT_EQ(line.space, scene::LineSpace::World); EXPECT_EQ(line.radialSegments, 32);
-    EXPECT_EQ(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).GetLinePointCount(), 2u); EXPECT_FALSE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(2, point));
-    EXPECT_VEC3_NEAR(point, (math::Vector3{91, 92, 93}), 0.00001f);
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(1, point)); EXPECT_VEC3_NEAR(point, (math::Vector3{4, 5, 6}), 0.00001f);
-}
-
-/// @brief Native line proxy reads point objects and numeric writes select inline without deleting targets.
-TEST_F(ManagedRenderComponentServicesTest, NativeLineProxyReadsPointObjectsAndNumericWritesSelectInlineWithoutDeletingTargets)
+/// @brief Native line proxy numeric writes select inline without deleting targets.
+TEST_F(ManagedRenderComponentServicesTest, NativeLineProxyNumericWritesSelectInlineWithoutDeletingTargets)
 {
     auto& line = m_owner->AddComponent<scene::LineRendererComponent>();
     line.pointSourceMode = scene::ControlPointSourceMode::POINT_OBJECTS;
@@ -129,24 +104,14 @@ TEST_F(ManagedRenderComponentServicesTest, NativeLineProxyReadsPointObjectsAndNu
     line.pointBindings[1].target = {second.instanceId, second.GetID(), m_scene.GetRenderSceneGeneration()};
     const size_t objectCount = m_scene.GameObjectCount();
 
-    EXPECT_EQ(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).GetLinePointCount(), 2u);
-    math::Vector3 point{};
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(1, point));
-    EXPECT_VEC3_NEAR(point, (math::Vector3{4.0f, 5.0f, 6.0f}), testkit::kTolerance);
     line.pointRuntimeMode = scene::ControlPointRuntimeMode::BAKED_STATIC;
     first.transform.position = {101.0f, 102.0f, 103.0f};
     second.transform.position = {104.0f, 105.0f, 106.0f};
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(0, point));
-    EXPECT_VEC3_NEAR(point, (math::Vector3{21.0f, 3.0f, 5.0f}), testkit::kTolerance);
     scene::Script::SetInPlayMode(false);
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(0, point));
-    EXPECT_VEC3_NEAR(point, (math::Vector3{21.0f, 3.0f, 5.0f}), testkit::kTolerance);
     const auto authoring = scene::ResolveLineControlPoints(m_scene, m_owner->GetID(), line,
         scene::ControlPointReadContext::AUTHORING);
     EXPECT_TRUE(authoring.bakeStale);
     line.pointRuntimeMode = scene::ControlPointRuntimeMode::LIVE;
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).TryGetLinePoint(0, point));
-    EXPECT_VEC3_NEAR(point, (math::Vector3{101.0f, 102.0f, 103.0f}), testkit::kTolerance);
     scene::Script::SetInPlayMode(true);
     const std::array<math::Vector3, 2> numericPoints{{{8.0f, 7.0f, 6.0f}, {5.0f, 4.0f, 3.0f}}};
 
@@ -164,7 +129,6 @@ TEST_F(ManagedRenderComponentServicesTest, NativeLineProxyReadsPointObjectsAndNu
     EXPECT_EQ(line.bakedPoints.size(), 2u);
     EXPECT_EQ(m_scene.GameObjectCount(), objectCount);
     EXPECT_NE(first.GetComponent<scene::TargetPointComponent>(), nullptr);
-    EXPECT_EQ(scene::ScriptProxyFor<scene::ScriptGameplayProxy>(m_view).GetLinePointCount(), 2u);
 }
 
 /// @brief Native patrol proxy reads and materializes point objects for numeric writes.

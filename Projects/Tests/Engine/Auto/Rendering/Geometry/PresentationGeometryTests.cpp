@@ -42,6 +42,19 @@ void EditMaterialAuthoring(Owner& owner, Change&& change)
     EXPECT_NE(edit.Commit(owner), asset::detail::MaterialAuthoringCommitResult::CONFLICT);
 }
 
+/// @brief Assigns a builder to the owner's procedural mesh and requests a full upload, the same way the Managed render service does.
+scene::ProceduralMeshComponent& AssignProceduralBuilder(scene::GameObject& owner, const scene::MeshBuilder& builder)
+{
+    auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>();
+    if (!procedural) {
+        procedural = &owner.AddComponent<scene::ProceduralMeshComponent>();
+    }
+    procedural->builder = builder;
+    procedural->dirty = scene::MeshDirty::All;
+    procedural->enabled = true;
+    return *procedural;
+}
+
 
 class PresentationCpuBuffer final : public renderer::IBuffer {
 public:
@@ -663,25 +676,24 @@ TEST_F(PresentationGeometryTest, DerivedSortingSaturatesOnlyAtFinalQueueAndPrese
 TEST_F(PresentationGeometryTest, VertexOnlyUpdateCopiesChangedTopologyIntoAlternateBufferSlot)
 {
     PresentationCpuRenderer renderer; renderer::ResourceManager resources{renderer}; scene::Scene scene; physics::World world;
-    auto& owner = scene.CreateGameObject("Alternating topology"); scene::Script view; view.SetContext(&scene, &owner);
+    auto& owner = scene.CreateGameObject("Alternating topology");
     scene::MeshBuilder first; first.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP);
     scene::RuntimeMeshSystem system; SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
-    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Apply(first); system.Update(context);
+    AssignProceduralBuilder(owner, first); system.Update(context);
     auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>(); ASSERT_NE(procedural, nullptr);
     const auto firstSlot = procedural->runtimeMesh.Current(); ASSERT_NE(firstSlot, nullptr);
     ASSERT_TRUE(firstSlot->indexBuffer.IsValid());
     scene::MeshBuilder second = first; std::swap(second.Indices()[1], second.Indices()[2]);
     const auto expected = second.Indices(); ASSERT_NE(expected, first.Indices());
-    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Apply(second); system.Update(context); EXPECT_NE(procedural->runtimeMesh.Current(), firstSlot);
-    auto vertices = scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Vertices(); ASSERT_FALSE(vertices.empty()); vertices[0].position.z = 2;
-    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Touch(scene::MeshDirty::Vertices); system.Update(context);
+    AssignProceduralBuilder(owner, second); system.Update(context); EXPECT_NE(procedural->runtimeMesh.Current(), firstSlot);
+    auto& vertices = procedural->builder.Vertices(); ASSERT_FALSE(vertices.empty()); vertices[0].position.z = 2;
+    procedural->dirty = scene::MeshDirty::Vertices; system.Update(context);
     ASSERT_EQ(procedural->runtimeMesh.Current(), firstSlot);
     EXPECT_EQ(firstSlot->cpuIndices, expected); EXPECT_FLOAT_EQ(firstSlot->cpuVertices[0].position.z, 2);
     const auto* buffer = resources.Get(firstSlot->indexBuffer); ASSERT_NE(buffer, nullptr);
     std::vector<uint32_t> uploaded(expected.size());
     ASSERT_TRUE(buffer->CopyData(0, uploaded.size() * sizeof(uint32_t), uploaded.data()));
     EXPECT_EQ(uploaded, expected);
-    view.SetContext(nullptr, nullptr);
 }
 
 /// @brief Procedural default assignment preserves disabled material and explicit replacement.
@@ -692,7 +704,7 @@ TEST_F(PresentationGeometryTest, ProceduralDefaultAssignmentPreservesDisabledMat
     material.enabled = false; EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.2f}; });
     EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "explicit.png"; });
     scene::Script view; view.SetContext(&scene, &owner); scene::MeshBuilder builder;
-    builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP); scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).Apply(builder);
+    builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP); AssignProceduralBuilder(owner, builder);
     scene::RuntimeMeshSystem system; SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
     system.Update(context); EXPECT_FALSE(material.enabled);
     auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>(); ASSERT_NE(procedural, nullptr);

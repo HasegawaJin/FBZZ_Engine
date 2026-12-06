@@ -112,19 +112,6 @@ void ScriptNavigationProxy::Resume() const
 }
 
 
-void ScriptNavigationProxy::Warp(const math::Vector3& worldPos) const
-{
-    if (!script || !script->m_gameObject) {
-        return;
-    }
-    if (auto* agent = SelfNavAgent(script)) {
-        agent->Stop();
-    }
-    script->m_gameObject->transform.position      = worldPos;
-    script->m_gameObject->transform.worldPosition = worldPos;
-}
-
-
 void ScriptNavigationProxy::SetTarget(EntityID target, float repathInterval) const
 {
     if (auto* agent = SelfNavAgent(script)) {
@@ -475,12 +462,6 @@ int ScriptPatrolProxy::GetCurrentIndex() const
 {
     const auto* patrol = SelfComponent<NavMeshPatrolComponent>(script);
     return patrol ? static_cast<int>(patrol->currentIndex) : -1;
-}
-
-bool ScriptPatrolProxy::IsEnabled() const
-{
-    const auto* patrol = SelfComponent<NavMeshPatrolComponent>(script);
-    return patrol && patrol->enabled;
 }
 
 size_t ScriptPatrolProxy::GetWaypointCount() const

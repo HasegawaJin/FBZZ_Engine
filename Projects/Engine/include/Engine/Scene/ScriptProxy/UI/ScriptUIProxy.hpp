@@ -62,7 +62,7 @@ struct ScriptUIProxy {
     FBZZ_ENGINE_API void SetCanvasSortOrder(int order) const;
 
     /// @brief 直近のフレームで UI が解決したマウス位置 (Canvas 空間、原点は左上)。
-    /// @note input.GetMousePosition() はビューポートのピクセルで Canvas Scaler /
+    /// @note 入力 API のマウス位置はビューポートのピクセルで Canvas Scaler /
     /// @note renderMode を通しておらず、要素の矩形と直接比べられるのはこちらだけ。
     /// @note シーンで最初に見つかった Canvas の値。UI が 1 度も回っていなければ (0,0)。
     /// @note ポインター差し替え中も常に OS のマウスを返す (カーソルを動かす側が生の値を要る)。

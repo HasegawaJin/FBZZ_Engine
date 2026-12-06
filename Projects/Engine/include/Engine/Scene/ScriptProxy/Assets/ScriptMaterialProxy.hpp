@@ -51,12 +51,6 @@ private:
     }
 };
 
-enum class MaterialBlendMode {
-    Opaque,
-    Alpha,
-    Additive,
-};
-
 /// @brief MaterialComponent を DLL 境界へ公開しない opaque runtime handle。
 /// @note slot は submesh 番号に対応する。SkinnedMeshRenderer は 1 GameObject で
 /// @note モデル全体を描くため、submesh ごとの見た目はこの slot で指定する。
@@ -100,7 +94,6 @@ public:
 
     FBZZ_ENGINE_API bool ClearOverride(MaterialPropertyId property) const;
     FBZZ_ENGINE_API bool ClearAllOverrides() const;
-    FBZZ_ENGINE_API bool SetBlendMode(MaterialBlendMode blendMode) const;
     FBZZ_ENGINE_API bool SetDoubleSided(bool doubleSided) const;
     FBZZ_ENGINE_API bool SetRenderQueue(int32_t renderQueue) const;
 
@@ -137,72 +130,6 @@ struct ScriptMaterialProxy {
     FBZZ_ENGINE_API bool SetSharedMaterial(EntityRef target,
                            const MaterialRef& material,
                            uint32_t slot = 0) const;
-
-    /// @name 共有 .mat アセットの読み取り (書き込みは提供しない)
-    /// @note 差し替え候補の .mat に書かれている値を、実際に適用する前に参照するためのもの。
-    /// @note 例: 「被弾マテリアルの発光色を読んで、その色でヒットエフェクトを出す」。
-    /// @note .mat は参照する全 GameObject が共有する実体。ランタイムに書き換えると
-    /// @note 1 体だけ光らせたい演出が全体へ波及し、変更は AssetManager 上のメモリにしか
-    /// @note 残らず Play 停止でも戻らないためエディタセッションを汚染する。オブジェクト
-    /// @note 単位の変更は Instance() を使うこと。
-    /// @{
-    [[nodiscard]] FBZZ_ENGINE_API bool HasSharedProperty(const MaterialRef& material,
-                                         MaterialPropertyId property) const;
-    /// @note 配列・行列・整数値を保存時の要素順で読む。未存在は false、出力は未変更。
-    [[nodiscard]] FBZZ_ENGINE_API bool TryGetSharedValues(const MaterialRef& material,
-                                          MaterialPropertyId property, std::vector<double>& values) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool TryGetSharedFloat(const MaterialRef& material,
-                                         MaterialPropertyId property, float& value) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool TryGetSharedVector3(const MaterialRef& material,
-                                           MaterialPropertyId property, math::Vector3& value) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool TryGetSharedVector4(const MaterialRef& material,
-                                           MaterialPropertyId property, math::Vector4& value) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool TryGetSharedColor(const MaterialRef& material,
-                                         MaterialPropertyId property, math::Vector4& value) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool TryGetSharedTexture(const MaterialRef& material,
-                                           MaterialPropertyId property, TextureRef& texture) const;
-    /// @}
-
-    FBZZ_ENGINE_API bool EnsureMaterial(std::string_view materialPath) const;
-    FBZZ_ENGINE_API bool HasParam(std::string_view param) const;
-    FBZZ_ENGINE_API bool SetFloat(std::string_view param, float value) const;
-    FBZZ_ENGINE_API bool SetInt(std::string_view param, int value) const;
-    FBZZ_ENGINE_API bool SetUInt(std::string_view param, uint32_t value) const;
-    FBZZ_ENGINE_API bool SetBool(std::string_view param, bool value) const;
-    FBZZ_ENGINE_API bool SetVector2(std::string_view param, const math::Vector2& value) const;
-    FBZZ_ENGINE_API bool SetMatrix(std::string_view param, const math::Matrix4& value) const;
-    FBZZ_ENGINE_API bool SetValues(std::string_view param, std::span<const double> values) const;
-    FBZZ_ENGINE_API bool SetVector3(std::string_view param, const math::Vector3& value) const;
-    FBZZ_ENGINE_API bool SetVector4(std::string_view param, const math::Vector4& value) const;
-    FBZZ_ENGINE_API bool SetTexture(std::string_view slot, std::string_view texturePath) const;
-    FBZZ_ENGINE_API float GetFloat(std::string_view param) const;
-    FBZZ_ENGINE_API int GetInt(std::string_view param) const;
-    FBZZ_ENGINE_API math::Vector3 GetVector3(std::string_view param) const;
-    FBZZ_ENGINE_API math::Vector4 GetVector4(std::string_view param) const;
-    /// @brief コンポーネント全体の有効/無効。
-    FBZZ_ENGINE_API bool SetEnabled(bool enabled) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsEnabled() const;
-    /// @brief submesh (スロット) 単位の表示切替。
-    /// @note SkinnedMeshRenderer は 1 GameObject でモデル全体を描くため、
-    /// @note 「装備の一部だけ隠す」といった操作はスロット番号で行う。
-    FBZZ_ENGINE_API bool SetSlotVisible(uint32_t slot, bool visible) const;
-    [[nodiscard]] FBZZ_ENGINE_API bool IsSlotVisible(uint32_t slot) const;
-    /// @brief 指定 submesh だけを表示する。slot < 0 で全 submesh を表示。
-    FBZZ_ENGINE_API bool SetOnlyVisibleSlot(int slot) const;
-    FBZZ_ENGINE_API bool SetBlendMode(MaterialBlendMode blendMode) const;
-    FBZZ_ENGINE_API bool SetDoubleSided(bool doubleSided) const;
-    FBZZ_ENGINE_API bool SetRenderQueue(int32_t renderQueue) const;
-    /// @note 上書きが無ければ共有 .mat の値を返す (実際に描画へ使われる値)。
-    [[nodiscard]] FBZZ_ENGINE_API bool    IsDoubleSided() const;
-    [[nodiscard]] FBZZ_ENGINE_API int32_t GetRenderQueue() const;
-    /// @return 割り当てられている共有 .mat のパス。未割り当てなら空文字列。
-    [[nodiscard]] FBZZ_ENGINE_API std::string GetSharedMaterialPath(uint32_t slot = 0) const;
-    /// @return 別 GameObject のスロットに割り当てられている共有 .mat のパス。
-    /// @note 部位ごとに GameObject が分かれたキャラクターで、親のスクリプトが
-    /// @note 「今どの材質で描かれているか」を見て差し替え先を決める用途。
-    [[nodiscard]] FBZZ_ENGINE_API std::string GetSharedMaterialPath(EntityRef target, uint32_t slot) const;
-    /// @return MaterialComponent が持つ submesh スロット数。
-    [[nodiscard]] FBZZ_ENGINE_API uint32_t GetSlotCount() const;
 };
 
 }
