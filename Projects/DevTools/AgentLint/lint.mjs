@@ -157,6 +157,117 @@ function ImplementationComments(code, comments) {
     return bodyComments;
 }
 
+/** @brief `(` に対応する `)` の位置を返す。同じ行に無ければ -1。 */
+function MatchingParen(text, open) {
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) return i;
+    }
+    return -1;
+}
+
+/**
+ * @note コードだけの 1 行にある文 (`;`) の数。`for (…;…;…)` の見出しと、`}` 直後の `;` (型や初期化子の終端) は数えない。
+ * @note 括弧の中 (関数呼び出しの引数に渡したラムダ本体など) は数えない。
+ */
+function CountStatements(text) {
+    let work = text;
+    for (;;) {
+        const match = /\bfor\s*\(/.exec(work);
+        if (match === null) break;
+        const close = MatchingParen(work, match.index + match[0].length - 1);
+        work = `${work.slice(0, match.index)} ${close === -1 ? '' : work.slice(close + 1)}`;
+    }
+    let depth = 0;
+    let count = 0;
+    for (let i = 0; i < work.length; i++) {
+        const ch = work[i];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        else if (ch === ';' && depth === 0 && !/\}\s*$/.test(work.slice(0, i))) count++;
+    }
+    // 呼び出しの引数を複数行に分けた途中の行 (閉じ括弧が余る) は、1 つの文の一部として数えない。
+    return depth < 0 ? 0 : count;
+}
+
+/**
+ * @note 1 行の中に入れ子の三項演算子 (`a ? b : c ? d : e`、`a ? (b ? c : d) : e`) があるか。行単位の近似。
+ * @note 並んだだけの `f(a ? b : c, d ? e : f)` は入れ子にしない。
+ */
+function HasNestedTernary(text) {
+    const open = []; // 未完了の `?` がある括弧の深さ
+    let elseDepths = []; // else 側 (`:` の後) を読んでいる括弧の深さ
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '(' || ch === '[' || ch === '{') {
+            depth++;
+        } else if (ch === ')' || ch === ']' || ch === '}') {
+            depth--;
+            while (open.length > 0 && open.at(-1) > depth) open.pop();
+            elseDepths = elseDepths.filter(d => d <= depth);
+        } else if (ch === ',' || ch === ';') {
+            elseDepths = elseDepths.filter(d => d < depth);
+        } else if (ch === '?') {
+            if (open.length > 0 || elseDepths.some(d => d <= depth)) return true;
+            open.push(depth);
+        } else if (ch === ':') {
+            if (text[i + 1] === ':') { i++; continue; }
+            if (open.length > 0 && open.at(-1) === depth) {
+                open.pop();
+                elseDepths.push(depth);
+            }
+        }
+    }
+    return false;
+}
+
+const NOT_A_MEMBER_TYPE = new Set(['return', 'delete', 'throw', 'goto', 'else', 'case', 'co_return', 'co_await', 'co_yield', 'new', 'using', 'typedef']);
+const MEMBER_DECLARATION = /^\s*((?:[A-Za-z_][\w:]*(?:<[^;(){}]*>)?[\s*&]+)+)(m_\w+)\b\s*(?:\[[^\]]*\]\s*)*(?:=[^;]*|\{[^;]*\})?;\s*$/;
+
+/**
+ * @note 可読性の規約 (1 行 1 文、条件と本体の改行、入れ子の三項演算子禁止、データメンバーの ///<) の違反を warn で追加する。
+ * @note 対象は SplitCode でコメントと文字列を潰したコード行。マクロ定義 (`#` 行と `\` 継続行) は見ない。
+ * @see Docs/conventions/project-workflows.md
+ */
+function LintReadability(lines, codeLines, add) {
+    let inMacro = false;
+    codeLines.forEach((text, index) => {
+        const line = index + 1;
+        const continues = /\\\s*$/.test(text);
+        const skip = inMacro || /^\s*#/.test(text);
+        inMacro = skip && continues;
+        if (skip || text.trim() === '') return;
+
+        if (CountStatements(text) >= 2) {
+            add('warn', 'one-statement-per-line', line, '1 行に文が 2 つ以上ある。1 行 1 文にする');
+        }
+
+        const ifMatch = /^\s*(?:\}\s*)?(?:else\s+)?if\s*(?:constexpr\s*|consteval\s*)?\(/.exec(text);
+        if (ifMatch !== null) {
+            const close = MatchingParen(text, ifMatch[0].length - 1);
+            if (close !== -1 && !['', '{'].includes(text.slice(close + 1).trim())) {
+                add('warn', 'if-body-own-line', line, 'if の条件と本体を同じ行に書かない。本体は次の行へ');
+            }
+        }
+
+        const caseMatch = /^\s*(?:case\s+(?:[^:]|::)+?|default)\s*:(?!:)\s*(\S.*)$/.exec(text);
+        if (caseMatch !== null && caseMatch[1].trim() !== '{') {
+            add('warn', 'case-body-own-line', line, 'case / default の処理を同じ行に書かない。処理は次の行へ');
+        }
+
+        if (HasNestedTernary(text)) {
+            add('warn', 'no-nested-ternary', line, '入れ子の三項演算子は使わない。if か早期リターンへ');
+        }
+
+        const member = MEMBER_DECLARATION.exec(text);
+        if (member !== null && !NOT_A_MEMBER_TYPE.has(member[1].trim().split(/\s+/)[0]) && !/\/\/\/</.test(lines[index] ?? '')) {
+            add('warn', 'member-doc', line, `データメンバー ${member[2]} の右に ///< で説明を書く`);
+        }
+    });
+}
+
 /** @return {{severity:'error'|'warn', rule:string, line:number, message:string, key:string}[]} */
 function LintCpp(repoPath, source) {
     const findings = [];
@@ -276,6 +387,7 @@ function LintCpp(repoPath, source) {
             add('warn', 'doxygen-html-tag', comment.line, '`<名前>` は Doxygen が HTML タグと読む。バッククォートで囲む');
         }
     }
+    LintReadability(lines, codeLines, add);
     return findings;
 }
 

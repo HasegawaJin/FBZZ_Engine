@@ -52,6 +52,18 @@
 
 開発用プログラムは `Projects/DevTools/`、タスク・CI の入口は `Tools/`、ゲーム固有の制作パイプラインは `<Project>/Tools/`、一回きりの調査は `Scratch/`。常設ツールはユーザーの承認を得て、該当する `README.md` の索引に役割と呼び出し元を登録する。AgentLint は未登録ファイルをエラーにする。
 
+### AgentLint の可読性ルール (warn)
+
+増えた違反だけを WARN で返す。既存の違反は報告されない。
+
+| ルール | 検出するもの |
+| --- | --- |
+| `one-statement-per-line` | 1 行に文が 2 つ以上 (`for` の見出しと 1 文だけの 1 行関数は除く) |
+| `if-body-own-line` | `if (…)` と本体が同じ行 |
+| `case-body-own-line` | `case X:` / `default:` と処理が同じ行 |
+| `no-nested-ternary` | 1 行の中の入れ子の三項演算子 |
+| `member-doc` | `m_` で始まるデータメンバーの行に `///<` が無い |
+
 <a id="verification"></a>
 
 ## ビルド・テスト・Git

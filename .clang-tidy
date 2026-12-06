@@ -9,7 +9,9 @@ Checks: >
   readability-magic-numbers,
   readability-function-cognitive-complexity,
   readability-avoid-nested-conditional-operator,
-  readability-braces-around-statements
+  readability-braces-around-statements,
+  readability-inconsistent-declaration-parameter-name,
+  readability-identifier-length
 HeaderFilterRegex: '(^|[/\\])Projects[/\\]'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: '15'
@@ -25,3 +27,7 @@ CheckOptions:
   readability-identifier-naming.ClassConstantCase: UPPER_CASE
   readability-identifier-naming.GlobalConstantCase: UPPER_CASE
   readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-length.MinimumVariableNameLength: '3'
+  readability-identifier-length.MinimumParameterNameLength: '3'
+  readability-identifier-length.IgnoredVariableNames: '^[ijkxyzuvwn]$|^id$|^op$|^to$|^dt$'
+  readability-identifier-length.IgnoredParameterNames: '^[ijkxyzuvwn]$|^id$|^op$|^to$|^dt$'

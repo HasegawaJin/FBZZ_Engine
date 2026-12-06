@@ -19,6 +19,11 @@ add_test(NAME AgentLintCommentContracts
 set_tests_properties(AgentLintCommentContracts PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
 
+add_test(NAME AgentLintReadabilityRules
+    COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintReadabilityTests.mjs")
+set_tests_properties(AgentLintReadabilityRules PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
+
 add_test(NAME AgentLintEditorHooks
     COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintHookTests.mjs")
 set_tests_properties(AgentLintEditorHooks PROPERTIES
