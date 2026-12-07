@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <Graphics/RayTracing/PathTracing/RayPathScene.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -105,11 +106,9 @@ protected:
 
     bool HasIssue(const renderer::RayPathScene& scene, renderer::RayPathSceneIssue issue)
     {
-        for (const auto& diagnostic : scene.diagnostics)
-            if (diagnostic.issue == issue) {
-                return true;
-            }
-        return false;
+        return std::any_of(scene.diagnostics.begin(), scene.diagnostics.end(), [&](const auto& diagnostic) {
+            return diagnostic.issue == issue;
+        });
     }
 
     renderer::RayLightInput Light(renderer::RayLightType type, uint32_t owner = 40)

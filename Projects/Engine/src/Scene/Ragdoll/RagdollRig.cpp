@@ -759,11 +759,9 @@ void RagdollRig::CollectWorldPairs(physics::World& world)
                 if (isStatic ? !wantStatic : !wantDynamic) {
                     return false;
                 }
-                for (const physics::Collider* ignored : m_ignoredColliders)
-                    if (ignored == candidate.collider) {
-                        return false;
-                    }
-                return true;
+                return std::none_of(m_ignoredColliders.begin(), m_ignoredColliders.end(), [&](const physics::Collider* ignored) {
+                    return ignored == candidate.collider;
+                });
             });
     if (candidates.empty()) {
         return;

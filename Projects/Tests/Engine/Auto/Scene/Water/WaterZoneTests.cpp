@@ -156,11 +156,9 @@ bool ContainsPoint(const scene::WaterSplineSnapshot& geometry, float x, float z)
 
 bool UnionContains(std::span<const scene::WaterZoneSource> sources, float x, float z)
 {
-    for (const auto& source : sources)
-        if (source.geometry && ContainsPoint(*source.geometry, x, z)) {
-            return true;
-        }
-    return false;
+    return std::any_of(sources.begin(), sources.end(), [&](const auto& source) {
+        return source.geometry && ContainsPoint(*source.geometry, x, z);
+    });
 }
 
 std::vector<scene::WaterZoneSource> MakeSources(

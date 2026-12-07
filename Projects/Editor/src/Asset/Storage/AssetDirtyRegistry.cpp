@@ -42,11 +42,9 @@ void AssetDirtyRegistry::MarkClean(const std::string& absPath)
 
 bool AssetDirtyRegistry::IsDirty(const std::string& absPath)
 {
-    for (const auto& d : s_dirty)
-        if (d.path == absPath) {
-            return true;
-        }
-    return false;
+    return std::any_of(s_dirty.begin(), s_dirty.end(), [&](const auto& d) {
+        return d.path == absPath;
+    });
 }
 
 bool AssetDirtyRegistry::HasAny()

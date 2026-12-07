@@ -166,11 +166,9 @@ bool IsWaterPointExcluded(
     if (!snapshot->valid) {
         return true;
     }
-    for (const WaterExclusionBox& box : snapshot->boxes)
-        if (box.Contains(worldPoint)) {
-            return true;
-        }
-    return false;
+    return std::any_of(snapshot->boxes.begin(), snapshot->boxes.end(), [&](const WaterExclusionBox& box) {
+        return box.Contains(worldPoint);
+    });
 }
 
 void PrepareWaterExclusionSnapshots(Scene& scene)

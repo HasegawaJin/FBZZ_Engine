@@ -10,6 +10,7 @@
 #include <Engine/Asset/Model/Model.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
+#include <algorithm>
 #include <sstream>
 #include <utility>
 
@@ -435,11 +436,9 @@ void ApplyAnimatorControllerAsset(const AnimatorControllerAsset& asset,
         if (name.empty()) {
             return false;
         }
-        for (const auto& state : states)
-            if (state.name == name) {
-                return true;
-            }
-        return false;
+        return std::any_of(states.begin(), states.end(), [&](const auto& state) {
+            return state.name == name;
+        });
     };
 
     if (preservePlayback) {

@@ -106,11 +106,9 @@ float ReadUnitScale(const aiScene* scene, bool isFbx)
 
 bool HasSkinning(const aiScene* scene)
 {
-    for (uint32_t i = 0; i < scene->mNumMeshes; ++i)
-        if (scene->mMeshes[i]->HasBones()) {
-            return true;
-        }
-    return false;
+    return std::any_of(scene->mMeshes, scene->mMeshes + scene->mNumMeshes, [](const aiMesh* mesh) {
+        return mesh->HasBones();
+    });
 }
 
 bool HasBlenderRootTransformPattern(const aiScene* scene)

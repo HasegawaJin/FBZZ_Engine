@@ -2155,11 +2155,9 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 if ((matchesSearch && (!s_maskChangedOnly || isChanged))) {
                     return true;
                 }
-                for (const int child : node.children)
-                    if (nodeVisible(child)) {
-                        return true;
-                    }
-                return false;
+                return std::any_of(node.children.begin(), node.children.end(), [&](const int child) {
+                    return nodeVisible(child);
+                });
             };
             struct BranchWeightFlags {
                 bool hasIncluded = false;

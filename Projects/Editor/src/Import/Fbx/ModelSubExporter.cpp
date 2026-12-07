@@ -499,12 +499,9 @@ bool WriteMergedMesh(
             return true;
         }
         const std::string name = mesh->mName.C_Str();
-        for (const auto& selected : selectedMeshNames) {
-            if (selected == name) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(selectedMeshNames.begin(), selectedMeshNames.end(), [&](const auto& selected) {
+            return selected == name;
+        });
     };
 
     std::vector<Vertex> vertices;
@@ -720,11 +717,9 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
             return true;
         }
         const std::string name = mesh->mName.C_Str();
-        for (const auto& n : ctx.selectedMeshNames)
-            if (n == name) {
-                return true;
-            }
-        return false;
+        return std::any_of(ctx.selectedMeshNames.begin(), ctx.selectedMeshNames.end(), [&](const auto& n) {
+            return n == name;
+        });
     };
 
     std::unordered_map<uint32_t, aiMatrix4x4> staticMeshTransforms;

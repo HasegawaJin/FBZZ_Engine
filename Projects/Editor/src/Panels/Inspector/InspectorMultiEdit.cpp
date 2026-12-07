@@ -20,6 +20,7 @@
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 
 #include <imgui.h>
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <memory>
@@ -573,11 +574,9 @@ void DrawTransformOffsetMode(EditorContext& ctx, const std::vector<scene::GameOb
 template<typename T>
 bool AllHaveComponent(const std::vector<scene::GameObject*>& gos)
 {
-    for (auto* g : gos)
-        if (!g->GetComponent<T>()) {
-            return false;
-        }
-    return true;
+    return std::none_of(gos.begin(), gos.end(), [&](scene::GameObject* g) {
+        return !g->GetComponent<T>();
+    });
 }
 
 /// @brief Reflect() に載る値を Change の列へ写し取る。コピーできない型の Remove を戻すために使う。

@@ -36,6 +36,7 @@
 
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -78,11 +79,9 @@ std::vector<std::string> ObjectNames(const std::string& text)
 
 bool ContainsName(const std::vector<std::string>& names, const std::string& name)
 {
-    for (const std::string& candidate : names)
-        if (candidate == name) {
-            return true;
-        }
-    return false;
+    return std::any_of(names.begin(), names.end(), [&](const std::string& candidate) {
+        return candidate == name;
+    });
 }
 
 } /// @note namespace

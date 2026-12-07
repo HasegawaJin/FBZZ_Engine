@@ -15,8 +15,6 @@ Scene に制作上の個体数上限は設けない。Entity の世代と GameOb
 
 参照を返す `CreateGameObject` は容量が既知の初期構築と、容量を検証済みの内部処理だけの便宜 API として残す。容量不足を返す形式ではないため、この事前条件違反は assert で停止し、Release でも最終防御として abort する。入力次第で上限に届く入口からこの API を呼ばない。
 
-スクリプト側のオブジェクト生成 API は nullable pointer を返す。参照を返していた旧 DLL は容量不足を確認できないため、`kScriptProxyApiAbiVersion` を署名に含めて拒否する。Proxy 本体のサイズや vtable の変更がない非仮想 API の変更も、この世代で区別する。
-
 `ComponentArray` は必要な型だけ安定アドレスの分割 dense 領域を確保し、sparse 索引を到達した Entity index に応じて拡張する。分割の個数に固定上限はなく、分割サイズは確保の粒度だけを表す。追加で既存 Component の参照と寿命 token を失効させない。削除は既存の末尾 swap 契約を維持する。Data は連続 span ではなく軽量 view、Entities は連続 span であり、後者は追加による再確保を跨いで保持しない。無効参照は配列アクセス前に拒否する。
 
 `ForEachChunk` は同じ dense 範囲の EntityID と Component を等長の span で渡す。末尾は実要素だけを含み、型別の連続領域を一度引いて走査できる。callback 中の追加・削除・Clear・move は禁止する。既存の Data の逐次走査も chunk の境界だけで保存領域を引き直す。

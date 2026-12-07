@@ -106,11 +106,9 @@ bool GatherCloneTree(scene::Scene& sourceScene,
 
 bool HasSerializedFields(const std::string& fieldsToml)
 {
-    for (unsigned char value : fieldsToml)
-        if (!std::isspace(value)) {
-            return true;
-        }
-    return false;
+    return std::any_of(fieldsToml.begin(), fieldsToml.end(), [&](unsigned char value) {
+        return !std::isspace(value);
+    });
 }
 
 bool ValidateCloneScriptSchemas(scene::Scene& sourceScene, const std::vector<CloneNode>& nodes)

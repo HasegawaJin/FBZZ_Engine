@@ -142,11 +142,9 @@ bool IsSourcePath(const std::string& relative)
     if (path.is_absolute()) {
         return false;
     }
-    for (const std::filesystem::path& part : path)
-        if (part == "." || part == ".." || part.empty()) {
-            return false;
-        }
-    return true;
+    return std::none_of(path.begin(), path.end(), [&](const std::filesystem::path& part) {
+        return part == "." || part == ".." || part.empty();
+    });
 }
 
 bool IsUnlinkedSource(const std::filesystem::path& root, const std::filesystem::path& path)

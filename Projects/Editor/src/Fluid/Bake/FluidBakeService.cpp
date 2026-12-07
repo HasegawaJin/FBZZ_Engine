@@ -543,11 +543,9 @@ struct FluidBakeService::Impl {
                     return true;
                 }
         }
-        for (const Orphan& orphan : orphans)
-            if (orphan.key == key) {
-                return true;
-            }
-        return false;
+        return std::any_of(orphans.begin(), orphans.end(), [&](const Orphan& orphan) {
+            return orphan.key == key;
+        });
     }
 
     [[nodiscard]] const Finished* FindFinished(std::uint32_t id) const

@@ -14,6 +14,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <string_view>
@@ -30,11 +31,9 @@ constexpr std::string_view kReferrerExts[] = {
 
 bool IsReferrerExt(std::string_view ext)
 {
-    for (const auto e : kReferrerExts)
-        if (ext == e) {
-            return true;
-        }
-    return false;
+    return std::any_of(std::begin(kReferrerExts), std::end(kReferrerExts), [&](const std::string_view e) {
+        return ext == e;
+    });
 }
 
 /// @note 絶対パスを "Assets/..." 形式へ落とす。プロジェクト外なら空文字列。

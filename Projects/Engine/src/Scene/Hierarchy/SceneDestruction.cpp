@@ -77,12 +77,9 @@ void InvokeDestroyScripts(Scene& scene, const std::vector<DestroyScriptTarget>& 
 
 bool Scene::OwnedChildrenMatch(const GameObject& object, std::span<const EntityID> owned) const
 {
-    for (const auto child : object.m_children) {
-        if (GetGameObject(child) && !OwnsEntity(owned, child)) {
-            return false;
-        }
-    }
-    return true;
+    return std::none_of(object.m_children.begin(), object.m_children.end(), [&](const auto child) {
+        return GetGameObject(child) && !OwnsEntity(owned, child);
+    });
 }
 
 /// @note 全件をコールバック前に検査し、所有外の子がいれば部分的な破棄を開始しない。

@@ -9,6 +9,7 @@
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <algorithm>
 #include <cctype>
 #include <string>
 
@@ -31,11 +32,10 @@ bool SamePathCI(const std::string& a, const std::string& b)
 /// @note 倒さないよう、大小・区切りを正規化して比較する。
 bool HasUnsavedEdits(const std::string& absPath)
 {
-    for (const DirtyAsset& dirty : AssetDirtyRegistry::GetAll())
-        if (SamePathCI(dirty.path, absPath)) {
-            return true;
-        }
-    return false;
+    const std::vector<DirtyAsset>& dirtyAssets = AssetDirtyRegistry::GetAll();
+    return std::any_of(dirtyAssets.begin(), dirtyAssets.end(), [&](const DirtyAsset& dirty) {
+        return SamePathCI(dirty.path, absPath);
+    });
 }
 
 } // namespace

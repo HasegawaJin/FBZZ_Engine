@@ -105,12 +105,9 @@ bool HasSkinning(const aiScene* scene)
     if (scene->HasAnimations()) {
         return true;
     }
-    for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
-        if (scene->mMeshes[i]->HasBones()) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(scene->mMeshes, scene->mMeshes + scene->mNumMeshes, [](const aiMesh* mesh) {
+        return mesh->HasBones();
+    });
 }
 
 renderer::Vertex ImportVertex(const aiMesh* mesh, uint32_t i, float unitScale)

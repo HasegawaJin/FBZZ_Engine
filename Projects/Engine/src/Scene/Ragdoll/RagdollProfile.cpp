@@ -83,20 +83,16 @@ bool RagdollProfile::IsExcluded(std::string_view boneName) const
         if (ContainsIgnoreCase(boneName, pattern)) {
             return true;
         }
-    for (const std::string& name : excludeNames)
-        if (boneName.size() == name.size() && ContainsIgnoreCase(boneName, name)) {
-            return true;
-        }
-    return false;
+    return std::any_of(excludeNames.begin(), excludeNames.end(), [&](const std::string& name) {
+        return boneName.size() == name.size() && ContainsIgnoreCase(boneName, name);
+    });
 }
 
 bool RagdollProfile::IsBodyless(std::string_view boneName) const
 {
-    for (const std::string& pattern : noBodyPatterns)
-        if (ContainsIgnoreCase(boneName, pattern)) {
-            return true;
-        }
-    return false;
+    return std::any_of(noBodyPatterns.begin(), noBodyPatterns.end(), [&](const std::string& pattern) {
+        return ContainsIgnoreCase(boneName, pattern);
+    });
 }
 
 const RagdollBoneSettings& RagdollProfile::Resolve(std::string_view boneName,

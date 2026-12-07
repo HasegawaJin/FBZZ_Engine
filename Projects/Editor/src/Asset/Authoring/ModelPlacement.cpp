@@ -21,6 +21,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <utility>
 #include <vector>
@@ -291,12 +292,9 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
 
     // スキン付きモデルの子は元の DCC ノード単位で数え、その他は描画メッシュ単位で数える。
     const bool anySkinned = [&] {
-        for (const auto& mesh : model->meshes) {
-            if (mesh && mesh->isSkinned) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(model->meshes.begin(), model->meshes.end(), [&](const auto& mesh) {
+            return mesh && mesh->isSkinned;
+        });
     }();
     std::vector<const asset::ModelNode*> meshNodes;
     if (anySkinned) {

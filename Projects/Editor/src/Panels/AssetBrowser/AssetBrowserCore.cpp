@@ -712,12 +712,9 @@ bool AssetBrowserPanel::ShouldDisplayEntry(
         "compile_shaders.ps1",
         "compile_log.txt",
     };
-    for (const char* toolFile : kShaderToolFiles) {
-        if (lowerName == toolFile) {
-            return false;
-        }
-    }
-    return true;
+    return std::none_of(std::begin(kShaderToolFiles), std::end(kShaderToolFiles), [&](const char* toolFile) {
+        return lowerName == toolFile;
+    });
 }
 
 void AssetBrowserPanel::InvalidateTreeCache(const std::string& dirPath)
@@ -791,12 +788,9 @@ std::string AssetBrowserPanel::ParentPath() const
 
 bool AssetBrowserPanel::IsMountedRoot(const std::string& path) const
 {
-    for (const AssetMount& mount : m_mounts) {
-        if (util::FileSystem::SamePathText(path, mount.path)) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(m_mounts.begin(), m_mounts.end(), [&](const AssetMount& mount) {
+        return util::FileSystem::SamePathText(path, mount.path);
+    });
 }
 
 bool AssetBrowserPanel::IsRootOrMountedPath(const std::string& path) const
@@ -804,12 +798,9 @@ bool AssetBrowserPanel::IsRootOrMountedPath(const std::string& path) const
     if (util::FileSystem::IsChildPathText(path, m_rootPath)) {
         return true;
     }
-    for (const AssetMount& mount : m_mounts) {
-        if (util::FileSystem::IsChildPathText(path, mount.path)) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(m_mounts.begin(), m_mounts.end(), [&](const AssetMount& mount) {
+        return util::FileSystem::IsChildPathText(path, mount.path);
+    });
 }
 
 std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(

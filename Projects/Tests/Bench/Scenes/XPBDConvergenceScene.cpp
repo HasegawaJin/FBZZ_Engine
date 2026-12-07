@@ -191,11 +191,9 @@ public:
 private:
     bool Settled() const
     {
-        for (const Column& column : m_columns)
-            if (column.body->GetVelocity().Length() > kSettleSpeed) {
-                return false;
-            }
-        return true;
+        return std::none_of(m_columns.begin(), m_columns.end(), [&](const Column& column) {
+            return column.body->GetVelocity().Length() > kSettleSpeed;
+        });
     }
 
     static constexpr std::array<int, 3> kSubstepChoices{2, 8, 32};

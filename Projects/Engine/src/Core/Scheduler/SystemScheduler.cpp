@@ -31,12 +31,9 @@ bool HasConflict(const ComponentAccess& a, const ComponentAccess& b)
 
     const auto intersects = [](const std::vector<std::type_index>& left,
                                const std::vector<std::type_index>& right) {
-        for (const auto& type : left) {
-            if (std::find(right.begin(), right.end(), type) != right.end()) {
-                return true;
-            }
-        }
-        return false;
+        return std::any_of(left.begin(), left.end(), [&](const auto& type) {
+            return std::find(right.begin(), right.end(), type) != right.end();
+        });
     };
 
     return intersects(a.writes, b.writes) || intersects(a.writes, b.reads) || intersects(b.writes, a.reads);

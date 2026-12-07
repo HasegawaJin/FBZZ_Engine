@@ -202,12 +202,9 @@ float SelectStrongestAnalog(const std::vector<InputBinding>& bindings)
 
 bool AnyHeld(const std::vector<InputBinding>& bindings)
 {
-    for (const InputBinding& binding : bindings) {
-        if (EvaluateHeld(binding)) {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(bindings.begin(), bindings.end(), [&](const InputBinding& binding) {
+        return EvaluateHeld(binding);
+    });
 }
 
 void RebuildIndex()

@@ -15,6 +15,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <algorithm>
 #include <memory>
 #include <sstream>
 
@@ -87,11 +88,9 @@ protected:
 
     bool HasMeshOverride(const editor::PrefabOverrideSet& overrides) const
     {
-        for (const auto& entry : overrides.entries)
-            if (entry.path == "MeshRenderer.mesh") {
-                return true;
-            }
-        return false;
+        return std::any_of(overrides.entries.begin(), overrides.entries.end(), [&](const auto& entry) {
+            return entry.path == "MeshRenderer.mesh";
+        });
     }
 
     void CreateAsset(scene::Scene& source)

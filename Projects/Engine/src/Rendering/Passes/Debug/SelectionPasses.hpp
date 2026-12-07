@@ -8,6 +8,7 @@
 #include <Engine/Scene/References/Entity.hpp>
 #include <Graphics/Pipeline/Resources/PassResources.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <algorithm>
 #include <span>
 #include <unordered_set>
 
@@ -50,11 +51,9 @@ public:
         if (!m_keys.empty()) {
             return m_keys.contains(Key(id.index, id.generation));
         }
-        for (const auto& selected : m_selected)
-            if (selected.index == id.index && selected.generation == id.generation) {
-                return true;
-            }
-        return false;
+        return std::any_of(m_selected.begin(), m_selected.end(), [&](const auto& selected) {
+            return selected.index == id.index && selected.generation == id.generation;
+        });
     }
 
 private:

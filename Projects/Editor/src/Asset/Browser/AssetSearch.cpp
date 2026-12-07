@@ -371,11 +371,9 @@ std::vector<AssetSearchHit> AssetSearch::Query(std::string_view query,
         if (extensions.empty()) {
             return true;
         }
-        for (const std::string& allowed : extensions)
-            if (allowed == extension) {
-                return true;
-            }
-        return false;
+        return std::any_of(extensions.begin(), extensions.end(), [&](const std::string& allowed) {
+            return allowed == extension;
+        });
     };
 
     for (const AssetSearchEntry& entry : context.entries) {
