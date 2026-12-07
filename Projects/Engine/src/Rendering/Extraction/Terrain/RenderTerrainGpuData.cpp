@@ -17,7 +17,7 @@ namespace fbzz::scene::terrain_extraction_detail {
 namespace {
 
 /// @brief 番号 / 重みマップを作り直す。どちらも頂点 1 つ = RGBA8 1 画素なので配列をそのまま渡せる。
-static void RebuildSplatTextures(TerrainGpuState& state, const TerrainComponent& terrain,
+void RebuildSplatTextures(TerrainGpuState& state, const TerrainComponent& terrain,
                                  renderer::ResourceManager& resources)
 {
     resources.Release(state.splatIndices);
@@ -39,7 +39,7 @@ static void RebuildSplatTextures(TerrainGpuState& state, const TerrainComponent&
     state.splatWeights = resources.CreateTexture(weights, 1, 1);
 }
 
-static bool UploadSplatRectangle(renderer::ResourceManager& resources,
+bool UploadSplatRectangle(renderer::ResourceManager& resources,
     renderer::ResourceHandle<renderer::TextureTag> indices, renderer::ResourceHandle<renderer::TextureTag> weights,
     const TerrainComponent& terrain, const TerrainHeightRegion& region)
 {
@@ -59,7 +59,7 @@ static bool UploadSplatRectangle(renderer::ResourceManager& resources,
         && weightTexture->UpdateRegion(x, z, width, height, terrain.splatWeights.data() + offset, rowPitch);
 }
 
-static void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, const TerrainComponent& terrain,
+void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, const TerrainComponent& terrain,
     const TerrainNeighbors& neighbors, renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
     if (!state.heightsDirty && state.heightUploadRegion.Empty() && resources.Get(state.heights)) {

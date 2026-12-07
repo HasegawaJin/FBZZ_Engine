@@ -334,7 +334,7 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         break;
     }
     case 15: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {

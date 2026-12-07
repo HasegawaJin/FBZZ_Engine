@@ -156,7 +156,7 @@ TEST_F(BusContractParityTest, EveryHandlerIsReachableFromTheContract)
     ASSERT_GT(contract.size(), 100u) << "契約ファイルの読み取りに失敗している";
 
     for (const BusType& entry : registered) {
-        EXPECT_TRUE(contract.count(entry.type) > 0) << entry.type << " は Editor に実装が有るが editorContracts.ts に無い (AI から呼べない)";
+        EXPECT_TRUE(contract.contains(entry.type)) << entry.type << " は Editor に実装が有るが editorContracts.ts に無い (AI から呼べない)";
     }
 }
 

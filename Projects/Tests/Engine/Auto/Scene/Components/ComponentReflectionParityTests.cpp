@@ -128,7 +128,9 @@ protected:
 
         std::set<std::string> missing;
         for (const char* key : expectedKeys)
-            if (actual.find(key) == actual.end()) missing.insert(key);
+            if (!actual.contains(key)) {
+                missing.insert(key);
+            }
 
         EXPECT_TRUE(missing.empty())
             << componentKey << ": 旧シーンにあるキーが書かれなくなりました。"

@@ -530,8 +530,8 @@ bool ScriptUIProxy::HasMaterialOverride(GameObject* go, std::string_view param) 
         return false;
     }
     const std::string key(param);
-    return image->materialParamOverrides.count(key) > 0
-        || image->materialTextureOverrides.count(key) > 0;
+    return image->materialParamOverrides.contains(key)
+        || image->materialTextureOverrides.contains(key);
 }
 
 /// @name ウィジェットの値

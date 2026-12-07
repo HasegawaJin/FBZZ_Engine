@@ -114,8 +114,11 @@ std::string Join(const std::set<std::string>& keys)
 std::set<std::string> Difference(const std::set<std::string>& a, const std::set<std::string>& b)
 {
     std::set<std::string> result;
-    for (const std::string& key : a)
-        if (b.count(key) == 0) result.insert(key);
+    for (const std::string& key : a) {
+        if (!b.contains(key)) {
+            result.insert(key);
+        }
+    }
     return result;
 }
 

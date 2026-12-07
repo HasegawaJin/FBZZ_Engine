@@ -19,7 +19,7 @@ using terrain_height_detail::TryAddTerrainHeightSample;
 
 uint64_t TerrainEntityKey(EntityID entity) { return (uint64_t(entity.generation) << 32) | entity.index; }
 
-static float SampleStitchedTerrainHeight(
+float SampleStitchedTerrainHeight(
     const TerrainComponent& terrain,
     const TerrainNeighbors& neighbors,
     int                     columnX,
@@ -90,7 +90,7 @@ static float SampleStitchedTerrainHeight(
     return terrain.heightData[sampleIndex] * terrain.maxHeight;
 }
 
-static void InvalidatePreviewChunks(renderer::ResourceManager& resources,
+void InvalidatePreviewChunks(renderer::ResourceManager& resources,
     const TerrainComponent& terrain, TerrainGpuState& gpu, const TerrainHeightRegion& region,
     bool heightChanged, bool topologyChanged = false)
 {
@@ -140,7 +140,7 @@ static void InvalidatePreviewChunks(renderer::ResourceManager& resources,
 }
 
 /// @note SampleStitchedTerrainHeight が隣接タイルから読む境界と外周一標本に、編集矩形を写す。
-static TerrainHeightRegion NeighborHeightPreview(const TerrainComponent& source, const TerrainComponent& neighbor,
+TerrainHeightRegion NeighborHeightPreview(const TerrainComponent& source, const TerrainComponent& neighbor,
     int neighborOffsetX, int neighborOffsetZ, const TerrainHeightRegion& region)
 {
     const int offsetX = neighborOffsetX < 0 ? neighbor.columns - 1 : neighborOffsetX > 0 ? 1 - source.columns : 0;
@@ -153,7 +153,7 @@ static TerrainHeightRegion NeighborHeightPreview(const TerrainComponent& source,
     };
 }
 
-static void InvalidateNeighborTerrainChunks(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources,
+void InvalidateNeighborTerrainChunks(TerrainRenderCache& cache, Scene& scene, renderer::ResourceManager& resources,
     const TerrainGridLookup& gridLookup, EntityID entity, const TerrainComponent& terrain, const TerrainHeightRegion* region)
 {
     const auto* position = gridLookup.Find(entity);

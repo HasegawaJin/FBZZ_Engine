@@ -12,6 +12,7 @@
 #include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Math/Scalar/MathUtils.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -102,13 +103,12 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     const auto& source = ctx.Environment().caustics;
     bool hasMediumCaustics = false;
     if (ctx.waterMediumPassActive && ctx.renderInputs) {
-        for (const auto& body : ctx.handles.waterMediumBodies) {
-            if (body.waterInputIndex < ctx.renderInputs->View().water.size()
-                && ctx.renderInputs->View().water[body.waterInputIndex].medium.causticsEnabled) {
-                hasMediumCaustics = true;
-                break;
-            }
-        }
+        const auto& bodies = ctx.handles.waterMediumBodies;
+        hasMediumCaustics = std::any_of(bodies.begin(), bodies.end(),
+            [&](const auto& body) {
+                return body.waterInputIndex < ctx.renderInputs->View().water.size()
+                    && ctx.renderInputs->View().water[body.waterInputIndex].medium.causticsEnabled;
+            });
     }
     if (!source.enabled && !hasMediumCaustics) {
         return;

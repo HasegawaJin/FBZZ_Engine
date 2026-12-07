@@ -39,7 +39,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         break;
     }
     case ManagedAnimatorMethod::SET_INT: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 1) {
+        if (request.flags != 0u || !p.empty() || t.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {
@@ -59,7 +59,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         break;
     }
     case ManagedAnimatorMethod::SET_BOOL: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 1) {
+        if (request.flags != 0u || !p.empty() || t.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -236,7 +236,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         break;
     }
     case ManagedAnimatorMethod::SET_PLAYING: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -374,7 +374,7 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         break;
     }
     case ManagedAnimatorMethod::SET_ROOT_MOTION_MODE: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {
@@ -473,7 +473,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         break;
     }
     case 5: {
-        if (request.flags != 0u || p.size() != 1 || t.size() != 0) {
+        if (request.flags != 0u || p.size() != 1 || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer) {
@@ -612,7 +612,7 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         break;
     }
     case 24: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {

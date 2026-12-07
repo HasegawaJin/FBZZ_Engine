@@ -347,7 +347,7 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
             ? (endPos > containerSize.x - layout.paddingRight)
             : (endPos > containerSize.y - layout.paddingBottom);
 
-        if (overflow && s_warnedLayouts.find(authoredLayout) == s_warnedLayouts.end()) {
+        if (overflow && !s_warnedLayouts.contains(authoredLayout)) {
             s_warnedLayouts.insert(authoredLayout);
             const float excess = horizontal
                 ? (endPos - (containerSize.x - layout.paddingRight))
@@ -826,10 +826,8 @@ bool HitUIElement(GameObject& go, const UITransform2D& parent, math::Vector2 poi
     if (const auto* control = go.GetComponent<UIDragSource>(); control && control->enabled) {
         return true;
     }
-    if (const auto* control = go.GetComponent<UIDropTarget>(); control && control->enabled) {
-        return true;
-    }
-    return false;
+    const auto* dropTarget = go.GetComponent<UIDropTarget>();
+    return dropTarget && dropTarget->enabled;
 }
 
 bool ResolveCanvasPhysicalPointer(GameObject& go, const UICanvas& canvas, const UIInputView& view,
@@ -1403,33 +1401,33 @@ std::size_t UITextVisibleLength(const std::string& text, bool richText)
     return count;
 }
 
-void UpdateUILayout(Scene& scene, UIInteractionContext& ctx, float width, float height)
+void UpdateUILayout(Scene& scene, UIInteractionContext& context, float width, float height)
 {
     const int generation = asset::AssetManager::GetAssetGeneration();
-    if (ctx.cachedMetricsGeneration != generation) {
-        ctx.fontMetricsCache.clear();
-        ctx.cachedMetricsGeneration = generation;
+    if (context.cachedMetricsGeneration != generation) {
+        context.fontMetricsCache.clear();
+        context.cachedMetricsGeneration = generation;
     }
     std::vector<CanvasEntry> canvases;
     CollectCanvases(scene, canvases);
-    UITextSizeSystem(canvases, ctx, width, height);
-    UILayoutSystem(canvases, ctx, width, height);
+    UITextSizeSystem(canvases, context, width, height);
+    UILayoutSystem(canvases, context, width, height);
 }
-void UpdateUIInteraction(Scene& scene, UIInteractionContext& ctx, const UIInputView& view, bool pressed)
+void UpdateUIInteraction(Scene& scene, UIInteractionContext& context, const UIInputView& view, bool pressed)
 {
     if (!std::isfinite(view.width) || !std::isfinite(view.height) || view.width <= 0.0f || view.height <= 0.0f) {
         return;
     }
     const auto generation = scene.GetRenderSceneGeneration();
-    if (ctx.sceneGeneration != generation) {
-        ctx.sceneGeneration = generation;
-        ctx.lastInputFrame = ~std::uint64_t{0};
-        ctx.navHeldDirection = {};
-        ctx.navRepeatTimer = 0.0f;
-        ctx.inputInteractionRevision = ~std::uint64_t{0};
-        ctx.dragFrame = {};
+    if (context.sceneGeneration != generation) {
+        context.sceneGeneration = generation;
+        context.lastInputFrame = ~std::uint64_t{0};
+        context.navHeldDirection = {};
+        context.navRepeatTimer = 0.0f;
+        context.inputInteractionRevision = ~std::uint64_t{0};
+        context.dragFrame = {};
     }
-    ctx.sceneDepthAvailable = view.sceneDepthAvailable;
+    context.sceneDepthAvailable = view.sceneDepthAvailable;
     if (!view.sceneDepthAvailable) {
         std::vector<CanvasEntry> canvases;
         CollectCanvases(scene, canvases);
@@ -1438,15 +1436,15 @@ void UpdateUIInteraction(Scene& scene, UIInteractionContext& ctx, const UIInputV
                 CancelUIInteractionsRecursive(*entry.go);
             }
     }
-    if (ctx.lastInputFrame == view.frameCount) {
+    if (context.lastInputFrame == view.frameCount) {
         return;
     }
-    ctx.lastInputFrame = view.frameCount;
-    ctx.gameplayInput = view.gameplayInput;
-    UpdateUILayout(scene, ctx, view.width, view.height);
+    context.lastInputFrame = view.frameCount;
+    context.gameplayInput = view.gameplayInput;
+    UpdateUILayout(scene, context, view.width, view.height);
     std::vector<CanvasEntry> canvases;
     CollectCanvases(scene, canvases);
-    UIEventSystem(scene, canvases, ctx, view.width, view.height, view.pointer, pressed,
+    UIEventSystem(scene, canvases, context, view.width, view.height, view.pointer, pressed,
         view.viewProjection, view.cameraPosition, view.cameraRotation, UIRenderTargetView::GameViewport, view.unscaledDeltaTime);
 }
 }

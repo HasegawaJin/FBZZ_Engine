@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
+#include <algorithm>
 #include "AssetBrowserCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Project/EditorSettings.hpp>
@@ -216,14 +217,11 @@ std::filesystem::path GetPackageModelPath(const std::filesystem::path& dirPath)
 bool IsModelPackageDirectory(const std::filesystem::path& dirPath)
 {
     // Foo.fbx の従属生成物フォルダ Foo/ は Browser では隠し、FBX ノードの展開で見せる。ユーザーの正規アセットは原本 .fbx であり、内部コンテナ .fzasset や従属フォルダを第一級アセットとして操作させない。
-    bool haveSource = false;
-    for (const auto extension : asset::MODEL_SOURCE_EXTENSIONS) {
-        const auto source = dirPath.parent_path() / (util::FileSystem::PathToUtf8(dirPath.filename()) + std::string(extension));
-        if (util::FileSystem::Exists(source)) {
-            haveSource = true;
-            break;
-        }
-    }
+    const bool haveSource = std::any_of(asset::MODEL_SOURCE_EXTENSIONS.begin(), asset::MODEL_SOURCE_EXTENSIONS.end(),
+        [&](const std::string_view extension) {
+            const auto source = dirPath.parent_path() / (util::FileSystem::PathToUtf8(dirPath.filename()) + std::string(extension));
+            return util::FileSystem::Exists(source);
+        });
     if (!haveSource) {
         return false;
     }
@@ -664,7 +662,7 @@ void AssetBrowserPanel::RefreshDirectory()
         withSubs.reserve(m_entries.size() * 2);
         for (const Entry& e : m_entries) {
             withSubs.push_back(e);
-            if (e.hasSubAssets && m_expandedAssets.count(e.path)) {
+            if (e.hasSubAssets && m_expandedAssets.contains(e.path)) {
                 for (auto& sub : GetAssetSubEntries(e.path)) {
                     withSubs.push_back(std::move(sub));
                 }

@@ -201,7 +201,7 @@ ResourceHandle<TextureTag> ResourceManager::TextureCache::Publish(std::string_vi
 bool ResourceManager::TextureCache::EvictStreamed(std::string_view path, bool flipGreen)
 {
     const std::string key = TextureCacheKey(path, flipGreen);
-    if (m_pinnedKeys.count(key) != 0) {
+    if (m_pinnedKeys.contains(key)) {
         return false;
     }
     const auto it = m_entries.find(key);

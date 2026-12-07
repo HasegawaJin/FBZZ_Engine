@@ -57,7 +57,7 @@ void EditorApp::RefreshPaletteAssetIndex()
     for (const auto& p : util::FileSystem::ListFilesRecursive(assetsDir)) {
         const std::string ext = util::StringUtils::ToLower(
             util::FileSystem::PathToUtf8(p.extension()));
-        if (kIncludeExt.find(ext) == kIncludeExt.end()) {
+        if (!kIncludeExt.contains(ext)) {
             continue;
         }
         m_paletteAssetPaths.push_back(util::FileSystem::PathToUtf8(p));

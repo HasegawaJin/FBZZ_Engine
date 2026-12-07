@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-16
 #include <Editor/Panels/Project/HotkeyEditorPanel.hpp>
+#include <algorithm>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/HotkeyManager.hpp>
@@ -79,12 +80,11 @@ void HotkeyEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
         const auto action = args.GetString("action");
         if (action == "begin") {
             const auto target = args.GetString("target");
-            bool found = false;
-            for (const auto& key : context.ctx.hotkeyManager->GetHotkeys())
-                if (key.name == target && !key.infoOnly) {
-                    found = true;
-                    break;
-                }
+            const auto& hotkeys = context.ctx.hotkeyManager->GetHotkeys();
+            const bool found = std::any_of(hotkeys.begin(), hotkeys.end(),
+                [&](const auto& key) {
+                    return key.name == target && !key.infoOnly;
+                });
             if (!found) {
                 return OpResult::Err("HOTKEY_NOT_FOUND", "target");
             }

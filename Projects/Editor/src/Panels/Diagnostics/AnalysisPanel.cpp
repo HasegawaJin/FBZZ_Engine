@@ -460,11 +460,11 @@ struct ProfilerFilterState {
 };
 ProfilerFilterState s_profilerFilter;
 
-static const char* const k_profilerCategoryNames[] = {
+const char* const k_profilerCategoryNames[] = {
     "All", "Rendering", "Scripts", "Physics", "Animation",
     "UI", "Editor", "Input", "Memory", "Scene", "Audio", "Others"
 };
-static constexpr int k_profilerCategoryCount = 12;
+constexpr int k_profilerCategoryCount = 12;
 
 struct MemoryFilterState {
     char tagFilter[64] = {};

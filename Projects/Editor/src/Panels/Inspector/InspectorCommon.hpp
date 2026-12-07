@@ -2361,12 +2361,10 @@ inline void DrawAddComponentMenuMulti(const std::vector<scene::GameObject*>& tar
                         return;
                     }
                     // 1 体でも未所持なら追加できる (所持済みの対象は飛ばす)。
-                    bool anyMissing = false;
-                    for (auto* target : targets)
-                        if (!target->GetComponent<T>()) {
-                            anyMissing = true;
-                            break;
-                        }
+                    const bool anyMissing = std::any_of(targets.begin(), targets.end(),
+                        [](scene::GameObject* target) {
+                            return !target->GetComponent<T>();
+                        });
 
                     shown |= addItem(category, Registration::displayName, anyMissing, [&]() {
                         return AddToAllTargets([&](scene::GameObject& target) {
@@ -2388,12 +2386,10 @@ inline void DrawAddComponentMenuMulti(const std::vector<scene::GameObject*>& tar
             bool shown = false;
             for (const std::string& typeName : scriptTypeNames) {
                 const std::string displayName = scene::ScriptFactory::DisplayName(typeName);
-                bool anyMissing = false;
-                for (auto* target : targets)
-                    if (!HasScriptOfType(*target, typeName)) {
-                        anyMissing = true;
-                        break;
-                    }
+                const bool anyMissing = std::any_of(targets.begin(), targets.end(),
+                    [&](scene::GameObject* target) {
+                        return !HasScriptOfType(*target, typeName);
+                    });
 
                 shown |= addItem(category, displayName.c_str(), anyMissing, [&]() {
                     return AddToAllTargets([&](scene::GameObject& target) {

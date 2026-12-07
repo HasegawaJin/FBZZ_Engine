@@ -393,7 +393,7 @@ uint32_t AudioManager::PlayClipVoice(ClipId clip, bool loop, BusIndex bus,
                                      const PlayParams& params)
 {
     // スティールはクリップの解放まで連鎖するので、m_clips のイテレーターより先に済ませる。
-    if (m_clips.find(clip) == m_clips.end()) {
+    if (!m_clips.contains(clip)) {
         return 0;
     }
     if (!MakeRoomForVoice(params.priority)) {

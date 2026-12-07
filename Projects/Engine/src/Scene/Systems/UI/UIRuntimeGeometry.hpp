@@ -39,10 +39,8 @@ inline bool ElementClipsChildren(GameObject& go)
     if (const auto* mask = go.GetComponent<UIMask>(); mask && mask->enabled && mask->affectChildren) {
         return true;
     }
-    if (const auto* scroll = go.GetComponent<UIScrollView>(); scroll && scroll->enabled) {
-        return true;
-    }
-    return false;
+    const auto* scroll = go.GetComponent<UIScrollView>();
+    return scroll && scroll->enabled;
 }
 
 inline int GetUISortOrder(GameObject& go)

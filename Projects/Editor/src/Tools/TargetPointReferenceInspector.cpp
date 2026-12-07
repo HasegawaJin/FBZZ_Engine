@@ -376,10 +376,7 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
     if (light && DrawAnchor(ctx, state, object, "light")) {
         return true;
     }
-    if (flow && DrawAnchor(ctx, state, object, "flow_field")) {
-        return true;
-    }
-    return false;
+    return flow && DrawAnchor(ctx, state, object, "flow_field");
 }
 
 } // namespace fbzz::editor

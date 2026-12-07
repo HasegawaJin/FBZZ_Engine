@@ -34,7 +34,7 @@ namespace {
 /// @brief このレイヤーが対象ボーンへ効く割合 0..1。
 /// @return マスク未指定なら 1、指定したのに未ロードなら 0。
 /// @note 未ロードで 1 に落とすと、上半身用レイヤーが全身を上書きして原因が見えなくなる。
-static float LayerBoneWeight(const AnimationLayer& layer,
+float LayerBoneWeight(const AnimationLayer& layer,
                              const std::string& path,
                              const std::string& nodeName)
 {
@@ -52,7 +52,7 @@ static float LayerBoneWeight(const AnimationLayer& layer,
 
 /// @brief 加算レイヤーの基準クリップを解決する。
 /// @return 未設定・未解決なら nullptr (呼び出し側は加算クリップ自身の先頭キーを基準にする)。
-static const asset::AnimationClip* ResolveAdditiveReferenceClip(
+const asset::AnimationClip* ResolveAdditiveReferenceClip(
     const AnimatorComponent& animator, const AnimationLayer& layer)
 {
     if (layer.additiveReference.sourcePath.empty() &&
@@ -72,7 +72,7 @@ static const asset::AnimationClip* ResolveAdditiveReferenceClip(
 /// @brief 対象ボーンの加算基準 TRS を取り出す。
 /// @param[in] referenceClip nullptr または該当トラック無しなら track 自身の先頭キーを使う。
 /// @param[in] referenceTime 基準クリップ上の時刻 [s]。
-static void ResolveAdditiveReferencePose(const asset::AnimationClip* referenceClip,
+void ResolveAdditiveReferencePose(const asset::AnimationClip* referenceClip,
                                          float referenceTime,
                                          const asset::NodeAnimationTrack& track,
                                          math::Vector3& outPosition,
@@ -108,7 +108,7 @@ static void ResolveAdditiveReferencePose(const asset::AnimationClip* referenceCl
 /// @note 専用ステートと復帰遷移を足さずに「上半身へ割り込ませて終わったら戻る」を成立させる。
 /// @note slot.driven の間は外部 (SequenceSystem) が時刻とフェードを書くので触らない。
 /// @return 再生中のクリップ。非アクティブ・未解決・フェードアウト完了なら nullptr (未解決はその場で畳む)。
-static const asset::AnimationClip* UpdateLayerSlot(
+const asset::AnimationClip* UpdateLayerSlot(
     AnimatorComponent& animator, AnimationLayer& layer, float dt)
 {
     AnimationSlotPlayback& slot = layer.slot;
@@ -173,7 +173,7 @@ struct LayerBonePose {
 
 /// @brief 1 レイヤーぶんのクリップ集合を評価し、ボーンごとのポーズを poses へ積む。
 /// @param[in] clipSetWeight クリップ集合全体に掛ける係数 (Slot に押しのけられる割合)。
-static void AccumulateLayerClips(AnimatorComponent& animator,
+void AccumulateLayerClips(AnimatorComponent& animator,
                                  AnimationLayer& layer,
                                  const asset::Skeleton& skeleton,
                                  GameObject& owner,
@@ -296,7 +296,7 @@ static void AccumulateLayerClips(AnimatorComponent& animator,
 
 /// @brief レイヤーのステートマシンを進め、評価対象クリップを返す。
 /// @return クロスフェード中は遷移元 (1-w) と遷移先 (w) を混ぜたリスト。
-static std::vector<WeightedClip> BuildLayerStateClips(
+std::vector<WeightedClip> BuildLayerStateClips(
     AnimatorComponent& animator, AnimationLayer& layer, float dt)
 {
     std::vector<WeightedClip> result;

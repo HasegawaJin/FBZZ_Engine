@@ -222,7 +222,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
     bool addedAny = false;
 
     for (const char32_t code : codePoints) {
-        if (glyphTable.find(code) != glyphTable.end()) {
+        if (glyphTable.contains(code)) {
             continue;
         }
 

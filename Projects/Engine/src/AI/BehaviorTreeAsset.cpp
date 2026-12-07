@@ -295,7 +295,7 @@ bool ValidateBehaviorTreeAsset(const BehaviorTreeAsset& asset, std::string* outE
         if (node.parentId == 0) {
             continue;
         }
-        if (indexOfId.find(node.parentId) == indexOfId.end()) {
+        if (!indexOfId.contains(node.parentId)) {
             SetError(outError, "親 id " + std::to_string(node.parentId)
                                + " が存在しません (node id " + std::to_string(node.id) + ")");
             return false;

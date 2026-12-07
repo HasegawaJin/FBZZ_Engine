@@ -167,7 +167,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 17: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -201,7 +201,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 21: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {
@@ -214,7 +214,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 22: {
-        if (request.flags != 0u || p.size() != 2 || t.size() != 0) {
+        if (request.flags != 0u || p.size() != 2 || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -255,7 +255,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 27: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -268,7 +268,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 28: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -309,7 +309,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 33: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -329,7 +329,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 35: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -349,7 +349,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 37: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -425,7 +425,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 47: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -452,7 +452,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 50: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -465,7 +465,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 51: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -548,7 +548,7 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         break;
     }
     case 62: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {

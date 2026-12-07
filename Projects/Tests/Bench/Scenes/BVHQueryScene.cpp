@@ -112,10 +112,10 @@ public:
     {
         // 枝刈りが結果を変えていないこと。BVH の契約はこれ 1 つに尽きる。
         for (const uint32_t index : m_bruteForce)
-            log.ReportIf(m_hits.count(index) == 0, Severity::Error,
+            log.ReportIf(!m_hits.contains(index), Severity::Error,
                          "三角形 %u を取りこぼした (総当たりでは当たる)", index);
         for (const uint32_t index : m_hits)
-            log.ReportIf(m_bruteForce.count(index) == 0, Severity::Error,
+            log.ReportIf(!m_bruteForce.contains(index), Severity::Error,
                          "三角形 %u を誤って返した (総当たりでは当たらない)", index);
 
         // 木の不変条件。子が親からはみ出すと、親で枝を切った瞬間に取りこぼす。
@@ -162,7 +162,7 @@ public:
         }
 
         for (const physics::Triangle& tri : m_tree.triangles) {
-            const bool  hit   = m_hits.count(tri.index) != 0;
+            const bool  hit   = m_hits.contains(tri.index);
             const ImU32 color = hit ? colors::kContact : colors::kBody;
             view.DrawLine(tri.v[0], tri.v[1], color, hit ? 2.0f : 1.0f);
             view.DrawLine(tri.v[1], tri.v[2], color, hit ? 2.0f : 1.0f);

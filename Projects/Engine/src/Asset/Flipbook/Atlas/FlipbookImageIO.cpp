@@ -11,6 +11,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <DirectXTex.h>
@@ -35,14 +36,11 @@ std::filesystem::path FindAvailableBase(const std::filesystem::path& directory,
             candidate += number;
         }
         const std::filesystem::path base = directory / candidate;
-        bool occupied = false;
-        for (const std::string_view suffix : suffixes) {
-            std::error_code error;
-            if (std::filesystem::exists(base.string() + std::string(suffix), error)) {
-                occupied = true;
-                break;
-            }
-        }
+        const bool occupied = std::any_of(std::begin(suffixes), std::end(suffixes),
+            [&](const std::string_view suffix) {
+                std::error_code error;
+                return std::filesystem::exists(base.string() + std::string(suffix), error);
+            });
         if (!occupied) {
             return base;
         }

@@ -2074,13 +2074,10 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 if (entry.bonePath.find('/') == std::string::npos) {
                     continue;
                 }
-                bool found = false;
-                for (int nodeIndex : flattenedNodes) {
-                    if (nodePath(nodeIndex) == entry.bonePath) {
-                        found = true;
-                        break;
-                    }
-                }
+                const bool found = std::any_of(flattenedNodes.begin(), flattenedNodes.end(),
+                    [&](int nodeIndex) {
+                        return nodePath(nodeIndex) == entry.bonePath;
+                    });
                 if (!found) {
                     ++missingRuleCount;
                 }

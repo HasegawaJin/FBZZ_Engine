@@ -134,7 +134,7 @@ public:
 
     [[nodiscard]] bool IsUploadComplete(std::uint64_t token) const override
     {
-        return token == 0 || completedTokens.count(token) != 0;
+        return token == 0 || completedTokens.contains(token);
     }
 
     [[nodiscard]] renderer::UploadStatus GetUploadStatus(std::uint64_t token) const override

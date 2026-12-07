@@ -459,7 +459,7 @@ void FluidDocument::KeepLocal()
 
 bool FluidDocument::IsHidden(FluidSelectionKind list, int index) const
 {
-    return m_hidden.count(PartKey(list, index)) != 0;
+    return m_hidden.contains(PartKey(list, index));
 }
 
 void FluidDocument::SetHidden(FluidSelectionKind list, int index, bool hidden)

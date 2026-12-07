@@ -37,22 +37,22 @@ struct StoredState {
     RenderDebugOverlay::Snapshot snap;
     bool enabled = false;
 };
-static StoredState s_state;
+StoredState s_state;
 
 } // namespace (closed after Draw impl)
 
-void RenderDebugOverlay::PublishView(const RenderPassContext& passCtx, const RenderViewResources& viewTargets, bool graphExecuted)
+void RenderDebugOverlay::PublishView(const RenderPassContext& context, const RenderViewResources& view, bool graphExecuted)
 {
-    const auto& pipeline = viewTargets.pipeline;
+    const auto& pipeline = view.pipeline;
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
     RenderDebugOverlay::Snapshot dbgSnap;
-    dbgSnap.hdrRT           = viewTargets.hdr;
-    dbgSnap.ldrRT           = viewTargets.ldr;
-    dbgSnap.selectionMaskRT = viewTargets.selectionMask;
-    dbgSnap.outlineRT       = viewTargets.outline;
-    dbgSnap.gbufferRT       = viewTargets.gbuffer;
-    dbgSnap.width           = viewTargets.width;
-    dbgSnap.height          = viewTargets.height;
+    dbgSnap.hdrRT           = view.hdr;
+    dbgSnap.ldrRT           = view.ldr;
+    dbgSnap.selectionMaskRT = view.selectionMask;
+    dbgSnap.outlineRT       = view.outline;
+    dbgSnap.gbufferRT       = view.gbuffer;
+    dbgSnap.width           = view.width;
+    dbgSnap.height          = view.height;
     dbgSnap.planDescription = pipeline.LastPlanDescription();
     for (const auto& profile : pipeline.LastReport().profiles) {
         dbgSnap.passTimings.push_back({ profile.name, profile.cpuMilliseconds });
@@ -60,7 +60,7 @@ void RenderDebugOverlay::PublishView(const RenderPassContext& passCtx, const Ren
 
     // 遅延値は出自を保持し、別ビュー・旧 Plan・再生成前の資源へ帰属させない。
     dbgSnap.gpuCurrentView = graphExecuted ? pipeline.LastGpuProfilerView() : GpuProfilerViewMetadata{};
-    dbgSnap.gpuProfiler = passCtx.renderer.GpuProfGetSnapshot();
+    dbgSnap.gpuProfiler = context.renderer.GpuProfGetSnapshot();
     std::erase_if(dbgSnap.gpuProfiler.passes, [&](const auto& gp) {
         return !gp.available || !std::isfinite(gp.gpuMs) || gp.gpuMs < 0.0
             || gp.physicalFrameSerial != dbgSnap.gpuProfiler.physicalFrameSerial
@@ -72,35 +72,35 @@ void RenderDebugOverlay::PublishView(const RenderPassContext& passCtx, const Ren
         dbgSnap.gpuPassTimings.push_back({ gp.name, gp.gpuMs });
     }
 
-    dbgSnap.renderStats.totalObjects    = passCtx.statsTotalObjects;
-    dbgSnap.renderStats.frustumCulled   = passCtx.statsFrustumCulled;
-    dbgSnap.renderStats.occlusionCulled = passCtx.statsOcclusionCulled;
-    dbgSnap.renderStats.frustumCullingEnabled = passCtx.frustumCullingEnabled;
-    dbgSnap.renderStats.occlusionCullingEnabled = passCtx.occlusionCullingEnabled;
-    dbgSnap.renderStats.distanceCulled    = passCtx.statsDistanceCulled;
-    dbgSnap.renderStats.smallObjectCulled = passCtx.statsSmallObjectCulled;
-    dbgSnap.renderStats.gpuVisibilityUnknownObjects = passCtx.statsGpuVisibilityUnknownObjects;
-    dbgSnap.renderStats.drawCalls       = passCtx.statsDrawCalls;
-    dbgSnap.renderStats.vertexCount     = passCtx.statsVertexCount;
-    dbgSnap.renderStats.triangleCount   = passCtx.statsTriangleCount;
-    dbgSnap.renderStats.skinningVertexCount = passCtx.statsSkinningVertexCount;
-    dbgSnap.renderStats.skinningDispatchCount = passCtx.statsSkinningDispatchCount;
-    dbgSnap.renderStats.skinningPaletteUploadBytes = passCtx.statsSkinningPaletteUploadBytes;
-    dbgSnap.renderStats.skinningPaletteUploads = passCtx.statsSkinningPaletteUploads;
-    dbgSnap.renderStats.skinningDemandMode = passCtx.statsSkinningDemandMode;
-    dbgSnap.renderStats.skinningDemandCandidates = passCtx.statsSkinningDemandCandidates;
-    dbgSnap.renderStats.skinningDemandRequired = passCtx.statsSkinningDemandRequired;
-    dbgSnap.renderStats.skinningDemandPrepared = passCtx.statsSkinningDemandPrepared;
-    dbgSnap.renderStats.skinningDemandSubmitted = passCtx.statsSkinningDemandSubmitted;
-    dbgSnap.renderStats.skinningDemandSkipped = passCtx.statsSkinningDemandSkipped;
-    dbgSnap.renderStats.shadowDrawCalls     = passCtx.statsShadowDrawCalls;
-    dbgSnap.renderStats.staticShadowUpdateMask = passCtx.staticShadowCache.updateMask;
-    dbgSnap.renderStats.staticShadowReadyMask = passCtx.staticShadowCache.readyMask;
-    dbgSnap.renderStats.shadowTriangleCount = passCtx.statsShadowTriangleCount;
-    dbgSnap.renderStats.instancedBatches    = passCtx.statsInstancedBatches;
-    dbgSnap.renderStats.instancedDrawsSaved = passCtx.statsInstancedDrawsSaved;
+    dbgSnap.renderStats.totalObjects    = context.statsTotalObjects;
+    dbgSnap.renderStats.frustumCulled   = context.statsFrustumCulled;
+    dbgSnap.renderStats.occlusionCulled = context.statsOcclusionCulled;
+    dbgSnap.renderStats.frustumCullingEnabled = context.frustumCullingEnabled;
+    dbgSnap.renderStats.occlusionCullingEnabled = context.occlusionCullingEnabled;
+    dbgSnap.renderStats.distanceCulled    = context.statsDistanceCulled;
+    dbgSnap.renderStats.smallObjectCulled = context.statsSmallObjectCulled;
+    dbgSnap.renderStats.gpuVisibilityUnknownObjects = context.statsGpuVisibilityUnknownObjects;
+    dbgSnap.renderStats.drawCalls       = context.statsDrawCalls;
+    dbgSnap.renderStats.vertexCount     = context.statsVertexCount;
+    dbgSnap.renderStats.triangleCount   = context.statsTriangleCount;
+    dbgSnap.renderStats.skinningVertexCount = context.statsSkinningVertexCount;
+    dbgSnap.renderStats.skinningDispatchCount = context.statsSkinningDispatchCount;
+    dbgSnap.renderStats.skinningPaletteUploadBytes = context.statsSkinningPaletteUploadBytes;
+    dbgSnap.renderStats.skinningPaletteUploads = context.statsSkinningPaletteUploads;
+    dbgSnap.renderStats.skinningDemandMode = context.statsSkinningDemandMode;
+    dbgSnap.renderStats.skinningDemandCandidates = context.statsSkinningDemandCandidates;
+    dbgSnap.renderStats.skinningDemandRequired = context.statsSkinningDemandRequired;
+    dbgSnap.renderStats.skinningDemandPrepared = context.statsSkinningDemandPrepared;
+    dbgSnap.renderStats.skinningDemandSubmitted = context.statsSkinningDemandSubmitted;
+    dbgSnap.renderStats.skinningDemandSkipped = context.statsSkinningDemandSkipped;
+    dbgSnap.renderStats.shadowDrawCalls     = context.statsShadowDrawCalls;
+    dbgSnap.renderStats.staticShadowUpdateMask = context.staticShadowCache.updateMask;
+    dbgSnap.renderStats.staticShadowReadyMask = context.staticShadowCache.readyMask;
+    dbgSnap.renderStats.shadowTriangleCount = context.statsShadowTriangleCount;
+    dbgSnap.renderStats.instancedBatches    = context.statsInstancedBatches;
+    dbgSnap.renderStats.instancedDrawsSaved = context.statsInstancedDrawsSaved;
 
-    UpdateSnapshot(dbgSnap, passCtx.settings.passViewerEnabled);
+    UpdateSnapshot(dbgSnap, context.settings.passViewerEnabled);
 }
 
 void RenderDebugOverlay::UpdateSnapshot(const Snapshot& snapshot, bool enabled)

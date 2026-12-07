@@ -238,14 +238,14 @@ bool FontAtlas::LoadMetrics(const std::string& path, float rasterPixelHeight)
     return LoadImpl(path, nullptr, rasterPixelHeight);
 }
 
-void FontAtlas::PrepareTextMetrics(std::string_view text)
+void FontAtlas::PrepareTextMetrics(std::string_view utf8Text)
 {
     if (!m_dynamic) {
         return;
     }
     std::size_t offset = 0;
-    while (offset < text.size()) {
-        const char32_t code = util::Utf8::Decode(text, offset);
+    while (offset < utf8Text.size()) {
+        const char32_t code = util::Utf8::Decode(utf8Text, offset);
         if (code == 0 || code == U'\n' || m_glyphs.contains(code)) {
             continue;
         }
@@ -553,7 +553,7 @@ void FontAtlas::PrepareText(std::string_view utf8Text, ResourceManager& resource
         if (code == 0 || code == U'\n') {
             continue;
         }
-        if (m_glyphs.find(code) == m_glyphs.end()) {
+        if (!m_glyphs.contains(code)) {
             missing.push_back(code);
         }
     }

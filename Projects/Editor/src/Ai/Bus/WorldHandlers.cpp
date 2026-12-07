@@ -784,7 +784,7 @@ Outcome DoEnvironmentInspect(editor::EditorContext& ctx)
             if (typeValue == nullptr || !typeValue->IsString()) {
                 continue;
             }
-            if (environmentTypes.count(typeValue->AsString()) != 0) {
+            if (environmentTypes.contains(typeValue->AsString())) {
                 matched.Push(component);
             }
         }

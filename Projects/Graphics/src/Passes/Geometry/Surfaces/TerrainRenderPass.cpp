@@ -232,7 +232,7 @@ bool BindTerrainMeshlet(ResourceManager& resources, TerrainMeshletView& view, Dr
 }
 
 /// @note The viewing camera controls LOD in color and shadow passes; only visibility uses the light frustum.
-static bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
+bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection = false, ComputeCall* deferred = nullptr)
 {
     if ((ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT

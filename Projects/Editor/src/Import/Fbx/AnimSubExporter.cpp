@@ -357,12 +357,10 @@ bool AnimSubExporter::Export(FbxImportContext& ctx)
 
         // 選択的インポート
         if (!ctx.selectedAnimNames.empty()) {
-            bool found = false;
-            for (const auto& n : ctx.selectedAnimNames)
-                if (n == animName) {
-                    found = true;
-                    break;
-                }
+            const bool found = std::any_of(ctx.selectedAnimNames.begin(), ctx.selectedAnimNames.end(),
+                [&](const auto& n) {
+                    return n == animName;
+                });
             if (!found) {
                 continue;
             }

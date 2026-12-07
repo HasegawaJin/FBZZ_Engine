@@ -24,7 +24,7 @@ namespace {
 /// @note タイル全体の頂点と LOD インデックスはブラシの局所更新より大きいため、一度に転送準備する量を制限する。
 constexpr size_t TERRAIN_CHUNK_BATCH_BYTES = 8 * 1024 * 1024;
 
-static void FillChunkHeights(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
+void FillChunkHeights(const TerrainComponent& terrain, const TerrainNeighbors& neighbors,
     int firstColumn, int firstRow, int lastColumn, int lastRow, int overlap, TerrainChunkScratch& scratch)
 {
     scratch.minX = std::max(firstColumn - overlap, -1);
@@ -39,7 +39,7 @@ static void FillChunkHeights(const TerrainComponent& terrain, const TerrainNeigh
     }
 }
 
-static const TerrainChunk& PrepareTerrainChunk(
+const TerrainChunk& PrepareTerrainChunk(
     TerrainGpuState& gpu,
     const TerrainComponent& terrain,
     int chunkX,
@@ -151,7 +151,7 @@ static const TerrainChunk& PrepareTerrainChunk(
 }
 
 /// @note レンダラーを待つ前に CPU 形状を収集し、解放と差し替えを同じ順序付き操作で行う。
-static void UploadTerrainChunks(TerrainChunkScratch& scratch, size_t lodCount,
+void UploadTerrainChunks(TerrainChunkScratch& scratch, size_t lodCount,
     renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
     if (scratch.uploads.empty()) {
@@ -192,7 +192,7 @@ static void UploadTerrainChunks(TerrainChunkScratch& scratch, size_t lodCount,
     scratch.uploads.clear();
 }
 
-static renderer::TerrainStripIndices EnsureTerrainStripIndices(TerrainGpuState& gpu, const TerrainChunk& chunk,
+renderer::TerrainStripIndices EnsureTerrainStripIndices(TerrainGpuState& gpu, const TerrainChunk& chunk,
     uint32_t fullVertexCount, renderer::ResourceManager& resources)
 {
     const auto& grid = chunk.gpuPatch;
@@ -220,7 +220,7 @@ static renderer::TerrainStripIndices EnsureTerrainStripIndices(TerrainGpuState& 
 }
 
 /// @note 洞窟の入口、壁、薄い天井を保つため、表面パッチは全 LOD で元のトポロジーを使う。
-static TerrainChunk& EnsureSurfaceChunk(TerrainGpuState& gpu, const TerrainComponent& terrain, size_t firstIndex,
+TerrainChunk& EnsureSurfaceChunk(TerrainGpuState& gpu, const TerrainComponent& terrain, size_t firstIndex,
     renderer::ResourceManager& resources)
 {
     const TerrainChunkKey key{UINT32_MAX, static_cast<uint32_t>(firstIndex / TERRAIN_SURFACE_PATCH_INDICES)};

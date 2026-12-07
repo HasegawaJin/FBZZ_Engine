@@ -175,7 +175,7 @@ bool AreBoneBakeAssetsPrepared(const AnimatorComponent& animator, const asset::M
     }
     for (const auto& clip : animator.Clips()) {
         const BoneBakeLookupKey key{&model, &clip, std::bit_cast<uint32_t>(animator.boneBakeSampleRate)};
-        if (s_boneBakeLookup.find(key) == s_boneBakeLookup.end()) {
+        if (!s_boneBakeLookup.contains(key)) {
             return false;
         }
     }

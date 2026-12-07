@@ -205,7 +205,7 @@ bool SceneManager::LoadScene(const std::string& name)
     // 遷移先の名前はシーンやスクリプトが持つデータで、綴り間違いや「まだ作っていないシーン」
     // もありうる。assert だと UI ボタン 1 回でエディタが abort するため、要求を拒否して
     // false を返し、呼び出し側が演出を巻き戻せるようにする。
-    if (!m_factories.count(name)) {
+    if (!m_factories.contains(name)) {
         FBZZ_LOG_ERROR("SceneManager: scene '%s' is not registered. "
                        "Check the name and that Assets/Scenes contains it.", name.c_str());
         return false;

@@ -861,7 +861,7 @@ void DrawHierarchyNode(EditorContext& ctx,
     // 目アイコンとメニューが切り替えるのは自分の値 (activeSelf)。表示もそれに合わせ、親のせいで無効なときだけ薄く描く。
     const bool isActiveSelf   = GetAuthoringActive(ctx, go);
     const bool isLocked       = visited.locked.contains(key);
-    const bool isEditorHidden  = ctx.editorHiddenGuids.count(go.instanceId) > 0;
+    const bool isEditorHidden  = ctx.editorHiddenGuids.contains(go.instanceId);
     const bool isPrimarySelected = ctx.PrimarySelected() == id;
     // Prefab インスタンスを青色で識別し、通常 GO と視覚的に区別する (Unity 互換の UX)。
     const bool isPrefabInstance = !go.prefabAssetPath.empty();

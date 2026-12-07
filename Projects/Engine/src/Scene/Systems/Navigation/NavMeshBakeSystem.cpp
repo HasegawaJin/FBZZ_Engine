@@ -373,7 +373,7 @@ struct AutoBounds {
 /// @brief 入力範囲を呼び出し元スレッドで処理する。
 /// @note ベイク本体は共有プールのワーカーで実行されるため、内側から同じプールへ投入して待つと全ワーカーが塞がる。
 template<class Fn>
-static void ParallelFor(int count, Fn fn)
+void ParallelFor(int count, Fn fn)
 {
     for (int i = 0; i < count; ++i) {
         fn(i);
@@ -1106,7 +1106,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
             continue;
         }
         // 既に実行中
-        if (m_jobs.count(eid.index)) {
+        if (m_jobs.contains(eid.index)) {
             continue;
         }
 

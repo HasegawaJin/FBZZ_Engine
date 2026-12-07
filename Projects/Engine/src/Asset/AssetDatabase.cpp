@@ -1290,7 +1290,7 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
         }
 
         ++result.scanned;
-        if (live.find(name) == live.end()) {
+        if (!live.contains(name)) {
             doomed.push_back(it->path());
         }
     }

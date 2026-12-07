@@ -366,7 +366,7 @@ std::unordered_map<std::string, uint32_t> CollectGlobalBoneIndices(const aiScene
         const aiMesh* mesh = scene->mMeshes[mi];
         for (uint32_t bi = 0; bi < mesh->mNumBones; ++bi) {
             const std::string name = mesh->mBones[bi]->mName.C_Str();
-            if (boneMap.find(name) == boneMap.end()) {
+            if (!boneMap.contains(name)) {
                 boneMap[name] = static_cast<uint32_t>(boneMap.size());
             }
         }

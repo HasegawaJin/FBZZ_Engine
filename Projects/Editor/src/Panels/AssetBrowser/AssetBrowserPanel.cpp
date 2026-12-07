@@ -528,7 +528,7 @@ void AssetBrowserPanel::OnRenderContent(EditorContext& ctx)
             }
             const Entry& en = entries[entryIndex];
             return !en.isDir && !en.isSubAsset && en.hasSubAssets &&
-                   m_expandedAssets.count(en.path) > 0;
+                   m_expandedAssets.contains(en.path);
         };
         const auto inBand = [&entries, &isBandParent, globalSearch](size_t entryIndex) {
             if (globalSearch) {
@@ -815,18 +815,18 @@ void AssetBrowserPanel::DrawFolderNavigator(EditorContext& ctx)
     }
 }
 
-void AssetBrowserPanel::DrawTreeSplitter(float treeWidth, float treeLimit, float paneH)
+void AssetBrowserPanel::DrawTreeSplitter(float width, float limit, float height)
 {
     // スプリッター: 左ツリーの幅をドラッグで可変にする
-    ImGui::InvisibleButton("##tree_splitter", { 6.0f, paneH });
+    ImGui::InvisibleButton("##tree_splitter", { 6.0f, height });
     const bool splitActive = ImGui::IsItemActive();
     if (ImGui::IsItemHovered() || splitActive) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     }
     if (splitActive) {
         // 永続化は OnSaveSettings が担当する (パネルごとに別々の値を持つため)。
-        m_treeWidth = std::clamp(treeWidth + ImGui::GetIO().MouseDelta.x,
-                                 std::min(140.0f, treeLimit), std::min(420.0f, treeLimit));
+        m_treeWidth = std::clamp(width + ImGui::GetIO().MouseDelta.x,
+                                 std::min(140.0f, limit), std::min(420.0f, limit));
     }
     {
         // ホバー / ドラッグ中だけアクセント色の縦線を見せる。
@@ -1272,7 +1272,7 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
             // 主選択 (Inspector に出ている 1 件) もハイライト対象にする: グリッドでは主選択が強調されるのに、
             // リストでは Ctrl 選択したものしか光らず「選んだはずの行が光らない」状態だった。
             const bool primarySelected = !e.isDir && e.path == ctx.selectedAssetPath;
-            const bool selected = primarySelected || m_selectedPaths.count(e.path) > 0;
+            const bool selected = primarySelected || m_selectedPaths.contains(e.path);
             const bool emphasized = primarySelected || m_selectedPaths.size() <= 1;
             const bool panelFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
             if (selected)

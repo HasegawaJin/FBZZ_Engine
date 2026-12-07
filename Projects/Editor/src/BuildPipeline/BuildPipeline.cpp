@@ -169,11 +169,7 @@ bool IsEditorOnlyAsset(const std::filesystem::path& relative)
         return true;
     }
     // シェーダーコンパイルのログ (compile_log.txt / compile_ui_log.txt)
-    if (ext == ".txt" && name.rfind("compile_", 0) == 0) {
-        return true;
-    }
-
-    return false;
+    return ext == ".txt" && name.rfind("compile_", 0) == 0;
 }
 
 /// @note .meta は本体 (ファイルでもフォルダでも) の扱いに従わせる。

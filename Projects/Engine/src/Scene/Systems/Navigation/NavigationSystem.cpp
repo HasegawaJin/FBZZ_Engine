@@ -140,7 +140,7 @@ void HaltKeepingTarget(NavMeshAgentComponent& agent)
 /// @note snapToNavMesh で足元を NavMesh 面に合わせるために使う。Inspector の寸法はスケールを
 /// @note 掛ける前の値で、実際の当たり判定は ColliderSync がスケールを掛けたものなので、
 /// @note worldScale を掛けずに使うとスケール 2 のキャラクターが床へ半分めり込む。
-static float ColliderFloorOffset(GameObject& go)
+float ColliderFloorOffset(GameObject& go)
 {
     const math::Vector3& s = go.transform.worldScale;
     const float sx = std::abs(s.x), sy = std::abs(s.y), sz = std::abs(s.z);

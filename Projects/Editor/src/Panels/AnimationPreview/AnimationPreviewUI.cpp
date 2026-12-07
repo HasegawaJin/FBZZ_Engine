@@ -652,15 +652,12 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
 
                 // 選択・ホバーは最優先で必ず出す。それ以外は近接ラベルを間引く。
                 if (!selected && !hovered) {
-                    bool tooClose = false;
-                    for (const ImVec2& placed : placedLabels) {
-                        const float dx = placed.x - joint.pos.x;
-                        const float dy = placed.y - joint.pos.y;
-                        if (dx * dx + dy * dy < minLabelGapSq) {
-                            tooClose = true;
-                            break;
-                        }
-                    }
+                    const bool tooClose = std::any_of(placedLabels.begin(), placedLabels.end(),
+                        [&](const ImVec2& placed) {
+                            const float dx = placed.x - joint.pos.x;
+                            const float dy = placed.y - joint.pos.y;
+                            return dx * dx + dy * dy < minLabelGapSq;
+                        });
                     if (tooClose) {
                         continue;
                     }

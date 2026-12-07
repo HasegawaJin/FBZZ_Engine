@@ -80,7 +80,7 @@ bool MakeEntry(const std::filesystem::path& absolutePath,
 {
     const std::string extension = util::StringUtils::ToLower(
         util::FileSystem::PathToUtf8(absolutePath.extension()));
-    if (ExcludedExtensions().count(extension) != 0) {
+    if (ExcludedExtensions().contains(extension)) {
         return false;
     }
 
@@ -195,7 +195,7 @@ void AssetSearch::Rebuild()
         if (entry.is_directory(error)) {
             const std::string name = util::FileSystem::PathToUtf8(entry.path().filename());
             // 除外ディレクトリはその配下ごと降りない: 中へ入ってから弾くと build/ 以下の数万ファイルを走査するコストを払うことになる。
-            if (ExcludedDirectories().count(name) != 0 || (!name.empty() && name[0] == '.')) {
+            if (ExcludedDirectories().contains(name) || (!name.empty() && name[0] == '.')) {
                 iterator.disable_recursion_pending();
             }
             continue;

@@ -454,7 +454,7 @@ void World::ClassifyCollisions()
     // 前回のペア集合との差分で Enter・Stay・Exit に振り分ける。
     for (auto& [pair, event] : currentEvents)
     {
-        if (m_prevEvents.count(pair) == 0) {
+        if (!m_prevEvents.contains(pair)) {
             m_enterEvents.push_back(event);
         }
         else {
@@ -464,7 +464,7 @@ void World::ClassifyCollisions()
 
     for (auto& [pair, event] : m_prevEvents)
     {
-        if (currentEvents.count(pair) != 0) {
+        if (currentEvents.contains(pair)) {
             continue;
         }
 

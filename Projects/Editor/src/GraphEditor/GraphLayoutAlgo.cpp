@@ -33,7 +33,7 @@ std::unordered_map<int, ImVec2> ComputeGraphLayout(
     // 隣接リスト (存在しないノードを指す辺は捨てる)
     std::unordered_map<int, std::vector<int>> children;
     for (const GraphLayoutEdge& edge : edges) {
-        if (known.count(edge.from) == 0 || known.count(edge.to) == 0) {
+        if (!known.contains(edge.from) || !known.contains(edge.to)) {
             continue;
         }
         children[edge.from].push_back(edge.to);
@@ -47,7 +47,7 @@ std::unordered_map<int, ImVec2> ComputeGraphLayout(
     std::queue<int> pending;
 
     for (const int root : rootIds) {
-        if (known.count(root) == 0) {
+        if (!known.contains(root)) {
             continue;
         }
         depth[root] = 0;
@@ -131,7 +131,7 @@ std::unordered_map<int, ImVec2> ComputeGraphLayout(
     std::unordered_set<int> known(nodeIds.begin(), nodeIds.end());
     std::unordered_set<int> hasIncoming;
     for (const GraphLayoutEdge& edge : edges) {
-        if (known.count(edge.from) == 0 || known.count(edge.to) == 0) {
+        if (!known.contains(edge.from) || !known.contains(edge.to)) {
             continue;
         }
         hasIncoming.insert(edge.to);
@@ -139,7 +139,7 @@ std::unordered_map<int, ImVec2> ComputeGraphLayout(
 
     std::vector<int> roots;
     for (const int id : nodeIds) {
-        if (hasIncoming.count(id) == 0) {
+        if (!hasIncoming.contains(id)) {
             roots.push_back(id);
         }
     }

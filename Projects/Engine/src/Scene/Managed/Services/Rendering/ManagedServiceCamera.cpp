@@ -194,7 +194,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         break;
     }
     case 4: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer < 0 || integer > UINT32_MAX) {
@@ -214,7 +214,7 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         break;
     }
     case 6: {
-        if (request.flags != 0u || p.size() != 0 || t.size() != 0) {
+        if (request.flags != 0u || !p.empty() || !t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer < 0 || integer > 1) {

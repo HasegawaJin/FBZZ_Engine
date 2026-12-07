@@ -114,17 +114,17 @@ struct ExtGroup {
 /// @note 0.173 で同じフォルダで見分けられなかった)。ファミリー内は同じ色にし、細かい種類は
 /// @note アイコン内のラベル (ANIM / MASK …) が示す。色相は円周にほぼ等間隔で、どの 2 色も
 /// @note RGB 距離 0.30 以上を確保する。
-static constexpr ImVec4 kFamLook  { 0.23f, 0.62f, 0.82f, 1.0f }; ///< @brief h=200 マテリアル / テクスチャ
-static constexpr ImVec4 kFamModel { 0.82f, 0.41f, 0.12f, 1.0f }; ///< @brief h= 25 形状
-static constexpr ImVec4 kFamAnim  { 0.76f, 0.88f, 0.18f, 1.0f }; ///< @brief h= 70 時間軸を持つもの
-static constexpr ImVec4 kFamCode  { 0.20f, 0.70f, 0.36f, 1.0f }; ///< @brief h=140 コード / ロジック
-static constexpr ImVec4 kFamFont  { 0.33f, 0.33f, 0.88f, 1.0f }; ///< @brief h=240 UI / フォント
-static constexpr ImVec4 kFamScene { 0.63f, 0.24f, 0.80f, 1.0f }; ///< @brief h=282 シーン / プレファブ
-static constexpr ImVec4 kFamAudio { 0.72f, 0.18f, 0.52f, 1.0f }; ///< @brief h=322 音
-static constexpr ImVec4 kFamVfx   { 0.98f, 0.37f, 0.47f, 1.0f }; ///< @brief h=350 エフェクト
-static constexpr ImVec4 kFamData  { 0.58f, 0.58f, 0.58f, 1.0f }; ///< @brief 無彩色 データ / テキスト
+constexpr ImVec4 kFamLook  { 0.23f, 0.62f, 0.82f, 1.0f }; ///< @brief h=200 マテリアル / テクスチャ
+constexpr ImVec4 kFamModel { 0.82f, 0.41f, 0.12f, 1.0f }; ///< @brief h= 25 形状
+constexpr ImVec4 kFamAnim  { 0.76f, 0.88f, 0.18f, 1.0f }; ///< @brief h= 70 時間軸を持つもの
+constexpr ImVec4 kFamCode  { 0.20f, 0.70f, 0.36f, 1.0f }; ///< @brief h=140 コード / ロジック
+constexpr ImVec4 kFamFont  { 0.33f, 0.33f, 0.88f, 1.0f }; ///< @brief h=240 UI / フォント
+constexpr ImVec4 kFamScene { 0.63f, 0.24f, 0.80f, 1.0f }; ///< @brief h=282 シーン / プレファブ
+constexpr ImVec4 kFamAudio { 0.72f, 0.18f, 0.52f, 1.0f }; ///< @brief h=322 音
+constexpr ImVec4 kFamVfx   { 0.98f, 0.37f, 0.47f, 1.0f }; ///< @brief h=350 エフェクト
+constexpr ImVec4 kFamData  { 0.58f, 0.58f, 0.58f, 1.0f }; ///< @brief 無彩色 データ / テキスト
 
-static constexpr ExtGroup kExtGroups[] = {
+constexpr ExtGroup kExtGroups[] = {
     // Look
     { { ".png", ".jpg", ".jpeg", ".dds", ".bmp", ".tga" },     kFamLook,  "TEX"       },
     { { ".mat", nullptr },                                     kFamLook,  "MAT"       },
@@ -181,7 +181,7 @@ static constexpr ExtGroup kExtGroups[] = {
 /// @brief 未知拡張子をハッシュで色付けする。
 /// @note FNV-1a の下位ビットを色相に変換し、彩度・明度は固定で読みやすい明るさに調整する。
 /// @note 同じ拡張子なら常に同じ色になる。
-static ImVec4 ColorFromExt(const std::string& ext)
+ImVec4 ColorFromExt(const std::string& ext)
 {
     uint32_t h = 2166136261u;
     for (unsigned char c : ext) {
@@ -208,7 +208,7 @@ static ImVec4 ColorFromExt(const std::string& ext)
 }
 
 /// @brief 拡張子がグループに含まれるか確認する。
-static const ExtGroup* FindGroup(const std::string& ext)
+const ExtGroup* FindGroup(const std::string& ext)
 {
     for (const auto& g : kExtGroups) {
         for (int i = 0; i < 6 && g.exts[i]; ++i)
@@ -219,32 +219,32 @@ static const ExtGroup* FindGroup(const std::string& ext)
     return nullptr;
 }
 
-static bool IsTextureExt(const std::string& ext)
+bool IsTextureExt(const std::string& ext)
 {
     // DDS の配列・キューブ・3D は ResourceManager が先頭の面を 2D に展開する。
     return ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
            ext == ".bmp" || ext == ".tga" || ext == ".ico" || ext == ".dds";
 }
 
-static bool IsFontExt(const std::string& ext)
+bool IsFontExt(const std::string& ext)
 {
     return ext == ".ttf" || ext == ".ttc" || ext == ".otf";
 }
 
-static bool IsMeshExt(const std::string& ext)
+bool IsMeshExt(const std::string& ext)
 {
     return ext == ".fbx" || ext == ".obj" || ext == ".gltf" ||
            ext == ".glb" || ext == ".mesh";
 }
 
-static std::filesystem::file_time_type ReadLastWriteTime(const std::string& path)
+std::filesystem::file_time_type ReadLastWriteTime(const std::string& path)
 {
     std::error_code ec;
     const auto time = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), ec);
     return ec ? std::filesystem::file_time_type{} : time;
 }
 
-static std::string ToTextureLoadPath(const std::string& path, const EditorContext& ctx)
+std::string ToTextureLoadPath(const std::string& path, const EditorContext& ctx)
 {
     const std::string normalized = util::FileSystem::NormalizePathSeparators(path);
     const std::string projectRoot = util::FileSystem::NormalizePathSeparators(ctx.projectRoot);
@@ -260,7 +260,7 @@ static std::string ToTextureLoadPath(const std::string& path, const EditorContex
 /// @brief FBX の従属アセットを Library/Baked/`<guid>` から解決する。
 /// @note インポーターが生成する .fzasset / .mat の正規配置を一箇所に固定し、
 /// @note AssetBrowser がモデル原本 隣の中間生成物へ依存しないようにする。
-static std::filesystem::path ResolveModelGeneratedDir(const std::string& sourcePath,
+std::filesystem::path ResolveModelGeneratedDir(const std::string& sourcePath,
                                                        const char* generatedName)
 {
     const std::string bakedDir = asset::AssetManager::BakedDirForSource(sourcePath);
@@ -270,12 +270,12 @@ static std::filesystem::path ResolveModelGeneratedDir(const std::string& sourceP
     return util::FileSystem::PathFromUtf8(bakedDir) / generatedName;
 }
 
-static std::string SelectMaterialPreviewTexture(const asset::MaterialAssetAuthoring& mat)
+std::string SelectMaterialPreviewTexture(const asset::MaterialAssetAuthoring& mat)
 {
     return matpreview::RepresentativeTexturePath(mat);
 }
 
-static ImVec4 SelectMaterialColor(const asset::MaterialAssetAuthoring& mat)
+ImVec4 SelectMaterialColor(const asset::MaterialAssetAuthoring& mat)
 {
     const math::Vector4 color = matpreview::AlbedoColor(mat);
     return { color.x, color.y, color.z, color.w };
@@ -293,7 +293,7 @@ bool AssetBrowserPanel::RebuildMaterialThumbnailGpuData(MaterialPreview& preview
 
 namespace {
 
-static void DrawThumbnailFrame(ImVec2 origin, float sz, bool hovered)
+void DrawThumbnailFrame(ImVec2 origin, float sz, bool hovered)
 {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 bg = hovered ? IM_COL32(42, 45, 52, 255) : IM_COL32(30, 32, 38, 255);
@@ -309,7 +309,7 @@ static void DrawThumbnailFrame(ImVec2 origin, float sz, bool hovered)
     dl->AddRect(origin, { origin.x + sz, origin.y + sz }, IM_COL32(95, 100, 112, 230), 4.0f, 0, 1.0f);
 }
 
-static void DrawTextureThumbnail(void* rawID, uint32_t width, uint32_t height, ImVec2 origin, float sz, bool hovered)
+void DrawTextureThumbnail(void* rawID, uint32_t width, uint32_t height, ImVec2 origin, float sz, bool hovered)
 {
     DrawThumbnailFrame(origin, sz, hovered);
     const float frameH = sz;
@@ -329,7 +329,7 @@ static void DrawTextureThumbnail(void* rawID, uint32_t width, uint32_t height, I
 
 /// @brief Sprite Texture の元素材は atlas 全体、仮想サブアセットは個別 SpriteRect を切り抜いて表示する。
 /// @note 元画像と個々の Sprite の見た目を同時に比較できる Unity 風の展開表示にする。
-static void DrawSpriteThumbnail(void* rawID, uint32_t width, uint32_t height,
+void DrawSpriteThumbnail(void* rawID, uint32_t width, uint32_t height,
                                 const asset::SpriteRect* sprite,
                                 const char* badge,
                                 ImVec2 origin, float sz, bool hovered)
@@ -385,7 +385,7 @@ static void DrawSpriteThumbnail(void* rawID, uint32_t width, uint32_t height,
 /// @note 実際の描画は MaterialPreviewCore が持つ。ここは AssetBrowser の «このメッシュをこの色で»
 /// @note という呼び出し形をそのまま受けるだけの薄い口で、サムネイルと Inspector / Preview パネルが
 /// @note 同じ照明・同じカメラで焼かれる。
-static bool RenderMeshThumbnail(
+bool RenderMeshThumbnail(
     renderer::IRenderer& renderer,
     renderer::ResourceManager& resources,
     const renderer::Mesh& mesh,
@@ -413,7 +413,7 @@ static bool RenderMeshThumbnail(
     return matpreview::Render(renderer, resources, desc);
 }
 
-static void DrawThumbnailLabel(ImDrawList* dl, ImVec2 origin, float sz, const char* badge)
+void DrawThumbnailLabel(ImDrawList* dl, ImVec2 origin, float sz, const char* badge)
 {
     const ImVec2 tsz     = ImGui::CalcTextSize(badge);
     const ImVec2 bMin    = { origin.x + sz - tsz.x - 12.0f, origin.y + sz - tsz.y - 7.0f };
@@ -423,19 +423,19 @@ static void DrawThumbnailLabel(ImDrawList* dl, ImVec2 origin, float sz, const ch
 }
 
 /// @brief 球に焼けない .mat の種別バッジと色見本。判定も色選びも MaterialPreviewCore と共有する。
-static const char* MaterialThumbnailBadge(const asset::MaterialAssetAuthoring& asset)
+const char* MaterialThumbnailBadge(const asset::MaterialAssetAuthoring& asset)
 {
     return matpreview::UnsupportedBadge(asset);
 }
 
-static ImVec4 SelectSwatchColor(const asset::MaterialAssetAuthoring& asset)
+ImVec4 SelectSwatchColor(const asset::MaterialAssetAuthoring& asset)
 {
     const math::Vector4 color = matpreview::SwatchColor(asset);
     return { color.x, color.y, color.z, color.w };
 }
 
 /// @brief 3D に焼けない .mat の最後の受け皿。色と種別だけでも出して、拡張子アイコンに落とさない。
-static void DrawMaterialSwatchThumbnail(const asset::MaterialAssetAuthoring& asset, const char* badge,
+void DrawMaterialSwatchThumbnail(const asset::MaterialAssetAuthoring& asset, const char* badge,
                                         ImVec2 origin, float sz, bool hovered)
 {
     DrawThumbnailFrame(origin, sz, hovered);
@@ -454,7 +454,7 @@ static void DrawMaterialSwatchThumbnail(const asset::MaterialAssetAuthoring& ass
     DrawThumbnailLabel(dl, origin, sz, badge);
 }
 
-static void DrawRenderTargetThumbnail(
+void DrawRenderTargetThumbnail(
     renderer::ResourceHandle<renderer::RenderTargetTag> rt,
     ImVec2 origin,
     float sz,
@@ -494,7 +494,7 @@ constexpr uint32_t kPreviewMaxRetries    = 10;
 constexpr double   kPreviewRetryInterval = 0.5;
 
 template<typename T>
-static bool CanAttemptPreview(const T& p) {
+bool CanAttemptPreview(const T& p) {
     if (!p.failed) {
         return true;
     }
@@ -502,21 +502,21 @@ static bool CanAttemptPreview(const T& p) {
 }
 
 template<typename T>
-static void MarkPreviewFailed(T& p) {
+void MarkPreviewFailed(T& p) {
     p.failed = true;
     p.retry.nextTime = ImGui::GetTime() + kPreviewRetryInterval;
     ++p.retry.count;
 }
 
 template<typename T>
-static void MarkPreviewSucceeded(T& p) {
+void MarkPreviewSucceeded(T& p) {
     p.failed = false;
     p.retry  = {};
 }
 
 /// @note Leases use the existing engine decode/upload budgets; drawing never forces synchronous completion.
 template<typename T, typename P>
-static T* RequestPreviewAsset(asset::AssetLease<T>& lease, P& preview, const std::string& path)
+T* RequestPreviewAsset(asset::AssetLease<T>& lease, P& preview, const std::string& path)
 {
     auto& streamer = asset::AssetStreamer::Engine();
     if (!lease.IsHeld() && !preview.unsupported && CanAttemptPreview(preview)) {
@@ -559,7 +559,7 @@ static T* RequestPreviewAsset(asset::AssetLease<T>& lease, P& preview, const std
 }
 
 template<typename T>
-static void EnsureThumbnailRT(T& t, EditorContext& ctx) {
+void EnsureThumbnailRT(T& t, EditorContext& ctx) {
     if (!t.thumbnailRT.IsValid()) {
         // matpreview は GPU 用 (Reversed-Z) の射影で描くので、深度もそれに揃える。
         t.thumbnailRT = ctx.resources->CreateRenderTarget(128, 128, renderer::CameraDepthTargetDesc(1));
@@ -571,7 +571,7 @@ static void EnsureThumbnailRT(T& t, EditorContext& ctx) {
 /// @brief 次フレームで RebuildMaterialThumbnailGpuData から作り直させる。
 /// @brief .mat の再読み込み経路がディスク更新と Inspector 編集の 2 つあるので 1 箇所にまとめる。
 template<typename T>
-static void ResetMaterialPreviewGpuState(T& preview, renderer::ResourceManager* resources) {
+void ResetMaterialPreviewGpuState(T& preview, renderer::ResourceManager* resources) {
     preview.previewTexture = {};
     preview.previewTexturePath.clear();
     preview.previewTextureWidth = 0;
@@ -582,7 +582,7 @@ static void ResetMaterialPreviewGpuState(T& preview, renderer::ResourceManager* 
 
 /// @brief Returns true if the thumbnail was drawn; caller should `return` immediately.
 template<typename T>
-static bool DrawThumbnailIfReady(T& t, ImVec2 origin, float sz,
+bool DrawThumbnailIfReady(T& t, ImVec2 origin, float sz,
                                   EditorContext& ctx, bool hovered, const char* badge) {
     if (!t.thumbnailRendered || !t.thumbnailRT.IsValid() || !ctx.resources || !ctx.imguiRenderer ||
         !ctx.imguiRenderer->GetImTextureID(t.thumbnailRT, *ctx.resources, 0)) {
@@ -612,7 +612,7 @@ void AssetBrowserPanel::PublishAssetDrag(const Entry& e, EditorContext& ctx)
 
     // 見た目で選択されているもの (主選択 + 追加選択) を運ぶ。描画側の selected と同じ規則。
     const bool grabbedSelected =
-        (!e.isDir && e.path == ctx.selectedAssetPath) || m_selectedPaths.count(e.path) > 0;
+        (!e.isDir && e.path == ctx.selectedAssetPath) || m_selectedPaths.contains(e.path);
     std::vector<std::string> paths;
     if (grabbedSelected) {
         paths.reserve(m_selectedPaths.size() + 1);
@@ -1029,7 +1029,7 @@ void AssetBrowserPanel::DrawTreeFileRow(const Entry& e, EditorContext& ctx)
     // 全行が開こうとするため。グリッド側 (DrawEntry) も同じ理由でパスを PushID している。
     ImGui::PushID(e.path.c_str());
 
-    const bool selected = e.path == ctx.selectedAssetPath || m_selectedPaths.count(e.path) > 0;
+    const bool selected = e.path == ctx.selectedAssetPath || m_selectedPaths.contains(e.path);
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Leaf
                              | ImGuiTreeNodeFlags_NoTreePushOnOpen
@@ -2359,7 +2359,7 @@ void AssetBrowserPanel::DrawEntryBadges(ImDrawList* dl, ImVec2 origin, float sz,
     // ▶/▼ 展開トグル: FBX と Sprite Texture はサブアセットを持つ。
     // 素の三角形はサムネイルの絵柄に溶けるので、暗いチップに乗せて押せる場所だと分からせる。
     if (!e.isDir && !e.isSubAsset && e.hasSubAssets) {
-        const bool  expanded = m_expandedAssets.count(e.path) > 0;
+        const bool  expanded = m_expandedAssets.contains(e.path);
         // 三角サイズ (クリック判定と共通)
         const float ts   = sz * 0.18f;
         const float bx   = origin.x + 2.0f;
@@ -3204,7 +3204,7 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
     }
 
     const bool primarySelected = !e.isDir && e.path == ctx.selectedAssetPath;
-    const bool selected = primarySelected || m_selectedPaths.count(e.path) > 0;
+    const bool selected = primarySelected || m_selectedPaths.contains(e.path);
     // 複数選択中は「主選択 = Inspector に出ている 1 件」だけを濃く描き分ける。
     // 単一選択のときは主選択かどうかを区別する意味がないので常に濃い表現にする。
     const bool multiSelection = m_selectedPaths.size() > 1;
@@ -3335,7 +3335,7 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
         const float ext = ts + pad * 2.0f;
         const ImVec2 mp = ImGui::GetIO().MousePos;
         if (mp.x >= bx && mp.x <= bx + ext && mp.y >= by && mp.y <= by + ext) {
-            if (m_expandedAssets.count(e.path)) {
+            if (m_expandedAssets.contains(e.path)) {
                 m_expandedAssets.erase(e.path);
             } else {
                 m_expandedAssets.insert(e.path);
