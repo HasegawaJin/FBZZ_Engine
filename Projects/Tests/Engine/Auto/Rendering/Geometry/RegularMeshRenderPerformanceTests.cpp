@@ -10,7 +10,8 @@
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/DeferredDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/DeferredLightingPass.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <cstring>
 #include <fstream>

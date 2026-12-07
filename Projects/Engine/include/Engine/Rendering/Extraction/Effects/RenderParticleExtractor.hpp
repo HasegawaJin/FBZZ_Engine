@@ -13,6 +13,4 @@ struct RenderPassContext;
 FBZZ_ENGINE_API void ExtractRayParticleSources(const Scene& scene, renderer::EffectRenderInputs& output,
     bool experimentalRayTracingEnabled = false);
 FBZZ_ENGINE_API void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
-/// @note Scene の終了時に全作成元の材質資源を返す。
-FBZZ_ENGINE_API void ReleaseParticleRenderResources(Scene& scene);
 }

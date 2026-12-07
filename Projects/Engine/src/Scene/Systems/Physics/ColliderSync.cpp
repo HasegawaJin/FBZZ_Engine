@@ -374,7 +374,7 @@ void SyncColliderShape(CylinderColliderComponent& col, const math::Vector3& worl
     shape->m_halfHeight = halfHeight;
 }
 
-void EnsureMeshCollider(GameObject& go, MeshColliderComponent& col)
+void SyncMeshCollider(GameObject& go, MeshColliderComponent& col)
 {
     if (col.collider) {
         return;
@@ -393,7 +393,7 @@ void EnsureMeshCollider(GameObject& go, MeshColliderComponent& col)
     col.collider = std::make_unique<physics::TriangleMeshCollider>(positions, mesh->cpuIndices);
 }
 
-void EnsureConvexHullCollider(GameObject& go, ConvexHullColliderComponent& col)
+void SyncConvexHullCollider(GameObject& go, ConvexHullColliderComponent& col)
 {
     if (col.collider) {
         return;

@@ -121,7 +121,8 @@ void LoadClips(AnimatorComponent& animator)
 
 /// @brief .mask をパスが変わったときだけ読み込む。Base Layer と各 AnimationLayer で共用する。
 /// @note 毎フレーム TOML をパースすると数十体で破綻する。
-void EnsureMaskLoaded(AnimationMaskRef& ref)
+/// @note 作り直しの根拠: ref.path が前回読んだ ref.loadedPath と変わったとき。空になったら読んだ結果を捨てる。
+void SyncAvatarMask(AnimationMaskRef& ref)
 {
     if (ref.path.empty()) {
         if (ref.loaded || ref.failed) {

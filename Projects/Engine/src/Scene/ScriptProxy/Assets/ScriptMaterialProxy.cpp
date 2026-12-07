@@ -179,7 +179,7 @@ MaterialSlot* MaterialInstance::ResolveAssetSlot(MaterialPropertyId property) co
         return nullptr;
     }
     auto* owner = ResolveOwner(false);
-    if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
+    if (!owner || !owner->SyncRawMaterialAsset(m_slot)) {
         return nullptr;
     }
     // アセットの読み込み中に所有者の状態が変わり得るため、スロットを取得し直す。
@@ -581,7 +581,7 @@ bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::
         return false;
     }
     auto* owner = ResolveOwner(false);
-    if (!owner || !owner->EnsureRawMaterialAsset(m_slot)) {
+    if (!owner || !owner->SyncRawMaterialAsset(m_slot)) {
         return false;
     }
     material = static_cast<MaterialSlot*>(ResolveComponent(false));

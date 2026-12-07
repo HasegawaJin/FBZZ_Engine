@@ -5,6 +5,7 @@
 #pragma once
 #include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
+#include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
@@ -67,21 +68,31 @@ struct TerrainGpuState {
 };
 
 
-/// @note 資源管理スレッド専用。Scene 終了時に全作成元へ返し、終了済み・Reset 済みの作成元は解決しない。
+/// @brief Scene 世代 × ResourceManager ごとの地形 GPU キャッシュ。持ち主 (実装側の TerrainRenderOwner) が寿命を持つ。
+/// @note 資源管理スレッド専用。Scene の解放・Entity の解放は SceneReleaseNotifier の通知、リセットは持ち主の ReleaseResources で返す。
 struct TerrainRenderCache {
     TerrainRenderCache() = default;
     TerrainRenderCache(const TerrainRenderCache&) = delete;
     TerrainRenderCache& operator=(const TerrainRenderCache&) = delete;
-    uint64_t owner = 0, resetVersion = 0;
     bool splatDynamicUnavailable = false;
     bool heightDynamicUnavailable = false;
+    bool fallbackCreated = false; ///< fallback を作成済みか。作成に失敗しても毎回作り直さない。
     TerrainFallbackTextures fallback;
     std::unordered_map<uint32_t, TerrainGpuState> entities;
     uint64_t materialIndexRevision = UINT64_MAX;
     int materialAssetGeneration = -1;
     std::unordered_map<std::string, asset::AssetHandle<asset::MaterialAsset>> materials;
-    ~TerrainRenderCache();
-    void ReleaseEntity(EntityID entity);
+
+    /// @brief 全 Entity の GPU 資源と代替テクスチャを返す。
+    /// @param[in] resources 返却先。
+    void ReleaseGpu(renderer::ResourceManager& resources);
+    /// @brief Entity の GPU 資源を返す。
+    /// @param[in] sceneGeneration Scene::GetRenderSceneGeneration の値。
+    /// @param[in] entity 解放する Entity。
+    /// @param[in] kind TERRAIN 以外は無視する。
+    /// @param[in] resources 返却先。
+    void OnEntityReleased(uint64_t sceneGeneration, EntityID entity, SceneGpuEntityKind kind,
+        renderer::ResourceManager& resources);
 };
 TerrainRenderCache& AcquireTerrainRenderCache(Scene& scene, renderer::ResourceManager& resources);
 void ReleaseTerrainChunkBuffers(renderer::ResourceManager& resources, TerrainChunk& chunk);

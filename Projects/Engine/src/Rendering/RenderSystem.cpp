@@ -8,6 +8,7 @@
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include "Engine/Scene/Hierarchy/SceneUtils.hpp"
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Rendering/RenderSceneSync.hpp>
 #include "../Scene/Systems/Water/WaterfallFluidRuntime.hpp"
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
 #include "Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp"
@@ -97,6 +98,8 @@ void RenderSystem(Scene& scene,
     RenderFrameGeometryCache* const frameGeometry = options.frameGeometry;
     const auto& surfacePatchPlans = options.surfacePatchPlans;
     const DebugViewSettings* const debugView = options.debugView;
+    // 同期段。描画抽出・診断パスが読む材質・粒子・診断用コライダーを、抽出より前に 1 回だけ揃える (抽出とパスは同期しない)。
+    SyncRenderSceneState(scene, debugView ? *debugView : DebugViewSettings{});
     uint32_t viewKey = uiOptions ? static_cast<uint32_t>(uiOptions->targetView) + 1u : 0u;
     if (settings && settings->sequenceMovieSamplesPerDispatch) {
         viewKey = renderer::RenderSettings::SEQUENCE_MOVIE_VIEW;

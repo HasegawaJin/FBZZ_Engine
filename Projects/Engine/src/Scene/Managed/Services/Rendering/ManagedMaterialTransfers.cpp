@@ -102,7 +102,7 @@ ManagedBridgeStatus ManagedMaterialTransfers::Open(Scene& scene, GameObject& tar
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         // 初回の遅延ロードを commit の変更検査と混同しない。ロード callback 後は旧 Component / slot を再利用しない。
-        (void)material->EnsureRawMaterialAsset(record.slot);
+        (void)material->SyncRawMaterialAsset(record.slot);
         const auto status = Impl::ValidateOwner(scene, record, material, true);
         if (status != ManagedBridgeStatus::OK) {
             return status;

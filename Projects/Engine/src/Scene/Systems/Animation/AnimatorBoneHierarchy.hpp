@@ -30,7 +30,7 @@ void PropagateNonBoneChildTransforms(GameObject& parent);
 void SetRootBoneLocalInAnimationSpace(GameObject& rootBone, const math::Matrix4& rootInverseTransform);
 
 /// @return 不足ノードを全て生成する容量がない場合は、既存階層と Renderer の束縛を維持して false。
-bool EnsureBoneHierarchy(Scene& scene, GameObject& owner, SkinnedMeshRenderer& smr, const asset::Skeleton& skeleton);
+bool SyncBoneHierarchy(Scene& scene, GameObject& owner, SkinnedMeshRenderer& smr, const asset::Skeleton& skeleton);
 
 /// @note 停止中もボーンとアタッチメントの位置を、描画されるバインド姿勢に合わせる。
 void ApplyBindPoseToBones(Scene& scene, const asset::Skeleton& skeleton, SkinnedMeshRenderer& smr, GameObject& owner);

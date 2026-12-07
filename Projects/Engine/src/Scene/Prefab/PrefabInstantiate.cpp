@@ -817,7 +817,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
                         skeletonRoot = scene.Find(rootName);
                     }
                     skin->skeletonRootEntity = skeletonRoot ? skeletonRoot->GetID() : EntityID::INVALID;
-                    // nodeEntities は EnsureBoneHierarchy が nodeIndex から再構築する。
+                    // nodeEntities は SyncBoneHierarchy が nodeIndex から再構築する。
                     skin->nodeEntities.clear();
                 }
             }

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/Water/Surface/WaterTerrainInfo.hpp>
 #include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
@@ -31,14 +32,17 @@ struct WaterMeshGeometry {
     bool operator==(const WaterMeshGeometry&) const = default;
 };
 
-/// @note 正規化パッチは同じ生成元・リセット世代の複数の水面で共有する。
+/// @note 正規化パッチは同じ持ち主 (ResourceManager) の複数の水面で共有する。
+/// @note 持ち主の ReleaseResources が全キャッシュを空にしてから ResourceManager が消えるので、参照は破棄まで有効。
 struct WaterPatchGrid {
-    explicit WaterPatchGrid(const renderer::ResourceManager& resources);
+    explicit WaterPatchGrid(renderer::ResourceManager& resources);
     WaterPatchGrid(const WaterPatchGrid&) = delete;
     ~WaterPatchGrid();
 
-    const uint64_t resourceOwner;
-    const uint64_t resetVersion;
+    /// @brief 持っている GPU 資源を返し、空にする。何度呼んでもよい。
+    void Release();
+
+    renderer::ResourceManager& resources; ///< 返却先。非所有。
     renderer::ResourceHandle<renderer::BufferTag> vertexBuffer;
     std::array<renderer::ResourceHandle<renderer::BufferTag>, 16> indexBuffers{};
     std::array<uint32_t, 16> indexCounts{};
@@ -112,17 +116,28 @@ struct WaterCacheKeyHash {
     }
 };
 
+/// @brief Scene 世代 × ResourceManager ごとの水面キャッシュ。持ち主 (実装側の WaterRenderOwner) が寿命を持つ。
+/// @note Scene の解放・Entity の解放は SceneReleaseNotifier の通知、リセットは持ち主の ReleaseResources で返す。
 class WaterRenderCache {
 public:
-    explicit WaterRenderCache(const renderer::ResourceManager& resources);
+    WaterRenderCache() = default;
     WaterRenderCache(const WaterRenderCache&) = delete;
     WaterRenderCache& operator=(const WaterRenderCache&) = delete;
-    ~WaterRenderCache();
 
     static WaterRenderCache& Acquire(Scene& scene, renderer::ResourceManager& resources);
+    /// @brief シーンを描く全 ResourceManager のキャッシュへ変更を伝える。
     static void Invalidate(const WaterCacheKey& key, bool meshDirty, bool textureDirty);
-    static void ReleaseScene(Scene& scene);
-    static void ReleaseEntity(Scene& scene, EntityID entity);
+
+    /// @brief 持っている GPU 資源を全て返し、空にする。
+    /// @param[in] resources 返却先。
+    void ReleaseGpu(renderer::ResourceManager& resources);
+    /// @brief Entity の水面資源を返す。
+    /// @param[in] sceneGeneration Scene::GetRenderSceneGeneration の値。
+    /// @param[in] entity 解放する Entity。
+    /// @param[in] kind WATER 以外は無視する。
+    /// @param[in] resources 返却先。
+    void OnEntityReleased(uint64_t sceneGeneration, EntityID entity, SceneGpuEntityKind kind,
+        renderer::ResourceManager& resources);
 
     void ReleaseUnavailableBodies(Scene& scene, renderer::ResourceManager& resources);
     [[nodiscard]] bool CollectTerrainInputs(Scene& scene, WaterTerrainInfoInputs& terrainInputs);
@@ -139,12 +154,9 @@ public:
     renderer::Material& AppearanceFor(const WaterCacheKey& key) { return m_appearances[key]; }
 
 private:
-    [[nodiscard]] renderer::ResourceManager* FindLiveOwner() const;
     template<class Erase>
     void ReleaseEntries(renderer::ResourceManager& resources, Erase erase);
 
-    const uint64_t m_resourceOwner;
-    const uint64_t m_resetVersion;
     std::unordered_map<WaterCacheKey, WaterMesh, WaterCacheKeyHash> m_meshes;
     WaterPatchGridSlots m_patchGrids;
     std::unordered_map<WaterCacheKey, WaterTextures, WaterCacheKeyHash> m_textures;

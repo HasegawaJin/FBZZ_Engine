@@ -67,7 +67,8 @@ void CollectTrigger(RenderPassContext& ctx, GameObject& go, const math::Vector4&
     if (col == nullptr || !col->enabled || !col->isTrigger) {
         return;
     }
-    if (!PrepareCollider(ctx.scene, go, *col)) {
+    // コライダー実体は SyncRenderSceneState が同期済み。未構築なら描かない。
+    if (!col->collider) {
         return;
     }
 

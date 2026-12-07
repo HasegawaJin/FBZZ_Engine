@@ -110,7 +110,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
         const bool needsShared = read && ((selector == MaterialSelector::GET_BLEND_MODE && !row.Authoring().hasBlendModeOverride)
             || (selector == MaterialSelector::IS_DOUBLE_SIDED && !row.Authoring().hasDoubleSidedOverride && !row.Authoring().hasPresentationDefaults)
             || (selector == MaterialSelector::GET_RENDER_QUEUE && !row.Authoring().hasRenderQueueOverride && !row.Authoring().hasPresentationDefaults));
-        if (needsShared && !row.GetMaterialPath().empty() && !component->EnsureRawMaterialAsset(slot)) {
+        if (needsShared && !row.GetMaterialPath().empty() && !component->SyncRawMaterialAsset(slot)) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
         auto& currentRow = component->RawSlotAt(slot);

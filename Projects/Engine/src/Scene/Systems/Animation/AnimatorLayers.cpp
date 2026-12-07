@@ -380,7 +380,7 @@ void ApplyAnimationLayers(AnimatorComponent& animator,
         if (layer.states.empty() && !layer.slot.active) {
             continue;
         }
-        EnsureMaskLoaded(layer.mask);
+        SyncAvatarMask(layer.mask);
 
         // Slot とステートマシンはレイヤー weight 0 でも進める。黙らせている間も時間は流れ、復帰時に途中から鳴る。
         const asset::AnimationClip* slotClip = UpdateLayerSlot(animator, layer, dt);

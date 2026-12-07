@@ -163,8 +163,10 @@ GameObject& BoneSearchScope(Scene& scene, GameObject& owner, const SkinnedMeshRe
 }
 
 /// @brief ノードに対応する Bone GameObject を既存から束縛し、無ければ親から順に生成する。
+/// @note 作り直しの根拠: skeleton.nodes (ノード数・名前・親・バインド姿勢) に対して smr.nodeEntities が欠けている・古いとき。
+/// @note 既存の Bone には名前・boneIndex・skinnedMeshEntity を毎回書き戻し、欠けたノードだけ生成する。
 /// @return nodeIndex が範囲外なら owner、生成できなければ nullptr。
-GameObject* EnsureBoneObject(Scene& scene,
+GameObject* SyncBoneObject(Scene& scene,
                              GameObject& owner,
                              SkinnedMeshRenderer& smr,
                              const asset::Skeleton& skeleton,
@@ -207,7 +209,7 @@ GameObject* EnsureBoneObject(Scene& scene,
     if (node.parentIndex >= 0 &&
         node.parentIndex < static_cast<int>(skeleton.nodes.size()) &&
         HasAcyclicParentChain(skeleton, node.parentIndex)) {
-        parent = EnsureBoneObject(scene, owner, smr, skeleton, node.parentIndex);
+        parent = SyncBoneObject(scene, owner, smr, skeleton, node.parentIndex);
     }
     if (!parent) {
         return nullptr;
@@ -240,8 +242,12 @@ GameObject* EnsureBoneObject(Scene& scene,
 
 }
 
+/// @brief Skeleton のノードに合わせて Bone 階層を揃える。
+/// @note 作り直しの根拠: skeleton.nodes の数・親子が smr.nodeEntities の束縛と食い違う、または束縛先の GameObject が消えたとき。
+/// @note 揃っていれば Bone の名前と index の書き戻しだけを行う。
+/// @note 呼び出しは Animator の更新 (pose 評価の前段・停止中の PublishStoppedPose) に限り、取得関数からは呼ばない。
 /// @return 不足ノードを全て作れる容量がなければ、既存の階層と Renderer の束縛を変えず false。
-bool EnsureBoneHierarchy(Scene& scene,
+bool SyncBoneHierarchy(Scene& scene,
                          GameObject& owner,
                          SkinnedMeshRenderer& smr,
                          const asset::Skeleton& skeleton)
@@ -251,7 +257,7 @@ bool EnsureBoneHierarchy(Scene& scene,
         std::all_of(smr.nodeEntities.begin(), smr.nodeEntities.end(),
                     [&scene](EntityID id) { return scene.GetGameObject(id) != nullptr; })) {
         for (size_t i = 0; i < skeleton.nodes.size(); ++i)
-            if (!EnsureBoneObject(scene, owner, smr, skeleton, static_cast<int>(i))) {
+            if (!SyncBoneObject(scene, owner, smr, skeleton, static_cast<int>(i))) {
                 return false;
             }
         return true;
@@ -287,7 +293,7 @@ bool EnsureBoneHierarchy(Scene& scene,
     smr.nodeEntities = std::move(resolvedNodes);
 
     for (size_t i = 0; i < skeleton.nodes.size(); ++i)
-        if (!EnsureBoneObject(scene, owner, smr, skeleton, static_cast<int>(i))) {
+        if (!SyncBoneObject(scene, owner, smr, skeleton, static_cast<int>(i))) {
             return false;
         }
     return true;

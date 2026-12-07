@@ -48,8 +48,11 @@ FBZZ_ENGINE_API void SyncColliderShape(CylinderColliderComponent& col, const mat
 
 /// @note メッシュ由来コライダーの遅延構築。MeshRenderer / SkinnedMeshRenderer / meshPath の
 /// @note 順にソースメッシュを解決し、CPU 頂点が揃っていなければ何もしない (次フレーム再試行)。
-FBZZ_ENGINE_API void EnsureMeshCollider(GameObject& go, MeshColliderComponent& col);
-FBZZ_ENGINE_API void EnsureConvexHullCollider(GameObject& go, ConvexHullColliderComponent& col);
+/// @note 作り直しの根拠: col.collider が null であること (未構築、または呼び出し側が reset した直後)。
+/// @note 構築済みなら meshPath / meshIndex が変わっても作り直さない。変更後に反映するには collider を reset する。
+/// @note 呼び出しは更新の同期段 (PrepareCollider、NavMeshBakeSystem の障害物収集の前) に限り、取得関数からは呼ばない。
+FBZZ_ENGINE_API void SyncMeshCollider(GameObject& go, MeshColliderComponent& col);
+FBZZ_ENGINE_API void SyncConvexHullCollider(GameObject& go, ConvexHullColliderComponent& col);
 
 /// @note 同一 GameObject の TerrainComponent から HeightFieldCollider を構築 / 再構築する。
 /// @note 隣接タイルとの境界高さは平均化して繋ぎ、描画メッシュと段差が出ないようにする。
@@ -61,15 +64,16 @@ FBZZ_ENGINE_API void UpdateColliderPose(const GameObject& go, ColliderComponent&
 
 /// @note PrepareCollider — 「構築 → 形状同期 → 姿勢反映」を型ごとに正しい順で 1 回にまとめる。
 /// @return physics::Collider が利用可能になったか。false なら描画も物理登録もしない。
-/// @note PhysicsSystem と DebugCollidersPass が別々に手順を組み立てると、Ensure 忘れや
+/// @note 呼び出しは同期段に限る (PhysicsSystem と、診断表示用の SyncRenderSceneState)。診断パスは同期済みの collider を読むだけ。
+/// @note 同期段ごとに手順を組み立てると、Sync 忘れや
 /// @note スケール規約のずれといった差異が必ず生まれる。
 template<typename T>
 bool PrepareCollider(Scene& scene, GameObject& go, T& col)
 {
     if constexpr (std::is_same_v<T, MeshColliderComponent>) {
-        EnsureMeshCollider(go, col);
+        SyncMeshCollider(go, col);
     } else if constexpr (std::is_same_v<T, ConvexHullColliderComponent>) {
-        EnsureConvexHullCollider(go, col);
+        SyncConvexHullCollider(go, col);
     } else if constexpr (std::is_same_v<T, TerrainColliderComponent>) {
         SyncTerrainCollider(scene, go, col);
     } else {

@@ -443,7 +443,7 @@ Outcome DoMaterialInspect(editor::EditorContext& ctx, const JsonValue& payload)
         return Outcome::Err("NOT_PRESENT", "MaterialComponent が装着されていません");
     }
     const auto sourceAuthoring = material->ReadAuthoring();
-    (void)material->EnsureMaterialAsset();
+    (void)material->SyncMaterialAsset();
     if (ctx.activeScene != sourceScene || sourceScene->GetRenderSceneGeneration() != sourceGeneration) {
         return Outcome::Err("CONFLICT", "Material source scene changed while resolving its asset");
     }
@@ -1403,7 +1403,7 @@ std::unique_ptr<ICommand> BuildMaterialOverrideCommand([[maybe_unused]] editor::
             auto* current = owner ? owner->GetComponent<scene::MaterialComponent>() : nullptr;
             return current && current->ReadAuthoring() == sourceAuthoring ? current : nullptr;
         };
-        const bool resolved = material->EnsureMaterialAsset();
+        const bool resolved = material->SyncMaterialAsset();
         material = resolveSource();
         if (!material) {
             err = Outcome::Err("CONFLICT", "Material authoring owner changed while resolving its asset");

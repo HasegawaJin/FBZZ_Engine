@@ -26,6 +26,9 @@
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Rendering/DebugViewSettings.hpp>
+#include <Engine/Rendering/RenderSceneSync.hpp>
+#include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
@@ -189,6 +192,8 @@ private:
 /// @note 材質の CPU ロードだけを提供し、抽出が GPU 資源の生成に依存しない境界を保つ。
 class ExtractionCpuRenderer final : public renderer::IRenderer {
 public:
+    /// @note シェーダー生成の要求ごとに呼ばれる。抽出中に走る読み込みを、再入テストの起点にするために使う。
+    std::function<void(const std::string&)> onCreateShader;
     void Shutdown() override {}
     void BeginFrame() override {}
     void EndFrame() override {}
@@ -205,7 +210,13 @@ private:
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
-    std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
+    std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& source) override
+    {
+        if (onCreateShader) {
+            onCreateShader(source);
+        }
+        return {};
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override { return {}; }
@@ -243,6 +254,29 @@ protected:
     }
 
     std::string ShaderPath(const std::string& name) const { return m_temp.File(name).generic_string(); }
+
+    /// @note 再入の起点にする材質のシェーダー参照。他の材質 (代替材質を含む) のシェーダー読み込みでは起動しない。
+    static constexpr const char* REENTRANT_TRIGGER_SHADER = "reentrant-trigger.hlsl";
+
+    /// @brief 再入の起点になる材質資産を読み込む。この材質を持つ可視スロットは、抽出中に REENTRANT_TRIGGER_SHADER を読み込む。
+    asset::AssetHandle<asset::MaterialAsset> LoadReentrantTriggerMaterial(const std::string& name)
+    {
+        asset::MaterialAssetAuthoring authoring;
+        authoring.shaderPath = REENTRANT_TRIGGER_SHADER;
+        return LoadMaterial(name, authoring);
+    }
+
+    /// @brief 抽出中に起点のシェーダーが初めて読み込まれたとき 1 回だけ callback を呼ぶ。入れ子の抽出からは再び呼ばれない。
+    void OnReentrantTriggerShader(std::function<void()> callback)
+    {
+        m_renderer.onCreateShader = [fired = false, callback = std::move(callback)](const std::string& source) mutable {
+            if (fired || source != REENTRANT_TRIGGER_SHADER) {
+                return;
+            }
+            fired = true;
+            callback();
+        };
+    }
 
     bool WriteShader(const std::string& name, bool supportsGBuffer)
     {
@@ -869,13 +903,9 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindMaterialEditsRebuildSharedGeome
     EXPECT_EQ(&unchanged->geometry.Read(), &windy->geometry.Read());
 }
 
-/// @brief Leaf wind importer callbacks fail open without mutating retained geometry.
-TEST_F(RenderSceneExtractorMaterialTest, LeafWindImporterCallbacksFailOpenWithoutMutatingRetainedGeometry)
+/// @brief Leaf wind shader-load callbacks fail open without mutating retained geometry.
+TEST_F(RenderSceneExtractorMaterialTest, LeafWindShaderLoadCallbacksFailOpenWithoutMutatingRetainedGeometry)
 {
-    struct RestoreImporter {
-        std::unique_ptr<asset::IAssetImporter<asset::MaterialAsset>> previous;
-        ~RestoreImporter() { asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(previous)); }
-    } restore{std::move(asset::AssetStore<asset::MaterialAsset>::Get().importer)};
     for (const char* selectedMode : {"legacy", "fused"}) {
         ExtractionScanEnvironment mode(selectedMode);
         SpatialProducerEnvironment producer;
@@ -885,22 +915,22 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindImporterCallbacksFailOpenWithou
         auto& leaves = StaticObject();
         leaves.AddComponent<scene::MaterialComponent>();
         auto& trigger = StaticObject();
-        trigger.AddComponent<scene::MaterialComponent>().SetVisible(false);
+        trigger.AddComponent<scene::MaterialComponent>();
         scene::RenderFrameGeometryCache cache;
         const auto first = ExtractView({}, cache);
         ASSERT_EQ(first->Objects().size(), 2u);
         EXPECT_FLOAT_EQ(first->Objects()[0].boundsRadius, 1);
         auto* triggerMaterial = trigger.GetComponent<scene::MaterialComponent>();
-        triggerMaterial->SetMaterialPath(m_temp.File(std::string(selectedMode) + "-wind-callback.mat").generic_string());
-        auto importer = std::make_unique<ExtractionCallbackMaterialImporter>();
+        const auto triggerHandle = LoadReentrantTriggerMaterial(std::string(selectedMode) + "-wind-callback.mat");
+        ASSERT_TRUE(triggerHandle.IsValid());
+        testkit::BindMaterialAsset(*triggerMaterial, triggerHandle);
         std::shared_ptr<const renderer::RenderInputs> nested;
-        importer->beforeImport = [&] {
+        OnReentrantTriggerShader([&] {
             EditMaterialAuthoring(*leaves.GetComponent<scene::MaterialComponent>(), [](auto& authored) {
                 authored.paramOverrides["leafWindStrength"] = {1};
             });
             nested = ExtractView({}, cache);
-        };
-        asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(importer));
+        });
         const auto outer = ExtractView({}, cache);
         ASSERT_NE(nested, nullptr);
         EXPECT_FLOAT_EQ(outer->Objects()[0].boundsRadius, 0);
@@ -912,6 +942,130 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindImporterCallbacksFailOpenWithou
         EXPECT_FLOAT_EQ(current->Objects()[0].boundsRadius, 3);
         EXPECT_FLOAT_EQ(outer->Objects()[0].boundsRadius, 0);
     }
+}
+
+/// @brief Static raster reentrant hits during shader load keep owned geometry and observe direct material edits.
+TEST_F(RenderSceneExtractorMaterialTest, StaticRasterReentrantShaderLoadKeepsOwnedGeometryAndObservesDirectMaterialEdits)
+{
+    for (const char* selectedMode : {"legacy", "fused"}) {
+        ExtractionScanEnvironment mode(selectedMode);
+        m_scene.Clear();
+        auto& owner = StaticObject();
+        const auto id = owner.GetID();
+        auto& material = owner.AddComponent<scene::MaterialComponent>();
+        const auto triggerHandle = LoadReentrantTriggerMaterial(std::string(selectedMode) + "-static-reentrant.mat");
+        ASSERT_TRUE(triggerHandle.IsValid());
+        testkit::BindMaterialAsset(material, triggerHandle);
+        scene::RenderFrameGeometryCache cache;
+        std::shared_ptr<const renderer::RenderInputs> nested, disabled;
+        OnReentrantTriggerShader([&] {
+            nested = ExtractView({}, cache);
+            material.enabled = false;
+            disabled = ExtractView({}, cache);
+        });
+        renderer::RenderSettings selected;
+        selected.selectedObjects.push_back({id.index, id.generation});
+        const auto outer = ExtractView(selected, cache);
+        ASSERT_NE(nested, nullptr);
+        ASSERT_NE(disabled, nullptr);
+        ASSERT_EQ(outer->Objects().size(), 1u);
+        ASSERT_EQ(nested->items.size(), 1u);
+        EXPECT_EQ(outer->Objects().data(), nested->Objects().data());
+        EXPECT_NE(outer->Objects().data(), disabled->Objects().data());
+        EXPECT_TRUE(outer->Objects()[0].colorEligible);
+        EXPECT_TRUE(nested->Objects()[0].colorEligible);
+        EXPECT_FALSE(disabled->Objects()[0].colorEligible);
+        EXPECT_TRUE(outer->IsObjectSelected(0));
+        EXPECT_FALSE(nested->IsObjectSelected(0));
+        const auto current = ExtractView({}, cache);
+        EXPECT_EQ(current->Objects().data(), disabled->Objects().data());
+        EXPECT_FALSE(current->Objects()[0].colorEligible);
+        cache = {};
+        m_scene.Clear();
+        EXPECT_TRUE(outer->Objects()[0].colorEligible);
+        EXPECT_TRUE(nested->Objects()[0].colorEligible);
+        EXPECT_FALSE(disabled->Objects()[0].colorEligible);
+    }
+}
+
+/// @brief Scan modes keep geometry and skinned inputs independent during reentrant shader load.
+TEST_F(RenderSceneExtractorMaterialTest, ScanModesKeepGeometryAndSkinnedInputsIndependentDuringReentrantShaderLoad)
+{
+    for (const char* selectedMode : {"legacy", "fused"}) {
+        ExtractionScanEnvironment mode(selectedMode);
+        m_scene.Clear();
+        auto& material = StaticObject().AddComponent<scene::MaterialComponent>();
+        const auto triggerHandle = LoadReentrantTriggerMaterial(std::string(selectedMode) + "-reentrant.mat");
+        ASSERT_TRUE(triggerHandle.IsValid());
+        testkit::BindMaterialAsset(material, triggerHandle);
+        auto& owner = SkinnedObject();
+        auto& skinned = *owner.GetComponent<scene::SkinnedMeshRenderer>();
+        skinned.gpuSkinnedThisFrame = true;
+        skinned.gpuSkinningFrame = m_frame;
+        skinned.skinnedBufferModel = &m_model;
+        skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
+        ASSERT_EQ(skinned.ResolveSlotSkinnedVertexBuffer(0), (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+        scene::RenderFrameGeometryCache cache;
+        std::shared_ptr<const renderer::RenderInputs> nested;
+        OnReentrantTriggerShader([&] {
+            material.enabled = false;
+            skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{91, 6};
+            nested = ExtractView({}, cache);
+        });
+        const auto outer = ExtractView({}, cache);
+        ASSERT_NE(nested, nullptr);
+        ASSERT_EQ(outer->Objects().size(), 2u);
+        ASSERT_EQ(nested->Objects().size(), 2u);
+        ASSERT_EQ(outer->items.size(), 3u);
+        EXPECT_NE(outer->Objects().data(), nested->Objects().data());
+        EXPECT_TRUE(outer->Objects()[0].colorEligible);
+        EXPECT_FALSE(nested->Objects()[0].colorEligible);
+        EXPECT_EQ(outer->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+        EXPECT_EQ(nested->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
+        const auto current = ExtractView({}, cache);
+        EXPECT_FALSE(current->Objects()[0].colorEligible);
+        EXPECT_TRUE(outer->Objects()[0].colorEligible);
+        EXPECT_EQ(outer->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
+    }
+}
+
+/// @brief 抽出は材質資産を読み込まず、同期段 (SyncRenderSceneState) だけが読み込む。
+TEST_F(RenderSceneExtractorMaterialTest, ExtractionDoesNotSyncMaterialAssetsButSyncStageDoes)
+{
+    struct RestoreImporter {
+        std::unique_ptr<asset::IAssetImporter<asset::MaterialAsset>> previous;
+        ~RestoreImporter() { asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(previous)); }
+    } restore{std::move(asset::AssetStore<asset::MaterialAsset>::Get().importer)};
+    auto& material = StaticObject().AddComponent<scene::MaterialComponent>();
+    material.SetMaterialPath(m_temp.File("sync-stage.mat").generic_string());
+    auto importer = std::make_unique<ExtractionCallbackMaterialImporter>();
+    int importCount = 0;
+    importer->beforeImport = [&] { ++importCount; };
+    asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(importer));
+    scene::RenderFrameGeometryCache cache;
+    (void)ExtractView({}, cache);
+    EXPECT_EQ(importCount, 0);
+    EXPECT_FALSE(material.GetMaterialAsset().IsValid());
+    scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
+    EXPECT_EQ(importCount, 1);
+    EXPECT_TRUE(material.GetMaterialAsset().IsValid());
+}
+
+/// @brief 診断用コライダーの姿勢は、表示が要るときだけ同期段で Transform に合わせられる。
+/// @note プリミティブのコライダー実体は構築時に作られるので、有無ではなく姿勢の反映で同期を確かめる。
+TEST_F(RenderSceneExtractorTest, SyncStageBuildsDebugCollidersOnlyWhenShown)
+{
+    auto& go = StaticObject();
+    auto& box = go.AddComponent<scene::BoxColliderComponent>();
+    go.transform.position = go.transform.worldPosition = {5, 0, 0};
+    ASSERT_NE(box.collider, nullptr);
+    scene::DebugViewSettings hidden;
+    scene::SyncRenderSceneState(m_scene, hidden);
+    EXPECT_NEAR(box.collider->GetAABB().Center().x, 0.0f, 1.0e-4f);
+    scene::DebugViewSettings shown;
+    shown.showColliders = true;
+    scene::SyncRenderSceneState(m_scene, shown);
+    EXPECT_NEAR(box.collider->GetAABB().Center().x, 5.0f, 1.0e-4f);
 }
 
 /// @brief Local slots resolve reordered submeshes and morph inputs.
@@ -1771,57 +1925,6 @@ TEST_F(RenderSceneExtractorMaterialTest, StaticRasterCacheRebuildsAfterInvalidat
     EXPECT_EQ(replaced->items[0].Geometry().vertexCount, 6u);
 }
 
-/// @brief Static raster reentrant hits keep owned geometry and observe direct material edits.
-TEST_F(RenderSceneExtractorMaterialTest, StaticRasterReentrantHitsKeepOwnedGeometryAndObserveDirectMaterialEdits)
-{
-    struct RestoreImporter {
-        std::unique_ptr<asset::IAssetImporter<asset::MaterialAsset>> previous;
-        ~RestoreImporter() { asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(previous)); }
-    } restore{std::move(asset::AssetStore<asset::MaterialAsset>::Get().importer)};
-    for (const char* selectedMode : {"legacy", "fused"}) {
-        ExtractionScanEnvironment mode(selectedMode);
-        m_scene.Clear();
-        auto& owner = StaticObject();
-        const auto id = owner.GetID();
-        auto& material = owner.AddComponent<scene::MaterialComponent>();
-        material.SetMaterialPath(m_temp.File(std::string(selectedMode) + "-static-reentrant.mat").generic_string());
-        material.SetVisible(false);
-        auto importer = std::make_unique<ExtractionCallbackMaterialImporter>();
-        auto* callback = importer.get();
-        asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(importer));
-        scene::RenderFrameGeometryCache cache;
-        std::shared_ptr<const renderer::RenderInputs> nested, disabled;
-        callback->beforeImport = [&] {
-            nested = ExtractView({}, cache);
-            material.enabled = false;
-            disabled = ExtractView({}, cache);
-        };
-        renderer::RenderSettings selected;
-        selected.selectedObjects.push_back({id.index, id.generation});
-        const auto outer = ExtractView(selected, cache);
-        ASSERT_NE(nested, nullptr);
-        ASSERT_NE(disabled, nullptr);
-        ASSERT_EQ(outer->Objects().size(), 1u);
-        ASSERT_EQ(nested->items.size(), 1u);
-        EXPECT_EQ(outer->Objects().data(), nested->Objects().data());
-        EXPECT_NE(outer->Objects().data(), disabled->Objects().data());
-        EXPECT_TRUE(outer->Objects()[0].colorEligible);
-        EXPECT_TRUE(nested->Objects()[0].colorEligible);
-        EXPECT_FALSE(disabled->Objects()[0].colorEligible);
-        EXPECT_TRUE(outer->IsObjectSelected(0));
-        EXPECT_FALSE(nested->IsObjectSelected(0));
-        EXPECT_FALSE(outer->items[0].visible);
-        const auto current = ExtractView({}, cache);
-        EXPECT_EQ(current->Objects().data(), disabled->Objects().data());
-        EXPECT_FALSE(current->Objects()[0].colorEligible);
-        cache = {};
-        m_scene.Clear();
-        EXPECT_TRUE(outer->Objects()[0].colorEligible);
-        EXPECT_TRUE(nested->Objects()[0].colorEligible);
-        EXPECT_FALSE(disabled->Objects()[0].colorEligible);
-    }
-}
-
 /// @brief Mixed and ray caches keep eager seeds and current view inputs.
 TEST_F(RenderSceneExtractorMaterialTest, MixedAndRayCachesKeepEagerSeedsAndCurrentViewInputs)
 {
@@ -2050,54 +2153,6 @@ TEST_F(RenderSceneExtractorMaterialTest, FusedColorEligibilityKeepsMissingDisabl
     for (size_t index = 0; index < standalone.Objects().size(); ++index)
         EXPECT_EQ(standalone.Objects()[index].colorEligible, current->Objects()[index].colorEligible);
     EXPECT_EQ(m_scene.GetGameObject(missingId)->GetComponent<scene::MaterialComponent>(), nullptr);
-}
-
-/// @brief Scan modes keep geometry and skinned inputs independent during reentrant material load.
-TEST_F(RenderSceneExtractorMaterialTest, ScanModesKeepGeometryAndSkinnedInputsIndependentDuringReentrantMaterialLoad)
-{
-    struct RestoreImporter {
-        std::unique_ptr<asset::IAssetImporter<asset::MaterialAsset>> previous;
-        ~RestoreImporter() { asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(previous)); }
-    } restore{std::move(asset::AssetStore<asset::MaterialAsset>::Get().importer)};
-    for (const char* selectedMode : {"legacy", "fused"}) {
-        ExtractionScanEnvironment mode(selectedMode);
-        m_scene.Clear();
-        auto& material = StaticObject().AddComponent<scene::MaterialComponent>();
-        material.SetMaterialPath(m_temp.File(std::string(selectedMode) + "-reentrant.mat").generic_string());
-        material.SetVisible(false);
-        auto& owner = SkinnedObject();
-        auto& skinned = *owner.GetComponent<scene::SkinnedMeshRenderer>();
-        skinned.gpuSkinnedThisFrame = true;
-        skinned.gpuSkinningFrame = m_frame;
-        skinned.skinnedBufferModel = &m_model;
-        skinned.skinnedVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{71, 4}, {72, 4}, {73, 4}});
-        ASSERT_EQ(skinned.ResolveSlotSkinnedVertexBuffer(0), (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
-        auto importer = std::make_unique<ExtractionCallbackMaterialImporter>();
-        auto* callback = importer.get();
-        asset::AssetManager::RegisterImporter<asset::MaterialAsset>(std::move(importer));
-        scene::RenderFrameGeometryCache cache;
-        std::shared_ptr<const renderer::RenderInputs> nested;
-        callback->beforeImport = [&] {
-            material.enabled = false;
-            skinned.skinnedVertexBuffers[2] = renderer::ResourceHandle<renderer::BufferTag>{91, 6};
-            nested = ExtractView({}, cache);
-        };
-        const auto outer = ExtractView({}, cache);
-        ASSERT_NE(nested, nullptr);
-        ASSERT_EQ(outer->Objects().size(), 2u);
-        ASSERT_EQ(nested->Objects().size(), 2u);
-        ASSERT_EQ(outer->items.size(), 3u);
-        EXPECT_NE(outer->Objects().data(), nested->Objects().data());
-        EXPECT_TRUE(outer->Objects()[0].colorEligible);
-        EXPECT_FALSE(nested->Objects()[0].colorEligible);
-        EXPECT_FALSE(outer->items[0].visible);
-        EXPECT_EQ(outer->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
-        EXPECT_EQ(nested->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{91, 6}));
-        const auto current = ExtractView({}, cache);
-        EXPECT_FALSE(current->Objects()[0].colorEligible);
-        EXPECT_TRUE(outer->Objects()[0].colorEligible);
-        EXPECT_EQ(outer->items[1].Geometry().deformedVertexBuffer, (renderer::ResourceHandle<renderer::BufferTag>{73, 4}));
-    }
 }
 
 /// @brief Managed mesh writes invalidate shared views without rebuilding unchanged math.

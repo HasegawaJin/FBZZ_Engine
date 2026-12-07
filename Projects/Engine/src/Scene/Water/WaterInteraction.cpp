@@ -199,7 +199,11 @@ void Retire(Scene& scene, const OwnerEntry& owner)
             scene.DestroyGameObject(emitter.id);
         }
 }
-ParticleEmitter* EnsureEmitter(Scene& scene, EntityID owner, size_t index)
+/// @brief 水の相互作用用の泡・堆積物エミッターを生成し、WaterComponent の設定に合わせる。
+/// @note 作り直しの根拠: エミッターが無い・所有者が違うときは生成する。既存なら
+/// @note interactionSettings の bubbleMaterialPath / sedimentMaterialPath と bubbleLifetime / sedimentLifetime を毎回書き戻す。
+/// @note 呼び出しは水の相互作用の更新 (インパルス処理) に限り、取得関数からは呼ばない。
+ParticleEmitter* SyncInteractionEmitter(Scene& scene, EntityID owner, size_t index)
 {
     WaterComponent* water = scene.GetComponent<WaterComponent>(owner);
     if (!water) {
@@ -625,7 +629,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
             if (impulse.kind == WaterInteractionKind::SURFACE_FOAM && impulse.emitSurfaceRipple) {
                 EmitWaterRipple(*water, object->transform, impulse.worldPosition, impulse.strength);
             }
-            ParticleEmitter* emitter = EnsureEmitter(scene, owner.id, sediment ? 1u : 0u);
+            ParticleEmitter* emitter = SyncInteractionEmitter(scene, owner.id, sediment ? 1u : 0u);
             water = scene.GetComponent<WaterComponent>(owner.id);
             if (!emitter || !water) {
                 continue;

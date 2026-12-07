@@ -111,7 +111,10 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
             meshTimer.Finish();
             detail::RenderPhaseTimer<> materialTimer(materialNs, collectInstancePhases);
             auto& partMaterialComponent=instanceMaterials[sourcePart.materialPath];
-            partMaterialComponent.SetMaterialPath(sourcePart.materialPath); partMaterialComponent.EnsureMaterialAsset();
+            // instanceMaterials は抽出が持つパス別の私的キャッシュで Scene の Component ではない。SyncRenderSceneState からは届かないため、
+            // 作ったその場で 1 回同期する (SetMaterialPath は同じパスなら版を進めないので、既存の解決は再読込しない)。
+            partMaterialComponent.SetMaterialPath(sourcePart.materialPath);
+            partMaterialComponent.SyncMaterialAsset();
             auto& material=part.mesh.material;
             materialResolver.ApplySlotState(partMaterialComponent, material);
             if (!materialResolver.CopySynchronized(partMaterialComponent,context.resources,false,0,material,true)) {

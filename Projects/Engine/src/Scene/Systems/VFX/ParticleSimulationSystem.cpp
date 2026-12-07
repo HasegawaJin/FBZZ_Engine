@@ -42,7 +42,9 @@ void ParticleSimulationSystem::Update(SystemContext& ctx)
             continue;
         }
 
-        particle_simulation_detail::PrepareParticleSimulationInputs(*emitter);
+        // 同期段。公開フィールドの変更で作り直す派生状態を、発生より前に揃える。
+        particle_simulation_detail::SyncParticleMaterialSettings(*emitter);
+        particle_simulation_detail::SyncMeshShapePoints(*emitter);
         // VFX Editor のタイムラインスクラブ要求。決定論的な再シミュレーションで状態を作り直すため、
         // このフレームの通常再生はスキップする (フレームガードはスクラブ側が立てる)。
         if (emitter->runtime.editorScrubTime >= 0.0f) {

@@ -66,7 +66,7 @@ MaterialComponent ReadMaterialComponent(const toml::table& matTbl)
     material.SetVisible(matTbl["visible"].value_or(true));
     material.SetMaterialPath(matTbl["material"].value_or(std::string{}));
     if (!material.GetMaterialPath().empty()) {
-        (void)material.EnsureMaterialAsset();
+        (void)material.SyncMaterialAsset();
     }
     if (const auto* slots = matTbl["slots"].as_array()) {
         for (const auto& node : *slots) {
@@ -80,7 +80,7 @@ MaterialComponent ReadMaterialComponent(const toml::table& matTbl)
             slot.SetMaterialPath((*table)["material"].value_or(std::string{}));
             slot.SetVisible((*table)["visible"].value_or(true));
             if (!slot.GetMaterialPath().empty()) {
-                (void)material.EnsureRawMaterialAsset(index);
+                (void)material.SyncRawMaterialAsset(index);
             }
         }
     }

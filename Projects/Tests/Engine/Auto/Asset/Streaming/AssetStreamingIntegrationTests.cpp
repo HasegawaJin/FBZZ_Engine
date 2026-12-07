@@ -303,6 +303,8 @@ TEST_F(MaterialPathScratchTest, MaterialLoadReacquiresRelocatedAndReplacedSelect
         component.extraSlots.reserve(previousCapacity + 16u);
         moved = true;
     };
+    // 材質資産の同期 (読み込み) は準備の前の同期段で行う。読み込み中にスロットが移動しても、番号で取り直す。
+    ASSERT_TRUE(component.SyncRawMaterialAsset(1));
     const auto* first = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 200, nullptr);
     ASSERT_NE(first, nullptr); ASSERT_TRUE(moved);
     EXPECT_GT(component.extraSlots.capacity(), previousCapacity);
@@ -323,6 +325,9 @@ TEST_F(MaterialPathScratchTest, MaterialLoadReacquiresRelocatedAndReplacedSelect
         });
         replaced = true;
     };
+    // 読み込み中にスロットが差し替えられると 1 回目は古い版を公開せず、2 回目の同期で現在のパスを読み込む。
+    (void)component.SyncRawMaterialAsset(1);
+    ASSERT_TRUE(component.SyncRawMaterialAsset(1));
     const auto* current = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 75, nullptr);
     ASSERT_NE(current, nullptr); ASSERT_TRUE(replaced);
     EXPECT_NE(component.RawSlotAt(1).ReadAuthoring()->OwnerToken(), replacedSnapshot->OwnerToken());

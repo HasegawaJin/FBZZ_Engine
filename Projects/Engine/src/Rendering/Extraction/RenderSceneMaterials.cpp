@@ -34,7 +34,7 @@ struct MaterialPhaseTimes {
 MaterialSlot& LoadMaterialSlot(MaterialComponent& component, renderer::RenderMeshItem& item,
     RenderMaterialResolver& resolver)
 {
-    component.EnsureMaterialAsset(item.Geometry().materialSlot);
+    // 材質資産の同期は抽出の前に SyncRenderSceneState が済ませている。ここは同期済みのスロットを読むだけ。
     auto& slot = component.SlotAt(item.Geometry().materialSlot);
     item.slotVisible = slot.visible;
     item.visible = component.enabled && slot.visible;
@@ -167,7 +167,7 @@ void ReadMeshMaterialFlags(Scene& scene, renderer::MeshRenderInputs& snapshot, b
             continue;
         }
         object.colorEligible = materialComponent->enabled;
-        // 全抽出では EnsureMaterialAsset 後の値を使うため、ここでスロットを読むのは形状単独抽出に限る。
+        // 全抽出では SyncRenderSceneState が同期した値を使うため、ここでスロットを読むのは形状単独抽出に限る。
         if (!materialResolver) {
             continue;
         }

@@ -13,6 +13,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include "../SceneScopedGpuOwner.hpp"
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <algorithm>
 #include <memory>
@@ -37,22 +38,24 @@ struct TrailMaterialBinding {
     uint64_t                                              resolvedPass = 0;
 };
 
+/// @brief Scene 世代 × ResourceManager ごとの残像材質キャッシュ。持ち主 (TrailMaterialOwner) が寿命を持つ。
 struct TrailMaterialCache {
     TrailMaterialCache() = default;
     TrailMaterialCache(const TrailMaterialCache&) = delete;
     TrailMaterialCache& operator=(const TrailMaterialCache&) = delete;
-    uint64_t m_resourceOwner = 0, m_resetVersion = 0, m_passSerial = 0;
-    std::unordered_map<std::string, TrailMaterialBinding> m_materials;
-    std::unordered_set<std::string> m_warnedMaterials;
-    ~TrailMaterialCache()
+    uint64_t m_passSerial = 0; ///< パス呼び出しごとに増やす通番。同じパス内の再解決を省く。
+    std::unordered_map<std::string, TrailMaterialBinding> m_materials; ///< .mat パスごとの解決結果。
+    std::unordered_set<std::string> m_warnedMaterials; ///< 警告済みの .mat パス。
+
+    /// @brief 定数バッファを持ち主の ResourceManager へ返し、キャッシュを空にする。
+    /// @param[in] resources 返却先。
+    void ReleaseGpu(renderer::ResourceManager& resources)
     {
-        auto* resources = renderer::ResourceManager::FindOwner(m_resourceOwner);
-        if (!resources || resources->GetResetVersion() != m_resetVersion) {
-            return;
-        }
         for (auto& [path, binding] : m_materials) {
-            resources->Release(binding.paramsCB);
+            resources.Release(binding.paramsCB);
+            binding.paramsCB = {};
         }
+        m_materials.clear();
     }
 };
 
@@ -74,25 +77,12 @@ void ReleaseOwnedBuffer(renderer::ResourceHandle<renderer::ConstantBufferTag>& h
     handle = {};
 }
 
-using TrailMaterialCaches = std::vector<std::unique_ptr<TrailMaterialCache>>;
-std::unordered_map<uint64_t, TrailMaterialCaches> s_meshTrailCaches;
+/// @brief 残像材質キャッシュの持ち主。Scene の解放は SceneReleaseNotifier の通知、リセットは ReleaseResources で返す。
+class TrailMaterialOwner final : public SceneScopedGpuOwner<TrailMaterialCache> {};
 
 TrailMaterialCache& AcquireTrailCache(Scene& scene, renderer::ResourceManager& resources)
 {
-    auto& caches = s_meshTrailCaches[scene.GetRenderSceneGeneration()];
-    std::erase_if(caches, [](const auto& cache) {
-        auto* owner = renderer::ResourceManager::FindOwner(cache->m_resourceOwner);
-        return !owner || owner->GetResetVersion() != cache->m_resetVersion;
-    });
-    for (auto& cache : caches)
-        if (cache->m_resourceOwner == resources.GetInstanceId()) {
-            return *cache;
-        }
-    auto cache = std::make_unique<TrailMaterialCache>();
-    cache->m_resourceOwner = resources.GetInstanceId();
-    cache->m_resetVersion = resources.GetResetVersion();
-    caches.push_back(std::move(cache));
-    return *caches.back();
+    return resources.AcquireOwnedSystem<TrailMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
 }
 
 bool WarnTrailMaterialOnce(TrailMaterialCache& cache, const std::string& path)
@@ -261,18 +251,4 @@ void ApplyMeshTrailMaterial(const TrailMaterialBinding* material, bool skinned, 
     input.material = material->paramsCB;
 }
 
-void ClearMeshTrailMaterialCaches(Scene& scene)
-{
-    s_meshTrailCaches.erase(scene.GetRenderSceneGeneration());
-}
-
 } // namespace fbzz::scene::mesh_trail_extraction_detail
-
-namespace fbzz::scene {
-
-void ReleaseMeshTrailRenderResources(Scene& scene)
-{
-    mesh_trail_extraction_detail::ClearMeshTrailMaterialCaches(scene);
-}
-
-} // namespace fbzz::scene

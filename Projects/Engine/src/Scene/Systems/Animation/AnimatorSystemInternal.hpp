@@ -343,7 +343,9 @@ void LoadClips(AnimatorComponent& animator);
 
 /// @brief .mask をパスが変わったときだけ読み込む。Base Layer と各 AnimationLayer で共用する。
 /// @note 毎フレーム TOML をパースすると数十体で破綻する。
-void EnsureMaskLoaded(AnimationMaskRef& ref);
+/// @note 作り直しの根拠: ref.path が前回読んだ ref.loadedPath と変わったとき。空になったら読んだ結果を捨てる。
+/// @note 読み込みに失敗したパスは、path が変わるまで再試行しない。
+void SyncAvatarMask(AnimationMaskRef& ref);
 
 /// @brief コントローラーのパスが変わったとき、またはアセットがディスクで書き換わったときに、コントローラーを読み直して派生キャッシュを捨てる。
 void RefreshAnimatorAssets(AnimatorComponent& animator);

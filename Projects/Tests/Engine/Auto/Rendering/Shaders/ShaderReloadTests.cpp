@@ -27,7 +27,12 @@
 #include <functional>
 #include <utility>
 #include "../../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/ForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/GBufferPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowPass.hpp>
+#include <Graphics/Passes/Geometry/MaterialPipelines.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -41,6 +46,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Rendering/RenderSceneSync.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -82,6 +88,30 @@ void EditMaterialAuthoring(Owner& owner, Change&& change)
     auto edit = owner.BeginAuthoringEdit();
     change(edit.Draft());
     EXPECT_NE(edit.Commit(owner), asset::detail::MaterialAuthoringCommitResult::CONFLICT);
+}
+
+/// @brief 材質資産を同期してから、スロットの材質を準備する。描画前の同期段の後に準備が走る本番の順に合わせる。
+/// @note 読み込み中にスロットが差し替えられると 1 回目の同期は公開を見送るので、1 回だけ取り直す。
+/// @param[in,out] component 同期するコンポーネント。
+/// @param[in] slot スロット番号。
+/// @param[in] args SyncMaterialSlotPrepared の残りの引数。
+template<typename... Args>
+auto SyncThenPrepareMaterialSlot(scene::MaterialComponent& component, size_t slot, Args&&... args)
+{
+    if (!component.SyncMaterialAsset(slot)) {
+        (void)component.SyncMaterialAsset(slot);
+    }
+    return scene::SyncMaterialSlotPrepared(component, slot, std::forward<Args>(args)...);
+}
+
+/// @brief 本番の RenderSystem と同じ順に、描画前の同期段で材質などを同期してから抽出する。
+/// @note 抽出は材質を読み込まない。抽出前に解決された状態が必要なテストは、この入口を通す。
+/// @param[in,out] context 抽出する描画文脈。context.scene を同期する。
+/// @param[in,out] cache 共有する形状キャッシュ。null ならこのビューで作る。
+void PrepareViewInputsInRenderOrder(scene::RenderPassContext& context, scene::RenderFrameGeometryCache* cache = nullptr)
+{
+    scene::SyncRenderSceneState(context.scene, context.debugView);
+    scene::PrepareViewRenderInputs(context, cache);
 }
 
 
@@ -962,16 +992,16 @@ TEST_F(MaterialScriptIntegrationTest, MissingAndUnassignedMaterialsUseEmbeddedFa
     for (const std::string path : {std::string{}, m_temp.File("missing.mat").generic_string()}) {
         m_material->SetMaterialPath(path);
         EditMaterialAuthoring(*m_material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 0, 0, 0}; });
-        EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), fallback);
+        EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), fallback);
         EXPECT_EQ(m_material->GetMaterialPath(), path);
         EXPECT_FALSE(m_material->GetMaterialAsset().IsValid());
         EXPECT_EQ(m_material->Authoring().paramOverrides.at("albedo").at(3), 0);
     }
     m_material->enabled = false;
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), nullptr);
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), nullptr);
     m_material->enabled = true;
     m_material->visible = false;
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), nullptr);
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), nullptr);
 }
 
 /// @brief Malformed material recovers after reimport and empty shader uses fallback.
@@ -980,19 +1010,19 @@ TEST_F(MaterialScriptIntegrationTest, MalformedMaterialRecoversAfterReimportAndE
     const auto path = m_temp.File("broken.mat").generic_string();
     ASSERT_TRUE(util::FileSystem::WriteText(path, "[params\n"));
     m_material->SetMaterialPath(path);
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
     asset::MaterialAssetAuthoring authored;
     authored.shaderPath = "repaired.hlsl";
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, authored));
     asset::AssetManager::FlushFailed();
-    const auto* repaired = scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr);
+    const auto* repaired = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(repaired, nullptr);
     EXPECT_EQ(repaired->shaderPath, "repaired.hlsl");
     authored.shaderPath.clear();
     const auto emptyPath = m_temp.File("empty.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(emptyPath, authored));
     m_material->SetMaterialPath(emptyPath);
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
 }
 
 /// @brief Missing component is visible without adding it to the scene.
@@ -1007,7 +1037,7 @@ TEST_F(MaterialScriptIntegrationTest, MissingComponentIsVisibleWithoutAddingItTo
     r::RenderSettings settings;
     r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     ASSERT_EQ(context.renderInputs->Objects().size(), 1u);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
     EXPECT_TRUE(context.renderInputs->Objects()[0].colorEligible);
@@ -1019,16 +1049,16 @@ TEST_F(MaterialScriptIntegrationTest, MissingComponentIsVisibleWithoutAddingItTo
 /// @brief Wrong mesh type or render path uses error material.
 TEST_F(MaterialScriptIntegrationTest, WrongMeshTypeOrRenderPathUsesErrorMaterial)
 {
-    ASSERT_TRUE(m_material->EnsureMaterialAsset());
+    ASSERT_TRUE(m_material->SyncMaterialAsset());
     auto* authored = asset::AssetManager::Get<asset::MaterialAsset>(m_material->GetMaterialAsset());
     ASSERT_NE(authored, nullptr);
     EditMaterialAuthoring(*authored, [&](auto& values) { values.meshType = asset::MeshType::Skinned; });
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
     EditMaterialAuthoring(*authored, [&](auto& values) { values.meshType = asset::MeshType::Any; });
     for (const auto path : {asset::RenderPath::UI, asset::RenderPath::Decal, asset::RenderPath::Particle,
                            asset::RenderPath::PostProcess, asset::RenderPath::Trail}) {
         EditMaterialAuthoring(*authored, [&](auto& values) { values.renderPath = path; });
-        EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+        EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
     }
 }
 
@@ -1036,12 +1066,12 @@ TEST_F(MaterialScriptIntegrationTest, WrongMeshTypeOrRenderPathUsesErrorMaterial
 TEST_F(MaterialScriptIntegrationTest, ConstantBufferFailureUsesErrorShaderWithoutRequiringAConstantBuffer)
 {
     m_backend.failConstantBuffers = true;
-    const auto* fallback = scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr);
+    const auto* fallback = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(fallback, nullptr);
     EXPECT_EQ(fallback->shaderPath, r::ERROR_SURFACE_SHADER);
     EXPECT_FALSE(fallback->paramsBuffer.IsValid());
     m_backend.failConstantBuffers = false;
-    const auto* repaired = scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr);
+    const auto* repaired = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(repaired, nullptr);
     EXPECT_EQ(repaired->shaderPath, "typed.hlsl");
 }
@@ -1051,10 +1081,10 @@ TEST_F(MaterialScriptIntegrationTest, FailedShaderRecoversWithTheSameMaterialRef
 {
     m_backend.failedShaderPath = "typed.hlsl";
     const auto reference = m_material->GetMaterialPath();
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
     EXPECT_EQ(m_material->GetMaterialPath(), reference);
     m_backend.failedShaderPath.clear();
-    const auto* repaired = scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, false, 0.0f, nullptr);
+    const auto* repaired = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(repaired, nullptr);
     EXPECT_EQ(repaired->shaderPath, "typed.hlsl");
     EXPECT_NE(m_resources->Get(repaired->paramsBuffer), nullptr);
@@ -1087,7 +1117,7 @@ TEST_F(MaterialScriptIntegrationTest, BrokenPrimarySlotDoesNotHideOtherSubmeshes
     r::RenderSettings settings;
     r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     ASSERT_EQ(context.renderInputs->Objects().size(), 1u);
     EXPECT_TRUE(context.renderInputs->Objects()[0].colorEligible);
     ASSERT_EQ(context.renderInputs->items.size(), 2u);
@@ -1107,21 +1137,21 @@ TEST_F(MaterialScriptIntegrationTest, BrokenPrimarySlotDoesNotHideOtherSubmeshes
     EXPECT_FLOAT_EQ(color[3], 1);
     EXPECT_EQ(m_resources->Get(second.shader)->GetPath(), "typed.hlsl");
     slots.RawSlotAt(1).visible = false;
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_FALSE(context.renderInputs->items[1].visible);
     slots.enabled = false;
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_FALSE(context.renderInputs->Objects()[0].colorEligible);
 }
 
 /// @brief Surface material on skinned mesh uses embedded skinned shader.
 TEST_F(MaterialScriptIntegrationTest, SurfaceMaterialOnSkinnedMeshUsesEmbeddedSkinnedShader)
 {
-    ASSERT_TRUE(m_material->EnsureMaterialAsset());
+    ASSERT_TRUE(m_material->SyncMaterialAsset());
     auto* authored = asset::AssetManager::Get<asset::MaterialAsset>(m_material->GetMaterialAsset());
     ASSERT_NE(authored, nullptr);
     EditMaterialAuthoring(*authored, [&](auto& values) { values.meshType = asset::MeshType::Surface; });
-    const auto* material = scene::SyncMaterialSlotPrepared(*m_material, 0, *m_resources, true, 0.0f, nullptr);
+    const auto* material = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, true, 0.0f, nullptr);
     ASSERT_NE(material, nullptr);
     EXPECT_EQ(material->shaderPath, r::ERROR_SKINNED_SHADER);
     EXPECT_TRUE(m_resources->GetShaderCapabilities(material->shader).SupportsSkinning());
@@ -1167,6 +1197,8 @@ TEST_F(MaterialScriptIntegrationTest, MissingParticleMaterialClearsPreviousShade
     handles.particleIB = {1, 1};
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     r::EffectRenderInputs output;
+    // 本番と同じく、描画前の同期段で .mat を取り込んでから抽出する。
+    scene::SyncRenderSceneState(context.scene, context.debugView);
     scene::CollectParticleInputs(context, output);
     EXPECT_FALSE(emitter.runtime.customShader.IsValid());
     EXPECT_TRUE(emitter.runtime.loadedShaderPath.empty());
@@ -1332,7 +1364,7 @@ TEST_F(MaterialScriptIntegrationTest, ExplicitCapabilityNormalizesDifferent96Byt
     r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
 
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
 
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
@@ -1386,12 +1418,12 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     renderer::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
     EXPECT_FLOAT_EQ(context.renderInputs->items[0].material.surface.dielectric.transmission, 0);
     context.experimentalRayTracingEnabled = true;
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
     const auto first = context.renderInputs->items[0].material.surface;
@@ -1403,32 +1435,32 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     auto* shared = asset::AssetManager::Get<asset::MaterialAsset>(slot.GetMaterialAsset());
     ASSERT_NE(shared, nullptr);
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.ior = 1.7f; });
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     const auto edited = context.renderInputs->items[0].material.surface;
     EXPECT_FLOAT_EQ(edited.dielectric.ior, 1.7f);
     EXPECT_NE(first, edited);
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides["roughness"] = {0.1f}; });
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_TRUE(context.renderInputs->items[0].material.surface.solidDielectricSupported);
     EXPECT_FLOAT_EQ(context.renderInputs->items[0].material.surface.roughness, 0.1f);
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.thinWalled = true; });
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.attenuationColor = {1, 1, 1}; });
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_EQ(context.renderInputs->items[0].material.surface.issue,
         renderer::SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED);
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides.erase("roughness"); });
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_TRUE(context.renderInputs->items[0].material.surface.solidDielectricSupported);
     EXPECT_TRUE(context.renderInputs->items[0].material.surface.dielectric.thinWalled);
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.thinWalled = false; });
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides["albedo"] = {1, 1, 1, 0.75f}; });
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_FALSE(context.renderInputs->items[0].material.surface.solidDielectricSupported);
     EXPECT_FLOAT_EQ(context.renderInputs->items[0].material.surface.dielectric.transmission, 1);
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides.erase("albedo"); });
     EditMaterialAuthoring(slot, [&](auto& values) { values.hasBlendModeOverride = true; });
     EditMaterialAuthoring(slot, [&](auto& values) { values.blendModeOverride = renderer::BlendMode::ALPHA_BLEND; });
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     EXPECT_NE(context.renderInputs->items[0].material.rayCapabilities.opacity, renderer::RayOpacity::OPAQUE_SURFACE);
 }
 
@@ -1492,7 +1524,7 @@ protected:
         context.cullProjScaleY = 1;
         context.height = 600;
         context.experimentalRayTracingEnabled = ray;
-        scene::PrepareViewRenderInputs(context);
+        PrepareViewInputsInRenderOrder(context);
         return context.renderInputs;
     }
 
@@ -1518,9 +1550,9 @@ protected:
             scene::material_demand_detail::BindingDemandScope demand(context);
             if (nested) {
                 scene::material_demand_detail::BindingDemandScope reentry(context);
-                scene::PrepareViewRenderInputs(context);
-            } else scene::PrepareViewRenderInputs(context);
-        } else scene::PrepareViewRenderInputs(context);
+                PrepareViewInputsInRenderOrder(context);
+            } else PrepareViewInputsInRenderOrder(context);
+        } else PrepareViewInputsInRenderOrder(context);
         return context.renderInputs;
     }
 
@@ -2295,7 +2327,7 @@ protected:
         context.height = 600;
         context.cullProjScaleY = 1;
         context.frameCount = m_frame;
-        scene::PrepareViewRenderInputs(context, cache);
+        PrepareViewInputsInRenderOrder(context, cache);
         return context.renderInputs;
     }
 
@@ -3098,7 +3130,7 @@ TEST_F(MaterialExtractionSharingTest, PaintPreviewIsViewLocalAndLeavesSceneAndSh
     r::Camera camera; r::RenderSettings settings; r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     scene::RenderFrameGeometryCache cache;
-    context.uiOptions = &ui; scene::PrepareViewRenderInputs(context, &cache);
+    context.uiOptions = &ui; PrepareViewInputsInRenderOrder(context, &cache);
     ASSERT_EQ(context.renderInputs->View().instances.size(), 1u);
     EXPECT_EQ(context.renderInputs->View().instances[0].data, data);
     EXPECT_TRUE(context.renderInputs->View().instances[0].selectionOnly);
@@ -3108,7 +3140,7 @@ TEST_F(MaterialExtractionSharingTest, PaintPreviewIsViewLocalAndLeavesSceneAndSh
     bool empty = true;
     for (const auto& object : m_scene.GameObjects()) { (void)object; empty = false; }
     EXPECT_TRUE(empty);
-    context.uiOptions = nullptr; scene::PrepareViewRenderInputs(context, &cache);
+    context.uiOptions = nullptr; PrepareViewInputsInRenderOrder(context, &cache);
     EXPECT_TRUE(context.renderInputs->View().instances.empty());
 }
 
@@ -3142,7 +3174,7 @@ TEST_F(MaterialExtractionSharingTest, RetainedCpuTemplatesRestoreRuntimeBytesAnd
     ASSERT_NE(component.material, nullptr);
     std::fill(component.material->paramData.begin(), component.material->paramData.end(), uint8_t{0xCD});
     component.material->textures.clear();
-    const auto* restored = scene::SyncMaterialSlotPrepared(component, 0, *m_resources, false, 0.0f, nullptr);
+    const auto* restored = SyncThenPrepareMaterialSlot(component, 0, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(restored, nullptr);
     float roughness = 0;
     std::memcpy(&roughness, restored->paramData.data() + 20, sizeof(roughness));
@@ -3171,23 +3203,23 @@ TEST_F(MaterialExtractionSharingTest, LiveFallbackAndSlotRelocationUseTheCurrent
     const auto readRoughness = [](const r::Material& material) {
         float value = 0; std::memcpy(&value, material.paramData.data() + 20, sizeof(value)); return value;
     };
-    const auto* first = scene::SyncMaterialSlotPrepared(component, 1, *m_resources, false, 0.0f, nullptr);
+    const auto* first = SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(first, nullptr); EXPECT_FLOAT_EQ(readRoughness(*first), 0.22f);
     component.extraSlots[0].visible = false;
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(component, 1, *m_resources, false, 0.0f, nullptr), nullptr);
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr), nullptr);
     component.extraSlots[0].visible = true;
     component.extraSlots[0].SetMaterialPath("");
-    const auto* fallback = scene::SyncMaterialSlotPrepared(component, 1, *m_resources, false, 0.0f, nullptr);
+    const auto* fallback = SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(fallback, nullptr); EXPECT_FLOAT_EQ(readRoughness(*fallback), 0.65f);
     scene::MaterialSlot replacement;
     testkit::BindMaterialReference(replacement, "replacement.mat", m_asset);
     EditMaterialAuthoring(replacement, [&](auto& values) { values.paramOverrides["roughness"] = {0.91f}; });
     component.extraSlots[0] = replacement;
     component.extraSlots.reserve(component.extraSlots.capacity() + 8);
-    const auto* replaced = scene::SyncMaterialSlotPrepared(component, 1, *m_resources, false, 0.0f, nullptr);
+    const auto* replaced = SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr);
     ASSERT_NE(replaced, nullptr); EXPECT_FLOAT_EQ(readRoughness(*replaced), 0.91f);
     component.enabled = false;
-    EXPECT_EQ(scene::SyncMaterialSlotPrepared(component, 1, *m_resources, false, 0.0f, nullptr), nullptr);
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr), nullptr);
 }
 
 
@@ -3424,7 +3456,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateCompletionCopiesThePubli
     context.isDeferred=true;context.height=600;context.cullProjScaleY=1;context.cullingMask=0;
     scene::material_demand_detail::BindingDemandScope demand(context);
     scene::RenderFrameGeometryCache geometry;
-    scene::PrepareViewRenderInputs(context,&geometry);
+    PrepareViewInputsInRenderOrder(context,&geometry);
     const auto original=context.renderInputs;ASSERT_EQ(original->items.size(),2u);
     ASSERT_FALSE(original->items[0].material.valid);ASSERT_FALSE(original->items[1].material.valid);
     scene::material_demand_detail::CompleteBindings(context);EXPECT_EQ(context.renderInputs,original);
@@ -3468,7 +3500,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandCompletionSharesPublishedVie
     r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, 0, handles);
     scene::material_demand_detail::BindingDemandScope demand(context);
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     auto original = context.renderInputs;
     ASSERT_EQ(original->items.size(), 1u);
     ASSERT_FALSE(original->items[0].material.valid);
@@ -3496,7 +3528,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeScriptCompletesAPr
     r::RenderSettings settings;settings.shadowEnabled=false;r::Camera camera;r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene,m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles);
     context.cullingMask=0;scene::material_demand_detail::BindingDemandScope demand(context);
-    scene::PrepareViewRenderInputs(context);const auto original=context.renderInputs;
+    PrepareViewInputsInRenderOrder(context);const auto original=context.renderInputs;
     ASSERT_FALSE(original->items[0].material.valid);
     scene::material_demand_detail::CompleteBindings(context);
     scene::material_demand_detail::CompleteBindings(context);
@@ -3518,7 +3550,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
     context.frustumCullingEnabled = true; context.cameraFrustum = &frustum;
     context.cullProjScaleY = 1; context.height = 600;
     scene::material_demand_detail::BindingDemandScope demand(context);
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     const auto original = context.renderInputs;
     ASSERT_EQ(original->items.size(), 1u);
     ASSERT_FALSE(original->items[0].material.valid);
@@ -3546,7 +3578,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksLayerDistanceAfterNo
     context.frustumCullingEnabled = false; context.hasLayerCullDistances = true;
     context.cullLayerDistances[0] = 5; context.cullProjScaleY = 1; context.height = 600;
     scene::material_demand_detail::BindingDemandScope demand(context);
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     const auto original = context.renderInputs;
     ASSERT_EQ(original->items.size(), 1u);
     ASSERT_FALSE(original->items[0].material.valid);
@@ -3569,7 +3601,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     context.cullingMask = 0;
     scene::material_demand_detail::BindingDemandScope demand(context);
-    scene::PrepareViewRenderInputs(context);
+    PrepareViewInputsInRenderOrder(context);
     const auto original = context.renderInputs;
     ASSERT_EQ(original->items.size(), 1u);
     ASSERT_FALSE(original->items[0].material.valid);

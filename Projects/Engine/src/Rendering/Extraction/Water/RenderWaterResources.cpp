@@ -10,44 +10,60 @@
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include "../SceneScopedGpuOwner.hpp"
 #include <algorithm>
 
 namespace fbzz::scene::water_render_detail {
 
 namespace {
 
-using WaterCacheList = std::vector<std::unique_ptr<WaterRenderCache>>;
-std::unordered_map<uint64_t, WaterCacheList> s_sceneWaterCaches;
+/// @brief 水面キャッシュの持ち主。Scene の解放・Entity の解放は通知、リセットは ReleaseResources で返す。
+/// @note Invalidate がシーンを描く全 ResourceManager のキャッシュへ届くよう、生存中の持ち主を一覧で持つ。
+class WaterRenderOwner final : public SceneScopedGpuOwner<WaterRenderCache> {
+public:
+    WaterRenderOwner() { Live().push_back(this); }
+    ~WaterRenderOwner() override { std::erase(Live(), this); }
+    WaterRenderOwner(const WaterRenderOwner&) = delete;
+    WaterRenderOwner& operator=(const WaterRenderOwner&) = delete;
+
+    /// @brief 生存中の持ち主。資源管理スレッドからだけ触る。
+    static std::vector<WaterRenderOwner*>& Live()
+    {
+        static std::vector<WaterRenderOwner*> owners;
+        return owners;
+    }
+};
 
 }
 
-WaterPatchGrid::WaterPatchGrid(const renderer::ResourceManager& resources)
-    : resourceOwner(resources.GetInstanceId()), resetVersion(resources.GetResetVersion())
+WaterPatchGrid::WaterPatchGrid(renderer::ResourceManager& resourceManager)
+    : resources(resourceManager)
 {
 }
 
 WaterPatchGrid::~WaterPatchGrid()
 {
-    auto* resources = renderer::ResourceManager::FindOwner(resourceOwner);
-    if (!resources || resources->GetResetVersion() != resetVersion) {
-        return;
-    }
+    Release();
+}
+
+void WaterPatchGrid::Release()
+{
     if (vertexBuffer.IsValid()) {
-        resources->Release(vertexBuffer);
+        resources.Release(vertexBuffer);
     }
-    for (const auto buffer : indexBuffers) if (buffer.IsValid()) resources->Release(buffer);
-    for (const auto& strip : strips) if (strip.buffer.IsValid()) resources->Release(strip.buffer);
-}
-
-WaterRenderCache::WaterRenderCache(const renderer::ResourceManager& resources)
-    : m_resourceOwner(resources.GetInstanceId()), m_resetVersion(resources.GetResetVersion())
-{
-}
-
-renderer::ResourceManager* WaterRenderCache::FindLiveOwner() const
-{
-    auto* resources = renderer::ResourceManager::FindOwner(m_resourceOwner);
-    return resources && resources->GetResetVersion() == m_resetVersion ? resources : nullptr;
+    vertexBuffer = {};
+    for (auto& buffer : indexBuffers) {
+        if (buffer.IsValid()) {
+            resources.Release(buffer);
+        }
+        buffer = {};
+    }
+    for (auto& strip : strips) {
+        if (strip.buffer.IsValid()) {
+            resources.Release(strip.buffer);
+        }
+        strip.buffer = {};
+    }
 }
 
 void ReleaseWaterMesh(WaterMesh& mesh, renderer::ResourceManager& resources)
@@ -75,9 +91,6 @@ void ReleaseWaterMesh(WaterMesh& mesh, renderer::ResourceManager& resources)
 template<class Erase>
 void WaterRenderCache::ReleaseEntries(renderer::ResourceManager& resources, Erase erase)
 {
-    if (m_resourceOwner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()) {
-        return;
-    }
     erase(m_meshes, [&](WaterMesh& mesh) {
         ReleaseWaterMesh(mesh, resources);
     });
@@ -99,35 +112,38 @@ void WaterRenderCache::ReleaseEntries(renderer::ResourceManager& resources, Eras
     });
 }
 
-WaterRenderCache::~WaterRenderCache()
+void WaterRenderCache::ReleaseGpu(renderer::ResourceManager& resources)
 {
-    if (auto* resources = FindLiveOwner()) {
-        ReleaseEntries(*resources, [](auto& entries, auto release) {
-            for (auto& entry : entries) {
-                release(entry.second);
-            }
-            entries.clear();
-        });
+    // 共有グリッドは複数のメッシュが持つので、メッシュを捨てる前に GPU 資源を返しておく。
+    for (auto& [key, mesh] : m_meshes) {
+        if (mesh.patchGrid) {
+            mesh.patchGrid->Release();
+        }
     }
-    // 終了済み・Reset 済みの資源は返さずに手放し、Material の破棄にも旧ハンドルを渡さない。
-    for (auto& [key, appearance] : m_appearances) {
-        appearance.paramsBuffer = {};
-    }
+    ReleaseEntries(resources, [](auto& entries, auto release) {
+        for (auto& entry : entries) {
+            release(entry.second);
+        }
+        entries.clear();
+    });
+    m_dirtyMeshes.clear();
+    m_dirtyTextures.clear();
+    m_terrainInfo.clear();
 }
 
 WaterRenderCache& WaterRenderCache::Acquire(Scene& scene, renderer::ResourceManager& resources)
 {
-    auto& caches = s_sceneWaterCaches[scene.GetRenderSceneGeneration()];
-    std::erase_if(caches, [](const auto& cache) { return !cache->FindLiveOwner(); });
-    for (auto& cache : caches) if (cache->m_resourceOwner == resources.GetInstanceId()) return *cache;
-    caches.push_back(std::make_unique<WaterRenderCache>(resources));
-    return *caches.back();
+    return resources.AcquireOwnedSystem<WaterRenderOwner>().Acquire(scene.GetRenderSceneGeneration());
 }
 
 /// @note フラグを消す前にシーンを描く全リソース管理元へ変更を伝える。
 void WaterRenderCache::Invalidate(const WaterCacheKey& key, bool meshDirty, bool textureDirty)
 {
-    for (auto& cache : s_sceneWaterCaches.at(key.sceneGeneration)) {
+    for (auto* owner : WaterRenderOwner::Live()) {
+        auto* cache = owner->Find(key.sceneGeneration);
+        if (!cache) {
+            continue;
+        }
         if (meshDirty) {
             cache->m_dirtyMeshes.insert(key);
         }
@@ -137,32 +153,23 @@ void WaterRenderCache::Invalidate(const WaterCacheKey& key, bool meshDirty, bool
     }
 }
 
-void WaterRenderCache::ReleaseScene(Scene& scene)
+void WaterRenderCache::OnEntityReleased(uint64_t sceneGeneration, EntityID entity, SceneGpuEntityKind kind,
+    renderer::ResourceManager& resources)
 {
-    s_sceneWaterCaches.erase(scene.GetRenderSceneGeneration());
-}
-
-void WaterRenderCache::ReleaseEntity(Scene& scene, EntityID entity)
-{
-    const auto sceneCaches = s_sceneWaterCaches.find(scene.GetRenderSceneGeneration());
-    if (sceneCaches == s_sceneWaterCaches.end()) {
+    if (kind != SceneGpuEntityKind::WATER) {
         return;
     }
-    const WaterCacheKey key{scene.GetRenderSceneGeneration(), entity.index, entity.generation};
-    for (auto& cache : sceneCaches->second) {
-        if (auto* resources = cache->FindLiveOwner()) {
-            cache->ReleaseEntries(*resources, [&](auto& entries, auto release) {
-                const auto entry = entries.find(key);
-                if (entry == entries.end()) {
-                    return;
-                }
-                release(entry->second);
-                entries.erase(entry);
-            });
+    const WaterCacheKey key{sceneGeneration, entity.index, entity.generation};
+    ReleaseEntries(resources, [&](auto& entries, auto release) {
+        const auto entry = entries.find(key);
+        if (entry == entries.end()) {
+            return;
         }
-        cache->m_dirtyMeshes.erase(key);
-        cache->m_dirtyTextures.erase(key);
-    }
+        release(entry->second);
+        entries.erase(entry);
+    });
+    m_dirtyMeshes.erase(key);
+    m_dirtyTextures.erase(key);
 }
 
 void WaterRenderCache::ReleaseUnavailableBodies(Scene& scene, renderer::ResourceManager& resources)
@@ -233,20 +240,6 @@ const WaterRippleState& WaterRenderCache::PrepareRipples(const WaterCacheKey& ke
         UpdateRippleState(rippleState, water, transform, resources);
     }
     return rippleState;
-}
-
-}
-
-namespace fbzz::scene {
-
-void ReleaseWaterRenderResources(Scene& scene)
-{
-    water_render_detail::WaterRenderCache::ReleaseScene(scene);
-}
-
-void ReleaseWaterRenderResources(Scene& scene, EntityID entity)
-{
-    water_render_detail::WaterRenderCache::ReleaseEntity(scene, entity);
 }
 
 }

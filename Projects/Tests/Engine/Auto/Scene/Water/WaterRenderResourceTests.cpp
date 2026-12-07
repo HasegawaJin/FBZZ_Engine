@@ -32,6 +32,7 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
+#include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
@@ -829,7 +830,7 @@ TEST_F(WaterRenderResourceTest, ReleasesDestroyedEntityGenerationBeforeReusingIt
     const auto newInput = Extract(scene);
     ASSERT_EQ(newInput.patches.size(), 1u);
     EXPECT_NE(newInput.patches[0].vertexBuffer, oldInput.patches[0].vertexBuffer);
-    scene::ReleaseWaterRenderResources(scene, oldId);
+    scene::SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), oldId, scene::SceneGpuEntityKind::WATER);
     EXPECT_NE(m_resources->Get(newInput.patches[0].vertexBuffer), nullptr);
     EXPECT_NE(m_resources->Get(newInput.foam), nullptr);
     EXPECT_NE(m_resources->Get(newInput.ripple), nullptr);
@@ -869,7 +870,7 @@ TEST_F(WaterRenderResourceTest, ReleasesSharedAdaptiveBuffersAcrossGridRebuildsW
         EXPECT_EQ(m_resources->Get(patch.indexBuffer), nullptr);
     }
     EXPECT_EQ(m_renderer.buffersAlive, 18u);
-    scene::ReleaseWaterRenderResources(scene);
+    scene::SceneReleaseNotifier::NotifySceneReleased(scene.GetRenderSceneGeneration());
     EXPECT_EQ(m_resources->Get(rebuilt.patchVertexBuffer), nullptr);
     for (const auto buffer : rebuilt.patchIndexBuffers) EXPECT_EQ(m_resources->Get(buffer), nullptr);
     EXPECT_EQ(m_resources->Get(rebuilt.foam), nullptr);
@@ -877,7 +878,7 @@ TEST_F(WaterRenderResourceTest, ReleasesSharedAdaptiveBuffersAcrossGridRebuildsW
     EXPECT_NE(m_resources->Get(rebuilt.detailNoise), nullptr);
     EXPECT_NE(m_resources->Get(rebuilt.velocityField), nullptr);
     EXPECT_NE(m_resources->Get(canary), nullptr);
-    scene::ReleaseWaterRenderResources(scene);
+    scene::SceneReleaseNotifier::NotifySceneReleased(scene.GetRenderSceneGeneration());
     scene.Clear();
     EXPECT_NE(m_resources->Get(canary), nullptr);
     EXPECT_EQ(m_renderer.buffersAlive, 1u);

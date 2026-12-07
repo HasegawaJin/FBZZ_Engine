@@ -18,6 +18,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include "../SceneScopedGpuOwner.hpp"
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -43,36 +44,54 @@ struct ParticleMaterialBinding {
     bool                                                  resolvedOk   = false;
 };
 
+/// @brief Scene 世代 × ResourceManager ごとの粒子材質キャッシュ。持ち主 (ParticleMaterialOwner) が寿命を持つ。
 struct ParticleMaterialCache {
-    uint64_t m_resourceOwner = 0, m_resetVersion = 0, m_passSerial = 0;
-    std::unordered_map<std::string, ParticleMaterialBinding> m_materials;
+    uint64_t m_passSerial = 0; ///< パス呼び出しごとに増やす通番。同じパス内の再解決を省く。
+    std::unordered_map<std::string, ParticleMaterialBinding> m_materials; ///< .mat パスごとの解決結果。
+
+    /// @brief 定数バッファを持ち主の ResourceManager へ返し、キャッシュを空にする。
+    /// @param[in] resources 返却先。
+    void ReleaseGpu(renderer::ResourceManager& resources)
+    {
+        for (auto& [path, binding] : m_materials) {
+            const auto handle = binding.paramsCB.Release();
+            if (handle.IsValid()) {
+                resources.Release(handle);
+            }
+        }
+        m_materials.clear();
+    }
 };
 
 namespace {
 
 using namespace particle_simulation_detail;
 
-std::unordered_set<std::string> g_warnedParticleMaterials;
+/// @brief 粒子材質キャッシュの持ち主。ResourceManager ごとに 1 つ、Scene 世代ごとのキャッシュを持つ。
+/// @note Scene の解放は SceneReleaseNotifier の通知、デバイスのリセットは ReleaseResources で返す。
+class ParticleMaterialOwner final : public SceneScopedGpuOwner<ParticleMaterialCache> {
+public:
+    /// @brief 同じ警告を 1 回だけ出すための確認。警告は GPU 資源ではないので Reset では消さない。
+    /// @param[in] key 警告の識別子。
+    /// @return 初めての識別子なら true。
+    [[nodiscard]] bool WarnOnce(const std::string& key) { return m_warned.insert(key).second; }
 
-bool WarnParticleMaterialOnce(const std::string& path)
+private:
+    std::unordered_set<std::string> m_warned; ///< 警告済みの識別子。ResourceManager ごと。
+};
+
+/// @brief 同じ警告を ResourceManager ごとに 1 回だけ出すための確認。
+/// @param[in,out] resources 持ち主を引く ResourceManager。
+/// @param[in] key 警告の識別子。
+/// @return 初めての識別子なら true。
+bool WarnParticleMaterialOnce(renderer::ResourceManager& resources, const std::string& key)
 {
-    return g_warnedParticleMaterials.insert(path).second;
+    return resources.AcquireOwnedSystem<ParticleMaterialOwner>().WarnOnce(key);
 }
 
-using ParticleCacheList = std::vector<std::unique_ptr<ParticleMaterialCache>>;
-std::unordered_map<uint64_t, ParticleCacheList> s_particleMaterialCaches;
 ParticleMaterialCache& AcquireParticleCache(Scene& scene, renderer::ResourceManager& resources)
 {
-    auto& caches = s_particleMaterialCaches[scene.GetRenderSceneGeneration()];
-    std::erase_if(caches, [](const auto& cache) {
-        auto* owner = renderer::ResourceManager::FindOwner(cache->m_resourceOwner);
-        return !owner || owner->GetResetVersion() != cache->m_resetVersion;
-    });
-    for (auto& cache : caches) if (cache->m_resourceOwner == resources.GetInstanceId()) return *cache;
-    auto cache = std::make_unique<ParticleMaterialCache>();
-    cache->m_resourceOwner = resources.GetInstanceId(); cache->m_resetVersion = resources.GetResetVersion();
-    caches.push_back(std::move(cache));
-    return *caches.back();
+    return resources.AcquireOwnedSystem<ParticleMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
 }
 
 /// @brief .mat の [params] をカスタムシェーダーの MaterialConstants へ束縛し、b2 へ流す定数バッファを返す。
@@ -171,7 +190,7 @@ ParticleMaterialCache& BeginParticleMaterialPass(Scene& scene, renderer::Resourc
 /// @brief clusterLightMode = Legacy として読まれ、b3 の固定長配列へ落ちる) と、影・Cookie の b12 + t28/t31。
 void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManager& resources, ParticleMaterialCache& cache)
 {
-    PrepareParticleSimulationInputs(emitter);
+    // 材質の CPU 設定 (SyncParticleMaterialSettings) は、抽出の前に SyncRenderSceneState が同期済み。ここは読むだけ。
     // 見た目のテクスチャは 3 枚とも .mat の [textures] から来る。
     // albedo = 素材 / normal = 歪みベクトル専用マップ / tex5 = Motion Vector アトラス
     // 未設定なら既定 .mat へ落とす。1x1 白は alpha=1 なので、そのまま描くと粒子が
@@ -242,7 +261,7 @@ void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManag
             // «クラッシュせず静かに壊れた絵» になるため。UI / Decal と同じ判断。
             const bool declaredForParticles = (authoring->renderPath == asset::RenderPath::Particle);
             if (!usingFallback && !declaredForParticles && !authoring->shaderPath.empty()
-                && WarnParticleMaterialOnce(materialPath)) {
+                && WarnParticleMaterialOnce(resources, materialPath)) {
                 FBZZ_LOG_WARN("Particle material '%s' declares shader '%s' but is not declared for "
                               "particles (render_path must be \"particle\") -> ignoring the shader "
                               "and drawing with the built-in particle shader.",
@@ -260,7 +279,7 @@ void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManag
                 // 手続きシェーダーほどテクスチャを持たないので、一番起きやすい失敗が
                 // 一番分かりにくい絵になる。
                 if (!shaderPath.empty() && !emitter.runtime.customShader.IsValid()
-                    && WarnParticleMaterialOnce(materialPath + "|shader|" + shaderPath)) {
+                    && WarnParticleMaterialOnce(resources, materialPath + "|shader|" + shaderPath)) {
                     FBZZ_LOG_WARN("Particle material '%s' references shader '%s' but it failed to "
                                   "load (not compiled?). Falling back to the built-in particle "
                                   "shader; a material without an albedo texture will draw as "
@@ -300,18 +319,4 @@ void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManag
     }
 }
 
-void ReleaseParticleMaterialCaches(Scene& scene)
-{
-    s_particleMaterialCaches.erase(scene.GetRenderSceneGeneration());
-}
-
 } // namespace fbzz::scene::particle_extraction_detail
-
-namespace fbzz::scene {
-
-void ReleaseParticleRenderResources(Scene& scene)
-{
-    particle_extraction_detail::ReleaseParticleMaterialCaches(scene);
-}
-
-} // namespace fbzz::scene

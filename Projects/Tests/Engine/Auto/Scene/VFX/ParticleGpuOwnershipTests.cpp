@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>

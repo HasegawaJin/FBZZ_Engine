@@ -166,8 +166,13 @@ public:
         material.reset();
     }
 
+    /// @brief 材質パス (authoring の materialPath) の指す MaterialAsset を読み込み、解決済み参照として公開する。
+    /// @return 解決済みの資産が使えるなら true。パスが空・読み込み失敗なら false。
+    /// @note 作り直しの根拠: 明示の materialAsset が無く、解決済みの参照の版 (m_resolvedReferenceRevision) が現在の参照の版 (m_referenceRevision) と異なること。
+    /// @note materialPath の変更 (SetMaterialPath) と InvalidateResolvedMaterialReference が版を進める。それ以外のフィールド変更では作り直さない。
+    /// @note 呼び出しは更新の同期段 (RenderSystem の先頭の SyncRenderSceneState) と、書き込み・読み込みの直後に限る。描画抽出や取得関数の中からは呼ばない。
     /// @pre インポーターのコールバック中も、このスロットが生存しアドレスが変わらないこと。移動し得るスロットは MaterialComponent のインデックス指定で解決する。
-    bool EnsureMaterialAsset()
+    bool SyncMaterialAsset()
     {
         if (GetMaterialAsset().IsValid()) {
             return true;
@@ -339,10 +344,15 @@ public:
         const MaterialSlot& slot = RawSlotAt(index);
         return !slot.IsVisible() || !slot.GetMaterialPath().empty() ? slot : *this;
     }
+    /// @brief index 番のスロット (SlotAt の選択規則) の材質資産を同期する。根拠・呼び出し位置は MaterialSlot::SyncMaterialAsset と同じ。
+    /// @param[in] index スロット番号。パスが空の追加スロットは本体スロットへ読み替える。
+    /// @return 解決済みの資産が使えるなら true。
     /// @pre インポーターのコールバック中もコンポーネントは生存すること。スロット自体は移動・差し替えを許す。
-    bool EnsureMaterialAsset(size_t index = 0) { return EnsureIndexedMaterialAsset(index, false); }
-    /// @note マネージドの明示スロット指定とシリアライズでは RawSlotAt の選択規則を使う。
-    bool EnsureRawMaterialAsset(size_t index) { return EnsureIndexedMaterialAsset(index, true); }
+    bool SyncMaterialAsset(size_t index = 0) { return SyncIndexedMaterialAsset(index, false); }
+    /// @brief SyncMaterialAsset と同じ同期を RawSlotAt の選択規則で行う。マネージドの明示スロット指定とシリアライズが使う。
+    /// @param[in] index 読み替えを行わないスロット番号。
+    /// @return 解決済みの資産が使えるなら true。
+    bool SyncRawMaterialAsset(size_t index) { return SyncIndexedMaterialAsset(index, true); }
     void ResizeSlots(size_t count) { extraSlots.resize(count > 0 ? count - 1u : 0u); }
     void SetOnlyVisibleSlot(int index)
     {
@@ -359,7 +369,8 @@ public:
     }
 
 private:
-    bool EnsureIndexedMaterialAsset(size_t index, bool raw)
+    /// @brief SyncMaterialAsset / SyncRawMaterialAsset の共通実体。参照の版が古いときだけ読み込み、結果を公開する。
+    bool SyncIndexedMaterialAsset(size_t index, bool raw)
     {
         const auto existing = (raw ? RawSlotAt(index) : SlotAt(index)).GetMaterialAsset();
         if (existing.IsValid()) {

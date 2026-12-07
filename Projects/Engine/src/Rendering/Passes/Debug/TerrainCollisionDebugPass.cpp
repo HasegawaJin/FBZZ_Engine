@@ -46,8 +46,8 @@ void TerrainCollisionDebugPass::Execute(renderer::PassResources&, RenderPassCont
         if (!go || !col || !col->enabled || !go->activeInHierarchy()) {
             continue;
         }
-        // 停止中は PhysicsSystem (SimOnly) が BVH を作らないので、ここで同じ手順を通す。
-        if (!PrepareCollider(ctx.scene, *go, *col)) {
+        // 停止中は PhysicsSystem (SimOnly) が BVH を作らないので、SyncRenderSceneState が描画の前に同期する。ここは読むだけ。
+        if (!col->collider) {
             continue;
         }
 

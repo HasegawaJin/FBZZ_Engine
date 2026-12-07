@@ -48,18 +48,11 @@ void ReleaseMaterialCache(UISystemContext& context)
 /// @note 再起動まで反映されない» が長く残ったため、入口で版数を突き合わせて自分で捨てる。
 void SyncResourceGenerations(UISystemContext& context, renderer::ResourceManager& resources)
 {
-    const std::uint64_t resetVersion    = resources.GetResetVersion();
+    // 登録先の Manager が変わると、前の Manager 側で ReleaseResources が呼ばれて GPU 資源が返る。
+    // デバイスのリセットも持ち主のフックが扱うので、世代の比較は要らない。
+    context.gpuBinding.Bind(resources, context);
     const std::uint64_t shaderVersion   = resources.GetShaderVersion();
     const int           assetGeneration = asset::AssetManager::GetAssetGeneration();
-
-    if (context.cachedResourceOwner != resources.GetInstanceId() || context.cachedResetVersion != resetVersion) {
-        UISystemReleaseGpuResources(context);
-        context.cachedResourceOwner   = resources.GetInstanceId();
-        context.cachedResetVersion    = resetVersion;
-        context.cachedShaderVersion   = shaderVersion;
-        context.cachedAssetGeneration = assetGeneration;
-        return;
-    }
 
     if (context.cachedAssetGeneration != assetGeneration || context.cachedShaderVersion != shaderVersion) {
         context.cachedAssetGeneration = assetGeneration;
@@ -325,6 +318,20 @@ renderer::FontAtlas& GetOrLoadFontAtlas(const std::string& basePath,
 
 } // namespace ui_render_detail
 
+UISystemContext::UISystemContext() = default;
+
+UISystemContext::~UISystemContext()
+{
+    gpuBinding.Unbind();
+}
+
+void UISystemContext::CreateResources(renderer::ResourceManager&) {}
+
+void UISystemContext::ReleaseResources(renderer::ResourceManager&)
+{
+    UISystemReleaseGpuResources(*this);
+}
+
 void UISystemReleaseGpuResources(UISystemContext& context, renderer::ResourceManager&)
 {
     UISystemReleaseGpuResources(context);
@@ -346,8 +353,6 @@ void UISystemReleaseGpuResources(UISystemContext& context)
     context.depthCopyShader = {};
     context.whiteTexture = {};
     context.initialized = false;
-    context.cachedResourceOwner = 0;
-    context.cachedResetVersion = 0;
     UISystemFlushCache(context, nullptr);
 }
 

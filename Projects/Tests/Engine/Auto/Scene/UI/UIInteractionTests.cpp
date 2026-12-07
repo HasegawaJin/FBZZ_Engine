@@ -190,6 +190,54 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
     scene::UISystemReleaseGpuResources(context);
 }
 
+/// @brief ResourceManager のリセットでは、持ち主のフックが Context の GPU 資源を返し、次の描画で作り直す。
+TEST_F(UIInteractionTest, ResourceResetReleasesContextThroughOwnerHookAndRecreatesOnNextDraw)
+{
+    testkit::ResourceTrackingRenderer device;
+    renderer::ResourceManager resources(device);
+    scene::UISystemContext context;
+    context.gameplayInput = false;
+    const auto draw = [&] {
+        ++m_view.frameCount;
+        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false, math::Vector3::ZERO,
+            math::Quaternion::Identity(), math::Matrix4::Identity(), scene::UIRenderTargetView::GameViewport, m_view.frameCount);
+    };
+    draw();
+    ASSERT_TRUE(context.initialized);
+    ASSERT_TRUE(context.shader.IsValid());
+    EXPECT_TRUE(context.gpuBinding.IsBoundTo(resources.GetInstanceId()));
+
+    resources.Reset();
+    EXPECT_FALSE(context.initialized);
+    EXPECT_FALSE(context.shader.IsValid());
+
+    draw();
+    EXPECT_TRUE(context.initialized);
+    EXPECT_TRUE(context.shader.IsValid());
+}
+
+/// @brief 別の ResourceManager へ付け替えると、前の Manager 側の資源を返してから作り直す。
+TEST_F(UIInteractionTest, SwitchingResourceManagerReleasesPreviousResourcesAndRebinds)
+{
+    testkit::ResourceTrackingRenderer device;
+    renderer::ResourceManager first(device);
+    renderer::ResourceManager second(device);
+    scene::UISystemContext context;
+    context.gameplayInput = false;
+    const auto draw = [&](renderer::ResourceManager& resources) {
+        ++m_view.frameCount;
+        scene::UISystem(m_scene, device, resources, context, 100, 100, {}, false, math::Vector3::ZERO,
+            math::Quaternion::Identity(), math::Matrix4::Identity(), scene::UIRenderTargetView::GameViewport, m_view.frameCount);
+    };
+    draw(first);
+    ASSERT_TRUE(context.gpuBinding.IsBoundTo(first.GetInstanceId()));
+    draw(second);
+    EXPECT_TRUE(context.gpuBinding.IsBoundTo(second.GetInstanceId()));
+    EXPECT_FALSE(context.gpuBinding.IsBoundTo(first.GetInstanceId()));
+    EXPECT_TRUE(context.initialized);
+    EXPECT_TRUE(context.shader.IsValid());
+}
+
 /// @brief Losing depth after input cancels that canvas even within the same frame.
 TEST_F(UIInteractionTest, LosingDepthAfterInputCancelsThatCanvasEvenWithinTheSameFrame)
 {

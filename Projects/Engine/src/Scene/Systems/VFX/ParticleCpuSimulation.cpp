@@ -53,7 +53,7 @@ ParticleBlendMode ParticleBlendFromMaterial(renderer::BlendMode blend)
 }
 
 
-void PrepareParticleSimulationInputs(ParticleEmitter& emitter)
+void SyncParticleMaterialSettings(ParticleEmitter& emitter)
 {
     emitter.settings.duration = (std::max)(emitter.settings.duration, 0.0f);
     emitter.settings.startDelay = (std::max)(emitter.settings.startDelay, 0.0f);
@@ -266,8 +266,16 @@ const AnimatorComponent* FindParticleAnimator(GameObject& object)
 
 /// @brief FBX / Model の頂点を MeshSurface Shape 用の軽量な点群へ変換する。
 /// @note AssetManager の Model 所有権を侵さず、スポーンごとのモデル走査も避けるための複製。
-void EnsureMeshShapePoints(ParticleEmitter& emitter)
+/// @note 作り直しの根拠: settings.meshShapePath または settings.meshShapeIndex が、前回キャッシュした値
+/// @note (runtime.loadedMeshShapePath / loadedMeshShapeIndex) と変わったとき。変わらなければ何もしない。
+/// @note shape が MeshSurface でなければ何もしない (モデルを読まない)。
+/// @note 呼び出しは更新の同期段 (ParticleSimulationSystem の先頭と SimulateCpuEmitter の先頭) に限る。
+/// @note SampleMeshShapePoint などの標本化からは呼ばず、同期済みの点群を読むだけにする。
+void SyncMeshShapePoints(ParticleEmitter& emitter)
 {
+    if (emitter.settings.shape != ParticleEmitterShape::MeshSurface) {
+        return;
+    }
     if (emitter.runtime.loadedMeshShapePath == emitter.settings.meshShapePath
         && emitter.runtime.loadedMeshShapeIndex == emitter.settings.meshShapeIndex) {
         return;
@@ -415,7 +423,6 @@ void SkinMeshShapeVertex(const MeshShapeVertex& vertex, const AnimatorComponent&
 bool SampleMeshShapePoint(ParticleEmitter& emitter, const AnimatorComponent* animator,
                           math::Vector3& outPoint, math::Vector3& outNormal)
 {
-    EnsureMeshShapePoints(emitter);
     if (emitter.runtime.meshShapeVertices.empty()) {
         return false;
     }
@@ -966,6 +973,8 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
                         const physics::World& world, Scene& scene,
                         std::optional<physics::World::SphereCastBatch>& sphereCasts)
 {
+    // 同期段。Inspect / Scrub などシステムの外から直接入る経路でも、点群を先に揃える。
+    SyncMeshShapePoints(emitter);
     emitter.runtime.lastCpuSimulationFrame = frameCount;
     emitter.runtime.collisionCountThisFrame = 0;
     emitter.runtime.deathCountThisFrame = 0;

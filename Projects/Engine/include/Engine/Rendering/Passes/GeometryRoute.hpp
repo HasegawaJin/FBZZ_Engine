@@ -18,7 +18,7 @@ struct MaterialSlotAuthoring;
 /// @note .meta の能力契約と変種セットを要求する。GUID の解決は Engine 側で完結させる。
 [[nodiscard]] FBZZ_ENGINE_API bool IsGBufferEquivalentShader(std::string_view shaderPath);
 
-/// @note EnsureMaterialAsset 後に呼ぶ。ロードや GPU 材質の更新は行わない。
+/// @note SyncMaterialAsset 後に呼ぶ。ロードや GPU 材質の更新は行わない。
 /// @note 未解決・失効済みのアセットは GBuffer 非対応。インスタンスの上書きを優先する。
 /// @note 戻り値は独立した値であり、後続の材質編集・破棄では変化しない。再抽出で反映する。
 [[nodiscard]] FBZZ_ENGINE_API renderer::GeometryMaterialInput ExtractGeometryMaterial(const MaterialSlot& slot);

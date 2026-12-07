@@ -11,7 +11,4 @@ class Scene;
 struct EntityID;
 struct RenderPassContext;
 FBZZ_ENGINE_API void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
-/// @note Scene の破棄・Clear は、その Scene 世代が所有する水面資源だけを返す。
-FBZZ_ENGINE_API void ReleaseWaterRenderResources(Scene& scene);
-FBZZ_ENGINE_API void ReleaseWaterRenderResources(Scene& scene, EntityID entity);
 }

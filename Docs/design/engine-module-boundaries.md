@@ -117,7 +117,7 @@ UI の CPU 入口は UIInteraction.hpp とし、UpdateUILayout がフォント�
 
 UI の座標・矩形は内部 UIRuntimeGeometry、リッチテキスト・折返し・省略・自動文字サイズは UITextLayout を正本として CPU と描画で共有する。CPU の FontAtlas は LoadMetrics／PrepareTextMetrics 専用の別キャッシュで、PNG 読込み・SDF ラスタライズ・GPU ページ確保を行わない。BMFont／旧形式の解析と、動的フォントの送り幅・カーニングは描画と同じ実装を使う。GPU 用 Atlas と計測用 Atlas を同じインスタンスで兼用しない。検証は UIInteractionTest、UIQueryTest、ParticlePlaybackTest で行う。
 
-UISystem.cpp と SceneRenderResources.cpp は Rendering、描画を束ねる StandaloneProjectModule.cpp と ProjectRuntime.cpp は Host の合成ルートへ所属させる。ProjectRuntime の公開ヘッダーは UI の描画状態を前方宣言し、所有は実装側へ隠す。SceneUtils／ProjectLauncher の UI 設定適用は CPU Context だけを受け取る。アニメーション診断は SkinningDemandTypes の値型だけを共有し、描画パス実装を読み込まない。水しぶき要求は WaterInteraction が所有する。構成時検査は Scene → Rendering を直接・推移とも禁止し、EngineModuleBoundaries が許可例と禁止例を検証する。
+UISystem.cpp と SceneRenderResources.cpp は Rendering、描画を束ねる StandaloneProjectModule.cpp と ProjectRuntime.cpp は Host の合成ルートへ所属させる。ProjectRuntime の公開ヘッダーは UI の描画状態を前方宣言し、所有は実装側へ隠す。SceneUtils／ProjectLauncher の UI 設定適用は CPU Context だけを受け取る。アニメーション診断は SkinningDemandTypes の値型だけを共有し、描画パス実装を読み込まない。水しぶき要求は WaterInteraction が所有する。構成時検査は Scene → Rendering を直接・推移とも禁止し、EngineModuleBoundaries が許可例と禁止例を検証する。Scene の解放は `SceneReleaseNotifier` (Scene 層、Rendering を include しない) の通知で伝え、Scene 世代ごとの GPU キャッシュ (粒子材質・残像材質・水面・地形) は Rendering 側の持ち主 (`IGpuResourceOwner`) が購読して返す。ResourceManager が複数あっても全持ち主へ届き、デバイスのリセットは持ち主の `ReleaseResources` で扱う。
 
 検証は AgentBuild による native のコンパイル・リンク、Scene／Prefab／Component／managed bridge と GPU 所有権の既存回帰、SDK テンプレートの契約を使う。配布 SDK の更新は既存の Preview 入口で行い、実行中の Editor を差し替えない。
 

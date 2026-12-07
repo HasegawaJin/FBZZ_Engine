@@ -7,8 +7,13 @@
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
 namespace fbzz::scene { class GameObject; struct AnimatorComponent; struct Transform; }
 namespace fbzz::scene::particle_simulation_detail {
-/// @note 材質の CPU 設定と入力の正規化を描画前に解決する。GPU を確保せず時刻を進めない。
-void PrepareParticleSimulationInputs(ParticleEmitter& emitter);
+/// @brief 粒子の設定値の下限丸めと、材質 (.mat) の CPU 設定の取り込みを行う。GPU を確保せず時刻を進めない。
+/// @param[in,out] emitter 同期するエミッター。settings は丸めるだけで、.mat の内容は runtime へ書く。
+/// @note 作り直しの根拠: settings.materialPath (空なら既定の粒子材質) が指す .mat の内容。毎回読み直すので、.mat の再インポートも次の呼び出しで反映する。
+/// @note 呼び出しは更新の同期段に限る (ParticleSimulationSystem と RenderSystem 先頭の SyncRenderSceneState)。描画抽出の途中からは呼ばない。
+void SyncParticleMaterialSettings(ParticleEmitter& emitter);
+/// @note MeshSurface の点群を settings.meshShapePath / meshShapeIndex の変更に合わせて作り直す。更新の同期段から呼ぶ。
+void SyncMeshShapePoints(ParticleEmitter& emitter);
 float Clamp01(float value);
 float EmitRateCurveScale(const ParticleEmitter& emitter);
 const AnimatorComponent* FindParticleAnimator(GameObject& object);

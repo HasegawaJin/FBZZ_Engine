@@ -6,7 +6,6 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>

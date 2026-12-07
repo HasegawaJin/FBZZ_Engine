@@ -7,7 +7,7 @@
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include "../../../Scene/Systems/Animation/AnimationWorkTrace.hpp"
 
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
@@ -277,7 +277,7 @@ void AccumulateSkinningFrameStats(RenderPassContext& context)
 /// @note 共有資源の作り直し時に退役させる。デバイスリセットは持ち主のフックが扱う。
 void ReleaseSkinningComputeCaches(renderer::ResourceManager& resources)
 {
-    ReleaseBoneBakeSkinningCaches();
+    ReleaseBoneBakeSkinningCaches(resources);
     skinning_cache_detail::System(resources).ReleaseResources(resources);
 }
 

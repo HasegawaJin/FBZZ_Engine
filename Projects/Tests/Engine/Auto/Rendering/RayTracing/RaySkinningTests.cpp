@@ -57,7 +57,7 @@
 #include <optional>
 #include <semaphore>
 #include <utility>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
 #include "../../../../../Graphics/src/Passes/Geometry/Animation/OwnedSkinningBatch.hpp"
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>

@@ -58,6 +58,25 @@ struct Obstacle {
     math::Vector3    aabbMin, aabbMax;
 };
 
+/// @brief Mesh/ConvexHull の physics::Collider を構築済みにする (障害物収集の前の同期段)。
+/// @note physics::Collider は PhysicsSystem (RunMode::SimOnly) が構築する。Play していない状態で Bake すると
+/// @note nullptr のままで障害物として無視されるため、ここで ColliderSync の構築を走らせ、停止中の Bake でも同じ結果にする。
+/// @note 再構築の根拠は SyncMeshCollider / SyncConvexHullCollider の doc を参照。
+void SyncObstacleColliders(Scene& scene, EntityID eid)
+{
+    GameObject* mutableGo = scene.GetGameObject(eid);
+    if (!mutableGo) {
+        return;
+    }
+    if (auto* meshCol = scene.GetComponent<MeshColliderComponent>(eid)) {
+        SyncMeshCollider(*mutableGo, *meshCol);
+    }
+    if (auto* hullCol = scene.GetComponent<ConvexHullColliderComponent>(eid)) {
+        SyncConvexHullCollider(*mutableGo, *hullCol);
+    }
+}
+
+/// @pre Mesh/ConvexHull のコライダーは SyncObstacleColliders で同期済みであること。
 bool TryGetObstacle(Scene& scene, EntityID eid, const GameObject& go, Obstacle& out)
 {
     const math::Vector3&    p   = go.transform.worldPosition;
@@ -76,18 +95,7 @@ bool TryGetObstacle(Scene& scene, EntityID eid, const GameObject& go, Obstacle& 
                                box->size.z * 0.5f * s.z };
         return true;
     }
-    // Mesh/ConvexHull の physics::Collider は PhysicsSystem (RunMode::SimOnly) が構築する。
-    // Play していない状態で Bake すると nullptr のままで障害物として無視されるため、
-    // ここで ColliderSync の遅延構築を明示的に走らせ、停止中の Bake でも同じ結果にする。
-    if (GameObject* mutableGo = scene.GetGameObject(eid)) {
-        if (auto* meshCol = scene.GetComponent<MeshColliderComponent>(eid)) {
-            EnsureMeshCollider(*mutableGo, *meshCol);
-        }
-        if (auto* hullCol = scene.GetComponent<ConvexHullColliderComponent>(eid)) {
-            EnsureConvexHullCollider(*mutableGo, *hullCol);
-        }
-    }
-
+    // Mesh/ConvexHull の physics::Collider は SyncObstacleColliders (Update の収集前) が構築済み。
     ColliderComponent* col = scene.GetComponent<SphereColliderComponent>(eid);
     if (!col) {
         col = scene.GetComponent<CapsuleColliderComponent>(eid);
@@ -1207,6 +1215,8 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
                 continue;
             }
             if (mod->mode == NavMeshModifierMode::NotWalkable) {
+                // 同期段。取得関数 (TryGetObstacle) の前にコライダーを構築済みにする。
+                SyncObstacleColliders(scene, meid);
                 Obstacle obs{};
                 if (TryGetObstacle(scene, meid, *modGo, obs)) {
                     input.obstacles.push_back(obs);

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <vector>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
@@ -362,11 +362,9 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (!component.enabled || !component.SlotAt(slotIndex).visible) {
             return nullptr;
         }
-        if (!component.EnsureMaterialAsset(slotIndex)) {
-            if (attempt + 1u < 2u) {
-                continue;
-            }
-            return useErrorMaterial("material load failed or selected slot changed");
+        // 材質資産は抽出の前に SyncRenderSceneState が同期済み。未解決ならここで読み込まず代替材質にする。
+        if (!component.SlotAt(slotIndex).GetMaterialAsset().IsValid()) {
+            return useErrorMaterial("material load failed or not synchronized");
         }
         if (!component.enabled || !component.SlotAt(slotIndex).visible) {
             return nullptr;

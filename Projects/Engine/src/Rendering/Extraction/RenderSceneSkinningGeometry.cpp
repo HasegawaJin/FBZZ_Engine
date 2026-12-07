@@ -4,7 +4,6 @@
 /// @date    2026-11-21
 #include "RenderSceneSkinningGeometry.hpp"
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>

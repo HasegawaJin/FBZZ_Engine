@@ -6,7 +6,7 @@
 #include "SkinningPreparedOutput.hpp"
 #include "SkinningComputeCache.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <algorithm>
 
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>

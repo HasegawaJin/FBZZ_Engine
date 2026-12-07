@@ -82,15 +82,15 @@ math::Vector4 ColliderColor(GameObject& go, const ColliderComponent& collider)
 }
 
 /// @brief コライダー 1 個分のワイヤーを積む。
-/// @note PrepareCollider を通すのは、停止中は PhysicsSystem (SimOnly) が形状を作らないため。
+/// @note コライダー実体は SyncRenderSceneState が描画の前に同期済み (停止中は PhysicsSystem (SimOnly) が形状を作らないため)。ここは読むだけ。
 template<typename T>
-void DrawCollider(Scene& scene, GameObject& go, T& collider,
+void DrawCollider(GameObject& go, T& collider,
                   renderer::IRenderer& renderer, const physics::ColliderDebugView& view)
 {
     if (!collider.enabled) {
         return;
     }
-    if (!PrepareCollider(scene, go, collider)) {
+    if (!collider.collider) {
         return;
     }
 
@@ -125,7 +125,7 @@ void DrawCollidersOfType(RenderPassContext& ctx, const physics::ColliderDebugVie
         if (!go || !col || !go->activeInHierarchy()) {
             continue;
         }
-        DrawCollider(ctx.scene, *go, *col, ctx.renderer, view);
+        DrawCollider(*go, *col, ctx.renderer, view);
     }
 }
 

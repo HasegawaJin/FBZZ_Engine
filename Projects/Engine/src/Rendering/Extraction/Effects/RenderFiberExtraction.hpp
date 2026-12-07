@@ -20,7 +20,6 @@
 #include "FiberPlacementResources.hpp"
 #include "FiberAppearanceResources.hpp"
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <array>
 #include <limits>
 #include <map>
@@ -69,9 +68,6 @@ struct FiberFlowCache {
 
 /// @note ResourceManager が GPU 実体を単独所有する。保持するのは失効検出付き参照だけ。
 struct FiberResources {
-    renderer::ResourceManager* m_owner = nullptr;
-    uint64_t m_resetVersion = 0;
-    uint64_t m_ownerIdentity = 0;
     uint64_t m_sweptFrame = (std::numeric_limits<uint64_t>::max)();
     std::map<std::array<uint32_t, 8>, FiberFinBuffers> m_fins;
     std::map<std::pair<uint64_t,std::string>,FiberTerrainCache> m_terrains;

@@ -17,6 +17,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -203,6 +204,7 @@ std::array<math::Vector3, 2> ResolvePresets(Scene& scene, GameObject& object, co
     return {day, evening};
 }
 
+/// @note 要求の状態だけを持つ。GPU 資源を参照する snapshot・範囲・マスクは DirectionalShadowBakeOwner が持つ。
 struct PendingBake {
     uint64_t sceneGeneration = 0;
     uint64_t requestedFrame = 0;
@@ -210,10 +212,7 @@ struct PendingBake {
     std::filesystem::path directory;
     std::string diskOwner;
     std::array<math::Vector3, 2> directions;
-    std::shared_ptr<const renderer::RenderInputs> snapshot;
-    renderer::ShadowBounds coverage;
-    uint64_t resourceOwner = 0, resourceEpoch = 0;
-    uint32_t mask = 0;
+    uint64_t serial = 0; ///< 要求ごとに増える通番。持ち主の snapshot がどの要求のものかを照合する。0 は要求なし。
     size_t nextPreset = 0;
     Status status = Status::NOT_REQUIRED;
 };
@@ -239,11 +238,43 @@ struct BufferFingerprint {
     std::string content;
 };
 
+/// @brief 静的影ベイクの GPU 資源を参照する状態を ResourceManager ごとに 1 つ持つ持ち主。
+/// @note snapshot は描画で使う GPU ハンドルを指すので、要求の状態 (s_pending) ではなくこちらに置く。
+/// @note Reset ではフックで snapshot・常駐テクスチャ・読み取り署名を捨てる。世代や Manager の ID の比較は要らない。
+/// @note snapshot が現在の要求のものかは requestSerial と PendingBake::serial の一致で判定する。要求の取り消し・
+/// @note 再要求で通番がずれた古い snapshot は無効扱いにする。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+class DirectionalShadowBakeOwner final : public renderer::IGpuResourceOwner {
+public:
+    void CreateResources(renderer::ResourceManager&) override {}
+
+    void ReleaseResources(renderer::ResourceManager&) override
+    {
+        snapshot.reset();
+        requestSerial = 0;
+        coverage = {};
+        mask = 0;
+        resident = {};
+        bufferFingerprints.clear();
+    }
+
+    std::shared_ptr<const renderer::RenderInputs> snapshot; ///< 取得済みの描画スナップショット。
+    uint64_t requestSerial = 0; ///< snapshot を取得した要求の通番。
+    renderer::ShadowBounds coverage; ///< snapshot 取得時の投影範囲。
+    uint32_t mask = 0; ///< snapshot 取得時のカリングマスク。
+    std::array<ResidentBake, 2> resident; ///< 常駐する昼・夕のベイク結果。
+    std::unordered_map<uint32_t, BufferFingerprint> bufferFingerprints; ///< 影の入力バッファの内容署名。
+};
+
 thread_local PendingBake s_pending;
-thread_local std::array<ResidentBake, 2> s_resident;
+thread_local uint64_t s_nextSerial = 0;
 thread_local std::array<DirectionMotion, 4> s_motion;
-thread_local std::unordered_map<uint32_t, BufferFingerprint> s_bufferFingerprints;
-thread_local uint64_t s_bufferOwner = 0;
+
+/// @brief 持ち主の snapshot が現在の要求のものか。
+bool HasCurrentSnapshot(const DirectionalShadowBakeOwner& owner)
+{
+    return owner.snapshot && s_pending.serial != 0 && owner.requestSerial == s_pending.serial;
+}
 
 bool SunStationary(uint64_t sceneGeneration, EntityID light, const math::Vector3& direction, uint64_t frame)
 {
@@ -290,17 +321,14 @@ std::string BufferContent(renderer::ResourceManager& resources, renderer::Resour
         return {};
     }
 
-    if (s_bufferOwner != resources.GetInstanceId()) {
-        s_bufferFingerprints.clear();
-        s_bufferOwner = resources.GetInstanceId();
-    }
-    const auto found = s_bufferFingerprints.find(handle.id);
-    if (found != s_bufferFingerprints.end() && found->second.handle == handle
+    auto& fingerprints = resources.AcquireOwnedSystem<DirectionalShadowBakeOwner>().bufferFingerprints;
+    const auto found = fingerprints.find(handle.id);
+    if (found != fingerprints.end() && found->second.handle == handle
         && found->second.version == metadata.contentVersion) {
         return found->second.content;
     }
-    if (!allowRead || (found == s_bufferFingerprints.end()
-        && s_bufferFingerprints.size() >= MAX_TRACKED_CASTER_BUFFERS)) {
+    if (!allowRead || (found == fingerprints.end()
+        && fingerprints.size() >= MAX_TRACKED_CASTER_BUFFERS)) {
         return {};
     }
     const auto* buffer = resources.Get(handle);
@@ -317,7 +345,7 @@ std::string BufferContent(renderer::ResourceManager& resources, renderer::Resour
         return {};
     }
     auto fingerprint = asset::BakeFingerprintOf(bytes);
-    s_bufferFingerprints[handle.id] = {handle, metadata.contentVersion, fingerprint};
+    fingerprints[handle.id] = {handle, metadata.contentVersion, fingerprint};
     return fingerprint;
 }
 
@@ -482,16 +510,16 @@ bool BakeOutsideFrame(renderer::IRenderer& renderer, renderer::ResourceManager& 
 }
 
 bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    const std::string& content, size_t preset, uint32_t resolution, uint64_t frameCount)
+    DirectionalShadowBakeOwner& owner, const std::string& content, size_t preset, uint32_t resolution, uint64_t frameCount)
 {
-    const DirectionalBakeData expected{s_pending.directions[preset], s_pending.coverage, resolution, s_pending.mask, {}};
+    const DirectionalBakeData expected{s_pending.directions[preset], owner.coverage, resolution, owner.mask, {}};
     const std::string key = MakeDiskKey(content, expected, renderer.GetBackendName());
-    const auto found = std::find_if(s_resident.begin(), s_resident.end(), [&](const ResidentBake& entry) {
+    const auto found = std::find_if(owner.resident.begin(), owner.resident.end(), [&](const ResidentBake& entry) {
         return entry.diskKey == key && resources.Get(entry.texture.Get());
     });
-    if (found != s_resident.end()) {
-        if (found != s_resident.begin() + static_cast<std::ptrdiff_t>(preset)) {
-            std::swap(*found, s_resident[preset]);
+    if (found != owner.resident.end()) {
+        if (found != owner.resident.begin() + static_cast<std::ptrdiff_t>(preset)) {
+            std::swap(*found, owner.resident[preset]);
         }
         return true;
     }
@@ -505,11 +533,11 @@ bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& res
     }
     if (!texture.IsValid()) {
         fromDisk = false;
-        if (!BakeOutsideFrame(renderer, resources, *s_pending.snapshot, expected, data, frameCount)) {
+        if (!BakeOutsideFrame(renderer, resources, *owner.snapshot, expected, data, frameCount)) {
             return false;
         }
         const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(expected.coverage, resolution);
-        if (StaticContent(*s_pending.snapshot, resources, expected.cullingMask, includeMeshes, false) != content) {
+        if (StaticContent(*owner.snapshot, resources, expected.cullingMask, includeMeshes, false) != content) {
             return false;
         }
         texture.Reset(renderer::UploadDirectionalShadowBake(resources, data));
@@ -521,7 +549,7 @@ bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& res
         WriteBake(path, key, data);
     }
     std::vector<uint8_t>().swap(data.depthRgba);
-    s_resident[preset] = {content, key, std::move(data), std::move(texture)};
+    owner.resident[preset] = {content, key, std::move(data), std::move(texture)};
     FBZZ_LOG_INFO("DirectionalShadowBake: %s %s", label, fromDisk ? "loaded" : "generated");
     return true;
 }
@@ -542,6 +570,7 @@ DirectionalShadowBakeStatus RequestDirectionalShadowBake(Scene& scene, const std
         return Status::PENDING;
     }
     s_pending = {};
+    s_pending.serial = ++s_nextSerial;
     s_pending.sceneGeneration = scene.GetRenderSceneGeneration();
     s_pending.requestedFrame = frameCount;
     s_pending.light = lightId;
@@ -573,46 +602,43 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
     if (GetDirectionalShadowBakeStatus(scene) != Status::PENDING) {
         return;
     }
+    auto& owner = resources.AcquireOwnedSystem<DirectionalShadowBakeOwner>();
     if (!settings.shadowEnabled || settings.shadow.cascadeCount < 2 || SelectBakeLight(scene) != s_pending.light) {
         s_pending.status = Status::UNAVAILABLE;
-        s_pending.snapshot.reset();
+        owner.snapshot.reset();
         return;
     }
-    if (!s_pending.snapshot) {
+    if (!HasCurrentSnapshot(owner)) {
         // ゲームビューから描画スナップショットを取得できない場合も Play を開始できるようにする。
         if (frameCount - s_pending.requestedFrame >= SNAPSHOT_WAIT_FRAMES) {
             s_pending.status = Status::UNAVAILABLE;
         }
         return;
     }
-    if (s_pending.resourceOwner != resources.GetInstanceId() || s_pending.resourceEpoch != resources.GetResetVersion()) {
-        s_pending.snapshot.reset();
-        return;
-    }
     const uint32_t farTile = settings.shadow.mapResolution / 2;
-    if (farTile < MIN_BAKE_RESOLUTION || farTile > MAX_BAKE_RESOLUTION || !s_pending.coverage.valid
-        || !std::isfinite(s_pending.coverage.radius) || s_pending.coverage.radius < 1.0f) {
+    if (farTile < MIN_BAKE_RESOLUTION || farTile > MAX_BAKE_RESOLUTION || !owner.coverage.valid
+        || !std::isfinite(owner.coverage.radius) || owner.coverage.radius < 1.0f) {
         s_pending.status = Status::UNAVAILABLE;
-        s_pending.snapshot.reset();
+        owner.snapshot.reset();
         return;
     }
-    const float idealResolution = (s_pending.coverage.radius * 2.0f) / TARGET_BAKE_TEXEL_METERS;
+    const float idealResolution = (owner.coverage.radius * 2.0f) / TARGET_BAKE_TEXEL_METERS;
     const auto cappedResolution = static_cast<uint32_t>(std::ceil(std::min(idealResolution,
         static_cast<float>(MAX_BAKE_RESOLUTION))));
     const uint32_t resolution = std::bit_ceil(std::max(farTile, cappedResolution));
-    const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(s_pending.coverage, resolution);
-    const std::string content = StaticContent(*s_pending.snapshot, resources, s_pending.mask, includeMeshes, true);
+    const bool includeMeshes = renderer::DirectionalShadowBakeIncludesMeshes(owner.coverage, resolution);
+    const std::string content = StaticContent(*owner.snapshot, resources, owner.mask, includeMeshes, true);
     if (content.empty()
-        || !PreparePreset(renderer, resources, content, s_pending.nextPreset, resolution, frameCount)) {
+        || !PreparePreset(renderer, resources, owner, content, s_pending.nextPreset, resolution, frameCount)) {
         s_pending.status = Status::UNAVAILABLE;
-        s_pending.snapshot.reset();
+        owner.snapshot.reset();
         FBZZ_LOG_WARN("DirectionalShadowBake: static shadow unavailable; realtime shadows remain active");
         return;
     }
     ++s_pending.nextPreset;
     if (s_pending.nextPreset == s_pending.directions.size()) {
         s_pending.status = Status::READY;
-        s_pending.snapshot.reset();
+        owner.snapshot.reset();
     }
 }
 
@@ -627,20 +653,24 @@ void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID 
     const auto direction = BakeDirection(lightDirection);
     const bool stationary = SunStationary(sceneGeneration, light, direction, context.frameCount);
     const bool gameView = !context.uiOptions || context.uiOptions->targetView == UIRenderTargetView::GameViewport;
+    auto& owner = context.resources.AcquireOwnedSystem<DirectionalShadowBakeOwner>();
+    if (owner.snapshot && !HasCurrentSnapshot(owner)) {
+        // 取り消し・再要求された要求の古い snapshot は使わない。
+        owner.snapshot.reset();
+    }
     if (s_pending.status == Status::PENDING && s_pending.sceneGeneration == sceneGeneration
-        && s_pending.light == light && gameView && !s_pending.snapshot) {
-        s_pending.snapshot = context.renderInputs;
-        s_pending.coverage = sceneBounds;
+        && s_pending.light == light && gameView && !owner.snapshot) {
+        owner.snapshot = context.renderInputs;
+        owner.requestSerial = s_pending.serial;
+        owner.coverage = sceneBounds;
         // 固定した投影範囲には、リアルタイムの受影物が動ける余白を含める。
-        s_pending.coverage.radius = sceneBounds.radius * 1.125f + 1.0f;
-        s_pending.resourceOwner = context.resources.GetInstanceId();
-        s_pending.resourceEpoch = context.resources.GetResetVersion();
-        s_pending.mask = context.cullingMask;
+        owner.coverage.radius = sceneBounds.radius * 1.125f + 1.0f;
+        owner.mask = context.cullingMask;
     }
     if (!stationary || direction.LengthSq() == 0.0f) {
         return;
     }
-    for (const auto& entry : s_resident) {
+    for (const auto& entry : owner.resident) {
         if (!entry.texture.IsValid() || entry.data.cullingMask != context.cullingMask
             || !SameDirection(direction, entry.data.lightDirection)
             || !context.resources.Get(entry.texture.Get())) {

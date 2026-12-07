@@ -12,6 +12,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
 #include "FlowFieldGpu.hpp"
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <bit>
@@ -41,19 +42,34 @@ void ReleaseFiberTerrainMesh(FiberResources& cache, renderer::ResourceManager& r
 
 }
 
+namespace {
+
+/// @brief 繊維の GPU キャッシュを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note Reset ではフックで返してから作り直されるため、世代や Manager の ID を比べて作り直す必要がない。
+/// @note 個々の GPU 実体は ResourceManager が単独所有し、Reset と破棄で一括して返る。ここでは参照を手放し、借用プールを返す。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+class FiberResourceOwner final : public renderer::IGpuResourceOwner {
+public:
+    void CreateResources(renderer::ResourceManager&) override
+    {
+        cache = FiberResources{};
+    }
+
+    void ReleaseResources(renderer::ResourceManager& resources) override
+    {
+        cache.m_flowBuffers.ReleaseAll(resources);
+        cache = FiberResources{};
+    }
+
+    FiberResources cache; ///< 繊維の GPU キャッシュ。
+};
+
+}
+
 FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount)
 {
-    // 複数の Renderer を交互に抽出しても、既に返した別所有者の非所有ハンドルを失効させない。
-    static std::map<uint64_t, FiberResources> resourceCaches;
-    std::erase_if(resourceCaches, [](const auto& owner) { return !renderer::ResourceManager::FindOwner(owner.first); });
-    auto& cache = resourceCaches[resources.GetInstanceId()];
-    if (cache.m_ownerIdentity != resources.GetInstanceId() || cache.m_resetVersion != resources.GetResetVersion()) {
-        // Reset が旧 GPU 実体を返却済みなので、失効した参照を新しい世代へ持ち越さない。
-        cache = FiberResources{};
-        cache.m_owner = &resources;
-        cache.m_ownerIdentity = resources.GetInstanceId();
-        cache.m_resetVersion = resources.GetResetVersion();
-    }
+    // 持ち主は ResourceManager ごとに 1 つ。複数の Renderer を交互に抽出しても、既に返した別所有者の非所有ハンドルを失効させない。
+    auto& cache = resources.AcquireOwnedSystem<FiberResourceOwner>().cache;
     // 世代切れの掃除は 1 フレーム 1 回。影のカスケード・面ごとに繰り返さない。
     const uint64_t frame = resources.FrameStamp();
     if (cache.m_sweptFrame == frame) {

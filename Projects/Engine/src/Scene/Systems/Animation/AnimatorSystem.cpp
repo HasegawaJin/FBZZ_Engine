@@ -47,7 +47,7 @@ using animator_detail::ApplyBindPoseToBones;
 using animator_detail::ApplyPropertyTracks;
 using animator_detail::ApplyTransformTracks;
 using animator_detail::DispatchAnimationEvents;
-using animator_detail::EnsureBoneHierarchy;
+using animator_detail::SyncBoneHierarchy;
 using animator_detail::FindAnimationTarget;
 using animator_detail::FindAnimationTargetByNodeName;
 using animator_detail::PropagateNonBoneChildTransforms;
@@ -74,7 +74,7 @@ using animator_system_detail::UpdateStateMachine;
 using animator_system_detail::AppendBlendedClips;
 using animator_system_detail::TryInterruptPoseBlend;
 using animator_system_detail::ProcessRootMotion;
-using animator_system_detail::EnsureMaskLoaded;
+using animator_system_detail::SyncAvatarMask;
 using animator_system_detail::ApplyAnimationLayers;
 using animator_system_detail::ClearRootMotionDelta;
 using animator_system_detail::RefreshAnimatorAssets;
@@ -374,25 +374,25 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         return;
     }
     bool hierarchyReady = false;
-    const auto ensureHierarchy = [&]() {
+    const auto syncHierarchy = [&]() {
         // 既存のバインドでは数値と名前だけを更新し、ノードが欠けていればコールバックが発生し得る生成経路を使う。
         if (smr.nodeEntities.size() != skeleton.nodes.size() || !std::all_of(smr.nodeEntities.begin(), smr.nodeEntities.end(),
             [&scene](EntityID entity) { return scene.GetGameObject(entity) != nullptr; })) {
             BoneCbBatch::BeforeBoneHierarchy(resources);
         }
         if (!hierarchyReady) {
-            hierarchyReady = EnsureBoneHierarchy(scene,go,smr,skeleton);
+            hierarchyReady = SyncBoneHierarchy(scene,go,smr,skeleton);
         }
         return hierarchyReady;
     };
-    if ((!allowBoneBake || animator.rootMotion.Extracts()) && !ensureHierarchy()) {
+    if ((!allowBoneBake || animator.rootMotion.Extracts()) && !syncHierarchy()) {
         UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
     }
 
     // externalPose は Script が骨のローカルを直接書く構成。バインド姿勢へ戻さず、今の骨からパレットを組む。
     // パレットを埋めるのは Animator だけなので、Animator を外す運用ではメッシュが動かない。
     const auto applyRestPose = [&]() {
-        if (!ensureHierarchy()) { UploadBindPose(animator,resources,&skeleton); return; }
+        if (!syncHierarchy()) { UploadBindPose(animator,resources,&skeleton); return; }
         if (animator.externalPose) {
             PublishSkeletonPose(scene, go, skeleton, smr, animator);
             return;
@@ -488,7 +488,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
 
     // 遷移中は currentClips に遷移元・遷移先が weight 付きで入るので、移動量も姿勢と同じ比率で混ざる。
     const bool rootControl = std::any_of(currentClips.begin(),currentClips.end(),[](const auto& weighted) { return weighted.rootMotion.HasTrack(); });
-    if (rootControl && !ensureHierarchy()) {
+    if (rootControl && !syncHierarchy()) {
         UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
     }
     ProcessRootMotion(scene, animator, go, currentClips, dt, frameCount);
@@ -515,7 +515,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         }
     }
 
-    if (!ensureHierarchy()) {
+    if (!syncHierarchy()) {
         UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
     }
     BlendedLocalPoseWorkspace localPoses(skeleton, currentClips, snapshot.nodes, targetWeight);
@@ -533,7 +533,7 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     const auto& mask = animator.baseLayerMask;
     const bool maskNeedsLoad = !mask.path.empty() &&
         !((mask.loaded || mask.failed) && mask.loadedPath == mask.path);
-    EnsureMaskLoaded(animator.baseLayerMask);
+    SyncAvatarMask(animator.baseLayerMask);
     // 初回・差替 IO のログ sink などが mutable clip を変えた場合も、従来どおり Bone 適用で再サンプルする。
     if (maskNeedsLoad) {
         localPoses.Invalidate();
@@ -594,7 +594,7 @@ void PublishStoppedPose(Scene& scene, GameObject& go, AnimatorComponent& animato
     if (smr && skeleton && skeleton->rootNodeIndex >= 0 &&
         skeleton->rootNodeIndex < static_cast<int>(skeleton->nodes.size()))
     {
-        if (EnsureBoneHierarchy(scene, go, *smr, *skeleton)) {
+        if (SyncBoneHierarchy(scene, go, *smr, *skeleton)) {
             ApplyBindPoseToBones(scene, *skeleton, *smr, go);
         }
     }

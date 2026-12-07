@@ -10,6 +10,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Graphics/Effects/Animation/BakedBoneReplay.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -26,21 +28,59 @@ struct BoneBakeSkinPairAsset {
     std::unique_ptr<renderer::BoneReplayGpuAsset> gpu;
     uint32_t targetOffset = 0;
 };
-std::map<BoneBakeSkinPairKey, std::shared_ptr<BoneBakeSkinPairAsset>> s_boneBakeSkinAssets;
-std::map<std::pair<const asset::Model*, const asset::BakedBoneAnimation*>, bool> s_boneBakeLodCompatibility;
-uint64_t s_boneBakeSkinOwner = 0, s_boneBakeSkinEpoch = 0;
-int s_boneBakeSkinGeneration = -1;
-uint64_t s_boneBakeResidentBytes = 0;
 constexpr uint64_t BONE_BAKE_GPU_CACHE_BUDGET = 256ull * 1024ull * 1024ull;
 
-bool BoneBakeLodCompatible(const BoneBakeSkinRequest& request)
+/// @brief ボーンベイク再生の GPU 資源 (クリップ対ごとのアトラス) を ResourceManager ごとに 1 つ持つ持ち主。
+/// @note Reset ではフックで返してから作り直されるため、リセット世代を比べて作り直す必要がない。
+/// @note アセットの世代 (AssetManager::GetAssetGeneration) が変わったときは、呼び出し側が Refresh で捨てる。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+class BoneBakeSkinOwner final : public renderer::IGpuResourceOwner {
+public:
+    void CreateResources(renderer::ResourceManager&) override { ResetState(); }
+    void ReleaseResources(renderer::ResourceManager&) override { ResetState(); }
+
+    /// @brief アセット世代が変わっていたらキャッシュを捨てる。
+    /// @param[in] generation 現在の AssetManager::GetAssetGeneration。
+    void Refresh(int generation)
+    {
+        if (assetGeneration != generation) {
+            ResetState();
+            assetGeneration = generation;
+        }
+    }
+
+    std::map<BoneBakeSkinPairKey, std::shared_ptr<BoneBakeSkinPairAsset>> assets; ///< クリップ対ごとの常駐アトラス。
+    std::map<std::pair<const asset::Model*, const asset::BakedBoneAnimation*>, bool> lodCompatibility; ///< モデルとクリップの互換判定。
+    uint64_t residentBytes = 0; ///< 常駐アトラスの合計バイト数。
+    int assetGeneration = -1; ///< キャッシュを作ったときのアセット世代。
+    uint64_t resetCount = 0; ///< 捨てた回数。GPU 資源の作成中にリセットが走ったかの確認に使う。
+
+private:
+    void ResetState()
+    {
+        // 資源の破棄が描画実行器に入る前に、空のキャッシュを公開する。
+        auto retiredAssets = std::move(assets);
+        assets.clear();
+        lodCompatibility.clear();
+        residentBytes = 0;
+        assetGeneration = -1;
+        ++resetCount;
+    }
+};
+
+BoneBakeSkinOwner& SkinOwner(renderer::ResourceManager& resources)
+{
+    return resources.AcquireOwnedSystem<BoneBakeSkinOwner>();
+}
+
+bool BoneBakeLodCompatible(BoneBakeSkinOwner& owner, const BoneBakeSkinRequest& request)
 {
     if (!request.model || !request.model->skeleton) {
         return false;
     }
     const auto& source = *request.runtime->source;
     const auto key = std::pair{request.model, &source};
-    if (const auto it = s_boneBakeLodCompatibility.find(key); it != s_boneBakeLodCompatibility.end()) {
+    if (const auto it = owner.lodCompatibility.find(key); it != owner.lodCompatibility.end()) {
         return it->second;
     }
     bool compatible = asset::BoneBakeSkeletonFingerprint(*request.model->skeleton) == source.skeletonFingerprint;
@@ -64,13 +104,14 @@ bool BoneBakeLodCompatible(const BoneBakeSkinRequest& request)
             }
         }
     }
-    s_boneBakeLodCompatibility.emplace(key, compatible); return compatible;
+    owner.lodCompatibility.emplace(key, compatible); return compatible;
 }
 
 std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& ctx, const BoneBakePoseState& runtime)
 {
+    auto& owner = SkinOwner(ctx.resources);
     const BoneBakeSkinPairKey key{runtime.source.get(), runtime.target.get()};
-    if (const auto it = s_boneBakeSkinAssets.find(key); it != s_boneBakeSkinAssets.end()) {
+    if (const auto it = owner.assets.find(key); it != owner.assets.end()) {
         return it->second;
     }
     if (!runtime.source || asset::ValidateBakedBoneAnimation(*runtime.source) != asset::BoneBakeStatus::OK
@@ -78,6 +119,7 @@ std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& c
         return nullptr;
     }
     const int creationGeneration = asset::AssetManager::GetAssetGeneration();
+    const uint64_t creationResetCount = owner.resetCount;
     auto samples = runtime.source->samples;
     auto entry = std::make_shared<BoneBakeSkinPairAsset>(); entry->source = runtime.source; entry->target = runtime.target;
     if (runtime.target) {
@@ -92,7 +134,7 @@ std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& c
         static_cast<uint32_t>(runtime.source->nodes.size()), static_cast<uint32_t>(runtime.source->bones.size()), runtime.source->rootInverse};
     const uint64_t bytes = upload.samples.size() + upload.nodes.size() + upload.bindings.size();
     // クリップ対キャッシュの GPU 常駐量に上限を設け、超過時は通常の CPU パレットを使う。
-    if (bytes > BONE_BAKE_GPU_CACHE_BUDGET - s_boneBakeResidentBytes) {
+    if (bytes > BONE_BAKE_GPU_CACHE_BUDGET - owner.residentBytes) {
         return nullptr;
     }
     renderer::BoneReplayStatus status;
@@ -101,21 +143,20 @@ std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& c
         return nullptr;
     }
     // GPU 資源の作成や再生がエディターのコールバックを起動しても、利用中の項目は破棄されない。
-    if (s_boneBakeSkinOwner != ctx.resources.GetInstanceId() || s_boneBakeSkinEpoch != ctx.resources.GetResetVersion()
-        || s_boneBakeSkinGeneration != creationGeneration || creationGeneration != asset::AssetManager::GetAssetGeneration()
-        || entry->gpu->owner != s_boneBakeSkinOwner || entry->gpu->epoch != s_boneBakeSkinEpoch) {
+    if (owner.resetCount != creationResetCount || owner.assetGeneration != creationGeneration
+        || creationGeneration != asset::AssetManager::GetAssetGeneration()) {
         return {};
     }
-    if (const auto found = s_boneBakeSkinAssets.find(key); found != s_boneBakeSkinAssets.end()) {
+    if (const auto found = owner.assets.find(key); found != owner.assets.end()) {
         return found->second;
     }
-    if (bytes > BONE_BAKE_GPU_CACHE_BUDGET - s_boneBakeResidentBytes) {
+    if (bytes > BONE_BAKE_GPU_CACHE_BUDGET - owner.residentBytes) {
         return {};
     }
-    s_boneBakeResidentBytes += entry->gpu->residentBytes;
+    owner.residentBytes += entry->gpu->residentBytes;
     ctx.statsSkinningPaletteUploadBytes += entry->gpu->residentBytes;
     ctx.statsSkinningPaletteUploads += 3;
-    s_boneBakeSkinAssets.emplace(key, entry); return entry;
+    owner.assets.emplace(key, entry); return entry;
 }
 renderer::BoneReplayRow MakeBoneBakeSkinRow(const BoneBakePoseState& runtime, const BoneBakeSkinPairAsset& asset)
 {
@@ -139,9 +180,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         return;
     }
     const int generation = asset::AssetManager::GetAssetGeneration();
-    if (s_boneBakeSkinOwner != context.resources.GetInstanceId() || s_boneBakeSkinEpoch != context.resources.GetResetVersion() || s_boneBakeSkinGeneration != generation) {
-        ReleaseBoneBakeSkinningCaches(); s_boneBakeSkinOwner = context.resources.GetInstanceId(); s_boneBakeSkinEpoch = context.resources.GetResetVersion(); s_boneBakeSkinGeneration = generation;
-    }
+    SkinOwner(context.resources).Refresh(generation);
     struct RuntimeWitness { EntityID entity; uint64_t lifetime; BoneBakePoseState pose; };
     std::map<BoneBakeRuntime*, RuntimeWitness> witnesses;
     const auto sceneGeneration = context.scene.GetRenderSceneGeneration();
@@ -188,7 +227,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         }
         witnesses.try_emplace(request.runtime, RuntimeWitness{request.animatorEntity, request.animatorLifetime,
             {request.runtime->source, request.runtime->target, request.runtime->frame, request.runtime->targetFrame, request.runtime->blendWeight}});
-        const bool compatible = BoneBakeLodCompatible(request);
+        const bool compatible = BoneBakeLodCompatible(SkinOwner(context.resources), request);
         const auto [entry, inserted] = eligible.emplace(request.runtime, compatible);
         if (!inserted) {
             entry->second &= compatible;
@@ -354,11 +393,10 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     context.skinningMatrices = std::move(remaining);
 }
 
-void ReleaseBoneBakeSkinningCaches()
+void ReleaseBoneBakeSkinningCaches(renderer::ResourceManager& resources)
 {
-    // 資源の破棄が描画実行器に入る前に、空のキャッシュを公開する。
-    auto retiredAssets = std::move(s_boneBakeSkinAssets);
-    s_boneBakeSkinAssets.clear(); s_boneBakeLodCompatibility.clear(); s_boneBakeResidentBytes = 0;
-    s_boneBakeSkinOwner = s_boneBakeSkinEpoch = 0; s_boneBakeSkinGeneration = -1;
+    if (auto* owner = resources.TryGetOwnedSystem<BoneBakeSkinOwner>()) {
+        owner->ReleaseResources(resources);
+    }
 }
 }

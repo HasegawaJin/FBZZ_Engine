@@ -5,10 +5,7 @@
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
-#include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
-#include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
-#include <Engine/Rendering/Extraction/Effects/RenderMeshTrailExtractor.hpp>
-#include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
+#include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 
 namespace fbzz::scene {
 void ReleaseParticleSimulationGpuResources(ParticleEmitter& component)
@@ -39,16 +36,14 @@ void UnlinkRuntimeMesh(Scene& scene, EntityID id, const DoubleBufferedMesh& mesh
         }
 }
 void ReleaseComponentGpuResources(Scene& scene, EntityID id, TerrainComponent&)
-{ ReleaseTerrainRenderResources(scene, id); }
+{ SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), id, SceneGpuEntityKind::TERRAIN); }
 void ReleaseComponentGpuResources(Scene& scene, EntityID id, WaterComponent&)
-{ ReleaseWaterRenderResources(scene, id); }
+{ SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), id, SceneGpuEntityKind::WATER); }
 
 void ReleaseSceneOwnedGpuResources(Scene& scene)
 {
-    ReleaseParticleRenderResources(scene);
-    ReleaseMeshTrailRenderResources(scene);
-    ReleaseWaterRenderResources(scene);
-    ReleaseTerrainRenderResources(scene);
+    // Scene 世代のキャッシュを持つ持ち主 (粒子材質・残像材質・水面・地形) は、購読した通知で自分の資源を返す。
+    SceneReleaseNotifier::NotifySceneReleased(scene.GetRenderSceneGeneration());
     ForEachRegisteredComponent([&]<class T, class Registration>() {
         for (const auto id : scene.GetEntities<T>()) {
             auto* component = scene.GetComponent<T>(id);
