@@ -362,6 +362,10 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Shaders/ShaderReloadTests.cpp
         Engine/Auto/Asset/Material/MaterialReflectionTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphLifetimeTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderGraphDeclarationTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderGraphPlannerTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderGraphExecutorTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderGraphBundleTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderSettingsTests.cpp
         Engine/Auto/Rendering/RayTracing/RayParticleCoverageTests.cpp
         Engine/Auto/Rendering/Extraction/RayLightExtractionTests.cpp
@@ -657,6 +661,9 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/MeshletGeometryBuilderTests.cpp
         Graphics/Auto/Geometry/OcclusionCullerTests.cpp
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
+        Graphics/Auto/Geometry/RenderMeshBvhDebugCaptureTests.cpp
+        Graphics/Auto/Geometry/RenderMeshFrustumQueryTests.cpp
+        Graphics/Auto/Geometry/RenderMeshSpatialBoundsTests.cpp
         Graphics/Auto/Geometry/RenderMeshSpatialIndexTests.cpp
         Graphics/Auto/Geometry/RenderSceneSpatialQueriesTests.cpp
         Graphics/Auto/Geometry/SurfacePatchLodTests.cpp

@@ -5,6 +5,7 @@
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <TestKit/TestKit.hpp>
+#include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
@@ -2222,8 +2223,8 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         SCOPED_TRACE(frame);
         const auto stage = stages[frame];
         pipeline.BeginBuild();
-        r::RenderGraph::ResourceDesc desc;
-        desc.kind = r::RenderGraph::ResourceKind::Buffer; desc.external = true; desc.transient = false;
+        r::RenderGraphResourceDesc desc;
+        desc.kind = r::RenderGraphResourceKind::Buffer; desc.external = true; desc.transient = false;
         desc.byteSize = sizeof(vertices); desc.stride = sizeof(r::Vertex);
         pipeline.DeclareBuffer("UnusedSource", vb, desc);
         pipeline.DeclareBuffer("ObserverOutput", vb, desc);

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
+#include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>

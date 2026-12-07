@@ -53,6 +53,17 @@ RT の hit と、その地点の照明を求める処理を分ける。初期の
 
 参照用 Path は照明キャッシュや SSR / Probe で経路を置換しない。ゲーム用に導入する近似は Plan に記録し、同じ表面・光源条件の参照画像と比較する。SDF による Software RT は現在のデータ基盤にないため、DXR がない環境の初期フォールバックは既存 Raster とする。
 
+## 拡張点 (RayTracing を通常経路から切り離す)
+
+RayTracing / PathTracing は開発保留中の実験機能である。削除はせず、拡張点の向こうへ隔離する。通常経路は拡張の有無を知らず、拡張を登録しなければ RT のパス・計画値・抽出は一切走らない。
+
+- Graphics 側の拡張: `RayTracingRenderExtension` (`MakeRayTracingRenderExtension()`)。`IRenderExtension` のフックで、診断・反射・パスのビュー準備 (`PrepareView`)、反射・ハイブリッドの計画値 (`PlanView`)、PathTracing のビュー全体の構築 (`BuildWholeView`)、G-Buffer 後の反射パス (`AddAfterGBufferPasses`)、提示直前の診断 (`AddPresentationDiagnostics`) を行う。
+- Engine 側の拡張: `IRenderExtractionExtension` の RT 実装。RT 入力が要るかの判定 (`NeedsSceneInputs`) を持つ。材質・光源・環境・エフェクトの RT 入力の抽出は、`RenderExtensionPayloads` へ載せる形へ段階的に移す。
+- 登録: `scene::RegisterRayTracingRenderExtensions()` を、ホストが起動時に呼ぶ (EditorLauncher の main、`StandaloneProjectModule::OnInit`)。テストは RT を使うものだけが登録する (`Tests/Graphics/Fixtures/RayTracingViewExtensions.hpp`、`Tests/Engine/Fixtures/RayTracingRenderExtensions.hpp`)。登録の有無の振る舞いは `GraphicsQualityLifetimeTests`・`RayRenderPlanTests`・`RaySkinningTests` が確かめる。
+- 通常パスへの結果: 合成などが読むのは、ブラックボードのキー (`RayTracingBlackboardKeys.hpp`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。RT 専用の計画値 (`rayReflectionPlanned` など) は RT 拡張が持つ状態へ移す。
+- RT のデバイス機能 (加速構造の生成・構築) は `IRayTracingDevice` に切り出した。
+- 形は `Docs/design/graphics-library.md` の「拡張点 (IRenderExtension)」に従う。
+
 ## 現在の実装と設計の接続点
 
 以下は作業ツリーのコードで確認した事項。既存文書には移行前の型名や経路の説明も残っているため、実装済みの範囲と今後の提案を区別する。

@@ -5,6 +5,7 @@
 #include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
@@ -164,12 +165,22 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 ASSERT_TRUE(initial.IsValid());
                 const auto previousReflectionFrame = view.rayReflection.reconstruction.lastFrameStamp;
                 const auto previousReflectionSurface = view.rayReflection.reconstruction.surfaceReadIndex;
-                renderer::BuildViewPipeline(view.pipeline, context, view, shared, {});
+                if (frame == 0) {
+                    // 拡張を登録しないビュー構築では、RT のパスも計画値も一切入らない。
+                    renderer::BuildViewPipeline(view.pipeline, context, view, shared, {});
+                    for (const auto& name : view.pipeline.RegisteredPassNames()) {
+                        EXPECT_NE(std::string(name).rfind("Ray", 0), 0u) << name;
+                    }
+                    EXPECT_FALSE(context.rayReflectionPlanned);
+                    EXPECT_FALSE(context.externalReflectionResolvePlanned);
+                    EXPECT_FALSE(context.rayPathViewActive);
+                }
+                renderer::BuildViewPipeline(view.pipeline, context, view, shared, {}, WithRayTracing());
                 ASSERT_EQ(view.renderPlan.effectiveMode, expectedRay
                     ? renderer::RenderMode::HYBRID : renderer::RenderMode::RASTER);
                 const bool expectedSsr = viewIndex == 1 || (frame != 1 && frame != 2 && frame != 4);
-                EXPECT_TRUE(context.hybridReflectionResolveActive);
-                EXPECT_EQ(context.IsHybridSsrPlanned(), expectedSsr);
+                EXPECT_TRUE(context.externalReflectionResolvePlanned);
+                EXPECT_EQ(context.IsScreenFirstReflectionPlanned(), expectedSsr);
                 EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
                 ASSERT_TRUE(view.pipeline.Execute(context));
                 EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED), expectedRay);
@@ -340,7 +351,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             const auto requestedPlan = renderer::PrepareViewRenderPlan(resources, device, settings,
                 gameView, shared, handles, true);
             ASSERT_TRUE(requestedPlan.IsValid());
-            renderer::BuildViewPipeline(gameView.pipeline, context, gameView, shared, {});
+            renderer::BuildViewPipeline(gameView.pipeline, context, gameView, shared, {}, WithRayTracing());
             ASSERT_EQ(gameView.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
             EXPECT_EQ(gameView.rayPath.constantsData.sampleBase, frame);
             EXPECT_EQ(gameView.rayPath.constantsData.resetHistory, frame == 0 ? 1u : 0u);
@@ -430,7 +441,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             renderer::PrepareAdvancedConstants(context, gameView, input);
             ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings,
                 gameView, shared, handles, true).IsValid());
-            renderer::BuildViewPipeline(gameView.pipeline, context, gameView, shared, {});
+            renderer::BuildViewPipeline(gameView.pipeline, context, gameView, shared, {}, WithRayTracing());
             ASSERT_EQ(gameView.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
             EXPECT_EQ(gameView.rayPath.constantsData.emitterCount, 2u);
             EXPECT_EQ(gameView.rayPath.constantsData.deltaLightCount, 1u);
@@ -594,7 +605,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             }
 
             renderer::RenderPipeline typedPipeline;
-            renderer::RenderGraph::ResourceDesc bufferDescription;
+            renderer::RenderGraphResourceDesc bufferDescription;
             bufferDescription.byteSize = sizeof(vertices);
             bufferDescription.stride = sizeof(math::Vector3);
             bufferDescription.external = true;
@@ -603,14 +614,14 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             tableDescription.byteSize = sizeof(table);
             tableDescription.stride = sizeof(math::Vector4);
             typedPipeline.DeclareStructuredBuffer("GpuTable", gpuTable, tableDescription);
-            renderer::RenderGraph::ResourceDesc accelerationDescription;
+            renderer::RenderGraphResourceDesc accelerationDescription;
             accelerationDescription.external = true;
             typedPipeline.DeclareAccelerationStructure("TLAS", topLevel, accelerationDescription);
             bool typedPassRan = false;
-            typedPipeline.AddRawPass("InspectTypedResources", std::vector<renderer::RenderGraph::ResourceAccess>{
-                {"Vertices", renderer::RenderGraph::ResourceUsage::Read, renderer::RenderGraph::ResourceAccessPurpose::BUILD_INPUT},
-                {"GpuTable", renderer::RenderGraph::ResourceUsage::Read, renderer::RenderGraph::ResourceAccessPurpose::SHADER_READ},
-                {"TLAS", renderer::RenderGraph::ResourceUsage::Read, renderer::RenderGraph::ResourceAccessPurpose::TRACE_READ}
+            typedPipeline.AddRawPass("InspectTypedResources", std::vector<renderer::RenderResourceAccess>{
+                {"Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT},
+                {"GpuTable", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ},
+                {"TLAS", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::TRACE_READ}
             }, [&](renderer::PassResources& passResources) {
                 typedPassRan = true;
                 EXPECT_EQ(passResources.Buffer("Vertices"), vertexBuffer);
@@ -630,7 +641,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_EQ(context.resourceRegistry.AccelerationStructure("TLAS"), topLevel);
             const auto& lifetimes = typedPipeline.LastReport().lifetimes;
             const auto declaredVertices = std::find_if(lifetimes.begin(), lifetimes.end(),
-                [](const renderer::RenderGraph::ResourceLifetime& lifetime) { return lifetime.name == "Vertices"; });
+                [](const renderer::RenderGraphResourceLifetime& lifetime) { return lifetime.name == "Vertices"; });
             ASSERT_NE(declaredVertices, lifetimes.end());
             EXPECT_EQ(declaredVertices->desc.byteSize, sizeof(vertices));
             EXPECT_EQ(declaredVertices->desc.stride, sizeof(math::Vector3));
@@ -641,7 +652,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             resources.Release(vertexBuffer);
         }
         std::vector<std::string> stages;
-        renderer::ViewPipelineExtensions extensions;
+        auto extensions = WithRayTracing();
         extensions.begin = [&]() { stages.push_back("begin"); };
         extensions.setup = [&]() { stages.push_back("setup"); };
         extensions.userPasses = [&](renderer::UserRenderPassInjectionPoint) { stages.push_back("user"); };
@@ -728,9 +739,9 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             device.EndFrame();
             const auto& pathProfiles = viewA.pipeline.LastReport().profiles;
             const auto colorPass = std::find_if(pathProfiles.begin(), pathProfiles.end(),
-                [](const renderer::RenderGraph::PassProfile& profile) { return profile.name == "RayPathColor"; });
+                [](const renderer::RenderGraphPassProfile& profile) { return profile.name == "RayPathColor"; });
             const auto resolvePass = std::find_if(pathProfiles.begin(), pathProfiles.end(),
-                [](const renderer::RenderGraph::PassProfile& profile) { return profile.name == "RayPathResolve"; });
+                [](const renderer::RenderGraphPassProfile& profile) { return profile.name == "RayPathResolve"; });
             ASSERT_NE(colorPass, pathProfiles.end());
             ASSERT_NE(resolvePass, pathProfiles.end());
             EXPECT_LT(colorPass, resolvePass);

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/OwnedResources.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -1320,6 +1321,31 @@ TEST_F(RaySkinningTest, RayDemandDeformsOffscreenLodHiddenGeometryAndPublishesTh
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[0], -1, 0.001f); EXPECT_NEAR(pixels[1], -1, 0.001f); EXPECT_NEAR(pixels[2], 3, 0.001f);
+}
+
+/// @brief 拡張を登録しないと、実験機能が許可され Path が要求されても RT 用の抽出は一切走らず、登録すると走る。
+TEST_F(RaySkinningTest, RayInputsAreExtractedOnlyWhileTheRayTracingExtensionIsRegistered)
+{
+    Skinned().lodVisible = false;
+    Object().transform.position = Object().transform.worldPosition = {10000, 0, 0};
+    Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 2});
+    scene::RenderFrameGeometryCache cache;
+    EXPECT_EQ(m_settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
+    {
+        const scene::ScopedRenderExtensions none{};
+        BeginFrame();
+        EXPECT_EQ(ExecuteView(&cache, true), 0u);
+        EXPECT_FALSE(cache.rayTracingInputs);
+        EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
+        ASSERT_NE(m_snapshot, nullptr);
+        EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
+        (void)ReadAndEndFrame();
+    }
+    const scene::ScopedRenderExtensions rayTracing{std::vector<scene::RenderExtensionSet>{scene::MakeRayTracingExtensionSet()}};
+    BeginFrame();
+    EXPECT_EQ(ExecuteView(&cache, true), 1u);
+    EXPECT_TRUE(cache.rayTracingInputs);
+    (void)ReadAndEndFrame();
 }
 
 /// @brief 実験機能の許可が無効なら、保存済みの Path 要求で非表示形状を変形しない。

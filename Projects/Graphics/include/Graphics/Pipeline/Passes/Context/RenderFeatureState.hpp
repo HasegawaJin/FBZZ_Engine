@@ -23,10 +23,11 @@ namespace fbzz::renderer {
 struct RenderScreenSpaceState {
     /// @note 当該ビューで入力パスと消費先を登録できる。出力を参照する際は記録結果を確認する。
     bool ssrPassPlanned = false; ///< SSR の入出力を当該ビューで登録できるかどうか。
-    /// @note HYBRID を要求した Lit Deferred の反射 resolver。RT 縮退・記録失敗でも全 HDR 補間へ戻さない。
-    bool hybridReflectionResolveActive = false; ///< 当該ビューでハイブリッド反射の合成パスを有効にしたかどうか。
+    /// @note 反射の解決を画面空間以外の経路 (拡張が足すパス) が担う Lit Deferred。拡張側の縮退・記録失敗でも全 HDR 補間へ戻さない。
+    /// @note IRenderExtension::PlanView が書く。拡張を登録しなければ常に false。
+    bool externalReflectionResolvePlanned = false; ///< 当該ビューで、反射の解決を画面空間以外の経路が担う計画かどうか。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
-    [[nodiscard]] bool IsHybridSsrPlanned() const { return hybridReflectionResolveActive && ssrPassPlanned; }
+    [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
 };
 
 /// @brief レイ反射・参照パストレーシングのビュー単位の計画。

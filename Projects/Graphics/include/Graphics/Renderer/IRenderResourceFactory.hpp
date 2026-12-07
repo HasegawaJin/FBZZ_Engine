@@ -5,7 +5,6 @@
 /// @note IRenderer を 5 つに分けた 1 つ。生成の入口 (CreateNative*) は ResourceManager だけが呼べるよう非公開にしてある。
 /// @note リソース生成は ResourceManager に閉じ、上位は ResourceManager 経由で資源を得る。
 #pragma once
-#include "Graphics/RayTracing/AccelerationStructure.hpp"
 #include "Graphics/Renderer/Resources/Buffers/IBuffer.hpp"
 #include "Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp"
 #include "Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp"
@@ -155,9 +154,6 @@ private:
 
     /// @note 旧シェーダーの破棄前に GPU 使用と依存キャッシュを解消する。安全に切り替えられなければ false。
     virtual bool PrepareShaderReload() { return true; }
-
-    virtual std::unique_ptr<IAccelerationStructure> CreateNativeAccelerationStructure(
-        const AccelerationStructureDesc&, ResourceManager&) { return nullptr; }
 };
 
 } // namespace fbzz::renderer

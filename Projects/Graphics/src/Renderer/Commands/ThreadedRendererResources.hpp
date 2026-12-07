@@ -173,7 +173,7 @@ private:
 
     std::unique_ptr<IAccelerationStructure> CreateNativeAccelerationStructure(const AccelerationStructureDesc& desc, ResourceManager& resources) override
     {
-        return Call<RendererCall::CreateNativeAccelerationStructure>(&IRenderResourceFactory::CreateNativeAccelerationStructure, Where::current(), desc, resources);
+        return Call<RendererCall::CreateNativeAccelerationStructure>(&IRayTracingDevice::CreateNativeAccelerationStructure, Where::current(), desc, resources);
     }
 };
 } // namespace fbzz::renderer

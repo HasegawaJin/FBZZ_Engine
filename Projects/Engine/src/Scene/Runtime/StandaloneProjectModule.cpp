@@ -19,6 +19,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
+#include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 
 #include <utility>
@@ -52,6 +53,9 @@ StandaloneProjectModule::StandaloneProjectModule(renderer::IRenderer& renderer,
 bool StandaloneProjectModule::OnInit()
 {
     m_startedSuccessfully = false;
+
+    // 開発保留中の RayTracing は拡張として登録する。登録しなければ RT は一切走らない (実際の使用は開発者モードが別に許可する)。
+    RegisterRayTracingRenderExtensions();
     std::string diagnostic;
     if (!InitializeManagedGame(m_projectRoot, util::FileSystem::GetExecutableDirectory() / L"Managed",
         FBZZ_CMAKE_CONFIG, m_managedLoaded, diagnostic)) {

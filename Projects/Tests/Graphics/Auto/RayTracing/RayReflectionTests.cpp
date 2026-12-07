@@ -434,7 +434,7 @@ protected:
         renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
         context.experimentalRayTracingEnabled = true;
         context.width = context.height = renderSize;
-        context.hybridReflectionResolveActive = testCase.reflectionResolveEnabled;
+        context.externalReflectionResolvePlanned = testCase.reflectionResolveEnabled;
         context.ssrPassPlanned = testCase.reflectionResolveEnabled;
         context.taaJitterNdcX = testCase.jitterNdcX;
         context.Lighting().lightData.lightDir = {0, 0, -1};
@@ -530,7 +530,7 @@ protected:
         device.Submit(draw, resources);
         device.SetRenderTarget({}, resources);
         renderer::RenderPipeline pipeline;
-        renderer::RenderGraph::ResourceDesc imported;
+        renderer::RenderGraphResourceDesc imported;
         imported.external = true;
         imported.width = imported.height = renderSize;
         pipeline.DeclareTarget("GBuffer", gbuffer, imported);

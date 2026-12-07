@@ -21,7 +21,7 @@
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
 #include <cmath>
@@ -202,7 +202,7 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
     }
     result.shadowRequested=context.settings.shadowEnabled
         && (context.Lighting().shadowStrength>0 || context.settings.volumetricLight.enabled || context.Lighting().punctualShadowViewCount>0);
-    result.rayRequested = renderer::NeedsRaySceneInputs(context);
+    result.rayRequested = RenderExtensionRegistry::Instance().NeedsSceneInputs(context);
     if(result.rayRequested) {
         result.globalReasons|=Bit(Reason::RAY);
     }

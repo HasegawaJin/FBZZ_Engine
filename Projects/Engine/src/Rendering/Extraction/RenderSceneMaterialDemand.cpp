@@ -13,7 +13,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Graphics/Renderer/Materials/MaterialTransferScope.hpp>
 #include <algorithm>
 #include <array>
@@ -232,7 +232,7 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& 
 
 bool CurrentRayMaterialInputs(const RenderPassContext& context)
 {
-    return renderer::NeedsRaySceneInputs(context);
+    return RenderExtensionRegistry::Instance().NeedsSceneInputs(context);
 }
 
 void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,

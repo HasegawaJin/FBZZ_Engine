@@ -8,6 +8,7 @@
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include "Engine/Scene/Hierarchy/SceneUtils.hpp"
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/RenderSceneSync.hpp>
 #include "../Scene/Systems/Water/WaterfallFluidRuntime.hpp"
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
@@ -318,7 +319,10 @@ void RenderSystem(Scene& scene,
     auto& pipeline = viewTargets.pipeline;
     renderer::DebugDrawCapture scriptGizmoCapture;
     RenderPipeline registration(pipeline, passCtx);
-    const auto extensions = render_view_detail::MakeViewPipelineExtensions(registration, passCtx, scriptGizmoCapture, uiOptions);
+    auto extensions = render_view_detail::MakeViewPipelineExtensions(registration, passCtx, scriptGizmoCapture, uiOptions);
+    // 登録簿の写しは、ビューの構築が終わるまで借りる。拡張を登録していなければ空で、拡張が足す処理は走らない。
+    const auto extensionSnapshot = RenderExtensionRegistry::Instance().Acquire();
+    extensions.renderExtensions = extensionSnapshot->graphics;
     profiler::Profiler::EndScope(pipelineExtensionsProfile);
     renderer::BuildViewPipeline(pipeline, passCtx, viewTargets, shared, pipelineOptions, extensions);
     material_demand_detail::CompleteBindings(passCtx);

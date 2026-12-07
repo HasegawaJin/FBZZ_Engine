@@ -1,5 +1,5 @@
 /// @file    IRenderer.hpp
-/// @brief   Renderer バックエンドの抽象インターフェース。用途別の 5 つのインターフェースを束ねる。
+/// @brief   Renderer バックエンドの抽象インターフェース。用途別の 5 つのインターフェースと IRayTracingDevice を束ねる。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 /// @note 上位レイヤーはバックエンド具象を直接参照せず、このインターフェースだけを使う。
@@ -10,6 +10,7 @@
 #pragma once
 #include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include "Graphics/Renderer/IGpuProfiler.hpp"
+#include "Graphics/Renderer/IRayTracingDevice.hpp"
 #include "Graphics/Renderer/IRenderContext.hpp"
 #include "Graphics/Renderer/IRenderFrameControl.hpp"
 #include "Graphics/Renderer/IRenderResourceFactory.hpp"
@@ -22,7 +23,6 @@
 #include <string>
 #include <vector>
 #include "Graphics/Renderer/Commands/ComputeCall.hpp"
-#include "Graphics/RayTracing/AccelerationStructure.hpp"
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include "Graphics/Renderer/Resources/Format.hpp"
 #include "Graphics/Renderer/Platform/GraphicsCapabilities.hpp"
@@ -43,13 +43,14 @@
 
 namespace fbzz::renderer {
 
-/// @brief 用途別の 5 つのインターフェースを継承する束ね。既存の呼び出し側と実装 (バックエンド・ThreadedRenderer) はこれを使う。
+/// @brief 用途別の 5 つのインターフェースと、レイトレーシング用の IRayTracingDevice を継承する束ね。既存の呼び出し側と実装 (バックエンド・ThreadedRenderer) はこれを使う。
 /// @note 実装は 5 つの仮想関数をすべて 1 クラスで override してよい。呼び出し側は使う用途のインターフェースだけを受け取れる。
 class IRenderer : public IRenderContext,
                   public IRenderResourceFactory,
                   public IGpuProfiler,
                   public IRenderFrameControl,
-                  public IRendererInfo {
+                  public IRendererInfo,
+                  public IRayTracingDevice {
 public:
     ~IRenderer() override = default;
 };

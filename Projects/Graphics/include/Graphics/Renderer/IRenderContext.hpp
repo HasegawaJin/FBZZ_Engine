@@ -4,7 +4,6 @@
 /// @date    2026-12-07
 /// @note IRenderer を 5 つに分けた 1 つ。描画パスが使う入口はここ (能力の問い合わせは IRendererInfo)。
 #pragma once
-#include "Graphics/RayTracing/AccelerationStructure.hpp"
 #include "Graphics/Renderer/Commands/ComputeCall.hpp"
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include "Graphics/Renderer/Resources/ResourceHandle.hpp"
@@ -103,10 +102,6 @@ public:
     /// @note DX12 は静的サンプラーを Root Signature へ焼き込むため 1 レジスタに 1 つの意味しか
     /// @note       持てず、動的差し替えは no-op のまま誰も気づかなかった (全画面パスの s0 が DX12 では
     /// @note       WRAP のせいで画面端が回り込む事故があった)。正本を 1 つにして構造的に防ぐ。
-
-    /// @note フレーム内の DIRECT キューに 1 回だけ記録する。非同期コンピュート中やコンピュートバッチ内では呼ばない。
-    /// @return 入力が無効、ハードウェアが未対応、または構造が構築済みの場合は false を返し、構築を記録しない。
-    virtual bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag>, ResourceManager&) { return false; }
 };
 
 } // namespace fbzz::renderer

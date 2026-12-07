@@ -21,9 +21,9 @@ static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
 
 void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
 {
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::GBUFFER, Purpose::SHADER_READ).WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED);
-    if (context.IsHybridSsrPlanned()) {
+    if (context.IsScreenFirstReflectionPlanned()) {
         builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ).ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED);
     }
     builder.Read(resname::RAY_REFLECTION_IRRADIANCE, Purpose::SHADER_READ);
@@ -104,8 +104,8 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     constants.frameIndex = static_cast<uint32_t>(context.frameStamp);
     constants.sceneLighting = m_lighting.sceneLighting;
     constants.diffuseIndirectEnabled = m_lighting.diffuseIndirectEnabled ? 1u : 0u;
-    constants.reflectionResolveEnabled = context.hybridReflectionResolveActive ? 1u : 0u;
-    const auto ssrResult = context.IsHybridSsrPlanned() && resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
+    constants.reflectionResolveEnabled = context.externalReflectionResolvePlanned ? 1u : 0u;
+    const auto ssrResult = context.IsScreenFirstReflectionPlanned() && resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? resources.Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
     constants.reflectionSsrEnabled = context.resources.Get(ssrResult) ? 1u : 0u;
     constants.glassEnabled = m_lighting.glassEnabled ? 1u : 0u;

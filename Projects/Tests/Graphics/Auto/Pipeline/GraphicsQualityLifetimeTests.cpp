@@ -1272,5 +1272,88 @@ TEST_F(GraphicsQualityShaderTest, ClearKeepsItsBoundOwnerAndRecoversAfterThatMan
     const auto color = Read();
     EXPECT_NEAR(color.x, 0.2f, 0.001f); EXPECT_NEAR(color.y, 0.3f, 0.001f); EXPECT_NEAR(color.z, 0.4f, 0.001f);
 }
+
+/// @brief フックの呼び出しを順に記録する拡張。BuildWholeView の返り値は外から決める。
+class RecordingRenderExtension final : public r::IRenderExtension {
+public:
+    std::vector<std::string> calls; ///< 呼ばれたフックの名前。
+    bool takeOver = false; ///< BuildWholeView が true を返すか。
+
+    [[nodiscard]] std::string_view Name() const override { return "Recording"; }
+    void BeginViewBuild(r::RenderPassContext&) override { calls.emplace_back("BeginViewBuild"); }
+    void PrepareView(r::RenderPassContext&, r::RenderViewResources&, r::RenderSharedResources&) override
+    {
+        calls.emplace_back("PrepareView");
+    }
+    void PlanView(r::RenderPassContext&, r::RenderViewResources&, const r::ResolvedRenderPlan&) override
+    {
+        calls.emplace_back("PlanView");
+    }
+    [[nodiscard]] bool BuildWholeView(r::RenderPipeline&, r::RenderPassContext&, r::RenderViewResources&,
+        r::RenderSharedResources&, const r::ViewPipelineExtensions&) override
+    {
+        calls.emplace_back("BuildWholeView");
+        return takeOver;
+    }
+    void AddPresentationDiagnostics(r::RenderPipeline&, r::RenderPassContext&, r::RenderViewResources&,
+        r::RenderSharedResources&, std::string_view) override
+    {
+        calls.emplace_back("AddPresentationDiagnostics");
+    }
+};
+
+/// @brief 拡張の一覧が空なら何も呼ばれず、登録した拡張は決まった順で呼ばれ、引き受けた拡張は通常経路のパスを止める。
+TEST_F(GraphicsQualityShaderTest, ViewBuildCallsRegisteredRenderExtensionsInOrderAndHonorsTakeOver)
+{
+    auto& rendering = m_resources->Rendering();
+    constexpr uint32_t VIEW_ID = 98;
+    auto& view = rendering.View(VIEW_ID);
+    auto& shared = rendering.Shared();
+    shared.frameCB = m_frame;
+    shared.postprocCB = m_post;
+    shared.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
+    shared.lightCB = m_resources->CreateConstantBuffer(sizeof(r::LightConstantsCB));
+    shared.shadowCB = m_resources->CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
+    shared.defaultPSO = shared.postprocPSO = m_opaque;
+    shared.copyColorShader = m_resources->LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    shared.compositeShader = shared.copyColorShader;
+
+    r::RenderSettings settings;
+    settings.pipeline = r::RenderingPipeline::Forward;
+    settings.taa.enabled = settings.postProcess.bloom.enabled = false;
+    settings.shadowEnabled = settings.autoExposure.enabled = false;
+    ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
+    r::RenderPassHandles handles{};
+    rendering.BindPassHandles(view, handles);
+    r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
+    context.width = context.outputWidth = view.width;
+    context.height = context.outputHeight = view.height;
+    context.chainOutputRT = m_output;
+    context.renderInputs = std::make_shared<r::RenderInputs>();
+    ASSERT_TRUE(r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid());
+
+    // 拡張が無ければ通常経路のパスだけが入る。
+    r::BuildViewPipeline(view.pipeline, context, view, shared, {}, {});
+    const auto withoutExtensions = view.pipeline.RegisteredPassNames();
+    EXPECT_FALSE(withoutExtensions.empty());
+
+    const auto extension = std::make_shared<RecordingRenderExtension>();
+    const std::array<std::shared_ptr<r::IRenderExtension>, 1> list{extension};
+    r::ViewPipelineExtensions extensions;
+    extensions.renderExtensions = list;
+    r::BuildViewPipeline(view.pipeline, context, view, shared, {}, extensions);
+    const std::vector<std::string> expectedCalls{
+        "BeginViewBuild", "PrepareView", "PlanView", "BuildWholeView", "AddPresentationDiagnostics"};
+    EXPECT_EQ(extension->calls, expectedCalls);
+    EXPECT_EQ(view.pipeline.RegisteredPassNames(), withoutExtensions);
+
+    // 引き受けた拡張がいれば、通常経路はそのビューのパスを登録しない。
+    extension->calls.clear();
+    extension->takeOver = true;
+    r::BuildViewPipeline(view.pipeline, context, view, shared, {}, extensions);
+    const std::vector<std::string> takeOverCalls{"BeginViewBuild", "PrepareView", "PlanView", "BuildWholeView"};
+    EXPECT_EQ(extension->calls, takeOverCalls);
+    EXPECT_TRUE(view.pipeline.RegisteredPassNames().empty());
+}
 }
 }

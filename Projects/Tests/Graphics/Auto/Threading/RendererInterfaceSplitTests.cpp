@@ -21,6 +21,7 @@ struct RendererInterfaceProbe {
 #define FBZZ_PROBE_GPU_PROFILER(name) static_assert(sizeof(&IGpuProfiler::name) != 0, #name " は IGpuProfiler の宣言ではない");
 #define FBZZ_PROBE_FRAME_CONTROL(name) static_assert(sizeof(&IRenderFrameControl::name) != 0, #name " は IRenderFrameControl の宣言ではない");
 #define FBZZ_PROBE_RENDERER_INFO(name) static_assert(sizeof(&IRendererInfo::name) != 0, #name " は IRendererInfo の宣言ではない");
+#define FBZZ_PROBE_RAY_TRACING_DEVICE(name) static_assert(sizeof(&IRayTracingDevice::name) != 0, #name " は IRayTracingDevice の宣言ではない");
 #define FBZZ_PROBE_THREADED_ONLY(name) static_assert(sizeof(&ThreadedRenderer::name) != 0, #name " は ThreadedRenderer の入口ではない");
 #define FBZZ_PROBE_ROW(name, kind, owner) FBZZ_PROBE_##owner(name)
     /// @brief 全行の宣言を確かめる。呼ぶ必要はなく、コンパイルが通ることが検証。
@@ -30,6 +31,7 @@ struct RendererInterfaceProbe {
     }
 #undef FBZZ_PROBE_ROW
 #undef FBZZ_PROBE_THREADED_ONLY
+#undef FBZZ_PROBE_RAY_TRACING_DEVICE
 #undef FBZZ_PROBE_RENDERER_INFO
 #undef FBZZ_PROBE_FRAME_CONTROL
 #undef FBZZ_PROBE_GPU_PROFILER
@@ -50,16 +52,17 @@ static_assert(std::is_base_of_v<renderer::IRenderResourceFactory, renderer::IRen
 static_assert(std::is_base_of_v<renderer::IGpuProfiler, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::IRenderFrameControl, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::IRendererInfo, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IRayTracingDevice, renderer::IRenderer>);
 static_assert(std::is_abstract_v<renderer::IRenderContext>);
 static_assert(std::is_abstract_v<renderer::IRenderFrameControl>);
 static_assert(std::is_abstract_v<renderer::IRendererInfo>);
 
 class RendererInterfaceSplitTest : public testkit::Fixture {};
 
-/// @brief 5 つのインターフェースと ThreadedRenderer だけの入口のそれぞれに、表の行が 1 つ以上ある。
+/// @brief 5 つのインターフェース・IRayTracingDevice・ThreadedRenderer だけの入口のそれぞれに、表の行が 1 つ以上ある。
 TEST_F(RendererInterfaceSplitTest, EveryInterfaceOwnsAtLeastOneRow)
 {
-    std::array<size_t, 6> counts{};
+    std::array<size_t, 7> counts{};
     for (const auto& info : renderer::RENDERER_CALLS) {
         ++counts[static_cast<size_t>(info.owner)];
     }
@@ -76,6 +79,8 @@ TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::GpuProfBeginView)), static_cast<int>(RendererInterface::GPU_PROFILER));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::EndFrame)), static_cast<int>(RendererInterface::FRAME_CONTROL));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::GetCapabilities)), static_cast<int>(RendererInterface::RENDERER_INFO));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::BuildAccelerationStructure)), static_cast<int>(RendererInterface::RAY_TRACING_DEVICE));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CreateNativeAccelerationStructure)), static_cast<int>(RendererInterface::RAY_TRACING_DEVICE));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CullDraw)), static_cast<int>(RendererInterface::THREADED_ONLY));
 }
 

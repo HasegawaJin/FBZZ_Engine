@@ -5,6 +5,7 @@
 #include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
@@ -129,7 +130,7 @@ protected:
         context.width = context.height = 3;
         context.rayReflectionPlanned = reflectionActive;
         context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = reflectionActive;
-        context.hybridReflectionResolveActive = reflectionResolveActive;
+        context.externalReflectionResolvePlanned = reflectionResolveActive;
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_CONTRIBUTION_SUBMITTED) = screenReflectionActive;
         renderer::PrepareAdvancedConstants(context, view, {});
         EXPECT_FLOAT_EQ(view.advancedGraphicsSnapshot.taaFeedback, 0.8f);
@@ -162,8 +163,8 @@ protected:
         context.resourceRegistry.BindTarget("LDR", m_source);
         context.resourceRegistry.BindTarget("HDR", m_depth);
         context.resourceRegistry.BindTarget("Velocity", {});
-        using Usage = renderer::RenderGraph::ResourceUsage;
-        const std::vector<renderer::RenderGraph::ResourceAccess> accesses{
+        using Usage = renderer::RenderResourceUsage;
+        const std::vector<renderer::RenderResourceAccess> accesses{
             {"LDR", Usage::Read}, {"HDR", Usage::Read}, {"Velocity", Usage::Read}};
         renderer::PassResources passResources(context.resourceRegistry, accesses, "TAA");
         context.passResources = &passResources;
@@ -189,7 +190,7 @@ protected:
         renderer::RenderSharedResources shared;
         view.renderPlan = {};
         view.renderPlan.failureReason = renderer::RenderPlanReason::NONE;
-        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {});
+        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {}, WithRayTracing());
         EXPECT_FALSE(view.taa.valid);
         EXPECT_FALSE(view.taa.provider.valid);
     }

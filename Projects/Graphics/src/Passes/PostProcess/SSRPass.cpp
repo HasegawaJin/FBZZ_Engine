@@ -26,7 +26,7 @@ bool QueueRasterComposite(const RenderPassContext& ctx)
         const char* value = std::getenv("FBZZ_RASTER_SSR_FORCE_SYNC");
         return value && value[0] == '1' && value[1] == '\0';
     }();
-    return !forceSynchronous && ctx.renderer.GetCapabilities().bindless && !ctx.hybridReflectionResolveActive
+    return !forceSynchronous && ctx.renderer.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
         && !ctx.settings.taa.enabled && ctx.settings.passOverrides.empty();
 }
 
@@ -72,7 +72,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
     renderer::ComputeCall ssrDC;
     ssrDC.shader             = h.ssrShader;
     PostProcCB reflectionData{};
-    reflectionData.reflectionResolveEnabled = ctx.hybridReflectionResolveActive ? 1.0f : 0.0f;
+    reflectionData.reflectionResolveEnabled = ctx.externalReflectionResolvePlanned ? 1.0f : 0.0f;
     resources.Update(h.postprocCB, &reflectionData, sizeof(reflectionData));
     ssrDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     ssrDC.constantBuffers[cb::CAMERA] = h.frameCB;
@@ -83,7 +83,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
     ssrDC.srvInputs[srv::GBUFFER1]       = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
     ssrDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     ssrDC.srvInputs[srv::SCENE_DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
-    if (ctx.hybridReflectionResolveActive) {
+    if (ctx.externalReflectionResolvePlanned) {
         ssrDC.srvInputs[srv::GBUFFER_EMISSION] = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
         if (!resources.Get(ssrDC.srvInputs[srv::GBUFFER_EMISSION])) {
             return;
@@ -140,7 +140,7 @@ void SSRPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
     else {
         builder.Write(resname::SSR_RESULT).Read(resname::HDR);
     }
-    if (!ctx.hybridReflectionResolveActive && ctx.waterMediumPlanned) {
+    if (!ctx.externalReflectionResolvePlanned && ctx.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
@@ -175,7 +175,7 @@ void SSRResolvePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 }
 bool SSRResolvePass::IsEnabled(const RenderPassContext& ctx) const
 {
-    return ctx.ssrPassPlanned && !ctx.hybridReflectionResolveActive && !QueueRasterComposite(ctx);
+    return ctx.ssrPassPlanned && !ctx.externalReflectionResolvePlanned && !QueueRasterComposite(ctx);
 }
 void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {

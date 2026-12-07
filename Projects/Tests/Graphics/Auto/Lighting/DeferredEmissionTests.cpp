@@ -1356,7 +1356,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         settings.ssr.enabled = true;
         renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
         context.width = context.height = 1;
-        context.hybridReflectionResolveActive = context.ssrPassPlanned = true;
+        context.externalReflectionResolvePlanned = context.ssrPassPlanned = true;
         context.resourceRegistry.BindTarget("GBuffer", gbuffer);
         context.resourceRegistry.BindTarget("HDR", hdr);
         context.resourceRegistry.BindTexture("SSRResult", handles.ssrResult);

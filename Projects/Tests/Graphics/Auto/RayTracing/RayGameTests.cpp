@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include <Graphics/RayTracing/Scene/RayGameResources.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -228,7 +229,7 @@ protected:
             return nullptr;
         }
         Begin();
-        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {});
+        renderer::BuildViewPipeline(view.pipeline, context, view, shared, {}, WithRayTracing());
         const auto names = view.pipeline.RegisteredPassNames();
         if (disabledPass) {
             EXPECT_EQ(view.renderPlan.effectiveMode, renderer::RenderMode::RASTER);

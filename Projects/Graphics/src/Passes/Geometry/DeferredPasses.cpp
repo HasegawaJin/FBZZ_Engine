@@ -343,8 +343,8 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
     const bool rayReflectionRecorded = reflectionSource ? ctx.rayReflectionPlanned : rayReflectionDispatched;
     const bool rayReflectionActive = rayReflectionDispatched && resources.Get(ctx.handles.rayReflectionResult);
     lightingPostData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
-    const bool reflectionResolveActive = ctx.hybridReflectionResolveActive && !reflectionSource;
-    const auto ssrResult = ctx.IsHybridSsrPlanned() && !reflectionSource && ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED)
+    const bool reflectionResolveActive = ctx.externalReflectionResolvePlanned && !reflectionSource;
+    const auto ssrResult = ctx.IsScreenFirstReflectionPlanned() && !reflectionSource && ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? ctx.Res().Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
     const bool reflectionSsrActive = ssrResult == h.ssrResult && resources.Get(ssrResult);
     lightingPostData.reflectionResolveEnabled = static_cast<float>(reflectionSource
@@ -762,14 +762,14 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderPassContext& 
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
     if (!m_reflectionSource && ctx.rayReflectionPlanned) {
-        builder.Read(resname::RAY_REFLECTION_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ)
+        builder.Read(resname::RAY_REFLECTION_RESULT, RenderResourceAccessPurpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     }
     if (!m_reflectionSource && ctx.rayReflectionReconstructionPrepared) {
-        builder.Read(resname::RAY_REFLECTION_RAW, RenderGraph::ResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_RAW, RenderResourceAccessPurpose::SHADER_READ);
     }
-    if (!m_reflectionSource && ctx.IsHybridSsrPlanned()) {
-        builder.Read(resname::SSR_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ)
+    if (!m_reflectionSource && ctx.IsScreenFirstReflectionPlanned()) {
+        builder.Read(resname::SSR_RESULT, RenderResourceAccessPurpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED)
                .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     }

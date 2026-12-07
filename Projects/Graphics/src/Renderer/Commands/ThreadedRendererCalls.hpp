@@ -32,6 +32,7 @@ enum class RendererInterface : uint8_t {
     GPU_PROFILER, ///< IGpuProfiler。GpuProf で始まる計測。
     FRAME_CONTROL, ///< IRenderFrameControl。フレームの開始・終了・同期、寸法・垂直同期の設定。
     RENDERER_INFO, ///< IRendererInfo。名前・寸法・能力の読み取り。
+    RAY_TRACING_DEVICE, ///< IRayTracingDevice。加速構造の生成・構築。IRenderer の束ねには含まれるが、5 つの用途別インターフェースの外にある。
     THREADED_ONLY, ///< IRenderer にはなく、ThreadedRenderer だけが公開する入口。
 };
 
@@ -75,7 +76,7 @@ enum class RendererInterface : uint8_t {
     X(BeginAsyncCompute, SYNC, RENDER_CONTEXT) \
     X(SetRenderTargetColors, SYNC, RENDER_CONTEXT) \
     X(GetLatePipelineBuildCount, SYNC, RENDER_CONTEXT) \
-    X(BuildAccelerationStructure, SYNC, RENDER_CONTEXT) \
+    X(BuildAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GpuProfBeginView, SYNC, GPU_PROFILER) \
     X(ExecuteResourceOperation, SYNC, RESOURCE_FACTORY) \
     X(PrepareSkinning, SYNC, THREADED_ONLY) \
@@ -107,7 +108,7 @@ enum class RendererInterface : uint8_t {
     X(CreateNativeGpuLocalStructuredBuffer, SYNC, RESOURCE_FACTORY) \
     X(CreateNativeRWStructuredBuffer, SYNC, RESOURCE_FACTORY) \
     X(PrepareShaderReload, SYNC, RESOURCE_FACTORY) \
-    X(CreateNativeAccelerationStructure, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GetBackendName, LOCAL, RENDERER_INFO) \
     X(SupportsIndirectDraw, LOCAL, RENDERER_INFO) \
     X(SupportsMeshShaders, LOCAL, RENDERER_INFO) \

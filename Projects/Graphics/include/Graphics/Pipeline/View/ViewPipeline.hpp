@@ -7,6 +7,7 @@
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassInjectionPoint.hpp>
+#include <Graphics/Pipeline/View/IRenderExtension.hpp>
 #include <functional>
 #include <vector>
 
@@ -40,6 +41,8 @@ struct ViewPipelineExtensions {
     std::function<void(PassResources&)> selectionOutline; ///< 選択マスクから輪郭線を合成する処理のフック。
     std::function<void(const char*)> overlayDebug; ///< 指定した描画段階に重ねる診断表示のフック。
     std::function<void()> ui; ///< ビューに重ねる UI の描画を登録するフック。
+    /// @note 登録された拡張の一覧。呼び出しの間だけ借用し、保持しない。空なら拡張が足す処理は何も走らない。
+    RenderExtensionList renderExtensions; ///< ビューの準備・構築に差し込む拡張 (IRenderExtension) の一覧。
 };
 /// @pre context とビューは登録されたパスの実行終了まで生存すること。
 /// @pre PrepareViewRenderPlan で対象ビューの描画計画を解決済みであること。

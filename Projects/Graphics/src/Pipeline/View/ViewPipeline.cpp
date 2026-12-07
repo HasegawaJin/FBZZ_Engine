@@ -284,10 +284,10 @@ bool HasDisabledPassOverride(const RenderSettings& settings, std::string_view na
 }
 
 void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, std::string_view name,
-    ResourceHandle<RenderTargetTag> handle, RenderGraph::ResourceDesc desc = {})
+    ResourceHandle<RenderTargetTag> handle, RenderGraphResourceDesc desc = {})
 {
     // 実体を読み、解像度や MRT の面数を登録側で再計算しない。
-    desc.kind = RenderGraph::ResourceKind::RenderTarget;
+    desc.kind = RenderGraphResourceKind::RenderTarget;
     if (const auto* target = resources.Get(handle)) {
         desc.width = target->GetWidth();
         desc.height = target->GetHeight();
@@ -303,7 +303,7 @@ void DeclareViewComputeTexture(RenderPipeline& pipeline, ResourceManager& resour
     ResourceHandle<TextureTag> handle)
 {
     // CreateComputeTexture で生成する 2D UAV は RGBA16F。未確保でも論理名は残す。
-    RenderGraph::ResourceDesc desc{.kind = RenderGraph::ResourceKind::Texture, .format = Format::RGBA16F};
+    RenderGraphResourceDesc desc{.kind = RenderGraphResourceKind::Texture, .format = Format::RGBA16F};
     if (const auto* texture = resources.Get(handle)) {
         desc.width = texture->GetWidth();
         desc.height = texture->GetHeight();
@@ -329,7 +329,7 @@ void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderPassCont
     }
 
     DeclareViewTarget(pipeline, resources, OCCLUDER_DEPTH, view.occluderDepth.Handle());
-    RenderGraph::ResourceDesc buffer{.stride = sizeof(float), .allowAliasing = false};
+    RenderGraphResourceDesc buffer{.stride = sizeof(float), .allowAliasing = false};
     pipeline.DeclareStructuredBuffer(OCCLUSION_HIZ, {}, buffer);
     buffer.stride = OCCLUSION_DRAW_ARGUMENT_STRIDE;
     pipeline.DeclareStructuredBuffer(OCCLUSION_DRAW_ARGUMENTS, {}, buffer);
@@ -421,8 +421,8 @@ template<typename Execute>
 void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::string_view input,
     std::string_view output, bool readsObjectMask, bool readsVelocity, Execute&& execute)
 {
-    using Usage = RenderGraph::ResourceUsage;
-    std::vector<RenderGraph::ResourceAccess> accesses;
+    using Usage = RenderResourceUsage;
+    std::vector<RenderResourceAccess> accesses;
     accesses.reserve(4u);
     accesses.push_back({std::string(input), Usage::Read});
     if (readsObjectMask) {
@@ -431,7 +431,7 @@ void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::st
     if (readsVelocity) {
         // 速度の生成より後に走る段だけが、更新済みかどうかを読める。
         accesses.push_back({BlackboardResourceName(bbkey::VELOCITY_WRITTEN.name), Usage::Read,
-            RenderGraph::ResourceAccessPurpose::OPTIONAL_READ});
+            RenderResourceAccessPurpose::OPTIONAL_READ});
     }
     accesses.push_back({std::string(output), Usage::Write});
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
@@ -552,11 +552,13 @@ void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, 
     }
 }
 
-void ResetPerBuildPassFlags(RenderPassContext& context)
+void ResetPerBuildPassFlags(RenderPassContext& context, const RenderExtensionList& renderExtensions)
 {
-    context.rayPathViewActive = false;
     context.ssrPassPlanned = false;
-    context.hybridReflectionResolveActive = false;
+    context.externalReflectionResolvePlanned = false;
+    for (const auto& extension : renderExtensions) {
+        extension->BeginViewBuild(context);
+    }
 }
 
 void ClearWaterMediumInputs(RenderPassContext& context)
@@ -587,36 +589,26 @@ void ResetWaterAndTaaState(RenderPassContext& context, RenderViewResources& view
     view.taa.currentDepthInputs.clear();
 }
 
-struct PreparedRayView {
-    bool debugReady = false; ///< 診断表示のパスを登録できる状態か。
-    bool pathReady = false; ///< パストレーシングを実行できる状態か。
-};
-
-PreparedRayView PrepareRayView(RenderPassContext& context, RenderViewResources& view,
-    RenderSharedResources& shared)
+/// @brief 拡張の準備を行い、通常経路の描画計画を解決し、拡張の計画値を決める。
+/// @param[in,out] context 当該ビューの描画文脈。
+/// @param[in,out] view 当該ビューの資源。
+/// @param[in,out] shared ビューをまたいで共有する資源。
+/// @param[in] renderExtensions 登録された拡張の一覧。
+void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared,
+    const RenderExtensionList& renderExtensions)
 {
     const auto scope = profiler::Profiler::BeginScope(
-        profiler::ProfilerMarker("RenderSystem::RayViewPreparation", "Rendering"));
-    PreparedRayView prepared;
-    prepared.debugReady = PrepareRayDebugView(context, view, shared);
-    const bool reflectionReady = PrepareRayReflectionView(context, view, shared, view.renderPlan.rasterPlan);
-    prepared.pathReady = PrepareRayPathView(context, view, shared);
+        profiler::ProfilerMarker("RenderSystem::ViewExtensionPreparation", "Rendering"));
+    for (const auto& extension : renderExtensions) {
+        extension->PrepareView(context, view, shared);
+    }
     const auto& settings = context.settings;
     const auto& plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
         context.experimentalRayTracingEnabled);
     profiler::Profiler::EndScope(scope);
-
-    // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
-    context.rayReflectionPlanned = reflectionReady && plan.reflection.enabled;
-    context.hybridReflectionResolveActive = context.experimentalRayTracingEnabled
-        && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
-        && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
-    if (!context.rayReflectionPlanned) {
-        view.rayReflection.reconstruction.historyValid = false;
-        view.rayReflection.reconstruction.prepared = false;
-        context.rayReflectionReconstructionPrepared = false;
+    for (const auto& extension : renderExtensions) {
+        extension->PlanView(context, view, plan);
     }
-    return prepared;
 }
 
 void ApplyWaterPassOverrides(RenderPassContext& context)
@@ -664,7 +656,7 @@ bool IsSsrPlanned(const RenderPassContext& context, const RenderViewResources& v
 
     const auto& handles = context.handles;
     auto& resources = context.resources;
-    const bool readsReflection = context.hybridReflectionResolveActive
+    const bool readsReflection = context.externalReflectionResolvePlanned
         ? settings.IsPassEnabled("ReflectionSourceLighting")
         : settings.IsPassEnabled("SSRResolve") && resources.Get(handles.ssrResolveShader) && resources.Get(handles.causticsPSO);
     return readsReflection && resources.Get(handles.ssrShader)
@@ -708,12 +700,12 @@ void AddSceneHdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
     }
 }
 
-void AddPresentationPasses(RenderPipeline& pipeline, ResourceManager& resources, RenderViewResources& view,
-    RenderSharedResources& shared, const ViewPipelineExtensions& extensions, std::string_view source, bool rayDebugReady)
+void AddPresentationPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
+    RenderSharedResources& shared, const ViewPipelineExtensions& extensions, std::string_view source)
 {
     // 深度を使わない診断線はトーンマップ後の内部解像度へ描く。
-    if (rayDebugReady) {
-        BuildRayDebugPipeline(pipeline, view, shared, resources, source);
+    for (const auto& extension : extensions.renderExtensions) {
+        extension->AddPresentationDiagnostics(pipeline, context, view, shared, source);
     }
     if (extensions.overlayDebug) {
         extensions.overlayDebug(source.data()); // overlayDebug は const char* を受ける。source は resname の定数 (リテラル、NUL 終端) か Output 系の名前
@@ -818,22 +810,22 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     const profiler::ProfileScope buildPipelineScope(
         profiler::ProfilerMarker("RenderSystem::BuildPipeline", "Rendering"));
     pipeline.BeginBuild();
-    ResetPerBuildPassFlags(passCtx);
+    ResetPerBuildPassFlags(passCtx, extensions.renderExtensions);
     if (!viewTargets.renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("ViewPipeline: 実行できない描画構成です");
         return;
     }
     ResetWaterAndTaaState(passCtx, viewTargets);
-    const auto ray = PrepareRayView(passCtx, viewTargets, shared);
+    PrepareViewPlan(passCtx, viewTargets, shared, extensions.renderExtensions);
     const auto& plan = viewTargets.renderPlan;
     if (!plan.IsValid()) {
         return;
     }
-    if (ray.pathReady && plan.effectiveMode == RenderMode::PATH_TRACING) {
-        BuildRayPathViewPipeline(pipeline, passCtx, viewTargets, shared, extensions);
-        return;
+    for (const auto& extension : extensions.renderExtensions) {
+        if (extension->BuildWholeView(pipeline, passCtx, viewTargets, shared, extensions)) {
+            return;
+        }
     }
-    viewTargets.rayPath.history.Reset();
     PrepareWaterMediumResources(passCtx, viewTargets);
     ApplyWaterPassOverrides(passCtx);
     const auto& opaquePlan = plan.rasterPlan;
@@ -856,10 +848,10 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
 
     BuildGeometryPreparation(pipeline, plan.clusteredLighting);
     BuildGeometryPipeline(pipeline, opaquePlan, [&]() {
-        if (passCtx.rayReflectionPlanned) {
-            BuildRayReflectionPipeline(pipeline, viewTargets, shared, passCtx);
+        for (const auto& extension : extensions.renderExtensions) {
+            extension->AddAfterGBufferPasses(pipeline, passCtx, viewTargets, shared);
         }
-    }, passCtx.IsHybridSsrPlanned());
+    }, passCtx.IsScreenFirstReflectionPlanned());
 
     if (extensions.setup) {
         extensions.setup();
@@ -896,6 +888,6 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
 
     RequestCustomPipelines(passCtx, viewTargets, options);
 
-    AddPresentationPasses(pipeline, passCtx.resources, viewTargets, shared, extensions, chainOutRes, ray.debugReady);
+    AddPresentationPasses(pipeline, passCtx, viewTargets, shared, extensions, chainOutRes);
 }
 }

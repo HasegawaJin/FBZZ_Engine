@@ -7,7 +7,7 @@
 /// @note 旧 SceneSkinningComputePass.cpp。Graphics の実行は変えず、準備を役割ごとの翻訳単位へ分け、入力を SkinningPreparationInputs に切り出した。
 #include "SkinningPreparationInternal.hpp"
 #include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
 #include <Engine/Scene/Animation/BoneBakeRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -235,7 +235,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
     // Dispatch ごとに発行せず、このバッチを閉じる時点の 1 回へ集約する。
 
     skinning_preparation_detail::RendererWorklistLease worklist(inputs.scene);
-    const bool rayDemand = renderer::NeedsRaySceneInputs(ctx);
+    const bool rayDemand = RenderExtensionRegistry::Instance().NeedsSceneInputs(ctx);
     skinning_preparation_detail::SkinningPassState pass{inputs, skinCpu, trace, demand, bufferReads, gpuDemand,
         ownedBatchRequested, packed, rayDemand};
     for (EntityID entity : worklist.Entities()) {

@@ -21,6 +21,7 @@
 #include <Engine/Core/Diagnostics/PixCapture.hpp>
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
+#include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Core/Util/FileSystem.hpp>
@@ -296,6 +297,9 @@ int Run()
     core::CrashHandler::Install(workingDirectory, crashAppName);
     core::CrashHandler::NotifyUnreported(workingDirectory, crashAppName, !batch && !args.hidden && !args.editorPlay);
     core::DeveloperMode::InitFromCommandLine();
+
+    // 開発保留中の RayTracing は拡張として登録する。登録しなければ RT は一切走らない (実際の使用は開発者モードが別に許可する)。
+    scene::RegisterRayTracingRenderExtensions();
 
     auto& app = core::Application::Get();
 

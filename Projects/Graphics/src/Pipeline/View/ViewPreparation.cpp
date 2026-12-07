@@ -627,7 +627,7 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
     const bool screenReflectionActive = context.Res().Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     const bool changed = !history.valid || history.mode != view.renderPlan.effectiveMode
         || history.reflectionActive != rayReflectionActive
-        || history.reflectionResolveActive != context.hybridReflectionResolveActive
+        || history.reflectionResolveActive != context.externalReflectionResolvePlanned
         || history.screenReflectionActive != screenReflectionActive
         || context.frameStamp <= history.frameStamp || context.frameStamp - history.frameStamp != 1;
     if (changed) {
@@ -636,7 +636,7 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
     }
     history.mode = view.renderPlan.effectiveMode;
     history.reflectionActive = rayReflectionActive;
-    history.reflectionResolveActive = context.hybridReflectionResolveActive;
+    history.reflectionResolveActive = context.externalReflectionResolvePlanned;
     history.screenReflectionActive = screenReflectionActive;
     history.frameStamp = context.frameStamp;
     history.valid = true;
