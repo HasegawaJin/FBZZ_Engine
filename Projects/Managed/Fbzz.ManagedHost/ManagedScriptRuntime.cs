@@ -15,11 +15,6 @@ using Fbzz;
 
 namespace Fbzz.ManagedHost;
 
-public sealed record ManagedRuntimeResult(BridgeStatus Status, string Message = "")
-{
-    public bool Success => Status == BridgeStatus.OK;
-}
-
 /// @note 外部の CLR 強参照が残る場合、Unload の即時完了を保証しない。
 /// @see https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability collectible unload。
 public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponentLookup

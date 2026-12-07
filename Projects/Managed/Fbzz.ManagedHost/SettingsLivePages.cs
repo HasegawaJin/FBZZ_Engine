@@ -14,26 +14,6 @@ using Fbzz;
 
 namespace Fbzz.ManagedHost;
 
-public sealed partial class ManagedScriptRuntime
-{
-    public ManagedRuntimeResult ReadSettingsPage(ulong generation, ulong instanceId, string request, out string page)
-    {
-        page = "";
-        if (!IsPreparationThread()) return new(BridgeStatus.INVALID_SCOPE);
-        if (!TryInstance(generation, instanceId, out ScriptInstance? record)) return new(BridgeStatus.STALE_GENERATION);
-        try {
-            using JsonDocument document = JsonDocument.Parse(request); JsonElement input = document.RootElement;
-            Keys(input, "path", "start", "count", "packetBytes");
-            string path = input.GetProperty("path").GetString() ?? "";
-            long start = input.TryGetProperty("start", out JsonElement startValue) ? startValue.GetInt64() : 0;
-            int count = input.TryGetProperty("count", out JsonElement countValue) ? countValue.GetInt32() : 64;
-            int packetBytes = input.TryGetProperty("packetBytes", out JsonElement capacity) ? capacity.GetInt32() : 65536;
-            page = SettingsLivePages.Read(record, path, start, count, packetBytes);
-            return new(BridgeStatus.OK);
-        } catch (Exception exception) { return new(BridgeStatus.INVALID_ARGUMENT, Describe(exception)); }
-    }
-}
-
 internal static class SettingsLivePages
 {
     private const int MAX_JSON_BYTES_PER_CODE_UNIT = 6; ///< JSON の `\uXXXX` エスケープに必要な最大バイト数。
