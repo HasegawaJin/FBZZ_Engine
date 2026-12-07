@@ -36,10 +36,10 @@ struct FiberUpload {
     T m_value{};
     bool m_valid = false;
 };
-struct FiberResources {
-    ResourceManager* owner = nullptr;
-    uint64_t version = UINT64_MAX;
-    uint64_t ownerIdentity = 0;
+/// @brief 繊維パスが ResourceManager ごとに 1 つ持つ GPU 資源と描画履歴。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理する。作成・解放は IGpuResourceOwner のフックで行い、
+/// @note Execute はここで作られた資源を使うだけである。Reset では全ハンドルと履歴を捨てて作り直す。
+struct FiberResources final : IGpuResourceOwner {
     ResourceHandle<ConstantBufferTag> m_material, m_frame, m_motion, m_contacts;
     ResourceHandle<PipelineStateTag> m_pipeline, m_deferredPipeline;
     std::array<ResourceHandle<BufferTag>, 6> m_bladeIndices;
@@ -51,54 +51,73 @@ struct FiberResources {
     ResourceHandle<ConstantBufferTag> m_appearanceMaterial;
     std::vector<uint8_t> m_appearanceBytes;
     std::map<std::array<uint64_t,3>, FiberMotionHistory> histories;
-};
-FiberResources& GetFiberResources(ResourceManager& resources) {
-    static FiberResources cache;
-    if (cache.owner != &resources || cache.ownerIdentity != resources.GetInstanceId()
-        || cache.version != resources.GetResetVersion()) {
-        if (auto* owner = ResourceManager::FindOwner(cache.ownerIdentity)) {
-            for (auto handle : {cache.m_material, cache.m_frame, cache.m_motion, cache.m_contacts, cache.m_appearanceMaterial}) {
-                owner->Release(handle);
-            }
-            owner->Release(cache.m_pipeline);
-            owner->Release(cache.m_deferredPipeline);
-            for (auto handle : cache.m_bladeIndices) {
-                owner->Release(handle);
-            }
-        }
-        cache = {}; cache.owner = &resources; cache.ownerIdentity = resources.GetInstanceId();
-        cache.version = resources.GetResetVersion();
-    }
-    if (!cache.m_material.IsValid()) {
-        cache.m_material = resources.CreateConstantBuffer(sizeof(FiberMaterialSettings));
-        cache.m_frame = resources.CreateConstantBuffer(sizeof(FiberFrameCB));
-        cache.m_contacts = resources.CreateConstantBuffer(sizeof(FiberContactCB));
-        cache.m_motion = resources.CreateConstantBuffer(sizeof(FiberMotionCB));
-        cache.m_deferredPipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        m_material = resources.CreateConstantBuffer(sizeof(FiberMaterialSettings));
+        m_frame = resources.CreateConstantBuffer(sizeof(FiberFrameCB));
+        m_contacts = resources.CreateConstantBuffer(sizeof(FiberContactCB));
+        m_motion = resources.CreateConstantBuffer(sizeof(FiberMotionCB));
+        m_deferredPipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY });
-        cache.m_pipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
+        m_pipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+        for (uint32_t segments = 1; segments <= m_bladeIndices.size(); ++segments) {
+            m_bladeIndices[segments - 1u] = CreateBladeIndexBuffer(resources, segments);
+        }
     }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        for (auto handle : {m_material, m_frame, m_motion, m_contacts, m_appearanceMaterial}) {
+            resources.Release(handle);
+        }
+        resources.Release(m_pipeline);
+        resources.Release(m_deferredPipeline);
+        for (auto handle : m_bladeIndices) {
+            resources.Release(handle);
+        }
+        m_material = {};
+        m_frame = {};
+        m_motion = {};
+        m_contacts = {};
+        m_appearanceMaterial = {};
+        m_pipeline = {};
+        m_deferredPipeline = {};
+        m_bladeIndices = {};
+        m_shaders = {};
+        m_uploadedMaterial = {};
+        m_uploadedFrame = {};
+        m_uploadedMotion = {};
+        m_uploadedContacts = {};
+        m_appearanceBytes.clear();
+        histories.clear();
+    }
+
+private:
+    /// @note 高さ段ごとに左右を並べ、ストリップと同じ対角線と表裏を使う。
+    static ResourceHandle<BufferTag> CreateBladeIndexBuffer(ResourceManager& resources, uint32_t segments)
+    {
+        std::array<uint32_t, 36> indices{};
+        for (uint32_t segment = 0; segment < segments; ++segment) {
+            const uint32_t left = segment * 2u;
+            const std::array corners{left, left + 1u, left + 2u, left + 2u, left + 1u, left + 3u};
+            std::copy(corners.begin(), corners.end(), indices.begin() + segment * 6u);
+        }
+        return resources.CreateIndexBuffer(indices.data(), segments * 6u);
+    }
+};
+
+FiberResources& GetFiberResources(ResourceManager& resources)
+{
+    auto& cache = resources.AcquireOwnedSystem<FiberResources>();
     std::erase_if(cache.histories, [&](const auto& item) { return resources.FrameStamp() > item.second.m_frame && resources.FrameStamp() - item.second.m_frame > 120; });
     return cache;
 }
 
-ResourceHandle<BufferTag> GetFiberBladeIndexBuffer(FiberResources& cache, ResourceManager& resources, uint32_t segments)
+ResourceHandle<BufferTag> GetFiberBladeIndexBuffer(FiberResources& cache, uint32_t segments)
 {
-    auto& buffer = cache.m_bladeIndices[segments - 1u];
-    if (buffer.IsValid()) {
-        return buffer;
-    }
-
-    // 高さ段ごとに左右を並べ、ストリップと同じ対角線と表裏を使う。
-    std::array<uint32_t, 36> indices{};
-    for (uint32_t segment = 0; segment < segments; ++segment) {
-        const uint32_t left = segment * 2u;
-        const std::array corners{left, left + 1u, left + 2u, left + 2u, left + 1u, left + 3u};
-        std::copy(corners.begin(), corners.end(), indices.begin() + segment * 6u);
-    }
-    buffer = resources.CreateIndexBuffer(indices.data(), segments * 6u);
-    return buffer;
+    return cache.m_bladeIndices[segments - 1u];
 }
 
 template<typename T>
@@ -310,7 +329,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                 if (!customBladeShader || resources.GetShaderCapabilities(bladeShader).SupportsInstancedFiberBlade()) {
                     bladeStrip = geometryMode == RasterGeometryMode::TRIANGLE_STRIP;
                     if (geometryMode == RasterGeometryMode::INDEXED_FIBER_LIST) {
-                        bladeIndices = GetFiberBladeIndexBuffer(cache, resources, static_cast<uint32_t>(frame.m_lod.z));
+                        bladeIndices = GetFiberBladeIndexBuffer(cache, static_cast<uint32_t>(frame.m_lod.z));
                     }
                     if (bladeStrip || bladeIndices.IsValid()) {
                         frame.m_lod.w = 1.0f;

@@ -5,13 +5,15 @@
 
 /// @note RenderPipeline::AddPass<T>() で登録し、Execute 時に RenderGraph へ自動組み込みされる。
 
-/// @note 契約は 4 つ。
+/// @note 契約は 4 つ (加えて GPU 資源の作成・解放のフック。下記)。
 /// @note Name      … グラフ上の名前。プロファイラーと構成テキストにも出る
 /// @note Setup     … 読む / 書くものを申告する «唯一の» 場所
 /// @note IsEnabled … このフレームに載せるか。Execute 冒頭の早期 return は書かない
 /// @note Execute   … 申告した名前からだけ実体を引いて描く
 #pragma once
 #include "Graphics/Pipeline/Resources/PassResources.hpp"
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/State/PipelineRequest.hpp>
 
 #include <string_view>
 
@@ -32,9 +34,18 @@ enum class OcclusionDepthRole {
     DEFERRED_DEPTH_COPY, ///< ディファード経路の深度コピー。MESH_GBUFFER / TERRAIN_GBUFFER を有効にする条件。
 };
 
-class IRenderPass {
+/// @note GPU 資源を持つパスは IGpuResourceOwner の CreateResources / ReleaseResources で寿命を持つ。
+/// @note 既定は何もしない。Execute の中で資源を初めて作ったり、ResourceManager のリセット世代を
+/// @note 比べて作り直したりしない。
+/// @note パスは毎フレーム AddPass で作り直されるため、フレームをまたぐ資源は
+/// @note ResourceManager::AcquireOwnedSystem<T>() で得る持ち主 T に置き、パスは T を使うだけにする。
+/// @note 永続させるパス (自前で保持するもの) は RegisterResourceOwner で自身を登録する。
+class IRenderPass : public IGpuResourceOwner {
 public:
-    virtual ~IRenderPass() = default;
+    ~IRenderPass() override = default;
+
+    void CreateResources(ResourceManager& /*resources*/) override {}
+    void ReleaseResources(ResourceManager& /*resources*/) override {}
 
     virtual std::string_view Name() const = 0;
 
@@ -51,6 +62,17 @@ public:
 
     /// @note 遮蔽カリングの深度をどの段階で書くパスかを宣言する。既定は書かない。
     virtual OcclusionDepthRole GetOcclusionDepthRole() const { return OcclusionDepthRole::NONE; }
+
+    /// @brief このフレームの Execute で引く PSO を要求する。作成は全パスの要求が揃った後、描画の記録前にまとめて行う。
+    /// @param[in,out] sink 要求の受け取り口。同じ要求は 1 つにまとまる。
+    /// @param[in] ctx このフレームの文脈。描画先は ctx.resourceRegistry から名前で引く。
+    /// @note IsEnabled が true のパスだけ呼ばれる。Execute 中に PSO を作る旧経路は件数が数えられ、警告が出る。
+    /// @see Docs/design/graphics-library.md PSO の流れ
+    virtual void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+    {
+        (void)sink;
+        (void)ctx;
+    }
 
     virtual void Execute(PassResources& resources, RenderPassContext& ctx) = 0;
 };

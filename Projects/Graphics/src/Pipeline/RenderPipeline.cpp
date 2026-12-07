@@ -241,6 +241,16 @@ std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderPassContext& ctx)
             ApplyOverride(*override, setup.accesses, setup.allowCulling);
         }
     }
+
+    // 有効なパスの PSO 要求を集め、描画の記録前にまとめて作らせる。Execute 中は作成済みの PSO を探すだけになる。
+    m_pipelineRequests.Clear();
+    for (const size_t entryIndex : enabled) {
+        m_entries[entryIndex]->RequestPipelines(m_pipelineRequests, ctx);
+    }
+    for (const auto& request : m_pipelineRequests.Requests()) {
+        ctx.renderer.RequestPipeline(request, ctx.resources);
+    }
+    ctx.renderer.FlushPipelineRequests();
     return enabled;
 }
 

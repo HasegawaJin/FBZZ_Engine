@@ -200,7 +200,10 @@ struct WaterCameraCB {
 };
 static_assert(sizeof(WaterCameraCB) == 288);
 
-struct WaterDrawResources {
+/// @brief 水面描画が ResourceManager ごとに 1 つ持つ GPU 資源。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note 描画関数は作られた資源を使うだけで、リセット世代は見ない。
+struct WaterDrawResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> waterShader, selectionShader, copyColorShader, depthCopyShader;
     ResourceHandle<ShaderTag> mediumAtlasShader, interfaceShader, crestSprayShader;
     ResourceHandle<PipelineStateTag> waterPSO, wireframePSO, selectionPSO;
@@ -213,44 +216,81 @@ struct WaterDrawResources {
     std::unordered_set<uint64_t> rejectedGeometryWarnings;
     uint64_t appearanceShaderVersion = 0;
     std::unordered_map<uint64_t, bool> defaultWaterAppearances;
+
+    void CreateResources(ResourceManager& resources) override;
+    void ReleaseResources(ResourceManager& resources) override;
 };
+
+void WaterDrawResources::ReleaseResources(ResourceManager& resources)
+{
+    for (auto handle : {cameraCB, waterCB, effectCB, mediumCaptureCB, zoneAppearanceCB}) {
+        resources.Release(handle);
+    }
+    for (auto handle : {waterPSO, wireframePSO, selectionPSO, mediumAtlasPSO, interfacePSO, crestSprayPSO}) {
+        resources.Release(handle);
+    }
+    resources.Release(black);
+    resources.Release(neutralRipple);
+    patchInstances.ReleaseAll();
+    geometrySelection.reset();
+    // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+    waterShader = {};
+    selectionShader = {};
+    copyColorShader = {};
+    depthCopyShader = {};
+    mediumAtlasShader = {};
+    interfaceShader = {};
+    crestSprayShader = {};
+    waterPSO = {};
+    wireframePSO = {};
+    selectionPSO = {};
+    mediumAtlasPSO = {};
+    interfacePSO = {};
+    crestSprayPSO = {};
+    cameraCB = {};
+    waterCB = {};
+    effectCB = {};
+    mediumCaptureCB = {};
+    zoneAppearanceCB = {};
+    black = {};
+    neutralRipple = {};
+    indirectPathReported = false;
+    rejectedGeometryWarnings.clear();
+    appearanceShaderVersion = 0;
+    defaultWaterAppearances.clear();
+}
+
+void WaterDrawResources::CreateResources(ResourceManager& resources)
+{
+    waterShader = resources.LoadShader("Assets/Shaders/Water/Water.hlsl");
+    selectionShader = resources.LoadShader("Assets/Shaders/Water/WaterSelection.hlsl");
+    copyColorShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    mediumAtlasShader = resources.LoadShader("Assets/Shaders/Water/WaterMediumAtlas.hlsl");
+    interfaceShader = resources.LoadShader("Assets/Shaders/Water/WaterInterface.hlsl");
+    crestSprayShader = resources.LoadShader("Assets/Shaders/Water/WaterCrestSpray.hlsl");
+    // 波の裏側とチャンク順で水面を上塗りしないよう、本描画は深度を書く。
+    waterPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_ON});
+    wireframePSO = resources.CreatePipelineState({RasterizerMode::WIREFRAME_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    selectionPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    mediumAtlasPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    interfacePSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    crestSprayPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
+    cameraCB = resources.CreateConstantBuffer(sizeof(WaterCameraCB));
+    waterCB = resources.CreateConstantBuffer(sizeof(WaterCB));
+    effectCB = resources.CreateConstantBuffer(sizeof(WaterEffectParams));
+    mediumCaptureCB = resources.CreateConstantBuffer(sizeof(math::Vector4));
+    zoneAppearanceCB = resources.CreateConstantBuffer(sizeof(WaterMaterialBlendTarget) * 32);
+    geometrySelection = std::make_unique<GpuGeometrySelection>();
+    const uint8_t blackPixel[4] = {0, 0, 0, 255};
+    const uint8_t ripplePixel[4] = {128, 128, 128, 255};
+    black = resources.CreateTexture(blackPixel, 1, 1);
+    neutralRipple = resources.CreateTexture(ripplePixel, 1, 1);
+}
 
 WaterDrawResources& GetWaterDrawResources(ResourceManager& resources)
 {
-    static uint64_t owner = 0;
-    static uint64_t version = UINT64_MAX;
-    static WaterDrawResources handles;
-    if (owner == resources.GetInstanceId() && version == resources.GetResetVersion()) {
-        return handles;
-    }
-    owner = resources.GetInstanceId();
-    version = resources.GetResetVersion();
-    handles = {};
-    handles.waterShader = resources.LoadShader("Assets/Shaders/Water/Water.hlsl");
-    handles.selectionShader = resources.LoadShader("Assets/Shaders/Water/WaterSelection.hlsl");
-    handles.copyColorShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    handles.depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-    handles.mediumAtlasShader = resources.LoadShader("Assets/Shaders/Water/WaterMediumAtlas.hlsl");
-    handles.interfaceShader = resources.LoadShader("Assets/Shaders/Water/WaterInterface.hlsl");
-    handles.crestSprayShader = resources.LoadShader("Assets/Shaders/Water/WaterCrestSpray.hlsl");
-    // 波の裏側とチャンク順で水面を上塗りしないよう、本描画は深度を書く。
-    handles.waterPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_ON});
-    handles.wireframePSO = resources.CreatePipelineState({RasterizerMode::WIREFRAME_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    handles.selectionPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    handles.mediumAtlasPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    handles.interfacePSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    handles.crestSprayPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
-    handles.cameraCB = resources.CreateConstantBuffer(sizeof(WaterCameraCB));
-    handles.waterCB = resources.CreateConstantBuffer(sizeof(WaterCB));
-    handles.effectCB = resources.CreateConstantBuffer(sizeof(WaterEffectParams));
-    handles.mediumCaptureCB = resources.CreateConstantBuffer(sizeof(math::Vector4));
-    handles.zoneAppearanceCB = resources.CreateConstantBuffer(sizeof(WaterMaterialBlendTarget) * 32);
-    handles.geometrySelection = std::make_unique<GpuGeometrySelection>();
-    const uint8_t black[4] = {0, 0, 0, 255};
-    const uint8_t ripple[4] = {128, 128, 128, 255};
-    handles.black = resources.CreateTexture(black, 1, 1);
-    handles.neutralRipple = resources.CreateTexture(ripple, 1, 1);
-    return handles;
+    return resources.AcquireOwnedSystem<WaterDrawResources>();
 }
 
 /// @note GUID and path loads can have different handles for the same standard water shader.
@@ -880,21 +920,24 @@ void InvalidateWaterMediumAtlas(RenderPassContext& ctx)
     ctx.handles.waterMediumBodies.clear();
 }
 }
-const WaterDetailNoise& GetWaterDetailNoise(renderer::ResourceManager& resources)
-{
-    static WaterDetailNoise s_noise;
-    static uint64_t s_owner = 0;
-    static uint64_t s_bakedAt = 0xFFFFFFFFFFFFFFFFull;
+namespace {
+/// @brief さざ波タイルのテクスチャを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note 作成 (焼き込み) は CreateResources だけで行う。Reset のたびに 1 回だけ焼き直すので、
+/// @note 失敗しても毎フレーム焼き続けない。
+struct WaterDetailNoiseOwner final : IGpuResourceOwner {
+    WaterDetailNoise noise;
 
-    // 焼き直しを Reset に紐づける。デバイスロストで実体が消えてもハンドルは残るため、
-    // 世代が変わったときだけ焼き直せば失敗時に毎フレーム焼き続けずに済む。
-    const uint64_t resetVersion = resources.GetResetVersion();
-    if (s_owner == resources.GetInstanceId() && s_bakedAt == resetVersion) {
-        return s_noise;
+    void CreateResources(ResourceManager& resources) override;
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        resources.Release(noise.texture);
+        noise = {};
     }
-    s_bakedAt = resetVersion;
-    s_owner = resources.GetInstanceId();
+};
 
+void WaterDetailNoiseOwner::CreateResources(ResourceManager& resources)
+{
     const waternoise::Tile tile = waternoise::BakeDetailTile();
     std::vector<renderer::TextureMipData> mips;
     mips.reserve(tile.mips.size());
@@ -902,10 +945,15 @@ const WaterDetailNoise& GetWaterDetailNoise(renderer::ResourceManager& resources
         mips.push_back({ tile.mips[level].data(), tile.sizes[level], tile.sizes[level] });
     }
 
-    s_noise.texture = resources.CreateTextureWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
-    s_noise.derivativeScale = tile.derivativeScale;
-    s_noise.invTileCells = 1.0f / static_cast<float>(waternoise::kTileCells);
-    return s_noise;
+    noise.texture = resources.CreateTextureWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
+    noise.derivativeScale = tile.derivativeScale;
+    noise.invTileCells = 1.0f / static_cast<float>(waternoise::kTileCells);
+}
+} // namespace
+
+const WaterDetailNoise& GetWaterDetailNoise(renderer::ResourceManager& resources)
+{
+    return resources.AcquireOwnedSystem<WaterDetailNoiseOwner>().noise;
 }
 
 bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources)

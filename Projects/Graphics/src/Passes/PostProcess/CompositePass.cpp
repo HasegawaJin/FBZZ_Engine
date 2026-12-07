@@ -111,6 +111,12 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
     }
 }
 
+void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+{
+    // 水域の矩形合成シェーダー (CompositeWaterRectangle) は条件が Execute の中で決まるため、まだ要求しない。
+    RequestFullscreenPipeline(sink, context, context.handles.compositeShader, context.resourceRegistry.Target(m_output));
+}
+
 void CompositePass::Execute(PassResources& resources, RenderPassContext& context)
 {
     context.compositeOutputRT = resources.Target(m_output);

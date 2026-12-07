@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "RenderScenePassHelpers.hpp"
+#include "GeometryPipelineRequests.hpp"
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
@@ -185,6 +186,11 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     if (ctx.waterMediumPassActive) {
         builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
+}
+
+void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestForwardOpaquePipelines(sink, ctx);
 }
 
 void ForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)

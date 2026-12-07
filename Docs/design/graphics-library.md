@@ -247,6 +247,37 @@ Graphics の ResourceManager は GPU 作成・ハンドル解決・アップロ�
 
 シェーダーの正本・複製・`.meta` の GUID はこの分離で移動しない。SDK へのシェーダー同梱は維持する。HLSL を変更する段ではエンジン・GreenWare・GameHub テンプレートの全コピーを検索して更新する。
 
+### 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+
+GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/Renderer/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が `GetResetVersion()` を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
+
+ResourceManager は持ち主の登録簿を持ち、次の順で通知する。どれも資源管理スレッド（描画フレームの外）で呼び、`Execute` 中には呼ばない。実体の確保・解放は ResourceManager の API が描画スレッドへ同期するので、フック内で `CreateConstantBuffer` / `Release` を直接呼んでよい。
+
+| 時点 | 呼ばれるフック |
+|---|---|
+| `RegisterResourceOwner` | `CreateResources`（すぐ） |
+| `Reset`（デバイス再生成・解像度変更など） | `ReleaseResources`（登録の逆順、ハンドルが有効なうち）→ 全資源の破棄と世代の更新 → `CreateResources`（登録順） |
+| `UnregisterResourceOwner` / `PrepareRendererShutdown` / Manager の破棄 | `ReleaseResources` だけ |
+
+`ReleaseResources` は何度呼んでも安全にする。パスは毎フレーム `AddPass` で作り直されるため、フレームをまたぐ資源はパスのメンバーではなく `ResourceManager::AcquireOwnedSystem<T>()` で得る持ち主 `T` に置き、パスは `T` を使うだけにする。`T` は Manager ごとに 1 つで、初回の取得時に作られて登録され、Reset をまたいで同じ実体を返す。複数 Manager があっても持ち主は別々になる。
+
+PSO のキャッシュはこの仕組みの対象外で、要求を集めてまとめて作る別の仕組みに従う。`GetResetVersion()` は、まだ持ち主へ移っていない呼び出し側のために残している。
+
+### 6.1.2 PSO の流れ（準備で要求し、切れ目でまとめて作り、Execute では探すだけ）
+
+PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため、描画の記録中に作らない。決定 (2026-12-07): 準備段階で要求を集め、フレームの切れ目でまとめて作る。
+
+1. **要求** — `RenderPipeline::CollectEnabledSetups` が、`Setup` の後に有効なパスの `IRenderPass::RequestPipelines(PipelineRequestSink&, ctx)` を呼ぶ。パスは (シェーダー, PSO 記述, 描画先) を `PipelineRequest` として出す。重複は `PipelineRequestSink` が除く。
+2. **まとめて作成** — `RenderPipeline` が要求を `IRenderer::RequestPipeline` で描画スレッドへ送り、続けて `FlushPipelineRequests` を送る。描画スレッドは `DX12PsoCache::Flush` で作成待ちをすべて作る。グラフの Execute より前なので、描画の記録中には作らない。
+3. **探す** — `DX12Renderer::ResolveDrawPipeline` は `DX12PsoCache::Find` で作成済みの PSO を引く。無いときだけ旧経路 (`GetOrCreate` / `GetOrCreateMesh`) でその場で作る。
+4. **検出** — 旧経路で作ると `DX12PsoCache::GetLateBuildCount` が増え、パス名別 (`GetLateBuildsByPass`) に数えられる。初めて作ったパスごとに警告 `パス X が描画中に PSO を作成しました` を 1 回出す。警告が出るパスは `RequestPipelines` が未実装か、要求が実際の描画と食い違っている。`IRenderer::GetLatePipelineBuildCount` で件数を読める (診断・テスト専用)。
+5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`Find` は nullptr、その PSO を使う描画は捨てられる)。シェーダー再読み込み (`ClearPipelines`) で記録を捨てる。
+
+- 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/Renderer/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。
+- スレッド: 台帳と `DX12PsoCache` は描画スレッドだけが触る。パスは生産側スレッドで要求を集め、描画コマンドの順序が「要求 → Flush → 描画」を保証するためロックは持たない。
+- 要求は実際の描画の上位集合でよい (視錐台や遮蔽の判定はしない)。描画先の形式 (色の形式・枚数・Reversed-Z・ステンシル) は `PipelineRequest::target` から Flush 時に決まる。
+- 新しいパスは `RequestPipelines` を実装し、Execute が引くのと同じ (シェーダー, PSO 記述, 描画先) を要求する。移行状況は `Scratch/ReadabilityAudit` の 4-1b 報告を参照。
+
 ### 6.2 RenderPassContext の解体
 
 GPU 定数レイアウト、機能別資源、View 状態、入力データを別の型へ分ける。Graphics のパス文脈は GraphicsContext、RenderView、RenderScene の読み取り専用入力と、申告済み PassResources だけを提供する。Scene / physics::World / Component / Asset Model は含めない。

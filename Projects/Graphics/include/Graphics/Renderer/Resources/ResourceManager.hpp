@@ -9,6 +9,7 @@
 #include <Graphics/Api.hpp>
 #include <Core/Memory/Diagnostics/AllocationInfo.hpp>
 #include <Graphics/Renderer/Resources/Format.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RayTracing/AccelerationStructure.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCapabilities.hpp>
@@ -27,6 +28,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <typeindex>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -127,8 +130,38 @@ public:
     [[nodiscard]] uint64_t GetShaderVersion() const { return m_shaderVersion; }
     /// @note デバイスロスト復帰用に全 GPU リソースを破棄し、次フレームの遅延再生成を促す。
     /// @note 旧 D3D デバイスに紐づく COM リソースは新デバイスで再利用できないため。
+    /// @note 登録済みの持ち主へ ReleaseResources (逆順) → 全資源の破棄と世代の更新 → CreateResources (登録順) の順で通知する。
+    /// @note 新しいデバイスで資源を作れる状態で呼ぶ。描画フレームの外から呼ぶ。
     FBZZ_GRAPHICS_API void Reset();
+    /// @note 持ち主は版を比べて作り直さず IGpuResourceOwner のフックで寿命を持つ。この値は
+    /// @note まだフックへ移っていない呼び出し側 (Engine) の互換のために残している。
     [[nodiscard]] uint64_t GetResetVersion() const { return m_resetVersion; }
+
+    /// @brief 持ち主を登録し、すぐ CreateResources を呼ぶ。以後の Reset で通知される。
+    /// @param[in] owner 登録する持ち主。登録解除まで、または Manager の破棄まで生存させる。非所有。
+    /// @note 資源管理スレッド (描画フレームの外) から呼ぶ。同じ持ち主の二重登録は無視する。
+    FBZZ_GRAPHICS_API void RegisterResourceOwner(IGpuResourceOwner& owner);
+    /// @brief 持ち主の ReleaseResources を呼んで登録を外す。未登録なら何もしない。
+    /// @param[in] owner 登録を外す持ち主。
+    FBZZ_GRAPHICS_API void UnregisterResourceOwner(IGpuResourceOwner& owner);
+    /// @brief この Manager に 1 つだけ持つ T を返す。無ければ作って登録し、CreateResources を呼ぶ。
+    /// @tparam T IGpuResourceOwner を実装し、引数なしで構築できる型。
+    /// @return Manager が所有する T。Manager の破棄まで有効で、Reset をまたいで同じ実体を返す。
+    /// @note パスは毎フレーム作り直されるため、フレームをまたぐ GPU 資源は T (持ち主) に持たせ、
+    /// @note パスはここで引いた T を使うだけにする。関数内 static のキャッシュの置き換え先。
+    template<class T>
+    [[nodiscard]] T& AcquireOwnedSystem()
+    {
+        static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
+        const std::type_index key{typeid(T)};
+        if (auto* found = FindOwnedSystem(key)) {
+            return static_cast<T&>(*found);
+        }
+        auto created = std::make_unique<T>();
+        T& system = *created;
+        AdoptOwnedSystem(key, std::move(created));
+        return system;
+    }
     /// @note プロセス内で単調に割り当てる所有者 ID。アドレス再利用と Reset 世代を区別する。
     [[nodiscard]] uint64_t GetInstanceId() const { return m_instanceId; }
     /// @brief flipGreen は法線画像の G を GPU 転送前に反転し、生画像とは別にキャッシュする。
@@ -339,6 +372,9 @@ public:
     FBZZ_GRAPHICS_API std::size_t ReleaseMeshBuffers(Mesh& mesh);
 
 private:
+    [[nodiscard]] FBZZ_GRAPHICS_API IGpuResourceOwner* FindOwnedSystem(std::type_index key) const;
+    FBZZ_GRAPHICS_API void AdoptOwnedSystem(std::type_index key, std::unique_ptr<IGpuResourceOwner> system);
+    void ReleaseAllResourceOwners();
     friend struct prepared_skinning_detail::TicketFactory;
     friend class InstanceBatcher;
     friend class Material;
@@ -425,6 +461,8 @@ private:
     std::unique_ptr<Material> m_skinnedErrorMaterial;
     /// @note 同じ Manager の GPU 資源を作り直した世代。Reset 前のキャッシュを使い回さないために照合する。
     uint64_t m_resetVersion = 1;
+    std::vector<IGpuResourceOwner*> m_resourceOwners; ///< 登録順の持ち主。Reset と終了で通知する。非所有。
+    std::unordered_map<std::type_index, std::unique_ptr<IGpuResourceOwner>> m_ownedSystems; ///< AcquireOwnedSystem が所有する持ち主。
     /// @note この Manager の寿命を特定する ID。同じメモリアドレスに別の Manager が作られても区別できる。
     uint64_t m_instanceId = 0;
     /// @note 描画先を切り離した状態。破棄順の都合で Manager だけが残っても GPU を呼び出さない。

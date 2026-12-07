@@ -28,6 +28,7 @@
 #include "Graphics/Renderer/Shaders/IShader.hpp"
 #include "Graphics/Renderer/Resources/Textures/ITexture.hpp"
 #include "Graphics/Renderer/State/RenderState.hpp"
+#include "Graphics/Renderer/State/PipelineRequest.hpp"
 #include "Graphics/Renderer/Resources/ResourceHandle.hpp"
 #include "Graphics/Renderer/Resources/Textures/SamplerMode.hpp"
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -101,6 +102,17 @@ public:
     /// @note BeginAsyncCompute が false を返した場合も呼んでよい (no-op)。
     virtual void EndAsyncCompute() {}
 
+    /// @brief 描画パイプライン (PSO) の作成を要求する。作成は FlushPipelineRequests まで行わない。
+    /// @param[in] request 作る PSO の入力。重複や作成済みの要求は無視する。
+    /// @param[in] resources request のハンドルを解決する管理器。
+    /// @note 描画の記録順に処理される。描画命令が引く PSO は、Flush 済みなら探すだけで得られる。
+    virtual void RequestPipeline(const PipelineRequest&, ResourceManager&) {}
+    /// @brief 要求済みの PSO をまとめて作る。パスの準備を終えた後、描画の記録前に呼ぶ。
+    /// @note 作成に失敗した PSO は再試行せず、その PSO を使う描画は捨てられる。
+    virtual void FlushPipelineRequests() {}
+    /// @return 描画の記録中に (準備段階を経ずに) 作られた PSO の累計数。移行が済んだパスだけなら増えない。
+    /// @note 描画スレッドと同期するため診断・テスト専用。フレームの記録中には呼ばない。
+    [[nodiscard]] virtual uint64_t GetLatePipelineBuildCount() const { return 0; }
     virtual void Resize(uint32_t width, uint32_t height) = 0;
     virtual uint32_t GetWidth() const = 0;
     virtual uint32_t GetHeight() const = 0;

@@ -749,6 +749,15 @@ public:
             return m_native->SetRenderTargetColors(std::span{owned.data(), count}, resources);
         });
     }
+    void RequestPipeline(const PipelineRequest& request, ResourceManager& resources) override
+    {
+        Record([this, request, &resources] { m_native->RequestPipeline(request, resources); });
+    }
+    void FlushPipelineRequests() override { Record([this] { m_native->FlushPipelineRequests(); }); }
+    uint64_t GetLatePipelineBuildCount() const override
+    {
+        return const_cast<ThreadedRenderer*>(this)->Sync([&] { return m_native->GetLatePipelineBuildCount(); });
+    }
     void ClearDepth() override { Record([this] { m_native->ClearDepth(); }); }
     void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override
     {

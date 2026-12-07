@@ -55,6 +55,12 @@ void PostProcessOutputPass::Setup(PassBuilder& builder, const RenderPassContext&
     builder.Read(m_input).Write(m_output);
 }
 
+void PostProcessOutputPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+{
+    const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;
+    RequestFullscreenPipeline(sink, context, shader, context.resourceRegistry.Target(m_output));
+}
+
 void PostProcessOutputPass::Execute(PassResources& resources, RenderPassContext& context)
 {
     const auto shader = m_filter == Filter::FXAA ? context.handles.fxaaShader : context.handles.copyColorShader;

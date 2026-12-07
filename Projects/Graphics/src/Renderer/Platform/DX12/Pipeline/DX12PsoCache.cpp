@@ -187,8 +187,8 @@ void DX12PsoCache::Shutdown()
 
 void DX12PsoCache::ClearPipelines()
 {
-    m_cache.clear();
-    m_meshCache.clear();
+    m_graphicsBook.Clear();
+    m_meshBook.Clear();
     m_computeCache.clear();
 }
 
@@ -276,16 +276,15 @@ bool DX12PsoCache::CreateRootSignature()
         0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)));
 }
 
-ID3D12PipelineState* DX12PsoCache::GetOrCreate(
-    const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
-    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
+Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(const GraphicsPipelineInputs& inputs)
 {
-    const Key key{shader.GetCacheIdentity(), state.rasterizer, state.blend, state.depth, topology,
-                  renderTargetFormat, renderTargetCount, reversedZ,
-                  state.depthBias, state.depthBiasSlope, withStencil, state.stencil};
-    if (const auto found = m_cache.find(key); found != m_cache.end()) {
-        return found->second.Get();
-    }
+    const DX12Shader& shader = *inputs.shader;
+    const PipelineStateDesc& state = inputs.state;
+    const PrimitiveTopology topology = inputs.topology;
+    const DXGI_FORMAT renderTargetFormat = inputs.renderTargetFormat;
+    const uint32_t renderTargetCount = inputs.renderTargetCount;
+    const bool reversedZ = inputs.reversedZ;
+    const bool withStencil = inputs.withStencil;
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = m_rootSignature.Get();
@@ -382,28 +381,25 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreate(
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
         return nullptr;
     }
-    ID3D12PipelineState* result = pso.Get();
-    m_cache.emplace(key, std::move(pso));
     FBZZ_LOG_DEBUG("DX12PsoCache: Graphics PSO生成 [%s] rtCount=%u format=%u topology=%u",
                   shader.GetPath().c_str(), renderTargetCount,
                   static_cast<unsigned>(renderTargetFormat), static_cast<unsigned>(topology));
-    return result;
+    return pso;
 }
 
-ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
-    const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
-    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
+Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(const GraphicsPipelineInputs& inputs)
 {
+    const DX12Shader& shader = *inputs.shader;
+    const PipelineStateDesc& state = inputs.state;
+    const PrimitiveTopology topology = inputs.topology;
+    const DXGI_FORMAT renderTargetFormat = inputs.renderTargetFormat;
+    const uint32_t renderTargetCount = inputs.renderTargetCount;
+    const bool reversedZ = inputs.reversedZ;
+    const bool withStencil = inputs.withStencil;
     if (!shader.IsMeshShader() || renderTargetCount > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) {
         FBZZ_LOG_ERROR("DX12PsoCache: invalid Mesh Shader stage or render target count (%u)",
                        renderTargetCount);
         return nullptr;
-    }
-    const Key key{shader.GetCacheIdentity(), state.rasterizer, state.blend, state.depth, topology,
-                  renderTargetFormat, renderTargetCount, reversedZ,
-                  state.depthBias, state.depthBiasSlope, withStencil, state.stencil};
-    if (const auto found = m_meshCache.find(key); found != m_meshCache.end()) {
-        return found->second.Get();
     }
 
     // メッシュシェーダー用 PSO は VS と入力レイアウトを持たない。出力のトポロジーは HLSL で宣言する。
@@ -491,12 +487,118 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
         return nullptr;
     }
-    ID3D12PipelineState* result = pso.Get();
-    m_meshCache.emplace(key, std::move(pso));
     FBZZ_LOG_DEBUG("DX12PsoCache: Mesh PSO生成 [%s] rtCount=%u format=%u topology=%u",
                    shader.GetPath().c_str(), renderTargetCount,
                    static_cast<unsigned>(renderTargetFormat), static_cast<unsigned>(topology));
-    return result;
+    return pso;
+}
+
+DX12PsoCache::Key DX12PsoCache::MakeKey(const GraphicsPipelineInputs& inputs)
+{
+    const PipelineStateDesc& state = inputs.state;
+    return Key{inputs.shader->GetCacheIdentity(), state.rasterizer, state.blend, state.depth, inputs.topology,
+               inputs.renderTargetFormat, inputs.renderTargetCount, inputs.reversedZ,
+               state.depthBias, state.depthBiasSlope, inputs.withStencil, state.stencil};
+}
+
+DX12PsoCache::PipelineBook& DX12PsoCache::BookFor(const GraphicsPipelineInputs& inputs)
+{
+    return inputs.meshShader ? m_meshBook : m_graphicsBook;
+}
+
+const DX12PsoCache::PipelineBook& DX12PsoCache::BookFor(const GraphicsPipelineInputs& inputs) const
+{
+    return inputs.meshShader ? m_meshBook : m_graphicsBook;
+}
+
+bool DX12PsoCache::BuildPipeline(const GraphicsPipelineInputs& inputs, Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
+{
+    out = inputs.meshShader ? BuildMeshPipeline(inputs) : BuildGraphicsPipeline(inputs);
+    return out.Get() != nullptr;
+}
+
+void DX12PsoCache::Request(const GraphicsPipelineInputs& inputs)
+{
+    if (!inputs.shader || !m_device) {
+        return;
+    }
+    BookFor(inputs).Request(MakeKey(inputs), inputs);
+}
+
+uint32_t DX12PsoCache::Flush()
+{
+    // 通常 PSO とメッシュ PSO を続けて作る。失敗は BuildPipeline がログへ出し、台帳が再試行を止める。
+    const auto build = [this](const Key&, const GraphicsPipelineInputs& inputs,
+                              Microsoft::WRL::ComPtr<ID3D12PipelineState>& out) {
+        return BuildPipeline(inputs, out);
+    };
+    const auto graphics = m_graphicsBook.Flush(build);
+    const auto mesh = m_meshBook.Flush(build);
+    return graphics.built + mesh.built;
+}
+
+ID3D12PipelineState* DX12PsoCache::Find(const GraphicsPipelineInputs& inputs) const
+{
+    if (!inputs.shader) {
+        return nullptr;
+    }
+    const auto* found = BookFor(inputs).Find(MakeKey(inputs));
+    return found ? found->Get() : nullptr;
+}
+
+void DX12PsoCache::SetDiagnosticPassName(std::string_view name)
+{
+    m_diagnosticPassName.assign(name);
+}
+
+uint64_t DX12PsoCache::GetLateBuildCount() const
+{
+    return m_graphicsBook.LateBuildTotal() + m_meshBook.LateBuildTotal();
+}
+
+const std::map<std::string, uint32_t>& DX12PsoCache::GetLateBuildsByPass() const
+{
+    // 通常とメッシュの内訳は台帳が別々に持つため、見る側へは 1 つにまとめた表を返す。
+    m_lateBuildMerged = m_graphicsBook.LateBuildByLabel();
+    for (const auto& [label, count] : m_meshBook.LateBuildByLabel()) {
+        m_lateBuildMerged[label] += count;
+    }
+    return m_lateBuildMerged;
+}
+
+void DX12PsoCache::ResetLateBuildStats()
+{
+    m_graphicsBook.ResetLateBuildStats();
+    m_meshBook.ResetLateBuildStats();
+}
+
+ID3D12PipelineState* DX12PsoCache::GetOrBuildNow(const GraphicsPipelineInputs& inputs)
+{
+    // 旧経路: 探して無ければその場で作る。作ったパスを数えて、移行の残りを見つけられるようにする。
+    const auto build = [this](const Key&, const GraphicsPipelineInputs& request,
+                              Microsoft::WRL::ComPtr<ID3D12PipelineState>& out) {
+        return BuildPipeline(request, out);
+    };
+    const auto result = BookFor(inputs).FindOrBuildNow(MakeKey(inputs), inputs, build, m_diagnosticPassName);
+    if (result.firstLateBuildForLabel && !m_diagnosticPassName.empty()) {
+        FBZZ_LOG_WARN("DX12PsoCache: パス %s が描画中に PSO を作成しました。準備段階で要求してください (Docs/design/graphics-library.md)",
+                      m_diagnosticPassName.c_str());
+    }
+    return result.pipeline ? result.pipeline->Get() : nullptr;
+}
+
+ID3D12PipelineState* DX12PsoCache::GetOrCreate(
+    const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
+    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
+{
+    return GetOrBuildNow({&shader, state, topology, renderTargetFormat, renderTargetCount, reversedZ, withStencil, false});
+}
+
+ID3D12PipelineState* DX12PsoCache::GetOrCreateMesh(
+    const DX12Shader& shader, const PipelineStateDesc& state, PrimitiveTopology topology,
+    DXGI_FORMAT renderTargetFormat, uint32_t renderTargetCount, bool reversedZ, bool withStencil)
+{
+    return GetOrBuildNow({&shader, state, topology, renderTargetFormat, renderTargetCount, reversedZ, withStencil, true});
 }
 
 ID3D12PipelineState* DX12PsoCache::GetOrCreateCompute(const DX12Shader& shader)

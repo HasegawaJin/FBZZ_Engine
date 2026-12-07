@@ -131,6 +131,7 @@ ResourceManager::~ResourceManager()
     // 後で数えると常に 0 になる (以前はここが逆で、報告が出ることは無かった)。
     LogLiveDebugResources();
     if (!m_rendererDetached) {
+        ReleaseAllResourceOwners();
         ReleaseOwnedResourcesForShutdown();
     }
 
@@ -154,6 +155,7 @@ void ResourceManager::PrepareRendererShutdown()
     }
     prepared_skinning_detail::InvalidateResourceOwner(m_instanceId);
     m_renderer.WaitForCpuFrame();
+    ReleaseAllResourceOwners();
     ReleaseOwnedResourcesForShutdown();
     m_rendererDetached = true;
 }
@@ -319,12 +321,60 @@ bool ResourceManager::ReloadAllShaders()
 void ResourceManager::Reset()
 {
     prepared_skinning_detail::InvalidateResourceOwner(m_instanceId);
+    // 持ち主へ先に解放を通知する。ハンドルが有効なうちに返させ、旧い実体を持ち越させない。
+    ReleaseAllResourceOwners();
     // 所有リソースを全て手放し、ResourceHandle の gen を進めて旧ハンドルを無効化する。
     // 描画状態も破棄し、旧デバイスのハンドルやビュー履歴を次の描画へ持ち越さない。
     ReleaseOwnedResourcesForShutdown();
     ++m_resetVersion;
     FBZZ_LOG_INFO("ResourceManager: reset renderer resources (version=%llu)",
                   static_cast<unsigned long long>(m_resetVersion));
+    // 新しい世代の資源を登録順に作り直す。通知中に持ち主が増えても今回の対象には含めない。
+    const std::vector<IGpuResourceOwner*> owners = m_resourceOwners;
+    for (IGpuResourceOwner* owner : owners) {
+        owner->CreateResources(*this);
+    }
+}
+
+void ResourceManager::RegisterResourceOwner(IGpuResourceOwner& owner)
+{
+    if (std::find(m_resourceOwners.begin(), m_resourceOwners.end(), &owner) != m_resourceOwners.end()) {
+        return;
+    }
+    m_resourceOwners.push_back(&owner);
+    owner.CreateResources(*this);
+}
+
+void ResourceManager::UnregisterResourceOwner(IGpuResourceOwner& owner)
+{
+    const auto found = std::find(m_resourceOwners.begin(), m_resourceOwners.end(), &owner);
+    if (found == m_resourceOwners.end()) {
+        return;
+    }
+    m_resourceOwners.erase(found);
+    owner.ReleaseResources(*this);
+}
+
+IGpuResourceOwner* ResourceManager::FindOwnedSystem(std::type_index key) const
+{
+    const auto found = m_ownedSystems.find(key);
+    return found == m_ownedSystems.end() ? nullptr : found->second.get();
+}
+
+void ResourceManager::AdoptOwnedSystem(std::type_index key, std::unique_ptr<IGpuResourceOwner> system)
+{
+    IGpuResourceOwner& owner = *system;
+    m_ownedSystems[key] = std::move(system);
+    RegisterResourceOwner(owner);
+}
+
+void ResourceManager::ReleaseAllResourceOwners()
+{
+    // 登録の逆順で返す。後から作った持ち主が先に作った持ち主の資源を使っていても壊れない。
+    const std::vector<IGpuResourceOwner*> owners = m_resourceOwners;
+    for (auto it = owners.rbegin(); it != owners.rend(); ++it) {
+        (*it)->ReleaseResources(*this);
+    }
 }
 
 ResourceHandle<TextureTag> ResourceManager::LoadTexture(std::string_view path, bool flipGreen)

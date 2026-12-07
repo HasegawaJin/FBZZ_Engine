@@ -5,6 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include "Lighting/StencilShadowVolume.hpp"
+#include "GeometryPipelineRequests.hpp"
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
@@ -634,6 +635,11 @@ void GBufferPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) cons
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
     }
     builder.Write(resname::GBUFFER);
+}
+
+void GBufferPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestGBufferPipelines(sink, ctx);
 }
 
 void GBufferPass::Execute(PassResources&, RenderPassContext& ctx)

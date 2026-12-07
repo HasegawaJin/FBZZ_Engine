@@ -40,6 +40,9 @@ public:
     FBZZ_GRAPHICS_API void Shutdown() override;
     FBZZ_GRAPHICS_API void BeginFrame() override;
     FBZZ_GRAPHICS_API void EndFrame() override;
+    FBZZ_GRAPHICS_API void RequestPipeline(const PipelineRequest& request, ResourceManager& resources) override;
+    FBZZ_GRAPHICS_API void FlushPipelineRequests() override;
+    [[nodiscard]] FBZZ_GRAPHICS_API uint64_t GetLatePipelineBuildCount() const override;
     void SetRenderWhenOccluded(bool enabled) override { m_context.SetRenderWhenOccluded(enabled); }
     FBZZ_GRAPHICS_API void Clear(const math::Vector4& color) override;
     FBZZ_GRAPHICS_API void ClearDepth() override;

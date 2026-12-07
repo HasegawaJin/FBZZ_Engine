@@ -34,11 +34,6 @@ constexpr float    DASH_DUTY          = 0.55f;
 
 IRenderer*                        s_renderer  = nullptr;
 ResourceManager*                  s_resources = nullptr;
-ResourceHandle<ShaderTag>         s_shader;
-ResourceHandle<ConstantBufferTag> s_cameraCB;
-ResourceHandle<PipelineStateTag>  s_pso;
-ResourceHandle<PipelineStateTag>  s_depthPso;
-ResourceHandle<PipelineStateTag>  s_triPso;
 std::vector<DebugDrawVertex>      s_batch;
 std::vector<DebugDrawVertex>      s_depthBatch;
 std::vector<DebugDrawVertex>      s_triBatch;
@@ -51,34 +46,52 @@ DynamicVertexBufferPool s_linePool;
 DynamicVertexBufferPool s_depthLinePool;
 DynamicVertexBufferPool s_triPool;
 
-/// @brief ResourceManager::Reset() の世代。変わったらシェーダー / CB / PSO を作り直す。
+/// @brief 線・三角形の描画に使うシェーダー・定数バッファ・パイプライン状態を持つ持ち主。
+/// @note ResourceManager ごとに 1 つで、寿命は IGpuResourceOwner のフックが持つ。
 /// @note 頂点バッファのプールは DynamicVertexBufferPool::Acquire が自分で世代を見る。
-uint32_t s_resetVersion = 0;
+struct DebugDrawGpu final : IGpuResourceOwner {
+    ResourceHandle<ShaderTag>         shader;
+    ResourceHandle<ConstantBufferTag> cameraCB;
+    ResourceHandle<PipelineStateTag>  pso;
+    ResourceHandle<PipelineStateTag>  depthPso;
+    ResourceHandle<PipelineStateTag>  triPso;
 
-void EnsureInit(ResourceManager& resources)
-{
-    if (s_shader.IsValid() && s_resetVersion == resources.GetResetVersion()) {
-        return;
+    void CreateResources(ResourceManager& resources) override
+    {
+        shader   = resources.LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
+        cameraCB = resources.CreateConstantBuffer(sizeof(DebugCamCB));
+        pso      = resources.CreatePipelineState({ RasterizerMode::SOLID,
+                                             BlendMode::OPAQUE_BLEND,
+                                             DepthMode::DEPTH_OFF });
+        // 深度は読むだけ。書くと後続の半透明パスを乱す。
+        depthPso = resources.CreatePipelineState({ RasterizerMode::SOLID,
+                                             BlendMode::OPAQUE_BLEND,
+                                             DepthMode::DEPTH_READ });
+        triPso   = resources.CreatePipelineState({ RasterizerMode::SOLID_NOCULL,
+                                             BlendMode::ALPHA_BLEND,
+                                             DepthMode::DEPTH_READ });
+
+        assert(shader.IsValid() &&
+               cameraCB.IsValid() && pso.IsValid() && depthPso.IsValid() && triPso.IsValid() &&
+               "DebugDraw initialization failed");
     }
 
-    s_resetVersion = resources.GetResetVersion();
-    s_shader   = resources.LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
-    s_cameraCB = resources.CreateConstantBuffer(sizeof(DebugCamCB));
-    s_pso      = resources.CreatePipelineState({ RasterizerMode::SOLID,
-                                         BlendMode::OPAQUE_BLEND,
-                                         DepthMode::DEPTH_OFF });
-    // 深度は読むだけ。書くと後続の半透明パスを乱す。
-    s_depthPso = resources.CreatePipelineState({ RasterizerMode::SOLID,
-                                         BlendMode::OPAQUE_BLEND,
-                                         DepthMode::DEPTH_READ });
-    s_triPso   = resources.CreatePipelineState({ RasterizerMode::SOLID_NOCULL,
-                                         BlendMode::ALPHA_BLEND,
-                                         DepthMode::DEPTH_READ });
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        resources.Release(cameraCB);
+        resources.Release(pso);
+        resources.Release(depthPso);
+        resources.Release(triPso);
+        shader   = {};
+        cameraCB = {};
+        pso      = {};
+        depthPso = {};
+        triPso   = {};
+    }
+};
 
-    assert(s_shader.IsValid() &&
-           s_cameraCB.IsValid() && s_pso.IsValid() && s_depthPso.IsValid() && s_triPso.IsValid() &&
-           "DebugDraw initialization failed");
-}
+/// @brief BeginFrame で引いた現在の持ち主。非所有。Manager の寿命は呼び出し側が保証する。
+DebugDrawGpu* s_gpu = nullptr;
 
 void SubmitBatch(std::vector<DebugDrawVertex>& batch,
                  DynamicVertexBufferPool& pool,
@@ -96,9 +109,9 @@ void SubmitBatch(std::vector<DebugDrawVertex>& batch,
 
         DrawCall call;
         call.vertexBuffer       = vb;
-        call.shader             = s_shader;
+        call.shader             = s_gpu->shader;
         call.pipelineState      = pipelineState;
-        call.constantBuffers[cb::CAMERA] = s_cameraCB;
+        call.constantBuffers[cb::CAMERA] = s_gpu->cameraCB;
         call.vertexCount        = static_cast<uint32_t>(batch.size());
         call.topology           = topology;
 
@@ -218,10 +231,10 @@ void DebugDraw::BeginFrame(IRenderer& r, ResourceManager& resources, const math:
 {
     s_renderer  = &r;
     s_resources = &resources;
-    EnsureInit(resources);
+    s_gpu = &resources.AcquireOwnedSystem<DebugDrawGpu>();
 
     DebugCamCB cb{ viewProjection };
-    resources.Update(s_cameraCB, &cb, sizeof(cb));
+    resources.Update(s_gpu->cameraCB, &cb, sizeof(cb));
 
     s_batch.clear();
     s_depthBatch.clear();
@@ -234,9 +247,9 @@ void DebugDraw::Flush()
     if (!s_renderer) { s_batch.clear(); s_depthBatch.clear(); s_triBatch.clear(); return; }
 
     // 深度ありを先に描く。後に描く深度なしの線 (ギズモ) が重なりで勝つ。
-    SubmitBatch(s_depthBatch, s_depthLinePool, s_depthPso, PrimitiveTopology::LINE_LIST);
-    SubmitBatch(s_batch,      s_linePool,      s_pso,      PrimitiveTopology::LINE_LIST);
-    SubmitBatch(s_triBatch,   s_triPool,       s_triPso,   PrimitiveTopology::TRIANGLE_LIST);
+    SubmitBatch(s_depthBatch, s_depthLinePool, s_gpu->depthPso, PrimitiveTopology::LINE_LIST);
+    SubmitBatch(s_batch,      s_linePool,      s_gpu->pso,      PrimitiveTopology::LINE_LIST);
+    SubmitBatch(s_triBatch,   s_triPool,       s_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
 }
 
 void DebugDraw::BeginCapture(DebugDrawCapture& out)

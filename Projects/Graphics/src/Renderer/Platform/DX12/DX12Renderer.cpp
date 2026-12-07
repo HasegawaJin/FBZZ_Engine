@@ -1089,10 +1089,54 @@ ID3D12PipelineState* DX12Renderer::ResolveDrawPipeline(const DrawCall& call, con
     if (state.GetDesc().stencil != StencilMode::OFF && !withStencil) {
         return nullptr;
     }
-    if (call.meshGroupCountX > 0) {
+    // 準備段階で作った PSO を探す。無いときだけ旧経路で作り、作ったパスは台帳が数える。
+    const bool meshShader = call.meshGroupCountX > 0;
+    const DX12PsoCache::GraphicsPipelineInputs inputs{
+        &shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ, withStencil, meshShader};
+    if (auto* prepared = m_psoCache.Find(inputs)) {
+        return prepared;
+    }
+    if (meshShader) {
         return m_psoCache.GetOrCreateMesh(shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ, withStencil);
     }
     return m_psoCache.GetOrCreate(shader, state.GetDesc(), call.topology, colorFormat, colorCount, reversedZ, withStencil);
+}
+
+void DX12Renderer::RequestPipeline(const PipelineRequest& request, ResourceManager& resources)
+{
+    auto* shader = static_cast<DX12Shader*>(resources.Get(request.shader));
+    auto* state = static_cast<DX12PipelineState*>(resources.Get(request.pipelineState));
+    if (!shader || !state) {
+        return;
+    }
+
+    // 描画先の形式は ResolveDrawPipeline と同じ規則で決める (無効ハンドルはバックバッファ)。
+    const DX12RenderTarget* target = nullptr;
+    if (request.target.IsValid()) {
+        target = static_cast<const DX12RenderTarget*>(resources.Get(request.target));
+        if (!target) {
+            return;
+        }
+    }
+    const bool withStencil = target && target->HasStencil();
+    if (state->GetDesc().stencil != StencilMode::OFF && !withStencil) {
+        return;
+    }
+    const DXGI_FORMAT colorFormat = target ? target->GetColorFormat() : DX12Context::BACK_BUFFER_FORMAT;
+    const uint32_t colorCount = target ? target->GetColorCount() : 1;
+    const bool reversedZ = target && target->IsReversedZ();
+    m_psoCache.Request({shader, state->GetDesc(), request.topology, colorFormat, colorCount, reversedZ, withStencil,
+                        request.meshShader});
+}
+
+void DX12Renderer::FlushPipelineRequests()
+{
+    m_psoCache.Flush();
+}
+
+uint64_t DX12Renderer::GetLatePipelineBuildCount() const
+{
+    return m_psoCache.GetLateBuildCount();
 }
 
 void DX12Renderer::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline)
@@ -2473,6 +2517,8 @@ void DX12Renderer::GpuProfBeginFrame()
 
 void DX12Renderer::GpuProfBeginPass(const char* name)
 {
+    // 描画中に作られた PSO をどのパスが作ったか数えられるよう、現在のパス名を覚える。
+    m_psoCache.SetDiagnosticPassName(name ? name : "");
     if (!m_context.IsFrameOpen()) {
         return;
     }
@@ -2491,6 +2537,7 @@ void DX12Renderer::GpuProfBeginPass(const char* name)
 
 void DX12Renderer::GpuProfEndPass(const char* name)
 {
+    m_psoCache.SetDiagnosticPassName({});
     m_context.EndPixEvent(m_context.GetCommandList(), m_pixPassToken);
     m_pixPassToken = 0;
     if (!m_gpuProfilerRecording || !m_context.IsFrameOpen()) {
