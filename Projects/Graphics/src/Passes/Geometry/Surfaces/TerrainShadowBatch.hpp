@@ -19,8 +19,14 @@ namespace fbzz::renderer {
 
 struct InstanceShadowView;
 struct RenderPassContext;
+struct RenderTerrainInput;
 
 enum class TerrainShadowCasterFilter { ALL, STATIC_ONLY, DYNAMIC_ONLY };
+
+/// @brief 地形が方向光の静的影のベイクとキャッシュの対象か。メッシュシェーダー以外の GPU 選択の LOD は深度の再利用対象外なので、その場合は対象外。
+/// @param[in] ctx 描画設定を持つパスの文脈。
+/// @param[in] input 判定する地形。
+[[nodiscard]] bool IsStaticShadowTerrain(const RenderPassContext& ctx, const RenderTerrainInput& input);
 
 /// @note CPU LOD とメッシュレットは同じインデックスを使う。GPU 選択の LOD は深度の再利用対象外。
 /// @note カメラ移動による LOD の変更は、そのパッチを描くカスケードにだけ反映する。
