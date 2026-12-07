@@ -18,7 +18,7 @@
 
 namespace fbzz::scene::light_extraction_detail {
 
-void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output)
+void AppendParticleLights(Scene& scene, RenderLightExtraction& output)
 {
     auto& punctualLights = output.punctualLights;
 
@@ -26,24 +26,6 @@ void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtra
     // 枠が足りないときに削られるのは粒子の光の方。Legacy (b3) には載せない。
     // GPU シミュレーションの粒子は位置が GPU にしか無いので対象外 (Inspector に注記がある)。
     std::vector<ParticleLightEmission> particleLights;
-    // 粒子光源の未対応は Raster の 256 本上限や GPU runtime の準備状態で消さない。
-    if (rayTracingEnabled) for (EntityID id : scene.GetEntities<ParticleEmitter>()) {
-        const GameObject* ownerObject = scene.GetGameObject(id);
-        const ParticleEmitter* emitter = scene.GetComponent<ParticleEmitter>(id);
-        if (!ownerObject || !emitter || !ownerObject->activeInHierarchy() || !emitter->settings.enabled
-            || !emitter->settings.light.lightEnabled) {
-            continue;
-        }
-        renderer::RayLightInput ray;
-        ray.objectId = {scene.GetRenderSceneGeneration(), id.index, id.generation};
-        ray.layerMask = ownerObject->layer >= 0 && ownerObject->layer < 32 ? (uint32_t{1} << ownerObject->layer) : 0;
-        ray.position = ownerObject->transform.worldPosition;
-        ray.unsupportedFlags = renderer::RAY_LIGHT_UNSUPPORTED_PARTICLE;
-        if (ray.layerMask == 0) {
-            ray.unsupportedFlags |= renderer::RAY_LIGHT_INVALID_LAYER;
-        }
-        output.rayLights.push_back(ray);
-    }
     for (EntityID id : scene.GetEntities<ParticleEmitter>()) {
         if (punctualLights.size() >= renderer::kMaxPunctualLights) {
             break;
@@ -70,7 +52,7 @@ void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtra
     }
 }
 
-void ApplySkyLighting(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output)
+void ApplySkyLighting(Scene& scene, RenderLightExtraction& output)
 {
     auto& lightData = output.lightData;
 
@@ -134,25 +116,6 @@ void ApplySkyLighting(Scene& scene, bool rayTracingEnabled, RenderLightExtractio
             // 詳細は SkyRenderer::skyDayBrightness。
             lightData.skyDimmer      = lerp1(sky.skySunsetBrightness,
                                              aboveHorizon ? sky.skyDayBrightness : sky.skyNightBrightness, t);
-            // independent RayLightTable は初期段で昼夜カーブを解決しない。primary owner を診断に残す。
-            if (rayTracingEnabled) {
-                const auto primary = std::find_if(output.rayLights.rbegin(), output.rayLights.rend(),
-                    [](const renderer::RayLightInput& light) { return light.type == renderer::RayLightType::DIRECTIONAL; });
-                if (primary != output.rayLights.rend()) {
-                    primary->unsupportedFlags |= renderer::RAY_LIGHT_UNSUPPORTED_DAY_NIGHT;
-                }
-                else {
-                    renderer::RayLightInput ray;
-                    ray.objectId = {scene.GetRenderSceneGeneration(), id.index, id.generation};
-                    ray.layerMask = ownerObject->layer >= 0 && ownerObject->layer < 32 ? (uint32_t{1} << ownerObject->layer) : 0;
-                    ray.type = renderer::RayLightType::DIRECTIONAL;
-                    ray.unsupportedFlags = renderer::RAY_LIGHT_UNSUPPORTED_DAY_NIGHT;
-                    if (ray.layerMask == 0) {
-                        ray.unsupportedFlags |= renderer::RAY_LIGHT_INVALID_LAYER;
-                    }
-                    output.rayLights.push_back(ray);
-                }
-            }
         }
         break;
     }

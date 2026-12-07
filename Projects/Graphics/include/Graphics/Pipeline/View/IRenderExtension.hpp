@@ -15,17 +15,33 @@
 namespace fbzz::renderer {
 
 class RenderPipeline;
+class ResourceManager;
+struct RenderAvailability;
 struct RenderPassContext;
+struct RenderPassHandles;
+struct RenderSettings;
+struct SceneRayCoverage;
 struct RenderViewResources;
 struct RenderSharedResources;
 struct ResolvedRenderPlan;
 struct ViewPipelineExtensions;
 
+/// @brief 描画計画の解決へ渡す入力を、拡張が読むための借用。呼び出しの間だけ有効。
+struct RenderPlanInputs {
+    ResourceManager& resources; ///< GPU 資源の管理器。ハンドルの実在・寸法を確かめる。
+    const RenderSettings& settings; ///< 当該ビューの描画設定。
+    const RenderViewResources& view; ///< 当該ビューの資源 (拡張が預けた状態を含む)。
+    const RenderSharedResources& shared; ///< ビューをまたいで共有する資源 (拡張が預けた状態を含む)。
+    const RenderPassHandles& handles; ///< 当該ビューのパス間で共有するハンドル。
+};
+
 /// @brief ビューを組む 1 回の呼び出しの間に、順番に呼ばれるフックの集合。
 /// @note 描画スレッドだけが呼ぶ。1 つのビューの構築は 1 回の BuildViewPipeline で完結し、呼び出しは入れ子にならない。
 /// @note 実装は構築の途中経過を、次のフックへの引き継ぎとしてメンバーに持ってよい (次の BeginViewBuild で捨てる)。
-/// @note フックの呼び出し順: BeginViewBuild → PrepareView → (通常経路の計画の解決) → PlanView →
+/// @note フックの呼び出し順: BeginViewBuild → PrepareView → (通常経路の計画の解決: ContributeAvailability) → PlanView →
 /// @note       BuildWholeView → AddAfterGBufferPasses → AddPresentationDiagnostics。
+/// @note 拡張がビュー単位・共有で持つ状態は、RenderViewResources / RenderSharedResources の extensionState に
+/// @note       拡張 ID (Name) をキーに預ける (RenderExtensionState)。通常経路は状態の型を知らない。
 class IRenderExtension {
 public:
     virtual ~IRenderExtension() = default;
@@ -52,6 +68,15 @@ public:
     /// @param[in] plan 通常経路が解決した描画計画。
     virtual void PlanView([[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
         [[maybe_unused]] const ResolvedRenderPlan& plan)
+    {
+    }
+
+    /// @brief 描画計画の解決へ渡す「実行可能か」の入力に、拡張が持つ資源の準備状況を足す。
+    /// @param[in] inputs 資源・設定・ビュー・共有資源・パスのハンドル。
+    /// @param[in,out] available 通常経路が埋めた準備状況。拡張が担う項目 (レイ追跡のパイプラインなど) を書き足す。
+    /// @param[in,out] coverage 通常経路が空のまま渡す、シーンの被覆。拡張が持つ準備結果から埋める。
+    virtual void ContributeAvailability([[maybe_unused]] const RenderPlanInputs& inputs,
+        [[maybe_unused]] RenderAvailability& available, [[maybe_unused]] SceneRayCoverage& coverage) const
     {
     }
 

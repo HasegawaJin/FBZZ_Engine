@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
 #include <Graphics/Passes/RayTracing/RayGameReconstructionPass.hpp>
@@ -33,14 +35,14 @@ RayPathLighting MakePathLighting(const RenderPassContext& context)
     result.directionalRadiance = light.lightColor * (light.lightIntensity * math::PI);
     result.environmentRadiance = {context.camera.m_backgroundColor.x,
         context.camera.m_backgroundColor.y, context.camera.m_backgroundColor.z};
-    result.useSceneLights = context.Lighting().rayLightsComplete;
-    result.lights = context.Lighting().rayLights;
+    result.useSceneLights = RayLightingOf(context.Lighting()).complete;
+    result.lights = RayLightingOf(context.Lighting()).lights;
     if (result.useSceneLights) {
         result.direction = {0, -1, 0};
         result.directionalRadiance = {};
     }
     const auto& environment = context.Environment();
-    const auto& raw = environment.rayEnvironment;
+    const auto& raw = RayEnvironmentOf(environment);
     if (raw.requested && raw.pixels) {
         result.environmentContentVersion = raw.pixels->contentVersion;
         result.environmentRotation = raw.rotationRadians;
@@ -81,15 +83,17 @@ void AppendGameWords(std::vector<uint32_t>& key, const T& value)
 
 bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
 {
-    auto& state = view.rayPath;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.path;
     auto& game = state.game;
     game.prepared = false;
     auto& resources = context.resources;
     const uint32_t count = context.width * context.height;
-    if (!resources.Get(shared.rayGameReconstructionShader)) {
-        shared.rayGameReconstructionShader = resources.LoadShader("Assets/Shaders/RayTracing/RayGameReconstruction.cs.hlsl");
+    if (!resources.Get(rayShared.gameReconstructionShader)) {
+        rayShared.gameReconstructionShader = resources.LoadShader("Assets/Shaders/RayTracing/RayGameReconstruction.cs.hlsl");
     }
-    if (!resources.Get(shared.rayGameReconstructionShader) || !resources.Get(view.gbuffer)
+    if (!resources.Get(rayShared.gameReconstructionShader) || !resources.Get(view.gbuffer)
         || !resources.Get(shared.gbufferShader)) {
         return false;
     }
@@ -209,12 +213,14 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
 
 bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
 {
-    auto& state = view.rayPath;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.path;
     state.gpu = {};
     state.scene = {};
     state.dispatchSucceeded = false;
-    view.rayPathCovered = false;
-    view.rayPathPrepared = false;
+    rayView.pathCovered = false;
+    rayView.pathPrepared = false;
     context.rayPathPlanned = false;
     const auto& request = context.settings.modeRequest;
     const auto capabilities = context.renderer.GetCapabilities();
@@ -228,7 +234,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     if (!MakeRayPathCameraConstants(context.camera, constants)) {
         return false;
     }
-    const auto& environment = context.Environment().rayEnvironment;
+    const auto& environment = RayEnvironmentOf(context.Environment());
     if (environment.requested) {
         if (!environment.ready || !environment.pixels || !context.resources.Get(environment.rawTexture)) {
             return false;
@@ -261,7 +267,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         || state.pathScene.shapes.size() > UINT32_MAX) {
         return false;
     }
-    view.rayPathCovered = state.pathScene.coverageComplete && !context.settings.IsUnlit()
+    rayView.pathCovered = state.pathScene.coverageComplete && !context.settings.IsUnlit()
         && !context.settings.IsWireframe() && !IsRayDebugView(context.settings.viewMode)
         && context.camera.m_clearMode == CameraClearMode::SolidColor;
     for (const auto& instance : state.scene.instances) {
@@ -270,26 +276,26 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         const auto& object = context.renderInputs->Objects()[item.Geometry().objectIndex];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
             || instance.doubleSided || object.rayLodSelectionRequired) {
-            view.rayPathCovered = false;
+            rayView.pathCovered = false;
         }
         // テクスチャなしの定数 alpha=1 は cutoff 未満でなければ全被覆。無作用の clip 閾値も Raster primary と一致する。
         if (state.gameProfile && (!instance.surface.standardSurfaceSupported || instance.surface.textureMask != 0
-            || item.material.rayCapabilities.opacity != RayOpacity::OPAQUE_SURFACE
+            || RayMaterialOf(item.material).capabilities.opacity != RayOpacity::OPAQUE_SURFACE
             || instance.surface.alphaCutoff > instance.surface.baseColor.w || instance.surface.baseColor.w != 1
             || !object.lodVisible || object.lodDither != 0
             || ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer)) {
-            view.rayPathCovered = false;
+            rayView.pathCovered = false;
         }
     }
     if (state.gameProfile) {
         // Raster primary に存在しない analytic light は初期 Game の whole-view fallback。
         for (const auto& emitter : state.pathScene.emitters) {
             if ((emitter.flags & RAY_PATH_EMITTER_VIRTUAL) != 0) {
-                view.rayPathCovered = false;
+                rayView.pathCovered = false;
             }
         }
         if (!state.pathScene.shapes.empty()) {
-            view.rayPathCovered = false;
+            rayView.pathCovered = false;
         }
     }
     for (const auto& override : context.settings.passOverrides) {
@@ -297,29 +303,29 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
             || override.name == passname::RAY_PATH_COLOR || override.name == passname::COMPOSITE
             || (state.gameProfile && (override.name == passname::DEFERRED_GBUFFER || override.name == passname::RAY_GAME_TEMPORAL
                 || override.name == passname::RAY_GAME_SPATIAL)))) {
-            view.rayPathCovered = false;
+            rayView.pathCovered = false;
         }
     }
-    if (!view.rayPathCovered) {
+    if (!rayView.pathCovered) {
         return false;
     }
-    state.gpu = shared.rayGeometry.Prepare(state.scene, context);
+    state.gpu = rayShared.geometry.Prepare(state.scene, context);
     if (!state.gpu.ready) {
         return false;
     }
     auto& resources = context.resources;
-    if (!resources.Get(shared.rayPathShader)) {
-        shared.rayPathShader = resources.LoadShader("Assets/Shaders/RayTracing/RayPathTrace.cs.hlsl");
+    if (!resources.Get(rayShared.pathShader)) {
+        rayShared.pathShader = resources.LoadShader("Assets/Shaders/RayTracing/RayPathTrace.cs.hlsl");
     }
-    if (!resources.Get(shared.rayPathResolveShader)) {
-        shared.rayPathResolveShader = resources.LoadShader("Assets/Shaders/RayTracing/RayPathResolve.hlsl");
+    if (!resources.Get(rayShared.pathResolveShader)) {
+        rayShared.pathResolveShader = resources.LoadShader("Assets/Shaders/RayTracing/RayPathResolve.hlsl");
     }
-    if (!resources.Get(shared.rayPathResolvePSO)) {
-        shared.rayPathResolvePSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL,
+    if (!resources.Get(rayShared.pathResolvePSO)) {
+        rayShared.pathResolvePSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL,
             BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
     }
-    if (!resources.Get(shared.rayPathShader) || !resources.Get(shared.rayPathResolveShader)
-        || !resources.Get(shared.rayPathResolvePSO) || !resources.Get(shared.copyColorShader)
+    if (!resources.Get(rayShared.pathShader) || !resources.Get(rayShared.pathResolveShader)
+        || !resources.Get(rayShared.pathResolvePSO) || !resources.Get(shared.copyColorShader)
         || !resources.Get(shared.postprocPSO)) {
         return false;
     }
@@ -450,14 +456,16 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         return false;
     }
     context.rayPathPlanned = true;
-    view.rayPathPrepared = true;
+    rayView.pathPrepared = true;
     return true;
 }
 
 void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,
     RenderViewResources& view, RenderSharedResources& shared, const ViewPipelineExtensions& extensions)
 {
-    auto& state = view.rayPath;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.path;
     auto& resources = context.resources;
     using Kind = RenderGraphResourceKind;
     using Usage = RenderResourceUsage;
@@ -565,10 +573,10 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
             pipeline.DeclareTexture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), state.gpu.readTextures[i], textureDesc);
         }
     }
-    pipeline.AddPass<RayPathTracePass>(state, shared.rayPathShader);
+    pipeline.AddPass<RayPathTracePass>(state, rayShared.pathShader);
     if (state.gameProfile) {
-        pipeline.AddPass<RayGameReconstructionPass>(state, shared.rayGameReconstructionShader, false);
-        pipeline.AddPass<RayGameReconstructionPass>(state, shared.rayGameReconstructionShader, true);
+        pipeline.AddPass<RayGameReconstructionPass>(state, rayShared.gameReconstructionShader, false);
+        pipeline.AddPass<RayGameReconstructionPass>(state, rayShared.gameReconstructionShader, true);
     }
     // 最遠値 0 は通常の Reversed-Z 比較を通らないため、色を先に深度なしで全画素へ転写する。
     pipeline.AddRawPass(passname::RAY_PATH_COLOR, {resname::RAY_PATH_RESULT}, {resname::HDR}, [&context, &state, &shared]() {
@@ -586,14 +594,14 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     });
     // 深度試験は一部画素だけを上書きするので、Color のクリアと背景転写を先行依存として保持する。
     pipeline.AddRawPass(passname::RAY_PATH_RESOLVE, std::vector<RenderResourceAccess>{
-        {std::string(resname::RAY_PATH_RESULT), Usage::Read}, {std::string(resname::RAY_PATH_SURFACE), Usage::Read}, {std::string(resname::HDR), Usage::ReadWrite}}, [&context, &state, &shared]() {
+        {std::string(resname::RAY_PATH_RESULT), Usage::Read}, {std::string(resname::RAY_PATH_SURFACE), Usage::Read}, {std::string(resname::HDR), Usage::ReadWrite}}, [&context, &state, &rayShared]() {
         if (!state.dispatchSucceeded) {
             return;
         }
         context.renderer.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
         DrawCall draw;
-        draw.shader = shared.rayPathResolveShader;
-        draw.pipelineState = shared.rayPathResolvePSO;
+        draw.shader = rayShared.pathResolveShader;
+        draw.pipelineState = rayShared.pathResolvePSO;
         draw.vertexCount = 3;
         draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture(resname::RAY_PATH_RESULT);
         draw.textures[srv::RAY_RESOLVE_SURFACE] = context.Res().Texture(resname::RAY_PATH_SURFACE);

@@ -6,17 +6,21 @@
 /// @note 開発保留中の RayTracing / PathTracing は、Graphics の IRenderExtension と対になるこの拡張の向こうに置く。
 /// @note 拡張固有の入力は Engine の資産データから作るため、Graphics の拡張だけでは作れない。Engine 側の拡張が抽出し、
 /// @note       描画入力の RenderExtensionPayloads へ載せ、Graphics 側の拡張が読む。
+/// @note 抽出は RenderExtensionRegistry の Extract* を呼ぶだけで、拡張の中身 (RT の型や計算) を知らない。
 /// @see Docs/design/RayTracing.md 拡張点
 #pragma once
 #include <Engine/Api.hpp>
+#include <cstdint>
 #include <string_view>
 
 namespace fbzz::renderer {
 class Material;
 class ResourceManager;
 class RenderExtensionPayloads;
+struct EffectRenderInputs;
 struct RenderMaterial;
 struct RenderPassContext;
+struct RenderSettings;
 }
 
 namespace fbzz::scene {
@@ -25,8 +29,8 @@ class Scene;
 struct MaterialSlot;
 
 /// @brief 材質 1 つの抽出で、拡張が読む入力。借用は呼び出しの間だけ有効。
+/// @note 通常経路が解決済みの材質 (RenderMaterial) は、書き込み先として ExtractMaterial の引数に別に渡す。
 struct MaterialExtractionSource {
-    const renderer::RenderMaterial& material; ///< 通常経路が解決済みの材質。
     const renderer::Material* source; ///< 材質の実体。無ければ nullptr。
     const MaterialSlot& slot; ///< 材質のスロット (材質アセットと上書きを読む)。
     renderer::ResourceManager& resources; ///< 材質・シェーダーの GPU 資源の管理器。
@@ -34,10 +38,13 @@ struct MaterialExtractionSource {
 };
 
 /// @brief 光源・環境・エフェクトの抽出で、拡張が読む入力。借用は呼び出しの間だけ有効。
+/// @note 光源の抽出はビューの描画文脈ができる前に走るため、文脈そのものではなく、抽出が使う値だけを渡す。
 struct ExtractionExtensionContext {
     Scene& scene; ///< 抽出元のシーン。
-    renderer::ResourceManager& resources; ///< GPU 資源の管理器。
-    const renderer::RenderPassContext& pass; ///< 当該ビューの描画文脈。
+    renderer::ResourceManager* resources; ///< GPU 資源の管理器。光源の抽出は GPU 資源を使わないので null。
+    const renderer::RenderSettings* settings; ///< 描画設定。無ければ null (環境・エフェクトの抽出)。
+    bool experimentalFeaturesEnabled; ///< ホストが実験機能 (開発保留中の機能) を許可しているか。false なら拡張は何も抽出しない。
+    uint64_t frameCount; ///< 起動からのフレーム数。材質キャッシュの最終使用フレームに使う。光源の抽出では 0。
 };
 
 class IRenderExtractionExtension {
@@ -57,9 +64,10 @@ public:
 
     /// @brief 材質の拡張固有の入力を抽出する。
     /// @param[in] source 材質の入力。
-    /// @param[in,out] payloads 材質の入力が持つ、拡張ごとのペイロードの箱。
+    /// @param[in,out] material 通常経路が解決済みの材質。拡張固有の値は material.extensionPayloads に載せる。
+    ///                         拡張が決める通常経路の値 (切り抜きのしきい値など) は、RenderMaterial の対応する欄へ書く。
     virtual void ExtractMaterial([[maybe_unused]] const MaterialExtractionSource& source,
-        [[maybe_unused]] renderer::RenderExtensionPayloads& payloads) const
+        [[maybe_unused]] renderer::RenderMaterial& material) const
     {
     }
 
@@ -79,10 +87,12 @@ public:
     {
     }
 
-    /// @brief エフェクトの拡張固有の入力を抽出する。
+    /// @brief エフェクトの拡張固有の入力を抽出する。通常経路のエフェクト (繊維・粒子など) を抽出した後に呼ばれる。
     /// @param[in] context 抽出の入力。
+    /// @param[in] extracted 通常経路が抽出済みのエフェクト入力。拡張が地形の描画件数などを読む。
     /// @param[in,out] payloads エフェクトの入力が持つ、拡張ごとのペイロードの箱。
     virtual void ExtractEffects([[maybe_unused]] const ExtractionExtensionContext& context,
+        [[maybe_unused]] const renderer::EffectRenderInputs& extracted,
         [[maybe_unused]] renderer::RenderExtensionPayloads& payloads) const
     {
     }

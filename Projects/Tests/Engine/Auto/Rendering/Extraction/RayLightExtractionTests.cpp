@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
+#include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
@@ -11,6 +12,7 @@
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <array>
 #include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -37,18 +39,18 @@ TEST_F(RayLightExtractionTest, DisabledExperimentalSessionKeepsRasterLightsWitho
     renderer::RenderSettings settings;
     settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
     const auto disabled = scene::ExtractRenderLights(source, camera, settings, 1024);
-    EXPECT_TRUE(disabled.rayLights.empty());
-    EXPECT_FALSE(disabled.rayLightsComplete);
+    EXPECT_TRUE(renderer::RayLightingOf(disabled).lights.empty());
+    EXPECT_FALSE(renderer::RayLightingOf(disabled).complete);
     ASSERT_EQ(disabled.punctualLights.size(), 1u);
     const auto enabled = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(enabled.rayLights.size(), 3u);
-    EXPECT_TRUE(enabled.rayLightsComplete);
+    ASSERT_EQ(renderer::RayLightingOf(enabled).lights.size(), 3u);
+    EXPECT_TRUE(renderer::RayLightingOf(enabled).complete);
     EXPECT_EQ(enabled.punctualLights.size(), disabled.punctualLights.size());
     EXPECT_VEC3_NEAR(enabled.punctualLights[0].position, disabled.punctualLights[0].position, testkit::kTolerance);
     EXPECT_FLOAT_EQ(enabled.punctualLights[0].intensity, disabled.punctualLights[0].intensity);
     EXPECT_VEC3_NEAR(enabled.lightData.lightColor, disabled.lightData.lightColor, testkit::kTolerance);
     EXPECT_FLOAT_EQ(enabled.lightData.lightIntensity, disabled.lightData.lightIntensity);
-    EXPECT_TRUE(scene::ExtractRenderLights(source, camera, settings, 1024, false).rayLights.empty());
+    EXPECT_TRUE(renderer::RayLightingOf(scene::ExtractRenderLights(source, camera, settings, 1024, false)).lights.empty());
     EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
 }
 
@@ -74,15 +76,15 @@ TEST_F(RayLightExtractionTest, RayInputIsSceneCompleteBeyondRasterLimitAndRetain
     renderer::RenderSettings settings;
     const auto input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
     EXPECT_EQ(input.punctualLights.size(), renderer::kMaxPunctualLights);
-    ASSERT_EQ(input.rayLights.size(), pointCount + 2u);
-    EXPECT_TRUE(input.rayLightsComplete);
-    EXPECT_EQ(input.rayLights[0].layerMask, 4u);
-    EXPECT_VEC3_NEAR(input.rayLights[0].position, (math::Vector3{10000, 20000, 30000}), testkit::kTolerance);
-    EXPECT_EQ(input.rayLights[pointCount].type, renderer::RayLightType::DIRECTIONAL);
-    EXPECT_EQ(input.rayLights[pointCount + 1].type, renderer::RayLightType::DIRECTIONAL);
-    EXPECT_EQ(input.rayLights[pointCount].objectId.sceneGeneration, source.GetRenderSceneGeneration());
-    EXPECT_EQ(input.rayLights[pointCount].objectId.index, owner.index);
-    EXPECT_EQ(input.rayLights[pointCount].objectId.generation, owner.generation);
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), pointCount + 2u);
+    EXPECT_TRUE(renderer::RayLightingOf(input).complete);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[0].layerMask, 4u);
+    EXPECT_VEC3_NEAR(renderer::RayLightingOf(input).lights[0].position, (math::Vector3{10000, 20000, 30000}), testkit::kTolerance);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[pointCount].type, renderer::RayLightType::DIRECTIONAL);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[pointCount + 1].type, renderer::RayLightType::DIRECTIONAL);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[pointCount].objectId.sceneGeneration, source.GetRenderSceneGeneration());
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[pointCount].objectId.index, owner.index);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[pointCount].objectId.generation, owner.generation);
 }
 
 /// @brief Ray input preserves raw area values and declared cookie before GPU readiness.
@@ -99,8 +101,8 @@ TEST_F(RayLightExtractionTest, RayInputPreservesRawAreaValuesAndDeclaredCookieBe
     renderer::Camera camera;
     renderer::RenderSettings settings;
     const auto input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), 1u);
-    const auto& ray = input.rayLights[0];
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), 1u);
+    const auto& ray = renderer::RayLightingOf(input).lights[0];
     EXPECT_EQ(ray.type, renderer::RayLightType::AREA);
     EXPECT_FLOAT_EQ(ray.areaWidth, -2);
     EXPECT_FLOAT_EQ(ray.areaHeight, 0);
@@ -124,12 +126,12 @@ TEST_F(RayLightExtractionTest, RayInputReportsParticleSourceWithoutRequiringLive
     renderer::Camera camera;
     renderer::RenderSettings settings;
     const auto input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), 1u);
-    EXPECT_EQ(input.rayLights[0].layerMask, 8u);
-    EXPECT_NE(input.rayLights[0].unsupportedFlags & renderer::RAY_LIGHT_UNSUPPORTED_PARTICLE, 0u);
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), 1u);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[0].layerMask, 8u);
+    EXPECT_NE(renderer::RayLightingOf(input).lights[0].unsupportedFlags & renderer::RAY_LIGHT_UNSUPPORTED_PARTICLE, 0u);
     EXPECT_TRUE(input.punctualLights.empty());
     go.SetActive(false);
-    EXPECT_TRUE(scene::ExtractRenderLights(source, camera, settings, 1024, true).rayLights.empty());
+    EXPECT_TRUE(renderer::RayLightingOf(scene::ExtractRenderLights(source, camera, settings, 1024, true)).lights.empty());
 }
 
 /// @brief Ray input keeps every owner shadow setting independent of selected directional.
@@ -148,18 +150,18 @@ TEST_F(RayLightExtractionTest, RayInputKeepsEveryOwnerShadowSettingIndependentOf
     renderer::RenderSettings settings;
     settings.shadowEnabled = true;
     auto input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), strengths.size());
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), strengths.size());
     for (size_t i = 0; i < strengths.size(); ++i) {
-        EXPECT_EQ(input.rayLights[i].castShadows, i != 0);
-        EXPECT_FLOAT_EQ(input.rayLights[i].shadowStrength, strengths[i]);
+        EXPECT_EQ(renderer::RayLightingOf(input).lights[i].castShadows, i != 0);
+        EXPECT_FLOAT_EQ(renderer::RayLightingOf(input).lights[i].shadowStrength, strengths[i]);
     }
     EXPECT_FALSE(input.dirCastShadows);
     settings.shadowEnabled = false;
     input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), strengths.size());
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), strengths.size());
     for (size_t i = 0; i < strengths.size(); ++i) {
-        EXPECT_FALSE(input.rayLights[i].castShadows);
-        EXPECT_FLOAT_EQ(input.rayLights[i].shadowStrength, strengths[i]);
+        EXPECT_FALSE(renderer::RayLightingOf(input).lights[i].castShadows);
+        EXPECT_FLOAT_EQ(renderer::RayLightingOf(input).lights[i].shadowStrength, strengths[i]);
     }
 }
 
@@ -175,22 +177,22 @@ TEST_F(RayLightExtractionTest, BlackSkyDayNightCurveIsExplicitlyUnsupportedWithO
     renderer::Camera camera;
     renderer::RenderSettings settings;
     auto input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), 1u);
-    EXPECT_NE(input.rayLights[0].unsupportedFlags & renderer::RAY_LIGHT_UNSUPPORTED_DAY_NIGHT, 0u);
-    EXPECT_EQ(input.rayLights[0].objectId.index, skyId.index);
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), 1u);
+    EXPECT_NE(renderer::RayLightingOf(input).lights[0].unsupportedFlags & renderer::RAY_LIGHT_UNSUPPORTED_DAY_NIGHT, 0u);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[0].objectId.index, skyId.index);
     auto& sunOwner = source.CreateGameObject("Directional");
     auto& sun = sunOwner.AddComponent<scene::LightComponent>();
     sun.castShadows = false;
     const auto sunId = sunOwner.GetID();
     input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), 1u);
-    EXPECT_NE(input.rayLights[0].unsupportedFlags & renderer::RAY_LIGHT_UNSUPPORTED_DAY_NIGHT, 0u);
-    EXPECT_EQ(input.rayLights[0].objectId.index, sunId.index);
-    EXPECT_FLOAT_EQ(input.rayLights[0].intensity, sun.intensity);
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), 1u);
+    EXPECT_NE(renderer::RayLightingOf(input).lights[0].unsupportedFlags & renderer::RAY_LIGHT_UNSUPPORTED_DAY_NIGHT, 0u);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[0].objectId.index, sunId.index);
+    EXPECT_FLOAT_EQ(renderer::RayLightingOf(input).lights[0].intensity, sun.intensity);
     sky.dayNightEnabled = false;
     input = scene::ExtractRenderLights(source, camera, settings, 1024, true);
-    ASSERT_EQ(input.rayLights.size(), 1u);
-    EXPECT_EQ(input.rayLights[0].unsupportedFlags, 0u);
+    ASSERT_EQ(renderer::RayLightingOf(input).lights.size(), 1u);
+    EXPECT_EQ(renderer::RayLightingOf(input).lights[0].unsupportedFlags, 0u);
 }
 
 }

@@ -12,23 +12,11 @@
 #include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
 #include <Graphics/Effects/Trails/RenderMeshTrailInput.hpp>
 #include <Graphics/Effects/Trails/RenderTrailInput.hpp>
+#include <Graphics/RenderData/RenderExtensionPayloads.hpp>
 #include <cstdint>
 #include <vector>
 
 namespace fbzz::renderer {
-
-enum class RenderRayUnsupportedEffect : uint8_t {
-    PARTICLE, ///< レイで未対応のパーティクル。
-    FIBER, ///< レイで未対応のファイバー。
-};
-
-/// @brief レイで描けないエフェクトの診断に使う発生元。
-struct RenderRayEffectSource {
-    uint32_t sourceIndex = 0; ///< 抽出元 Entity の添字。
-    uint32_t sourceGeneration = 0; ///< Entity の添字を再利用した別個体と区別する世代。
-    uint32_t layerMask = 0; ///< 発生元を含む描画レイヤーのビット集合。
-    RenderRayUnsupportedEffect kind = RenderRayUnsupportedEffect::PARTICLE; ///< 診断に表示するエフェクトの種別。
-};
 
 /// @brief 地形・水面やエフェクトを各パスに渡すための値。
 struct EffectRenderInputs {
@@ -40,7 +28,7 @@ struct EffectRenderInputs {
     std::vector<RenderTrailInput> trails; ///< リボンとして軌跡を描くための入力。
     std::vector<RenderMeshTrailInput> meshTrails; ///< 残像として描くメッシュとその色。
     std::vector<RenderCustomPostInput> customPost; ///< ビューに追加するカスタムポストプロセス。
-    std::vector<RenderRayEffectSource> rayUnsupportedEffects; ///< レイで描けないエフェクトの発生元。
+    RenderExtensionPayloads extensionPayloads; ///< 拡張 (レイトレーシングなど) が抽出したエフェクト入力。拡張を登録していなければ空。
 };
 
 }

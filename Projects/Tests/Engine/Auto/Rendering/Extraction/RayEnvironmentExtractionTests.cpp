@@ -4,6 +4,7 @@
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
+#include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
@@ -11,6 +12,7 @@
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -110,7 +112,8 @@ protected:
         scene::RenderPassContext context{m_scene, *m_bundle.renderer, *m_resources, m_camera,
             m_settings, {}, ~0u, m_handles};
         context.experimentalRayTracingEnabled = experimentalRayTracingEnabled;
-        return scene::ExtractRenderEnvironment(context).rayEnvironment;
+        const auto environment = scene::ExtractRenderEnvironment(context);
+        return renderer::RayEnvironmentOf(environment);
     }
     void ExpectHdr(const renderer::RayEnvironmentInput& input, float scale)
     {

@@ -76,6 +76,41 @@ bool RenderExtensionRegistry::NeedsSceneInputs(const renderer::RenderPassContext
     return false;
 }
 
+void RenderExtensionRegistry::ExtractMaterial(const MaterialExtractionSource& source, renderer::RenderMaterial& material) const
+{
+    const auto snapshot = Acquire();
+    for (const auto& extension : snapshot->extraction) {
+        extension->ExtractMaterial(source, material);
+    }
+}
+
+void RenderExtensionRegistry::ExtractLights(const ExtractionExtensionContext& context,
+    renderer::RenderExtensionPayloads& payloads) const
+{
+    const auto snapshot = Acquire();
+    for (const auto& extension : snapshot->extraction) {
+        extension->ExtractLights(context, payloads);
+    }
+}
+
+void RenderExtensionRegistry::ExtractEnvironment(const ExtractionExtensionContext& context,
+    renderer::RenderExtensionPayloads& payloads) const
+{
+    const auto snapshot = Acquire();
+    for (const auto& extension : snapshot->extraction) {
+        extension->ExtractEnvironment(context, payloads);
+    }
+}
+
+void RenderExtensionRegistry::ExtractEffects(const ExtractionExtensionContext& context,
+    const renderer::EffectRenderInputs& extracted, renderer::RenderExtensionPayloads& payloads) const
+{
+    const auto snapshot = Acquire();
+    for (const auto& extension : snapshot->extraction) {
+        extension->ExtractEffects(context, extracted, payloads);
+    }
+}
+
 void RenderExtensionRegistry::Rebuild(std::vector<RenderExtensionSet> sets)
 {
     auto snapshot = std::make_shared<RenderExtensionSnapshot>();

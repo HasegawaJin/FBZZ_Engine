@@ -10,7 +10,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Pipeline/Resources/RenderExtensionState.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
@@ -202,12 +202,8 @@ struct RenderViewResources {
     uint32_t height = 0;
     /// @note 当該ビューで最後に準備した構成。PrepareView の開始時に無効へ戻す。
     ResolvedRenderPlan renderPlan;
-    RayDebugViewResources rayDebug;
-    RayReflectionViewResources rayReflection;
-    bool rayReflectionCovered = false;
-    RayPathViewResources rayPath;
-    bool rayPathCovered = false;
-    bool rayPathPrepared = false;
+    /// @note 描画拡張 (IRenderExtension) がビュー単位で預ける状態。通常経路は中身を読まず、準備の開始・解放の通知だけを伝える。
+    RenderExtensionState extensionState;
     /// @note Canonical material bytes plus the typed glass marker. Survives resize, retires with this view and ResourceManager.
     ResourceHandle<ConstantBufferTag> gbufferMaterialCB; ///< G-buffer に格納する材質の指定に使う定数バッファのハンドル。
 };
@@ -245,15 +241,9 @@ struct MeshletDrawResources {
 
 /// @note GPU 実体は ResourceManager が所有し、この状態も同じ Manager の Reset/終了時に破棄する。
 struct RenderSharedResources {
-    RayGeometryCache rayGeometry;
+    /// @note 描画拡張 (IRenderExtension) がビューをまたいで預ける状態 (幾何キャッシュ・拡張のシェーダー・PSO など)。
+    RenderExtensionState extensionState;
     MeshletDrawResources meshletDraw;
-    ResourceHandle<ShaderTag> rayDebugShader; ///< レイ追跡結果の診断表示に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> rayReflectionShader; ///< レイによる反射光の計算に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> rayReflectionReconstructionShader; ///< レイ反射結果の再構成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> rayPathShader; ///< パストレーシングの記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> rayPathResolveShader; ///< パストレーシング結果の解決に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> rayGameReconstructionShader; ///< ゲーム用レイ描画結果の再構成に使うシェーダーのハンドル。
-    ResourceHandle<PipelineStateTag> rayPathResolvePSO; ///< パストレーシング結果の解決に使うパイプライン状態のハンドル。
     SizedRenderTarget shadowMapRT{}; ///< 光源から見た深度の記録に使う描画ターゲットとその寸法。
     SizedRenderTarget punctualShadowRT{}; ///< 局所光源のシャドウアトラスと投影の設定に使う描画ターゲットとその寸法。
     SizedRenderTarget lightCookieRT{}; ///< 照明に投影するクッキーの格納に使う描画ターゲットとその寸法。

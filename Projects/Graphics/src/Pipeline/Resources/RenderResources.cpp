@@ -152,51 +152,6 @@ std::vector<uint8_t> GenerateProceduralColorLut(const renderer::LUTColorGradingS
     }
     return pixels;
 }
-void ReleaseRayTracingViewResources(RenderViewResources& targets, ResourceManager& resources)
-{
-    resources.Release(targets.rayDebug.output);
-    resources.Release(targets.rayDebug.constants);
-    targets.rayDebug = {};
-    resources.Release(targets.rayReflection.output);
-    resources.Release(targets.rayReflection.halfRaw);
-    resources.Release(targets.rayReflection.constants);
-    resources.Release(targets.rayReflection.emitters);
-    resources.Release(targets.rayReflection.deltaLights);
-    resources.Release(targets.rayReflection.shapes);
-    resources.Release(targets.rayReflection.environmentTable);
-    for (const auto surface : targets.rayReflection.reconstruction.surfaces) {
-        resources.Release(surface);
-    }
-    for (const auto history : targets.rayReflection.reconstruction.histories) {
-        resources.Release(history);
-    }
-    resources.Release(targets.rayReflection.reconstruction.output);
-    resources.Release(targets.rayReflection.reconstruction.constants);
-    targets.rayReflection = {};
-    resources.Release(targets.rayPath.output);
-    resources.Release(targets.rayPath.firstSurface);
-    resources.Release(targets.rayPath.firstMaterial);
-    resources.Release(targets.rayPath.firstGeometry);
-    resources.Release(targets.rayPath.historyBuffer);
-    resources.Release(targets.rayPath.idsBuffer);
-    resources.Release(targets.rayPath.constants);
-    resources.Release(targets.rayPath.emitters);
-    resources.Release(targets.rayPath.deltaLights);
-    resources.Release(targets.rayPath.shapes);
-    resources.Release(targets.rayPath.environmentTable);
-    resources.Release(targets.rayPath.game.transport);
-    resources.Release(targets.rayPath.game.surface);
-    for (const auto history : targets.rayPath.game.reconstructionHistory) {
-        resources.Release(history);
-    }
-    resources.Release(targets.rayPath.game.motionInstances);
-    resources.Release(targets.rayPath.game.traceConstants);
-    resources.Release(targets.rayPath.game.reconstructionConstants);
-    targets.rayPath = {};
-    targets.rayReflectionCovered = false;
-    targets.rayPathCovered = false;
-    targets.rayPathPrepared = false;
-}
 /// @note Resize 前のネイティブリソースを ResourceManager から確実に解放する。
 void ReleaseRenderViewResources(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
@@ -205,7 +160,7 @@ void ReleaseRenderViewResources(RenderViewResources& targets, renderer::Resource
     targets.staticShadowAtlas.Release(resources);
     targets.staticPunctualShadowAtlas.Release(resources);
     targets.staticPunctualShadowReady = 0;
-    ReleaseRayTracingViewResources(targets, resources);
+    targets.extensionState.ReleaseAll(resources);
     if (targets.hdr.IsValid()) {
         resources.Release(targets.hdr);
     }
@@ -879,23 +834,9 @@ void RenderResources::SetExperimentalRayTracingEnabled(bool enabled)
         return;
     }
     for (auto& entry : m_views) {
-        ReleaseRayTracingViewResources(entry.second, m_resources);
+        entry.second.extensionState.ReleaseAll(m_resources);
     }
-    m_shared.rayGeometry.Release(m_resources);
-    m_resources.Release(m_shared.rayDebugShader);
-    m_resources.Release(m_shared.rayReflectionShader);
-    m_resources.Release(m_shared.rayReflectionReconstructionShader);
-    m_resources.Release(m_shared.rayPathShader);
-    m_resources.Release(m_shared.rayPathResolveShader);
-    m_resources.Release(m_shared.rayGameReconstructionShader);
-    m_resources.Release(m_shared.rayPathResolvePSO);
-    m_shared.rayDebugShader = {};
-    m_shared.rayReflectionShader = {};
-    m_shared.rayReflectionReconstructionShader = {};
-    m_shared.rayPathShader = {};
-    m_shared.rayPathResolveShader = {};
-    m_shared.rayGameReconstructionShader = {};
-    m_shared.rayPathResolvePSO = {};
+    m_shared.extensionState.ReleaseAll(m_resources);
 }
 RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
 bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer,
@@ -903,14 +844,7 @@ bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer
 {
     view.output = outputRT;
     view.renderPlan = {};
-    view.rayReflection.gpu = {};
-    view.rayReflection.scene = {};
-    view.rayReflectionCovered = false;
-    view.rayPath.gpu = {};
-    view.rayPath.scene = {};
-    view.rayPath.dispatchSucceeded = false;
-    view.rayPathCovered = false;
-    view.rayPathPrepared = false;
+    view.extensionState.BeginFrame();
     // 無効なパスの Execute は呼ばれないため、準備側で順応の失効を確定する。
     if (!settings.autoExposure.enabled || !settings.IsPassEnabled("AutoExposure")) {
         view.exposureResetGeneration = 0;

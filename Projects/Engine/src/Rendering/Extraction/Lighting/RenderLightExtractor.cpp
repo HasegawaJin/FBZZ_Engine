@@ -10,6 +10,7 @@
 #include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
@@ -29,41 +30,6 @@ constexpr float LIGHT_HALF_SIZE = 0.5f;
 constexpr float MIN_AREA_LIGHT_SIZE = 0.001f;
 constexpr float MIN_LIGHT_PROJECTION_RANGE = 0.05f;
 constexpr float MIN_LIGHT_PROJECTION_NEAR = 0.01f;
-
-renderer::RayLightInput MakeRayLight(const Scene& scene, EntityID id, const GameObject& owner,
-    const LightComponent& component, const math::Vector3& color, bool shadowsEnabled)
-{
-    const Transform& transform = owner.transform;
-    renderer::RayLightInput light;
-    light.objectId = {scene.GetRenderSceneGeneration(), id.index, id.generation};
-    constexpr int LAYER_MASK_BITS = std::numeric_limits<uint32_t>::digits;
-    const bool validLayer = owner.layer >= 0 && owner.layer < LAYER_MASK_BITS;
-    light.layerMask = validLayer ? uint32_t{1} << owner.layer : 0u;
-    light.type = static_cast<renderer::RayLightType>(component.type);
-    light.position = transform.worldPosition;
-    light.direction = transform.forward;
-    light.tangent = transform.right;
-    light.bitangent = transform.up;
-    light.color = color;
-    light.intensity = component.intensity;
-    light.range = component.range;
-    light.innerCone = component.innerCone;
-    light.outerCone = component.outerCone;
-    light.areaWidth = component.areaWidth;
-    light.areaHeight = component.areaHeight;
-    light.sourceRadius = component.sourceRadius;
-    light.sourceLength = component.sourceLength;
-    light.twoSided = component.areaTwoSided;
-    light.castShadows = shadowsEnabled && component.castShadows;
-    light.shadowStrength = component.shadowStrength;
-    if (!component.cookiePath.empty()) {
-        light.unsupportedFlags |= renderer::RAY_LIGHT_UNSUPPORTED_COOKIE;
-    }
-    if (!validLayer) {
-        light.unsupportedFlags |= renderer::RAY_LIGHT_INVALID_LAYER;
-    }
-    return light;
-}
 
 void SetDirectionalLight(RenderLightExtraction& output, EntityID id, const Transform& transform,
     const LightComponent& component, const math::Vector3& color)
@@ -233,7 +199,7 @@ void AppendShadowCandidate(std::vector<PunctualShadowCandidate>& candidates, con
 }
 
 void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
-    const renderer::RenderSettings& settings, bool rayTracingEnabled, RenderLightExtraction& output,
+    const renderer::RenderSettings& settings, RenderLightExtraction& output,
     std::vector<PunctualShadowCandidate>& shadowCandidates, std::vector<LightCookieCandidate>& cookieCandidates)
 {
     // 所有オブジェクトの親階層まで有効かを確認し、シーンの並び順で採番する。
@@ -247,10 +213,6 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
         const math::Vector3 color = component->useColorTemperature
             ? renderer::ColorFromTemperature(component->colorTemperature) : component->color;
 
-        // レイ用の入力はラスタの個数上限や影アトラスの空きに関係なく集める。
-        if (rayTracingEnabled) {
-            output.rayLights.push_back(MakeRayLight(scene, id, *owner, *component, color, settings.shadowEnabled));
-        }
         if (component->type == LightComponent::Type::Directional) {
             SetDirectionalLight(output, id, transform, *component, color);
             continue;
@@ -295,7 +257,6 @@ RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& 
     using namespace light_extraction_detail;
 
     RenderLightExtraction output{};
-    output.rayLightsComplete = experimentalRayTracingEnabled;
     auto& lightData = output.lightData;
     lightData.lightDir       = { 0.0f, -1.0f, 0.5f };
     lightData.lightColor     = { 1.0f,  1.0f, 1.0f };
@@ -303,15 +264,19 @@ RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& 
     output.punctualLights.reserve(32);
     std::vector<PunctualShadowCandidate> shadowCandidates;
     std::vector<LightCookieCandidate> cookieCandidates;
-    CollectComponentLights(scene, camera, settings, experimentalRayTracingEnabled, output, shadowCandidates, cookieCandidates);
-    AppendParticleLights(scene, experimentalRayTracingEnabled, output);
+    CollectComponentLights(scene, camera, settings, output, shadowCandidates, cookieCandidates);
+    AppendParticleLights(scene, output);
     if (tileHistory && tileHistory->sceneGeneration != scene.GetRenderSceneGeneration()) {
         *tileHistory = {};
         tileHistory->sceneGeneration = scene.GetRenderSceneGeneration();
     }
     BuildPunctualShadowAtlas(shadowCandidates, settings, atlasResolution, output, stencilSupported, tileHistory);
     BuildLightCookieAtlas(cookieCandidates, output);
-    ApplySkyLighting(scene, experimentalRayTracingEnabled, output);
+    ApplySkyLighting(scene, output);
+
+    // 拡張 (レイトレーシングなど) が、ラスタの上限に依存しない自分の光源入力を載せる。
+    const ExtractionExtensionContext extension{scene, nullptr, &settings, experimentalRayTracingEnabled, 0};
+    RenderExtensionRegistry::Instance().ExtractLights(extension, output.extensionPayloads);
 
     // ambientColor: Lit モードでは AMBIENT_SCALE 相当値、Unlit 系では白に上書き
     lightData.ambientColor = { 0.08f, 0.08f, 0.08f };

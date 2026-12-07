@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include <TestKit/TestKit.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
@@ -202,10 +203,10 @@ protected:
     {
         view.advancedGraphicsSnapshotValid = true;
         view.advancedGraphicsSnapshot = m_data;
-        view.rayReflection.diffuseIndirectEnabled = true;
-        view.rayReflection.constantEnvironmentKnown = true;
-        view.rayReflection.scene.sceneGeneration = 17;
-        view.rayReflection.pathScene.contentRevision = 1;
+        renderer::RayTracingView(view).reflection.diffuseIndirectEnabled = true;
+        renderer::RayTracingView(view).reflection.constantEnvironmentKnown = true;
+        renderer::RayTracingView(view).reflection.scene.sceneGeneration = 17;
+        renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
@@ -355,11 +356,11 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     renderer::RenderViewResources view;
     renderer::RenderSharedResources shared;
     View(view);
-    shared.rayReflectionReconstructionShader = m_reconstruction;
+    renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = 2; context.frameStamp = 1;
-    auto& state = view.rayReflection.reconstruction;
+    auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     // Arrange the same explicit immutable publication that a successful fresh bake supplies; this cube is not written again.
@@ -400,12 +401,12 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     renderer::RenderSharedResources shared;
     ActiveVolume(0, ShVolume());
     View(view);
-    shared.rayReflectionReconstructionShader = m_reconstruction;
+    renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = 2; context.frameStamp = 1;
     context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};
-    auto& state = view.rayReflection.reconstruction;
+    auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };
     next();

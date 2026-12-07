@@ -11,6 +11,7 @@
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Water/WaterfallComponent.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
@@ -149,6 +150,13 @@ void CollectViewEffectInputs(RenderPassContext& context, renderer::EffectRenderI
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Particles");
         CollectParticleInputs(context, effects);
+    }
+    {
+        // 繊維・粒子を抽出した後に、拡張 (レイトレーシングなど) が自分のエフェクト入力を抽出する。
+        FBZZ_PROFILE_SCOPE("RenderSceneExtractor::EffectExtensions");
+        const ExtractionExtensionContext extension{context.scene, &context.resources, &context.settings,
+            context.experimentalRayTracingEnabled, context.frameCount};
+        RenderExtensionRegistry::Instance().ExtractEffects(extension, effects, effects.extensionPayloads);
     }
     {
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::MeshTrails");

@@ -278,7 +278,7 @@ bool UsesAlphaShadow(const RenderMaterial& material)
     // Instance sets carry the normalized material buffer even when surface inputs have not been extracted.
     float alphaCutoff = 0;
     std::memcpy(&alphaCutoff, material.gbufferParams.data() + 64, sizeof(alphaCutoff));
-    return alphaCutoff>0.0f || material.surface.alphaCutoff>0.0f || LeafAnimated(material);
+    return alphaCutoff>0.0f || material.alphaCutoff>0.0f || LeafAnimated(material);
 }
 
 InstanceShaderSlot ResidentShaderSlot(InstancePass pass, const RenderMaterial& material)

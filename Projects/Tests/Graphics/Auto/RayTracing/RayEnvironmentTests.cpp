@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
@@ -113,11 +114,11 @@ TEST_F(RayEnvironmentTest, ExplicitBlackSkyOverridesCameraRgbButDepthOnlyWithout
 TEST_F(RayEnvironmentTest, RawEnvironmentRequestsNeverBecomeConstantWhenPendingOrReady)
 {
     renderer::RenderEnvironmentInput environment;
-    environment.rayEnvironment.requested = true;
+    renderer::EditRayEnvironment(environment).requested = true;
     renderer::Camera camera;
     math::Vector3 radiance{7, 8, 9};
     for (bool ready : {false, true}) {
-        environment.rayEnvironment.ready = ready;
+        renderer::EditRayEnvironment(environment).ready = ready;
         EXPECT_FALSE(renderer::ResolveRayConstantEnvironment(environment, camera, radiance));
         EXPECT_VEC3_NEAR(radiance, (math::Vector3{7, 8, 9}), 0.0f);
     }

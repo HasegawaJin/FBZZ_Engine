@@ -378,7 +378,7 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
             draw.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
             draw.textures[srv::ALBEDO] = material->textures[srv::ALBEDO];
             if (ctx.isDeferred) {
-                const auto params = MakeHybridGBufferParams(material->gbufferParams, material->surface);
+                const auto params = MakeMarkedGBufferParams(*material);
                 resources.Update(shared.opaqueOccluderMaterialCB, params.data(), params.size());
                 draw.constantBuffers[cb::MATERIAL] = shared.opaqueOccluderMaterialCB;
             } else {

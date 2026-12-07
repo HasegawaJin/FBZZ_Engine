@@ -12,7 +12,7 @@ namespace fbzz::renderer {
 const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRenderer& renderer,
     const RenderSettings& settings, RenderViewResources& view,
     const RenderSharedResources& shared, const RenderPassHandles& handles,
-    bool experimentalRayTracingEnabled)
+    bool experimentalRayTracingEnabled, const RenderExtensionList& extensions)
 {
     FBZZ_PROFILE_SCOPE("Graphics::PrepareViewRenderPlan");
     const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
@@ -48,28 +48,12 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRen
         && resources.Get(handles.punctualLightBuffer) && resources.Get(shared.clusterCB)
         && resources.Get(shared.clusterIndexBuffer) && resources.Get(shared.clusterCullCS);
 
+    // レイ追跡など拡張が担う項目は、拡張が自分の状態から準備状況と被覆を足す。
     SceneRayCoverage coverage;
-    coverage.reflection = view.rayReflectionCovered;
-    coverage.path = view.rayPathCovered;
-
-    const auto& reflection = view.rayReflection;
-    const auto& path = view.rayPath;
-    available.raySceneReady = reflection.gpu.ready || path.gpu.ready;
-    available.reflectionPipelineReady = reflection.gpu.ready
-        && resources.Get(reflection.output) && resources.Get(reflection.constants)
-        && resources.Get(shared.rayReflectionShader) && handles.rayReflectionResult == reflection.output;
-    available.pathPipelineReady = view.rayPathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
-        && resources.Get(path.output) && resources.Get(path.firstSurface)
-        && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
-        && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)
-        && resources.Get(shared.rayPathShader) && resources.Get(shared.rayPathResolveShader)
-        && resources.Get(shared.rayPathResolvePSO) && resources.Get(shared.copyColorShader) && available.rasterPipelineReady;
-    const bool gameSurfaceReady = path.game.prepared && available.opaque.depthNormal;
-    if (settings.modeRequest.pathProfile == PathTracingProfile::GAME) {
-        available.pathPipelineReady = available.pathPipelineReady && gameSurfaceReady
-            && resources.Get(shared.rayGameReconstructionShader);
+    const RenderPlanInputs planInputs{resources, settings, view, shared, handles};
+    for (const auto& extension : extensions) {
+        extension->ContributeAvailability(planInputs, available, coverage);
     }
-    available.rasterSurfaceReady = view.rayPathPrepared && gameSurfaceReady;
 
     view.renderPlan = ResolveRenderPlan(settings, settings.modeRequest, renderer.GetCapabilities(), coverage, available);
     return view.renderPlan;

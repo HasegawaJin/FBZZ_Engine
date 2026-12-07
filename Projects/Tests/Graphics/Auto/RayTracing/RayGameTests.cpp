@@ -4,6 +4,8 @@
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RayTracing/Scene/RayGameResources.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -165,9 +167,9 @@ protected:
         item.EditGeometry().boundsCenter = {0, 0, 2}; item.EditGeometry().boundsRadius = 20;
         item.material.valid = true; item.material.directGBufferParams = true;
         item.material.capabilities.gbufferEquivalentShader = true;
-        item.material.rayCapabilities = renderer::ResolveStaticRayMaterialCapabilities(
+        renderer::EditRayMaterial(item.material).capabilities = renderer::ResolveStaticRayMaterialCapabilities(
             true, renderer::BlendMode::OPAQUE_BLEND, 1.0f, alphaCutoff, false);
-        auto& surface = item.material.surface;
+        auto& surface = renderer::EditRayMaterial(item.material).surface;
         surface.standardSurfaceSupported = true; surface.issue = renderer::SurfaceMaterialIssue::NONE;
         surface.baseColor = {0.6f, 0.3f, 0.1f, 1}; surface.roughness = 1; surface.emission = {0.2f, 0.1f, 0.05f};
         surface.alphaCutoff = alphaCutoff;
@@ -212,9 +214,9 @@ protected:
         shared.gbufferShader = m_resources->LoadShader(root + "/Pipeline/Deferred/GBuffer.hlsl");
         shared.gbufferInstancedShader = {};
         shared.deferredLightingShader = m_copy; shared.depthCopyShader = m_copy;
-        shared.rayPathShader = m_resources->LoadShader(root + "/RayTracing/RayPathTrace.cs.hlsl");
-        shared.rayPathResolveShader = m_resources->LoadShader(root + "/RayTracing/RayPathResolve.hlsl");
-        shared.rayGameReconstructionShader = m_shader; shared.copyColorShader = m_copy; shared.compositeShader = m_copy;
+        renderer::RayTracingShared(shared).pathShader = m_resources->LoadShader(root + "/RayTracing/RayPathTrace.cs.hlsl");
+        renderer::RayTracingShared(shared).pathResolveShader = m_resources->LoadShader(root + "/RayTracing/RayPathResolve.hlsl");
+        renderer::RayTracingShared(shared).gameReconstructionShader = m_shader; shared.copyColorShader = m_copy; shared.compositeShader = m_copy;
         renderer::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
         renderer::RenderPassContext context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};
@@ -224,7 +226,7 @@ protected:
         context.Lighting().lightData.lightDir = {0, 0, 1}; context.Lighting().lightData.lightColor = {1, 1, 1}; context.Lighting().lightData.lightIntensity = 1;
         renderer::PrepareAdvancedConstants(context, view, {});
         const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, shared, handles,
-            context.experimentalRayTracingEnabled);
+            context.experimentalRayTracingEnabled, RayTracingRenderExtensions());
         if (!plan.IsValid()) {
             return nullptr;
         }
@@ -233,7 +235,7 @@ protected:
         const auto names = view.pipeline.RegisteredPassNames();
         if (disabledPass) {
             EXPECT_EQ(view.renderPlan.effectiveMode, renderer::RenderMode::RASTER);
-            EXPECT_FALSE(view.rayPathCovered); EXPECT_FALSE(view.rayPathPrepared);
+            EXPECT_FALSE(renderer::RayTracingView(view).pathCovered); EXPECT_FALSE(renderer::RayTracingView(view).pathPrepared);
             EXPECT_FALSE(context.rayPathPlanned);
             for (const char* name : {"RayPathTrace", "RayGameTemporal", "RayGameSpatial"})
                 EXPECT_EQ(std::find(names.begin(), names.end(), name), names.end());
@@ -266,12 +268,12 @@ protected:
                 draw.textures[5] = m_resources->GetColorTexture(depthCopy, 0);
                 device.Submit(draw, *m_resources);
                 // 深度を許容範囲内で内側にずらし、元の中央サンプルと宣言で本番パスを再実行する。
-                renderer::RayPathTracePass trace(view.rayPath, shared.rayPathShader);
+                renderer::RayPathTracePass trace(renderer::RayTracingView(view).path, renderer::RayTracingShared(shared).pathShader);
                 renderer::PassBuilder builder;
                 trace.Setup(builder, context);
                 renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);
                 trace.Execute(pass, context);
-                EXPECT_TRUE(view.rayPath.dispatchSucceeded);
+                EXPECT_TRUE(renderer::RayTracingView(view).path.dispatchSucceeded);
                 m_resources->Release(depthCopy); m_resources->Release(depthWriter); m_resources->Release(constants);
             }
         }
@@ -368,13 +370,13 @@ TEST_F(RayGameTest, ProductionGraphPreservesRawComponentSumAndIndependentViewHis
     renderer::Camera camera; camera.m_position = {}; camera.m_aspect = 4; camera.m_backgroundColor = {0, 0, 0, 1};
     camera.m_projection = renderer::ProjectionMode::Orthographic; camera.m_orthoHeight = 2;
     auto* game = RenderScene(scene, camera, 100, 1, renderer::PathTracingProfile::GAME);
-    ASSERT_NE(game, nullptr); ASSERT_TRUE(game->rayPath.game.reconstructed);
-    EXPECT_EQ(game->rayPath.history.GetSampleCount(), 0u);
-    const auto raw = ReadTable(game->rayPath.game.transport, 1);
-    const auto diffuse = ReadTable(game->rayPath.game.transport, 2);
-    const auto specular = ReadTable(game->rayPath.game.transport, 3);
-    const auto emission = ReadTable(game->rayPath.game.transport, 4);
-    const auto surface = ReadTable(game->rayPath.game.surface, 5);
+    ASSERT_NE(game, nullptr); ASSERT_TRUE(renderer::RayTracingView(*game).path.game.reconstructed);
+    EXPECT_EQ(renderer::RayTracingView(*game).path.history.GetSampleCount(), 0u);
+    const auto raw = ReadTable(renderer::RayTracingView(*game).path.game.transport, 1);
+    const auto diffuse = ReadTable(renderer::RayTracingView(*game).path.game.transport, 2);
+    const auto specular = ReadTable(renderer::RayTracingView(*game).path.game.transport, 3);
+    const auto emission = ReadTable(renderer::RayTracingView(*game).path.game.transport, 4);
+    const auto surface = ReadTable(renderer::RayTracingView(*game).path.game.surface, 5);
     ASSERT_EQ(raw.size(), 16u); ASSERT_EQ(surface.size(), 16u);
     for (uint32_t channel = 0; channel < 3; ++channel) {
         EXPECT_NEAR(raw[channel], diffuse[channel] + specular[channel] + emission[channel], 0.002f);
@@ -382,13 +384,13 @@ TEST_F(RayGameTest, ProductionGraphPreservesRawComponentSumAndIndependentViewHis
     }
     EXPECT_NEAR(emission[0], 0.2f, 0.001f); EXPECT_NEAR(surface[0], 1, 0.001f);
     auto* reference = RenderScene(scene, camera, 101, 1, renderer::PathTracingProfile::REFERENCE);
-    ASSERT_NE(reference, nullptr); EXPECT_EQ(reference->rayPath.history.GetSampleCount(), 1u);
-    const auto baseline = ReadTexture(reference->rayPath.output);
+    ASSERT_NE(reference, nullptr); EXPECT_EQ(renderer::RayTracingView(*reference).path.history.GetSampleCount(), 1u);
+    const auto baseline = ReadTexture(renderer::RayTracingView(*reference).path.output);
     for (uint32_t channel = 0; channel < 3; ++channel) EXPECT_NEAR(raw[channel], baseline[channel], 0.002f);
     ASSERT_NE(RenderScene(scene, camera, 100, 2, renderer::PathTracingProfile::GAME), nullptr);
-    EXPECT_EQ(game->rayPath.game.frameSampleIndex, 2u);
-    EXPECT_EQ(reference->rayPath.history.GetSampleCount(), 1u);
-    const auto history = ReadTable(game->rayPath.game.reconstructionHistory[game->rayPath.game.historyReadIndex], 0);
+    EXPECT_EQ(renderer::RayTracingView(*game).path.game.frameSampleIndex, 2u);
+    EXPECT_EQ(renderer::RayTracingView(*reference).path.history.GetSampleCount(), 1u);
+    const auto history = ReadTable(renderer::RayTracingView(*game).path.game.reconstructionHistory[renderer::RayTracingView(*game).path.game.historyReadIndex], 0);
     EXPECT_NEAR(history[0], 2, 0.001f); EXPECT_NEAR(history[1], 1, 0.001f);
 }
 
@@ -401,16 +403,16 @@ TEST_F(RayGameTest, SwitchingProfilesInTheSameViewKeepsRawHistorySeparateAndReje
     auto* view = RenderScene(scene, camera, 102, 1, renderer::PathTracingProfile::GAME);
     ASSERT_NE(view, nullptr);
     ASSERT_NE(RenderScene(scene, camera, 102, 2, renderer::PathTracingProfile::REFERENCE), nullptr);
-    EXPECT_EQ(view->rayPath.history.GetSampleCount(), 1u);
+    EXPECT_EQ(renderer::RayTracingView(*view).path.history.GetSampleCount(), 1u);
     ASSERT_NE(RenderScene(scene, camera, 102, 3, renderer::PathTracingProfile::GAME), nullptr);
-    EXPECT_EQ(view->rayPath.history.GetSampleCount(), 1u);
-    auto count = ReadTable(view->rayPath.game.reconstructionHistory[view->rayPath.game.historyReadIndex], 0);
+    EXPECT_EQ(renderer::RayTracingView(*view).path.history.GetSampleCount(), 1u);
+    auto count = ReadTable(renderer::RayTracingView(*view).path.game.reconstructionHistory[renderer::RayTracingView(*view).path.game.historyReadIndex], 0);
     ASSERT_EQ(count.size(), 16u); EXPECT_NEAR(count[0], 1, 0.001f);
     ASSERT_NE(RenderScene(scene, camera, 102, 4, renderer::PathTracingProfile::GAME), nullptr);
-    count = ReadTable(view->rayPath.game.reconstructionHistory[view->rayPath.game.historyReadIndex], 0);
+    count = ReadTable(renderer::RayTracingView(*view).path.game.reconstructionHistory[renderer::RayTracingView(*view).path.game.historyReadIndex], 0);
     EXPECT_NEAR(count[0], 2, 0.001f);
     ASSERT_NE(RenderScene(scene, camera, 102, 5, renderer::PathTracingProfile::REFERENCE), nullptr);
-    EXPECT_EQ(view->rayPath.history.GetSampleCount(), 2u);
+    EXPECT_EQ(renderer::RayTracingView(*view).path.history.GetSampleCount(), 2u);
 }
 
 /// @brief Constant opaque with an inert alpha cutoff keeps raster primary and accumulates game history.
@@ -422,13 +424,13 @@ TEST_F(RayGameTest, ConstantOpaqueWithAnInertAlphaCutoffKeepsRasterPrimaryAndAcc
         auto scene = Scene(cutoff);
         const uint32_t viewKey = cutoff < 1 ? 105u : 106u;
         auto* view = RenderScene(scene, camera, viewKey, 1, renderer::PathTracingProfile::GAME);
-        ASSERT_NE(view, nullptr); ASSERT_TRUE(view->rayPath.game.reconstructed);
+        ASSERT_NE(view, nullptr); ASSERT_TRUE(renderer::RayTracingView(*view).path.game.reconstructed);
         EXPECT_EQ(view->renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
-        const auto surface = ReadTable(view->rayPath.game.surface, 5);
+        const auto surface = ReadTable(renderer::RayTracingView(*view).path.game.surface, 5);
         ASSERT_EQ(surface.size(), 16u);
         for (uint32_t i = 0; i < 4; ++i) EXPECT_NEAR(surface[i * 4], 1, 0.001f);
         ASSERT_NE(RenderScene(scene, camera, viewKey, 2, renderer::PathTracingProfile::GAME), nullptr);
-        const auto history = ReadTable(view->rayPath.game.reconstructionHistory[view->rayPath.game.historyReadIndex], 0);
+        const auto history = ReadTable(renderer::RayTracingView(*view).path.game.reconstructionHistory[renderer::RayTracingView(*view).path.game.historyReadIndex], 0);
         ASSERT_EQ(history.size(), 16u);
         for (uint32_t i = 0; i < 4; ++i) EXPECT_NEAR(history[i * 4], 2, 0.001f);
     }
@@ -439,7 +441,7 @@ TEST_F(RayGameTest, ReprojectsRigidPreviousWorldAndRejectsTheNewlyExposedPixel)
 {
     auto scene = Scene();
     auto& item = scene->items[0];
-    item.material.surface.emission = {};
+    renderer::EditRayMaterial(item.material).surface.emission = {};
     for (const size_t offset : {32u, 36u, 40u}) {
         const float zero = 0;
         std::memcpy(item.material.gbufferParams.data() + offset, &zero, sizeof(zero));
@@ -453,11 +455,11 @@ TEST_F(RayGameTest, ReprojectsRigidPreviousWorldAndRejectsTheNewlyExposedPixel)
     scene->geometry.EditObjects()[0].world = math::Matrix4::Translate({2, 0, 0});
     scene->geometry.EditObjects()[0].boundsCenter.x = 2;
     ASSERT_NE(RenderScene(scene, camera, 103, 2, renderer::PathTracingProfile::GAME), nullptr);
-    EXPECT_EQ(view->rayPath.game.reconstructionData.resetHistory, 0u);
-    const auto surface = ReadTable(view->rayPath.game.surface, 5);
+    EXPECT_EQ(renderer::RayTracingView(*view).path.game.reconstructionData.resetHistory, 0u);
+    const auto surface = ReadTable(renderer::RayTracingView(*view).path.game.surface, 5);
     ASSERT_EQ(surface.size(), 16u);
     EXPECT_NEAR(surface[4], 1, 0.001f); EXPECT_NEAR(surface[5], 1, 0.001f);
-    const auto counts = ReadTable(view->rayPath.game.reconstructionHistory[view->rayPath.game.historyReadIndex], 0);
+    const auto counts = ReadTable(renderer::RayTracingView(*view).path.game.reconstructionHistory[renderer::RayTracingView(*view).path.game.historyReadIndex], 0);
     ASSERT_EQ(counts.size(), 16u);
     EXPECT_NEAR(counts[0], 1, 0.001f);
     EXPECT_NEAR(counts[4], 2, 0.001f); EXPECT_NEAR(counts[8], 2, 0.001f); EXPECT_NEAR(counts[12], 2, 0.001f);
@@ -467,7 +469,7 @@ TEST_F(RayGameTest, ReprojectsRigidPreviousWorldAndRejectsTheNewlyExposedPixel)
 TEST_F(RayGameTest, BoundedRasterDepthErrorDoesNotMoveTheVerifiedSpawnInsideThePrimarySurface)
 {
     auto scene = Scene();
-    scene->items[0].material.surface.emission = {};
+    renderer::EditRayMaterial(scene->items[0].material).surface.emission = {};
     for (const size_t offset : {32u, 36u, 40u}) {
         const float zero = 0;
         std::memcpy(scene->items[0].material.gbufferParams.data() + offset, &zero, sizeof(zero));
@@ -479,12 +481,12 @@ TEST_F(RayGameTest, BoundedRasterDepthErrorDoesNotMoveTheVerifiedSpawnInsideTheP
     camera.m_near = 1; camera.m_far = 3;
     auto* baseline = RenderScene(scene, camera, 107, 1, renderer::PathTracingProfile::GAME);
     ASSERT_NE(baseline, nullptr);
-    const auto expected = ReadTable(baseline->rayPath.game.transport, 1);
+    const auto expected = ReadTable(renderer::RayTracingView(*baseline).path.game.transport, 1);
     ASSERT_EQ(expected.size(), 16u);
     auto* perturbed = RenderScene(scene, camera, 108, 1, renderer::PathTracingProfile::GAME, nullptr, true);
     ASSERT_NE(perturbed, nullptr);
-    const auto actual = ReadTable(perturbed->rayPath.game.transport, 1);
-    const auto surface = ReadTable(perturbed->rayPath.game.surface, 5);
+    const auto actual = ReadTable(renderer::RayTracingView(*perturbed).path.game.transport, 1);
+    const auto surface = ReadTable(renderer::RayTracingView(*perturbed).path.game.surface, 5);
     ASSERT_EQ(actual.size(), 16u); ASSERT_EQ(surface.size(), 16u);
     for (uint32_t i = 0; i < 4; ++i) {
         EXPECT_GT(expected[i * 4], 0.5f);
@@ -504,7 +506,7 @@ TEST_F(RayGameTest, DisablingAnyRequiredRasterSurfaceOrReconstructionPassFallsBa
     uint64_t frame = 1;
     for (const char* name : {"DeferredGBuffer", "RayGameTemporal", "RayGameSpatial"}) {
         auto* view = RenderScene(scene, camera, 104, frame++, renderer::PathTracingProfile::GAME);
-        ASSERT_NE(view, nullptr); ASSERT_TRUE(view->rayPath.game.reconstructed);
+        ASSERT_NE(view, nullptr); ASSERT_TRUE(renderer::RayTracingView(*view).path.game.reconstructed);
         ASSERT_NE(RenderScene(scene, camera, 104, frame++, renderer::PathTracingProfile::GAME, name), nullptr);
         EXPECT_EQ(view->renderPlan.effectiveMode, renderer::RenderMode::RASTER);
     }

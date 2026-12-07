@@ -16,7 +16,8 @@ struct RenderLightExtraction : renderer::RenderLightingInput {
     EntityID dirShadowBakeLight = EntityID::INVALID;
     EntityID dirCachedFarShadowLight = EntityID::INVALID;
 };
-/// @note 実験 RT の許可なしでは Raster の照明だけを抽出し、RayLightTable 向けの走査・診断を省く。
+/// @note 実験機能の許可なしでは Raster の照明だけを抽出する。許可があれば、登録された拡張 (レイトレーシングなど) の光源入力を
+/// @note       RenderLightExtraction::extensionPayloads へ載せる。
 FBZZ_ENGINE_API RenderLightExtraction ExtractRenderLights(Scene&, const renderer::Camera&, const renderer::RenderSettings&,
     uint32_t punctualShadowRes, bool experimentalRayTracingEnabled = false, bool stencilSupported = true);
 
@@ -25,7 +26,7 @@ FBZZ_ENGINE_API RenderLightExtraction ExtractRenderLights(Scene&, const renderer
 /// @param[in] camera ライトの優先順位を決めるカメラ。
 /// @param[in] settings 描画と影の設定。
 /// @param[in] atlasResolution 局所影アトラスの一辺の画素数。
-/// @param[in] experimentalRayTracingEnabled レイ用入力も集める場合は true。
+/// @param[in] experimentalRayTracingEnabled 実験機能を許可し、拡張の光源入力 (レイトレーシングなど) も集める場合は true。
 /// @param[in] stencilSupported ステンシル影が使用できる場合は true。
 /// @param[in,out] tileHistory 同じビューの割り当て履歴。nullptr の場合は先頭から順に割り当てる。
 FBZZ_ENGINE_API RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,

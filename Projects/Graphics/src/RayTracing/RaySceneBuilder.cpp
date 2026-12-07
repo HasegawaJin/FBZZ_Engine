@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <Graphics/RayTracing/Scene/RayScene.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
@@ -79,18 +80,18 @@ RaySceneIssue GeometryIssue(const RenderObject& object, const RenderMeshItem& it
     if (!item.material.valid) {
         return RaySceneIssue::MATERIAL_UNRESOLVED;
     }
-    if (!item.material.rayCapabilities.staticGeometry) {
+    if (!RayMaterialOf(item.material).capabilities.staticGeometry) {
         return RaySceneIssue::CUSTOM_GEOMETRY_UNSUPPORTED;
     }
     if (item.material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
         return RaySceneIssue::TRANSPARENT_UNSUPPORTED;
     }
-    if (item.material.rayCapabilities.opacity != RayOpacity::OPAQUE_SURFACE
-        && !(item.material.rayCapabilities.opacity == RayOpacity::ALPHA_TEST && item.material.surface.standardSurfaceSupported)) {
+    if (RayMaterialOf(item.material).capabilities.opacity != RayOpacity::OPAQUE_SURFACE
+        && !(RayMaterialOf(item.material).capabilities.opacity == RayOpacity::ALPHA_TEST && RayMaterialOf(item.material).surface.standardSurfaceSupported)) {
         return RaySceneIssue::ALPHA_TEST_UNSUPPORTED;
     }
-    if (item.material.surface.dielectric.transmission != 0
-        && (!options.allowSolidDielectrics || !item.material.surface.solidDielectricSupported)) {
+    if (RayMaterialOf(item.material).surface.dielectric.transmission != 0
+        && (!options.allowSolidDielectrics || !RayMaterialOf(item.material).surface.solidDielectricSupported)) {
         return RaySceneIssue::SOLID_DIELECTRIC_UNSUPPORTED;
     }
     if (item.Geometry().vertexContentVersion == 0 || (item.Geometry().indexBuffer.IsValid() && item.Geometry().indexContentVersion == 0)) {
@@ -105,12 +106,12 @@ bool CanCollect(const RenderObject& object, const RenderMeshItem& item, const Ra
     const auto vertices = object.skinned ? item.Geometry().deformedVertexBuffer : item.Geometry().vertexBuffer;
     const auto version = object.skinned ? item.Geometry().deformedContentVersion : item.Geometry().vertexContentVersion;
     const auto stride = object.skinned ? sizeof(Vertex) : item.Geometry().vertexStride;
-    return (!object.skinned || deformed) && item.material.valid && item.material.rayCapabilities.staticGeometry
+    return (!object.skinned || deformed) && item.material.valid && RayMaterialOf(item.material).capabilities.staticGeometry
         && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
-        && (item.material.rayCapabilities.opacity == RayOpacity::OPAQUE_SURFACE
-            || (item.material.rayCapabilities.opacity == RayOpacity::ALPHA_TEST && item.material.surface.standardSurfaceSupported))
-        && (item.material.surface.dielectric.transmission == 0
-            || (options.allowSolidDielectrics && item.material.surface.solidDielectricSupported))
+        && (RayMaterialOf(item.material).capabilities.opacity == RayOpacity::OPAQUE_SURFACE
+            || (RayMaterialOf(item.material).capabilities.opacity == RayOpacity::ALPHA_TEST && RayMaterialOf(item.material).surface.standardSurfaceSupported))
+        && (RayMaterialOf(item.material).surface.dielectric.transmission == 0
+            || (options.allowSolidDielectrics && RayMaterialOf(item.material).surface.solidDielectricSupported))
         && vertices.IsValid() && version != 0
         && stride >= 12 && stride % 4 == 0
         && item.Geometry().vertexPositionOffset % 4 == 0 && item.Geometry().vertexPositionOffset <= stride - 12
@@ -175,7 +176,7 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
         for (uint32_t offset = 0; offset < object.itemCount; ++offset) {
             const uint32_t sourceItem = object.firstItem + offset;
             const auto& capturedItem = scene.items[sourceItem];
-            if (!capturedItem.slotVisible || capturedItem.material.rayCapabilities.opacity == RayOpacity::EMPTY) {
+            if (!capturedItem.slotVisible || RayMaterialOf(capturedItem.material).capabilities.opacity == RayOpacity::EMPTY) {
                 continue;
             }
             std::optional<RenderMeshItem> resolvedItem;
@@ -190,11 +191,11 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
                 }
             }
             const auto& item = resolvedItem ? *resolvedItem : capturedItem;
-            if (!item.material.surface.standardSurfaceSupported
-                && !(options.allowSolidDielectrics && item.material.surface.solidDielectricSupported)) {
+            if (!RayMaterialOf(item.material).surface.standardSurfaceSupported
+                && !(options.allowSolidDielectrics && RayMaterialOf(item.material).surface.solidDielectricSupported)) {
                 output.surfaceDiagnostics.push_back({objectId, sourceItem,
-                    item.material.surface.solidDielectricSupported
-                        ? SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED : item.material.surface.issue});
+                    RayMaterialOf(item.material).surface.solidDielectricSupported
+                        ? SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED : RayMaterialOf(item.material).surface.issue});
             }
             if (item.Geometry().objectIndex != objectIndex || !CanCollect(object, item, options)) {
                 output.diagnostics.push_back({objectId, sourceItem, item.Geometry().objectIndex != objectIndex
@@ -205,8 +206,8 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
                 output.diagnostics.push_back({objectId, sourceItem, RaySceneIssue::INSTANCE_LIMIT_EXCEEDED});
                 continue;
             }
-            const bool dielectric = item.material.surface.dielectric.transmission != 0.0f;
-            const bool opaque = item.material.rayCapabilities.opacity == RayOpacity::OPAQUE_SURFACE
+            const bool dielectric = RayMaterialOf(item.material).surface.dielectric.transmission != 0.0f;
+            const bool opaque = RayMaterialOf(item.material).capabilities.opacity == RayOpacity::OPAQUE_SURFACE
                 && !(options.hybridCandidatePolicy && dielectric);
             const bool doubleSided = options.hybridCandidatePolicy ? dielectric : item.material.doubleSided;
             RayGeometryKey key{object.skinned ? item.Geometry().deformedVertexBuffer : item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
@@ -229,7 +230,7 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
             instance.sourceItem = sourceItem;
             instance.sourceSubmesh = item.Geometry().sourceSubmesh;
             instance.materialSlot = item.Geometry().materialSlot;
-            instance.surface = item.material.surface;
+            instance.surface = RayMaterialOf(item.material).surface;
             instance.world = object.world;
             instance.previousWorld = object.previousWorld;
             instance.doubleSided = doubleSided;
@@ -251,7 +252,7 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
                 UINT32_MAX,RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED});
         }
     }
-    for (const auto& source : scene.View().rayUnsupportedEffects) {
+    for (const auto& source : RayUnsupportedEffectsOf(scene.View())) {
         if ((source.layerMask & output.layerMask) != 0) {
             output.diagnostics.push_back({{output.sceneGeneration, source.sourceIndex, source.sourceGeneration},
                 UINT32_MAX, RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED});

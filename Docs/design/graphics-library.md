@@ -324,7 +324,9 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - フックと呼び出し順: `BeginViewBuild` (前回の計画値を戻す) → `PrepareView` (通常経路が描画計画を解決する前の準備) → 通常経路の計画の解決 → `PlanView` (拡張が持つ計画値を決める) → `BuildWholeView` (true を返すと、その拡張がビュー全体を組み、通常経路は何も足さない。PathTracing 用) → `AddAfterGBufferPasses` (表面入力が揃った後、照明合成より前) → `AddPresentationDiagnostics` (提示直前の診断パス)。
 - 拡張が構築の途中経過を持つ場合は、次の `BeginViewBuild` で捨てる。呼び出しは描画スレッドだけで、1 つのビューの構築は入れ子にならない。
 - 通常パスが拡張の結果を読むときは、結果をブラックボードのキーで受け取る。計画時に通常経路が読む値は、拡張の名前を持たない汎用の計画値にする (反射の解決を画面空間以外の経路が担う `externalReflectionResolvePlanned`)。
-- 拡張が Engine の資産データから作る入力は、Engine 側の `IRenderExtractionExtension` が抽出し、描画入力の `RenderExtensionPayloads` (拡張 ID をキーにした型消去の箱) に載せる (載せ替えは段階的に進める)。
+- 拡張が Engine の資産データから作る入力は、Engine 側の `IRenderExtractionExtension` が抽出し、描画入力 (`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs`) の `RenderExtensionPayloads` (拡張 ID をキーにした型消去の箱) に載せる。Engine の抽出は `RenderExtensionRegistry` の `ExtractMaterial`・`ExtractLights`・`ExtractEnvironment`・`ExtractEffects` を呼ぶだけで、拡張固有の型を持たない。
+- 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `RenderSharedResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
+- 描画計画の利用可否は `IRenderExtension::ContributeAvailability` で拡張が寄与する。
 - 加速構造の生成・構築は `IRayTracingDevice` に切り出した。`IRenderer` の束ねには含めるので、呼び出し側は変わらない。
 
 ### 6.2.3 RenderGraph の構成 (宣言・計画・実行・ブラックボード)

@@ -13,7 +13,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>
 #include <vector>
-#include <Graphics/RayTracing/Scene/RayLightInput.hpp>
+#include <Graphics/RenderData/RenderExtensionPayloads.hpp>
 #include <array>
 namespace fbzz::renderer {
 inline constexpr int STENCIL_SHADOW_INDEX = -2; ///< アトラスの代わりにステンシルで評価する点光源。
@@ -69,8 +69,7 @@ struct RenderLightingInput {
     float                       cloudShadowWindX    = 1.0f;
     float                       cloudShadowWindZ    = 0.3f;
     float                       cloudShadowTime     = 0.0f; ///< RenderSystem が Time::time を設定
-    /// @note Raster の上限と atlas 準備状態に依存しない全光源。false は供給の完全性を証明できない。
-    std::vector<RayLightInput> rayLights;
-    bool rayLightsComplete = false;
+    /// @note 拡張 (レイトレーシングなど) が抽出した光源入力。拡張を登録していなければ空。通常経路は読まない。
+    RenderExtensionPayloads extensionPayloads;
 };
 }

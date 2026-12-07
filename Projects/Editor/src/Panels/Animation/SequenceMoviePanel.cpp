@@ -22,6 +22,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
@@ -298,6 +299,8 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
         return;
     }
     auto& view = job.resources->Rendering().View(MOVIE_VIEW);
+    // パストレーシングの履歴と診断は、RayTracing 拡張がビューの資源へ預けた状態から読む。
+    auto& rayView = renderer::RayTracingView(view);
     if (!job.evaluated) {
         // 連番の時刻を 1 回だけ確定し、カットとシークを含むすべての境界で履歴を切る。
         job.player->editorScrubTime = static_cast<float>(job.clock.TimeSeconds());
@@ -315,21 +318,21 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
             Finish("failed", "No active camera at the selected Sequence time.");
             return;
         }
-        view.rayPath.history.Reset();
+        rayView.path.history.Reset();
         job.evaluated = true;
         m_committed = 0;
     }
 
-    const uint32_t previous = view.rayPath.history.GetSampleCount();
+    const uint32_t previous = rayView.path.history.GetSampleCount();
     job.render.sequenceMovieSamplesPerDispatch = (std::min)(SAMPLE_BATCH, job.clock.samples - previous);
-    view.rayPath.dispatchSucceeded = false;
+    rayView.path.dispatchSucceeded = false;
     // 合成先を透明に戻し、前のバッチの出力や失敗した合成を保存時に判別できるようにする。
     ctx.renderer->SetRenderTarget(job.target, *job.resources);
     ctx.renderer->Clear({0, 0, 0, 0});
     scene::RenderSystem(*job.scene, *ctx.renderer, *job.resources, job.camera, job.target, &job.render, job.mask,
                         { .debugView = &job.debugView });
-    m_committed = view.rayPath.history.GetSampleCount();
-    if (view.rayPath.dispatchSucceeded && m_committed > previous) {
+    m_committed = rayView.path.history.GetSampleCount();
+    if (rayView.path.dispatchSucceeded && m_committed > previous) {
         job.stalled = 0;
         job.readbackPending = job.clock.FrameReady(m_committed);
         return;
@@ -350,13 +353,13 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
     };
     constexpr size_t MAX_DIAGNOSTICS = 12;
     std::unordered_set<std::string_view> reported;
-    for (const auto& diagnostic : view.rayPath.scene.diagnostics) {
+    for (const auto& diagnostic : rayView.path.scene.diagnostics) {
         const std::string_view reason = renderer::DescribeRaySceneIssue(diagnostic.issue);
         if (reported.size() < MAX_DIAGNOSTICS && reported.insert(reason).second) {
             job.failure += std::format(" [{}: {}]", describeObject(diagnostic.objectId), reason);
         }
     }
-    for (const auto& diagnostic : view.rayPath.pathScene.diagnostics) {
+    for (const auto& diagnostic : rayView.path.pathScene.diagnostics) {
         const std::string_view reason = renderer::DescribeRayPathSceneIssue(diagnostic.issue);
         if (reported.size() < MAX_DIAGNOSTICS && reported.insert(reason).second) {
             job.failure += std::format(" [{}: {}]", describeObject(diagnostic.objectId), reason);

@@ -32,6 +32,7 @@
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Math/Scalar/MathContract.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -1367,7 +1368,7 @@ TEST_F(RaySkinningTest, DisabledExperimentalPermissionDoesNotDeformHiddenGeometr
     EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
     EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
-    EXPECT_TRUE(m_snapshot->View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(m_snapshot->View()).empty());
     EXPECT_FALSE(cache.rayTracingInputs);
     EXPECT_EQ(m_settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EXPECT_EQ(ExecuteView(&cache, true), 1u);
@@ -1530,7 +1531,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     EXPECT_EQ(ExecuteView(), 0u);
     ASSERT_NE(m_snapshot, nullptr);
     ASSERT_EQ(m_snapshot->items.size(), 1u);
-    EXPECT_FALSE(m_snapshot->items[0].material.rayCapabilities.staticGeometry);
+    EXPECT_FALSE(renderer::RayMaterialOf(m_snapshot->items[0].material).capabilities.staticGeometry);
     EXPECT_TRUE(renderer::BuildRayScene(*m_snapshot).instances.empty());
     m_settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
     EXPECT_EQ(ExecuteView(), 1u);
@@ -1550,7 +1551,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 0u);
     EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
-    EXPECT_FALSE(m_snapshot->items[0].material.rayCapabilities.staticGeometry);
+    EXPECT_FALSE(renderer::RayMaterialOf(m_snapshot->items[0].material).capabilities.staticGeometry);
     EXPECT_TRUE(renderer::BuildRayScene(*m_snapshot).instances.empty());
     EndFrameWithoutRead();
     Object().RemoveComponent<scene::SkinnedMeshRenderer>();
@@ -1579,8 +1580,8 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     EXPECT_EQ(staticMaterial.shaderCapabilities.vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
     EXPECT_EQ(staticMaterial.shaderCapabilities.surface, renderer::ShaderSurfaceContract::UNLIT);
     EXPECT_EQ(staticMaterial.shaderCapabilities.opacity, renderer::ShaderOpacityContract::OPAQUE_OUTPUT);
-    EXPECT_TRUE(staticMaterial.rayCapabilities.staticGeometry);
-    EXPECT_EQ(staticMaterial.rayCapabilities.opacity, renderer::RayOpacity::OPAQUE_SURFACE);
+    EXPECT_TRUE(renderer::RayMaterialOf(staticMaterial).capabilities.staticGeometry);
+    EXPECT_EQ(renderer::RayMaterialOf(staticMaterial).capabilities.opacity, renderer::RayOpacity::OPAQUE_SURFACE);
     const auto staticRayScene = renderer::BuildRayScene(*m_snapshot);
     ASSERT_EQ(staticRayScene.instances.size(), 1u);
     ASSERT_EQ(staticRayScene.geometries.size(), 1u);

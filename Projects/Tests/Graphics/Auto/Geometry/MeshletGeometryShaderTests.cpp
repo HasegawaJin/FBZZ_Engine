@@ -271,7 +271,7 @@ protected:
         item.material.shaderCapabilities.surface = r::ShaderSurfaceContract::STANDARD_PBR;
         item.material.shaderCapabilities.opacity = r::ShaderOpacityContract::ALPHA_CLIP;
         item.material.shaderCapabilities.variants = r::ShaderVariantSet::STANDARD_SURFACE;
-        item.material.surface.alphaCutoff = cutout ? 0.5f : 0.0f;
+        item.material.alphaCutoff = cutout ? 0.5f : 0.0f;
         return item;
     }
 

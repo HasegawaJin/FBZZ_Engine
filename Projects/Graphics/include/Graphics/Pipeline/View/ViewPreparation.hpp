@@ -6,17 +6,20 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/View/IRenderExtension.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <functional>
 
 namespace fbzz::renderer {
 /// @note BindPassHandles 後に呼ぶ。資源の世代・寸法と必須の Raster 経路を確認し、view に保存する。
 /// @note 未実装の Ray Scene / パス / RasterSurface は未準備。Scene の被覆対応を推測しない。
+/// @note レイ追跡の準備状況と被覆は、extensions の ContributeAvailability が足す。拡張が無ければ未準備のまま。
+/// @param[in] extensions 登録された描画拡張の一覧。省略時は拡張なし。
 /// @return view.renderPlan への参照。対象ビューの次回の計画更新で内容が変わる。
 [[nodiscard]] FBZZ_GRAPHICS_API const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources,
     IRenderer& renderer, const RenderSettings& settings, RenderViewResources& view,
     const RenderSharedResources& shared, const RenderPassHandles& handles,
-    bool experimentalRayTracingEnabled = false);
+    bool experimentalRayTracingEnabled = false, const RenderExtensionList& extensions = {});
 
 /// @brief このビューの TAA サンプルを選び、カメラのジッターを設定する。
 /// @param[in,out] context TAA の設定を読み、NDC のジッター量を更新する。

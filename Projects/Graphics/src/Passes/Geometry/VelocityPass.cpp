@@ -119,7 +119,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
             dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
             dc.textures[srv::DEPTH] = sceneDepth;
-            if (item.material.surface.alphaCutoff > 0.0f) {
+            if (item.material.alphaCutoff > 0.0f) {
                 // 切り抜きの穴は背景の速度を保つ。材質更新と直接描画を遅延バッチの外で順序付ける。
                 /// @see Assets/Shaders/Motion/VelocityAlpha.hlsl 本描画と同じ albedo・UV・alphaCutoff。
                 batcher.Flush();
@@ -234,7 +234,7 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& material = input.items[i].material;
-            if (material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND || material.surface.alphaCutoff <= 0.0f) {
+            if (material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND || material.alphaCutoff <= 0.0f) {
                 continue;
             }
             if (!ctx.resources.Get(shared.velocityAlphaShader)) {

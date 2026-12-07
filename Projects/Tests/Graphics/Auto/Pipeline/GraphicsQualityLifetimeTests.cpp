@@ -702,7 +702,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     r::RenderMeshItem item;
     item.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(vertices, sizeof(vertices), sizeof(r::Vertex));
     item.EditGeometry().indexBuffer = m_resources->CreateIndexBuffer(indices, 6); item.EditGeometry().indexCount = 6; item.EditGeometry().vertexCount = 4;
-    item.material.surface.alphaCutoff = 0.5f;
+    item.material.alphaCutoff = 0.5f;
     scene->items.push_back(item);
     const uint8_t transparent[]{255,255,255,0};
     const auto alphaTexture = m_resources->CreateTexture(transparent, 1, 1);

@@ -365,7 +365,7 @@ bool IsMeshletDrawCandidate(const RenderMeshItem& item, bool skinned, MeshletDra
             && item.material.shaderCapabilities.SupportsGBuffer();
     }
 
-    const bool alphaOrWind = item.material.surface.alphaCutoff > 0.0f
+    const bool alphaOrWind = item.material.alphaCutoff > 0.0f
         || MaterialGeometryParameter(item.material, 64u) > 0.0f
         || MaterialGeometryParameter(item.material, 68u) > 0.0f;
     return item.Geometry().vertexStride >= sizeof(math::Vector3) && item.Geometry().vertexStride % sizeof(uint32_t) == 0
@@ -412,7 +412,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
     DrawCall meshCall = inOut;
     MeshletGeometryConstants pageConstants;
     bool paged = false;
-    const bool usePages = tryClusters && !instances && !skinned && item.material.surface.alphaCutoff <= 0.0f
+    const bool usePages = tryClusters && !instances && !skinned && item.material.alphaCutoff <= 0.0f
         && MaterialGeometryParameter(item.material, 64u) <= 0.0f && leafWindStrength <= 0.0f
         && !forceMesh && !item.Geometry().clusterLod->streamPages.empty();
     if (usePages) {

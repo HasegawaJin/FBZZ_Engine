@@ -5,6 +5,8 @@
 #include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
@@ -313,9 +315,9 @@ protected:
         gpu.ready = true;
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         renderer::RenderSharedResources shared;
-        shared.rayReflectionShader = resources.LoadShader((shaderRoot / "RayTracing/RayReflection.cs.hlsl").generic_string());
+        renderer::RayTracingShared(shared).reflectionShader = resources.LoadShader((shaderRoot / "RayTracing/RayReflection.cs.hlsl").generic_string());
         if (testCase.reconstructionEnabled)
-            shared.rayReflectionReconstructionShader = resources.LoadShader((shaderRoot / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
+            renderer::RayTracingShared(shared).reflectionReconstructionShader = resources.LoadShader((shaderRoot / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
         const auto fill = resources.LoadShader((shaderRoot / (testCase.rasterPrimary
             ? "Pipeline/Deferred/GBuffer.hlsl" : "../../Projects/Tests/Graphics/Shaders/RayReflectionGBuffer.hlsl")).generic_string());
         const auto copy = resources.LoadShader((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
@@ -368,20 +370,20 @@ protected:
             resources.Update(rasterAdvanced, &advanced, sizeof(advanced));
         }
         renderer::RenderViewResources view;
-        view.rayReflection.gpu = gpu;
-        view.rayReflection.width = view.rayReflection.height = renderSize;
-        view.rayReflection.output = resources.CreateComputeTexture(renderSize, renderSize);
-        view.rayReflection.constants = resources.CreateConstantBuffer(sizeof(renderer::RayReflectionConstants));
+        renderer::RayTracingView(view).reflection.gpu = gpu;
+        renderer::RayTracingView(view).reflection.width = renderer::RayTracingView(view).reflection.height = renderSize;
+        renderer::RayTracingView(view).reflection.output = resources.CreateComputeTexture(renderSize, renderSize);
+        renderer::RayTracingView(view).reflection.constants = resources.CreateConstantBuffer(sizeof(renderer::RayReflectionConstants));
         view.gbuffer = gbuffer;
-        view.rayReflection.traceWidth = view.rayReflection.traceHeight = renderSize;
+        renderer::RayTracingView(view).reflection.traceWidth = renderer::RayTracingView(view).reflection.traceHeight = renderSize;
         if (testCase.reconstructionEnabled && testCase.quality.reflectionResolutionDivisor == 2 && renderSize > 1) {
-            view.rayReflection.resolutionDivisor = 2;
-            view.rayReflection.traceWidth = view.rayReflection.traceHeight = renderSize / 2 + renderSize % 2;
-            view.rayReflection.halfRaw = resources.CreateComputeTexture(view.rayReflection.traceWidth, view.rayReflection.traceHeight);
+            renderer::RayTracingView(view).reflection.resolutionDivisor = 2;
+            renderer::RayTracingView(view).reflection.traceWidth = renderer::RayTracingView(view).reflection.traceHeight = renderSize / 2 + renderSize % 2;
+            renderer::RayTracingView(view).reflection.halfRaw = resources.CreateComputeTexture(renderer::RayTracingView(view).reflection.traceWidth, renderer::RayTracingView(view).reflection.traceHeight);
         }
-        view.rayReflection.sceneLighting = testCase.sceneLighting;
-        view.rayReflection.cameraOriginProvenAir = testCase.cameraOriginProvenAir;
-        view.rayReflection.provenAirOrigin = testCase.provenAirOrigin;
+        renderer::RayTracingView(view).reflection.sceneLighting = testCase.sceneLighting;
+        renderer::RayTracingView(view).reflection.cameraOriginProvenAir = testCase.cameraOriginProvenAir;
+        renderer::RayTracingView(view).reflection.provenAirOrigin = testCase.provenAirOrigin;
         if (testCase.primaryGlass || testCase.secondaryGlass || testCase.cameraInsideGlass || testCase.secondaryOriginInsideGlass) {
             renderer::RaySceneInstance glassInstance;
             glassInstance.surface.solidDielectricSupported = true;
@@ -390,22 +392,22 @@ protected:
             glassInstance.surface.dielectric.transmission = 1;
             glassInstance.surface.dielectric.ior = testCase.glassIor;
             glassInstance.surface.dielectric.thinWalled = testCase.thinGlass;
-            view.rayReflection.scene.instances.push_back(glassInstance);
+            renderer::RayTracingView(view).reflection.scene.instances.push_back(glassInstance);
         }
-        view.rayReflection.constantEnvironmentKnown = testCase.constantEnvironmentKnown;
-        view.rayReflection.constantEnvironmentRadiance = testCase.constantEnvironmentRadiance;
-        view.rayReflection.pathScene.deltaLights = testCase.deltaLights;
-        view.rayReflection.pathScene.emitters = testCase.emitters;
-        view.rayReflection.pathScene.shapes = testCase.shapes;
-        if (!testCase.deltaLights.empty()) view.rayReflection.deltaLights = resources.CreateStructuredBuffer(testCase.deltaLights.data(),
+        renderer::RayTracingView(view).reflection.constantEnvironmentKnown = testCase.constantEnvironmentKnown;
+        renderer::RayTracingView(view).reflection.constantEnvironmentRadiance = testCase.constantEnvironmentRadiance;
+        renderer::RayTracingView(view).reflection.pathScene.deltaLights = testCase.deltaLights;
+        renderer::RayTracingView(view).reflection.pathScene.emitters = testCase.emitters;
+        renderer::RayTracingView(view).reflection.pathScene.shapes = testCase.shapes;
+        if (!testCase.deltaLights.empty()) renderer::RayTracingView(view).reflection.deltaLights = resources.CreateStructuredBuffer(testCase.deltaLights.data(),
             static_cast<uint32_t>(testCase.deltaLights.size()), sizeof(renderer::RayPathDeltaRecord));
-        if (!testCase.emitters.empty()) view.rayReflection.emitters = resources.CreateStructuredBuffer(testCase.emitters.data(),
+        if (!testCase.emitters.empty()) renderer::RayTracingView(view).reflection.emitters = resources.CreateStructuredBuffer(testCase.emitters.data(),
             static_cast<uint32_t>(testCase.emitters.size()), sizeof(renderer::RayPathEmitterRecord));
-        if (!testCase.shapes.empty()) view.rayReflection.shapes = resources.CreateStructuredBuffer(testCase.shapes.data(),
+        if (!testCase.shapes.empty()) renderer::RayTracingView(view).reflection.shapes = resources.CreateStructuredBuffer(testCase.shapes.data(),
             static_cast<uint32_t>(testCase.shapes.size()), sizeof(renderer::RayPathShapeRecord));
-        EXPECT_TRUE(shared.rayReflectionShader.IsValid() && fill.IsValid() && copy.IsValid()
+        EXPECT_TRUE(renderer::RayTracingShared(shared).reflectionShader.IsValid() && fill.IsValid() && copy.IsValid()
             && gbuffer.IsValid() && target.IsValid() && gpu.topLevel.IsValid());
-        if (!shared.rayReflectionShader.IsValid() || !fill.IsValid() || !copy.IsValid()) {
+        if (!renderer::RayTracingShared(shared).reflectionShader.IsValid() || !fill.IsValid() || !copy.IsValid()) {
             return {};
         }
         renderer::RenderSettings settings;
@@ -447,14 +449,14 @@ protected:
             pixels->faceSize = 1; pixels->contentVersion = 1;
             for (const auto& face : testCase.environmentFaces) pixels->radiance.push_back({face.x, face.y, face.z});
             auto inputs = std::make_shared<renderer::RenderInputs>();
-            auto& raw = inputs->EditView().environment.rayEnvironment;
+            auto& raw = renderer::EditRayEnvironment(inputs->EditView().environment);
             raw.rawTexture = testCase.rawEnvironmentTexture ? testCase.rawEnvironmentTexture : resources.GetCubemapTexture(environment);
             raw.requested = raw.ready = true; raw.pixels = pixels;
             raw.rotationRadians = testCase.environmentRotation; raw.intensity = testCase.environmentIntensity;
-            EXPECT_TRUE(renderer::BuildRayEnvironmentDistribution(raw, view.rayReflection.environmentDistribution));
-            view.rayReflection.environment = raw.rawTexture;
-            const auto& table = view.rayReflection.environmentDistribution.records;
-            view.rayReflection.environmentTable = resources.CreateStructuredBuffer(table.data(),
+            EXPECT_TRUE(renderer::BuildRayEnvironmentDistribution(raw, renderer::RayTracingView(view).reflection.environmentDistribution));
+            renderer::RayTracingView(view).reflection.environment = raw.rawTexture;
+            const auto& table = renderer::RayTracingView(view).reflection.environmentDistribution.records;
+            renderer::RayTracingView(view).reflection.environmentTable = resources.CreateStructuredBuffer(table.data(),
                 static_cast<uint32_t>(table.size()), sizeof(renderer::RayEnvironmentRecord));
             context.renderInputs = std::move(inputs);
         }
@@ -464,10 +466,10 @@ protected:
             if (!prepared) {
                 return {};
             }
-            EXPECT_EQ(view.rayReflection.reconstruction.constantsData.resolutionDivisor,
-                view.rayReflection.resolutionDivisor);
-            if (view.rayReflection.resolutionDivisor == 2) {
-                const auto* halfRaw = resources.Get(view.rayReflection.halfRaw);
+            EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.constantsData.resolutionDivisor,
+                renderer::RayTracingView(view).reflection.resolutionDivisor);
+            if (renderer::RayTracingView(view).reflection.resolutionDivisor == 2) {
+                const auto* halfRaw = resources.Get(renderer::RayTracingView(view).reflection.halfRaw);
                 EXPECT_TRUE(halfRaw != nullptr);
                 if (halfRaw) {
                     EXPECT_EQ(halfRaw->GetWidth(), renderSize / 2 + renderSize % 2);
@@ -550,7 +552,7 @@ protected:
         draw.shader = copy;
         draw.pipelineState = copyState;
         draw.vertexCount = 3;
-        draw.textures[5] = testCase.reconstructionEnabled ? context.handles.rayReflectionResult : view.rayReflection.output;
+        draw.textures[5] = testCase.reconstructionEnabled ? context.handles.rayReflectionResult : renderer::RayTracingView(view).reflection.output;
         device.Submit(draw, resources);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
@@ -621,7 +623,7 @@ struct Surface {
                 device.Clear({0, 0, 0, 1});
             }
             device.SetRenderTarget({}, resources);
-            context.resourceRegistry.BindTexture("RayReflectionRaw", view.rayReflection.output);
+            context.resourceRegistry.BindTexture("RayReflectionRaw", renderer::RayTracingView(view).reflection.output);
             context.resourceRegistry.BindStructuredBuffer("RayReflectionSurface", surface);
             renderer::RayReflectionReconstructionViewResources reconstruction;
             renderer::RayReflectionLightingResources lighting;
@@ -633,7 +635,7 @@ struct Surface {
                 lighting.constantEnvironmentRadiance = testCase.constantEnvironmentRadiance;
                 lighting.glassEnabled = true;
             }
-            renderer::RayReflectionPass trace(gpu, view.rayReflection.constants, shared.rayReflectionShader,
+            renderer::RayReflectionPass trace(gpu, renderer::RayTracingView(view).reflection.constants, renderer::RayTracingShared(shared).reflectionShader,
                 false, lighting, &reconstruction);
             renderer::PassBuilder builder;
             trace.Setup(builder, context);
@@ -652,7 +654,7 @@ struct Surface {
                 copyDraw.textures[5] = source;
                 device.Submit(copyDraw, resources);
             };
-            copyTexture(target, view.rayReflection.output);
+            copyTexture(target, renderer::RayTracingView(view).reflection.output);
             copyTexture(metadataTarget, metadataOutput);
             device.SetRenderTarget({}, resources); device.EndFrame(); m_frameOpen = false;
             std::vector<float> metadataPixels;
@@ -695,11 +697,11 @@ struct Surface {
             } else {
                 // stale handle は前フレーム完了後に作り、通常の mid-frame release 禁止を守る。
                 if (testCase.rejectedDispatch == RejectedDispatch::NON_COMPUTE_SHADER)
-                    shared.rayReflectionShader = copy;
+                    renderer::RayTracingShared(shared).reflectionShader = copy;
                 if (testCase.rejectedDispatch == RejectedDispatch::STALE_CONSTANT_BUFFER)
-                    resources.Release(view.rayReflection.constants);
+                    resources.Release(renderer::RayTracingView(view).reflection.constants);
                 if (testCase.rejectedDispatch == RejectedDispatch::STALE_SURFACE_TABLE)
-                    resources.Release(view.rayReflection.gpu.surfaceMaterials);
+                    resources.Release(renderer::RayTracingView(view).reflection.gpu.surfaceMaterials);
             }
             resources.AdvanceFrame();
             device.BeginFrame();
@@ -717,7 +719,7 @@ struct Surface {
             draw.shader = copy;
             draw.pipelineState = copyState;
             draw.vertexCount = 3;
-            draw.textures[5] = view.rayReflection.output;
+            draw.textures[5] = renderer::RayTracingView(view).reflection.output;
             device.Submit(draw, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();

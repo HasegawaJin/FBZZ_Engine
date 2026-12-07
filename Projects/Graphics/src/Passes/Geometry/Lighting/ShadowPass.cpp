@@ -264,7 +264,7 @@ void PrepareDirectionalShadowBatchOrder(std::vector<ShadowCaster>& casters,
             continue;
         }
         const auto& material = caster.item->material;
-        if (material.surface.alphaCutoff > 0.0f) {
+        if (material.alphaCutoff > 0.0f) {
             continue;
         }
         if (ReadShadowWindStrength(material) > 0.0f) {
@@ -355,7 +355,7 @@ void EmitShadowCasters(RenderPassContext& ctx,
         dc.shader             = caster.shader;
         dc.pipelineState      = h.defaultPSO;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
-        const bool alpha = caster.item && caster.item->material.surface.alphaCutoff > 0.0f;
+        const bool alpha = caster.item && caster.item->material.alphaCutoff > 0.0f;
         const float windStrength = caster.item ? ReadShadowWindStrength(caster.item->material) : 0.0f;
         const bool maskedSurface = alpha || windStrength > 0.0f;
         if (windStrength > 0.0f) {
@@ -1062,7 +1062,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
             if (!HasColorGeometry(item) || item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
                 continue;
             }
-            const bool masked = item.material.surface.alphaCutoff > 0.0f || ReadShadowWindStrength(item.material) > 0.0f;
+            const bool masked = item.material.alphaCutoff > 0.0f || ReadShadowWindStrength(item.material) > 0.0f;
             variants.emplace(item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope,
                              masked, object.skinned);
         }

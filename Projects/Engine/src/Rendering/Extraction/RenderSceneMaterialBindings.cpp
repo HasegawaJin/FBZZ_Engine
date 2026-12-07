@@ -1,12 +1,11 @@
 /// @file    RenderSceneMaterialBindings.cpp
-/// @brief   同期済み材質を GBuffer とレイトレーシングの入力に変換する。
+/// @brief   同期済み材質を GBuffer の入力に変換する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneMaterialBindings.hpp"
 #include "RenderSceneMaterialResolver.hpp"
 
 #include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -168,85 +167,6 @@ void CopyResolvedMaterial(renderer::RenderMaterial& output, const renderer::Mate
     output.directGBufferParams = material->paramData.size() == output.gbufferParams.size()
         && std::memcmp(material->paramData.data(), output.gbufferParams.data(), output.gbufferParams.size()) == 0;
     materialResolver.RememberPacked(slot, *material, output, resources.GetShaderVersion());
-}
-
-void ExtractRayMaterialInputs(renderer::RenderMaterial& material,
-    const renderer::Material* source, const MaterialSlot& slot, renderer::ResourceManager& resources,
-    bool currentDeformationVerified)
-{
-    const auto contract = material.shaderCapabilities;
-    if (!source) {
-        material.capabilities.gbufferEquivalentShader = contract.SupportsGBuffer();
-    }
-    const bool deformationVerified = !contract.SupportsSkinning() || currentDeformationVerified;
-    const bool pbr = contract.IsStandardPbr() && deformationVerified;
-    const bool unclipped = contract.HasOpaqueOutput();
-    const auto* shader = resources.Get(material.shader);
-    const bool standardGeometry = material.valid && shader && contract.HasStandardGeometry() && deformationVerified;
-    uint32_t declaredTextureMask = 0;
-    bool unresolvedTexture = false;
-    const auto declareTexture = [&](const std::string& name, const std::string& texturePath) {
-        if (texturePath.empty()) {
-            return;
-        }
-        for (uint32_t i = 0; i < renderer::kMaterialTextureSlotCount; ++i) {
-            if (name != renderer::kMaterialTextureSlots[i].key) {
-                continue;
-            }
-            declaredTextureMask |= 1u << i;
-            return;
-        }
-        unresolvedTexture = true;
-    };
-    const auto materialAssetSnapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
-    const auto slotAuthoringSnapshot = slot.ReadAuthoring();
-    const auto* materialAsset = materialAssetSnapshot ? &materialAssetSnapshot->Data() : nullptr;
-    const auto& textureOverrides = slotAuthoringSnapshot->Data().textureOverrides;
-    // 未ロードや無効な GPU handle でも、元 .mat の texture 指定を定数材質と誤認しない。
-    if (materialAsset) {
-        for (const auto& [name, texturePath] : materialAsset->textures)
-            if (!textureOverrides.contains(name)) {
-                declareTexture(name, texturePath);
-            }
-    }
-    for (const auto& [name, texturePath] : textureOverrides) {
-        declareTexture(name, texturePath);
-    }
-    bool advancedLobes = false;
-    if (pbr && shader && source) {
-        // GBuffer の 96 bytes 外にある追加ローブを、定数 metallic / roughness と誤認しない。
-        for (const auto* name : {"clearcoat", "sheen", "anisotropy"}) {
-            const auto* variable = shader->GetDescriptor().FindVar(name);
-            if (!variable) {
-                continue;
-            }
-            if (variable->offset > source->paramData.size()
-                || sizeof(float) > source->paramData.size() - variable->offset) {
-                advancedLobes = true;
-                continue;
-            }
-            float amount = 0;
-            std::memcpy(&amount, source->paramData.data() + variable->offset, sizeof(amount));
-            advancedLobes |= !std::isfinite(amount) || amount != 0;
-        }
-    }
-    material.surface = source ? source->ResolveRaySurface(material.gbufferParams, standardGeometry && pbr,
-        declaredTextureMask, unresolvedTexture, advancedLobes, resources)
-        : renderer::ResolveConstantSurfaceMaterial(material.gbufferParams, false);
-    // 表面解決では GPU 未転送のテクスチャ指定も残るため、被覆判定にはそのマスクを使う。
-    if (unclipped) {
-        // Lit / Fallback はテクスチャのアルファ値にかかわらず alpha=1 を返し、clip を実行しない。
-        material.rayCapabilities = standardGeometry
-            ? renderer::RayMaterialCapabilities{true, renderer::RayOpacity::OPAQUE_SURFACE}
-            : renderer::RayMaterialCapabilities{};
-    } else {
-        float alpha = 0;
-        float cutoff = 0;
-        std::memcpy(&alpha, material.gbufferParams.data() + 12, sizeof(alpha));
-        std::memcpy(&cutoff, material.gbufferParams.data() + 64, sizeof(cutoff));
-        material.rayCapabilities = renderer::ResolveStaticRayMaterialCapabilities(standardGeometry,
-            material.capabilities.blend, alpha, cutoff, (material.surface.textureMask & 1u) != 0);
-    }
 }
 
 }

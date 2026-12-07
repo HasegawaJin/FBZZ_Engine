@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
@@ -64,7 +66,7 @@ ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, Ren
 
     // レイヤーだけで対象を絞り、主カメラの視錐台や遮蔽による絞り込みは適用しない。
     const auto scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
-    result.gpu = shared.rayGeometry.Prepare(scene, context, RaySceneUse::PROJECT);
+    result.gpu = RayTracingShared(shared).geometry.Prepare(scene, context, RaySceneUse::PROJECT);
     if (result.gpu.ready) {
         result.status = ProjectRayQueryStatus::READY;
         const bool readableVertices = std::all_of(scene.geometries.begin(), scene.geometries.end(),
@@ -219,13 +221,15 @@ bool IsRayDebugView(ViewMode mode)
 
 bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
 {
-    auto& state = view.rayDebug;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.debug;
     state.gpu = {};
     state.scene = {};
     if (!context.experimentalRayTracingEnabled) {
         return false;
     }
-    shared.rayGeometry.Trim(context.resources, context.frameStamp);
+    rayShared.geometry.Trim(context.resources, context.frameStamp);
     if (!IsRayDebugView(context.settings.viewMode) || !context.renderer.GetCapabilities().inlineRayQuery
         || !context.renderInputs || !context.width || !context.height) {
         return false;
@@ -234,10 +238,10 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
     if (!MakeRayDebugCameraConstants(context.camera, cameraConstants)) {
         return false;
     }
-    if (!context.resources.Get(shared.rayDebugShader)) {
-        shared.rayDebugShader = context.resources.LoadShader("Assets/Shaders/RayTracing/RayDebug.cs.hlsl");
+    if (!context.resources.Get(rayShared.debugShader)) {
+        rayShared.debugShader = context.resources.LoadShader("Assets/Shaders/RayTracing/RayDebug.cs.hlsl");
     }
-    if (!context.resources.Get(shared.rayDebugShader) || !context.resources.Get(shared.copyColorShader)
+    if (!context.resources.Get(rayShared.debugShader) || !context.resources.Get(shared.copyColorShader)
         || !context.resources.Get(shared.postprocPSO)) {
         return false;
     }
@@ -256,14 +260,16 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
         return false;
     }
     state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask});
-    state.gpu = shared.rayGeometry.Prepare(state.scene, context);
+    state.gpu = rayShared.geometry.Prepare(state.scene, context);
     return state.gpu.ready;
 }
 
 bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& view,
     RenderSharedResources& shared, const OpaqueRenderPlan& opaquePlan)
 {
-    auto& state = view.rayReflection;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.reflection;
     state.scene = {};
     state.gpu = {};
     state.sceneLighting = false;
@@ -272,7 +278,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     state.resolutionDivisor = 1;
     state.traceWidth = context.width;
     state.traceHeight = context.height;
-    view.rayReflectionCovered = false;
+    rayView.reflectionCovered = false;
     context.rayReflectionPlanned = false;
     context.rayReflectionReconstructionPrepared = false;
     state.reconstruction.prepared = state.reconstruction.rawSucceeded = state.reconstruction.temporalSucceeded = false;
@@ -294,16 +300,16 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         return reject();
     }
     state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
-    view.rayReflectionCovered = state.scene.diagnostics.empty() && state.scene.surfaceDiagnostics.empty()
+    rayView.reflectionCovered = state.scene.diagnostics.empty() && state.scene.surfaceDiagnostics.empty()
         && opaquePlan.UsesDeferredLighting() && !context.settings.IsUnlit() && !context.settings.IsWireframe()
         && !IsRayDebugView(context.settings.viewMode) && context.rayPathLightingSupported
-        && context.Lighting().rayLightsComplete && context.Lighting().cloudShadowStrength == 0.0f
+        && RayLightingOf(context.Lighting()).complete && context.Lighting().cloudShadowStrength == 0.0f
         && !context.settings.postProcess.fog.enabled && !context.settings.froxelFog.enabled
         && !context.settings.volumetricLight.enabled
         && !context.Environment().underwater.enabled && !context.Environment().cloudEnabled;
     for (const auto& override : context.settings.passOverrides) {
         if (!override.enabled && (override.name == passname::RAY_REFLECTION || override.name == passname::DEFERRED_GBUFFER)) {
-            view.rayReflectionCovered = false;
+            rayView.reflectionCovered = false;
         }
     }
     bool hasGlass = false;
@@ -313,24 +319,24 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
             && !IsHybridRayDielectricSupported(instance.surface)) {
             state.scene.surfaceDiagnostics.push_back({instance.objectId, instance.sourceItem,
                 SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED});
-            view.rayReflectionCovered = false;
+            rayView.reflectionCovered = false;
         }
         const auto& key = state.scene.geometries[instance.geometryIndex].key;
         const auto& item = context.renderInputs->items[instance.sourceItem];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
             || context.renderInputs->Objects()[item.Geometry().objectIndex].rayLodSelectionRequired) {
-            view.rayReflectionCovered = false;
+            rayView.reflectionCovered = false;
         }
     }
     // Glass-free scenes retain authored instance culling and their existing unsupported-backface fallback.
-    if (hasGlass && view.rayReflectionCovered) {
+    if (hasGlass && rayView.reflectionCovered) {
         state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true, true});
     }
     RayPathLighting lighting;
     lighting.useSceneLights = true;
-    lighting.lights = context.Lighting().rayLights;
-    lighting.supported = view.rayReflectionCovered;
-    const auto& environment = context.Environment().rayEnvironment;
+    lighting.lights = RayLightingOf(context.Lighting()).lights;
+    lighting.supported = rayView.reflectionCovered;
+    const auto& environment = RayEnvironmentOf(context.Environment());
     state.constantEnvironmentRadiance = {};
     state.constantEnvironmentKnown = ResolveRayConstantEnvironment(context.Environment(), context.camera,
         state.constantEnvironmentRadiance);
@@ -348,11 +354,11 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         }
     }
     state.pathScene = state.sceneBuilder.Build(state.scene, context.resources, lighting, true);
-    view.rayReflectionCovered = view.rayReflectionCovered && state.pathScene.coverageComplete;
-    if (!view.rayReflectionCovered) {
+    rayView.reflectionCovered = rayView.reflectionCovered && state.pathScene.coverageComplete;
+    if (!rayView.reflectionCovered) {
         return reject();
     }
-    state.gpu = shared.rayGeometry.Prepare(state.scene, context);
+    state.gpu = rayShared.geometry.Prepare(state.scene, context);
     if (!state.gpu.ready) {
         return reject();
     }
@@ -422,8 +428,8 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     }
     state.sceneLighting = true;
     state.diffuseIndirectEnabled = IsRayDiffuseIndirectReady(context, view);
-    if (!context.resources.Get(shared.rayReflectionShader)) {
-        shared.rayReflectionShader = context.resources.LoadShader("Assets/Shaders/RayTracing/RayReflection.cs.hlsl");
+    if (!context.resources.Get(rayShared.reflectionShader)) {
+        rayShared.reflectionShader = context.resources.LoadShader("Assets/Shaders/RayTracing/RayReflection.cs.hlsl");
     }
     if (!context.resources.Get(state.output) || state.width != context.width || state.height != context.height) {
         context.resources.Release(state.output);
@@ -435,7 +441,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         state.constants = context.resources.CreateConstantBuffer(sizeof(RayReflectionConstants));
     }
     const auto* output = context.resources.Get(state.output);
-    if (!context.resources.Get(shared.rayReflectionShader) || !context.resources.Get(state.constants)
+    if (!context.resources.Get(rayShared.reflectionShader) || !context.resources.Get(state.constants)
         || !output || output->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
         return reject();
@@ -485,7 +491,9 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
 void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     RenderSharedResources& shared, RenderPassContext& context)
 {
-    auto& state = view.rayReflection;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.reflection;
     RenderGraphResourceDesc texture;
     texture.kind = RenderGraphResourceKind::Texture;
     texture.width = state.width;
@@ -600,20 +608,22 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     lighting.shapeCount = static_cast<uint32_t>(state.pathScene.shapes.size());
     lighting.environmentTableCount = static_cast<uint32_t>(state.environmentDistribution.records.size());
     lighting.environmentFaceSize = state.environmentDistribution.faceSize;
-    lighting.environmentIntensity = context.Environment().rayEnvironment.intensity;
-    lighting.environmentRotation = context.Environment().rayEnvironment.rotationRadians;
-    pipeline.AddPass<RayReflectionPass>(state.gpu, state.constants, shared.rayReflectionShader, false, lighting,
+    lighting.environmentIntensity = RayEnvironmentOf(context.Environment()).intensity;
+    lighting.environmentRotation = RayEnvironmentOf(context.Environment()).rotationRadians;
+    pipeline.AddPass<RayReflectionPass>(state.gpu, state.constants, rayShared.reflectionShader, false, lighting,
         reconstruction.prepared ? &reconstruction : nullptr, state.halfRaw);
     if (reconstruction.prepared) {
-        pipeline.AddPass<RayReflectionReconstructionPass>(state, shared.rayReflectionReconstructionShader, false);
-        pipeline.AddPass<RayReflectionReconstructionPass>(state, shared.rayReflectionReconstructionShader, true);
+        pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, false);
+        pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, true);
     }
 }
 
 void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     RenderSharedResources& shared, ResourceManager& resources, std::string_view outputName)
 {
-    auto& state = view.rayDebug;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.debug;
     using Kind = RenderGraphResourceKind;
     RenderGraphResourceDesc texture;
     texture.kind = Kind::Texture;
@@ -640,7 +650,7 @@ void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
             pipeline.DeclareBuffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), state.gpu.readBuffers[i], imported);
         }
     }
-    pipeline.AddPass<RayDebugPass>(state.gpu, state.constants, shared.rayDebugShader, !state.scene.diagnostics.empty());
+    pipeline.AddPass<RayDebugPass>(state.gpu, state.constants, rayShared.debugShader, !state.scene.diagnostics.empty());
     pipeline.AddPass<RayDebugCopyPass>(std::string(outputName), shared.copyColorShader, shared.postprocPSO);
 }
 } // namespace fbzz::renderer

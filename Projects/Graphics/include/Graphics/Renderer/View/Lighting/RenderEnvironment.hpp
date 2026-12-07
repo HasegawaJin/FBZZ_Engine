@@ -4,7 +4,7 @@
 /// @date    2026-09-21
 #pragma once
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
+#include <Graphics/RenderData/RenderExtensionPayloads.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -89,7 +89,7 @@ struct RenderCausticsInput {
     ResourceHandle<TextureTag> texture; ///< コースティクスの明暗模様を読む非所有のテクスチャハンドル。
 };
 struct RenderEnvironmentInput {
-    RayEnvironmentInput rayEnvironment; ///< レイが場面外へ抜けたときに参照する環境光の入力。
+    RenderExtensionPayloads extensionPayloads; ///< 拡張 (レイトレーシングなど) が抽出した環境入力。拡張を登録していなければ空。
     std::optional<RenderSkyInput> sky; ///< 取得できた大気と空の描画設定。
     std::optional<RenderSunMoonInput> sunMoon; ///< 取得できた太陽・月・星の描画設定。
     RenderCloudConstants cloud{}; ///< 体積雲の積分シェーダーへ渡す雲層と光の定数。

@@ -13,6 +13,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <array>
 #include <memory>
 #include <vector>

@@ -4,6 +4,7 @@
 /// @date    2026-10-01
 #include <Graphics/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
@@ -44,7 +45,9 @@ void AppendTexture(std::vector<uint32_t>& key, ResourceHandle<TextureTag> handle
 bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewResources& view,
     RenderSharedResources& shared)
 {
-    auto& state = view.rayReflection.reconstruction;
+    auto& rayView = RayTracingView(view);
+    auto& rayShared = RayTracingShared(shared);
+    auto& state = rayView.reflection.reconstruction;
     auto& resources = context.resources;
     state.prepared = state.rawSucceeded = state.temporalSucceeded = false;
     context.rayReflectionReconstructionPrepared = false;
@@ -62,7 +65,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
         return reject();
     }
     const auto& quality = context.settings.hybridQuality;
-    const bool halfResolution = view.rayReflection.resolutionDivisor == 2;
+    const bool halfResolution = rayView.reflection.resolutionDivisor == 2;
     const uint32_t traceWidth = halfResolution ? context.width / 2 + context.width % 2 : context.width;
     const uint32_t traceHeight = halfResolution ? context.height / 2 + context.height % 2 : context.height;
     const uint64_t tracePixelCount = static_cast<uint64_t>(traceWidth) * traceHeight;
@@ -85,10 +88,10 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     if (halfResolution && !resources.Get(view.gbuffer)) {
         return reject();
     }
-    if (!resources.Get(shared.rayReflectionReconstructionShader)) {
-        shared.rayReflectionReconstructionShader = resources.LoadShader("Assets/Shaders/RayTracing/RayReflectionReconstruction.cs.hlsl");
+    if (!resources.Get(rayShared.reflectionReconstructionShader)) {
+        rayShared.reflectionReconstructionShader = resources.LoadShader("Assets/Shaders/RayTracing/RayReflectionReconstruction.cs.hlsl");
     }
-    if (!resources.Get(shared.rayReflectionReconstructionShader)) {
+    if (!resources.Get(rayShared.reflectionReconstructionShader)) {
         return reject();
     }
     const bool resize = state.width != context.width || state.height != context.height;
@@ -145,8 +148,8 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
         return reject();
     }
     std::vector<uint32_t> key;
-    AppendVersion(key, view.rayReflection.scene.sceneGeneration);
-    AppendVersion(key, view.rayReflection.pathScene.contentRevision);
+    AppendVersion(key, rayView.reflection.scene.sceneGeneration);
+    AppendVersion(key, rayView.reflection.pathScene.contentRevision);
     AppendVersion(key, resources.GetShaderVersion());
     AppendEpoch(key, resources.CurrentEpoch());
     key.push_back(context.width); key.push_back(context.height); key.push_back(context.cullingMask);
@@ -158,7 +161,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     key.push_back(quality.reflectionSamples); key.push_back(quality.historyLimit); key.push_back(quality.spatialRadius);
     key.push_back(quality.glassBoundaryLimit); AppendFloat(key, quality.maxTraceDistance);
     key.push_back(quality.reflectionResolutionDivisor); key.push_back(quality.glassStochastic ? 1u : 0u);
-    key.push_back(view.rayReflection.resolutionDivisor); key.push_back(traceWidth); key.push_back(traceHeight);
+    key.push_back(rayView.reflection.resolutionDivisor); key.push_back(traceWidth); key.push_back(traceHeight);
     std::vector<uint32_t> cameraKey;
     for (float value : {camera.m_position.x, camera.m_position.y, camera.m_position.z,
         camera.m_rotation.x, camera.m_rotation.y, camera.m_rotation.z, camera.m_rotation.w}) {
@@ -166,9 +169,9 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     }
     // Object/geometry/light/optical changes remain exact whole-history resets; camera pose alone may use proven terminal correspondence.
     bool knownContent = true;
-    AppendTexture(key, view.rayReflection.environment, resources, knownContent);
-    const bool rasterEnvironmentUsed = !view.rayReflection.environment.IsValid()
-        && !view.rayReflection.constantEnvironmentKnown;
+    AppendTexture(key, rayView.reflection.environment, resources, knownContent);
+    const bool rasterEnvironmentUsed = !rayView.reflection.environment.IsValid()
+        && !rayView.reflection.constantEnvironmentKnown;
     const bool iblBound = resources.Get(context.handles.advancedGraphicsCB)
         && resources.Get(context.handles.iblIrradiance) && resources.Get(context.handles.iblPrefilter)
         && resources.Get(context.handles.iblBrdfLut);
@@ -194,12 +197,12 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
             AppendFloat(key, value);
         }
     }
-    key.push_back(view.rayReflection.constantEnvironmentKnown ? 1u : 0u);
-    for (float value : {view.rayReflection.constantEnvironmentRadiance.x, view.rayReflection.constantEnvironmentRadiance.y,
-        view.rayReflection.constantEnvironmentRadiance.z}) {
+    key.push_back(rayView.reflection.constantEnvironmentKnown ? 1u : 0u);
+    for (float value : {rayView.reflection.constantEnvironmentRadiance.x, rayView.reflection.constantEnvironmentRadiance.y,
+        rayView.reflection.constantEnvironmentRadiance.z}) {
         AppendFloat(key, value);
     }
-    const bool diffuseIndirect = view.rayReflection.diffuseIndirectEnabled;
+    const bool diffuseIndirect = rayView.reflection.diffuseIndirectEnabled;
     key.push_back(diffuseIndirect ? 1u : 0u);
     if (diffuseIndirect) {
         if (!view.advancedGraphicsSnapshotValid || !resources.Get(context.handles.advancedGraphicsCB)
@@ -243,7 +246,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     constants.cameraRight = basis.cameraRight; constants.cameraUp = basis.cameraUp; constants.cameraForward = basis.cameraForward;
     constants.width = context.width; constants.height = context.height;
     constants.traceWidth = traceWidth; constants.traceHeight = traceHeight;
-    constants.resolutionDivisor = view.rayReflection.resolutionDivisor;
+    constants.resolutionDivisor = rayView.reflection.resolutionDivisor;
     constants.resetHistory = reset ? 1u : 0u;
     constants.temporalAllowed = knownContent ? 1u : 0u;
     constants.historyLimit = quality.historyLimit;
@@ -252,9 +255,9 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     constants.previousCameraRight = state.committedCamera.cameraRight;
     constants.previousCameraUp = state.committedCamera.cameraUp;
     constants.previousCameraForward = state.committedCamera.cameraForward;
-    constants.constantEnvironmentRadiance = {view.rayReflection.constantEnvironmentRadiance.x,
-        view.rayReflection.constantEnvironmentRadiance.y, view.rayReflection.constantEnvironmentRadiance.z,
-        view.rayReflection.constantEnvironmentKnown ? 1.0f : 0.0f};
+    constants.constantEnvironmentRadiance = {rayView.reflection.constantEnvironmentRadiance.x,
+        rayView.reflection.constantEnvironmentRadiance.y, rayView.reflection.constantEnvironmentRadiance.z,
+        rayView.reflection.constantEnvironmentKnown ? 1.0f : 0.0f};
     constants.nearDistance = camera.m_near; constants.farDistance = camera.m_far;
     constants.cameraMotion = cameraMotion ? 1u : 0u;
     constants.previousJitterX = state.previousJitterX; constants.previousJitterY = state.previousJitterY;

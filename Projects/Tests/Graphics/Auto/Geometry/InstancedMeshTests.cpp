@@ -135,13 +135,13 @@ protected:
         const std::array<uint32_t,6> indices{0,1,2,0,2,3};
         r::RenderMeshItem mesh; mesh.EditGeometry().vertexBuffer=m_resources->CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
         mesh.EditGeometry().indexBuffer=m_resources->CreateIndexBuffer(indices.data(),6); mesh.EditGeometry().vertexCount=4; mesh.EditGeometry().indexCount=6;
-        mesh.material.valid=true; mesh.material.doubleSided=true; mesh.material.surface.alphaCutoff=0.5f;
+        mesh.material.valid=true; mesh.material.doubleSided=true; mesh.material.alphaCutoff=0.5f;
         mesh.material.shaderCapabilities={r::ShaderVertexContract::STANDARD_SURFACE,r::ShaderSurfaceContract::STANDARD_PBR,r::ShaderOpacityContract::ALPHA_CLIP,r::ShaderVariantSet::STANDARD_SURFACE};
         mesh.material.textures[0]=m_checker;
         InstanceMaterial material; std::memcpy(mesh.material.gbufferParams.data(),&material,sizeof(material));
         input.parts.push_back({mesh,0});
         material.albedo={0.45f,0.25f,0.1f,1}; material.offset={0.25f,0}; material.cutoff=0.6f;
-        mesh.material.surface.alphaCutoff=material.cutoff; std::memcpy(mesh.material.gbufferParams.data(),&material,sizeof(material));
+        mesh.material.alphaCutoff=material.cutoff; std::memcpy(mesh.material.gbufferParams.data(),&material,sizeof(material));
         input.parts.push_back({mesh,1}); scene->EditView().instances.push_back(std::move(input)); return scene;
     }
     void Begin() { m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen=true; }
@@ -315,7 +315,7 @@ TEST_F(InstancedMeshTest, VegetationCellBudgetsLowerDetailWithoutDroppingPlaceme
         material.albedo = {RED_BY_LOD[part.lod], 0.2f, 0.2f, 1.0f};
         material.cutoff = 0.0f;
         material.textureMask = 0;
-        part.mesh.material.surface.alphaCutoff = 0.0f;
+        part.mesh.material.alphaCutoff = 0.0f;
         part.mesh.material.textures[0] = {};
         std::memcpy(part.mesh.material.gbufferParams.data(), &material, sizeof(material));
     }
@@ -437,7 +437,7 @@ TEST_F(InstancedMeshTest, GpuVisibilityBatchPreservesMaterialsAndInterleavedCpuS
         material.cutoff=0.0f;
         material.textureMask=0;
         for (auto& part : input.parts) {
-            part.mesh.material.surface.alphaCutoff=0.0f;
+            part.mesh.material.alphaCutoff=0.0f;
             std::memcpy(part.mesh.material.gbufferParams.data(),&material,sizeof(material));
         }
         scene->EditView().instances.push_back(std::move(input));
@@ -642,7 +642,7 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
     input.lodHeights = {0.07f, 0.03f, 0.01f, 0.0f};
     auto rigidMesh = input.parts.front().mesh;
     rigidMesh.material.gbufferParams = {};
-    rigidMesh.material.surface.alphaCutoff = 0.0f;
+    rigidMesh.material.alphaCutoff = 0.0f;
     rigidMesh.material.textures[0] = {};
     input.parts.clear();
     for (uint32_t lod = 0; lod < input.lodCount; ++lod)
@@ -684,7 +684,7 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
     InstanceMaterial transparent;
     transparent.albedo.w = 0.0f;
     transparent.textureMask = 0;
-    billboard.surface.alphaCutoff = transparent.cutoff;
+    billboard.alphaCutoff = transparent.cutoff;
     std::memcpy(billboard.gbufferParams.data(), &transparent, sizeof(transparent));
     placeVegetation(6.0f);
     expectFarReduction();
@@ -776,7 +776,7 @@ TEST_F(InstancedMeshTest, CurrentGpuDepthHiZRejectsCoveredInstancesAndKeepsHoles
     opaque.cutoff=0;
     opaque.textureMask=0;
     for (auto& part : occluder->EditView().instances[0].parts) {
-        part.mesh.material.surface.alphaCutoff=0;
+        part.mesh.material.alphaCutoff=0;
         std::memcpy(part.mesh.material.gbufferParams.data(),&opaque,sizeof(opaque));
     }
 
@@ -911,7 +911,7 @@ TEST_F(InstancedMeshTest, ShadowAlphaCoverageMatchesStandardGBufferIncludingVert
 {
     const auto scene=Scene(130,0.2f);
     // Scene extraction for instance sets supplies the packed cutoff without the derived surface inputs.
-    for (auto& part : scene->EditView().instances.front().parts) part.mesh.material.surface.alphaCutoff = 0.0f;
+    for (auto& part : scene->EditView().instances.front().parts) part.mesh.material.alphaCutoff = 0.0f;
     const auto colorDepth=Render(scene,2,false,true), shadowDepth=Render(scene,2,true,true);
     Same(shadowDepth, Render(scene,0,true,true));
     ASSERT_EQ(colorDepth.size(),shadowDepth.size()); size_t differences=0,covered=0;

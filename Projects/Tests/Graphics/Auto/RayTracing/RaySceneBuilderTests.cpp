@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RayTracing/Scene/RayScene.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <limits>
@@ -42,7 +43,7 @@ protected:
         item.EditGeometry().vertexStride = 60;
         item.EditGeometry().vertexCount = item.EditGeometry().indexCount = 3;
         item.material.valid = true;
-        item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
+        renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
         m_scene.geometry.EditObjects().push_back(object);
         m_scene.items.push_back(item);
     }
@@ -116,7 +117,7 @@ TEST_F(RaySceneBuilderTest, ReadsSharedGeometryAfterTheOriginalViewRetires)
 /// @brief Effect sources diagnose full owners without raster draws and respect layers.
 TEST_F(RaySceneBuilderTest, EffectSourcesDiagnoseFullOwnersWithoutRasterDrawsAndRespectLayers)
 {
-    m_scene.EditView().rayUnsupportedEffects.push_back({0xFEDCBA98, 0x87654321, 1u << 7,
+    renderer::EditRayEffects(m_scene.EditView()).unsupportedEffects.push_back({0xFEDCBA98, 0x87654321, 1u << 7,
         renderer::RenderRayUnsupportedEffect::PARTICLE});
     ASSERT_TRUE(m_scene.EditView().particles.empty());
     const auto result = renderer::BuildRayScene(m_scene, {1u << 7});
@@ -128,14 +129,14 @@ TEST_F(RaySceneBuilderTest, EffectSourcesDiagnoseFullOwnersWithoutRasterDrawsAnd
     m_scene.EditView().particles.push_back({});
     m_scene.EditView().particles[0].layer = 7;
     EXPECT_EQ(renderer::BuildRayScene(m_scene, {1u << 7}).diagnostics.size(), 2u);
-    m_scene.EditView().rayUnsupportedEffects.clear();
+    renderer::EditRayEffects(m_scene.EditView()).unsupportedEffects.clear();
     EXPECT_EQ(renderer::BuildRayScene(m_scene, {1u << 7}).diagnostics.size(), 1u);
 }
 
 /// @brief Partial particle metadata cannot suppress another owner or layer draw list.
 TEST_F(RaySceneBuilderTest, PartialParticleMetadataCannotSuppressAnotherOwnerOrLayerDrawList)
 {
-    m_scene.EditView().rayUnsupportedEffects.push_back({11, 3, 1u << 7,
+    renderer::EditRayEffects(m_scene.EditView()).unsupportedEffects.push_back({11, 3, 1u << 7,
         renderer::RenderRayUnsupportedEffect::PARTICLE});
     m_scene.EditView().particles.push_back({});
     m_scene.EditView().particles[0].layer = 1;
@@ -150,7 +151,7 @@ TEST_F(RaySceneBuilderTest, PartialParticleMetadataCannotSuppressAnotherOwnerOrL
 /// @brief Mesh fiber metadata cannot suppress another layer terrain legacy source.
 TEST_F(RaySceneBuilderTest, MeshFiberMetadataCannotSuppressAnotherLayerTerrainLegacySource)
 {
-    m_scene.EditView().rayUnsupportedEffects.push_back({11, 3, 1u << 7,
+    renderer::EditRayEffects(m_scene.EditView()).unsupportedEffects.push_back({11, 3, 1u << 7,
         renderer::RenderRayUnsupportedEffect::FIBER});
     m_scene.EditView().fibers.push_back({});
     m_scene.EditView().fibers[0].layer = 1;
@@ -306,9 +307,9 @@ TEST_F(RaySceneBuilderTest, CandidateAlphaRequiresValidatedSurfaceAndNonOpaqueBl
 {
     AddObject();
     auto& item = m_scene.items[0];
-    item.material.rayCapabilities.opacity = renderer::RayOpacity::ALPHA_TEST;
+    renderer::EditRayMaterial(item.material).capabilities.opacity = renderer::RayOpacity::ALPHA_TEST;
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).instances.empty());
-    item.material.surface.standardSurfaceSupported = true;
+    renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     const auto clipped = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(clipped.instances.size(), 1u);
     EXPECT_FALSE(clipped.geometries[0].key.opaque);
@@ -321,10 +322,10 @@ TEST_F(RaySceneBuilderTest, DiagnosesUnsupportedGeometryWithoutUsingRasterRouteA
     AddObject();
     m_scene.geometry.EditObjects()[0].skinned = true;
     AddObject(1, 1);
-    m_scene.items[1].material.rayCapabilities.staticGeometry = false;
+    renderer::EditRayMaterial(m_scene.items[1].material).capabilities.staticGeometry = false;
     m_scene.items[1].material.capabilities.gbufferEquivalentShader = true;
     AddObject(2, 1);
-    m_scene.items[2].material.rayCapabilities.opacity = renderer::RayOpacity::ALPHA_TEST;
+    renderer::EditRayMaterial(m_scene.items[2].material).capabilities.opacity = renderer::RayOpacity::ALPHA_TEST;
     AddObject(3, 1);
     m_scene.items[3].material.capabilities.blend = renderer::BlendMode::ALPHA_BLEND;
     AddObject(4, 1);
@@ -404,7 +405,7 @@ TEST_F(RaySceneBuilderTest, ProvesOpaqueOnlyForKnownConstantAlphaAndKeepsEmptyCo
     EXPECT_FALSE(resolve(false, opaque, 1, 0, false).staticGeometry);
     EXPECT_EQ(resolve(true, renderer::BlendMode::ALPHA_BLEND, 1, 0, false).opacity, renderer::RayOpacity::UNSUPPORTED);
     AddObject();
-    m_scene.items[0].material.rayCapabilities.opacity = renderer::RayOpacity::EMPTY;
+    renderer::EditRayMaterial(m_scene.items[0].material).capabilities.opacity = renderer::RayOpacity::EMPTY;
     const auto result = renderer::BuildRayScene(m_scene);
     EXPECT_TRUE(result.instances.empty());
     EXPECT_TRUE(result.diagnostics.empty());
@@ -417,7 +418,7 @@ TEST_F(RaySceneBuilderTest, ResolvesLinearConstantPbrIntoDenseInstanceSurfaceRec
     SetSurfaceConstant(0, 0.25f); SetSurfaceConstant(4, 0.5f); SetSurfaceConstant(8, 0.75f);
     SetSurfaceConstant(12, 1); SetSurfaceConstant(16, 0.7f); SetSurfaceConstant(20, 0);
     SetSurfaceConstant(32, 2); SetSurfaceConstant(36, 3); SetSurfaceConstant(40, 4); SetSurfaceConstant(44, 2);
-    m_scene.items[0].material.surface = ResolveSurface();
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface();
     const auto result = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(result.instances.size(), 1u);
     EXPECT_TRUE(result.surfaceDiagnostics.empty());
@@ -444,7 +445,7 @@ TEST_F(RaySceneBuilderTest, SeparatesUnsupportedHitShadingFromIntersectionCovera
         renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED,
         renderer::SurfaceMaterialIssue::ADVANCED_LOBES_UNSUPPORTED};
     for (size_t i = 0; i < unsupported.size(); ++i) {
-        m_scene.items[0].material.surface = unsupported[i];
+        renderer::EditRayMaterial(m_scene.items[0].material).surface = unsupported[i];
         const auto result = renderer::BuildRayScene(m_scene);
         ASSERT_EQ(result.instances.size(), 1u);
         EXPECT_TRUE(result.diagnostics.empty());
@@ -465,12 +466,12 @@ TEST_F(RaySceneBuilderTest, DetectsExactSurfaceChangesWithoutUsingFrameOrSnapsho
 {
     AddObject();
     SetSurfaceConstant(0, 1);
-    m_scene.items[0].material.surface = ResolveSurface();
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface();
     const auto initial = renderer::BuildRayScene(m_scene);
     ++m_scene.snapshotSerial; ++m_scene.frameStamp;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).instances[0].surface, initial.instances[0].surface);
     SetSurfaceConstant(0, std::nextafter(1.0f, 2.0f));
-    m_scene.items[0].material.surface = ResolveSurface();
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface();
     const auto changed = renderer::BuildRayScene(m_scene);
     EXPECT_NE(changed.instances[0].surface, initial.instances[0].surface);
     EXPECT_EQ(changed.geometries[0].key, initial.geometries[0].key);
@@ -507,9 +508,9 @@ TEST_F(RaySceneBuilderTest, CollectsSmoothSolidDielectricOnlyWithPathOptIn)
     glass.ior = 1.6f;
     glass.attenuationColor = {0, 0.5f, 1};
     glass.attenuationDistance = 2;
-    m_scene.items[0].material.surface = ResolveSurface(true, false, false, glass);
-    EXPECT_FALSE(m_scene.items[0].material.surface.standardSurfaceSupported);
-    EXPECT_TRUE(m_scene.items[0].material.surface.solidDielectricSupported);
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface(true, false, false, glass);
+    EXPECT_FALSE(renderer::EditRayMaterial(m_scene.items[0].material).surface.standardSurfaceSupported);
+    EXPECT_TRUE(renderer::EditRayMaterial(m_scene.items[0].material).surface.solidDielectricSupported);
     const auto reflection = renderer::BuildRayScene(m_scene);
     EXPECT_TRUE(reflection.instances.empty());
     ASSERT_EQ(reflection.diagnostics.size(), 1u);
@@ -540,16 +541,16 @@ TEST_F(RaySceneBuilderTest, HybridCandidatesSeparateGlassFromOpaqueAndAlphaGeome
     const auto opaque = ResolveSurface();
     renderer::SolidDielectricSettings glass;
     glass.transmission = 1;
-    m_scene.items[0].material.surface = opaque;
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = opaque;
     AddObject(20, 2);
-    m_scene.items[1].material.surface = ResolveSurface(true, false, false, glass);
+    renderer::EditRayMaterial(m_scene.items[1].material).surface = ResolveSurface(true, false, false, glass);
     m_scene.geometry.EditObjects()[1].castShadows = false;
     AddObject(30, 3);
-    m_scene.items[2].material.surface = opaque;
-    m_scene.items[2].material.rayCapabilities.opacity = renderer::RayOpacity::ALPHA_TEST;
+    renderer::EditRayMaterial(m_scene.items[2].material).surface = opaque;
+    renderer::EditRayMaterial(m_scene.items[2].material).capabilities.opacity = renderer::RayOpacity::ALPHA_TEST;
     m_scene.items[2].material.doubleSided = true;
     AddObject(40, 4);
-    m_scene.items[3].material.surface = opaque;
+    renderer::EditRayMaterial(m_scene.items[3].material).surface = opaque;
     m_scene.items[3].material.doubleSided = true;
 
     const auto hybrid = renderer::BuildRayScene(m_scene, {UINT32_MAX, true, true});
@@ -584,9 +585,9 @@ TEST_F(RaySceneBuilderTest, HybridPolicySwitchPreservesReferenceFlagsAndCreatesD
     SetSurfaceConstant(12, 1);
     renderer::SolidDielectricSettings glass;
     glass.transmission = 1;
-    m_scene.items[0].material.surface = ResolveSurface(true, false, false, glass);
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface(true, false, false, glass);
     AddObject(20, 2);
-    m_scene.items[1].material.surface = ResolveSurface();
+    renderer::EditRayMaterial(m_scene.items[1].material).surface = ResolveSurface();
     m_scene.items[1].material.doubleSided = true;
 
     const auto before = renderer::BuildRayScene(m_scene, {UINT32_MAX, true});
@@ -622,7 +623,7 @@ TEST_F(RaySceneBuilderTest, HybridCandidatePolicyRetainsDielectricOptInAndUnsupp
     SetSurfaceConstant(12, 1);
     renderer::SolidDielectricSettings glass;
     glass.transmission = 1;
-    m_scene.items[0].material.surface = ResolveSurface(true, false, false, glass);
+    renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface(true, false, false, glass);
     const auto denied = renderer::BuildRayScene(m_scene, {UINT32_MAX, false, true});
     EXPECT_TRUE(denied.instances.empty());
     ASSERT_EQ(denied.diagnostics.size(), 1u);
@@ -634,13 +635,13 @@ TEST_F(RaySceneBuilderTest, HybridCandidatePolicyRetainsDielectricOptInAndUnsupp
         glass.ior = kind == 1u ? std::numeric_limits<float>::quiet_NaN() : 1.5f;
         glass.thinWalled = kind == 2u;
         SetSurfaceConstant(20, kind == 2u ? 0.1f : 0.0f);
-        m_scene.items[0].material.surface = ResolveSurface(true, false, false, glass);
+        renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface(true, false, false, glass);
         const auto rejected = renderer::BuildRayScene(m_scene, {UINT32_MAX, true, true});
         EXPECT_TRUE(rejected.instances.empty());
         ASSERT_EQ(rejected.diagnostics.size(), 1u);
         EXPECT_EQ(rejected.diagnostics[0].issue, renderer::RaySceneIssue::SOLID_DIELECTRIC_UNSUPPORTED);
         ASSERT_EQ(rejected.surfaceDiagnostics.size(), 1u);
-        EXPECT_EQ(rejected.surfaceDiagnostics[0].issue, m_scene.items[0].material.surface.issue);
+        EXPECT_EQ(rejected.surfaceDiagnostics[0].issue, renderer::EditRayMaterial(m_scene.items[0].material).surface.issue);
     }
 }
 

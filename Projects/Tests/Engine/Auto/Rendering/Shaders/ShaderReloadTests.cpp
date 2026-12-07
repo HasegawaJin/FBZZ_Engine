@@ -8,6 +8,7 @@
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDependencyTracker.hpp>
 #include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
@@ -1422,12 +1423,12 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     PrepareViewInputsInRenderOrder(context);
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
-    EXPECT_FLOAT_EQ(context.renderInputs->items[0].material.surface.dielectric.transmission, 0);
+    EXPECT_FLOAT_EQ(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.dielectric.transmission, 0);
     context.experimentalRayTracingEnabled = true;
     PrepareViewInputsInRenderOrder(context);
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
-    const auto first = context.renderInputs->items[0].material.surface;
+    const auto first = renderer::RayMaterialOf(context.renderInputs->items[0].material).surface;
     EXPECT_EQ(first.dielectric, glass.dielectric);
     EXPECT_TRUE(first.solidDielectricSupported);
     EXPECT_FALSE(first.standardSurfaceSupported);
@@ -1437,32 +1438,32 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     ASSERT_NE(shared, nullptr);
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.ior = 1.7f; });
     PrepareViewInputsInRenderOrder(context);
-    const auto edited = context.renderInputs->items[0].material.surface;
+    const auto edited = renderer::RayMaterialOf(context.renderInputs->items[0].material).surface;
     EXPECT_FLOAT_EQ(edited.dielectric.ior, 1.7f);
     EXPECT_NE(first, edited);
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides["roughness"] = {0.1f}; });
     PrepareViewInputsInRenderOrder(context);
-    EXPECT_TRUE(context.renderInputs->items[0].material.surface.solidDielectricSupported);
-    EXPECT_FLOAT_EQ(context.renderInputs->items[0].material.surface.roughness, 0.1f);
+    EXPECT_TRUE(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.solidDielectricSupported);
+    EXPECT_FLOAT_EQ(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.roughness, 0.1f);
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.thinWalled = true; });
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.attenuationColor = {1, 1, 1}; });
     PrepareViewInputsInRenderOrder(context);
-    EXPECT_EQ(context.renderInputs->items[0].material.surface.issue,
+    EXPECT_EQ(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.issue,
         renderer::SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED);
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides.erase("roughness"); });
     PrepareViewInputsInRenderOrder(context);
-    EXPECT_TRUE(context.renderInputs->items[0].material.surface.solidDielectricSupported);
-    EXPECT_TRUE(context.renderInputs->items[0].material.surface.dielectric.thinWalled);
+    EXPECT_TRUE(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.solidDielectricSupported);
+    EXPECT_TRUE(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.dielectric.thinWalled);
     EditMaterialAuthoring(*shared, [&](auto& values) { values.dielectric.thinWalled = false; });
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides["albedo"] = {1, 1, 1, 0.75f}; });
     PrepareViewInputsInRenderOrder(context);
-    EXPECT_FALSE(context.renderInputs->items[0].material.surface.solidDielectricSupported);
-    EXPECT_FLOAT_EQ(context.renderInputs->items[0].material.surface.dielectric.transmission, 1);
+    EXPECT_FALSE(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.solidDielectricSupported);
+    EXPECT_FLOAT_EQ(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.dielectric.transmission, 1);
     EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides.erase("albedo"); });
     EditMaterialAuthoring(slot, [&](auto& values) { values.hasBlendModeOverride = true; });
     EditMaterialAuthoring(slot, [&](auto& values) { values.blendModeOverride = renderer::BlendMode::ALPHA_BLEND; });
     PrepareViewInputsInRenderOrder(context);
-    EXPECT_NE(context.renderInputs->items[0].material.rayCapabilities.opacity, renderer::RayOpacity::OPAQUE_SURFACE);
+    EXPECT_NE(renderer::RayMaterialOf(context.renderInputs->items[0].material).capabilities.opacity, renderer::RayOpacity::OPAQUE_SURFACE);
 }
 
 class MaterialExtractionSharingTest : public ShaderCapabilityReloadTest {
@@ -2996,8 +2997,8 @@ TEST_F(MaterialExtractionSharingTest, RayInputsKeepPerObjectSynchronizationAndCa
     ASSERT_EQ(output->items.size(), 2u);
     EXPECT_EQ(m_backend.constantBufferUpdates, 2u);
     EXPECT_NE(output->items[0].material.paramsBuffer, output->items[1].material.paramsBuffer);
-    EXPECT_EQ(output->items[0].material.surface, output->items[1].material.surface);
-    EXPECT_FLOAT_EQ(output->items[0].material.surface.roughness, 0.65f);
+    EXPECT_EQ(renderer::RayMaterialOf(output->items[0].material).surface, renderer::RayMaterialOf(output->items[1].material).surface);
+    EXPECT_FLOAT_EQ(renderer::RayMaterialOf(output->items[0].material).surface.roughness, 0.65f);
 }
 
 /// @brief Shader reload and resource reset cannot reuse previous extraction bindings.

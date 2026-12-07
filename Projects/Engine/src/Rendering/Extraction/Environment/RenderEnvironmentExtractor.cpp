@@ -6,11 +6,11 @@
 #include "../RenderCandidateLease.hpp"
 #include "RenderEnvironmentExtraction.hpp"
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
-#include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
@@ -22,36 +22,6 @@
 namespace fbzz::scene {
 
 namespace {
-
-void ExtractRayEnvironment(RenderPassContext& context, renderer::RenderEnvironmentInput& output)
-{
-    static renderer::RayEnvironmentCache rayEnvironmentCache;
-    if (!context.experimentalRayTracingEnabled) {
-        rayEnvironmentCache.Reset();
-    }
-    // Global IBL と同じ component order/active 条件で同じ owner を選ぶ。
-    if (context.experimentalRayTracingEnabled) for (const EntityID entity : context.scene.GetEntities<EnvironmentLightComponent>()) {
-        const auto* ownerObject = context.scene.GetGameObject(entity);
-        const auto* light = context.scene.GetComponent<EnvironmentLightComponent>(entity);
-        if (!ownerObject || !ownerObject->activeInHierarchy() || !light || !light->enabled) {
-            continue;
-        }
-        auto& environment = output.rayEnvironment;
-        environment.requested = light->source != IblSource::StaticDDS || !light->rawEnvironmentPath.empty();
-        environment.intensity = light->intensity;
-        environment.rotationRadians = light->rotationY * 0.017453292519943295f;
-        if (light->source == IblSource::StaticDDS && !light->rawEnvironmentPath.empty()) {
-            auto& resolver = asset::StreamedTextureResolver::Engine();
-            if (const auto* texture = resolver.ResolveAsset(context.resources, light->rawEnvironmentPath)) {
-                environment.rawTexture = texture->gpuHandle;
-                environment.pixels = rayEnvironmentCache.Load(texture->sourcePath, texture->gpuHandle,
-                    resolver.ResolveContentRevision(context.resources, light->rawEnvironmentPath), context.resources);
-                environment.ready = environment.pixels != nullptr;
-            }
-        }
-        break;
-    }
-}
 
 void ExtractSkyAndSunMoon(const RenderPassContext& context, renderer::RenderEnvironmentInput& output)
 {
@@ -101,8 +71,10 @@ renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderPassContext& con
     PrepareWaterSceneSurfaces(context.scene);
     phases.End();
     renderer::RenderEnvironmentInput output;
-    phases.Begin("RenderSceneExtractor::Environment::RayEnvironment");
-    ExtractRayEnvironment(context, output);
+    phases.Begin("RenderSceneExtractor::Environment::Extensions");
+    const ExtractionExtensionContext extension{context.scene, &context.resources, &context.settings,
+        context.experimentalRayTracingEnabled, context.frameCount};
+    RenderExtensionRegistry::Instance().ExtractEnvironment(extension, output.extensionPayloads);
     phases.Begin("RenderSceneExtractor::Environment::SkySunCollect");
     ExtractSkyAndSunMoon(context, output);
     phases.Begin("RenderSceneExtractor::Environment::UnderwaterAndCaustics");

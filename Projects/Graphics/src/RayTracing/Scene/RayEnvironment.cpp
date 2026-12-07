@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -102,7 +103,7 @@ bool DecodeRawCube(const std::string& source, RayEnvironmentPixels& output)
 bool ResolveRayConstantEnvironment(const RenderEnvironmentInput& environment,
     const Camera& camera, math::Vector3& out)
 {
-    if (environment.rayEnvironment.requested || environment.cloudEnabled) {
+    if (RayEnvironmentOf(environment).requested || environment.cloudEnabled) {
         return false;
     }
     const bool blackSky = environment.sky && environment.sky->skyScatterIntensity == 0.0f;

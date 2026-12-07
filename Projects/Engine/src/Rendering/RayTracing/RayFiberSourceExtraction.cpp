@@ -1,10 +1,10 @@
-/// @file    RenderFiberRaySources.cpp
-/// @brief   レイトレーシングで診断対象になる繊維の素材と形状を確認する。
+/// @file    RayFiberSourceExtraction.cpp
+/// @brief   RayTracing 拡張が、レイトレーシングで診断対象になる繊維の素材と形状を確認する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 
-#include "RenderFiberExtraction.hpp"
-#include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
+#include "RayTracingExtraction.hpp"
+#include "../Extraction/Effects/RenderFiberExtraction.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -12,6 +12,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include <array>
 #include <cmath>
@@ -20,7 +21,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace fbzz::scene {
+namespace fbzz::scene::ray_tracing_extraction_detail {
 
 namespace {
 
@@ -105,12 +106,9 @@ bool HasRayFiberMesh(const renderer::Mesh& mesh, const FiberComponent& fiber,
 
 }
 
-void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output,
-    bool experimentalRayTracingEnabled, uint64_t frameCount)
+void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources,
+    const renderer::EffectRenderInputs& extracted, renderer::RayEffectPayload& output, uint64_t frameCount)
 {
-    if (!experimentalRayTracingEnabled) {
-        return;
-    }
     auto& cache = GetFiberResources(resources, frameCount);
     constexpr uint8_t SHELL = 1u << 0;
     constexpr uint8_t FIN = 1u << 1;
@@ -150,7 +148,7 @@ void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, 
             // 頂点アルファとシードによる除外を反映した常駐地形の描画件数を再利用し、診断用のパッチ生成を省く。
             if (!terrainModes) {
                 terrainModes.emplace();
-                for (const auto& surface : output.fibers) {
+                for (const auto& surface : extracted.fibers) {
                     if (!surface.identity) {
                         continue;
                     }
@@ -176,10 +174,10 @@ void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, 
         }
         if (hasRenderableFiber) {
             const uint32_t layerMask = ownerObject->layer >= 0 && ownerObject->layer < 32 ? uint32_t{1} << ownerObject->layer : 0;
-            output.rayUnsupportedEffects.push_back({entity.index, entity.generation, layerMask,
+            output.unsupportedEffects.push_back({entity.index, entity.generation, layerMask,
                 renderer::RenderRayUnsupportedEffect::FIBER});
         }
     }
 }
 
-}
+} // namespace fbzz::scene::ray_tracing_extraction_detail

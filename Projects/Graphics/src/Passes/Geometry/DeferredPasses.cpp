@@ -178,7 +178,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
                     continue;
                 }
                 queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
-                    MakeHybridGBufferParams(item.material.gbufferParams, item.material.surface) });
+                    MakeMarkedGBufferParams(item.material) });
             }
         }
         if (!skinned) {

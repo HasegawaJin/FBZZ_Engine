@@ -52,7 +52,7 @@ void BuildPunctualShadowAtlas(std::vector<PunctualShadowCandidate>& shadowCandid
     const renderer::RenderSettings& settings, uint32_t atlasResolution, RenderLightExtraction& output, bool stencilSupported,
     renderer::PunctualShadowTileHistory* tileHistory);
 void BuildLightCookieAtlas(std::vector<LightCookieCandidate>& cookieCandidates, RenderLightExtraction& output);
-void AppendParticleLights(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output);
-void ApplySkyLighting(Scene& scene, bool rayTracingEnabled, RenderLightExtraction& output);
+void AppendParticleLights(Scene& scene, RenderLightExtraction& output);
+void ApplySkyLighting(Scene& scene, RenderLightExtraction& output);
 
 }

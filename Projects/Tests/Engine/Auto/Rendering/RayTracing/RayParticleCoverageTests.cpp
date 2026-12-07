@@ -4,8 +4,11 @@
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
+#include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
+#include <Engine/Rendering/Extension/IRenderExtractionExtension.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -20,6 +23,7 @@
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
@@ -56,7 +60,10 @@ protected:
     {
         renderer::RenderInputs snapshot;
         snapshot.sceneGeneration = m_scene.GetRenderSceneGeneration();
-        scene::ExtractRayParticleSources(m_scene, snapshot.EditView(), experimentalRayTracingEnabled);
+        auto& view = snapshot.EditView();
+        const scene::ExtractionExtensionContext context{m_scene, nullptr, nullptr, experimentalRayTracingEnabled,
+            Time::frameCount};
+        scene::RenderExtensionRegistry::Instance().ExtractEffects(context, view, view.extensionPayloads);
         return snapshot;
     }
 };
@@ -67,9 +74,9 @@ TEST_F(RayParticleCoverageTest, DisabledExperimentalSessionSkipsParticleCoverage
     const auto id = AddEmitter();
     const auto* emitter = m_scene.GetComponent<scene::ParticleEmitter>(id);
     const auto simulationFrame = emitter->runtime.lastCpuSimulationFrame;
-    EXPECT_TRUE(Snapshot(false).View().rayUnsupportedEffects.empty());
-    EXPECT_EQ(Snapshot(true).View().rayUnsupportedEffects.size(), 1u);
-    EXPECT_TRUE(Snapshot(false).View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot(false).View()).empty());
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot(true).View()).size(), 1u);
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot(false).View()).empty());
     EXPECT_EQ(emitter->runtime.particles.size(), 1u);
     EXPECT_TRUE(emitter->runtime.isCulledThisFrame);
     EXPECT_EQ(emitter->runtime.lastCpuSimulationFrame, simulationFrame);
@@ -82,9 +89,9 @@ TEST_F(RayParticleCoverageTest, OffscreenNonLightParticlesKeepTheirOwnerAndDoNot
     const auto* emitter = m_scene.GetComponent<scene::ParticleEmitter>(id);
     const auto simulationFrame = emitter->runtime.lastCpuSimulationFrame;
     const auto snapshot = Snapshot();
-    ASSERT_EQ(snapshot.View().rayUnsupportedEffects.size(), 1u);
+    ASSERT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View()).size(), 1u);
     ASSERT_TRUE(snapshot.View().particles.empty());
-    const auto& source = snapshot.View().rayUnsupportedEffects[0];
+    const auto& source = renderer::RayUnsupportedEffectsOf(snapshot.View())[0];
     EXPECT_EQ(source.sourceIndex, id.index);
     EXPECT_EQ(source.sourceGeneration, id.generation);
     EXPECT_EQ(source.layerMask, 1u << 7);
@@ -106,20 +113,20 @@ TEST_F(RayParticleCoverageTest, InactiveDisabledEmptyAndNonDrawnCpuMeshSourcesAr
     const auto id = AddEmitter();
     auto* emitter = m_scene.GetComponent<scene::ParticleEmitter>(id);
     emitter->settings.enabled = false;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     emitter->settings.enabled = true;
     auto& parent = m_scene.CreateGameObject("Inactive parent");
     m_scene.GetGameObject(id)->SetParent(parent);
     parent.SetActive(false);
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     parent.SetActive(true);
     emitter->runtime.particles.clear();
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     emitter->runtime.particles.resize(1);
     emitter->settings.meshParticlePath = "mesh.fbx";
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     emitter->settings.meshParticlePath.clear();
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
 }
 
 /// @brief Positive GPU draw capacity cannot prove zero alive particles but zero capacity can.
@@ -128,11 +135,11 @@ TEST_F(RayParticleCoverageTest, PositiveGpuDrawCapacityCannotProveZeroAliveParti
     const auto id = AddEmitter(true);
     auto* emitter = m_scene.GetComponent<scene::ParticleEmitter>(id);
     ASSERT_TRUE(emitter->runtime.particles.empty());
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     emitter->settings.maxParticles = 0;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     emitter->settings.maxParticles = -1;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
 }
 
 class CoverageCpuTexture final : public renderer::ITexture {
@@ -468,7 +475,10 @@ protected:
     renderer::RenderInputs Snapshot(renderer::RenderInputs output = {}, bool experimentalRayTracingEnabled = true)
     {
         output.sceneGeneration = m_scene.GetRenderSceneGeneration();
-        scene::ExtractRayFiberSources(m_scene, m_resources, output.EditView(), experimentalRayTracingEnabled, Time::frameCount);
+        auto& view = output.EditView();
+        const scene::ExtractionExtensionContext context{m_scene, &m_resources, nullptr, experimentalRayTracingEnabled,
+            Time::frameCount};
+        scene::RenderExtensionRegistry::Instance().ExtractEffects(context, view, view.extensionPayloads);
         return output;
     }
 };
@@ -477,9 +487,9 @@ protected:
 TEST_F(RayFiberCoverageTest, DisabledExperimentalSessionSkipsFiberCoverageWithoutUploadingGeometry)
 {
     const auto id = AddFiber();
-    EXPECT_TRUE(Snapshot({}, false).View().rayUnsupportedEffects.empty());
-    EXPECT_EQ(Snapshot({}, true).View().rayUnsupportedEffects.size(), 1u);
-    EXPECT_TRUE(Snapshot({}, false).View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot({}, false).View()).empty());
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot({}, true).View()).size(), 1u);
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot({}, false).View()).empty());
     EXPECT_EQ(m_renderer.bufferCreations, 0u);
     EXPECT_FALSE(m_scene.GetComponent<scene::MeshRenderer>(id)->lodVisible);
     EXPECT_EQ(m_scene.GetComponent<scene::FiberComponent>(id)->m_renderIdentity, 0u);
@@ -492,11 +502,11 @@ TEST_F(RayFiberCoverageTest, OffscreenRendererLodDoesNotDropFiberOwnerOrChangeRa
     auto* mesh = m_scene.GetComponent<scene::MeshRenderer>(id);
     const auto snapshot = Snapshot();
     ASSERT_TRUE(snapshot.View().fibers.empty());
-    ASSERT_EQ(snapshot.View().rayUnsupportedEffects.size(), 1u);
-    EXPECT_EQ(snapshot.View().rayUnsupportedEffects[0].kind, renderer::RenderRayUnsupportedEffect::FIBER);
-    EXPECT_EQ(snapshot.View().rayUnsupportedEffects[0].sourceIndex, id.index);
-    EXPECT_EQ(snapshot.View().rayUnsupportedEffects[0].sourceGeneration, id.generation);
-    EXPECT_EQ(snapshot.View().rayUnsupportedEffects[0].layerMask, 1u << 7);
+    ASSERT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View()).size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View())[0].kind, renderer::RenderRayUnsupportedEffect::FIBER);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View())[0].sourceIndex, id.index);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View())[0].sourceGeneration, id.generation);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View())[0].layerMask, 1u << 7);
     EXPECT_FALSE(mesh->lodVisible);
     EXPECT_EQ(m_scene.GetComponent<scene::FiberComponent>(id)->m_renderIdentity, 0u);
     EXPECT_EQ(m_renderer.bufferCreations, 0u);
@@ -505,7 +515,7 @@ TEST_F(RayFiberCoverageTest, OffscreenRendererLodDoesNotDropFiberOwnerOrChangeRa
     EXPECT_EQ(rayScene.diagnostics[0].objectId, (renderer::RayObjectId{snapshot.sceneGeneration, id.index, id.generation}));
     EXPECT_TRUE(renderer::BuildRayScene(snapshot, {1u << 1}).diagnostics.empty());
     mesh->lodVisible = true;
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
 }
 
 /// @brief Disabled inactive zero density length and root count are excluded.
@@ -515,32 +525,32 @@ TEST_F(RayFiberCoverageTest, DisabledInactiveZeroDensityLengthAndRootCountAreExc
     auto* fiber = m_scene.GetComponent<scene::FiberComponent>(id);
     auto* mesh = m_scene.GetComponent<scene::MeshRenderer>(id);
     fiber->m_enabled = false;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     fiber->m_enabled = true;
     m_scene.GetGameObject(id)->SetActive(false);
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     m_scene.GetGameObject(id)->SetActive(true);
     mesh->enabled = false;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     mesh->enabled = true;
     fiber->m_densityScale = 0;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     fiber->m_densityScale = 1;
     fiber->m_lengthScale = 0;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     fiber->m_lengthScale = 1;
     m_mesh.indexCount = 0;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     m_mesh.indexCount = 3;
     fiber->m_shellCount = 0;
     // ラスタライズ時は Shell の層数が最低1に制限されるため、設定値が0でも描画面が存在し得る。
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     asset::MaterialAssetAuthoring zeroDensity;
     zeroDensity.params["fiberDensity"] = {0};
     const auto emptyMaterial = m_temp.File("ZeroDensity.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(emptyMaterial, zeroDensity));
     fiber->m_materialPath = emptyMaterial;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     EXPECT_EQ(m_renderer.bufferCreations, 0u);
 }
 
@@ -554,35 +564,35 @@ TEST_F(RayFiberCoverageTest, FinAndBladeCountProofMatchesEmptyNonmanifoldAndProd
     std::vector<renderer::FiberBladeRoot> roots;
     ASSERT_TRUE(renderer::BuildFiberBlades(m_mesh, fiber->m_bladeDensity, fiber->m_bladeWidth, 1, roots));
     ASSERT_TRUE(roots.empty());
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     fiber->m_bladeDensity = 2;
     ASSERT_TRUE(renderer::BuildFiberBlades(m_mesh, fiber->m_bladeDensity, fiber->m_bladeWidth, 1, roots));
     ASSERT_EQ(roots.size(), 1u);
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     m_mesh.indexCount = 0;
     // 展開後の Blade と Fin は CPU が生成した形状を描画する。元メッシュの GPU インデックス数はその描画量を表さない。
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     fiber->m_bladeDensity = 65536;
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     fiber->m_bladeDensity = 65538;
     EXPECT_FALSE(renderer::BuildFiberBlades(m_mesh, fiber->m_bladeDensity, fiber->m_bladeWidth, 1, roots));
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     fiber->m_mode = scene::FiberRenderMode::FIN;
     renderer::FiberFinMesh fins;
     ASSERT_TRUE(renderer::BuildFiberFins(m_mesh, fins));
     ASSERT_FALSE(fins.m_indices.empty());
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     fiber->m_mode = scene::FiberRenderMode::HYBRID;
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     fiber->m_mode = scene::FiberRenderMode::FIN;
     m_mesh.cpuIndices = {0, 2, 1, 0, 2, 1, 0, 2, 1};
     EXPECT_FALSE(renderer::BuildFiberFins(m_mesh, fins));
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     m_mesh.cpuIndices = {0, 2, 1};
     m_mesh.cpuVertices[2].position = m_mesh.cpuVertices[1].position;
     ASSERT_TRUE(renderer::BuildFiberFins(m_mesh, fins));
     ASSERT_TRUE(fins.m_indices.empty());
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     EXPECT_EQ(m_renderer.bufferCreations, 0u);
 }
 
@@ -597,13 +607,13 @@ TEST_F(RayFiberCoverageTest, SkinnedShellKeepsLodHiddenSourcesButRespectsExplici
     auto& skin = go->AddComponent<scene::SkinnedMeshRenderer>();
     skin.model = &m_model;
     skin.lodVisible = false;
-    EXPECT_EQ(Snapshot().View().rayUnsupportedEffects.size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(Snapshot().View()).size(), 1u);
     auto& material = go->AddComponent<scene::MaterialComponent>();
     material.visible = false;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     material.visible = true;
     m_scene.GetComponent<scene::FiberComponent>(id)->m_mode = scene::FiberRenderMode::BLADE;
-    EXPECT_TRUE(Snapshot().View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     EXPECT_FALSE(skin.lodVisible);
     EXPECT_EQ(m_renderer.bufferCreations, 0u);
 }
@@ -625,12 +635,12 @@ TEST_F(RayFiberCoverageTest, TerrainUsesAlreadyResolvedSeededBladeCountsWithoutG
     input.EditView().fibers[0].settings.m_mode = scene::FiberRenderMode::BLADE;
     input.EditView().fibers[0].blades.m_blades = {19, 4};
     const auto empty = Snapshot(input);
-    EXPECT_TRUE(empty.View().rayUnsupportedEffects.empty());
+    EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(empty.View()).empty());
     EXPECT_TRUE(renderer::BuildRayScene(empty).diagnostics.empty());
     input.EditView().fibers[0].blades.m_bladeCount = 1;
     const auto snapshot = Snapshot(input);
-    ASSERT_EQ(snapshot.View().rayUnsupportedEffects.size(), 1u);
-    EXPECT_EQ(snapshot.View().rayUnsupportedEffects[0].sourceIndex, id.index);
+    ASSERT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View()).size(), 1u);
+    EXPECT_EQ(renderer::RayUnsupportedEffectsOf(snapshot.View())[0].sourceIndex, id.index);
     EXPECT_EQ(snapshot.View().fibers[0].blades.m_bladeCount, 1u);
     EXPECT_EQ(m_renderer.bufferCreations, 0u);
 }

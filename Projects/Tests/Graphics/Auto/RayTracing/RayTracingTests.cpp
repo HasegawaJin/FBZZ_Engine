@@ -5,6 +5,8 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <Graphics/RayTracing/AccelerationStructure.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
@@ -765,17 +767,17 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     item.EditGeometry().vertexStride = sizeof(math::Vector3);
     item.material.valid = true;
     item.material.doubleSided = true;
-    item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
+    renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
     const auto target = resources.CreateRenderTarget(1, 1,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
     renderer::RenderSharedResources shared;
-    shared.rayDebugShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    renderer::RayTracingShared(shared).debugShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayDebug.cs.hlsl").generic_string());
     shared.copyColorShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "PostProcess/Color/CopyColor.hlsl").generic_string());
     shared.postprocPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-    ASSERT_TRUE(shared.rayDebugShader.IsValid());
+    ASSERT_TRUE(renderer::RayTracingShared(shared).debugShader.IsValid());
     renderer::Camera camera;
     camera.m_position = {0, 0, 0};
     camera.m_aspect = 1;
@@ -813,12 +815,12 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     EXPECT_NEAR(normal[0], 0.5f, 0.002f);
     EXPECT_NEAR(normal[1], 0.5f + 0.5f / std::sqrt(5.0f), 0.002f);
     EXPECT_NEAR(normal[2], 0.5f - 1.0f / std::sqrt(5.0f), 0.002f);
-    EXPECT_EQ(view.rayDebug.gpu.instanceCount, 1u);
+    EXPECT_EQ(renderer::RayTracingView(view).debug.gpu.instanceCount, 1u);
     settings.viewMode = renderer::ViewMode::RayHitDistance;
     const auto distance = render();
     ASSERT_EQ(distance.size(), 4u);
     EXPECT_NEAR(distance[0], 4.0f / 5.0f, 0.002f);
-    EXPECT_FALSE(view.rayDebug.gpu.builtTopLevel);
+    EXPECT_FALSE(renderer::RayTracingView(view).debug.gpu.builtTopLevel);
     camera.m_projection = renderer::ProjectionMode::Orthographic;
     camera.m_orthoHeight = 100;
     camera.m_far = 1000;
@@ -841,9 +843,9 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     EXPECT_NEAR(clipped[0], 0, 0.002f);
     EXPECT_NEAR(clipped[1], 0, 0.002f);
     EXPECT_NEAR(clipped[2], 0, 0.002f);
-    shared.rayGeometry.Release(resources);
-    resources.Release(view.rayDebug.output);
-    resources.Release(view.rayDebug.constants);
+    renderer::RayTracingShared(shared).geometry.Release(resources);
+    resources.Release(renderer::RayTracingView(view).debug.output);
+    resources.Release(renderer::RayTracingView(view).debug.constants);
 }
 
 /// @brief Builds current GPU deformation and rejects stale content across frames.
@@ -879,8 +881,8 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     item.EditGeometry().deformedVertexBuffer = output;
     item.EditGeometry().vertexCount = 3;
     item.material.valid = true;
-    item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
-    item.material.surface.standardSurfaceSupported = true;
+    renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
+    renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
@@ -948,13 +950,13 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     item.EditGeometry().vertexCount = 3;
     item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
     item.material.valid = true;
-    item.material.rayCapabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
-    item.material.surface.standardSurfaceSupported = true;
-    item.material.surface.issue = renderer::SurfaceMaterialIssue::NONE;
+    renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
+    renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
+    renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     renderer::RenderSharedResources shared;
-    shared.rayReflectionShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    renderer::RayTracingShared(shared).reflectionShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayReflection.cs.hlsl").generic_string());
-    ASSERT_TRUE(shared.rayReflectionShader.IsValid());
+    ASSERT_TRUE(renderer::RayTracingShared(shared).reflectionShader.IsValid());
     renderer::RenderViewResources view;
     renderer::Camera camera;
     renderer::RenderSettings settings;
@@ -965,37 +967,37 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     context.experimentalRayTracingEnabled = true;
     context.renderInputs = source;
     context.width = context.height = 1;
-    context.Lighting().rayLightsComplete = true;
+    renderer::EditRayLighting(context.Lighting()).complete = true;
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     BeginFrame();
     const auto prepare = [&]() { return renderer::PrepareRayReflectionView(context, view, shared, deferred); };
     ASSERT_TRUE(prepare());
-    EXPECT_TRUE(context.rayReflectionPlanned && view.rayReflectionCovered);
-    const auto originalTop = view.rayReflection.gpu.topLevel;
-    item.material.surface.standardSurfaceSupported = false;
-    item.material.surface.issue = renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
+    EXPECT_TRUE(context.rayReflectionPlanned && renderer::RayTracingView(view).reflectionCovered);
+    const auto originalTop = renderer::RayTracingView(view).reflection.gpu.topLevel;
+    renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = false;
+    renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
     EXPECT_FALSE(prepare());
-    EXPECT_FALSE(context.rayReflectionPlanned || view.rayReflectionCovered);
+    EXPECT_FALSE(context.rayReflectionPlanned || renderer::RayTracingView(view).reflectionCovered);
     EXPECT_FALSE(handles.rayReflectionResult.IsValid());
-    item.material.surface.standardSurfaceSupported = true;
-    item.material.surface.issue = renderer::SurfaceMaterialIssue::NONE;
+    renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
+    renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     context.rayHitLightingSupported = false;
     EXPECT_TRUE(prepare());
     context.rayHitLightingSupported = true;
     context.rayPathLightingSupported = false;
     EXPECT_FALSE(prepare());
     context.rayPathLightingSupported = true;
-    context.Lighting().rayLightsComplete = false;
+    renderer::EditRayLighting(context.Lighting()).complete = false;
     EXPECT_FALSE(prepare());
-    context.Lighting().rayLightsComplete = true;
+    renderer::EditRayLighting(context.Lighting()).complete = true;
     context.Lighting().lightData.pointLightCount = 1;
     renderer::RayLightInput pointLight;
     pointLight.objectId = {42, 2, 1};
     pointLight.position = {0, 0, 1};
-    context.Lighting().rayLights.push_back(pointLight);
+    renderer::EditRayLighting(context.Lighting()).lights.push_back(pointLight);
     ASSERT_TRUE(prepare());
-    ASSERT_EQ(view.rayReflection.pathScene.deltaLights.size(), 1u);
-    EXPECT_EQ(view.rayReflection.pathScene.deltaLights[0].type, 0u);
+    ASSERT_EQ(renderer::RayTracingView(view).reflection.pathScene.deltaLights.size(), 1u);
+    EXPECT_EQ(renderer::RayTracingView(view).reflection.pathScene.deltaLights[0].type, 0u);
     context.Lighting().lightData.pointLightCount = 0;
     source->geometry.EditObjects()[0].lodDither = 0.5f;
     EXPECT_TRUE(prepare());
@@ -1009,20 +1011,20 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared,
         {renderer::OpaqueRenderPath::FORWARD_DEPTH_NORMAL}));
     ASSERT_TRUE(prepare());
-    EXPECT_EQ(view.rayReflection.gpu.topLevel, originalTop);
+    EXPECT_EQ(renderer::RayTracingView(view).reflection.gpu.topLevel, originalTop);
     settings.passOverrides.push_back({"RayReflection", false});
     EXPECT_FALSE(prepare());
     settings.passOverrides.clear();
     settings.modeRequest.mode = renderer::RenderMode::RASTER;
     EXPECT_FALSE(prepare());
-    EXPECT_FALSE(view.rayReflection.gpu.ready);
-    shared.rayGeometry.Release(resources);
-    resources.Release(view.rayReflection.output);
-    resources.Release(view.rayReflection.constants);
-    resources.Release(view.rayReflection.emitters);
-    resources.Release(view.rayReflection.deltaLights);
-    resources.Release(view.rayReflection.shapes);
-    resources.Release(view.rayReflection.environmentTable);
+    EXPECT_FALSE(renderer::RayTracingView(view).reflection.gpu.ready);
+    renderer::RayTracingShared(shared).geometry.Release(resources);
+    resources.Release(renderer::RayTracingView(view).reflection.output);
+    resources.Release(renderer::RayTracingView(view).reflection.constants);
+    resources.Release(renderer::RayTracingView(view).reflection.emitters);
+    resources.Release(renderer::RayTracingView(view).reflection.deltaLights);
+    resources.Release(renderer::RayTracingView(view).reflection.shapes);
+    resources.Release(renderer::RayTracingView(view).reflection.environmentTable);
     EndFrame();
 }
 
@@ -1043,9 +1045,9 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     context.width = context.height = 1;
     BeginFrame();
     EXPECT_FALSE(renderer::PrepareRayDebugView(context, view, shared));
-    EXPECT_FALSE(shared.rayDebugShader.IsValid());
-    EXPECT_EQ(shared.rayGeometry.BottomLevelCount(), 0u);
-    const auto empty = shared.rayGeometry.Prepare(renderer::BuildRayScene(*source), context);
+    EXPECT_FALSE(renderer::RayTracingShared(shared).debugShader.IsValid());
+    EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
+    const auto empty = renderer::RayTracingShared(shared).geometry.Prepare(renderer::BuildRayScene(*source), context);
     EXPECT_TRUE(empty.ready);
     EXPECT_EQ(empty.instanceCount, 0u);
     EXPECT_FALSE(empty.topLevel.IsValid());
@@ -1080,7 +1082,7 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     EXPECT_EQ(empty.status, Status::READY);
     EXPECT_EQ(empty.gpu.instanceCount, 0u);
     EXPECT_FALSE(empty.gpu.topLevel.IsValid());
-    EXPECT_EQ(shared.rayGeometry.BottomLevelCount(), 0u);
+    EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
     EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::RASTER);
     EndFrame();
 }
@@ -1118,11 +1120,11 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
         item.EditGeometry().vertexContentVersion = resources.Get(vertexBuffer)->GetContentVersion();
         item.material.valid = true;
         item.material.doubleSided = true;
-        item.material.rayCapabilities = {true, index == 0 ? renderer::RayOpacity::ALPHA_TEST : renderer::RayOpacity::OPAQUE_SURFACE};
-        item.material.surface.standardSurfaceSupported = true;
-        item.material.surface.issue = renderer::SurfaceMaterialIssue::NONE;
-        item.material.surface.baseColor = {static_cast<float>(index) * 0.25f, 0, 0, index == 0 ? 0.25f : 1.0f};
-        item.material.surface.alphaCutoff = index == 0 ? 0.5f : 0.0f;
+        renderer::EditRayMaterial(item.material).capabilities = {true, index == 0 ? renderer::RayOpacity::ALPHA_TEST : renderer::RayOpacity::OPAQUE_SURFACE};
+        renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
+        renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
+        renderer::EditRayMaterial(item.material).surface.baseColor = {static_cast<float>(index) * 0.25f, 0, 0, index == 0 ? 0.25f : 1.0f};
+        renderer::EditRayMaterial(item.material).surface.alphaCutoff = index == 0 ? 0.5f : 0.0f;
         source->items.push_back(item);
     }
 
@@ -1200,7 +1202,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     EXPECT_NEAR(pixels[6], 0.5f, 0.001f);
     EXPECT_NEAR(pixels[8], 0.0f, 0.001f);
     EXPECT_NEAR(pixels[12], 0.0f, 0.001f);
-    shared.rayGeometry.Release(resources);
+    renderer::RayTracingShared(shared).geometry.Release(resources);
 }
 
 } /// @note namespace

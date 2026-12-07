@@ -8,9 +8,5 @@
 namespace fbzz::scene {
 class Scene;
 struct RenderPassContext;
-/// @note 粒子シミュレーション後に一度だけ追加する。CPU から GPU の生存数は取得できないため、描画可能数が正ならレイ描画の未対応要素に数える。
-/// @note 実験 RT の許可なしでは Scene を走査せず、output を変更しない。
-FBZZ_ENGINE_API void ExtractRayParticleSources(const Scene& scene, renderer::EffectRenderInputs& output,
-    bool experimentalRayTracingEnabled = false);
 FBZZ_ENGINE_API void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 }

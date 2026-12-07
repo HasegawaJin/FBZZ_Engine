@@ -7,6 +7,7 @@
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/PassResources.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
@@ -22,7 +23,9 @@
 #include <Core/Profiler/Profiler.hpp>
 #include <optional>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Rendering/Extension/IRenderExtractionExtension.hpp>
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Asset/Registry/AssetSession.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -1114,17 +1117,18 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
     Reserve(result, samples);
     result.checksum = 14695981039346656037ULL;
     for (int sample = -warmup; sample < samples; ++sample) {
-        output.rayUnsupportedEffects.clear();
+        const scene::ExtractionExtensionContext extensionContext{scene, &resources, nullptr, true, Time::frameCount};
         const auto begin = Clock::now();
-        scene::ExtractRayFiberSources(scene, resources, output, true, Time::frameCount);
+        scene::RenderExtensionRegistry::Instance().ExtractEffects(extensionContext, output, output.extensionPayloads);
         const auto end = Clock::now();
+        const auto& unsupportedEffects = renderer::RayUnsupportedEffectsOf(output);
         if (sample < 0) {
             continue;
         }
         Append(result, sample, 0, Us(begin, end));
-        result.valid = result.valid && output.rayUnsupportedEffects.size() == (count + 1) / 2;
-        result.recorded += output.rayUnsupportedEffects.size();
-        for (const auto& effect : output.rayUnsupportedEffects)
+        result.valid = result.valid && unsupportedEffects.size() == (count + 1) / 2;
+        result.recorded += unsupportedEffects.size();
+        for (const auto& effect : unsupportedEffects)
             for (uint32_t key : {effect.sourceIndex, effect.sourceGeneration, effect.layerMask})
                 result.checksum = (result.checksum ^ key) * 1099511628211ULL;
     }

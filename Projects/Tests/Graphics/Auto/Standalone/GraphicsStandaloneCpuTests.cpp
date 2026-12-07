@@ -573,10 +573,10 @@ TEST_F(GraphicsStandaloneTest, MeshletDrawEligibilityKeepsUnsupportedGeometryOnI
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));
     item.EditGeometry().deformedVertexBuffer = {};
 
-    item.material.surface.alphaCutoff = 0.5f;
+    item.material.alphaCutoff = 0.5f;
     EXPECT_TRUE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::SHADOW));
-    item.material.surface.alphaCutoff = 0.0f;
+    item.material.alphaCutoff = 0.0f;
 
     item.material.shaderCapabilities.surface = renderer::ShaderSurfaceContract::UNLIT;
     EXPECT_FALSE(renderer::IsMeshletDrawCandidate(item, false, renderer::MeshletDrawPass::GBUFFER));

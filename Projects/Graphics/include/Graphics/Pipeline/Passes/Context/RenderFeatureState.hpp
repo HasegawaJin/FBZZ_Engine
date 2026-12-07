@@ -9,6 +9,7 @@
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
+#include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <array>
 #include <functional>
 #include <memory>

@@ -48,9 +48,8 @@ bool PrepareVolumeResources(ResourceManager& resources, RenderSharedResources& s
 bool DrawCaster(RenderPassContext& context, const RenderObject& object, const RenderMeshItem& item,
     const RenderSharedResources& shared)
 {
-    const auto opacity = item.material.rayCapabilities.opacity;
     if (!item.visible || !item.slotVisible || item.material.capabilities.blend != BlendMode::OPAQUE_BLEND
-        || opacity == RayOpacity::ALPHA_TEST || opacity == RayOpacity::EMPTY) {
+        || item.material.partialCoverage) {
         return false;
     }
     const uint32_t triangles = item.Geometry().indexCount / TRIANGLE_VERTICES;

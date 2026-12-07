@@ -129,6 +129,8 @@ void RenderSystem(Scene& scene,
     profiler::Profiler::EndScope(viewSettingsProfile);
 
     const bool experimentalRayTracingEnabled = core::DeveloperMode::IsEnabled();
+    // 計画の解決と構築が同じ拡張の一覧を見るよう、呼び出しの先頭で 1 度だけ写しを借りる。
+    const auto extensionSnapshot = RenderExtensionRegistry::Instance().Acquire();
 
     // UI の通知は Script 後に確定する。描画資源の初期化失敗でも CPU 入力を止めない。
     if (uiOptions && uiOptions->enabled && uiOptions->context
@@ -171,7 +173,7 @@ void RenderSystem(Scene& scene,
     profiler::Profiler::EndScope(viewResourcesProfile);
     if (!viewResourcesReady) {
         const auto failedPlan = renderer::PrepareViewRenderPlan(resources, renderer, rs,
-            viewTargets, shared, {}, experimentalRayTracingEnabled);
+            viewTargets, shared, {}, experimentalRayTracingEnabled, extensionSnapshot->graphics);
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(failedPlan.failureReason));
         return;
     }
@@ -187,7 +189,7 @@ void RenderSystem(Scene& scene,
     }
     renderer::ViewPipelineOptions pipelineOptions;
     const auto& renderPlan = renderer::PrepareViewRenderPlan(
-        resources, renderer, rs, viewTargets, shared, passHandles, experimentalRayTracingEnabled);
+        resources, renderer, rs, viewTargets, shared, passHandles, experimentalRayTracingEnabled, extensionSnapshot->graphics);
     if (!renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(renderPlan.failureReason));
         return;
@@ -321,7 +323,6 @@ void RenderSystem(Scene& scene,
     RenderPipeline registration(pipeline, passCtx);
     auto extensions = render_view_detail::MakeViewPipelineExtensions(registration, passCtx, scriptGizmoCapture, uiOptions);
     // 登録簿の写しは、ビューの構築が終わるまで借りる。拡張を登録していなければ空で、拡張が足す処理は走らない。
-    const auto extensionSnapshot = RenderExtensionRegistry::Instance().Acquire();
     extensions.renderExtensions = extensionSnapshot->graphics;
     profiler::Profiler::EndScope(pipelineExtensionsProfile);
     renderer::BuildViewPipeline(pipeline, passCtx, viewTargets, shared, pipelineOptions, extensions);

@@ -6,7 +6,11 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
+#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionId.hpp>
+#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Renderer/View/RenderMode.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
@@ -18,7 +22,7 @@ namespace {
 /// @note 準備の結果 (診断・反射・パスが使えるか) は 1 回のビュー構築の間だけ m_build に持つ。
 class RayTracingRenderExtension final : public IRenderExtension {
 public:
-    [[nodiscard]] std::string_view Name() const override { return "RayTracing"; }
+    [[nodiscard]] std::string_view Name() const override { return RAY_TRACING_EXTENSION_ID; }
 
     void BeginViewBuild(RenderPassContext& context) override
     {
@@ -33,6 +37,45 @@ public:
         m_build.pathReady = PrepareRayPathView(context, view, shared);
     }
 
+    void ContributeAvailability(const RenderPlanInputs& inputs, RenderAvailability& available,
+        SceneRayCoverage& coverage) const override
+    {
+        // 一度も準備していないビューは、レイ追跡の資源が無いので既定の「未準備」のままにする。
+        const auto* rayView = FindRayTracingView(inputs.view);
+        const auto* rayShared = FindRayTracingShared(inputs.shared);
+        if (!rayView || !rayShared) {
+            return;
+        }
+        auto& resources = inputs.resources;
+        const auto& view = inputs.view;
+        const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
+            const auto* target = resources.Get(handle);
+            return target && target->GetWidth() == view.width && target->GetHeight() == view.height;
+        };
+        const auto& reflection = rayView->reflection;
+        const auto& path = rayView->path;
+
+        coverage.reflection = rayView->reflectionCovered;
+        coverage.path = rayView->pathCovered;
+        available.raySceneReady = reflection.gpu.ready || path.gpu.ready;
+        available.reflectionPipelineReady = reflection.gpu.ready
+            && resources.Get(reflection.output) && resources.Get(reflection.constants)
+            && resources.Get(rayShared->reflectionShader) && inputs.handles.rayReflectionResult == reflection.output;
+        available.pathPipelineReady = rayView->pathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
+            && resources.Get(path.output) && resources.Get(path.firstSurface)
+            && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
+            && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)
+            && resources.Get(rayShared->pathShader) && resources.Get(rayShared->pathResolveShader)
+            && resources.Get(rayShared->pathResolvePSO) && resources.Get(inputs.shared.copyColorShader)
+            && available.rasterPipelineReady;
+        const bool gameSurfaceReady = path.game.prepared && available.opaque.depthNormal;
+        if (inputs.settings.modeRequest.pathProfile == PathTracingProfile::GAME) {
+            available.pathPipelineReady = available.pathPipelineReady && gameSurfaceReady
+                && resources.Get(rayShared->gameReconstructionShader);
+        }
+        available.rasterSurfaceReady = rayView->pathPrepared && gameSurfaceReady;
+    }
+
     void PlanView(RenderPassContext& context, RenderViewResources& view, const ResolvedRenderPlan& plan) override
     {
         const auto& settings = context.settings;
@@ -43,8 +86,9 @@ public:
             && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
             && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
         if (!context.rayReflectionPlanned) {
-            view.rayReflection.reconstruction.historyValid = false;
-            view.rayReflection.reconstruction.prepared = false;
+            auto& rayView = RayTracingView(view);
+            rayView.reflection.reconstruction.historyValid = false;
+            rayView.reflection.reconstruction.prepared = false;
             context.rayReflectionReconstructionPrepared = false;
         }
     }
@@ -58,7 +102,7 @@ public:
         }
 
         // 通常経路で組むビューには、パストレーシングの履歴を持ち越さない。
-        view.rayPath.history.Reset();
+        RayTracingView(view).path.history.Reset();
         return false;
     }
 

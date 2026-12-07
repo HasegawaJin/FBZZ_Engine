@@ -183,7 +183,6 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
         }
     }
     surfaces.clear();
-    ExtractRayFiberSources(context.scene, resources, output, context.experimentalRayTracingEnabled, context.frameCount);
 }
 
 } // namespace fbzz::scene

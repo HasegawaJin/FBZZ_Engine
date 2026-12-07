@@ -104,21 +104,8 @@ bool AppendTaaDepthMaterial(std::vector<uint64_t>& witness, const RenderMaterial
     AppendTaaFloat(witness, material.depthBiasSlope);
     const auto parameters = std::bit_cast<std::array<uint64_t, 12>>(material.gbufferParams);
     witness.insert(witness.end(), parameters.begin(), parameters.end());
-    const auto& surface = material.surface;
-    witness.push_back(surface.standardSurfaceSupported);
-    witness.push_back(static_cast<uint64_t>(surface.issue));
-    AppendTaaFloat(witness, surface.baseColor.x);
-    AppendTaaFloat(witness, surface.baseColor.y);
-    AppendTaaFloat(witness, surface.baseColor.z);
-    AppendTaaFloat(witness, surface.baseColor.w);
-    AppendTaaFloat(witness, surface.alphaCutoff);
-    for (const float value : surface.uvTiling) {
-        AppendTaaFloat(witness, value);
-    }
-    for (const float value : surface.uvOffset) {
-        AppendTaaFloat(witness, value);
-    }
-    witness.push_back(surface.textureMask);
+    // 基準色・UV・テクスチャのマスクは gbufferParams に含まれる。切り抜きのしきい値だけは拡張の抽出で変わるので別に積む。
+    AppendTaaFloat(witness, material.alphaCutoff);
     for (const auto handle : material.textures) {
         AppendTaaHandle(witness, handle);
         if (!handle.IsValid()) { witness.push_back(0u); continue; }
@@ -604,7 +591,7 @@ void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, Rend
     }
     const auto& settings = context.settings;
     const auto& plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
-        context.experimentalRayTracingEnabled);
+        context.experimentalRayTracingEnabled, renderExtensions);
     profiler::Profiler::EndScope(scope);
     for (const auto& extension : renderExtensions) {
         extension->PlanView(context, view, plan);

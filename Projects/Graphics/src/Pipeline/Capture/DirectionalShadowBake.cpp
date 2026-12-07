@@ -252,7 +252,7 @@ bool IsDirectionalShadowBakeMesh(const RenderObject& object, const RenderMeshIte
         && item.Geometry().vertexBuffer.IsValid() && item.Geometry().indexBuffer.IsValid() && !item.Geometry().deformedVertexBuffer.IsValid()
         && item.Geometry().vertexPositionOffset == 0 && !item.Geometry().preparedSkinning && item.material.valid
         && item.material.shaderCapabilities.vertex == ShaderVertexContract::STANDARD_SURFACE
-        && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND && item.material.surface.alphaCutoff == 0.0f;
+        && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND && item.material.alphaCutoff == 0.0f;
 }
 
 bool IsDirectionalShadowBakeTerrain(const RenderTerrainInput& terrain)

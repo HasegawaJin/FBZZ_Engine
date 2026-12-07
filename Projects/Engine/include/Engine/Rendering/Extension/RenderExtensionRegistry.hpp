@@ -49,6 +49,28 @@ public:
     /// @return 登録された抽出側の拡張のどれかが、拡張固有の入力を要ると答えた場合 true。
     [[nodiscard]] bool NeedsSceneInputs(const renderer::RenderPassContext& context) const;
 
+    /// @brief 登録された抽出側の拡張の ExtractMaterial を、登録順に呼ぶ。拡張が無ければ何もしない。
+    /// @param[in] source 材質の入力。
+    /// @param[in,out] material 通常経路が解決済みの材質。拡張が自分のペイロードと拡張固有の欄を書く。
+    void ExtractMaterial(const MaterialExtractionSource& source, renderer::RenderMaterial& material) const;
+
+    /// @brief 登録された抽出側の拡張の ExtractLights を、登録順に呼ぶ。拡張が無ければ何もしない。
+    /// @param[in] context 抽出の入力。
+    /// @param[in,out] payloads 光源入力の、拡張ごとのペイロードの箱。
+    void ExtractLights(const ExtractionExtensionContext& context, renderer::RenderExtensionPayloads& payloads) const;
+
+    /// @brief 登録された抽出側の拡張の ExtractEnvironment を、登録順に呼ぶ。拡張が無ければ何もしない。
+    /// @param[in] context 抽出の入力。
+    /// @param[in,out] payloads 環境入力の、拡張ごとのペイロードの箱。
+    void ExtractEnvironment(const ExtractionExtensionContext& context, renderer::RenderExtensionPayloads& payloads) const;
+
+    /// @brief 登録された抽出側の拡張の ExtractEffects を、登録順に呼ぶ。拡張が無ければ何もしない。
+    /// @param[in] context 抽出の入力。
+    /// @param[in] extracted 通常経路が抽出済みのエフェクト入力。
+    /// @param[in,out] payloads エフェクト入力の、拡張ごとのペイロードの箱。
+    void ExtractEffects(const ExtractionExtensionContext& context, const renderer::EffectRenderInputs& extracted,
+        renderer::RenderExtensionPayloads& payloads) const;
+
 private:
     RenderExtensionRegistry() = default;
 

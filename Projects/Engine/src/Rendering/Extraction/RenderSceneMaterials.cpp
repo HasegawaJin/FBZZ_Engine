@@ -12,6 +12,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
@@ -140,7 +141,9 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
         else {
             verified = VerifyRayDeformation(item, context.resources, object.skinned);
         }
-        ExtractRayMaterialInputs(material, synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, verified);
+        // 拡張 (レイトレーシングなど) が自分の材質入力を材質のペイロードへ載せる。
+        RenderExtensionRegistry::Instance().ExtractMaterial(
+            {synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, verified}, material);
     } else {
         materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material);
     }

@@ -368,6 +368,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Pipeline/RenderGraphBundleTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderSettingsTests.cpp
         Engine/Auto/Rendering/RayTracing/RayParticleCoverageTests.cpp
+        Engine/Auto/Rendering/RayTracing/RayExtractionPayloadTests.cpp
         Engine/Auto/Rendering/Extraction/RayLightExtractionTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderModeSettingsTests.cpp
         Engine/Auto/Rendering/Diagnostics/DebugDrawBatchTests.cpp
@@ -741,6 +742,7 @@ fbzz_add_test_suite(RayTracing OPT_IN
         Graphics/Auto/RayTracing/RayPathTracingTests.cpp
         Graphics/Auto/RayTracing/RayReflectionReconstructionTests.cpp
         Graphics/Auto/RayTracing/RayReflectionTests.cpp
+        Graphics/Auto/RayTracing/RayExtensionStateTests.cpp
         Graphics/Auto/RayTracing/RayRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayTextureTests.cpp
         Graphics/Auto/RayTracing/RayTracingTests.cpp
