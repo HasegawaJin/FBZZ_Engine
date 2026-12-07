@@ -12,12 +12,14 @@
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fbzz::tests {
 namespace {
@@ -67,6 +69,17 @@ public:
 private:
     size_t m_index = NO_REMOVE;
 };
+
+/// @brief テーブルのキーを辞書順に並べて返す。
+std::vector<std::string> Keys(const toml::table& table)
+{
+    std::vector<std::string> keys;
+    for (const auto& entry : table) {
+        keys.emplace_back(entry.first.str());
+    }
+    std::sort(keys.begin(), keys.end());
+    return keys;
+}
 
 class RenderPipelineAssetTest : public testkit::EngineFixture {
 protected:
@@ -283,6 +296,110 @@ TEST_F(RenderPipelineAssetTest, NativeRegistryRoundTripPreservesEveryOwnedSettin
     EXPECT_EQ(Text(File()), firstSave);
 }
 
+/// @brief 書き出した文書のキー・型・配置が、従来の手書き codec の出力と同じ。
+TEST_F(RenderPipelineAssetTest, SavedDocumentKeepsTheLegacyKeysAndLayout)
+{
+    ASSERT_TRUE(asset::CreateRenderPipelineAsset(File(), Distinct()));
+    const auto text = Text(File());
+    const auto parsed = toml::parse(text);
+    ASSERT_TRUE(parsed);
+    const auto& root = parsed.table();
+    using Strings = std::vector<std::string>;
+    EXPECT_EQ(Keys(root), (Strings{"clustered", "froxel", "graph", "hybrid", "particles", "render", "schemaVersion", "shadow", "type"}));
+    EXPECT_EQ(root["type"].value_or(std::string{}), "RenderPipelineAsset");
+    EXPECT_EQ(Keys(*root["render"].as_table()), (Strings{"asyncCompute", "geometryMode", "gpuInstancing", "mode", "pathProfile",
+        "pipeline", "rayDiffuseGi", "rayReflection", "rayShadow"}));
+    EXPECT_EQ(Keys(*root["hybrid"].as_table()), (Strings{"asUpdateBudgetMs", "frameBudgetMs", "glassBoundaryLimit", "glassStochastic",
+        "historyLimit", "maxHistoryMiB", "maxProbeCapturesPerFrame", "maxTraceDistance", "probeUpdateBudgetMs",
+        "reconstructionBudgetMs", "reflectionResolutionDivisor", "reflectionSamples", "spatialRadius", "traceBudgetMs"}));
+    EXPECT_EQ(Keys(*root["shadow"].as_table()), (Strings{"autoFitDistance", "cascadeBlend", "cascadeCount", "cascadeSplitLambda",
+        "enabled", "mapResolution", "maxShadowedPointLights", "pcfRadius", "pcssEnabled", "pcssLightRadius",
+        "punctualMapResolution", "punctualPcfRadius", "punctualShadowDistance"}));
+    EXPECT_EQ(Keys(*root["clustered"].as_table()), (Strings{"enabled", "manyLightSamples", "manyLights", "maxDistance"}));
+    EXPECT_EQ(Keys(*root["particles"].as_table()), (Strings{"budget", "enabled"}));
+    EXPECT_EQ(Keys(*root["froxel"].as_table()), (Strings{"gridX", "gridY", "gridZ"}));
+    EXPECT_EQ(Keys(*root["graph"].as_table()), (Strings{"passOverrides", "schedulePolicy"}));
+    EXPECT_EQ(root["render"]["pipeline"].value_or(std::string{}), "Deferred+");
+    EXPECT_EQ(root["render"]["pathProfile"].value_or(std::string{}), "Game");
+    EXPECT_EQ(root["render"]["geometryMode"].value_or(std::string{}), "cpu");
+    EXPECT_EQ(root["graph"]["schedulePolicy"].value_or(std::string{}), "MinimizeLifetimes");
+    EXPECT_TRUE(root["shadow"]["mapResolution"].is_integer());
+    EXPECT_TRUE(root["shadow"]["cascadeSplitLambda"].is_floating_point());
+    EXPECT_TRUE(root["hybrid"]["glassStochastic"].is_boolean());
+    EXPECT_EQ(root["particles"]["budget"].value<int64_t>(), -1);
+    const auto* overrides = root["graph"]["passOverrides"].as_array();
+    ASSERT_NE(overrides, nullptr);
+    ASSERT_EQ(overrides->size(), 1u);
+    const auto* pass = (*overrides)[0].as_table();
+    ASSERT_NE(pass, nullptr);
+    EXPECT_EQ(Keys(*pass), (Strings{"allowCulling", "enabled", "extraReads", "name"}));
+    EXPECT_NE(text.find("[[graph.passOverrides]]"), std::string::npos);
+}
+
+/// @brief すべての列挙値が名前で保存され、読み戻すと同じ値になる。
+TEST_F(RenderPipelineAssetTest, EveryEnumValueRoundTripsByName)
+{
+    using renderer::GeometryDrawMode;
+    using renderer::RenderGraphSchedulePolicy;
+    using renderer::RenderMode;
+    using renderer::RenderingPipeline;
+    int serial = 0;
+    const auto roundTrip = [&](const renderer::RenderSettings& source) {
+        const auto file = File((std::string("Enum") + std::to_string(serial++) + ".fzdata").c_str());
+        ASSERT_TRUE(asset::CreateRenderPipelineAsset(file, source));
+        const auto* pipeline = Resolve(file);
+        ASSERT_NE(pipeline, nullptr);
+        ExpectOwned(pipeline->Settings(), source);
+        EXPECT_EQ(pipeline->Settings().geometryDrawMode, source.geometryDrawMode);
+    };
+    for (const auto pipeline : {RenderingPipeline::Forward, RenderingPipeline::Deferred,
+             RenderingPipeline::ForwardPlus, RenderingPipeline::DeferredPlus}) {
+        auto source = Distinct();
+        source.pipeline = pipeline;
+        roundTrip(source);
+    }
+    for (const auto mode : {RenderMode::RASTER, RenderMode::HYBRID, RenderMode::PATH_TRACING}) {
+        auto source = Distinct();
+        source.modeRequest.mode = mode;
+        roundTrip(source);
+    }
+    for (const auto profile : {renderer::PathTracingProfile::REFERENCE, renderer::PathTracingProfile::GAME}) {
+        auto source = Distinct();
+        source.modeRequest.pathProfile = profile;
+        roundTrip(source);
+    }
+    for (const auto geometry : {GeometryDrawMode::CPU, GeometryDrawMode::GPU_INDIRECT,
+             GeometryDrawMode::MESH_SHADER, GeometryDrawMode::GPU_INSTANCE_INDIRECT}) {
+        auto source = Distinct();
+        source.geometryDrawMode = geometry;
+        roundTrip(source);
+    }
+    for (const auto policy : {RenderGraphSchedulePolicy::RegistrationOrder, RenderGraphSchedulePolicy::MinimizeLifetimes}) {
+        auto source = Distinct();
+        source.schedulePolicy = policy;
+        roundTrip(source);
+    }
+}
+
+/// @brief 従来の綴りの文書を読むと、同じ列挙値になる。
+TEST_F(RenderPipelineAssetTest, LegacySpellingsLoadIntoTheSameEnumValues)
+{
+    Write(File(), "type='RenderPipelineAsset'\nschemaVersion=1\n[render]\npipeline='Forward+'\nmode='PathTracing'\n"
+        "pathProfile='Game'\ngeometryMode='instances'\n[graph]\nschedulePolicy='MinimizeLifetimes'\n");
+    const auto* pipeline = Resolve(File());
+    ASSERT_NE(pipeline, nullptr);
+    const auto& settings = pipeline->Settings();
+    EXPECT_EQ(settings.pipeline, renderer::RenderingPipeline::ForwardPlus);
+    EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
+    EXPECT_EQ(settings.modeRequest.pathProfile, renderer::PathTracingProfile::GAME);
+    EXPECT_EQ(settings.geometryDrawMode, renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT);
+    EXPECT_EQ(settings.schedulePolicy, renderer::RenderGraphSchedulePolicy::MinimizeLifetimes);
+    Write(File("Mesh.fzdata"), "type='RenderPipelineAsset'\nschemaVersion=1\n[render]\ngeometryMode='mesh'\n");
+    const auto* mesh = Resolve(File("Mesh.fzdata"));
+    ASSERT_NE(mesh, nullptr);
+    EXPECT_EQ(mesh->Settings().geometryDrawMode, renderer::GeometryDrawMode::MESH_SHADER);
+}
+
 /// @brief Copying editor diagnostics preserves runtime owned and volume settings.
 TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAndVolumeSettings)
 {
@@ -431,7 +548,14 @@ TEST_F(RenderPipelineAssetTest, WrongTypesUnknownSchemasAndInvalidNumericInputsF
              prefix + "[shadow]\nmapResolution=-1\n", prefix + "[shadow]\nmapResolution=4294967296\n",
              prefix + "[shadow]\ncascadeCount=5\n", prefix + "[clustered]\nmaxDistance=nan\n",
              prefix + "[clustered]\nmaxDistance=1e300\n", prefix + "[froxel]\ngridZ=0\n",
-             prefix + "[graph]\npassOverrides=[{name='A',extraReads=[1]}]\n"}) {
+             prefix + "[graph]\npassOverrides=[{name='A',extraReads=[1]}]\n",
+             prefix + "[graph]\npassOverrides=[{name='A',extraReads=['ok',1]}]\n",
+             prefix + "[graph]\npassOverrides=[1]\n", prefix + "[graph]\npassOverrides='x'\n",
+             prefix + "[graph]\npassOverrides=[{name=3}]\n", prefix + "[graph]\nschedulePolicy='Unknown'\n",
+             prefix + "[render]\npipeline='Bogus'\n", prefix + "[render]\npipeline=1\n",
+             prefix + "[render]\npathProfile='Fast'\n", prefix + "[render]\ngeometryMode='gpu'\n",
+             prefix + "[shadow]\nenabled=1\n", prefix + "hybrid=1\n",
+             prefix + "[hybrid]\nreflectionSamples='4'\n"}) {
         SCOPED_TRACE(text);
         Write(File(), text);
         asset::DataAssetRegistry::ClearCache();
@@ -499,7 +623,7 @@ TEST_F(RenderPipelineAssetTest, UnknownSchemaOneFieldsSurviveKnownFieldEditsAndS
         "[graph]\npassOverrides=[{name='A',enabled=true,allowCulling=true,future=9}]\n");
     auto* pipeline = Resolve(File());
     ASSERT_NE(pipeline, nullptr);
-    auto edits = toml::parse("mapResolution=4096\npassOverrides=[{name='A',enabled=true,allowCulling=true}]\n");
+    auto edits = toml::parse("[shadow]\nmapResolution=4096\n[graph]\npassOverrides=[{name='A',enabled=true,allowCulling=true}]\n");
     ASSERT_TRUE(edits);
     util::TomlReadReflector reflector(edits.table());
     pipeline->Reflect(reflector);

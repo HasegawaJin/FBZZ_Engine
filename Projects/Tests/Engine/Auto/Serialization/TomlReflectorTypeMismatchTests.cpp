@@ -104,6 +104,73 @@ TEST_F(TomlReflectorTypeMismatchTest, NothingRecordedWhenDisabledOrValid)
     EXPECT_FLOAT_EQ(doc.ratio, 2.0f);
 }
 
+/// @brief 配列の要素の型違いが添字つきで記録され、値は従来どおり既定値として読み込まれる。
+TEST_F(TomlReflectorTypeMismatchTest, RecordsMismatchedListElementsWithIndex)
+{
+    const auto parsed = toml::parse(
+        "names = ['a', 2, 'c']\nints = [1, 'x', 2.5]\nfloats = [1.5, 'y']\n"
+        "flags = [true, 0]\nmasks = [1, -1]\nvectors = [[1, 2, 3], 4]\n"
+        "[inner]\nnames = ['ok', false]\n");
+    ASSERT_TRUE(parsed);
+    std::vector<std::string> names;
+    std::vector<int> ints;
+    std::vector<float> floats;
+    std::vector<bool> flags;
+    std::vector<uint32_t> masks;
+    std::vector<math::Vector3> vectors;
+    std::vector<std::string> innerNames;
+    util::TomlReadReflector reader(parsed.table());
+    reader.SetRecordTypeMismatches(true);
+    reader.ListField("names", names);
+    reader.ListField("ints", ints);
+    reader.ListField("floats", floats);
+    reader.ListField("flags", flags);
+    reader.UInt32ListField("masks", masks);
+    reader.ListField("vectors", vectors);
+    {
+        util::ObjectScope scope(reader, "inner");
+        reader.ListField("names", innerNames);
+    }
+
+    const auto& errors = reader.TypeMismatches();
+    EXPECT_TRUE(Contains(errors, "names[1]: expected string"));
+    EXPECT_TRUE(Contains(errors, "ints[1]: expected integer in int32 range"));
+    EXPECT_TRUE(Contains(errors, "ints[2]: expected integer in int32 range"));
+    EXPECT_TRUE(Contains(errors, "floats[1]: expected number"));
+    EXPECT_TRUE(Contains(errors, "flags[1]: expected boolean"));
+    EXPECT_TRUE(Contains(errors, "masks[1]: expected integer in uint32 range"));
+    EXPECT_TRUE(Contains(errors, "vectors[1]: expected array"));
+    EXPECT_TRUE(Contains(errors, "inner.names[1]: expected string"));
+    EXPECT_EQ(errors.size(), 8u);
+    ASSERT_EQ(names.size(), 3u);
+    EXPECT_EQ(names[0], "a");
+    EXPECT_EQ(names[1], "");
+    EXPECT_EQ(names[2], "c");
+}
+
+/// @brief 要素の型が正しい配列は記録されず、記録を切っていれば不正な要素でも一覧は空のまま。
+TEST_F(TomlReflectorTypeMismatchTest, ListElementsRecordNothingWhenValidOrDisabled)
+{
+    const auto good = toml::parse("names = ['a', 'b']\nints = [1, 2]\nfloats = [1, 2.5]\n");
+    ASSERT_TRUE(good);
+    std::vector<std::string> names;
+    std::vector<int> ints;
+    std::vector<float> floats;
+    util::TomlReadReflector strict(good.table());
+    strict.SetRecordTypeMismatches(true);
+    strict.ListField("names", names);
+    strict.ListField("ints", ints);
+    strict.ListField("floats", floats);
+    EXPECT_TRUE(strict.TypeMismatches().empty());
+    EXPECT_EQ(names.size(), 2u);
+
+    const auto bad = toml::parse("names = [1]\n");
+    ASSERT_TRUE(bad);
+    util::TomlReadReflector quiet(bad.table());
+    quiet.ListField("names", names);
+    EXPECT_TRUE(quiet.TypeMismatches().empty());
+}
+
 /// @brief DoubleField は float で表せない桁を保ったまま TOML を往復する。
 TEST_F(TomlReflectorTypeMismatchTest, DoubleFieldKeepsPrecision)
 {

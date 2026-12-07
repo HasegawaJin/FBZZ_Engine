@@ -311,10 +311,15 @@ void TomlReadReflector::UInt32ListField(const char* name, std::vector<uint32_t>&
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
         const auto value = node.value<int64_t>();
         const bool valid = value && *value >= 0 && *value <= static_cast<int64_t>((std::numeric_limits<uint32_t>::max)());
+        if (!valid) {
+            NoteElementMismatch(name, index, "integer in uint32 range");
+        }
         values.push_back(valid ? static_cast<uint32_t>(*value) : 0u);
+        ++index;
     }
 }
 
@@ -504,8 +509,14 @@ void TomlReadReflector::ListField(const char* name, std::vector<float>& values)
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
+        double number = 0.0;
+        if (!ReadNumber(node, number)) {
+            NoteElementMismatch(name, index, "number");
+        }
         values.push_back(ElementAsFloat(node, 0.0f));
+        ++index;
     }
 }
 
@@ -518,10 +529,16 @@ void TomlReadReflector::ListField(const char* name, std::vector<int>& values)
     values.clear();
     values.reserve(array->size());
     bool outOfRange = false;
+    std::size_t index = 0;
     for (const auto& node : *array) {
         int value = 0;
-        outOfRange = ReadInt32(node, value) == Int32ReadResult::OUT_OF_RANGE || outOfRange;
+        const Int32ReadResult result = ReadInt32(node, value);
+        outOfRange = result == Int32ReadResult::OUT_OF_RANGE || outOfRange;
+        if (result != Int32ReadResult::VALID) {
+            NoteElementMismatch(name, index, "integer in int32 range");
+        }
         values.push_back(value);
+        ++index;
     }
     if (outOfRange)
         FBZZ_LOG_WARN("TOML integer list field '%s' contains values outside signed 32-bit range", name);
@@ -535,8 +552,13 @@ void TomlReadReflector::ListField(const char* name, std::vector<bool>& values)
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
+        if (!node.is_boolean()) {
+            NoteElementMismatch(name, index, "boolean");
+        }
         values.push_back(node.value_or(false));
+        ++index;
     }
 }
 
@@ -548,8 +570,13 @@ void TomlReadReflector::ListField(const char* name, std::vector<std::string>& va
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
+        if (!node.is_string()) {
+            NoteElementMismatch(name, index, "string");
+        }
         values.push_back(node.value_or(std::string{}));
+        ++index;
     }
 }
 
@@ -561,8 +588,13 @@ void TomlReadReflector::ListField(const char* name, std::vector<math::Vector2>& 
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
+        if (!node.is_array()) {
+            NoteElementMismatch(name, index, "array");
+        }
         values.push_back(ArrToVec2(node.as_array()));
+        ++index;
     }
 }
 
@@ -574,8 +606,13 @@ void TomlReadReflector::ListField(const char* name, std::vector<math::Vector3>& 
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
+        if (!node.is_array()) {
+            NoteElementMismatch(name, index, "array");
+        }
         values.push_back(ArrToVec3(node.as_array()));
+        ++index;
     }
 }
 
@@ -587,8 +624,13 @@ void TomlReadReflector::ListField(const char* name, std::vector<math::Vector4>& 
     }
     values.clear();
     values.reserve(array->size());
+    std::size_t index = 0;
     for (const auto& node : *array) {
+        if (!node.is_array()) {
+            NoteElementMismatch(name, index, "array");
+        }
         values.push_back(ArrToVec4(node.as_array()));
+        ++index;
     }
 }
 
@@ -618,6 +660,21 @@ void TomlReadReflector::EndObject()
 
 void TomlReadReflector::NoteMismatch(const char* name, const char* expected) const
 {
+    Note(name[0] != '\0' ? std::string(PersistentKey(name)) : std::string{}, std::string("expected ") + expected);
+}
+
+void TomlReadReflector::NoteElementMismatch(const char* name, std::size_t index, const char* expected) const
+{
+    Note(std::string(PersistentKey(name)) + "[" + std::to_string(index) + "]", std::string("expected ") + expected);
+}
+
+void TomlReadReflector::ReportInvalidValue(const char* name, std::string_view detail)
+{
+    Note(std::string(PersistentKey(name)), "unknown name '" + std::string(detail) + "'");
+}
+
+void TomlReadReflector::Note(const std::string& key, const std::string& message) const
+{
     if (!m_recordMismatches) {
         return;
     }
@@ -628,13 +685,13 @@ void TomlReadReflector::NoteMismatch(const char* name, const char* expected) con
         }
         path += scope;
     }
-    if (name[0] != '\0') {
+    if (!key.empty()) {
         if (!path.empty()) {
             path += '.';
         }
-        path += PersistentKey(name);
+        path += key;
     }
-    m_mismatches.push_back(path + ": expected " + expected);
+    m_mismatches.push_back(path + ": " + message);
 }
 
 std::size_t TomlReadReflector::BeginObjectList(const char* name, std::size_t count)

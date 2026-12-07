@@ -309,6 +309,19 @@ struct IReflector {
     /// @brief 直前に描画したフィールドへ説明ツールチップを付ける (Inspector のみ表示、シリアライズ非対象)。
     virtual void Tooltip(const char* text) {}
     virtual void Group(const char* label) {}
+    /// @brief ファイルへ保存・読み込みするリフレクタ (TOML など) か。
+    /// @return Inspector や差分検出など、画面表示を伴うリフレクタは false。
+    /// @note 表示専用の項目 (プリセットの選択、列挙値のコンボなど) を、保存先のキーに混ぜないための判定。
+    [[nodiscard]] virtual bool IsFileSerializer() const { return false; }
+    /// @brief 読み込んだ値が受け付けられない内容だったことを呼び出し側から伝える。
+    /// @param[in] name   永続キー。
+    /// @param[in] detail 受け付けられなかった値の文字列表現。
+    /// @note 既定は何もしない。読み込み結果を検査するリフレクタ (TomlReadReflector) が一覧へ記録する。
+    virtual void ReportInvalidValue(const char* name, std::string_view detail)
+    {
+        (void)name;
+        (void)detail;
+    }
     virtual void Readonly(const char* name, const std::string& v) {}
     virtual void Readonly(const char* name, float v)  {}
     virtual void Readonly(const char* name, int v)    {}

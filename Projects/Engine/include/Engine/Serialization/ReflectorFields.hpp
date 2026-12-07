@@ -6,6 +6,9 @@
 #pragma once
 #include <Engine/Reflection/Reflection.hpp>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,6 +42,78 @@ void NamedEnumField(scene::IReflector& reflector, const char* name, E& value,
     std::string stored = std::string(toText(value));
     reflector.Field(name, stored);
     value = fromText(std::string_view(stored));
+}
+
+/// @brief 列挙値を名前の文字列で読み書きし、未知の名前を読み込みエラーとして報告する。NamedEnumField の厳格版。
+/// @param[in]     reflector 読み書きに使うリフレクタ。
+/// @param[in]     name      永続キー。
+/// @param[in,out] value     列挙値。未知の名前のときは変わらない。
+/// @param[in]     toText    列挙値から保存名を返す関数 (const char* か std::string を返す)。
+/// @param[in]     fromText  保存名から列挙値を返す関数 `std::optional<E>(std::string_view)`。未知の名前は std::nullopt を返す。
+/// @note 未知の名前は reflector.ReportInvalidValue で報告する。TomlReadReflector は SetRecordTypeMismatches(true) の間だけ TypeMismatches() へ記録するため、読み込みを失敗にするかは呼び出し側が決める。欠損キーと文字列でない値は現在の値の保存名が残るので値は変わらない。
+template<typename E, typename ToText, typename FromText>
+void StrictEnumField(scene::IReflector& reflector, const char* name, E& value,
+                     ToText&& toText, FromText&& fromText)
+{
+    std::string stored = std::string(toText(value));
+    reflector.Field(name, stored);
+    const std::optional<E> parsed = fromText(std::string_view(stored));
+    if (parsed) {
+        value = *parsed;
+        return;
+    }
+    reflector.ReportInvalidValue(name, stored);
+}
+
+/// @brief 0 から連番の列挙値を、ラベルの並びを名前にして読み書きする。ファイルでは名前の文字列、Inspector ではコンボで扱う。
+/// @param[in]     reflector 読み書きに使うリフレクタ。
+/// @param[in]     name      永続キー。
+/// @param[in,out] value     列挙値。ラベルの添字がそのまま列挙値の整数表現であること。
+/// @param[in]     labels    列挙値の順に並べたラベル。ファイルの保存名と同じ綴り。
+/// @note ファイルのリフレクタ (IsFileSerializer) は StrictEnumField と同じ扱いで、未知の名前は報告して値を変えない。範囲外の列挙値を書き出すときは空文字列になる。それ以外のリフレクタは従来どおり Enum (コンボ) を使う。
+template<typename E>
+void LabeledEnumField(scene::IReflector& reflector, const char* name, E& value,
+                      std::span<const char* const> labels)
+{
+    if (!reflector.IsFileSerializer()) {
+        int index = static_cast<int>(value);
+        reflector.Enum(name, index, labels);
+        value = static_cast<E>(index);
+        return;
+    }
+    StrictEnumField(reflector, name, value,
+        [labels](E current) {
+            const auto index = static_cast<std::size_t>(current);
+            return index < labels.size() ? labels[index] : "";
+        },
+        [labels](std::string_view text) -> std::optional<E> {
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                if (text == labels[i]) {
+                    return static_cast<E>(i);
+                }
+            }
+            return std::nullopt;
+        });
+}
+
+/// @brief 符号なし整数を、ファイルでは 0 以上の整数、Inspector では範囲つきスライダーで読み書きする。
+/// @param[in]     reflector 読み書きに使うリフレクタ。
+/// @param[in]     name      永続キー。
+/// @param[in,out] value     値。
+/// @param[in]     low       Inspector で編集できる下限。
+/// @param[in]     high      Inspector で編集できる上限。
+/// @note ファイルの読み書きは範囲を丸めず UInt32Field に任せる (負の値は型違いとして記録される)。範囲の検査は呼び出し側が読み込みの後に行う。
+inline void BoundedUnsignedField(scene::IReflector& reflector, const char* name, std::uint32_t& value, int low, int high)
+{
+    if (reflector.IsFileSerializer()) {
+        reflector.UInt32Field(name, value);
+        return;
+    }
+    int editable = static_cast<int>(value);
+    reflector.IntRange(name, editable, low, high);
+    if (editable >= low && editable <= high) {
+        value = static_cast<std::uint32_t>(editable);
+    }
 }
 
 /// @brief BeginObject / EndObject を対にする。早期 return でも EndObject が抜けない。

@@ -10,7 +10,7 @@
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
-#include "../Asset/RenderSettings/RenderPipelineAssetCodec.hpp"
+#include "../Asset/RenderSettings/HybridQualityToml.hpp"
 #include "../Util/Files/TomlFloatNormalization.hpp"
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -247,7 +247,7 @@ void ReflectPassOverrides(scene::IReflector& r, std::vector<renderer::RenderPass
 }
 
 /// @note [render] はシーンをまたいでも変わらない構成 (パイプライン・シャドウ品質・デバッグ表示・パーティクル予算) だけを持つ。Bloom/SSR 等の «ルック» は PostProcessVolume + PostProcessProfile (.fzdata) の所有。
-/// @note render.hybrid は RenderPipelineAssetCodec (.fzdata と共有) が読み書きするため、ここには含めない。
+/// @note render.hybrid は HybridQualityToml (.fzdata と共有) が読み書きするため、ここには含めない。
 void ReflectRender(scene::IReflector& r, ProjectSettings& settings)
 {
     renderer::RenderSettings& render = settings.render;
@@ -528,7 +528,7 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
     renderer::HybridQualitySettings hybridQuality;
     if (const auto* node = tbl["render"]["hybrid"].node()) {
         const auto* quality = node->as_table();
-        if (!quality || !asset::RenderPipelineAssetCodec::LoadHybridQuality(*quality, hybridQuality)) {
+        if (!quality || !asset::LoadHybridQuality(*quality, hybridQuality)) {
             FBZZ_LOG_WARN("ProjectSettings: invalid render.hybrid quality: %s", path.c_str());
             return false;
         }
@@ -601,13 +601,13 @@ std::string ProjectSettings::ToToml() const
     util::TomlWriteReflector writer(root);
     normalized.Reflect(writer);
 
-    // Reflect で表せない 2 項目。ignoreCollisions は整数ペア、hybrid は .fzdata と共有の codec。
+    // Reflect で表せない 2 項目。ignoreCollisions は整数ペア、hybrid は .fzdata と共有の ReflectHybridQuality。
     if (toml::table* physicsTable = root["physics"].as_table()) {
         WriteIgnoreCollisions(normalized.physics.collisionMatrix, *physicsTable);
     }
     if (toml::table* renderTable = root["render"].as_table()) {
         toml::table hybridQuality;
-        asset::RenderPipelineAssetCodec::SaveHybridQuality(normalized.render.hybridQuality, hybridQuality);
+        asset::SaveHybridQuality(normalized.render.hybridQuality, hybridQuality);
         renderTable->insert_or_assign("hybrid", std::move(hybridQuality));
     }
 

@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -47,6 +48,8 @@ public:
     {
         m_stack.push_back(&table);
     }
+
+    [[nodiscard]] bool IsFileSerializer() const override { return true; }
 
     void Field(const char* name, float& v) override { Put(name, static_cast<double>(v)); }
     void Field(const char* name, int& v) override { Put(name, static_cast<int64_t>(v)); }
@@ -109,9 +112,15 @@ class TomlReadReflector : public scene::IReflector {
 public:
     explicit TomlReadReflector(const toml::table& table) { m_stack.push_back(&table); }
 
+    [[nodiscard]] bool IsFileSerializer() const override { return true; }
+
+    /// @brief 受け付けられない値 (未知の列挙名など) を TypeMismatches() へ `path.name: unknown name 'xyz'` の形で記録する。
+    /// @note SetRecordTypeMismatches(true) の間だけ記録する。
+    FBZZ_ENGINE_API void ReportInvalidValue(const char* name, std::string_view detail) override;
+
     /// @brief 型違いのキーを TypeMismatches() に記録するかを切り替える。
     /// @param[in] enabled true で記録する。値の読み込み結果 (型違いは無視して既定値を残す) は変わらない。
-    /// @note 型違いを失敗として扱いたい読み込み (描画設定アセットなど) が、読み込みの後に一覧を見て拒否するための口。対象はスカラー・配列・入れ子のキー。配列の要素数と要素の型は検査しない。
+    /// @note 型違いを失敗として扱いたい読み込み (描画設定アセットなど) が、読み込みの後に一覧を見て拒否するための口。対象はスカラー・配列・入れ子のキーと、ListField / UInt32ListField の要素の型 (`rows[1]: expected string` の形)。配列の要素数は検査しない。
     void SetRecordTypeMismatches(bool enabled) { m_recordMismatches = enabled; }
 
     /// @brief 記録した型違いの一覧。各要素は `scene.shadow.mapResolution: expected integer` の形式。
@@ -159,6 +168,11 @@ protected:
 private:
     /// @brief 記録が有効なら、現在のスコープ内の name が expected 型でないことを一覧へ足す。
     void NoteMismatch(const char* name, const char* expected) const;
+    /// @brief 記録が有効なら、現在のスコープ内の配列 name の index 番目が expected 型でないことを一覧へ足す。
+    void NoteElementMismatch(const char* name, std::size_t index, const char* expected) const;
+    /// @brief 記録が有効なら、現在のスコープのパスと永続キー key を前置した message を一覧へ足す。
+    /// @param[in] key 永続キー。空ならスコープのパスだけを前置する。
+    void Note(const std::string& key, const std::string& message) const;
 
     std::vector<const toml::table*> m_stack;
     std::vector<const toml::array*> m_listStack;

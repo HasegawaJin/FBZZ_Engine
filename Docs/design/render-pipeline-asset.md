@@ -40,7 +40,12 @@ overwritten by asset resolution in the editor.
    inline fallback intact. Never apply partially parsed quality data.
 
 The codec has a versioned schema and typed values. Inspector edits, file reloads,
-load, save and Undo use the same codec. Saving must not silently upgrade an
+load, save and Undo use the same codec. `RenderPipelineAsset::Reflect` is the
+only definition of the keys and table layout; the codec drives it with
+`TomlReadReflector` / `TomlWriteReflector`. A load is rejected when the reader
+records a wrong-typed key or list element, an unknown enum name
+(`StrictEnumField` / `LabeledEnumField`) or a value outside the valid range.
+Saving must not silently upgrade an
 unknown schema version. Backend capability results are never serialized.
 An invalid reload preserves a cached last-good instance without overwriting
 the invalid file on save. A cold invalid load instead uses the inline fallback.
