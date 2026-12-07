@@ -6,6 +6,7 @@
 #include "Engine/Core/Platform/DeveloperMode.hpp"
 #include <Core/Logger/Logger.hpp>
 #include "DeveloperModeLaunch.hpp"
+#include "DeveloperModeState.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -19,8 +20,9 @@
 namespace fbzz::core {
 namespace {
 
-bool g_developerForcedByLaunch = false;
-bool g_developerPreference     = false;
+/// @note プロセス既定の開発者モード状態。テストが ScopedDeveloperModeState で差し替えない限りこれが現在になる。
+developer_mode_detail::DeveloperModeState g_defaultState;
+developer_mode_detail::DeveloperModeState* g_currentState = &g_defaultState;
 
 /// @brief 環境変数 FBZZ_DEVELOPER_MODE が "1" か。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-getenvironmentvariablew GetEnvironmentVariableW のバッファ長と変数が存在しない場合の規定。
@@ -32,6 +34,22 @@ bool DeveloperEnvironmentFlag()
 }
 
 } // namespace
+
+namespace developer_mode_detail {
+
+DeveloperModeState& CurrentDeveloperModeState()
+{
+    return *g_currentState;
+}
+
+DeveloperModeState* SetCurrentDeveloperModeState(DeveloperModeState* state)
+{
+    DeveloperModeState* const previous = g_currentState;
+    g_currentState = state ? state : &g_defaultState;
+    return previous;
+}
+
+} // namespace developer_mode_detail
 
 bool detail::HasDeveloperLaunchFlag(std::wstring_view commandLine)
 {
@@ -52,29 +70,31 @@ bool detail::HasDeveloperLaunchFlag(std::wstring_view commandLine)
 
 void DeveloperMode::InitFromCommandLine()
 {
-    g_developerForcedByLaunch = detail::HasDeveloperLaunchFlag(GetCommandLineW()) || DeveloperEnvironmentFlag();
-    if (g_developerForcedByLaunch)
+    auto& state = developer_mode_detail::CurrentDeveloperModeState();
+    state.forcedByLaunch = detail::HasDeveloperLaunchFlag(GetCommandLineW()) || DeveloperEnvironmentFlag();
+    if (state.forcedByLaunch)
         FBZZ_LOG_INFO("DeveloperMode: 起動引数か環境変数で有効にしました");
 }
 
 bool DeveloperMode::IsEnabled()
 {
-    return g_developerForcedByLaunch || g_developerPreference;
+    const auto& state = developer_mode_detail::CurrentDeveloperModeState();
+    return state.forcedByLaunch || state.preference;
 }
 
 bool DeveloperMode::IsForcedByLaunch()
 {
-    return g_developerForcedByLaunch;
+    return developer_mode_detail::CurrentDeveloperModeState().forcedByLaunch;
 }
 
 bool DeveloperMode::Preference()
 {
-    return g_developerPreference;
+    return developer_mode_detail::CurrentDeveloperModeState().preference;
 }
 
 void DeveloperMode::SetPreference(bool enabled)
 {
-    g_developerPreference = enabled;
+    developer_mode_detail::CurrentDeveloperModeState().preference = enabled;
 }
 
 } // namespace fbzz::core

@@ -5,6 +5,7 @@
 #include <Engine/Core/Diagnostics/PixCapture.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/StringUtils.hpp>
+#include "PixCaptureState.hpp"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -18,10 +19,9 @@ namespace {
 
 constexpr wchar_t CAPTURER_FILENAME[] = L"WinPixGpuCapturer.dll";
 constexpr size_t MAX_MODULE_PATH_CHARACTERS = 32768;
-PixCaptureStatus g_status;
-PixCaptureOptions g_options;
-bool g_initialized = false;
-bool g_initializationSucceeded = false;
+/// @note プロセス既定の PIX 状態。テストが ScopedPixCaptureState で差し替えない限りこれが現在になる。
+pix_capture_detail::PixCaptureState g_defaultState;
+pix_capture_detail::PixCaptureState* g_currentState = &g_defaultState;
 
 bool ValidOptions(const PixCaptureOptions& options, std::string& reason)
 {
@@ -51,12 +51,12 @@ std::filesystem::path ProgramFilesDirectory()
     return std::filesystem::path(std::wstring(value.data(), length));
 }
 
-bool FailInitialization(std::string reason)
+bool FailInitialization(pix_capture_detail::PixCaptureState& state, std::string reason)
 {
-    g_status.ready = false;
-    g_status.reason = std::move(reason);
-    FBZZ_LOG_ERROR("PIX capture startup: %s (directory=%s)", g_status.reason.c_str(),
-                   util::StringUtils::PathToUtf8(g_status.installedDirectory).c_str());
+    state.status.ready = false;
+    state.status.reason = std::move(reason);
+    FBZZ_LOG_ERROR("PIX capture startup: %s (directory=%s)", state.status.reason.c_str(),
+                   util::StringUtils::PathToUtf8(state.status.installedDirectory).c_str());
     return false;
 }
 
@@ -89,6 +89,22 @@ bool SameModulePath(const std::filesystem::path& left, const std::filesystem::pa
 }
 
 } // namespace
+
+namespace pix_capture_detail {
+
+PixCaptureState& CurrentPixCaptureState()
+{
+    return *g_currentState;
+}
+
+PixCaptureState* SetCurrentPixCaptureState(PixCaptureState* state)
+{
+    PixCaptureState* const previous = g_currentState;
+    g_currentState = state ? state : &g_defaultState;
+    return previous;
+}
+
+} // namespace pix_capture_detail
 
 bool ParsePixCaptureOptions(std::span<const std::wstring_view> arguments,
                             PixCaptureOptions& out, std::string& reason)
@@ -164,49 +180,50 @@ bool ResolvePixCaptureDirectory(const PixCaptureOptions& options,
 
 bool InitializePixCapture(const PixCaptureOptions& options)
 {
-    if (g_initialized) {
-        if (options.requested == g_options.requested && options.installedDirectory == g_options.installedDirectory) {
-            return g_initializationSucceeded;
+    auto& state = pix_capture_detail::CurrentPixCaptureState();
+    if (state.initialized) {
+        if (options.requested == state.options.requested && options.installedDirectory == state.options.installedDirectory) {
+            return state.initializationSucceeded;
         }
         FBZZ_LOG_ERROR("PIX capture startup: startup options cannot change after initialization.");
         return false;
     }
-    g_initialized = true;
-    g_options = options;
-    g_status.requested = options.requested;
+    state.initialized = true;
+    state.options = options;
+    state.status.requested = options.requested;
     std::string reason;
     if (!ResolvePixCaptureDirectory(options, options.requested && options.installedDirectory.empty()
                                                 ? ProgramFilesDirectory() : std::filesystem::path{},
-                                   g_status.installedDirectory, reason)) {
-        return FailInitialization(std::move(reason));
+                                   state.status.installedDirectory, reason)) {
+        return FailInitialization(state, std::move(reason));
     }
     if (!options.requested) {
-        g_initializationSucceeded = true;
+        state.initializationSucceeded = true;
         return true;
     }
 
     std::error_code error;
-    if (!std::filesystem::is_directory(g_status.installedDirectory, error) || error) {
-        return FailInitialization("The selected PIX directory does not exist or is inaccessible.");
+    if (!std::filesystem::is_directory(state.status.installedDirectory, error) || error) {
+        return FailInitialization(state, "The selected PIX directory does not exist or is inaccessible.");
     }
-    const auto requestedPath = g_status.installedDirectory / CAPTURER_FILENAME;
+    const auto requestedPath = state.status.installedDirectory / CAPTURER_FILENAME;
     if (!std::filesystem::is_regular_file(requestedPath, error) || error) {
-        return FailInitialization("The selected directory does not contain WinPixGpuCapturer.dll.");
+        return FailInitialization(state, "The selected directory does not contain WinPixGpuCapturer.dll.");
     }
     auto capturerPath = std::filesystem::canonical(requestedPath, error);
     if (error || !capturerPath.is_absolute()) {
-        return FailInitialization("Cannot resolve the selected capturer to an absolute path.");
+        return FailInitialization(state, "Cannot resolve the selected capturer to an absolute path.");
     }
     capturerPath.make_preferred();
-    g_status.installedDirectory = capturerPath.parent_path();
+    state.status.installedDirectory = capturerPath.parent_path();
 
     if (const HMODULE existing = GetModuleHandleW(CAPTURER_FILENAME)) {
         std::filesystem::path existingPath;
         if (!CanonicalModulePath(existing, existingPath)) {
-            return FailInitialization("Cannot verify the already-loaded PIX capturer path.");
+            return FailInitialization(state, "Cannot verify the already-loaded PIX capturer path.");
         }
         if (!SameModulePath(existingPath, capturerPath)) {
-            return FailInitialization("A different PIX capturer is already loaded; it will not be replaced.");
+            return FailInitialization(state, "A different PIX capturer is already loaded; it will not be replaced.");
         }
     }
 
@@ -215,23 +232,23 @@ bool InitializePixCapture(const PixCaptureOptions& options)
     const HMODULE module = LoadLibraryExW(capturerPath.c_str(), nullptr,
                                          LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!module) {
-        return FailInitialization("LoadLibraryExW failed (Win32 error " + std::to_string(GetLastError()) + ").");
+        return FailInitialization(state, "LoadLibraryExW failed (Win32 error " + std::to_string(GetLastError()) + ").");
     }
     std::filesystem::path actualPath;
     if (!CanonicalModulePath(module, actualPath) || !SameModulePath(actualPath, capturerPath)) {
-        return FailInitialization("The loaded PIX capturer path does not match the selected directory.");
+        return FailInitialization(state, "The loaded PIX capturer path does not match the selected directory.");
     }
 
-    g_status.ready = true;
-    g_initializationSucceeded = true;
+    state.status.ready = true;
+    state.initializationSucceeded = true;
     FBZZ_LOG_INFO("PIX capture startup: ready before D3D12 initialization (directory=%s)",
-                  util::StringUtils::PathToUtf8(g_status.installedDirectory).c_str());
+                  util::StringUtils::PathToUtf8(state.status.installedDirectory).c_str());
     return true;
 }
 
 const PixCaptureStatus& GetPixCaptureStatus()
 {
-    return g_status;
+    return pix_capture_detail::CurrentPixCaptureState().status;
 }
 
 } // namespace fbzz::core

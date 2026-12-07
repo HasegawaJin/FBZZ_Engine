@@ -8,6 +8,7 @@
 #include "Engine/Input/KeyCode.hpp"
 #include <Engine/Core/Platform/Cursor.hpp>
 #include "GameInputConsumption.hpp"
+#include "InputActionMapState.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,26 @@
 
 namespace fbzz::input {
 
+namespace action_map_detail {
+namespace {
+/// @note プロセス既定の入力マップ状態。テストが ScopedMapContext で差し替えない限りこれが現在になる。
+MapContext g_defaultContext;
+MapContext* g_currentContext = &g_defaultContext;
+} // namespace
+
+MapContext& CurrentMapContext()
+{
+    return *g_currentContext;
+}
+
+MapContext* SetCurrentMapContext(MapContext* context)
+{
+    MapContext* const previous = g_currentContext;
+    g_currentContext = context ? context : &g_defaultContext;
+    return previous;
+}
+} // namespace action_map_detail
+
 namespace {
 
 /// @note バインドは仮想キーコードの生値で持つ。KeyCode の値は VK_* と一致する。
@@ -27,69 +48,17 @@ constexpr uint32_t Vk(KeyCode key) noexcept
     return static_cast<uint32_t>(key);
 }
 
-/// @brief std::string_view で unordered_map を引くための透過ハッシュ。
-/// @note GetAction は 1 フレームに数十回呼ばれ、毎回 std::string を構築するとヒープ確保が
-/// @note ホットパスに乗るため、C++20 の異種検索でこれを回避する。
-struct TransparentStringHash {
-    using is_transparent = void;
-    [[nodiscard]] size_t operator()(std::string_view value) const noexcept
-    {
-        return std::hash<std::string_view>{}(value);
-    }
-    [[nodiscard]] size_t operator()(const std::string& value) const noexcept
-    {
-        return std::hash<std::string_view>{}(value);
-    }
-};
+using action_map_detail::ActionRuntime;
+using action_map_detail::AxisRuntime;
+using action_map_detail::MapContext;
+using action_map_detail::RebindState;
 
-using NameIndexMap =
-    std::unordered_map<std::string, uint16_t, TransparentStringHash, std::equal_to<>>;
-
-struct ActionRuntime {
-    bool current = false; ///< 今フレームにいずれかのバインドが押されているか。
-    bool previous = false; ///< 前フレームの押下状態。開始・解除のエッジを求める基準。
-};
-
-struct AxisRuntime {
-    float rawAnalog = 0.0f; ///< デッドゾーン適用前のアナログ生値
-    float keyValue  = 0.0f; ///< デジタル入力を平滑化した値
-    float value     = 0.0f; ///< 最終値
-};
-
-/// @brief ユーザーが入力を割り当てている間に保持する対象と待機状態。
-struct RebindState {
-    bool active = false; ///< 次に押された入力を待っているか。
-    bool isAxis = false; ///< 変更対象が軸か。false はアクション。
-    std::string targetName; ///< マップ内で変更対象を引くアクション名または軸名。
-    int slot = 0; ///< 軸内のバインド種別。0 は正方向、1 は負方向、2 はアナログ。
-    int bindingIndex = 0; ///< 変更対象のバインド配列内で置き換える添字。
-    int skipFrames = 1; ///< 開始操作のクリックを捕捉対象から外すため入力を待つ残りフレーム数。
-};
-
-struct MapContext {
-    bool initialized = false; ///< 入力定義を読み込み、名前の索引を構築済みか。
-    std::vector<InputAction> actions; ///< 現在のアクション定義と入力バインド。
-    std::vector<InputAxis> axes; ///< 現在の軸定義と方向・アナログの入力バインド。
-
-    std::vector<ActionRuntime> actionRuntime; ///< actions と同じ添字で引く押下・解除の状態。
-    std::vector<AxisRuntime> axisRuntime; ///< axes と同じ添字で引く評価値と平滑化の履歴。
-
-    NameIndexMap actionIndex; ///< アクション名から actions の添字を引く索引。
-    NameIndexMap axisIndex; ///< 軸名から axes の添字を引く索引。
-
-    RebindState rebind; ///< 現在の入力割り当て要求と残り待機時間。
-    bool rebindCompleted = false; ///< 今フレームに新しいバインドを取り込んだか。
-
-    bool enabled = true; ///< 通常のアクションと軸をフレームごとに評価するか。
-};
-
-/// @brief fbzz_engine の状態を保持する関数内 static。
+/// @brief 現在の MapContext を返す。
 /// @note SHARED ライブラリの WINDOWS_EXPORT_ALL_SYMBOLS はデータシンボルを自動エクスポートしない
-/// @note ため、状態への参照は必ずエクスポート済み関数を経由させる (AssetManager と同方針)。
+/// @note ため、状態への参照は必ずエクスポート済み関数 (CurrentMapContext) を経由させる。
 MapContext& Ctx()
 {
-    static MapContext context;
-    return context;
+    return action_map_detail::CurrentMapContext();
 }
 
 /// @note バインドが指すゲームパッドのスロットを解決する。

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 #include "Engine/Input/Gamepad.hpp"
+#include "GamepadState.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,26 @@
 #include <Xinput.h>
 
 namespace fbzz::input {
+
+namespace gamepad_detail {
+namespace {
+/// @note プロセス既定のゲームパッド状態。テストが ScopedGamepadContext で差し替えない限りこれが現在になる。
+GamepadContext g_defaultContext;
+GamepadContext* g_currentContext = &g_defaultContext;
+} // namespace
+
+GamepadContext& CurrentGamepadContext()
+{
+    return *g_currentContext;
+}
+
+GamepadContext* SetCurrentGamepadContext(GamepadContext* context)
+{
+    GamepadContext* const previous = g_currentContext;
+    g_currentContext = context ? context : &g_defaultContext;
+    return previous;
+}
+} // namespace gamepad_detail
 
 namespace {
 
@@ -42,8 +63,8 @@ constexpr std::array<ButtonMapping, 14> BUTTON_MAPPINGS = {{
     { XINPUT_GAMEPAD_BACK,           GamepadButton::BACK },
 }};
 
-constexpr size_t BUTTON_COUNT = static_cast<size_t>(GamepadButton::COUNT);
-constexpr size_t AXIS_COUNT   = static_cast<size_t>(GamepadAxis::COUNT);
+constexpr size_t BUTTON_COUNT = gamepad_detail::PAD_BUTTON_COUNT;
+constexpr size_t AXIS_COUNT   = gamepad_detail::PAD_AXIS_COUNT;
 
 /// 未接続スロットの再試行間隔 [s]。
 /// @note XInputGetState は未接続スロットに ERROR_DEVICE_NOT_CONNECTED を返すまで数百 µs かかる
@@ -51,36 +72,15 @@ constexpr size_t AXIS_COUNT   = static_cast<size_t>(GamepadAxis::COUNT);
 ///       遅れても体感上問題ないため間引く。
 constexpr float DISCONNECTED_RETRY_INTERVAL = 0.5f;
 
-struct PadState {
-    bool connected = false;
+using gamepad_detail::GamepadContext;
+using gamepad_detail::PadState;
 
-    std::array<bool, BUTTON_COUNT>  current  = {};
-    std::array<bool, BUTTON_COUNT>  previous = {};
-    std::array<float, AXIS_COUNT>   axes     = {};
-
-    /// 未接続と判定してからの経過時間。DISCONNECTED_RETRY_INTERVAL を超えたら再試行する。
-    float retryTimer = 0.0f;
-
-    /// 振動の残り時間 [s]。0 以下で停止する。
-    float vibrationRemaining = 0.0f;
-    bool  vibrationActive    = false;
-};
-
-struct GamepadContext {
-    std::array<PadState, Gamepad::MAX_PADS> pads = {};
-
-    /// 前回 Update からの実時間を測るための QPC 値。0 は未初期化。
-    int64_t lastCounter = 0;
-};
-
-/// @brief fbzz_engine の状態を保持する関数内 static。
+/// @brief 現在の GamepadContext を返す。
 /// @note SHARED ライブラリの WINDOWS_EXPORT_ALL_SYMBOLS はデータシンボルを自動エクスポートしない
-///       ため、ファイルスコープの static に置くと DLL 境界を越えた参照が壊れる。必ずエクスポート
-///       済み関数経由で触れる (AssetManager の S_init() と同方針)。
+///       ため、状態への参照は必ずエクスポート済み関数 (CurrentGamepadContext) を経由させる。
 GamepadContext& Ctx()
 {
-    static GamepadContext context;
-    return context;
+    return gamepad_detail::CurrentGamepadContext();
 }
 
 /// @brief 前回呼び出しからの実経過秒を返す。

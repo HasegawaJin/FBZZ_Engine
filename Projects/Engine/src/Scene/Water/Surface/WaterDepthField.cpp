@@ -11,6 +11,7 @@
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Engine/Scene/Water/Surface/WaterTerrainInfo.hpp>
+#include "WaterDepthCacheState.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -20,35 +21,51 @@
 #include <utility>
 
 namespace fbzz::scene {
+namespace water_depth_detail {
 namespace {
-constexpr size_t kSceneCacheCapacity = 4;
-struct WaterDepthSceneCache {
-    WaterTerrainInfoCache terrain;
-    std::unordered_map<uint64_t, WaterTerrainInfoAtlasCache> atlases;
-};
-std::array<WaterDepthSceneCache, kSceneCacheCapacity> g_depthCaches;
-std::array<uint64_t, kSceneCacheCapacity> g_cacheGenerations{};
-std::array<uint64_t, kSceneCacheCapacity> g_cacheUse{};
-uint64_t g_cacheClock = 0;
+/// @note プロセス既定の水深キャッシュ状態。テストが ScopedWaterDepthCacheState で差し替えない限りこれが現在になる。
+WaterDepthCacheState g_defaultState;
+WaterDepthCacheState* g_currentState = &g_defaultState;
+} // namespace
 
-WaterDepthSceneCache& DepthCacheFor(const Scene& scene)
+WaterDepthCacheState& CurrentWaterDepthCacheState()
 {
-    const uint64_t generation = scene.GetRenderSceneGeneration();
-    for (size_t i = 0; i < kSceneCacheCapacity; ++i) {
-        if (g_cacheGenerations[i] == generation) {
-            g_cacheUse[i] = ++g_cacheClock;
-            return g_depthCaches[i];
+    return *g_currentState;
+}
+
+WaterDepthCacheState* SetCurrentWaterDepthCacheState(WaterDepthCacheState* state)
+{
+    WaterDepthCacheState* const previous = g_currentState;
+    g_currentState = state ? state : &g_defaultState;
+    return previous;
+}
+
+WaterDepthSceneCache& WaterDepthCacheState::CacheFor(uint64_t generation)
+{
+    for (size_t i = 0; i < SCENE_CACHE_CAPACITY; ++i) {
+        if (cacheGenerations[i] == generation) {
+            cacheUse[i] = ++cacheClock;
+            return caches[i];
         }
     }
     size_t target = 0;
-    for (size_t i = 1; i < kSceneCacheCapacity; ++i)
-        if (g_cacheUse[i] < g_cacheUse[target]) {
+    for (size_t i = 1; i < SCENE_CACHE_CAPACITY; ++i)
+        if (cacheUse[i] < cacheUse[target]) {
             target = i;
         }
-    g_cacheGenerations[target] = generation;
-    g_cacheUse[target] = ++g_cacheClock;
-    g_depthCaches[target] = {};
-    return g_depthCaches[target];
+    cacheGenerations[target] = generation;
+    cacheUse[target] = ++cacheClock;
+    caches[target] = {};
+    return caches[target];
+}
+} // namespace water_depth_detail
+
+namespace {
+using water_depth_detail::WaterDepthSceneCache;
+
+WaterDepthSceneCache& DepthCacheFor(const Scene& scene)
+{
+    return water_depth_detail::CurrentWaterDepthCacheState().CacheFor(scene.GetRenderSceneGeneration());
 }
 
 float MaterialFloat(const asset::MaterialAssetAuthoring* material, const char* key, float fallback)
