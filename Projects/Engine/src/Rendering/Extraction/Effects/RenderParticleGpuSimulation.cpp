@@ -21,6 +21,7 @@
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
@@ -34,12 +35,23 @@ namespace {
 
 using namespace particle_simulation_detail;
 
-/// @brief GPU シミュレーションへ渡す力場とスポーンの StructuredBuffer。
+/// @brief GPU シミュレーションへ渡す力場とスポーンの StructuredBuffer を貸し出すプールの持ち主。
 /// @note エミッターに 1 本ずつ持たせず、シミュレーションのたびにプールから借りる。DX12 の
 /// @note 読み取り専用 StructuredBuffer は Upload ヒープへの直 memcpy のため、1 本を毎フレーム
 /// @note 書き直すと GPU がまだ読んでいる前フレームの内容を上書きする (詳細は `DynamicBufferPool.hpp`)。
-renderer::DynamicStructuredBufferPool forceBuffers;
-renderer::DynamicStructuredBufferPool spawnBuffers;
+/// @note ResourceManager ごとに 1 つ (AcquireOwnedSystem)。Reset では ReleaseResources でプールを返す。
+struct ParticleSimulationBuffers final : renderer::IGpuResourceOwner {
+    renderer::DynamicStructuredBufferPool forceBuffers; ///< 力場の貸出元。
+    renderer::DynamicStructuredBufferPool spawnBuffers; ///< スポーンの貸出元。
+
+    void CreateResources(renderer::ResourceManager&) override {}
+
+    void ReleaseResources(renderer::ResourceManager& resources) override
+    {
+        forceBuffers.ReleaseAll(resources);
+        spawnBuffers.ReleaseAll(resources);
+    }
+};
 
 /// @brief 力場バッファを借りて今フレームの内容を書き込む。
 void AcquireGpuForceBuffer(ParticleEmitter& emitter,
@@ -49,8 +61,9 @@ void AcquireGpuForceBuffer(ParticleEmitter& emitter,
     // 0 本でも 1 要素は借りる。要素数 0 の StructuredBuffer は作れず、
     // 未束縛の SRV は DX12 で null ディスクリプタの次元不一致になる。
     const size_t required = (std::max)(forces.size(), size_t{ 1 });
+    ParticleSimulationBuffers& buffers = resources.AcquireOwnedSystem<ParticleSimulationBuffers>();
     emitter.runtime.gpuForceBuffer =
-        forceBuffers.Acquire(resources, required, static_cast<uint32_t>(sizeof(renderer::GpuFlowField)));
+        buffers.forceBuffers.Acquire(resources, required, static_cast<uint32_t>(sizeof(renderer::GpuFlowField)));
     if (!forces.empty() && emitter.runtime.gpuForceBuffer.IsValid()) {
         resources.Update(emitter.runtime.gpuForceBuffer, forces.data(),
                          forces.size() * sizeof(renderer::GpuFlowField));
@@ -152,7 +165,8 @@ void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform
     emitter.runtime.gpuSpawnCount = static_cast<uint32_t>(spawns.size());
 
     // スポーンバッファを借りて CPU → GPU 転送する。0 件でも 1 要素は借りる (t15 を空にしない)。
-    emitter.runtime.gpuSpawnBuffer = spawnBuffers.Acquire(
+    ParticleSimulationBuffers& buffers = resources.AcquireOwnedSystem<ParticleSimulationBuffers>();
+    emitter.runtime.gpuSpawnBuffer = buffers.spawnBuffers.Acquire(
         resources, (std::max)(spawns.size(), size_t{ 1 }), static_cast<uint32_t>(sizeof(GpuSpawnEntry)));
     if (!emitter.runtime.gpuSpawnBuffer.IsValid()) {
         emitter.runtime.gpuSpawnCount = 0;

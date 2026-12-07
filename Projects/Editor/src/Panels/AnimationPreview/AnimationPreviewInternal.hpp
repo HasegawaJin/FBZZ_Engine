@@ -12,6 +12,8 @@
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -98,12 +100,32 @@ struct PreviewGpu {
 
 /// @note 床グリッド / 接地リング用の線分描画リソース。
 /// @note 頂点カラーだけの Unlit 経路でライト・スキニング・マテリアルは不要。同じ PreviewGpu へ混ぜると «この CB はどちらのドローのものか» が読めなくなるため分離する。
-struct PreviewLineGpu {
-    renderer::ResourceHandle<renderer::ShaderTag>         shader;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> cameraCB;
-    renderer::ResourceHandle<renderer::PipelineStateTag>  pso;
-    renderer::DynamicVertexBufferPool                     pool{ 256 };
+/// @note ResourceManager ごとに 1 つの持ち主 (LineGpu で得る)。Reset ではハンドルとプールを返して空に戻し、次の描画で作り直す。
+struct PreviewLineGpu final : renderer::IGpuResourceOwner {
+    renderer::ResourceHandle<renderer::ShaderTag>         shader; ///< 線分描画のシェーダー。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> cameraCB; ///< 線分描画のカメラ定数バッファ。
+    renderer::ResourceHandle<renderer::PipelineStateTag>  pso; ///< 線分描画のパイプライン状態。
+    renderer::DynamicVertexBufferPool                     pool{ 256 }; ///< 線分の頂点バッファの貸出元。
+
+    void CreateResources(renderer::ResourceManager&) override {}
+
+    void ReleaseResources(renderer::ResourceManager& resources) override
+    {
+        pool.ReleaseAll(resources);
+        resources.Release(cameraCB);
+        resources.Release(pso);
+        shader   = {};
+        cameraCB = {};
+        pso      = {};
+    }
 };
+
+/// @brief 線分描画リソースの持ち主を返す。無ければ ResourceManager が作って登録する。
+/// @param[in,out] resources 持ち主の登録先。
+[[nodiscard]] inline PreviewLineGpu& LineGpu(renderer::ResourceManager& resources)
+{
+    return resources.AcquireOwnedSystem<PreviewLineGpu>();
+}
 
 /// @note DebugDraw.hlsl の頂点入力と同じ並び。
 struct PreviewLineVertex {
@@ -322,7 +344,6 @@ inline constexpr int kPreviewBackgroundCount =
 /// @note 共有状態 (実体は AnimationPreviewCore.cpp)
 extern PreviewState        g_state;
 extern PreviewGpu          g_gpu;
-extern PreviewLineGpu      g_lineGpu;
 extern PreviewMaterialCache g_materialCache;
 extern MaskPreviewState    g_maskPreview;
 extern MaskPreviewRequest  g_maskPreviewRequest;

@@ -487,40 +487,4 @@ private:
     uint32_t    m_watchdogReportCount = 0;
 };
 
-/// @note 寸法に合わせて作り直すレンダーターゲット。
-/// @note 「今の寸法を覚える」「変わったら *前のを返してから* 作り直す」「デバイスリセットの
-/// @note       ときだけは返さずに作り直す」の 3 つは、オフスクリーン RT を持つパスすべてで同じ形に
-/// @note       なる。各所で静的変数を並べて書くと 1 か所でも «返す» を書き落とし、寸法が動くたびに
-/// @note       RT が丸ごと GPU に残る漏れが起こるため、書き落としようのない形へ寄せる。
-/// @note 使い方は毎フレーム `Ensure(...)` を呼ぶだけ。寸法が同じなら何もしない。
-/// @note ハンドルへ暗黙変換できるので、描画側 (SetRenderTarget / GetDepthTexture) はそのまま渡せる。
-class SizedRenderTarget {
-public:
-    /// @param[in] colorCount 0 = 深度のみ。
-    /// @return 今回作り直したら true (中身は未定義になるので、キャッシュを持つ側は捨てること)。
-    /// @note where は既定のまま渡すこと。RT の発生位置が «この Ensure» ではなく
-    /// @note       «どのパスが持っている RT か» として記録される (理由は Where を参照)。
-    FBZZ_GRAPHICS_API bool Ensure(ResourceManager& resources, uint32_t width, uint32_t height, uint32_t colorCount = 1,
-                Where where = Where::current());
-    /// @brief 形式・深度の有無・深度の向きまで指定する版。desc が変わっても作り直す。
-    FBZZ_GRAPHICS_API bool Ensure(ResourceManager& resources, uint32_t width, uint32_t height, const RenderTargetDesc& desc,
-                Where where = Where::current());
-    /// @note 明示的に返す。以後の Ensure は作り直しから始まる。
-    FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
-
-    [[nodiscard]] ResourceHandle<RenderTargetTag> Handle() const { return m_handle; }
-    operator ResourceHandle<RenderTargetTag>() const { return m_handle; }
-    [[nodiscard]] bool     IsValid() const { return m_handle.IsValid(); }
-    [[nodiscard]] uint32_t Width()   const { return m_width; }
-    [[nodiscard]] uint32_t Height()  const { return m_height; }
-
-private:
-    ResourceHandle<RenderTargetTag> m_handle;
-    uint32_t m_width      = 0;
-    uint32_t m_height     = 0;
-    RenderTargetDesc m_desc{};
-    /// @note 既定の印はどの Manager にも一致しないので、初回は必ず «リセット後» として通る。
-    ResourceEpoch m_epoch; ///< RT を作った Manager と世代。照合に外れたら旧世代として捨てる。
-};
-
 } // namespace fbzz::renderer

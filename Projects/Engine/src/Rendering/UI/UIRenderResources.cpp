@@ -327,8 +327,10 @@ UISystemContext::~UISystemContext()
 
 void UISystemContext::CreateResources(renderer::ResourceManager&) {}
 
-void UISystemContext::ReleaseResources(renderer::ResourceManager&)
+void UISystemContext::ReleaseResources(renderer::ResourceManager& resources)
 {
+    // 持ち主のフックなので、頂点プールは受け取った Manager へ返す。残りは作成元 (同じ Manager) へ返す。
+    vertexPool.ReleaseAll(resources);
     UISystemReleaseGpuResources(*this);
 }
 

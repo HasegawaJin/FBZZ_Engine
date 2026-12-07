@@ -40,21 +40,20 @@ std::vector<DebugDrawVertex>      s_triBatch;
 bool                              s_depthTest = false;
 DebugDrawCapture*                 s_capture   = nullptr;
 
-/// @brief Flush 1 回ぶんの頂点バッファを貸し出すプール。バッチ種別ごとに 1 つ。
-/// @see DynamicBufferPool.hpp
-DynamicVertexBufferPool s_linePool;
-DynamicVertexBufferPool s_depthLinePool;
-DynamicVertexBufferPool s_triPool;
-
 /// @brief 線・三角形の描画に使うシェーダー・定数バッファ・パイプライン状態を持つ持ち主。
 /// @note ResourceManager ごとに 1 つで、寿命は IGpuResourceOwner のフックが持つ。
-/// @note 頂点バッファのプールは DynamicVertexBufferPool::Acquire が自分で世代を見る。
+/// @note 頂点バッファのプールも持ち主が持ち、ReleaseResources で返す。
 struct DebugDrawGpu final : IGpuResourceOwner {
     ResourceHandle<ShaderTag>         shader;
     ResourceHandle<ConstantBufferTag> cameraCB;
     ResourceHandle<PipelineStateTag>  pso;
     ResourceHandle<PipelineStateTag>  depthPso;
     ResourceHandle<PipelineStateTag>  triPso;
+    /// @brief Flush 1 回ぶんの頂点バッファを貸し出すプール。バッチ種別ごとに 1 つ。
+    /// @see DynamicBufferPool.hpp
+    DynamicVertexBufferPool           linePool;      ///< 深度テストしない線のプール。
+    DynamicVertexBufferPool           depthLinePool; ///< 深度テストする線のプール。
+    DynamicVertexBufferPool           triPool;       ///< 三角形のプール。
 
     void CreateResources(ResourceManager& resources) override
     {
@@ -82,6 +81,9 @@ struct DebugDrawGpu final : IGpuResourceOwner {
         resources.Release(pso);
         resources.Release(depthPso);
         resources.Release(triPso);
+        linePool.ReleaseAll(resources);
+        depthLinePool.ReleaseAll(resources);
+        triPool.ReleaseAll(resources);
         shader   = {};
         cameraCB = {};
         pso      = {};
@@ -247,9 +249,9 @@ void DebugDraw::Flush()
     if (!s_renderer) { s_batch.clear(); s_depthBatch.clear(); s_triBatch.clear(); return; }
 
     // 深度ありを先に描く。後に描く深度なしの線 (ギズモ) が重なりで勝つ。
-    SubmitBatch(s_depthBatch, s_depthLinePool, s_gpu->depthPso, PrimitiveTopology::LINE_LIST);
-    SubmitBatch(s_batch,      s_linePool,      s_gpu->pso,      PrimitiveTopology::LINE_LIST);
-    SubmitBatch(s_triBatch,   s_triPool,       s_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
+    SubmitBatch(s_depthBatch, s_gpu->depthLinePool, s_gpu->depthPso, PrimitiveTopology::LINE_LIST);
+    SubmitBatch(s_batch,      s_gpu->linePool,      s_gpu->pso,      PrimitiveTopology::LINE_LIST);
+    SubmitBatch(s_triBatch,   s_gpu->triPool,       s_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
 }
 
 void DebugDraw::BeginCapture(DebugDrawCapture& out)

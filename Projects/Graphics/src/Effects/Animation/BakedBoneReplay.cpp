@@ -7,6 +7,8 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <cmath>
@@ -15,22 +17,55 @@
 
 namespace fbzz::renderer {
 namespace {
-/// @note Cache retirement can run from a pumped main-thread edit while the render executor is replaying.
-std::recursive_mutex s_boneReplayMutex;
-DynamicRWStructuredBufferPool s_boneReplayPalettePool;
-DynamicStructuredBufferPool s_boneReplayRowPool;
 struct ReplayProgram {
-    uint64_t owner = 0;
-    ResourceEpoch epoch; ///< プログラムを作った時点の世代。
-    ResourceHandle<ShaderTag> shader;
-    ResourceHandle<ConstantBufferTag> constants;
+    ResourceHandle<ShaderTag> shader; ///< 再生のコンピュートシェーダー。
+    ResourceHandle<ConstantBufferTag> constants; ///< 再生の定数バッファ。
 };
-ReplayProgram s_boneReplayProgram;
 struct ReplayConstants {
     math::Matrix4 rootInverse;
     uint32_t nodes, bones, samples, rows;
 };
 static_assert(sizeof(ReplayConstants) == 80);
+
+/// @brief 骨姿勢の再生が ResourceManager ごとに 1 つ持つパレット・行の貸出プールと再生プログラムの持ち主。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、Reset では ReleaseResources で返して次の再生で作り直す。
+/// @note 再生と解放の直列化に mutex を持つ。解放は描画スレッドへの同期待ちに入り得るため、
+/// @note       mutex を持ったまま資源を返してはならない (ReleaseResources は状態を退避してから mutex の外で返す)。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+class BoneReplaySystem final : public IGpuResourceOwner {
+public:
+    void CreateResources(ResourceManager&) override {}
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        DynamicRWStructuredBufferPool palettes;
+        DynamicStructuredBufferPool rows;
+        ReplayProgram retired;
+        {
+            std::lock_guard lock(mutex);
+            palettes = std::move(palettePool);
+            rows = std::move(rowPool);
+            retired = program;
+            program = {};
+        }
+        // 返却は描画スレッドへ同期して待つことがある。再生側が同じ mutex を待っていても止まらないよう、ここでは持たない。
+        palettes.ReleaseAll(resources);
+        rows.ReleaseAll(resources);
+        if (retired.shader.IsValid()) {
+            resources.Release(retired.shader);
+        }
+        if (retired.constants.IsValid()) {
+            resources.Release(retired.constants);
+        }
+    }
+
+    /// @note 編集のポンプからの解放は、描画スレッドの再生と重なり得る。再生は全体をこの mutex の下で行う。
+    std::recursive_mutex mutex; ///< 再生と状態の退避を直列化する。
+    DynamicRWStructuredBufferPool palettePool; ///< 骨パレットの貸出元。
+    DynamicStructuredBufferPool rowPool; ///< 再生行の貸出元。
+    ReplayProgram program; ///< 再生プログラム。使う時に作る。
+};
+
 bool BoneReplayValidBuffer(ResourceManager& resources, ResourceHandle<StructuredBufferTag> h, uint32_t count, uint32_t stride)
 {
     const auto* b = resources.Get(h);
@@ -108,7 +143,8 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
 BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride)
 {
-    std::lock_guard lock(s_boneReplayMutex);
+    BoneReplaySystem& system = ctx.resources.AcquireOwnedSystem<BoneReplaySystem>();
+    std::lock_guard lock(system.mutex);
     BoneReplayResult result;
     if (!ctx.renderer.GetCapabilities().bindless) {
         return result;
@@ -149,29 +185,28 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
             return result;
         }
     }
-    if (s_boneReplayProgram.owner != asset.owner || s_boneReplayProgram.epoch != asset.epoch) {
-        s_boneReplayProgram = {}; s_boneReplayProgram.owner = asset.owner; s_boneReplayProgram.epoch = asset.epoch;
+    ReplayProgram& program = system.program;
+    if (!shaderOverride.IsValid() && !ctx.resources.Get(program.shader)) {
+        program.shader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Skinning/BakedBoneReplay.cs.hlsl");
     }
-    if (!shaderOverride.IsValid() && !ctx.resources.Get(s_boneReplayProgram.shader)) {
-        s_boneReplayProgram.shader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Skinning/BakedBoneReplay.cs.hlsl");
+    const auto shader = shaderOverride.IsValid() ? shaderOverride : program.shader;
+    if (!ctx.resources.Get(program.constants)) {
+        program.constants = ctx.resources.CreateConstantBuffer(sizeof(ReplayConstants));
     }
-    const auto shader = shaderOverride.IsValid() ? shaderOverride : s_boneReplayProgram.shader;
-    if (!ctx.resources.Get(s_boneReplayProgram.constants)) {
-        s_boneReplayProgram.constants = ctx.resources.CreateConstantBuffer(sizeof(ReplayConstants));
-    }
-    const auto palette = s_boneReplayPalettePool.Acquire(ctx.resources, rows.size() * asset.boneCount, sizeof(math::Matrix4));
-    const auto rowBuffer = s_boneReplayRowPool.Acquire(ctx.resources, rows.size(), sizeof(BoneReplayRow));
+    const auto palette = system.palettePool.Acquire(ctx.resources, rows.size() * asset.boneCount, sizeof(math::Matrix4));
+    const auto rowBuffer = system.rowPool.Acquire(ctx.resources, rows.size(), sizeof(BoneReplayRow));
     result.status = BoneReplayStatus::RESOURCE_FAILED;
     const auto* output = ctx.resources.Get(palette);
-    if (!ctx.resources.Get(shader) || !ctx.resources.Get(s_boneReplayProgram.constants) || !rowBuffer.IsValid()
+    if (!ctx.resources.Get(shader) || !ctx.resources.Get(program.constants) || !rowBuffer.IsValid()
         || !output || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
         return result;
     }
     const ReplayConstants constants{asset.rootInverse, asset.nodeCount, asset.boneCount, asset.sampleCount, static_cast<uint32_t>(rows.size())};
-    ctx.resources.Update(s_boneReplayProgram.constants, &constants, sizeof(constants));
+    ctx.resources.Update(program.constants, &constants, sizeof(constants));
     ctx.resources.Update(rowBuffer, rows.data(), rows.size_bytes());
     ComputeCall call;
-    call.shader = shader; call.constantBuffers[cb::BAKE_REPLAY] = s_boneReplayProgram.constants;
+    call.shader = shader;
+    call.constantBuffers[cb::BAKE_REPLAY] = program.constants;
     call.srvBuffers[srv::BAKE_SAMPLES] = asset.samples; call.srvBuffers[srv::BAKE_NODES] = asset.nodes;
     call.srvBuffers[srv::BAKE_BINDINGS] = asset.bindings; call.srvBuffers[srv::BAKE_ROWS] = rowBuffer;
     call.uavBuffers[StructuredUavIndex(uav::BAKE_PALETTE)] = palette;
@@ -187,24 +222,9 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
 
 void ReleaseBakedBoneReplayCaches(ResourceManager& resources)
 {
-    DynamicRWStructuredBufferPool palettes;
-    DynamicStructuredBufferPool rows;
-    ReplayProgram program;
-    {
-        std::lock_guard lock(s_boneReplayMutex);
-        palettes = std::move(s_boneReplayPalettePool); s_boneReplayPalettePool = DynamicRWStructuredBufferPool{};
-        rows = std::move(s_boneReplayRowPool); s_boneReplayRowPool = DynamicStructuredBufferPool{};
-        program = s_boneReplayProgram; s_boneReplayProgram = {};
-    }
-    // Resource retirement can synchronously enter the render executor. Never hold its replay mutex across that wait.
-    palettes.ReleaseAll(resources); rows.ReleaseAll(resources);
-    if (program.owner == resources.GetInstanceId() && program.epoch.IsCurrent(resources)) {
-        if (program.shader.IsValid()) {
-            resources.Release(program.shader);
-        }
-        if (program.constants.IsValid()) {
-            resources.Release(program.constants);
-        }
+    // 持ち主が無ければ何も借りていない。解放のために作らない。
+    if (auto* system = resources.TryGetOwnedSystem<BoneReplaySystem>()) {
+        system->ReleaseResources(resources);
     }
 }
 }

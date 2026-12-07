@@ -55,7 +55,6 @@ namespace fbzz::editor::animpreview {
 
 PreviewState         g_state;
 PreviewGpu           g_gpu;
-PreviewLineGpu       g_lineGpu;
 PreviewMaterialCache g_materialCache;
 MaskPreviewState     g_maskPreview;
 MaskPreviewRequest   g_maskPreviewRequest;
@@ -593,21 +592,22 @@ struct PreviewLineCameraCB {
 
 bool EnsurePreviewLineGpu(renderer::ResourceManager& resources)
 {
-    if (!g_lineGpu.shader.IsValid()) {
-        g_lineGpu.shader = resources.LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
+    PreviewLineGpu& lineGpu = LineGpu(resources);
+    if (!lineGpu.shader.IsValid()) {
+        lineGpu.shader = resources.LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
     }
-    if (!g_lineGpu.cameraCB.IsValid()) {
-        g_lineGpu.cameraCB = resources.CreateConstantBuffer(sizeof(PreviewLineCameraCB));
+    if (!lineGpu.cameraCB.IsValid()) {
+        lineGpu.cameraCB = resources.CreateConstantBuffer(sizeof(PreviewLineCameraCB));
     }
-    if (!g_lineGpu.pso.IsValid()) {
+    if (!lineGpu.pso.IsValid()) {
         // DEPTH_READ: モデルに遮蔽させつつ、深度は書かない (後続の線が互いを消さない)。
-        g_lineGpu.pso = resources.CreatePipelineState({
+        lineGpu.pso = resources.CreatePipelineState({
             renderer::RasterizerMode::SOLID,
             renderer::BlendMode::ALPHA_BLEND,
             renderer::DepthMode::DEPTH_READ
         });
     }
-    return g_lineGpu.shader.IsValid() && g_lineGpu.cameraCB.IsValid() && g_lineGpu.pso.IsValid();
+    return lineGpu.shader.IsValid() && lineGpu.cameraCB.IsValid() && lineGpu.pso.IsValid();
 }
 
 /// @note meshIndex の submesh に割り当たる .mat から描画用 Material を返す。無ければ nullptr。
@@ -953,7 +953,8 @@ void SubmitPreviewLines(renderer::IRenderer& renderer,
     if (vertices.empty()) {
         return;
     }
-    const auto vb = g_lineGpu.pool.Acquire(
+    PreviewLineGpu& lineGpu = LineGpu(resources);
+    const auto vb = lineGpu.pool.Acquire(
         resources, vertices.size(), static_cast<std::uint32_t>(sizeof(PreviewLineVertex)));
     if (!vb.IsValid()) {
         return;
@@ -962,9 +963,9 @@ void SubmitPreviewLines(renderer::IRenderer& renderer,
 
     renderer::DrawCall call;
     call.vertexBuffer       = vb;
-    call.shader             = g_lineGpu.shader;
-    call.pipelineState      = g_lineGpu.pso;
-    call.constantBuffers[renderer::cb::CAMERA] = g_lineGpu.cameraCB;
+    call.shader             = lineGpu.shader;
+    call.pipelineState      = lineGpu.pso;
+    call.constantBuffers[renderer::cb::CAMERA] = lineGpu.cameraCB;
     call.vertexCount        = static_cast<uint32_t>(vertices.size());
     call.topology           = renderer::PrimitiveTopology::LINE_LIST;
     renderer.Submit(call, resources);
@@ -2270,7 +2271,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     if ((g_state.view.showGrid || g_state.view.showGroundRing) &&
         EnsurePreviewLineGpu(resources)) {
         const PreviewLineCameraCB lineCamera{ frameData.viewProjection };
-        resources.Update(g_lineGpu.cameraCB, &lineCamera, sizeof(lineCamera));
+        resources.Update(LineGpu(resources).cameraCB, &lineCamera, sizeof(lineCamera));
 
         std::vector<PreviewLineVertex> lines;
         lines.reserve(2048);
@@ -2351,9 +2352,6 @@ void ShutdownAnimationPreview()
 
     animpreview::g_state = animpreview::PreviewState{};
     animpreview::g_gpu = animpreview::PreviewGpu{};
-    animpreview::g_lineGpu.shader = {};
-    animpreview::g_lineGpu.cameraCB = {};
-    animpreview::g_lineGpu.pso = {};
     animpreview::g_materialCache = animpreview::PreviewMaterialCache{};
     animpreview::g_maskPreview = animpreview::MaskPreviewState{};
 

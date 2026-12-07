@@ -16,6 +16,7 @@
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Effects/Animation/BakedBoneReplay.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
@@ -28,7 +29,6 @@ namespace {
 thread_local skinning_trace_detail::RequestCounters* s_skinningWorkTrace=nullptr;
 struct SkinningRow { uint32_t boneOffset, outputIndex, boneCount, padding; };
 static_assert(sizeof(SkinningRow) == 16);
-DynamicStructuredBufferPool s_palettePool;
 /// @note Forward the original factory unchanged; counts are observed at its real Create call, not inferred from pool sizes.
 struct SkinningRowBufferFactory {
     static constexpr size_t kMinCapacity=detail::DynamicBufferFactory<StructuredBufferTag>::kMinCapacity;
@@ -41,7 +41,22 @@ struct SkinningRowBufferFactory {
         return handle;
     }
 };
-DynamicBufferPool<StructuredBufferTag,SkinningRowBufferFactory> s_rowPool;
+
+/// @brief コンピュートスキニングの実行が ResourceManager ごとに 1 つ持つ、パレットと行の貸出プールの持ち主。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、Reset では ReleaseResources でプールを返す。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+struct SkinningPassPools final : IGpuResourceOwner {
+    DynamicStructuredBufferPool palettePool; ///< ボーンパレットの貸出元。
+    DynamicBufferPool<StructuredBufferTag,SkinningRowBufferFactory> rowPool; ///< スキニング行の貸出元。
+
+    void CreateResources(ResourceManager&) override {}
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        palettePool.ReleaseAll(resources);
+        rowPool.ReleaseAll(resources);
+    }
+};
 
 /// @brief スキニング要求の頂点範囲とボーンパレットを実行直前に検証する。
 /// @param[in] input スキニングに使う頂点・出力バッファとパレットの範囲。
@@ -91,7 +106,7 @@ void DispatchOne(const RenderSkinningInput& input, RenderPassContext& ctx)
     auto* trace=s_skinningWorkTrace;
     auto palette = input.bonePalette;
     if (input.boneCount && !input.gpuBonePalette) {
-        palette = s_palettePool.Acquire(ctx.resources, input.boneCount, sizeof(math::Matrix4));
+        palette = ctx.resources.AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, input.boneCount, sizeof(math::Matrix4));
         if (!palette.IsValid()) {
             return;
         }
@@ -168,7 +183,7 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
     const auto shader = ResolveSkinningBatchShader(ctx);
     ResourceHandle<StructuredBufferTag> palette;
     if (shader.IsValid() && !ctx.skinningMatrices.empty()) {
-        palette = s_palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
+        palette = ctx.resources.AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
         if (palette.IsValid()) {
             ctx.resources.Update(palette, ctx.skinningMatrices.data(), ctx.skinningMatrices.size() * sizeof(math::Matrix4));
             if(trace){++trace->bonePaletteUploadCalls;trace->bonePaletteUploadBytes+=ctx.skinningMatrices.size()*sizeof(math::Matrix4);}
@@ -206,7 +221,7 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
                 call.indirectWriteVertexBuffers.push_back(input.outputVertices);
             }
             const uint64_t rowCreatesBefore=trace?trace->backendRowPoolCreateAttempts:0;
-            call.srvBuffers[srv::SKIN_ROWS] = s_rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
+            call.srvBuffers[srv::SKIN_ROWS] = ctx.resources.AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
             if(trace && call.srvBuffers[srv::SKIN_ROWS].IsValid() && trace->backendRowPoolCreateAttempts==rowCreatesBefore) {
                 ++trace->backendRowPoolReuses;
             }
@@ -556,8 +571,9 @@ void SkinningComputePass::Execute(PassResources&, RenderPassContext& ctx)
 void ReleaseSkinningRequestCaches(ResourceManager& resources)
 {
     ReleaseBakedBoneReplayCaches(resources);
-    s_palettePool.ReleaseAll(resources);
-    s_rowPool.ReleaseAll(resources);
+    if (auto* pools = resources.TryGetOwnedSystem<SkinningPassPools>()) {
+        pools->ReleaseResources(resources);
+    }
     ReleaseOwnedSkinningCache(resources);
 }
 }

@@ -91,14 +91,12 @@ public:
             return {};
         }
 
-        // 別 Manager へ移る場合は旧所有者へ返す。Reset 済みの世代は既に破棄されている。
-        // 世代の照合は、まだ持ち主のフックから ReleaseAll(resources) を呼んでいない使い手のために残している。
-        // 持ち主は自分の ReleaseResources から ReleaseAll(resources) を呼べば、この照合に頼らない (Reset の前に返される)。
-        // 全員の移行後にこの照合を削除する。
-        if (!m_epoch.IsCurrent(resources)) {
+        // 別 Manager へ移る場合は旧所有者へ返す。世代は見ない。
+        // Reset をまたいだ作り直しは、持ち主が自分の ReleaseResources から ReleaseAll(resources) を呼んで済ませる。
+        // 持ち主を持たないプールは Reset をまたいで使わないこと (旧世代のハンドルをそのまま貸し出す)。
+        if (m_ownerId != resources.GetInstanceId()) {
             ReleaseAll();
-            m_epoch = resources.CurrentEpoch();
-            m_buckets.clear();
+            m_ownerId = resources.GetInstanceId();
         }
         // フレーム単位で巻き戻すのは、エディタが 1 フレームで Scene View と Game View を
         // 続けて描くため。パス単位で戻すと 2 つのビューが同じバッファを共有してしまう。
@@ -128,11 +126,12 @@ public:
         return lane[bucket.next++];
     }
 
-    /// @brief 抱えているバッファをすべて返す。プールごと畳むとき (シャットダウン) に呼ぶ。
+    /// @brief 抱えているバッファをすべて返す。持ち主の ReleaseResources とシャットダウンで呼ぶ。
+    /// @note 作成元の Manager が既に無ければ返さずに捨てる (Manager の終了が実体を畳む)。
+    ///       返す先に古い世代のハンドルが残っていても、世代の違うハンドルの Release は何もしない。
     void ReleaseAll()
     {
-        if (auto* resources = ResourceManager::FindOwner(m_epoch.GetInstanceId());
-            resources && m_epoch.IsCurrent(*resources)) {
+        if (auto* resources = ResourceManager::FindOwner(m_ownerId)) {
             for (Bucket& bucket : m_buckets) {
                 for (auto& lane : bucket.lanes) {
                     for (ResourceHandle<Tag> handle : lane) {
@@ -145,11 +144,17 @@ public:
         }
         m_buckets.clear();
         m_frame = UINT64_MAX;
-        m_epoch = {};
+        m_ownerId = 0;
     }
 
+    /// @brief 持ち主の ReleaseResources から呼ぶ版。
+    /// @param[in] resources 持ち主が受け取った Manager (記録済みの作成元と同じはずで、返す先には使わない)。
     /// @note 呼び手の現在の Manager ではなく、記録済みの作成元へ返す。
-    void ReleaseAll(ResourceManager&) { ReleaseAll(); }
+    void ReleaseAll(ResourceManager& resources)
+    {
+        static_cast<void>(resources);
+        ReleaseAll();
+    }
 
     /// @brief 抱えている本数 (診断用)。
     [[nodiscard]] std::size_t GetBufferCount() const
@@ -176,7 +181,7 @@ private:
         std::swap(m_minCapacity, other.m_minCapacity);
         std::swap(m_frame, other.m_frame);
         std::swap(m_lane, other.m_lane);
-        std::swap(m_epoch, other.m_epoch);
+        std::swap(m_ownerId, other.m_ownerId);
     }
 
     /// @brief 同じ «容量 × stride» のバッファを並べた列。next はこのフレームで何本貸したか。
@@ -203,7 +208,7 @@ private:
     std::size_t         m_minCapacity  = Factory::kMinCapacity;
     std::uint64_t       m_frame        = UINT64_MAX;
     std::size_t         m_lane         = 0;
-    ResourceEpoch       m_epoch; ///< バッファを借りた Manager と世代。照合に外れたら旧世代として捨てる。
+    std::uint64_t       m_ownerId      = 0; ///< バッファを借りた Manager のインスタンス ID。0 は未借用。
 };
 
 using DynamicVertexBufferPool     = DynamicBufferPool<BufferTag>;

@@ -312,17 +312,17 @@ TEST_F(DynamicPoolOwnershipTest, MoveAssignmentAndDestructionReleaseTheirOwnedBu
     EXPECT_EQ(device.buffersAlive, 0u);
 }
 
-/// @brief Pool may outlive its owner and reset generation.
-TEST_F(DynamicPoolOwnershipTest, PoolMayOutliveItsOwnerAndResetGeneration)
+/// @brief Pool may outlive the manager that lent its buffers. The manager's teardown retires them.
+/// @note 世代の作り直しは持ち主 (IGpuResourceOwner) の仕事なので、ここでは Reset をまたいで使わない。
+///       Reset をまたぐ作り直しは SharedPartsLifetimeTests の持ち主のテストで検証する。
+TEST_F(DynamicPoolOwnershipTest, PoolMayOutliveTheManagerThatLentItsBuffers)
 {
     WaterCpuRenderer device;
     renderer::DynamicVertexBufferPool pool(1);
     {
         renderer::ResourceManager resources(device);
         ASSERT_TRUE(pool.Acquire(resources, 4, sizeof(float)));
-        resources.Reset();
-        EXPECT_EQ(device.buffersAlive, 0u);
-        ASSERT_TRUE(pool.Acquire(resources, 4, sizeof(float)));
+        EXPECT_EQ(device.buffersAlive, 1u);
     }
     EXPECT_EQ(device.buffersAlive, 0u);
     pool.ReleaseAll();
