@@ -9,7 +9,9 @@
 #pragma once
 #include <Graphics/Api.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace fbzz::renderer {
 
@@ -33,6 +35,16 @@ struct ParticleOverdrawStats {
 
 /// @note 直近に計測した結果を返す。まだ計測していなければ valid = false。
 [[nodiscard]] FBZZ_GRAPHICS_API const ParticleOverdrawStats& GetLastParticleOverdrawStats();
+
+/// @brief 読み戻した計数 RT から、重なり枚数の統計を求める。純粋な計算で GPU には触れない。
+/// @param[in] counts RGBA の行優先の画素列。R が画素に重なった粒子の枚数 (粒子が重なるたびに 1.0 加算)。
+/// @param[in] width 画素列の横幅 [px]。
+/// @param[in] height 画素列の縦幅 [px]。
+/// @param[in] frame 統計に付ける計測フレーム番号。
+/// @return 0.5 枚以上を「塗られた画素」、5 枚以上を「重い画素」として集計した結果。
+/// 画素数が 0、または counts が width * height * 4 要素に満たなければ valid = false。
+[[nodiscard]] FBZZ_GRAPHICS_API ParticleOverdrawStats ComputeParticleOverdrawStats(
+    std::span<const float> counts, std::uint32_t width, std::uint32_t height, std::uint64_t frame);
 
 /// @note 計測結果を書き込む。Particle Overdraw パスだけが呼ぶ (エンジン内部用)。
 FBZZ_GRAPHICS_API void SetLastParticleOverdrawStats(const ParticleOverdrawStats& stats);
