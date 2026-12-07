@@ -7,7 +7,10 @@
 #include <Core/Logger/Logger.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowPass.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>

@@ -4,7 +4,11 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
+#include <Graphics/Passes/Geometry/ForwardShadingBindings.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
+#include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
 #include <Graphics/Renderer/State/IPipelineState.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
@@ -2039,6 +2043,63 @@ void TerrainSelectionMaskSystem(RenderPassContext& ctx)
             dc.constantBuffers[cb::OBJECT] = h.objectCB;
             ctx.renderer.Submit(dc, ctx.resources);
         }
+    }
+}
+
+void RequestTerrainShadowPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<PipelineStateTag> pipelineState, std::span<const ResourceHandle<RenderTargetTag>> targets)
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
+        return;
+    }
+    auto& resources = ctx.resources;
+    // メッシュシェーダー経路は SOLID の PSO 記述のときだけ使う (SubmitTerrainShadowCastersImpl の選択と同じ)。
+    const auto* pipeline = resources.Get(pipelineState);
+    const bool solid = pipeline && pipeline->GetDesc().rasterizer == RasterizerMode::SOLID;
+    ResourceHandle<ShaderTag> meshletShader;
+    ResourceHandle<ShaderTag> gpuShader;
+    if (UsesTerrainMeshlets(ctx) && solid) {
+        meshletShader = TerrainMeshletShader(resources, 2u);
+    }
+    if (UsesGpuShadowTerrain(ctx)) {
+        gpuShader = TerrainGpuShader(resources, 2u);
+    }
+    for (const auto target : targets) {
+        if (!target.IsValid()) {
+            continue;
+        }
+        RequestDrawPipeline(sink, gpuShader, pipelineState, target);
+        if (meshletShader.IsValid()) {
+            PipelineRequest meshlet;
+            meshlet.shader = meshletShader;
+            meshlet.pipelineState = pipelineState;
+            meshlet.target = target;
+            meshlet.meshShader = true;
+            sink.Add(meshlet);
+        }
+    }
+}
+
+void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<RenderTargetTag> target)
+{
+    if (!target.IsValid() || !ctx.gpuOcclusionTerrain || !ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
+        return;
+    }
+    auto& resources = ctx.resources;
+    auto& shared = resources.Rendering().Shared();
+    PrepareTerrainColorPipelines(resources, shared);
+    if (!resources.Get(shared.terrainDepthShader)) {
+        shared.terrainDepthShader = resources.LoadShader("Assets/Shaders/Terrain/TerrainDepth.hlsl");
+    }
+    RequestDrawPipeline(sink, shared.terrainDepthShader, shared.terrainPSO, target);
+    if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
+        PipelineRequest strip;
+        strip.shader = shared.terrainDepthShader;
+        strip.pipelineState = shared.terrainPSO;
+        strip.target = target;
+        strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
+        sink.Add(strip);
     }
 }
 

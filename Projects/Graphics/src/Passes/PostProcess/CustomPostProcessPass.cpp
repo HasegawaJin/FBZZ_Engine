@@ -84,7 +84,7 @@ void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
 
 /// @note blendMode ごとの全画面 PSO。深度は常に切る (全画面三角形に深度の意味が無い)。
 renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
-    RenderPassContext& ctx, renderer::BlendMode blend)
+    const RenderPassContext& ctx, renderer::BlendMode blend)
 {
     if (blend == renderer::BlendMode::OPAQUE_BLEND) {
         return ctx.handles.postprocPSO;
@@ -103,7 +103,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
 }
 
 using ResolvedCustomPass = RenderCustomPostInput;
-ResolvedCustomPass ResolveCustomPass(RenderPassContext& ctx, uint32_t index)
+ResolvedCustomPass ResolveCustomPass(const RenderPassContext& ctx, uint32_t index)
 {
     if (!ctx.renderInputs || index >= ctx.renderInputs->View().customPost.size()) {
         return {};
@@ -121,6 +121,72 @@ void BindMaterial(DrawCall& dc, const ResolvedCustomPass& input, ResourceManager
     }
 }
 }
+void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<RenderTargetTag> hdr, std::span<const uint32_t> hdrEffectIndices,
+    std::span<const uint32_t> postProcessIndices)
+{
+    const auto& h = ctx.handles;
+    const auto& effects = ctx.settings.postProcess.customEffects;
+    const auto add = [&sink](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state,
+                             ResourceHandle<RenderTargetTag> target) {
+        PipelineRequest request;
+        request.shader = shader;
+        request.pipelineState = state;
+        request.target = target;
+        sink.Add(request);
+    };
+
+    // HDR 段。ExecuteCustomHdrPass の分岐 (置き換え・縮小) ごとに、描画先と PSO の組み合わせが変わる。
+    for (const uint32_t index : hdrEffectIndices) {
+        if (index >= effects.size()) {
+            continue;
+        }
+        const ResolvedCustomPass resolved = ResolveCustomPass(ctx, index);
+        if (!resolved.IsValid()) {
+            continue;
+        }
+        const bool replaces = resolved.blendMode == renderer::BlendMode::OPAQUE_BLEND;
+        const bool reduced = effects[index].downscale > 1;
+        const auto scratchA = h.customPostProcessRT[0];
+        const auto scratchB = h.customPostProcessRT[1];
+        // Execute が資源の不足で描かない組み合わせは要求しない (無効なハンドルはバックバッファを意味してしまう)。
+        if ((replaces || reduced) && (!scratchA.IsValid() || !h.copyColorShader.IsValid())) {
+            continue;
+        }
+        if (reduced && (!scratchB.IsValid() || !h.customComposeShader.IsValid())) {
+            continue;
+        }
+        if (!reduced) {
+            if (replaces) {
+                add(h.copyColorShader, h.postprocPSO, scratchA);
+            }
+            add(resolved.shader, CustomPassPSO(ctx, resolved.blendMode), hdr);
+            continue;
+        }
+        add(h.copyColorShader, h.postprocPSO, scratchA);
+        add(resolved.shader, h.postprocPSO, scratchA);
+        add(resolved.shader, h.postprocPSO, scratchB);
+        add(h.customComposeShader, CustomPassPSO(ctx, resolved.blendMode), hdr);
+    }
+
+    // LDR 段。描画先は中間の 2 枚かチェーンの出力で、位置で決まるので 3 つとも要求する。
+    for (const uint32_t index : postProcessIndices) {
+        if (index >= effects.size()) {
+            continue;
+        }
+        const ResolvedCustomPass resolved = ResolveCustomPass(ctx, index);
+        if (!resolved.IsValid()) {
+            continue;
+        }
+        for (const auto intermediate : h.customPostProcessRT) {
+            if (intermediate.IsValid()) {
+                add(resolved.shader, h.postprocPSO, intermediate);
+            }
+        }
+        add(resolved.shader, h.postprocPSO, ctx.chainOutputRT);
+    }
+}
+
 void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, uint32_t outputIndex)
 {
     auto& h = ctx.handles;

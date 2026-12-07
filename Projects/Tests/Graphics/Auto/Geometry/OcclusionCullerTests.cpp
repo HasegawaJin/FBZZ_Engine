@@ -4,7 +4,8 @@
 /// @date    2026-11-06
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>

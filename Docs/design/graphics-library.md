@@ -275,7 +275,13 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため
 
 - 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/Renderer/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。
 - スレッド: 台帳と `DX12PsoCache` は描画スレッドだけが触る。パスは生産側スレッドで要求を集め、描画コマンドの順序が「要求 → Flush → 描画」を保証するためロックは持たない。
-- 要求は実際の描画の上位集合でよい (視錐台や遮蔽の判定はしない)。描画先の形式 (色の形式・枚数・Reversed-Z・ステンシル) は `PipelineRequest::target` から Flush 時に決まる。
+- 要求は実際の描画の上位集合でよい (視錐台や遮蔽の判定はしない)。
+- **描画先の構成 (色の形式・枚数・Reversed-Z・ステンシル)** は、PSO の鍵に入る 4 つの値で、要求 (`DX12Renderer::RequestPipeline` → `DX12PsoCache::Request`) と描画 (`DX12Renderer::ResolveDrawPipeline` → `Find`) が `src/Renderer/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp` の `MakeTargetKey` で同じ規則から作る (値だけの関数で、GPU 無しで一致をテストする: `PipelineTargetLayoutTests`)。
+  - `PipelineRequest::layout` (`PipelineTargetLayout`) を指定すると、資源を引かずその構成を使う。指定が無ければ従来どおり `target` (無効ならバックバッファ) から決める。
+  - layout が要るのは、(1) MRT の枚数が `target` と違う描画 (TAA の cycleReady は `SetRenderTargetColors` で履歴 2 枚 + 位相 1 枚の 3 枚を束縛する。MRT を明示した描画は深度を束縛しないので Reversed-Z・ステンシルは常に false)、(2) 初回フレームに描画先がまだ無い描画 (雲の作業用 RT・雲と集光の深度コピー先)。
+  - layout は資源を作る記述子から `PipelineTargetLayout::FromDesc(desc)` / `ColorOnly(format, count)` で作り、資源の作成と要求が同じ定数 (`TAA_HISTORY_DESC` など) を使う。深度の形式は固定 (ステンシル無しは D32_FLOAT、有りは D32_FLOAT_S8X24_UINT) なので `withStencil` だけを持つ。
+- **グラフの外で描く撮影**は、撮影の入口で `PipelineRequestSink` に要求を集め、最初の描画の前に `SubmitPipelineRequests` (`Pipeline/PipelineRequestSubmission.hpp`) で `RequestPipeline` + `FlushPipelineRequests` を送る (フレームの切れ目の代わりに撮影の切れ目でまとめて作る)。対象: `CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`ExecuteSkyCapturePass`・`BakeDirectionalStaticShadow`。補助ビューのパス (`AuxiliaryViewPass`) はグラフのパスなので `RequestPipelines` で出す。
+- **カスタムポストプロセス**は lambda で登録される生のパスで `RequestPipelines` を持たないので、要求を出す関数 `RequestCustomPostProcessPipelines` を lambda の外へ出し、ViewPipeline の準備段階 (`BuildViewPipeline` の末尾、描画先はビューが持つハンドルで決まる) から送る。
 - 新しいパスは `RequestPipelines` を実装し、Execute が引くのと同じ (シェーダー, PSO 記述, 描画先) を要求する。移行状況は `Scratch/ReadabilityAudit` の 4-1b 報告を参照。
 
 ### 6.2 RenderPassContext の解体

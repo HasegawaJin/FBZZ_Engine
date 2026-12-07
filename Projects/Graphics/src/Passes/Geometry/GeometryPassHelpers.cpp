@@ -3,7 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Effects/RibbonGeometry.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
+#include <Graphics/Passes/Geometry/MaterialPipelines.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
+#include "GeometryPipelineRequests.hpp"
 #include "RenderScenePassHelpers.hpp"
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
@@ -389,6 +394,38 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
         }
     }
     return submitted;
+}
+
+void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<RenderTargetTag> target)
+{
+    const auto scene = ctx.renderInputs;
+    if (!target.IsValid() || !scene || scene->items.empty()) {
+        return;
+    }
+    auto& resources = ctx.resources;
+    auto& shared = resources.Rendering().Shared();
+    if (!resources.Get(shared.opaqueOccluderDepthShader)) {
+        shared.opaqueOccluderDepthShader = resources.LoadShader("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
+    }
+    for (const auto& object : scene->Objects()) {
+        if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx, object)
+            || object.lodDither != 0.0f || object.leafWindBoundsPadding != 0.0f) {
+            continue;
+        }
+        if (!object.itemCount || object.firstItem >= scene->items.size()
+            || object.itemCount > scene->items.size() - object.firstItem) {
+            continue;
+        }
+        for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
+            const auto& item = scene->items[index];
+            const auto* material = MeshOcclusionMaterial(ctx, item);
+            if (!material || UsesClusteredDepth(ctx, object, item) || !material->shaderCapabilities.SupportsGBuffer()) {
+                continue;
+            }
+            RequestDrawPipeline(sink, shared.opaqueOccluderDepthShader, MaterialPipeline(ctx, item.material), target);
+        }
+    }
 }
 
 GpuHiZ ReadViewGpuHiZ(const RenderPassContext& ctx)

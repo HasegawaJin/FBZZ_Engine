@@ -7,7 +7,8 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Profiler/Profiler.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowPass.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>

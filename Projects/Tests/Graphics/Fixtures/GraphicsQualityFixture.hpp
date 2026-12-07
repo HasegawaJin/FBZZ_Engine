@@ -24,7 +24,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <algorithm>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <array>
 #include <cmath>

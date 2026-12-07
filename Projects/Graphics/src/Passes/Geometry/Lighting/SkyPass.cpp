@@ -3,7 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SunMoonPass.hpp>
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../../SkyAtmosphereConstants.hpp"

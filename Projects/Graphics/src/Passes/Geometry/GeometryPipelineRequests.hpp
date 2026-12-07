@@ -21,6 +21,16 @@ struct RenderPassContext;
 FBZZ_GRAPHICS_API void RequestDrawPipeline(PipelineRequestSink& sink, ResourceHandle<ShaderTag> shader,
                                            ResourceHandle<PipelineStateTag> pipelineState, ResourceHandle<RenderTargetTag> target);
 
+/// @brief (シェーダー, PSO 記述) の組を、描画先の構成を値で指定して要求する。トポロジーは既定の三角形リスト。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] shader 描画に使うシェーダー。無効なら何もしない。
+/// @param[in] pipelineState 描画に使う PSO 記述。無効なら何もしない。
+/// @param[in] layout 描画先の構成。描画先が後から作られるパス (初回フレームは未作成) でも要求できる。
+/// @note layout は描画時に実際に束縛される描画先と同じ構成にすること (PipelineTargetLayout::FromDesc に Ensure と同じ desc を渡す)。
+FBZZ_GRAPHICS_API void RequestDrawPipelineWithLayout(PipelineRequestSink& sink, ResourceHandle<ShaderTag> shader,
+                                                    ResourceHandle<PipelineStateTag> pipelineState,
+                                                    const PipelineTargetLayout& layout);
+
 /// @brief Forward 経路の材質メッシュ (不透明または透明) が HDR へ描く PSO を要求する。
 /// @param[in,out] sink 要求の受け取り口。
 /// @param[in] ctx 描画対象の RenderInputs と描画先の登録簿を持つ文脈。RenderInputs が未抽出なら何もしない。

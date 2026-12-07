@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
+#include "../GeometryPipelineRequests.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Visibility/GpuGeometrySelection.hpp>
@@ -14,12 +15,14 @@
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include "InstanceShadowBatch.hpp"
 #include "../../../Renderer/Visibility/GpuCullDrawQueue.hpp"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -1868,6 +1871,118 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
         ConfigureShadowLod(selectionView,view.input,entry.input->vegetationBudget.enabled);
         SubmitSet(submission,*entry.input,*entry.source,selectionView,recorded ? &work.selection : nullptr,nullptr);
     }
+}
+
+namespace {
+/// @brief 配置物の 1 パスぶんの PSO 要求を、SubmitSet の部品ごとの分岐と同じ条件で集める。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] ctx 描画対象の RenderInputs と描画先の登録簿。
+/// @param[in] pass 要求するパスの種類。
+/// @param[in] targets 描画先。無効なハンドルは読み飛ばす。
+void RequestInstancePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx, InstancePass pass,
+    std::span<const ResourceHandle<RenderTargetTag>> targets)
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().instances.empty()) {
+        return;
+    }
+    auto& cache = ctx.resources.AcquireOwnedSystem<InstanceResources>();
+    const bool forwardPass = pass == InstancePass::FORWARD;
+    const bool shadowPass = pass == InstancePass::SHADOW;
+    const bool capturePass = pass == InstancePass::CAPTURE;
+    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && !ctx.settings.IsWireframe()
+        && ctx.renderer.SupportsMeshShaders();
+    const auto request = [&](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) {
+        for (const auto target : targets) {
+            if (target.IsValid()) {
+                RequestDrawPipeline(sink, shader, state, target);
+            }
+        }
+    };
+    for (const auto& input : ctx.renderInputs->View().instances) {
+        if (!HasValidInput(ctx, input)) {
+            continue;
+        }
+        if (shadowPass ? !InstancePassPlan::ShadowCaster(input, ctx.isDeferred, 0)
+                       : forwardPass && !InstancePassPlan::Forward(input, ctx.isDeferred, 0)) {
+            continue;
+        }
+        for (const auto& part : input.parts) {
+            const auto& material = part.mesh.material;
+            if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
+                && material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
+                continue;
+            }
+            const bool standard = material.shaderCapabilities.SupportsGBuffer();
+            if ((pass == InstancePass::GBUFFER && !standard) || (forwardPass && ctx.isDeferred && standard)) {
+                continue;
+            }
+            // 撮影は専用の文脈 (Forward 経路) で描くので、要求側の経路には依らず全部品を上位集合として要求する。
+            const auto state = shadowPass || capturePass
+                ? GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, material.doubleSided, material.depthBias,
+                                         material.depthBiasSlope, false)
+                : MaterialPipeline(ctx, material);
+            // 常駐データで描くシェーダーと、インスタンシングが使えないときの個別描画のシェーダー。
+            ResourceHandle<ShaderTag> resident = cache.shaders[ResidentShaderSlot(pass, material)];
+            ResourceHandle<ShaderTag> individual;
+            switch (pass) {
+            case InstancePass::GBUFFER:
+                individual = ctx.handles.gbufferShader;
+                break;
+            case InstancePass::FORWARD:
+            case InstancePass::CAPTURE:
+                resident = ForwardInstanceShader(ctx.resources, cache, material);
+                individual = material.shader;
+                break;
+            case InstancePass::VELOCITY:
+                individual = cache.shaders[DRAW_VELOCITY_SHADER];
+                break;
+            default:
+                individual = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : ctx.handles.shadowShader;
+                break;
+            }
+            request(resident, state);
+            request(individual, state);
+            // 葉の揺れを持つクラスター LOD は、メッシュシェーダー経路で描く (SubmitSet の clustered と同じ条件)。
+            const bool clustered = meshlets && LeafAnimated(material) && part.mesh.Geometry().clusterLod
+                && (pass == InstancePass::GBUFFER || shadowPass);
+            if (!clustered) {
+                continue;
+            }
+            const auto meshPass = pass == InstancePass::GBUFFER ? MeshletDrawPass::GBUFFER
+                : UsesAlphaShadow(material) ? MeshletDrawPass::SHADOW_MASKED : MeshletDrawPass::SHADOW;
+            for (const auto target : targets) {
+                RequestMeshletPipeline(sink, ctx.resources, meshPass, state, target);
+            }
+        }
+    }
+}
+} // namespace
+
+void RequestInstanceGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext& context)
+{
+    const std::array targets{context.resourceRegistry.Target(resname::GBUFFER)};
+    RequestInstancePipelines(sink, context, InstancePass::GBUFFER, targets);
+}
+void RequestInstanceForwardPipelines(PipelineRequestSink& sink, const RenderPassContext& context)
+{
+    const std::array targets{context.resourceRegistry.Target(resname::HDR)};
+    RequestInstancePipelines(sink, context, InstancePass::FORWARD, targets);
+}
+void RequestInstanceVelocityPipelines(PipelineRequestSink& sink, const RenderPassContext& context)
+{
+    const std::array targets{context.resourceRegistry.Target(resname::VELOCITY)};
+    RequestInstancePipelines(sink, context, InstancePass::VELOCITY, targets);
+}
+void RequestInstanceShadowPipelines(PipelineRequestSink& sink, const RenderPassContext& context,
+    std::span<const ResourceHandle<RenderTargetTag>> targets)
+{
+    RequestInstancePipelines(sink, context, InstancePass::SHADOW, targets);
+}
+void RequestInstanceCapturePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
+    ResourceHandle<RenderTargetTag> target)
+{
+    const std::array targets{target};
+    RequestInstancePipelines(sink, context, InstancePass::CAPTURE, targets);
 }
 
 bool HasTerrainHiZInstanceCandidates(const RenderPassContext& context)

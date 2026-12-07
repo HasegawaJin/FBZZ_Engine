@@ -9,7 +9,9 @@
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyCapture.hpp>
+#include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include "../../../../Graphics/src/Passes/Geometry/Animation/OwnedSkinningBatch.hpp"
 #include <Graphics/Renderer/Shaders/IShader.hpp>

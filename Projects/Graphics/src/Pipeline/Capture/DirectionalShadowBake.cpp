@@ -4,8 +4,10 @@
 /// @date    2026-11-07
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
+#include <Graphics/Pipeline/PipelineRequestSubmission.hpp>
 
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/MaterialPipelines.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
@@ -307,6 +309,23 @@ bool BakeDirectionalStaticShadow(IRenderer& renderer, ResourceManager& resources
         frame.cameraPos = cascade.eyePos;
         frame.isOrthographic = 1.0f;
         renderer.BeginFrame();
+
+        // 撮影の入口で、ベイクの深度描画と抽出に使う PSO を集め、最初の描画の前に作らせる。
+        PipelineRequestSink requests;
+        for (const auto& input : draws) {
+            PipelineRequest depthRequest;
+            depthRequest.shader = shadowShader;
+            depthRequest.pipelineState = input.pipeline;
+            depthRequest.target = depth;
+            requests.Add(depthRequest);
+        }
+        PipelineRequest extractRequest;
+        extractRequest.shader = extractShader;
+        extractRequest.pipelineState = extractPipeline;
+        extractRequest.target = extract;
+        requests.Add(extractRequest);
+        SubmitPipelineRequests(renderer, resources, requests);
+
         renderer.SetRenderTarget(depth, resources);
         renderer.ClearDepth();
         resources.Update(frameCB, &frame, sizeof(frame));

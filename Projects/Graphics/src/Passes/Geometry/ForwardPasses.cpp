@@ -9,6 +9,10 @@
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Passes/Geometry/CameraClear.hpp>
+#include <Graphics/Passes/Geometry/ForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
+#include <Graphics/Passes/Geometry/ScreenSpaceOcclusionReads.hpp>
 #include <algorithm>
 #include <vector>
 #include <optional>
@@ -191,6 +195,8 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx
 void ForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
     RequestForwardOpaquePipelines(sink, ctx);
+    RequestInstanceForwardPipelines(sink, ctx);
+    RequestFiberColorPipelines(sink, ctx);
 }
 
 void ForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)

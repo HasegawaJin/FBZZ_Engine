@@ -16,6 +16,7 @@ class IRenderer;
 class ResourceManager;
 struct DrawCall;
 struct RenderPassContext;
+class PipelineRequestSink;
 
 inline constexpr std::string_view OCCLUDER_DEPTH = "OccluderDepth";
 inline constexpr std::string_view OCCLUSION_HIZ = "OcclusionHiZ";
@@ -44,6 +45,13 @@ struct GpuHiZ {
 
 [[nodiscard]] bool SupportsViewGpuOcclusion(const RenderPassContext& ctx);
 [[nodiscard]] bool DrawOpaqueOccluderDepth(RenderPassContext& ctx);
+/// @brief DrawOpaqueOccluderDepth が引く PSO (遮蔽用の深度シェーダーと材質ごとの PSO 記述) を要求する。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] ctx 描画対象の RenderInputs と設定。
+/// @param[in] target 遮蔽用の深度の描画先。無効なら何もしない。
+/// @note 画面上の大きさや遮蔽による絞り込みは Execute 側で行うため、要求は上位集合になる。
+FBZZ_GRAPHICS_API void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<RenderTargetTag> target);
 void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy);
 [[nodiscard]] GpuHiZ ReadViewGpuHiZ(const RenderPassContext& ctx);
 [[nodiscard]] bool BindMeshOcclusionArguments(RenderPassContext& ctx, const RenderInputs& scene, std::size_t itemIndex,

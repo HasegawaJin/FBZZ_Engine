@@ -8,6 +8,7 @@
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <limits>
 
 namespace fbzz::renderer {

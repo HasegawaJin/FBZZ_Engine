@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/WaterCausticsPass.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
@@ -24,6 +24,8 @@ namespace fbzz::renderer {
 
 namespace {
 
+/// @brief 集光模様を受ける面の深度コピー先の記述子。作成 (Ensure) と PSO の要求が同じ値を使う。
+constexpr RenderTargetDesc CAUSTICS_DEPTH_DESC = CameraDepthTargetDesc(0);
 
 renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer::ResourceManager& resources)
 {
@@ -150,7 +152,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         return;
     }
 
-    (void)s_causticsDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, renderer::CameraDepthTargetDesc(0));
+    (void)s_causticsDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, CAUSTICS_DEPTH_DESC);
 
     renderer::ResourceHandle<renderer::TextureTag> causticsTex = fallbackCaustics;
     if (source.texture.IsValid()) {
@@ -250,11 +252,13 @@ void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const Render
     RequestDrawPipeline(sink, h.causticsShader, h.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
 
     // 深度のコピー先はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
-    // 作成済み (2 フレーム目以降) のときだけ要求する。初回だけは描画中の作成が残る。
-    if (h.causticsDepthRT && h.causticsDepthRT->IsValid()) {
-        const auto& owned = ctx.resources.AcquireOwnedSystem<CausticsResources>();
-        RequestDrawPipeline(sink, owned.depthCopyShader, h.defaultPSO, h.causticsDepthRT->Handle());
-    }
+    // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
+    const auto& owned = ctx.resources.AcquireOwnedSystem<CausticsResources>();
+    PipelineRequest depthCopy;
+    depthCopy.shader = owned.depthCopyShader;
+    depthCopy.pipelineState = h.defaultPSO;
+    depthCopy.layout = PipelineTargetLayout::FromDesc(CAUSTICS_DEPTH_DESC);
+    sink.Add(depthCopy);
 }
 
 void WaterCausticsPass::Execute(PassResources&, RenderPassContext& ctx)

@@ -17,6 +17,15 @@
 #include <Graphics/RayTracing/RayResourceNames.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Passes/Geometry/CameraClear.hpp>
+#include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
+#include <Graphics/Passes/Geometry/DeferredDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Passes/Geometry/ForwardTransparentPass.hpp>
+#include <Graphics/Passes/Geometry/GBufferPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
+#include <Graphics/Passes/Geometry/ScreenSpaceOcclusionReads.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <array>
@@ -640,6 +649,8 @@ void GBufferPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) cons
 void GBufferPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
     RequestGBufferPipelines(sink, ctx);
+    RequestInstanceGBufferPipelines(sink, ctx);
+    RequestFiberGBufferPipelines(sink, ctx);
 }
 
 void GBufferPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -683,6 +694,7 @@ void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassCont
 void DeferredForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
     RequestForwardRoutePipelines(sink, ctx, GeometryRoute::ForwardOpaque, false);
+    RequestInstanceForwardPipelines(sink, ctx);
 }
 
 void DeferredForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)

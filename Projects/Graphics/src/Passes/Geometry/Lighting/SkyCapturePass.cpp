@@ -10,8 +10,9 @@
 /// @note ドームを画面のどこに置くかにしか使わない。面ごとの view (回転) + 90° 射影を差し替えるだけで
 /// @note 各面の大気へ SkyCloudCapture が同じワールド空間の雲を重ねる。
 #include "CubemapCapture.hpp"
+#include <Graphics/Pipeline/PipelineRequestSubmission.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyCapture.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
@@ -91,6 +92,18 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
     if (captureClouds) {
         resources.Update(h.volumetricCloudCB, &environment.cloud, sizeof(environment.cloud));
     }
+
+    // 撮影の入口で、6 面の描画が引く PSO (空のドームと、雲を重ねるときの雲) を作らせる。
+    PipelineRequestSink requests;
+    RequestCaptureSkyPipeline(requests, h, h.skyEnvCubeRT);
+    if (captureClouds) {
+        PipelineRequest cloudRequest;
+        cloudRequest.shader = h.skyCloudCaptureShader;
+        cloudRequest.pipelineState = h.volumetricCloudPremultipliedPSO;
+        cloudRequest.target = h.skyEnvCubeRT;
+        requests.Add(cloudRequest);
+    }
+    SubmitPipelineRequests(renderer, resources, requests);
 
     // 雲の視線復元も行うため、90°・アスペクト 1 の Reversed-Z 射影と雲の最大距離を使う。
     const float captureFar = captureClouds ? (std::max)(environment.cloud.cloudNoise.w, 10.0f) : 10.0f;

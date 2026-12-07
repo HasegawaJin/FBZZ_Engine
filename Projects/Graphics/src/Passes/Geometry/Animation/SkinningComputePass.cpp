@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Geometry/SkinningTrace.hpp>
 #include "OwnedSkinningBatch.hpp"
 #include <Core/Logger/Logger.hpp>

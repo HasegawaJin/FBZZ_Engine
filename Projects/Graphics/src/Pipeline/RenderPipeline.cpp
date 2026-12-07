@@ -7,7 +7,7 @@
 #include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

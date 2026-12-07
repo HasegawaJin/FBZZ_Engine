@@ -3,11 +3,14 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-25
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/LightCookiePass.hpp>
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include "../GeometryPipelineRequests.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -129,6 +132,18 @@ void ExecuteLightCookiePass(RenderPassContext& ctx)
 void LightCookiePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Write(resname::LIGHT_COOKIE_ATLAS);
+}
+
+void LightCookiePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (ctx.Lighting().lightCookieViewCount <= 0) {
+        return;
+    }
+    // 転写は頂点バッファの無い全画面三角形。描画先はビューが持つ Cookie のアトラス。
+    const auto atlas = ctx.resourceRegistry.Target(resname::LIGHT_COOKIE_ATLAS);
+    if (atlas.IsValid()) {
+        RequestDrawPipeline(sink, ctx.handles.cookieBlitShader, ctx.handles.cookieBlitPSO, atlas);
+    }
 }
 
 void LightCookiePass::Execute(PassResources&, RenderPassContext& ctx)

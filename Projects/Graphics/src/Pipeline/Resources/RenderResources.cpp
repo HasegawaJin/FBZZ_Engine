@@ -3,7 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/LightCookiePass.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
@@ -389,12 +392,11 @@ bool TaaHistoryResources::PrepareColorHistory(ResourceManager& resources, uint32
     flip = false;
 
     // 色と深度は常に 2 組揃えて公開する。失敗時は途中までの資源を戻し、次のフレームで再試行する。
-    constexpr RenderTargetDesc HISTORY_DESC{2, Format::RGBA16F, false};
-    OwnedResource<RenderTargetTag> first = resources.CreateRenderTarget(width, height, HISTORY_DESC);
+    OwnedResource<RenderTargetTag> first = resources.CreateRenderTarget(width, height, TAA_HISTORY_DESC);
     if (!resources.Get(first.Get())) {
         return false;
     }
-    OwnedResource<RenderTargetTag> second = resources.CreateRenderTarget(width, height, HISTORY_DESC);
+    OwnedResource<RenderTargetTag> second = resources.CreateRenderTarget(width, height, TAA_HISTORY_DESC);
     if (!resources.Get(second.Get())) {
         return false;
     }
@@ -410,7 +412,7 @@ bool TaaHistoryResources::TryCreatePhases(ResourceManager& resources, uint32_t w
     }
     decltype(m_phases) pending;
     for (auto& phase : pending) {
-        phase.Reset(resources.CreateRenderTarget(width, height, {1, Format::RGBA16F, false}));
+        phase.Reset(resources.CreateRenderTarget(width, height, TAA_PHASE_DESC));
         if (!resources.Get(phase.Get())) {
             return false;
         }

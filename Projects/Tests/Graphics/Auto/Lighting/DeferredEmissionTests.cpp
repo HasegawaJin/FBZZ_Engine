@@ -22,7 +22,13 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/DeferredDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Passes/Geometry/ForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/ForwardTransparentPass.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>

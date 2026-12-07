@@ -9,7 +9,20 @@
 #include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
+#include <Graphics/Passes/Geometry/DeferredDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Passes/Geometry/ForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/ForwardTransparentPass.hpp>
+#include <Graphics/Passes/Geometry/GBufferPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ClusterLightCullPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/LightCookiePass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SunMoonPass.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/WaterCausticsPass.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 
 namespace fbzz::renderer {
@@ -22,6 +35,14 @@ public:
     void Setup(PassBuilder& builder, const RenderPassContext&) const override
     {
         builder.Write(OCCLUDER_DEPTH).SetAutoTarget(OCCLUDER_DEPTH);
+    }
+
+    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override
+    {
+        // 遮蔽用の深度は地形と不透明メッシュだけを描く。描画先は Setup の SetAutoTarget が束縛する。
+        const auto target = ctx.resourceRegistry.Target(OCCLUDER_DEPTH);
+        RequestTerrainOccluderPipelines(sink, ctx, target);
+        RequestOpaqueOccluderPipelines(sink, ctx, target);
     }
 
     void Execute(PassResources& resources, RenderPassContext& ctx) override

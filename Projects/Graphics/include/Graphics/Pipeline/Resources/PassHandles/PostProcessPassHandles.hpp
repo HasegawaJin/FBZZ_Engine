@@ -4,11 +4,17 @@
 /// @date    2026-12-06
 #pragma once
 #include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/Format.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <vector>
 
 namespace fbzz::renderer {
+
+/// @brief TAA の色と深度の履歴 (ping-pong の 1 組) の記述子。資源の作成と PSO の要求が同じ値を使う。
+inline constexpr RenderTargetDesc TAA_HISTORY_DESC{2, Format::RGBA16F, false};
+/// @brief TAA の位相別の未蓄積色の記述子。資源の作成と PSO の要求が同じ値を使う。
+inline constexpr RenderTargetDesc TAA_PHASE_DESC{1, Format::RGBA16F, false};
 
 /// @brief Bloom・合成・FXAA・拡縮・露出・TAA・モーションブラー・レンズフレアなどポスト処理に使う資源のハンドル。
 /// @note RenderPassHandles が 1 ビュー分に束ねる機能別資源の 1 つ。メンバー名は束ねる前と同じ。

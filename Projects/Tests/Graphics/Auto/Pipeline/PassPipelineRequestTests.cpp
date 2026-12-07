@@ -7,8 +7,20 @@
 /// @note GPU を使わず、描画命令を記録する fake backend で「Execute が出した描画の組が要求の部分集合」であることを確かめる。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/DeferredDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/DecalDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/ForwardTransparentPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Passes/Geometry/Effects/TrailRenderPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/LightCookiePass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyPass.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SunMoonPass.hpp>
+#include <Graphics/Passes/Geometry/ObjectMaskPass.hpp>
+#include <Graphics/Passes/Geometry/VelocityPass.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
@@ -242,6 +254,39 @@ TEST_F(PassPipelineRequestTest, MeshPassesRequestNothingWithoutSceneInput)
 
     EXPECT_TRUE(Collect(r::ForwardTransparentPass{}).empty());
     EXPECT_TRUE(Collect(r::DeferredForwardOpaquePass{}).empty());
+}
+
+/// @brief 場面の入力が無い間、粒子・軌跡パスは何も要求しない。
+TEST_F(PassPipelineRequestTest, EffectPassesRequestNothingWithoutSceneInput)
+{
+    const auto hdr = MakeTarget();
+    m_context.resourceRegistry.BindTarget(r::resname::HDR, hdr);
+
+    EXPECT_TRUE(Collect(r::ParticlePass{}).empty());
+    EXPECT_TRUE(Collect(r::TrailRenderPass{}).empty());
+}
+
+/// @brief LightCookie は、焼くビューがあり描画先のアトラスが登録されているときだけ転写の PSO を要求する。
+TEST_F(PassPipelineRequestTest, LightCookieRequestsBlitOnlyWhenViewsExist)
+{
+    const auto atlas = MakeTarget();
+    m_handles.cookieBlitShader = MakeShader("CookieBlitA.hlsl");
+    m_handles.cookieBlitPSO = MakeState();
+    m_context.resourceRegistry.BindTarget(r::resname::LIGHT_COOKIE_ATLAS, atlas);
+
+    EXPECT_TRUE(Collect(r::LightCookiePass{}).empty());
+
+    m_context.Lighting().lightCookieViewCount = 1;
+    const auto requests = Collect(r::LightCookiePass{});
+    EXPECT_TRUE(Has(requests, m_handles.cookieBlitShader, m_handles.cookieBlitPSO, atlas));
+}
+
+/// @brief メッシュレットの要求は、描画先が無効なら捨てる。
+TEST_F(PassPipelineRequestTest, MeshletRequestDropsInvalidTarget)
+{
+    r::PipelineRequestSink sink;
+    r::RequestMeshletPipeline(sink, m_resources, r::MeshletDrawPass::GBUFFER, MakeState(), {});
+    EXPECT_TRUE(sink.Requests().empty());
 }
 
 } // namespace fbzz::tests

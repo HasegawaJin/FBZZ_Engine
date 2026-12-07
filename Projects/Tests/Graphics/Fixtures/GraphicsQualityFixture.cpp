@@ -6,6 +6,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <objbase.h>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #pragma comment(lib, "ole32.lib")
 namespace fbzz::tests {
 struct GraphicsQualityPlatformState {

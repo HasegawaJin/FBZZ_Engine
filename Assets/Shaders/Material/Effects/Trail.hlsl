@@ -8,7 +8,7 @@
 #define FBZZ_MATERIAL_CONSTANTS
 cbuffer TrailConstants : register(CB_MATERIAL)
 {
-    // colorStart / colorEnd は CPU 側でリニア化済み (GeometryPasses.hpp の TrailCB を参照)。
+    // colorStart / colorEnd は CPU 側でリニア化済み (TrailConstantsCB.hpp の TrailCB を参照)。
     float4 colorStart;
     float4 colorEnd;
     float  uvScrollSpeed;
@@ -16,7 +16,7 @@ cbuffer TrailConstants : register(CB_MATERIAL)
     float  trailTime;
     // bit0 = テクスチャが sRGB エンコード。
     uint   gTrailFlags;
-    // 多キー色 (GeometryPasses.hpp の TrailCB と一致させること)。
+    // 多キー色 (TrailConstantsCB.hpp の TrailCB と一致させること)。
     // gGradientKeyCount = 0 なら colorStart / colorEnd の 2 点で描く。
     float4 gGradientColors[8]; // リニア化済み
     float4 gGradientTimes[2];  // 8 個のキー時刻

@@ -6,7 +6,8 @@
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
 #include <Graphics/Passes/RayTracing/RayGameReconstructionPass.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/GBufferPass.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>

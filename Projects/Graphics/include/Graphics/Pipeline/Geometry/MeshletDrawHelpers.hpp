@@ -10,6 +10,7 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/State/PipelineRequest.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstdint>
 
@@ -68,6 +69,17 @@ struct MeshletClusterInstances {
                                          bool forceMesh = false,
                                          const MeshletClusterView* clusterView = nullptr,
                                          const GpuHiZ* hierarchy = nullptr);
+
+/// @brief メッシュレット描画が使うメッシュシェーダー経路の PSO を要求する。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in,out] resources メッシュレット用シェーダーの読み込み先。メッシュシェーダーとして読めなければ何もしない。
+/// @param[in] pass 描画パスの種類。GBuffer・影・切り抜き影でシェーダーが違う。
+/// @param[in] pipelineState 描画が引く PSO 記述。TryPrepareMeshletDraw は元の描画命令の PSO 記述をそのまま引き継ぐ。
+/// @param[in] target 描画先。
+/// @note 要求はメッシュシェーダー経路 (PipelineRequest::meshShader) として登録する。呼び出し側は Execute と同じ条件 (MESH_SHADER 描画かつ対応デバイス) のときだけ呼ぶ。
+FBZZ_GRAPHICS_API void RequestMeshletPipeline(PipelineRequestSink& sink, ResourceManager& resources, MeshletDrawPass pass,
+                                              ResourceHandle<PipelineStateTag> pipelineState,
+                                              ResourceHandle<RenderTargetTag> target);
 
 struct RenderPassContext;
 [[nodiscard]] ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx);

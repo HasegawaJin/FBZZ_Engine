@@ -7,7 +7,8 @@
 #include <Core/Util/StringUtils.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Geometry/FiberPlacement.hpp>
 #include <Graphics/Renderer/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>

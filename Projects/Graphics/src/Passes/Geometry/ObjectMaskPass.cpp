@@ -14,6 +14,8 @@
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/SelectionConstantsCB.hpp>
+#include <Graphics/Passes/Geometry/ObjectMaskPass.hpp>
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
 

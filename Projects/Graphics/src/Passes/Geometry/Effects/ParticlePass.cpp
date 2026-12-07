@@ -3,7 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleOverdrawPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleReactivePass.hpp>
+#include <Graphics/Passes/Geometry/Effects/RibbonGeometry.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
+#include "../GeometryPipelineRequests.hpp"
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
 #include <Graphics/Effects/Particles/ParticleColorSpace.hpp>
@@ -959,6 +965,70 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
 }
 
 
+namespace {
+/// @brief SizedRenderTarget::Ensure(..., 1) が作る描画先 (RGBA16F・深度付き・色面 1) と同じ構成。
+/// @note 粒子の屈折元・反応マスク・重なり計数の描画先は、初回フレームでは Execute の中で初めて作られる。
+PipelineTargetLayout DefaultColorTargetLayout()
+{
+    return PipelineTargetLayout::FromDesc(RenderTargetDesc{});
+}
+} // namespace
+
+void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
+        return;
+    }
+    const auto& h = ctx.handles;
+    auto& shared = ctx.resources.Rendering().Shared();
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    const auto request = [&](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) {
+        if (hdr.IsValid()) {
+            RequestDrawPipeline(sink, shader, state, hdr);
+        }
+    };
+    constexpr auto LAYER_MASK_BITS = std::numeric_limits<uint32_t>::digits;
+    bool distortion = false;
+    for (const auto& emitter : ctx.renderInputs->View().particles) {
+        if (emitter.layer >= LAYER_MASK_BITS || (ctx.cullingMask & (uint32_t{1} << emitter.layer)) == 0
+            || emitter.drawCount <= 0) {
+            continue;
+        }
+        distortion = distortion || emitter.runtime.material.distortion;
+        const auto& custom = emitter.runtime.customShader;
+        if (emitter.gpu) {
+            if (emitter.settings.meshParticle) {
+                request(h.particleGpuMeshShader, h.meshTrailPSO);
+                continue;
+            }
+            request(custom.IsValid() ? custom : h.particleGpuShader,
+                    SelectParticlePSO(emitter, h.particleGpuPSO, h.particleGpuAlphaPSO, h.particleGpuPremultipliedPSO));
+            continue;
+        }
+        const auto state = SelectParticlePSO(emitter, h.particlePSO, h.particleAlphaPSO, h.particlePremultipliedPSO);
+        request(custom.IsValid() ? custom : h.particleShader, state);
+        // インスタンス描画用のレコードを借りられたときだけ使う専用シェーダー。借りられなければ頂点バッファの描画へ戻る。
+        if (!custom.IsValid() && emitter.runtime.material.selfShadowStrength <= 0.0f) {
+            request(shared.particleCpuInstanceShader, state);
+        }
+        if (emitter.runtime.material.selfShadowStrength > 0.0f && h.particleSelfShadowRT.IsValid()) {
+            RequestDrawPipeline(sink, h.particleSelfShadowShader, h.particlePSO, h.particleSelfShadowRT);
+        }
+        const auto& trail = emitter.settings.trail;
+        if (trail.trailEnabled && trail.trailRibbon) {
+            request(h.trailShader, h.trailPSO);
+        }
+    }
+    if (distortion) {
+        // 屈折元の退避 (CaptureParticleSceneColor)。退避先は Execute の中で初めて作られる。
+        auto& copyShader = shared.copyColorShader;
+        if (!ctx.resources.Get(copyShader)) {
+            copyShader = ctx.resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+        }
+        RequestDrawPipelineWithLayout(sink, copyShader, h.postprocPSO, DefaultColorTargetLayout());
+    }
+}
+
 void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
@@ -975,6 +1045,28 @@ void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderPassContext&)
     builder.ReadWrite(resname::HDR);
 }
 
+void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    const auto& h = ctx.handles;
+    auto& resources = ctx.resources;
+    auto& shared = resources.Rendering().Shared();
+    if (!resources.Get(shared.particleOverdrawShader)) {
+        shared.particleOverdrawShader = resources.LoadShader("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
+    }
+    if (!resources.Get(shared.particleHeatmapShader)) {
+        shared.particleHeatmapShader = resources.LoadShader("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
+    }
+    // 計数先は Execute の中で初めて作られるので、構成を値で渡す。
+    const auto layout = DefaultColorTargetLayout();
+    RequestDrawPipelineWithLayout(sink, shared.particleOverdrawShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, shared.particleCpuInstanceOverdrawShader, h.particlePSO, layout);
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    if (hdr.IsValid()) {
+        RequestDrawPipeline(sink, shared.particleHeatmapShader,
+            ctx.settings.particleOverdrawIncludeModels ? h.volumetricCloudPSO : h.postprocPSO, hdr);
+    }
+}
+
 bool ParticleOverdrawPass::IsEnabled(const RenderPassContext& ctx) const
 {
     return ctx.settings.particleOverdrawView;
@@ -988,6 +1080,27 @@ void ParticleOverdrawPass::Execute(PassResources&, RenderPassContext& ctx)
 void ParticleReactivePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
+}
+
+void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().particles.empty()) {
+        return;
+    }
+    const auto& h = ctx.handles;
+    auto& resources = ctx.resources;
+    auto& shared = resources.Rendering().Shared();
+    if (!resources.Get(shared.particleReactiveShader)) {
+        shared.particleReactiveShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
+    }
+    if (!resources.Get(shared.particleReactiveGpuShader)) {
+        shared.particleReactiveGpuShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
+    }
+    // 反応マスクは本番描画と同じ形を数え直す。描画先は Execute の中で初めて作られるので、構成を値で渡す。
+    const auto layout = DefaultColorTargetLayout();
+    RequestDrawPipelineWithLayout(sink, shared.particleReactiveShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, shared.particleCpuInstanceReactiveShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, shared.particleReactiveGpuShader, h.particleGpuPSO, layout);
 }
 
 bool ParticleReactivePass::IsEnabled(const RenderPassContext& ctx) const

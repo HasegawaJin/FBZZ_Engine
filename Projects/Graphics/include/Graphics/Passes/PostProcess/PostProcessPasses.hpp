@@ -7,10 +7,23 @@
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 
 #include <cstdint>
+#include <span>
 
 namespace fbzz::renderer {
 FBZZ_GRAPHICS_API void ExecuteCustomPostProcessPass(RenderPassContext&, uint32_t, uint32_t);
 FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(RenderPassContext&, uint32_t);
+
+/// @brief カスタムポストプロセスの描画 (HDR 段と LDR 段) が引く PSO を要求に足す。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] ctx 描画入力 (解決済みのシェーダー) と設定を持つ文脈。描画入力が未抽出なら何もしない。
+/// @param[in] hdr HDR 段の描画先 (ビューの HDR)。
+/// @param[in] hdrEffectIndices HDR 段 (AfterOpaque / SceneHDR) で走る効果の添字。
+/// @param[in] postProcessIndices LDR 段 (PostProcess) で走る効果の添字。
+/// @note ExecuteCustomHdrPass / ExecuteCustomPostProcessPass と同じ条件でシェーダーと PSO を選ぶ。
+/// @note グラフのパスではなく lambda で登録されるので、ViewPipeline の準備段階が呼んで送る。
+FBZZ_GRAPHICS_API void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<RenderTargetTag> hdr, std::span<const uint32_t> hdrEffectIndices,
+    std::span<const uint32_t> postProcessIndices);
 
 struct RenderPassContext;
 

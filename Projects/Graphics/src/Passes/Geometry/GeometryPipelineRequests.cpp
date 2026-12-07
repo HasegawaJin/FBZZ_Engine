@@ -5,12 +5,21 @@
 #include "GeometryPipelineRequests.hpp"
 
 #include "RenderScenePassHelpers.hpp"
+#include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 
 namespace fbzz::renderer {
 
 namespace {
+
+/// @brief 材質の PSO 記述 (MaterialPipeline と同じ規則) を返す。
+ResourceHandle<PipelineStateTag> MaterialPsoDesc(const RenderPassContext& ctx, const RenderMaterial& material)
+{
+    return GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend, material.doubleSided, material.depthBias,
+                                  material.depthBiasSlope, ctx.settings.IsWireframe());
+}
 
 /// @brief 材質の PSO 記述 (MaterialPipeline と同じ規則) を引いて要求を足す。
 void AddMaterialRequest(PipelineRequestSink& sink, const RenderPassContext& ctx, const RenderMaterial& material,
@@ -18,8 +27,7 @@ void AddMaterialRequest(PipelineRequestSink& sink, const RenderPassContext& ctx,
 {
     PipelineRequest request;
     request.shader = shader;
-    request.pipelineState = GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend,
-        material.doubleSided, material.depthBias, material.depthBiasSlope, ctx.settings.IsWireframe());
+    request.pipelineState = MaterialPsoDesc(ctx, material);
     request.target = target;
     sink.Add(request);
 }
@@ -33,6 +41,16 @@ void RequestDrawPipeline(PipelineRequestSink& sink, ResourceHandle<ShaderTag> sh
     request.shader = shader;
     request.pipelineState = pipelineState;
     request.target = target;
+    sink.Add(request);
+}
+
+void RequestDrawPipelineWithLayout(PipelineRequestSink& sink, ResourceHandle<ShaderTag> shader,
+                                   ResourceHandle<PipelineStateTag> pipelineState, const PipelineTargetLayout& layout)
+{
+    PipelineRequest request;
+    request.shader = shader;
+    request.pipelineState = pipelineState;
+    request.layout = layout;
     sink.Add(request);
 }
 
@@ -106,6 +124,7 @@ void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext&
     const auto& input = *ctx.renderInputs;
     const auto& handles = ctx.handles;
     const auto target = ctx.resourceRegistry.Target(resname::GBUFFER);
+    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.renderer.SupportsMeshShaders();
     for (const auto& object : input.Objects()) {
         if (!object.colorEligible || !MatchesView(ctx, object)) {
             continue;
@@ -120,6 +139,10 @@ void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext&
             AddMaterialRequest(sink, ctx, item.material, handles.gbufferShader, target);
             if (object.skinned) {
                 AddMaterialRequest(sink, ctx, item.material, handles.gbufferSkinnedShader, target);
+            }
+            // メッシュシェーダー経路は TryPrepareMeshletDraw が元の描画命令の PSO 記述を引き継ぐ。
+            if (meshlets && IsMeshletDrawCandidate(item, object.skinned, MeshletDrawPass::GBUFFER)) {
+                RequestMeshletPipeline(sink, ctx.resources, MeshletDrawPass::GBUFFER, MaterialPsoDesc(ctx, item.material), target);
             }
         }
     }

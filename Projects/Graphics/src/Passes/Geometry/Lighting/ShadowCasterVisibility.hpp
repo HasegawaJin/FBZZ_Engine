@@ -5,6 +5,7 @@
 #pragma once
 #include "../RenderScenePassHelpers.hpp"
 #include <algorithm>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 
 namespace fbzz::renderer::shadow_visibility_detail {
 

@@ -644,6 +644,21 @@ ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx)
     return state.windFrame;
 }
 
+void RequestMeshletPipeline(PipelineRequestSink& sink, ResourceManager& resources, MeshletDrawPass pass,
+                            ResourceHandle<PipelineStateTag> pipelineState, ResourceHandle<RenderTargetTag> target)
+{
+    const ResourceHandle<ShaderTag> meshShader = MeshletShader(resources, StateFor(resources), pass);
+    if (!meshShader.IsValid() || !target.IsValid()) {
+        return;
+    }
+    PipelineRequest request;
+    request.shader = meshShader;
+    request.pipelineState = pipelineState;
+    request.target = target;
+    request.meshShader = true;
+    sink.Add(request);
+}
+
 void SubmitMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawPass pass)
 {
     if (QueueCompactedMeshletDraw(ctx, draw, pass, draw, nullptr)) {

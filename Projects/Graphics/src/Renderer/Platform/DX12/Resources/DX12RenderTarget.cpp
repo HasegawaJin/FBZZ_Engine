@@ -6,6 +6,7 @@
 
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
+#include "../Pipeline/DX12PipelineTargetKey.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <cassert>
 #include <bit>
@@ -129,21 +130,6 @@ bool DX12RenderTarget::InitCubemap(
     return true;
 }
 
-/// @note Format → DXGI。DX11 側 (DX11RenderTarget.cpp) と同じ対応にすること。
-static DXGI_FORMAT ToDxgi(Format format)
-{
-    switch (format) {
-    case Format::RGBA16F:    return DXGI_FORMAT_R16G16B16A16_FLOAT;
-    case Format::RGBA8:      return DXGI_FORMAT_R8G8B8A8_UNORM;
-    case Format::R11G11B10F: return DXGI_FORMAT_R11G11B10_FLOAT;
-    case Format::RG16F:      return DXGI_FORMAT_R16G16_FLOAT;
-    case Format::R16F:       return DXGI_FORMAT_R16_FLOAT;
-    case Format::R8:         return DXGI_FORMAT_R8_UNORM;
-    case Format::RGBA32F:    return DXGI_FORMAT_R32G32B32A32_FLOAT;
-    }
-    return DXGI_FORMAT_R16G16B16A16_FLOAT;
-}
-
 bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
                             uint32_t width, uint32_t height, const RenderTargetDesc& desc)
 {
@@ -189,7 +175,7 @@ bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
     colorDesc.Height = height;
     colorDesc.DepthOrArraySize = 1;
     colorDesc.MipLevels = 1;
-    colorDesc.Format = ToDxgi(desc.format);
+    colorDesc.Format = ToDxgiFormat(desc.format);
     m_colorFormat = colorDesc.Format;
     colorDesc.SampleDesc.Count = 1;
     colorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;

@@ -14,7 +14,7 @@
 #include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
@@ -699,7 +699,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
         probe.updateInterval = 0;
         auto& glass = node.AddComponent<scene::MaterialComponent>();
         glass.SetMaterialPath(materialPath);
-        ASSERT_TRUE(glass.EnsureMaterialAsset());
+        ASSERT_TRUE(glass.SyncMaterialAsset());
     }
     world.GetGameObject(eyes[1])->transform.worldRotation = math::Quaternion::LookRotation({0,0,-1}, {0,1,0});
     scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles);

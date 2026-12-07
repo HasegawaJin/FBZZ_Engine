@@ -16,13 +16,17 @@
 #include "../Surfaces/TerrainShadowBatch.hpp"
 #include "../../../Renderer/Visibility/GpuCullDrawQueue.hpp"
 #include "../../../Renderer/Visibility/RenderSceneSpatialQueries.hpp"
+#include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowPass.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <array>
@@ -1038,6 +1042,11 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
     if (!ctx.renderInputs) {
         return;
     }
+    // 地形・配置物の影は、それぞれの描画関数が引く固有のシェーダーを持つ。
+    RequestTerrainShadowPipelines(sink, ctx, h.defaultPSO, targets);
+    RequestInstanceShadowPipelines(sink, ctx, targets);
+    RequestFiberShadowPipelines(sink, ctx, targets);
+    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.renderer.SupportsMeshShaders();
 
     // メッシュ影は材質の PSO 記述 (両面・深度バイアス) と、切り抜き・スキンの別で組み合わせが決まる。
     // 集計してから 1 種類ずつ要求し、物体数に比例して要求を出さない。
@@ -1061,6 +1070,13 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
     for (const auto& [doubleSided, depthBias, depthBiasSlope, masked, skinned] : variants) {
         const auto materialState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, doubleSided,
             depthBias, depthBiasSlope, false);
+        if (meshlets) {
+            // メッシュシェーダー経路は TryPrepareMeshletDraw が元の描画命令の PSO 記述を引き継ぐ。
+            for (const auto target : targets) {
+                RequestMeshletPipeline(sink, ctx.resources, masked ? MeshletDrawPass::SHADOW_MASKED : MeshletDrawPass::SHADOW,
+                                       materialState, target);
+            }
+        }
         if (masked) {
             const auto& maskedShadow = MaskedShadows(ctx.resources);
             request(skinned ? maskedShadow.shaders[2] : maskedShadow.shaders[0], materialState);

@@ -18,6 +18,16 @@ size_t PipelineRequestHash::operator()(const PipelineRequest& request) const
     hash = hash * 1000003u ^ std::hash<uint32_t>{}(request.target.gen);
     hash = hash * 1000003u ^ static_cast<size_t>(request.topology);
     hash = hash * 1000003u ^ static_cast<size_t>(request.meshShader);
+    if (request.layout) {
+        const PipelineTargetLayout& layout = *request.layout;
+        hash = hash * 1000003u ^ static_cast<size_t>(layout.colorCount + 1u);
+        hash = hash * 1000003u ^ static_cast<size_t>(layout.reversedZ);
+        hash = hash * 1000003u ^ static_cast<size_t>(layout.withStencil);
+        const uint32_t used = layout.colorCount < PipelineTargetLayout::MAX_COLOR ? layout.colorCount : PipelineTargetLayout::MAX_COLOR;
+        for (uint32_t index = 0; index < used; ++index) {
+            hash = hash * 1000003u ^ static_cast<size_t>(layout.colorFormats[index]);
+        }
+    }
     return hash;
 }
 

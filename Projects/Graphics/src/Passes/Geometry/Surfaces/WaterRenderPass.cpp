@@ -4,7 +4,10 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ForwardShadingBindings.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
+#include "../GeometryPipelineRequests.hpp"
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchMorph.hpp>
 #include <Graphics/Effects/Surfaces/WaterGrid.hpp>
@@ -970,6 +973,41 @@ void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& 
     }
 }
 
+namespace {
+/// @brief 水面の面ストリップと三角形リストの両方を、描画先ごとに要求する。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] ctx 描画設定。ストリップは rasterGeometryMode が TRIANGLE_STRIP のときだけ使われる。
+/// @param[in] shader 描画に使うシェーダー。
+/// @param[in] state 描画に使う PSO 記述。
+/// @param[in] target 描画先。無効なら何もしない。
+void RequestWaterSurfacePipeline(PipelineRequestSink& sink, const RenderPassContext& ctx, ResourceHandle<ShaderTag> shader,
+    ResourceHandle<PipelineStateTag> state, ResourceHandle<RenderTargetTag> target)
+{
+    if (!target.IsValid()) {
+        return;
+    }
+    RequestDrawPipeline(sink, shader, state, target);
+    if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
+        PipelineRequest strip;
+        strip.shader = shader;
+        strip.pipelineState = state;
+        strip.target = target;
+        strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
+        sink.Add(strip);
+    }
+}
+} // namespace
+
+void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.waterMediumPassActive || !ctx.handles.waterMediumAtlasRT) {
+        return;
+    }
+    const auto& handles = GetWaterDrawResources(ctx.resources);
+    RequestWaterSurfacePipeline(sink, ctx, handles.mediumAtlasShader, handles.mediumAtlasPSO,
+        ctx.handles.waterMediumAtlasRT->Handle());
+}
+
 void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // Resource and Submit callbacks may replace the context publication; keep this invocation's immutable inputs alive.
@@ -1081,6 +1119,16 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ct
         return;
     }
     builder.Read(resname::HDR).Read(resname::WATER_MEDIUM_ATLAS).Write(resname::WATER_INTERFACE);
+}
+
+void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.waterMediumPassActive || !ctx.waterInterfacePassActive || !ctx.handles.waterInterfaceRT) {
+        return;
+    }
+    const auto& handles = GetWaterDrawResources(ctx.resources);
+    RequestWaterSurfacePipeline(sink, ctx, handles.interfaceShader, handles.interfacePSO,
+        ctx.handles.waterInterfaceRT->Handle());
 }
 
 void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
@@ -1237,6 +1285,35 @@ void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
         builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
 }
+void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().water.empty()) {
+        return;
+    }
+    auto& resources = ctx.resources;
+    const auto& handles = GetWaterDrawResources(resources);
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    const auto surfaceState = ctx.settings.IsWireframe() ? handles.wireframePSO : handles.waterPSO;
+    RequestWaterSurfacePipeline(sink, ctx, handles.waterShader, surfaceState, hdr);
+    for (const auto& input : ctx.renderInputs->View().water) {
+        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0 || !input.shader.IsValid()) {
+            continue;
+        }
+        // 外観のシェーダーは、水面の頂点契約を満たすものだけが使われる。満たさなければ標準の水面シェーダーへ戻る。
+        if (resources.GetShaderCapabilities(input.shader).SupportsWaterGeometry()) {
+            RequestWaterSurfacePipeline(sink, ctx, input.shader, surfaceState, hdr);
+        }
+    }
+    if (!ctx.settings.IsWireframe() && hdr.IsValid()) {
+        RequestDrawPipeline(sink, handles.crestSprayShader, handles.crestSprayPSO, hdr);
+    }
+    // 屈折用のシーン色・深度のコピー先は、ビューが持つ作業 RT として Execute の中で初めて作られる。
+    RequestDrawPipelineWithLayout(sink, handles.copyColorShader, ctx.handles.postprocPSO,
+        PipelineTargetLayout::FromDesc(RenderTargetDesc{}));
+    RequestDrawPipelineWithLayout(sink, handles.depthCopyShader, ctx.handles.defaultPSO,
+        PipelineTargetLayout::FromDesc(CameraDepthTargetDesc(0)));
+}
+
 void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // Pin before any resource callback so replacement of ctx.renderInputs cannot invalidate this pass's water references.

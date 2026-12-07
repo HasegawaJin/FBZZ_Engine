@@ -4,11 +4,13 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Effects/TrailRenderPass.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Effects/RibbonGeometry.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Effects/Trails/RenderTrailInput.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include "../GeometryPipelineRequests.hpp"
 #include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -216,6 +218,17 @@ std::string_view TrailRenderPass::Name() const { return "Trail"; }
 void TrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
+}
+
+void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().trails.empty()) {
+        return;
+    }
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    if (hdr.IsValid()) {
+        RequestDrawPipeline(sink, ctx.handles.trailShader, ctx.handles.trailPSO, hdr);
+    }
 }
 
 void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)

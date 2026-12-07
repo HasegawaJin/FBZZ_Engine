@@ -13,11 +13,14 @@
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Graphics/RenderData/RenderProbeInput.hpp>
+#include <Graphics/Pipeline/PipelineRequestSubmission.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -76,6 +79,27 @@ std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderPassContext& 
         }
     }
     return candidates;
+}
+
+/// @brief 候補の材質メッシュが引く PSO (PrepareCaptureDrawBindings と同じ PSO 記述) を要求に足す。
+/// @param[in,out] sink 撮影の入口で集める要求の受け取り口。
+/// @param[in] context 材質の PSO を引く資源管理器を持つ文脈。
+/// @param[in] target 撮影先。作成済みであること。
+/// @param[in] candidates 全面で描き得る候補。面ごとの視錐台では絞らず、上位集合を要求する。
+void RequestCaptureScenePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
+                                  ResourceHandle<RenderTargetTag> target, std::span<const CaptureCandidate> candidates)
+{
+    for (const auto& candidate : candidates) {
+        const auto& material = *candidate.material;
+        PipelineRequest request;
+        request.shader = material.shader;
+        request.pipelineState = GetOrCreateMaterialPSO(context.resources, material.capabilities.blend,
+            material.doubleSided, material.depthBias, material.depthBiasSlope, false);
+        request.target = target;
+        sink.Add(request);
+    }
+    // 6 面ごとのインスタンス描画 (ExecuteInstanceCapture) も同じ撮影先へ描く。
+    RequestInstanceCapturePipelines(sink, context, target);
 }
 
 void SelectVisibleCaptureItems(std::span<const CaptureCandidate> candidates, const RenderReflectionProbeInput& owner,
@@ -343,6 +367,12 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
         candidates = CollectCaptureCandidates(ctx, false);
     }
     CaptureCommandCache cache(candidates.size());
+
+    // 撮影の入口で、6 面の描画が引く PSO (空のドームと周辺メッシュ) を作らせる。
+    PipelineRequestSink requests;
+    RequestCaptureSkyPipeline(requests, h, input.target);
+    RequestCaptureScenePipelines(requests, ctx, input.target, candidates);
+    SubmitPipelineRequests(ctx.renderer, resources, requests);
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
         DrawSkyCubemapFace(ctx, input.target, face, frame);
@@ -426,6 +456,23 @@ public:
         }
     }
 
+    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override
+    {
+        const auto candidates = CollectCaptureCandidates(context, true);
+        const auto& handles = context.handles;
+        const bool skyReady = handles.skyVB.IsValid() && handles.skyIB.IsValid();
+        for (const auto& view : m_views) {
+            const auto target = context.resourceRegistry.Target(view.targetName);
+            if (!target.IsValid()) {
+                continue;
+            }
+            if (context.Environment().sky && skyReady) {
+                RequestCaptureSkyPipeline(sink, handles, target);
+            }
+            RequestCaptureScenePipelines(sink, context, target, candidates);
+        }
+    }
+
     void Execute(PassResources& resources, RenderPassContext& context) override
     {
         if (!PrepareSurfaceCaptureLighting(context, m_atmosphere)) {
@@ -470,6 +517,15 @@ bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeI
         return false;
     }
     const auto candidates = CollectCaptureCandidates(context, false);
+
+    // 撮影の入口で、空のドーム (描くとき) と周辺メッシュが引く PSO を作らせる。
+    PipelineRequestSink requests;
+    if (context.Environment().sky && context.handles.skyVB.IsValid() && context.handles.skyIB.IsValid()) {
+        RequestCaptureSkyPipeline(requests, context.handles, input.target);
+    }
+    RequestCaptureScenePipelines(requests, context, input.target, candidates);
+    SubmitPipelineRequests(context.renderer, context.resources, requests);
+
     std::vector<VisibleCaptureItem> visible;
     DrawSurfaceCapture(context, input, camera, excludedIndices, candidates, visible, nullptr);
     context.renderer.SetRenderTarget({}, context.resources);

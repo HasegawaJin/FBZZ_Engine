@@ -8,7 +8,6 @@
 /// @note kCloudResShift で Full/Half を切り替える (既定 Full)。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
@@ -19,6 +18,15 @@
 #include <algorithm>
 
 namespace fbzz::renderer {
+
+namespace {
+
+/// @brief 雲の深度コピー先の記述子。作成 (Ensure) と PSO の要求が同じ値を使う。
+constexpr RenderTargetDesc CLOUD_DEPTH_DESC = CameraDepthTargetDesc(0);
+/// @brief 雲の散乱結果の記述子。作成 (Ensure) と PSO の要求が同じ値を使う。
+constexpr RenderTargetDesc CLOUD_COLOR_DESC{1, Format::RGBA16F, true, false};
+
+} // namespace
 
 bool UpdateVolumetricCloudConstants(RenderPassContext& ctx)
 {
@@ -53,7 +61,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     }
     renderer::SizedRenderTarget& cloudDepthRT = *ctx.handles.cloudDepthRT;
     renderer::SizedRenderTarget& cloudRT      = *ctx.handles.cloudRT;
-    (void)cloudDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, renderer::CameraDepthTargetDesc(0));
+    (void)cloudDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, CLOUD_DEPTH_DESC);
     ctx.renderer.SetRenderTarget(cloudDepthRT, ctx.resources);
     ctx.renderer.ClearDepth();
     if (depthCopyShader.IsValid()) {
@@ -71,7 +79,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     const uint32_t kCloudResShift = ctx.Environment().cloudHalfResolution ? 1u : 0u;
     const uint32_t cloudW = (ctx.width  >> kCloudResShift) < 1u ? 1u : (ctx.width  >> kCloudResShift);
     const uint32_t cloudH = (ctx.height >> kCloudResShift) < 1u ? 1u : (ctx.height >> kCloudResShift);
-    (void)cloudRT.Ensure(ctx.resources, cloudW, cloudH, 1);
+    (void)cloudRT.Ensure(ctx.resources, cloudW, cloudH, CLOUD_COLOR_DESC);
 
     // 1) レイマーチをオフスクリーン RT へ描く (OPAQUE 書き込み・深度オフ)。
     // SetRenderTarget が RT サイズへビューポートを自動調整するため解像度に依らず同じ UV で走る。
@@ -121,17 +129,22 @@ void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     RequestDrawPipeline(sink, h.cloudUpscaleShader, h.volumetricCloudPremultipliedPSO, ctx.resourceRegistry.Target(resname::HDR));
 
     // 作業用の 2 枚はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
-    // 作成済み (2 フレーム目以降) のときだけ要求する。初回だけは描画中の作成が残る。
-    if (h.cloudDepthRT && h.cloudDepthRT->IsValid()) {
-        auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
-        if (!ctx.resources.Get(depthCopyShader)) {
-            depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-        }
-        RequestDrawPipeline(sink, depthCopyShader, h.defaultPSO, h.cloudDepthRT->Handle());
+    // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
+    auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
+    if (!ctx.resources.Get(depthCopyShader)) {
+        depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }
-    if (h.cloudRT && h.cloudRT->IsValid()) {
-        RequestDrawPipeline(sink, h.volumetricCloudShader, h.postprocPSO, h.cloudRT->Handle());
-    }
+    PipelineRequest depthCopy;
+    depthCopy.shader = depthCopyShader;
+    depthCopy.pipelineState = h.defaultPSO;
+    depthCopy.layout = PipelineTargetLayout::FromDesc(CLOUD_DEPTH_DESC);
+    sink.Add(depthCopy);
+
+    PipelineRequest march;
+    march.shader = h.volumetricCloudShader;
+    march.pipelineState = h.postprocPSO;
+    march.layout = PipelineTargetLayout::FromDesc(CLOUD_COLOR_DESC);
+    sink.Add(march);
 }
 
 void VolumetricCloudPass::Execute(PassResources&, RenderPassContext& ctx)

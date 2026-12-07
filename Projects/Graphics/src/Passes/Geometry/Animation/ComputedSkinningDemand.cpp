@@ -4,6 +4,7 @@
 /// @date    2026-10-16
 #include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "../Lighting/ShadowCasterVisibility.hpp"
 #include <algorithm>

@@ -4,7 +4,11 @@
 /// @date    2026-09-20
 #pragma once
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ForwardShadingBindings.hpp>
+#include <Graphics/Passes/Geometry/MaterialPipelines.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Passes/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
@@ -123,7 +127,7 @@ inline void BindGpuBonePalette(DrawCall& draw, const RenderObject& object)
     if (object.gpuBones.current.IsValid()) { draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current; draw.constantBuffers[cb::SKINNING] = {}; }
 }
 
-inline auto MaterialPipeline(RenderPassContext& ctx, const renderer::RenderMaterial& material)
+inline auto MaterialPipeline(const RenderPassContext& ctx, const renderer::RenderMaterial& material)
 {
     return GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend,
         material.doubleSided, material.depthBias, material.depthBiasSlope, ctx.settings.IsWireframe());

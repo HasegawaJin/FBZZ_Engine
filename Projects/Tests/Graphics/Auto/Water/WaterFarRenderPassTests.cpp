@@ -8,7 +8,10 @@
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/ForwardTransparentPass.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Passes/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>

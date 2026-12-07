@@ -9,6 +9,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/Passes/Geometry/VelocityPass.hpp>
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <algorithm>
 namespace fbzz::tests {
 namespace {

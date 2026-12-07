@@ -6,7 +6,8 @@
 /// @note 視錐台を 32x18x24 のクラスタへ分割し、各クラスタへ影響するライトの番号を 1 回のディスパッチで集める。以降のライティングはそのピクセルが属するクラスタのライトだけを評価すればよい。
 /// @note DX12 の Dispatch はディスクリプタコピーをキャッシュせず呼ぶたびに 40 回のコピーが走るため、クラスタ分割は画面全体で 1 度決まれば十分なこの性質を利用し Shadow より前に 1 回だけ実行する。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ClusterLightCullPass.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 

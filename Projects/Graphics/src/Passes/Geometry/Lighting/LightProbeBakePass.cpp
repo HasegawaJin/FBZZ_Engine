@@ -9,8 +9,10 @@
 #include "CubemapCapture.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/RenderData/RenderProbeInput.hpp>
+#include <Graphics/Pipeline/PipelineRequestSubmission.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 namespace fbzz::renderer {
 namespace {
@@ -79,9 +81,10 @@ struct CaptureItem {
     renderer::ResourceHandle<renderer::PipelineStateTag> pso;
 };
 
-/// @brief この面の視錐台に入る不透明・非スキンの MeshRenderer を集める。
+/// @brief 視錐台に入る不透明・非スキンの MeshRenderer を集める。
+/// @param[in] frustum 描く面の視錐台。nullptr なら視錐台で絞らず、全面で描き得る物体をすべて集める (PSO の要求用)。
 /// @note 半透明・加算は «光を遮る面» ではないので焼かない。混ぜると炎や光の粒の色がそのまま環境光になる。
-void CollectCaptureItems(RenderPassContext& ctx, const RenderLightProbeInput& volume, const math::Frustum& frustum,
+void CollectCaptureItems(RenderPassContext& ctx, const RenderLightProbeInput& volume, const math::Frustum* frustum,
                          std::vector<CaptureItem>& items)
 {
     items.clear();
@@ -91,7 +94,7 @@ void CollectCaptureItems(RenderPassContext& ctx, const RenderLightProbeInput& vo
             (object.sourceIndex == volume.sourceIndex && object.sourceGeneration == volume.sourceGeneration)) {
             continue;
         }
-        if (object.boundsRadius > 0.0f && !frustum.IntersectsSphere(object.boundsCenter, object.boundsRadius)) {
+        if (frustum && object.boundsRadius > 0.0f && !frustum->IntersectsSphere(object.boundsCenter, object.boundsRadius)) {
             continue;
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
@@ -130,7 +133,8 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
     const auto frame = MakeCubemapFaceFrame(position, face, projection, kCaptureNear, kCaptureFar);
     resources.Update(h.lightProbeCaptureFrameCB, &frame, sizeof(frame));
 
-    CollectCaptureItems(ctx, volume, math::Frustum::FromViewProjection(frame.viewProjection), items);
+    const auto frustum = math::Frustum::FromViewProjection(frame.viewProjection);
+    CollectCaptureItems(ctx, volume, &frustum, items);
 
     ctx.renderer.SetRenderTarget(volume.runtimeFaces[face], resources);
     // 深度もクリア値 1 へ戻る。CS はこの値のまま残った画素を «空» として環境キューブで埋める。
@@ -187,6 +191,32 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
         }
     }
     return frame.invViewProjection;
+}
+
+/// @brief 6 面の描画 (材質メッシュと、有効判定の表裏の面) が引く PSO を作らせる。
+/// @note 面ごとの視錐台は使わず、全面で描き得る物体の上位集合を要求する。面の描画先はすべて同じ形なので 1 枚目で代表させる。
+void RequestProbeCapturePipelines(RenderPassContext& ctx, const RenderLightProbeInput& volume, std::vector<CaptureItem>& items)
+{
+    const auto& h = ctx.handles;
+    PipelineRequestSink requests;
+    if (volume.runtimeFaces[0].IsValid()) {
+        CollectCaptureItems(ctx, volume, nullptr, items);
+        for (const CaptureItem& item : items) {
+            PipelineRequest request;
+            request.shader = item.material->shader;
+            request.pipelineState = item.pso;
+            request.target = volume.runtimeFaces[0];
+            requests.Add(request);
+        }
+    }
+    if (volume.rejectInsideGeometry && h.lightProbeFacingShader.IsValid() && volume.runtimeFacing[0].IsValid()) {
+        PipelineRequest facing;
+        facing.shader = h.lightProbeFacingShader;
+        facing.pipelineState = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND, true);
+        facing.target = volume.runtimeFacing[0];
+        requests.Add(facing);
+    }
+    SubmitPipelineRequests(ctx.renderer, ctx.resources, requests);
 }
 
 void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int index,
@@ -275,6 +305,7 @@ void BakeLightProbe(RenderPassContext& ctx, const RenderLightProbeInput& input, 
     }
 
     std::vector<CaptureItem> items;
+    RequestProbeCapturePipelines(ctx, input, items);
     BakeProbe(ctx, input, index, probeInput, items);
 }
 void DilateLightProbeVolume(RenderPassContext& ctx, const RenderLightProbeInput& input) { DilateVolume(ctx, input); }

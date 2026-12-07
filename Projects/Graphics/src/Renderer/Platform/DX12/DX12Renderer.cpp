@@ -12,6 +12,7 @@
 #include "Resources/DX12ConstantBuffer.hpp"
 #include "Commands/DX12UploadArenaSizing.hpp"
 #include "Pipeline/DX12PipelineState.hpp"
+#include "Pipeline/DX12PipelineTargetKey.hpp"
 #include "Pipeline/DX12Shader.hpp"
 #include "Resources/DX12Texture.hpp"
 #include "Baking/DX12IblBaker.hpp"
@@ -42,6 +43,18 @@ constexpr uint32_t PIX_FRAME_COLOR = 0xff4878a8u;
 constexpr uint32_t PIX_CUBE_CAPTURE_COLOR = 0xff65b891u;
 constexpr uint32_t PIX_COMPUTE_COLOR = 0xff9d78c9u;
 constexpr uint32_t PIX_VIEW_COLOR = 0xff589cb4u;
+
+/// @brief 描画先の資源から、PSO の鍵に要る値を読み取る。
+/// @param[in] target 束縛中または要求された描画先。
+DX12TargetObservation ObserveTarget(const DX12RenderTarget& target)
+{
+    DX12TargetObservation observation;
+    observation.colorFormat = target.GetColorFormat();
+    observation.colorCount = target.GetColorCount();
+    observation.reversedZ = target.IsReversedZ();
+    observation.withStencil = target.HasStencil();
+    return observation;
+}
 
 /// @brief 指定スロットの範囲に同じ世代・所有者の資源がすでに束縛されているか調べる。
 bool ContainsBinding(const auto& bindings, const auto& target)
@@ -1078,14 +1091,14 @@ bool DX12Renderer::ValidateDrawColorReads(const DrawCall& call, ResourceManager&
 ID3D12PipelineState* DX12Renderer::ResolveDrawPipeline(const DrawCall& call, const DX12Shader& shader,
                                                       const DX12PipelineState& state, const DX12RenderTarget* target)
 {
-    // MRT では明示した色の枚数を優先し、通常の RT とバックバッファは各自の記述を使う。
-    const DXGI_FORMAT colorFormat = target ? target->GetColorFormat() : DX12Context::BACK_BUFFER_FORMAT;
-    uint32_t colorCount = m_currentColorAttachmentCount;
-    if (colorCount == 0) {
-        colorCount = target ? target->GetColorCount() : 1;
-    }
-    const bool reversedZ = m_currentColorAttachmentCount == 0 && target && target->IsReversedZ();
-    const bool withStencil = m_currentColorAttachmentCount == 0 && target && target->HasStencil();
+    // 鍵の描画先の部分は MakeTargetKey が決める (RequestPipeline と同じ規則)。MRT では明示した色の枚数を優先する。
+    const auto observation = target ? std::optional<DX12TargetObservation>{ObserveTarget(*target)} : std::nullopt;
+    const DX12PipelineTargetKey targetKey = MakeTargetKey(
+        m_currentColorAttachmentCount, observation ? &*observation : nullptr, DX12Context::BACK_BUFFER_FORMAT);
+    const DXGI_FORMAT colorFormat = targetKey.colorFormat;
+    const uint32_t colorCount = targetKey.colorCount;
+    const bool reversedZ = targetKey.reversedZ;
+    const bool withStencil = targetKey.withStencil;
     if (state.GetDesc().stencil != StencilMode::OFF && !withStencil) {
         return nullptr;
     }
@@ -1110,23 +1123,26 @@ void DX12Renderer::RequestPipeline(const PipelineRequest& request, ResourceManag
         return;
     }
 
-    // 描画先の形式は ResolveDrawPipeline と同じ規則で決める (無効ハンドルはバックバッファ)。
-    const DX12RenderTarget* target = nullptr;
-    if (request.target.IsValid()) {
-        target = static_cast<const DX12RenderTarget*>(resources.Get(request.target));
+    // 描画先の部分の鍵は ResolveDrawPipeline と同じ MakeTargetKey で決める。
+    // layout があれば資源を引かない (描画先が未作成の初回フレームや、枚数が資源と違う MRT)。無ければ target から決める。
+    DX12PipelineTargetKey targetKey;
+    if (request.layout) {
+        targetKey = MakeTargetKey(*request.layout);
+    } else if (request.target.IsValid()) {
+        const auto* target = static_cast<const DX12RenderTarget*>(resources.Get(request.target));
         if (!target) {
             return;
         }
+        const DX12TargetObservation observation = ObserveTarget(*target);
+        targetKey = MakeTargetKey(0, &observation, DX12Context::BACK_BUFFER_FORMAT);
+    } else {
+        targetKey = MakeTargetKey(0, nullptr, DX12Context::BACK_BUFFER_FORMAT);
     }
-    const bool withStencil = target && target->HasStencil();
-    if (state->GetDesc().stencil != StencilMode::OFF && !withStencil) {
+    if (state->GetDesc().stencil != StencilMode::OFF && !targetKey.withStencil) {
         return;
     }
-    const DXGI_FORMAT colorFormat = target ? target->GetColorFormat() : DX12Context::BACK_BUFFER_FORMAT;
-    const uint32_t colorCount = target ? target->GetColorCount() : 1;
-    const bool reversedZ = target && target->IsReversedZ();
-    m_psoCache.Request({shader, state->GetDesc(), request.topology, colorFormat, colorCount, reversedZ, withStencil,
-                        request.meshShader});
+    m_psoCache.Request({shader, state->GetDesc(), request.topology, targetKey.colorFormat, targetKey.colorCount,
+                        targetKey.reversedZ, targetKey.withStencil, request.meshShader});
 }
 
 void DX12Renderer::FlushPipelineRequests()

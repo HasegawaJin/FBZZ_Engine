@@ -1,0 +1,21 @@
+/// @file    ParticlePass.hpp
+/// @brief   パーティクルの描画パス。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#pragma once
+#include <Graphics/Api.hpp>
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
+namespace fbzz::renderer {
+/// @note パーティクル最大描画数。RenderSystem の VB/IB 確保と ParticlePass で共有する。
+constexpr int kMaxParticleDraw = 10000;
+FBZZ_GRAPHICS_API void ExecuteParticlePass(RenderPassContext& context);
+class ParticlePass final : public IRenderPass {
+public:
+    std::string_view Name() const override { return "Particle"; }
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
+};
+}

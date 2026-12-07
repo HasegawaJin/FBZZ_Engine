@@ -2,7 +2,8 @@
 /// @brief   空キューブを畳み込み、記録済みの拡散光・鏡面反射を対で公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyCapture.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

@@ -8,7 +8,15 @@
 #include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Pipeline/PipelineRequestSubmission.hpp>
+#include <Graphics/Passes/Geometry/Effects/DecalDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/DecalPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleOverdrawPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleReactivePass.hpp>
+#include <Graphics/Passes/Geometry/ObjectMaskPass.hpp>
+#include <Graphics/Passes/Geometry/VelocityPass.hpp>
+#include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Effects/MeshTrailRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Effects/TrailRenderPass.hpp>
@@ -476,6 +484,21 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderPassContext&
     return current;
 }
 
+/// @brief カスタムポストプロセスの PSO を、グラフの実行前に作らせる。
+/// @note 各効果は lambda で登録される生のパスで IRenderPass::RequestPipelines を持たないので、準備段階のここで送る。
+/// @note 描画先はビューが持つハンドルで決まり、グラフの実行前に分かる。
+void RequestCustomPipelines(RenderPassContext& context, const RenderViewResources& view, const ViewPipelineOptions& options)
+{
+    std::vector<uint32_t> hdrEffects = options.customAfterOpaqueIndices;
+    hdrEffects.insert(hdrEffects.end(), options.customSceneHdrIndices.begin(), options.customSceneHdrIndices.end());
+    if (hdrEffects.empty() && options.customPostProcessIndices.empty()) {
+        return;
+    }
+    PipelineRequestSink requests;
+    RequestCustomPostProcessPipelines(requests, context, view.hdr, hdrEffects, options.customPostProcessIndices);
+    SubmitPipelineRequests(context.renderer, context.resources, requests);
+}
+
 void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
     std::string_view output, bool phaseHistoryRegistered)
@@ -869,6 +892,8 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     }
     const std::string_view chainOutRes = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
     AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, chainOutRes, taaPhaseHistoryRegistered);
+
+    RequestCustomPipelines(passCtx, viewTargets, options);
 
     AddPresentationPasses(pipeline, passCtx.resources, viewTargets, shared, extensions, chainOutRes, ray.debugReady);
 }

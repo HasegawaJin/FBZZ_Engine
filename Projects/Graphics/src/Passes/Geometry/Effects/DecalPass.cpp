@@ -12,6 +12,10 @@
 /// @note DecalConstants がエンジン側から埋める (DecalCommon.hlsli 参照)。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Passes/Geometry/Effects/DecalDepthCopyPass.hpp>
+#include <Graphics/Passes/Geometry/Effects/DecalPass.hpp>
+#include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "../GeometryPipelineRequests.hpp"
 #include <algorithm>

@@ -10,6 +10,7 @@
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Renderer/State/PipelineRequest.hpp>
 #include "../../Pipeline/View/TaaDepthWitness.hpp"
 #include "PostProcessGraphPasses.hpp"
 #include <array>
@@ -79,6 +80,31 @@ void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) cons
             }
         }
     }
+}
+
+void TaaPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
+{
+    const auto& handles = context.handles;
+    if (!context.settings.IsTaaActive() || !handles.taaShader.IsValid() || !handles.taaPSO.IsValid()) {
+        return;
+    }
+
+    // 描画先の構成は資源の記述子と同じ値から明示する。MRT の枚数が target と違うので、ハンドルからは決まらない。
+    PipelineRequest request;
+    request.shader = handles.taaShader;
+    request.pipelineState = handles.taaPSO;
+
+    // 位相履歴が使えないときの描画。履歴の色と深度の 2 枚へ書く。
+    request.layout = PipelineTargetLayout::FromDesc(TAA_HISTORY_DESC);
+    sink.Add(request);
+
+    // 位相履歴を使う描画 (ExecuteTAAPass の cycleReady)。履歴の 2 枚と位相別の未蓄積色 1 枚の計 3 枚を束縛する。
+    // 位相履歴の定数バッファが無いビューでは Execute が使わないので要求しない。
+    if (!handles.taaCycleCB.IsValid()) {
+        return;
+    }
+    request.layout = PipelineTargetLayout::ColorOnly(TAA_HISTORY_DESC.format, TAA_HISTORY_DESC.colorCount + TAA_PHASE_DESC.colorCount);
+    sink.Add(request);
 }
 
 void TaaPass::Execute(PassResources&, RenderPassContext& context)

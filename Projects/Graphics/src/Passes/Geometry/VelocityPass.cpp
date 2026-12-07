@@ -16,6 +16,8 @@
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
+#include <Graphics/Passes/Geometry/VelocityPass.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 
@@ -216,6 +218,8 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         RequestDrawPipeline(sink, h.velocityInstancedShader, opaquePSO, target);
     }
     RequestDrawPipeline(sink, h.velocitySkinnedShader, opaquePSO, target);
+    RequestInstanceVelocityPipelines(sink, ctx);
+    RequestFiberVelocityPipelines(sink, ctx);
     if (!ctx.renderInputs) {
         return;
     }

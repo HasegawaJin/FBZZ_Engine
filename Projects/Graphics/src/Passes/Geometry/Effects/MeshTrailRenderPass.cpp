@@ -5,8 +5,9 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Effects/MeshTrailRenderPass.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Passes/Geometry/GeometryPasses.hpp>
+#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include "../GeometryPipelineRequests.hpp"
 
 namespace fbzz::renderer {
 
@@ -15,6 +16,27 @@ std::string_view MeshTrailRenderPass::Name() const { return "MeshTrail"; }
 void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
+}
+
+void MeshTrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().meshTrails.empty()) {
+        return;
+    }
+    const auto& handles = ctx.handles;
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    if (!hdr.IsValid()) {
+        return;
+    }
+    // 材質が専用のシェーダーを持つ残像は、その組み合わせを個別に要求する。
+    for (const auto& input : ctx.renderInputs->View().meshTrails) {
+        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
+            continue;
+        }
+        const auto shader = input.shader.IsValid() ? input.shader
+            : input.skinned ? handles.skinnedMeshTrailShader : handles.meshTrailShader;
+        RequestDrawPipeline(sink, shader, input.doubleSided ? handles.meshTrailDoubleSidedPSO : handles.meshTrailPSO, hdr);
+    }
 }
 
 void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)

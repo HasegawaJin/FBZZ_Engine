@@ -26,6 +26,9 @@
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Passes/Geometry/ForwardOpaquePass.hpp>
+#include <Graphics/Passes/Geometry/GBufferPass.hpp>
+#include <Graphics/Passes/Geometry/VelocityPass.hpp>
 #include <algorithm>
 #include <array>
 #include <map>
@@ -290,7 +293,7 @@ TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRe
     struct AssetLifetime { ~AssetLifetime() { asset::AssetManager::UnloadAll(); } } lifetime;
     scene::MaterialComponent red, green;
     red.SetMaterialPath(materialPath); green.SetMaterialPath(materialPath);
-    ASSERT_TRUE(red.EnsureMaterialAsset()); ASSERT_TRUE(green.EnsureMaterialAsset());
+    ASSERT_TRUE(red.SyncMaterialAsset()); ASSERT_TRUE(green.SyncMaterialAsset());
     auto* source = asset::AssetManager::Get<asset::MaterialAsset>(red.GetMaterialAsset());
     ASSERT_NE(source, nullptr);
     scene::PreparedMaterialParams prepared;

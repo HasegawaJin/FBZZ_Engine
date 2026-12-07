@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-28
 #pragma once
+#include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <cstdint>
@@ -51,7 +52,7 @@ private:
     std::string m_output; ///< 合成後のカラーを書き込む描画ターゲットの論理名。
 };
 
-class TaaPass final : public IRenderPass {
+class FBZZ_GRAPHICS_API TaaPass final : public IRenderPass {
 public:
     /// @param[in,out] view このパスの実行完了まで生存し、履歴を保持するビュー。
     /// @param[in] readsVelocity このビューのグラフが速度バッファを生成するか。
@@ -61,6 +62,7 @@ public:
 
     std::string_view Name() const override { return "TAA"; }
     void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
+    void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const override;
     void Execute(PassResources& resources, RenderPassContext& context) override;
 
 private:

@@ -6,6 +6,8 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
+#include <Graphics/Renderer/State/PipelineRequest.hpp>
+#include <span>
 namespace fbzz::renderer {
 FBZZ_GRAPHICS_API void SubmitTerrainShadowCasters(
     RenderPassContext&                            ctx,
@@ -17,6 +19,22 @@ FBZZ_GRAPHICS_API void SubmitTerrainShadowCasters(
 );
 
 FBZZ_GRAPHICS_API void TerrainSelectionMaskSystem(RenderPassContext& ctx);
+
+/// @brief SubmitTerrainShadowCasters が引く地形の影の PSO (GPU 駆動・メッシュシェーダー経路) を要求する。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] ctx 描画対象の RenderInputs と設定。地形が無ければ何もしない。
+/// @param[in] pipelineState 影の描画が使う PSO 記述。
+/// @param[in] targets 影の描画先。無効なハンドルは読み飛ばす。
+/// @note 通常の索引描画の影シェーダーはメッシュの影と共通なので、呼び出し側が別に要求する。
+FBZZ_GRAPHICS_API void RequestTerrainShadowPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<PipelineStateTag> pipelineState, std::span<const ResourceHandle<RenderTargetTag>> targets);
+
+/// @brief 深度先行描画 (DrawTerrainOccluderDepth) が引く地形の PSO を要求する。
+/// @param[in,out] sink 要求の受け取り口。
+/// @param[in] ctx 描画対象の RenderInputs と設定。GPU 遮蔽の地形描画が無効なら何もしない。
+/// @param[in] target 遮蔽用の深度の描画先。無効なら何もしない。
+FBZZ_GRAPHICS_API void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx,
+    ResourceHandle<RenderTargetTag> target);
 [[nodiscard]] bool DrawTerrainOccluderDepth(RenderPassContext& ctx);
 
 /// @note 地形を «どこへ» 描くか。描き先とシェーダーだけが違い、収集と描画の手順は同じ。
