@@ -29,14 +29,14 @@ void ResolveViewIblTextures(renderer::ResourceManager& resources, const renderer
     }
 }
 
-void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewResources& viewTargets,
-    IblSource activeIblSource, float screenAoStrength, float screenContactShadowStrength)
+void PrepareViewEnvironment(RenderPassContext& context, renderer::RenderViewResources& view,
+    IblSource iblSource, float screenAoStrength, float screenContactShadowStrength)
 {
-    auto& scene = passCtx.scene;
-    auto& resources = passCtx.resources;
-    auto& passHandles = passCtx.handles;
-    const auto& rs = passCtx.settings;
-    auto& environmentResources = *passCtx.environmentResources;
+    auto& scene = context.scene;
+    auto& resources = context.resources;
+    auto& passHandles = context.handles;
+    const auto& rs = context.settings;
+    auto& environmentResources = *context.environmentResources;
     // グラフの外で空を捕捉し、同じビューの照明が使う IBL を用意する。
     const auto environmentProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::EnvironmentSetup", "Rendering"));
@@ -47,17 +47,17 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
     int dynamicIblMipCount = 0;
     // Unlit の消灯済み skyDimmer を共有キューブへ焼くと、別の Lit ビューも黒い照明を読む。
     /// @see Assets/Shaders/Material/Sky/Skydome.hlsl PSMain の skyDimmer。
-    if (!rs.IsUnlit() && activeIblSource == IblSource::DynamicSky) {
-        renderer::ExecuteSkyCapturePass(passCtx, Script::IsInPlayMode());
-        renderer::ExecuteSkyLightBakePass(passCtx);
+    if (!rs.IsUnlit() && iblSource == IblSource::DynamicSky) {
+        renderer::ExecuteSkyCapturePass(context, Script::IsInPlayMode());
+        renderer::ExecuteSkyLightBakePass(context);
         if (environmentResources.HasBakedTextures()) {
             passHandles.iblIrradiance = environmentResources.skyIrradiance;
             passHandles.iblPrefilter  = environmentResources.skyPrefilter;
             dynamicIblReady = true;
             dynamicIblMipCount = static_cast<int>(environmentResources.prefilteredMipCount);
-            passCtx.iblIrradiancePublication = {environmentResources.immutableIrradiance, environmentResources.immutableIblOwner,
+            context.iblIrradiancePublication = {environmentResources.immutableIrradiance, environmentResources.immutableIblOwner,
                 environmentResources.immutableIblEpoch};
-            passCtx.iblPrefilterPublication = {environmentResources.immutablePrefilter, environmentResources.immutableIblOwner,
+            context.iblPrefilterPublication = {environmentResources.immutablePrefilter, environmentResources.immutableIblOwner,
                 environmentResources.immutableIblEpoch};
         }
     }
@@ -65,21 +65,21 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
     // 局所 Reflection Probe はカメラが影響範囲内にいるとき、グローバル IBL より優先する。
     const auto reflectionProbeProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ReflectionProbeCapture", "Rendering"));
-    material_demand_detail::CompleteBindings(passCtx);
-    ExecuteSurfaceCapturePass(passCtx);
-    if (auto* localProbe = rs.IsUnlit() ? nullptr : ExecuteReflectionProbeCapturePass(passCtx)) {
+    material_demand_detail::CompleteBindings(context);
+    ExecuteSurfaceCapturePass(context);
+    if (auto* localProbe = rs.IsUnlit() ? nullptr : ExecuteReflectionProbeCapturePass(context)) {
         reflectionProbeSelected = true;
         passHandles.iblIrradiance = localProbe->runtimeIrradiance;
         passHandles.iblPrefilter  = localProbe->runtimePrefilter;
         dynamicIblReady = true;
         reflectionProbeIntensity = localProbe->intensity;
         dynamicIblMipCount = static_cast<int>(localProbe->runtimePrefilterMipCount);
-        passCtx.iblIrradiancePublication = {};
-        passCtx.iblPrefilterPublication = {};
+        context.iblIrradiancePublication = {};
+        context.iblPrefilterPublication = {};
         if (localProbe->runtimeImmutablePublished) {
-            passCtx.iblIrradiancePublication = {localProbe->runtimePublishedIrradiance, localProbe->runtimePublicationOwner,
+            context.iblIrradiancePublication = {localProbe->runtimePublishedIrradiance, localProbe->runtimePublicationOwner,
                 localProbe->runtimePublicationEpoch};
-            passCtx.iblPrefilterPublication = {localProbe->runtimePublishedPrefilter, localProbe->runtimePublicationOwner,
+            context.iblPrefilterPublication = {localProbe->runtimePublishedPrefilter, localProbe->runtimePublicationOwner,
                 localProbe->runtimePublicationEpoch};
         }
     }
@@ -89,14 +89,14 @@ void PrepareViewEnvironment(RenderPassContext& passCtx, renderer::RenderViewReso
     const auto advancedConstantsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::AdvancedConstants", "Rendering"));
     const ActiveWeather weather = FindActiveWeather(scene);
-    renderer::PrepareAdvancedConstants(passCtx, viewTargets,
+    renderer::PrepareAdvancedConstants(context, view,
         { dynamicIblReady, reflectionProbeIntensity, dynamicIblMipCount,
           screenAoStrength, screenContactShadowStrength,
           weather.wetness, weather.darkening, weather.puddleAmount, reflectionProbeSelected },
         [&](renderer::AdvancedGraphicsCB& agData) {
             FBZZ_PROFILE_SCOPE("RenderSystem::LightProbeBake");
-            material_demand_detail::CompleteBindings(passCtx);
-            const LightProbeVolumeSelection gi = ExecuteLightProbeBakePass(passCtx, agData);
+            material_demand_detail::CompleteBindings(context);
+            const LightProbeVolumeSelection gi = ExecuteLightProbeBakePass(context, agData);
             const LightProbeVolumeSelection::Entry* slots[2] = { &gi.inner, &gi.outer };
             for (int slot = 0; slot < 2; ++slot) {
                 if (!slots[slot]->volume) {

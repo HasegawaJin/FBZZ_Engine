@@ -63,14 +63,14 @@ namespace fbzz::physics
     };
 
     /// @brief GJK 交差判定。当たったかどうかだけを答える。交差時は EPA に渡せる Simplex を result.simplex に残す。
-    /// @param[in] maxIter 最大反復数 (通常 32 で収束)。
+    /// @param[in] maxIterations 最大反復数 (通常 32 で収束)。
     /// @note 距離を出さない理由: NarrowPhase が毎フレーム呼ぶ経路で、必要なのは真偽と貫通量 (EPA の仕事) だけ。
     /// @note «当たっていない» と分かった時点で打ち切れるので、隙間の距離まで詰める反復を全ペアに払わせない。
     /// @note 距離が要る場合は GJK_Distance を使う。
     FBZZ_PHYSICS_API GJKResult GJK_Intersect(
         const void* shapeA, SupportFn supportA,
         const void* shapeB, SupportFn supportB,
-        int maxIter = 32);
+        int maxIterations = 32);
 
     /// @brief 非交差時の隙間と、両形状上の最近傍点を求める。
     /// @param[in] tolerance 距離の上界と下界の差がこれを切ったら収束とみなす [m]。

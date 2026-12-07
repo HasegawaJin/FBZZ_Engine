@@ -61,9 +61,9 @@ BodyHandle World::SyncBody(BodyHandle previousHandle, RigidBody* body)
     return MakeRegistrationHandle<BodyHandle>(vacantSlotIndex, bodySlot.generation);
 }
 
-ColliderHandle World::SyncCollider(ColliderHandle previousHandle, ColliderInstance instance)
+ColliderHandle World::SyncCollider(ColliderHandle previousHandle, ColliderInstance collider)
 {
-    if (!instance.collider) {
+    if (!collider.collider) {
         return {};
     }
     if (const ColliderSlot* previousSlot = FindSlotAtHandleIndex(m_colliderPool, previousHandle);
@@ -72,16 +72,16 @@ ColliderHandle World::SyncCollider(ColliderHandle previousHandle, ColliderInstan
     }
 
     const ColliderLifetime instanceLifetime{
-        instance.collider->m_registrationLifetime.Observe(),
-        instance.body ? instance.body->m_registrationLifetime.Observe() : std::weak_ptr<const void>{},
+        collider.collider->m_registrationLifetime.Observe(),
+        collider.body ? collider.body->m_registrationLifetime.Observe() : std::weak_ptr<const void>{},
     };
     // Physics 単体でも形状の慣性と AABB の回転制約を反映する。
-    if (instance.body) {
-        instance.body->SetInertiaFromCollider(instance.collider);
+    if (collider.body) {
+        collider.body->SetInertiaFromCollider(collider.collider);
     }
 
-    const auto updateColliderSlot = [this, &instance, &instanceLifetime](ColliderSlot& colliderSlot) {
-        colliderSlot.collider = std::move(instance);
+    const auto updateColliderSlot = [this, &collider, &instanceLifetime](ColliderSlot& colliderSlot) {
+        colliderSlot.collider = std::move(collider);
         colliderSlot.lifetime = instanceLifetime;
         colliderSlot.occupied = true;
         colliderSlot.touched = true;
@@ -97,12 +97,12 @@ ColliderHandle World::SyncCollider(ColliderHandle previousHandle, ColliderInstan
 
     for (size_t slotIndex = 0; slotIndex < m_colliderPool.size(); ++slotIndex) {
         ColliderSlot& colliderSlot = m_colliderPool[slotIndex];
-        if (!colliderSlot.occupied || colliderSlot.collider.collider != instance.collider) {
+        if (!colliderSlot.occupied || colliderSlot.collider.collider != collider.collider) {
             continue;
         }
         if (!colliderSlot.lifetime.IsAlive(colliderSlot.collider)) {
             RetireExpiredRegistrations();
-            return SyncCollider({}, std::move(instance));
+            return SyncCollider({}, std::move(collider));
         }
         if (!colliderSlot.touched) {
             updateColliderSlot(colliderSlot);

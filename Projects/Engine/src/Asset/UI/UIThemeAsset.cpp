@@ -34,31 +34,31 @@ std::string EncodeFontReference(const std::string& reference)
 
 } // namespace
 
-void UIThemeAsset::Reflect(scene::IReflector& r)
+void UIThemeAsset::Reflect(scene::IReflector& reflector)
 {
-    r.Group("Game UI Colors");
-    r.ColorField("imageColor", style.imageColor);
-    r.ColorField("textColor", style.textColor);
-    r.Group("Button States");
-    r.ColorField("buttonNormalColor", style.buttonNormalColor);
-    r.ColorField("buttonHoverColor", style.buttonHoverColor);
-    r.ColorField("buttonPressedColor", style.buttonPressedColor);
-    r.ColorField("buttonDisabledColor", style.buttonDisabledColor);
-    r.ColorField("buttonFocusColor", style.buttonFocusColor);
-    r.Group("Text");
+    reflector.Group("Game UI Colors");
+    reflector.ColorField("imageColor", style.imageColor);
+    reflector.ColorField("textColor", style.textColor);
+    reflector.Group("Button States");
+    reflector.ColorField("buttonNormalColor", style.buttonNormalColor);
+    reflector.ColorField("buttonHoverColor", style.buttonHoverColor);
+    reflector.ColorField("buttonPressedColor", style.buttonPressedColor);
+    reflector.ColorField("buttonDisabledColor", style.buttonDisabledColor);
+    reflector.ColorField("buttonFocusColor", style.buttonFocusColor);
+    reflector.Group("Text");
     std::string fontPath = EncodeFontReference(style.fontPath);
-    r.FileField("fontPath", fontPath, ".fnt,.ttf,.ttc,.otf",
+    reflector.FileField("fontPath", fontPath, ".fnt,.ttf,.ttc,.otf",
         "Font GUID, font file, or legacy atlas base path. Empty uses the project default font.");
     // 汎用の DataAsset 保存は反射で公開する文字列を直接書く。名前変更に追従するため、ここで登録済みフォントを GUID へ変換する。
     style.fontPath = EncodeFontReference(fontPath);
-    r.FloatRange("fontSize", style.fontSize, 1.0f, 512.0f);
-    r.FloatRange("letterSpacing", style.letterSpacing, 0.0f, 128.0f);
-    r.FloatRange("lineSpacing", style.lineSpacing, 0.1f, 4.0f);
-    r.Group("Layout Group");
-    r.FloatRange("spacing", style.spacing, 0.0f, 1024.0f);
-    r.FloatRange("spacingCross", style.spacingCross, 0.0f, 1024.0f);
-    r.Field("padding", style.padding);
-    r.Tooltip("Left, top, right, bottom padding in Canvas pixels (0..512 each).");
+    reflector.FloatRange("fontSize", style.fontSize, 1.0f, 512.0f);
+    reflector.FloatRange("letterSpacing", style.letterSpacing, 0.0f, 128.0f);
+    reflector.FloatRange("lineSpacing", style.lineSpacing, 0.1f, 4.0f);
+    reflector.Group("Layout Group");
+    reflector.FloatRange("spacing", style.spacing, 0.0f, 1024.0f);
+    reflector.FloatRange("spacingCross", style.spacingCross, 0.0f, 1024.0f);
+    reflector.Field("padding", style.padding);
+    reflector.Tooltip("Left, top, right, bottom padding in Canvas pixels (0..512 each).");
 }
 
 bool IsUIThemeStyleValid(const UIThemeStyle& style)

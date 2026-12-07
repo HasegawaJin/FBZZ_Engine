@@ -8,7 +8,7 @@
 namespace fbzz::scene {
 
 struct RenderPassContext;
-FBZZ_ENGINE_API void CollectDecalInputs(RenderPassContext& ctx, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectDecalInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 
 /// @brief アセットセッション終了時にデカールの材質キャッシュを空にする。
 FBZZ_ENGINE_API void ReleaseDecalMaterialCache();

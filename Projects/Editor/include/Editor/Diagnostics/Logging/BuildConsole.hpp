@@ -98,7 +98,7 @@ public:
 
 private:
     /// 完全な 1 行を解析し、診断抽出 or 「現在コンパイル中ファイル」更新を行う。
-    void ConsumeLine(const std::string& line);
+    void ConsumeLine(const std::string& rawLine);
     /// 現在ビルド中レコードへの参照 (末尾)。Building 中のみ有効。
     BuildRecord* CurrentRecord();
 

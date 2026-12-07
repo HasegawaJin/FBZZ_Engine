@@ -21,7 +21,7 @@ void ClearEmitterRuntime(ParticleEmitter& emitter)
 }
 
 } // namespace
-bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tf, float dt)
+bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& transform, float deltaTime)
 {
     // 黒体モードの焼き込みはここで 1 フレームに 1 回だけ行う。CPU 更新も GPU 定数バッファも
     // この後の runtimeGradient を読むため、両経路の色が原理的にずれない。
@@ -29,16 +29,16 @@ bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tf, 
 
     bool canEmit = emitter.settings.playing;
     if (canEmit && emitter.runtime.delayTime < emitter.settings.startDelay) {
-        emitter.runtime.delayTime += dt;
+        emitter.runtime.delayTime += deltaTime;
         canEmit = false;
     }
     // duration の有無に関わらず進める (playTime は «再生開始からの経過»)。
     // 止めると duration = 0 のエミッターで時刻指定 Burst が永久に発火しない。
     if (canEmit) {
-        emitter.runtime.playTime += dt;
+        emitter.runtime.playTime += deltaTime;
     }
     const float loopTolerance = emitter.settings.loop
-        ? (std::min)((std::max)(dt, 0.0f) * 1.0e-3f, emitter.settings.duration * 1.0e-3f)
+        ? (std::min)((std::max)(deltaTime, 0.0f) * 1.0e-3f, emitter.settings.duration * 1.0e-3f)
         : 0.0f;
     if (canEmit && emitter.settings.duration > 0.0f
         && emitter.runtime.playTime + loopTolerance >= emitter.settings.duration) {
@@ -62,12 +62,12 @@ bool StepParticleEmitterPlayback(ParticleEmitter& emitter, const Transform& tf, 
     emitter.runtime.emitThisFrame = canEmit;
 
     // 距離Emission: Emitterのワールド移動量を粒子数へ変換する。
-    const math::Vector3 emitterWorldPosition = TransformEmitterPoint(tf, emitter.settings.emitPosition);
+    const math::Vector3 emitterWorldPosition = TransformEmitterPoint(transform, emitter.settings.emitPosition);
     // エミッター自身のワールド速度。inheritVelocity がスポーン初速へ足すために使う。
     // dt が 0 (完全停止・スクラブ中) のときは前回値を保つ (0 除算と速度の消失を避ける)。
-    if (emitter.runtime.hasLastEmitterPosition && dt > 1.0e-6f) {
+    if (emitter.runtime.hasLastEmitterPosition && deltaTime > 1.0e-6f) {
         emitter.runtime.emitterVelocity =
-            (emitterWorldPosition - emitter.runtime.lastEmitterPosition) * (1.0f / dt);
+            (emitterWorldPosition - emitter.runtime.lastEmitterPosition) * (1.0f / deltaTime);
     }
     if (emitter.runtime.hasLastEmitterPosition && canEmit && emitter.settings.rateOverDistance > 0.0f) {
         emitter.runtime.distanceEmitAccum += (emitterWorldPosition - emitter.runtime.lastEmitterPosition).Length()

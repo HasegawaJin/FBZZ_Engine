@@ -487,10 +487,10 @@ void ProcessRootMotion(Scene& scene,
                        GameObject& owner,
                        const std::vector<WeightedClip>& clips,
                        float dt,
-                       std::uint64_t frame)
+                       std::uint64_t frameCount)
 {
-    const RootMotionDelta delta = AccumulateRootMotion(animator, clips, frame);
-    PruneRootMotionSamples(animator, frame);
+    const RootMotionDelta delta = AccumulateRootMotion(animator, clips, frameCount);
+    PruneRootMotionSamples(animator, frameCount);
     ApplyRootMotionResult(scene, animator, owner, delta, dt);
     DispatchAnimatorMove(owner, animator);
 }

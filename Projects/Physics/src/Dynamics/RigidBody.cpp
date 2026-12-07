@@ -130,12 +130,12 @@ void RigidBody::SetVelocity(const math::Vector3& vel)
     m_velocity = ApplyPositionFreeze(vel, math::Vector3::ZERO);
 }
 
-void RigidBody::SetAngularVelocity(const math::Vector3& v)
+void RigidBody::SetAngularVelocity(const math::Vector3& angVel)
 {
-    if (v.LengthSq() > 1e-12f) {
+    if (angVel.LengthSq() > 1e-12f) {
         WakeUp();
     }
-    m_angularVelocity = ApplyRotationFreeze(v);
+    m_angularVelocity = ApplyRotationFreeze(angVel);
 }
 
 void RigidBody::SetRotation(const math::Quaternion& rot)

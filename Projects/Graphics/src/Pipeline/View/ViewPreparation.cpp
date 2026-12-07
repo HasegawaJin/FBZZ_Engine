@@ -314,16 +314,16 @@ void PrepareViewPunctualLighting(RenderPassContext& context, const ResolvedRende
     resources.Update(handles.clusterLinearCB, &linearConstants, sizeof(linearConstants));
 }
 
-PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
-    const ShadowBounds& shadowBounds, const math::Vector3& lightDir,
-    float dirShadowDistance, float dirShadowBias)
+PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
+    const ShadowBounds& bounds, const math::Vector3& lightDirection,
+    float dirShadowDistance, float shadowBias)
 {
-    return PrepareShadows(camera, rs, shadowBounds, lightDir, dirShadowDistance, dirShadowBias, false);
+    return PrepareShadows(camera, settings, bounds, lightDirection, dirShadowDistance, shadowBias, false);
 }
 
-PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
-    const ShadowBounds& shadowBounds, const math::Vector3& lightDir,
-    float dirShadowDistance, float dirShadowBias, bool padCachedCascades)
+PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
+    const ShadowBounds& bounds, const math::Vector3& lightDirection,
+    float dirShadowDistance, float shadowBias, bool padCachedCascades)
 {
     PreparedShadows result;
     // カスケードシャドウ (CSM) のフィッティング
@@ -333,29 +333,29 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
     // shadowBounds (シーン全体) は「これ以上大きくしない」上限としてだけ使う。
     auto& cascadeCount = result.count;
     cascadeCount =
-        std::clamp(rs.shadow.cascadeCount, 1, fbzz::renderer::kMaxShadowCascades);
+        std::clamp(settings.shadow.cascadeCount, 1, fbzz::renderer::kMaxShadowCascades);
 
     // アトラス配置: 1 分割なら全面、2 分割以上なら 2x2 タイル。
     // 1 枚に収めれば影を読む 20 以上のシェーダーがバインドもサンプラーも変えずに済む。
     // 解像度とメモリは分割数によらず一定で、変わるのは面積の配分だけ。
-    const uint32_t atlasResolution = (std::max)(rs.shadow.mapResolution, 1u);
+    const uint32_t atlasResolution = (std::max)(settings.shadow.mapResolution, 1u);
     const uint32_t tilesPerSide    = (cascadeCount > 1) ? 2u : 1u;
     const uint32_t tileSize        = (std::max)(atlasResolution / tilesPerSide, 1u);
 
     // 影の最大到達距離。LightComponent::shadowDistance > 0 は従来どおり手動指定を優先する。
     const float shadowDistance = (dirShadowDistance > 0.0f)
         ? (std::max)(dirShadowDistance, 1.0f)
-        : (std::max)(rs.shadow.autoFitDistance, 1.0f);
+        : (std::max)(settings.shadow.autoFitDistance, 1.0f);
 
     float cascadeSplits[fbzz::renderer::kMaxShadowCascades] = {};
     ComputeCascadeSplits((std::max)(camera.m_near, 0.01f), shadowDistance,
-                         cascadeCount, rs.shadow.cascadeSplitLambda, cascadeSplits);
+                         cascadeCount, settings.shadow.cascadeSplitLambda, cascadeSplits);
 
-    const math::Vector3 up = (std::abs(lightDir.y) > 0.99f)
+    const math::Vector3 up = (std::abs(lightDirection.y) > 0.99f)
                              ? math::Vector3{ 1.0f, 0.0f, 0.0f }
                              : math::Vector3{ 0.0f, 1.0f, 0.0f };
     // 位置を持たない回転だけのライト空間。テクセルスナップの量子化格子として使う。
-    const math::Matrix4 snapView     = math::Matrix4::LookAt(math::Vector3::ZERO, lightDir, up);
+    const math::Matrix4 snapView     = math::Matrix4::LookAt(math::Vector3::ZERO, lightDirection, up);
     const math::Matrix4 snapViewInv  = math::Matrix4::Inverse(snapView);
 
     auto& cascades = result.cascades;
@@ -369,19 +369,19 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
             ComputeFrustumSliceSphere(camera, cascadeSliceNear, sliceFar);
 
         // シーン全体より大きい影ボリュームを作っても無駄なテクセルが増えるだけ。
-        float radius = (std::max)((std::min)(slice.radius, shadowBounds.radius), 1.0f);
+        float radius = (std::max)((std::min)(slice.radius, bounds.radius), 1.0f);
 
         math::Vector3 center = camera.m_position + camera.GetForward() * slice.centerDistance;
-        if (radius < shadowBounds.radius) {
+        if (radius < bounds.radius) {
             // シーン球からはみ出さないよう、中心をシーン球内へ引き戻す。
-            const math::Vector3 offset   = center - shadowBounds.center;
+            const math::Vector3 offset   = center - bounds.center;
             const float         distance = offset.Length();
-            const float         limit    = (std::max)(shadowBounds.radius - radius, 0.0f);
+            const float         limit    = (std::max)(bounds.radius - radius, 0.0f);
             if (distance > limit && distance > 0.0001f) {
-                center = shadowBounds.center + offset * (limit / distance);
+                center = bounds.center + offset * (limit / distance);
             }
         } else {
-            center = shadowBounds.center;
+            center = bounds.center;
         }
 
         if (padCachedCascades && i >= std::min(2, cascadeCount - 1)) {
@@ -402,10 +402,10 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
 
         // 深度レンジ。ボリュームの外にいる背の高い caster も影を落とせるよう、
         // ライト方向の引きはシーン全体の広がりから取る (near/far を広げても塗る面積は増えない)。
-        const float pullback   = (std::max)(shadowBounds.radius, radius) + 20.0f;
+        const float pullback   = (std::max)(bounds.radius, radius) + 20.0f;
         const float depthRange = pullback + radius + 20.0f;
 
-        const math::Vector3 eye  = center - lightDir * pullback;
+        const math::Vector3 eye  = center - lightDirection * pullback;
         const math::Matrix4 view = math::Matrix4::LookAt(eye, center, up);
         const math::Matrix4 proj = math::Matrix4::Orthographic(-radius, radius,
                                                                -radius, radius,
@@ -420,7 +420,7 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& rs,
         cascade.splitFar       = sliceFar;
         // ワールド空間で約 5mm 相当の一定バイアスになるよう深度レンジで正規化する。
         // カスケードごとにレンジが違うので、値もカスケードごとに持つ。
-        cascade.biasNDC = (0.005f * dirShadowBias) / (std::max)(depthRange - 1.0f, 1.0f);
+        cascade.biasNDC = (0.005f * shadowBias) / (std::max)(depthRange - 1.0f, 1.0f);
 
         // アトラス内のタイル位置 (2x2 を左上から Z 字順に埋める)。
         const uint32_t tileX = static_cast<uint32_t>(i) % tilesPerSide;

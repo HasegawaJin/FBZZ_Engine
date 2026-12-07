@@ -53,7 +53,7 @@ public:
     FBZZ_ENGINE_API void Shutdown();
 
 private:
-    FBZZ_ENGINE_API void RunPhase(Phase p, SystemContext& ctx);
+    FBZZ_ENGINE_API void RunPhase(Phase phase, SystemContext& ctx);
 
     std::vector<std::unique_ptr<ISystem>> m_systems; ///< スケジューラーが所有するシステムの登録順一覧。
     std::array<std::vector<std::vector<ISystem*>>, static_cast<size_t>(Phase::Count)> m_batches; ///< フェーズ別の実行順。各バッチが m_systems の非所有参照を持つ。

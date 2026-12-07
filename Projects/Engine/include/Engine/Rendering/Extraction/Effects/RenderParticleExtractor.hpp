@@ -12,7 +12,7 @@ struct RenderPassContext;
 /// @note 実験 RT の許可なしでは Scene を走査せず、output を変更しない。
 FBZZ_ENGINE_API void ExtractRayParticleSources(const Scene& scene, renderer::EffectRenderInputs& output,
     bool experimentalRayTracingEnabled = false);
-FBZZ_ENGINE_API void CollectParticleInputs(RenderPassContext& ctx, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectParticleInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 /// @note Scene の終了時に全作成元の材質資源を返す。
 FBZZ_ENGINE_API void ReleaseParticleRenderResources(Scene& scene);
 }

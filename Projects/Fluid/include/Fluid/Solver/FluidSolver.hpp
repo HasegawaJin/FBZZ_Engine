@@ -23,7 +23,7 @@ namespace fbzz::fluid {
 /// @note 速度の単位は領域単位/秒。最も長い軸を [-1,1] とし、セル幅は全軸で共通。
 class FluidGasSolver {
 public:
-    FBZZ_FLUID_API void Reset(const FluidRecipe& recipe, int nx, int ny, int nz);
+    FBZZ_FLUID_API void Reset(const FluidRecipe& recipe, int requestedCellsX, int requestedCellsY, int requestedCellsZ);
     /// @brief 場・時刻はそのままに、部品 (発生源・力・障害物) とその見た目に効かない設定だけを差し替える。
     /// @brief 解き直しの途中から «変えた部品で続ける» ために使う (Fluid Editor のプレビュー)。
     /// @brief 格子の意味が変わるレシピ (kind・resolution・seed など) では false を返す — 呼び手は Reset し直すこと。
@@ -89,8 +89,8 @@ public:
 private:
     [[nodiscard]] FBZZ_FLUID_API float CellCenter(int index, int count) const;
     [[nodiscard]] FBZZ_FLUID_API float ToGrid(float position, int count) const;
-    [[nodiscard]] FBZZ_FLUID_API float SampleGrid(const std::vector<float>& field, float gx, float gy, float gz) const;
-    FBZZ_FLUID_API void MinMaxAround(const std::vector<float>& field, float gx, float gy, float gz,
+    [[nodiscard]] FBZZ_FLUID_API float SampleGrid(const std::vector<float>& field, float gridX, float gridY, float gridZ) const;
+    FBZZ_FLUID_API void MinMaxAround(const std::vector<float>& field, float gridX, float gridY, float gridZ,
                       float& outMin, float& outMax) const;
     [[nodiscard]] FBZZ_FLUID_API float Derivative(const std::vector<float>& field, int x, int y, int z, int axis) const;
     [[nodiscard]] FBZZ_FLUID_API float Divergence(int x, int y, int z) const;

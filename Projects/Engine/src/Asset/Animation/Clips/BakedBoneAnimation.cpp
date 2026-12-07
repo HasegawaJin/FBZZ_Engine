@@ -260,24 +260,24 @@ uint64_t BoneBakeChecksum(std::span<const std::byte> bytes)
 }
 }
 
-uint64_t BoneBakeSkeletonFingerprint(const Skeleton& s)
+uint64_t BoneBakeSkeletonFingerprint(const Skeleton& skeleton)
 {
-    BoneBakeHash h; h.Integer(BakedBoneAnimation::FORMAT_VERSION); h.Integer(static_cast<uint64_t>(s.rootNodeIndex));
-    h.Matrix(s.rootInverseTransform); h.Integer(s.nodes.size()); h.Integer(s.bones.size());
-    for (const auto& n : s.nodes) {
+    BoneBakeHash h; h.Integer(BakedBoneAnimation::FORMAT_VERSION); h.Integer(static_cast<uint64_t>(skeleton.rootNodeIndex));
+    h.Matrix(skeleton.rootInverseTransform); h.Integer(skeleton.nodes.size()); h.Integer(skeleton.bones.size());
+    for (const auto& n : skeleton.nodes) {
         h.String(n.name); h.Integer(static_cast<uint64_t>(n.parentIndex)); h.Integer(static_cast<uint64_t>(n.boneIndex));
         h.Vector(n.bindTranslation); h.Quaternion(n.bindRotation); h.Vector(n.bindScale); h.Matrix(n.localBindTransform);
         h.Integer(n.children.size()); for (int c : n.children) h.Integer(static_cast<uint64_t>(c));
     }
-    for (const auto& b : s.bones) { h.String(b.name); h.Integer(static_cast<uint64_t>(b.nodeIndex)); h.Matrix(b.offsetMatrix); }
+    for (const auto& b : skeleton.bones) { h.String(b.name); h.Integer(static_cast<uint64_t>(b.nodeIndex)); h.Matrix(b.offsetMatrix); }
     return h.value;
 }
-uint64_t BoneBakeClipFingerprint(const AnimationClip& c)
+uint64_t BoneBakeClipFingerprint(const AnimationClip& clip)
 {
-    BoneBakeHash h; h.Integer(BakedBoneAnimation::FORMAT_VERSION); h.String(c.name);
-    h.Double(c.durationSeconds); h.Double(c.durationTicks); h.Double(c.ticksPerSecond); h.Float(c.frameRate);
-    h.Integer(c.loop); h.Integer(c.hasRootMotion); h.Integer(c.propertyTracks.size()); h.Integer(c.tracks.size());
-    for (const auto& t : c.tracks) {
+    BoneBakeHash h; h.Integer(BakedBoneAnimation::FORMAT_VERSION); h.String(clip.name);
+    h.Double(clip.durationSeconds); h.Double(clip.durationTicks); h.Double(clip.ticksPerSecond); h.Float(clip.frameRate);
+    h.Integer(clip.loop); h.Integer(clip.hasRootMotion); h.Integer(clip.propertyTracks.size()); h.Integer(clip.tracks.size());
+    for (const auto& t : clip.tracks) {
         h.String(t.nodeName); h.String(t.targetPath); h.Integer(static_cast<uint8_t>(t.interp));
         h.Integer(t.positions.size()); for (const auto& k : t.positions) { h.Double(k.time); h.Vector(k.value); }
         h.Integer(t.rotations.size()); for (const auto& k : t.rotations) { h.Double(k.time); h.Quaternion(k.value); }
@@ -286,43 +286,43 @@ uint64_t BoneBakeClipFingerprint(const AnimationClip& c)
     return h.value;
 }
 
-BoneBakeStatus ValidateBakedBoneAnimation(const BakedBoneAnimation& b)
+BoneBakeStatus ValidateBakedBoneAnimation(const BakedBoneAnimation& bake)
 {
-    if (!BoneBakeShape(b)) {
+    if (!BoneBakeShape(bake)) {
         return BoneBakeStatus::INVALID_DATA;
     }
     std::vector<uint32_t> order;
-    if (!BoneBakeOrder(b, order)) {
+    if (!BoneBakeOrder(bake, order)) {
         return BoneBakeStatus::INVALID_SKELETON;
     }
-    for (size_t i = 0; i < b.nodes.size(); ++i) {
-        const int32_t bone = b.nodes[i].bone;
-        if (bone < -1 || bone >= static_cast<int32_t>(b.bones.size())) {
+    for (size_t i = 0; i < bake.nodes.size(); ++i) {
+        const int32_t bone = bake.nodes[i].bone;
+        if (bone < -1 || bone >= static_cast<int32_t>(bake.bones.size())) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
-        if (bone >= 0 && b.bones[static_cast<size_t>(bone)].node != i) {
+        if (bone >= 0 && bake.bones[static_cast<size_t>(bone)].node != i) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
-        if (b.nodes[i].padding[0] || b.nodes[i].padding[1]) {
+        if (bake.nodes[i].padding[0] || bake.nodes[i].padding[1]) {
             return BoneBakeStatus::INVALID_DATA;
         }
     }
-    for (size_t i = 0; i < b.bones.size(); ++i) {
-        const auto& bone = b.bones[i];
-        if (bone.node >= b.nodes.size() || b.nodes[bone.node].bone != static_cast<int32_t>(i) || !BoneBakeAffine(bone.offset)) {
+    for (size_t i = 0; i < bake.bones.size(); ++i) {
+        const auto& bone = bake.bones[i];
+        if (bone.node >= bake.nodes.size() || bake.nodes[bone.node].bone != static_cast<int32_t>(i) || !BoneBakeAffine(bone.offset)) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
         for (uint32_t p : bone.padding) if (p) return BoneBakeStatus::INVALID_DATA;
     }
-    for (const auto& v : b.samples) if (!BoneBakeValidTransform(v)) return BoneBakeStatus::INVALID_DATA;
-    const float minimumRadius = BoneBakeRadius(b, order);
-    if (minimumRadius < 0.0f || b.conservativeRadius < minimumRadius) {
+    for (const auto& v : bake.samples) if (!BoneBakeValidTransform(v)) return BoneBakeStatus::INVALID_DATA;
+    const float minimumRadius = BoneBakeRadius(bake, order);
+    if (minimumRadius < 0.0f || bake.conservativeRadius < minimumRadius) {
         return BoneBakeStatus::INVALID_DATA;
     }
     return BoneBakeStatus::OK;
 }
 
-BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
+BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& clip,
                                 const BoneBakeSettings& settings, BakedBoneAnimation& output)
 {
     if (!std::isfinite(settings.sampleRate) || settings.sampleRate < 1.0f || settings.sampleRate > 1000.0f
@@ -330,37 +330,37 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
         || settings.maxFrames > BONE_BAKE_MAX_FRAMES || settings.maxSampleBytes > BONE_BAKE_MAX_BYTES || settings.maxSampleBytes < 48) {
         return BoneBakeStatus::INVALID_SETTINGS;
     }
-    if (!std::isfinite(c.durationSeconds) || c.durationSeconds <= 0.0 || !std::isfinite(c.durationTicks)
-        || c.durationTicks <= 0.0 || !std::isfinite(c.ticksPerSecond) || c.ticksPerSecond <= 0.0
-        || std::abs(c.durationSeconds * c.ticksPerSecond - c.durationTicks) > 0.0001 * (1.0 + c.durationTicks)) {
+    if (!std::isfinite(clip.durationSeconds) || clip.durationSeconds <= 0.0 || !std::isfinite(clip.durationTicks)
+        || clip.durationTicks <= 0.0 || !std::isfinite(clip.ticksPerSecond) || clip.ticksPerSecond <= 0.0
+        || std::abs(clip.durationSeconds * clip.ticksPerSecond - clip.durationTicks) > 0.0001 * (1.0 + clip.durationTicks)) {
         return BoneBakeStatus::INVALID_CLIP;
     }
-    if (c.hasRootMotion || !c.propertyTracks.empty()) {
+    if (clip.hasRootMotion || !clip.propertyTracks.empty()) {
         return BoneBakeStatus::UNSUPPORTED_SIDE_EFFECT;
     }
-    if (s.nodes.empty() || s.nodes.size() > BONE_BAKE_MAX_NODES || s.bones.empty() || s.bones.size() > MAX_SKINNING_BONES
-        || s.rootNodeIndex < 0 || static_cast<size_t>(s.rootNodeIndex) >= s.nodes.size() || !BoneBakeAffine(s.rootInverseTransform)) {
+    if (skeleton.nodes.empty() || skeleton.nodes.size() > BONE_BAKE_MAX_NODES || skeleton.bones.empty() || skeleton.bones.size() > MAX_SKINNING_BONES
+        || skeleton.rootNodeIndex < 0 || static_cast<size_t>(skeleton.rootNodeIndex) >= skeleton.nodes.size() || !BoneBakeAffine(skeleton.rootInverseTransform)) {
         return BoneBakeStatus::INVALID_SKELETON;
     }
     // 区間数が有効なことを確認し、両端を含むフレーム数でサンプル容量を見積もる。
-    const double intervals = std::ceil(c.durationSeconds * settings.sampleRate);
+    const double intervals = std::ceil(clip.durationSeconds * settings.sampleRate);
     if (!std::isfinite(intervals) || intervals >= settings.maxFrames || intervals < 1.0) {
         return BoneBakeStatus::CAPACITY_EXCEEDED;
     }
-    const double sampleCount = (intervals + 1.0) * s.nodes.size();
+    const double sampleCount = (intervals + 1.0) * skeleton.nodes.size();
     if (sampleCount > settings.maxSampleBytes / sizeof(BakedBoneTransform)) {
         return BoneBakeStatus::CAPACITY_EXCEEDED;
     }
 
     BakedBoneAnimation b;
-    b.skeletonFingerprint = BoneBakeSkeletonFingerprint(s); b.clipFingerprint = BoneBakeClipFingerprint(c);
-    b.durationSeconds = c.durationSeconds; b.sampleRate = settings.sampleRate; b.sourceMeshRadius = settings.meshRadius;
-    b.frameCount = static_cast<uint32_t>(intervals) + 1u; b.root = static_cast<uint32_t>(s.rootNodeIndex); b.loop = c.loop;
-    b.rootInverse = s.rootInverseTransform;
+    b.skeletonFingerprint = BoneBakeSkeletonFingerprint(skeleton); b.clipFingerprint = BoneBakeClipFingerprint(clip);
+    b.durationSeconds = clip.durationSeconds; b.sampleRate = settings.sampleRate; b.sourceMeshRadius = settings.meshRadius;
+    b.frameCount = static_cast<uint32_t>(intervals) + 1u; b.root = static_cast<uint32_t>(skeleton.rootNodeIndex); b.loop = clip.loop;
+    b.rootInverse = skeleton.rootInverseTransform;
     std::unordered_map<std::string, uint32_t> names;
-    for (uint32_t i = 0; i < s.nodes.size(); ++i) {
+    for (uint32_t i = 0; i < skeleton.nodes.size(); ++i) {
         // トラック名が一意のノードを指すことを確認してから、バインド姿勢を検証する。
-        const auto& node = s.nodes[i];
+        const auto& node = skeleton.nodes[i];
         if (node.name.empty() || !names.emplace(node.name, i).second) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
@@ -376,8 +376,8 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
         }
         b.nodes.push_back({node.parentIndex, node.boneIndex, {}});
     }
-    for (const auto& bone : s.bones) {
-        if (bone.nodeIndex < 0 || static_cast<size_t>(bone.nodeIndex) >= s.nodes.size() || !BoneBakeAffine(bone.offsetMatrix)) {
+    for (const auto& bone : skeleton.bones) {
+        if (bone.nodeIndex < 0 || static_cast<size_t>(bone.nodeIndex) >= skeleton.nodes.size() || !BoneBakeAffine(bone.offsetMatrix)) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
         b.bones.push_back({bone.offsetMatrix, static_cast<uint32_t>(bone.nodeIndex), {}});
@@ -386,39 +386,39 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
     if (!BoneBakeOrder(b, order)) {
         return BoneBakeStatus::INVALID_SKELETON;
     }
-    std::vector<uint32_t> childCount(s.nodes.size());
-    for (size_t i = 0; i < s.nodes.size(); ++i) {
+    std::vector<uint32_t> childCount(skeleton.nodes.size());
+    for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
         std::unordered_set<int> children;
-        for (int child : s.nodes[i].children) {
-            if (child < 0 || static_cast<size_t>(child) >= s.nodes.size() || !children.insert(child).second
-                || s.nodes[static_cast<size_t>(child)].parentIndex != static_cast<int>(i)) {
+        for (int child : skeleton.nodes[i].children) {
+            if (child < 0 || static_cast<size_t>(child) >= skeleton.nodes.size() || !children.insert(child).second
+                || skeleton.nodes[static_cast<size_t>(child)].parentIndex != static_cast<int>(i)) {
                 return BoneBakeStatus::INVALID_SKELETON;
             }
             ++childCount[static_cast<size_t>(child)];
         }
     }
-    for (size_t i = 0; i < s.nodes.size(); ++i)
+    for (size_t i = 0; i < skeleton.nodes.size(); ++i)
         if (childCount[i] != (i == b.root ? 0u : 1u)) {
             return BoneBakeStatus::INVALID_SKELETON;
         }
-    std::vector<const NodeAnimationTrack*> tracks(s.nodes.size());
-    for (const auto& t : c.tracks) {
+    std::vector<const NodeAnimationTrack*> tracks(skeleton.nodes.size());
+    for (const auto& t : clip.tracks) {
         const auto it = names.find(t.nodeName);
         if (it == names.end() || tracks[it->second] || t.interp != AnimInterp::Linear) {
             return BoneBakeStatus::UNSUPPORTED_TRACK;
         }
-        if (!BoneBakeKeys(t.positions, c.durationTicks, [](const auto& v) { return math::IsFinite(v); })
-            || !BoneBakeKeys(t.scales, c.durationTicks, [](const auto& v) { return math::IsFinite(v); })
-            || !BoneBakeKeys(t.rotations, c.durationTicks, [](const auto& v) { return BoneBakeUnit(v); })) {
+        if (!BoneBakeKeys(t.positions, clip.durationTicks, [](const auto& v) { return math::IsFinite(v); })
+            || !BoneBakeKeys(t.scales, clip.durationTicks, [](const auto& v) { return math::IsFinite(v); })
+            || !BoneBakeKeys(t.rotations, clip.durationTicks, [](const auto& v) { return BoneBakeUnit(v); })) {
             return BoneBakeStatus::INVALID_CLIP;
         }
         tracks[it->second] = &t;
     }
     b.samples.reserve(static_cast<size_t>(b.frameCount) * b.nodes.size());
     for (uint32_t frame = 0; frame < b.frameCount; ++frame) {
-        const double ticks = c.durationTicks * (static_cast<double>(frame) / (b.frameCount - 1u));
-        for (size_t i = 0; i < s.nodes.size(); ++i) {
-            const auto& n = s.nodes[i]; const auto* t = tracks[i];
+        const double ticks = clip.durationTicks * (static_cast<double>(frame) / (b.frameCount - 1u));
+        for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
+            const auto& n = skeleton.nodes[i]; const auto* t = tracks[i];
             b.samples.push_back({
                 BoneBakePacked(t ? SampleVectorKeys(t->positions, ticks, n.bindTranslation) : n.bindTranslation),
                 BoneBakePacked(t ? SampleQuaternionKeys(t->rotations, ticks, n.bindRotation) : n.bindRotation),
@@ -432,19 +432,19 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& s, const AnimationClip& c,
     output = std::move(b); return BoneBakeStatus::OK;
 }
 
-BoneBakeStatus ValidateBoneBakeSource(const BakedBoneAnimation& b, const Skeleton& s,
-                                    const AnimationClip& c, float lodMeshRadius)
+BoneBakeStatus ValidateBoneBakeSource(const BakedBoneAnimation& bake, const Skeleton& skeleton,
+                                    const AnimationClip& clip, float lodMeshRadius)
 {
-    if (const auto status = ValidateBakedBoneAnimation(b); status != BoneBakeStatus::OK) {
+    if (const auto status = ValidateBakedBoneAnimation(bake); status != BoneBakeStatus::OK) {
         return status;
     }
-    if (BoneBakeSkeletonFingerprint(s) != b.skeletonFingerprint) {
+    if (BoneBakeSkeletonFingerprint(skeleton) != bake.skeletonFingerprint) {
         return BoneBakeStatus::INCOMPATIBLE_SKELETON;
     }
-    if (BoneBakeClipFingerprint(c) != b.clipFingerprint) {
+    if (BoneBakeClipFingerprint(clip) != bake.clipFingerprint) {
         return BoneBakeStatus::STALE_SOURCE;
     }
-    if (!std::isfinite(lodMeshRadius) || lodMeshRadius < 0.0f || lodMeshRadius > b.sourceMeshRadius) {
+    if (!std::isfinite(lodMeshRadius) || lodMeshRadius < 0.0f || lodMeshRadius > bake.sourceMeshRadius) {
         return BoneBakeStatus::INCOMPATIBLE_LOD;
     }
     return BoneBakeStatus::OK;
@@ -556,20 +556,20 @@ BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const Bak
     palette.swap(matrices); nodeGlobals.swap(globals); return BoneBakeStatus::OK;
 }
 
-BoneBakeStatus EncodeBoneBake(const BakedBoneAnimation& b, std::vector<std::byte>& output)
+BoneBakeStatus EncodeBoneBake(const BakedBoneAnimation& bake, std::vector<std::byte>& output)
 {
-    if (const auto status = ValidateBakedBoneAnimation(b); status != BoneBakeStatus::OK) {
+    if (const auto status = ValidateBakedBoneAnimation(bake); status != BoneBakeStatus::OK) {
         return status;
     }
     BoneBakeWriter w; w.U32(BONE_BAKE_MAGIC); w.U32(BakedBoneAnimation::FORMAT_VERSION);
-    w.U64(b.skeletonFingerprint); w.U64(b.clipFingerprint); w.Double(b.durationSeconds);
-    w.Float(b.sampleRate); w.Float(b.sourceMeshRadius); w.Float(b.conservativeRadius);
-    w.U32(b.frameCount); w.U32(b.root); w.U32(b.loop ? 1u : 0u);
-    w.U32(static_cast<uint32_t>(b.nodes.size())); w.U32(static_cast<uint32_t>(b.bones.size()));
-    w.Matrix(b.rootInverse);
-    for (const auto& n : b.nodes) { w.U32(std::bit_cast<uint32_t>(n.parent)); w.U32(std::bit_cast<uint32_t>(n.bone)); }
-    for (const auto& bone : b.bones) { w.Matrix(bone.offset); w.U32(bone.node); }
-    for (const auto& s : b.samples) { w.Vector(s.translation); w.Vector(s.rotation); w.Vector(s.scale); }
+    w.U64(bake.skeletonFingerprint); w.U64(bake.clipFingerprint); w.Double(bake.durationSeconds);
+    w.Float(bake.sampleRate); w.Float(bake.sourceMeshRadius); w.Float(bake.conservativeRadius);
+    w.U32(bake.frameCount); w.U32(bake.root); w.U32(bake.loop ? 1u : 0u);
+    w.U32(static_cast<uint32_t>(bake.nodes.size())); w.U32(static_cast<uint32_t>(bake.bones.size()));
+    w.Matrix(bake.rootInverse);
+    for (const auto& n : bake.nodes) { w.U32(std::bit_cast<uint32_t>(n.parent)); w.U32(std::bit_cast<uint32_t>(n.bone)); }
+    for (const auto& bone : bake.bones) { w.Matrix(bone.offset); w.U32(bone.node); }
+    for (const auto& s : bake.samples) { w.Vector(s.translation); w.Vector(s.rotation); w.Vector(s.scale); }
     w.U64(BoneBakeChecksum(w.bytes)); output = std::move(w.bytes); return BoneBakeStatus::OK;
 }
 

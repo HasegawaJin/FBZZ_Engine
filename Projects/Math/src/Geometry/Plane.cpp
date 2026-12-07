@@ -18,9 +18,9 @@ Plane Plane::Normalized() const
     return { normal * invLen, distance * invLen };
 }
 
-Plane Plane::FromNormalAndPoint(const Vector3& n, const Vector3& point)
+Plane Plane::FromNormalAndPoint(const Vector3& normal, const Vector3& point)
 {
-    Vector3 nn = n.Normalized();
+    Vector3 nn = normal.Normalized();
     return { nn, -Vector3::Dot(nn, point) };
 }
 

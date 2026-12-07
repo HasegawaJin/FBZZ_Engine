@@ -58,12 +58,12 @@ bool IsParticleServiceRead(uint32_t selector)
     return selector >= 68 && selector <= 72;
 }
 ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const ManagedBridgeRequest& request,
-    int64_t integer, std::span<const float> p, std::span<const std::string> t, ManagedServiceResult& result)
+    int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
 {
     if (request.op != ManagedBridgeOp::SERVICE_PARTICLE) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
-    if (request.flags > 1 || !std::all_of(p.begin(), p.end(), [](float value) { return std::isfinite(value); })) {
+    if (request.flags > 1 || !std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     auto* row = target.GetComponent<ParticleEmitter>();
@@ -78,9 +78,9 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     const auto args = [&](size_t floats, size_t strings = 0, bool hasInteger = false) {
-        return p.size() == floats && t.size() == strings && (hasInteger || integer == 0);
+        return values.size() == floats && text.size() == strings && (hasInteger || integer == 0);
     };
-    const auto vector = [&]() { return math::Vector3{p[0], p[1], p[2]}; };
+    const auto vector = [&]() { return math::Vector3{values[0], values[1], values[2]}; };
     auto& settings = row->settings;
     ManagedServiceResult output;
     if (read) {
@@ -167,38 +167,38 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 18) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetVelocitySpread(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetVelocitySpread(values[0]);
         }
         if (request.index == 32) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetSphereShape(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSphereShape(values[0]);
         }
         if (request.index == 40) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetMeshShapeNormalVelocity(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetMeshShapeNormalVelocity(values[0]);
         }
         if (request.index == 53) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetRateOverDistance(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetRateOverDistance(values[0]);
         }
         if (request.index == 59) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetVelocityDamping(p[0]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetVelocityDamping(values[0]);
         }
         break;
     case 22:
         if (!args(8)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptParticleProxy>(view).SetColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetColor({values[0], values[1], values[2], values[3]}, {values[4], values[5], values[6], values[7]}); break;
     case 24: case 34: case 61:
         if (!args(2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (request.index == 24) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetSize(p[0], p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetSize(values[0], values[1]);
         }
         if (request.index == 34) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetConeShape(p[0], p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetConeShape(values[0], values[1]);
         }
         if (request.index == 61) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetAngularVelocity(p[0], p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetAngularVelocity(values[0], values[1]);
         }
         break;
     case 26:
@@ -210,7 +210,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         if (!args(1, 0, true) || !Enum(integer, 3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptParticleProxy>(view).SetPlayback((integer & 1) != 0, p[0], (integer & 2) != 0); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetPlayback((integer & 1) != 0, values[0], (integer & 2) != 0); break;
     case 30: case 42: case 44: case 46:
         if (!args(0, 0, true) || !Enum(integer, request.index == 30 ? 4 : 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -234,10 +234,10 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         }
         ScriptProxyFor<ScriptParticleProxy>(view).SetBoxShape(vector()); break;
     case 38: {
-        if (!args(3, 1, true) || integer < INT32_MIN || integer > INT32_MAX || (p[2] != 0 && p[2] != 1)) {
+        if (!args(3, 1, true) || integer < INT32_MIN || integer > INT32_MAX || (values[2] != 0 && values[2] != 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        std::string path; output.integer = AssetPath(t[0], SceneAssetKind::Model, path);
+        std::string path; output.integer = AssetPath(text[0], SceneAssetKind::Model, path);
         if (output.integer && !path.empty()) {
             const auto* model = asset::AssetManager::LoadAndGet<asset::Model>(path);
             if (!model || (integer >= 0 && (static_cast<uint64_t>(integer) >= model->meshes.size() || !model->meshes[static_cast<size_t>(integer)]))) {
@@ -245,7 +245,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
             }
         }
         if (output.integer) {
-            ScriptProxyFor<ScriptParticleProxy>(view).SetMeshShape(path, static_cast<int>(integer), p[0], p[2] != 0, p[1]);
+            ScriptProxyFor<ScriptParticleProxy>(view).SetMeshShape(path, static_cast<int>(integer), values[0], values[2] != 0, values[1]);
         }
         break;
     }
@@ -253,12 +253,12 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         if (!args(1, 0, true) || !Enum(integer, 3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptParticleProxy>(view).SetRenderMode(static_cast<ParticleRenderMode>(integer), p[0]); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetRenderMode(static_cast<ParticleRenderMode>(integer), values[0]); break;
     case 50: {
         if (!args(2, 0, true) || integer < 0 || integer > 0x203 || (integer & 0xFC) || !Enum(integer >> 8, 2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptParticleProxy>(view).SetCollision(static_cast<ParticleCollisionMode>(integer & 3), static_cast<ParticleCollisionResponse>(integer >> 8), p[0], p[1]); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetCollision(static_cast<ParticleCollisionMode>(integer & 3), static_cast<ParticleCollisionResponse>(integer >> 8), values[0], values[1]); break;
     }
     case 55: case 65:
         if (!args(0, 0, true) || !Enum(integer, 1)) {
@@ -270,15 +270,15 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         break;
     case 57:
         if (!args(0, 3, true) || integer < INT32_MIN || integer > INT32_MAX
-            || std::any_of(t.begin(), t.end(), [](const auto& name) { return name.find('\0') != std::string::npos; })) {
+            || std::any_of(text.begin(), text.end(), [](const auto& name) { return name.find('\0') != std::string::npos; })) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptParticleProxy>(view).SetSubEmitters(t[0], t[1], t[2], static_cast<int>(integer)); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetSubEmitters(text[0], text[1], text[2], static_cast<int>(integer)); break;
     case 63:
         if (!args(3)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptParticleProxy>(view).SetNoise(p[0], p[1], p[2]); break;
+        ScriptProxyFor<ScriptParticleProxy>(view).SetNoise(values[0], values[1], values[2]); break;
     case 67:
         if (!args(0, 0, true) || integer < 0 || integer > UINT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -288,7 +288,7 @@ ManagedBridgeStatus RunParticleServices(Script& view, GameObject& target, const 
         if (!args(0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        std::string path; output.integer = AssetPath(t[0], SceneAssetKind::Material, path);
+        std::string path; output.integer = AssetPath(text[0], SceneAssetKind::Material, path);
         if (output.integer) {
             settings.materialPath = std::move(path);
         }

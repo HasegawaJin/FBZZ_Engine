@@ -29,7 +29,7 @@ struct ScriptMotionWarpProxy {
 
     /// @brief 同じSceneのTargetPointを配置目標へ設定する。INVALIDは明示解除。
     /// @return 無効な対象・modeならfalseで接続と進行中warpは未変更。
-    [[nodiscard]] FBZZ_ENGINE_API bool SetTargetPoint(EntityID target, MotionWarpPointMode mode) const;
+    [[nodiscard]] FBZZ_ENGINE_API bool SetTargetPoint(EntityID targetId, MotionWarpPointMode mode) const;
     [[nodiscard]] FBZZ_ENGINE_API bool SetTargetPoint(const GameObject& target, MotionWarpPointMode mode) const;
     /// @brief 設定済み配置点のworld姿勢を捕捉して新しいwarpを始める。
     /// @return 未解決・不正な入力ならfalseで進行中warpは未変更。

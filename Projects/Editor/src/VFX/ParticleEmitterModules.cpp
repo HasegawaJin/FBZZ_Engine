@@ -380,13 +380,13 @@ template<typename T>
 
 } // namespace
 
-void DrawParticleEmitterPlaybackButtons(scene::ParticleEmitter& pe)
+void DrawParticleEmitterPlaybackButtons(scene::ParticleEmitter& emitter)
 {
-    if (ImGui::Button(pe.settings.playing ? "Pause emission" : "Play emission")) {
-        if (pe.settings.playing) {
-            pe.Pause();
+    if (ImGui::Button(emitter.settings.playing ? "Pause emission" : "Play emission")) {
+        if (emitter.settings.playing) {
+            emitter.Pause();
         } else {
-            pe.Play();
+            emitter.Play();
         }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
@@ -394,37 +394,37 @@ void DrawParticleEmitterPlaybackButtons(scene::ParticleEmitter& pe)
     }
     ImGui::SameLine();
     if (ImGui::Button("Replay")) {
-        pe.Play(true);
+        emitter.Play(true);
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         ImGui::SetTooltip("Clear particles and restart delay, bursts and random seed for a repeatable preview.");
     }
     if (ImGui::Button("Stop")) {
-        pe.Stop();
+        emitter.Stop();
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         ImGui::SetTooltip("Stop new emission and discard queued bursts. Live particles finish their lifetime.");
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
-        pe.ClearParticles();
+        emitter.ClearParticles();
     }
     ImGui::SameLine();
     if (ImGui::Button("Burst 10")) {
-        pe.Burst(10);
+        emitter.Burst(10);
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         ImGui::SetTooltip("Queue up to 10 particles within Max Particles, even when emission is stopped.");
     }
-    pe.runtime.editorTimeScale = pe.GetEditorTimeScale(Time::frameCount);
-    ImGui::SliderFloat("Preview speed", &pe.runtime.editorTimeScale, 0.0f, 2.0f, "%.2fx");
-    pe.runtime.editorTimeScaleFrame = Time::frameCount;
+    emitter.runtime.editorTimeScale = emitter.GetEditorTimeScale(Time::frameCount);
+    ImGui::SliderFloat("Preview speed", &emitter.runtime.editorTimeScale, 0.0f, 2.0f, "%.2fx");
+    emitter.runtime.editorTimeScaleFrame = Time::frameCount;
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         ImGui::SetTooltip("Runtime preview only. 0 freezes simulation; 1 is real time. Resumes when this inspector closes.");
     }
 }
 
-bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContext& ctx,
+bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorContext& ctx,
                                 scene::ParticleEmitter* liveEmitter)
 {
     // 実体が無い (VFX グラフのノードを編集している) ときは、再生状態のリセットを捨て先へ流す。
@@ -433,16 +433,16 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     scene::ParticleRuntime& runtime =
         liveEmitter != nullptr ? liveEmitter->runtime : discardedRuntime;
     bool changed = false;
-    ImGui::PushID(&pe);
+    ImGui::PushID(&emitter);
     if (liveEmitter) {
         DrawParticleEmitterPlaybackButtons(*liveEmitter);
     }
 
     // GPU 縮退の判定にはマテリアルの自己影設定も使う。
     // 実体の有無に関わらず同じ答えを出すため、runtime の解決結果ではなく素材から直接読む。
-    const auto look = ResolveParticleMaterialSettings(pe.materialPath);
+    const auto look = ResolveParticleMaterialSettings(emitter.materialPath);
 
-    const auto fallback = scene::GetParticleGpuFallbackReason(pe, look.get());
+    const auto fallback = scene::GetParticleGpuFallbackReason(emitter, look.get());
     ImGui::TextDisabled("Effective simulation: %s", fallback == scene::ParticleGpuFallbackReason::None ? "GPU" : "CPU");
     if (fallback != scene::ParticleGpuFallbackReason::None && fallback != scene::ParticleGpuFallbackReason::NotRequested) {
         ImGui::TextColored({1.0f, 0.65f, 0.3f, 1.0f}, "CPU fallback: %s", GpuFallbackLabel(fallback));
@@ -478,7 +478,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
         ImGui::TextWrapped("%s", presets[static_cast<std::size_t>(selectedPreset)].description.data());
         ImGui::TextDisabled("Replaces effect settings and material. Keeps your random seed and enabled state.");
         if (ImGui::Button("Apply starter + replay")) {
-            asset::ApplyParticleEmitterPreset(pe, presets[static_cast<std::size_t>(selectedPreset)].id);
+            asset::ApplyParticleEmitterPreset(emitter, presets[static_cast<std::size_t>(selectedPreset)].id);
             if (liveEmitter) {
                 liveEmitter->ResetPlayback();
                 runtime.loadedMaterialPath.clear();
@@ -493,19 +493,19 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Main: 初期値・再生設定・シミュレーション方式
     if (section == Section::EMISSION && BeginModule("Main", nullptr, true, changed)) {
-        changed |= ImGui::DragFloat("Duration [s]", &pe.duration, 0.05f, 0.0f, 300.0f);
-        changed |= ImGui::Checkbox("Loop", &pe.loop);
+        changed |= ImGui::DragFloat("Duration [s]", &emitter.duration, 0.05f, 0.0f, 300.0f);
+        changed |= ImGui::Checkbox("Loop", &emitter.loop);
         ImGui::SameLine();
-        changed |= ImGui::Checkbox("Clear at duration end", &pe.clearOnStop);
-        changed |= ImGui::DragFloat("Start Delay [s]", &pe.startDelay, 0.05f, 0.0f, 300.0f);
-        changed |= ImGui::DragFloat("Lifetime [s]", &pe.lifetime, 0.05f, 0.1f, 30.0f);
-        changed |= ImGui::DragFloat("Lifetime Random [0..1]", &pe.lifetimeRandom, 0.01f, 0.0f, 1.0f);
+        changed |= ImGui::Checkbox("Clear at duration end", &emitter.clearOnStop);
+        changed |= ImGui::DragFloat("Start Delay [s]", &emitter.startDelay, 0.05f, 0.0f, 300.0f);
+        changed |= ImGui::DragFloat("Lifetime [s]", &emitter.lifetime, 0.05f, 0.1f, 30.0f);
+        changed |= ImGui::DragFloat("Lifetime Random [0..1]", &emitter.lifetimeRandom, 0.01f, 0.0f, 1.0f);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Lifetime x (1 +/- this ratio), sampled at birth. Existing particles retain their spawn lifetime.");
         }
 
-        if (ImGui::InputScalar("Random Seed", ImGuiDataType_U32, &pe.randomSeed)) {
-            runtime.randomState = pe.randomSeed != 0 ? pe.randomSeed : 1;
+        if (ImGui::InputScalar("Random Seed", ImGuiDataType_U32, &emitter.randomSeed)) {
+            runtime.randomState = emitter.randomSeed != 0 ? emitter.randomSeed : 1;
             runtime.emitAccum = 0.0f;
             changed = true;
         }
@@ -514,19 +514,19 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
         }
 
         const char* simItems[] = { "CPU", "GPU" };
-        int sim = static_cast<int>(pe.simulationMode);
+        int sim = static_cast<int>(emitter.simulationMode);
         if (ImGui::Combo("Simulation", &sim, simItems, 2)) {
-            pe.simulationMode = static_cast<scene::ParticleSimulationMode>(sim);
+            emitter.simulationMode = static_cast<scene::ParticleSimulationMode>(sim);
             runtime.gpuClearPending = true;
             changed = true;
         }
         const char* spaceItems[] = { "World", "Local" };
-        int simulationSpace = static_cast<int>(pe.simulationSpace);
+        int simulationSpace = static_cast<int>(emitter.simulationSpace);
         if (ImGui::Combo("Simulation Space", &simulationSpace, spaceItems, 2)) {
-            pe.simulationSpace = static_cast<scene::ParticleSimulationSpace>(simulationSpace);
+            emitter.simulationSpace = static_cast<scene::ParticleSimulationSpace>(simulationSpace);
             // Local Space は CPU のみ対応 (GPU CS はワールド固定レイアウトのため)
-            if (pe.simulationSpace == scene::ParticleSimulationSpace::Local) {
-                pe.simulationMode = scene::ParticleSimulationMode::Cpu;
+            if (emitter.simulationSpace == scene::ParticleSimulationSpace::Local) {
+                emitter.simulationMode = scene::ParticleSimulationMode::Cpu;
             }
             runtime.gpuClearPending = true;
             changed = true;
@@ -536,9 +536,9 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Emission: 連続レート・距離レート・Burst
     if (section == Section::EMISSION && BeginModule("Emission", nullptr, true, changed)) {
-        changed |= ImGui::DragFloat("Rate over Time [particles/s]", &pe.emitRate, 1.0f, 0.0f, 10000.0f);
-        changed |= ImGui::DragFloat("Rate over Distance [particles/m]", &pe.rateOverDistance, 0.1f, 0.0f, 10000.0f);
-        if (ImGui::Checkbox("Prewarm", &pe.prewarm)) {
+        changed |= ImGui::DragFloat("Rate over Time [particles/s]", &emitter.emitRate, 1.0f, 0.0f, 10000.0f);
+        changed |= ImGui::DragFloat("Rate over Distance [particles/m]", &emitter.rateOverDistance, 0.1f, 0.0f, 10000.0f);
+        if (ImGui::Checkbox("Prewarm", &emitter.prewarm)) {
             runtime.prewarmed = false;
             runtime.prewarmSpawnPending = 0;
             changed = true;
@@ -547,39 +547,39 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
             ImGui::SetTooltip("Loop 時に定常状態の粒子を最初から投入する");
         }
 
-        changed |= ImGui::Checkbox("Rate envelope", &pe.useEmitRateCurve);
-        if (pe.useEmitRateCurve) {
-            changed |= widgets::CurveEditor("Rate multiplier", pe.emitRateCurve, 4.0f, 96.0f, &ctx.projectRoot);
+        changed |= ImGui::Checkbox("Rate envelope", &emitter.useEmitRateCurve);
+        if (emitter.useEmitRateCurve) {
+            changed |= widgets::CurveEditor("Rate multiplier", emitter.emitRateCurve, 4.0f, 96.0f, &ctx.projectRoot);
             ImGui::TextDisabled("X = cycle time / Duration. Multiplies time emission; distance and bursts are independent.");
         }
-        if (pe.prewarm && !pe.loop) {
+        if (emitter.prewarm && !emitter.loop) {
             ImGui::TextDisabled("Prewarm applies to looping emitters only.");
         }
 
         ImGui::SeparatorText("Bursts");
         ImGui::TextDisabled("Times are measured from the start of each emission cycle.");
         if (ImGui::SmallButton("+ Add Burst")) {
-            pe.bursts.push_back({});
+            emitter.bursts.push_back({});
             changed = true;
         }
         int removeBurst = -1;
-        for (size_t i = 0; i < pe.bursts.size(); ++i) {
+        for (size_t i = 0; i < emitter.bursts.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
             char header[32];
             std::snprintf(header, sizeof(header), "Burst %d", static_cast<int>(i) + 1);
             ImGui::SeparatorText(header);
-            changed |= ImGui::DragFloat("Time [s]", &pe.bursts[i].time, 0.01f, 0.0f, 300.0f);
-            changed |= ImGui::DragInt("Count", &pe.bursts[i].count, 1, 0, 100000);
-            changed |= ImGui::DragInt("Cycles", &pe.bursts[i].cycles, 1, 1, 1000);
-            changed |= ImGui::DragFloat("Interval [s]", &pe.bursts[i].interval, 0.01f, 0.0f, 300.0f);
-            changed |= ImGui::DragFloat("Probability", &pe.bursts[i].probability, 0.01f, 0.0f, 1.0f);
+            changed |= ImGui::DragFloat("Time [s]", &emitter.bursts[i].time, 0.01f, 0.0f, 300.0f);
+            changed |= ImGui::DragInt("Count", &emitter.bursts[i].count, 1, 0, 100000);
+            changed |= ImGui::DragInt("Cycles", &emitter.bursts[i].cycles, 1, 1, 1000);
+            changed |= ImGui::DragFloat("Interval [s]", &emitter.bursts[i].interval, 0.01f, 0.0f, 300.0f);
+            changed |= ImGui::DragFloat("Probability", &emitter.bursts[i].probability, 0.01f, 0.0f, 1.0f);
             if (ImGui::SmallButton("Remove")) {
                 removeBurst = static_cast<int>(i);
             }
             ImGui::PopID();
         }
         if (removeBurst >= 0) {
-            pe.bursts.erase(pe.bursts.begin() + removeBurst);
+            emitter.bursts.erase(emitter.bursts.begin() + removeBurst);
             changed = true;
         }
         EndModule();
@@ -588,30 +588,30 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     // Shape: 発生形状と初速
     if (section == Section::EMISSION && BeginModule("Shape", nullptr, false, changed)) {
         const char* shapeItems[] = { "Point", "Sphere", "Cone", "Box", "Mesh Surface (FBX)" };
-        int shape = static_cast<int>(pe.shape);
+        int shape = static_cast<int>(emitter.shape);
         if (ImGui::Combo("Shape", &shape, shapeItems, 5)) {
-            pe.shape = static_cast<scene::ParticleEmitterShape>(shape);
+            emitter.shape = static_cast<scene::ParticleEmitterShape>(shape);
             changed = true;
         }
-        if (pe.shape == scene::ParticleEmitterShape::Sphere) {
-            changed |= ImGui::DragFloat("Sphere Radius [m]", &pe.sphereRadius, 0.01f, 0.0f, 100.0f);
+        if (emitter.shape == scene::ParticleEmitterShape::Sphere) {
+            changed |= ImGui::DragFloat("Sphere Radius [m]", &emitter.sphereRadius, 0.01f, 0.0f, 100.0f);
         }
-        if (pe.shape == scene::ParticleEmitterShape::Cone) {
-            changed |= ImGui::DragFloat("Cone Half Angle [deg]", &pe.coneAngleDegrees, 0.1f, 0.0f, 180.0f);
-            changed |= ImGui::DragFloat("Cone Radius [m]", &pe.coneRadius, 0.01f, 0.0f, 100.0f);
+        if (emitter.shape == scene::ParticleEmitterShape::Cone) {
+            changed |= ImGui::DragFloat("Cone Half Angle [deg]", &emitter.coneAngleDegrees, 0.1f, 0.0f, 180.0f);
+            changed |= ImGui::DragFloat("Cone Radius [m]", &emitter.coneRadius, 0.01f, 0.0f, 100.0f);
         }
-        if (pe.shape == scene::ParticleEmitterShape::Box) {
-            changed |= widgets::DragVec3("Box Half Extents [m]", pe.boxExtents, 0.01f, 0.0f, 1000.0f);
+        if (emitter.shape == scene::ParticleEmitterShape::Box) {
+            changed |= widgets::DragVec3("Box Half Extents [m]", emitter.boxExtents, 0.01f, 0.0f, 1000.0f);
         }
-        if (pe.shape == scene::ParticleEmitterShape::MeshSurface) {
-            if (widgets::AssetPathField("Shape Model", pe.meshShapePath, ".fbx,.fzasset,.obj,.gltf,.glb", ctx.projectRoot)) {
+        if (emitter.shape == scene::ParticleEmitterShape::MeshSurface) {
+            if (widgets::AssetPathField("Shape Model", emitter.meshShapePath, ".fbx,.fzasset,.obj,.gltf,.glb", ctx.projectRoot)) {
                 runtime.loadedMeshShapePath.clear();
                 runtime.loadedMeshShapeIndex = -2;
                 runtime.meshShapeVertices.clear();
                 runtime.meshShapeTriangles.clear();
                 changed = true;
             }
-            if (ImGui::DragInt("Shape Mesh Index", &pe.meshShapeIndex, 1, -1, 1024)) {
+            if (ImGui::DragInt("Shape Mesh Index", &emitter.meshShapeIndex, 1, -1, 1024)) {
                 runtime.loadedMeshShapeIndex = -2;
                 runtime.meshShapeVertices.clear();
                 runtime.meshShapeTriangles.clear();
@@ -620,52 +620,52 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 ImGui::SetTooltip("-1 uses every sub-mesh from the FBX");
             }
-            changed |= ImGui::DragFloat("Shape Scale", &pe.meshShapeScale, 0.001f, 0.0001f, 1000.0f);
-            changed |= ImGui::Checkbox("Follow Skinned Animation", &pe.meshShapeFollowSkinnedAnimation);
+            changed |= ImGui::DragFloat("Shape Scale", &emitter.meshShapeScale, 0.001f, 0.0001f, 1000.0f);
+            changed |= ImGui::Checkbox("Follow Skinned Animation", &emitter.meshShapeFollowSkinnedAnimation);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 ImGui::SetTooltip("Uses the Animator on this GameObject to deform particle spawn points");
             }
-            changed |= ImGui::DragFloat("Normal Velocity", &pe.meshShapeNormalVelocity, 0.01f, -100.0f, 100.0f);
+            changed |= ImGui::DragFloat("Normal Velocity", &emitter.meshShapeNormalVelocity, 0.01f, -100.0f, 100.0f);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 ImGui::SetTooltip("Initial speed along the surface normal (m/s). Negative pulls inward");
             }
         }
 
         ImGui::SeparatorText("Initial Velocity");
-        changed |= widgets::DragVec3("Emit Offset [m]", pe.emitPosition);
-        changed |= widgets::DragVec3("Emit Velocity [m/s]", pe.emitVelocity);
-        changed |= ImGui::DragFloat("Velocity Spread [m/s]", &pe.velocitySpread, 0.01f, 0.0f, 20.0f);
+        changed |= widgets::DragVec3("Emit Offset [m]", emitter.emitPosition);
+        changed |= widgets::DragVec3("Emit Velocity [m/s]", emitter.emitVelocity);
+        changed |= ImGui::DragFloat("Velocity Spread [m/s]", &emitter.velocitySpread, 0.01f, 0.0f, 20.0f);
 
-        changed |= DrawShapeGizmo(pe);
+        changed |= DrawShapeGizmo(emitter);
         EndModule();
     }
 
     if (section == Section::MOTION && BeginModule("Acceleration + Flow Coupling", nullptr, true, changed)) {
         // 重力と結合係数は «流れ» ではないのでリストに入らない。最も触る 2 つなので
         // Motion へ直に出す。
-        changed |= widgets::DragVec3("Acceleration [m/s^2]", pe.gravity, 0.05f);
+        changed |= widgets::DragVec3("Acceleration [m/s^2]", emitter.gravity, 0.05f);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("粒子だけに掛かる加速度 [m/s^2]。\n"
                               "物理の重力 (ProjectSettings) とは別で、絵として落ち方を決めます。");
-        changed |= ImGui::DragFloat("Flow Coupling [1/s]", &pe.flowCoupling, 0.01f, 0.0f, 100.0f);
+        changed |= ImGui::DragFloat("Flow Coupling [1/s]", &emitter.flowCoupling, 0.01f, 0.0f, 100.0f);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("流れにどれだけ乗るか。v += (流速 - v) * この値 * dt。\n"
                               "大きいほど素早く流れに乗り、0 で流れを完全に無視します。\n"
                               "旧 Velocity Damping と同じ枠・同じ単位です。");
-        changed |= ImGui::SliderFloat("Inherit Velocity", &pe.inheritVelocity, 0.0f, 1.0f);
+        changed |= ImGui::SliderFloat("Inherit Velocity", &emitter.inheritVelocity, 0.0f, 1.0f);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Adds a fraction of emitter world velocity at birth. Local simulation already follows the emitter.");
         }
-        if (pe.inheritVelocity > 0.0f && pe.simulationSpace == scene::ParticleSimulationSpace::Local) {
+        if (emitter.inheritVelocity > 0.0f && emitter.simulationSpace == scene::ParticleSimulationSpace::Local) {
             ImGui::TextDisabled("Inherit Velocity is ignored in Local simulation space.");
         }
         EndModule();
     }
 
     // Velocity over Lifetime: 寿命に沿った速度スケールカーブ
-    if (section == Section::MOTION && BeginModule("Velocity over Lifetime", &pe.useVelocityCurve, false, changed)) {
-        if (pe.useVelocityCurve) {
-            changed |= widgets::CurveEditor("Speed Multiplier", pe.velocityCurve, 10.0f, 96.0f, &ctx.projectRoot);
+    if (section == Section::MOTION && BeginModule("Velocity over Lifetime", &emitter.useVelocityCurve, false, changed)) {
+        if (emitter.useVelocityCurve) {
+            changed |= widgets::CurveEditor("Speed Multiplier", emitter.velocityCurve, 10.0f, 96.0f, &ctx.projectRoot);
         } else {
             ImGui::TextDisabled("Enable the checkbox to scale particle speed over lifetime.");
         }
@@ -673,106 +673,106 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     }
 
     // Size over Lifetime: カーブ or べき乗フォールバック
-    if (section == Section::APPEARANCE && BeginModule("Size over Lifetime", &pe.useSizeCurve, true, changed)) {
-        changed |= ImGui::DragFloat("Size Start [m]", &pe.sizeStart, 0.005f, 0.0f, 10.0f);
-        changed |= ImGui::DragFloat("Size End [m]", &pe.sizeEnd, 0.005f, 0.0f, 10.0f);
-        changed |= widgets::DragVec3("Size Axis Scale", pe.sizeAxisScale, 0.01f, 0.0f, 100.0f);
+    if (section == Section::APPEARANCE && BeginModule("Size over Lifetime", &emitter.useSizeCurve, true, changed)) {
+        changed |= ImGui::DragFloat("Size Start [m]", &emitter.sizeStart, 0.005f, 0.0f, 10.0f);
+        changed |= ImGui::DragFloat("Size End [m]", &emitter.sizeEnd, 0.005f, 0.0f, 10.0f);
+        changed |= widgets::DragVec3("Size Axis Scale", emitter.sizeAxisScale, 0.01f, 0.0f, 100.0f);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("軸ごとのサイズ倍率。X<Y で縦長 (立ち上る炎)、X>Y で平たい (衝撃波)。\n"
                               "Billboard は XY のみ、Mesh Particle は Z も使います。");
         if (ImGui::SmallButton("Uniform##SizeAxis")) {
-            pe.sizeAxisScale = { 1, 1, 1 };
+            emitter.sizeAxisScale = { 1, 1, 1 };
             changed = true;
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("Tall##SizeAxis")) {
-            pe.sizeAxisScale = { 0.5f, 2.0f, 1 };
+            emitter.sizeAxisScale = { 0.5f, 2.0f, 1 };
             changed = true;
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("Flat##SizeAxis")) {
-            pe.sizeAxisScale = { 2.0f, 0.4f, 1 };
+            emitter.sizeAxisScale = { 2.0f, 0.4f, 1 };
             changed = true;
         }
 
-        if (pe.useSizeCurve) {
-            changed |= widgets::CurveEditor("Size (Start -> End blend)", pe.sizeCurve, 1.0f, 96.0f, &ctx.projectRoot);
+        if (emitter.useSizeCurve) {
+            changed |= widgets::CurveEditor("Size (Start -> End blend)", emitter.sizeCurve, 1.0f, 96.0f, &ctx.projectRoot);
         } else {
             // カーブ無効時は Start->End の補間カーブ形状をべき乗で調整する既定動作
-            changed |= ImGui::DragFloat("Size Curve Power", &pe.sizeCurvePower, 0.01f, 0.01f, 10.0f);
+            changed |= ImGui::DragFloat("Size Curve Power", &emitter.sizeCurvePower, 0.01f, 0.01f, 10.0f);
             ImGui::TextDisabled("pow(t, power) blend. Enable the checkbox for a custom curve.");
         }
         EndModule();
     }
 
     // Color over Lifetime: グラデーション or べき乗フォールバック
-    if (section == Section::APPEARANCE && BeginModule("Color over Lifetime", &pe.useColorGradient, true, changed)) {
-        changed |= ImGui::SliderFloat("Color Variation", &pe.colorVariation, 0.0f, 1.0f);
+    if (section == Section::APPEARANCE && BeginModule("Color over Lifetime", &emitter.useColorGradient, true, changed)) {
+        changed |= ImGui::SliderFloat("Color Variation", &emitter.colorVariation, 0.0f, 1.0f);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("粒子ごとに RGB を独立してばらつかせます。\n"
                               "同色の粒子が集まって一枚のベタ塗りに見えるのを防ぎ、\n"
                               "炎・火花に明度差と軽い色相差が出ます。");
 
-        if (!pe.useColorGradient || (pe.trail.trailEnabled && pe.trail.trailRibbon)) {
-            float cs[4] = { pe.colorStart.x, pe.colorStart.y, pe.colorStart.z, pe.colorStart.w };
+        if (!emitter.useColorGradient || (emitter.trail.trailEnabled && emitter.trail.trailRibbon)) {
+            float cs[4] = { emitter.colorStart.x, emitter.colorStart.y, emitter.colorStart.z, emitter.colorStart.w };
             if (ImGui::ColorEdit4("Color Start", cs)) {
-                pe.colorStart = { cs[0], cs[1], cs[2], cs[3] };
+                emitter.colorStart = { cs[0], cs[1], cs[2], cs[3] };
                 changed = true;
             }
-            float ce[4] = { pe.colorEnd.x, pe.colorEnd.y, pe.colorEnd.z, pe.colorEnd.w };
+            float ce[4] = { emitter.colorEnd.x, emitter.colorEnd.y, emitter.colorEnd.z, emitter.colorEnd.w };
             if (ImGui::ColorEdit4("Color End", ce)) {
-                pe.colorEnd = { ce[0], ce[1], ce[2], ce[3] };
+                emitter.colorEnd = { ce[0], ce[1], ce[2], ce[3] };
                 changed = true;
             }
 
-            if (pe.useColorGradient) {
+            if (emitter.useColorGradient) {
                 ImGui::TextDisabled("Start / End colors apply to the ribbon only; particles use the gradient.");
             }
         }
-        if (pe.useColorGradient) {
-            changed |= widgets::GradientEditor("Color Gradient", pe.colorGradient, &ctx.projectRoot);
-            if (pe.blackbodyEnabled)
+        if (emitter.useColorGradient) {
+            changed |= widgets::GradientEditor("Color Gradient", emitter.colorGradient, &ctx.projectRoot);
+            if (emitter.blackbodyEnabled)
                 ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
                     "Blackbody 有効: RGB は色温度から作られ、ここでの RGB は使われません (アルファのみ有効)");
         } else {
-            changed |= ImGui::DragFloat("Color Curve Power", &pe.colorCurvePower, 0.01f, 0.01f, 10.0f);
+            changed |= ImGui::DragFloat("Color Curve Power", &emitter.colorCurvePower, 0.01f, 0.01f, 10.0f);
             ImGui::TextDisabled("Start/End color blend. Enable the checkbox for a gradient.");
         }
         EndModule();
     }
 
     if (section == Section::APPEARANCE && BeginModule("Color + Size by Speed", nullptr, false, changed)) {
-        changed |= ImGui::Checkbox("Size by speed", &pe.useSpeedSizeCurve);
-        changed |= ImGui::Checkbox("Color by speed", &pe.useSpeedColorGradient);
-        if (pe.useSpeedSizeCurve || pe.useSpeedColorGradient) {
-            changed |= ImGui::DragFloat("Speed range [m/s]", &pe.speedRange, 0.05f, 0.001f, 1000.0f);
+        changed |= ImGui::Checkbox("Size by speed", &emitter.useSpeedSizeCurve);
+        changed |= ImGui::Checkbox("Color by speed", &emitter.useSpeedColorGradient);
+        if (emitter.useSpeedSizeCurve || emitter.useSpeedColorGradient) {
+            changed |= ImGui::DragFloat("Speed range [m/s]", &emitter.speedRange, 0.05f, 0.001f, 1000.0f);
             ImGui::TextDisabled("X = speed / range, clamped to 0..1. Multiplies the lifetime result. CPU simulation.");
-            if (pe.useSpeedSizeCurve) {
-                changed |= widgets::CurveEditor("Size multiplier", pe.speedSizeCurve, 4.0f, 96.0f, &ctx.projectRoot);
+            if (emitter.useSpeedSizeCurve) {
+                changed |= widgets::CurveEditor("Size multiplier", emitter.speedSizeCurve, 4.0f, 96.0f, &ctx.projectRoot);
             }
-            if (pe.useSpeedColorGradient) {
-                changed |= widgets::GradientEditor("Speed tint", pe.speedColorGradient, &ctx.projectRoot);
+            if (emitter.useSpeedColorGradient) {
+                changed |= widgets::GradientEditor("Speed tint", emitter.speedColorGradient, &ctx.projectRoot);
             }
         }
         EndModule();
     }
 
-    if (section == Section::APPEARANCE && BeginModule("Blackbody (Temperature)", &pe.blackbodyEnabled, false, changed)) {
-        if (pe.blackbodyEnabled) {
-            if (!pe.useColorGradient)
+    if (section == Section::APPEARANCE && BeginModule("Blackbody (Temperature)", &emitter.blackbodyEnabled, false, changed)) {
+        if (emitter.blackbodyEnabled) {
+            if (!emitter.useColorGradient)
                 ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
                     "Color over Lifetime を有効にしてください (アルファはグラデーション側が持ちます)");
-            changed |= widgets::CurveEditor("Temperature (K)", pe.temperatureCurve, 3000.0f, 96.0f, &ctx.projectRoot);
+            changed |= widgets::CurveEditor("Temperature (K)", emitter.temperatureCurve, 3000.0f, 96.0f, &ctx.projectRoot);
             ImGui::TextDisabled("炎 1000-1600K / 溶鉄 1800K / 爆轟閃光 3000K+ / 落雷 20000K");
-            changed |= ImGui::DragFloat("Reference (K)", &pe.blackbodyReferenceTemperature,
+            changed |= ImGui::DragFloat("Reference (K)", &emitter.blackbodyReferenceTemperature,
                                         10.0f, 500.0f, 12000.0f);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("この温度で Intensity どおりの明るさになります。\n"
                                   "輝度は T^4 に比例するので、これより高い部分は HDR で白熱し、\n"
                                   "低い部分は彩度を保ったまま暗く沈みます。");
-            changed |= ImGui::DragFloat("Intensity", &pe.blackbodyIntensity, 0.01f, 0.0f, 100.0f);
+            changed |= ImGui::DragFloat("Intensity", &emitter.blackbodyIntensity, 0.01f, 0.0f, 100.0f);
             // 実際に焼き込まれる色を出す。数値だけでは温度と見た目が結び付かない。
-            scene::RefreshParticleRuntimeGradient(pe, runtime);
+            scene::RefreshParticleRuntimeGradient(emitter, runtime);
             ImGui::TextDisabled("Baked");
             ImGui::SameLine();
             for (uint32_t i = 0; i < runtime.runtimeGradient.keyCount; ++i) {
@@ -789,7 +789,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("t=%.2f  %.0fK  rgb(%.2f, %.2f, %.2f)",
                         runtime.runtimeGradient.keys[i].time,
-                        pe.temperatureCurve.Evaluate(runtime.runtimeGradient.keys[i].time),
+                        emitter.temperatureCurve.Evaluate(runtime.runtimeGradient.keys[i].time),
                         color.x, color.y, color.z);
                 }
             }
@@ -799,12 +799,12 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Rotation over Lifetime
     if (section == Section::MOTION && BeginModule("Rotation over Lifetime", nullptr, false, changed)) {
-        changed |= ImGui::Checkbox("Random Start Rotation", &pe.randomStartRotation);
-        changed |= ImGui::DragFloat("Angular Velocity Min [rad/s]", &pe.angularVelocityMin, 0.01f, -100.0f, 100.0f);
-        changed |= ImGui::DragFloat("Angular Velocity Max [rad/s]", &pe.angularVelocityMax, 0.01f, -100.0f, 100.0f);
-        changed |= ImGui::Checkbox("Use Rotation Curve", &pe.useRotationCurve);
-        if (pe.useRotationCurve) {
-            changed |= widgets::CurveEditor("Spin Multiplier", pe.rotationCurve, 2.0f, 96.0f, &ctx.projectRoot);
+        changed |= ImGui::Checkbox("Random Start Rotation", &emitter.randomStartRotation);
+        changed |= ImGui::DragFloat("Angular Velocity Min [rad/s]", &emitter.angularVelocityMin, 0.01f, -100.0f, 100.0f);
+        changed |= ImGui::DragFloat("Angular Velocity Max [rad/s]", &emitter.angularVelocityMax, 0.01f, -100.0f, 100.0f);
+        changed |= ImGui::Checkbox("Use Rotation Curve", &emitter.useRotationCurve);
+        if (emitter.useRotationCurve) {
+            changed |= widgets::CurveEditor("Spin Multiplier", emitter.rotationCurve, 2.0f, 96.0f, &ctx.projectRoot);
             ImGui::TextDisabled("角速度への時間倍率。頭を高く末尾を 0 にすると"
                                 "「勢いよく回り始めて止まる」破片になります。");
         }
@@ -812,9 +812,9 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     }
 
     // Drag over Lifetime: flowCoupling への時間倍率
-    if (section == Section::MOTION && BeginModule("Drag over Lifetime", &pe.useDragCurve, false, changed)) {
-        if (pe.useDragCurve) {
-            changed |= widgets::CurveEditor("Drag Multiplier", pe.dragCurve, 4.0f, 96.0f, &ctx.projectRoot);
+    if (section == Section::MOTION && BeginModule("Drag over Lifetime", &emitter.useDragCurve, false, changed)) {
+        if (emitter.useDragCurve) {
+            changed |= widgets::CurveEditor("Drag Multiplier", emitter.dragCurve, 4.0f, 96.0f, &ctx.projectRoot);
             ImGui::TextDisabled("エミッターの Flow Coupling に掛かります。"
                                 "後半を高くすると噴き出した後で急に空気抵抗が効きます。");
         } else {
@@ -825,37 +825,37 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Flows: 内蔵の流れ (乱流・渦・湧き出し・焼いた場)
     if (section == Section::MOTION && BeginModule("Flows", nullptr, false, changed)) {
-        changed |= DrawFlowFieldList(pe.localForces, ctx, true);
+        changed |= DrawFlowFieldList(emitter.localForces, ctx, true);
         EndModule();
     }
 
     // Trails: 粒子1つ1つに尾を付ける (火の粉・魔法の軌跡)
-    if (section == Section::RENDERING && BeginModule("Trails", &pe.trail.trailEnabled, false, changed)) {
-        if (pe.trail.trailEnabled) {
-            changed |= ImGui::DragInt("Trail Points", &pe.trail.trailPointCount, 1, 1,
+    if (section == Section::RENDERING && BeginModule("Trails", &emitter.trail.trailEnabled, false, changed)) {
+        if (emitter.trail.trailEnabled) {
+            changed |= ImGui::DragInt("Trail Points", &emitter.trail.trailPointCount, 1, 1,
                                       scene::kMaxParticleTrailPoints);
-            changed |= ImGui::DragFloat("Sample Interval", &pe.trail.trailSampleInterval,
+            changed |= ImGui::DragFloat("Sample Interval", &emitter.trail.trailSampleInterval,
                                         0.001f, 0.001f, 1.0f, "%.3fs");
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("履歴を刻む間隔。短いほど尾が滑らかになりますが、"
                                   "同じ点数でも尾は短くなります。");
-            changed |= ImGui::SliderFloat("Tip Width", &pe.trail.trailWidthScale, 0.0f, 1.0f);
-            changed |= ImGui::SliderFloat("Tip Alpha", &pe.trail.trailAlphaScale, 0.0f, 1.0f);
-            float tint[4] = { pe.trail.trailColorTint.x, pe.trail.trailColorTint.y,
-                              pe.trail.trailColorTint.z, pe.trail.trailColorTint.w };
+            changed |= ImGui::SliderFloat("Tip Width", &emitter.trail.trailWidthScale, 0.0f, 1.0f);
+            changed |= ImGui::SliderFloat("Tip Alpha", &emitter.trail.trailAlphaScale, 0.0f, 1.0f);
+            float tint[4] = { emitter.trail.trailColorTint.x, emitter.trail.trailColorTint.y,
+                              emitter.trail.trailColorTint.z, emitter.trail.trailColorTint.w };
             if (ImGui::ColorEdit4("Trail Tint", tint)) {
-                pe.trail.trailColorTint = { tint[0], tint[1], tint[2], tint[3] };
+                emitter.trail.trailColorTint = { tint[0], tint[1], tint[2], tint[3] };
                 changed = true;
             }
-            changed |= ImGui::Checkbox("Continuous Ribbon", &pe.trail.trailRibbon);
+            changed |= ImGui::Checkbox("Continuous Ribbon", &emitter.trail.trailRibbon);
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip(
                     "履歴点をポリラインとみなし、1 枚の連続した帯として描きます。\n"
                     "剣閃・魔法の軌跡のように「幅のある帯」が主役の表現に使います。\n"
                     "ビルボード方式は太くすると粒の連なりが露見するため、太い帯には向きません。");
             }
-            if (pe.trail.trailRibbon) {
-                changed |= ImGui::DragFloat("Ribbon Width", &pe.trail.trailRibbonWidth, 0.01f, 0.0f, 20.0f,
+            if (emitter.trail.trailRibbon) {
+                changed |= ImGui::DragFloat("Ribbon Width", &emitter.trail.trailRibbonWidth, 0.01f, 0.0f, 20.0f,
                                             "%.3f m");
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("0 のときは粒子サイズをそのまま帯の幅として使います。");
@@ -867,7 +867,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
                 ImGui::TextDisabled("尾は履歴点へビルボードを連ねて描きます"
                                     "(本体と同じマテリアル・ブレンドが自動的に適用されます)。");
             }
-            if (pe.simulationMode == scene::ParticleSimulationMode::Gpu)
+            if (emitter.simulationMode == scene::ParticleSimulationMode::Gpu)
                 ImGui::TextDisabled("GPU シミュレーションは履歴を保持できないため、"
                                     "Trail 有効時は CPU で実行されます。");
         } else {
@@ -879,9 +879,9 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     // Noise モジュールは Forces の Curl 1 本になった (専用の枠を持たない)。
 
     // External Flow: シーンの FlowField と環境流を受けるか
-    if (section == Section::MOTION && BeginModule("External Flow", &pe.receiveFlowFields, false, changed)) {
+    if (section == Section::MOTION && BeginModule("External Flow", &emitter.receiveFlowFields, false, changed)) {
         ImGui::TextDisabled("Receives Flow Fields and the scene's ambient wind.");
-        if (widgets::FlowFieldChannelMask("Channels", pe.flowFieldChannels)) {
+        if (widgets::FlowFieldChannelMask("Channels", emitter.flowFieldChannels)) {
             changed = true;
         }
         if (ImGui::IsItemHovered()) {
@@ -892,40 +892,40 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Collision: mode != None で有効
     if (section == Section::MOTION) {
-        bool collisionEnabled = pe.collisionMode != scene::ParticleCollisionMode::None;
+        bool collisionEnabled = emitter.collisionMode != scene::ParticleCollisionMode::None;
         bool moduleChanged = false;
         auto& rememberedMode = RememberedModuleValue<scene::ParticleCollisionMode>(
-            &pe.collisionMode, scene::ParticleCollisionMode::Physics);
+            &emitter.collisionMode, scene::ParticleCollisionMode::Physics);
         if (collisionEnabled) {
-            rememberedMode = pe.collisionMode;
+            rememberedMode = emitter.collisionMode;
         }
         const bool open = BeginModule("Collision", &collisionEnabled, false, moduleChanged);
         if (moduleChanged) {
             // 戻したときは «外す直前の方式»。常に Physics へ倒すと Plane / Depth の選択が消える。
-            pe.collisionMode = collisionEnabled
+            emitter.collisionMode = collisionEnabled
                 ? rememberedMode
                 : scene::ParticleCollisionMode::None;
             changed = true;
         }
         if (open) {
-            if (pe.collisionMode != scene::ParticleCollisionMode::None) {
+            if (emitter.collisionMode != scene::ParticleCollisionMode::None) {
                 const char* collisionModeItems[] = { "None", "Physics", "Plane", "GPU Depth" };
-                int collisionMode = static_cast<int>(pe.collisionMode);
+                int collisionMode = static_cast<int>(emitter.collisionMode);
                 if (ImGui::Combo("Mode", &collisionMode, collisionModeItems, 4)) {
-                    pe.collisionMode = static_cast<scene::ParticleCollisionMode>(collisionMode);
+                    emitter.collisionMode = static_cast<scene::ParticleCollisionMode>(collisionMode);
                     changed = true;
                 }
                 const char* collisionResponseItems[] = { "Bounce", "Kill", "Stop" };
-                int response = static_cast<int>(pe.collisionResponse);
+                int response = static_cast<int>(emitter.collisionResponse);
                 if (ImGui::Combo("Response", &response, collisionResponseItems, 3)) {
-                    pe.collisionResponse = static_cast<scene::ParticleCollisionResponse>(response);
+                    emitter.collisionResponse = static_cast<scene::ParticleCollisionResponse>(response);
                     changed = true;
                 }
-                changed |= ImGui::DragFloat("Radius [m]", &pe.collisionRadius, 0.001f, 0.0f, 10.0f);
-                changed |= ImGui::DragFloat("Bounciness", &pe.collisionBounciness, 0.01f, 0.0f, 1.0f);
-                changed |= ImGui::DragFloat("Damping", &pe.collisionDamping, 0.01f, 0.0f, 1.0f);
-                if (pe.collisionMode == scene::ParticleCollisionMode::Physics) {
-                    if (widgets::FlowFieldChannelMask("Collision Layers", pe.collisionLayerMask)) {
+                changed |= ImGui::DragFloat("Radius [m]", &emitter.collisionRadius, 0.001f, 0.0f, 10.0f);
+                changed |= ImGui::DragFloat("Bounciness", &emitter.collisionBounciness, 0.01f, 0.0f, 1.0f);
+                changed |= ImGui::DragFloat("Damping", &emitter.collisionDamping, 0.01f, 0.0f, 1.0f);
+                if (emitter.collisionMode == scene::ParticleCollisionMode::Physics) {
+                    if (widgets::FlowFieldChannelMask("Collision Layers", emitter.collisionLayerMask)) {
                         changed = true;
                     }
                     if (ImGui::IsItemHovered())
@@ -933,10 +933,10 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
                                           "既定は全レイヤー。地面だけに当てたいときはここで絞ります。");
                     ImGui::TextDisabled("トリガーには当たりません (通過を検知する体積で、跳ね返る面ではないため)");
                 }
-                if (pe.collisionMode == scene::ParticleCollisionMode::Plane) {
-                    changed |= ImGui::DragFloat("Plane Y [m]", &pe.collisionPlaneY, 0.01f, -10000.0f, 10000.0f);
+                if (emitter.collisionMode == scene::ParticleCollisionMode::Plane) {
+                    changed |= ImGui::DragFloat("Plane Y [m]", &emitter.collisionPlaneY, 0.01f, -10000.0f, 10000.0f);
                 }
-                if (pe.collisionMode == scene::ParticleCollisionMode::Depth) {
+                if (emitter.collisionMode == scene::ParticleCollisionMode::Depth) {
                     ImGui::TextDisabled("GPU simulation only. Uses opaque scene depth without CPU readback.");
                 }
                 ImGui::Text("Collisions this frame: %d", runtime.collisionCountThisFrame);
@@ -949,10 +949,10 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Sub Emitters: Birth / Death / Collision イベント連鎖
     if (section == Section::MOTION && BeginModule("Sub Emitters", nullptr, false, changed)) {
-        changed |= SubEmitterCombo("Birth", pe.birthSubEmitter, ctx);
-        changed |= SubEmitterCombo("Death", pe.deathSubEmitter, ctx);
-        changed |= SubEmitterCombo("Collision", pe.collisionSubEmitter, ctx);
-        changed |= ImGui::DragInt("Burst Count", &pe.subEmitterBurstCount, 1, 1, 10000);
+        changed |= SubEmitterCombo("Birth", emitter.birthSubEmitter, ctx);
+        changed |= SubEmitterCombo("Death", emitter.deathSubEmitter, ctx);
+        changed |= SubEmitterCombo("Collision", emitter.collisionSubEmitter, ctx);
+        changed |= ImGui::DragInt("Burst Count", &emitter.subEmitterBurstCount, 1, 1, 10000);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
             ImGui::SetTooltip("Particles queued on the target emitter per event");
         }
@@ -960,7 +960,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
                             "(当たった点 / 消えた点)");
         ImGui::Separator();
         changed |= ImGui::SliderFloat("Inherit Velocity##subEmitter",
-                                      &pe.subEmitterInheritVelocity, 0.0f, 1.0f);
+                                      &emitter.subEmitterInheritVelocity, 0.0f, 1.0f);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("このエミッターが «発火元の粒子» に呼ばれたとき、その速度を初速へ継ぐ割合です。\n"
                               "0 (既定) なら継ぎません。丸ごと継ぐと発火元と同じ向きへ流れるだけになるので、\n"
@@ -974,22 +974,22 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     // 正本になったため、ここには無い。Material を選んで Inspector で編集する。
     if (section == Section::RENDERING && BeginModule("Renderer", nullptr, true, changed)) {
         const char* renderModeItems[] = { "Billboard", "Stretched", "Horizontal", "Vertical" };
-        int renderMode = static_cast<int>(pe.renderMode);
+        int renderMode = static_cast<int>(emitter.renderMode);
         if (ImGui::Combo("Render Mode", &renderMode, renderModeItems, 4)) {
-            pe.renderMode = static_cast<scene::ParticleRenderMode>(renderMode);
+            emitter.renderMode = static_cast<scene::ParticleRenderMode>(renderMode);
             changed = true;
         }
-        if (pe.renderMode == scene::ParticleRenderMode::StretchedBillboard) {
-            changed |= ImGui::DragFloat("Stretch Velocity", &pe.stretchedVelocityScale, 0.01f, 0.0f, 100.0f);
-            changed |= ImGui::DragFloat("Stretch Length", &pe.stretchedLengthScale, 0.01f, 0.0f, 100.0f);
+        if (emitter.renderMode == scene::ParticleRenderMode::StretchedBillboard) {
+            changed |= ImGui::DragFloat("Stretch Velocity", &emitter.stretchedVelocityScale, 0.01f, 0.0f, 100.0f);
+            changed |= ImGui::DragFloat("Stretch Length", &emitter.stretchedLengthScale, 0.01f, 0.0f, 100.0f);
         }
         const char* sortItems[] = { "None", "Back To Front" };
-        int sort = static_cast<int>(pe.sortMode);
+        int sort = static_cast<int>(emitter.sortMode);
         if (ImGui::Combo("Sort Mode", &sort, sortItems, 2)) {
-            pe.sortMode = static_cast<scene::ParticleSortMode>(sort);
+            emitter.sortMode = static_cast<scene::ParticleSortMode>(sort);
             changed = true;
         }
-        changed |= ImGui::DragInt("Render Priority", &pe.renderPriority, 1, -1000, 1000);
+        changed |= ImGui::DragInt("Render Priority", &emitter.renderPriority, 1, -1000, 1000);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("エミッター間の描画順。小さいほど先に描かれ、奥に見えます。\n"
                               "炎(小さい値)と煙(大きい値)のように重ねると前後が安定します。\n"
@@ -997,26 +997,26 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
         // .mat 参照。変更時はキャッシュを無効化してレンダーパスに再ロードさせる。
         // テクスチャを直接落とした場合は加算の .mat を用意して差し替える。
-        if (ParticleMaterialField("Material", pe.materialPath, ctx.projectRoot)) {
+        if (ParticleMaterialField("Material", emitter.materialPath, ctx.projectRoot)) {
             runtime.loadedMaterialPath.clear();
             runtime.texture = {};
             runtime.loadedTexturePath.clear();
             changed = true;
         }
         ImGui::TextDisabled(".png/.tga/.dds もドロップできます (加算の .mat を作成)");
-        if (pe.materialPath.empty())
+        if (emitter.materialPath.empty())
             ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
                 "Material 未設定: ParticleFallback.mat (加算の丸い光) で描かれます");
         else {
             ImGui::TextDisabled("ブレンド・フリップブック・歪み・煙・影は Material の Inspector で編集します");
         }
-        changed |= widgets::AssetPathField("Mesh Particle (optional)", pe.meshParticlePath,
+        changed |= widgets::AssetPathField("Mesh Particle (optional)", emitter.meshParticlePath,
                                            ".fbx,.obj,.mesh,.fzasset,.gltf,.glb", ctx.projectRoot);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("«メッシュ粒子として描くか» のスイッチです。空でなければ有効。\n"
                               "指定したパスは読み込まれません — 形は同じ GameObject の\n"
                               "MeshRenderer が持ちます (互換のため型は文字列のまま)。");
-        if (!pe.meshParticlePath.empty()) {
+        if (!emitter.meshParticlePath.empty()) {
             // «別のモデルを指定したのに変わらない» / «何も出ない» の 2 つが、この欄で
             // 一番多い詰まり方。要求を画面に出しておく (どちらも黙って失敗する)。
             ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
@@ -1029,40 +1029,40 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
 
     // Culling & LOD
     if (section == Section::BUDGET && BeginModule("Culling & LOD", nullptr, true, changed)) {
-        changed |= ImGui::DragInt("Max Particles", &pe.maxParticles, 1, 1, 100000);
-        const float maxLifetime = (std::max)(pe.lifetime, 0.0f) * (1.0f + std::clamp(pe.lifetimeRandom, 0.0f, 1.0f));
-        const float estimatedLive = (std::max)(pe.emitRate, 0.0f) * maxLifetime;
-        ImGui::TextDisabled("Time emission estimate: %.0f live / %d capacity", estimatedLive, pe.maxParticles);
+        changed |= ImGui::DragInt("Max Particles", &emitter.maxParticles, 1, 1, 100000);
+        const float maxLifetime = (std::max)(emitter.lifetime, 0.0f) * (1.0f + std::clamp(emitter.lifetimeRandom, 0.0f, 1.0f));
+        const float estimatedLive = (std::max)(emitter.emitRate, 0.0f) * maxLifetime;
+        ImGui::TextDisabled("Time emission estimate: %.0f live / %d capacity", estimatedLive, emitter.maxParticles);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Rate x longest lifetime before rate envelope / LOD. Bursts, distance emission and sub emitters add demand.");
         }
-        if (estimatedLive > pe.maxParticles) {
+        if (estimatedLive > emitter.maxParticles) {
             ImGui::TextColored({1.0f, 0.65f, 0.3f, 1.0f}, "Pool may fill: reduce Rate / Lifetime or raise capacity.");
         }
         if (liveEmitter) {
-            const float bytes = static_cast<float>((std::max)(pe.maxParticles, 0)) * static_cast<float>(fallback == scene::ParticleGpuFallbackReason::None
+            const float bytes = static_cast<float>((std::max)(emitter.maxParticles, 0)) * static_cast<float>(fallback == scene::ParticleGpuFallbackReason::None
                 ? sizeof(scene::GpuParticle) : sizeof(scene::Particle));
             ImGui::TextDisabled("Live CPU particles: %zu  Approx. particle storage: %.1f KiB", runtime.particles.size(), bytes / 1024.0f);
             ImGui::TextDisabled("Storage excludes draw, sorting and spawn buffers; GPU live count requires readback.");
         }
         ImGui::TextWrapped("Transparency cost depends on screen area and overlapping layers. Use smaller cards, shorter lifetime and the Particle Overdraw view.");
-        changed |= ImGui::Checkbox("Culling Enabled", &pe.culling.cullingEnabled);
-        changed |= ImGui::DragFloat("Bounds Padding [m]", &pe.culling.cullingBoundsPadding, 0.01f, 0.0f, 100.0f);
-        changed |= ImGui::Checkbox("Pause When Culled", &pe.culling.pauseWhenCulled);
+        changed |= ImGui::Checkbox("Culling Enabled", &emitter.culling.cullingEnabled);
+        changed |= ImGui::DragFloat("Bounds Padding [m]", &emitter.culling.cullingBoundsPadding, 0.01f, 0.0f, 100.0f);
+        changed |= ImGui::Checkbox("Pause When Culled", &emitter.culling.pauseWhenCulled);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Freezes emission and live particles outside the view. Returning to view resumes the frozen effect.");
         }
-        if (fallback == scene::ParticleGpuFallbackReason::None && pe.culling.cullingEnabled && !pe.culling.pauseWhenCulled) {
+        if (fallback == scene::ParticleGpuFallbackReason::None && emitter.culling.cullingEnabled && !emitter.culling.pauseWhenCulled) {
             ImGui::TextWrapped("GPU particles stop updating while culled. Choose CPU when particles must keep moving outside the view.");
         }
-        changed |= ImGui::DragFloat("Screen Coverage Threshold", &pe.culling.screenCoverageThreshold, 0.0001f, 0.0f, 1.0f, "%.4f");
+        changed |= ImGui::DragFloat("Screen Coverage Threshold", &emitter.culling.screenCoverageThreshold, 0.0001f, 0.0f, 1.0f, "%.4f");
         ImGui::Separator();
-        changed |= ImGui::Checkbox("LOD Enabled", &pe.culling.lodEnabled);
-        changed |= ImGui::DragFloat("LOD Near Distance [m]", &pe.culling.lodNearDistance, 0.1f, 0.0f, 10000.0f);
-        changed |= ImGui::DragFloat("LOD Far Distance [m]", &pe.culling.lodFarDistance, 0.1f, 0.0f, 10000.0f);
-        changed |= ImGui::DragFloat("LOD Near Rate", &pe.culling.lodNearRateScale, 0.01f, 0.0f, 1.0f);
-        changed |= ImGui::DragFloat("LOD Far Rate", &pe.culling.lodFarRateScale, 0.01f, 0.0f, 1.0f);
-        if (pe.culling.lodEnabled && pe.culling.lodFarDistance <= pe.culling.lodNearDistance) {
+        changed |= ImGui::Checkbox("LOD Enabled", &emitter.culling.lodEnabled);
+        changed |= ImGui::DragFloat("LOD Near Distance [m]", &emitter.culling.lodNearDistance, 0.1f, 0.0f, 10000.0f);
+        changed |= ImGui::DragFloat("LOD Far Distance [m]", &emitter.culling.lodFarDistance, 0.1f, 0.0f, 10000.0f);
+        changed |= ImGui::DragFloat("LOD Near Rate", &emitter.culling.lodNearRateScale, 0.01f, 0.0f, 1.0f);
+        changed |= ImGui::DragFloat("LOD Far Rate", &emitter.culling.lodFarRateScale, 0.01f, 0.0f, 1.0f);
+        if (emitter.culling.lodEnabled && emitter.culling.lodFarDistance <= emitter.culling.lodNearDistance) {
             ImGui::TextColored({1.0f, 0.65f, 0.3f, 1.0f}, "Set LOD Far Distance beyond Near Distance for a gradual transition.");
         }
         ImGui::TextDisabled("LOD scales time emission only. Bursts / distance events keep their authored counts.");
@@ -1072,8 +1072,8 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
     }
 
     // Lights: 粒子を点光源にする
-    if (section == Section::RENDERING && BeginModule("Lights", &pe.light.lightEnabled, false, changed)) {
-        auto& light = pe.light;
+    if (section == Section::RENDERING && BeginModule("Lights", &emitter.light.lightEnabled, false, changed)) {
+        auto& light = emitter.light;
         changed |= ImGui::SliderFloat("Ratio", &light.lightRatio, 0.0f, 1.0f);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("光らせる粒子の割合です。粒子ごとに固定で、寿命の間は変わりません。");
@@ -1088,7 +1088,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& pe, EditorContex
         changed |= ImGui::ColorEdit3("Color", &light.lightColor.x, ImGuiColorEditFlags_Float);
         changed |= ImGui::Checkbox("Multiply Particle Color", &light.lightUseParticleColor);
         changed |= ImGui::Checkbox("Fade With Alpha", &light.lightFadeWithAlpha);
-        if (pe.simulationMode == scene::ParticleSimulationMode::Gpu)
+        if (emitter.simulationMode == scene::ParticleSimulationMode::Gpu)
             ImGui::TextColored({ 1.0f, 0.65f, 0.3f, 1.0f },
                                "Lights を入れると CPU シミュレーションへ縮退します "
                                "(粒子の位置が CPU に無いと光源にできないため)");

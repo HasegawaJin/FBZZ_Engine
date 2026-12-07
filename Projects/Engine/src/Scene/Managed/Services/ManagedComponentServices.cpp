@@ -72,10 +72,10 @@ bool IsComponentServiceRead(ManagedBridgeOp operation, uint32_t selector)
     }
 }
 ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
-    const ManagedBridgeRequest& request, int64_t integer, std::span<const float> p,
-    std::span<const std::string> t, ManagedServiceResult& result, bool fixedUpdate)
+    const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
+    std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
 {
-    if (request.flags > 1 || !std::all_of(p.begin(), p.end(), [](float value) { return std::isfinite(value); })) {
+    if (request.flags > 1 || !std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const bool read = request.flags == 1;
@@ -91,10 +91,10 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     const auto args = [&](size_t floats, size_t strings = 0, IntegerMode mode = IntegerMode::ZERO, bool allowRelated = false) {
-        return p.size() == floats && (strings == ANY_TEXT || t.size() == strings) && Integer(integer, mode)
+        return values.size() == floats && (strings == ANY_TEXT || text.size() == strings) && Integer(integer, mode)
             && (!related || (allowRelated && related->GetScene() == &scene && scene.GetGameObject(related->GetID()) == related));
     };
-    const auto v3 = [&](size_t offset = 0) { return math::Vector3{p[offset], p[offset + 1], p[offset + 2]}; };
+    const auto v3 = [&](size_t offset = 0) { return math::Vector3{values[offset], values[offset + 1], values[offset + 2]}; };
     ManagedServiceResult output;
     switch (request.op) {
     case ManagedBridgeOp::SERVICE_MOTION_WARP: {
@@ -136,31 +136,31 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptMotionWarpProxy>(view).SetEnabled(integer != 0); break;
         case 5:
-            if (!args(4) || p[3] <= 0) {
+            if (!args(4) || values[3] <= 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpTo(v3(), p[3]); break;
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpTo(v3(), values[3]); break;
         case 6: {
-            if (!args(8) || p[7] <= 0) {
+            if (!args(8) || values[7] <= 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            const math::Quaternion rotation{p[3], p[4], p[5], p[6]};
+            const math::Quaternion rotation{values[3], values[4], values[5], values[6]};
             const float length = rotation.Length();
             if (!std::isfinite(length) || length <= math::EPSILON) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToPose(v3(), rotation, p[7]); break;
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToPose(v3(), rotation, values[7]); break;
         }
         case 7:
-            if (!args(3) || std::any_of(p.begin(), p.end(), [](float value) { return value < 0 || value > 1; })) {
+            if (!args(3) || std::any_of(values.begin(), values.end(), [](float value) { return value < 0 || value > 1; })) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             ScriptProxyFor<ScriptMotionWarpProxy>(view).SetAxisWeight(v3()); break;
         case 8:
-            if (!args(1) || p[0] < 0) {
+            if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetMaxSpeed(p[0]); break;
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetMaxSpeed(values[0]); break;
         case 9:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -176,10 +176,10 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             break;
         case 11:
-            if (!args(1) || p[0] <= 0.0f) {
+            if (!args(1) || values[0] <= 0.0f) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToTarget(p[0]); break;
+            output.integer = ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToTarget(values[0]); break;
         default: return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
@@ -198,53 +198,53 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 ScriptProxyFor<ScriptIKProxy>(view).SetEnabled(integer != 0);
             } else ScriptProxyFor<ScriptIKProxy>(view).SetAllEnabled(integer != 0);
         } else if (request.index == 2 || request.index == 3 || request.index == 5) {
-            if (!args(0, 1) || t[0].empty()) {
+            if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 2) {
-                output.integer = ScriptProxyFor<ScriptIKProxy>(view).HasChain(t[0]);
+                output.integer = ScriptProxyFor<ScriptIKProxy>(view).HasChain(text[0]);
             }
             if (request.index == 3) {
-                output.integer = ScriptProxyFor<ScriptIKProxy>(view).IsChainEnabled(t[0]);
+                output.integer = ScriptProxyFor<ScriptIKProxy>(view).IsChainEnabled(text[0]);
             }
             if (request.index == 5) {
-                output.values = {ScriptProxyFor<ScriptIKProxy>(view).GetChainWeight(t[0])};
+                output.values = {ScriptProxyFor<ScriptIKProxy>(view).GetChainWeight(text[0])};
             }
         } else if (request.index == 4) {
-            if (!args(0, 1, IntegerMode::FLAG) || t[0].empty()) {
+            if (!args(0, 1, IntegerMode::FLAG) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptIKProxy>(view).SetChainEnabled(t[0], integer != 0);
+            ScriptProxyFor<ScriptIKProxy>(view).SetChainEnabled(text[0], integer != 0);
         } else if (request.index == 6) {
-            if (!args(1, 1) || t[0].empty()) {
+            if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptIKProxy>(view).SetChainWeight(t[0], p[0]);
+            ScriptProxyFor<ScriptIKProxy>(view).SetChainWeight(text[0], values[0]);
         } else if (request.index == 8 || request.index == 9) {
-            if (!args(0, 1, IntegerMode::ZERO, true) || t[0].empty()) {
+            if (!args(0, 1, IntegerMode::ZERO, true) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 8) {
-                ScriptProxyFor<ScriptIKProxy>(view).SetChainTarget(t[0], related ? related->GetID() : EntityID::INVALID);
+                ScriptProxyFor<ScriptIKProxy>(view).SetChainTarget(text[0], related ? related->GetID() : EntityID::INVALID);
             }
             else {
-                ScriptProxyFor<ScriptIKProxy>(view).SetChainPole(t[0], related ? related->GetID() : EntityID::INVALID);
+                ScriptProxyFor<ScriptIKProxy>(view).SetChainPole(text[0], related ? related->GetID() : EntityID::INVALID);
             }
         } else if (request.index >= 10 && request.index <= 12) {
             const bool writeSettings = request.index == 11;
             if (!args(writeSettings ? 11 : 0, 1, writeSettings ? IntegerMode::MASK : IntegerMode::ZERO)
-                || t[0].empty() || (writeSettings && integer > 7)) {
+                || text[0].empty() || (writeSettings && integer > 7)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const float maxima[]{2, 4, 0.5f, 0.25f, 1, 1, 1, 1, 1, 1, 0.25f};
             if (writeSettings) {
-                for (size_t i = 0; i < p.size(); ++i)
-                    if (p[i] < 0.0f || p[i] > maxima[i]) {
+                for (size_t i = 0; i < values.size(); ++i)
+                    if (values[i] < 0.0f || values[i] > maxima[i]) {
                         return ManagedBridgeStatus::INVALID_ARGUMENT;
                     }
             }
             auto found = std::find_if(row->chains.begin(), row->chains.end(),
-                [&](const IKChain& chain) { return chain.targetName == t[0]; });
+                [&](const IKChain& chain) { return chain.targetName == text[0]; });
             IKChain* chain = found != row->chains.end() && found->type == IKSolverType::FootPlace ? &*found : nullptr;
             if (request.index == 10) {
                 output.integer = chain ? 1 | (chain->adjustHip ? 2 : 0) | (chain->useAnimatorIKWeight ? 4 : 0) | (chain->useRagdollFootShape ? 8 : 0) : 0;
@@ -261,10 +261,10 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             } else {
                 output.integer = chain != nullptr;
                 if (chain) {
-                    chain->rayUpRatio = p[0]; chain->rayDownRatio = p[1]; chain->footSurfaceOffset = p[2];
-                    chain->correctionDeadZone = p[3]; chain->maxCorrection = p[4];
-                    chain->footPlantDistance = p[5]; chain->smoothTime = p[6]; chain->hipWeight = p[7];
-                    chain->maxHipLowering = p[8]; chain->maxHipRaising = p[9]; chain->hipBendReserve = p[10];
+                    chain->rayUpRatio = values[0]; chain->rayDownRatio = values[1]; chain->footSurfaceOffset = values[2];
+                    chain->correctionDeadZone = values[3]; chain->maxCorrection = values[4];
+                    chain->footPlantDistance = values[5]; chain->smoothTime = values[6]; chain->hipWeight = values[7];
+                    chain->maxHipLowering = values[8]; chain->maxHipRaising = values[9]; chain->hipBendReserve = values[10];
                     chain->adjustHip = (integer & 1) != 0; chain->useAnimatorIKWeight = (integer & 2) != 0;
                     chain->useRagdollFootShape = (integer & 4) != 0;
                 }
@@ -282,15 +282,15 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         if (request.index==67) {
             const int steps=static_cast<int>(integer&127);
             if (!args(2,0,IntegerMode::MASK) || integer>255 || steps<1 || steps>64
-                || p[0]<0.0f || p[1]<0.0f) {
+                || values[0]<0.0f || values[1]<0.0f) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->substeps=steps; row->linearDrag=p[0]; row->angularDrag=p[1];
+            row->substeps=steps; row->linearDrag=values[0]; row->angularDrag=values[1];
             row->allowRest=(integer&128)!=0;
             break;
         }
         if ((request.index >= 50 && request.index <= 66) || request.index == APPLY_RAGDOLL_DRIVE_PROFILE) {
-            const auto status=RunRagdollControls(*row,target,related,request.index,integer,p,t,output);
+            const auto status=RunRagdollControls(*row,target,related,request.index,integer,values,text,output);
             if(status!=ManagedBridgeStatus::OK) {
                 return status;
             }
@@ -328,15 +328,15 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptRagdollProxy>(view).SetEnabled(integer != 0); break;
         case 13:
-            if (!args(3) || p[0] < 0 || p[1] < 0 || p[1] > 1 || p[2] < 0) {
+            if (!args(3) || values[0] < 0 || values[1] < 0 || values[1] > 1 || values[2] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).Begin(p[0], p[1], p[2]); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).Begin(values[0], values[1], values[2]); break;
         case 14:
-            if (!args(1) || p[0] < 0) {
+            if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).BeginActive(p[0]); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).BeginActive(values[0]); break;
         case 15:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -351,64 +351,64 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             } else ScriptProxyFor<ScriptRagdollProxy>(view).PushAngular(v3());
             break;
         case 17: case 21:
-            if (!args(7) || p[6] < 0) {
+            if (!args(7) || values[6] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 17) {
-                ScriptProxyFor<ScriptRagdollProxy>(view).PushAt(v3(), v3(3), p[6]);
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).PushAngularAt(v3(), v3(3), p[6]);
+                ScriptProxyFor<ScriptRagdollProxy>(view).PushAt(v3(), v3(3), values[6]);
+            } else ScriptProxyFor<ScriptRagdollProxy>(view).PushAngularAt(v3(), v3(3), values[6]);
             break;
         case 18:
-            if (!args(0, 1, IntegerMode::INDEX) || t[0].find('\0') != std::string::npos) {
+            if (!args(0, 1, IntegerMode::INDEX) || text[0].find('\0') != std::string::npos) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoot(t[0].c_str(), static_cast<int>(integer)); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoot(text[0].c_str(), static_cast<int>(integer)); break;
         case 19:
-            if (!args(0, ANY_TEXT, IntegerMode::INDEX) || !Names(t)) {
+            if (!args(0, ANY_TEXT, IntegerMode::INDEX) || !Names(text)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoots(std::vector<std::string>(t.begin(), t.end()), static_cast<int>(integer)); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoots(std::vector<std::string>(text.begin(), text.end()), static_cast<int>(integer)); break;
         case 22: case 26:
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 22) {
-                ScriptProxyFor<ScriptRagdollProxy>(view).SetGravity(p[0]);
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).SetCollapse(p[0]);
+                ScriptProxyFor<ScriptRagdollProxy>(view).SetGravity(values[0]);
+            } else ScriptProxyFor<ScriptRagdollProxy>(view).SetCollapse(values[0]);
             break;
         case 23: case 25:
             if (!args(2)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 23) {
-                ScriptProxyFor<ScriptRagdollProxy>(view).SetBlend(p[0], p[1]);
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).SetRecovery(p[0], p[1]);
+                ScriptProxyFor<ScriptRagdollProxy>(view).SetBlend(values[0], values[1]);
+            } else ScriptProxyFor<ScriptRagdollProxy>(view).SetRecovery(values[0], values[1]);
             break;
         case 24:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetMuscle(p[0], p[1], p[2]); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetMuscle(values[0], values[1], values[2]); break;
         case 27:
             if (!args(2, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetStandingGuard(integer != 0, p[0], p[1]); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetStandingGuard(integer != 0, values[0], values[1]); break;
         case 28:
             if (!args(0, 0, IntegerMode::INDEX) || integer > 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             ScriptProxyFor<ScriptRagdollProxy>(view).SetProfile(static_cast<ScriptRagdollProfile>(integer)); break;
         case 29:
-            if (!args(0, ANY_TEXT) || !Names(t)) {
+            if (!args(0, ANY_TEXT) || !Names(text)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetExcludedBranches(std::vector<std::string>(t.begin(), t.end())); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetExcludedBranches(std::vector<std::string>(text.begin(), text.end())); break;
         case 30:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetRootAnchor(p[0], p[1], p[2]); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetRootAnchor(values[0], values[1], values[2]); break;
         case 31:
             if (!args(0, 0, IntegerMode::MASK) || integer > 15) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -418,48 +418,48 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(1, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetGroundPlane(integer != 0, p[0]); break;
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetGroundPlane(integer != 0, values[0]); break;
         case 33:
-            if (!args(0,1) || t[0].find('\0')!=std::string::npos) {
+            if (!args(0,1) || text[0].find('\0')!=std::string::npos) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->physicsAssetPath=t[0]; break;
+            row->physicsAssetPath=text[0]; break;
         case 34: {
-            if (!args(7,1,IntegerMode::MASK) || integer>3 || t[0].empty()) {
+            if (!args(7,1,IntegerMode::MASK) || integer>3 || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            for (float value:p) if (value<0.0f) return ManagedBridgeStatus::INVALID_ARGUMENT;
+            for (float value:values) if (value<0.0f) return ManagedBridgeStatus::INVALID_ARGUMENT;
             RagdollBodyDrive settings;
             settings.enabled=(integer&1)!=0;
             settings.space=(integer&2)!=0 ? RagdollDriveSpace::WORLD : RagdollDriveSpace::PARENT;
-            settings.linearFrequency=p[0]; settings.angularFrequency=p[1];
-            settings.linearDampingRatio=p[2]; settings.angularDampingRatio=p[3];
-            settings.maxForce=p[4]; settings.maxTorque=p[5]; settings.targetVelocityMultiplier=p[6];
-            output.integer=row->runtime.rig && row->runtime.rig->SetBodyDrive(t[0],settings);
+            settings.linearFrequency=values[0]; settings.angularFrequency=values[1];
+            settings.linearDampingRatio=values[2]; settings.angularDampingRatio=values[3];
+            settings.maxForce=values[4]; settings.maxTorque=values[5]; settings.targetVelocityMultiplier=values[6];
+            output.integer=row->runtime.rig && row->runtime.rig->SetBodyDrive(text[0],settings);
             if (output.integer) {
                 auto& overrides=row->runtime.driveOverrides;
-                auto it=std::find_if(overrides.begin(),overrides.end(),[&](const auto& d){return d.bone==t[0];});
+                auto it=std::find_if(overrides.begin(),overrides.end(),[&](const auto& d){return d.bone==text[0];});
                 if (it==overrides.end()) {
-                    overrides.push_back({t[0],settings});
+                    overrides.push_back({text[0],settings});
                 } else it->settings=settings;
             }
             break;
         }
         case 35: {
-            if (!args(0,1) || t[0].empty()) {
+            if (!args(0,1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer=row->runtime.rig && row->runtime.rig->ClearBodyDrive(t[0]);
+            output.integer=row->runtime.rig && row->runtime.rig->ClearBodyDrive(text[0]);
             if (output.integer) {
-                std::erase_if(row->runtime.driveOverrides,[&](const auto& d){return d.bone==t[0];});
+                std::erase_if(row->runtime.driveOverrides,[&](const auto& d){return d.bone==text[0];});
             }
             break;
         }
         case 36:
-            if (!args(3) || p[0]<0 || p[1]<0 || p[2]<0 || p[2]>1) {
+            if (!args(3) || values[0]<0 || values[1]<0 || values[2]<0 || values[2]>1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->staticFriction=p[0]; row->friction=p[1]; row->restitution=p[2]; break;
+            row->staticFriction=values[0]; row->friction=values[1]; row->restitution=values[2]; break;
         default: return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
@@ -481,58 +481,58 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             ScriptProxyFor<ScriptSpringBoneProxy>(view).SetEnabled(integer != 0); break;
         case 2:
-            if (!args(0, 1, IntegerMode::INDEX) || t[0].empty()) {
+            if (!args(0, 1, IntegerMode::INDEX) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).EnsureChain(t[0], static_cast<int>(integer)); break;
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).EnsureChain(text[0], static_cast<int>(integer)); break;
         case 3: case 4: case 6:
-            if (!args(0, 1) || t[0].empty()) {
+            if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 3) {
-                output.integer = ScriptProxyFor<ScriptSpringBoneProxy>(view).HasChain(t[0]);
+                output.integer = ScriptProxyFor<ScriptSpringBoneProxy>(view).HasChain(text[0]);
             }
             if (request.index == 4) {
-                output.integer = ScriptProxyFor<ScriptSpringBoneProxy>(view).IsChainEnabled(t[0]);
+                output.integer = ScriptProxyFor<ScriptSpringBoneProxy>(view).IsChainEnabled(text[0]);
             }
             if (request.index == 6) {
-                output.values = {ScriptProxyFor<ScriptSpringBoneProxy>(view).GetWeight(t[0])};
+                output.values = {ScriptProxyFor<ScriptSpringBoneProxy>(view).GetWeight(text[0])};
             }
             break;
         case 5:
-            if (!args(0, 1, IntegerMode::FLAG) || t[0].empty()) {
+            if (!args(0, 1, IntegerMode::FLAG) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetChainEnabled(t[0], integer != 0); break;
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetChainEnabled(text[0], integer != 0); break;
         case 7: case 9: case 10:
-            if (!args(1, 1) || t[0].empty()) {
+            if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 7) {
-                ScriptProxyFor<ScriptSpringBoneProxy>(view).SetWeight(t[0], p[0]);
+                ScriptProxyFor<ScriptSpringBoneProxy>(view).SetWeight(text[0], values[0]);
             }
             if (request.index == 9) {
-                ScriptProxyFor<ScriptSpringBoneProxy>(view).SetLimitAngle(t[0], p[0]);
+                ScriptProxyFor<ScriptSpringBoneProxy>(view).SetLimitAngle(text[0], values[0]);
             }
             if (request.index == 10) {
-                ScriptProxyFor<ScriptSpringBoneProxy>(view).SetRadius(t[0], p[0]);
+                ScriptProxyFor<ScriptSpringBoneProxy>(view).SetRadius(text[0], values[0]);
             }
             break;
         case 8:
-            if (!args(2, 1) || t[0].empty()) {
+            if (!args(2, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetSpring(t[0], p[0], p[1]); break;
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetSpring(text[0], values[0], values[1]); break;
         case 11:
-            if (!args(4, 1) || t[0].empty()) {
+            if (!args(4, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetForce(t[0], v3(), p[3]); break;
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetForce(text[0], v3(), values[3]); break;
         case 12:
-            if (!args(0, 1) || t[0].empty()) {
+            if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).ClearForce(t[0]); break;
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).ClearForce(text[0]); break;
         case 13:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -559,34 +559,34 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             row->enabled = integer != 0;
         } else if (request.index >= 3 && request.index <= 8) {
             const size_t count = request.index == 3 ? 9 : request.index <= 5 ? 5 : 3;
-            if (!args(count, request.index == 8 ? 1 : 0, IntegerMode::MASK) || integer > 15 || p.back() < 0
-                || (request.index == 8 && t[0].empty())) {
+            if (!args(count, request.index == 8 ? 1 : 0, IntegerMode::MASK) || integer > 15 || values.back() < 0
+                || (request.index == 8 && text[0].empty())) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const auto easing = static_cast<UIEasingType>(integer & 3); const bool loop = (integer & 4) != 0, pingPong = (integer & 8) != 0;
             if (request.index == 3) {
-                row->PlayColor({p[0], p[1], p[2], p[3]}, {p[4], p[5], p[6], p[7]}, p[8], easing, loop, pingPong);
+                row->PlayColor({values[0], values[1], values[2], values[3]}, {values[4], values[5], values[6], values[7]}, values[8], easing, loop, pingPong);
             }
             if (request.index == 4) {
-                row->PlayPosition({p[0], p[1]}, {p[2], p[3]}, p[4], easing, loop, pingPong);
+                row->PlayPosition({values[0], values[1]}, {values[2], values[3]}, values[4], easing, loop, pingPong);
             }
             if (request.index == 5) {
-                row->PlayScale({p[0], p[1]}, {p[2], p[3]}, p[4], easing, loop, pingPong);
+                row->PlayScale({values[0], values[1]}, {values[2], values[3]}, values[4], easing, loop, pingPong);
             }
             if (request.index == 6) {
-                row->PlayRotation(p[0], p[1], p[2], easing, loop, pingPong);
+                row->PlayRotation(values[0], values[1], values[2], easing, loop, pingPong);
             }
             if (request.index == 7) {
-                row->PlayFill(p[0], p[1], p[2], easing, loop, pingPong);
+                row->PlayFill(values[0], values[1], values[2], easing, loop, pingPong);
             }
             if (request.index == 8) {
-                row->PlayMaterialFloat(t[0], p[0], p[1], p[2], easing, loop, pingPong);
+                row->PlayMaterialFloat(text[0], values[0], values[1], values[2], easing, loop, pingPong);
             }
         } else if (request.index == 9) {
-            if (!args(1) || p[0] < 0) {
+            if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->SetDelay(p[0]);
+            row->SetDelay(values[0]);
         } else if (request.index == 10) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -644,7 +644,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).SetWaitTime(p[0]); break;
+            ScriptProxyFor<ScriptPatrolProxy>(view).SetWaitTime(values[0]); break;
         case 8:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -654,7 +654,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(5)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).AddWaypoint(v3(), p[3], p[4]); break;
+            ScriptProxyFor<ScriptPatrolProxy>(view).AddWaypoint(v3(), values[3], values[4]); break;
         case 10:
             if (!args(3, 0, IntegerMode::INDEX)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -732,8 +732,8 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 4) {
-                row->speed = p[0];
-            } else output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetSplinePosition(p[0]);
+                row->speed = values[0];
+            } else output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetSplinePosition(values[0]);
         } else if (request.index == 8) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -789,17 +789,17 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(2, 0, IntegerMode::SIGNED)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).StartCameraShake(p[0], p[1], static_cast<int>(integer)); break;
+            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).StartCameraShake(values[0], values[1], static_cast<int>(integer)); break;
         case 5:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->playing = false; break;
         case 6:
-            if (!args(3) || p[0] < 0 || p[1] < 0 || p[2] < 0) {
+            if (!args(3) || values[0] < 0 || values[1] < 0 || values[2] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->rotationAmplitudeDegrees = p[0]; row->frequency = p[1]; row->falloffPower = p[2]; break;
+            row->rotationAmplitudeDegrees = values[0]; row->frequency = values[1]; row->falloffPower = values[2]; break;
         default: return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
@@ -845,8 +845,8 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 6) {
-                row->fovY = std::clamp(p[0], 1.0f, 179.0f);
-            } else row->blendInTime = (std::max)(0.0f, p[0]);
+                row->fovY = std::clamp(values[0], 1.0f, 179.0f);
+            } else row->blendInTime = (std::max)(0.0f, values[0]);
             break;
         default: return ManagedBridgeStatus::UNSUPPORTED;
         }
@@ -878,10 +878,10 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             row->enabled = integer != 0; break;
         case 4:
-            if (!args(1, 1) || t[0].empty()) {
+            if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetAudioMixerSend(t[0], p[0]); break;
+            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetAudioMixerSend(text[0], values[0]); break;
         default: return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
@@ -933,12 +933,12 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetSpeed(p[0]); break;
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetSpeed(values[0]); break;
         case 7:
             if (!args(2)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetRadius(p[0], p[1]); break;
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetRadius(values[0], values[1]); break;
         case 9:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -948,7 +948,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(2)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetTurbulence(p[0], p[1]); break;
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetTurbulence(values[0], values[1]); break;
         case 13:
             if (!args(0, 0, IntegerMode::MASK)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;

@@ -40,7 +40,7 @@ struct ProceduralVFXTextureResult {
 
 /// @note outputDirectoryへ衝突しない連番名でPNGを書き出す。
 [[nodiscard]] FBZZ_ENGINE_API ProceduralVFXTextureResult GenerateProceduralFlipbook(
-    const std::string& outputDirectory, const ProceduralFlipbookSettings& settings);
+    const std::string& outputDirectory, const ProceduralFlipbookSettings& inputSettings);
 
 [[nodiscard]] FBZZ_ENGINE_API const char* ProceduralFlipbookPresetName(ProceduralFlipbookPreset preset);
 

@@ -179,10 +179,10 @@ constexpr float EMISSION_PACKING = 2.0f;
 } /// @note namespace
 
 float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, const math::Vector3& point,
-                        float minimumSize, bool isVolumetric)
+                        float minimumSize, bool volumetric)
 {
     math::Vector3 centerOffset = point - center;
-    if (!isVolumetric) {
+    if (!volumetric) {
         centerOffset.z = 0.0f;
     }
 
@@ -244,7 +244,7 @@ float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, 
         float a = 0.0f;
         float b = 0.0f;
         float c = 0.0f;
-        if (!TexturePlateCoordinates(source, center, point, minimumSize, isVolumetric, a, b, c)) {
+        if (!TexturePlateCoordinates(source, center, point, minimumSize, volumetric, a, b, c)) {
             return 0.0f;
         }
         return math::Clamp01((1.0f - std::fabs(c)) * 4.0f);

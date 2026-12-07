@@ -29,14 +29,14 @@ bool ValidateWorldCellGrid(const WorldCellGrid& grid, std::string& diagnostic)
     return true;
 }
 
-bool TryLocateWorldCell(const WorldCellGrid& grid, const math::Vector3& p, WorldCellId& out)
+bool TryLocateWorldCell(const WorldCellGrid& grid, const math::Vector3& worldPosition, WorldCellId& out)
 {
     std::string diagnostic;
-    if (!ValidateWorldCellGrid(grid, diagnostic) || !math::IsFinite(p)) {
+    if (!ValidateWorldCellGrid(grid, diagnostic) || !math::IsFinite(worldPosition)) {
         return false;
     }
-    const double x = std::floor((static_cast<double>(p.x) - grid.origin.x) / grid.cellSize);
-    const double z = std::floor((static_cast<double>(p.z) - grid.origin.z) / grid.cellSize);
+    const double x = std::floor((static_cast<double>(worldPosition.x) - grid.origin.x) / grid.cellSize);
+    const double z = std::floor((static_cast<double>(worldPosition.z) - grid.origin.z) / grid.cellSize);
     if (x < (std::numeric_limits<int32_t>::min)() || x > (std::numeric_limits<int32_t>::max)()
         || z < (std::numeric_limits<int32_t>::min)() || z > (std::numeric_limits<int32_t>::max)()) {
         return false;

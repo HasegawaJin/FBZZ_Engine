@@ -329,13 +329,13 @@ std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
     return completed;
 }
 
-StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool createIfMissing)
+StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool create)
 {
     for (auto& cache : s_staticGeometry)
         if (cache.scene == &scene && cache.generation == scene.GetRenderSceneGeneration()) {
             return &cache;
         }
-    if (!createIfMissing) {
+    if (!create) {
         return nullptr;
     }
     auto& cache = s_staticGeometry[s_nextStaticGeometry];

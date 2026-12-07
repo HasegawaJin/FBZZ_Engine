@@ -320,10 +320,10 @@ void RemapGuidsInNode(toml::node& node,
 
 } // namespace
 
-void RemapPrefabObjectReferences(toml::table& table,
+void RemapPrefabObjectReferences(toml::table& object,
                                   const std::unordered_map<std::string, std::string>& guidMap)
 {
-    for (auto&& [key, value] : table) {
+    for (auto&& [key, value] : object) {
         (void)key;
         if (value.is_table() || value.is_array()) {
             RemapGuidsInNode(value, guidMap);

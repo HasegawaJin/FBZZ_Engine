@@ -34,32 +34,32 @@ std::string ResolveUIFontBasePath(const std::string& reference)
     return reference;
 }
 
-void ApplyUIThemeToText(const asset::UIThemeStyle& style, UIText& text)
+void ApplyUIThemeToText(const asset::UIThemeStyle& style, UIText& workingCopy)
 {
-    if (!text.overrideThemeColor) {
-        text.color = style.textColor;
+    if (!workingCopy.overrideThemeColor) {
+        workingCopy.color = style.textColor;
     }
-    if (!text.overrideThemeFont) {
-        text.fontPath = style.fontPath;
+    if (!workingCopy.overrideThemeFont) {
+        workingCopy.fontPath = style.fontPath;
     }
-    if (!text.overrideThemeTypography) {
-        text.fontSize = style.fontSize;
-        text.letterSpacing = style.letterSpacing;
-        text.lineSpacing = style.lineSpacing;
+    if (!workingCopy.overrideThemeTypography) {
+        workingCopy.fontSize = style.fontSize;
+        workingCopy.letterSpacing = style.letterSpacing;
+        workingCopy.lineSpacing = style.lineSpacing;
     }
 }
 
-void ApplyUIThemeToLayout(const asset::UIThemeStyle& style, UILayoutGroup& layout)
+void ApplyUIThemeToLayout(const asset::UIThemeStyle& style, UILayoutGroup& workingCopy)
 {
-    if (!layout.overrideThemeSpacing) {
-        layout.spacing = style.spacing;
-        layout.spacingCross = style.spacingCross;
+    if (!workingCopy.overrideThemeSpacing) {
+        workingCopy.spacing = style.spacing;
+        workingCopy.spacingCross = style.spacingCross;
     }
-    if (!layout.overrideThemePadding) {
-        layout.paddingLeft = style.padding.x;
-        layout.paddingTop = style.padding.y;
-        layout.paddingRight = style.padding.z;
-        layout.paddingBottom = style.padding.w;
+    if (!workingCopy.overrideThemePadding) {
+        workingCopy.paddingLeft = style.padding.x;
+        workingCopy.paddingTop = style.padding.y;
+        workingCopy.paddingRight = style.padding.z;
+        workingCopy.paddingBottom = style.padding.w;
     }
 }
 

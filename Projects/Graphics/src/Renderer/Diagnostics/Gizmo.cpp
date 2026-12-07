@@ -39,20 +39,20 @@ void BuildOrthoBasis(const math::Vector3& dir,
 /// @note 汎用
 
 void Gizmo::TransformAxes(IRenderer& r,
-                            const math::Vector3& pos,
-                            const math::Quaternion& rot,
+                            const math::Vector3& position,
+                            const math::Quaternion& rotation,
                             float size)
 {
-    const math::Vector3 right = rot * math::Vector3{ 1.0f, 0.0f, 0.0f };
-    const math::Vector3 up    = rot * math::Vector3{ 0.0f, 1.0f, 0.0f };
-    const math::Vector3 fwd   = rot * math::Vector3{ 0.0f, 0.0f, 1.0f };
+    const math::Vector3 right = rotation * math::Vector3{ 1.0f, 0.0f, 0.0f };
+    const math::Vector3 up    = rotation * math::Vector3{ 0.0f, 1.0f, 0.0f };
+    const math::Vector3 fwd   = rotation * math::Vector3{ 0.0f, 0.0f, 1.0f };
 
     const float headLen = size * ARROW_HEAD_RATIO;
     const float headRad = size * ARROW_RADIUS_RATIO;
 
-    DebugDraw::Arrow(r, pos, pos + right * size, headLen, headRad, { 1.0f, 0.0f, 0.0f, 1.0f });
-    DebugDraw::Arrow(r, pos, pos + up    * size, headLen, headRad, { 0.0f, 1.0f, 0.0f, 1.0f });
-    DebugDraw::Arrow(r, pos, pos + fwd   * size, headLen, headRad, { 0.0f, 0.0f, 1.0f, 1.0f });
+    DebugDraw::Arrow(r, position, position + right * size, headLen, headRad, { 1.0f, 0.0f, 0.0f, 1.0f });
+    DebugDraw::Arrow(r, position, position + up    * size, headLen, headRad, { 0.0f, 1.0f, 0.0f, 1.0f });
+    DebugDraw::Arrow(r, position, position + fwd   * size, headLen, headRad, { 0.0f, 0.0f, 1.0f, 1.0f });
 }
 
 /// @note AI デバッグ

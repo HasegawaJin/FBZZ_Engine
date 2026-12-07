@@ -1816,9 +1816,9 @@ void TerrainTool::DrawImportSection(EditorContext& context, scene::GameObject* t
     TerrainToolStatus(m_heightMapExportStatus);
 }
 
-void TerrainTool::DrawBiomeSection(EditorContext& context, scene::GameObject* targetObject)
+void TerrainTool::DrawBiomeSection(EditorContext& context, scene::GameObject* target)
 {
-    const auto* terrain = targetObject ? targetObject->GetComponent<scene::TerrainComponent>() : nullptr;
+    const auto* terrain = target ? target->GetComponent<scene::TerrainComponent>() : nullptr;
     if (ImGui::CollapsingHeader("2. Grass / Rock / Snow")) {
         ImGui::PushID("Biome");
         ImGui::TextWrapped("Bake height and slope rules into editable terrain layers. Paint can refine the result, and grass can follow the grass layer.");
@@ -1833,7 +1833,7 @@ void TerrainTool::DrawBiomeSection(EditorContext& context, scene::GameObject* ta
             ImGui::TextWrapped("Assign three terrain materials in the Inspector before baking.");
         }
         OpArgs args;
-        args.Set("node", targetObject ? targetObject->instanceId : std::string{});
+        args.Set("node", target ? target->instanceId : std::string{});
         args.Set("grassLayer", m_biomeGrassLayer);
         args.Set("rockLayer", m_biomeRockLayer);
         args.Set("snowLayer", m_biomeSnowLayer);
@@ -1841,7 +1841,7 @@ void TerrainTool::DrawBiomeSection(EditorContext& context, scene::GameObject* ta
         args.Set("snowFade", m_biomeSnowFade);
         args.Set("rockSlope", m_biomeRockSlope);
         args.Set("slopeFade", m_biomeSlopeFade);
-        ImGui::BeginDisabled(!targetObject || !CanInvokeOperator(context, "terrain.biome.bake", args));
+        ImGui::BeginDisabled(!target || !CanInvokeOperator(context, "terrain.biome.bake", args));
         if (ImGui::Button("Bake Terrain Layers", { -1.0f, 0.0f })) {
             m_biomeStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.biome.bake", args));
         }
@@ -1855,13 +1855,13 @@ void TerrainTool::DrawBiomeSection(EditorContext& context, scene::GameObject* ta
         ImGui::DragFloat("Grass Distance [world m]", &m_grassDistance, 1.0f, 1.0f, 2000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::TextWrapped("Grass is created around each view. Display distance and density control the local budget (up to 500,000 candidates per view).");
         OpArgs grass;
-        grass.Set("node", targetObject ? targetObject->instanceId : std::string{});
+        grass.Set("node", target ? target->instanceId : std::string{});
         grass.Set("material", std::string(m_grassMaterial));
         grass.Set("terrainLayer", m_biomeGrassLayer);
         grass.Set("density", m_grassDensity);
         grass.Set("bladeWidth", m_grassBladeWidth);
         grass.Set("lodFar", m_grassDistance);
-        ImGui::BeginDisabled(!targetObject || !CanInvokeOperator(context, "terrain.grass.setup", grass));
+        ImGui::BeginDisabled(!target || !CanInvokeOperator(context, "terrain.grass.setup", grass));
         if (ImGui::Button("Enable Grass on Layer", { -1.0f, 0.0f })) {
             const auto result = InvokeOperator(context, "terrain.grass.setup", grass);
             m_grassStatus = TerrainToolOpStatus(result);
@@ -1882,12 +1882,12 @@ void TerrainTool::DrawBiomeSection(EditorContext& context, scene::GameObject* ta
         ImGui::SliderFloat("Strength", &m_layerMaskStrength, 0.0f, 1.0f);
         ImGui::Checkbox("Invert", &m_layerMaskInvert);
         OpArgs args;
-        args.Set("node", targetObject ? targetObject->instanceId : std::string{});
+        args.Set("node", target ? target->instanceId : std::string{});
         args.Set("path", std::string(m_layerMaskPath));
         args.Set("layer", m_layerMaskLayer);
         args.Set("strength", m_layerMaskStrength);
         args.Set("invert", m_layerMaskInvert);
-        ImGui::BeginDisabled(!targetObject || m_layerMaskPath[0] == '\0'
+        ImGui::BeginDisabled(!target || m_layerMaskPath[0] == '\0'
             || !CanInvokeOperator(context, "terrain.layer.import_mask", args));
         if (ImGui::Button("Import Layer Mask", { -1.0f, 0.0f })) {
             m_layerMaskStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.layer.import_mask", args));

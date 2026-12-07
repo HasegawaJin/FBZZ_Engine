@@ -28,7 +28,7 @@ public:
     FBZZ_CORE_API static std::string ToLowerCopy(std::string s);
     FBZZ_CORE_API static std::string ToUpper(const std::string& s);
     FBZZ_CORE_API static bool        EndsWith(const std::string& s, const std::string& suffix);
-    FBZZ_CORE_API static std::vector<std::string> Split(const std::string& s, char delim);
+    FBZZ_CORE_API static std::vector<std::string> Split(const std::string& text, char delim);
     FBZZ_CORE_API static std::string Trim(const std::string& s);
 
     /// @brief UTF-8 の文字境界で maxBytes 以下へ切り詰める。切ったときだけ ellipsis を足す。
@@ -39,11 +39,11 @@ public:
 
     /// @name Win32 API 用ワイド文字列変換
     /// @{
-    FBZZ_CORE_API static std::wstring ToWide(const std::string& s);
-    FBZZ_CORE_API static std::string  ToNarrow(const std::wstring& s);
+    FBZZ_CORE_API static std::wstring ToWide(const std::string& utf8);
+    FBZZ_CORE_API static std::string  ToNarrow(const std::wstring& wide);
     /// @brief 終端 NUL を持たない Win32 API の wchar_t バッファを UTF-8 化する。
     /// @note ReadDirectoryChangesW などは文字数つきで名前を返すため、Editor 側に変換処理を重複させない。
-    FBZZ_CORE_API static std::string  ToNarrow(const wchar_t* s, int charCount);
+    FBZZ_CORE_API static std::string  ToNarrow(const wchar_t* wide, int charCount);
     /// @}
 
     /// @brief filesystem::path を UTF-8 文字列へ変換する。

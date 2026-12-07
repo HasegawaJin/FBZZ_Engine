@@ -279,110 +279,110 @@ void RenderPipelineAsset::ApplyTo(renderer::RenderSettings& target) const
     CopyOwned(m_settings, target);
 }
 
-void RenderPipelineAsset::Reflect(scene::IReflector& r)
+void RenderPipelineAsset::Reflect(scene::IReflector& reflector)
 {
-    r.Group("Rendering");
+    reflector.Group("Rendering");
     int pipeline = static_cast<int>(m_settings.pipeline);
     static constexpr const char* PIPELINES[] = {"Forward", "Deferred", "Forward+", "Deferred+"};
-    r.Enum("pipeline", pipeline, PIPELINES);
+    reflector.Enum("pipeline", pipeline, PIPELINES);
     m_settings.pipeline = static_cast<renderer::RenderingPipeline>(pipeline);
     // UI の編集可否だけを制限し、TOML codec は保存済み RT 要求をそのまま保持する。
-    r.SetFieldEnabled(core::DeveloperMode::IsEnabled());
+    reflector.SetFieldEnabled(core::DeveloperMode::IsEnabled());
     int mode = static_cast<int>(m_settings.modeRequest.mode);
     static constexpr const char* MODES[] = {"Raster", "Hybrid", "PathTracing"};
-    r.Enum("mode", mode, MODES);
+    reflector.Enum("mode", mode, MODES);
     m_settings.modeRequest.mode = static_cast<renderer::RenderMode>(mode);
     int profile = static_cast<int>(m_settings.modeRequest.pathProfile);
     static constexpr const char* PROFILES[] = {"Reference", "Game"};
-    r.Enum("pathProfile", profile, PROFILES);
+    reflector.Enum("pathProfile", profile, PROFILES);
     m_settings.modeRequest.pathProfile = static_cast<renderer::PathTracingProfile>(profile);
-    r.Field("rayShadow", m_settings.modeRequest.rayShadow);
-    r.Field("rayReflection", m_settings.modeRequest.rayReflection);
-    r.Field("rayDiffuseGi", m_settings.modeRequest.rayDiffuseGi);
-    r.SetFieldEnabled(true);
+    reflector.Field("rayShadow", m_settings.modeRequest.rayShadow);
+    reflector.Field("rayReflection", m_settings.modeRequest.rayReflection);
+    reflector.Field("rayDiffuseGi", m_settings.modeRequest.rayDiffuseGi);
+    reflector.SetFieldEnabled(true);
     int geometry = static_cast<int>(m_settings.geometryDrawMode);
     static constexpr const char* GEOMETRIES[] = {"cpu", "indirect", "mesh", "instances"};
-    r.Enum("geometryMode", geometry, GEOMETRIES);
+    reflector.Enum("geometryMode", geometry, GEOMETRIES);
     m_settings.geometryDrawMode = static_cast<renderer::GeometryDrawMode>(geometry);
-    r.Field("gpuInstancing", m_settings.gpuInstancing);
-    r.Field("asyncCompute", m_settings.asyncCompute);
-    r.Group("Hybrid quality (DeveloperMode)");
-    r.SetFieldEnabled(core::DeveloperMode::IsEnabled());
+    reflector.Field("gpuInstancing", m_settings.gpuInstancing);
+    reflector.Field("asyncCompute", m_settings.asyncCompute);
+    reflector.Group("Hybrid quality (DeveloperMode)");
+    reflector.SetFieldEnabled(core::DeveloperMode::IsEnabled());
     auto& quality = m_settings.hybridQuality;
     const int previousPreset = static_cast<int>(renderer::DetectHybridQualityPreset(quality));
     int preset = previousPreset;
     static constexpr const char* HYBRID_PRESETS[] = {"Custom", "Low", "Balanced", "High", "Performance"};
-    r.Enum("hybridPreset", preset, HYBRID_PRESETS);
+    reflector.Enum("hybridPreset", preset, HYBRID_PRESETS);
     if (preset != previousPreset && preset > 0 && preset <= 4) {
         quality = renderer::MakeHybridQualityPreset(static_cast<renderer::HybridQualityPreset>(preset));
     }
     const auto boundedUnsigned = [&](const char* name, uint32_t& field, int low, int high) {
         int editable = static_cast<int>(field);
-        r.IntRange(name, editable, low, high);
+        reflector.IntRange(name, editable, low, high);
         if (editable >= low && editable <= high) {
             field = static_cast<uint32_t>(editable);
         }
     };
     boundedUnsigned("reflectionSamples", quality.reflectionSamples, 1, 64);
     boundedUnsigned("reflectionResolutionDivisor", quality.reflectionResolutionDivisor, 1, 2);
-    r.Field("glassStochastic", quality.glassStochastic);
+    reflector.Field("glassStochastic", quality.glassStochastic);
     boundedUnsigned("historyLimit", quality.historyLimit, 1, 64);
     boundedUnsigned("spatialRadius", quality.spatialRadius, 0, 2);
     boundedUnsigned("glassBoundaryLimit", quality.glassBoundaryLimit, 1, 16);
-    r.Field("maxTraceDistance", quality.maxTraceDistance);
+    reflector.Field("maxTraceDistance", quality.maxTraceDistance);
     boundedUnsigned("maxHistoryMiB", quality.maxHistoryMiB, 1, 16384);
     boundedUnsigned("maxProbeCapturesPerFrame", quality.maxProbeCapturesPerFrame, 0, 16);
-    r.Group("Hybrid budget targets [ms]");
-    r.Field("frameBudgetMs", quality.frameBudgetMs);
-    r.Field("asUpdateBudgetMs", quality.asUpdateBudgetMs);
-    r.Field("traceBudgetMs", quality.traceBudgetMs);
-    r.Field("reconstructionBudgetMs", quality.reconstructionBudgetMs);
-    r.Field("probeUpdateBudgetMs", quality.probeUpdateBudgetMs);
-    r.SetFieldEnabled(true);
-    r.Group("Shadows");
-    r.Field("shadowEnabled", m_settings.shadowEnabled);
+    reflector.Group("Hybrid budget targets [ms]");
+    reflector.Field("frameBudgetMs", quality.frameBudgetMs);
+    reflector.Field("asUpdateBudgetMs", quality.asUpdateBudgetMs);
+    reflector.Field("traceBudgetMs", quality.traceBudgetMs);
+    reflector.Field("reconstructionBudgetMs", quality.reconstructionBudgetMs);
+    reflector.Field("probeUpdateBudgetMs", quality.probeUpdateBudgetMs);
+    reflector.SetFieldEnabled(true);
+    reflector.Group("Shadows");
+    reflector.Field("shadowEnabled", m_settings.shadowEnabled);
     auto& shadow = m_settings.shadow;
-    ReflectUnsigned(r, "mapResolution", shadow.mapResolution);
-    r.IntRange("cascadeCount", shadow.cascadeCount, 1, renderer::kMaxShadowCascades);
-    r.FloatRange("cascadeSplitLambda", shadow.cascadeSplitLambda, 0, 1);
-    r.FloatRange("cascadeBlend", shadow.cascadeBlend, 0, 1);
-    r.Field("autoFitDistance", shadow.autoFitDistance);
-    r.IntRange("pcfRadius", shadow.pcfRadius, 0, 8);
-    r.Field("pcssEnabled", shadow.pcssEnabled);
-    r.Field("pcssLightRadius", shadow.pcssLightRadius);
-    ReflectUnsigned(r, "punctualMapResolution", shadow.punctualMapResolution);
-    r.IntRange("punctualPcfRadius", shadow.punctualPcfRadius, 0, 8);
-    r.Field("maxShadowedPointLights", shadow.maxShadowedPointLights);
-    r.Field("punctualShadowDistance", shadow.punctualShadowDistance);
-    r.Group("Clustered lighting");
-    r.Field("clusteredEnabled", m_settings.clustered.enabled);
-    r.Field("clusteredMaxDistance", m_settings.clustered.maxDistance);
-    r.Field("manyLightsEnabled", m_settings.clustered.manyLights);
-    r.IntRange("manyLightSamples", m_settings.clustered.manyLightSamples, 1, 32);
-    r.Group("Resource budgets");
-    r.Field("particleBudgetEnabled", m_settings.particleBudgetEnabled);
-    r.Field("particleBudget", m_settings.particleBudget);
-    ReflectUnsigned(r, "froxelGridX", m_settings.froxelFog.gridX);
-    ReflectUnsigned(r, "froxelGridY", m_settings.froxelFog.gridY);
-    ReflectUnsigned(r, "froxelGridZ", m_settings.froxelFog.gridZ);
-    r.Group("Render graph");
+    ReflectUnsigned(reflector, "mapResolution", shadow.mapResolution);
+    reflector.IntRange("cascadeCount", shadow.cascadeCount, 1, renderer::kMaxShadowCascades);
+    reflector.FloatRange("cascadeSplitLambda", shadow.cascadeSplitLambda, 0, 1);
+    reflector.FloatRange("cascadeBlend", shadow.cascadeBlend, 0, 1);
+    reflector.Field("autoFitDistance", shadow.autoFitDistance);
+    reflector.IntRange("pcfRadius", shadow.pcfRadius, 0, 8);
+    reflector.Field("pcssEnabled", shadow.pcssEnabled);
+    reflector.Field("pcssLightRadius", shadow.pcssLightRadius);
+    ReflectUnsigned(reflector, "punctualMapResolution", shadow.punctualMapResolution);
+    reflector.IntRange("punctualPcfRadius", shadow.punctualPcfRadius, 0, 8);
+    reflector.Field("maxShadowedPointLights", shadow.maxShadowedPointLights);
+    reflector.Field("punctualShadowDistance", shadow.punctualShadowDistance);
+    reflector.Group("Clustered lighting");
+    reflector.Field("clusteredEnabled", m_settings.clustered.enabled);
+    reflector.Field("clusteredMaxDistance", m_settings.clustered.maxDistance);
+    reflector.Field("manyLightsEnabled", m_settings.clustered.manyLights);
+    reflector.IntRange("manyLightSamples", m_settings.clustered.manyLightSamples, 1, 32);
+    reflector.Group("Resource budgets");
+    reflector.Field("particleBudgetEnabled", m_settings.particleBudgetEnabled);
+    reflector.Field("particleBudget", m_settings.particleBudget);
+    ReflectUnsigned(reflector, "froxelGridX", m_settings.froxelFog.gridX);
+    ReflectUnsigned(reflector, "froxelGridY", m_settings.froxelFog.gridY);
+    ReflectUnsigned(reflector, "froxelGridZ", m_settings.froxelFog.gridZ);
+    reflector.Group("Render graph");
     int schedule = static_cast<int>(m_settings.schedulePolicy);
     static constexpr const char* POLICIES[] = {"RegistrationOrder", "MinimizeLifetimes"};
-    r.Enum("schedulePolicy", schedule, POLICIES);
+    reflector.Enum("schedulePolicy", schedule, POLICIES);
     m_settings.schedulePolicy = static_cast<renderer::RenderGraphSchedulePolicy>(schedule);
-    const size_t count = r.BeginObjectList("passOverrides", m_settings.passOverrides.size());
+    const size_t count = reflector.BeginObjectList("passOverrides", m_settings.passOverrides.size());
     m_settings.passOverrides.resize(count);
     m_preservedPassIndices.resize(count, scene::IReflector::NO_REMOVE);
     for (size_t i = 0; i < count; ++i) {
-        r.BeginObjectElement(i);
+        reflector.BeginObjectElement(i);
         auto& entry = m_settings.passOverrides[i];
-        r.Field("name", entry.name);
-        r.Field("enabled", entry.enabled);
-        r.Field("allowCulling", entry.allowCulling);
-        r.ListField("extraReads", entry.extraReads);
-        r.EndObjectElement();
+        reflector.Field("name", entry.name);
+        reflector.Field("enabled", entry.enabled);
+        reflector.Field("allowCulling", entry.allowCulling);
+        reflector.ListField("extraReads", entry.extraReads);
+        reflector.EndObjectElement();
     }
-    const size_t removed = r.EndObjectList();
+    const size_t removed = reflector.EndObjectList();
     if (removed < m_settings.passOverrides.size()) {
         m_settings.passOverrides.erase(m_settings.passOverrides.begin() + static_cast<std::ptrdiff_t>(removed));
         m_preservedPassIndices.erase(m_preservedPassIndices.begin() + static_cast<std::ptrdiff_t>(removed));
@@ -390,7 +390,7 @@ void RenderPipelineAsset::Reflect(scene::IReflector& r)
     }
     size_t from = 0;
     size_t to = 0;
-    if (r.ObjectListMove(from, to) && from < m_settings.passOverrides.size()
+    if (reflector.ObjectListMove(from, to) && from < m_settings.passOverrides.size()
         && to < m_settings.passOverrides.size() && from != to) {
         auto moved = std::move(m_settings.passOverrides[from]);
         const size_t preserved = m_preservedPassIndices[from];

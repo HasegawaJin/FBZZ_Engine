@@ -856,76 +856,76 @@ void RenderResources::SetExperimentalRayTracingEnabled(bool enabled)
     m_shared.rayPathResolvePSO = {};
 }
 RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
-bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& renderer,
-    ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& rs, bool needsStencil)
+bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer,
+    ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil)
 {
-    viewTargets.output = outputRT;
-    viewTargets.renderPlan = {};
-    viewTargets.rayReflection.gpu = {};
-    viewTargets.rayReflection.scene = {};
-    viewTargets.rayReflectionCovered = false;
-    viewTargets.rayPath.gpu = {};
-    viewTargets.rayPath.scene = {};
-    viewTargets.rayPath.dispatchSucceeded = false;
-    viewTargets.rayPathCovered = false;
-    viewTargets.rayPathPrepared = false;
+    view.output = outputRT;
+    view.renderPlan = {};
+    view.rayReflection.gpu = {};
+    view.rayReflection.scene = {};
+    view.rayReflectionCovered = false;
+    view.rayPath.gpu = {};
+    view.rayPath.scene = {};
+    view.rayPath.dispatchSucceeded = false;
+    view.rayPathCovered = false;
+    view.rayPathPrepared = false;
     // 無効なパスの Execute は呼ばれないため、準備側で順応の失効を確定する。
-    if (!rs.autoExposure.enabled || !rs.IsPassEnabled("AutoExposure")) {
-        viewTargets.exposureResetGeneration = 0;
+    if (!settings.autoExposure.enabled || !settings.IsPassEnabled("AutoExposure")) {
+        view.exposureResetGeneration = 0;
     }
     auto& resources = m_resources;
-    if (!resources.Get(viewTargets.gbufferMaterialCB)) {
-        viewTargets.gbufferMaterialCB = resources.CreateConstantBuffer(96);
+    if (!resources.Get(view.gbufferMaterialCB)) {
+        view.gbufferMaterialCB = resources.CreateConstantBuffer(96);
     }
-    auto& hdrRT                   = viewTargets.hdr;
-    auto& ldrRT                   = viewTargets.ldr;
-    auto& selectionMaskRT         = viewTargets.selectionMask;
-    auto& outlineRT               = viewTargets.outline;
-    auto& objectMaskRT           = viewTargets.objectMask;
-    auto& customPostProcessRT     = viewTargets.customPostProcess;
-    auto& upscaleSrcRT            = viewTargets.upscaleSrc;
-    auto& gbufferRT               = viewTargets.gbuffer;
-    auto& velocityRT              = viewTargets.velocity;
-    auto& decalDepthRT            = viewTargets.decalDepth;
-    auto& decalMaskRT             = viewTargets.decalMask;
-    auto& bloomHalf               = viewTargets.bloomHalf;
-    auto& bloomFull               = viewTargets.bloomFull;
-    auto& ssaoRaw                 = viewTargets.ssaoRaw;
-    auto& ssaoBlur                = viewTargets.ssaoBlur;
-    auto& ssrResult               = viewTargets.ssrResult;
-    auto& volumetricRaw           = viewTargets.volumetricRaw;
-    auto& volumetricResult        = viewTargets.volumetricResult;
-    auto& motionBlurResult        = viewTargets.motionBlurResult;
-    auto& gtaoRaw                 = viewTargets.gtaoRaw;
-    auto& gtaoBlur                = viewTargets.gtaoBlur;
-    auto& contactShadowResult     = viewTargets.contactShadowResult;
-    uint32_t& sHdrW               = viewTargets.width;
-    uint32_t& sHdrH               = viewTargets.height;
+    auto& hdrRT                   = view.hdr;
+    auto& ldrRT                   = view.ldr;
+    auto& selectionMaskRT         = view.selectionMask;
+    auto& outlineRT               = view.outline;
+    auto& objectMaskRT           = view.objectMask;
+    auto& customPostProcessRT     = view.customPostProcess;
+    auto& upscaleSrcRT            = view.upscaleSrc;
+    auto& gbufferRT               = view.gbuffer;
+    auto& velocityRT              = view.velocity;
+    auto& decalDepthRT            = view.decalDepth;
+    auto& decalMaskRT             = view.decalMask;
+    auto& bloomHalf               = view.bloomHalf;
+    auto& bloomFull               = view.bloomFull;
+    auto& ssaoRaw                 = view.ssaoRaw;
+    auto& ssaoBlur                = view.ssaoBlur;
+    auto& ssrResult               = view.ssrResult;
+    auto& volumetricRaw           = view.volumetricRaw;
+    auto& volumetricResult        = view.volumetricResult;
+    auto& motionBlurResult        = view.motionBlurResult;
+    auto& gtaoRaw                 = view.gtaoRaw;
+    auto& gtaoBlur                = view.gtaoBlur;
+    auto& contactShadowResult     = view.contactShadowResult;
+    uint32_t& sHdrW               = view.width;
+    uint32_t& sHdrH               = view.height;
     // advancedGraphicsCB はビュー別に生成する。
     // Reset 後は新しいビュー状態へ再生成する。
-    if (!viewTargets.advancedGraphicsCB.IsValid()) {
-        viewTargets.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(AdvancedGraphicsCB));
+    if (!view.advancedGraphicsCB.IsValid()) {
+        view.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(AdvancedGraphicsCB));
     }
-    auto& advancedGraphicsCB = viewTargets.advancedGraphicsCB;
+    auto& advancedGraphicsCB = view.advancedGraphicsCB;
     // 自動露出。ヒストグラムは「読んだ後に自分でクリアする」設計なので初回だけ 0 が要る
     // (DEFAULT ヒープの初期内容は未定義)。
-    if (!viewTargets.exposureHistogram.IsValid()) {
+    if (!view.exposureHistogram.IsValid()) {
         const std::vector<uint32_t> zeros(kExposureHistogramBins, 0u);
-        viewTargets.exposureHistogram = resources.CreateRWStructuredBuffer(
+        view.exposureHistogram = resources.CreateRWStructuredBuffer(
             zeros.data(), kExposureHistogramBins, static_cast<uint32_t>(sizeof(uint32_t)));
     }
-    if (!viewTargets.exposureResult.IsValid()) {
+    if (!view.exposureResult.IsValid()) {
         // 負値は「まだ順応していない」の印。CS 側が reset と同じ扱いで拾う。
         const float initial = -1.0f;
-        viewTargets.exposureResult =
+        view.exposureResult =
             resources.CreateRWStructuredBuffer(&initial, 1, static_cast<uint32_t>(sizeof(float)));
     }
 
     // 出力先の実寸。UI はこの寸法で描く (描画スケールの影響を受けない)。
-    auto& nativeW = viewTargets.nativeWidth;
-    auto& nativeH = viewTargets.nativeHeight;
+    auto& nativeW = view.nativeWidth;
+    auto& nativeH = view.nativeHeight;
     // 内部解像度と出力先の実寸が食い違うフレームか。UpscalePass の要否そのもの。
-    auto& needsUpscale = viewTargets.needsUpscale;
+    auto& needsUpscale = view.needsUpscale;
     {
         FBZZ_PROFILE_SCOPE("RenderSystem::ResizeRenderTargets");
         const auto* output = resources.Get(outputRT);
@@ -940,7 +940,7 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
         // その段だけが実寸で走り、描画スケールで浮かせたはずのコストが最後に戻ってくる。
         uint32_t curW = 0;
         uint32_t curH = 0;
-        renderer::ResolveRenderResolution(nativeW, nativeH, rs.renderScale, curW, curH);
+        renderer::ResolveRenderResolution(nativeW, nativeH, settings.renderScale, curW, curH);
         if (curW == 0 || curH == 0) {
             return false;
         }
@@ -954,7 +954,7 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             // カメラ視点の深度を持つ RT は Reversed-Z。GPU へ渡す射影 (Camera::GetGpuProjectionMatrix) と対。
             const auto cameraDepthRT = renderer::CameraDepthTargetDesc;
 
-            ReleaseRenderViewResources(viewTargets, resources);
+            ReleaseRenderViewResources(view, resources);
             auto hdrDescription = cameraDepthRT(1);
             hdrDescription.withStencil = needsStencil;
             hdrRT = resources.CreateRenderTarget(curW, curH, hdrDescription);
@@ -976,10 +976,10 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
                 const uint32_t div = 2u << i;
                 const uint32_t mw = (std::max)(1u, curW / div);
                 const uint32_t mh = (std::max)(1u, curH / div);
-                viewTargets.bloomChain[i]   = resources.CreateComputeTexture(mw, mh);
-                viewTargets.bloomUpChain[i] = resources.CreateComputeTexture(mw, mh);
+                view.bloomChain[i]   = resources.CreateComputeTexture(mw, mh);
+                view.bloomUpChain[i] = resources.CreateComputeTexture(mw, mh);
             }
-            bloomHalf       = viewTargets.bloomChain[0];
+            bloomHalf       = view.bloomChain[0];
             bloomFull       = resources.CreateComputeTexture(curW, curH);
 
             // スクリーン空間の反射とモーションブラーは描画解像度で出力する。
@@ -1012,8 +1012,8 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             resources.Release(hdrRT);
             hdrRT = replacement;
         }
-        const bool sampledTaa = rs.IsTaaActive() && rs.UsesClusteredLighting()
-            && rs.clustered.manyLights && !rs.clustered.forceAllLights;
+        const bool sampledTaa = settings.IsTaaActive() && settings.UsesClusteredLighting()
+            && settings.clustered.manyLights && !settings.clustered.forceAllLights;
         const uint32_t compositeColorCount = sampledTaa ? 2u : 1u;
         const auto* compositeTarget = resources.Get(ldrRT);
         if (!compositeTarget || compositeTarget->GetColorCount() != compositeColorCount) {
@@ -1023,14 +1023,14 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             // 確率照明の TAA だけ露出済み HDR 面を追加し、通常描画には追加面を持たせない。
             ldrRT = resources.CreateRenderTarget(curW, curH,
                 {compositeColorCount, renderer::Format::RGBA16F, false});
-            viewTargets.taa.Invalidate();
+            view.taa.Invalidate();
         }
-        const uint32_t volumeDivisor = rs.UsesClusteredLighting() && rs.clustered.manyLights
-            && !rs.clustered.forceAllLights ? 4u : 2u;
+        const uint32_t volumeDivisor = settings.UsesClusteredLighting() && settings.clustered.manyLights
+            && !settings.clustered.forceAllLights ? 4u : 2u;
         const uint32_t volumeWidth = (curW + volumeDivisor - 1u) / volumeDivisor;
         const uint32_t volumeHeight = (curH + volumeDivisor - 1u) / volumeDivisor;
         // 無効時は積分・再構成用 UAV を確保しない。同寸法での切替でも前回の結果を失効させる。
-        if (rs.IsVolumetricLightActive()) {
+        if (settings.IsVolumetricLightActive()) {
             const auto* volumeTexture = resources.Get(volumetricRaw);
             if (!volumeTexture || volumeTexture->GetWidth() != volumeWidth || volumeTexture->GetHeight() != volumeHeight) {
                 if (volumetricRaw.IsValid()) {
@@ -1056,10 +1056,10 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
             volumetricResult = {};
         }
         // FXAA や AA 無効時は TAA の色・深度履歴を持たない。切替時は未初期化履歴を採用しない。
-        if (rs.IsTaaActive()) {
-            viewTargets.taa.Prepare(resources, curW, curH);
+        if (settings.IsTaaActive()) {
+            view.taa.Prepare(resources, curW, curH);
         } else {
-            viewTargets.taa.Disable();
+            view.taa.Disable();
         }
         // アップスケール元。等倍のときは 1 枚まるごと無駄なので持たない。
         // 上のリサイズ判定とは別に見る: 内部解像度は kMinRenderWidth で床に張り付くので、
@@ -1080,39 +1080,39 @@ bool RenderResources::PrepareView(RenderViewResources& viewTargets, IRenderer& r
         // フロクセル霧のボリューム。解像度ではなくグリッド寸法で作り直す。
         // リサイズのたびに 14MB を作り直すとフレームが飛び、履歴が切れて霧が暗転する。
         // 無効化しても解放しないのは、切り戻した瞬間に確保が走るのを避けるため。
-        if (rs.froxelFog.enabled) {
-            const uint32_t fx = (std::max)(rs.froxelFog.gridX, 1u);
-            const uint32_t fy = (std::max)(rs.froxelFog.gridY, 1u);
-            const uint32_t fz = (std::max)(rs.froxelFog.gridZ, 1u);
-            if (viewTargets.froxelGrid[0] != fx || viewTargets.froxelGrid[1] != fy
-                || viewTargets.froxelGrid[2] != fz
-                || !viewTargets.froxelScatter.IsValid()
-                || !viewTargets.froxelScatterHistory.IsValid()
-                || !viewTargets.froxelIntegrated.IsValid()) {
-                if (viewTargets.froxelScatter.IsValid()) {
-                    resources.Release(viewTargets.froxelScatter);
+        if (settings.froxelFog.enabled) {
+            const uint32_t fx = (std::max)(settings.froxelFog.gridX, 1u);
+            const uint32_t fy = (std::max)(settings.froxelFog.gridY, 1u);
+            const uint32_t fz = (std::max)(settings.froxelFog.gridZ, 1u);
+            if (view.froxelGrid[0] != fx || view.froxelGrid[1] != fy
+                || view.froxelGrid[2] != fz
+                || !view.froxelScatter.IsValid()
+                || !view.froxelScatterHistory.IsValid()
+                || !view.froxelIntegrated.IsValid()) {
+                if (view.froxelScatter.IsValid()) {
+                    resources.Release(view.froxelScatter);
                 }
-                if (viewTargets.froxelScatterHistory.IsValid()) {
-                    resources.Release(viewTargets.froxelScatterHistory);
+                if (view.froxelScatterHistory.IsValid()) {
+                    resources.Release(view.froxelScatterHistory);
                 }
-                if (viewTargets.froxelIntegrated.IsValid()) {
-                    resources.Release(viewTargets.froxelIntegrated);
+                if (view.froxelIntegrated.IsValid()) {
+                    resources.Release(view.froxelIntegrated);
                 }
-                viewTargets.froxelGrid[0] = fx;
-                viewTargets.froxelGrid[1] = fy;
-                viewTargets.froxelGrid[2] = fz;
-                viewTargets.froxelScatter        = resources.CreateComputeTexture3D(fx, fy, fz);
-                viewTargets.froxelScatterHistory = resources.CreateComputeTexture3D(fx, fy, fz);
-                viewTargets.froxelIntegrated     = resources.CreateComputeTexture3D(fx, fy, fz);
+                view.froxelGrid[0] = fx;
+                view.froxelGrid[1] = fy;
+                view.froxelGrid[2] = fz;
+                view.froxelScatter        = resources.CreateComputeTexture3D(fx, fy, fz);
+                view.froxelScatterHistory = resources.CreateComputeTexture3D(fx, fy, fz);
+                view.froxelIntegrated     = resources.CreateComputeTexture3D(fx, fy, fz);
                 // 中身が未初期化の 2 枚を「前フレーム」として読ませない。
-                viewTargets.froxelState.grid[0] = 0u;
-                viewTargets.froxelState.grid[1] = 0u;
-                viewTargets.froxelState.grid[2] = 0u;
+                view.froxelState.grid[0] = 0u;
+                view.froxelState.grid[1] = 0u;
+                view.froxelState.grid[2] = 0u;
             }
         }
     }
 
-    return viewTargets.hdr.IsValid() && viewTargets.ldr.IsValid();
+    return view.hdr.IsValid() && view.ldr.IsValid();
 }
 void RenderResources::ReleaseView(uint32_t key)
 {
@@ -1147,13 +1147,13 @@ void RenderResources::ReleaseOutput(ResourceHandle<RenderTargetTag> output)
         ReleaseView(key);
     }
 }
-void RenderResources::BindPassHandles(RenderViewResources& viewTargets, RenderPassHandles& passHandles)
+void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandles& handles)
 {
     auto& resources = m_resources;
-    if (!resources.Get(viewTargets.gbufferMaterialCB)) {
-        viewTargets.gbufferMaterialCB = resources.CreateConstantBuffer(96);
+    if (!resources.Get(view.gbufferMaterialCB)) {
+        view.gbufferMaterialCB = resources.CreateConstantBuffer(96);
     }
-    passHandles.gbufferMaterialCB = viewTargets.gbufferMaterialCB;
+    handles.gbufferMaterialCB = view.gbufferMaterialCB;
     auto& shared = m_shared;
     if (!resources.Get(shared.reflectionProbeCaptureShadowCB)) {
         shared.reflectionProbeCaptureShadowCB = resources.CreateConstantBuffer(sizeof(ShadowConstantsCB));
@@ -1161,227 +1161,227 @@ void RenderResources::BindPassHandles(RenderViewResources& viewTargets, RenderPa
     if (!resources.Get(shared.reflectionProbeCapturePunctualCB)) {
         shared.reflectionProbeCapturePunctualCB = resources.CreateConstantBuffer(sizeof(PunctualShadowConstantsCB));
     }
-    auto& hdrRT                   = viewTargets.hdr;
-    auto& ldrRT                   = viewTargets.ldr;
-    auto& selectionMaskRT         = viewTargets.selectionMask;
-    auto& outlineRT               = viewTargets.outline;
-    auto& objectMaskRT           = viewTargets.objectMask;
-    auto& customPostProcessRT     = viewTargets.customPostProcess;
-    auto& upscaleSrcRT            = viewTargets.upscaleSrc;
-    auto& gbufferRT               = viewTargets.gbuffer;
-    auto& velocityRT              = viewTargets.velocity;
-    auto& decalDepthRT            = viewTargets.decalDepth;
-    auto& decalMaskRT             = viewTargets.decalMask;
-    auto& bloomHalf               = viewTargets.bloomHalf;
-    auto& bloomFull               = viewTargets.bloomFull;
-    auto& ssaoRaw                 = viewTargets.ssaoRaw;
-    auto& ssaoBlur                = viewTargets.ssaoBlur;
-    auto& ssrResult               = viewTargets.ssrResult;
-    auto& volumetricResult        = viewTargets.volumetricResult;
-    auto& motionBlurResult        = viewTargets.motionBlurResult;
-    auto& gtaoRaw                 = viewTargets.gtaoRaw;
-    auto& gtaoBlur                = viewTargets.gtaoBlur;
-    auto& contactShadowResult     = viewTargets.contactShadowResult;
-    uint32_t& sHdrW               = viewTargets.width;
-    uint32_t& sHdrH               = viewTargets.height;
-    auto& advancedGraphicsCB = viewTargets.advancedGraphicsCB;
+    auto& hdrRT                   = view.hdr;
+    auto& ldrRT                   = view.ldr;
+    auto& selectionMaskRT         = view.selectionMask;
+    auto& outlineRT               = view.outline;
+    auto& objectMaskRT           = view.objectMask;
+    auto& customPostProcessRT     = view.customPostProcess;
+    auto& upscaleSrcRT            = view.upscaleSrc;
+    auto& gbufferRT               = view.gbuffer;
+    auto& velocityRT              = view.velocity;
+    auto& decalDepthRT            = view.decalDepth;
+    auto& decalMaskRT             = view.decalMask;
+    auto& bloomHalf               = view.bloomHalf;
+    auto& bloomFull               = view.bloomFull;
+    auto& ssaoRaw                 = view.ssaoRaw;
+    auto& ssaoBlur                = view.ssaoBlur;
+    auto& ssrResult               = view.ssrResult;
+    auto& volumetricResult        = view.volumetricResult;
+    auto& motionBlurResult        = view.motionBlurResult;
+    auto& gtaoRaw                 = view.gtaoRaw;
+    auto& gtaoBlur                = view.gtaoBlur;
+    auto& contactShadowResult     = view.contactShadowResult;
+    uint32_t& sHdrW               = view.width;
+    uint32_t& sHdrH               = view.height;
+    auto& advancedGraphicsCB = view.advancedGraphicsCB;
     // RenderPassHandles を組み立て
 
     // selectionMaskRT / outlineRT はハンドルを配らない。
     // 名前 ("SelectionMask" / "Outline") から res.Target() で引く (登録簿を参照)。
-    passHandles.customPostProcessRT[0] = customPostProcessRT[0];
-    passHandles.customPostProcessRT[1] = customPostProcessRT[1];
+    handles.customPostProcessRT[0] = customPostProcessRT[0];
+    handles.customPostProcessRT[1] = customPostProcessRT[1];
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-        passHandles.bloomChain[i]     = viewTargets.bloomChain[i];
-        passHandles.bloomUpChain[i]   = viewTargets.bloomUpChain[i];
-        passHandles.bloomChainWidth[i]  = (std::max)(1u, sHdrW / (2u << i));
-        passHandles.bloomChainHeight[i] = (std::max)(1u, sHdrH / (2u << i));
+        handles.bloomChain[i]     = view.bloomChain[i];
+        handles.bloomUpChain[i]   = view.bloomUpChain[i];
+        handles.bloomChainWidth[i]  = (std::max)(1u, sHdrW / (2u << i));
+        handles.bloomChainHeight[i] = (std::max)(1u, sHdrH / (2u << i));
     }
-    passHandles.bloomHalf         = bloomHalf;
-    passHandles.ssaoRaw           = ssaoRaw;
-    passHandles.ssaoShader        = shared.ssaoShader;
-    passHandles.ssaoBlurShader    = shared.ssaoBlurShader;
-    passHandles.bloomDownShader   = shared.bloomDownShader;
-    passHandles.bloomUpShader     = shared.bloomUpShader;
-    passHandles.compositeShader   = shared.compositeShader;
-    passHandles.causticsShader    = shared.causticsShader;
-    passHandles.volumetricCloudShader = shared.volumetricCloudShader;
-    passHandles.waterMediumAtlasRT = &viewTargets.waterMediumAtlasRT;
-    passHandles.waterInterfaceRT = &viewTargets.waterInterfaceRT;
-    passHandles.cloudUpscaleShader    = shared.cloudUpscaleShader;
-    passHandles.selectionMaskShader       = shared.selectionMaskShader;
-    passHandles.selectionMaskSkinnedShader = shared.selectionMaskSkinnedShader;
-    passHandles.selectionMaskParticleShader = shared.selectionMaskParticleShader;
-    passHandles.selectionMaskParticleGpuShader = shared.selectionMaskParticleGpuShader;
-    passHandles.selectionOutlineShader    = shared.selectionOutlineShader;
-    passHandles.objectMaskShader         = shared.objectMaskShader;
-    passHandles.objectMaskInstancedShader = shared.objectMaskInstancedShader;
-    passHandles.objectMaskSkinnedShader  = shared.objectMaskSkinnedShader;
-    passHandles.copyColorShader           = shared.copyColorShader;
-    passHandles.upscaleShader             = shared.upscaleShader;
-    passHandles.downscaleShader           = shared.downscaleShader;
-    passHandles.customComposeShader       = shared.customComposeShader;
-    passHandles.fxaaShader        = shared.fxaaShader;
-    passHandles.selectionMaskPSO  = shared.selectionMaskPso;
-    passHandles.postprocPSO       = shared.postprocPSO;
+    handles.bloomHalf         = bloomHalf;
+    handles.ssaoRaw           = ssaoRaw;
+    handles.ssaoShader        = shared.ssaoShader;
+    handles.ssaoBlurShader    = shared.ssaoBlurShader;
+    handles.bloomDownShader   = shared.bloomDownShader;
+    handles.bloomUpShader     = shared.bloomUpShader;
+    handles.compositeShader   = shared.compositeShader;
+    handles.causticsShader    = shared.causticsShader;
+    handles.volumetricCloudShader = shared.volumetricCloudShader;
+    handles.waterMediumAtlasRT = &view.waterMediumAtlasRT;
+    handles.waterInterfaceRT = &view.waterInterfaceRT;
+    handles.cloudUpscaleShader    = shared.cloudUpscaleShader;
+    handles.selectionMaskShader       = shared.selectionMaskShader;
+    handles.selectionMaskSkinnedShader = shared.selectionMaskSkinnedShader;
+    handles.selectionMaskParticleShader = shared.selectionMaskParticleShader;
+    handles.selectionMaskParticleGpuShader = shared.selectionMaskParticleGpuShader;
+    handles.selectionOutlineShader    = shared.selectionOutlineShader;
+    handles.objectMaskShader         = shared.objectMaskShader;
+    handles.objectMaskInstancedShader = shared.objectMaskInstancedShader;
+    handles.objectMaskSkinnedShader  = shared.objectMaskSkinnedShader;
+    handles.copyColorShader           = shared.copyColorShader;
+    handles.upscaleShader             = shared.upscaleShader;
+    handles.downscaleShader           = shared.downscaleShader;
+    handles.customComposeShader       = shared.customComposeShader;
+    handles.fxaaShader        = shared.fxaaShader;
+    handles.selectionMaskPSO  = shared.selectionMaskPso;
+    handles.postprocPSO       = shared.postprocPSO;
     // Cookie 焼き。全画面三角形を不透明で塗るだけなので postproc と同じ状態でよい。
-    passHandles.cookieBlitShader  = shared.cookieBlitShader;
-    passHandles.cookieBlitCB      = shared.cookieBlitCB;
-    passHandles.cookieBlitPSO     = shared.postprocPSO;
+    handles.cookieBlitShader  = shared.cookieBlitShader;
+    handles.cookieBlitCB      = shared.cookieBlitCB;
+    handles.cookieBlitPSO     = shared.postprocPSO;
 
-    passHandles.exposureHistogram   = viewTargets.exposureHistogram;
-    passHandles.exposureResult      = viewTargets.exposureResult;
-    passHandles.exposureResetGeneration = viewTargets.exposureResetGeneration;
-    passHandles.cloudRT             = &viewTargets.cloudRT;
-    passHandles.waterSceneColorRT   = &viewTargets.waterSceneColorRT;
-    passHandles.waterSceneDepthRT   = &viewTargets.waterSceneDepthRT;
-    passHandles.cloudDepthRT        = &viewTargets.cloudDepthRT;
-    passHandles.particleSceneColorRT = &viewTargets.particleSceneColorRT;
-    passHandles.particleOverdrawRT   = &viewTargets.particleOverdrawRT;
-    passHandles.particleReactiveRT   = &viewTargets.particleReactiveRT;
-    passHandles.causticsDepthRT      = &viewTargets.causticsDepthRT;
-    passHandles.exposureHistogramCS = shared.exposureHistogramCS;
-    passHandles.exposureAverageCS   = shared.exposureAverageCS;
-    passHandles.exposureCB          = shared.exposureCB;
+    handles.exposureHistogram   = view.exposureHistogram;
+    handles.exposureResult      = view.exposureResult;
+    handles.exposureResetGeneration = view.exposureResetGeneration;
+    handles.cloudRT             = &view.cloudRT;
+    handles.waterSceneColorRT   = &view.waterSceneColorRT;
+    handles.waterSceneDepthRT   = &view.waterSceneDepthRT;
+    handles.cloudDepthRT        = &view.cloudDepthRT;
+    handles.particleSceneColorRT = &view.particleSceneColorRT;
+    handles.particleOverdrawRT   = &view.particleOverdrawRT;
+    handles.particleReactiveRT   = &view.particleReactiveRT;
+    handles.causticsDepthRT      = &view.causticsDepthRT;
+    handles.exposureHistogramCS = shared.exposureHistogramCS;
+    handles.exposureAverageCS   = shared.exposureAverageCS;
+    handles.exposureCB          = shared.exposureCB;
 
     // 散乱ボリュームは 2 枚をフレームごとに入れ替える。Inject が scatter へ書きながら
     // history を読むので、同じテクスチャを UAV と SRV に同時に張れない。
     // 向きもビュー別。static だと 1 フレームに 2 回反転し、互いの履歴を読み合う。
-    viewTargets.froxelState.ping = !viewTargets.froxelState.ping;
-    passHandles.froxelScatter        = viewTargets.froxelState.ping
-                                     ? viewTargets.froxelScatter : viewTargets.froxelScatterHistory;
-    passHandles.froxelScatterHistory = viewTargets.froxelState.ping
-                                     ? viewTargets.froxelScatterHistory : viewTargets.froxelScatter;
-    passHandles.froxelIntegrated  = viewTargets.froxelIntegrated;
-    passHandles.froxelInjectCS    = shared.froxelInjectCS;
-    passHandles.froxelIntegrateCS = shared.froxelIntegrateCS;
-    passHandles.froxelFogCB       = shared.froxelFogCB;
-    passHandles.causticsPSO       = shared.causticsPSO;
-    passHandles.volumetricCloudPSO = shared.volumetricCloudPSO;
-    passHandles.volumetricCloudPremultipliedPSO = shared.volumetricCloudPremultipliedPSO;
-    passHandles.frameCB           = shared.frameCB;
-    passHandles.objectCB          = shared.objectCB;
-    passHandles.lightCB           = shared.lightCB;
-    passHandles.bindPoseSkinningCB = shared.bindPoseSkinningCB;
+    view.froxelState.ping = !view.froxelState.ping;
+    handles.froxelScatter        = view.froxelState.ping
+                                     ? view.froxelScatter : view.froxelScatterHistory;
+    handles.froxelScatterHistory = view.froxelState.ping
+                                     ? view.froxelScatterHistory : view.froxelScatter;
+    handles.froxelIntegrated  = view.froxelIntegrated;
+    handles.froxelInjectCS    = shared.froxelInjectCS;
+    handles.froxelIntegrateCS = shared.froxelIntegrateCS;
+    handles.froxelFogCB       = shared.froxelFogCB;
+    handles.causticsPSO       = shared.causticsPSO;
+    handles.volumetricCloudPSO = shared.volumetricCloudPSO;
+    handles.volumetricCloudPremultipliedPSO = shared.volumetricCloudPremultipliedPSO;
+    handles.frameCB           = shared.frameCB;
+    handles.objectCB          = shared.objectCB;
+    handles.lightCB           = shared.lightCB;
+    handles.bindPoseSkinningCB = shared.bindPoseSkinningCB;
 
-    passHandles.postprocCB        = shared.postprocCB;
-    passHandles.outlineCB         = shared.outlineCB;
-    passHandles.objectMaskCB     = shared.objectMaskCB;
-    passHandles.volumetricCloudCB = shared.volumetricCloudCB;
-    passHandles.cloudShapeTex     = shared.cloudShapeTex;
-    passHandles.cloudDetailTex    = shared.cloudDetailTex;
-    passHandles.decalMaskRT       = decalMaskRT;
-    passHandles.decalShader       = shared.decalShader;
-    passHandles.decalMaskShader   = shared.decalMaskShader;
-    passHandles.decalMaskSkinnedShader = shared.decalMaskSkinnedShader;
-    passHandles.decalPSO          = shared.decalPSO;
-    passHandles.decalMaskPSO      = shared.decalMaskPso;
-    passHandles.decalCB           = shared.decalCB;
-    passHandles.decalMaterialCB   = shared.decalMaterialCB;
-    passHandles.decalReceiverCB   = shared.decalReceiverCB;
+    handles.postprocCB        = shared.postprocCB;
+    handles.outlineCB         = shared.outlineCB;
+    handles.objectMaskCB     = shared.objectMaskCB;
+    handles.volumetricCloudCB = shared.volumetricCloudCB;
+    handles.cloudShapeTex     = shared.cloudShapeTex;
+    handles.cloudDetailTex    = shared.cloudDetailTex;
+    handles.decalMaskRT       = decalMaskRT;
+    handles.decalShader       = shared.decalShader;
+    handles.decalMaskShader   = shared.decalMaskShader;
+    handles.decalMaskSkinnedShader = shared.decalMaskSkinnedShader;
+    handles.decalPSO          = shared.decalPSO;
+    handles.decalMaskPSO      = shared.decalMaskPso;
+    handles.decalCB           = shared.decalCB;
+    handles.decalMaterialCB   = shared.decalMaterialCB;
+    handles.decalReceiverCB   = shared.decalReceiverCB;
     // ジオメトリ用ハンドル
-    passHandles.shadowShader         = shared.shadowShader;
-    passHandles.shadowInstancedShader = shared.shadowInstancedShader;
-    passHandles.shadowSkinnedShader  = shared.skinnedShadowShader;
-    passHandles.shadowCB             = shared.shadowCB;
-    passHandles.velocityShader        = shared.velocityShader;
-    passHandles.velocityInstancedShader = shared.velocityInstancedShader;
-    passHandles.velocitySkinnedShader = shared.velocitySkinnedShader;
-    passHandles.punctualShadowCB     = shared.punctualShadowCB;
-    passHandles.reflectionProbeCaptureShadowCB = shared.reflectionProbeCaptureShadowCB;
-    passHandles.reflectionProbeCapturePunctualCB = shared.reflectionProbeCapturePunctualCB;
-    passHandles.skinningComputeCS    = shared.skinningComputeCS;
-    passHandles.skinningCB           = shared.skinningCB;
-    passHandles.defaultPSO           = shared.defaultPSO;
-    passHandles.wireframePSO         = shared.wireframePSO;
-    passHandles.skyShader            = shared.skydomeShader;
-    passHandles.skyCloudCaptureShader = shared.skyCloudCaptureShader;
-    passHandles.sunMoonShader        = shared.sunMoonShader;
-    passHandles.skyPSO               = shared.skydomePSO;
-    passHandles.sunMoonPSO           = shared.sunMoonPSO;
+    handles.shadowShader         = shared.shadowShader;
+    handles.shadowInstancedShader = shared.shadowInstancedShader;
+    handles.shadowSkinnedShader  = shared.skinnedShadowShader;
+    handles.shadowCB             = shared.shadowCB;
+    handles.velocityShader        = shared.velocityShader;
+    handles.velocityInstancedShader = shared.velocityInstancedShader;
+    handles.velocitySkinnedShader = shared.velocitySkinnedShader;
+    handles.punctualShadowCB     = shared.punctualShadowCB;
+    handles.reflectionProbeCaptureShadowCB = shared.reflectionProbeCaptureShadowCB;
+    handles.reflectionProbeCapturePunctualCB = shared.reflectionProbeCapturePunctualCB;
+    handles.skinningComputeCS    = shared.skinningComputeCS;
+    handles.skinningCB           = shared.skinningCB;
+    handles.defaultPSO           = shared.defaultPSO;
+    handles.wireframePSO         = shared.wireframePSO;
+    handles.skyShader            = shared.skydomeShader;
+    handles.skyCloudCaptureShader = shared.skyCloudCaptureShader;
+    handles.sunMoonShader        = shared.sunMoonShader;
+    handles.skyPSO               = shared.skydomePSO;
+    handles.sunMoonPSO           = shared.sunMoonPSO;
     if (shared.skydomeMesh) {
-        passHandles.skyVB         = shared.skydomeMesh->vertexBuffer;
-        passHandles.skyIB         = shared.skydomeMesh->indexBuffer;
-        passHandles.skyIndexCount = shared.skydomeMesh->indexCount;
+        handles.skyVB         = shared.skydomeMesh->vertexBuffer;
+        handles.skyIB         = shared.skydomeMesh->indexBuffer;
+        handles.skyIndexCount = shared.skydomeMesh->indexCount;
     }
-    passHandles.atmosphereCB         = shared.atmCB;
-    passHandles.skyEnvCubeRT         = shared.skyEnvCubeRT;
-    passHandles.skyCaptureFrameCB    = shared.skyCaptureFrameCB;
-    passHandles.lightProbeProjectCS         = shared.lightProbeProjectCS;
-    passHandles.lightProbeProjectCB         = shared.lightProbeProjectCB;
-    passHandles.lightProbeCaptureFrameCB    = shared.lightProbeCaptureFrameCB;
-    passHandles.lightProbeCaptureAdvancedCB = shared.lightProbeCaptureAdvancedCB;
-    passHandles.lightProbeDilateCS          = shared.lightProbeDilateCS;
-    passHandles.lightProbeDilateCB          = shared.lightProbeDilateCB;
-    passHandles.lightProbeFacingShader      = shared.lightProbeFacingShader;
-    passHandles.lightProbeSH[0]             = {};
-    passHandles.lightProbeSH[1]             = {};
-    passHandles.lightProbeVisibility[0]     = {};
-    passHandles.lightProbeVisibility[1]     = {};
-    passHandles.particleShader       = shared.particleShader;
-    passHandles.particlePSO          = shared.particlePSO;
-    passHandles.particleAlphaPSO     = shared.particleAlphaPSO;
-    passHandles.particlePremultipliedPSO = shared.particlePremultipliedPSO;
-    passHandles.particleIB           = shared.particleIB;
-    passHandles.particleGpuSimCS     = shared.particleGpuSimCS;
-    passHandles.particleGpuSortKeysCS  = shared.particleGpuSortKeysCS;
-    passHandles.particleGpuSortStepCS  = shared.particleGpuSortStepCS;
-    passHandles.particleGpuSortLocalCS = shared.particleGpuSortLocalCS;
-    passHandles.particleGpuMeshShader  = shared.particleGpuMeshShader;
-    passHandles.particleSelfShadowShader = shared.particleSelfShadowShader;
-    passHandles.particleSelfShadowRT      = shared.particleSelfShadowRT;
-    passHandles.particleSelfShadowFrameCB = shared.particleSelfShadowFrameCB;
-    passHandles.particleGpuShader    = shared.particleGpuShader;
-    passHandles.particleGpuPSO       = shared.particleGpuPSO;
-    passHandles.particleGpuAlphaPSO  = shared.particleGpuAlphaPSO;
-    passHandles.particleGpuPremultipliedPSO = shared.particleGpuPremultipliedPSO;
-    passHandles.trailShader          = shared.trailShader;
-    passHandles.trailPSO             = shared.trailPSO;
-    passHandles.meshTrailShader      = shared.meshTrailShader;
-    passHandles.skinnedMeshTrailShader = shared.skinnedMeshTrailShader;
-    passHandles.meshTrailPSO         = shared.meshTrailPSO;
-    passHandles.meshTrailDoubleSidedPSO = shared.meshTrailDoubleSidedPSO;
-    passHandles.gbufferShader        = shared.gbufferShader;
-    passHandles.gbufferInstancedShader = shared.gbufferInstancedShader;
-    passHandles.gbufferSkinnedShader   = shared.gbufferSkinnedShader;
-    passHandles.deferredLightingShader = shared.deferredLightingShader;
-    passHandles.depthCopyShader      = shared.depthCopyShader;
-    passHandles.clusterCullCS        = shared.clusterCullCS;
-    passHandles.punctualLightBuffer  = shared.punctualLightPool.Acquire(
+    handles.atmosphereCB         = shared.atmCB;
+    handles.skyEnvCubeRT         = shared.skyEnvCubeRT;
+    handles.skyCaptureFrameCB    = shared.skyCaptureFrameCB;
+    handles.lightProbeProjectCS         = shared.lightProbeProjectCS;
+    handles.lightProbeProjectCB         = shared.lightProbeProjectCB;
+    handles.lightProbeCaptureFrameCB    = shared.lightProbeCaptureFrameCB;
+    handles.lightProbeCaptureAdvancedCB = shared.lightProbeCaptureAdvancedCB;
+    handles.lightProbeDilateCS          = shared.lightProbeDilateCS;
+    handles.lightProbeDilateCB          = shared.lightProbeDilateCB;
+    handles.lightProbeFacingShader      = shared.lightProbeFacingShader;
+    handles.lightProbeSH[0]             = {};
+    handles.lightProbeSH[1]             = {};
+    handles.lightProbeVisibility[0]     = {};
+    handles.lightProbeVisibility[1]     = {};
+    handles.particleShader       = shared.particleShader;
+    handles.particlePSO          = shared.particlePSO;
+    handles.particleAlphaPSO     = shared.particleAlphaPSO;
+    handles.particlePremultipliedPSO = shared.particlePremultipliedPSO;
+    handles.particleIB           = shared.particleIB;
+    handles.particleGpuSimCS     = shared.particleGpuSimCS;
+    handles.particleGpuSortKeysCS  = shared.particleGpuSortKeysCS;
+    handles.particleGpuSortStepCS  = shared.particleGpuSortStepCS;
+    handles.particleGpuSortLocalCS = shared.particleGpuSortLocalCS;
+    handles.particleGpuMeshShader  = shared.particleGpuMeshShader;
+    handles.particleSelfShadowShader = shared.particleSelfShadowShader;
+    handles.particleSelfShadowRT      = shared.particleSelfShadowRT;
+    handles.particleSelfShadowFrameCB = shared.particleSelfShadowFrameCB;
+    handles.particleGpuShader    = shared.particleGpuShader;
+    handles.particleGpuPSO       = shared.particleGpuPSO;
+    handles.particleGpuAlphaPSO  = shared.particleGpuAlphaPSO;
+    handles.particleGpuPremultipliedPSO = shared.particleGpuPremultipliedPSO;
+    handles.trailShader          = shared.trailShader;
+    handles.trailPSO             = shared.trailPSO;
+    handles.meshTrailShader      = shared.meshTrailShader;
+    handles.skinnedMeshTrailShader = shared.skinnedMeshTrailShader;
+    handles.meshTrailPSO         = shared.meshTrailPSO;
+    handles.meshTrailDoubleSidedPSO = shared.meshTrailDoubleSidedPSO;
+    handles.gbufferShader        = shared.gbufferShader;
+    handles.gbufferInstancedShader = shared.gbufferInstancedShader;
+    handles.gbufferSkinnedShader   = shared.gbufferSkinnedShader;
+    handles.deferredLightingShader = shared.deferredLightingShader;
+    handles.depthCopyShader      = shared.depthCopyShader;
+    handles.clusterCullCS        = shared.clusterCullCS;
+    handles.punctualLightBuffer  = shared.punctualLightPool.Acquire(
         resources, kMaxPunctualLights, static_cast<uint32_t>(sizeof(PunctualLightGPU)));
-    passHandles.clusterIndexBuffer   = shared.clusterIndexBuffer;
-    passHandles.clusterCB            = shared.clusterCB;
-    passHandles.clusterLinearCB      = shared.clusterLinearCB;
+    handles.clusterIndexBuffer   = shared.clusterIndexBuffer;
+    handles.clusterCB            = shared.clusterCB;
+    handles.clusterLinearCB      = shared.clusterLinearCB;
 
     // Advanced Graphics ハンドルを passHandles に束縛
-    passHandles.advancedGraphicsCB   = advancedGraphicsCB;
-    passHandles.proceduralColorLut = shared.proceduralColorLut;
+    handles.advancedGraphicsCB   = advancedGraphicsCB;
+    handles.proceduralColorLut = shared.proceduralColorLut;
     // IBLBakePass は Manager ごとの LUT へ初回だけ書き込む。
-    passHandles.iblBrdfLut           = shared.iblBrdfLut;
-    passHandles.iblBrdfBakeShader    = shared.iblBrdfBakeShader;
+    handles.iblBrdfLut           = shared.iblBrdfLut;
+    handles.iblBrdfBakeShader    = shared.iblBrdfBakeShader;
     // SSR
-    passHandles.ssrResult            = ssrResult;
-    passHandles.ssrShader            = shared.ssrShader;
-    passHandles.ssrResolveShader     = shared.ssrResolveShader;
+    handles.ssrResult            = ssrResult;
+    handles.ssrShader            = shared.ssrShader;
+    handles.ssrResolveShader     = shared.ssrResolveShader;
     // Volumetric Lighting
-    passHandles.volumetricResult     = volumetricResult;
-    passHandles.volumetricShader     = shared.volumetricShader;
+    handles.volumetricResult     = volumetricResult;
+    handles.volumetricShader     = shared.volumetricShader;
     // TAA (ping-pong)
-    viewTargets.taa.Bind(passHandles);
-    passHandles.taaShader            = shared.taaShader;
-    passHandles.taaPSO               = shared.taaPSO;
+    view.taa.Bind(handles);
+    handles.taaShader            = shared.taaShader;
+    handles.taaPSO               = shared.taaPSO;
     // Motion Blur
-    passHandles.motionBlurResult     = motionBlurResult;
-    passHandles.motionBlurShader     = shared.motionBlurShader;
+    handles.motionBlurResult     = motionBlurResult;
+    handles.motionBlurShader     = shared.motionBlurShader;
     // GTAO
-    passHandles.gtaoRaw              = gtaoRaw;
-    passHandles.gtaoShader           = shared.gtaoShader;
-    passHandles.gtaoBlurShader       = shared.gtaoBlurShader;
+    handles.gtaoRaw              = gtaoRaw;
+    handles.gtaoShader           = shared.gtaoShader;
+    handles.gtaoBlurShader       = shared.gtaoBlurShader;
     // Contact Shadows
-    passHandles.contactShadowShader  = shared.contactShadowShader;
+    handles.contactShadowShader  = shared.contactShadowShader;
     // Lens Flare
-    passHandles.lensFlareShader      = shared.lensFlareShader;
-    passHandles.lensFlarePSO         = shared.lensFlarePSO;
+    handles.lensFlareShader      = shared.lensFlareShader;
+    handles.lensFlarePSO         = shared.lensFlarePSO;
 
 }
 

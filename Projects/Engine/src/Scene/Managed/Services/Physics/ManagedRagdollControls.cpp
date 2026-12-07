@@ -52,11 +52,11 @@ bool DecodeDriveProfileEntry(std::span<const float> values, RagdollBodyDrivePatc
 } // namespace
 
 ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,GameObject* related,
-    uint32_t selector,int64_t integer,std::span<const float> p,std::span<const std::string> t,ManagedServiceResult& output)
+    uint32_t selector,int64_t integer,std::span<const float> values,std::span<const std::string> text,ManagedServiceResult& output)
 {
     const auto args = [&](size_t floatCount, size_t stringCount = 0, int integerMode = 0, bool allowRelated = false) {
         // 操作ごとの引数の個数と、整数欄に指定できる値域を検証する。
-        if (p.size() != floatCount || t.size() != stringCount) {
+        if (values.size() != floatCount || text.size() != stringCount) {
             return false;
         }
         const bool invalidInteger = integer < 0 || (integerMode == 0 && integer != 0)
@@ -66,7 +66,7 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         }
 
         // 名前は空文字や埋め込み終端を認めず、関連オブジェクトは同じシーンの現在の個体に限る。
-        for (const auto& name : t) {
+        for (const auto& name : text) {
             if (name.empty() || name.find('\0') != std::string::npos) {
                 return false;
             }
@@ -74,55 +74,55 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         return !related || (allowRelated && related->GetScene() == target.GetScene()
             && target.GetScene()->GetGameObject(related->GetID()) == related);
     };
-    const auto v3=[&](size_t i=0){return math::Vector3{p[i],p[i+1],p[i+2]};};
+    const auto v3=[&](size_t i=0){return math::Vector3{values[i],values[i+1],values[i+2]};};
     auto* c=row.runtime.rig ? &row.runtime.rig->Controls() : nullptr;
     switch(selector) {
     case 50: {
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto s=c ? c->BodyState(t[0]) : RagdollBodyState{};
+        const auto s=c ? c->BodyState(text[0]) : RagdollBodyState{};
         output.integer=(s.valid?1:0)|(s.supported?2:0);
         output.values={s.mass,static_cast<float>(s.contacts),s.position.x,s.position.y,s.position.z,
             s.rotation.x,s.rotation.y,s.rotation.z,s.rotation.w,s.velocity.x,s.velocity.y,s.velocity.z,
             s.angularVelocity.x,s.angularVelocity.y,s.angularVelocity.z};break;
     }
     case 51: {
-        if(!args(15,1,1)||p[13]<0||p[13]>1||p[14]<0||p[14]>1) {
+        if(!args(15,1,1)||values[13]<0||values[13]>1||values[14]<0||values[14]>1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         RagdollBodyTarget a;
         a.space=integer ? RagdollDriveSpace::WORLD : RagdollDriveSpace::PARENT;
-        a.position=v3();a.rotation={p[3],p[4],p[5],p[6]};a.velocity=v3(7);a.angularVelocity=v3(10);
+        a.position=v3();a.rotation={values[3],values[4],values[5],values[6]};a.velocity=v3(7);a.angularVelocity=v3(10);
         if(a.rotation.Length()<=math::EPSILON||!std::isfinite(a.rotation.Length())) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        a.positionWeight=p[13];a.rotationWeight=p[14];output.integer=c&&c->SetTarget(t[0],a);break;
+        a.positionWeight=values[13];a.rotationWeight=values[14];output.integer=c&&c->SetTarget(text[0],a);break;
     }
     case 52: case 59:
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer=c&&(selector==52 ? c->ClearTarget(t[0]) : c->Release(t[0]));break;
+        output.integer=c&&(selector==52 ? c->ClearTarget(text[0]) : c->Release(text[0]));break;
     case 53: case 54: {
         const bool force=selector==54;
-        if(!args((integer?6:3)+(force?1:0),1,1)||(force&&p.back()<=0)) {
+        if(!args((integer?6:3)+(force?1:0),1,1)||(force&&values.back()<=0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const auto point=integer ? v3(3) : math::Vector3::ZERO;
-        output.integer=c&&(force ? c->Force(t[0],v3(),p.back(),integer ? &point : nullptr)
-            : c->Impulse(t[0],v3(),integer ? &point : nullptr));break;
+        output.integer=c&&(force ? c->Force(text[0],v3(),values.back(),integer ? &point : nullptr)
+            : c->Impulse(text[0],v3(),integer ? &point : nullptr));break;
     }
     case 55: case 64:
-        if(!args(selector==55?4:3,1)||(selector==55&&p[3]<=0)) {
+        if(!args(selector==55?4:3,1)||(selector==55&&values[3]<=0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer=c&&(selector==55 ? c->Torque(t[0],v3(),p[3]) : c->AngularImpulse(t[0],v3()));break;
+        output.integer=c&&(selector==55 ? c->Torque(text[0],v3(),values[3]) : c->AngularImpulse(text[0],v3()));break;
     case 56: {
-        if(!args(2)||p[0]<0||p[1]<0||p[1]>1) {
+        if(!args(2)||values[0]<0||values[1]<0||values[1]>1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto s=c ? c->Balance(p[0],p[1]) : RagdollBalanceState{};
+        const auto s=c ? c->Balance(values[0],values[1]) : RagdollBalanceState{};
         output.integer=(s.valid?1:0)|(s.hasSupport?2:0)|(s.captureValid?4:0);
         output.values={s.mass,static_cast<float>(s.contacts),s.centerMargin,s.captureMargin,s.gravity,s.height,
             s.center.x,s.center.y,s.center.z,s.velocity.x,s.velocity.y,s.velocity.z,
@@ -134,8 +134,8 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         if(!args(10,body?2:1,1,body)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        for(size_t i=3;i<p.size();++i)if(p[i]<0)return ManagedBridgeStatus::INVALID_ARGUMENT;
-        if(p[3]<=0||p[5]<=0) {
+        for(size_t i=3;i<values.size();++i)if(values[i]<0)return ManagedBridgeStatus::INVALID_ARGUMENT;
+        if(values[3]<=0||values[5]<=0) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         physics::RigidBody* other=nullptr;
@@ -144,8 +144,8 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             uint64_t expected=0,current=0;bool exists=false;
-            const auto parsed=std::from_chars(t[1].data(),t[1].data()+t[1].size(),expected);
-            if(parsed.ec!=std::errc{}||parsed.ptr!=t[1].data()+t[1].size()||expected==0) {
+            const auto parsed=std::from_chars(text[1].data(),text[1].data()+text[1].size(),expected);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=text[1].data()+text[1].size()||expected==0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const auto kind=1U;
@@ -157,9 +157,9 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
             other=rb->rigidBody.get();
         }
         physics::XPBDGripSettings s;
-        s.frequency=p[3];s.dampingRatio=p[4];s.maxForce=p[5];s.maxTorque=p[6];
-        s.breakForce=p[7];s.breakDistance=p[8];s.maxReach=p[9];s.constrainRotation=integer!=0;
-        output.integer=c&&row.enabled&&target.activeInHierarchy()&&row.phase!=RagdollPhase::Idle&&c->Grab(t[0],other,v3(),s);break;
+        s.frequency=values[3];s.dampingRatio=values[4];s.maxForce=values[5];s.maxTorque=values[6];
+        s.breakForce=values[7];s.breakDistance=values[8];s.maxReach=values[9];s.constrainRotation=integer!=0;
+        output.integer=c&&row.enabled&&target.activeInHierarchy()&&row.phase!=RagdollPhase::Idle&&c->Grab(text[0],other,v3(),s);break;
     }
     case 60: case 63:
         if(!args(0)) {
@@ -170,7 +170,7 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto s=c ? c->GrabState(t[0]) : RagdollGrabState{};
+        const auto s=c ? c->GrabState(text[0]) : RagdollGrabState{};
         output.integer=static_cast<int64_t>(s.status);
         output.values={s.anchor.x,s.anchor.y,s.anchor.z,s.target.x,s.target.y,s.target.z,s.force};break;
     }
@@ -178,7 +178,7 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         if(!args(0,1,2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto s=c ? c->Contact(t[0],static_cast<int>(integer)) : RagdollBodyContact{};
+        const auto s=c ? c->Contact(text[0],static_cast<int>(integer)) : RagdollBodyContact{};
         output.integer=(s.valid?1:0)|(s.self?2:0)|(s.dynamic?4:0);
         output.values={s.point.x,s.point.y,s.point.z,s.normal.x,s.normal.y,s.normal.z,
             s.otherVelocity.x,s.otherVelocity.y,s.otherVelocity.z,s.penetration};output.text={s.otherBone};break;
@@ -187,7 +187,7 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        RagdollBodyDrive s;const bool valid=c&&c->BodyDrive(t[0],s);
+        RagdollBodyDrive s;const bool valid=c&&c->BodyDrive(text[0],s);
         output.integer=(valid?1:0)|(s.enabled?2:0)|(s.space==RagdollDriveSpace::WORLD?4:0);
         output.values={s.linearFrequency,s.angularFrequency,s.linearDampingRatio,s.angularDampingRatio,s.maxForce,s.maxTorque,s.targetVelocityMultiplier};break;
     }
@@ -197,22 +197,22 @@ ManagedBridgeStatus RunRagdollControls(RagdollComponent& row,GameObject& target,
         }
         output.text={c ? c->BodyName(static_cast<int>(integer)) : std::string{}};break;
     case APPLY_RAGDOLL_DRIVE_PROFILE: {
-        if (t.size() > RAGDOLL_DRIVE_PROFILE_MAX_BODIES
-            || !args(1 + t.size() * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS, t.size())
-            || !std::isfinite(p[0]) || p[0] < 0.0f) {
+        if (text.size() > RAGDOLL_DRIVE_PROFILE_MAX_BODIES
+            || !args(1 + text.size() * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS, text.size())
+            || !std::isfinite(values[0]) || values[0] < 0.0f) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         std::vector<RagdollBodyDriveEntry> entries;
-        entries.reserve(t.size());
-        for (std::size_t index = 0; index < t.size(); ++index) {
+        entries.reserve(text.size());
+        for (std::size_t index = 0; index < text.size(); ++index) {
             auto& entry = entries.emplace_back();
-            entry.bone = t[index];
-            if (!DecodeDriveProfileEntry(p.subspan(1 + index * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS,
+            entry.bone = text[index];
+            if (!DecodeDriveProfileEntry(values.subspan(1 + index * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS,
                     RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS), entry.patch)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
         }
-        output.integer = row.runtime.rig && row.runtime.rig->ApplyDriveProfile(entries, p[0]);
+        output.integer = row.runtime.rig && row.runtime.rig->ApplyDriveProfile(entries, values[0]);
         if (output.integer) {
             row.runtime.driveProfile = std::move(entries);
         }

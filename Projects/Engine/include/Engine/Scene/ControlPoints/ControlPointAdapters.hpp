@@ -117,13 +117,13 @@ FBZZ_ENGINE_API void ReflectWaterLakeIslandPoints(IReflector& reflector,
     const asset::ClothAsset* asset, std::uint32_t generatedSegments);
 
 /// @brief 接続候補について現在の布のトポロジーと粒子数を返す。
-/// @param[in] asset 現在のインポート済みアセット。格子生成の場合は null。
+/// @param[in] source 現在のインポート済みアセット。格子生成の場合は null。
 /// @param[in] generatedSegments 現在の格子分割数。
 /// @param[in] particle 接続候補のソルバー粒子の添字。
 /// @param[out] signature 成功時のみトポロジーの署名を格納する。
 /// @param[out] particleCount 現在のソルバー粒子数を格納する。
 /// @return トポロジーが無効か、particle が現在の範囲外なら false。
-[[nodiscard]] FBZZ_ENGINE_API bool ResolveClothTopologyForParticle(const asset::ClothAsset* asset,
+[[nodiscard]] FBZZ_ENGINE_API bool ResolveClothTopologyForParticle(const asset::ClothAsset* source,
     std::uint32_t generatedSegments, int particle, std::uint64_t& signature,
     std::uint32_t& particleCount);
 

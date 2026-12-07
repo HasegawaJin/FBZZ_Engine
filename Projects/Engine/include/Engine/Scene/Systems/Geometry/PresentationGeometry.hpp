@@ -23,7 +23,7 @@ struct LineGeometryView {
 FBZZ_ENGINE_API void CaptureLineGeometryInputs(const LineRendererComponent& line, const Transform& transform,
     const math::Vector3* cameraWorldPosition, std::vector<float>& output);
 /// @brief アダプターで解決した点列から正確なメッシュ入力を取得する。
-FBZZ_ENGINE_API void CaptureLineGeometryInputs(const LineGeometryView& line, const Transform& transform,
+FBZZ_ENGINE_API void CaptureLineGeometryInputs(const LineGeometryView& geometry, const Transform& transform,
     const math::Vector3* cameraWorldPosition, std::vector<float>& output);
 FBZZ_ENGINE_API void CaptureSpriteGeometryInputs(const SpriteRendererComponent& sprite, const asset::ResolvedSprite& resolved,
     std::vector<float>& output);
@@ -32,7 +32,7 @@ FBZZ_ENGINE_API void CaptureSpriteGeometryInputs(const SpriteRendererComponent& 
 FBZZ_ENGINE_API bool BuildLineGeometry(const LineRendererComponent& line, const Transform& transform,
     const math::Vector3* cameraWorldPosition, std::vector<renderer::Vertex>& vertices, std::vector<uint32_t>& indices);
 /// @brief アダプターで解決した点列から Line メッシュを作る。制作データは変更しない。
-FBZZ_ENGINE_API bool BuildLineGeometry(const LineGeometryView& line, const Transform& transform,
+FBZZ_ENGINE_API bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transform,
     const math::Vector3* cameraWorldPosition, std::vector<renderer::Vertex>& vertices, std::vector<uint32_t>& indices);
 /// @note Sliced の border は元画像の pixel / pixelsPerUnit による local m。狭い出力では両 border を同比率で縮める。
 /// @see Docs/design/sprite-reference.md

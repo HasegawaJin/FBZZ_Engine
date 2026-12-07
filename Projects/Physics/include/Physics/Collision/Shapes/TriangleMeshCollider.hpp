@@ -30,13 +30,13 @@ namespace fbzz::physics
 
         /// @brief Static 前提: 初期化後は位置・回転が変わらないことを想定。
         /// @note 動的オブジェクトへの適用は将来拡張 (UpdateWithScale 等)。
-        FBZZ_PHYSICS_API void Update(const math::Vector3& worldPos,
-                    const math::Quaternion& worldRot) override;
+        FBZZ_PHYSICS_API void Update(const math::Vector3& worldPosition,
+                    const math::Quaternion& worldRotation) override;
 
         /// @brief スケールを含むワールド変換で再構築する (Static 初期化時に明示的に呼ぶ)。
         /// @note Transform が変わっていなければ内部で再構築をスキップする。
-        FBZZ_PHYSICS_API void UpdateWithScale(const math::Vector3&    worldPos,
-                             const math::Quaternion& worldRot,
+        FBZZ_PHYSICS_API void UpdateWithScale(const math::Vector3&    worldPosition,
+                             const math::Quaternion& worldRotation,
                              const math::Vector3&    worldScale);
 
         const BVHTree& GetBVH() const { return m_bvh; }
@@ -52,9 +52,9 @@ namespace fbzz::physics
         math::Quaternion m_lastRot; ///< BVH に最後に反映したワールド姿勢。
         math::Vector3    m_lastScale = {1.0f, 1.0f, 1.0f}; ///< BVH に最後に反映した軸別スケール。
 
-        FBZZ_PHYSICS_API void RebuildBVH(const math::Vector3&    pos,
-                        const math::Quaternion& rot,
-                        const math::Vector3&    scale);
+        FBZZ_PHYSICS_API void RebuildBVH(const math::Vector3&    worldPosition,
+                        const math::Quaternion& worldRotation,
+                        const math::Vector3&    worldScale);
 
         /// @brief 木の構造はそのままに、現在のスケールと与えられた姿勢で三角形を置き直す。
         /// @pre スケールが変わっていないこと (= 剛体変換であること)。

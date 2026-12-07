@@ -134,9 +134,9 @@ bool FileSystem::WriteTextAtomic(const std::string& path, const std::string& tex
     return WriteBinaryAtomic(PathFromUtf8(path), text.data(), text.size());
 }
 
-bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& outputPath, const void* data, size_t byteCount)
+bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount)
 {
-    if (outputPath.empty()) {
+    if (path.empty()) {
         return false;
     }
     if (!data && byteCount > 0) {
@@ -144,7 +144,7 @@ bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& outputPath, cons
     }
 
     std::error_code error;
-    const auto targetPath = std::filesystem::absolute(outputPath, error).lexically_normal();
+    const auto targetPath = std::filesystem::absolute(path, error).lexically_normal();
     if (error) {
         return false;
     }

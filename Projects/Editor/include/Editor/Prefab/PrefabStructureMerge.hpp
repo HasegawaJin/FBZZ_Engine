@@ -57,7 +57,7 @@ struct PrefabStructureMergePlan {
 };
 
 /// @note Captures a passive snapshot; no save callback or asset write is performed. False still returns conflict diagnostics.
-bool PreviewPrefabStructureMerge(scene::Scene& scene, scene::EntityID root,
+bool PreviewPrefabStructureMerge(scene::Scene& scene, scene::EntityID rootEntity,
                                  const std::string& projectRoot, PrefabStructureMergePlan& out);
 
 /// @note Revalidates the exact Scene, source bytes and reviewed merge before using the existing safe Prefab replacement.

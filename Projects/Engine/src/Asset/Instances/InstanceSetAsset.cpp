@@ -12,19 +12,19 @@
 #include <atomic>
 
 namespace fbzz::asset {
-void InstanceSetAsset::Reflect(scene::IReflector& r)
+void InstanceSetAsset::Reflect(scene::IReflector& reflector)
 {
-    r.ListField("meshPaths", m_meshPaths); r.ListField("materialPaths", m_materialPaths);
-    r.ListField("partLods", m_partLods); r.ListField("lodHeights", m_lodHeights);
-    r.ListField("ids", m_ids); r.ListField("positions", m_positions);
-    r.ListField("rotations", m_rotations); r.ListField("scales", m_scales);
+    reflector.ListField("meshPaths", m_meshPaths); reflector.ListField("materialPaths", m_materialPaths);
+    reflector.ListField("partLods", m_partLods); reflector.ListField("lodHeights", m_lodHeights);
+    reflector.ListField("ids", m_ids); reflector.ListField("positions", m_positions);
+    reflector.ListField("rotations", m_rotations); reflector.ListField("scales", m_scales);
     if (!Rebuild()) FBZZ_LOG_WARN("InstanceSetAsset: invalid parts, LODs, IDs or placement columns");
 }
-bool InstanceSetAsset::Replace(std::span<const InstanceMeshPart> parts, std::span<const float> heights,
+bool InstanceSetAsset::Replace(std::span<const InstanceMeshPart> parts, std::span<const float> lodHeights,
     std::span<const renderer::InstancePlacement> placements)
 {
     InstanceSetAsset staged;
-    staged.m_lodHeights.assign(heights.begin(), heights.end());
+    staged.m_lodHeights.assign(lodHeights.begin(), lodHeights.end());
     for (const auto& part : parts) {
         staged.m_meshPaths.push_back(part.meshPath); staged.m_materialPaths.push_back(part.materialPath);
         if (part.lod > 3) {

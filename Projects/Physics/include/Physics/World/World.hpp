@@ -69,11 +69,11 @@ namespace fbzz::physics
         FBZZ_PHYSICS_API void BeginSceneSync();
         /// @note RigidBody の所有権は RigidBodyComponent (unique_ptr) が持つ。
         /// @note World はフレーム中の参照を非所有ポインタとして受け取るだけ。
-        FBZZ_PHYSICS_API BodyHandle SyncBody(BodyHandle handle, RigidBody* body);
-        FBZZ_PHYSICS_API ColliderHandle SyncCollider(ColliderHandle handle, ColliderInstance collider);
+        FBZZ_PHYSICS_API BodyHandle SyncBody(BodyHandle previousHandle, RigidBody* body);
+        FBZZ_PHYSICS_API ColliderHandle SyncCollider(ColliderHandle previousHandle, ColliderInstance collider);
         /// @note Volume は PhysicsSystem が毎フレーム生成する使い捨てオブジェクト。
         /// @note World が unique_ptr で所有し、EndSceneSync で未参照のものを自動破棄する。
-        FBZZ_PHYSICS_API VolumeHandle SyncVolume(VolumeHandle handle, std::unique_ptr<Volume> volume);
+        FBZZ_PHYSICS_API VolumeHandle SyncVolume(VolumeHandle previousHandle, std::unique_ptr<Volume> volume);
         FBZZ_PHYSICS_API void EndSceneSync();
         /// @note Constraint は AddConstraint 呼び出し側が生成して World へ移譲する。
         /// @note World が唯一の所有者となり、World 破棄時に一括解放される。
@@ -380,7 +380,7 @@ namespace fbzz::physics
         class ConstraintRegistry {
         public:
             void Add(std::unique_ptr<Constraint> constraint);
-            ConstraintHandle Sync(ConstraintHandle handle, std::unique_ptr<Constraint> constraint);
+            ConstraintHandle Sync(ConstraintHandle previousHandle, std::unique_ptr<Constraint> constraint);
             bool Keep(ConstraintHandle handle);
             Constraint* Find(ConstraintHandle handle) const;
             bool Remove(ConstraintHandle handle);

@@ -7,5 +7,5 @@
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
 namespace fbzz::scene {
 struct RenderPassContext;
-FBZZ_ENGINE_API renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderPassContext& ctx);
+FBZZ_ENGINE_API renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderPassContext& context);
 }

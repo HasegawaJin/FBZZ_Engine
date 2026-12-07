@@ -630,7 +630,7 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t
 }
 void AnimationActorFrame::SetPopulation(uint64_t population) { if(m_capture)m_capture->current.animatorEntityPopulation=population; }
 void AnimationActorFrame::CountExcluded(uint32_t reason) { if(m_capture && reason<4)++m_capture->current.excludedActors[reason]; }
-animation_actor_detail::ActorRow* AnimationActorFrame::BeginActor(uint32_t index,uint32_t generation,uint64_t lifetime,float dt,float localScale)
+animation_actor_detail::ActorRow* AnimationActorFrame::BeginActor(uint32_t entityIndex,uint32_t entityGeneration,uint64_t lifetime,float ctxDt,float localScale)
 {
     using namespace animation_actor_detail;
     if(!m_capture) {
@@ -643,11 +643,11 @@ animation_actor_detail::ActorRow* AnimationActorFrame::BeginActor(uint32_t index
     uint32_t slot=0;
     if(!ClaimBoundedSlot(c.pendingCount,HISTORY_CAPACITY,slot)) { ++c.pendingOverflow; return nullptr; }
     c.pendingHighWater=(std::max)(c.pendingHighWater,c.pendingCount);
-    auto& r=c.pending[slot]; r={}; r.key={c.current.sceneGeneration,c.current.resourceEpoch,c.current.resourceInstance,lifetime,index,generation,0,0};
+    auto& r=c.pending[slot]; r={}; r.key={c.current.sceneGeneration,c.current.resourceEpoch,c.current.resourceInstance,lifetime,entityIndex,entityGeneration,0,0};
     r.resourceFrame=c.current.resourceFrame; r.timeFrame=c.current.timeFrame; r.updateOrdinal=c.ordinal;
-    r.ctxDt=dt; r.timeDelta=m_timeDelta; r.unscaledDelta=m_unscaledDelta; r.effectiveScale=Time::GetEffectiveTimeScale();
+    r.ctxDt=ctxDt; r.timeDelta=m_timeDelta; r.unscaledDelta=m_unscaledDelta; r.effectiveScale=Time::GetEffectiveTimeScale();
     r.timeScale=Time::timeScale; r.vfxScale=Time::vfxTimeScale; r.localScale=localScale;
-    r.clampedLocalScale=std::clamp(localScale,0.0f,8.0f); r.actorDt=dt*r.clampedLocalScale;
+    r.clampedLocalScale=std::clamp(localScale,0.0f,8.0f); r.actorDt=ctxDt*r.clampedLocalScale;
     return &r;
 }
 void AnimationActorFrame::FinishActor(animation_actor_detail::ActorRow* row,Scene& scene,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance)
@@ -764,7 +764,7 @@ void CountAnimationCompatibilityUpdate(uint64_t bytes)
 {
     if (auto* row = CurrentAnimationWorkRow()) { ++row->cbUpdates; row->cbApiBytes += bytes; }
 }
-AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t frame, uint64_t generation, uint64_t epoch)
+AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t resourceFrame, uint64_t sceneGeneration, uint64_t resourceEpoch)
 {
     auto& capture = Capture();
     if (!simulating || capture.path.empty() || capture.samples == 0) {
@@ -774,14 +774,14 @@ AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t frame, uint64_t
     if (capture.cpuCount >= capture.samples) {
         return;
     }
-    if (capture.lastStartedFrame == frame) { ++capture.duplicateCpuFrames; return; }
-    capture.lastStartedFrame = frame;
+    if (capture.lastStartedFrame == resourceFrame) { ++capture.duplicateCpuFrames; return; }
+    capture.lastStartedFrame = resourceFrame;
     // 連続する別々のアニメーション更新開始間の実時間を測り、スコープの累計や固定ステップ時間は使わない。
     const uint64_t beginNs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    const uint64_t intervalNs = capture.lastBeginNs && capture.lastBeginGeneration == generation && capture.lastBeginEpoch == epoch ? beginNs-capture.lastBeginNs : 0;
-    capture.lastBeginNs = beginNs; capture.lastBeginGeneration = generation; capture.lastBeginEpoch = epoch;
+    const uint64_t intervalNs = capture.lastBeginNs && capture.lastBeginGeneration == sceneGeneration && capture.lastBeginEpoch == resourceEpoch ? beginNs-capture.lastBeginNs : 0;
+    capture.lastBeginNs = beginNs; capture.lastBeginGeneration = sceneGeneration; capture.lastBeginEpoch = resourceEpoch;
     if (capture.warmed < capture.warmup) { ++capture.warmed; return; }
-    m_row.BeginSource(frame, generation, epoch);
+    m_row.BeginSource(resourceFrame, sceneGeneration, resourceEpoch);
     m_row.poseCountersAvailable = true; m_row.legacyBoneWritesAvailable = true; m_row.paletteApiCountersAvailable = true;
     m_row.wallBeginIntervalNs = intervalNs;
     m_previous = s_animationWorkRow; s_animationWorkRow = &m_row; m_active = true;
@@ -800,10 +800,10 @@ AnimationWorkFrame::~AnimationWorkFrame()
         WriteAnimationCpuCapture(capture);
     }
 }
-void AnimationWorkFrame::FinalizeSource(uint64_t frame, uint64_t generation, uint64_t epoch)
+void AnimationWorkFrame::FinalizeSource(uint64_t resourceFrame, uint64_t sceneGeneration, uint64_t resourceEpoch)
 {
     if (m_active) {
-        m_row.FinalizeSource(frame, generation, epoch);
+        m_row.FinalizeSource(resourceFrame, sceneGeneration, resourceEpoch);
     }
 }
 /// @note PerformanceProfiler とゲームビューの絞り込みを経由せず、レンダラーの完了済みタイムスタンプを読む。

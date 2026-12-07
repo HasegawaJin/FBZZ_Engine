@@ -17,7 +17,7 @@ namespace fbzz::editor {
 /// @note UI スレッド専用。名前・Prefab パスの直接書き込みも次の UI フレームで検出する。
 class SceneQueryIndex {
 public:
-    void Refresh(scene::Scene& scene, uint64_t frameSerial);
+    void Refresh(scene::Scene& source, uint64_t frameSerial);
     [[nodiscard]] uint64_t NameRevision() const { return m_nameRevision; }
     [[nodiscard]] std::vector<scene::EntityID> FindNames(std::string_view query, size_t limit) const;
     /// @note 照会時の遅延 GUID 登録でも Prefab 件数だけを同期する。
@@ -55,6 +55,6 @@ private:
 };
 
 /// @note 1 個の active Scene の索引を共有し、同じ UI フレームではメタデータを1回だけ確認する。
-SceneQueryIndex& SceneQueries(scene::Scene& scene, uint64_t frameSerial);
+SceneQueryIndex& SceneQueries(scene::Scene& source, uint64_t frameSerial);
 
 } // namespace fbzz::editor

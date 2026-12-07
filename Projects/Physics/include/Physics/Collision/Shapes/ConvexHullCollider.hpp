@@ -23,10 +23,10 @@ namespace fbzz::physics
 
         AABB         GetAABB() const override { return m_worldAABB; }
         ColliderType GetType() const override { return ColliderType::CONVEX_HULL; }
-        FBZZ_PHYSICS_API void Update(const math::Vector3& worldPos,
-                    const math::Quaternion& worldRot) override;
-        FBZZ_PHYSICS_API void UpdateWithScale(const math::Vector3& worldPos,
-                             const math::Quaternion& worldRot,
+        FBZZ_PHYSICS_API void Update(const math::Vector3& worldPosition,
+                    const math::Quaternion& worldRotation) override;
+        FBZZ_PHYSICS_API void UpdateWithScale(const math::Vector3& worldPosition,
+                             const math::Quaternion& worldRotation,
                              const math::Vector3& worldScale);
 
         /// @note GJK サポート関数: 方向 dir で最遠のワールド空間頂点を返す
@@ -52,9 +52,9 @@ namespace fbzz::physics
         /// @note Quickhull で凸包を計算し m_localVerts に格納する
         FBZZ_PHYSICS_API void BuildHull(std::vector<math::Vector3> points);
 
-        FBZZ_PHYSICS_API void UpdateWorldVerts(const math::Vector3& pos,
-                              const math::Quaternion& rot,
-                              const math::Vector3& scale);
+        FBZZ_PHYSICS_API void UpdateWorldVerts(const math::Vector3& worldPosition,
+                              const math::Quaternion& worldRotation,
+                              const math::Vector3& worldScale);
     };
 
 } /// @note namespace fbzz::physics

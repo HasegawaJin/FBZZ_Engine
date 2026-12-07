@@ -1005,16 +1005,16 @@ OpResult PaintPalette(OpContext& context, const OpArgs& args)
 }
 } // namespace terrain_scatter_operators
 
-OpResult CommitTerrainInstanceEdits(EditorContext& ctx, std::vector<TerrainInstanceEdit> edits, size_t affected)
+OpResult CommitTerrainInstanceEdits(EditorContext& context, std::vector<TerrainInstanceEdit> edits, size_t affected)
 {
     using namespace terrain_scatter_operators;
-    if (!ctx.activeScene) {
+    if (!context.activeScene) {
         return OpResult::Err("NO_TARGET", "シーンがありません。");
     }
     std::vector<ScatterChange> changes;
     size_t count = 0;
     for (auto& edit : edits) {
-        auto* owner = ctx.activeScene->FindByGuid(edit.owner);
+        auto* owner = context.activeScene->FindByGuid(edit.owner);
         const auto* previous = owner ? owner->GetComponent<scene::InstancedMeshComponent>() : nullptr;
         if ((!previous && edit.newName.empty()) || (owner && !edit.newName.empty())) {
             return OpResult::Err("PLACEMENT_CHANGED", "配置先が変更されています。");
@@ -1026,15 +1026,15 @@ OpResult CommitTerrainInstanceEdits(EditorContext& ctx, std::vector<TerrainInsta
         ScatterChange change;
         change.node = edit.owner;
         change.newName = edit.newName;
-        change.lifetime = previous ? ScatterLifetime(ctx.activeScene->GetComponentLifetime<scene::InstancedMeshComponent>(owner->GetID()))
+        change.lifetime = previous ? ScatterLifetime(context.activeScene->GetComponentLifetime<scene::InstancedMeshComponent>(owner->GetID()))
             : std::make_shared<uint64_t>(0);
-        if (auto failure = StageSet(ctx, *definition, edit.placements, "Assets/Terrain/Scatter/Edited/", previous, change, edit.provenance)) {
+        if (auto failure = StageSet(context, *definition, edit.placements, "Assets/Terrain/Scatter/Edited/", previous, change, edit.provenance)) {
             return std::move(*failure);
         }
         count += edit.placements.size();
         changes.push_back(std::move(change));
     }
-    auto result = PublishStroke(ctx, std::move(changes), count, affected, false);
+    auto result = PublishStroke(context, std::move(changes), count, affected, false);
     if (result.ok && !result.noChange) {
         result.message = std::to_string(affected) + " 個の配置を編集しました。保存で確定します。";
     }

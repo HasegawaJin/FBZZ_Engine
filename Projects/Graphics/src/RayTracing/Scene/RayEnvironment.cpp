@@ -127,13 +127,13 @@ bool ResolveRayConstantEnvironment(const RenderEnvironmentInput& environment,
     return true;
 }
 
-double RayCubeTexelSolidAngle(uint32_t x, uint32_t y, uint32_t size)
+double RayCubeTexelSolidAngle(uint32_t x, uint32_t y, uint32_t faceSize)
 {
-    if (!size || x >= size || y >= size) {
+    if (!faceSize || x >= faceSize || y >= faceSize) {
         return 0;
     }
-    const double x0 = 2.0 * x / size - 1, x1 = 2.0 * (x + 1) / size - 1;
-    const double y0 = 2.0 * y / size - 1, y1 = 2.0 * (y + 1) / size - 1;
+    const double x0 = 2.0 * x / faceSize - 1, x1 = 2.0 * (x + 1) / faceSize - 1;
+    const double y0 = 2.0 * y / faceSize - 1, y1 = 2.0 * (y + 1) / faceSize - 1;
     // cube projection の Jacobian (1+u^2+v^2)^(-3/2) をセル境界で積分する。
     /// @see https://www.pbr-book.org/4ed/Light_Sources/Infinite_Area_Lights Directional PDF and solid angle measure.
     return SolidAnglePrimitive(x1, y1) - SolidAnglePrimitive(x0, y1)
@@ -189,8 +189,8 @@ bool BuildRayEnvironmentDistribution(const RayEnvironmentInput& input, RayEnviro
     out = std::move(result);
     return true;
 }
-std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std::string& reference,
-    ResourceHandle<TextureTag> texture, uint64_t revision, ResourceManager& resources)
+std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std::string& sourcePath,
+    ResourceHandle<TextureTag> texture, uint64_t publishedRevision, ResourceManager& resources)
 {
     if (m_owner != &resources || m_resetVersion != resources.GetResetVersion()) {
         Reset();
@@ -198,17 +198,17 @@ std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std:
         m_resetVersion = resources.GetResetVersion();
     }
     const auto* gpu = resources.Get(texture);
-    if (!revision || !gpu || !gpu->IsRayEnvironmentTexture()) {
+    if (!publishedRevision || !gpu || !gpu->IsRayEnvironmentTexture()) {
         return {};
     }
     const auto textureVersion = gpu->GetContentVersion();
     std::string source;
-    if (!ResolveTextureSource(reference, source)) {
-        source = reference;
+    if (!ResolveTextureSource(sourcePath, source)) {
+        source = sourcePath;
     }
     source = ResolveAssetPath(source);
     for (const auto& entry : m_entries) {
-        if (entry.path == source && entry.texture == texture && entry.publishedRevision == revision
+        if (entry.path == source && entry.texture == texture && entry.publishedRevision == publishedRevision
             && entry.textureContentVersion == textureVersion) {
             return entry.pixels;
         }
@@ -223,7 +223,7 @@ std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std:
     if (m_entries.size() >= 8) {
         m_entries.erase(m_entries.begin());
     }
-    m_entries.push_back({source, texture, revision, textureVersion, snapshot});
+    m_entries.push_back({source, texture, publishedRevision, textureVersion, snapshot});
     return snapshot;
 }
 void RayEnvironmentCache::Reset()

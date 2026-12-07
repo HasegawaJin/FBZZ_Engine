@@ -57,7 +57,7 @@ public:
     FBZZ_GRAPHICS_API void Resize(uint32_t width, uint32_t height) override;
     FBZZ_GRAPHICS_API void SetVSync(bool enabled) override;
     [[nodiscard]] FBZZ_GRAPHICS_API bool GetVSync() const override;
-    FBZZ_GRAPHICS_API void SetRenderTarget(ResourceHandle<RenderTargetTag> rt, ResourceManager& resources) override;
+    FBZZ_GRAPHICS_API void SetRenderTarget(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources) override;
     FBZZ_GRAPHICS_API bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override;
     FBZZ_GRAPHICS_API void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
     FBZZ_GRAPHICS_API void SetRenderTargetFace(ResourceHandle<RenderTargetTag> rt, uint32_t face,

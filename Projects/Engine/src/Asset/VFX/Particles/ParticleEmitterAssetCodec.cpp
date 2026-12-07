@@ -521,12 +521,12 @@ void WarnLegacyParticleLookKeys(const toml::table& table)
 }
 
 void DeserializeParticleEmitterSettings(const toml::table& table,
-                                        scene::ParticleEmitterSettings& emitter)
+                                        scene::ParticleEmitterSettings& outEmitter)
 {
     WarnLegacyParticleLookKeys(table);
     // 旧キーを既定の入力にし、新キーがあれば優先する。flowCoupling も力の移行前に読む。
-    emitter.receiveFlowFields = table["receiveForceFields"].value_or(emitter.receiveFlowFields);
-    VisitEmitterFields(emitter, [&table](const char* key, auto& value) {
+    outEmitter.receiveFlowFields = table["receiveForceFields"].value_or(outEmitter.receiveFlowFields);
+    VisitEmitterFields(outEmitter, [&table](const char* key, auto& value) {
         using Value = std::remove_cvref_t<decltype(value)>;
         if constexpr (std::is_same_v<Value, float>) {
             value = ReadFloat(table, key, value);
@@ -547,22 +547,22 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
     });
 
     // シードの下限と列挙値の範囲を保ち、旧マスクより新キーを優先する。
-    emitter.randomSeed = static_cast<std::uint32_t>((std::max)(ReadInt(table, "randomSeed", 1), 1));
-    emitter.shape = ReadEnum(table, "shape", emitter.shape, 4);
-    emitter.sortMode = ReadEnum(table, "sortMode", emitter.sortMode, 1);
-    emitter.simulationMode = ReadEnum(table, "simulationMode", emitter.simulationMode, 1);
-    emitter.simulationSpace = ReadEnum(table, "simulationSpace", emitter.simulationSpace, 1);
-    emitter.renderMode = ReadEnum(table, "renderMode", emitter.renderMode, 3);
-    emitter.collisionMode = ReadEnum(table, "collisionMode", emitter.collisionMode, 3);
-    emitter.collisionResponse = ReadEnum(table, "collisionResponse", emitter.collisionResponse, 2);
-    emitter.flowFieldChannels = static_cast<std::uint32_t>(
-        table["forceFieldChannels"].value_or(static_cast<std::int64_t>(emitter.flowFieldChannels)));
-    emitter.flowFieldChannels = static_cast<std::uint32_t>(
-        table["flowFieldChannels"].value_or(static_cast<std::int64_t>(emitter.flowFieldChannels)));
-    emitter.collisionLayerMask = static_cast<std::uint32_t>(
-        table["collisionLayerMask"].value_or(static_cast<std::int64_t>(emitter.collisionLayerMask)));
+    outEmitter.randomSeed = static_cast<std::uint32_t>((std::max)(ReadInt(table, "randomSeed", 1), 1));
+    outEmitter.shape = ReadEnum(table, "shape", outEmitter.shape, 4);
+    outEmitter.sortMode = ReadEnum(table, "sortMode", outEmitter.sortMode, 1);
+    outEmitter.simulationMode = ReadEnum(table, "simulationMode", outEmitter.simulationMode, 1);
+    outEmitter.simulationSpace = ReadEnum(table, "simulationSpace", outEmitter.simulationSpace, 1);
+    outEmitter.renderMode = ReadEnum(table, "renderMode", outEmitter.renderMode, 3);
+    outEmitter.collisionMode = ReadEnum(table, "collisionMode", outEmitter.collisionMode, 3);
+    outEmitter.collisionResponse = ReadEnum(table, "collisionResponse", outEmitter.collisionResponse, 2);
+    outEmitter.flowFieldChannels = static_cast<std::uint32_t>(
+        table["forceFieldChannels"].value_or(static_cast<std::int64_t>(outEmitter.flowFieldChannels)));
+    outEmitter.flowFieldChannels = static_cast<std::uint32_t>(
+        table["flowFieldChannels"].value_or(static_cast<std::int64_t>(outEmitter.flowFieldChannels)));
+    outEmitter.collisionLayerMask = static_cast<std::uint32_t>(
+        table["collisionLayerMask"].value_or(static_cast<std::int64_t>(outEmitter.collisionLayerMask)));
 
-    emitter.bursts.clear();
+    outEmitter.bursts.clear();
     if (const auto* bursts = table["bursts"].as_array()) {
         for (const auto& node : *bursts) {
             const auto* item = node.as_table();
@@ -575,7 +575,7 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
             burst.cycles = (std::max)(ReadInt(*item, "cycles", burst.cycles), 1);
             burst.interval = (std::max)(ReadFloat(*item, "interval", burst.interval), 0.0f);
             burst.probability = std::clamp(ReadFloat(*item, "probability", burst.probability), 0.0f, 1.0f);
-            emitter.bursts.push_back(burst);
+            outEmitter.bursts.push_back(burst);
         }
     }
 
@@ -583,20 +583,20 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
     // 「空のリストを保存した」と「旧ファイル」は区別が要る。前者は力ゼロが意図なので、
     // キーの有無で判定する (要素数では区別できない)。
     if (const auto* forces = table["localForces"].as_array()) {
-        emitter.localForces.clear();
+        outEmitter.localForces.clear();
         for (const auto& node : *forces) {
             if (const auto* item = node.as_table()) {
-                emitter.localForces.push_back(ReadForce(*item));
+                outEmitter.localForces.push_back(ReadForce(*item));
             }
         }
         // 単位が «加速度» だった頃 (〜2026-09-16) のリストを流速へ写す。
         // 判定は flowCoupling キーの有無 — 新しい書き手だけが必ず書くキーで、
         // version キーを持たないこの形式ではこれが唯一の目印になる。
         if (!table.contains("flowCoupling")) {
-            MigrateLegacyForceUnits(emitter);
+            MigrateLegacyForceUnits(outEmitter);
         }
     } else {
-        MigrateLegacyForces(table, emitter);
+        MigrateLegacyForces(table, outEmitter);
     }
 
     // ランタイム状態はここでは触れない (この型が持っていない)。

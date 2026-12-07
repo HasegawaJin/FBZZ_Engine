@@ -305,7 +305,7 @@ public:
     FBZZ_GRAPHICS_API void UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpdateBatch> batch);
     FBZZ_GRAPHICS_API bool DefersResourceUpdates() const;
     FBZZ_GRAPHICS_API void Update(ResourceHandle<StructuredBufferTag> h, const void* data, size_t sizeBytes);
-    [[nodiscard]] FBZZ_GRAPHICS_API bool UpdateRegion(ResourceHandle<StructuredBufferTag> h, const void* data, size_t sizeBytes, size_t offsetBytes);
+    [[nodiscard]] FBZZ_GRAPHICS_API bool UpdateRegion(ResourceHandle<StructuredBufferTag> handle, const void* data, size_t sizeBytes, size_t offsetBytes);
     FBZZ_GRAPHICS_API void Release(ResourceHandle<ShaderTag> h);
     FBZZ_GRAPHICS_API void Release(ResourceHandle<TextureTag> h);
     FBZZ_GRAPHICS_API void Release(ResourceHandle<BufferTag> h);

@@ -353,18 +353,18 @@ void RestoreMaterialBindings(RenderPassContext& context, renderer::RenderInputs&
 
 float EstimateRenderTexturePixels(const renderer::RenderObject& object,
     const renderer::RenderMeshItem& item, const math::Vector3& cameraPosition,
-    float projectionScaleY, uint32_t viewportHeight, bool orthographic)
+    float projectionScaleY, uint32_t height, bool orthographic)
 {
     const auto boundsCenter = object.skinned ? object.boundsCenter : item.Geometry().boundsCenter;
     const float boundsRadius = object.skinned ? object.boundsRadius : item.Geometry().boundsRadius;
-    if (!(projectionScaleY > 0.0f) || !(boundsRadius > 0.0f) || viewportHeight == 0) {
+    if (!(projectionScaleY > 0.0f) || !(boundsRadius > 0.0f) || height == 0) {
         return 0.0f;
     }
     const float cameraDistance = (boundsCenter - cameraPosition).Length();
     if (!orthographic && cameraDistance <= boundsRadius) {
-        return static_cast<float>(viewportHeight);
+        return static_cast<float>(height);
     }
-    return boundsRadius * projectionScaleY * static_cast<float>(viewportHeight) / (orthographic ? 1.0f : cameraDistance);
+    return boundsRadius * projectionScaleY * static_cast<float>(height) / (orthographic ? 1.0f : cameraDistance);
 }
 
 }

@@ -256,17 +256,17 @@ scene::EntityID MapEditorPanel::CreateGridTerrain(EditorContext& ctx, scene::Ent
 {
     return CreateTerrainInGridCell(ctx, *ctx.activeScene, grid, x, z);
 }
-void MapEditorPanel::RefreshGrid(EditorContext& ctx, scene::EntityID id)
+void MapEditorPanel::RefreshGrid(EditorContext& ctx, scene::EntityID gridId)
 {
-    if (auto* grid = ctx.activeScene->GetComponent<scene::TerrainGridComponent>(id)) {
+    if (auto* grid = ctx.activeScene->GetComponent<scene::TerrainGridComponent>(gridId)) {
         EnsureTerrainGridColliders(*ctx.activeScene, *grid);
         EnsureTerrainGridAssets(ctx, *grid);
         MarkTerrainGridDirty(*ctx.activeScene, *grid);
     }
 }
-void MapEditorPanel::DetachGridCell(EditorContext& ctx, scene::EntityID id, int x, int z)
+void MapEditorPanel::DetachGridCell(EditorContext& ctx, scene::EntityID gridId, int x, int z)
 {
-    if (auto* grid = ctx.activeScene->GetComponent<scene::TerrainGridComponent>(id)) {
+    if (auto* grid = ctx.activeScene->GetComponent<scene::TerrainGridComponent>(gridId)) {
         MarkTerrainDirty(*ctx.activeScene, grid->GetCell(x, z));
         grid->ClearCell(x, z);
         MarkTerrainGridDirty(*ctx.activeScene, *grid);

@@ -39,9 +39,9 @@ SpatialDebugOverlayResult BuildPhysicsSpatialDebugCommands(const scene::PhysicsS
     const SpatialDebugTargetSettings& settings, const SpatialDebugOverlayContext& context,
     std::vector<scene::ScriptDebugDrawCommand>& commands);
 
-void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* scene, bool runtimeActive,
+void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, bool runtimeActive,
     uint32_t outputId, uint32_t outputGeneration);
-void BuildSpatialDebugOverlay(EditorContext& ctx, const scene::Scene& scene,
+void BuildSpatialDebugOverlay(EditorContext& ctx, const scene::Scene& activeScene,
     uint32_t outputId, uint32_t outputGeneration, uint64_t currentResourceFrameStamp,
     std::vector<scene::ScriptDebugDrawCommand>& commands, bool shadowQueriesEnabled = true);
 /// @brief Immediately retire both publications on Stop and Shutdown.

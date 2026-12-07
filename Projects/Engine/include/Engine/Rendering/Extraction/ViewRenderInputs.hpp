@@ -44,10 +44,10 @@ FBZZ_ENGINE_API void InvalidateCachedMeshInputs(Scene& scene, EntityID entity);
     float projectionScaleY, uint32_t height, bool orthographic);
 
 /// @note 材質・テクスチャを解決してから const としてパスへ公開する。GPU スキニング完了後に呼ぶ。
-FBZZ_ENGINE_API void PrepareViewRenderInputs(RenderPassContext& ctx, RenderFrameGeometryCache* frameGeometry = nullptr);
+FBZZ_ENGINE_API void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCache* frameGeometry = nullptr);
 
 /// @note 成功済み ticket の参照だけを COW 完成し、旧 geometry/material と旧 snapshot を保持する。
 /// @return 差替前の所有 snapshot。callback handler は返値を handler の外まで退役保持する。
-[[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderPassContext& ctx);
+[[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderPassContext& context);
 
 }

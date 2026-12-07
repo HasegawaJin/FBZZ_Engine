@@ -21,7 +21,7 @@ using operator_geometry_detail::ScalarDot;
 math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& center,
                               const math::Vector3& position, const math::Vector3& velocity, float time,
                               float deltaTime, const math::Vector3& noiseOffset, int forceIndex,
-                              bool isVolumetric, float strengthScale)
+                              bool volumetric, float strengthScale)
 {
     const math::Vector3 zero = { 0.0f, 0.0f, 0.0f };
     // 作用範囲と減衰 → 種類ごとの Δv → 2D 平面への投影。
@@ -31,7 +31,7 @@ math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& cent
         return zero;
     }
     math::Vector3 fromCenter = position - center;
-    if (!isVolumetric) {
+    if (!volumetric) {
         fromCenter.z = 0.0f;
     }
     const float distance = std::sqrt(ScalarDot(fromCenter, fromCenter));
@@ -62,7 +62,7 @@ math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& cent
         }
         break;
     case FluidForceType::Vortex: {
-        const math::Vector3 axis = isVolumetric ? direction : math::Vector3{ 0.0f, 0.0f, 1.0f };
+        const math::Vector3 axis = volumetric ? direction : math::Vector3{ 0.0f, 0.0f, 1.0f };
         const math::Vector3 tangent = math::Vector3::Cross(axis, fromCenter);
         const float length = std::sqrt(ScalarDot(tangent, tangent));
         if (length >= 1.0e-5f) {
@@ -82,7 +82,7 @@ math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& cent
         velocityDelta = -velocity * (1.0f - std::exp(-(std::max)(effectiveStrength, 0.0f) * deltaTime));
         break;
     }
-    if (!isVolumetric) {
+    if (!volumetric) {
         velocityDelta.z = 0.0f;
     }
     return velocityDelta;

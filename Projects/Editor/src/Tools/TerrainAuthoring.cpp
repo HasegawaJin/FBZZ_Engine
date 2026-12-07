@@ -1358,15 +1358,15 @@ void BlendTerrainMap(scene::TerrainComponent& terrain, const TerrainMapRaster& r
     }
 }
 
-bool BakeTerrainMaterials(scene::TerrainComponent& terrain, std::span<const TerrainAnalysisSurface> sources,
+bool BakeTerrainMaterials(scene::TerrainComponent& terrain, std::span<const TerrainAnalysisSurface> surfaces,
     const TerrainMapSettings& maps, const TerrainMaterialBakeSettings& settings)
 {
     constexpr std::size_t MAX_RULES = 8;
     // 先頭地形の解析格子と書き込み先のスプラットを対応させる。
-    if (sources.empty() || !sources.front().terrain) {
+    if (surfaces.empty() || !surfaces.front().terrain) {
         return false;
     }
-    const auto& primaryTerrain = *sources.front().terrain;
+    const auto& primaryTerrain = *surfaces.front().terrain;
     if (terrain.columns != primaryTerrain.columns || terrain.rows != primaryTerrain.rows || !terrain.HasValidSplat()) {
         return false;
     }
@@ -1412,7 +1412,7 @@ bool BakeTerrainMaterials(scene::TerrainComponent& terrain, std::span<const Terr
     if (settings.strength == 0.0f) {
         return true;
     }
-    if (!VisitTerrainMapSamples(sources, maps, used, coverage.front().width, coverage.front().height,
+    if (!VisitTerrainMapSamples(surfaces, maps, used, coverage.front().width, coverage.front().height,
         [&](std::size_t pixel, const MapValues& values, const math::Vector3&) {
             for (std::size_t i = 0; i < count; ++i) {
                 coverage[i].pixels[pixel] = settings.rules[i].weight * MatchMapPreferences(values, settings.rules[i].preferences);

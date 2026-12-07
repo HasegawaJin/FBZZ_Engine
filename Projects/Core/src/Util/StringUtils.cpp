@@ -67,12 +67,12 @@ bool StringUtils::EndsWith(const std::string& s, const std::string& suffix)
            s.substr(s.size() - suffix.size()) == suffix;
 }
 
-std::vector<std::string> StringUtils::Split(const std::string& text, char delimiter)
+std::vector<std::string> StringUtils::Split(const std::string& text, char delim)
 {
     std::vector<std::string> tokens;
     std::string token;
     for (char character : text) {
-        if (character == delimiter) {
+        if (character == delim) {
             tokens.push_back(token);
             token.clear();
         } else {

@@ -54,7 +54,7 @@ FBZZ_ENGINE_API void ReleaseSkinningComputeCaches          ();
 
 /// @note ReflectionProbe の動的キューブマップを更新し、メインカメラに最も近い有効プローブを返す。
 /// @note 戻り値が nullptr の場合は既存のグローバル IBL をそのまま使う。
-FBZZ_ENGINE_API ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& ctx);
+FBZZ_ENGINE_API ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& context);
 /// @brief 有効な鏡面ごとの 2D ターゲットをシーン材質の同期前に slot 0 の albedo へ設定する。
 FBZZ_ENGINE_API void PrepareSurfaceCaptureMaterials(RenderPassContext& context);
 /// @brief 有効な鏡面のみ所有者のワールド姿勢から描画する。主シーンの IBL は変更しない。

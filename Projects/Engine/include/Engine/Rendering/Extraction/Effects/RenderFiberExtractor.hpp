@@ -14,5 +14,5 @@ struct RenderPassContext;
 /// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。材質キャッシュの最終使用フレームに使う。
 FBZZ_ENGINE_API void ExtractRayFiberSources(Scene& scene, renderer::ResourceManager& resources, renderer::EffectRenderInputs& output,
     bool experimentalRayTracingEnabled = false, uint64_t frameCount = 0);
-FBZZ_ENGINE_API void CollectFiberInputs(RenderPassContext& ctx, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 }

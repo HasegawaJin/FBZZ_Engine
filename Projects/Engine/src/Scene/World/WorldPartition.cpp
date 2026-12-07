@@ -219,13 +219,13 @@ bool ValidateWorldPartitionSettings(const WorldPartitionSettings& settings, std:
     return true;
 }
 
-const char* WorldCellRepresentationName(WorldCellRepresentation value)
+const char* WorldCellRepresentationName(WorldCellRepresentation representation)
 {
-    switch (value) { case WorldCellRepresentation::NEAR: return "near"; case WorldCellRepresentation::HLOD: return "hlod"; default: return "unloaded"; }
+    switch (representation) { case WorldCellRepresentation::NEAR: return "near"; case WorldCellRepresentation::HLOD: return "hlod"; default: return "unloaded"; }
 }
-const char* WorldCellLoadStateName(WorldCellLoadState value)
+const char* WorldCellLoadStateName(WorldCellLoadState state)
 {
-    switch (value) {
+    switch (state) {
     case WorldCellLoadState::QUEUED: return "queued"; case WorldCellLoadState::READING: return "reading";
     case WorldCellLoadState::WAITING_ASSETS: return "waiting_assets"; case WorldCellLoadState::RESIDENT: return "resident";
     case WorldCellLoadState::FAILED: return "failed"; default: return "unloaded";

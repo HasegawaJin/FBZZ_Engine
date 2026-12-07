@@ -75,17 +75,17 @@ const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::Reso
 
 /// @brief FiberComponent の個体ごとの倍率を共有 .mat の解決結果へ掛ける。
 /// @note 長さ・密度・毛束は ResolveFiberMaterial と同じ上限で丸める。色の乗算は 1 を超えてよい (HDR)。非有限は 1 とみなす。
-asset::FiberMaterialSettings ApplyFiberOverrides(const asset::FiberMaterialSettings& baseSettings, const FiberComponent& fiber,
+asset::FiberMaterialSettings ApplyFiberOverrides(const asset::FiberMaterialSettings& base, const FiberComponent& fiber,
     FiberResources& cache, renderer::ResourceManager& resources)
 {
     const auto scale = [](float value) { return std::isfinite(value) ? std::max(value, 0.0f) : 1.0f; };
-    asset::FiberMaterialSettings settings = baseSettings;
+    asset::FiberMaterialSettings settings = base;
     const math::Vector3 tint{ scale(fiber.m_colorTint.x), scale(fiber.m_colorTint.y), scale(fiber.m_colorTint.z) };
-    settings.m_rootColor = { baseSettings.m_rootColor.x * tint.x, baseSettings.m_rootColor.y * tint.y, baseSettings.m_rootColor.z * tint.z, baseSettings.m_rootColor.w };
-    settings.m_tipColor = { baseSettings.m_tipColor.x * tint.x, baseSettings.m_tipColor.y * tint.y, baseSettings.m_tipColor.z * tint.z, baseSettings.m_tipColor.w };
-    settings.m_length = std::clamp(baseSettings.m_length * scale(fiber.m_lengthScale), 0.0f, 2.0f);
-    settings.m_density = std::clamp(baseSettings.m_density * scale(fiber.m_densityScale), 0.0f, 1.0f);
-    settings.m_clumping = std::clamp(baseSettings.m_clumping * scale(fiber.m_clumpingScale), 0.0f, 1.0f);
+    settings.m_rootColor = { base.m_rootColor.x * tint.x, base.m_rootColor.y * tint.y, base.m_rootColor.z * tint.z, base.m_rootColor.w };
+    settings.m_tipColor = { base.m_tipColor.x * tint.x, base.m_tipColor.y * tint.y, base.m_tipColor.z * tint.z, base.m_tipColor.w };
+    settings.m_length = std::clamp(base.m_length * scale(fiber.m_lengthScale), 0.0f, 2.0f);
+    settings.m_density = std::clamp(base.m_density * scale(fiber.m_densityScale), 0.0f, 1.0f);
+    settings.m_clumping = std::clamp(base.m_clumping * scale(fiber.m_clumpingScale), 0.0f, 1.0f);
     if (!fiber.m_maskPath.empty()) {
         ResolveFiberMaskTexture(settings, fiber.m_maskPath, resources, cache.m_maskOverrides[fiber.m_maskPath]);
     }

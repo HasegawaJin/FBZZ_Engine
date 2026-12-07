@@ -85,7 +85,7 @@ public:
     [[nodiscard]] std::span<const scene::RenderInstancePreview> PaintPreviewInputs(const scene::Scene& scene) const;
     [[nodiscard]] TerrainPaintMix CapturePaintMix(const std::string& name) const;
     void ApplyPaintMix(const TerrainPaintMix& mix);
-    [[nodiscard]] bool SelectPaintInstance(EditorContext& context, const std::string& owner, uint32_t id);
+    [[nodiscard]] bool SelectPaintInstance(EditorContext& context, const std::string& ownerId, uint32_t id);
     void DrawHoleContent(scene::Scene& scene, UndoStack* undoStack, const std::function<void()>& markDirty);
     /// @note 取り込み・層生成・散布は共通の明示選択先へ適用する。初回に有効な地形が一個だけなら自動選択する。
     void DrawAuthoringSection(EditorContext& context);
@@ -337,7 +337,7 @@ private:
 
     /// @return GUID から解決した選択先。削除・無効化した対象を別の地形へ自動で置き換えない。
     scene::GameObject* DrawHeightMapTarget(scene::Scene& scene);
-    void DrawImportSection(EditorContext& context, scene::GameObject* target);
+    void DrawImportSection(EditorContext& context, scene::GameObject* targetObject);
     void DrawBiomeSection(EditorContext& context, scene::GameObject* target);
     void DrawTerrainMapsSection(EditorContext& context, scene::GameObject* target);
     bool DrawTerrainHabitat(scene::GameObject* target);
@@ -349,11 +349,11 @@ private:
     void DrawTerrainRecipeSection(EditorContext& context, scene::GameObject* target);
     OpData CaptureTerrainRecipe(const scene::TerrainComponent* terrain) const;
     void RestoreTerrainRecipe(const OpData& recipe);
-    void DrawGrassPaint(EditorContext& context, scene::GameObject* terrain);
+    void DrawGrassPaint(EditorContext& context, scene::GameObject* object);
     void DrawHeightMapPaint();
     void UpdateHeightMapStamp(EditorContext& context, bool pressed);
     void DrawHeightMapStampPreview(const ImVec2& viewportMin, const ImVec2& viewportSize, const renderer::Camera& camera) const;
-    void DrawScatterSection(EditorContext& context, scene::GameObject* terrain);
+    void DrawScatterSection(EditorContext& context, scene::GameObject* terrainObject);
     void DrawInstancePaint(EditorContext& context, scene::GameObject* terrain);
     void DrawInstanceWorkspace(EditorContext& context, scene::GameObject* terrain);
     void DrawInstanceAdjustments(EditorContext& context, scene::GameObject* terrain);
@@ -364,7 +364,7 @@ private:
     void RefreshInstanceSelection(EditorContext& context);
     void PublishInstancePreview(EditorContext& context);
     void ApplyInstanceAdjustment(EditorContext& context, const std::string& action);
-    void DrawScatterSettings(scene::GameObject* terrain);
+    void DrawScatterSettings(scene::GameObject* terrainObject);
     [[nodiscard]] OpArgs ScatterArguments(const std::string& terrainId, const std::string& targetId) const;
     void UpdateScatterStroke(EditorContext& context, bool pressed, bool held);
     void UpdateScatterPreview(EditorContext& context, bool viewportHovered);

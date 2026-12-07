@@ -8,7 +8,7 @@
 namespace fbzz::scene {
 class Scene;
 struct RenderPassContext;
-FBZZ_ENGINE_API void CollectMeshTrailInputs(RenderPassContext& ctx, renderer::EffectRenderInputs& output);
+FBZZ_ENGINE_API void CollectMeshTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 /// @note Scene の終了時に全作成元の材質バッファを返す。共有シェーダーは Manager が所有する。
 FBZZ_ENGINE_API void ReleaseMeshTrailRenderResources(Scene& scene);
 }

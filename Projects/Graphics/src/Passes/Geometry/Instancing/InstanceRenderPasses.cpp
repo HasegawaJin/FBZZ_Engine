@@ -1606,10 +1606,10 @@ PreparedInstanceShadowBatch::~PreparedInstanceShadowBatch()=default;
 PreparedInstanceShadowBatch::PreparedInstanceShadowBatch(PreparedInstanceShadowBatch&&) noexcept=default;
 PreparedInstanceShadowBatch& PreparedInstanceShadowBatch::operator=(PreparedInstanceShadowBatch&&) noexcept=default;
 
-uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& ctx,std::span<const InstanceShadowView> views)
+uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<const InstanceShadowView> views)
 {
-    const auto scene=ctx.renderInputs;
-    if (!scene || !SupportsTerrainHiZMode(ctx)) {
+    const auto scene=context.renderInputs;
+    if (!scene || !SupportsTerrainHiZMode(context)) {
         return 0;
     }
     views=views.first(std::min<size_t>(views.size(),std::numeric_limits<uint32_t>::digits));
@@ -1624,13 +1624,13 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& ctx,std::span<const 
     }
 
     const auto& cache=ResourceCache();
-    const uint64_t owner=ctx.resources.GetInstanceId();
-    const uint64_t epoch=ctx.resources.GetResetVersion();
-    const uint64_t frame=ctx.resources.FrameStamp();
+    const uint64_t owner=context.resources.GetInstanceId();
+    const uint64_t epoch=context.resources.GetResetVersion();
+    const uint64_t frame=context.resources.FrameStamp();
     const bool cacheCurrent=cache.owner==owner && cache.epoch==epoch;
     uint32_t mask=0;
     for (const auto& input : scene->View().instances) {
-        if (!input.castShadows || input.selectionOnly || !HasValidInput(ctx,input)
+        if (!input.castShadows || input.selectionOnly || !HasValidInput(context,input)
             || input.data->placements.size()<MIN_GPU_PLACEMENTS || !HasShadowHiZBounds(input)) {
             continue;
         }
@@ -1643,7 +1643,7 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& ctx,std::span<const 
         if (source.activeCount==0) {
             continue;
         }
-        const auto commonView=View(ctx,input,views.front().frustum,true);
+        const auto commonView=View(context,input,views.front().frustum,true);
         for (uint32_t pending=eligible & ~mask;pending!=0;pending&=pending-1) {
             const auto i=std::countr_zero(pending);
             const float shadowLodScale=ShadowLodScale(views[i],input.vegetationBudget.enabled);
@@ -1856,38 +1856,38 @@ void SubmitInstanceShadowBatchView(RenderPassContext& ctx,const PreparedInstance
     }
 }
 
-bool HasTerrainHiZInstanceCandidates(const RenderPassContext& ctx)
+bool HasTerrainHiZInstanceCandidates(const RenderPassContext& context)
 {
-    if (!ctx.renderInputs || !SupportsTerrainHiZMode(ctx)) {
+    if (!context.renderInputs || !SupportsTerrainHiZMode(context)) {
         return false;
     }
-    return std::any_of(ctx.renderInputs->View().instances.begin(),ctx.renderInputs->View().instances.end(),[&](const auto& input) {
-        return HasValidInput(ctx,input) && IsTerrainHiZCandidate(input);
+    return std::any_of(context.renderInputs->View().instances.begin(),context.renderInputs->View().instances.end(),[&](const auto& input) {
+        return HasValidInput(context,input) && IsTerrainHiZCandidate(input);
     });
 }
-void ExecuteInstanceGBuffer(RenderPassContext& ctx)
+void ExecuteInstanceGBuffer(RenderPassContext& context)
 {
-    Execute(ctx, {.pass = InstancePass::GBUFFER, .acceptInput = InstancePassPlan::All});
+    Execute(context, {.pass = InstancePass::GBUFFER, .acceptInput = InstancePassPlan::All});
 }
-void ExecuteInstanceForward(RenderPassContext& ctx)
+void ExecuteInstanceForward(RenderPassContext& context)
 {
-    Execute(ctx, {.pass = InstancePass::FORWARD, .acceptInput = InstancePassPlan::Forward});
+    Execute(context, {.pass = InstancePass::FORWARD, .acceptInput = InstancePassPlan::Forward});
 }
-void ExecuteInstanceGBuffer(RenderPassContext& ctx,const GpuHiZ& hierarchy)
+void ExecuteInstanceGBuffer(RenderPassContext& context,const GpuHiZ& hierarchy)
 {
-    Execute(ctx, {.pass = InstancePass::GBUFFER, .acceptInput = InstancePassPlan::All, .hierarchy = &hierarchy});
+    Execute(context, {.pass = InstancePass::GBUFFER, .acceptInput = InstancePassPlan::All, .hierarchy = &hierarchy});
 }
-void ExecuteInstanceForward(RenderPassContext& ctx,const GpuHiZ& hierarchy)
+void ExecuteInstanceForward(RenderPassContext& context,const GpuHiZ& hierarchy)
 {
-    Execute(ctx, {.pass = InstancePass::FORWARD, .acceptInput = InstancePassPlan::Forward, .hierarchy = &hierarchy});
+    Execute(context, {.pass = InstancePass::FORWARD, .acceptInput = InstancePassPlan::Forward, .hierarchy = &hierarchy});
 }
-void ExecuteInstanceSelection(RenderPassContext& ctx)
+void ExecuteInstanceSelection(RenderPassContext& context)
 {
-    Execute(ctx, {.pass = InstancePass::SELECTION, .acceptInput = InstancePassPlan::Selected});
+    Execute(context, {.pass = InstancePass::SELECTION, .acceptInput = InstancePassPlan::Selected});
 }
-void ExecuteInstanceVelocity(RenderPassContext& ctx)
+void ExecuteInstanceVelocity(RenderPassContext& context)
 {
-    Execute(ctx, {.pass = InstancePass::VELOCITY, .acceptInput = InstancePassPlan::All});
+    Execute(context, {.pass = InstancePass::VELOCITY, .acceptInput = InstancePassPlan::All});
 }
 void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)

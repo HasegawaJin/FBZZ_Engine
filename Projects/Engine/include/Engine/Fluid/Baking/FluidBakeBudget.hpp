@@ -22,7 +22,7 @@ struct FluidBakeBudget {
 };
 
 /// @brief 全コマ画像・Atlas・書き出しの同時保持量を安全側に見積もる。
-[[nodiscard]] FBZZ_ENGINE_API FluidBakeBudget EstimateFluidBakeBudget(const fluid::FluidRecipe& recipe);
+[[nodiscard]] FBZZ_ENGINE_API FluidBakeBudget EstimateFluidBakeBudget(const fluid::FluidRecipe& source);
 [[nodiscard]] FBZZ_ENGINE_API FluidBakeBudget EstimateVolumeBakeBudget(const VolumeFlipbookBakeSettings& settings);
 
 /// @brief RAM と出力先ディスクの空き容量を確認する。

@@ -336,20 +336,20 @@ struct TerrainPaintLibrary::Impl {
 TerrainPaintLibrary::TerrainPaintLibrary() : m_impl(std::make_unique<Impl>()) {}
 TerrainPaintLibrary::~TerrainPaintLibrary() { m_impl->Release(); }
 
-void* TerrainPaintLibrary::Thumbnail(EditorContext& ctx,const std::string& reference)
+void* TerrainPaintLibrary::Thumbnail(EditorContext& context,const std::string& reference)
 {
-    m_impl->Begin(ctx);
+    m_impl->Begin(context);
     const auto path=asset::AssetManager::ResolveAssetPath(reference);
     if(util::FileSystem::GetExtension(path)!=".terrainpaint") {
         return nullptr;
     }
     const auto* source=m_impl->Source(path);
-    return source?m_impl->Preview(ctx,path,*source,false):nullptr;
+    return source?m_impl->Preview(context,path,*source,false):nullptr;
 }
 
-void* TerrainPaintLibrary::GroundThumbnail(EditorContext& ctx,const std::string& reference)
+void* TerrainPaintLibrary::GroundThumbnail(EditorContext& context,const std::string& reference)
 {
-    if(!ctx.resources||!ctx.imguiRenderer) {
+    if(!context.resources||!context.imguiRenderer) {
         return nullptr;
     }
     const auto material=asset::ReadMaterialAuthoring(asset::AssetManager::Load<asset::MaterialAsset>(reference));
@@ -360,8 +360,8 @@ void* TerrainPaintLibrary::GroundThumbnail(EditorContext& ctx,const std::string&
     if(path.empty()) {
         return nullptr;
     }
-    const auto texture=ctx.resources->LoadTexture(matpreview::TextureLoadPath(path,ctx.projectRoot));
-    return texture.IsValid()?ctx.imguiRenderer->GetImTextureID(texture,*ctx.resources):nullptr;
+    const auto texture=context.resources->LoadTexture(matpreview::TextureLoadPath(path,context.projectRoot));
+    return texture.IsValid()?context.imguiRenderer->GetImTextureID(texture,*context.resources):nullptr;
 }
 
 void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& key,std::span<const std::string> references,std::span<const float> weights)
@@ -474,11 +474,11 @@ void TerrainPaintLibrary::OpenCreate(const std::string& directory)
     state.openForm = true;
 }
 
-bool TerrainPaintLibrary::Draw(EditorContext& ctx, std::span<const std::string> selected, std::vector<std::string>& next)
+bool TerrainPaintLibrary::Draw(EditorContext& context, std::span<const std::string> selected, std::vector<std::string>& next)
 {
     auto& state = *m_impl;
-    state.Begin(ctx);
-    AssetSearch::SetProjectRoot(ctx.projectRoot);
+    state.Begin(context);
+    AssetSearch::SetProjectRoot(context.projectRoot);
     next.assign(selected.begin(), selected.end());
     bool changed = false;
     ImGui::SeparatorText("Paint Library");
@@ -518,7 +518,7 @@ bool TerrainPaintLibrary::Draw(EditorContext& ctx, std::span<const std::string> 
             const auto origin = ImGui::GetCursorScreenPos();
             const float size = std::min(88.0f, ImGui::GetContentRegionAvail().x);
             ImGui::InvisibleButton("##PaintThumbnail", {size, size});
-            if (void* texture = ImGui::IsItemVisible() ? state.Preview(ctx, entry.absolutePath, *value, false) : nullptr) {
+            if (void* texture = ImGui::IsItemVisible() ? state.Preview(context, entry.absolutePath, *value, false) : nullptr) {
                 ImGui::GetWindowDrawList()->AddImage(widgets::ToImTextureID(texture), origin, {origin.x + size, origin.y + size});
             } else {
                 ImGui::GetWindowDrawList()->AddText({origin.x + 6.0f, origin.y + size * 0.4f}, ImGui::GetColorU32(ImGuiCol_TextDisabled), "Preview");
@@ -562,7 +562,7 @@ bool TerrainPaintLibrary::Draw(EditorContext& ctx, std::span<const std::string> 
     if (!state.active.empty()) {
         if (const auto* value = state.Source(state.active)) {
             ImGui::SeparatorText(value->name.c_str());
-            if (void* texture = state.Preview(ctx, state.active + "#detail", *value, true)) {
+            if (void* texture = state.Preview(context, state.active + "#detail", *value, true)) {
                 const float size = std::min(192.0f, ImGui::GetContentRegionAvail().x);
                 ImGui::Image(widgets::ToImTextureID(texture), {size, size});
                 if (ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
@@ -584,13 +584,13 @@ bool TerrainPaintLibrary::Draw(EditorContext& ctx, std::span<const std::string> 
     if (ImGui::BeginPopupModal("Paint Asset Settings", nullptr, ImGuiWindowFlags_None)) {
         auto candidate = state.form.value;
         if (candidate.definition.Replace(state.form.parts, state.form.heights, {})) {
-            if (void* texture = state.Preview(ctx, "#form", candidate, true)) {
+            if (void* texture = state.Preview(context, "#form", candidate, true)) {
                 ImGui::Image(widgets::ToImTextureID(texture), {128, 128});
             }
         }
         const bool create = state.form.create;
-        if (DrawForm(ctx, state.form, true) && create) {
-            const auto path = ToProjectAssetDiskPath(ctx.projectRoot, state.form.path);
+        if (DrawForm(context, state.form, true) && create) {
+            const auto path = ToProjectAssetDiskPath(context.projectRoot, state.form.path);
             state.active = path;
             const auto guid = asset::AssetDatabase::TryGetGuidFromPath(path);
             if (!guid.empty() && next.size() < 16) {
@@ -604,9 +604,9 @@ bool TerrainPaintLibrary::Draw(EditorContext& ctx, std::span<const std::string> 
     return changed;
 }
 
-void TerrainPaintLibrary::DrawInspector(EditorContext& ctx, const std::string& path)
+void TerrainPaintLibrary::DrawInspector(EditorContext& context, const std::string& path)
 {
-    m_impl->Begin(ctx);
+    m_impl->Begin(context);
     auto& form = m_impl->inspector;
     if (m_impl->inspectorPath != path) {
         const auto* source = Resolve(path);
@@ -620,36 +620,36 @@ void TerrainPaintLibrary::DrawInspector(EditorContext& ctx, const std::string& p
     ImGui::TextDisabled("Terrain Paint Asset");
     auto candidate = form.value;
     if (candidate.definition.Replace(form.parts, form.heights, {})) {
-        if (void* texture = m_impl->Preview(ctx, "#inspector", candidate, true)) {
+        if (void* texture = m_impl->Preview(context, "#inspector", candidate, true)) {
             ImGui::Image(widgets::ToImTextureID(texture), {192, 192});
         }
     }
-    (void)DrawForm(ctx, form, false);
+    (void)DrawForm(context, form, false);
 }
 
-void DrawTerrainPaintAssetInspector(EditorContext& ctx, const std::string& path)
+void DrawTerrainPaintAssetInspector(EditorContext& context, const std::string& path)
 {
-    if (ctx.terrainTool) {
-        ctx.terrainTool->DrawPaintAssetInspector(ctx, path);
+    if (context.terrainTool) {
+        context.terrainTool->DrawPaintAssetInspector(context, path);
         return;
     }
     // Inspector 側は GPU キャッシュを作らず、共通の編集フォームだけを使う。
     static PaintForm form;
     static std::string currentProject;
-    if (currentProject != ctx.projectRoot || form.path != path) {
+    if (currentProject != context.projectRoot || form.path != path) {
         const auto* source = Resolve(path);
         if (!source) {
             ImGui::TextWrapped("This Paint asset could not be loaded.");
             return;
         }
         LoadForm(form, path, *source);
-        currentProject = ctx.projectRoot;
+        currentProject = context.projectRoot;
     }
     ImGui::TextDisabled("Terrain Paint Asset");
-    (void)DrawForm(ctx, form, false);
+    (void)DrawForm(context, form, false);
 }
 
-void DrawMeshInstancesAssetInspector(EditorContext& ctx, const std::string& path)
+void DrawMeshInstancesAssetInspector(EditorContext& context, const std::string& path)
 {
     const auto* value = asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path));
     if (!value || !value->instances.Snapshot()) {
@@ -661,6 +661,6 @@ void DrawMeshInstancesAssetInspector(EditorContext& ctx, const std::string& path
     ImGui::Text("Mesh Parts: %zu", value->instances.Parts().size());
     ImGui::TextWrapped("Paint Source: %s", value->terrainPaintRef.c_str());
     ImGui::TextWrapped("Edit placements through Terrain Paint or the Instanced Mesh component.");
-    (void)ctx;
+    (void)context;
 }
 } // namespace fbzz::editor

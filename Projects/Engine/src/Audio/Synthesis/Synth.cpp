@@ -145,9 +145,9 @@ constexpr const char* kPresetNames[] = {
 
 } // namespace
 
-std::vector<uint8_t> Render(const SynthSpec& in, WaveFormat& outFmt)
+std::vector<uint8_t> Render(const SynthSpec& inputSpec, WaveFormat& outFmt)
 {
-    const SynthSpec spec = Sanitize(in);
+    const SynthSpec spec = Sanitize(inputSpec);
     const float duration = spec.attack + spec.sustain + spec.decay;
     if (duration <= 0.0f || spec.amplitude <= 0.0f) {
         return {};

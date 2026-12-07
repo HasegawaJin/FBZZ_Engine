@@ -97,7 +97,7 @@ void TraverseNodes(const aiNode* node, int parentIndex, float unitScale,
 
 } // namespace
 
-bool WriteSkeleton(std::ostream& out, const aiScene& scene, float unitScale, const float bakeRotation[4])
+bool WriteSkeleton(std::ostream& output, const aiScene& scene, float unitScale, const float bakeRotation[4])
 {
     using namespace asset;
     std::unordered_map<std::string,int> nodeIndexMap;
@@ -155,7 +155,7 @@ bool WriteSkeleton(std::ostream& out, const aiScene& scene, float unitScale, con
     skelHdr.nodeCount     = static_cast<uint32_t>(nodes.size());
     skelHdr.boneCount     = static_cast<uint32_t>(bones.size());
     std::memcpy(skelHdr.rootInverse, rootInvData, sizeof(rootInvData));
-    out.write(reinterpret_cast<const char*>(&skelHdr), sizeof(skelHdr));
+    output.write(reinterpret_cast<const char*>(&skelHdr), sizeof(skelHdr));
 
     for (const auto& n : nodes) {
         FzSkeletonNodeData nd{};
@@ -168,8 +168,8 @@ bool WriteSkeleton(std::ostream& out, const aiScene& scene, float unitScale, con
         std::memcpy(nd.bindScale,          n.bindS,         sizeof(nd.bindScale));
         std::memcpy(nd.localBindTransform, n.localTransform,sizeof(nd.localBindTransform));
         nd.childCount = static_cast<uint32_t>(n.children.size());
-        out.write(reinterpret_cast<const char*>(&nd), sizeof(nd));
-        out.write(reinterpret_cast<const char*>(n.children.data()),
+        output.write(reinterpret_cast<const char*>(&nd), sizeof(nd));
+        output.write(reinterpret_cast<const char*>(n.children.data()),
                   static_cast<std::streamsize>(n.children.size() * sizeof(int32_t)));
     }
 
@@ -179,10 +179,10 @@ bool WriteSkeleton(std::ostream& out, const aiScene& scene, float unitScale, con
         std::memcpy(bd.name, b.name.data(), blen);
         bd.nodeIndex = b.nodeIndex;
         std::memcpy(bd.offsetMatrix, b.offsetMatrix, sizeof(bd.offsetMatrix));
-        out.write(reinterpret_cast<const char*>(&bd), sizeof(bd));
+        output.write(reinterpret_cast<const char*>(&bd), sizeof(bd));
     }
 
-    return out.good();
+    return output.good();
 }
 
 } // namespace fbxexport

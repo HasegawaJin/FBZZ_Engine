@@ -726,18 +726,18 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
 }
 
 /// @brief CPU の SpawnParticle と同じ Shape/Spread ロジックで GpuSpawnEntry を初期化する
-void InitGpuSpawnEntry(GpuSpawnEntry& s, ParticleEmitter& emitter, const Transform& tf,
+void InitGpuSpawnEntry(GpuSpawnEntry& entry, ParticleEmitter& emitter, const Transform& transform,
                        const AnimatorComponent* animator)
 {
-    s.position = TransformEmitterPoint(tf, emitter.settings.emitPosition);
+    entry.position = TransformEmitterPoint(transform, emitter.settings.emitPosition);
     math::Vector3 shapeVelocity = math::Vector3::ZERO;
 
     switch (emitter.settings.shape) {
     case ParticleEmitterShape::Sphere: {
         const math::Vector3 dir = RandomUnitVector(emitter);
         const float radius = (std::max)(emitter.settings.sphereRadius, 0.0f) * std::cbrt(Random01(emitter));
-        s.position = s.position + TransformEmitterVector(tf, dir * radius);
-        shapeVelocity = TransformEmitterVector(tf, dir * emitter.settings.velocitySpread);
+        entry.position = entry.position + TransformEmitterVector(transform, dir * radius);
+        shapeVelocity = TransformEmitterVector(transform, dir * emitter.settings.velocitySpread);
         break;
     }
     case ParticleEmitterShape::Cone: {
@@ -751,13 +751,13 @@ void InitGpuSpawnEntry(GpuSpawnEntry& s, ParticleEmitter& emitter, const Transfo
             0.0f,
             std::sin(phi) * radius
         };
-        s.position = s.position + TransformEmitterVector(tf, localOffset);
+        entry.position = entry.position + TransformEmitterVector(transform, localOffset);
         const math::Vector3 localShapeVelocity = {
             std::sin(theta) * std::cos(phi) * emitter.settings.velocitySpread,
             std::cos(theta) * emitter.settings.velocitySpread,
             std::sin(theta) * std::sin(phi) * emitter.settings.velocitySpread
         };
-        shapeVelocity = TransformEmitterVector(tf, localShapeVelocity);
+        shapeVelocity = TransformEmitterVector(transform, localShapeVelocity);
         break;
     }
     case ParticleEmitterShape::Box: {
@@ -766,16 +766,16 @@ void InitGpuSpawnEntry(GpuSpawnEntry& s, ParticleEmitter& emitter, const Transfo
             RandomSigned01(emitter) * emitter.settings.boxExtents.y,
             RandomSigned01(emitter) * emitter.settings.boxExtents.z
         };
-        s.position = s.position + TransformEmitterVector(tf, localOffset);
+        entry.position = entry.position + TransformEmitterVector(transform, localOffset);
         break;
     }
     case ParticleEmitterShape::MeshSurface: {
         math::Vector3 meshPoint;
         math::Vector3 meshNormal;
         if (SampleMeshShapePoint(emitter, animator, meshPoint, meshNormal)) {
-            s.position = TransformEmitterPoint(tf, emitter.settings.emitPosition + meshPoint);
+            entry.position = TransformEmitterPoint(transform, emitter.settings.emitPosition + meshPoint);
             shapeVelocity = TransformEmitterVector(
-                tf, meshNormal * emitter.settings.meshShapeNormalVelocity);
+                transform, meshNormal * emitter.settings.meshShapeNormalVelocity);
         }
         break;
     }
@@ -793,32 +793,32 @@ void InitGpuSpawnEntry(GpuSpawnEntry& s, ParticleEmitter& emitter, const Transfo
         emitter.settings.emitVelocity.y + ry,
         emitter.settings.emitVelocity.z + rz
     };
-    s.velocity        = TransformEmitterVector(tf, localVelocity);
-    s.velocity        = s.velocity + shapeVelocity;
+    entry.velocity        = TransformEmitterVector(transform, localVelocity);
+    entry.velocity        = entry.velocity + shapeVelocity;
     // inheritVelocity は CPU 経路 (SpawnParticle) と同じ条件・同じ式でここに足す。
     // CS 側の変更は不要で、GpuSpawnEntry.velocity に加算済みの値が入る。
     if (emitter.settings.inheritVelocity != 0.0f
         && emitter.settings.simulationSpace == ParticleSimulationSpace::World) {
-        s.velocity = s.velocity + emitter.runtime.emitterVelocity * Clamp01(emitter.settings.inheritVelocity);
+        entry.velocity = entry.velocity + emitter.runtime.emitterVelocity * Clamp01(emitter.settings.inheritVelocity);
     }
-    s.lifetime        = (std::max)(0.001f, emitter.settings.lifetime
+    entry.lifetime        = (std::max)(0.001f, emitter.settings.lifetime
         * (1.0f + RandomSigned01(emitter) * Clamp01(emitter.settings.lifetimeRandom)));
-    s.size            = emitter.settings.sizeStart;
-    s.colorStart      = emitter.settings.colorStart;
+    entry.size            = emitter.settings.sizeStart;
+    entry.colorStart      = emitter.settings.colorStart;
     // 乱数列上の位置は従来の ApplyColorVariation 呼び出しと同じに保つ
     // (動かすと同じ seed から出る粒子の並びが変わる)。
     const math::Vector3 variation = NextColorVariation(emitter);
-    s.colorScale      = { variation.x, variation.y, variation.z, 0.0f };
-    s.spriteSeed      = Random01(emitter);
-    s.uvRect          = ComputeSpriteRect(emitter, 0.0f, 0.0f, s.spriteSeed);
+    entry.colorScale      = { variation.x, variation.y, variation.z, 0.0f };
+    entry.spriteSeed      = Random01(emitter);
+    entry.uvRect          = ComputeSpriteRect(emitter, 0.0f, 0.0f, entry.spriteSeed);
     const float startRotation = Random01(emitter) * 6.28318530717958647692f;
-    s.rotation        = emitter.settings.randomStartRotation ? startRotation : 0.0f;
-    s.angularVelocity = emitter.settings.angularVelocityMin
+    entry.rotation        = emitter.settings.randomStartRotation ? startRotation : 0.0f;
+    entry.angularVelocity = emitter.settings.angularVelocityMin
         + (emitter.settings.angularVelocityMax - emitter.settings.angularVelocityMin) * Random01(emitter);
 }
 
 /// @brief GPU パーティクル: バッファ初期化・スポーン・CS Dispatch・DrawInstanced
-void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& tf)
+void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& transform)
 {
     const auto& settings = emitter.settings;
     const bool localSpace = settings.simulationSpace == ParticleSimulationSpace::Local;
@@ -845,12 +845,12 @@ void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& tf)
         return std::sqrt(x * x + y * y + z * z);
     };
     const auto worldPoint = [&](const math::Vector3& point) {
-        return localSpace ? TransformEmitterPoint(tf, point) : point;
+        return localSpace ? TransformEmitterPoint(transform, point) : point;
     };
-    math::Vector3 center = TransformEmitterPoint(tf, settings.emitPosition);
+    math::Vector3 center = TransformEmitterPoint(transform, settings.emitPosition);
     if (!finitePoint(center)) {
         uncertain = true;
-        center = finitePoint(tf.worldPosition) ? tf.worldPosition : math::Vector3{};
+        center = finitePoint(transform.worldPosition) ? transform.worldPosition : math::Vector3{};
     }
     const double padding = (std::max)(finiteValue(settings.culling.cullingBoundsPadding), 0.0);
     const double axisX = (std::max)(finiteValue(settings.sizeAxisScale.x), 0.0001);
@@ -883,7 +883,7 @@ void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& tf)
         const int historyLimit = std::clamp(settings.trail.trailPointCount, 1, kMaxParticleTrailPoints);
         for (const Particle& particle : emitter.runtime.particles) {
             const double speed = settings.renderMode == ParticleRenderMode::StretchedBillboard
-                ? distance(localSpace ? TransformEmitterVector(tf, particle.velocity) : particle.velocity, {}) : 0.0;
+                ? distance(localSpace ? TransformEmitterVector(transform, particle.velocity) : particle.velocity, {}) : 0.0;
             const double bodyRadius = cardRadius(particle.size, speed);
             double historyRadius = bodyRadius * widthScale;
             if (settings.trail.trailEnabled && settings.trail.trailRibbon) {
@@ -904,8 +904,8 @@ void UpdateParticleBounds(ParticleEmitter& emitter, const Transform& tf)
         }
     } else {
         // 空または CPU から読めない GPU プールには、負スケールも考慮した発生・移動範囲を使う。
-        const double transformScale = (std::max)({std::abs(finiteValue(tf.worldScale.x)),
-            std::abs(finiteValue(tf.worldScale.y)), std::abs(finiteValue(tf.worldScale.z))});
+        const double transformScale = (std::max)({std::abs(finiteValue(transform.worldScale.x)),
+            std::abs(finiteValue(transform.worldScale.y)), std::abs(finiteValue(transform.worldScale.z))});
         double shapeRadius = 0.0;
         if (settings.shape == ParticleEmitterShape::Sphere) {
             shapeRadius = std::abs(finiteValue(settings.sphereRadius));

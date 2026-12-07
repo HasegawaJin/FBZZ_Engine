@@ -186,7 +186,7 @@ math::Vector3 SampleSegment2D(const SegmentFrame& frame, bool capped, float u0, 
 } /// @note namespace
 
 math::Vector3 SampleFluidSourcePoint(const FluidSource& source, const math::Vector3& center,
-                                     float u0, float u1, float u2, bool isVolumetric)
+                                     float u0, float u1, float u2, bool volumetric)
 {
     const float sx = (std::max)(source.size.x, 0.0f);
     const float sy = (std::max)(source.size.y, 0.0f);
@@ -196,28 +196,28 @@ math::Vector3 SampleFluidSourcePoint(const FluidSource& source, const math::Vect
     math::Vector3 offset = { 0.0f, 0.0f, 0.0f };
     switch (source.shape) {
     case FluidSourceShape::Box:
-        offset = { sx * (2.0f * u0 - 1.0f), sy * (2.0f * u1 - 1.0f), isVolumetric ? sz * (2.0f * u2 - 1.0f) : 0.0f };
+        offset = { sx * (2.0f * u0 - 1.0f), sy * (2.0f * u1 - 1.0f), volumetric ? sz * (2.0f * u2 - 1.0f) : 0.0f };
         break;
     case FluidSourceShape::Cone:
-        offset = isVolumetric ? SampleCone3D(source, sx, sy, u0, u1, u2) : SampleCone2D(source, sx, sy, u0, u1);
+        offset = volumetric ? SampleCone3D(source, sx, sy, u0, u1, u2) : SampleCone2D(source, sx, sy, u0, u1);
         break;
     case FluidSourceShape::Ring:
-        offset = isVolumetric ? SampleRing3D(source, sx, sy, u0, u1, u2) : SampleRing2D(source, sx, sy, u0, u1, u2);
+        offset = volumetric ? SampleRing3D(source, sx, sy, u0, u1, u2) : SampleRing2D(source, sx, sy, u0, u1, u2);
         break;
     case FluidSourceShape::Texture:
-        offset = SampleTexturePlate(source, u0, u1, u2, isVolumetric);
+        offset = SampleTexturePlate(source, u0, u1, u2, volumetric);
         break;
     case FluidSourceShape::Capsule:
     case FluidSourceShape::Cylinder: {
         const bool capped = source.shape == FluidSourceShape::Cylinder;
         const SegmentFrame frame = MakeSegmentFrame(source.direction, { sx, sy, sz }, 0.0f);
-        offset = isVolumetric ? SampleSegment3D(frame, capped, u0, u1, u2) : SampleSegment2D(frame, capped, u0, u1);
+        offset = volumetric ? SampleSegment3D(frame, capped, u0, u1, u2) : SampleSegment2D(frame, capped, u0, u1);
         break;
     }
     case FluidSourceShape::Sphere:
     default:
         // 球では体積が半径の 3 乗、円では面積が 2 乗に比例する。乱数を対応する根に通して偏りを抑える。
-        if (isVolumetric) {
+        if (volumetric) {
             const float r = sx * std::cbrt(u0);
             const float cosTheta = 1.0f - 2.0f * u1;
             const float sinTheta = std::sqrt((std::max)(0.0f, 1.0f - cosTheta * cosTheta));
@@ -233,7 +233,7 @@ math::Vector3 SampleFluidSourcePoint(const FluidSource& source, const math::Vect
 
     // 2D の発生源は中心と同じ Z の断面へ配置する。
     math::Vector3 point = center + offset;
-    if (!isVolumetric) {
+    if (!volumetric) {
         point.z = center.z;
     }
     return point;
@@ -255,9 +255,9 @@ void FluidTextureSourceBasis(const FluidSource& source, math::Vector3& outRight,
 
 bool SampleFluidTextureSourcePoint(const FluidSource& source, const math::Vector3& center,
                                    const FluidSourceMask& mask, float u0, float u1, float u2,
-                                   float accept, bool isVolumetric, math::Vector3& outPoint)
+                                   float accept, bool volumetric, math::Vector3& outPoint)
 {
-    const math::Vector3 offset = SampleTexturePlate(source, u0, u1, u2, isVolumetric);
+    const math::Vector3 offset = SampleTexturePlate(source, u0, u1, u2, volumetric);
     math::Vector3 right;
     math::Vector3 up;
     math::Vector3 normal;
@@ -270,7 +270,7 @@ bool SampleFluidTextureSourcePoint(const FluidSource& source, const math::Vector
         return false;
     }
     outPoint = center + offset;
-    if (!isVolumetric) {
+    if (!volumetric) {
         outPoint.z = center.z;
     }
     return true;

@@ -856,36 +856,36 @@ void DrawSelectedVolumes(EditorContext& ctx, ImDrawList* dl, scene::GameObject& 
 
 } // namespace
 
-void WorldAuthoringPanel::DrawSceneDebug(EditorContext& ctx, const ImVec2& origin, const ImVec2& size) const
+void WorldAuthoringPanel::DrawSceneDebug(EditorContext& context, const ImVec2& origin, const ImVec2& size) const
 {
-    if (!visible || !ctx.activeScene || !ctx.editorCamera || m_project != ctx.projectRoot
-        || m_sceneGeneration != ctx.activeScene->GetRenderSceneGeneration()) {
+    if (!visible || !context.activeScene || !context.editorCamera || m_project != context.projectRoot
+        || m_sceneGeneration != context.activeScene->GetRenderSceneGeneration()) {
         return;
     }
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(origin, {origin.x + size.x, origin.y + size.y}, true);
     if (m_showBiomeBounds) {
         std::size_t count = 0;
-        for (const auto id : ctx.activeScene->GetEntities<scene::WorldBiomeVolumeComponent>()) {
+        for (const auto id : context.activeScene->GetEntities<scene::WorldBiomeVolumeComponent>()) {
             if (count >= 128) {
                 break;
             }
-            if (std::find(ctx.selectedEntities.begin(), ctx.selectedEntities.end(), id) != ctx.selectedEntities.end()) {
+            if (std::find(context.selectedEntities.begin(), context.selectedEntities.end(), id) != context.selectedEntities.end()) {
                 continue;
             }
-            const auto* owner = ctx.activeScene->GetGameObject(id);
-            const auto* biome = ctx.activeScene->GetComponent<scene::WorldBiomeVolumeComponent>(id);
+            const auto* owner = context.activeScene->GetGameObject(id);
+            const auto* biome = context.activeScene->GetComponent<scene::WorldBiomeVolumeComponent>(id);
             if (!owner || !biome || owner->IsRuntimeGenerated()) {
                 continue;
             }
-            DrawBiomeBounds(ctx, draw, *owner, *biome, origin, size);
+            DrawBiomeBounds(context, draw, *owner, *biome, origin, size);
             ++count;
         }
     }
 
-    const auto* owner = m_volume[0] ? ctx.activeScene->FindByGuid(m_volume) : nullptr;
-    const auto* volume = owner ? ctx.activeScene->GetComponent<scene::WorldPcgVolumeComponent>(owner->GetID()) : nullptr;
-    const bool fresh = !ctx.undoStack || m_previewUndoRevision == ctx.undoStack->GetRevision();
+    const auto* owner = m_volume[0] ? context.activeScene->FindByGuid(m_volume) : nullptr;
+    const auto* volume = owner ? context.activeScene->GetComponent<scene::WorldPcgVolumeComponent>(owner->GetID()) : nullptr;
+    const bool fresh = !context.undoStack || m_previewUndoRevision == context.undoStack->GetRevision();
     const auto& snapshot = m_previewData.IsNull() ? m_volumeBounds : m_previewData;
     const auto* profile = snapshot.Find("profileReference");
     const bool current = fresh && volume && profile && profile->AsString() == volume->profilePath;
@@ -896,14 +896,14 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& ctx, const ImVec2& origi
         const auto* minimum = snapshot.Find("boundsMin");
         const auto* maximum = snapshot.Find("boundsMax");
         const bool selectedOverride = volume && volume->overrideBounds
-            && std::find(ctx.selectedEntities.begin(), ctx.selectedEntities.end(), owner->GetID()) != ctx.selectedEntities.end();
+            && std::find(context.selectedEntities.begin(), context.selectedEntities.end(), owner->GetID()) != context.selectedEntities.end();
         if (current && minimum && maximum && !m_partialUpdate && (!selectedOverride || draftPreview)) {
             auto color = IM_COL32(255, 205, 105, 240);
             if (!draftPreview) {
                 const bool activeVolume = volume->enabled && owner->activeInHierarchy();
                 color = activeVolume ? IM_COL32(96, 211, 255, 230) : IM_COL32(160, 166, 175, 130);
             }
-            DrawPcgFootprint(ctx, draw, minimum->AsVec3(), maximum->AsVec3(), y, origin, size, color,
+            DrawPcgFootprint(context, draw, minimum->AsVec3(), maximum->AsVec3(), y, origin, size, color,
                 draftPreview ? "Draft PCG bounds" : "PCG volume");
         }
         // 更新範囲を優先する。範囲を編集したドラフトは、既存のプレビューに現れない変更だけ別枠で描く。
@@ -914,14 +914,14 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& ctx, const ImVec2& origi
         if (m_partialUpdate || showDraftBounds) {
             const auto& low = m_partialUpdate ? m_updateBoundsMin : m_boundsMin;
             const auto& high = m_partialUpdate ? m_updateBoundsMax : m_boundsMax;
-            DrawPcgFootprint(ctx, draw, {low[0],y,low[2]}, {high[0],y,high[2]},
+            DrawPcgFootprint(context, draw, {low[0],y,low[2]}, {high[0],y,high[2]},
                 y, origin, size, IM_COL32(255, 205, 105, 240), m_partialUpdate ? "Update region" : "Draft PCG bounds");
         }
         if (const auto* boxes = snapshot.Find("exclusions"); current && boxes && boxes->IsArray()) {
             for (const auto& box : boxes->AsArray()) {
                 const auto low = box.Find("min")->AsVec3();
                 const auto high = box.Find("max")->AsVec3();
-                if (ValidDebugBounds(low, high)) DrawWireAabb(ctx, draw, low * 0.5f + high * 0.5f,
+                if (ValidDebugBounds(low, high)) DrawWireAabb(context, draw, low * 0.5f + high * 0.5f,
                     high * 0.5f - low * 0.5f, origin, size, IM_COL32(255, 128, 108, 210));
             }
         }
@@ -931,7 +931,7 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& ctx, const ImVec2& origi
     float nearest = 49.0f;
     const auto mouse = ImGui::GetMousePos();
     const bool hover = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(origin, {origin.x + size.x, origin.y + size.y});
-    const auto projection = ctx.editorCamera->GetViewProjection();
+    const auto projection = context.editorCamera->GetViewProjection();
     const auto drawSites = [&](const char* key, bool rejected) {
         const auto* points = m_previewData.Find(key);
         if (!points || !points->IsArray()) {

@@ -18,7 +18,7 @@ FBZZ_GRAPHICS_API void ExecuteBloomPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteSSAOPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteCausticsPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteCompositePass(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void ExecuteFxaaPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteFxaaPass(RenderPassContext& context);
 /// @note 内部解像度で仕上がった ctx.chainOutputRT を ctx.outputRT の実寸へ解像する。
 /// @note 等倍のフレームでは登録されない (チェーンが outputRT へ直接書き終えている)。
 FBZZ_GRAPHICS_API void ExecuteUpscalePass(RenderPassContext& ctx);
@@ -75,7 +75,7 @@ FBZZ_GRAPHICS_API bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView = 
 /// @note TAA_Blit — TAA 出力 (fxaaInput = taaHistoryA/B) を OutputRT に転送する。
 /// @note TAA は ping-pong 履歴バッファにのみ書き OutputRT には書かない。
 /// @note FXAA が後続にない場合、この blit なしでは viewport が黒になる。
-FBZZ_GRAPHICS_API void ExecuteTAABlitPass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteTAABlitPass(RenderPassContext& context);
 
 /// @note Motion Blur — カメラモーションブラー。深度再投影でモーションベクトルを生成して適用する。
 FBZZ_GRAPHICS_API void ExecuteMotionBlurPass(RenderPassContext& ctx);

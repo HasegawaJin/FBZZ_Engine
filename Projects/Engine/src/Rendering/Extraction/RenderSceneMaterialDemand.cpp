@@ -117,14 +117,14 @@ bool BindingScopeCertified(const RenderPassContext& context, bool completing = f
 }
 
 void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
-                           std::vector<uint32_t> items)
+                           std::vector<uint32_t> omittedItemIndices)
 {
-    if (!BindingScopeCertified(context) || !s_bindingDemandScope || items.empty()) {
+    if (!BindingScopeCertified(context) || !s_bindingDemandScope || omittedItemIndices.empty()) {
         return;
     }
     auto pending = std::make_unique<PendingBindings>();
     pending->snapshot = std::move(snapshot);
-    pending->items = std::move(items);
+    pending->items = std::move(omittedItemIndices);
     pending->resourceOwner = context.resources.GetInstanceId();
     pending->resourceEpoch = context.resources.GetResetVersion();
     pending->resourceFrame = context.resources.FrameStamp();

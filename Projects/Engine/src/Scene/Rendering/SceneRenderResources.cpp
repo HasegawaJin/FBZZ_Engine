@@ -27,13 +27,13 @@ void ReleaseParticleSimulationGpuResources(ParticleEmitter& component)
     runtime.gpuSpawnCount = 0;
     runtime.lastGpuSimulationFrame = UINT64_MAX;
 }
-void UnlinkRuntimeMesh(Scene& scene, EntityID id, const DoubleBufferedMesh& target)
+void UnlinkRuntimeMesh(Scene& scene, EntityID id, const DoubleBufferedMesh& mesh)
 {
     auto* renderer = scene.GetComponent<MeshRenderer>(id);
     if (!renderer) {
         return;
     }
-    for (const auto& slot : target.slots)
+    for (const auto& slot : mesh.slots)
         if (slot && renderer->mesh == slot.get()) {
             renderer->mesh = nullptr;
         }

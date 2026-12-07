@@ -72,10 +72,10 @@ namespace fbzz::physics
         [[nodiscard]] math::Vector3    GetAnchorParentWorld() const { return ParentAnchorWorld(); }
 
         FBZZ_PHYSICS_API void ResetLambda() override;
-        FBZZ_PHYSICS_API void SolvePosition(float h) override;
-        FBZZ_PHYSICS_API void SolvePhysicalPosition(float h) override;
-        FBZZ_PHYSICS_API void SolveCorrectionPosition(float h) override;
-        FBZZ_PHYSICS_API void SolveVelocity(float h) override;
+        FBZZ_PHYSICS_API void SolvePosition(float substepDuration) override;
+        FBZZ_PHYSICS_API void SolvePhysicalPosition(float substepDuration) override;
+        FBZZ_PHYSICS_API void SolveCorrectionPosition(float substepDuration) override;
+        FBZZ_PHYSICS_API void SolveVelocity(float substepDuration) override;
 
         class VelocityProjection
         {
@@ -120,9 +120,9 @@ namespace fbzz::physics
         /// @note 1 つでも違うと «広げたはずなのに押し戻される» という形でしか現れない。
         /// @note どちらも SolveLimits と同じ分解 (DecomposeSwingTwist + TwistAngle) を通す。
 
-        /// @param[in] deviation 親フレームから見た子フレームの相対回転。
+        /// @param[in] relativeRotation 親フレームから見た子フレームの相対回転。
         /// @param[in] margin    測った角へ足す余裕 [rad]。押されて少し越える分を吸収する。
-        FBZZ_PHYSICS_API void LearnLimits(const math::Quaternion& deviation, float margin);
+        FBZZ_PHYSICS_API void LearnLimits(const math::Quaternion& relativeRotation, float margin);
 
         /// @note 今の姿勢をそのまま可動域へ取り込む。
         /// @note クリップの要求値だけを学習すると、捕獲直後の «実際の角» が範囲外に残ることがある。
@@ -133,10 +133,10 @@ namespace fbzz::physics
         [[nodiscard]] FBZZ_PHYSICS_API math::Quaternion ChildFrameWorld()  const;
         [[nodiscard]] FBZZ_PHYSICS_API math::Vector3    ParentAnchorWorld() const;
 
-        FBZZ_PHYSICS_API void SolveDrive(float h);
-        FBZZ_PHYSICS_API void SolveDriveVelocity(float h);
-        FBZZ_PHYSICS_API void SolveLimits(float h);
-        FBZZ_PHYSICS_API void SolveSocket(float h);
+        FBZZ_PHYSICS_API void SolveDrive(float substepDuration);
+        FBZZ_PHYSICS_API void SolveDriveVelocity(float substepDuration);
+        FBZZ_PHYSICS_API void SolveLimits(float substepDuration);
+        FBZZ_PHYSICS_API void SolveSocket(float substepDuration);
 
         RigidBody* m_parent = nullptr; ///< 関節の親剛体の非所有参照。nullptr はワールド固定。
         RigidBody* m_child  = nullptr; ///< 関節の子剛体の非所有参照。

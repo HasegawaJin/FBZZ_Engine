@@ -135,16 +135,16 @@ private:
         float lambda = 0.0f; ///< 今のサブステップで蓄積した距離拘束の乗数。
         bool bending = false; ///< 伸び拘束と区別し、旧方式の曲げ剛性を使うかどうか。
     };
-    FBZZ_PHYSICS_API void SolveDistances(float h);
+    FBZZ_PHYSICS_API void SolveDistances(float substepDuration);
     struct BendConstraint {
         std::array<uint32_t,4> v{}; ///< 隣接する 2 面の共有辺と対向頂点の質点番号。
         float restAngle = 0; ///< 変形前の 2 面間の符号付き二面角 [rad]。
         float lambda = 0; ///< 今のサブステップで蓄積した曲げ拘束の乗数。
     };
-    FBZZ_PHYSICS_API void SolveBending(float h);
-    FBZZ_PHYSICS_API bool ApplyWind(float h, const ClothWindSampler& wind);
-    FBZZ_PHYSICS_API void SolveContacts(std::span<const ClothContact> contacts, float h);
-    FBZZ_PHYSICS_API void SolveMotion(std::span<const ClothMotionConstraint> motion, float fraction, float h, bool updateVelocity);
+    FBZZ_PHYSICS_API void SolveBending(float substepDuration);
+    FBZZ_PHYSICS_API bool ApplyWind(float substepDuration, const ClothWindSampler& wind);
+    FBZZ_PHYSICS_API void SolveContacts(std::span<const ClothContact> contacts, float substepDuration);
+    FBZZ_PHYSICS_API void SolveMotion(std::span<const ClothMotionConstraint> motion, float fraction, float substepDuration, bool updateVelocity);
     FBZZ_PHYSICS_API bool SolveSelfContacts();
     /// @note 開始位置 m_previous から現在位置までの掃引 AABB で候補を作る。候補数が上限を超えたら false。
     FBZZ_PHYSICS_API bool BuildPrimitivePairs(float inflation);

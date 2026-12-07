@@ -440,7 +440,7 @@ public:
         return found == m_views.end() ? nullptr : &found->second;
     }
     FBZZ_GRAPHICS_API bool PrepareView(RenderViewResources& view, IRenderer& renderer,
-                     ResourceHandle<RenderTargetTag> output, const RenderSettings& settings, bool needsStencil = false);
+                     ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil = false);
     /// @note ビュー所有者の破棄時に呼ぶ。共有シェーダーや他ビューの履歴は解放しない。
     FBZZ_GRAPHICS_API void ReleaseView(uint32_t key);
     FBZZ_GRAPHICS_API void ReleaseOutput(ResourceHandle<RenderTargetTag> output);

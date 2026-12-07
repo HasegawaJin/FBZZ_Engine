@@ -18,6 +18,6 @@ FBZZ_GRAPHICS_API void EndPreparedSkinningFrame(const std::shared_ptr<DX12Prepar
 FBZZ_GRAPHICS_API std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
     const std::shared_ptr<DX12PreparedSkinningPool>& pool, DX12Context& context,
     DX12PsoCache& pipelines, DX12StateTracker& tracker, ResourceManager& resources,
-    ResourceHandle<ShaderTag> shader, std::span<const CapturedSkinningRequest> requests,
+    ResourceHandle<ShaderTag> shaderHandle, std::span<const CapturedSkinningRequest> requests,
     std::span<const math::Matrix4> matrices);
 } // namespace fbzz::renderer

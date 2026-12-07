@@ -123,8 +123,8 @@ void Contour(const math::Vector3* p,const float* v,float threshold,std::vector<T
     }
 }
 } // namespace terrain_paint_clearance
-bool TerrainPaintClearance::NearWater(const math::Vector3& p,float distance) const {return terrain_paint_clearance::Near(water,waterIndex,p,distance,true);}
-float TerrainPaintClearance::WaterDistance(const math::Vector3& p, float radius) const
+bool TerrainPaintClearance::NearWater(const math::Vector3& position,float distance) const {return terrain_paint_clearance::Near(water,waterIndex,position,distance,true);}
+float TerrainPaintClearance::WaterDistance(const math::Vector3& position, float radius) const
 {
     using namespace terrain_paint_clearance;
     constexpr float NO_WATER = 1000000.0f;
@@ -133,17 +133,17 @@ float TerrainPaintClearance::WaterDistance(const math::Vector3& p, float radius)
     }
     float nearest = NO_WATER;
     float lastRejected = radius;
-    VisitEdges(water, waterIndex, p, radius, [&](const auto& edge) {
-        const auto point = ClosestOnEdge(edge, p);
-        const float squaredDistance = DistanceSquaredXZ(p, point);
-        if (!WithinWaterDistance(squaredDistance, point.y, p.y, lastRejected)) {
+    VisitEdges(water, waterIndex, position, radius, [&](const auto& edge) {
+        const auto point = ClosestOnEdge(edge, position);
+        const float squaredDistance = DistanceSquaredXZ(position, point);
+        if (!WithinWaterDistance(squaredDistance, point.y, position.y, lastRejected)) {
             return false;
         }
         // Preserve the float midpoints and strict XZ comparison of the original 16-step search.
         float low = 0.0f, high = radius;
         for (int step = 0; step < 16; ++step) {
             const float middle = (low + high) * 0.5f;
-            if (WithinWaterDistance(squaredDistance, point.y, p.y, middle)) {
+            if (WithinWaterDistance(squaredDistance, point.y, position.y, middle)) {
                 high = middle;
             } else {
                 low = middle;
@@ -155,17 +155,17 @@ float TerrainPaintClearance::WaterDistance(const math::Vector3& p, float radius)
     });
     return nearest;
 }
-bool TerrainPaintClearance::NearPath(const math::Vector3& p,float distance) const {return terrain_paint_clearance::Near(paths,pathIndex,p,distance,false);}
-bool TerrainPaintClearance::NearestWater(const math::Vector3& p, float radius, math::Vector3& nearest) const
+bool TerrainPaintClearance::NearPath(const math::Vector3& position,float distance) const {return terrain_paint_clearance::Near(paths,pathIndex,position,distance,false);}
+bool TerrainPaintClearance::NearestWater(const math::Vector3& position, float radius, math::Vector3& nearest) const
 {
-    return terrain_paint_clearance::Nearest(water, waterIndex, p, radius, nearest);
+    return terrain_paint_clearance::Nearest(water, waterIndex, position, radius, nearest);
 }
 
-float TerrainPaintClearance::PathDistance(const math::Vector3& p, float radius) const
+float TerrainPaintClearance::PathDistance(const math::Vector3& position, float radius) const
 {
     math::Vector3 nearest;
-    return terrain_paint_clearance::Nearest(paths, pathIndex, p, radius, nearest)
-        ? std::sqrt(terrain_paint_clearance::DistanceSquaredXZ(p, nearest)) : 1000000.0f;
+    return terrain_paint_clearance::Nearest(paths, pathIndex, position, radius, nearest)
+        ? std::sqrt(terrain_paint_clearance::DistanceSquaredXZ(position, nearest)) : 1000000.0f;
 }
 TerrainPaintClearance BuildTerrainPaintClearance(const scene::TerrainComponent& terrain,const scene::Transform& transform,
     const TerrainScatterBrush& region,std::span<const int> excludedLayers,

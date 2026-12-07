@@ -175,14 +175,14 @@ struct UISystemContext : UIInteractionContext {
 
 /// @note Context の定数バッファ・PSO・フォント・描画キャッシュを各作成元へ返す。
 /// @note 頂点プールは自動解放するが、ホストの終了時は全 GPU キャッシュを明示的に畳む。
-FBZZ_ENGINE_API void UISystemReleaseGpuResources(UISystemContext& ctx, renderer::ResourceManager& resources);
+FBZZ_ENGINE_API void UISystemReleaseGpuResources(UISystemContext& context, renderer::ResourceManager& resources);
 /// @note 各ハンドルの作成元へ返す。作成元が終了済みでも安全に Context を空にする。
-FBZZ_ENGINE_API void UISystemReleaseGpuResources(UISystemContext& ctx);
+FBZZ_ENGINE_API void UISystemReleaseGpuResources(UISystemContext& context);
 
 /// @note 呼び手が束縛した最終出力の深度へ、Reversed-Z のシーン深度を正規化 UV で転写する。
 /// @note カラーは保持する。描画スケールと出力の深度規約が違っても WorldSpace UI の遮蔽を保つ。
 FBZZ_ENGINE_API bool UICopySceneDepth(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-                      UISystemContext& ctx, renderer::ResourceHandle<renderer::TextureTag> sceneDepth,
+                      UISystemContext& context, renderer::ResourceHandle<renderer::TextureTag> sceneDepth,
                       bool reversedOutput);
 
 
@@ -193,7 +193,7 @@ FBZZ_ENGINE_API bool UICopySceneDepth(renderer::IRenderer& renderer, renderer::R
 
 /// @param[in] resources 呼び出し互換用。GPU 資源はキャッシュに記録した作成元へ返す。
 /// @note (実体はもう無く、ハンドルだけが残っている)。
-FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& ctx, renderer::ResourceManager* resources);
+FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& context, renderer::ResourceManager* resources);
 
 /// @note カメラのワールド位置 cameraWorldPos とワールド回転 cameraWorldRot。
 /// @note WorldSpace ヒット判定と ScreenSpaceCamera モードのためのカメラ姿勢。
@@ -205,7 +205,7 @@ FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& ctx, renderer::Resource
 FBZZ_ENGINE_API void UISystem(Scene& scene,
               renderer::IRenderer& renderer,
               renderer::ResourceManager& resources,
-              UISystemContext& ctx,
+              UISystemContext& context,
               float viewportWidth,
               float viewportHeight,
               math::Vector2 mouseInViewport,
@@ -225,7 +225,7 @@ FBZZ_ENGINE_API void UISystem(Scene& scene,
 FBZZ_ENGINE_API void UISelectionMaskSystem(Scene& scene,
                            renderer::IRenderer& renderer,
                            renderer::ResourceManager& resources,
-                           UISystemContext& ctx,
+                           UISystemContext& context,
                            float viewportWidth,
                            float viewportHeight,
                            const std::function<bool(GameObject&)>& isSelected,

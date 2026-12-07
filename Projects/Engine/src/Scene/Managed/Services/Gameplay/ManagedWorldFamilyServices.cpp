@@ -58,10 +58,10 @@ bool DoubleText(double value, std::vector<std::string>& output)
 }
 } // namespace
 ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
-    const ManagedBridgeRequest& request, int64_t integer, std::span<const float> p,
-    std::span<const std::string> t, ManagedServiceResult& result, bool fixedUpdate)
+    const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
+    std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
 {
-    if (request.flags > 1 || !std::all_of(p.begin(), p.end(), [](float value) { return std::isfinite(value); })) {
+    if (request.flags > 1 || !std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const bool read = request.flags == 1;
@@ -84,7 +84,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         switch (request.index) {
         case 0: case 2: case 3: case 4: case 5: case 10:
-            if (integer || !p.empty() || !t.empty()) {
+            if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 0) {
@@ -107,17 +107,17 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 1:
-            if (!Flag(integer) || !p.empty() || !t.empty()) {
+            if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             terrain->enabled = integer != 0; break;
         case 6: case 7: case 8: {
-            if (integer || p.size() != 2 || !t.empty()) {
+            if (integer || values.size() != 2 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 8) {
                 math::Vector3 position, normal;
-                output.integer = ScriptProxyFor<ScriptTerrainProxy>(view).TryGetSurfaceWorld(p[0], p[1], position, normal);
+                output.integer = ScriptProxyFor<ScriptTerrainProxy>(view).TryGetSurfaceWorld(values[0], values[1], position, normal);
                 if (output.integer) {
                     output.values = {position.x, position.y, position.z, normal.x, normal.y, normal.z};
                 }
@@ -128,24 +128,24 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 6) {
-                output.values = {terrain->GetHeightAt(p[0], p[1])};
+                output.values = {terrain->GetHeightAt(values[0], values[1])};
             }
             else if (request.index == 7) {
-                const auto normal = terrain->GetNormalAt((std::clamp)(p[0], 0.0f, (terrain->columns - 1) * terrain->cellSize),
-                    (std::clamp)(p[1], 0.0f, (terrain->rows - 1) * terrain->cellSize));
+                const auto normal = terrain->GetNormalAt((std::clamp)(values[0], 0.0f, (terrain->columns - 1) * terrain->cellSize),
+                    (std::clamp)(values[1], 0.0f, (terrain->rows - 1) * terrain->cellSize));
                 output.values = {normal.x, normal.y, normal.z};
             }
             break;
         }
         case 16: case 17: {
-            if (integer || p.size() != 4 || !t.empty() || p[3] < 0) {
+            if (integer || values.size() != 4 || !text.empty() || values[3] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             math::Vector3 position, normal;
-            const math::Vector3 reference{p[0], p[1], p[2]};
+            const math::Vector3 reference{values[0], values[1], values[2]};
             output.integer = request.index == 16
-                ? ScriptProxyFor<ScriptTerrainProxy>(view).TryGetFloorWorld(reference, p[3], position, normal)
-                : ScriptProxyFor<ScriptTerrainProxy>(view).TryGetCeilingWorld(reference, p[3], position, normal);
+                ? ScriptProxyFor<ScriptTerrainProxy>(view).TryGetFloorWorld(reference, values[3], position, normal)
+                : ScriptProxyFor<ScriptTerrainProxy>(view).TryGetCeilingWorld(reference, values[3], position, normal);
             if (output.integer) {
                 output.values = {position.x, position.y, position.z, normal.x, normal.y, normal.z};
             }
@@ -155,28 +155,28 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (!fixedUpdate || !Script::IsInPlayMode()) {
                 return ManagedBridgeStatus::INVALID_SCOPE;
             }
-            if (p.size() != 1 || !t.empty()) {
+            if (values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = terrain->SetHeightAtGrid(x, z, p[0]); break;
+            output.integer = terrain->SetHeightAtGrid(x, z, values[0]); break;
         case 11: case 12: {
             int layer = 0;
-            if (t.size() != 1 || !ParseIndex(t[0], layer) || p.size() != (request.index == 11 ? 0U : 1U)) {
+            if (text.size() != 1 || !ParseIndex(text[0], layer) || values.size() != (request.index == 11 ? 0U : 1U)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 11) {
                 output.values = {terrain->GetLayerWeightAtGrid(x, z, layer)};
             }
             else {
-                if (p[0] < 0 || p[0] > 1) {
+                if (values[0] < 0 || values[0] > 1) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                output.integer = terrain->PaintLayerAtGrid(x, z, layer, p[0]);
+                output.integer = terrain->PaintLayerAtGrid(x, z, layer, values[0]);
             }
             break;
         }
         case 13:
-            if (!p.empty() || !t.empty()) {
+            if (!values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             output.integer = terrain->IsHoleCell(x, z); break;
@@ -184,21 +184,21 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (!fixedUpdate || !Script::IsInPlayMode()) {
                 return ManagedBridgeStatus::INVALID_SCOPE;
             }
-            if (p.size() != 1 || (p[0] != 0 && p[0] != 1) || !t.empty()) {
+            if (values.size() != 1 || (values[0] != 0 && values[0] != 1) || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const bool old = terrain->IsHoleCell(x, z);
-            output.integer = terrain->SetHoleCell(x, z, p[0] != 0);
-            if (output.integer && old != (p[0] != 0)) {
+            output.integer = terrain->SetHoleCell(x, z, values[0] != 0);
+            if (output.integer && old != (values[0] != 0)) {
                 terrain->RequestHoleRebuild();
             }
             break;
         }
         case 15: {
-            if (!p.empty() || t.size() != 1 || integer < 0 || integer > std::numeric_limits<int>::max()) {
+            if (!values.empty() || text.size() != 1 || integer < 0 || integer > std::numeric_limits<int>::max()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            std::string path; if (!MaterialPath(t[0], path)) return ManagedBridgeStatus::INVALID_ARGUMENT;
+            std::string path; if (!MaterialPath(text[0], path)) return ManagedBridgeStatus::INVALID_ARGUMENT;
             output.integer = terrain->SetLayerMaterial(static_cast<int>(integer), path); break;
         }
         }
@@ -209,7 +209,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         if (!water || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::WATER))) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (related || !t.empty() || request.index > 13) {
+        if (related || !text.empty() || request.index > 13) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (read != (request.index == 0 || request.index == 2 || request.index == 4 || request.index == 6 || request.index == 8 || request.index == 9 || request.index == 10)) {
@@ -217,7 +217,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         switch (request.index) {
         case 0: case 2: case 4: case 6: case 8:
-            if (integer || !p.empty()) {
+            if (integer || !values.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 0) {
@@ -237,7 +237,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 1: case 5: case 7:
-            if (!Flag(integer) || !p.empty()) {
+            if (!Flag(integer) || !values.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 1) {
@@ -251,30 +251,30 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 3:
-            if (integer || p.size() != 1) {
+            if (integer || values.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptWaterProxy>(view).SetWaveAmplitudeScale(p[0]); break;
+            ScriptProxyFor<ScriptWaterProxy>(view).SetWaveAmplitudeScale(values[0]); break;
         case 9: case 10:
-            if (integer || p.size() != 3) {
+            if (integer || values.size() != 3) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.values = {request.index == 9 ? ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightWorld(p[0], p[1], p[2]) : ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightLocal(p[0], p[1], p[2])}; break;
+            output.values = {request.index == 9 ? ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightWorld(values[0], values[1], values[2]) : ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightLocal(values[0], values[1], values[2])}; break;
         case 11: case 12:
             if (!Script::IsInPlayMode()) {
                 return ManagedBridgeStatus::INVALID_SCOPE;
             }
-            if (integer || p.size() != 4 || p[3] < 0 || p[3] > 1) {
+            if (integer || values.size() != 4 || values[3] < 0 || values[3] > 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 11) {
-                ScriptProxyFor<ScriptWaterProxy>(view).AddRipple({p[0], p[1], p[2]}, p[3]);
+                ScriptProxyFor<ScriptWaterProxy>(view).AddRipple({values[0], values[1], values[2]}, values[3]);
             }
             else {
-                ScriptProxyFor<ScriptWaterProxy>(view).Splash({p[0], p[1], p[2]}, p[3]);
+                ScriptProxyFor<ScriptWaterProxy>(view).Splash({values[0], values[1], values[2]}, values[3]);
             }
             if (request.index == 11) {
-                static_cast<void>(QueueWaterSurfaceInteraction(scene, target.GetID(), {p[0], p[1], p[2]}, p[3]));
+                static_cast<void>(QueueWaterSurfaceInteraction(scene, target.GetID(), {values[0], values[1], values[2]}, values[3]));
             }
             break;
         case 13: {
@@ -282,18 +282,18 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 return ManagedBridgeStatus::INVALID_SCOPE;
             }
             // 種類と引数の個数が正しい場合だけ、末尾の半径・強度・寿命を読む。
-            if (integer < 0 || integer > static_cast<int64_t>(WaterInteractionKind::SEDIMENT) || p.size() != 9) {
+            if (integer < 0 || integer > static_cast<int64_t>(WaterInteractionKind::SEDIMENT) || values.size() != 9) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            const float radius = p[6];
-            const float strength = p[7];
-            const float lifetime = p[8];
+            const float radius = values[6];
+            const float strength = values[7];
+            const float lifetime = values[8];
             if (radius <= 0 || radius > 32 || strength <= 0 || strength > 1 || lifetime <= 0 || lifetime > 60) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
 
             const WaterInteractionImpulse impulse{static_cast<WaterInteractionKind>(integer),
-                {p[0], p[1], p[2]}, {p[3], p[4], p[5]}, radius, strength, lifetime};
+                {values[0], values[1], values[2]}, {values[3], values[4], values[5]}, radius, strength, lifetime};
             output.integer = QueueWaterInteraction(scene, target.GetID(), impulse);
             break;
         }
@@ -313,7 +313,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         switch (request.index) {
         case 0: case 2: case 4: case 5: case 6:
-            if (integer || !p.empty() || !t.empty()) {
+            if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 0) {
@@ -333,22 +333,22 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 1:
-            if (!Flag(integer) || !p.empty() || !t.empty()) {
+            if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             vfx->enabled = integer != 0; break;
         case 3:
-            if (integer || p.size() != 1 || !t.empty()) {
+            if (integer || values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptVFXProxy>(view).SetSpeed(p[0]); break;
+            ScriptProxyFor<ScriptVFXProxy>(view).SetSpeed(values[0]); break;
         case 7:
-            if (!Flag(integer) || !p.empty() || !t.empty()) {
+            if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             ScriptProxyFor<ScriptVFXProxy>(view).Play(integer != 0); break;
         case 8: case 9: case 10:
-            if (integer || !p.empty() || !t.empty()) {
+            if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 8) {
@@ -362,10 +362,10 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 11:
-            if (integer || !p.empty() || t.size() != 1 || t[0].empty()) {
+            if (integer || !values.empty() || text.size() != 1 || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            vfx->Trigger(t[0]); break;
+            vfx->Trigger(text[0]); break;
         }
         break;
     }
@@ -383,7 +383,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         }
         switch (request.index) {
         case 0: case 2: case 4: case 5: case 6: case 7:
-            if (integer || !p.empty() || !t.empty()) {
+            if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 0) {
@@ -418,17 +418,17 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 1:
-            if (!Flag(integer) || !p.empty() || !t.empty()) {
+            if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             sequence->enabled = integer != 0; break;
         case 3:
-            if (integer || p.size() != 1 || !t.empty()) {
+            if (integer || values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            sequence->speed = p[0]; break;
+            sequence->speed = values[0]; break;
         case 8: case 9: case 10: case 11: case 14:
-            if (integer || !p.empty() || !t.empty()) {
+            if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             if (request.index == 8) {
@@ -448,20 +448,20 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         case 12: {
-            if (integer || !p.empty() || t.size() != 1) {
+            if (integer || !values.empty() || text.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            double seconds = 0; const auto parsed = std::from_chars(t[0].data(), t[0].data() + t[0].size(), seconds);
-            if (parsed.ec != std::errc{} || parsed.ptr != t[0].data() + t[0].size() || !std::isfinite(seconds)) {
+            double seconds = 0; const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), seconds);
+            if (parsed.ec != std::errc{} || parsed.ptr != text[0].data() + text[0].size() || !std::isfinite(seconds)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             sequence->SetTime(seconds); break;
         }
         case 13:
-            if (integer || !p.empty() || t.size() != 1 || t[0].empty() || (related && related->GetScene() != &scene)) {
+            if (integer || !values.empty() || text.size() != 1 || text[0].empty() || (related && related->GetScene() != &scene)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSequenceProxy>(view).Bind(t[0], related); break;
+            ScriptProxyFor<ScriptSequenceProxy>(view).Bind(text[0], related); break;
         }
         break;
     }

@@ -12,10 +12,10 @@
 
 namespace fbzz::audio {
 
-/// @note spec から 16bit モノラル PCM を生成する。
-/// @param[out] outFmt 生成した PCM の形式。spec.sampleRate が 0 なら 44100 を入れて返す。
+/// @note inputSpec から 16bit モノラル PCM を生成する。
+/// @param[out] outFmt 生成した PCM の形式。inputSpec.sampleRate が 0 なら 44100 を入れて返す。
 /// @return  総再生長が 0 以下、または amplitude が 0 以下なら空。outFmt は未定義。
-[[nodiscard]] FBZZ_ENGINE_API std::vector<uint8_t> Render(const SynthSpec& spec, WaveFormat& outFmt);
+[[nodiscard]] FBZZ_ENGINE_API std::vector<uint8_t> Render(const SynthSpec& inputSpec, WaveFormat& outFmt);
 
 /// @note プリセットの基準 spec。seed が 0 以外なら Mutate を軽く掛けた派生を返す。
 [[nodiscard]] FBZZ_ENGINE_API SynthSpec MakePreset(SynthPreset preset, uint32_t seed = 0);

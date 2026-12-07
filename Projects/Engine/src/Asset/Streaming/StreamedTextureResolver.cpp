@@ -128,12 +128,12 @@ const TextureAsset* StreamedTextureResolver::ResolveAsset(renderer::ResourceMana
     return entry ? Complete(*entry) : nullptr;
 }
 
-uint64_t StreamedTextureResolver::ResolveContentRevision(renderer::ResourceManager& resources, std::string_view ref)
+uint64_t StreamedTextureResolver::ResolveContentRevision(renderer::ResourceManager& resources, std::string_view reference)
 {
-    if (!ResolveAsset(resources, ref)) {
+    if (!ResolveAsset(resources, reference)) {
         return 0;
     }
-    Entry* entry = Acquire(ref);
+    Entry* entry = Acquire(reference);
     return entry ? AssetStreamer::Engine().GetStatus(entry->lease.Handle()).publishedRevision : 0;
 }
 renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveGpuWithSourceSize(

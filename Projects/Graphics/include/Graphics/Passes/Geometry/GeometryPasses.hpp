@@ -420,7 +420,7 @@ public:
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
-FBZZ_GRAPHICS_API void ExecuteParticlePass(RenderPassContext& ctx);
+FBZZ_GRAPHICS_API void ExecuteParticlePass(RenderPassContext& context);
 FBZZ_GRAPHICS_API void ExecuteParticleOverdrawPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteParticleReactivePass(RenderPassContext& ctx);
 }

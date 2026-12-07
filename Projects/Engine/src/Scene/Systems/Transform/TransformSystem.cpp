@@ -28,21 +28,21 @@ static math::Vector3 ComputeWorldScale(const Transform& local, const Transform* 
     };
 }
 
-void UpdateWorldTransform(Transform& tf, const Transform* parentTransform) {
-    if (parentTransform) {
+void UpdateWorldTransform(Transform& transform, const Transform* parent) {
+    if (parent) {
         // 子の位置は親から見た距離。親の各軸の倍率を掛け、親の向きに回してから、世界空間での親の位置を足す。
         const math::Vector3 scaledLocal = {
-            tf.position.x * parentTransform->worldScale.x,
-            tf.position.y * parentTransform->worldScale.y,
-            tf.position.z * parentTransform->worldScale.z
+            transform.position.x * parent->worldScale.x,
+            transform.position.y * parent->worldScale.y,
+            transform.position.z * parent->worldScale.z
         };
-        tf.worldRotation   = (parentTransform->worldRotation * tf.rotation).Normalized();
-        tf.worldPosition   = parentTransform->worldPosition + parentTransform->worldRotation * scaledLocal;
+        transform.worldRotation   = (parent->worldRotation * transform.rotation).Normalized();
+        transform.worldPosition   = parent->worldPosition + parent->worldRotation * scaledLocal;
     } else {
-        tf.worldRotation   = tf.rotation;
-        tf.worldPosition   = tf.position;
+        transform.worldRotation   = transform.rotation;
+        transform.worldPosition   = transform.position;
     }
-    tf.worldScale = ComputeWorldScale(tf, parentTransform);
+    transform.worldScale = ComputeWorldScale(transform, parent);
 }
 
 static void UpdateWorldTransform(GameObject& go, const Transform* parentTransform)
@@ -212,7 +212,7 @@ void FlushWorldTransforms(GameObject& root)
     UpdateWorldTransformQueue(pending);
 }
 
-void SetWorldPose(Transform& tf, const Transform* parent,
+void SetWorldPose(Transform& transform, const Transform* parent,
                   const math::Vector3& worldPosition,
                   const math::Quaternion& worldRotation,
                   const math::Vector3& worldScale)
@@ -226,21 +226,21 @@ void SetWorldPose(Transform& tf, const Transform* parent,
         };
     };
 
-    tf.worldPosition = worldPosition;
-    tf.worldRotation = worldRotation.Normalized();
-    tf.worldScale    = worldScale;
+    transform.worldPosition = worldPosition;
+    transform.worldRotation = worldRotation.Normalized();
+    transform.worldScale    = worldScale;
 
     if (parent) {
         const Transform& pt = *parent;
         const math::Quaternion inverseParentRotation = pt.worldRotation.Inverse();
-        tf.position = divideSafe(
+        transform.position = divideSafe(
             inverseParentRotation * (worldPosition - pt.worldPosition), pt.worldScale);
-        tf.rotation = (inverseParentRotation * worldRotation).Normalized();
-        tf.scale    = divideSafe(worldScale, pt.worldScale);
+        transform.rotation = (inverseParentRotation * worldRotation).Normalized();
+        transform.scale    = divideSafe(worldScale, pt.worldScale);
     } else {
-        tf.position = worldPosition;
-        tf.rotation = worldRotation.Normalized();
-        tf.scale    = worldScale;
+        transform.position = worldPosition;
+        transform.rotation = worldRotation.Normalized();
+        transform.scale    = worldScale;
     }
 }
 

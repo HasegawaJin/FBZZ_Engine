@@ -52,17 +52,17 @@ uint32_t DX12StructuredBuffer::GetBindlessIndex() const
     return slot;
 }
 
-bool DX12StructuredBuffer::UpdateRegion(const void* data, size_t bytes, size_t offset)
+bool DX12StructuredBuffer::UpdateRegion(const void* data, size_t sizeBytes, size_t offsetBytes)
 {
-    if (!data || bytes==0 || offset>GetSize() || bytes>GetSize()-offset || m_gpuLocalReadOnly) {
+    if (!data || sizeBytes==0 || offsetBytes>GetSize() || sizeBytes>GetSize()-offsetBytes || m_gpuLocalReadOnly) {
         return false;
     }
-    if (!m_readWrite) { std::memcpy(m_mapped+offset,data,bytes); return true; }
+    if (!m_readWrite) { std::memcpy(m_mapped+offsetBytes,data,sizeBytes); return true; }
     if (!m_context || !m_context->IsFrameOpen()) {
         return false;
     }
     m_tracker->Transition(m_context->GetCommandList(),m_resource.Get(),D3D12_RESOURCE_STATE_COPY_DEST);
-    const bool copied=m_context->StageBufferCopy(m_resource.Get(),data,bytes,offset);
+    const bool copied=m_context->StageBufferCopy(m_resource.Get(),data,sizeBytes,offsetBytes);
     m_tracker->Transition(m_context->GetCommandList(),m_resource.Get(),D3D12_RESOURCE_STATE_COMMON);
     return copied;
 }

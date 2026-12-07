@@ -63,7 +63,7 @@ namespace fbzz::physics
 
         /// @brief ワールド空間の接触点における A の速度から B の速度を引く。重心まわりの回転も含む。
         /// @note 速度解決前の接近速度が必要な場合は Resolve より前に呼ぶ。
-        [[nodiscard]] FBZZ_PHYSICS_API static math::Vector3 RelativeVelocityAt(const ContactPoint& cp);
+        [[nodiscard]] FBZZ_PHYSICS_API static math::Vector3 RelativeVelocityAt(const ContactPoint& contact);
 
     private:
         friend class World;
@@ -153,11 +153,11 @@ namespace fbzz::physics
         /// @}
 
         /// @brief 法線方向の PGS インパルス解決 (クランプ付き蓄積)。
-        FBZZ_PHYSICS_API void ResolveVelocity(ContactPoint& cp);
+        FBZZ_PHYSICS_API void ResolveVelocity(ContactPoint& contact);
         /// @brief 摩擦インパルス解決 (コーン制約)。
-        FBZZ_PHYSICS_API void ResolveFriction(ContactPoint& cp);
+        FBZZ_PHYSICS_API void ResolveFriction(ContactPoint& contact);
         /// @brief 速度解決だけでは残る貫通を Baumgarte で補正する。
-        FBZZ_PHYSICS_API void ResolvePosition(ContactPoint& cp);
+        FBZZ_PHYSICS_API void ResolvePosition(ContactPoint& contact);
 
         static constexpr int   VELOCITY_ITER = 6;   ///< @note Warm Starting で削減
         static constexpr float SLOP          = 0.01f; ///< 位置補正を加えずに許容する貫通の深さ [m]。

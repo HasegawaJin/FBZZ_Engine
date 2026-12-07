@@ -45,11 +45,11 @@ struct PreparedShadows {
 /// @param[in] bounds ワールド空間の描画候補を覆う球。半径は正であること。
 FBZZ_GRAPHICS_API PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
     const ShadowBounds& bounds, const math::Vector3& lightDirection,
-    float shadowDistance, float shadowBias);
+    float dirShadowDistance, float shadowBias);
 /// @note キャッシュ対象の投影に再利用用の余白を加える。
 FBZZ_GRAPHICS_API PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& settings,
     const ShadowBounds& bounds, const math::Vector3& lightDirection,
-    float shadowDistance, float shadowBias, bool padCachedCascades);
+    float dirShadowDistance, float shadowBias, bool padCachedCascades);
 /// @return 再利用するときは true。対応する投影も前回の深度とそろえる。
 FBZZ_GRAPHICS_API bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shadows,
     const Camera& camera, const math::Vector3& lightDirection, const FarShadowCacheKey& key, uint64_t frame, int index);

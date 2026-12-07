@@ -339,7 +339,7 @@ bool Input::KeyHeld(KeyCode key)
     return s_current[k] || s_injectedKeys[k];
 }
 
-bool Input::MouseButton    (int b) { return  s_mouseCurrent[b] || s_injectedMouseButtons[b]; }
+bool Input::MouseButton    (int button) { return  s_mouseCurrent[button] || s_injectedMouseButtons[button]; }
 
 math::Vector2 Input::MousePosition() { return s_mousePos; }
 math::Vector2 Input::MouseDelta()

@@ -262,7 +262,7 @@ struct TerrainFlowCarveSettings {
 };
 
 /// @note Plans a branched channel network for the first surface using a shared regional/refined drainage graph.
-bool PlanTerrainFlowCarve(std::span<const TerrainAnalysisSurface> surfaces, const TerrainFlowCarveSettings& settings,
+bool PlanTerrainFlowCarve(std::span<const TerrainAnalysisSurface> sources, const TerrainFlowCarveSettings& settings,
     TerrainRiverCarvePlan& out, int& reaches, std::string& diagnostic);
 
 struct TerrainFlowNetworkPlan {

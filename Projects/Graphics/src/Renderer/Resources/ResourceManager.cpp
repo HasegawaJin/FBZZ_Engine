@@ -170,14 +170,14 @@ ResourceManager* ResourceManager::Active()
     return s_activeResourceManager;
 }
 
-ResourceManager* ResourceManager::FindOwner(uint64_t instanceId)
+ResourceManager* ResourceManager::FindOwner(uint64_t owner)
 {
     // 関数 static の GPU キャッシュは台帳より遅く破棄され得る。終了済みの台帳へ触れない。
-    if (!s_managerRegistryAlive || instanceId == 0) {
+    if (!s_managerRegistryAlive || owner == 0) {
         return nullptr;
     }
     const auto& instances = LiveResourceManagers();
-    const auto found = instances.find(instanceId);
+    const auto found = instances.find(owner);
     return found == instances.end() ? nullptr : found->second;
 }
 
@@ -1129,15 +1129,15 @@ void ResourceManager::Update(ResourceHandle<StructuredBufferTag> h, const void* 
     }
 }
 
-bool ResourceManager::UpdateRegion(ResourceHandle<StructuredBufferTag> handle, const void* data, size_t bytes, size_t offset)
+bool ResourceManager::UpdateRegion(ResourceHandle<StructuredBufferTag> handle, const void* data, size_t sizeBytes, size_t offsetBytes)
 {
-    if (!data || bytes==0) {
+    if (!data || sizeBytes==0) {
         return false;
     }
     bool result=false;
     m_renderer.ExecuteResourceOperation([&] {
-        if (auto* buffer=Get(handle); buffer && offset<=buffer->GetSize() && bytes<=buffer->GetSize()-offset) {
-            result=buffer->UpdateRegion(data,bytes,offset);
+        if (auto* buffer=Get(handle); buffer && offsetBytes<=buffer->GetSize() && sizeBytes<=buffer->GetSize()-offsetBytes) {
+            result=buffer->UpdateRegion(data,sizeBytes,offsetBytes);
         }
     });
     return result;

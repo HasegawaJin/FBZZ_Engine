@@ -22,7 +22,7 @@ struct Matrix4 {
     static Matrix4 Zero();
 
     static Matrix4 Translate(const Vector3& t);
-    FBZZ_MATH_API static Matrix4 Rotate(const Quaternion& q);
+    FBZZ_MATH_API static Matrix4 Rotate(const Quaternion& rotation);
     static Matrix4 Scale(const Vector3& s);
     /// @note 列ベクトルにスケール、回転、平行移動の順で適用する。
     FBZZ_MATH_API static Matrix4 TRS(const Vector3& translation, const Quaternion& rotation, const Vector3& scale);
@@ -51,14 +51,14 @@ struct Matrix4 {
 
     static Matrix4 Transpose(const Matrix4& mat);
     /// @note ほぼ特異な行列は契約違反を報告して単位行列を返す。Transform のスケールが 0 の場合などに起きる。
-    FBZZ_MATH_API static Matrix4 Inverse(const Matrix4& mat);
+    FBZZ_MATH_API static Matrix4 Inverse(const Matrix4& matrix);
 
     /// @brief 法線変換行列 (逆転置) をアフィン行列限定で安く求める。
-    /// @return Transpose(Inverse(mat)) の左上 3x3 と同じ値。平行移動成分は寄与しないため残りは単位行列。
+    /// @return Transpose(Inverse(matrix)) の左上 3x3 と同じ値。平行移動成分は寄与しないため残りは単位行列。
     /// @note 完全な 4x4 逆行列より安い。アフィン行列は左上 3x3 の余因子行列 1 回で足りる。
     /// @note シェーダーは float3x3 へキャストして使うため、左上 3x3 が一致していれば結果は変わらない。
     /// @note 行列式がほぼ 0 なら単位行列を返す。
-    FBZZ_MATH_API static Matrix4 InverseTransposeAffine(const Matrix4& mat);
+    FBZZ_MATH_API static Matrix4 InverseTransposeAffine(const Matrix4& matrix);
 
     /// @brief 転置行列を返す。
     /// @note HLSL cbuffer は column-major で読むため、row-major な C++ 側の行列はこれで転置してからアップロードする。

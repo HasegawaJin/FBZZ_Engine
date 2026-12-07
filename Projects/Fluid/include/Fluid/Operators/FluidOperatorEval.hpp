@@ -60,15 +60,15 @@ struct FluidOperatorPose {
 [[nodiscard]] FBZZ_FLUID_API bool FluidForceActive(const FluidForce& force, float time);
 
 /// @note 発生源の形の中での注入の重み [0,1] (形の外は 0。ノイズ揺らぎは含まない)。
-/// @note minSize: これより小さい寸法はこの値まで広げる (格子ならセル幅)。d = p − center (2D は d.z = 0)、
+/// @note minimumSize: これより小さい寸法はこの値まで広げる (格子ならセル幅)。d = point − center (2D は d.z = 0)、
 /// @note a = normalize(direction) (長さ 0 なら (0,1,0))。
-/// @note Sphere r=max(size.x,minSize): q²=|d|²/r²、w=(1−q²)²。Box h=max(size,minSize)各軸: q=max(|d|/h)、w=saturate((1−q)×4)
-/// @note Cone L,R=size.y,size.x: t=dot(d,a)、[0,L]外は0、ρ=|d−at|、rt=max(Rt/L,minSize/2)、w=(1−ρ²/rt²)²×saturate((1−t/L)×4)
+/// @note Sphere r=max(size.x,minimumSize): q²=|d|²/r²、w=(1−q²)²。Box h=max(size,minimumSize)各軸: q=max(|d|/h)、w=saturate((1−q)×4)
+/// @note Cone L,R=size.y,size.x: t=dot(d,a)、[0,L]外は0、ρ=|d−at|、rt=max(Rt/L,minimumSize/2)、w=(1−ρ²/rt²)²×saturate((1−t/L)×4)
 /// @note Ring R,r=size.x,size.y: h=dot(d,a)、ρ=|d−ah|−R、w=(1−(ρ²+h²)/r²)²
 /// @note Capsule/Cylinder R,H=size.x,size.y: hc=clamp(dot(d,a),±H) (Cylinder は |h|>H で 0)、ρ=|d−ahc|、w=(1−ρ²/R²)²
 /// @note いずれも境界で q² (Box は q) >= 1 なら 0。
-[[nodiscard]] FBZZ_FLUID_API float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, const math::Vector3& p,
-                                      float minSize, bool volumetric);
+[[nodiscard]] FBZZ_FLUID_API float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, const math::Vector3& point,
+                                      float minimumSize, bool volumetric);
 
 /// @note 液体の粒子を湧かせる位置: 形の中でほぼ一様な点。u0..u2 は [0,1) の乱数。2D では z = center.z の
 /// @note 断面から選ぶ。Texture は板 (箱) の中の一様な点 (マスクは見ない — 下の関数を使う)。
@@ -137,17 +137,17 @@ FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vec
 [[nodiscard]] FBZZ_FLUID_API math::Vector3 FluidColliderNormal(const FluidCollider& collider, const math::Vector3& center,
                                                 const math::Vector3& p, float minSize, bool volumetric);
 
-/// @brief 力が dt 秒で与える速度の変化 Δv。forceIndex は有効な部品だけを数えた添字 (GPU も同じ順で数える)。
+/// @brief 力が deltaTime 秒で与える速度の変化 Δv。forceIndex は有効な部品だけを数えた添字 (GPU も同じ順で数える)。
 /// @note 呼び出し順: 浮力・全体風・乱流の後、減衰の前に足す (Drag は途中まで足した速度を見る)。
 /// @note 強さ→influence の順で掛ける: GPU は定数へ strength×倍率を入れシェーダーが influence を掛けるため、
 /// @note 同じ順でないと丸めの分だけ CPU と GPU の絵がずれる。
-/// @note d=p−center (2D はd.z=0)、influence=radius>0?(1−dist/radius)^falloffPower:1 (dist>=radius なら0)、
+/// @note d=position−center (2D はd.z=0)、influence=radius>0?(1−dist/radius)^falloffPower:1 (dist>=radius なら0)、
 /// @note s=strength×strengthScale×influence、a=normalize(direction) (長さ0なら(1,0,0))。2D は Δv.z=0。
-/// @note Wind:a×s×dt  Attract/Repulse:∓(d/dist)×s×dt (dist<1e-5で0)  Vortex:(cross(k,d)正規化)×s×dt
-/// @note Noise:CurlNoise(p×freq+noiseOffset+idx依存オフセット)×s×dt  Drag:−velocity×(1−exp(−max(s,0)×dt))
+/// @note Wind:a×s×deltaTime  Attract/Repulse:∓(d/dist)×s×deltaTime (dist<1e-5で0)  Vortex:(cross(k,d)正規化)×s×deltaTime
+/// @note Noise:CurlNoise(position×freq+noiseOffset+idx依存オフセット)×s×deltaTime  Drag:−velocity×(1−exp(−max(s,0)×deltaTime))
 [[nodiscard]] FBZZ_FLUID_API math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& center,
-                                            const math::Vector3& p, const math::Vector3& velocity, float time,
-                                            float dt, const math::Vector3& noiseOffset, int forceIndex,
+                                            const math::Vector3& position, const math::Vector3& velocity, float time,
+                                            float deltaTime, const math::Vector3& noiseOffset, int forceIndex,
                                             bool volumetric, float strengthScale);
 
 } /// @note namespace fbzz::fluid

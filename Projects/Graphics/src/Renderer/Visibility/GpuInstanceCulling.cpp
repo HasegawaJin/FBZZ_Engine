@@ -284,17 +284,17 @@ bool GpuInstanceCulling::SubmitDeformed(IRenderer& renderer, ResourceManager& re
 }
 
 bool GpuInstanceCulling::SubmitStatic(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
-    std::span<const GpuCullInstance> source, DrawCall& call)
+    std::span<const GpuCullInstance> instances, DrawCall& call)
 {
-    if (source.empty() || source.size() > MAX_QUEUED_INSTANCES) {
+    if (instances.empty() || instances.size() > MAX_QUEUED_INSTANCES) {
         return false;
     }
 
     std::vector<PerInstanceData> transforms;
     std::vector<math::Vector4> spheres;
-    transforms.reserve(source.size());
-    spheres.reserve(source.size());
-    for (const auto& instance : source) {
+    transforms.reserve(instances.size());
+    spheres.reserve(instances.size());
+    for (const auto& instance : instances) {
         transforms.push_back({instance.world, instance.worldInvTranspose});
         spheres.push_back(instance.bounds);
     }

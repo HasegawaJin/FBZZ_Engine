@@ -242,17 +242,17 @@ void RecordDeferredSkinningDispatches(uint32_t dispatches, uint64_t vertices)
     g_frameStats.vertices += vertices;
 }
 
-void AccumulateSkinningFrameStats(RenderPassContext& ctx)
+void AccumulateSkinningFrameStats(RenderPassContext& context)
 {
-    g_frameStats.dispatches += ctx.statsSkinningDispatchCount;
-    g_frameStats.vertices += ctx.statsSkinningVertexCount;
-    g_frameStats.uploads += ctx.statsSkinningPaletteUploads;
-    g_frameStats.bytes += ctx.statsSkinningPaletteUploadBytes;
+    g_frameStats.dispatches += context.statsSkinningDispatchCount;
+    g_frameStats.vertices += context.statsSkinningVertexCount;
+    g_frameStats.uploads += context.statsSkinningPaletteUploads;
+    g_frameStats.bytes += context.statsSkinningPaletteUploadBytes;
     // ビューごとに、先行するビューで準備して再利用した分も含め、エンジンの同一フレーム内の実処理を報告する。
-    ctx.statsSkinningDispatchCount = g_frameStats.dispatches;
-    ctx.statsSkinningVertexCount = g_frameStats.vertices;
-    ctx.statsSkinningPaletteUploads = g_frameStats.uploads;
-    ctx.statsSkinningPaletteUploadBytes = g_frameStats.bytes;
+    context.statsSkinningDispatchCount = g_frameStats.dispatches;
+    context.statsSkinningVertexCount = g_frameStats.vertices;
+    context.statsSkinningPaletteUploads = g_frameStats.uploads;
+    context.statsSkinningPaletteUploadBytes = g_frameStats.bytes;
 }
 
 }
