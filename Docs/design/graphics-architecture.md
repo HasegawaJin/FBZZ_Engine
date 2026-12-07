@@ -17,9 +17,9 @@ Graphics は 3 つの層だけでできている。依存は **上から下へ�
 flowchart TB
     Engine["Engine (Rendering)<br/>シーンを読み、描画入力を作り、ビューごとに描画を頼む"]
     subgraph Graphics
-        Features["<b>Features</b> — 何を描くか<br/>パス (影・水・地形・後処理…)、機能ごとの資源の持ち主、<br/>パスを並べる組み立て (ViewPipeline)、RayTracing 拡張"]
-        Frame["<b>Frame</b> — 1 フレームを描く土台<br/>RenderGraph、パスの文脈、シーン入力、カメラと設定、<br/>可視性 (空間索引・カリング)、共通資源、拡張点"]
-        RHI["<b>RHI</b> — GPU とのやりとり<br/>資源 (ResourceManager と Store)、コマンドと描画スレッド、<br/>シェーダー・状態・メッシュ・材質、DX12"]
+        Features["Features — 何を描くか<br/>パス (影・水・地形・後処理…)、機能ごとの資源の持ち主、<br/>パスを並べる組み立て (ViewPipeline)、RayTracing 拡張"]
+        Frame["Frame — 1 フレームを描く土台<br/>RenderGraph、パスの文脈、シーン入力、カメラと設定、<br/>可視性 (空間索引・カリング)、共通資源、拡張点"]
+        RHI["RHI — GPU とのやりとり<br/>資源 (ResourceManager と Store)、コマンドと描画スレッド、<br/>シェーダー・状態・メッシュ・材質、DX12"]
     end
     Engine --> Features
     Engine --> Frame
@@ -95,7 +95,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    RM["ResourceManager"] --> REG["ResourceRegistry<br/>Get / Release / Update / IsLive<br/>(ResourceTraits&lt;Tag&gt; のテンプレート)"]
+    RM["ResourceManager"] --> REG["ResourceRegistry<br/>Get / Release / Update / IsLive<br/>(ResourceTraits#lt;Tag#gt; のテンプレート)"]
     RM --> TS["Textures()<br/>TextureStore"]
     RM --> SL["Shaders()<br/>ShaderLibrary"]
     RM --> BS["Buffers()<br/>BufferStore"]
