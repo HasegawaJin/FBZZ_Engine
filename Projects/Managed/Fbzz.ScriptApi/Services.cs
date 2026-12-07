@@ -161,61 +161,53 @@ public sealed class Animator : NativeComponent
 {
     internal Animator(GameObject owner, ulong lifetimeToken = 0) : base(owner, (uint)NativeComponentKind.ANIMATOR, lifetimeToken) { }
 
-    private const uint ANIMATOR_SERVICE = (uint)ScriptServiceKind.SERVICE_ANIMATOR;
-
-    private NativeServiceResult Read(AnimatorMethod method, ReadOnlySpan<string> text = default)
-        => Invoke(ANIMATOR_SERVICE, (uint)method, readOnly: true, text: text);
-
-    private void Write(AnimatorMethod method, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
-        => Invoke(ANIMATOR_SERVICE, (uint)method, readOnly: false, integer: integer, values: values, text: text);
-
-    public void SetFloat(string name, float value) => Write(AnimatorMethod.SET_FLOAT, values: [value], text: [name]);
+    public void SetFloat(string name, float value) => Invoke(AnimatorSelector.SET_FLOAT, values: [value], text: [name]);
     [ApiContract(Call = "read")]
-    public float GetFloat(string name) => Read(AnimatorMethod.GET_FLOAT, text: [name]).Scalar;
-    public void SetInt(string name, int value) => Write(AnimatorMethod.SET_INT, integer: value, text: [name]);
+    public float GetFloat(string name) => Invoke(AnimatorSelector.GET_FLOAT, text: [name]).Scalar;
+    public void SetInt(string name, int value) => Invoke(AnimatorSelector.SET_INT, integer: value, text: [name]);
     [ApiContract(Call = "read")]
-    public int GetInt(string name) => Read(AnimatorMethod.GET_INT, text: [name]).Int32;
-    public void SetBool(string name, bool value) => Write(AnimatorMethod.SET_BOOL, integer: value ? 1 : 0, text: [name]);
+    public int GetInt(string name) => Invoke(AnimatorSelector.GET_INT, text: [name]).Int32;
+    public void SetBool(string name, bool value) => Invoke(AnimatorSelector.SET_BOOL, integer: value ? 1 : 0, text: [name]);
     [ApiContract(Call = "read")]
-    public bool GetBool(string name) => Read(AnimatorMethod.GET_BOOL, text: [name]).Flag;
-    public void SetTrigger(string name) => Write(AnimatorMethod.SET_TRIGGER, text: [name]);
+    public bool GetBool(string name) => Invoke(AnimatorSelector.GET_BOOL, text: [name]).Flag;
+    public void SetTrigger(string name) => Invoke(AnimatorSelector.SET_TRIGGER, text: [name]);
     [ApiContract(Call = "read")]
-    public bool IsInState(string name) => Read(AnimatorMethod.IS_IN_STATE, text: [name]).Flag;
+    public bool IsInState(string name) => Invoke(AnimatorSelector.IS_IN_STATE, text: [name]).Flag;
     [ApiContract(Call = "read")]
-    public float GetNormalizedTime() => Read(AnimatorMethod.GET_NORMALIZED_TIME).Scalar;
+    public float GetNormalizedTime() => Invoke(AnimatorSelector.GET_NORMALIZED_TIME).Scalar;
     [ApiContract(Call = "read")]
-    public string GetCurrentState() => Read(AnimatorMethod.GET_CURRENT_STATE).String;
+    public string GetCurrentState() => Invoke(AnimatorSelector.GET_CURRENT_STATE).String;
     [ApiContract(Call = "read")]
-    public string GetBlendToState() => Read(AnimatorMethod.GET_BLEND_TO_STATE).String;
+    public string GetBlendToState() => Invoke(AnimatorSelector.GET_BLEND_TO_STATE).String;
     [ApiContract(Call = "read")]
-    public float GetBlendToNormalizedTime() => Read(AnimatorMethod.GET_BLEND_TO_NORMALIZED_TIME).Scalar;
+    public float GetBlendToNormalizedTime() => Invoke(AnimatorSelector.GET_BLEND_TO_NORMALIZED_TIME).Scalar;
     [ApiContract(Call = "read")]
-    public float GetSpeed() => Read(AnimatorMethod.GET_SPEED).Scalar;
+    public float GetSpeed() => Invoke(AnimatorSelector.GET_SPEED).Scalar;
     [ApiContract(Call = "read")]
-    public bool IsPlaying() => Read(AnimatorMethod.IS_PLAYING).Flag;
+    public bool IsPlaying() => Invoke(AnimatorSelector.IS_PLAYING).Flag;
     [ApiContract(Call = "read")]
-    public Vector3 GetRootMotionDeltaPosition() => Read(AnimatorMethod.GET_ROOT_MOTION_DELTA_POSITION).Vector3;
+    public Vector3 GetRootMotionDeltaPosition() => Invoke(AnimatorSelector.GET_ROOT_MOTION_DELTA_POSITION).Vector3;
     [ApiContract(Call = "read")]
-    public Quaternion GetRootMotionDeltaRotation() => Read(AnimatorMethod.GET_ROOT_MOTION_DELTA_ROTATION).Quaternion;
+    public Quaternion GetRootMotionDeltaRotation() => Invoke(AnimatorSelector.GET_ROOT_MOTION_DELTA_ROTATION).Quaternion;
     [ApiContract(Call = "read")]
-    public Vector3 GetRootMotionWorldDelta() => Read(AnimatorMethod.GET_ROOT_MOTION_WORLD_DELTA).Vector3;
+    public Vector3 GetRootMotionWorldDelta() => Invoke(AnimatorSelector.GET_ROOT_MOTION_WORLD_DELTA).Vector3;
     [ApiContract(Call = "read")]
-    public Vector3 GetRootMotionWorldVelocity() => Read(AnimatorMethod.GET_ROOT_MOTION_WORLD_VELOCITY).Vector3;
+    public Vector3 GetRootMotionWorldVelocity() => Invoke(AnimatorSelector.GET_ROOT_MOTION_WORLD_VELOCITY).Vector3;
     [ApiContract(Call = "read")]
-    public float GetRootMotionDeltaTime() => Read(AnimatorMethod.GET_ROOT_MOTION_DELTA_TIME).Scalar;
+    public float GetRootMotionDeltaTime() => Invoke(AnimatorSelector.GET_ROOT_MOTION_DELTA_TIME).Scalar;
     [ApiContract(Call = "read")]
-    public bool IsRootMotionAppliedByEngine() => Read(AnimatorMethod.IS_ROOT_MOTION_APPLIED_BY_ENGINE).Flag;
+    public bool IsRootMotionAppliedByEngine() => Invoke(AnimatorSelector.IS_ROOT_MOTION_APPLIED_BY_ENGINE).Flag;
     [ApiContract(Call = "read")]
-    public int GetRootMotionMode() => Read(AnimatorMethod.GET_ROOT_MOTION_MODE).Int32;
+    public int GetRootMotionMode() => Invoke(AnimatorSelector.GET_ROOT_MOTION_MODE).Int32;
     [ApiContract(Call = "read")]
-    public float GetRootMotionPositionScale() => Read(AnimatorMethod.GET_ROOT_MOTION_POSITION_SCALE).Scalar;
+    public float GetRootMotionPositionScale() => Invoke(AnimatorSelector.GET_ROOT_MOTION_POSITION_SCALE).Scalar;
     [ApiContract(Call = "read")]
-    public float GetRootMotionRotationScale() => Read(AnimatorMethod.GET_ROOT_MOTION_ROTATION_SCALE).Scalar;
+    public float GetRootMotionRotationScale() => Invoke(AnimatorSelector.GET_ROOT_MOTION_ROTATION_SCALE).Scalar;
     [ApiContract(Call = "read")]
-    public string GetRootMotionNodeName() => Read(AnimatorMethod.GET_ROOT_MOTION_NODE_NAME).String;
+    public string GetRootMotionNodeName() => Invoke(AnimatorSelector.GET_ROOT_MOTION_NODE_NAME).String;
     public BlendWeight[] GetCurrentBlendWeights()
     {
-        NativeServiceResult result = Read(AnimatorMethod.GET_CURRENT_BLEND_WEIGHTS);
+        NativeServiceResult result = Invoke(AnimatorSelector.GET_CURRENT_BLEND_WEIGHTS);
         if (result.ValueCount != result.Text.Length) throw new InvalidOperationException("Invalid blend weights.");
         BlendWeight[] weights = new BlendWeight[result.ValueCount];
         for (int index = 0; index < weights.Length; index++) weights[index] = new(result.Text[index], result.Value(index));
@@ -229,83 +221,83 @@ public sealed class Animator : NativeComponent
         ScriptExecutionScope scope = Scope();
         return scope.Bridge.ReadBlendWeights(scope, GameObject.ObjectId, output);
     }
-    public void SetSpeed(float speed) => Write(AnimatorMethod.SET_SPEED, values: [speed]);
-    public void SetLocalTimeScale(float scale) => Write(AnimatorMethod.SET_LOCAL_TIME_SCALE, values: [scale]);
-    public void Play(string stateName) => Write(AnimatorMethod.PLAY, text: [stateName]);
-    public void SetPlaying(bool playing) => Write(AnimatorMethod.SET_PLAYING, integer: playing ? 1 : 0);
-    public void SetLayerWeight(string layerName, float weight) => Write(AnimatorMethod.SET_LAYER_WEIGHT, values: [weight], text: [layerName]);
+    public void SetSpeed(float speed) => Invoke(AnimatorSelector.SET_SPEED, values: [speed]);
+    public void SetLocalTimeScale(float scale) => Invoke(AnimatorSelector.SET_LOCAL_TIME_SCALE, values: [scale]);
+    public void Play(string stateName) => Invoke(AnimatorSelector.PLAY, text: [stateName]);
+    public void SetPlaying(bool playing) => Invoke(AnimatorSelector.SET_PLAYING, integer: playing ? 1 : 0);
+    public void SetLayerWeight(string layerName, float weight) => Invoke(AnimatorSelector.SET_LAYER_WEIGHT, values: [weight], text: [layerName]);
     [ApiContract(Call = "read")]
-    public float GetLayerWeight(string layerName) => Read(AnimatorMethod.GET_LAYER_WEIGHT, text: [layerName]).Scalar;
+    public float GetLayerWeight(string layerName) => Invoke(AnimatorSelector.GET_LAYER_WEIGHT, text: [layerName]).Scalar;
     [ApiContract(Call = "read")]
-    public string GetLayerState(string layerName) => Read(AnimatorMethod.GET_LAYER_STATE, text: [layerName]).String;
+    public string GetLayerState(string layerName) => Invoke(AnimatorSelector.GET_LAYER_STATE, text: [layerName]).String;
     [ApiContract(Call = "read")]
-    public bool IsLayerInState(string layerName, string stateName) => Read(AnimatorMethod.IS_LAYER_IN_STATE, text: [layerName, stateName]).Flag;
-    public void PlayLayerState(string layerName, string stateName) => Write(AnimatorMethod.PLAY_LAYER_STATE, text: [layerName, stateName]);
-    public void SetLayerMask(string layerName, string maskPath) => Write(AnimatorMethod.SET_LAYER_MASK, text: [layerName, maskPath]);
+    public bool IsLayerInState(string layerName, string stateName) => Invoke(AnimatorSelector.IS_LAYER_IN_STATE, text: [layerName, stateName]).Flag;
+    public void PlayLayerState(string layerName, string stateName) => Invoke(AnimatorSelector.PLAY_LAYER_STATE, text: [layerName, stateName]);
+    public void SetLayerMask(string layerName, string maskPath) => Invoke(AnimatorSelector.SET_LAYER_MASK, text: [layerName, maskPath]);
     [ApiContract(Call = "read")]
-    public string GetLayerMask(string layerName) => Read(AnimatorMethod.GET_LAYER_MASK, text: [layerName]).String;
-    public void PlaySlot(string layerName, string sourcePath, string clipName, float fadeIn = 0.15f, float fadeOut = 0.15f, float speed = 1f, bool loop = false) => Write(AnimatorMethod.PLAY_SLOT, integer: loop ? 1 : 0, values: [fadeIn, fadeOut, speed], text: [layerName, sourcePath, clipName]);
-    public void StopSlot(string layerName, float fadeOut = -1f) => Write(AnimatorMethod.STOP_SLOT, values: [fadeOut], text: [layerName]);
+    public string GetLayerMask(string layerName) => Invoke(AnimatorSelector.GET_LAYER_MASK, text: [layerName]).String;
+    public void PlaySlot(string layerName, string sourcePath, string clipName, float fadeIn = 0.15f, float fadeOut = 0.15f, float speed = 1f, bool loop = false) => Invoke(AnimatorSelector.PLAY_SLOT, integer: loop ? 1 : 0, values: [fadeIn, fadeOut, speed], text: [layerName, sourcePath, clipName]);
+    public void StopSlot(string layerName, float fadeOut = -1f) => Invoke(AnimatorSelector.STOP_SLOT, values: [fadeOut], text: [layerName]);
     [ApiContract(Call = "read")]
-    public bool IsSlotPlaying(string layerName) => Read(AnimatorMethod.IS_SLOT_PLAYING, text: [layerName]).Flag;
+    public bool IsSlotPlaying(string layerName) => Invoke(AnimatorSelector.IS_SLOT_PLAYING, text: [layerName]).Flag;
     [ApiContract(Call = "read")]
-    public float GetSlotWeight(string layerName) => Read(AnimatorMethod.GET_SLOT_WEIGHT, text: [layerName]).Scalar;
-    public void SetSlotSpeed(string layerName, float speed) => Write(AnimatorMethod.SET_SLOT_SPEED, values: [speed], text: [layerName]);
+    public float GetSlotWeight(string layerName) => Invoke(AnimatorSelector.GET_SLOT_WEIGHT, text: [layerName]).Scalar;
+    public void SetSlotSpeed(string layerName, float speed) => Invoke(AnimatorSelector.SET_SLOT_SPEED, values: [speed], text: [layerName]);
     [ApiContract(Call = "read")]
-    public float GetSlotTime(string layerName) => Read(AnimatorMethod.GET_SLOT_TIME, text: [layerName]).Scalar;
-    public void SetStateSpeed(string stateName, float speed) => Write(AnimatorMethod.SET_STATE_SPEED, values: [speed], text: [stateName]);
+    public float GetSlotTime(string layerName) => Invoke(AnimatorSelector.GET_SLOT_TIME, text: [layerName]).Scalar;
+    public void SetStateSpeed(string stateName, float speed) => Invoke(AnimatorSelector.SET_STATE_SPEED, values: [speed], text: [stateName]);
     [ApiContract(Call = "read")]
-    public float GetStateSpeed(string stateName) => Read(AnimatorMethod.GET_STATE_SPEED, text: [stateName]).Scalar;
-    public void SetMorphWeight(string morphName, float weight) => Write(AnimatorMethod.SET_MORPH_WEIGHT, values: [weight], text: [morphName]);
+    public float GetStateSpeed(string stateName) => Invoke(AnimatorSelector.GET_STATE_SPEED, text: [stateName]).Scalar;
+    public void SetMorphWeight(string morphName, float weight) => Invoke(AnimatorSelector.SET_MORPH_WEIGHT, values: [weight], text: [morphName]);
     [ApiContract(Call = "read")]
-    public float GetMorphWeight(string morphName) => Read(AnimatorMethod.GET_MORPH_WEIGHT, text: [morphName]).Scalar;
-    public void SetRootMotionMode(int mode) => Write(AnimatorMethod.SET_ROOT_MOTION_MODE, integer: mode);
-    public void SetRootMotionPositionScale(float scale) => Write(AnimatorMethod.SET_ROOT_MOTION_POSITION_SCALE, values: [scale]);
-    public void SetRootMotionRotationScale(float scale) => Write(AnimatorMethod.SET_ROOT_MOTION_ROTATION_SCALE, values: [scale]);
-    public void SetRootMotionNodeName(string nodeName) => Write(AnimatorMethod.SET_ROOT_MOTION_NODE_NAME, text: [nodeName]);
+    public float GetMorphWeight(string morphName) => Invoke(AnimatorSelector.GET_MORPH_WEIGHT, text: [morphName]).Scalar;
+    public void SetRootMotionMode(int mode) => Invoke(AnimatorSelector.SET_ROOT_MOTION_MODE, integer: mode);
+    public void SetRootMotionPositionScale(float scale) => Invoke(AnimatorSelector.SET_ROOT_MOTION_POSITION_SCALE, values: [scale]);
+    public void SetRootMotionRotationScale(float scale) => Invoke(AnimatorSelector.SET_ROOT_MOTION_ROTATION_SCALE, values: [scale]);
+    public void SetRootMotionNodeName(string nodeName) => Invoke(AnimatorSelector.SET_ROOT_MOTION_NODE_NAME, text: [nodeName]);
     /// @note 遠くの骨格は姿勢を計算する間隔だけを延ばす。再生時刻とイベントは毎フレーム進め、IK などが姿勢を使う場合は毎フレーム計算する。
     [ApiContract(Summary = "Configure pose update LOD using nearest enabled scene camera. Distances are world metres and intervals are seconds. Near poses evaluate every frame; defaults are disabled. Clocks/events continue each frame; root motion, external poses, layers, IK and spring bones use full-rate fallback.", Failure = "invalid_or_nonfinite_arguments_leave_settings_unchanged")]
     public void SetUpdateLod(bool enabled, float nearDistance = 20f, float farDistance = 60f, float midInterval = 1f / 30f, float farInterval = 1f / 15f)
-        => Write(AnimatorMethod.SET_UPDATE_LOD, integer: enabled ? 1 : 0, values: [nearDistance, farDistance, midInterval, farInterval]);
+        => Invoke(AnimatorSelector.SET_UPDATE_LOD, integer: enabled ? 1 : 0, values: [nearDistance, farDistance, midInterval, farInterval]);
 }
 
 /// @note Play の同期 callback 内で既存 AudioSource サービスへ転送する。
 public sealed partial class AudioSource : NativeComponent
 {
     internal AudioSource(GameObject owner, ulong lifetimeToken = 0) : base(owner, 6, lifetimeToken) { }
-    public void Play() => Invoke(181, 0, false, 0, [], [], null);
-    public void Stop() => Invoke(181, 1, false, 0, [], [], null);
-    public void Pause() => Invoke(181, 2, false, 0, [], [], null);
-    public void Resume() => Invoke(181, 3, false, 0, [], [], null);
+    public void Play() => Invoke(AudioSelector.PLAY);
+    public void Stop() => Invoke(AudioSelector.STOP);
+    public void Pause() => Invoke(AudioSelector.PAUSE);
+    public void Resume() => Invoke(AudioSelector.RESUME);
     [ApiContract(Call = "read")]
-    public bool IsPlaying() => Invoke(181, 4, true, 0, [], [], null).Flag;
+    public bool IsPlaying() => Invoke(AudioSelector.IS_PLAYING).Flag;
     [ApiContract(Call = "read")]
-    public float GetVolume() => Invoke(181, 5, true, 0, [], [], null).Scalar;
+    public float GetVolume() => Invoke(AudioSelector.GET_VOLUME).Scalar;
     [ApiContract(Call = "read")]
-    public float GetPitch() => Invoke(181, 6, true, 0, [], [], null).Scalar;
+    public float GetPitch() => Invoke(AudioSelector.GET_PITCH).Scalar;
     [ApiContract(Call = "read")]
-    public bool GetLoop() => Invoke(181, 7, true, 0, [], [], null).Flag;
+    public bool GetLoop() => Invoke(AudioSelector.GET_LOOP).Flag;
     [ApiContract(Call = "read")]
-    public bool IsPaused() => Invoke(181, 8, true, 0, [], [], null).Flag;
+    public bool IsPaused() => Invoke(AudioSelector.IS_PAUSED).Flag;
     [ApiContract(Call = "read")]
-    public float GetSpatialBlend() => Invoke(181, 9, true, 0, [], [], null).Scalar;
+    public float GetSpatialBlend() => Invoke(AudioSelector.GET_SPATIAL_BLEND).Scalar;
     [ApiContract(Call = "read")]
-    public string GetBus() => Invoke(181, 10, true, 0, [], [], null).String;
-    public void Play(string clipPath) => Invoke(181, 12, false, 0, [], [clipPath], null);
-    public void SetVolume(float volume) => Invoke(181, 14, false, 0, [volume], [], null);
-    public void SetLoop(bool loop) => Invoke(181, 15, false, loop ? 1 : 0, [], [], null);
-    public void SetPitch(float pitch) => Invoke(181, 16, false, 0, [pitch], [], null);
-    public void SetSpatialBlend(float blend) => Invoke(181, 17, false, 0, [blend], [], null);
-    public void Set3DDistances(float minDistance, float maxDistance, float rolloff = 1f) => Invoke(181, 18, false, 0, [minDistance, maxDistance, rolloff], [], null);
-    public void PlayOneShot(string clipPath, float volumeScale = 1f) => Invoke(181, 19, false, 0, [volumeScale], [clipPath], null);
-    public void FadeTo(float gain, float seconds) => Invoke(181, 23, false, 0, [gain, seconds], [], null);
-    public void FadeOutAndStop(float seconds) => Invoke(181, 24, false, 0, [seconds], [], null);
-    public void SetBus(string bus) => Invoke(181, 25, false, 0, [], [bus], null);
-    public void PlayClip(SynthClip clip) => Invoke(181, 35, false, clip.Handle);
-    public void PlayClipAsSource(SynthClip clip) => Invoke(181, 36, false, clip.Handle);
-    public void PlaySynth(SynthSpec spec) => Invoke(181, 37, false, spec.Packed, spec.Values);
+    public string GetBus() => Invoke(AudioSelector.GET_BUS).String;
+    public void Play(string clipPath) => Invoke(AudioSelector.PLAY_PATH, text: [clipPath]);
+    public void SetVolume(float volume) => Invoke(AudioSelector.SET_VOLUME, values: [volume]);
+    public void SetLoop(bool loop) => Invoke(AudioSelector.SET_LOOP, loop ? 1 : 0);
+    public void SetPitch(float pitch) => Invoke(AudioSelector.SET_PITCH, values: [pitch]);
+    public void SetSpatialBlend(float blend) => Invoke(AudioSelector.SET_SPATIAL_BLEND, values: [blend]);
+    public void Set3DDistances(float minDistance, float maxDistance, float rolloff = 1f) => Invoke(AudioSelector.SET_3D_DISTANCES, values: [minDistance, maxDistance, rolloff]);
+    public void PlayOneShot(string clipPath, float volumeScale = 1f) => Invoke(AudioSelector.PLAY_ONE_SHOT, values: [volumeScale], text: [clipPath]);
+    public void FadeTo(float gain, float seconds) => Invoke(AudioSelector.FADE_TO, values: [gain, seconds]);
+    public void FadeOutAndStop(float seconds) => Invoke(AudioSelector.FADE_OUT_AND_STOP, values: [seconds]);
+    public void SetBus(string bus) => Invoke(AudioSelector.SET_BUS, text: [bus]);
+    public void PlayClip(SynthClip clip) => Invoke(AudioSelector.PLAY_CLIP, clip.Handle);
+    public void PlayClipAsSource(SynthClip clip) => Invoke(AudioSelector.PLAY_CLIP_AS_SOURCE, clip.Handle);
+    public void PlaySynth(SynthSpec spec) => Invoke(AudioSelector.PLAY_SYNTH_SPEC, spec.Packed, values: spec.Values);
     public void PlaySynth(SynthPreset preset, uint seed = 0)
-    { ScriptAudio.CheckPreset(preset); Invoke(181, 38, false, ScriptAudio.Pack(preset, seed)); }
+    { ScriptAudio.CheckPreset(preset); Invoke(AudioSelector.PLAY_SYNTH_PRESET, ScriptAudio.Pack(preset, seed)); }
 }
 
 /// @note 2D 音・合成音資源・所有 loop を扱う GameObject サービス。主 AudioSource Component を要求しない。
@@ -313,55 +305,54 @@ public sealed class ScriptAudio
 {
     internal ScriptAudio(GameObject owner) { m_owner = owner; }
     readonly GameObject m_owner;
-    NativeServiceResult Invoke(uint service, uint method, bool readOnly, long integer = 0,
-        ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default, GameObject? related = null)
-        => OwnerServiceCall.Invoke(m_owner, service, method, readOnly, integer, values, text, related);
+    NativeServiceResult Invoke(AudioSelector selector, long integer = 0,
+        ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
+        => OwnerServiceCall.Invoke(m_owner, selector, integer, values, text);
     [ApiContract(Call = "read")]
-    public bool IsBGMPlaying() => Invoke(181, 11, true, 0, [], [], null).Flag;
-    public bool Preload(string clipPath) => Invoke(181, 13, false, 0, [], [clipPath], null).Flag;
-    public void PlayAtPoint(string clipPath, Vector3 position, float volume = 1f) => Invoke(181, 20, false, 0, [position.X, position.Y, position.Z, volume], [clipPath], null);
-    public void PlayBGM(string clipPath, bool loop = true, float fadeSeconds = 0f) => Invoke(181, 21, false, loop ? 1 : 0, [fadeSeconds], [clipPath], null);
-    public void StopBGM(float fadeSeconds = 0f) => Invoke(181, 22, false, 0, [fadeSeconds], [], null);
-    public void SetBusVolume(string bus, float volume) => Invoke(181, 26, false, 0, [volume], [bus], null);
+    public bool IsBGMPlaying() => Invoke(AudioSelector.IS_BGM_PLAYING).Flag;
+    public bool Preload(string clipPath) => Invoke(AudioSelector.PRELOAD, text: [clipPath]).Flag;
+    public void PlayAtPoint(string clipPath, Vector3 position, float volume = 1f) => Invoke(AudioSelector.PLAY_AT_POINT, values: [position.X, position.Y, position.Z, volume], text: [clipPath]);
+    public void PlayBGM(string clipPath, bool loop = true, float fadeSeconds = 0f) => Invoke(AudioSelector.PLAY_BGM, loop ? 1 : 0, values: [fadeSeconds], text: [clipPath]);
+    public void StopBGM(float fadeSeconds = 0f) => Invoke(AudioSelector.STOP_BGM, values: [fadeSeconds]);
+    public void SetBusVolume(string bus, float volume) => Invoke(AudioSelector.SET_BUS_VOLUME, values: [volume], text: [bus]);
     [ApiContract(Call = "read")]
-    public float GetBusVolume(string bus) => Invoke(181, 27, true, 0, [], [bus], null).Scalar;
-    public void SetBusLowPass(string bus, float normalizedCutoff) => Invoke(181, 28, false, 0, [normalizedCutoff], [bus], null);
+    public float GetBusVolume(string bus) => Invoke(AudioSelector.GET_BUS_VOLUME, text: [bus]).Scalar;
+    public void SetBusLowPass(string bus, float normalizedCutoff) => Invoke(AudioSelector.SET_BUS_LOW_PASS, values: [normalizedCutoff], text: [bus]);
     public SynthSpec MakeSpec(SynthPreset preset, uint seed = 0)
-    { CheckPreset(preset); return SynthSpec.From(Invoke(181, 29, true, Pack(preset, seed))); }
+    { CheckPreset(preset); return SynthSpec.From(Invoke(AudioSelector.MAKE_SPEC, Pack(preset, seed))); }
     public SynthSpec MutateSpec(SynthSpec spec, float amount, uint seed)
     {
         if (!float.IsFinite(amount) || amount < 0f || amount > 1f) throw new ArgumentOutOfRangeException(nameof(amount));
         float[] values = new float[20]; spec.Values.CopyTo(values, 0); values[19] = amount;
-        return SynthSpec.From(Invoke(181, 30, true, spec.Packed, values, [seed.ToString(System.Globalization.CultureInfo.InvariantCulture)]));
+        return SynthSpec.From(Invoke(AudioSelector.MUTATE_SPEC, spec.Packed, values: values, text: [seed.ToString(System.Globalization.CultureInfo.InvariantCulture)]));
     }
     public bool LoadSpec(string path, out SynthSpec spec)
     {
-        NativeServiceResult result = Invoke(181, 31, true, text: [path]);
+        NativeServiceResult result = Invoke(AudioSelector.LOAD_SPEC, text: [path]);
         if (result.ValueCount == 0) { spec = default; return false; }
         spec = SynthSpec.From(result); return true;
     }
-    public SynthClip Synthesize(SynthSpec spec) => new(Invoke(181, 32, false, spec.Packed, spec.Values).Integer);
+    public SynthClip Synthesize(SynthSpec spec) => new(Invoke(AudioSelector.SYNTHESIZE_SPEC, spec.Packed, values: spec.Values).Integer);
     public SynthClip Synthesize(SynthPreset preset, uint seed = 0)
-    { CheckPreset(preset); return new(Invoke(181, 33, false, Pack(preset, seed)).Integer); }
-    public void ReleaseClip(SynthClip clip) => Invoke(181, 34, false, clip.Handle);
-    public void PlaySynth2D(SynthSpec spec, string bus = "UI") => Invoke(181, 39, false, spec.Packed, spec.Values, [bus]);
-    public void PlayClip2D(SynthClip clip, string bus = "UI") => Invoke(181, 40, false, clip.Handle, text: [bus]);
-    public void PlayClipAtPoint(SynthClip clip, Vector3 position, float volume = 1f) => Invoke(181, 41, false, clip.Handle, [position.X, position.Y, position.Z, volume]);
+    { CheckPreset(preset); return new(Invoke(AudioSelector.SYNTHESIZE_PRESET, Pack(preset, seed)).Integer); }
+    public void ReleaseClip(SynthClip clip) => Invoke(AudioSelector.RELEASE_CLIP, clip.Handle);
+    public void PlaySynth2D(SynthSpec spec, string bus = "UI") => Invoke(AudioSelector.PLAY_SYNTH_2D, spec.Packed, values: spec.Values, text: [bus]);
+    public void PlayClip2D(SynthClip clip, string bus = "UI") => Invoke(AudioSelector.PLAY_CLIP_2D, clip.Handle, text: [bus]);
+    public void PlayClipAtPoint(SynthClip clip, Vector3 position, float volume = 1f) => Invoke(AudioSelector.PLAY_CLIP_AT_POINT, clip.Handle, values: [position.X, position.Y, position.Z, volume]);
     public bool UpdateLoop(AudioLoop loop, string path, float volume, float pitch = 1f, AudioLoopSettings settings = default)
     {
         ArgumentNullException.ThrowIfNull(loop);
         AudioLoopSettings effective = settings.Effective;
-        NativeServiceResult result = Invoke(181, 42, false, loop.Handle,
-            [volume, pitch, effective.SpatialBlend, effective.MinDistance, effective.MaxDistance], [path, effective.Label, effective.Bus]);
+        NativeServiceResult result = Invoke(AudioSelector.UPDATE_LOOP, loop.Handle, values: [volume, pitch, effective.SpatialBlend, effective.MinDistance, effective.MaxDistance], text: [path, effective.Label, effective.Bus]);
         if (!result.Flag) return false;
         if (result.ValueCount != 0 || result.Text.Length != 1 || !long.TryParse(result.Text[0], System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture, out long handle)) throw new InvalidOperationException("Invalid AudioLoop response.");
         loop.Handle = handle; loop.Owner = this; return true;
     }
-    public bool StopLoop(AudioLoop loop) { ArgumentNullException.ThrowIfNull(loop); return Invoke(181, 43, false, loop.Handle).Flag; }
+    public bool StopLoop(AudioLoop loop) { ArgumentNullException.ThrowIfNull(loop); return Invoke(AudioSelector.STOP_LOOP, loop.Handle).Flag; }
     public void ReleaseLoop(AudioLoop loop)
-    { ArgumentNullException.ThrowIfNull(loop); Invoke(181, 44, false, loop.Handle); loop.Handle = 0; loop.Owner = null; }
-    internal bool LoopIsValid(AudioLoop loop) => Invoke(181, 45, true, loop.Handle).Flag;
+    { ArgumentNullException.ThrowIfNull(loop); Invoke(AudioSelector.RELEASE_LOOP, loop.Handle); loop.Handle = 0; loop.Owner = null; }
+    internal bool LoopIsValid(AudioLoop loop) => Invoke(AudioSelector.IS_LOOP_VALID, loop.Handle).Flag;
     internal static long Pack(SynthPreset preset, uint seed) => unchecked((long)(((ulong)preset << 32) | seed));
     internal static void CheckPreset(SynthPreset preset) { if ((uint)preset > 6) throw new ArgumentOutOfRangeException(nameof(preset)); }
 }
@@ -530,47 +521,47 @@ internal static class OwnerServiceCall
 public sealed class Camera : NativeComponent
 {
     internal Camera(GameObject owner, ulong lifetimeToken = 0) : base(owner, 8, lifetimeToken) { }
-    public void SetAsMain() => Invoke(183, 0, false, 0, [], [], null);
+    public void SetAsMain() => Invoke(CameraSelector.SET_AS_MAIN);
     [ApiContract(ParameterUnits = new[] { "fovY=deg" })]
-    public void SetFOV(float fovY) => Invoke(183, 1, false, 0, [fovY], [], null);
-    public void SetAspectRatio(float aspectRatio) => Invoke(183, 2, false, 0, [aspectRatio], [], null);
+    public void SetFOV(float fovY) => Invoke(CameraSelector.SET_FOV, values: [fovY]);
+    public void SetAspectRatio(float aspectRatio) => Invoke(CameraSelector.SET_ASPECT_RATIO, values: [aspectRatio]);
     [ApiContract(ParameterUnits = new[] { "nearZ=m", "farZ=m" }, Summary = "Sets the perspective near and far clipping planes.", Failure = "requires_finite_positive_near_and_far_greater_than_near; invalid_scope_or_component_throws")]
-    public void SetNearFar(float nearZ, float farZ) => Invoke(183, 3, false, 0, [nearZ, farZ], [], null);
-    public void SetCullingMask(uint mask) => Invoke(183, 4, false, (long)mask, [], [], null);
-    public void SetBackgroundColor(Vector4 color) => Invoke(183, 5, false, 0, [color.X, color.Y, color.Z, color.W], [], null);
-    public void SetClearMode(CameraClearMode mode) => Invoke(183, 6, false, (long)mode, [], [], null);
+    public void SetNearFar(float nearZ, float farZ) => Invoke(CameraSelector.SET_NEAR_FAR, values: [nearZ, farZ]);
+    public void SetCullingMask(uint mask) => Invoke(CameraSelector.SET_CULLING_MASK, (long)mask);
+    public void SetBackgroundColor(Vector4 color) => Invoke(CameraSelector.SET_BACKGROUND_COLOR, values: [color.X, color.Y, color.Z, color.W]);
+    public void SetClearMode(CameraClearMode mode) => Invoke(CameraSelector.SET_CLEAR_MODE, (long)mode);
     [ApiContract(Units = "xy_px_z_DirectX_depth", ParameterUnits = new[] { "worldPosition=m" }, Coordinate = "top_left_screen_pixels", ParameterCoordinates = new[] { "worldPosition=world" }, Call = "read")]
-    public Vector3 WorldToScreenPoint(Vector3 worldPosition) => Invoke(183, 7, true, 0, [worldPosition.X, worldPosition.Y, worldPosition.Z], [], null).Vector3;
+    public Vector3 WorldToScreenPoint(Vector3 worldPosition) => Invoke(CameraSelector.WORLD_TO_SCREEN_POINT, values: [worldPosition.X, worldPosition.Y, worldPosition.Z]).Vector3;
     [ApiContract(Units = "m", Coordinate = "world", ParameterCoordinates = new[] { "screenPosition=top_left_screen_pixels_with_DirectX_depth" }, ParameterUnits = new[] { "screenPosition=xy_px_z_DirectX_depth" }, Call = "read")]
-    public Vector3 ScreenToWorldPoint(Vector3 screenPosition) => Invoke(183, 8, true, 0, [screenPosition.X, screenPosition.Y, screenPosition.Z], [], null).Vector3;
+    public Vector3 ScreenToWorldPoint(Vector3 screenPosition) => Invoke(CameraSelector.SCREEN_TO_WORLD_POINT, values: [screenPosition.X, screenPosition.Y, screenPosition.Z]).Vector3;
     [ApiContract(Units = "deg", Coordinate = "not_applicable", Call = "read")]
-    public float GetFOV() => Invoke(183, 9, true, 0, [], [], null).Scalar;
+    public float GetFOV() => Invoke(CameraSelector.GET_FOV).Scalar;
     [ApiContract(Units = "m", Coordinate = "not_applicable", Call = "read")]
-    public float GetNearZ() => Invoke(183, 10, true, 0, [], [], null).Scalar;
+    public float GetNearZ() => Invoke(CameraSelector.GET_NEAR_Z).Scalar;
     [ApiContract(Units = "m", Coordinate = "not_applicable", Call = "read")]
-    public float GetFarZ() => Invoke(183, 11, true, 0, [], [], null).Scalar;
+    public float GetFarZ() => Invoke(CameraSelector.GET_FAR_Z).Scalar;
     [ApiContract(Call = "read")]
-    public float GetAspectRatio() => Invoke(183, 12, true, 0, [], [], null).Scalar;
-    public uint GetCullingMask() => checked((uint)Invoke(183, 13, true, 0, [], [], null).Integer);
+    public float GetAspectRatio() => Invoke(CameraSelector.GET_ASPECT_RATIO).Scalar;
+    public uint GetCullingMask() => checked((uint)Invoke(CameraSelector.GET_CULLING_MASK).Integer);
     [ApiContract(Call = "read")]
-    public Vector4 GetBackgroundColor() => Invoke(183, 14, true, 0, [], [], null).Vector4;
-    public CameraClearMode GetClearMode() => (CameraClearMode)Invoke(183, 15, true, 0, [], [], null).Int32;
+    public Vector4 GetBackgroundColor() => Invoke(CameraSelector.GET_BACKGROUND_COLOR).Vector4;
+    public CameraClearMode GetClearMode() => (CameraClearMode)Invoke(CameraSelector.GET_CLEAR_MODE).Int32;
     [ApiContract(Call = "read")]
-    public bool IsMain() => Invoke(183, 16, true, 0, [], [], null).Flag;
+    public bool IsMain() => Invoke(CameraSelector.IS_MAIN).Flag;
     [ApiContract(Call = "read")]
-    public bool IsVisible(Vector3 worldPosition) => Invoke(183, 17, true, 0, [worldPosition.X, worldPosition.Y, worldPosition.Z], [], null).Flag;
-    public Ray ScreenPointToRay(float x, float y) => Ray.From(Invoke(183, 18, true, 0, [x, y], [], null));
+    public bool IsVisible(Vector3 worldPosition) => Invoke(CameraSelector.IS_VISIBLE, values: [worldPosition.X, worldPosition.Y, worldPosition.Z]).Flag;
+    public Ray ScreenPointToRay(float x, float y) => Ray.From(Invoke(CameraSelector.SCREEN_POINT_TO_RAY, values: [x, y]));
     [ApiContract(ParameterUnits = new[] { "worldPosition=m", "viewport=xy_ratio_z_DirectX_depth" }, ParameterCoordinates = new[] { "worldPosition=world", "viewport=top_left_viewport_uv_and_DirectX_depth" }, Summary = "Converts world position to viewport coordinates.", Returns = "False when the native conversion cannot produce a point; the output is set to zero.", Failure = "false_sets_viewport_to_zero; invalid_scope_lifetime_component_or_nonfinite_argument_throws", Call = "read")]
     public bool TryWorldToViewportPoint(Vector3 worldPosition, out Vector3 viewport)
     {
-        NativeServiceResult result = Invoke(183, 19, true, 0, [worldPosition.X, worldPosition.Y, worldPosition.Z], [], null);
+        NativeServiceResult result = Invoke(CameraSelector.TRY_WORLD_TO_VIEWPORT_POINT, values: [worldPosition.X, worldPosition.Y, worldPosition.Z]);
         if (!result.Flag) { viewport = default; return false; }
         viewport = result.Vector3; return true;
     }
     [ApiContract(ParameterUnits = new[] { "uv=ratio", "depth=m", "worldPosition=m" }, ParameterCoordinates = new[] { "uv=top_left_viewport_uv", "worldPosition=world" }, Summary = "Unprojects viewport UV at a forward distance in metres, not DirectX depth.", Returns = "False when the native conversion cannot produce a point; the output is set to zero.", Failure = "false_sets_worldPosition_to_zero; invalid_scope_lifetime_component_or_nonfinite_argument_throws", Call = "read")]
     public bool TryViewportToWorldPoint(Vector2 uv, float depth, out Vector3 worldPosition)
     {
-        NativeServiceResult result = Invoke(183, 20, true, 0, [uv.X, uv.Y, depth], [], null);
+        NativeServiceResult result = Invoke(CameraSelector.TRY_VIEWPORT_TO_WORLD_POINT, values: [uv.X, uv.Y, depth]);
         if (!result.Flag) { worldPosition = default; return false; }
         worldPosition = result.Vector3; return true;
     }
@@ -580,101 +571,104 @@ public sealed class Camera : NativeComponent
 public sealed class NavMeshAgent : NativeComponent
 {
     internal NavMeshAgent(GameObject owner, ulong lifetimeToken = 0) : base(owner, 9, lifetimeToken) { }
-    public void SetDestination(Vector3 worldPosition) => Invoke(184, 0, false, 0, [worldPosition.X, worldPosition.Y, worldPosition.Z], [], null);
-    public void CancelPath() => Invoke(184, 1, false, 0, [], [], null);
-    public void Pause() => Invoke(184, 2, false, 0, [], [], null);
-    public void Resume() => Invoke(184, 3, false, 0, [], [], null);
+    public void SetDestination(Vector3 worldPosition) => Invoke(NavMeshAgentSelector.SET_DESTINATION, values: [worldPosition.X, worldPosition.Y, worldPosition.Z]);
+    public void CancelPath() => Invoke(NavMeshAgentSelector.CANCEL_PATH);
+    public void Pause() => Invoke(NavMeshAgentSelector.PAUSE);
+    public void Resume() => Invoke(NavMeshAgentSelector.RESUME);
     [ApiContract(ParameterUnits = new[] { "worldPosition=m" }, ParameterCoordinates = new[] { "worldPosition=world" }, Failure = "finite_world_position_required; target_with_enabled_RigidBody_requires_FixedUpdate; bodyless_target_accepts_live_Play_callback")]
-    public void Warp(Vector3 worldPosition) => Invoke(184, 4, false, 0, [worldPosition.X, worldPosition.Y, worldPosition.Z], [], null);
-    public void SetTarget(GameObject target, float repathInterval = 0.5f) => Invoke(184, 5, false, 0, [repathInterval], [], target);
-    public void ClearTarget() => Invoke(184, 6, false, 0, [], [], null);
+    public void Warp(Vector3 worldPosition) => Invoke(NavMeshAgentSelector.WARP, values: [worldPosition.X, worldPosition.Y, worldPosition.Z]);
+    public void SetTarget(GameObject target, float repathInterval = 0.5f) => Invoke(NavMeshAgentSelector.SET_TARGET, values: [repathInterval], related: target);
+    public void ClearTarget() => Invoke(NavMeshAgentSelector.CLEAR_TARGET);
     [ApiContract(Call = "read")]
-    public bool IsFollowingTarget() => Invoke(184, 7, true, 0, [], [], null).Flag;
-    public void BakeNavMesh() => Invoke(184, 8, false, 0, [], [], null);
+    public bool IsFollowingTarget() => Invoke(NavMeshAgentSelector.IS_FOLLOWING_TARGET).Flag;
+    public void BakeNavMesh() => Invoke(NavMeshAgentSelector.BAKE_NAV_MESH);
     [ApiContract(Call = "read")]
-    public bool IsPaused() => Invoke(184, 9, true, 0, [], [], null).Flag;
+    public bool IsPaused() => Invoke(NavMeshAgentSelector.IS_PAUSED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsMoving() => Invoke(184, 10, true, 0, [], [], null).Flag;
+    public bool IsMoving() => Invoke(NavMeshAgentSelector.IS_MOVING).Flag;
     [ApiContract(Call = "read")]
-    public bool HasPath() => Invoke(184, 11, true, 0, [], [], null).Flag;
+    public bool HasPath() => Invoke(NavMeshAgentSelector.HAS_PATH).Flag;
     [ApiContract(Call = "read")]
-    public bool HasArrived() => Invoke(184, 12, true, 0, [], [], null).Flag;
+    public bool HasArrived() => Invoke(NavMeshAgentSelector.HAS_ARRIVED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsStuck() => Invoke(184, 13, true, 0, [], [], null).Flag;
+    public bool IsStuck() => Invoke(NavMeshAgentSelector.IS_STUCK).Flag;
     [ApiContract(Call = "read")]
-    public float GetRemainingDistance() => Invoke(184, 14, true, 0, [], [], null).Scalar;
+    public float GetRemainingDistance() => Invoke(NavMeshAgentSelector.GET_REMAINING_DISTANCE).Scalar;
     [ApiContract(Units = "m/s", Call = "read")]
-    public Vector3 GetVelocity() => Invoke(184, 15, true, 0, [], [], null).Vector3;
+    public Vector3 GetVelocity() => Invoke(NavMeshAgentSelector.GET_VELOCITY).Vector3;
     [ApiContract(Units = "not_applicable", ParameterUnits = new[] { "speed=m/s" })]
-    public void SetSpeed(float speed) => Invoke(184, 16, false, 0, [speed], [], null);
+    public void SetSpeed(float speed) => Invoke(NavMeshAgentSelector.SET_SPEED, values: [speed]);
     [ApiContract(Units = "m/s", Call = "read")]
-    public float GetSpeed() => Invoke(184, 17, true, 0, [], [], null).Scalar;
+    public float GetSpeed() => Invoke(NavMeshAgentSelector.GET_SPEED).Scalar;
     [ApiContract(ParameterUnits = new[] { "degreesPerSecond=deg/s" })]
-    public void SetAngularSpeed(float degreesPerSecond) => Invoke(184, 18, false, 0, [degreesPerSecond], [], null);
+    public void SetAngularSpeed(float degreesPerSecond) => Invoke(NavMeshAgentSelector.SET_ANGULAR_SPEED, values: [degreesPerSecond]);
     [ApiContract(Units = "deg/s", Call = "read")]
-    public float GetAngularSpeed() => Invoke(184, 19, true, 0, [], [], null).Scalar;
+    public float GetAngularSpeed() => Invoke(NavMeshAgentSelector.GET_ANGULAR_SPEED).Scalar;
     [ApiContract(Call = "read")]
-    public Vector3 GetDestination() => Invoke(184, 20, true, 0, [], [], null).Vector3;
+    public Vector3 GetDestination() => Invoke(NavMeshAgentSelector.GET_DESTINATION).Vector3;
     [ApiContract(Call = "read")]
-    public float GetStoppingDistance() => Invoke(184, 21, true, 0, [], [], null).Scalar;
-    public void SetStoppingDistance(float distance) => Invoke(184, 22, false, 0, [distance], [], null);
+    public float GetStoppingDistance() => Invoke(NavMeshAgentSelector.GET_STOPPING_DISTANCE).Scalar;
+    public void SetStoppingDistance(float distance) => Invoke(NavMeshAgentSelector.SET_STOPPING_DISTANCE, values: [distance]);
     [ApiContract(Call = "read")]
-    public int GetAreaMask() => Invoke(184, 23, true, 0, [], [], null).Int32;
-    public void SetAreaMask(int mask) => Invoke(184, 24, false, (long)mask, [], [], null);
+    public int GetAreaMask() => Invoke(NavMeshAgentSelector.GET_AREA_MASK).Int32;
+    public void SetAreaMask(int mask) => Invoke(NavMeshAgentSelector.SET_AREA_MASK, (long)mask);
     [ApiContract(Call = "read")]
-    public bool CanSeeTarget() => Invoke(184, 25, true, 0, [], [], null).Flag;
+    public bool CanSeeTarget() => Invoke(NavMeshAgentSelector.CAN_SEE_TARGET).Flag;
     [ApiContract(Call = "read")]
-    public GameObject? GetDetectedTarget() => Invoke(184, 26, true, 0, [], [], null).GameObject;
+    public GameObject? GetDetectedTarget() => Invoke(NavMeshAgentSelector.GET_DETECTED_TARGET).GameObject;
 }
 
 /// @note 自作剛体を操作する。速度は world m/s、Jump impulse は N s。変更は FixedUpdate、接地登録は物理 callback も許可する。
 public sealed class CharacterController : NativeComponent
 {
     internal CharacterController(GameObject owner, ulong lifetimeToken = 0) : base(owner, 10, lifetimeToken) { }
-    NativeServiceResult Call(uint method, bool readOnly, long integer, float[] values, string[] text, GameObject? related)
+    /// @brief 接地・速度を操作する selector を呼ぶ。状態を変える selector は FixedUpdate だけが呼べる。
+    /// @note 接地の登録 (REGISTER_GROUND_CONTACT) だけは、物理の接触通知からも呼べる。
+    NativeServiceResult Call(CharacterControllerSelector selector, long integer = 0, ReadOnlySpan<float> values = default)
     {
         ScriptCallback callback = Scope().Callback;
         bool contact = callback >= ScriptCallback.ON_COLLISION_ENTER && callback <= ScriptCallback.ON_TRIGGER_EXIT;
-        if (!readOnly && callback != ScriptCallback.FIXED_UPDATE && !(method == 16 && contact))
+        ManagedServiceSelectors.Describe(selector, out _, out _, out bool read);
+        if (!read && callback != ScriptCallback.FIXED_UPDATE && !(selector == CharacterControllerSelector.REGISTER_GROUND_CONTACT && contact))
             throw new InvalidOperationException("Character changes require FixedUpdate; contact registration also accepts physics callbacks.");
-        return Invoke(185, method, readOnly, integer, values, text, related);
+        return Invoke(selector, integer, values);
     }
     [ApiContract(Call = "fixed", ParameterUnits = new[] { "deltaSeconds=s" }, Summary = "Updates grounding and jump state from the current rigid body velocity; call once at the beginning of FixedUpdate.", Failure = "requires_enabled_RigidBody_and_finite_state; finite_nonnegative_delta_required; failure_leaves_body_and_controller_unchanged")]
-    public void Tick(float deltaSeconds) => Call(0, false, 0, [deltaSeconds], [], null);
+    public void Tick(float deltaSeconds) => Call(CharacterControllerSelector.TICK, values: [deltaSeconds]);
     [ApiContract(Call = "fixed", ParameterUnits = new[] { "impulse=N*s" }, ParameterCoordinates = new[] { "impulse=world" }, Failure = "requires_enabled_RigidBody_and_finite_state; invalid_input_or_scope_throws_without_partial_changes")]
-    public void Jump(Vector3 impulse) => Call(1, false, 0, [impulse.X, impulse.Y, impulse.Z], [], null);
+    public void Jump(Vector3 impulse) => Call(CharacterControllerSelector.JUMP, values: [impulse.X, impulse.Y, impulse.Z]);
     [ApiContract(Call = "fixed", ParameterUnits = new[] { "verticalSpeed=m/s" }, ParameterCoordinates = new[] { "verticalSpeed=world" }, Failure = "requires_enabled_RigidBody_and_finite_state; invalid_input_or_scope_throws_without_partial_changes")]
-    public void JumpAtVelocity(float verticalSpeed) => Call(2, false, 0, [verticalSpeed], [], null);
+    public void JumpAtVelocity(float verticalSpeed) => Call(CharacterControllerSelector.JUMP_AT_VELOCITY, values: [verticalSpeed]);
     [ApiContract(Call = "fixed", ParameterUnits = new[] { "velocity=m/s" }, ParameterCoordinates = new[] { "velocity=world" }, Failure = "requires_enabled_RigidBody_and_finite_state; invalid_input_or_scope_throws_without_partial_changes")]
-    public void SetHorizontalVelocity(Vector3 velocity) => Call(3, false, 0, [velocity.X, velocity.Y, velocity.Z], [], null);
+    public void SetHorizontalVelocity(Vector3 velocity) => Call(CharacterControllerSelector.SET_HORIZONTAL_VELOCITY, values: [velocity.X, velocity.Y, velocity.Z]);
     [ApiContract(Call = "fixed", ParameterUnits = new[] { "velocity=m/s" }, ParameterCoordinates = new[] { "velocity=world" }, Failure = "requires_enabled_RigidBody_and_finite_state; invalid_input_or_scope_throws_without_partial_changes")]
-    public void AddHorizontalVelocity(Vector3 velocity) => Call(4, false, 0, [velocity.X, velocity.Y, velocity.Z], [], null);
+    public void AddHorizontalVelocity(Vector3 velocity) => Call(CharacterControllerSelector.ADD_HORIZONTAL_VELOCITY, values: [velocity.X, velocity.Y, velocity.Z]);
     [ApiContract(Call = "fixed", ParameterUnits = new[] { "desiredVelocity=m/s", "deltaSeconds=s", "acceleration=m/s^2", "deceleration=m/s^2" }, ParameterCoordinates = new[] { "desiredVelocity=world" }, ParameterHelp = new[] { "desiredVelocity=Desired horizontal velocity; the Y component is not a jump command.", "acceleration=Negative values use the component configured acceleration.", "deceleration=Negative values use the component configured deceleration." }, Summary = "Moves horizontal velocity towards the requested velocity using acceleration and deceleration; preserves vertical motion.", Failure = "requires_enabled_RigidBody_and_finite_state; finite_nonnegative_delta_required; failure_leaves_body_and_controller_unchanged")]
-    public void Move(Vector3 desiredVelocity, float deltaSeconds, float acceleration = -1f, float deceleration = -1f) => Call(5, false, 0, [desiredVelocity.X, desiredVelocity.Y, desiredVelocity.Z, deltaSeconds, acceleration, deceleration], [], null);
+    public void Move(Vector3 desiredVelocity, float deltaSeconds, float acceleration = -1f, float deceleration = -1f) => Call(CharacterControllerSelector.MOVE, values: [desiredVelocity.X, desiredVelocity.Y, desiredVelocity.Z, deltaSeconds, acceleration, deceleration]);
     [ApiContract(Call = "read")]
-    public Vector3 GetVelocity() => Call(6, true, 0, [], [], null).Vector3;
+    public Vector3 GetVelocity() => Call(CharacterControllerSelector.GET_VELOCITY).Vector3;
     [ApiContract(Call = "read")]
-    public Vector3 GetHorizontalVelocity() => Call(7, true, 0, [], [], null).Vector3;
+    public Vector3 GetHorizontalVelocity() => Call(CharacterControllerSelector.GET_HORIZONTAL_VELOCITY).Vector3;
     [ApiContract(Call = "read")]
-    public bool IsGrounded() => Call(8, true, 0, [], [], null).Flag;
+    public bool IsGrounded() => Call(CharacterControllerSelector.IS_GROUNDED).Flag;
     [ApiContract(Call = "read")]
-    public float GetVerticalSpeed() => Call(9, true, 0, [], [], null).Scalar;
+    public float GetVerticalSpeed() => Call(CharacterControllerSelector.GET_VERTICAL_SPEED).Scalar;
     [ApiContract(Call = "read")]
-    public Vector3 GetGroundNormal() => Call(10, true, 0, [], [], null).Vector3;
+    public Vector3 GetGroundNormal() => Call(CharacterControllerSelector.GET_GROUND_NORMAL).Vector3;
     [ApiContract(Call = "fixed")]
-    public void ForceGrounded(Vector3 normal) => Call(11, false, 0, [normal.X, normal.Y, normal.Z], [], null);
+    public void ForceGrounded(Vector3 normal) => Call(CharacterControllerSelector.FORCE_GROUNDED, values: [normal.X, normal.Y, normal.Z]);
     [ApiContract(Call = "fixed")]
     public void ForceGrounded() => ForceGrounded(Vector3.UP);
     [ApiContract(Call = "fixed")]
-    public void ForceAirborne() => Call(12, false, 0, [], [], null);
+    public void ForceAirborne() => Call(CharacterControllerSelector.FORCE_AIRBORNE);
     [ApiContract(Call = "fixed")]
-    public void UseAutomaticGrounding() => Call(13, false, 0, [], [], null);
+    public void UseAutomaticGrounding() => Call(CharacterControllerSelector.USE_AUTOMATIC_GROUNDING);
     [ApiContract(Call = "fixed")]
-    public void SetEnabled(bool enabled) => Call(14, false, enabled ? 1 : 0, [], [], null);
+    public void SetEnabled(bool enabled) => Call(CharacterControllerSelector.SET_ENABLED, enabled ? 1 : 0);
     [ApiContract(Call = "read")]
-    public bool IsEnabled() => Call(15, true, 0, [], [], null).Flag;
+    public bool IsEnabled() => Call(CharacterControllerSelector.IS_ENABLED).Flag;
     [ApiContract(Failure = "only_FixedUpdate_or_physics_notification; finite_contact_normal_required", Call = "physics")]
-    public void RegisterGroundContact(Collision collision) => Call(16, false, 0, [collision.Normal.X, collision.Normal.Y, collision.Normal.Z], [], null);
+    public void RegisterGroundContact(Collision collision) => Call(CharacterControllerSelector.REGISTER_GROUND_CONTACT, values: [collision.Normal.X, collision.Normal.Y, collision.Normal.Z]);
 }
 
 public enum SynthWave : uint { SINE = 0, SQUARE = 1, SAW = 2, TRIANGLE = 3, NOISE = 4 }

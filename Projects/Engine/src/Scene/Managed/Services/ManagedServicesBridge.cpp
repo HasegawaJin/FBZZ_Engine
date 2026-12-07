@@ -19,6 +19,7 @@
 #include "Physics/ManagedRagdollControls.hpp"
 #include "Audio/ManagedServiceAudio.hpp"
 #include "ManagedServiceRoutes.hpp"
+#include "ManagedServiceSelectors.hpp"
 #include "Physics/ManagedComponentTransfers.hpp"
 #include "Rendering/ManagedRenderComponentServices.hpp"
 #include "Rendering/ManagedRenderTransfers.hpp"
@@ -117,8 +118,11 @@ bool ManagedServicesBridge::CursorOwner(const ManagedBridgeRequest& request, uin
     if (!Parse(request, arguments)) {
         return false;
     }
-    if (request.index == 0) { ownerId = std::bit_cast<uint64_t>(arguments.integer); return ownerId != 0; }
-    if (request.index > 3 || arguments.text.size() != 1) {
+    if (request.index == SelectorNumber(CursorSelector::PUSH_REQUEST)) {
+        ownerId = std::bit_cast<uint64_t>(arguments.integer);
+        return ownerId != 0;
+    }
+    if (request.index > SelectorNumber(CursorSelector::IS_REQUEST_ACTIVE) || arguments.text.size() != 1) {
         return false;
     }
     const auto& text = arguments.text[0];
@@ -157,7 +161,8 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         return ManagedBridgeStatus::NOT_FOUND;
     }
     const bool store = request.op == ManagedBridgeOp::SERVICE_SAVE || request.op == ManagedBridgeOp::SERVICE_CONFIG;
-    if (request.op == ManagedBridgeOp::SERVICE_ASSETS && request.index >= 12 && request.index <= 14) {
+    if (request.op == ManagedBridgeOp::SERVICE_ASSETS && request.index >= SelectorNumber(AssetsSelector::SEND_TEXTURE_CHUNK)
+        && request.index <= SelectorNumber(AssetsSelector::CANCEL_TEXTURE_UPLOAD)) {
         if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -170,7 +175,8 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return m_impl->materialTransfers.Run(scene, target, m_impl->view, request, result);
     }
-    if (store && request.index >= 23 && request.index <= 25) {
+    // Save と Config は同じ番号を宣言するので、転送の selector は SaveSelector の名前で比べる。
+    if (store && request.index >= SelectorNumber(SaveSelector::SEND_TRANSFER_CHUNK) && request.index <= SelectorNumber(SaveSelector::CANCEL_TRANSFER)) {
         if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -205,13 +211,13 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         return RunComponentServices(scene, m_impl->view, target, related, request, integer, p, t, result, fixedUpdate);
     }
-    if (request.op == ManagedBridgeOp::SERVICE_ASSETS || (request.op == ManagedBridgeOp::SERVICE_MATERIAL && request.index == 42)) {
+    if (request.op == ManagedBridgeOp::SERVICE_ASSETS || (request.op == ManagedBridgeOp::SERVICE_MATERIAL && request.index == SelectorNumber(MaterialSelector::TRY_SET_RUNTIME_TEXTURE))) {
         if (related || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         return m_impl->assetServices.Run(scene, caller, target, request, integer, p, t, result);
     }
-    if (request.op == ManagedBridgeOp::SERVICE_JOINT && request.index == 19) {
+    if (request.op == ManagedBridgeOp::SERVICE_JOINT && request.index == SelectorNumber(JointSelector::BEGIN_CHAIN)) {
         if (related || arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -245,7 +251,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
         return m_impl->materialTransfers.Open(scene, target, m_impl->view, request, integer, p, t, result);
     }
-    if (store && (request.index == 22 || request.index == 26)) {
+    if (store && (request.index == SelectorNumber(SaveSelector::BEGIN_STRING_TRANSFER) || request.index == SelectorNumber(SaveSelector::BEGIN_DOCUMENT_TRANSFER))) {
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -262,7 +268,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         if (arguments.relatedId || related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (request.op == ManagedBridgeOp::SERVICE_PARTICLE && request.index >= 13) {
+        if (request.op == ManagedBridgeOp::SERVICE_PARTICLE && request.index >= SelectorNumber(ParticleSelector::GET_EMIT_POSITION)) {
             const ManagedServiceBindingScope binding(m_impl->view, scene, target);
             return RunParticleServices(m_impl->view, target, request, integer, p, t, result);
         }
@@ -292,9 +298,8 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
     case ManagedBridgeOp::PHYSICS_BODY_READ_ROTATION:
     case ManagedBridgeOp::PHYSICS_BODY_WRITE_ROTATION: componentKind = 1; break;
     case ManagedBridgeOp::SERVICE_AUDIO:
-        if (request.index <= 10 || request.index == 12 || (request.index >= 14 && request.index <= 19)
-            || (request.index >= 23 && request.index <= 25) || (request.index >= 35 && request.index <= 38)) {
-            componentKind = 6;
+        if (IsAudioSourceSelector(request.index)) {
+            componentKind = static_cast<uint32_t>(ManagedNativeComponentKind::AUDIO_SOURCE);
         }
         break;
     case ManagedBridgeOp::SERVICE_UI:

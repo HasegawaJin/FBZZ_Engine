@@ -5,6 +5,7 @@
 #include "ManagedStoreTransfers.hpp"
 #include "../../Interop/ManagedPacketRead.hpp"
 #include "../../Interop/ManagedUtf8.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -16,6 +17,18 @@
 
 namespace fbzz::scene::managed_detail {
 namespace {
+/// @brief Save と Config が共有する selector の列挙。Save と Config は同じ番号・同じ属性を宣言する (ManagedServiceSelectorsTests で照合)。
+using StoreSelector = SaveSelector;
+
+/// @brief 転送の selector が、契約の実行条件 (Play 中だけ) を満たしているかを返す。
+/// @param[in] request 受け取った要求。
+/// @return 宣言があり、実行条件を満たしていれば true。
+bool IsTransferScopeAllowed(const ManagedBridgeRequest& request)
+{
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    return info && IsManagedSelectorScopeAllowed(info->scope, false);
+}
+
 util::SaveStore& Store(ManagedBridgeOp operation)
 { auto& app = core::Application::Get(); return operation == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore(); }
 } // namespace
@@ -35,10 +48,10 @@ ManagedStoreTransfers::~ManagedStoreTransfers() = default;
 ManagedBridgeStatus ManagedStoreTransfers::Begin(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     int64_t expectedBytes, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
 {
-    if (!Script::IsInPlayMode() || !request.callId || !request.ownerId || !request.instanceId || !request.generation) {
+    if (!IsTransferScopeAllowed(request) || !request.callId || !request.ownerId || !request.instanceId || !request.generation) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
-    const bool document = request.index == 26;
+    const bool document = request.index == SelectorNumber(StoreSelector::BEGIN_DOCUMENT_TRANSFER);
     if (request.flags || expectedBytes < 0 || !values.empty() || text.size() != (document ? 3U : 1U) || text[0].empty()
         || text[0].find('\0') != std::string::npos) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -64,7 +77,7 @@ ManagedBridgeStatus ManagedStoreTransfers::Begin(Scene& scene, GameObject& targe
 }
 ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request, ManagedServiceResult& result)
 {
-    if (!Script::IsInPlayMode() || request.flags || !request.input || request.inputBytes < 8) {
+    if (!IsTransferScopeAllowed(request) || request.flags || !request.input || request.inputBytes < 8) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     std::string_view bytes(request.input, request.inputBytes); size_t position = 0; uint64_t token = 0;
@@ -85,13 +98,13 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
     if (store.GetRevision() != reception.revision || store.GetPath() != reception.path) {
         m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (request.index == 25) {
+    if (request.index == SelectorNumber(StoreSelector::CANCEL_TRANSFER)) {
         if (bytes.size() != 8) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         m_impl->receptions.erase(found); result = {}; return ManagedBridgeStatus::OK;
     }
-    if (request.index == 23) {
+    if (request.index == SelectorNumber(StoreSelector::SEND_TRANSFER_CHUNK)) {
         uint64_t offset = 0; uint32_t count = 0, reserved = 0;
         if (!ReadManagedValue(bytes, position, offset) || !ReadManagedValue(bytes, position, count) || !ReadManagedValue(bytes, position, reserved)
             || reserved || !count || count > 65536U - 24U || bytes.size() - position != count || offset != reception.bytes.size()
@@ -103,7 +116,7 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
         reception.bytes.append(bytes.substr(position)); reception.utf8 = next;
         result = {}; result.integer = static_cast<int64_t>(reception.bytes.size()); return ManagedBridgeStatus::OK;
     }
-    if (request.index != 24 || bytes.size() != 8) {
+    if (request.index != SelectorNumber(StoreSelector::COMMIT_TRANSFER) || bytes.size() != 8) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (reception.bytes.size() != reception.expected || !reception.utf8.IsComplete()) {

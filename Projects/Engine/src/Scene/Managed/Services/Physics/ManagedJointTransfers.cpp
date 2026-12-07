@@ -5,6 +5,7 @@
 #include "ManagedJointTransfers.hpp"
 #include "ManagedJointService.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
@@ -13,6 +14,18 @@
 #include <cstring>
 #include <unordered_map>
 namespace fbzz::scene::managed_detail {
+namespace {
+/// @brief 転送の selector が、契約の実行条件 (Play 中の固定更新だけ) を満たしているかを返す。
+/// @param[in] request 受け取った要求。
+/// @param[in] fixed 固定更新の中の呼び出しなら true。
+/// @return 宣言があり、実行条件を満たしていれば true。
+bool IsTransferScopeAllowed(const ManagedBridgeRequest& request, bool fixed)
+{
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    return info && IsManagedSelectorScopeAllowed(info->scope, fixed);
+}
+} // namespace
+
 struct ManagedJointTransfers::Impl {
     struct Record { uint64_t owner, generation, instance, call, scene, birth; EntityID entity;
         uint32_t expected, iterations; float distance; std::vector<uint64_t> targets; };
@@ -23,7 +36,7 @@ ManagedJointTransfers::~ManagedJointTransfers() = default;
 ManagedBridgeStatus ManagedJointTransfers::Begin(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     int64_t count, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixed)
 {
-    if (!fixed || request.flags || !request.ownerId || !request.instanceId || !request.generation || !request.callId) {
+    if (!IsTransferScopeAllowed(request, fixed) || request.flags || !request.ownerId || !request.instanceId || !request.generation || !request.callId) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     if (count < 1 || count > UINT32_MAX || values.size() != 1 || !std::isfinite(values[0]) || text.size() != 1) {
@@ -47,7 +60,7 @@ ManagedBridgeStatus ManagedJointTransfers::Begin(Scene& scene, GameObject& targe
 ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     ManagedServiceResult& result, Resolver resolver, void* context, bool fixed)
 {
-    if (!fixed || request.flags || !request.input || request.inputBytes < 8) {
+    if (!IsTransferScopeAllowed(request, fixed) || request.flags || !request.input || request.inputBytes < 8) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     uint64_t token = 0; std::memcpy(&token, request.input, 8); const auto found = m_impl->records.find(token);
@@ -62,8 +75,15 @@ ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target,
     auto* row = target.GetComponent<JointComponent>();
     if (!row || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::JOINT))
         || scene.GetComponentLifetime<JointComponent>(target.GetID()) != record.birth) { m_impl->records.erase(found); return ManagedBridgeStatus::NOT_FOUND; }
-    if (request.index == 21) { if (request.inputBytes != 8) return ManagedBridgeStatus::INVALID_ARGUMENT; m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK; }
-    if (request.index == 20) {
+    if (request.index == SelectorNumber(JointSelector::CANCEL_CHAIN)) {
+        if (request.inputBytes != 8) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        m_impl->records.erase(found);
+        result = {};
+        return ManagedBridgeStatus::OK;
+    }
+    if (request.index == SelectorNumber(JointSelector::SEND_CHAIN_CHUNK)) {
         uint64_t offset = 0; uint32_t count = 0, reserved = 0;
         if (request.inputBytes < 24) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -79,7 +99,10 @@ ManagedBridgeStatus ManagedJointTransfers::Run(Scene& scene, GameObject& target,
         for (uint32_t index = 0; index < count; ++index) { uint64_t id = 0; std::memcpy(&id, request.input + 24 + static_cast<size_t>(index) * 16, 8); record.targets.push_back(id); }
         result = {}; result.integer = static_cast<int64_t>(record.targets.size()); return ManagedBridgeStatus::OK;
     }
-    if (request.index != 22 || request.inputBytes != 8 || record.targets.size() != record.expected || !resolver) { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; }
+    if (request.index != SelectorNumber(JointSelector::COMMIT_CHAIN) || request.inputBytes != 8 || record.targets.size() != record.expected || !resolver) {
+        m_impl->records.erase(found);
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
     std::vector<GameObject*> targets; targets.reserve(record.targets.size());
     for (uint64_t id : record.targets) {
         GameObject* object = nullptr; const auto status = resolver(context, id, object);

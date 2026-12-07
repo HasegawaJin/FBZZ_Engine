@@ -19,7 +19,8 @@ public static unsafe partial class EntryPoint
             if (!float.IsFinite(distance) || iterations < 1) throw new ArgumentOutOfRangeException(nameof(iterations));
             if (targets.IsEmpty) return false;
             foreach (GameObject target in targets) if (target is null || target.SceneLifetime != scope.SceneLifetime) throw new ArgumentException("Every chain target must belong to this Scene.", nameof(targets));
-            long handle = InvokeService(scope, objectId, 200, 19, targets.Length, [distance], [iterations.ToString(CultureInfo.InvariantCulture)], null, false).Integer;
+            const uint service = (uint)BridgeOp.SERVICE_JOINT;
+            long handle = InvokeService(scope, objectId, service, (uint)JointSelector.BEGIN_CHAIN, targets.Length, [distance], [iterations.ToString(CultureInfo.InvariantCulture)], null, false).Integer;
             if (handle <= 0) throw new InvalidDataException("Invalid Joint candidate handle.");
             ulong token = (ulong)handle; byte[] rented = ArrayPool<byte>.Shared.Rent(checked((int)BridgeAbi.MAX_BATCH_PACKET_BYTES));
             try {
@@ -32,14 +33,17 @@ public static unsafe partial class EntryPoint
                         GameObject target = targets[offset + index]; Span<byte> row = packet[(24 + index * 16)..];
                         BinaryPrimitives.WriteUInt64LittleEndian(row, target.ObjectId); BinaryPrimitives.WriteUInt64LittleEndian(row[8..], target.SceneLifetime);
                     }
-                    BridgeReply reply = StorePacket(scope, objectId, 200, 20, packet[..(24 + count * 16)]); offset += count;
+                    BridgeReply reply = StorePacket(scope, objectId, service, (uint)JointSelector.SEND_CHAIN_CHUNK, packet[..(24 + count * 16)]);
+                    offset += count;
                     if (reply.Integer != offset) throw new InvalidDataException("Joint candidate acknowledged another offset.");
                 }
-                BinaryPrimitives.WriteUInt64LittleEndian(packet, token); BridgeReply committed = StorePacket(scope, objectId, 200, 22, packet[..8]); token = 0;
+                BinaryPrimitives.WriteUInt64LittleEndian(packet, token);
+                BridgeReply committed = StorePacket(scope, objectId, service, (uint)JointSelector.COMMIT_CHAIN, packet[..8]);
+                token = 0;
                 if (committed.Integer is not (0 or 1)) throw new InvalidDataException("Invalid Joint commit acknowledgment.");
                 return committed.Integer != 0;
             } finally {
-                if (token != 0) { try { BinaryPrimitives.WriteUInt64LittleEndian(rented, token); _ = StorePacket(scope, objectId, 200, 21, rented.AsSpan(0, 8)); } catch { } }
+                if (token != 0) { try { BinaryPrimitives.WriteUInt64LittleEndian(rented, token); _ = StorePacket(scope, objectId, service, (uint)JointSelector.CANCEL_CHAIN, rented.AsSpan(0, 8)); } catch { } }
                 ArrayPool<byte>.Shared.Return(rented, true);
             }
         }

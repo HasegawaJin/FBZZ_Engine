@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-05
 #include "ManagedRuntimeServices.hpp"
+#include "ManagedServiceSelectors.hpp"
+#include "ManagedServiceSelectors.hpp"
 #include "ManagedServicesBridge.hpp"
 #include <Engine/Util/Text/NumberParsing.hpp>
 #include "../Objects/ManagedObjectControls.hpp"
@@ -24,6 +26,21 @@ namespace fbzz::scene::managed_detail {
 namespace {
 bool Flag(int64_t value) { return value == 0 || value == 1; }
 bool Nonnegative(float value) { return std::isfinite(value) && value >= 0; }
+/// @brief Light と Particle の selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
+/// @param[in] request 検査する要求。op と index を見る。
+/// @param[in] read 要求の flags が読み取りを示すなら true。
+/// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
+ManagedBridgeStatus CheckLightParticleSelector(const ManagedBridgeRequest& request, bool read)
+{
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (!info || read != (info->access == ManagedSelectorAccess::READ)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    return ManagedBridgeStatus::OK;
+}
 bool Policy(std::span<const float> values)
 {
     return values.size() == 2 && std::isfinite(values[0]) && values[0] >= 0 && values[0] <= 2
@@ -68,17 +85,29 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
     }
     ManagedServiceResult output;
     switch (request.op) {
-    case ManagedBridgeOp::SERVICE_APPLICATION:
-        if (!p.empty() || !t.empty() || integer || request.index > 6 || read != (request.index != 4)) {
+    case ManagedBridgeOp::SERVICE_APPLICATION: {
+        // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
+        const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+        if (!p.empty() || !t.empty() || integer || !info || read != (info->access == ManagedSelectorAccess::READ)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        switch (request.index) {
-        case 0: output.integer = Script::IsInPlayMode(); break;
-        case 1: output.integer = core::Application::Get().IsRunning(); break;
-        case 2: output.integer = core::Application::Get().GetWindowWidth(); break;
-        case 3: output.integer = core::Application::Get().GetWindowHeight(); break;
-        case 5: output.integer = core::Application::Get().IsEditorHosted(); break;
-        case 6:
+        switch (static_cast<ApplicationSelector>(request.index)) {
+        case ApplicationSelector::GET_IS_PLAYING:
+            output.integer = Script::IsInPlayMode();
+            break;
+        case ApplicationSelector::GET_IS_RUNNING:
+            output.integer = core::Application::Get().IsRunning();
+            break;
+        case ApplicationSelector::GET_WINDOW_WIDTH:
+            output.integer = core::Application::Get().GetWindowWidth();
+            break;
+        case ApplicationSelector::GET_WINDOW_HEIGHT:
+            output.integer = core::Application::Get().GetWindowHeight();
+            break;
+        case ApplicationSelector::GET_IS_EDITOR:
+            output.integer = core::Application::Get().IsEditorHosted();
+            break;
+        case ApplicationSelector::GET_IS_DEVELOPMENT_BUILD:
             // Development も assert 有効。managed DLL のビルド構成から host の構成を推測しない。
 #ifdef NDEBUG
             output.integer = 0;
@@ -86,21 +115,29 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             output.integer = 1;
 #endif
             break;
-        case 4:
+        case ApplicationSelector::QUIT:
+            // 終了の要求は Play 中だけ受け付ける。Play 中でない場合は RequestQuit が false を返す (表の実行条件 PLAY と同じ)。
             if (!ScriptRuntime::RequestQuit(scene.GetRenderSceneGeneration())) {
                 return ManagedBridgeStatus::INVALID_SCOPE;
             }
             break;
         }
         break;
+    }
     case ManagedBridgeOp::SERVICE_SCENE: {
-        if (request.index == 2 || request.index == 3) {
-            if (!read || integer || p.size() != 4 || !t.empty() || p[3] < 0 || !std::all_of(p.begin(), p.end(), [](float value) { return std::isfinite(value); })) {
+        // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
+        const ManagedSelectorInfo* sceneInfo = FindManagedSelector(request.op, request.index);
+        if (!sceneInfo || read != (sceneInfo->access == ManagedSelectorAccess::READ)) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        const auto sceneSelector = static_cast<SceneSelector>(request.index);
+        if (sceneSelector == SceneSelector::TRY_GET_TERRAIN_FLOOR_AT || sceneSelector == SceneSelector::TRY_GET_TERRAIN_CEILING_AT) {
+            if (integer || p.size() != 4 || !t.empty() || p[3] < 0 || !std::all_of(p.begin(), p.end(), [](float value) { return std::isfinite(value); })) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             math::Vector3 position, normal;
             const math::Vector3 reference{p[0], p[1], p[2]};
-            output.integer = request.index == 2
+            output.integer = sceneSelector == SceneSelector::TRY_GET_TERRAIN_FLOOR_AT
                 ? ScriptProxyFor<ScriptSceneProxy>(caller).TryGetTerrainFloorAt(reference, p[3], position, normal)
                 : ScriptProxyFor<ScriptSceneProxy>(caller).TryGetTerrainCeilingAt(reference, p[3], position, normal);
             if (output.integer) {
@@ -108,7 +145,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             }
             break;
         }
-        if (!p.empty() || integer || request.index > 1 || read != (request.index == 0) || t.size() != (read ? 0U : 1U)) {
+        if (!p.empty() || integer || t.size() != (read ? 0U : 1U)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         SceneManager* manager = ScriptRuntime::GetCurrent().sceneManager;
@@ -119,7 +156,8 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             output.text.push_back(manager->ActiveSceneName());
         }
         else {
-            if (!Script::IsInPlayMode()) {
+            // TRY_LOAD_REGISTERED の実行条件 (Play 中だけ) は属性表から引く。
+            if (!IsManagedSelectorScopeAllowed(sceneInfo->scope, false)) {
                 return ManagedBridgeStatus::INVALID_SCOPE;
             }
             if (t[0].empty() || t[0].find('\0') != std::string::npos) {
@@ -130,34 +168,53 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         break;
     }
     case ManagedBridgeOp::SERVICE_CURSOR: {
-        if (request.index > 11 || read != (request.index >= 3)) {
+        // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
+        const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+        if (!info || read != (info->access == ManagedSelectorAccess::READ)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (request.index >= 4) {
+        const auto selector = static_cast<CursorSelector>(request.index);
+        // GET_REQUESTED_VISIBLE 以降は Cursor 全体の状態の読み取りで、Play 中でなくても答える。
+        if (selector >= CursorSelector::GET_REQUESTED_VISIBLE) {
             if (integer || !p.empty() || !t.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 4) {
+            switch (selector) {
+            case CursorSelector::GET_REQUESTED_VISIBLE:
                 output.integer = core::Cursor::IsVisible();
-            }
-            else if (request.index == 5) output.integer = static_cast<int>(core::Cursor::GetLockMode());
-            else if (request.index == 6) output.integer = static_cast<int>(core::Cursor::GetShape());
-            else {
-                const auto state = core::Cursor::GetState();
-                switch (request.index) {
-                case 7: output.integer = state.effective.visible; break;
-                case 8: output.integer = static_cast<int>(state.effective.lockMode); break;
-                case 9: output.integer = static_cast<int>(state.inputOwner); break;
-                case 10: output.integer = static_cast<int>(state.suspendedReason); break;
-                case 11: output.integer = state.windowActive; break;
-                }
+                break;
+            case CursorSelector::GET_REQUESTED_LOCK_MODE:
+                output.integer = static_cast<int>(core::Cursor::GetLockMode());
+                break;
+            case CursorSelector::GET_SHAPE:
+                output.integer = static_cast<int>(core::Cursor::GetShape());
+                break;
+            case CursorSelector::GET_EFFECTIVE_VISIBLE:
+                output.integer = core::Cursor::GetState().effective.visible;
+                break;
+            case CursorSelector::GET_EFFECTIVE_LOCK_MODE:
+                output.integer = static_cast<int>(core::Cursor::GetState().effective.lockMode);
+                break;
+            case CursorSelector::GET_INPUT_OWNER:
+                output.integer = static_cast<int>(core::Cursor::GetState().inputOwner);
+                break;
+            case CursorSelector::GET_SUSPENDED_REASON:
+                output.integer = static_cast<int>(core::Cursor::GetState().suspendedReason);
+                break;
+            case CursorSelector::GET_WINDOW_ACTIVE:
+                output.integer = core::Cursor::GetState().windowActive;
+                break;
+            default:
+                break;
             }
             break;
         }
+        // 要求の登録・更新・解放に加えて、要求が有効かの問い合わせ (IS_REQUEST_ACTIVE、読み取り) も Play 中だけ受け付ける。
+        // 読み取りの実行条件は表では ANY なので、表の判定では置き換えられず、この判定を残す。
         if (!Script::IsInPlayMode()) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
-        if (request.index == 0) {
+        if (selector == CursorSelector::PUSH_REQUEST) {
             int priority = 0;
             if (!Policy(p) || t.size() != 1 || !util::ParseInteger(t[0], priority) || std::bit_cast<uint64_t>(integer) != request.ownerId
                 || !ScriptProxyFor<ScriptSceneProxy>(caller).IsActiveAndEnabled() || caller.RequirementsBlocked()) {
@@ -172,7 +229,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
             m_impl->cursors.emplace(token, Impl::CursorRecord{request.generation, request.ownerId, scene.GetRenderSceneGeneration(), target.GetID(), id});
             output.integer = token;
         } else {
-            if (integer <= 0 || t.size() != 1 || (request.index == 1 ? !Policy(p) : !p.empty())) {
+            if (integer <= 0 || t.size() != 1 || (selector == CursorSelector::UPDATE_REQUEST ? !Policy(p) : !p.empty())) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const auto found = m_impl->cursors.find(integer);
@@ -180,9 +237,12 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
                 && found->second.generation == request.generation && found->second.scene == scene.GetRenderSceneGeneration()
                 && found->second.entity == target.GetID() && core::Cursor::IsRequestActive(found->second.request);
             output.integer = valid ? 1 : 0;
-            if (valid && request.index == 1) core::Cursor::UpdateRequest(found->second.request,
-                {static_cast<core::CursorLockMode>(static_cast<int>(p[0])), p[1] != 0});
-            if (request.index != 3 && found != m_impl->cursors.end() && (!valid || request.index == 2)) {
+            if (valid && selector == CursorSelector::UPDATE_REQUEST) {
+                core::Cursor::UpdateRequest(found->second.request,
+                    {static_cast<core::CursorLockMode>(static_cast<int>(p[0])), p[1] != 0});
+            }
+            if (selector != CursorSelector::IS_REQUEST_ACTIVE && found != m_impl->cursors.end()
+                && (!valid || selector == CursorSelector::RELEASE_REQUEST)) {
                 if (found->second.owner != request.ownerId || found->second.generation != request.generation) {
                     return ManagedBridgeStatus::INVALID_SCOPE;
                 }
@@ -191,121 +251,177 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         }
         break;
     }
+    // Light: 色・種類・強度・範囲・スポット角・有効状態の読み書き。実行条件は契約の属性表で全て ANY。
     case ManagedBridgeOp::SERVICE_LIGHT: {
         constexpr auto kind = static_cast<uint32_t>(ManagedNativeComponentKind::LIGHT);
         auto* light = target.GetComponent<LightComponent>();
         if (!light || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (!t.empty() || request.index > 12 || read != (request.index <= 6)) {
+        if (!t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+        const ManagedBridgeStatus selectorStatus = CheckLightParticleSelector(request, read);
+        if (selectorStatus != ManagedBridgeStatus::OK) {
+            return selectorStatus;
+        }
+        const auto selector = static_cast<LightSelector>(request.index);
         if (read) {
             if (!p.empty() || integer) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            switch (request.index) {
-            case 0: output.values = {light->color.x, light->color.y, light->color.z}; break;
-            case 1: output.integer = static_cast<int>(light->type); break;
-            case 2: output.values = {light->intensity}; break;
-            case 3: output.values = {light->range}; break;
-            case 4: output.values = {light->innerCone}; break;
-            case 5: output.values = {light->outerCone}; break;
-            case 6: output.integer = light->enabled; break;
+            switch (selector) {
+            case LightSelector::GET_COLOR:
+                output.values = {light->color.x, light->color.y, light->color.z};
+                break;
+            case LightSelector::GET_TYPE:
+                output.integer = static_cast<int>(light->type);
+                break;
+            case LightSelector::GET_INTENSITY:
+                output.values = {light->intensity};
+                break;
+            case LightSelector::GET_RANGE:
+                output.values = {light->range};
+                break;
+            case LightSelector::GET_INNER_CONE:
+                output.values = {light->innerCone};
+                break;
+            case LightSelector::GET_OUTER_CONE:
+                output.values = {light->outerCone};
+                break;
+            case LightSelector::GET_ENABLED:
+                output.integer = light->enabled;
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
         } else {
-            switch (request.index) {
-            case 7:
+            switch (selector) {
+            case LightSelector::SET_COLOR:
                 if (integer || p.size() != 3 || !std::all_of(p.begin(), p.end(), Nonnegative)) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                light->color = {p[0], p[1], p[2]}; break;
-            case 8:
+                light->color = {p[0], p[1], p[2]};
+                break;
+            case LightSelector::SET_TYPE:
                 if (!p.empty() || integer < 0 || integer > 5) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                light->type = static_cast<LightComponent::Type>(integer); break;
-            case 9:
-            case 10:
+                light->type = static_cast<LightComponent::Type>(integer);
+                break;
+            case LightSelector::SET_INTENSITY:
+            case LightSelector::SET_RANGE:
                 if (integer || p.size() != 1 || !Nonnegative(p[0])) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                if (request.index == 9) {
+                if (selector == LightSelector::SET_INTENSITY) {
                     light->intensity = p[0];
-                } else light->range = p[0]; break;
-            case 11:
+                } else {
+                    light->range = p[0];
+                }
+                break;
+            case LightSelector::SET_SPOT_ANGLES:
                 if (integer || p.size() != 2 || !Nonnegative(p[0]) || !Nonnegative(p[1]) || p[0] > p[1] || p[1] > 180) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                light->innerCone = p[0]; light->outerCone = p[1]; break;
-            case 12:
+                light->innerCone = p[0];
+                light->outerCone = p[1];
+                break;
+            case LightSelector::SET_ENABLED:
                 if (!p.empty() || !Flag(integer)) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                light->enabled = integer != 0; break;
+                light->enabled = integer != 0;
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
         }
         break;
     }
+    // Particle: 基本の再生操作 (selector 0〜12)。13 以降の設定は RunParticleServices が扱う。書き込みは契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_PARTICLE: {
         constexpr auto kind = static_cast<uint32_t>(ManagedNativeComponentKind::PARTICLE_SYSTEM);
         auto* particle = target.GetComponent<ParticleEmitter>();
         if (!particle || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (!t.empty() || request.index > 12 || read != (request.index <= 5)) {
+        if (!t.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+        const ManagedBridgeStatus selectorStatus = CheckLightParticleSelector(request, read);
+        if (selectorStatus != ManagedBridgeStatus::OK) {
+            return selectorStatus;
+        }
+        const auto selector = static_cast<ParticleSelector>(request.index);
         if (read) {
             if (!p.empty() || integer) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            switch (request.index) {
-            case 0: output.integer = particle->settings.enabled; break;
-            case 1: output.integer = particle->settings.playing; break;
-            case 2: output.integer = static_cast<int64_t>(particle->runtime.particles.size()); break;
-            case 3: output.values = {particle->settings.emitRate}; break;
-            case 4: output.values = {particle->settings.lifetime}; break;
-            case 5: output.values = {particle->runtime.playTime}; break;
+            switch (selector) {
+            case ParticleSelector::GET_ENABLED:
+                output.integer = particle->settings.enabled;
+                break;
+            case ParticleSelector::GET_IS_PLAYING:
+                output.integer = particle->settings.playing;
+                break;
+            case ParticleSelector::GET_PARTICLE_COUNT:
+                output.integer = static_cast<int64_t>(particle->runtime.particles.size());
+                break;
+            case ParticleSelector::GET_EMISSION_RATE:
+                output.values = {particle->settings.emitRate};
+                break;
+            case ParticleSelector::GET_LIFETIME:
+                output.values = {particle->settings.lifetime};
+                break;
+            case ParticleSelector::GET_PLAYBACK_TIME:
+                output.values = {particle->runtime.playTime};
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
         } else {
-            if (!Script::IsInPlayMode()) {
-                return ManagedBridgeStatus::INVALID_SCOPE;
-            }
-            switch (request.index) {
-            case 6:
-            case 7:
-            case 10:
+            switch (selector) {
+            case ParticleSelector::PLAY:
+            case ParticleSelector::STOP:
+            case ParticleSelector::SET_ENABLED:
                 if (!p.empty() || !Flag(integer)) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                if (request.index == 6) {
+                if (selector == ParticleSelector::PLAY) {
                     particle->Play(integer != 0);
-                }
-                else if (request.index == 7) particle->Stop(integer != 0);
-                else {
+                } else if (selector == ParticleSelector::STOP) {
+                    particle->Stop(integer != 0);
+                } else {
                     particle->settings.enabled = integer != 0;
                 }
                 break;
-            case 8:
+            case ParticleSelector::BURST:
                 if (!p.empty() || integer < 0 || integer > std::numeric_limits<int>::max()
                     || particle->runtime.burstPending < 0 || integer > std::numeric_limits<int>::max() - particle->runtime.burstPending) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                particle->Burst(static_cast<int>(integer)); break;
-            case 9:
+                particle->Burst(static_cast<int>(integer));
+                break;
+            case ParticleSelector::CLEAR:
                 if (!p.empty() || integer) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                particle->ClearParticles(); break;
-            case 11:
-            case 12:
-                if (integer || p.size() != 1 || !Nonnegative(p[0]) || (request.index == 12 && p[0] < 0.01f)) {
+                particle->ClearParticles();
+                break;
+            case ParticleSelector::SET_EMISSION_RATE:
+            case ParticleSelector::SET_LIFETIME:
+                if (integer || p.size() != 1 || !Nonnegative(p[0]) || (selector == ParticleSelector::SET_LIFETIME && p[0] < 0.01f)) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                if (request.index == 11) {
+                if (selector == ParticleSelector::SET_EMISSION_RATE) {
                     particle->settings.emitRate = p[0];
-                } else particle->settings.lifetime = p[0]; break;
+                } else {
+                    particle->settings.lifetime = p[0];
+                }
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
         }
         break;

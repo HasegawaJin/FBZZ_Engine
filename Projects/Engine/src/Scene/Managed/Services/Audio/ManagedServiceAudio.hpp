@@ -12,6 +12,12 @@
 
 namespace fbzz::scene::managed_detail {
 
+/// @brief selector が、対象の AudioSourceComponent の設定を操作するかどうかを返す。
+/// @param[in] selectorNumber C# から届いた Audio サービスの素の selector 番号。
+/// @return AudioSourceComponent を操作する selector なら true。対象に無ければ NOT_FOUND、削除予約中でも NOT_FOUND にする。
+/// @note 設定を操作する selector 46〜56 (RunAudioSourceSettings が扱う) は、この関数が false を返し、受け取り側が個別に検査する。
+FBZZ_ENGINE_API bool IsAudioSourceSelector(uint32_t selectorNumber);
+
 /// @note クリップとループのハンドルは世代、所有者、シーンに紐づく。解放は AudioManager の生存中に行う。
 class ManagedServiceAudio {
 public:

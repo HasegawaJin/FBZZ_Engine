@@ -38,7 +38,7 @@ public sealed class RuntimeTexture : IDisposable
             ScriptExecutionScope scope = ScriptApiRuntime.RequireScope();
             if (scope.Generation != m_generation || scope.SceneLifetime != m_scene) return false;
             RequireOwner(scope);
-            return scope.Bridge.InvokeService(scope, m_object, (uint)ScriptServiceKind.SERVICE_ASSETS, 15, m_token, [], [], null, true).Flag;
+            return ScriptAssets.Invoke(scope, m_object, AssetsSelector.IS_TEXTURE_VALID, m_token, [], []).Flag;
         }
     }
 
@@ -88,7 +88,7 @@ public sealed class RuntimeTexture : IDisposable
         if (scope.Generation != m_generation) { m_disposed = true; return; }
         RequireOwner(scope);
         if (ScriptLifecycleContract.GetExecutionPolicy(scope.Callback) == "no_engine_api") { m_disposed = true; return; }
-        scope.Bridge.InvokeService(scope, m_object, (uint)ScriptServiceKind.SERVICE_ASSETS, 16, m_token, [], [], null, false);
+        ScriptAssets.Invoke(scope, m_object, AssetsSelector.RELEASE_TEXTURE, m_token, [], []);
         m_disposed = true;
     }
 

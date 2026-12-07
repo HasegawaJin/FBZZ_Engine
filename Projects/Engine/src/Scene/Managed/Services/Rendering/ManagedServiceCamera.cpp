@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "../ManagedServiceRoutes.hpp"
+#include "../ManagedServiceSelectors.hpp"
 
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -18,31 +19,44 @@ namespace fbzz::scene::managed_detail {
 
 namespace {
 
+/// @brief ベクトルを正規化する。
+/// @param[in] value 正規化するベクトル。
+/// @param[out] output 成功時は単位ベクトル。
+/// @return 有限で長さが 0 でなければ true。
 bool NormalizeVector(const math::Vector3& value, math::Vector3& output)
 {
     const float length = value.Length();
     if (!math::IsFinite(value) || !std::isfinite(length) || math::NearlyZero(length)) {
         return false;
     }
-    output = value / length; return math::IsFinite(output);
+    output = value / length;
+    return math::IsFinite(output);
 }
+
 /// @note Perspective の DirectX depth を解析的に戻し、極端な行列で Inverse の MathContract を発火させない。
-ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments, ManagedServiceResult& output)
+/// @param[in] target 対象のオブジェクト。
+/// @param[in] selector 座標変換か可視判定の selector。
+/// @param[in] request 呼び出しの要求。読み取りの flags だけを受け付ける。
+/// @param[in] arguments 検証前の引数。
+/// @param[out] output 応答。無効なカメラや投影できない入力では、selector ごとの既定値を返す。
+/// @return 引数の形が不正なら INVALID_ARGUMENT、対象に CameraComponent が無ければ NOT_FOUND。
+ManagedBridgeStatus CameraProjection(GameObject& target, CameraSelector selector, const ManagedBridgeRequest& request,
+    const ManagedServiceArguments& arguments, ManagedServiceResult& output)
 {
-    const auto& p = arguments.values;
-    const uint32_t method = request.index;
-    const size_t expected = method == 18 ? 2 : 3;
-    if (request.flags != 1 || arguments.integer || arguments.relatedId || !arguments.text.empty() || p.size() != expected) {
+    const auto& values = arguments.values;
+    const size_t expected = selector == CameraSelector::SCREEN_POINT_TO_RAY ? 2 : 3;
+    if (request.flags != 1 || arguments.integer || arguments.relatedId || !arguments.text.empty() || values.size() != expected) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const auto* component = target.GetComponent<CameraComponent>();
     if (!component) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    const bool tryResult = method == 17 || method == 19 || method == 20;
+    const bool tryResult = selector == CameraSelector::IS_VISIBLE || selector == CameraSelector::TRY_WORLD_TO_VIEWPORT_POINT
+        || selector == CameraSelector::TRY_VIEWPORT_TO_WORLD_POINT;
     output.integer = 0;
     if (!tryResult) {
-        output.values.assign(method == 18 ? 6 : 3, 0.0f);
+        output.values.assign(selector == CameraSelector::SCREEN_POINT_TO_RAY ? 6 : 3, 0.0f);
     }
     // 無効なカメラは先に設定したフォールバック出力を返す。
     if (!component->enabled || !target.activeInHierarchy()) {
@@ -91,32 +105,42 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
         if (!math::IsFinite(candidate)) {
             return false;
         }
-        result = candidate; return true;
+        result = candidate;
+        return true;
     };
     math::Vector3 value;
-    if (method == 8) {
-        if (unproject(p[0], p[1], p[2], value)) {
+    if (selector == CameraSelector::SCREEN_TO_WORLD_POINT) {
+        if (unproject(values[0], values[1], values[2], value)) {
             output.values = {value.x, value.y, value.z};
         }
-    } else if (method == 18) {
+    } else if (selector == CameraSelector::SCREEN_POINT_TO_RAY) {
         math::Vector3 near = math::Vector3::ZERO, far = math::Vector3::ZERO, direction = math::Vector3::ZERO;
-        if (unproject(p[0], p[1], 0, near) && unproject(p[0], p[1], 1, far)) {
+        if (unproject(values[0], values[1], 0, near) && unproject(values[0], values[1], 1, far)) {
             (void)NormalizeVector(far - near, direction);
         }
         output.values = {near.x, near.y, near.z, direction.x, direction.y, direction.z};
-    } else if (method == 20) {
-        if (p[2] <= 0) {
+    } else if (selector == CameraSelector::TRY_VIEWPORT_TO_WORLD_POINT) {
+        if (values[2] <= 0) {
             return ManagedBridgeStatus::OK;
         }
-        const float halfHeight = std::tan(math::ToRad(component->fovY) * 0.5f) * p[2];
-        value = pose.worldPosition + rawForward * p[2] + rawRight * ((p[0] * 2.0f - 1.0f) * halfHeight * component->aspectRatio)
-            + rawUp * ((1.0f - p[1] * 2.0f) * halfHeight);
-        if (math::IsFinite(value)) { output.integer = 1; output.values = {value.x, value.y, value.z}; }
+        const float halfHeight = std::tan(math::ToRad(component->fovY) * 0.5f) * values[2];
+        value = pose.worldPosition + rawForward * values[2]
+            + rawRight * ((values[0] * 2.0f - 1.0f) * halfHeight * component->aspectRatio)
+            + rawUp * ((1.0f - values[1] * 2.0f) * halfHeight);
+        if (math::IsFinite(value)) {
+            output.integer = 1;
+            output.values = {value.x, value.y, value.z};
+        }
     } else {
         // 元の world projection と同じ行列の演算順を維持する。LookAt の正規化前提は上で検証済み。
-        renderer::Camera camera; camera.m_position = pose.worldPosition; camera.m_rotation = pose.worldRotation;
-        camera.m_fovY = component->fovY; camera.m_aspect = component->aspectRatio; camera.m_near = component->nearZ; camera.m_far = component->farZ;
-        const math::Vector4 clip = camera.GetViewProjection() * math::Vector4(p[0], p[1], p[2], 1);
+        renderer::Camera camera;
+        camera.m_position = pose.worldPosition;
+        camera.m_rotation = pose.worldRotation;
+        camera.m_fovY = component->fovY;
+        camera.m_aspect = component->aspectRatio;
+        camera.m_near = component->nearZ;
+        camera.m_far = component->farZ;
+        const math::Vector4 clip = camera.GetViewProjection() * math::Vector4(values[0], values[1], values[2], 1);
         if (!std::isfinite(clip.w) || clip.w <= 0.000001f) {
             return ManagedBridgeStatus::OK;
         }
@@ -124,12 +148,16 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
         if (!math::IsFinite(value)) {
             return ManagedBridgeStatus::OK;
         }
-        if (method == 17) {
+        if (selector == CameraSelector::IS_VISIBLE) {
             output.integer = value.x >= 0 && value.x <= 1 && value.y >= 0 && value.y <= 1 && value.z >= 0 && value.z <= 1 ? 1 : 0;
         }
-        else if (method == 19) { output.integer = 1; output.values = {value.x, value.y, value.z}; }
+        else if (selector == CameraSelector::TRY_WORLD_TO_VIEWPORT_POINT) {
+            output.integer = 1;
+            output.values = {value.x, value.y, value.z};
+        }
         else {
-            value.x *= width; value.y *= height;
+            value.x *= width;
+            value.y *= height;
             if (math::IsFinite(value)) {
                 output.values = {value.x, value.y, value.z};
             }
@@ -143,58 +171,61 @@ ManagedBridgeStatus CameraProjection(GameObject& target, const ManagedBridgeRequ
 ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output)
 {
-    const auto& p = arguments.values;
-    const auto& t = arguments.text;
+    const auto& values = arguments.values;
+    const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
     if (!target.GetComponent<CameraComponent>()) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    if (request.index == 7 || request.index == 8 || request.index >= 17) {
-        if (request.index > 20) {
-            return ManagedBridgeStatus::UNSUPPORTED;
-        }
-        return CameraProjection(target, request, arguments, output);
-    }
-    switch (request.index) {
-    case 0: {
+    const auto selector = static_cast<CameraSelector>(request.index);
+    switch (selector) {
+    // 座標変換と可視判定は、行列を使う専用の関数が引数の検証も行う。
+    case CameraSelector::WORLD_TO_SCREEN_POINT:
+    case CameraSelector::SCREEN_TO_WORLD_POINT:
+    case CameraSelector::IS_VISIBLE:
+    case CameraSelector::SCREEN_POINT_TO_RAY:
+    case CameraSelector::TRY_WORLD_TO_VIEWPORT_POINT:
+    case CameraSelector::TRY_VIEWPORT_TO_WORLD_POINT:
+        return CameraProjection(target, selector, request, arguments, output);
+    case CameraSelector::SET_AS_MAIN: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         ScriptProxyFor<ScriptCameraProxy>(view).SetAsMain();
         break;
     }
-    case 1: {
+    case CameraSelector::SET_FOV: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (p[0] <= 0 || p[0] >= 180) {
+        if (values[0] <= 0 || values[0] >= 180) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptCameraProxy>(view).SetFOV(p[0]);
+        ScriptProxyFor<ScriptCameraProxy>(view).SetFOV(values[0]);
         break;
     }
-    case 2: {
+    case CameraSelector::SET_ASPECT_RATIO: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (p[0] <= math::EPSILON) {
+        if (values[0] <= math::EPSILON) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptCameraProxy>(view).SetAspectRatio(p[0]);
+        ScriptProxyFor<ScriptCameraProxy>(view).SetAspectRatio(values[0]);
         break;
     }
-    case 3: {
+    case CameraSelector::SET_NEAR_FAR: {
         if (!MatchesServiceArguments(request, arguments, 0u, 2, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (p[0] <= 0 || p[1] <= p[0] || !std::isfinite(p[0] * p[1] / (p[1] - p[0]))) {
+        if (values[0] <= 0 || values[1] <= values[0] || !std::isfinite(values[0] * values[1] / (values[1] - values[0]))) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptCameraProxy>(view).SetNearFar(p[0], p[1]);
+        ScriptProxyFor<ScriptCameraProxy>(view).SetNearFar(values[0], values[1]);
         break;
     }
-    case 4: {
-        if (request.flags != 0u || !p.empty() || !t.empty()) {
+    case CameraSelector::SET_CULLING_MASK: {
+        if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer < 0 || integer > UINT32_MAX) {
@@ -206,15 +237,15 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         ScriptProxyFor<ScriptCameraProxy>(view).SetCullingMask(static_cast<uint32_t>(integer));
         break;
     }
-    case 5: {
+    case CameraSelector::SET_BACKGROUND_COLOR: {
         if (!MatchesServiceArguments(request, arguments, 0u, 4, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptCameraProxy>(view).SetBackgroundColor(math::Vector4{p[0], p[1], p[2], p[3]});
+        ScriptProxyFor<ScriptCameraProxy>(view).SetBackgroundColor(math::Vector4{values[0], values[1], values[2], values[3]});
         break;
     }
-    case 6: {
-        if (request.flags != 0u || !p.empty() || !t.empty()) {
+    case CameraSelector::SET_CLEAR_MODE: {
+        if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer < 0 || integer > 1) {
@@ -226,110 +257,61 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         ScriptProxyFor<ScriptCameraProxy>(view).SetClearMode(static_cast<renderer::CameraClearMode>(integer));
         break;
     }
-    case 7: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).WorldToScreenPoint(math::Vector3{p[0], p[1], p[2]}); output.values = {value.x, value.y, value.z};
-        break;
-    }
-    case 8: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).ScreenToWorldPoint(math::Vector3{p[0], p[1], p[2]}); output.values = {value.x, value.y, value.z};
-        break;
-    }
-    case 9: {
+    case CameraSelector::GET_FOV: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFOV()};
         break;
     }
-    case 10: {
+    case CameraSelector::GET_NEAR_Z: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetNearZ()};
         break;
     }
-    case 11: {
+    case CameraSelector::GET_FAR_Z: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetFarZ()};
         break;
     }
-    case 12: {
+    case CameraSelector::GET_ASPECT_RATIO: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptCameraProxy>(view).GetAspectRatio()};
         break;
     }
-    case 13: {
+    case CameraSelector::GET_CULLING_MASK: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetCullingMask());
         break;
     }
-    case 14: {
+    case CameraSelector::GET_BACKGROUND_COLOR: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).GetBackgroundColor(); output.values = {value.x, value.y, value.z, value.w};
+        const auto color = ScriptProxyFor<ScriptCameraProxy>(view).GetBackgroundColor();
+        output.values = {color.x, color.y, color.z, color.w};
         break;
     }
-    case 15: {
+    case CameraSelector::GET_CLEAR_MODE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).GetClearMode());
         break;
     }
-    case 16: {
+    case CameraSelector::IS_MAIN: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsMain());
-        break;
-    }
-    case 17: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsVisible(math::Vector3{p[0], p[1], p[2]}));
-        break;
-    }
-    case 18: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 2, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        const auto value = ScriptProxyFor<ScriptCameraProxy>(view).ScreenPointToRay(p[0], p[1]); output.values = {value.origin.x, value.origin.y, value.origin.z, value.direction.x, value.direction.y, value.direction.z};
-        break;
-    }
-    case 19: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        math::Vector3 value;
-        output.integer = ScriptProxyFor<ScriptCameraProxy>(view).TryWorldToViewportPoint(math::Vector3{p[0], p[1], p[2]}, value, &target) ? 1 : 0;
-        if (output.integer) {
-            output.values = {value.x, value.y, value.z};
-        }
-        break;
-    }
-    case 20: {
-        if (!MatchesServiceArguments(request, arguments, 1u, 3, 0)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-        math::Vector3 value;
-        output.integer = ScriptProxyFor<ScriptCameraProxy>(view).TryViewportToWorldPoint(math::Vector2{p[0], p[1]}, p[2], value, &target) ? 1 : 0;
-        if (output.integer) {
-            output.values = {value.x, value.y, value.z};
-        }
         break;
     }
     default: return ManagedBridgeStatus::UNSUPPORTED;

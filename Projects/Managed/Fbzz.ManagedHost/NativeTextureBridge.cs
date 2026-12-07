@@ -24,14 +24,14 @@ public static unsafe partial class EntryPoint
                 self.Output = destination; self.OutputCapacity = (uint)selfName.Length;
                 ownerObject = unchecked((ulong)Call(ref self).Integer);
             }
-            return InvokeService(scope, ownerObject, (uint)BridgeOp.SERVICE_ASSETS, 10, 0, [width, height, (float)format], [], null, false).Integer;
+            return InvokeService(scope, ownerObject, (uint)BridgeOp.SERVICE_ASSETS, (uint)AssetsSelector.CREATE_TEXTURE, 0, [width, height, (float)format], [], null, false).Integer;
         }
 
         public bool UpdateRuntimeTexture(ScriptExecutionScope scope, ulong ownerObject, long texture,
             int x, int y, int width, int height, int rowPitch, ReadOnlySpan<byte> pixels)
         {
             uint service = (uint)BridgeOp.SERVICE_ASSETS;
-            long token = InvokeService(scope, ownerObject, service, 11, texture, [],
+            long token = InvokeService(scope, ownerObject, service, (uint)AssetsSelector.BEGIN_TEXTURE_UPLOAD, texture, [],
                 [x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture),
                  width.ToString(CultureInfo.InvariantCulture), height.ToString(CultureInfo.InvariantCulture), rowPitch.ToString(CultureInfo.InvariantCulture)], null, false).Integer;
             if (token == 0) return false;
@@ -50,12 +50,12 @@ public static unsafe partial class EntryPoint
                     BinaryPrimitives.WriteUInt32LittleEndian(packet[16..], (uint)count);
                     BinaryPrimitives.WriteUInt32LittleEndian(packet[20..], 0);
                     pixels.Slice(offset, count).CopyTo(packet[24..]);
-                    BridgeReply reply = StorePacket(scope, ownerObject, service, 12, packet[..(24 + count)]);
+                    BridgeReply reply = StorePacket(scope, ownerObject, service, (uint)AssetsSelector.SEND_TEXTURE_CHUNK, packet[..(24 + count)]);
                     offset += count;
                     if (reply.Integer != offset) throw new InvalidDataException("Texture upload acknowledged a different byte offset.");
                 }
                 BinaryPrimitives.WriteUInt64LittleEndian(packet, (ulong)token);
-                BridgeReply result = StorePacket(scope, ownerObject, service, 13, packet[..8]);
+                BridgeReply result = StorePacket(scope, ownerObject, service, (uint)AssetsSelector.COMMIT_TEXTURE_UPLOAD, packet[..8]);
                 committed = true;
                 return result.Integer == 1;
             }
@@ -63,7 +63,7 @@ public static unsafe partial class EntryPoint
             {
                 if (!committed)
                 {
-                    try { BinaryPrimitives.WriteUInt64LittleEndian(rented, (ulong)token); StorePacket(scope, ownerObject, service, 14, rented.AsSpan(0, 8)); }
+                    try { BinaryPrimitives.WriteUInt64LittleEndian(rented, (ulong)token); StorePacket(scope, ownerObject, service, (uint)AssetsSelector.CANCEL_TEXTURE_UPLOAD, rented.AsSpan(0, 8)); }
                     catch { }
                 }
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);

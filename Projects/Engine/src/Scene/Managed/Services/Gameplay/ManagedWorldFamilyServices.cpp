@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include "ManagedWorldFamilyServices.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
@@ -56,6 +57,22 @@ bool DoubleText(double value, std::vector<std::string>& output)
     }
     output.emplace_back(buffer, result.ptr); return true;
 }
+/// @brief Terrain・Water・VFX の selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
+/// @param[in] request 検査する要求。op と index を見る。
+/// @param[in] read 要求の flags が読み取りを示すなら true。
+/// @param[in] fixedUpdate 固定更新の中の呼び出しなら true。
+/// @return 宣言が無い・読み取りの区別が違う場合は INVALID_ARGUMENT、実行条件を満たさない場合は INVALID_SCOPE、通れば OK。
+ManagedBridgeStatus CheckTerrainWaterVfxSelector(const ManagedBridgeRequest& request, bool read, bool fixedUpdate)
+{
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (!info || read != (info->access == ManagedSelectorAccess::READ)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!IsManagedSelectorScopeAllowed(info->scope, fixedUpdate)) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    return ManagedBridgeStatus::OK;
+}
 } // namespace
 ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
@@ -67,55 +84,68 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
     const bool read = request.flags == 1;
     ManagedServiceResult output;
     const auto grid = std::bit_cast<uint64_t>(integer);
-    const int x = std::bit_cast<int32_t>(static_cast<uint32_t>(grid)), z = std::bit_cast<int32_t>(static_cast<uint32_t>(grid >> 32));
+    // Terrain の selector は integer に格子座標を詰める。下位 32 ビットが X、上位 32 ビットが Z。
+    const int gridX = std::bit_cast<int32_t>(static_cast<uint32_t>(grid));
+    const int gridZ = std::bit_cast<int32_t>(static_cast<uint32_t>(grid >> 32));
     switch (request.op) {
+    // Terrain: 高さ・法線・層・穴の読み書き。格子座標は integer に詰める (gridX・gridZ)。書き込みの実行条件は契約の属性表が決める。
     case ManagedBridgeOp::SERVICE_TERRAIN: {
         auto* terrain = target.GetComponent<TerrainComponent>();
         if (!terrain || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::TERRAIN))) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (related || request.index > 17) {
+        if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const bool expectedRead = request.index == 0 || (request.index >= 2 && request.index <= 8)
-            || request.index == 10 || request.index == 11 || request.index == 13 || request.index == 16 || request.index == 17;
-        if (read != expectedRead) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        const ManagedBridgeStatus selectorStatus = CheckTerrainWaterVfxSelector(request, read, fixedUpdate);
+        if (selectorStatus != ManagedBridgeStatus::OK) {
+            return selectorStatus;
         }
-        switch (request.index) {
-        case 0: case 2: case 3: case 4: case 5: case 10:
+        const auto selector = static_cast<TerrainSelector>(request.index);
+        switch (selector) {
+        case TerrainSelector::GET_ENABLED:
+        case TerrainSelector::GET_COLUMNS:
+        case TerrainSelector::GET_ROWS:
+        case TerrainSelector::GET_CELL_SIZE:
+        case TerrainSelector::GET_MAX_HEIGHT:
+        case TerrainSelector::GET_LAYER_COUNT:
             if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            switch (selector) {
+            case TerrainSelector::GET_ENABLED:
                 output.integer = terrain->enabled;
-            }
-            if (request.index == 2) {
+                break;
+            case TerrainSelector::GET_COLUMNS:
                 output.integer = terrain->columns;
-            }
-            if (request.index == 3) {
+                break;
+            case TerrainSelector::GET_ROWS:
                 output.integer = terrain->rows;
-            }
-            if (request.index == 4) {
+                break;
+            case TerrainSelector::GET_CELL_SIZE:
                 output.values = {terrain->cellSize};
-            }
-            if (request.index == 5) {
+                break;
+            case TerrainSelector::GET_MAX_HEIGHT:
                 output.values = {terrain->maxHeight};
-            }
-            if (request.index == 10) {
+                break;
+            default:
                 output.integer = terrain->LayerCount();
+                break;
             }
             break;
-        case 1:
+        case TerrainSelector::SET_ENABLED:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            terrain->enabled = integer != 0; break;
-        case 6: case 7: case 8: {
+            terrain->enabled = integer != 0;
+            break;
+        case TerrainSelector::GET_HEIGHT_LOCAL:
+        case TerrainSelector::GET_NORMAL_LOCAL:
+        case TerrainSelector::TRY_SAMPLE_WORLD: {
             if (integer || values.size() != 2 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 8) {
+            if (selector == TerrainSelector::TRY_SAMPLE_WORLD) {
                 math::Vector3 position, normal;
                 output.integer = ScriptProxyFor<ScriptTerrainProxy>(view).TryGetSurfaceWorld(values[0], values[1], position, normal);
                 if (output.integer) {
@@ -127,23 +157,23 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 || !std::isfinite(terrain->cellSize) || terrain->cellSize <= 0 || !std::isfinite(terrain->maxHeight)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 6) {
+            if (selector == TerrainSelector::GET_HEIGHT_LOCAL) {
                 output.values = {terrain->GetHeightAt(values[0], values[1])};
-            }
-            else if (request.index == 7) {
+            } else {
                 const auto normal = terrain->GetNormalAt((std::clamp)(values[0], 0.0f, (terrain->columns - 1) * terrain->cellSize),
                     (std::clamp)(values[1], 0.0f, (terrain->rows - 1) * terrain->cellSize));
                 output.values = {normal.x, normal.y, normal.z};
             }
             break;
         }
-        case 16: case 17: {
+        case TerrainSelector::TRY_SAMPLE_FLOOR_WORLD:
+        case TerrainSelector::TRY_SAMPLE_CEILING_WORLD: {
             if (integer || values.size() != 4 || !text.empty() || values[3] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             math::Vector3 position, normal;
             const math::Vector3 reference{values[0], values[1], values[2]};
-            output.integer = request.index == 16
+            output.integer = selector == TerrainSelector::TRY_SAMPLE_FLOOR_WORLD
                 ? ScriptProxyFor<ScriptTerrainProxy>(view).TryGetFloorWorld(reference, values[3], position, normal)
                 : ScriptProxyFor<ScriptTerrainProxy>(view).TryGetCeilingWorld(reference, values[3], position, normal);
             if (output.integer) {
@@ -151,136 +181,146 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             break;
         }
-        case 9:
-            if (!fixedUpdate || !Script::IsInPlayMode()) {
-                return ManagedBridgeStatus::INVALID_SCOPE;
-            }
+        case TerrainSelector::SET_HEIGHT_AT_GRID:
             if (values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = terrain->SetHeightAtGrid(x, z, values[0]); break;
-        case 11: case 12: {
+            output.integer = terrain->SetHeightAtGrid(gridX, gridZ, values[0]);
+            break;
+        case TerrainSelector::GET_LAYER_WEIGHT_AT_GRID:
+        case TerrainSelector::PAINT_LAYER_AT_GRID: {
             int layer = 0;
-            if (text.size() != 1 || !ParseIndex(text[0], layer) || values.size() != (request.index == 11 ? 0U : 1U)) {
+            const bool painting = selector == TerrainSelector::PAINT_LAYER_AT_GRID;
+            if (text.size() != 1 || !ParseIndex(text[0], layer) || values.size() != (painting ? 1U : 0U)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 11) {
-                output.values = {terrain->GetLayerWeightAtGrid(x, z, layer)};
-            }
-            else {
+            if (painting) {
                 if (values[0] < 0 || values[0] > 1) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                output.integer = terrain->PaintLayerAtGrid(x, z, layer, values[0]);
+                output.integer = terrain->PaintLayerAtGrid(gridX, gridZ, layer, values[0]);
+            } else {
+                output.values = {terrain->GetLayerWeightAtGrid(gridX, gridZ, layer)};
             }
             break;
         }
-        case 13:
+        case TerrainSelector::IS_HOLE_CELL:
             if (!values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = terrain->IsHoleCell(x, z); break;
-        case 14: {
-            if (!fixedUpdate || !Script::IsInPlayMode()) {
-                return ManagedBridgeStatus::INVALID_SCOPE;
-            }
+            output.integer = terrain->IsHoleCell(gridX, gridZ);
+            break;
+        case TerrainSelector::SET_HOLE_CELL: {
             if (values.size() != 1 || (values[0] != 0 && values[0] != 1) || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            const bool old = terrain->IsHoleCell(x, z);
-            output.integer = terrain->SetHoleCell(x, z, values[0] != 0);
+            const bool old = terrain->IsHoleCell(gridX, gridZ);
+            output.integer = terrain->SetHoleCell(gridX, gridZ, values[0] != 0);
             if (output.integer && old != (values[0] != 0)) {
                 terrain->RequestHoleRebuild();
             }
             break;
         }
-        case 15: {
+        case TerrainSelector::SET_LAYER_MATERIAL: {
             if (!values.empty() || text.size() != 1 || integer < 0 || integer > std::numeric_limits<int>::max()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            std::string path; if (!MaterialPath(text[0], path)) return ManagedBridgeStatus::INVALID_ARGUMENT;
-            output.integer = terrain->SetLayerMaterial(static_cast<int>(integer), path); break;
+            std::string path;
+            if (!MaterialPath(text[0], path)) {
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
+            output.integer = terrain->SetLayerMaterial(static_cast<int>(integer), path);
+            break;
         }
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // Water: 波・浮力・流れの読み書きと、水面の波紋・飛沫・接触演出。波紋・飛沫・接触演出は契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_WATER: {
         auto* water = target.GetComponent<WaterComponent>();
         if (!water || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::WATER))) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (related || !text.empty() || request.index > 13) {
+        if (related || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (read != (request.index == 0 || request.index == 2 || request.index == 4 || request.index == 6 || request.index == 8 || request.index == 9 || request.index == 10)) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        const ManagedBridgeStatus selectorStatus = CheckTerrainWaterVfxSelector(request, read, fixedUpdate);
+        if (selectorStatus != ManagedBridgeStatus::OK) {
+            return selectorStatus;
         }
-        switch (request.index) {
-        case 0: case 2: case 4: case 6: case 8:
+        const auto selector = static_cast<WaterSelector>(request.index);
+        switch (selector) {
+        case WaterSelector::GET_ENABLED:
+        case WaterSelector::GET_WAVE_AMPLITUDE_SCALE:
+        case WaterSelector::GET_GERSTNER_ENABLED:
+        case WaterSelector::GET_BUOYANCY_ENABLED:
+        case WaterSelector::GET_CURRENT:
             if (integer || !values.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            switch (selector) {
+            case WaterSelector::GET_ENABLED:
                 output.integer = water->enabled;
-            }
-            if (request.index == 2) {
+                break;
+            case WaterSelector::GET_WAVE_AMPLITUDE_SCALE:
                 output.values = {water->waveAmplitudeScale};
-            }
-            if (request.index == 4) {
+                break;
+            case WaterSelector::GET_GERSTNER_ENABLED:
                 output.integer = water->enableGerstnerWaves;
-            }
-            if (request.index == 6) {
+                break;
+            case WaterSelector::GET_BUOYANCY_ENABLED:
                 output.integer = water->buoyancyEnabled;
-            }
-            if (request.index == 8) {
+                break;
+            default:
                 output.values = {water->current.x, water->current.y};
+                break;
             }
             break;
-        case 1: case 5: case 7:
+        case WaterSelector::SET_ENABLED:
+        case WaterSelector::SET_GERSTNER_ENABLED:
+        case WaterSelector::SET_BUOYANCY_ENABLED:
             if (!Flag(integer) || !values.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 1) {
+            if (selector == WaterSelector::SET_ENABLED) {
                 water->enabled = integer != 0;
-            }
-            if (request.index == 5) {
+            } else if (selector == WaterSelector::SET_GERSTNER_ENABLED) {
                 water->enableGerstnerWaves = integer != 0;
-            }
-            if (request.index == 7) {
+            } else {
                 water->buoyancyEnabled = integer != 0;
             }
             break;
-        case 3:
+        case WaterSelector::SET_WAVE_AMPLITUDE_SCALE:
             if (integer || values.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptWaterProxy>(view).SetWaveAmplitudeScale(values[0]); break;
-        case 9: case 10:
+            ScriptProxyFor<ScriptWaterProxy>(view).SetWaveAmplitudeScale(values[0]);
+            break;
+        case WaterSelector::GET_SURFACE_HEIGHT_WORLD:
+        case WaterSelector::GET_SURFACE_DISPLACEMENT_LOCAL:
             if (integer || values.size() != 3) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.values = {request.index == 9 ? ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightWorld(values[0], values[1], values[2]) : ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightLocal(values[0], values[1], values[2])}; break;
-        case 11: case 12:
-            if (!Script::IsInPlayMode()) {
-                return ManagedBridgeStatus::INVALID_SCOPE;
-            }
+            output.values = {selector == WaterSelector::GET_SURFACE_HEIGHT_WORLD
+                ? ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightWorld(values[0], values[1], values[2])
+                : ScriptProxyFor<ScriptWaterProxy>(view).GetSurfaceHeightLocal(values[0], values[1], values[2])};
+            break;
+        case WaterSelector::ADD_RIPPLE:
+        case WaterSelector::SPLASH:
             if (integer || values.size() != 4 || values[3] < 0 || values[3] > 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 11) {
+            if (selector == WaterSelector::ADD_RIPPLE) {
                 ScriptProxyFor<ScriptWaterProxy>(view).AddRipple({values[0], values[1], values[2]}, values[3]);
-            }
-            else {
+                static_cast<void>(QueueWaterSurfaceInteraction(scene, target.GetID(), {values[0], values[1], values[2]}, values[3]));
+            } else {
                 ScriptProxyFor<ScriptWaterProxy>(view).Splash({values[0], values[1], values[2]}, values[3]);
             }
-            if (request.index == 11) {
-                static_cast<void>(QueueWaterSurfaceInteraction(scene, target.GetID(), {values[0], values[1], values[2]}, values[3]));
-            }
             break;
-        case 13: {
-            if (!Script::IsInPlayMode()) {
-                return ManagedBridgeStatus::INVALID_SCOPE;
-            }
+        case WaterSelector::EMIT_INTERACTION: {
+            // integer は接触演出の種類。values は位置 3・速度 3・半径・強度・寿命。
             // 種類と引数の個数が正しい場合だけ、末尾の半径・強度・寿命を読む。
             if (integer < 0 || integer > static_cast<int64_t>(WaterInteractionKind::SEDIMENT) || values.size() != 9) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -297,75 +337,92 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             output.integer = QueueWaterInteraction(scene, target.GetID(), impulse);
             break;
         }
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // VFX: 速度・再生状態の読み書きと、再生・一時停止・再開・停止・トリガー。再生の操作は契約の属性表で Play 中だけ。
     case ManagedBridgeOp::SERVICE_VFX: {
         auto* vfx = target.GetComponent<VFXComponent>();
         if (!vfx || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::VFX))) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (related || request.index > 11 || read != (request.index == 0 || request.index == 2 || (request.index >= 4 && request.index <= 6))) {
+        if (related) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (request.index >= 7 && !Script::IsInPlayMode()) {
-            return ManagedBridgeStatus::INVALID_SCOPE;
+        const ManagedBridgeStatus selectorStatus = CheckTerrainWaterVfxSelector(request, read, fixedUpdate);
+        if (selectorStatus != ManagedBridgeStatus::OK) {
+            return selectorStatus;
         }
-        switch (request.index) {
-        case 0: case 2: case 4: case 5: case 6:
+        const auto selector = static_cast<VFXSelector>(request.index);
+        switch (selector) {
+        case VFXSelector::GET_ENABLED:
+        case VFXSelector::GET_SPEED:
+        case VFXSelector::GET_IS_PLAYING:
+        case VFXSelector::GET_TIME:
+        case VFXSelector::GET_DURATION:
             if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            switch (selector) {
+            case VFXSelector::GET_ENABLED:
                 output.integer = vfx->enabled;
-            }
-            if (request.index == 2) {
+                break;
+            case VFXSelector::GET_SPEED:
                 output.values = {vfx->speed};
-            }
-            if (request.index == 4) {
+                break;
+            case VFXSelector::GET_IS_PLAYING:
                 output.integer = vfx->playing;
-            }
-            if (request.index == 5) {
+                break;
+            case VFXSelector::GET_TIME:
                 output.values = {vfx->time};
-            }
-            if (request.index == 6) {
+                break;
+            default:
                 output.values = {vfx->duration > 0 ? vfx->duration : vfx->resolvedDuration};
+                break;
             }
             break;
-        case 1:
+        case VFXSelector::SET_ENABLED:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            vfx->enabled = integer != 0; break;
-        case 3:
+            vfx->enabled = integer != 0;
+            break;
+        case VFXSelector::SET_SPEED:
             if (integer || values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptVFXProxy>(view).SetSpeed(values[0]); break;
-        case 7:
+            ScriptProxyFor<ScriptVFXProxy>(view).SetSpeed(values[0]);
+            break;
+        case VFXSelector::PLAY:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptVFXProxy>(view).Play(integer != 0); break;
-        case 8: case 9: case 10:
+            ScriptProxyFor<ScriptVFXProxy>(view).Play(integer != 0);
+            break;
+        case VFXSelector::PAUSE:
+        case VFXSelector::RESUME:
+        case VFXSelector::STOP:
             if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 8) {
+            if (selector == VFXSelector::PAUSE) {
                 vfx->Pause();
-            }
-            if (request.index == 9) {
+            } else if (selector == VFXSelector::RESUME) {
                 vfx->Resume();
-            }
-            if (request.index == 10) {
+            } else {
                 vfx->Stop();
             }
             break;
-        case 11:
+        case VFXSelector::TRIGGER:
             if (integer || !values.empty() || text.size() != 1 || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            vfx->Trigger(text[0]); break;
+            vfx->Trigger(text[0]);
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
@@ -374,34 +431,42 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
         if (!sequence || ManagedObjectControls::IsPendingComponentRemoval(target, static_cast<uint32_t>(ManagedNativeComponentKind::SEQUENCE))) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (request.index > 14 || (related && request.index != 13)
-            || read != (request.index == 0 || request.index == 2 || (request.index >= 4 && request.index <= 7))) {
+        // 宣言された selector だけを受け付け、読み取りか書き込みかは属性表と一致しなければならない。
+        const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+        const auto selector = static_cast<SequencePlayerSelector>(request.index);
+        if (!info || (related && selector != SequencePlayerSelector::BIND) || read != (info->access == ManagedSelectorAccess::READ)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (request.index >= 8 && request.index <= 12 && !Script::IsInPlayMode()) {
+        // PLAY・STOP・PAUSE・RESUME・SEEK だけが Play 中に限られる。この条件は属性表から引く。
+        if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
-        switch (request.index) {
-        case 0: case 2: case 4: case 5: case 6: case 7:
+        switch (selector) {
+        case SequencePlayerSelector::GET_ENABLED:
+        case SequencePlayerSelector::GET_SPEED:
+        case SequencePlayerSelector::GET_IS_PLAYING:
+        case SequencePlayerSelector::GET_IS_PAUSED:
+        case SequencePlayerSelector::GET_TIME:
+        case SequencePlayerSelector::GET_DURATION:
             if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == SequencePlayerSelector::GET_ENABLED) {
                 output.integer = sequence->enabled;
             }
-            if (request.index == 2) {
+            if (selector == SequencePlayerSelector::GET_SPEED) {
                 output.values = {sequence->speed};
             }
-            if (request.index == 4) {
+            if (selector == SequencePlayerSelector::GET_IS_PLAYING) {
                 output.integer = sequence->playing;
             }
-            if (request.index == 5) {
+            if (selector == SequencePlayerSelector::GET_IS_PAUSED) {
                 output.integer = sequence->paused;
             }
-            if (request.index == 6 && !DoubleText(sequence->time, output.text)) {
+            if (selector == SequencePlayerSelector::GET_TIME && !DoubleText(sequence->time, output.text)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 7) {
+            if (selector == SequencePlayerSelector::GET_DURATION) {
                 const auto* source = sequence->authoringSequence.get();
                 if (!source && !sequence->sequencePath.empty()) {
                     // queryはasset import/pinを開始しない。SequenceSystemまたは明示loaderが取得済みの値だけを読む。
@@ -417,37 +482,41 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
                 }
             }
             break;
-        case 1:
+        case SequencePlayerSelector::SET_ENABLED:
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             sequence->enabled = integer != 0; break;
-        case 3:
+        case SequencePlayerSelector::SET_SPEED:
             if (integer || values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             sequence->speed = values[0]; break;
-        case 8: case 9: case 10: case 11: case 14:
+        case SequencePlayerSelector::PLAY:
+        case SequencePlayerSelector::STOP:
+        case SequencePlayerSelector::PAUSE:
+        case SequencePlayerSelector::RESUME:
+        case SequencePlayerSelector::CLEAR_BINDINGS:
             if (integer || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 8) {
+            if (selector == SequencePlayerSelector::PLAY) {
                 sequence->Play();
             }
-            if (request.index == 9) {
+            if (selector == SequencePlayerSelector::STOP) {
                 sequence->Stop();
             }
-            if (request.index == 10) {
+            if (selector == SequencePlayerSelector::PAUSE) {
                 sequence->Pause();
             }
-            if (request.index == 11) {
+            if (selector == SequencePlayerSelector::RESUME) {
                 sequence->Resume();
             }
-            if (request.index == 14) {
+            if (selector == SequencePlayerSelector::CLEAR_BINDINGS) {
                 sequence->bindings.clear();
             }
             break;
-        case 12: {
+        case SequencePlayerSelector::SEEK: {
             if (integer || !values.empty() || text.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -457,7 +526,7 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             }
             sequence->SetTime(seconds); break;
         }
-        case 13:
+        case SequencePlayerSelector::BIND:
             if (integer || !values.empty() || text.size() != 1 || text[0].empty() || (related && related->GetScene() != &scene)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }

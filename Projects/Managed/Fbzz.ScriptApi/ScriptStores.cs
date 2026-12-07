@@ -14,33 +14,47 @@ public abstract class ScriptStore
     readonly uint m_service;
     /// @note 相対 path は実行ファイルの directory 基準。path の変更は値を読み込まない。
     [ApiContract(RunModes = new[] { "Play" }, Read = "read", Write = "live", Summary = "Persistence path; relative paths resolve beside the executable. Setting it does not load data.")]
-    public string Path { get => Call(0, true).String; set { ArgumentException.ThrowIfNullOrWhiteSpace(value); if (value.Contains('\0')) throw new ArgumentException("Save path cannot contain NUL.", nameof(value)); Call(1, false, text: [value]); } }
+    public string Path
+    {
+        get => Call(SaveSelector.GET_PATH).String;
+        set
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            if (value.Contains('\0')) throw new ArgumentException("Save path cannot contain NUL.", nameof(value));
+            Call(SaveSelector.SET_PATH, text: [value]);
+        }
+    }
     [ApiContract(RunModes = new[] { "Play" }, Read = "read")]
-    public bool IsDirty => Call(2, true).Flag;
+    public bool IsDirty => Call(SaveSelector.GET_IS_DIRTY).Flag;
     [ApiContract(RunModes = new[] { "Play" }, Call = "read")]
-    public bool Has(string key) => KeyCall(3, true, key).Flag;
+    public bool Has(string key) => KeyCall(SaveSelector.HAS_KEY, key).Flag;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Summary = "Removes a memory key; persistence changes only after Save.")]
-    public void Remove(string key) => KeyCall(4, false, key);
+    public void Remove(string key) => KeyCall(SaveSelector.REMOVE, key);
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Summary = "Clears memory values only; the disk file is retained until Save.")]
-    public void Clear() => Call(5, false);
+    public void Clear() => Call(SaveSelector.CLEAR);
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Failure = "false_for_io_failure; previous_disk_and_dirty_state_preserved", Summary = "Explicit synchronous disk write; owned temporary replacement succeeds before clearing dirty state.")]
-    public bool Save() => Call(6, false).Flag;
+    public bool Save() => Call(SaveSelector.SAVE_TO_DISK).Flag;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Failure = "false_for_unreadable_or_corrupt_file_preserves_values_and_dirty", Summary = "Explicit synchronous load; a genuinely missing file succeeds with empty clean values. It does not reset the other store.")]
-    public bool Load() => Call(7, false).Flag;
+    public bool Load() => Call(SaveSelector.LOAD_FROM_DISK).Flag;
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public bool GetBool(string key, bool defaultValue = false) => KeyCall(8, true, key, defaultValue ? 1 : 0).Flag;
+    public bool GetBool(string key, bool defaultValue = false) => KeyCall(SaveSelector.GET_BOOL, key, defaultValue ? 1 : 0).Flag;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
-    public void SetBool(string key, bool value) => KeyCall(9, false, key, value ? 1 : 0);
+    public void SetBool(string key, bool value) => KeyCall(SaveSelector.SET_BOOL, key, value ? 1 : 0);
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public int GetInt(string key, int defaultValue = 0) => KeyCall(10, true, key, defaultValue).Int32;
+    public int GetInt(string key, int defaultValue = 0) => KeyCall(SaveSelector.GET_INT, key, defaultValue).Int32;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
-    public void SetInt(string key, int value) => KeyCall(11, false, key, value);
+    public void SetInt(string key, int value) => KeyCall(SaveSelector.SET_INT, key, value);
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public float GetFloat(string key, float defaultValue = 0f) => KeyCall(12, true, key, values: [defaultValue]).Scalar;
+    public float GetFloat(string key, float defaultValue = 0f) => KeyCall(SaveSelector.GET_FLOAT, key, values: [defaultValue]).Scalar;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
-    public void SetFloat(string key, float value) => KeyCall(13, false, key, values: [value]);
+    public void SetFloat(string key, float value) => KeyCall(SaveSelector.SET_FLOAT, key, values: [value]);
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public string GetString(string key, string defaultValue = "") { ArgumentNullException.ThrowIfNull(defaultValue); NativeServiceResult result = KeyCall(14, true, key); return result.Flag ? result.String : defaultValue; }
+    public string GetString(string key, string defaultValue = "")
+    {
+        ArgumentNullException.ThrowIfNull(defaultValue);
+        NativeServiceResult result = KeyCall(SaveSelector.GET_STRING, key);
+        return result.Flag ? result.String : defaultValue;
+    }
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetString(string key, string value)
     {
@@ -49,17 +63,17 @@ public abstract class ScriptStore
         scope.Bridge.WriteStoreString(scope, m_owner.GameObject.ObjectId, m_service, key, value);
     }
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public Vector2 GetVector2(string key, Vector2 defaultValue = default) => KeyCall(16, true, key, values: [defaultValue.X, defaultValue.Y]).Vector2;
+    public Vector2 GetVector2(string key, Vector2 defaultValue = default) => KeyCall(SaveSelector.GET_VECTOR2, key, values: [defaultValue.X, defaultValue.Y]).Vector2;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
-    public void SetVector2(string key, Vector2 value) => KeyCall(17, false, key, values: [value.X, value.Y]);
+    public void SetVector2(string key, Vector2 value) => KeyCall(SaveSelector.SET_VECTOR2, key, values: [value.X, value.Y]);
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public Vector3 GetVector3(string key, Vector3 defaultValue = default) => KeyCall(18, true, key, values: [defaultValue.X, defaultValue.Y, defaultValue.Z]).Vector3;
+    public Vector3 GetVector3(string key, Vector3 defaultValue = default) => KeyCall(SaveSelector.GET_VECTOR3, key, values: [defaultValue.X, defaultValue.Y, defaultValue.Z]).Vector3;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
-    public void SetVector3(string key, Vector3 value) => KeyCall(19, false, key, values: [value.X, value.Y, value.Z]);
+    public void SetVector3(string key, Vector3 value) => KeyCall(SaveSelector.SET_VECTOR3, key, values: [value.X, value.Y, value.Z]);
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
-    public Vector4 GetVector4(string key, Vector4 defaultValue = default) => KeyCall(20, true, key, values: [defaultValue.X, defaultValue.Y, defaultValue.Z, defaultValue.W]).Vector4;
+    public Vector4 GetVector4(string key, Vector4 defaultValue = default) => KeyCall(SaveSelector.GET_VECTOR4, key, values: [defaultValue.X, defaultValue.Y, defaultValue.Z, defaultValue.W]).Vector4;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
-    public void SetVector4(string key, Vector4 value) => KeyCall(21, false, key, values: [value.X, value.Y, value.Z, value.W]);
+    public void SetVector4(string key, Vector4 value) => KeyCall(SaveSelector.SET_VECTOR4, key, values: [value.X, value.Y, value.Z, value.W]);
     /// @note Serializable field schema を保存する。live Scene 参照は再帰的に拒否し、asset GUID は値として保持する。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Failure = "unsupported_scene_bound_or_invalid_value_throws_before_publication; conflict_preserves_old_value", Summary = "Writes a complete portable typed value through an owned staged TOML document. No user getter, constructor or validation callback runs.")]
     public void Write<T>(string key, T value)
@@ -75,10 +89,15 @@ public abstract class ScriptStore
         bool found = scope.Bridge.ReadStoreDocument(scope, m_owner.GameObject.ObjectId, m_service, key, typeof(T), defaults, out object? result);
         value = found ? (T)result! : default!; return found;
     }
-    NativeServiceResult Call(uint method, bool read, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
-        => RuntimeServiceCall.Invoke(m_owner, m_service, method, read, integer, values, text);
-    NativeServiceResult KeyCall(uint method, bool read, string key, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
-    { ValidateKey(key); return Call(method, read, integer, values, text.IsEmpty ? [key] : text); }
+    /// @brief 契約 (ManagedServiceSelectors.inl) の selector を名前で呼ぶ。読み取りかどうかは selector の宣言から決まる。
+    /// @note Save と Config は同じ番号・同じ属性を宣言する (ManagedServiceSelectorsTests で照合)。呼び出し先は m_service で決まるので、selector は SaveSelector の名前で書く。
+    NativeServiceResult Call(SaveSelector selector, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
+        => RuntimeServiceCall.Invoke(m_owner, m_service, (uint)selector, ManagedServiceSelectors.IsRead(selector), integer, values, text);
+    NativeServiceResult KeyCall(SaveSelector selector, string key, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
+    {
+        ValidateKey(key);
+        return Call(selector, integer, values, text.IsEmpty ? [key] : text);
+    }
     static void ValidateKey(string key)
     { ArgumentException.ThrowIfNullOrWhiteSpace(key); if (key.Contains('\0')) throw new ArgumentException("Store key cannot contain NUL.", nameof(key)); }
 }

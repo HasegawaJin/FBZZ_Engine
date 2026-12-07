@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include "ManagedAudioSourceServices.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -17,8 +18,10 @@ ManagedBridgeStatus RunAudioSourceSettings(GameObject& target, const ManagedBrid
     int64_t integer, std::span<const float> values, std::span<const std::string> text,
     uint64_t relatedId, ManagedServiceResult& result)
 {
-    // この入口が扱うオーディオ操作と、数値だけを受け付ける転送形式を確認する。
-    if (request.op != ManagedBridgeOp::SERVICE_AUDIO || request.index < 46 || request.index > 56) {
+    // この入口が扱うオーディオ操作 (AudioSource の設定) と、数値だけを受け付ける転送形式を確認する。
+    const uint32_t first = SelectorNumber(AudioSelector::GET_PRIORITY);
+    const uint32_t last = SelectorNumber(AudioSelector::FADE_LOW_PASS_TO);
+    if (request.op != ManagedBridgeOp::SERVICE_AUDIO || request.index < first || request.index > last) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (request.flags > 1 || relatedId != 0 || !text.empty()) {
@@ -28,32 +31,44 @@ ManagedBridgeStatus RunAudioSourceSettings(GameObject& target, const ManagedBrid
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
 
-    const bool read = request.index == 46 || request.index == 48 || request.index == 50
-        || request.index == 52 || request.index == 54;
+    // 読み取りか・実行条件は契約の属性表で決める (範囲内の selector は全て宣言済み)。
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (!info) {
+        return ManagedBridgeStatus::UNSUPPORTED;
+    }
+    const bool read = info->access == ManagedSelectorAccess::READ;
     if (read != (request.flags == 1)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (!read && !Script::IsInPlayMode()) {
+    if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
-    const size_t count = read || request.index == 47 || request.index == 49 ? 0
-        : request.index == 56 ? 2 : 1;
-    if (values.size() != count) {
+    const auto selector = static_cast<AudioSelector>(request.index);
+    size_t expectedValueCount = 1;
+    if (read || selector == AudioSelector::SET_PRIORITY || selector == AudioSelector::SET_STREAMING) {
+        expectedValueCount = 0;
+    } else if (selector == AudioSelector::FADE_LOW_PASS_TO) {
+        expectedValueCount = 2;
+    }
+    if (values.size() != expectedValueCount) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (request.index == 47) {
+    if (selector == AudioSelector::SET_PRIORITY) {
         if (integer < (std::numeric_limits<int>::min)() || integer > (std::numeric_limits<int>::max)()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-    } else if (request.index == 49) {
+    } else if (selector == AudioSelector::SET_STREAMING) {
         if (integer != 0 && integer != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-    } else if (integer != 0) return ManagedBridgeStatus::INVALID_ARGUMENT;
-    if (count != 0 && (values[0] < 0.0f || values[0] > 1.0f || (count == 2 && values[1] < 0.0f))) {
+    } else if (integer != 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (ManagedObjectControls::IsPendingComponentRemoval(target, 6)) {
+    if (expectedValueCount != 0 && (values[0] < 0.0f || values[0] > 1.0f || (expectedValueCount == 2 && values[1] < 0.0f))) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    constexpr auto audioSourceKind = static_cast<uint32_t>(ManagedNativeComponentKind::AUDIO_SOURCE);
+    if (ManagedObjectControls::IsPendingComponentRemoval(target, audioSourceKind)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
     auto* source = target.GetComponent<AudioSourceComponent>();
@@ -61,18 +76,42 @@ ManagedBridgeStatus RunAudioSourceSettings(GameObject& target, const ManagedBrid
         return ManagedBridgeStatus::NOT_FOUND;
     }
     ManagedServiceResult output;
-    switch (request.index) {
-    case 46: output.integer = source->priority; break;
-    case 47: source->priority = static_cast<int>(integer); break;
-    case 48: output.integer = source->streaming; break;
-    case 49: source->streaming = integer != 0; break;
-    case 50: output.values = {source->airAbsorption}; break;
-    case 51: source->airAbsorption = values[0]; break;
-    case 52: output.values = {source->dopplerLevel}; break;
-    case 53: source->dopplerLevel = values[0]; break;
-    case 54: output.values = {source->lowPassCutoff}; break;
-    case 55: source->SetLowPassCutoff(values[0]); break;
-    case 56: source->FadeLowPassTo(values[0], values[1]); break;
+    switch (selector) {
+    case AudioSelector::GET_PRIORITY:
+        output.integer = source->priority;
+        break;
+    case AudioSelector::SET_PRIORITY:
+        source->priority = static_cast<int>(integer);
+        break;
+    case AudioSelector::GET_STREAMING:
+        output.integer = source->streaming;
+        break;
+    case AudioSelector::SET_STREAMING:
+        source->streaming = integer != 0;
+        break;
+    case AudioSelector::GET_AIR_ABSORPTION:
+        output.values = {source->airAbsorption};
+        break;
+    case AudioSelector::SET_AIR_ABSORPTION:
+        source->airAbsorption = values[0];
+        break;
+    case AudioSelector::GET_DOPPLER_LEVEL:
+        output.values = {source->dopplerLevel};
+        break;
+    case AudioSelector::SET_DOPPLER_LEVEL:
+        source->dopplerLevel = values[0];
+        break;
+    case AudioSelector::GET_LOW_PASS_CUTOFF:
+        output.values = {source->lowPassCutoff};
+        break;
+    case AudioSelector::SET_LOW_PASS_CUTOFF:
+        source->SetLowPassCutoff(values[0]);
+        break;
+    case AudioSelector::FADE_LOW_PASS_TO:
+        source->FadeLowPassTo(values[0], values[1]);
+        break;
+    default:
+        break;
     }
     result = std::move(output);
     return ManagedBridgeStatus::OK;

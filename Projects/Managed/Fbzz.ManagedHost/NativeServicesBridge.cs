@@ -16,12 +16,13 @@ public static unsafe partial class EntryPoint
     sealed partial class NativeBridge
     {
         static readonly UTF8Encoding s_storeUtf8 = new(false, true);
+        // Save と Config は同じ番号を宣言する (ManagedServiceSelectorsTests で照合)。呼び出し先は service 引数で決まるので、番号は SaveSelector の名前で書く。
         /// @note Count/encode は immutable caller string と同じ同期 scope。packet ごとに Engine/user callback を配送しない。
         public void WriteStoreString(ScriptExecutionScope scope, ulong objectId, uint service, string key, string value)
         {
             int keyBytes = s_storeUtf8.GetByteCount(key);
             if (value.Length <= (1048576 - 32) / 3 && 32L + keyBytes + s_storeUtf8.GetByteCount(value) <= 1048576) {
-                InvokeService(scope, objectId, service, 15, 0, [], [key, value], null, false);
+                InvokeService(scope, objectId, service, (uint)SaveSelector.SET_STRING, 0, [], [key, value], null, false);
                 return;
             }
             byte[] rented = ArrayPool<byte>.Shared.Rent(65536);
@@ -38,10 +39,10 @@ public static unsafe partial class EntryPoint
                 } while (!completed);
                 long smallBytes = checked(32L + keyBytes + (long)total);
                 if (smallBytes <= 1048576) {
-                    InvokeService(scope, objectId, service, 15, 0, [], [key, value], null, false);
+                    InvokeService(scope, objectId, service, (uint)SaveSelector.SET_STRING, 0, [], [key, value], null, false);
                     return;
                 }
-                long handle = InvokeService(scope, objectId, service, 22, checked((long)total), [], [key], null, false).Integer;
+                long handle = InvokeService(scope, objectId, service, (uint)SaveSelector.BEGIN_STRING_TRANSFER, checked((long)total), [], [key], null, false).Integer;
                 if (handle <= 0) throw new InvalidDataException("Store reception returned an invalid token.");
                 token = (ulong)handle;
                 Encoder encoder = s_storeUtf8.GetEncoder();
@@ -53,19 +54,19 @@ public static unsafe partial class EntryPoint
                     BinaryPrimitives.WriteUInt64LittleEndian(packet[8..], offset);
                     BinaryPrimitives.WriteUInt32LittleEndian(packet[16..], (uint)usedBytes);
                     BinaryPrimitives.WriteUInt32LittleEndian(packet[20..], 0);
-                    BridgeReply reply = StorePacket(scope, objectId, service, 23, packet[..(24 + usedBytes)]);
+                    BridgeReply reply = StorePacket(scope, objectId, service, (uint)SaveSelector.SEND_TRANSFER_CHUNK, packet[..(24 + usedBytes)]);
                     characters += usedChars; offset += (uint)usedBytes;
                     if (reply.Integer < 0 || (ulong)reply.Integer != offset) throw new InvalidDataException("Store reception acknowledged a different byte offset.");
                 }
                 if (offset != total) throw new InvalidDataException("Store UTF8 transfer total changed.");
                 BinaryPrimitives.WriteUInt64LittleEndian(packet, token);
-                _ = StorePacket(scope, objectId, service, 24, packet[..8]);
+                _ = StorePacket(scope, objectId, service, (uint)SaveSelector.COMMIT_TRANSFER, packet[..8]);
                 token = 0;
             } finally {
                 if (token != 0) {
                     try {
                         BinaryPrimitives.WriteUInt64LittleEndian(rented, token);
-                        _ = StorePacket(scope, objectId, service, 25, rented.AsSpan(0, 8));
+                        _ = StorePacket(scope, objectId, service, (uint)SaveSelector.CANCEL_TRANSFER, rented.AsSpan(0, 8));
                     } catch { }
                 }
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
@@ -85,7 +86,7 @@ public static unsafe partial class EntryPoint
         {
             using ImmutableValueSnapshot.SnapshotStream document = PortableStoreDocument.Capture(type, value);
             string declared = PortableStoreDocument.TypeIdentity(type), schema = PortableStoreDocument.SchemaIdentity(type);
-            long handle = InvokeService(scope, objectId, service, 26, document.Length, [], [key, declared, schema], null, false).Integer;
+            long handle = InvokeService(scope, objectId, service, (uint)SaveSelector.BEGIN_DOCUMENT_TRANSFER, document.Length, [], [key, declared, schema], null, false).Integer;
             if (handle <= 0) throw new InvalidDataException("Store document returned an invalid reception token.");
             ulong token = (ulong)handle; byte[] rented = ArrayPool<byte>.Shared.Rent(65536);
             try {
@@ -95,20 +96,20 @@ public static unsafe partial class EntryPoint
                     if (count == 0) throw new InvalidDataException("Store document transfer made no progress.");
                     BinaryPrimitives.WriteUInt64LittleEndian(packet, token); BinaryPrimitives.WriteUInt64LittleEndian(packet[8..], offset);
                     BinaryPrimitives.WriteUInt32LittleEndian(packet[16..], (uint)count); BinaryPrimitives.WriteUInt32LittleEndian(packet[20..], 0);
-                    BridgeReply reply = StorePacket(scope, objectId, service, 23, packet[..(24 + count)]);
+                    BridgeReply reply = StorePacket(scope, objectId, service, (uint)SaveSelector.SEND_TRANSFER_CHUNK, packet[..(24 + count)]);
                     offset += (uint)count;
                     if (reply.Integer < 0 || (ulong)reply.Integer != offset) throw new InvalidDataException("Store document acknowledged a different offset.");
                 }
-                BinaryPrimitives.WriteUInt64LittleEndian(packet, token); _ = StorePacket(scope, objectId, service, 24, packet[..8]); token = 0;
+                BinaryPrimitives.WriteUInt64LittleEndian(packet, token); _ = StorePacket(scope, objectId, service, (uint)SaveSelector.COMMIT_TRANSFER, packet[..8]); token = 0;
             } finally {
-                if (token != 0) { try { BinaryPrimitives.WriteUInt64LittleEndian(rented, token); _ = StorePacket(scope, objectId, service, 25, rented.AsSpan(0, 8)); } catch { } }
+                if (token != 0) { try { BinaryPrimitives.WriteUInt64LittleEndian(rented, token); _ = StorePacket(scope, objectId, service, (uint)SaveSelector.CANCEL_TRANSFER, rented.AsSpan(0, 8)); } catch { } }
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
         public bool ReadStoreDocument(ScriptExecutionScope scope, ulong objectId, uint service, string key, Type type, object? defaults, out object? value)
         {
             value = null; PortableStoreDocument.ValidateSchema(type);
-            NativeServiceResult result = InvokeService(scope, objectId, service, 27, 0, [], [key], null, true);
+            NativeServiceResult result = InvokeService(scope, objectId, service, (uint)SaveSelector.GET_DOCUMENT, 0, [], [key], null, true);
             if (!result.Flag) return false;
             if (result.Text.Length != 3) throw new InvalidDataException("Malformed portable store document response.");
             return PortableStoreDocument.TryRead(type, defaults, result.Text[0], result.Text[1], result.Text[2], out value);
@@ -221,7 +222,7 @@ public static unsafe partial class EntryPoint
             {
               fixed (byte* source = input) {
                 BridgeRequest request = Request(scope, objectId, BridgeOp.SERVICE_ANIMATOR);
-                request.Index = (uint)AnimatorMethod.GET_CURRENT_BLEND_WEIGHTS;
+                request.Index = (uint)AnimatorSelector.GET_CURRENT_BLEND_WEIGHTS;
                 request.Flags = 1;
                 request.Input = source;
                 request.InputBytes = 24;

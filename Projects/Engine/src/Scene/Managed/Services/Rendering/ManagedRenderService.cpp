@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include "../ManagedServicesBridge.hpp"
 #include "ManagedRenderService.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
@@ -20,8 +21,6 @@
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
 namespace fbzz::scene::managed_detail {
 namespace {
-constexpr uint32_t SET_CUSTOM_POST_PROCESS_PARAMETER = 35;
-constexpr uint32_t CLEAR_CUSTOM_POST_PROCESS_PARAMETER = 36;
 
 /// @brief Play 中のシーンへ、描画時に適用する一つのスロット値を渡す。
 /// @param[in,out] scene 呼び出し元スクリプトが属するシーン。
@@ -30,20 +29,18 @@ constexpr uint32_t CLEAR_CUSTOM_POST_PROCESS_PARAMETER = 36;
 /// @param[in] values 設定時は有限値 1 個、解除時は空。
 /// @param[in] text 大文字・小文字を区別する効果名 1 個。
 /// @param[out] result 成功時は空の応答。失敗時は未変更。
+/// @note Play 中だけ実行できる条件は、契約 (ManagedServiceSelectors.inl) の属性表が呼び出し側で検査する。
 ManagedBridgeStatus RunCustomPostProcessParameter(Scene& scene, const ManagedBridgeRequest& request,
     int64_t parameterIndex, std::span<const float> values, std::span<const std::string> text,
     ManagedServiceResult& result)
 {
-    const bool setting = request.index == SET_CUSTOM_POST_PROCESS_PARAMETER;
+    const bool setting = request.index == SelectorNumber(RenderSelector::SET_CUSTOM_POST_PROCESS_PARAMETER);
     const size_t expectedValueCount = setting ? 1 : 0;
     if (request.flags != 0 || text.size() != 1 || values.size() != expectedValueCount) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (!std::in_range<size_t>(parameterIndex)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (!Script::IsInPlayMode()) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
     }
 
     const auto value = setting ? std::optional{values.front()} : std::nullopt;
@@ -53,135 +50,272 @@ ManagedBridgeStatus RunCustomPostProcessParameter(Scene& scene, const ManagedBri
     result = {};
     return ManagedBridgeStatus::OK;
 }
+
+/// @brief 値を 0 か 1 の真偽値として受け取る書き込みの selector かを返す。
+/// @param[in] selector 調べる selector。
+/// @return 真偽値の書き込みなら true。
+bool IsBooleanSetter(RenderSelector selector)
+{
+    switch (selector) {
+    case RenderSelector::SET_SHADOWS_ENABLED:
+    case RenderSelector::SET_SSR:
+    case RenderSelector::SET_GTAO:
+    case RenderSelector::SET_SSAO:
+    case RenderSelector::SET_TAA:
+    case RenderSelector::SET_FXAA:
+    case RenderSelector::SET_BLOOM:
+    case RenderSelector::SET_MOTION_BLUR:
+    case RenderSelector::SET_VOLUMETRIC_LIGHT:
+    case RenderSelector::SET_CONTACT_SHADOW:
+        return true;
+    default:
+        return false;
+    }
+}
 }
 
+/// 各 selector は契約 (ManagedServiceSelectors.inl) の RenderSelector の名前で扱う。
+/// 読み取りか・Play 中だけかの判定は属性表から先頭で 1 回行い、各 case は引数の検証と実行だけを行う。
 ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
 {
-    if (request.index == SET_CUSTOM_POST_PROCESS_PARAMETER || request.index == CLEAR_CUSTOM_POST_PROCESS_PARAMETER) {
+    const bool read = request.flags == 1;
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (request.flags > 1 || !info || read != (info->access == ManagedSelectorAccess::READ)) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
+        return ManagedBridgeStatus::INVALID_SCOPE;
+    }
+    const auto selector = static_cast<RenderSelector>(request.index);
+    if (selector == RenderSelector::SET_CUSTOM_POST_PROCESS_PARAMETER
+        || selector == RenderSelector::CLEAR_CUSTOM_POST_PROCESS_PARAMETER) {
         return RunCustomPostProcessParameter(scene, request, integer, values, text, result);
     }
 
-    const bool read = request.flags == 1;
-    const bool expectedRead = request.index == 0 || (request.index & 1U) || request.index == 8;
-    const bool integerWrite = !read && (request.index == 14 || request.index == 16);
-    if (request.flags > 1 || request.index > 34 || read != expectedRead || !text.empty()
-        || values.size() != (read || integerWrite ? 0U : 1U) || (!integerWrite && integer)) {
+    // 影の解像度とカスケード数だけは、float に載せず integer で厳密な整数を受け取る。
+    const bool integerWrite = !read && (selector == RenderSelector::SET_SHADOW_RESOLUTION || selector == RenderSelector::SET_SHADOW_CASCADES);
+    if (!text.empty() || values.size() != (read || integerWrite ? 0U : 1U) || (!integerWrite && integer)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     auto* settings = core::Application::Get().GetActiveRenderSettings();
-    if (request.index == 0) { result = {}; result.integer = settings && Script::IsInPlayMode(); return ManagedBridgeStatus::OK; }
-    if (!settings || !Script::IsInPlayMode()) {
+    if (selector == RenderSelector::GET_IS_AVAILABLE) {
+        result = {};
+        result.integer = settings && Script::IsInPlayMode();
+        return ManagedBridgeStatus::OK;
+    }
+    // 書き込みの Play 中だけは属性表で検査済み。読み取りは属性表では ANY だが、Play 用の設定の写しだけを読むので Play 外を拒否する。
+    if (!settings || (read && !Script::IsInPlayMode())) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     if (!read && !integerWrite && !std::isfinite(values[0])) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (!read && request.index >= 12 && request.index != 14 && request.index != 16 && values[0] != 0 && values[0] != 1) {
+    if (IsBooleanSetter(selector) && values[0] != 0 && values[0] != 1) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (!read && request.index == 10 && std::trunc(values[0]) != values[0]) {
+    if (selector == RenderSelector::SET_QUALITY && std::trunc(values[0]) != values[0]) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    auto graphics = ScriptProxyFor<ScriptGraphicsProxy>(proxy);
     ManagedServiceResult output;
-    switch (request.index) {
-    case 1: output.values = {ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetBrightness()}; break;
-    case 2: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetBrightness(values[0]); break;
-    case 3: output.values = {ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetBloomScale()}; break;
-    case 4: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetBloomScale(values[0]); break;
-    case 5: output.values = {ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetRenderScale()}; break;
-    case 6: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetRenderScale(values[0]); break;
-    case 7: case 8: {
+    switch (selector) {
+    case RenderSelector::GET_BRIGHTNESS:
+        output.values = {graphics.GetBrightness()};
+        break;
+    case RenderSelector::SET_BRIGHTNESS:
+        graphics.SetBrightness(values[0]);
+        break;
+    case RenderSelector::GET_BLOOM_SCALE:
+        output.values = {graphics.GetBloomScale()};
+        break;
+    case RenderSelector::SET_BLOOM_SCALE:
+        graphics.SetBloomScale(values[0]);
+        break;
+    case RenderSelector::GET_RENDER_SCALE:
+        output.values = {graphics.GetRenderScale()};
+        break;
+    case RenderSelector::SET_RENDER_SCALE:
+        graphics.SetRenderScale(values[0]);
+        break;
+    case RenderSelector::GET_RENDER_WIDTH:
+    case RenderSelector::GET_RENDER_HEIGHT: {
         const auto runtime = ScriptRuntime::GetCurrent();
         if (!runtime.viewportWidth || !runtime.viewportHeight) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        uint32_t width = 0, height = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
         renderer::ResolveRenderResolution(runtime.viewportWidth, runtime.viewportHeight, settings->renderScale, width, height);
-        output.integer = request.index == 7 ? width : height; break;
+        output.integer = selector == RenderSelector::GET_RENDER_WIDTH ? width : height;
+        break;
     }
-    case 9: output.integer = static_cast<int>(ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetQualityPreset()); break;
-    case 10:
+    case RenderSelector::GET_QUALITY:
+        output.integer = static_cast<int>(graphics.GetQualityPreset());
+        break;
+    case RenderSelector::SET_QUALITY:
         if (values[0] < 0 || values[0] > 3) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetQualityPreset(static_cast<renderer::QualityPreset>(static_cast<int>(values[0]))); break;
-    case 11: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetShadowsEnabled(); break;
-    case 12: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetShadowsEnabled(values[0] != 0); break;
-    case 13: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetShadowResolution(); break;
-    case 14:
+        graphics.SetQualityPreset(static_cast<renderer::QualityPreset>(static_cast<int>(values[0])));
+        break;
+    case RenderSelector::GET_SHADOWS_ENABLED:
+        output.integer = graphics.GetShadowsEnabled();
+        break;
+    case RenderSelector::SET_SHADOWS_ENABLED:
+        graphics.SetShadowsEnabled(values[0] != 0);
+        break;
+    case RenderSelector::GET_SHADOW_RESOLUTION:
+        output.integer = graphics.GetShadowResolution();
+        break;
+    case RenderSelector::SET_SHADOW_RESOLUTION:
         if (integer < 1 || integer > UINT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetShadowResolution(static_cast<uint32_t>(integer)); break;
-    case 15: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetShadowCascades(); break;
-    case 16:
+        graphics.SetShadowResolution(static_cast<uint32_t>(integer));
+        break;
+    case RenderSelector::GET_SHADOW_CASCADES:
+        output.integer = graphics.GetShadowCascades();
+        break;
+    case RenderSelector::SET_SHADOW_CASCADES:
         if (integer < INT32_MIN || integer > INT32_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetShadowCascades(static_cast<int>(integer)); break;
-    case 17: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetSSR(); break;
-    case 18: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetSSR(values[0] != 0); break;
-    case 19: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetGTAO(); break;
-    case 20: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetGTAO(values[0] != 0); break;
-    case 21: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetSSAO(); break;
-    case 22: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetSSAO(values[0] != 0); break;
-    case 23: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetTAA(); break;
-    case 24: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetTAA(values[0] != 0); break;
-    case 25: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetFXAA(); break;
-    case 26: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetFXAA(values[0] != 0); break;
-    case 27: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetBloom(); break;
-    case 28: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetBloom(values[0] != 0); break;
-    case 29: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetMotionBlur(); break;
-    case 30: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetMotionBlur(values[0] != 0); break;
-    case 31: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetVolumetricLight(); break;
-    case 32: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetVolumetricLight(values[0] != 0); break;
-    case 33: output.integer = ScriptProxyFor<ScriptGraphicsProxy>(proxy).GetContactShadow(); break;
-    case 34: ScriptProxyFor<ScriptGraphicsProxy>(proxy).SetContactShadow(values[0] != 0); break;
+        graphics.SetShadowCascades(static_cast<int>(integer));
+        break;
+    case RenderSelector::GET_SSR:
+        output.integer = graphics.GetSSR();
+        break;
+    case RenderSelector::SET_SSR:
+        graphics.SetSSR(values[0] != 0);
+        break;
+    case RenderSelector::GET_GTAO:
+        output.integer = graphics.GetGTAO();
+        break;
+    case RenderSelector::SET_GTAO:
+        graphics.SetGTAO(values[0] != 0);
+        break;
+    case RenderSelector::GET_SSAO:
+        output.integer = graphics.GetSSAO();
+        break;
+    case RenderSelector::SET_SSAO:
+        graphics.SetSSAO(values[0] != 0);
+        break;
+    case RenderSelector::GET_TAA:
+        output.integer = graphics.GetTAA();
+        break;
+    case RenderSelector::SET_TAA:
+        graphics.SetTAA(values[0] != 0);
+        break;
+    case RenderSelector::GET_FXAA:
+        output.integer = graphics.GetFXAA();
+        break;
+    case RenderSelector::SET_FXAA:
+        graphics.SetFXAA(values[0] != 0);
+        break;
+    case RenderSelector::GET_BLOOM:
+        output.integer = graphics.GetBloom();
+        break;
+    case RenderSelector::SET_BLOOM:
+        graphics.SetBloom(values[0] != 0);
+        break;
+    case RenderSelector::GET_MOTION_BLUR:
+        output.integer = graphics.GetMotionBlur();
+        break;
+    case RenderSelector::SET_MOTION_BLUR:
+        graphics.SetMotionBlur(values[0] != 0);
+        break;
+    case RenderSelector::GET_VOLUMETRIC_LIGHT:
+        output.integer = graphics.GetVolumetricLight();
+        break;
+    case RenderSelector::SET_VOLUMETRIC_LIGHT:
+        graphics.SetVolumetricLight(values[0] != 0);
+        break;
+    case RenderSelector::GET_CONTACT_SHADOW:
+        output.integer = graphics.GetContactShadow();
+        break;
+    case RenderSelector::SET_CONTACT_SHADOW:
+        graphics.SetContactShadow(values[0] != 0);
+        break;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
-    result = std::move(output); return ManagedBridgeStatus::OK;
+    result = std::move(output);
+    return ManagedBridgeStatus::OK;
 }
 ManagedBridgeStatus RunManagedDisplayService(Scene& scene, Script& proxy, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result)
 {
     const bool read = request.flags == 1;
-    if (request.flags > 1 || request.index > 8 || read != (request.index <= 5) || !values.empty()
-        || text.size() != (request.index == 7 ? 1U : 0U)) {
+    // 宣言された selector だけを受け付ける。GET_RESOLUTIONS は専用の転送 (ManagedScriptNativeDispatch) が扱い、この経路には来ない。
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    const auto selector = static_cast<DisplaySelector>(request.index);
+    if (request.flags > 1 || !info || selector == DisplaySelector::GET_RESOLUTIONS
+        || read != (info->access == ManagedSelectorAccess::READ) || !values.empty()
+        || text.size() != (selector == DisplaySelector::TRY_SET_RESOLUTION ? 1U : 0U)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    auto& app = core::Application::Get(); const auto runtime = ScriptRuntime::GetCurrent();
+    auto& app = core::Application::Get();
+    const auto runtime = ScriptRuntime::GetCurrent();
     ManagedServiceResult output;
-    if (request.index == 0) {
+    switch (selector) {
+    case DisplaySelector::GET_CAN_CHANGE_WINDOW:
         output.integer = !app.IsEditorHosted() && runtime.requestDisplay && app.GetWindowWidth() && app.GetWindowHeight();
-    }
-    else if (request.index == 1) output.integer = app.GetWindowWidth();
-    else if (request.index == 2) output.integer = app.GetWindowHeight();
-    else if (request.index == 3) {
+        break;
+    case DisplaySelector::GET_CLIENT_WIDTH:
+        output.integer = app.GetWindowWidth();
+        break;
+    case DisplaySelector::GET_CLIENT_HEIGHT:
+        output.integer = app.GetWindowHeight();
+        break;
+    case DisplaySelector::GET_MONITOR_SIZE: {
         if (!app.GetWindowWidth()) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        const auto size = ScriptProxyFor<ScriptDisplayProxy>(proxy).GetMonitorSize(); output.integer = size.width; output.text = {std::to_string(size.height)};
-    } else if (request.index == 4) {
+        const auto size = ScriptProxyFor<ScriptDisplayProxy>(proxy).GetMonitorSize();
+        output.integer = size.width;
+        output.text = {std::to_string(size.height)};
+        break;
+    }
+    case DisplaySelector::GET_IS_FULLSCREEN:
         if (!app.GetWindowWidth()) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
         output.integer = app.GetWindow().GetWindowMode() == core::WindowMode::BorderlessFullscreen;
-    } else if (request.index == 5) {
-        if (!runtime.renderer) return ManagedBridgeStatus::NOT_FOUND; output.integer = runtime.renderer->GetVSync();
-    } else {
-        if (!Script::IsInPlayMode()) {
+        break;
+    case DisplaySelector::GET_VSYNC:
+        if (!runtime.renderer) {
+            return ManagedBridgeStatus::NOT_FOUND;
+        }
+        output.integer = runtime.renderer->GetVSync();
+        break;
+    default: {
+        // TRY_SET_FULLSCREEN・TRY_SET_RESOLUTION・TRY_SET_VSYNC は、表の実行条件 (Play 中だけ) を満たす場合に要求を積む。
+        if (!IsManagedSelectorScopeAllowed(info->scope, false)) {
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
-        uint32_t first = 0, second = 0;
-        if (request.index == 7) {
+        uint32_t first = 0;
+        uint32_t second = 0;
+        if (selector == DisplaySelector::TRY_SET_RESOLUTION) {
             const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), second);
-            if (integer <= 0 || integer > INT32_MAX || parsed.ec != std::errc{} || parsed.ptr != text[0].data() + text[0].size() || !second || second > INT32_MAX) {
+            const bool validHeight = parsed.ec == std::errc{} && parsed.ptr == text[0].data() + text[0].size() && second && second <= INT32_MAX;
+            if (integer <= 0 || integer > INT32_MAX || !validHeight) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             first = static_cast<uint32_t>(integer);
-        } else { if (integer < 0 || integer > 1) return ManagedBridgeStatus::INVALID_ARGUMENT; first = static_cast<uint32_t>(integer); }
-        output.integer = ScriptRuntime::RequestDisplay(scene.GetRenderSceneGeneration(), request.index - 6, first, second);
+        } else {
+            if (integer < 0 || integer > 1) {
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
+            first = static_cast<uint32_t>(integer);
+        }
+        // ScriptRuntime::RequestDisplay の operation は、TRY_SET_FULLSCREEN からの相対番号 (0 が全画面、1 が解像度、2 が垂直同期)。
+        const uint32_t operation = request.index - SelectorNumber(DisplaySelector::TRY_SET_FULLSCREEN);
+        output.integer = ScriptRuntime::RequestDisplay(scene.GetRenderSceneGeneration(), operation, first, second);
+        break;
     }
-    result = std::move(output); return ManagedBridgeStatus::OK;
+    }
+    result = std::move(output);
+    return ManagedBridgeStatus::OK;
 }
 } // namespace fbzz::scene::managed_detail

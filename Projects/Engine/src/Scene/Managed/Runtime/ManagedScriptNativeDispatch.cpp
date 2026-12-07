@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 #include "ManagedScriptRuntimeState.hpp"
 #include "../Services/Persistence/ManagedDataAssets.hpp"
+#include "../Services/ManagedServiceSelectors.hpp"
 #include "../Interop/ManagedFieldCodec.hpp"
 #include "../Services/Gameplay/ManagedInputBridge.hpp"
 #include "../Objects/ManagedObjectControls.hpp"
@@ -87,12 +88,16 @@ struct RawPayloadRule {
 };
 
 constexpr std::array<RawPayloadRule, 6> RAW_PAYLOAD_RULES = {{
-    {ManagedBridgeOp::SERVICE_SAVE, 23, 25, RawPayloadKind::STORE, true},
-    {ManagedBridgeOp::SERVICE_CONFIG, 23, 25, RawPayloadKind::STORE, true},
+    {ManagedBridgeOp::SERVICE_SAVE, managed_detail::SelectorNumber(managed_detail::SaveSelector::SEND_TRANSFER_CHUNK),
+        managed_detail::SelectorNumber(managed_detail::SaveSelector::CANCEL_TRANSFER), RawPayloadKind::STORE, true},
+    {ManagedBridgeOp::SERVICE_CONFIG, managed_detail::SelectorNumber(managed_detail::ConfigSelector::SEND_TRANSFER_CHUNK),
+        managed_detail::SelectorNumber(managed_detail::ConfigSelector::CANCEL_TRANSFER), RawPayloadKind::STORE, true},
     {ManagedBridgeOp::SERVICE_MATERIAL, 31, 31, RawPayloadKind::MATERIAL, false},
     {ManagedBridgeOp::SERVICE_MATERIAL, 33, 35, RawPayloadKind::MATERIAL, false},
-    {ManagedBridgeOp::SERVICE_JOINT, 20, 22, RawPayloadKind::JOINT, true},
-    {ManagedBridgeOp::SERVICE_ASSETS, 12, 14, RawPayloadKind::TEXTURE, true},
+    {ManagedBridgeOp::SERVICE_JOINT, managed_detail::SelectorNumber(managed_detail::JointSelector::SEND_CHAIN_CHUNK),
+        managed_detail::SelectorNumber(managed_detail::JointSelector::COMMIT_CHAIN), RawPayloadKind::JOINT, true},
+    {ManagedBridgeOp::SERVICE_ASSETS, managed_detail::SelectorNumber(managed_detail::AssetsSelector::SEND_TEXTURE_CHUNK),
+        managed_detail::SelectorNumber(managed_detail::AssetsSelector::CANCEL_TEXTURE_UPLOAD), RawPayloadKind::TEXTURE, true},
 }};
 
 /// @brief 要求が生のバイト列を入力に取る種類なら、その規則を返す。
@@ -855,7 +860,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             return finish(status);
         }
         const bool blend = request->op == ManagedBridgeOp::SERVICE_ANIMATOR
-            && request->index == static_cast<uint32_t>(ManagedAnimatorMethod::GET_CURRENT_BLEND_WEIGHTS);
+            && request->index == managed_detail::SelectorNumber(managed_detail::AnimatorSelector::GET_CURRENT_BLEND_WEIGHTS);
         const size_t valueCount = blend ? result.blendWeights.size() : result.values.size();
         const size_t textCount = blend ? result.blendWeights.size() : result.text.size() + (result.hasBorrowedText ? 1U : 0U);
         if (valueCount > UINT32_MAX || textCount > UINT32_MAX) {

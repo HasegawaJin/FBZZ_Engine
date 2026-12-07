@@ -460,6 +460,8 @@ TEST_F(ManagedServicesBridgeTest, NavigationWarpPreservesParentLocalAndRejectsUn
 /// @brief Character mutations validate copies and contact callback exception.
 TEST_F(ManagedServicesBridgeTest, CharacterMutationsValidateCopiesAndContactCallbackException)
 {
+    // 書き込みは PLAY_FIXED (FixedUpdate は Play 中にしか走らない) なので、Play 中として呼ぶ。
+    scene::ScriptRuntime runtime; RuntimeServiceScope scope(runtime);
     auto& object = m_scene.CreateGameObject("Character"); auto& cc = object.AddComponent<scene::CharacterControllerComponent>();
     auto& body = *Body(object).rigidBody;
     ASSERT_EQ(Run(object, scene::ManagedBridgeOp::SERVICE_CHARACTER, 2, false, 0, {5}), scene::ManagedBridgeStatus::OK);
@@ -821,6 +823,8 @@ TEST_F(ManagedServicesBridgeTest, CustomPostProcessParametersOverrideResolvedPro
 /// @brief Joint requires fixed update and preserves old settings when any target or axis is invalid.
 TEST_F(ManagedServicesBridgeTest, JointRequiresFixedUpdateAndPreservesOldSettingsWhenAnyTargetOrAxisIsInvalid)
 {
+    // 書き込みは PLAY_FIXED (FixedUpdate は Play 中にしか走らない) なので、Play 中として呼ぶ。
+    scene::ScriptRuntime runtime; RuntimeServiceScope scope(runtime);
     auto& owner = m_scene.CreateGameObject("JointOwner"); auto& target = m_scene.CreateGameObject("Body");
     Body(owner); Body(target); auto& joint = owner.AddComponent<scene::JointComponent>(); joint.distance = 7;
     const auto op = scene::ManagedBridgeOp::SERVICE_JOINT;
@@ -856,6 +860,8 @@ TEST_F(ManagedServicesBridgeTest, DisplayUsesHostIntentAndRejectsInvalidDimensio
 /// @brief Joint chain keeps the old row until every target and birth fence passes.
 TEST_F(ManagedServicesBridgeTest, JointChainKeepsTheOldRowUntilEveryTargetAndBirthFencePasses)
 {
+    // 書き込みは PLAY_FIXED (FixedUpdate は Play 中にしか走らない) なので、Play 中として呼ぶ。
+    scene::ScriptRuntime runtime; RuntimeServiceScope scope(runtime);
     auto& owner = m_scene.CreateGameObject("Chain"); auto& target = m_scene.CreateGameObject("Link");
     Body(owner); Body(target); auto& joint = owner.AddComponent<scene::JointComponent>(); joint.distance = 7;
     struct Context { scene::GameObject* first; } context{&target};

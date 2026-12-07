@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "../ManagedServiceRoutes.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../Physics/ManagedPhysicsBridge.hpp"
 
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
@@ -14,32 +15,33 @@
 
 namespace fbzz::scene::managed_detail {
 
+/// 各 case の selector は契約 (ManagedServiceSelectors.inl) の名前で書く。読み取りかどうかと Play 中だけの制約は、契約と受け取り口 (ManagedScriptNativeDispatch) が持つ。
 ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output)
 {
-    const auto& p = arguments.values;
-    const auto& t = arguments.text;
+    const auto& values = arguments.values;
+    const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
     if (!target.GetComponent<AnimatorComponent>()) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    switch (static_cast<ManagedAnimatorMethod>(request.index)) {
-    case ManagedAnimatorMethod::SET_FLOAT: {
+    switch (static_cast<AnimatorSelector>(request.index)) {
+    case AnimatorSelector::SET_FLOAT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetFloat(t[0], p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetFloat(text[0], values[0]);
         break;
     }
-    case ManagedAnimatorMethod::GET_FLOAT: {
+    case AnimatorSelector::GET_FLOAT: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetFloat(t[0])};
+        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetFloat(text[0])};
         break;
     }
-    case ManagedAnimatorMethod::SET_INT: {
-        if (request.flags != 0u || !p.empty() || t.size() != 1) {
+    case AnimatorSelector::SET_INT: {
+        if (request.flags != 0u || !values.empty() || text.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {
@@ -48,18 +50,18 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetInt(t[0], static_cast<int>(integer));
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetInt(text[0], static_cast<int>(integer));
         break;
     }
-    case ManagedAnimatorMethod::GET_INT: {
+    case AnimatorSelector::GET_INT: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).GetInt(t[0]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).GetInt(text[0]));
         break;
     }
-    case ManagedAnimatorMethod::SET_BOOL: {
-        if (request.flags != 0u || !p.empty() || t.size() != 1) {
+    case AnimatorSelector::SET_BOOL: {
+        if (request.flags != 0u || !values.empty() || text.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -68,175 +70,179 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetBool(t[0], integer != 0);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetBool(text[0], integer != 0);
         break;
     }
-    case ManagedAnimatorMethod::GET_BOOL: {
+    case AnimatorSelector::GET_BOOL: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).GetBool(t[0]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).GetBool(text[0]));
         break;
     }
-    case ManagedAnimatorMethod::SET_TRIGGER: {
+    case AnimatorSelector::SET_TRIGGER: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetTrigger(t[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetTrigger(text[0]);
         break;
     }
-    case ManagedAnimatorMethod::IS_IN_STATE: {
+    case AnimatorSelector::IS_IN_STATE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsInState(t[0]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsInState(text[0]));
         break;
     }
-    case ManagedAnimatorMethod::GET_NORMALIZED_TIME: {
+    case AnimatorSelector::GET_NORMALIZED_TIME: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetNormalizedTime()};
         break;
     }
-    case ManagedAnimatorMethod::GET_CURRENT_STATE: {
+    case AnimatorSelector::GET_CURRENT_STATE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetCurrentState());
         break;
     }
-    case ManagedAnimatorMethod::GET_BLEND_TO_STATE: {
+    case AnimatorSelector::GET_BLEND_TO_STATE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetBlendToState());
         break;
     }
-    case ManagedAnimatorMethod::GET_BLEND_TO_NORMALIZED_TIME: {
+    case AnimatorSelector::GET_BLEND_TO_NORMALIZED_TIME: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetBlendToNormalizedTime()};
         break;
     }
-    case ManagedAnimatorMethod::GET_SPEED: {
+    case AnimatorSelector::GET_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetSpeed()};
         break;
     }
-    case ManagedAnimatorMethod::IS_PLAYING: {
+    case AnimatorSelector::IS_PLAYING: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsPlaying());
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_DELTA_POSITION: {
+    case AnimatorSelector::GET_ROOT_MOTION_DELTA_POSITION: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionDeltaPosition(); output.values = {value.x, value.y, value.z};
+        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionDeltaPosition();
+        output.values = {value.x, value.y, value.z};
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_DELTA_ROTATION: {
+    case AnimatorSelector::GET_ROOT_MOTION_DELTA_ROTATION: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionDeltaRotation(); output.values = {value.x, value.y, value.z, value.w};
+        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionDeltaRotation();
+        output.values = {value.x, value.y, value.z, value.w};
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_WORLD_DELTA: {
+    case AnimatorSelector::GET_ROOT_MOTION_WORLD_DELTA: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionWorldDelta(); output.values = {value.x, value.y, value.z};
+        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionWorldDelta();
+        output.values = {value.x, value.y, value.z};
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_WORLD_VELOCITY: {
+    case AnimatorSelector::GET_ROOT_MOTION_WORLD_VELOCITY: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionWorldVelocity(); output.values = {value.x, value.y, value.z};
+        const auto value = ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionWorldVelocity();
+        output.values = {value.x, value.y, value.z};
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_DELTA_TIME: {
+    case AnimatorSelector::GET_ROOT_MOTION_DELTA_TIME: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionDeltaTime()};
         break;
     }
-    case ManagedAnimatorMethod::IS_ROOT_MOTION_APPLIED_BY_ENGINE: {
+    case AnimatorSelector::IS_ROOT_MOTION_APPLIED_BY_ENGINE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsRootMotionAppliedByEngine());
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_MODE: {
+    case AnimatorSelector::GET_ROOT_MOTION_MODE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionMode());
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_POSITION_SCALE: {
+    case AnimatorSelector::GET_ROOT_MOTION_POSITION_SCALE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionPositionScale()};
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_ROTATION_SCALE: {
+    case AnimatorSelector::GET_ROOT_MOTION_ROTATION_SCALE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionRotationScale()};
         break;
     }
-    case ManagedAnimatorMethod::GET_ROOT_MOTION_NODE_NAME: {
+    case AnimatorSelector::GET_ROOT_MOTION_NODE_NAME: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetRootMotionNodeName());
         break;
     }
-    case ManagedAnimatorMethod::GET_CURRENT_BLEND_WEIGHTS: {
+    case AnimatorSelector::GET_CURRENT_BLEND_WEIGHTS: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.blendWeights = target.GetComponent<AnimatorComponent>()->currentBlendWeights;
         break;
     }
-    case ManagedAnimatorMethod::SET_SPEED: {
+    case AnimatorSelector::SET_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetSpeed(p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetSpeed(values[0]);
         break;
     }
-    case ManagedAnimatorMethod::SET_LOCAL_TIME_SCALE: {
+    case AnimatorSelector::SET_LOCAL_TIME_SCALE: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (p[0] < 0 || p[0] > 8) {
+        if (values[0] < 0 || values[0] > 8) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetLocalTimeScale(p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetLocalTimeScale(values[0]);
         break;
     }
-    case ManagedAnimatorMethod::PLAY: {
+    case AnimatorSelector::PLAY: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).Play(t[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).Play(text[0]);
         break;
     }
-    case ManagedAnimatorMethod::SET_PLAYING: {
-        if (request.flags != 0u || !p.empty() || !t.empty()) {
+    case AnimatorSelector::SET_PLAYING: {
+        if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -248,57 +254,57 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         ScriptProxyFor<ScriptAnimatorProxy>(view).SetPlaying(integer != 0);
         break;
     }
-    case ManagedAnimatorMethod::SET_LAYER_WEIGHT: {
+    case AnimatorSelector::SET_LAYER_WEIGHT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetLayerWeight(t[0], p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetLayerWeight(text[0], values[0]);
         break;
     }
-    case ManagedAnimatorMethod::GET_LAYER_WEIGHT: {
+    case AnimatorSelector::GET_LAYER_WEIGHT: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerWeight(t[0])};
+        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerWeight(text[0])};
         break;
     }
-    case ManagedAnimatorMethod::GET_LAYER_STATE: {
+    case AnimatorSelector::GET_LAYER_STATE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerState(t[0]));
+        output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerState(text[0]));
         break;
     }
-    case ManagedAnimatorMethod::IS_LAYER_IN_STATE: {
+    case AnimatorSelector::IS_LAYER_IN_STATE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsLayerInState(t[0], t[1]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsLayerInState(text[0], text[1]));
         break;
     }
-    case ManagedAnimatorMethod::PLAY_LAYER_STATE: {
+    case AnimatorSelector::PLAY_LAYER_STATE: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).PlayLayerState(t[0], t[1]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).PlayLayerState(text[0], text[1]);
         break;
     }
-    case ManagedAnimatorMethod::SET_LAYER_MASK: {
+    case AnimatorSelector::SET_LAYER_MASK: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 2)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetLayerMask(t[0], t[1]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetLayerMask(text[0], text[1]);
         break;
     }
-    case ManagedAnimatorMethod::GET_LAYER_MASK: {
+    case AnimatorSelector::GET_LAYER_MASK: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerMask(t[0]));
+        output.text.emplace_back(ScriptProxyFor<ScriptAnimatorProxy>(view).GetLayerMask(text[0]));
         break;
     }
-    case ManagedAnimatorMethod::PLAY_SLOT: {
-        if (request.flags != 0u || p.size() != 3 || t.size() != 3) {
+    case AnimatorSelector::PLAY_SLOT: {
+        if (request.flags != 0u || values.size() != 3 || text.size() != 3) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer != 0 && integer != 1) {
@@ -307,74 +313,74 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         if (arguments.relatedId) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).PlaySlot(t[0], t[1], t[2], p[0], p[1], p[2], integer != 0);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).PlaySlot(text[0], text[1], text[2], values[0], values[1], values[2], integer != 0);
         break;
     }
-    case ManagedAnimatorMethod::STOP_SLOT: {
+    case AnimatorSelector::STOP_SLOT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).StopSlot(t[0], p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).StopSlot(text[0], values[0]);
         break;
     }
-    case ManagedAnimatorMethod::IS_SLOT_PLAYING: {
+    case AnimatorSelector::IS_SLOT_PLAYING: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsSlotPlaying(t[0]));
+        output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptAnimatorProxy>(view).IsSlotPlaying(text[0]));
         break;
     }
-    case ManagedAnimatorMethod::GET_SLOT_WEIGHT: {
+    case AnimatorSelector::GET_SLOT_WEIGHT: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetSlotWeight(t[0])};
+        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetSlotWeight(text[0])};
         break;
     }
-    case ManagedAnimatorMethod::SET_SLOT_SPEED: {
+    case AnimatorSelector::SET_SLOT_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetSlotSpeed(t[0], p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetSlotSpeed(text[0], values[0]);
         break;
     }
-    case ManagedAnimatorMethod::GET_SLOT_TIME: {
+    case AnimatorSelector::GET_SLOT_TIME: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetSlotTime(t[0])};
+        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetSlotTime(text[0])};
         break;
     }
-    case ManagedAnimatorMethod::SET_STATE_SPEED: {
+    case AnimatorSelector::SET_STATE_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetStateSpeed(t[0], p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetStateSpeed(text[0], values[0]);
         break;
     }
-    case ManagedAnimatorMethod::GET_STATE_SPEED: {
+    case AnimatorSelector::GET_STATE_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetStateSpeed(t[0])};
+        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetStateSpeed(text[0])};
         break;
     }
-    case ManagedAnimatorMethod::SET_MORPH_WEIGHT: {
+    case AnimatorSelector::SET_MORPH_WEIGHT: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetMorphWeight(t[0], p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetMorphWeight(text[0], values[0]);
         break;
     }
-    case ManagedAnimatorMethod::GET_MORPH_WEIGHT: {
+    case AnimatorSelector::GET_MORPH_WEIGHT: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetMorphWeight(t[0])};
+        output.values = {ScriptProxyFor<ScriptAnimatorProxy>(view).GetMorphWeight(text[0])};
         break;
     }
-    case ManagedAnimatorMethod::SET_ROOT_MOTION_MODE: {
-        if (request.flags != 0u || !p.empty() || !t.empty()) {
+    case AnimatorSelector::SET_ROOT_MOTION_MODE: {
+        if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {
@@ -386,33 +392,33 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionMode(static_cast<int>(integer));
         break;
     }
-    case ManagedAnimatorMethod::SET_ROOT_MOTION_POSITION_SCALE: {
+    case AnimatorSelector::SET_ROOT_MOTION_POSITION_SCALE: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionPositionScale(p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionPositionScale(values[0]);
         break;
     }
-    case ManagedAnimatorMethod::SET_ROOT_MOTION_ROTATION_SCALE: {
+    case AnimatorSelector::SET_ROOT_MOTION_ROTATION_SCALE: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionRotationScale(p[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionRotationScale(values[0]);
         break;
     }
-    case ManagedAnimatorMethod::SET_ROOT_MOTION_NODE_NAME: {
+    case AnimatorSelector::SET_ROOT_MOTION_NODE_NAME: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionNodeName(t[0]);
+        ScriptProxyFor<ScriptAnimatorProxy>(view).SetRootMotionNodeName(text[0]);
         break;
     }
-    case ManagedAnimatorMethod::SET_UPDATE_LOD: {
-        if (request.flags != 0u || p.size() != 4 || !t.empty() || arguments.relatedId
+    case AnimatorSelector::SET_UPDATE_LOD: {
+        if (request.flags != 0u || values.size() != 4 || !text.empty() || arguments.relatedId
             || (integer != 0 && integer != 1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        if (!target.GetComponent<AnimatorComponent>()->SetUpdateLod(integer != 0, p[0], p[1], p[2], p[3])) {
+        if (!target.GetComponent<AnimatorComponent>()->SetUpdateLod(integer != 0, values[0], values[1], values[2], values[3])) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         break;
@@ -426,54 +432,54 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
     GameObject* related, const ManagedBridgeRequest& request, const ManagedServiceArguments& arguments,
     ManagedServiceResult& output, bool fixedUpdate)
 {
-    const auto& p = arguments.values;
-    const auto& t = arguments.text;
+    const auto& values = arguments.values;
+    const auto& text = arguments.text;
     const int64_t integer = arguments.integer;
     if (!target.GetComponent<NavMeshAgentComponent>()) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    switch (request.index) {
-    case 0: {
+    switch (static_cast<NavMeshAgentSelector>(request.index)) {
+    case NavMeshAgentSelector::SET_DESTINATION: {
         if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetDestination(math::Vector3{p[0], p[1], p[2]});
+        ScriptProxyFor<ScriptNavigationProxy>(view).SetDestination(math::Vector3{values[0], values[1], values[2]});
         break;
     }
-    case 1: {
+    case NavMeshAgentSelector::CANCEL_PATH: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         ScriptProxyFor<ScriptNavigationProxy>(view).CancelPath();
         break;
     }
-    case 2: {
+    case NavMeshAgentSelector::PAUSE: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         ScriptProxyFor<ScriptNavigationProxy>(view).Pause();
         break;
     }
-    case 3: {
+    case NavMeshAgentSelector::RESUME: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         ScriptProxyFor<ScriptNavigationProxy>(view).Resume();
         break;
     }
-    case 4: {
+    case NavMeshAgentSelector::WARP: {
         if (!MatchesServiceArguments(request, arguments, 0u, 3, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto status = physics.MoveWorld(target, {p[0], p[1], p[2]}, fixedUpdate);
+        const auto status = physics.MoveWorld(target, {values[0], values[1], values[2]}, fixedUpdate);
         if (status != ManagedBridgeStatus::OK) {
             return status;
         }
         target.GetComponent<NavMeshAgentComponent>()->Stop();
         break;
     }
-    case 5: {
-        if (request.flags != 0u || p.size() != 1 || !t.empty()) {
+    case NavMeshAgentSelector::SET_TARGET: {
+        if (request.flags != 0u || values.size() != 1 || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (integer) {
@@ -482,137 +488,139 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         if (!related || !arguments.relatedId) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetTarget(*related, p[0]);
+        ScriptProxyFor<ScriptNavigationProxy>(view).SetTarget(*related, values[0]);
         break;
     }
-    case 6: {
+    case NavMeshAgentSelector::CLEAR_TARGET: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         ScriptProxyFor<ScriptNavigationProxy>(view).ClearTarget();
         break;
     }
-    case 7: {
+    case NavMeshAgentSelector::IS_FOLLOWING_TARGET: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsFollowingTarget());
         break;
     }
-    case 8: {
+    case NavMeshAgentSelector::BAKE_NAV_MESH: {
         if (!MatchesServiceArguments(request, arguments, 0u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         ScriptProxyFor<ScriptNavigationProxy>(view).BakeNavMesh();
         break;
     }
-    case 9: {
+    case NavMeshAgentSelector::IS_PAUSED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsPaused());
         break;
     }
-    case 10: {
+    case NavMeshAgentSelector::IS_MOVING: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsMoving());
         break;
     }
-    case 11: {
+    case NavMeshAgentSelector::HAS_PATH: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasPath());
         break;
     }
-    case 12: {
+    case NavMeshAgentSelector::HAS_ARRIVED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).HasArrived());
         break;
     }
-    case 13: {
+    case NavMeshAgentSelector::IS_STUCK: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).IsStuck());
         break;
     }
-    case 14: {
+    case NavMeshAgentSelector::GET_REMAINING_DISTANCE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetRemainingDistance()};
         break;
     }
-    case 15: {
+    case NavMeshAgentSelector::GET_VELOCITY: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptNavigationProxy>(view).GetVelocity(); output.values = {value.x, value.y, value.z};
+        const auto velocity = ScriptProxyFor<ScriptNavigationProxy>(view).GetVelocity();
+        output.values = {velocity.x, velocity.y, velocity.z};
         break;
     }
-    case 16: {
+    case NavMeshAgentSelector::SET_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetSpeed(p[0]);
+        ScriptProxyFor<ScriptNavigationProxy>(view).SetSpeed(values[0]);
         break;
     }
-    case 17: {
+    case NavMeshAgentSelector::GET_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetSpeed()};
         break;
     }
-    case 18: {
+    case NavMeshAgentSelector::SET_ANGULAR_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetAngularSpeed(p[0]);
+        ScriptProxyFor<ScriptNavigationProxy>(view).SetAngularSpeed(values[0]);
         break;
     }
-    case 19: {
+    case NavMeshAgentSelector::GET_ANGULAR_SPEED: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetAngularSpeed()};
         break;
     }
-    case 20: {
+    case NavMeshAgentSelector::GET_DESTINATION: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const auto value = ScriptProxyFor<ScriptNavigationProxy>(view).GetDestination(); output.values = {value.x, value.y, value.z};
+        const auto destination = ScriptProxyFor<ScriptNavigationProxy>(view).GetDestination();
+        output.values = {destination.x, destination.y, destination.z};
         break;
     }
-    case 21: {
+    case NavMeshAgentSelector::GET_STOPPING_DISTANCE: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.values = {ScriptProxyFor<ScriptNavigationProxy>(view).GetStoppingDistance()};
         break;
     }
-    case 22: {
+    case NavMeshAgentSelector::SET_STOPPING_DISTANCE: {
         if (!MatchesServiceArguments(request, arguments, 0u, 1, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        ScriptProxyFor<ScriptNavigationProxy>(view).SetStoppingDistance(p[0]);
+        ScriptProxyFor<ScriptNavigationProxy>(view).SetStoppingDistance(values[0]);
         break;
     }
-    case 23: {
+    case NavMeshAgentSelector::GET_AREA_MASK: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).GetAreaMask());
         break;
     }
-    case 24: {
-        if (request.flags != 0u || !p.empty() || !t.empty()) {
+    case NavMeshAgentSelector::SET_AREA_MASK: {
+        if (request.flags != 0u || !values.empty() || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (!FitsInt(integer)) {
@@ -624,14 +632,14 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         ScriptProxyFor<ScriptNavigationProxy>(view).SetAreaMask(static_cast<int>(integer));
         break;
     }
-    case 25: {
+    case NavMeshAgentSelector::CAN_SEE_TARGET: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptNavigationProxy>(view).CanSeeTarget());
         break;
     }
-    case 26: {
+    case NavMeshAgentSelector::GET_DETECTED_TARGET: {
         if (!MatchesServiceArguments(request, arguments, 1u, 0, 0)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
