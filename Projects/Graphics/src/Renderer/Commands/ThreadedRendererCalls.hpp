@@ -25,104 +25,116 @@ enum class RendererCallKind : uint8_t {
     FRAME,
 };
 
-/// @brief ThreadedRenderer が扱う全呼び出しの表。X(呼び出し名, RendererCallKind の値) を 1 行ずつ並べる。
+/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 5 つと、IRenderer の外にある入口。
+enum class RendererInterface : uint8_t {
+    RENDER_CONTEXT, ///< IRenderContext。描画・コンピュートの記録、描画先の束縛、PSO の要求。
+    RESOURCE_FACTORY, ///< IRenderResourceFactory。資源の生成・読み戻し・資源更新の直列化。
+    GPU_PROFILER, ///< IGpuProfiler。GpuProf で始まる計測。
+    FRAME_CONTROL, ///< IRenderFrameControl。フレームの開始・終了・同期、寸法・垂直同期の設定。
+    RENDERER_INFO, ///< IRendererInfo。名前・寸法・能力の読み取り。
+    THREADED_ONLY, ///< IRenderer にはなく、ThreadedRenderer だけが公開する入口。
+};
+
+/// @brief ThreadedRenderer が扱う全呼び出しの表。X(呼び出し名, RendererCallKind の値, RendererInterface の値) を 1 行ずつ並べる。
+/// @note 3 列目の所属は、呼び出しを宣言するインターフェース。Tests の RendererInterfaceSplitTests が宣言との一致を確かめる。
+/// @note SetCpuExecutor は ThreadedRenderer が実デバイスへ結線するだけで利用者の入口ではないため、表に載せない (IRenderFrameControl に宣言)。
 /// @note IRenderer の仮想関数と、IRenderer の外で ThreadedRenderer だけが公開する入口を含む。
 /// @note ThreadedRendererResources の資源生成・読み戻しは全行 SYNC。`ThreadedRendererResources::Call` が同期を行う。
 /// @note 並びは記録、同期、即時、フレームの順。新しい呼び出しは該当する分類へ 1 行足す。
 /// @note 本体は RecordCall / SyncCall など分類に合う補助で書く。補助は表と食い違うとコンパイルエラーにする。
 #define FBZZ_THREADED_RENDERER_CALLS(X) \
-    X(SetRenderWhenOccluded, RECORD) \
-    X(Submit, RECORD) \
-    X(CullDraw, RECORD) \
-    X(Dispatch, RECORD) \
-    X(BeginComputeBatch, RECORD) \
-    X(EndComputeBatch, RECORD) \
-    X(EndAsyncCompute, RECORD) \
-    X(RequestPipeline, RECORD) \
-    X(FlushPipelineRequests, RECORD) \
-    X(SetVSync, RECORD) \
-    X(ClearDepth, RECORD) \
-    X(ClearDepthRegion, RECORD) \
-    X(SetViewport, RECORD) \
-    X(SetRenderTargetFace, RECORD) \
-    X(GpuProfBeginFrame, RECORD) \
-    X(GpuProfEndFrame, RECORD) \
-    X(GpuProfBeginPass, RECORD) \
-    X(GpuProfEndPass, RECORD) \
-    X(GpuProfEndView, RECORD) \
-    X(GpuProfRecordView, RECORD) \
-    X(GpuProfEndRecordedView, RECORD) \
-    X(GpuProfCollect, RECORD) \
-    X(RecordResourceUpdate, RECORD) \
-    X(Clear, RECORD_BUFFER_PRESERVING) \
-    X(SetRenderTarget, RECORD_BUFFER_PRESERVING) \
-    X(ComputeComposite, RECORD_AND_PUBLISH) \
-    X(RenderDebugPreview, SYNC) \
-    X(TryDispatch, SYNC) \
-    X(TryDispatchSequence, SYNC) \
-    X(BeginAsyncCompute, SYNC) \
-    X(SetRenderTargetColors, SYNC) \
-    X(GetLatePipelineBuildCount, SYNC) \
-    X(BuildAccelerationStructure, SYNC) \
-    X(GpuProfBeginView, SYNC) \
-    X(ExecuteResourceOperation, SYNC) \
-    X(PrepareSkinning, SYNC) \
-    X(BakeSkyLight, SYNC) \
-    X(CreateIblBaker, SYNC) \
-    X(CaptureRenderTargetToPng, SYNC) \
-    X(CaptureRenderTargetToLinearRGBA, SYNC) \
-    X(CreateNativeVertexBuffer, SYNC) \
-    X(CreateNativeGpuWritableVertexBuffer, SYNC) \
-    X(CreateNativeIndexBuffer, SYNC) \
-    X(CreateNativeConstantBuffer, SYNC) \
-    X(CreateNativeShader, SYNC) \
-    X(CreateNativeTexture, SYNC) \
-    X(CreateNativeTextureFromData, SYNC) \
-    X(CreateNativeTextureFromDataMips, SYNC) \
-    X(CreateNativeTextureFromDataMipsAsync, SYNC) \
-    X(IsUploadComplete, SYNC) \
-    X(GetUploadStatus, SYNC) \
-    X(CreateNativeTexture3DFromData, SYNC) \
-    X(CreateNativeTextureFromRenderTarget, SYNC) \
-    X(CreateNativePipelineState, SYNC) \
-    X(CreateNativeRenderTarget, SYNC) \
-    X(CreateNativeCubemapRenderTarget, SYNC) \
-    X(CreateNativeCubeTextureFromRenderTarget, SYNC) \
-    X(CreateNativeComputeTexture, SYNC) \
-    X(CreateNativeComputeTexture3D, SYNC) \
-    X(CreateNativeDynamicTexture, SYNC) \
-    X(CreateNativeStructuredBuffer, SYNC) \
-    X(CreateNativeGpuLocalStructuredBuffer, SYNC) \
-    X(CreateNativeRWStructuredBuffer, SYNC) \
-    X(PrepareShaderReload, SYNC) \
-    X(CreateNativeAccelerationStructure, SYNC) \
-    X(GetBackendName, LOCAL) \
-    X(SupportsIndirectDraw, LOCAL) \
-    X(SupportsMeshShaders, LOCAL) \
-    X(SupportsPreparedSkinning, LOCAL) \
-    X(Resize, LOCAL) \
-    X(GetWidth, LOCAL) \
-    X(GetHeight, LOCAL) \
-    X(GetVSync, LOCAL) \
-    X(GetCapabilities, LOCAL) \
-    X(GpuProfGetResults, LOCAL) \
-    X(GpuProfGetSnapshot, LOCAL) \
-    X(IsRenderThread, LOCAL) \
-    X(SetRenderWaitPump, LOCAL) \
-    X(TryObserveIdleReadBoundary, LOCAL) \
-    X(TryWithStableBufferStates, LOCAL) \
-    X(TrySubmitPendingCommands, LOCAL) \
-    X(BeginCpuFrame, FRAME) \
-    X(WaitForCpuFrame, FRAME) \
-    X(CancelCpuFrame, FRAME) \
-    X(BeginFrame, FRAME) \
-    X(EndFrame, FRAME) \
-    X(RecordFrameTail, FRAME) \
-    X(Shutdown, FRAME)
+    X(SetRenderWhenOccluded, RECORD, FRAME_CONTROL) \
+    X(Submit, RECORD, RENDER_CONTEXT) \
+    X(CullDraw, RECORD, THREADED_ONLY) \
+    X(Dispatch, RECORD, RENDER_CONTEXT) \
+    X(BeginComputeBatch, RECORD, RENDER_CONTEXT) \
+    X(EndComputeBatch, RECORD, RENDER_CONTEXT) \
+    X(EndAsyncCompute, RECORD, RENDER_CONTEXT) \
+    X(RequestPipeline, RECORD, RENDER_CONTEXT) \
+    X(FlushPipelineRequests, RECORD, RENDER_CONTEXT) \
+    X(SetVSync, RECORD, FRAME_CONTROL) \
+    X(ClearDepth, RECORD, RENDER_CONTEXT) \
+    X(ClearDepthRegion, RECORD, RENDER_CONTEXT) \
+    X(SetViewport, RECORD, RENDER_CONTEXT) \
+    X(SetRenderTargetFace, RECORD, RENDER_CONTEXT) \
+    X(GpuProfBeginFrame, RECORD, GPU_PROFILER) \
+    X(GpuProfEndFrame, RECORD, GPU_PROFILER) \
+    X(GpuProfBeginPass, RECORD, GPU_PROFILER) \
+    X(GpuProfEndPass, RECORD, GPU_PROFILER) \
+    X(GpuProfEndView, RECORD, GPU_PROFILER) \
+    X(GpuProfRecordView, RECORD, GPU_PROFILER) \
+    X(GpuProfEndRecordedView, RECORD, GPU_PROFILER) \
+    X(GpuProfCollect, RECORD, GPU_PROFILER) \
+    X(RecordResourceUpdate, RECORD, RESOURCE_FACTORY) \
+    X(Clear, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
+    X(SetRenderTarget, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
+    X(ComputeComposite, RECORD_AND_PUBLISH, THREADED_ONLY) \
+    X(RenderDebugPreview, SYNC, RENDER_CONTEXT) \
+    X(TryDispatch, SYNC, RENDER_CONTEXT) \
+    X(TryDispatchSequence, SYNC, THREADED_ONLY) \
+    X(BeginAsyncCompute, SYNC, RENDER_CONTEXT) \
+    X(SetRenderTargetColors, SYNC, RENDER_CONTEXT) \
+    X(GetLatePipelineBuildCount, SYNC, RENDER_CONTEXT) \
+    X(BuildAccelerationStructure, SYNC, RENDER_CONTEXT) \
+    X(GpuProfBeginView, SYNC, GPU_PROFILER) \
+    X(ExecuteResourceOperation, SYNC, RESOURCE_FACTORY) \
+    X(PrepareSkinning, SYNC, THREADED_ONLY) \
+    X(BakeSkyLight, SYNC, RESOURCE_FACTORY) \
+    X(CreateIblBaker, SYNC, RESOURCE_FACTORY) \
+    X(CaptureRenderTargetToPng, SYNC, RESOURCE_FACTORY) \
+    X(CaptureRenderTargetToLinearRGBA, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeVertexBuffer, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeGpuWritableVertexBuffer, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeIndexBuffer, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeConstantBuffer, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeShader, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeTexture, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeTextureFromData, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeTextureFromDataMips, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeTextureFromDataMipsAsync, SYNC, RESOURCE_FACTORY) \
+    X(IsUploadComplete, SYNC, RESOURCE_FACTORY) \
+    X(GetUploadStatus, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeTexture3DFromData, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeTextureFromRenderTarget, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativePipelineState, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeRenderTarget, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeCubemapRenderTarget, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeCubeTextureFromRenderTarget, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeComputeTexture, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeComputeTexture3D, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeDynamicTexture, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeStructuredBuffer, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeGpuLocalStructuredBuffer, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeRWStructuredBuffer, SYNC, RESOURCE_FACTORY) \
+    X(PrepareShaderReload, SYNC, RESOURCE_FACTORY) \
+    X(CreateNativeAccelerationStructure, SYNC, RESOURCE_FACTORY) \
+    X(GetBackendName, LOCAL, RENDERER_INFO) \
+    X(SupportsIndirectDraw, LOCAL, RENDERER_INFO) \
+    X(SupportsMeshShaders, LOCAL, RENDERER_INFO) \
+    X(SupportsPreparedSkinning, LOCAL, THREADED_ONLY) \
+    X(Resize, LOCAL, FRAME_CONTROL) \
+    X(GetWidth, LOCAL, RENDERER_INFO) \
+    X(GetHeight, LOCAL, RENDERER_INFO) \
+    X(GetVSync, LOCAL, RENDERER_INFO) \
+    X(GetCapabilities, LOCAL, RENDERER_INFO) \
+    X(GpuProfGetResults, LOCAL, GPU_PROFILER) \
+    X(GpuProfGetSnapshot, LOCAL, GPU_PROFILER) \
+    X(IsRenderThread, LOCAL, RENDERER_INFO) \
+    X(SetRenderWaitPump, LOCAL, FRAME_CONTROL) \
+    X(TryObserveIdleReadBoundary, LOCAL, THREADED_ONLY) \
+    X(TryWithStableBufferStates, LOCAL, THREADED_ONLY) \
+    X(TrySubmitPendingCommands, LOCAL, THREADED_ONLY) \
+    X(BeginCpuFrame, FRAME, FRAME_CONTROL) \
+    X(WaitForCpuFrame, FRAME, FRAME_CONTROL) \
+    X(CancelCpuFrame, FRAME, FRAME_CONTROL) \
+    X(BeginFrame, FRAME, FRAME_CONTROL) \
+    X(EndFrame, FRAME, FRAME_CONTROL) \
+    X(RecordFrameTail, FRAME, THREADED_ONLY) \
+    X(Shutdown, FRAME, FRAME_CONTROL)
 
 /// @brief FBZZ_THREADED_RENDERER_CALLS の呼び出し名。表の並びと同じ値を持つ。
 enum class RendererCall : uint16_t {
-#define FBZZ_RENDERER_CALL_ENUM_ROW(name, kind) name,
+#define FBZZ_RENDERER_CALL_ENUM_ROW(name, kind, owner) name,
     FBZZ_THREADED_RENDERER_CALLS(FBZZ_RENDERER_CALL_ENUM_ROW)
 #undef FBZZ_RENDERER_CALL_ENUM_ROW
 };
@@ -131,16 +143,17 @@ enum class RendererCall : uint16_t {
 struct RendererCallInfo {
     const char* name; ///< 呼び出し名。IRenderer などのメソッド名と一致する。
     RendererCallKind kind; ///< 分類。
+    RendererInterface owner; ///< 呼び出しを宣言するインターフェース。
 };
 
-#define FBZZ_RENDERER_CALL_COUNT_ROW(name, kind) +1
+#define FBZZ_RENDERER_CALL_COUNT_ROW(name, kind, owner) +1
 /// @brief 表の行数。
 inline constexpr size_t RENDERER_CALL_COUNT = 0 FBZZ_THREADED_RENDERER_CALLS(FBZZ_RENDERER_CALL_COUNT_ROW);
 #undef FBZZ_RENDERER_CALL_COUNT_ROW
 
 /// @brief 表の全行。添字は RendererCall の値。
 inline constexpr std::array<RendererCallInfo, RENDERER_CALL_COUNT> RENDERER_CALLS{{
-#define FBZZ_RENDERER_CALL_INFO_ROW(name, kind) {#name, RendererCallKind::kind},
+#define FBZZ_RENDERER_CALL_INFO_ROW(name, kind, owner) {#name, RendererCallKind::kind, RendererInterface::owner},
     FBZZ_THREADED_RENDERER_CALLS(FBZZ_RENDERER_CALL_INFO_ROW)
 #undef FBZZ_RENDERER_CALL_INFO_ROW
 }};
@@ -151,6 +164,14 @@ inline constexpr std::array<RendererCallInfo, RENDERER_CALL_COUNT> RENDERER_CALL
 constexpr RendererCallKind KindOf(RendererCall call) noexcept
 {
     return RENDERER_CALLS[static_cast<size_t>(call)].kind;
+}
+
+/// @brief 呼び出しを宣言するインターフェースを返す。
+/// @param[in] call 表の呼び出し名。
+/// @return 表で宣言された所属。
+constexpr RendererInterface InterfaceOf(RendererCall call) noexcept
+{
+    return RENDERER_CALLS[static_cast<size_t>(call)].owner;
 }
 
 } // namespace fbzz::renderer

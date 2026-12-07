@@ -63,6 +63,8 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 各呼び出しが記録 (RECORD)、同期 (SYNC)、即時 (LOCAL)、フレーム (FRAME) のどれかは `Projects/Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp` の表で宣言し、`ThreadedRenderer.hpp` の宣言も同じ順に並べる。本体は `RecordCall` / `SyncCall` で書き、表と食い違う分類はコンパイルエラーになる。
 
+表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceFactory` (資源の生成・読み戻し)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) の 5 つを継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しの 29 個は `ThreadedRendererResources` が `Call<RendererCall::X>` で転送し、表で SYNC でなければコンパイルエラーになる。
+
 `TryDispatch`、加速構造構築、リソース生成、読み戻しは実際の処理結果を返す同期境界とする。CPU shadow/内容版を読む Buffer 解決も保留中の更新を確定する。GPU 成功 receipt を、単なる非同期受付として返さない。
 
 隣接するBufferのnative値は`ResourceManager::GetBufferStates`でまとめて読む。有効な入力がある場合だけ既存のCPU-frame drainを一回実行し、pumpが終了してから各handleの世代を解決する。返すのはsize、stride、native内容版、UAV添字の値だけで、native pointerを保持しない。新しいoperation packetは追加しない。これはGPU fenceの完了確認ではなく、CPU側のnative記録の完了境界である。

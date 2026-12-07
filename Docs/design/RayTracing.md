@@ -71,7 +71,7 @@ RT の hit と、その地点の照明を求める処理を分ける。初期の
 | `Renderer/RenderSettings.hpp` / `Renderer/QualityPreset.cpp` | 手動 `renderScale` と Low / Medium / High / Ultra がある。倍率は 0.5–2.0、内部寸法に床がある | 既存の要求値とプリセットを維持し、自動調整の実効値を別に持つ |
 | `Pipeline/RenderResources.cpp` | 内部寸法の変更でビューの中間資源と TAA 履歴を作り直す。露出・霧など一部は維持 | 資源を解像度の領域と用途で分け、効果別の変更を局所化する |
 | `Passes/PostProcess/UpscalePass.cpp` / `Pipeline/ViewPipeline.cpp` | 内部解像度で仕上げた LDR を Catmull-Rom 等で拡大し、UI は出力実寸で描く。現行 TAA は内部解像度の LDR | 既存の空間拡大を互換経路として残す。HDR の Temporal Upscale は別契約・別の検証段で追加 |
-| `Renderer/IRenderer.hpp` / `DX12Renderer.cpp` | フェンス完了後の GPU パス時間を取得できる。公開結果は名前と ms の組 | 自動制御には計測元のフレーム・ビュー・Plan の版・完全性を追加。現在の遅延結果を今フレームの構成と混同しない |
+| `Renderer/IGpuProfiler.hpp` / `DX12RendererProfiler.cpp` | フェンス完了後の GPU パス時間を取得できる。公開結果は名前と ms の組 | 自動制御には計測元のフレーム・ビュー・Plan の版・完全性を追加。現在の遅延結果を今フレームの構成と混同しない |
 
 反射の既存実装には、次の接続点と制約がある。
 

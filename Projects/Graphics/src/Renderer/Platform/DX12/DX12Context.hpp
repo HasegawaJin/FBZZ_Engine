@@ -25,6 +25,11 @@ class PreparedSkinningTicket;
 
 /// @note DX12Renderer と各 DX12 サブシステムが共有する GPU 実行コンテキスト。リソースごとに Device や
 /// @note Fence の所有権を持たせず、破棄順序と同期点を一箇所へ集約する。
+/// @note フェンス・キュー・フレーム・転送が互いのメンバーを読み書きするため 1 クラスのまま、実装を責務ごとのファイルに分けてある。
+/// @note       DX12Context.cpp: デバイス・コマンド基盤の作成と終了。DX12ContextSwapChain.cpp: スワップチェーン・バックバッファ・リサイズ。
+/// @note       DX12ContextFrame.cpp: フレームの開始・提出・フェンス同期・遅延解放。DX12ContextQueues.cpp: リスト分割と非同期コンピュート。
+/// @note       DX12ContextDescriptors.cpp: 記述子ヒープと bindless。DX12ContextUpload.cpp: テクスチャ・バッファの転送。
+/// @note       DX12ContextPixEvents.cpp: PIX イベント。
 class DX12Context final {
 public:
     static constexpr uint32_t FRAME_COUNT = 2;

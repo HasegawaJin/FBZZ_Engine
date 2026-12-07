@@ -989,10 +989,11 @@ void ThreadedRenderer::Flush()
     }
 }
 
-template<typename Method, typename... Args>
+template<RendererCall CallId, typename Method, typename... Args>
 std::invoke_result_t<Method, IRenderer&, Args&...> ThreadedRendererResources::Call(
     Method method, Where caller, Args&... args) const
 {
+    static_assert(KindOf(CallId) == RendererCallKind::SYNC, "表で SYNC と宣言された呼び出しだけが Call を使える");
     return m_executor.Sync([this, method, &args...] {
         return std::invoke(method, *m_native, args...);
     }, caller);

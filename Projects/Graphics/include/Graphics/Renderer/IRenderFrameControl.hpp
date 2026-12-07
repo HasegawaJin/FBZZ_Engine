@@ -1,0 +1,51 @@
+/// @file    IRenderFrameControl.hpp
+/// @brief   フレームの開始・終了・取消・終了処理と、画面寸法・垂直同期の設定を表すインターフェース。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+/// @note IRenderer を 5 つに分けた 1 つ。フレームの境界と同期の契約だけを置く。描画の記録は IRenderContext。
+#pragma once
+#include <cstdint>
+
+namespace fbzz::renderer {
+
+class IRenderer;
+
+class IRenderFrameControl {
+public:
+    virtual ~IRenderFrameControl() = default;
+
+    /// @note GPU バックエンドが保持するパイプライン参照を解除し、デバイス破棄前の状態を確定する。
+    /// @note バインド中のリソースはバックエンド側に参照が残るため、ResourceManager が
+    /// @note       ネイティブリソースを破棄する前に明示的な終了処理が要る。
+    virtual void Shutdown() = 0;
+
+    virtual void BeginFrame() = 0;
+    virtual void EndFrame() = 0;
+    /// @note バッチなど画面外の成果物も描く呼び手は true にし、DXGI occlusion 中も frame を記録する。
+    virtual void SetRenderWhenOccluded(bool enabled) { (void)enabled; }
+    virtual void Resize(uint32_t width, uint32_t height) = 0;
+
+    /// @note Present の垂直同期。既定は無効。
+    /// @note フレームレート制御は Time::targetFps に任せる。Present の待ちを描画同期に混ぜると
+    /// @note       プロファイラ上で描画コストと区別できなくなる。
+    /// @note 有効にすると tearing 許可フラグは自動的に落ちる (併用は DXGI が拒否する)。
+    virtual void SetVSync(bool) {}
+
+    /// @note ゲーム更新より前に開始し、EndFrame で所有済み RHI 入力を提出する。
+    /// @note 単一スレッドの backend は no-op。Scene/Script の処理を Render Thread へ移さない。
+    virtual void BeginCpuFrame(uint64_t) {}
+    /// @note 前フレームの CPU 描画完了を待つ。ImGui の次フレーム開始と寿命変更の境界。
+    virtual void WaitForCpuFrame() {}
+    /// @note 未提出入力を破棄する。GPU に提出済みのフレームは WaitForCpuFrame で待つ。
+    virtual void CancelCpuFrame() {}
+
+    /// @note native 資源の直接更新を同じ CPU executor へ橋渡しする。非所有で、Shutdown 前に解除する。
+    /// @note 引数が IRenderer* なのは、橋渡し先が IRenderInfo の IsRenderThread と
+    /// @note       IRenderResourceFactory の ExecuteResourceOperation の両方を使うため。
+    /// @note ThreadedRenderer が実デバイスへ結線する入口で、ThreadedRendererCalls の表には載せない。
+    virtual void SetCpuExecutor(IRenderer*) {}
+    /// @note 起動時に host が設定する。描画完了待ち中のプラットフォーム送信メッセージを処理する。
+    virtual void SetRenderWaitPump(void (*)()) {}
+};
+
+} // namespace fbzz::renderer

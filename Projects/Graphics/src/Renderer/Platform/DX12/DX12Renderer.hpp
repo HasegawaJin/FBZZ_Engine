@@ -23,6 +23,11 @@ struct BindlessIndicesConstants;
 
 /// @brief DirectX 12 バックエンドの公開境界。
 /// @note Phase 1 ではバックバッファ描画と同期を担当し、リソース描画は Phase 2 で追加する。
+/// @note メンバーを共有するため 1 クラスのまま、実装を IRenderer の 5 つのインターフェースの境界と責務ごとのファイルに分けてある。
+/// @note       DX12Renderer.cpp: 生成・初期化・終了。DX12RendererFrame.cpp: フレーム境界・寸法・垂直同期・診断 (IRenderFrameControl)。
+/// @note       DX12RendererTargets.cpp: 描画先の束縛・クリア・ビューポート (IRenderContext)。DX12RendererDraw.cpp: 描画命令 (IRenderContext)。
+/// @note       DX12RendererCompute.cpp: Compute・非同期コンピュート・加速構造 (IRenderContext)。DX12RendererPipelines.cpp: PSO の要求と解決。
+/// @note       DX12RendererResources.cpp: 資源の生成・読み戻し (IRenderResourceFactory)。DX12RendererProfiler.cpp: GPU 計測 (IGpuProfiler)。
 class DX12Renderer final : public IRenderer {
 public:
     /// @note m_iblBaker は unique_ptr<DX12IblBaker> (前方宣言のみ) を持つため、デストラクターを

@@ -11,7 +11,7 @@ DX12 のキューは 2 本ある (`DX12Context.hpp:208, :239)`。
 | `m_commandQueue` (DIRECT) | **このフレームの描画・Compute のすべて** |
 | `m_copyQueue` (COPY) | テクスチャの非同期転送だけ |
 
-描画は 1 フレーム 1 本のコマンドリストに直列記録し、`EndFrame` でまとめて 1 回投入する (`DX12Context.cpp:411-412`)。SSAO / GTAO / Bloom / SSR / MotionBlur / ContactShadows / VolumetricLight はすべて CS だが、全部この 1 本に並ぶので**ジオメトリ描画と重ならない**。
+描画は 1 フレーム 1 本のコマンドリストに直列記録し、`EndFrame` でまとめて 1 回投入する (`DX12ContextFrame.cpp` の `DX12Context::EndFrame`)。SSAO / GTAO / Bloom / SSR / MotionBlur / ContactShadows / VolumetricLight はすべて CS だが、全部この 1 本に並ぶので**ジオメトリ描画と重ならない**。
 
 ## 2. 重ねるには列を割る必要がある
 
