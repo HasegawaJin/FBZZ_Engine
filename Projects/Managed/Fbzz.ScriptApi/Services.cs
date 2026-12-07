@@ -120,6 +120,21 @@ public abstract class NativeComponent : Component, IEquatable<NativeComponent>
             throw new InvalidOperationException("The related reference is unresolved or belongs to another scene.");
         return scope.Bridge.InvokeService(scope, m_owner.ObjectId, service, method, integer, values, text, related, readOnly);
     }
+    /// @brief 契約 (ManagedServiceSelectors.inl) が宣言する selector を名前で呼ぶ。
+    /// @note サービス番号・素の selector 番号・読み取りかは selector の型と値から決まり、呼び出し側が数値や true / false を渡さない。
+    protected NativeServiceResult Invoke<TSelector>(TSelector selector, long integer = 0,
+        ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default, GameObject? related = null) where TSelector : unmanaged, Enum
+    {
+        ManagedServiceSelectors.Describe(selector, out uint service, out uint number, out bool read);
+        return Invoke(service, number, read, integer, values, text, related);
+    }
+    /// @brief 取得済みの scope で selector を呼ぶ。1 回の同期操作の中で寿命検査を繰り返さない転送パケット用。
+    private protected NativeServiceResult InvokeInScope<TSelector>(ScriptExecutionScope scope, TSelector selector, long integer,
+        ReadOnlySpan<float> values, ReadOnlySpan<string> text) where TSelector : unmanaged, Enum
+    {
+        ManagedServiceSelectors.Describe(selector, out uint service, out uint number, out bool read);
+        return scope.Bridge.InvokeService(scope, m_owner.ObjectId, service, number, integer, values, text, null, read);
+    }
 }
 
 public enum CameraClearMode { SOLID_COLOR = 0, DEPTH_ONLY = 1 }

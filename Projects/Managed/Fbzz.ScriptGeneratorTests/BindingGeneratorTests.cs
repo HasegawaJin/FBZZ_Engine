@@ -39,7 +39,9 @@ public static class BindingGeneratorTests
             ("QuotedCallFragmentsRemainIntact", QuotedCallFragmentsRemainIntact),
             ("CrossTargetEnumNamesRemainIndependent", CrossTargetEnumNamesRemainIndependent),
             ("ComponentKindTablesAreGeneratedForSdkOnly", ComponentKindTablesAreGeneratedForSdkOnly),
-            ("MalformedComponentKindRowsAreDiagnosed", MalformedComponentKindRowsAreDiagnosed)
+            ("MalformedComponentKindRowsAreDiagnosed", MalformedComponentKindRowsAreDiagnosed),
+            ("ServiceSelectorTablesAreGeneratedForSdkOnly", ServiceSelectorTablesAreGeneratedForSdkOnly),
+            ("MalformedServiceSelectorRowsAreDiagnosed", MalformedServiceSelectorRowsAreDiagnosed)
         ];
         foreach ((string name, Action test) in tests)
         {
@@ -233,6 +235,74 @@ public static class BindingGeneratorTests
         {
             Run("Sdk", [new ContractText(Contract()), new ContractText(kinds, "ManagedNativeComponentKinds.inl")], out _, out ImmutableArray<Diagnostic> diagnostics, out _);
             Check(diagnostics.Any(static value => value.Id == "FBZZ1013"), "An invalid kind table must be rejected: " + kinds.Trim());
+        }
+    }
+
+    /// @brief ManagedServiceSelectors.inl は SDK だけに selector 列挙・読み取り判定・サービス番号の引き当てを生成し、生成物は契約の番号で引ける。
+    private static void ServiceSelectorTablesAreGeneratedForSdkOnly()
+    {
+        const string selectors = "/// コメント行は読み飛ばす。\n\nFBZZ_MANAGED_SERVICE_BEGIN(SERVICE_MOTION_WARP, MotionWarp)\nFBZZ_MANAGED_SELECTOR(GET_ENABLED, 0, READ, ANY)\n"
+            + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, 1, WRITE, PLAY)\nFBZZ_MANAGED_SELECTOR(PUSH, 53, WRITE, PLAY_FIXED)\nFBZZ_MANAGED_SERVICE_END(SERVICE_MOTION_WARP)\n"
+            + "FBZZ_MANAGED_SERVICE_BEGIN(SERVICE_IK, IKSolver)\nFBZZ_MANAGED_SELECTOR(HAS_CHAIN, 2, READ, ANY)\nFBZZ_MANAGED_SELECTOR(CLEAR, 9, WRITE, ANY)\nFBZZ_MANAGED_SERVICE_END(SERVICE_IK)\n";
+        Run("Sdk", [new ContractText(Contract()), new ContractText(selectors, "Services/ManagedServiceSelectors.inl")], out Compilation output, out ImmutableArray<Diagnostic> diagnostics, out GeneratorDriverRunResult result);
+        Check(!diagnostics.Any(static value => value.Severity == DiagnosticSeverity.Error), "A valid selector table must not be diagnosed: " + string.Join("; ", diagnostics));
+        string generated = result.Results.Single().GeneratedSources.Single(static value => value.HintName == "ManagedServiceSelectors.g.cs").SourceText.ToString();
+        Check(generated.Contains("internal enum MotionWarpSelector : uint", StringComparison.Ordinal), "Each service must get a selector enum.");
+        Check(generated.Contains("PUSH = 53,", StringComparison.Ordinal), "Selector numbers must be projected unchanged.");
+        Check(generated.Contains("IsRead(MotionWarpSelector selector) => selector is MotionWarpSelector.GET_ENABLED;", StringComparison.Ordinal), "Only READ selectors must be read-only.");
+        Check(generated.Contains("service = (uint)ScriptServiceKind.SERVICE_IK;", StringComparison.Ordinal), "The service number must come from the contract enum.");
+        using MemoryStream stream = new();
+        EmitResult emit = output.Emit(stream);
+        Check(emit.Success, "Generated selector tables must compile: " + string.Join("; ", emit.Diagnostics));
+        Assembly assembly = Assembly.Load(stream.ToArray());
+        Type table = RequiredType(assembly, "Fbzz.ManagedServiceSelectors");
+        (string Type, uint Value, uint Service, bool Read)[] expected =
+        [
+            ("Fbzz.MotionWarpSelector", 0, 307, true), ("Fbzz.MotionWarpSelector", 1, 307, false), ("Fbzz.MotionWarpSelector", 53, 307, false),
+            ("Fbzz.IKSolverSelector", 2, 308, true), ("Fbzz.IKSolverSelector", 9, 308, false)
+        ];
+        foreach ((string typeName, uint value, uint service, bool read) in expected)
+        {
+            Type selectorType = RequiredType(assembly, typeName);
+            object[] arguments = [Enum.ToObject(selectorType, value), 0u, 0u, false];
+            table.GetMethod("Describe", BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(selectorType).Invoke(null, arguments);
+            Check((uint)arguments[1] == service && (uint)arguments[2] == value && (bool)arguments[3] == read, typeName + " " + value + " must describe service " + service + " read=" + read + ".");
+        }
+        Run("Host", [new ContractText(Contract()), new ContractText(selectors, "ManagedServiceSelectors.inl")], out _, out _, out GeneratorDriverRunResult host);
+        Check(host.Results.Single().GeneratedSources.All(static value => value.HintName != "ManagedServiceSelectors.g.cs"), "Host must not receive the SDK selector tables.");
+        Run("Sdk", [new ContractText(Contract())], out _, out _, out GeneratorDriverRunResult without);
+        Check(without.Results.Single().GeneratedSources.All(static value => value.HintName != "ManagedServiceSelectors.g.cs"), "Without a selector table nothing is generated.");
+    }
+
+    /// @brief 外れた行・重複・READ の実行条件違反・閉じていないサービス・行の無い表は FBZZ1014 になる。
+    private static void MalformedServiceSelectorRowsAreDiagnosed()
+    {
+        const string begin = "FBZZ_MANAGED_SERVICE_BEGIN(SERVICE_IK, IKSolver)\n";
+        const string end = "FBZZ_MANAGED_SERVICE_END(SERVICE_IK)\n";
+        string[] invalid =
+        [
+            "FBZZ_MANAGED_SELECTOR(GET_ENABLED, 0, READ, ANY)\n",
+            begin + "FBZZ_MANAGED_SELECTOR(GET_ENABLED, 0, READ, ANY)\n",
+            begin + end,
+            begin + "FBZZ_MANAGED_SELECTOR(GET_ENABLED, 0, READ, ANY)\nFBZZ_MANAGED_SELECTOR(GET_ENABLED, 1, READ, ANY)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(GET_ENABLED, 0, READ, ANY)\nFBZZ_MANAGED_SELECTOR(SET_ENABLED, 0, WRITE, PLAY)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(GET_ENABLED, 0, READ, PLAY)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, 1, WRITE, EDIT)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, one, WRITE, ANY)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, -1, WRITE, ANY)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, 1, WRITE)\n" + end,
+            begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, 1, WRITE, ANY)\nFBZZ_MANAGED_SERVICE_END(SERVICE_PATROL)\n",
+            "FBZZ_MANAGED_SERVICE_BEGIN(NOT_A_SERVICE, IKSolver)\n",
+            begin + begin,
+            begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, 1, WRITE, ANY)\n" + end + begin + "FBZZ_MANAGED_SELECTOR(SET_ENABLED, 1, WRITE, ANY)\n" + end,
+            "unexpected text\n",
+            "\n"
+        ];
+        foreach (string selectors in invalid)
+        {
+            Run("Sdk", [new ContractText(Contract()), new ContractText(selectors, "ManagedServiceSelectors.inl")], out _, out ImmutableArray<Diagnostic> diagnostics, out GeneratorDriverRunResult result);
+            Check(diagnostics.Any(static value => value.Id == "FBZZ1014"), "An invalid selector table must be rejected: " + selectors.Trim());
+            Check(result.Results.Single().GeneratedSources.All(static value => value.HintName != "ManagedServiceSelectors.g.cs"), "An invalid selector table must generate nothing: " + selectors.Trim());
         }
     }
 

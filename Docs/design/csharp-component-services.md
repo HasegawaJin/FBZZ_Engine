@@ -26,6 +26,8 @@ query は Edit/Play の同期 callback、Connect、readonly DrawGizmos/Selected�
 
 入口は exact caller generation/instance/owner/call/thread、Scene lifetime、Component birth を照合する。packet の read flag は selector 分類と一致しなければ拒否する。数値は finite、enum は実値域、integer は int32/uint32 を lossless に転送する。related GameObject は現在 Scene の exact entity に限る。不正 packet と拒否された scope は result と row を変更しない。query 応答の非有限値や不正 enum も既定値へ隠さず診断する。
 
+selector の番号・読み取りか・実行条件 (編集中も可 / Play 中だけ / Play の FixedUpdate だけ) は `Projects/Engine/src/Scene/Managed/Services/ManagedServiceSelectors.inl` が正本で、C++ は同じ .inl を展開して selector 列挙 (`<Name>Selector`) と属性表 (`FindManagedSelector`) を作り、C# は Fbzz.ScriptGenerator が列挙と読み取り判定を生成する。移行済みのサービスは、この表の MotionWarp・IKSolver・Ragdoll・SpringBone・UIAnimator・NavMeshPatrol・SplineFollower・CameraShake・VirtualCamera・AudioMixerSend・FlowField。facade は `Invoke(MotionWarpSelector.WARP_TO, ...)` と名前で呼び、読み取りかどうかを別に渡さない。selector を足すときは .inl へ 1 行足す。番号は ABI なので変えない。
+
 ## アニメーション
 
 MotionWarp の位置と姿勢は world、位置は m、duration は正の s。姿勢は有限かつ非退化な Quaternion を native で正規化する。軸補正は world 各軸の0..1、maxSpeed は非負 m/s、0は上限なし。target は runtime 値なので設定を保存して起動の代用にしない。既存 AnimatorSystem が root motion 適用前に消費する。

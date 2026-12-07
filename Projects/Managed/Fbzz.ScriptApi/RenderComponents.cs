@@ -225,6 +225,12 @@ public abstract class RenderComponent : NativeComponent
 {
     private protected RenderComponent(GameObject owner, uint kind, uint service, ulong token) : base(owner, kind, token) { m_service = service; }
     readonly uint m_service;
+    /// @brief selector 列挙から読み取りの selector を呼ぶ。サービス番号と selector 番号は契約表から決まる。
+    private protected NativeServiceResult Read<TSelector>(TSelector selector, long integer = 0, ReadOnlySpan<string> text = default) where TSelector : unmanaged, Enum
+        => Invoke(selector, integer, text: text);
+    /// @brief selector 列挙から書き込みの selector を呼ぶ。
+    private protected NativeServiceResult Write<TSelector>(TSelector selector, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default) where TSelector : unmanaged, Enum
+        => Invoke(selector, integer, values, text);
     private protected NativeServiceResult Read(uint method, long integer = 0, ReadOnlySpan<string> text = default)
         => Invoke(m_service, method, true, integer, text: text);
     private protected NativeServiceResult Write(uint method, long integer = 0, ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default)
@@ -312,45 +318,45 @@ public sealed class SpriteRenderer : RenderComponent
 {
     internal SpriteRenderer(GameObject owner, ulong token = 0) : base(owner, 36, (uint)ScriptServiceKind.SERVICE_SPRITE, token) { }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public bool Enabled { get => Read(0).Flag; set => Write(1, value ? 1 : 0); }
+    public bool Enabled { get => Read(SpriteRendererSelector.GET_ENABLED).Flag; set => Write(SpriteRendererSelector.SET_ENABLED, value ? 1 : 0); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live", Units = "linear_rgba")]
-    public Vector4 Color { get => Read(2).Vector4; set => Write(3, values: [value.X, value.Y, value.Z, value.W]); }
+    public Vector4 Color { get => Read(SpriteRendererSelector.GET_COLOR).Vector4; set => Write(SpriteRendererSelector.SET_COLOR, values: [value.X, value.Y, value.Z, value.W]); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live", Units = "m", Coordinate = "local")]
-    public Vector2 Size { get => Read(4).Vector2; set => Write(5, values: [value.X, value.Y]); }
+    public Vector2 Size { get => Read(SpriteRendererSelector.GET_SIZE).Vector2; set => Write(SpriteRendererSelector.SET_SIZE, values: [value.X, value.Y]); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live", Units = "ratio", Coordinate = "normalized_sprite")]
-    public Vector2 Pivot { get => Read(6).Vector2; set => Write(7, values: [value.X, value.Y]); }
+    public Vector2 Pivot { get => Read(SpriteRendererSelector.GET_PIVOT).Vector2; set => Write(SpriteRendererSelector.SET_PIVOT, values: [value.X, value.Y]); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public SpriteDrawMode DrawMode { get => (SpriteDrawMode)Read(8).Int32; set => Write(9, (long)value); }
+    public SpriteDrawMode DrawMode { get => (SpriteDrawMode)Read(SpriteRendererSelector.GET_DRAW_MODE).Int32; set => Write(SpriteRendererSelector.SET_DRAW_MODE, (long)value); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public bool FlipX { get => Read(10).Flag; set => Write(11, value ? 1 : 0); }
+    public bool FlipX { get => Read(SpriteRendererSelector.GET_FLIP_X).Flag; set => Write(SpriteRendererSelector.SET_FLIP_X, value ? 1 : 0); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public bool FlipY { get => Read(12).Flag; set => Write(13, value ? 1 : 0); }
+    public bool FlipY { get => Read(SpriteRendererSelector.GET_FLIP_Y).Flag; set => Write(SpriteRendererSelector.SET_FLIP_Y, value ? 1 : 0); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public bool ReceiveLighting { get => Read(14).Flag; set => Write(15, value ? 1 : 0); }
+    public bool ReceiveLighting { get => Read(SpriteRendererSelector.GET_RECEIVE_LIGHTING).Flag; set => Write(SpriteRendererSelector.SET_RECEIVE_LIGHTING, value ? 1 : 0); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public bool UseNativeSize { get => Read(16).Flag; set => Write(17, value ? 1 : 0); }
+    public bool UseNativeSize { get => Read(SpriteRendererSelector.GET_USE_NATIVE_SIZE).Flag; set => Write(SpriteRendererSelector.SET_USE_NATIVE_SIZE, value ? 1 : 0); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public int SortingLayer { get => Read(18).Int32; set => Write(19, (long)value); }
+    public int SortingLayer { get => Read(SpriteRendererSelector.GET_SORTING_LAYER).Int32; set => Write(SpriteRendererSelector.SET_SORTING_LAYER, (long)value); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public int OrderInLayer { get => Read(20).Int32; set => Write(21, (long)value); }
+    public int OrderInLayer { get => Read(SpriteRendererSelector.GET_ORDER_IN_LAYER).Int32; set => Write(SpriteRendererSelector.SET_ORDER_IN_LAYER, (long)value); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query")]
-    public string SpriteReference => Read(22).String;
+    public string SpriteReference => Read(SpriteRendererSelector.GET_SPRITE_REFERENCE).String;
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Failure = "false_for_missing_texture_or_sprite_without_changes", Summary = "Assigns a texture GUID and optional existing sprite name or subasset ID.")]
-    public bool TrySetSprite(TextureAssetRef texture, string sprite = "") { ArgumentNullException.ThrowIfNull(sprite); return Write(23, text: [texture.Reference, sprite]).Flag; }
+    public bool TrySetSprite(TextureAssetRef texture, string sprite = "") { ArgumentNullException.ThrowIfNull(sprite); return Write(SpriteRendererSelector.TRY_SET_SPRITE, text: [texture.Reference, sprite]).Flag; }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query")]
-    public MaterialAssetRef SharedMaterial { get { string value = Read(24).String; return value.Length == 0 ? default : new(value); } }
+    public MaterialAssetRef SharedMaterial { get { string value = Read(SpriteRendererSelector.GET_SHARED_MATERIAL).String; return value.Length == 0 ? default : new(value); } }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Failure = "false_for_missing_or_wrong_asset_without_changes")]
-    public bool TrySetSharedMaterial(MaterialAssetRef value) => Write(25, text: [value.Reference]).Flag;
+    public bool TrySetSharedMaterial(MaterialAssetRef value) => Write(SpriteRendererSelector.TRY_SET_SHARED_MATERIAL, text: [value.Reference]).Flag;
 }
 
 public sealed class SortingGroup : RenderComponent
 {
     internal SortingGroup(GameObject owner, ulong token = 0) : base(owner, 37, (uint)ScriptServiceKind.SERVICE_SORTING_GROUP, token) { }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public bool Enabled { get => Read(0).Flag; set => Write(1, value ? 1 : 0); }
+    public bool Enabled { get => Read(SortingGroupSelector.GET_ENABLED).Flag; set => Write(SortingGroupSelector.SET_ENABLED, value ? 1 : 0); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public int SortingLayer { get => Read(2).Int32; set => Write(3, (long)value); }
+    public int SortingLayer { get => Read(SortingGroupSelector.GET_SORTING_LAYER).Int32; set => Write(SortingGroupSelector.SET_SORTING_LAYER, (long)value); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
-    public int OrderInLayer { get => Read(4).Int32; set => Write(5, (long)value); }
+    public int OrderInLayer { get => Read(SortingGroupSelector.GET_ORDER_IN_LAYER).Int32; set => Write(SortingGroupSelector.SET_ORDER_IN_LAYER, (long)value); }
 }
 

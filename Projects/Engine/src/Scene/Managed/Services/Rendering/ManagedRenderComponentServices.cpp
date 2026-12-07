@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include "ManagedRenderComponentServices.hpp"
 #include "../ManagedServicesBridge.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
@@ -294,24 +295,58 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
         if (!row || ManagedObjectControls::IsPendingComponentRemoval(target, 36)) {
             return Status::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 1: status = Bool(row->enabled, read, request.index == 0, integer, values, text, out); break;
-        case 2: case 3: status = V4(row->color, read, request.index == 2, integer, values, text, out); break;
-        case 4: case 5: status = V2(row->size, read, request.index == 4, integer, values, text, out, 0); break;
-        case 6: case 7: status = V2(row->pivot, read, request.index == 6, integer, values, text, out); break;
-        case 8: case 9: status = Enum(row->drawMode, read, request.index == 8, integer, values, text, out, 0, 2); break;
-        case 10: case 11: status = Bool(row->flipX, read, request.index == 10, integer, values, text, out); break;
-        case 12: case 13: status = Bool(row->flipY, read, request.index == 12, integer, values, text, out); break;
-        case 14: case 15: status = Bool(row->receiveLighting, read, request.index == 14, integer, values, text, out); break;
-        case 16: case 17: status = Bool(row->useSpriteNativeSize, read, request.index == 16, integer, values, text, out); break;
-        case 18: case 19: status = Int(row->sortingLayer, read, request.index == 18, integer, values, text, out); break;
-        case 20: case 21: status = Int(row->orderInLayer, read, request.index == 20, integer, values, text, out); break;
-        case 22:
+        const auto selector = static_cast<SpriteRendererSelector>(request.index);
+        switch (selector) {
+        case SpriteRendererSelector::GET_ENABLED:
+        case SpriteRendererSelector::SET_ENABLED:
+            status = Bool(row->enabled, read, selector == SpriteRendererSelector::GET_ENABLED, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_COLOR:
+        case SpriteRendererSelector::SET_COLOR:
+            status = V4(row->color, read, selector == SpriteRendererSelector::GET_COLOR, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_SIZE:
+        case SpriteRendererSelector::SET_SIZE:
+            status = V2(row->size, read, selector == SpriteRendererSelector::GET_SIZE, integer, values, text, out, 0);
+            break;
+        case SpriteRendererSelector::GET_PIVOT:
+        case SpriteRendererSelector::SET_PIVOT:
+            status = V2(row->pivot, read, selector == SpriteRendererSelector::GET_PIVOT, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_DRAW_MODE:
+        case SpriteRendererSelector::SET_DRAW_MODE:
+            status = Enum(row->drawMode, read, selector == SpriteRendererSelector::GET_DRAW_MODE, integer, values, text, out, 0, 2);
+            break;
+        case SpriteRendererSelector::GET_FLIP_X:
+        case SpriteRendererSelector::SET_FLIP_X:
+            status = Bool(row->flipX, read, selector == SpriteRendererSelector::GET_FLIP_X, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_FLIP_Y:
+        case SpriteRendererSelector::SET_FLIP_Y:
+            status = Bool(row->flipY, read, selector == SpriteRendererSelector::GET_FLIP_Y, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_RECEIVE_LIGHTING:
+        case SpriteRendererSelector::SET_RECEIVE_LIGHTING:
+            status = Bool(row->receiveLighting, read, selector == SpriteRendererSelector::GET_RECEIVE_LIGHTING, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_USE_NATIVE_SIZE:
+        case SpriteRendererSelector::SET_USE_NATIVE_SIZE:
+            status = Bool(row->useSpriteNativeSize, read, selector == SpriteRendererSelector::GET_USE_NATIVE_SIZE, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_SORTING_LAYER:
+        case SpriteRendererSelector::SET_SORTING_LAYER:
+            status = Int(row->sortingLayer, read, selector == SpriteRendererSelector::GET_SORTING_LAYER, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_ORDER_IN_LAYER:
+        case SpriteRendererSelector::SET_ORDER_IN_LAYER:
+            status = Int(row->orderInLayer, read, selector == SpriteRendererSelector::GET_ORDER_IN_LAYER, integer, values, text, out);
+            break;
+        case SpriteRendererSelector::GET_SPRITE_REFERENCE:
             if (!Packet(read, true, integer, values, text, 0, 0)) {
                 return Status::INVALID_ARGUMENT;
             }
             out.text = {row->spritePath}; status = Status::OK; break;
-        case 23: {
+        case SpriteRendererSelector::TRY_SET_SPRITE: {
             if (!Packet(read, false, integer, values, text, 0, 2) || text[1].find("::") != std::string::npos) {
                 return Status::INVALID_ARGUMENT;
             }
@@ -341,8 +376,9 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
             }
             status = Status::OK; break;
         }
-        case 24: case 25:
-            if (read != (request.index == 24)) {
+        case SpriteRendererSelector::GET_SHARED_MATERIAL:
+        case SpriteRendererSelector::TRY_SET_SHARED_MATERIAL:
+            if (read != (selector == SpriteRendererSelector::GET_SHARED_MATERIAL)) {
                 return Status::INVALID_ARGUMENT;
             }
             status = Material(row->materialPath, read, integer, values, text, out); break;
@@ -355,10 +391,20 @@ ManagedBridgeStatus RunRenderComponentServices(Scene& scene, Script& view, GameO
         if (!row || ManagedObjectControls::IsPendingComponentRemoval(target, 37)) {
             return Status::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 1: status = Bool(row->enabled, read, request.index == 0, integer, values, text, out); break;
-        case 2: case 3: status = Int(row->sortingLayer, read, request.index == 2, integer, values, text, out); break;
-        case 4: case 5: status = Int(row->orderInLayer, read, request.index == 4, integer, values, text, out); break;
+        const auto selector = static_cast<SortingGroupSelector>(request.index);
+        switch (selector) {
+        case SortingGroupSelector::GET_ENABLED:
+        case SortingGroupSelector::SET_ENABLED:
+            status = Bool(row->enabled, read, selector == SortingGroupSelector::GET_ENABLED, integer, values, text, out);
+            break;
+        case SortingGroupSelector::GET_SORTING_LAYER:
+        case SortingGroupSelector::SET_SORTING_LAYER:
+            status = Int(row->sortingLayer, read, selector == SortingGroupSelector::GET_SORTING_LAYER, integer, values, text, out);
+            break;
+        case SortingGroupSelector::GET_ORDER_IN_LAYER:
+        case SortingGroupSelector::SET_ORDER_IN_LAYER:
+            status = Int(row->orderInLayer, read, selector == SortingGroupSelector::GET_ORDER_IN_LAYER, integer, values, text, out);
+            break;
         default: return Status::INVALID_ARGUMENT;
         }
         break;

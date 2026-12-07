@@ -70,7 +70,7 @@ bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& argumen
     size_t offset = 0;
     uint32_t floats = 0, strings = 0;
     uint32_t floatCapacity = 128;
-    if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index == APPLY_RAGDOLL_DRIVE_PROFILE) {
+    if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index == SelectorNumber(RagdollSelector::APPLY_DRIVE_PROFILE)) {
         floatCapacity = 1 + RAGDOLL_DRIVE_PROFILE_MAX_BODIES * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS;
     } else if (request.op == ManagedBridgeOp::SERVICE_MESH && request.index == MANAGED_MESH_VERTEX_PAGE_SELECTOR) {
         floatCapacity = MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY;
@@ -188,7 +188,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
-        if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index >= 40 && request.index <= 43) {
+        if (ManagedComponentTransfers::Handles(request)) {
             if (related) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }

@@ -51,7 +51,7 @@ public sealed partial class IKSolver
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Failure="missing_or_nonfoot_chain_returns_false")]
     public bool TryGetFootSettings(string targetName, out FootIKSettings settings)
     {
-        var r = Invoke(Service, 10, true, text: [targetName]);
+        var r = Invoke(IKSolverSelector.GET_FOOT_SETTINGS, text: [targetName]);
         settings = new() { AdjustHip=(r.Integer&2)!=0, UseAnimatorIKWeight=(r.Integer&4)!=0, UseRagdollFootShape=(r.Integer&8)!=0,
             RayUpRatio=r.Value(0), RayDownRatio=r.Value(1), SurfaceOffset=r.Value(2), DeadZone=r.Value(3),
             MaxCorrection=r.Value(4), PlantDistance=r.Value(5), SmoothTime=r.Value(6), HipWeight=r.Value(7),
@@ -61,7 +61,7 @@ public sealed partial class IKSolver
     [ApiContract(RunModes=new[]{"Play"}, Call="live", Coordinate="world", Units="m;s;ratio",
         Summary="Atomically adjusts a named FootPlace chain without resetting smoothing. Distances 0..1 m except SurfaceOffset 0..0.5, DeadZone/BendReserve 0..0.25; ratios up 0..2/down 0..4; SmoothTime/HipWeight 0..1.",
         Failure="invalid_or_nonfinite_input_throws_without_changes; missing_or_nonfoot_chain_returns_false")]
-    public bool SetFootSettings(string targetName, FootIKSettings settings) => Invoke(Service, 11, false,
+    public bool SetFootSettings(string targetName, FootIKSettings settings) => Invoke(IKSolverSelector.SET_FOOT_SETTINGS,
         (settings.AdjustHip?1:0)|(settings.UseAnimatorIKWeight?2:0)|(settings.UseRagdollFootShape?4:0),
         [settings.RayUpRatio,settings.RayDownRatio,settings.SurfaceOffset,settings.DeadZone,settings.MaxCorrection,
          settings.PlantDistance,settings.SmoothTime,settings.HipWeight,settings.MaxHipLowering,settings.MaxHipRaising,settings.BendReserve],
@@ -71,7 +71,7 @@ public sealed partial class IKSolver
         Failure="missing_or_nonfoot_chain_returns_Valid_false")]
     public FootIKState GetFootState(string targetName)
     {
-        var r = Invoke(Service, 12, true, text:[targetName]);
+        var r = Invoke(IKSolverSelector.GET_FOOT_STATE, text:[targetName]);
         return new() { Valid=(r.Integer&1)!=0, LeftGrounded=(r.Integer&2)!=0, RightGrounded=(r.Integer&4)!=0,
             HipLimited=(r.Integer&8)!=0, UsesPhysicsShape=(r.Integer&16)!=0, LeftCorrection=r.Value(0), RightCorrection=r.Value(1),
             HipTarget=r.Value(2), HipOffset=r.Value(3), LeftPlantWeight=r.Value(4), RightPlantWeight=r.Value(5) };

@@ -112,15 +112,15 @@ public sealed partial class Ragdoll
     public void SetSimulation(int substeps,float linearDrag,float angularDrag,bool allowRest=true)
     {
         if (substeps<1 || substeps>64) throw new System.ArgumentOutOfRangeException(nameof(substeps));
-        Invoke(Service,67,false,substeps|(allowRest?128:0),values:[linearDrag,angularDrag]);
+        Invoke(RagdollSelector.SET_SIMULATION,substeps|(allowRest?128:0),values:[linearDrag,angularDrag]);
     }
     static Vector3 ReadVector(NativeServiceResult r,int i)=>new(r.Value(i),r.Value(i+1),r.Value(i+2));
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Summary="Returns the built body's bone name, or empty if the index is unavailable.")]
-    public string GetBodyName(int index)=>Invoke(Service,66,true,index).String;
+    public string GetBodyName(int index)=>Invoke(RagdollSelector.GET_BODY_NAME,index).String;
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Units="kg;m;m/s;rad/s", Coordinate="world", Summary="Returns a snapshot of the physical body's center of mass; Valid is false before construction or for missing names.")]
     public RagdollBodyState GetBodyState(string bone)
     {
-        var r=Invoke(Service,50,true,text:[bone]);
+        var r=Invoke(RagdollSelector.GET_BODY_STATE,text:[bone]);
         return new(){Valid=(r.Integer&1)!=0,Supported=(r.Integer&2)!=0,Mass=r.Value(0),ContactCount=(int)r.Value(1),
             Position=ReadVector(r,2),Rotation=new(r.Value(5),r.Value(6),r.Value(7),r.Value(8)),
             Velocity=ReadVector(r,9),AngularVelocity=ReadVector(r,12)};
@@ -128,20 +128,20 @@ public sealed partial class Ragdoll
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Coordinate="world", Units="m;m/s", Summary="Enumerates current physical contacts; missing indices return Valid=false. Self contacts never count as support.")]
     public RagdollBodyContact GetBodyContact(string bone,int index)
     {
-        var r=Invoke(Service,62,true,index,text:[bone]);
+        var r=Invoke(RagdollSelector.GET_BODY_CONTACT,index,text:[bone]);
         return new(){Valid=(r.Integer&1)!=0,Self=(r.Integer&2)!=0,Dynamic=(r.Integer&4)!=0,Point=ReadVector(r,0),
             Normal=ReadVector(r,3),OtherVelocity=ReadVector(r,6),Penetration=r.Value(9),OtherBone=r.String};
     }
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Summary="Reads authored or overridden drive settings; returns false for an unavailable body.")]
     public bool TryGetBodyDrive(string bone,out RagdollDriveSettings settings)
     {
-        var r=Invoke(Service,65,true,text:[bone]);
+        var r=Invoke(RagdollSelector.GET_BODY_DRIVE,text:[bone]);
         settings=new(){Enabled=(r.Integer&2)!=0,Space=(r.Integer&4)!=0?RagdollDriveSpace.World:RagdollDriveSpace.Parent,
             LinearFrequency=r.Value(0),AngularFrequency=r.Value(1),LinearDampingRatio=r.Value(2),AngularDampingRatio=r.Value(3),
             MaxForce=r.Value(4),MaxTorque=r.Value(5),TargetVelocityMultiplier=r.Value(6)};
         return (r.Integer&1)!=0;
     }
-    internal const uint APPLY_DRIVE_PROFILE_SELECTOR = 68;
+    internal const uint APPLY_DRIVE_PROFILE_SELECTOR = (uint)RagdollSelector.APPLY_DRIVE_PROFILE;
     internal const int DRIVE_PROFILE_MAX_BODIES = 128;
     internal const int DRIVE_PROFILE_ENTRY_FLOATS = 10;
 
@@ -173,7 +173,7 @@ public sealed partial class Ragdoll
             WriteDriveProfileField(record, 8, patch.MaxTorque);
             WriteDriveProfileField(record, 9, patch.TargetVelocityMultiplier);
         }
-        return Invoke(Service, APPLY_DRIVE_PROFILE_SELECTOR, false, values:values, text:bones).Flag;
+        return Invoke(RagdollSelector.APPLY_DRIVE_PROFILE, values:values, text:bones).Flag;
     }
 
     private static void WriteDriveProfileField(Span<float> record, int index, float? value)
@@ -185,32 +185,32 @@ public sealed partial class Ragdoll
     }
 
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Summary="Blends a manual COM pose/velocity with animation in the selected space. Requires an enabled body drive and Active mode; StandingGuard still limits the final pose. Cleared on rebuild.", Failure="invalid_input_throws_without_changes; missing_body_returns_false")]
-    public bool SetBodyTarget(string bone,RagdollBodyTarget target)=>Invoke(Service,51,false,RuntimeComponentValue.EnumValue(target.Space),
+    public bool SetBodyTarget(string bone,RagdollBodyTarget target)=>Invoke(RagdollSelector.SET_BODY_TARGET,RuntimeComponentValue.EnumValue(target.Space),
         [target.Position.X,target.Position.Y,target.Position.Z,target.Rotation.X,target.Rotation.Y,target.Rotation.Z,target.Rotation.W,
          target.Velocity.X,target.Velocity.Y,target.Velocity.Z,target.AngularVelocity.X,target.AngularVelocity.Y,target.AngularVelocity.Z,
          target.PositionWeight,target.RotationWeight],[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Summary="Restores animation targets and the configured drive space.")]
-    public bool ClearBodyTarget(string bone)=>Invoke(Service,52,false,text:[bone]).Flag;
+    public bool ClearBodyTarget(string bone)=>Invoke(RagdollSelector.CLEAR_BODY_TARGET,text:[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed")]
-    public void ClearBodyTargets()=>Invoke(Service,63,false);
+    public void ClearBodyTargets()=>Invoke(RagdollSelector.CLEAR_BODY_TARGETS);
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Units="N*s", Coordinate="world")]
-    public bool ApplyBodyImpulse(string bone,Vector3 impulse)=>Invoke(Service,53,false,values:[impulse.X,impulse.Y,impulse.Z],text:[bone]).Flag;
+    public bool ApplyBodyImpulse(string bone,Vector3 impulse)=>Invoke(RagdollSelector.APPLY_BODY_IMPULSE,values:[impulse.X,impulse.Y,impulse.Z],text:[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Units="N*s;m", Coordinate="world")]
-    public bool ApplyBodyImpulseAt(string bone,Vector3 impulse,Vector3 point)=>Invoke(Service,53,false,1,
+    public bool ApplyBodyImpulseAt(string bone,Vector3 impulse,Vector3 point)=>Invoke(RagdollSelector.APPLY_BODY_IMPULSE,1,
         [impulse.X,impulse.Y,impulse.Z,point.X,point.Y,point.Z],[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Units="N*m*s", Coordinate="world")]
-    public bool ApplyBodyAngularImpulse(string bone,Vector3 impulse)=>Invoke(Service,64,false,values:[impulse.X,impulse.Y,impulse.Z],text:[bone]).Flag;
+    public bool ApplyBodyAngularImpulse(string bone,Vector3 impulse)=>Invoke(RagdollSelector.APPLY_BODY_ANGULAR_IMPULSE,values:[impulse.X,impulse.Y,impulse.Z],text:[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Units="N;s", Coordinate="world", Summary="Adds a force for positive duration seconds of simulated time. Repeated calls add forces; duration is independent of solver substeps.")]
-    public bool ApplyBodyForce(string bone,Vector3 force,float duration)=>Invoke(Service,54,false,values:[force.X,force.Y,force.Z,duration],text:[bone]).Flag;
+    public bool ApplyBodyForce(string bone,Vector3 force,float duration)=>Invoke(RagdollSelector.APPLY_BODY_FORCE,values:[force.X,force.Y,force.Z,duration],text:[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Units="N;m;s", Coordinate="world")]
-    public bool ApplyBodyForceAt(string bone,Vector3 force,Vector3 point,float duration)=>Invoke(Service,54,false,1,
+    public bool ApplyBodyForceAt(string bone,Vector3 force,Vector3 point,float duration)=>Invoke(RagdollSelector.APPLY_BODY_FORCE,1,
         [force.X,force.Y,force.Z,point.X,point.Y,point.Z,duration],[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Units="N*m;s", Coordinate="world")]
-    public bool ApplyBodyTorque(string bone,Vector3 torque,float duration)=>Invoke(Service,55,false,values:[torque.X,torque.Y,torque.Z,duration],text:[bone]).Flag;
+    public bool ApplyBodyTorque(string bone,Vector3 torque,float duration)=>Invoke(RagdollSelector.APPLY_BODY_TORQUE,values:[torque.X,torque.Y,torque.Z,duration],text:[bone]).Flag;
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Units="m;kg;m/s", Coordinate="world", Summary="Reports COM, support convex hull margins and a constant-height capture point approximation; no automatic balance forces. Point/line support uses padding; airborne or zero gravity has CaptureValid=false.")]
     public RagdollBalanceState GetBalanceState(float padding=0.02f,float minSupportDot=0.5f)
     {
-        var r=Invoke(Service,56,true,values:[padding,minSupportDot]);
+        var r=Invoke(RagdollSelector.GET_BALANCE_STATE,values:[padding,minSupportDot]);
         return new(){Valid=(r.Integer&1)!=0,HasSupport=(r.Integer&2)!=0,CaptureValid=(r.Integer&4)!=0,
             Mass=r.Value(0),ContactCount=(int)r.Value(1),CenterMargin=r.Value(2),CaptureMargin=r.Value(3),Gravity=r.Value(4),Height=r.Value(5),
             Center=ReadVector(r,6),Velocity=ReadVector(r,9),SupportPoint=ReadVector(r,12),SupportNormal=ReadVector(r,15),
@@ -218,22 +218,22 @@ public sealed partial class Ragdoll
     }
     static float[] GrabValues(Vector3 point,RagdollGrabSettings s)=>[point.X,point.Y,point.Z,s.Frequency,s.DampingRatio,s.MaxForce,s.MaxTorque,s.BreakForce,s.BreakDistance,s.MaxReach];
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Coordinate="world", ParameterUnits=new[]{"point=m"}, Summary="Grips a fixed world point independently for each bone. Positive finite force caps; preserves previous grip on failed reach or missing body. Passive keeps grips.")]
-    public bool GrabWorld(string bone,Vector3 point,RagdollGrabSettings settings)=>Invoke(Service,57,false,settings.ConstrainRotation?1:0,GrabValues(point,settings),[bone]).Flag;
+    public bool GrabWorld(string bone,Vector3 point,RagdollGrabSettings settings)=>Invoke(RagdollSelector.GRAB_WORLD,settings.ConstrainRotation?1:0,GrabValues(point,settings),[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed", Coordinate="world", Lifetime="exact_current_scene_component", Summary="Grips a current scene RigidBody with equal opposite impulses. Owner contacts of dynamic held bodies resume after the last grip releases and all shapes separate by 2 cm; static supports and other world contacts remain. Removal releases with TargetLost; rebuilding or stopping the owning ragdoll releases all grips.")]
     public bool GrabBody(string bone,RigidBody target,Vector3 point,RagdollGrabSettings settings)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return Invoke(Service,58,false,settings.ConstrainRotation?1:0,GrabValues(point,settings),
+        return Invoke(RagdollSelector.GRAB_BODY,settings.ConstrainRotation?1:0,GrabValues(point,settings),
             [bone,target.LifetimeToken.ToString(CultureInfo.InvariantCulture)],target.GameObject).Flag;
     }
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed")]
-    public bool ReleaseGrab(string bone)=>Invoke(Service,59,false,text:[bone]).Flag;
+    public bool ReleaseGrab(string bone)=>Invoke(RagdollSelector.RELEASE_GRAB,text:[bone]).Flag;
     [ApiContract(RunModes=new[]{"Play"}, Call="fixed")]
-    public void ReleaseAllGrabs()=>Invoke(Service,60,false);
+    public void ReleaseAllGrabs()=>Invoke(RagdollSelector.RELEASE_ALL_GRABS);
     [ApiContract(RunModes=new[]{"Edit","Play"}, Call="query", Coordinate="world", Units="m;N", Summary="Returns holding/release reason, current anchors and the last substep force.")]
     public RagdollGrabState GetGrabState(string bone)
     {
-        var r=Invoke(Service,61,true,text:[bone]);
+        var r=Invoke(RagdollSelector.GET_GRAB_STATE,text:[bone]);
         return new(){Status=(RagdollGrabStatus)r.Int32,Anchor=ReadVector(r,0),Target=ReadVector(r,3),Force=r.Value(6)};
     }
 }

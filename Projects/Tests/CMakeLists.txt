@@ -261,6 +261,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedEngineNotificationTests.cpp
         Engine/Auto/Scene/Managed/ManagedRenderTransfersTests.cpp
         Engine/Auto/Scene/Managed/ManagedComponentServicesTests.cpp
+        Engine/Auto/Scene/Managed/ManagedServiceSelectorsTests.cpp
         Engine/Auto/Rendering/Geometry/PresentationGeometryTests.cpp
         Engine/Auto/Scene/Managed/ManagedRenderComponentsTests.cpp
         Engine/Auto/Scene/Managed/ManagedParticleServicesTests.cpp

@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include "ManagedComponentServices.hpp"
 #include "ManagedServicesBridge.hpp"
+#include "ManagedServiceSelectors.hpp"
 #include "../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -36,11 +37,16 @@ constexpr size_t ANY_TEXT = std::numeric_limits<size_t>::max();
 bool Integer(int64_t value, IntegerMode mode)
 {
     switch (mode) {
-    case IntegerMode::ZERO: return value == 0;
-    case IntegerMode::FLAG: return value == 0 || value == 1;
-    case IntegerMode::SIGNED: return value >= INT32_MIN && value <= INT32_MAX;
-    case IntegerMode::INDEX: return value >= 0 && value <= INT32_MAX;
-    case IntegerMode::MASK: return value >= 0 && value <= UINT32_MAX;
+    case IntegerMode::ZERO:
+        return value == 0;
+    case IntegerMode::FLAG:
+        return value == 0 || value == 1;
+    case IntegerMode::SIGNED:
+        return value >= INT32_MIN && value <= INT32_MAX;
+    case IntegerMode::INDEX:
+        return value >= 0 && value <= INT32_MAX;
+    case IntegerMode::MASK:
+        return value >= 0 && value <= UINT32_MAX;
     }
     return false;
 }
@@ -51,26 +57,44 @@ T* Row(GameObject& target, ManagedNativeComponentKind kind)
         ? nullptr : target.GetComponent<T>();
 }
 bool Names(std::span<const std::string> names)
-{ return std::all_of(names.begin(), names.end(), [](const std::string& value) { return !value.empty() && value.find('\0') == std::string::npos; }); }
-} // namespace
-bool IsComponentServiceRead(ManagedBridgeOp operation, uint32_t selector)
 {
-    switch (operation) {
-    case ManagedBridgeOp::SERVICE_MOTION_WARP: return selector == 0 || (selector >= 2 && selector <= 4) || selector == 12 || selector == 13;
-    case ManagedBridgeOp::SERVICE_IK: return selector == 0 || selector == 2 || selector == 3 || selector == 5 || selector == 10 || selector == 12;
-    case ManagedBridgeOp::SERVICE_RAGDOLL: return selector == 0 || (selector >= 2 && selector <= 12)
-        || selector==50 || selector==56 || selector==61 || selector==62 || selector==65 || selector==66;
-    case ManagedBridgeOp::SERVICE_SPRING_BONE: return selector == 0 || selector == 3 || selector == 4 || selector == 6;
-    case ManagedBridgeOp::SERVICE_UI_ANIMATOR: return selector == 0 || selector == 2;
-    case ManagedBridgeOp::SERVICE_PATROL: return selector == 0 || selector == 2 || selector == 3 || selector == 4 || selector == 6 || selector == 12;
-    case ManagedBridgeOp::SERVICE_SPLINE_FOLLOWER: return selector == 0 || selector == 2 || selector == 3 || selector == 5 || selector == 9 || selector == 11 || selector == 13 || selector == 15;
-    case ManagedBridgeOp::SERVICE_CAMERA_SHAKE: return selector == 0 || selector == 2 || selector == 3 || selector == 7 || selector == 8;
-    case ManagedBridgeOp::SERVICE_VIRTUAL_CAMERA: return selector == 0 || selector == 2 || selector == 3 || selector == 5 || selector == 7;
-    case ManagedBridgeOp::SERVICE_AUDIO_MIXER_SEND: return selector == 0 || selector == 2 || selector == 3;
-    case ManagedBridgeOp::SERVICE_FLOW_FIELD: return selector % 2 == 0 && selector <= 16;
-    default: return false;
+    return std::all_of(names.begin(), names.end(), [](const std::string& value) {
+        return !value.empty() && value.find('\0') == std::string::npos;
+    });
+}
+
+/// @brief UIAnimator の selector が、Tween を開始する 6 種のどれかを返す。
+bool IsUIAnimatorPlay(UIAnimatorSelector selector)
+{
+    switch (selector) {
+    case UIAnimatorSelector::PLAY_COLOR:
+    case UIAnimatorSelector::PLAY_POSITION:
+    case UIAnimatorSelector::PLAY_SCALE:
+    case UIAnimatorSelector::PLAY_ROTATION:
+    case UIAnimatorSelector::PLAY_FILL:
+    case UIAnimatorSelector::PLAY_MATERIAL_FLOAT:
+        return true;
+    default:
+        return false;
     }
 }
+
+/// @brief Tween を開始する selector が受け取る float の個数 (開始値・終了値・時間) を返す。
+size_t UIAnimatorPlayFloatCount(UIAnimatorSelector selector)
+{
+    switch (selector) {
+    case UIAnimatorSelector::PLAY_COLOR:
+        return 9;
+    case UIAnimatorSelector::PLAY_POSITION:
+    case UIAnimatorSelector::PLAY_SCALE:
+        return 5;
+    default:
+        return 3;
+    }
+}
+} // namespace
+/// 各サービスの selector は契約 (ManagedServiceSelectors.inl) の名前で扱う。
+/// 読み取りか・実行条件の判定は属性表から先頭で 1 回行い、サービスごとの処理は引数の中身の検証と実行だけを行う。
 ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
     std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
@@ -79,15 +103,16 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const bool read = request.flags == 1;
-    if (read != IsComponentServiceRead(request.op, request.index)) {
+
+    // 読み取りか・実行条件 (編集中も可か、Play 中だけか、固定更新だけか) は、契約の属性表から 1 か所で引く。
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (!info) {
+        return read ? ManagedBridgeStatus::INVALID_ARGUMENT : ManagedBridgeStatus::UNSUPPORTED;
+    }
+    if (read != (info->access == ManagedSelectorAccess::READ)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    if (!read && request.op == ManagedBridgeOp::SERVICE_RAGDOLL && (!fixedUpdate || !Script::IsInPlayMode())) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
-    }
-    const bool editVisual = request.op == ManagedBridgeOp::SERVICE_UI_ANIMATOR || request.op == ManagedBridgeOp::SERVICE_FLOW_FIELD
-        || request.op == ManagedBridgeOp::SERVICE_VIRTUAL_CAMERA;
-    if (!read && !editVisual && !Script::IsInPlayMode()) {
+    if (!IsManagedSelectorScopeAllowed(info->scope, fixedUpdate)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
     const auto args = [&](size_t floats, size_t strings = 0, IntegerMode mode = IntegerMode::ZERO, bool allowRelated = false) {
@@ -97,32 +122,39 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
     const auto v3 = [&](size_t offset = 0) { return math::Vector3{values[offset], values[offset + 1], values[offset + 2]}; };
     ManagedServiceResult output;
     switch (request.op) {
+    // MotionWarp: 目標点への補正移動の開始・取消と、軸補正・最大速度・目標点の設定。
     case ManagedBridgeOp::SERVICE_MOTION_WARP: {
+        const auto selector = static_cast<MotionWarpSelector>(request.index);
         auto* row = Row<MotionWarpComponent>(target, ManagedNativeComponentKind::MOTION_WARP);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 2: case 3: case 4: case 12: case 13:
+        switch (selector) {
+        case MotionWarpSelector::GET_ENABLED:
+        case MotionWarpSelector::GET_IS_WARPING:
+        case MotionWarpSelector::GET_REMAINING_TIME:
+        case MotionWarpSelector::GET_REMAINING_DISTANCE:
+        case MotionWarpSelector::GET_TARGET_POINT:
+        case MotionWarpSelector::GET_TARGET_POINT_MODE:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == MotionWarpSelector::GET_ENABLED) {
                 output.integer = row->enabled;
             }
-            if (request.index == 2) {
+            if (selector == MotionWarpSelector::GET_IS_WARPING) {
                 output.integer = ScriptProxyFor<ScriptMotionWarpProxy>(view).IsWarping();
             }
-            if (request.index == 3) {
+            if (selector == MotionWarpSelector::GET_REMAINING_TIME) {
                 output.values = {ScriptProxyFor<ScriptMotionWarpProxy>(view).GetRemainingTime()};
             }
-            if (request.index == 4) {
+            if (selector == MotionWarpSelector::GET_REMAINING_DISTANCE) {
                 output.values = {ScriptProxyFor<ScriptMotionWarpProxy>(view).GetRemainingDistance()};
             }
-            if (request.index == 12) {
+            if (selector == MotionWarpSelector::GET_TARGET_POINT) {
                 output.object = ScriptProxyFor<ScriptMotionWarpProxy>(view).GetTargetPoint();
             }
-            if (request.index == 13) {
+            if (selector == MotionWarpSelector::GET_TARGET_POINT_MODE) {
                 const auto mode = ScriptProxyFor<ScriptMotionWarpProxy>(view).GetTargetPointMode();
                 if (mode != MotionWarpPointMode::CAPTURED && mode != MotionWarpPointMode::LIVE) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -130,17 +162,19 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 output.integer = static_cast<int64_t>(mode);
             }
             break;
-        case 1:
+        case MotionWarpSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetEnabled(integer != 0); break;
-        case 5:
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetEnabled(integer != 0);
+            break;
+        case MotionWarpSelector::WARP_TO:
             if (!args(4) || values[3] <= 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpTo(v3(), values[3]); break;
-        case 6: {
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpTo(v3(), values[3]);
+            break;
+        case MotionWarpSelector::WARP_TO_POSE: {
             if (!args(8) || values[7] <= 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -149,24 +183,28 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!std::isfinite(length) || length <= math::EPSILON) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToPose(v3(), rotation, values[7]); break;
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToPose(v3(), rotation, values[7]);
+            break;
         }
-        case 7:
+        case MotionWarpSelector::SET_AXIS_WEIGHT:
             if (!args(3) || std::any_of(values.begin(), values.end(), [](float value) { return value < 0 || value > 1; })) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetAxisWeight(v3()); break;
-        case 8:
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetAxisWeight(v3());
+            break;
+        case MotionWarpSelector::SET_MAX_SPEED:
             if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetMaxSpeed(values[0]); break;
-        case 9:
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).SetMaxSpeed(values[0]);
+            break;
+        case MotionWarpSelector::CANCEL:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptMotionWarpProxy>(view).Cancel(); break;
-        case 10:
+            ScriptProxyFor<ScriptMotionWarpProxy>(view).Cancel();
+            break;
+        case MotionWarpSelector::SET_TARGET_POINT:
             if (!args(0, 0, IntegerMode::FLAG, true)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -175,84 +213,95 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             break;
-        case 11:
+        case MotionWarpSelector::WARP_TO_TARGET:
             if (!args(1) || values[0] <= 0.0f) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToTarget(values[0]); break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+            output.integer = ScriptProxyFor<ScriptMotionWarpProxy>(view).WarpToTarget(values[0]);
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // IKSolver: チェーンごとの有効・重み・目標・極点と、足接地 (FootPlace) の設定と実行時の状態。
     case ManagedBridgeOp::SERVICE_IK: {
+        const auto selector = static_cast<IKSolverSelector>(request.index);
         auto* row = Row<IKSolverComponent>(target, ManagedNativeComponentKind::IK_SOLVER);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (request.index == 0) { if (!args(0)) return ManagedBridgeStatus::INVALID_ARGUMENT; output.integer = row->enabled; }
-        else if (request.index == 1 || request.index == 7) {
+        if (selector == IKSolverSelector::GET_ENABLED) {
+            if (!args(0)) {
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
+            output.integer = row->enabled;
+        } else if (selector == IKSolverSelector::SET_ENABLED || selector == IKSolverSelector::SET_ALL_ENABLED) {
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 1) {
+            if (selector == IKSolverSelector::SET_ENABLED) {
                 ScriptProxyFor<ScriptIKProxy>(view).SetEnabled(integer != 0);
-            } else ScriptProxyFor<ScriptIKProxy>(view).SetAllEnabled(integer != 0);
-        } else if (request.index == 2 || request.index == 3 || request.index == 5) {
+            } else {
+                ScriptProxyFor<ScriptIKProxy>(view).SetAllEnabled(integer != 0);
+            }
+        } else if (selector == IKSolverSelector::HAS_CHAIN || selector == IKSolverSelector::GET_CHAIN_ENABLED || selector == IKSolverSelector::GET_CHAIN_WEIGHT) {
             if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 2) {
+            if (selector == IKSolverSelector::HAS_CHAIN) {
                 output.integer = ScriptProxyFor<ScriptIKProxy>(view).HasChain(text[0]);
             }
-            if (request.index == 3) {
+            if (selector == IKSolverSelector::GET_CHAIN_ENABLED) {
                 output.integer = ScriptProxyFor<ScriptIKProxy>(view).IsChainEnabled(text[0]);
             }
-            if (request.index == 5) {
+            if (selector == IKSolverSelector::GET_CHAIN_WEIGHT) {
                 output.values = {ScriptProxyFor<ScriptIKProxy>(view).GetChainWeight(text[0])};
             }
-        } else if (request.index == 4) {
+        } else if (selector == IKSolverSelector::SET_CHAIN_ENABLED) {
             if (!args(0, 1, IntegerMode::FLAG) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             ScriptProxyFor<ScriptIKProxy>(view).SetChainEnabled(text[0], integer != 0);
-        } else if (request.index == 6) {
+        } else if (selector == IKSolverSelector::SET_CHAIN_WEIGHT) {
             if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             ScriptProxyFor<ScriptIKProxy>(view).SetChainWeight(text[0], values[0]);
-        } else if (request.index == 8 || request.index == 9) {
+        } else if (selector == IKSolverSelector::SET_CHAIN_TARGET || selector == IKSolverSelector::SET_CHAIN_POLE) {
             if (!args(0, 1, IntegerMode::ZERO, true) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 8) {
+            if (selector == IKSolverSelector::SET_CHAIN_TARGET) {
                 ScriptProxyFor<ScriptIKProxy>(view).SetChainTarget(text[0], related ? related->GetID() : EntityID::INVALID);
-            }
-            else {
+            } else {
                 ScriptProxyFor<ScriptIKProxy>(view).SetChainPole(text[0], related ? related->GetID() : EntityID::INVALID);
             }
-        } else if (request.index >= 10 && request.index <= 12) {
-            const bool writeSettings = request.index == 11;
+        } else if (selector == IKSolverSelector::GET_FOOT_SETTINGS || selector == IKSolverSelector::SET_FOOT_SETTINGS
+            || selector == IKSolverSelector::GET_FOOT_STATE) {
+            const bool writeSettings = selector == IKSolverSelector::SET_FOOT_SETTINGS;
             if (!args(writeSettings ? 11 : 0, 1, writeSettings ? IntegerMode::MASK : IntegerMode::ZERO)
                 || text[0].empty() || (writeSettings && integer > 7)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const float maxima[]{2, 4, 0.5f, 0.25f, 1, 1, 1, 1, 1, 1, 0.25f};
             if (writeSettings) {
-                for (size_t i = 0; i < values.size(); ++i)
+                for (size_t i = 0; i < values.size(); ++i) {
                     if (values[i] < 0.0f || values[i] > maxima[i]) {
                         return ManagedBridgeStatus::INVALID_ARGUMENT;
                     }
+                }
             }
             auto found = std::find_if(row->chains.begin(), row->chains.end(),
                 [&](const IKChain& chain) { return chain.targetName == text[0]; });
             IKChain* chain = found != row->chains.end() && found->type == IKSolverType::FootPlace ? &*found : nullptr;
-            if (request.index == 10) {
+            if (selector == IKSolverSelector::GET_FOOT_SETTINGS) {
                 output.integer = chain ? 1 | (chain->adjustHip ? 2 : 0) | (chain->useAnimatorIKWeight ? 4 : 0) | (chain->useRagdollFootShape ? 8 : 0) : 0;
                 output.values = chain ? std::vector<float>{chain->rayUpRatio, chain->rayDownRatio,
                     chain->footSurfaceOffset, chain->correctionDeadZone, chain->maxCorrection,
                     chain->footPlantDistance, chain->smoothTime, chain->hipWeight,
                     chain->maxHipLowering, chain->maxHipRaising, chain->hipBendReserve} : std::vector<float>(11, 0.0f);
-            } else if (request.index == 12) {
+            } else if (selector == IKSolverSelector::GET_FOOT_STATE) {
                 output.integer = chain ? 1 | (chain->runtimeLeftGrounded ? 2 : 0) |
                     (chain->runtimeRightGrounded ? 4 : 0) | (chain->runtimeHipLimited ? 8 : 0) | (chain->runtimePhysicsFootShape ? 16 : 0) : 0;
                 output.values = chain ? std::vector<float>{chain->smoothedLeft, chain->smoothedRight,
@@ -261,11 +310,19 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             } else {
                 output.integer = chain != nullptr;
                 if (chain) {
-                    chain->rayUpRatio = values[0]; chain->rayDownRatio = values[1]; chain->footSurfaceOffset = values[2];
-                    chain->correctionDeadZone = values[3]; chain->maxCorrection = values[4];
-                    chain->footPlantDistance = values[5]; chain->smoothTime = values[6]; chain->hipWeight = values[7];
-                    chain->maxHipLowering = values[8]; chain->maxHipRaising = values[9]; chain->hipBendReserve = values[10];
-                    chain->adjustHip = (integer & 1) != 0; chain->useAnimatorIKWeight = (integer & 2) != 0;
+                    chain->rayUpRatio = values[0];
+                    chain->rayDownRatio = values[1];
+                    chain->footSurfaceOffset = values[2];
+                    chain->correctionDeadZone = values[3];
+                    chain->maxCorrection = values[4];
+                    chain->footPlantDistance = values[5];
+                    chain->smoothTime = values[6];
+                    chain->hipWeight = values[7];
+                    chain->maxHipLowering = values[8];
+                    chain->maxHipRaising = values[9];
+                    chain->hipBendReserve = values[10];
+                    chain->adjustHip = (integer & 1) != 0;
+                    chain->useAnimatorIKWeight = (integer & 2) != 0;
                     chain->useRagdollFootShape = (integer & 4) != 0;
                 }
             }
@@ -274,25 +331,29 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         }
         break;
     }
+    // Ragdoll: 有効化・開始・終了・外力・各種設定。部位ごとの操作は RunRagdollControls、骨名の転送は ManagedComponentTransfers が担当する。
     case ManagedBridgeOp::SERVICE_RAGDOLL: {
+        const auto selector = static_cast<RagdollSelector>(request.index);
         auto* row = Row<RagdollComponent>(target, ManagedNativeComponentKind::RAGDOLL);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (request.index==67) {
-            const int steps=static_cast<int>(integer&127);
-            if (!args(2,0,IntegerMode::MASK) || integer>255 || steps<1 || steps>64
-                || values[0]<0.0f || values[1]<0.0f) {
+        if (selector == RagdollSelector::SET_SIMULATION) {
+            const int steps = static_cast<int>(integer & 127);
+            if (!args(2, 0, IntegerMode::MASK) || integer > 255 || steps < 1 || steps > 64
+                || values[0] < 0.0f || values[1] < 0.0f) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->substeps=steps; row->linearDrag=values[0]; row->angularDrag=values[1];
-            row->allowRest=(integer&128)!=0;
+            row->substeps = steps;
+            row->linearDrag = values[0];
+            row->angularDrag = values[1];
+            row->allowRest = (integer & 128) != 0;
             break;
         }
-        if ((request.index >= 50 && request.index <= 66) || request.index == APPLY_RAGDOLL_DRIVE_PROFILE) {
-            const auto status=RunRagdollControls(*row,target,related,request.index,integer,values,text,output);
-            if(status!=ManagedBridgeStatus::OK) {
-                return status;
+        // 部位ごとの操作 (目標・外力・把持・観測・ドライブ) は RunRagdollControls が担当し、担当外の selector では nullopt を返す。
+        if (const auto bodyStatus = RunRagdollControls(*row, target, related, selector, integer, values, text, output)) {
+            if (*bodyStatus != ManagedBridgeStatus::OK) {
+                return *bodyStatus;
             }
             break;
         }
@@ -300,152 +361,212 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            switch (request.index) {
-            case 0: output.integer = row->enabled; break;
-            case 2: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).IsActive(); break;
-            case 3: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).IsStanding(); break;
-            case 4: output.values = {ScriptProxyFor<ScriptRagdollProxy>(view).GetWeight()}; break;
-            case 5: output.values = {ScriptProxyFor<ScriptRagdollProxy>(view).GetDeviation()}; break;
-            case 6:
+            switch (selector) {
+            case RagdollSelector::GET_ENABLED:
+                output.integer = row->enabled;
+                break;
+            case RagdollSelector::GET_IS_ACTIVE:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).IsActive();
+                break;
+            case RagdollSelector::GET_IS_STANDING:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).IsStanding();
+                break;
+            case RagdollSelector::GET_WEIGHT:
+                output.values = {ScriptProxyFor<ScriptRagdollProxy>(view).GetWeight()};
+                break;
+            case RagdollSelector::GET_DEVIATION:
+                output.values = {ScriptProxyFor<ScriptRagdollProxy>(view).GetDeviation()};
+                break;
+            case RagdollSelector::GET_STATUS:
                 if (static_cast<int>(row->runtimeStatus) < 0 || static_cast<int>(row->runtimeStatus) > 8) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
-                output.text = {ScriptProxyFor<ScriptRagdollProxy>(view).GetStatus()}; break;
-            case 7: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetParticleCount(); break;
-            case 8: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetSaturatedJointCount(); break;
-            case 9: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetLimitedJointCount(); break;
-            case 10: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetContactCount(); break;
-            case 11: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetUnmatchedBoneCount(); break;
-            case 12: output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetRootCount(); break;
-            default: return ManagedBridgeStatus::UNSUPPORTED;
+                output.text = {ScriptProxyFor<ScriptRagdollProxy>(view).GetStatus()};
+                break;
+            case RagdollSelector::GET_PARTICLE_COUNT:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetParticleCount();
+                break;
+            case RagdollSelector::GET_SATURATED_JOINT_COUNT:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetSaturatedJointCount();
+                break;
+            case RagdollSelector::GET_LIMITED_JOINT_COUNT:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetLimitedJointCount();
+                break;
+            case RagdollSelector::GET_CONTACT_COUNT:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetContactCount();
+                break;
+            case RagdollSelector::GET_UNMATCHED_BONE_COUNT:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetUnmatchedBoneCount();
+                break;
+            case RagdollSelector::GET_ROOT_COUNT:
+                output.integer = ScriptProxyFor<ScriptRagdollProxy>(view).GetRootCount();
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
             break;
         }
-        switch (request.index) {
-        case 1:
+        switch (selector) {
+        case RagdollSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetEnabled(integer != 0); break;
-        case 13:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetEnabled(integer != 0);
+            break;
+        case RagdollSelector::BEGIN:
             if (!args(3) || values[0] < 0 || values[1] < 0 || values[1] > 1 || values[2] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).Begin(values[0], values[1], values[2]); break;
-        case 14:
+            ScriptProxyFor<ScriptRagdollProxy>(view).Begin(values[0], values[1], values[2]);
+            break;
+        case RagdollSelector::BEGIN_ACTIVE:
             if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).BeginActive(values[0]); break;
-        case 15:
+            ScriptProxyFor<ScriptRagdollProxy>(view).BeginActive(values[0]);
+            break;
+        case RagdollSelector::END:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).End(); break;
-        case 16: case 20:
+            ScriptProxyFor<ScriptRagdollProxy>(view).End();
+            break;
+        case RagdollSelector::PUSH:
+        case RagdollSelector::PUSH_ANGULAR:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 16) {
+            if (selector == RagdollSelector::PUSH) {
                 ScriptProxyFor<ScriptRagdollProxy>(view).Push(v3());
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).PushAngular(v3());
+            } else {
+                ScriptProxyFor<ScriptRagdollProxy>(view).PushAngular(v3());
+            }
             break;
-        case 17: case 21:
+        case RagdollSelector::PUSH_AT:
+        case RagdollSelector::PUSH_ANGULAR_AT:
             if (!args(7) || values[6] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 17) {
+            if (selector == RagdollSelector::PUSH_AT) {
                 ScriptProxyFor<ScriptRagdollProxy>(view).PushAt(v3(), v3(3), values[6]);
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).PushAngularAt(v3(), v3(3), values[6]);
+            } else {
+                ScriptProxyFor<ScriptRagdollProxy>(view).PushAngularAt(v3(), v3(3), values[6]);
+            }
             break;
-        case 18:
+        case RagdollSelector::SET_ROOT:
             if (!args(0, 1, IntegerMode::INDEX) || text[0].find('\0') != std::string::npos) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoot(text[0].c_str(), static_cast<int>(integer)); break;
-        case 19:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoot(text[0].c_str(), static_cast<int>(integer));
+            break;
+        case RagdollSelector::SET_ROOTS:
             if (!args(0, ANY_TEXT, IntegerMode::INDEX) || !Names(text)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoots(std::vector<std::string>(text.begin(), text.end()), static_cast<int>(integer)); break;
-        case 22: case 26:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetRoots(std::vector<std::string>(text.begin(), text.end()), static_cast<int>(integer));
+            break;
+        case RagdollSelector::SET_GRAVITY:
+        case RagdollSelector::SET_COLLAPSE:
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 22) {
+            if (selector == RagdollSelector::SET_GRAVITY) {
                 ScriptProxyFor<ScriptRagdollProxy>(view).SetGravity(values[0]);
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).SetCollapse(values[0]);
+            } else {
+                ScriptProxyFor<ScriptRagdollProxy>(view).SetCollapse(values[0]);
+            }
             break;
-        case 23: case 25:
+        case RagdollSelector::SET_BLEND:
+        case RagdollSelector::SET_RECOVERY:
             if (!args(2)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 23) {
+            if (selector == RagdollSelector::SET_BLEND) {
                 ScriptProxyFor<ScriptRagdollProxy>(view).SetBlend(values[0], values[1]);
-            } else ScriptProxyFor<ScriptRagdollProxy>(view).SetRecovery(values[0], values[1]);
+            } else {
+                ScriptProxyFor<ScriptRagdollProxy>(view).SetRecovery(values[0], values[1]);
+            }
             break;
-        case 24:
+        case RagdollSelector::SET_MUSCLE:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetMuscle(values[0], values[1], values[2]); break;
-        case 27:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetMuscle(values[0], values[1], values[2]);
+            break;
+        case RagdollSelector::SET_STANDING_GUARD:
             if (!args(2, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetStandingGuard(integer != 0, values[0], values[1]); break;
-        case 28:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetStandingGuard(integer != 0, values[0], values[1]);
+            break;
+        case RagdollSelector::SET_PROFILE:
             if (!args(0, 0, IntegerMode::INDEX) || integer > 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetProfile(static_cast<ScriptRagdollProfile>(integer)); break;
-        case 29:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetProfile(static_cast<ScriptRagdollProfile>(integer));
+            break;
+        case RagdollSelector::SET_EXCLUDED_BRANCHES:
             if (!args(0, ANY_TEXT) || !Names(text)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetExcludedBranches(std::vector<std::string>(text.begin(), text.end())); break;
-        case 30:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetExcludedBranches(std::vector<std::string>(text.begin(), text.end()));
+            break;
+        case RagdollSelector::SET_ROOT_ANCHOR:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetRootAnchor(values[0], values[1], values[2]); break;
-        case 31:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetRootAnchor(values[0], values[1], values[2]);
+            break;
+        case RagdollSelector::SET_CONTACTS:
             if (!args(0, 0, IntegerMode::MASK) || integer > 15) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetContacts((integer & 1) != 0, (integer & 2) != 0, (integer & 4) != 0, (integer & 8) != 0); break;
-        case 32:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetContacts((integer & 1) != 0, (integer & 2) != 0, (integer & 4) != 0, (integer & 8) != 0);
+            break;
+        case RagdollSelector::SET_GROUND_PLANE:
             if (!args(1, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptRagdollProxy>(view).SetGroundPlane(integer != 0, values[0]); break;
-        case 33:
+            ScriptProxyFor<ScriptRagdollProxy>(view).SetGroundPlane(integer != 0, values[0]);
+            break;
+        case RagdollSelector::SET_PHYSICS_ASSET:
             if (!args(0,1) || text[0].find('\0')!=std::string::npos) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->physicsAssetPath=text[0]; break;
-        case 34: {
+            row->physicsAssetPath=text[0];
+            break;
+        case RagdollSelector::SET_BODY_DRIVE: {
             if (!args(7,1,IntegerMode::MASK) || integer>3 || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            for (float value:values) if (value<0.0f) return ManagedBridgeStatus::INVALID_ARGUMENT;
+            for (const float value : values) {
+                if (value < 0.0f) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+            }
             RagdollBodyDrive settings;
-            settings.enabled=(integer&1)!=0;
-            settings.space=(integer&2)!=0 ? RagdollDriveSpace::WORLD : RagdollDriveSpace::PARENT;
-            settings.linearFrequency=values[0]; settings.angularFrequency=values[1];
-            settings.linearDampingRatio=values[2]; settings.angularDampingRatio=values[3];
-            settings.maxForce=values[4]; settings.maxTorque=values[5]; settings.targetVelocityMultiplier=values[6];
-            output.integer=row->runtime.rig && row->runtime.rig->SetBodyDrive(text[0],settings);
+            settings.enabled = (integer & 1) != 0;
+            settings.space = (integer & 2) != 0 ? RagdollDriveSpace::WORLD : RagdollDriveSpace::PARENT;
+            settings.linearFrequency = values[0];
+            settings.angularFrequency = values[1];
+            settings.linearDampingRatio = values[2];
+            settings.angularDampingRatio = values[3];
+            settings.maxForce = values[4];
+            settings.maxTorque = values[5];
+            settings.targetVelocityMultiplier = values[6];
+            output.integer = row->runtime.rig && row->runtime.rig->SetBodyDrive(text[0], settings);
             if (output.integer) {
-                auto& overrides=row->runtime.driveOverrides;
-                auto it=std::find_if(overrides.begin(),overrides.end(),[&](const auto& d){return d.bone==text[0];});
-                if (it==overrides.end()) {
-                    overrides.push_back({text[0],settings});
-                } else it->settings=settings;
+                auto& overrides = row->runtime.driveOverrides;
+                auto it = std::find_if(overrides.begin(), overrides.end(), [&](const auto& drive) { return drive.bone == text[0]; });
+                if (it == overrides.end()) {
+                    overrides.push_back({text[0], settings});
+                } else {
+                    it->settings = settings;
+                }
             }
             break;
         }
-        case 35: {
+        case RagdollSelector::CLEAR_BODY_DRIVE: {
             if (!args(0,1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -455,296 +576,366 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             break;
         }
-        case 36:
+        case RagdollSelector::SET_SURFACE:
             if (!args(3) || values[0]<0 || values[1]<0 || values[2]<0 || values[2]>1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->staticFriction=values[0]; row->friction=values[1]; row->restitution=values[2]; break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+            row->staticFriction=values[0];
+            row->friction=values[1];
+            row->restitution=values[2];
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // SpringBone: チェーンの生成・有効・重み・ばね・制限・外力。
     case ManagedBridgeOp::SERVICE_SPRING_BONE: {
+        const auto selector = static_cast<SpringBoneSelector>(request.index);
         auto* row = Row<SpringBoneComponent>(target, ManagedNativeComponentKind::SPRING_BONE);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0:
+        switch (selector) {
+        case SpringBoneSelector::GET_ENABLED:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = row->enabled; break;
-        case 1:
+            output.integer = row->enabled;
+            break;
+        case SpringBoneSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetEnabled(integer != 0); break;
-        case 2:
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetEnabled(integer != 0);
+            break;
+        case SpringBoneSelector::ENSURE_CHAIN:
             if (!args(0, 1, IntegerMode::INDEX) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).EnsureChain(text[0], static_cast<int>(integer)); break;
-        case 3: case 4: case 6:
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).EnsureChain(text[0], static_cast<int>(integer));
+            break;
+        case SpringBoneSelector::HAS_CHAIN:
+        case SpringBoneSelector::GET_CHAIN_ENABLED:
+        case SpringBoneSelector::GET_WEIGHT:
             if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 3) {
+            if (selector == SpringBoneSelector::HAS_CHAIN) {
                 output.integer = ScriptProxyFor<ScriptSpringBoneProxy>(view).HasChain(text[0]);
             }
-            if (request.index == 4) {
+            if (selector == SpringBoneSelector::GET_CHAIN_ENABLED) {
                 output.integer = ScriptProxyFor<ScriptSpringBoneProxy>(view).IsChainEnabled(text[0]);
             }
-            if (request.index == 6) {
+            if (selector == SpringBoneSelector::GET_WEIGHT) {
                 output.values = {ScriptProxyFor<ScriptSpringBoneProxy>(view).GetWeight(text[0])};
             }
             break;
-        case 5:
+        case SpringBoneSelector::SET_CHAIN_ENABLED:
             if (!args(0, 1, IntegerMode::FLAG) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetChainEnabled(text[0], integer != 0); break;
-        case 7: case 9: case 10:
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetChainEnabled(text[0], integer != 0);
+            break;
+        case SpringBoneSelector::SET_WEIGHT:
+        case SpringBoneSelector::SET_LIMIT_ANGLE:
+        case SpringBoneSelector::SET_RADIUS:
             if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 7) {
+            if (selector == SpringBoneSelector::SET_WEIGHT) {
                 ScriptProxyFor<ScriptSpringBoneProxy>(view).SetWeight(text[0], values[0]);
             }
-            if (request.index == 9) {
+            if (selector == SpringBoneSelector::SET_LIMIT_ANGLE) {
                 ScriptProxyFor<ScriptSpringBoneProxy>(view).SetLimitAngle(text[0], values[0]);
             }
-            if (request.index == 10) {
+            if (selector == SpringBoneSelector::SET_RADIUS) {
                 ScriptProxyFor<ScriptSpringBoneProxy>(view).SetRadius(text[0], values[0]);
             }
             break;
-        case 8:
+        case SpringBoneSelector::SET_SPRING:
             if (!args(2, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetSpring(text[0], values[0], values[1]); break;
-        case 11:
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetSpring(text[0], values[0], values[1]);
+            break;
+        case SpringBoneSelector::SET_FORCE:
             if (!args(4, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetForce(text[0], v3(), values[3]); break;
-        case 12:
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).SetForce(text[0], v3(), values[3]);
+            break;
+        case SpringBoneSelector::CLEAR_FORCE:
             if (!args(0, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).ClearForce(text[0]); break;
-        case 13:
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).ClearForce(text[0]);
+            break;
+        case SpringBoneSelector::RESET_ALL:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSpringBoneProxy>(view).ResetAll(); break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+            ScriptProxyFor<ScriptSpringBoneProxy>(view).ResetAll();
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // UIAnimator: UI の Tween (色・位置・拡縮・回転・塗り・材質) の開始と停止。
     case ManagedBridgeOp::SERVICE_UI_ANIMATOR: {
+        const auto selector = static_cast<UIAnimatorSelector>(request.index);
         auto* row = Row<UIAnimator>(target, ManagedNativeComponentKind::UI_ANIMATOR);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (request.index == 0 || request.index == 2) {
+        if (selector == UIAnimatorSelector::GET_ENABLED || selector == UIAnimatorSelector::GET_IS_PLAYING) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = request.index == 0 ? row->enabled : row->IsPlaying();
-        } else if (request.index == 1) {
+            output.integer = selector == UIAnimatorSelector::GET_ENABLED ? row->enabled : row->IsPlaying();
+        } else if (selector == UIAnimatorSelector::SET_ENABLED) {
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->enabled = integer != 0;
-        } else if (request.index >= 3 && request.index <= 8) {
-            const size_t count = request.index == 3 ? 9 : request.index <= 5 ? 5 : 3;
-            if (!args(count, request.index == 8 ? 1 : 0, IntegerMode::MASK) || integer > 15 || values.back() < 0
-                || (request.index == 8 && text[0].empty())) {
+        } else if (IsUIAnimatorPlay(selector)) {
+            const size_t count = UIAnimatorPlayFloatCount(selector);
+            if (!args(count, selector == UIAnimatorSelector::PLAY_MATERIAL_FLOAT ? 1 : 0, IntegerMode::MASK) || integer > 15 || values.back() < 0
+                || (selector == UIAnimatorSelector::PLAY_MATERIAL_FLOAT && text[0].empty())) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            const auto easing = static_cast<UIEasingType>(integer & 3); const bool loop = (integer & 4) != 0, pingPong = (integer & 8) != 0;
-            if (request.index == 3) {
+            const auto easing = static_cast<UIEasingType>(integer & 3);
+            const bool loop = (integer & 4) != 0;
+            const bool pingPong = (integer & 8) != 0;
+            if (selector == UIAnimatorSelector::PLAY_COLOR) {
                 row->PlayColor({values[0], values[1], values[2], values[3]}, {values[4], values[5], values[6], values[7]}, values[8], easing, loop, pingPong);
             }
-            if (request.index == 4) {
+            if (selector == UIAnimatorSelector::PLAY_POSITION) {
                 row->PlayPosition({values[0], values[1]}, {values[2], values[3]}, values[4], easing, loop, pingPong);
             }
-            if (request.index == 5) {
+            if (selector == UIAnimatorSelector::PLAY_SCALE) {
                 row->PlayScale({values[0], values[1]}, {values[2], values[3]}, values[4], easing, loop, pingPong);
             }
-            if (request.index == 6) {
+            if (selector == UIAnimatorSelector::PLAY_ROTATION) {
                 row->PlayRotation(values[0], values[1], values[2], easing, loop, pingPong);
             }
-            if (request.index == 7) {
+            if (selector == UIAnimatorSelector::PLAY_FILL) {
                 row->PlayFill(values[0], values[1], values[2], easing, loop, pingPong);
             }
-            if (request.index == 8) {
+            if (selector == UIAnimatorSelector::PLAY_MATERIAL_FLOAT) {
                 row->PlayMaterialFloat(text[0], values[0], values[1], values[2], easing, loop, pingPong);
             }
-        } else if (request.index == 9) {
+        } else if (selector == UIAnimatorSelector::SET_DELAY) {
             if (!args(1) || values[0] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->SetDelay(values[0]);
-        } else if (request.index == 10) {
+        } else if (selector == UIAnimatorSelector::STOP_ALL) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->StopAll();
-        } else if (request.index == 11) {
+        } else if (selector == UIAnimatorSelector::STOP_CHANNEL) {
             if (!args(0, 0, IntegerMode::INDEX) || integer > 5) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            switch (integer) { case 0: row->StopColor(); break; case 1: row->StopPosition(); break; case 2: row->StopScale(); break;
-            case 3: row->StopRotation(); break; case 4: row->StopFill(); break; case 5: row->StopMaterial(); break; }
+            // integer は C# の UITweenChannel (COLOR, POSITION, SCALE, ROTATION, FILL, MATERIAL の順に 0 から 5)。
+            switch (integer) {
+            case 0:
+                row->StopColor();
+                break;
+            case 1:
+                row->StopPosition();
+                break;
+            case 2:
+                row->StopScale();
+                break;
+            case 3:
+                row->StopRotation();
+                break;
+            case 4:
+                row->StopFill();
+                break;
+            case 5:
+                row->StopMaterial();
+                break;
+            }
         } else {
             return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // NavMeshPatrol: 巡回の有効・モード・待ち時間・経由点の編集。
     case ManagedBridgeOp::SERVICE_PATROL: {
+        const auto selector = static_cast<NavMeshPatrolSelector>(request.index);
         auto* row = Row<NavMeshPatrolComponent>(target, ManagedNativeComponentKind::NAV_MESH_PATROL);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 2: case 3: case 4: case 6:
+        switch (selector) {
+        case NavMeshPatrolSelector::GET_ENABLED:
+        case NavMeshPatrolSelector::GET_CURRENT_INDEX:
+        case NavMeshPatrolSelector::GET_WAYPOINT_COUNT:
+        case NavMeshPatrolSelector::GET_MODE:
+        case NavMeshPatrolSelector::GET_WAIT_TIME:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == NavMeshPatrolSelector::GET_ENABLED) {
                 output.integer = row->enabled;
             }
-            if (request.index == 2) {
+            if (selector == NavMeshPatrolSelector::GET_CURRENT_INDEX) {
                 output.integer = ScriptProxyFor<ScriptPatrolProxy>(view).GetCurrentIndex();
             }
-            if (request.index == 3) {
+            if (selector == NavMeshPatrolSelector::GET_WAYPOINT_COUNT) {
                 output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptPatrolProxy>(view).GetWaypointCount());
             }
-            if (request.index == 4) {
-                const int mode = static_cast<int>(row->mode); if (mode < 0 || mode > 1) return ManagedBridgeStatus::INVALID_ARGUMENT;
+            if (selector == NavMeshPatrolSelector::GET_MODE) {
+                const int mode = static_cast<int>(row->mode);
+                if (mode < 0 || mode > 1) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
                 output.integer = mode;
             }
-            if (request.index == 6) {
+            if (selector == NavMeshPatrolSelector::GET_WAIT_TIME) {
                 output.values = {row->waitTime};
             }
             break;
-        case 1:
+        case NavMeshPatrolSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).SetEnabled(integer != 0); break;
-        case 5:
+            ScriptProxyFor<ScriptPatrolProxy>(view).SetEnabled(integer != 0);
+            break;
+        case NavMeshPatrolSelector::SET_MODE:
             if (!args(0, 0, IntegerMode::INDEX) || integer > 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).SetMode(static_cast<ScriptPatrolMode>(integer)); break;
-        case 7:
+            ScriptProxyFor<ScriptPatrolProxy>(view).SetMode(static_cast<ScriptPatrolMode>(integer));
+            break;
+        case NavMeshPatrolSelector::SET_WAIT_TIME:
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).SetWaitTime(values[0]); break;
-        case 8:
+            ScriptProxyFor<ScriptPatrolProxy>(view).SetWaitTime(values[0]);
+            break;
+        case NavMeshPatrolSelector::CLEAR_WAYPOINTS:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).ClearWaypoints(); break;
-        case 9:
+            ScriptProxyFor<ScriptPatrolProxy>(view).ClearWaypoints();
+            break;
+        case NavMeshPatrolSelector::ADD_WAYPOINT:
             if (!args(5)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).AddWaypoint(v3(), values[3], values[4]); break;
-        case 10:
+            ScriptProxyFor<ScriptPatrolProxy>(view).AddWaypoint(v3(), values[3], values[4]);
+            break;
+        case NavMeshPatrolSelector::SET_WAYPOINT:
             if (!args(3, 0, IntegerMode::INDEX)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptPatrolProxy>(view).SetWaypoint(static_cast<size_t>(integer), v3()); break;
-        case 11:
+            output.integer = ScriptProxyFor<ScriptPatrolProxy>(view).SetWaypoint(static_cast<size_t>(integer), v3());
+            break;
+        case NavMeshPatrolSelector::RESTART:
             if (!args(0, 0, IntegerMode::INDEX)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptPatrolProxy>(view).Restart(static_cast<size_t>(integer)); break;
-        case 12: {
+            ScriptProxyFor<ScriptPatrolProxy>(view).Restart(static_cast<size_t>(integer));
+            break;
+        case NavMeshPatrolSelector::GET_WAYPOINT: {
             if (!args(0, 0, IntegerMode::INDEX)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            math::Vector3 point; output.integer = ScriptProxyFor<ScriptPatrolProxy>(view).GetWaypoint(static_cast<size_t>(integer), point);
-            if (output.integer) output.values = {point.x, point.y, point.z}; break;
+            math::Vector3 point;
+            output.integer = ScriptProxyFor<ScriptPatrolProxy>(view).GetWaypoint(static_cast<size_t>(integer), point);
+            if (output.integer) {
+                output.values = {point.x, point.y, point.z};
+            }
+            break;
         }
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // SplineFollower: スプライン追従の再生・一時停止・速度・位置・巻き戻し・対象スプラインの設定。
     case ManagedBridgeOp::SERVICE_SPLINE_FOLLOWER: {
+        const auto selector = static_cast<SplineFollowerSelector>(request.index);
         auto* row = Row<SplineFollowerComponent>(target, ManagedNativeComponentKind::SPLINE_FOLLOWER);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (request.index == 0 || request.index == 2 || request.index == 3 || request.index == 5 || request.index == 9
-            || request.index == 11 || request.index == 13 || request.index == 15) {
+        if (selector == SplineFollowerSelector::GET_ENABLED || selector == SplineFollowerSelector::GET_IS_PLAYING || selector == SplineFollowerSelector::GET_SPEED || selector == SplineFollowerSelector::GET_NORMALIZED_POSITION || selector == SplineFollowerSelector::GET_WRAP_MODE
+            || selector == SplineFollowerSelector::GET_ORIENT_TO_PATH || selector == SplineFollowerSelector::GET_REVERSE || selector == SplineFollowerSelector::GET_SPLINE_OBJECT) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == SplineFollowerSelector::GET_ENABLED) {
                 output.integer = row->enabled;
             }
-            if (request.index == 2) {
+            if (selector == SplineFollowerSelector::GET_IS_PLAYING) {
                 output.integer = row->playing;
             }
-            if (request.index == 3) {
+            if (selector == SplineFollowerSelector::GET_SPEED) {
                 output.values = {row->speed};
             }
-            if (request.index == 5) {
+            if (selector == SplineFollowerSelector::GET_NORMALIZED_POSITION) {
                 output.values = {row->normalizedPosition};
             }
-            if (request.index == 9) {
-                const int mode = static_cast<int>(row->wrapMode); if (mode < 0 || mode > 2) return ManagedBridgeStatus::INVALID_ARGUMENT;
+            if (selector == SplineFollowerSelector::GET_WRAP_MODE) {
+                const int mode = static_cast<int>(row->wrapMode);
+                if (mode < 0 || mode > 2) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
                 output.integer = mode;
             }
-            if (request.index == 11) {
+            if (selector == SplineFollowerSelector::GET_ORIENT_TO_PATH) {
                 output.integer = row->orientToPath;
             }
-            if (request.index == 13) {
+            if (selector == SplineFollowerSelector::GET_REVERSE) {
                 output.integer = row->reverse;
             }
-            if (request.index == 15) {
+            if (selector == SplineFollowerSelector::GET_SPLINE_OBJECT) {
                 output.object = row->spline.Resolve(scene);
             }
-        } else if (request.index == 1 || request.index == 7 || request.index == 12 || request.index == 14) {
+        } else if (selector == SplineFollowerSelector::SET_ENABLED || selector == SplineFollowerSelector::PLAY || selector == SplineFollowerSelector::SET_ORIENT_TO_PATH || selector == SplineFollowerSelector::SET_REVERSE) {
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 1) {
+            if (selector == SplineFollowerSelector::SET_ENABLED) {
                 row->enabled = integer != 0;
             }
-            if (request.index == 7) {
+            if (selector == SplineFollowerSelector::PLAY) {
                 output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).PlaySpline(integer != 0);
             }
-            if (request.index == 12) {
+            if (selector == SplineFollowerSelector::SET_ORIENT_TO_PATH) {
                 row->orientToPath = integer != 0;
             }
-            if (request.index == 14) {
+            if (selector == SplineFollowerSelector::SET_REVERSE) {
                 row->reverse = integer != 0;
             }
-        } else if (request.index == 4 || request.index == 6) {
+        } else if (selector == SplineFollowerSelector::SET_SPEED || selector == SplineFollowerSelector::SET_NORMALIZED_POSITION) {
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 4) {
+            if (selector == SplineFollowerSelector::SET_SPEED) {
                 row->speed = values[0];
-            } else output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetSplinePosition(values[0]);
-        } else if (request.index == 8) {
+            } else {
+                output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetSplinePosition(values[0]);
+            }
+        } else if (selector == SplineFollowerSelector::PAUSE) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).PauseSpline();
-        } else if (request.index == 10) {
+        } else if (selector == SplineFollowerSelector::SET_WRAP_MODE) {
             if (!args(0, 0, IntegerMode::INDEX) || integer > 2) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             row->wrapMode = static_cast<SplineWrapMode>(integer);
-        } else if (request.index == 16) {
+        } else if (selector == SplineFollowerSelector::BIND_SPLINE) {
             if (!args(0, 0, IntegerMode::ZERO, true) || (related && !related->GetComponent<SplineComponent>())) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -754,148 +945,183 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         }
         break;
     }
+    // CameraShake: カメラ揺れの再生・停止・設定。
     case ManagedBridgeOp::SERVICE_CAMERA_SHAKE: {
+        const auto selector = static_cast<CameraShakeSelector>(request.index);
         auto* row = Row<CameraShakeComponent>(target, ManagedNativeComponentKind::CAMERA_SHAKE);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 2: case 3: case 7: case 8:
+        switch (selector) {
+        case CameraShakeSelector::GET_ENABLED:
+        case CameraShakeSelector::GET_IS_PLAYING:
+        case CameraShakeSelector::GET_ELAPSED:
+        case CameraShakeSelector::GET_SETTINGS:
+        case CameraShakeSelector::GET_SEED:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == CameraShakeSelector::GET_ENABLED) {
                 output.integer = row->enabled;
             }
-            if (request.index == 2) {
+            if (selector == CameraShakeSelector::GET_IS_PLAYING) {
                 output.integer = row->playing;
             }
-            if (request.index == 3) {
+            if (selector == CameraShakeSelector::GET_ELAPSED) {
                 output.values = {row->elapsed};
             }
-            if (request.index == 7) {
+            if (selector == CameraShakeSelector::GET_SETTINGS) {
                 output.values = {row->amplitude, row->rotationAmplitudeDegrees, row->frequency, row->duration, row->falloffPower};
             }
-            if (request.index == 8) {
+            if (selector == CameraShakeSelector::GET_SEED) {
                 output.integer = row->seed;
             }
             break;
-        case 1:
+        case CameraShakeSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->enabled = integer != 0; break;
-        case 4:
+            row->enabled = integer != 0;
+            break;
+        case CameraShakeSelector::PLAY:
             if (!args(2, 0, IntegerMode::SIGNED)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).StartCameraShake(values[0], values[1], static_cast<int>(integer)); break;
-        case 5:
+            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).StartCameraShake(values[0], values[1], static_cast<int>(integer));
+            break;
+        case CameraShakeSelector::STOP:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->playing = false; break;
-        case 6:
+            row->playing = false;
+            break;
+        case CameraShakeSelector::CONFIGURE:
             if (!args(3) || values[0] < 0 || values[1] < 0 || values[2] < 0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->rotationAmplitudeDegrees = values[0]; row->frequency = values[1]; row->falloffPower = values[2]; break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+            row->rotationAmplitudeDegrees = values[0];
+            row->frequency = values[1];
+            row->falloffPower = values[2];
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // VirtualCamera: 優先度・視野角・ブレンド時間の読み書き。
     case ManagedBridgeOp::SERVICE_VIRTUAL_CAMERA: {
+        const auto selector = static_cast<VirtualCameraSelector>(request.index);
         auto* row = Row<VirtualCameraComponent>(target, ManagedNativeComponentKind::VIRTUAL_CAMERA);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 2: case 3: case 5: case 7:
+        switch (selector) {
+        case VirtualCameraSelector::GET_ENABLED:
+        case VirtualCameraSelector::GET_IS_ACTIVE:
+        case VirtualCameraSelector::GET_PRIORITY:
+        case VirtualCameraSelector::GET_FIELD_OF_VIEW:
+        case VirtualCameraSelector::GET_BLEND_IN_TIME:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == VirtualCameraSelector::GET_ENABLED) {
                 output.integer = row->enabled;
             }
-            if (request.index == 2) {
+            if (selector == VirtualCameraSelector::GET_IS_ACTIVE) {
                 output.integer = row->active;
             }
-            if (request.index == 3) {
+            if (selector == VirtualCameraSelector::GET_PRIORITY) {
                 output.integer = row->priority;
             }
-            if (request.index == 5) {
+            if (selector == VirtualCameraSelector::GET_FIELD_OF_VIEW) {
                 output.values = {row->fovY};
             }
-            if (request.index == 7) {
+            if (selector == VirtualCameraSelector::GET_BLEND_IN_TIME) {
                 output.values = {row->blendInTime};
             }
             break;
-        case 1:
+        case VirtualCameraSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->enabled = integer != 0; break;
-        case 4:
+            row->enabled = integer != 0;
+            break;
+        case VirtualCameraSelector::SET_PRIORITY:
             if (!args(0, 0, IntegerMode::SIGNED)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetVirtualCameraPriority(static_cast<int>(integer)); break;
-        case 6: case 8:
+            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetVirtualCameraPriority(static_cast<int>(integer));
+            break;
+        case VirtualCameraSelector::SET_FIELD_OF_VIEW:
+        case VirtualCameraSelector::SET_BLEND_IN_TIME:
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 6) {
+            if (selector == VirtualCameraSelector::SET_FIELD_OF_VIEW) {
                 row->fovY = std::clamp(values[0], 1.0f, 179.0f);
-            } else row->blendInTime = (std::max)(0.0f, values[0]);
+            } else {
+                row->blendInTime = (std::max)(0.0f, values[0]);
+            }
             break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // AudioMixerSend: 送り先バスと送り量の読み書き。
     case ManagedBridgeOp::SERVICE_AUDIO_MIXER_SEND: {
+        const auto selector = static_cast<AudioMixerSendSelector>(request.index);
         auto* row = Row<AudioMixerSendComponent>(target, ManagedNativeComponentKind::AUDIO_MIXER_SEND);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        switch (request.index) {
-        case 0: case 2: case 3:
+        switch (selector) {
+        case AudioMixerSendSelector::GET_ENABLED:
+        case AudioMixerSendSelector::GET_BUS:
+        case AudioMixerSendSelector::GET_LEVEL:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (request.index == 0) {
+            if (selector == AudioMixerSendSelector::GET_ENABLED) {
                 output.integer = row->enabled;
             }
-            if (request.index == 2) {
+            if (selector == AudioMixerSendSelector::GET_BUS) {
                 output.text = {row->busName};
             }
-            if (request.index == 3) {
+            if (selector == AudioMixerSendSelector::GET_LEVEL) {
                 output.values = {row->sendLevel};
             }
             break;
-        case 1:
+        case AudioMixerSendSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            row->enabled = integer != 0; break;
-        case 4:
+            row->enabled = integer != 0;
+            break;
+        case AudioMixerSendSelector::SET_SEND:
             if (!args(1, 1) || text[0].empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetAudioMixerSend(text[0], values[0]); break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+            output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetAudioMixerSend(text[0], values[0]);
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
+    // FlowField: 先頭の力場の種類・強さ・範囲・方向・乱流・チャンネルの読み書き。
     case ManagedBridgeOp::SERVICE_FLOW_FIELD: {
+        const auto selector = static_cast<FlowFieldSelector>(request.index);
         auto* row = Row<FlowField>(target, ManagedNativeComponentKind::FLOW_FIELD);
         if (!row) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
-        if (request.index == 16) {
+        if (selector == FlowFieldSelector::GET_FORCE_COUNT) {
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            output.integer = static_cast<int64_t>(row->forces.size()); break;
+            output.integer = static_cast<int64_t>(row->forces.size());
+            break;
         }
         if (row->forces.empty()) {
             return ManagedBridgeStatus::NOT_FOUND;
@@ -905,64 +1131,91 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            switch (request.index) {
-            case 0: output.integer = force.enabled; break;
-            case 2: {
-                const int type = static_cast<int>(force.fieldType); if (type < 0 || type > 6) return ManagedBridgeStatus::INVALID_ARGUMENT;
-                output.integer = type; break;
+            switch (selector) {
+            case FlowFieldSelector::GET_ENABLED:
+                output.integer = force.enabled;
+                break;
+            case FlowFieldSelector::GET_TYPE: {
+                const int type = static_cast<int>(force.fieldType);
+                if (type < 0 || type > 6) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                output.integer = type;
+                break;
             }
-            case 4: output.values = {force.strength}; break;
-            case 6: output.values = {force.radius}; break;
-            case 8: output.values = {force.direction.x, force.direction.y, force.direction.z}; break;
-            case 10: output.values = {force.noiseFrequency, force.noiseSpeed}; break;
-            case 12: output.integer = force.channels; break;
-            default: return ManagedBridgeStatus::UNSUPPORTED;
+            case FlowFieldSelector::GET_SPEED:
+                output.values = {force.strength};
+                break;
+            case FlowFieldSelector::GET_RADIUS:
+                output.values = {force.radius};
+                break;
+            case FlowFieldSelector::GET_DIRECTION:
+                output.values = {force.direction.x, force.direction.y, force.direction.z};
+                break;
+            case FlowFieldSelector::GET_TURBULENCE:
+                output.values = {force.noiseFrequency, force.noiseSpeed};
+                break;
+            case FlowFieldSelector::GET_CHANNELS:
+                output.integer = force.channels;
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
-        } else switch (request.index) {
-        case 1:
+        } else switch (selector) {
+        case FlowFieldSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetEnabled(integer != 0); break;
-        case 3:
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetEnabled(integer != 0);
+            break;
+        case FlowFieldSelector::SET_TYPE:
             if (!args(0, 0, IntegerMode::INDEX) || integer > 4) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetType(static_cast<ScriptFlowFieldType>(integer)); break;
-        case 5:
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetType(static_cast<ScriptFlowFieldType>(integer));
+            break;
+        case FlowFieldSelector::SET_SPEED:
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetSpeed(values[0]); break;
-        case 7:
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetSpeed(values[0]);
+            break;
+        case FlowFieldSelector::SET_RADIUS:
             if (!args(2)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetRadius(values[0], values[1]); break;
-        case 9:
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetRadius(values[0], values[1]);
+            break;
+        case FlowFieldSelector::SET_DIRECTION:
             if (!args(3)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetDirection(v3()); break;
-        case 11:
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetDirection(v3());
+            break;
+        case FlowFieldSelector::SET_TURBULENCE:
             if (!args(2)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetTurbulence(values[0], values[1]); break;
-        case 13:
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetTurbulence(values[0], values[1]);
+            break;
+        case FlowFieldSelector::SET_CHANNELS:
             if (!args(0, 0, IntegerMode::MASK)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetChannels(static_cast<uint32_t>(integer)); break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetChannels(static_cast<uint32_t>(integer));
+            break;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     if (!std::all_of(output.values.begin(), output.values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    result = std::move(output); return ManagedBridgeStatus::OK;
+    result = std::move(output);
+    return ManagedBridgeStatus::OK;
 }
 } // namespace fbzz::scene::managed_detail

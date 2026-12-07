@@ -15,7 +15,9 @@ class ManagedComponentTransfers final {
 public:
     FBZZ_ENGINE_API ManagedComponentTransfers();
     FBZZ_ENGINE_API ~ManagedComponentTransfers();
-    /// @note selector40 は depth と count と対象 recipe、41 は順序付き chunk、42 は commit、43 は abort。
+    /// @brief Ragdoll の骨名 recipe の転送 (開始・chunk・確定・中止) の selector かを返す。
+    FBZZ_ENGINE_API static bool Handles(const ManagedBridgeRequest& request);
+    /// @note 開始 (BEGIN_ROOT_TRANSFER) は depth と count と対象 recipe、APPEND_ROOT_NAME_CHUNK は順序付き chunk、COMMIT_ROOT_TRANSFER は確定、ABORT_ROOT_TRANSFER は中止。
     FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
         int64_t integer, std::span<const float> values, std::span<const std::string> text,
         ManagedServiceResult& result, bool fixedUpdate);

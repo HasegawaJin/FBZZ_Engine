@@ -24,6 +24,10 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
     private const string CONTRACT_FILE = "ManagedBridgeContract.inl";
     private const string COMPONENT_KINDS_FILE = "ManagedNativeComponentKinds.inl";
     private const string COMPONENT_KIND_MACRO = "FBZZ_MANAGED_COMPONENT_KIND";
+    private const string SELECTORS_FILE = "ManagedServiceSelectors.inl";
+    private const string SERVICE_BEGIN_MACRO = "FBZZ_MANAGED_SERVICE_BEGIN";
+    private const string SERVICE_END_MACRO = "FBZZ_MANAGED_SERVICE_END";
+    private const string SELECTOR_MACRO = "FBZZ_MANAGED_SELECTOR";
     private const string PREFIX = "FBZZ_MANAGED_";
     private static readonly DiagnosticDescriptor INVALID_CONTRACT = new(
         "FBZZ1010", "Managed bridge contract is invalid", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
@@ -31,6 +35,8 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
         "FBZZ1011", "Managed bridge contract is required", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor INVALID_COMPONENT_KINDS = new(
         "FBZZ1013", "Managed native Component kind table is invalid", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor INVALID_SELECTORS = new(
+        "FBZZ1014", "Managed service selector table is invalid", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor INVALID_TARGET = new(
         "FBZZ1012", "Managed bridge target is invalid", "FbzzBindingTarget must be Host or Sdk: {0}", "FBZZ", DiagnosticSeverity.Error, true);
 
@@ -46,6 +52,10 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
             static file => string.Equals(Path.GetFileName(file.Path), COMPONENT_KINDS_FILE, StringComparison.OrdinalIgnoreCase));
         context.RegisterSourceOutput(target.Combine(componentKinds.Collect()),
             static (production, input) => EmitComponentKinds(production, input.Left, input.Right));
+        IncrementalValuesProvider<AdditionalText> selectors = context.AdditionalTextsProvider.Where(
+            static file => string.Equals(Path.GetFileName(file.Path), SELECTORS_FILE, StringComparison.OrdinalIgnoreCase));
+        context.RegisterSourceOutput(target.Combine(selectors.Collect()),
+            static (production, input) => EmitServiceSelectors(production, input.Left, input.Right));
     }
 
     /// @brief ManagedNativeComponentKinds.inl から、SDK の NativeComponentFactory の型表・名前表・Create の switch を生成する。
@@ -72,7 +82,7 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
         {
             string value = line.ToString().Trim();
             if (value.Length == 0 || value.StartsWith("//", StringComparison.Ordinal)) continue;
-            string[]? arguments = ParseMacroArguments(value);
+            string[]? arguments = ParseMacroArguments(value, COMPONENT_KIND_MACRO);
             if (arguments is null || arguments.Length != 3 || arguments.Any(static item => item.Length == 0 || !item.All(static ch => char.IsLetterOrDigit(ch) || ch == '_')))
             {
                 context.ReportDiagnostic(Diagnostic.Create(INVALID_COMPONENT_KINDS, Location.Create(files[0].Path, line.Span, text.Lines.GetLinePositionSpan(line.Span)),
@@ -95,12 +105,131 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
         context.AddSource("NativeComponentKinds.g.cs", SourceText.From(GenerateComponentKinds(rows), Encoding.UTF8));
     }
 
-    /// @brief "FBZZ_MANAGED_COMPONENT_KIND(A, B, C)" の引数を取り出す。形が違えば null。
-    private static string[]? ParseMacroArguments(string line)
+    /// @brief "MACRO_NAME(A, B, C)" の引数を取り出す。マクロ名か括弧の形が違えば null。
+    private static string[]? ParseMacroArguments(string line, string macro)
     {
-        if (!line.StartsWith(COMPONENT_KIND_MACRO + "(", StringComparison.Ordinal) || !line.EndsWith(")", StringComparison.Ordinal)) return null;
-        string inner = line.Substring(COMPONENT_KIND_MACRO.Length + 1, line.Length - COMPONENT_KIND_MACRO.Length - 2);
+        if (!line.StartsWith(macro + "(", StringComparison.Ordinal) || !line.EndsWith(")", StringComparison.Ordinal)) return null;
+        string inner = line.Substring(macro.Length + 1, line.Length - macro.Length - 2);
         return inner.Split(',').Select(static item => item.Trim()).ToArray();
+    }
+
+    private sealed record SelectorRow(string Name, uint Number, bool Read, string Scope);
+    private sealed record SelectorService(string Operation, string EnumName, List<SelectorRow> Rows);
+
+    /// @brief ManagedServiceSelectors.inl から、SDK のサービスごとの selector 列挙・読み取り判定・サービス番号の引き当てを生成する。
+    /// @note 表は任意。AdditionalFiles に無ければ何も生成しない (欠落は facade のコンパイルエラーで分かる)。
+    /// @note 不正な行は FBZZ1014 で止め、何も生成しない。
+    private static void EmitServiceSelectors(SourceProductionContext context, string? target, ImmutableArray<AdditionalText> files)
+    {
+        if (target != "Sdk" || files.Length == 0) return;
+        if (files.Length != 1)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_SELECTORS, Location.None,
+                "Expose at most one " + SELECTORS_FILE + " using AdditionalFiles."));
+            return;
+        }
+        SourceText? text = files[0].GetText(context.CancellationToken);
+        if (text is null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_SELECTORS, Location.None, "Cannot read " + files[0].Path));
+            return;
+        }
+        List<SelectorService> services = [];
+        if (!ParseSelectorTable(context, files[0].Path, text, services)) return;
+        context.AddSource("ManagedServiceSelectors.g.cs", SourceText.From(GenerateSelectors(services), Encoding.UTF8));
+    }
+
+    private static bool ParseSelectorTable(SourceProductionContext context, string path, SourceText text, List<SelectorService> services)
+    {
+        SelectorService? open = null;
+        foreach (TextLine line in text.Lines)
+        {
+            string value = line.ToString().Trim();
+            if (value.Length == 0 || value.StartsWith("//", StringComparison.Ordinal)) continue;
+            string? problem = ParseSelectorLine(value, services, ref open);
+            if (problem is null) continue;
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_SELECTORS, Location.Create(path, line.Span, text.Lines.GetLinePositionSpan(line.Span)), problem + ": " + value));
+            return false;
+        }
+        if (open is not null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_SELECTORS, Location.None, "Service " + open.Operation + " is not closed by " + SERVICE_END_MACRO));
+            return false;
+        }
+        if (services.Count != 0) return true;
+        context.ReportDiagnostic(Diagnostic.Create(INVALID_SELECTORS, Location.None, SELECTORS_FILE + " has no " + SERVICE_BEGIN_MACRO + " blocks."));
+        return false;
+    }
+
+    /// @brief 1 行を読み、services と open を更新する。不正なら理由を返し、正しければ null を返す。
+    private static string? ParseSelectorLine(string value, List<SelectorService> services, ref SelectorService? open)
+    {
+        if (value.StartsWith(SERVICE_BEGIN_MACRO + "(", StringComparison.Ordinal))
+        {
+            string[]? begin = ParseMacroArguments(value, SERVICE_BEGIN_MACRO);
+            if (open is not null) return "Nested service block";
+            if (begin is null || begin.Length != 2 || !begin[0].StartsWith("SERVICE_", StringComparison.Ordinal) || !IsIdentifier(begin[0]) || !IsIdentifier(begin[1]))
+                return "Expected " + SERVICE_BEGIN_MACRO + "(SERVICE_NAME, EnumName)";
+            if (services.Any(item => item.Operation == begin[0] || item.EnumName == begin[1])) return "Service or enum name is duplicated";
+            open = new SelectorService(begin[0], begin[1], []);
+            services.Add(open);
+            return null;
+        }
+        if (value.StartsWith(SERVICE_END_MACRO + "(", StringComparison.Ordinal))
+        {
+            string[]? end = ParseMacroArguments(value, SERVICE_END_MACRO);
+            if (open is null || end is null || end.Length != 1 || end[0] != open.Operation) return "Expected " + SERVICE_END_MACRO + " matching the open service";
+            if (open.Rows.Count == 0) return "A service must declare at least one selector";
+            open = null;
+            return null;
+        }
+        string[]? row = ParseMacroArguments(value, SELECTOR_MACRO);
+        if (open is null || row is null || row.Length != 4 || !IsIdentifier(row[0]) || !uint.TryParse(row[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint number)
+            || row[2] is not ("READ" or "WRITE") || row[3] is not ("ANY" or "PLAY" or "PLAY_FIXED"))
+            return "Expected " + SELECTOR_MACRO + "(NAME, NUMBER, READ|WRITE, ANY|PLAY|PLAY_FIXED) inside a service block";
+        if (row[2] == "READ" && row[3] != "ANY") return "A READ selector must use scope ANY";
+        if (open.Rows.Any(item => item.Name == row[0] || item.Number == number)) return "Selector name or number is duplicated in the service";
+        open.Rows.Add(new SelectorRow(row[0], number, row[2] == "READ", row[3]));
+        return null;
+    }
+
+    private static bool IsIdentifier(string value) => value.Length != 0 && !char.IsDigit(value[0]) && value.All(static ch => char.IsLetterOrDigit(ch) || ch == '_');
+
+    private static string GenerateSelectors(List<SelectorService> services)
+    {
+        StringBuilder output = Header("ManagedServiceSelectors.g.cs", "ManagedServiceSelectors.inl から投影した selector 列挙・読み取り判定・サービス番号の引き当て。", false);
+        output.AppendLine("using System;\nusing System.Runtime.CompilerServices;\n");
+        foreach (SelectorService service in services)
+        {
+            output.Append("/// @brief ").Append(service.Operation).AppendLine(" の selector。値は C++ と交わす素の番号で、READ は状態を変えない問い合わせ。");
+            output.Append("internal enum ").Append(service.EnumName).AppendLine("Selector : uint\n{");
+            foreach (SelectorRow row in service.Rows)
+                output.Append("    ").Append(row.Name).Append(" = ").Append(row.Number.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
+            output.AppendLine("}\n");
+        }
+        output.AppendLine("internal static class ManagedServiceSelectors\n{");
+        output.AppendLine("    /// @brief selector 列挙の値から、サービス番号・素の selector 番号・読み取りかを引く。");
+        output.AppendLine("    /// @note 読み取りかどうかは宣言表が決める。呼び出し側が別に true / false を渡さない。");
+        output.AppendLine("    internal static void Describe<TSelector>(TSelector selector, out uint service, out uint number, out bool read) where TSelector : unmanaged, Enum");
+        output.AppendLine("    {");
+        output.AppendLine("        number = Unsafe.As<TSelector, uint>(ref selector);");
+        foreach (SelectorService service in services)
+        {
+            output.Append("        if (typeof(TSelector) == typeof(").Append(service.EnumName).AppendLine("Selector))\n        {");
+            output.Append("            service = (uint)ScriptServiceKind.").Append(service.Operation).AppendLine(";");
+            output.Append("            read = IsRead(Unsafe.As<TSelector, ").Append(service.EnumName).AppendLine("Selector>(ref selector));");
+            output.AppendLine("            return;\n        }");
+        }
+        output.AppendLine("        throw new ArgumentException(\"Unknown service selector type.\", nameof(selector));\n    }");
+        foreach (SelectorService service in services)
+        {
+            string type = service.EnumName + "Selector";
+            string[] reads = service.Rows.Where(static row => row.Read).Select(row => type + "." + row.Name).ToArray();
+            output.Append("    internal static bool IsRead(").Append(type).Append(" selector) => ");
+            output.AppendLine(reads.Length == 0 ? "false;" : "selector is " + string.Join(" or ", reads) + ";");
+        }
+        output.AppendLine("}");
+        return output.ToString();
     }
 
     private static string GenerateComponentKinds(List<(string Kind, string NativeType, string CsType)> rows)

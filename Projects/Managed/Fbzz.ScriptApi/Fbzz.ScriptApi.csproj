@@ -16,6 +16,7 @@
     <ProjectReference Include="../Fbzz.SdkDocumentation/Fbzz.SdkDocumentation.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="OutputPath;OutDir" />
     <AdditionalFiles Include="../../Engine/include/Engine/Scene/ManagedBridgeContract.inl" />
     <AdditionalFiles Include="../../Engine/src/Scene/Managed/Objects/ManagedNativeComponentKinds.inl" />
+    <AdditionalFiles Include="../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.inl" />
     <CompilerVisibleProperty Include="FbzzBindingTarget" />
     <CompilerVisibleProperty Include="MSBuildProjectDirectory" />
   </ItemGroup>

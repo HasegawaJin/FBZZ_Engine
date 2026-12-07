@@ -11,10 +11,9 @@ namespace fbzz::scene { class Scene; class Script; class GameObject; }
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 /// @pre 呼出元と exact row birth は Runtime が検証し、view は target に同期 bind する。
-/// @return 不正 packet・scope・不在では result と Component を変更しない。
+/// @note selector の番号・読み取りか・実行条件は契約の ManagedServiceSelectors.inl (属性表は ManagedServiceSelectors.hpp) が決める。
+/// @return 不正 packet・scope・不在・宣言の無い selector では result と Component を変更しない。
 FBZZ_ENGINE_API ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject& target, GameObject* related,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
     std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate);
-/// @return 対応する読み取り selector だけ true。未対応 selector は実行境界で拒否する。
-FBZZ_ENGINE_API bool IsComponentServiceRead(ManagedBridgeOp operation, uint32_t selector);
 } // namespace fbzz::scene::managed_detail
