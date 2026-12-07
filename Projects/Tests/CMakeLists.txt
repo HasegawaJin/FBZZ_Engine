@@ -108,6 +108,7 @@ fbzz_add_test_suite(CoreAuto
         Core/Auto/CrashHandler/CrashReportContentTests.cpp
         Core/Auto/CrashHandler/CrashHandlerFatalTests.cpp
         Core/Auto/DeveloperMode/DeveloperModeTests.cpp
+        Core/Auto/DeveloperMode/DeveloperModeStateTests.cpp
         Core/Auto/Time/TimeConfigurationTests.cpp
         Core/Auto/Time/TimeLockstepTests.cpp
         Core/Auto/Time/TimeTickTests.cpp
@@ -224,6 +225,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Streaming/AssetStreamingIntegrationTests.cpp
         Engine/Auto/Core/Events/EventBusTests.cpp
         Engine/Auto/Core/Diagnostics/PixCaptureTests.cpp
+        Engine/Auto/Core/Diagnostics/PixCaptureStateTests.cpp
         Engine/Auto/Util/Files/FileSystemPathTests.cpp
     Engine/Auto/Scene/Managed/ManagedWorldFamilyServicesTests.cpp
         Engine/Auto/Scene/UI/CanvasGeometryGuardTests.cpp
@@ -294,7 +296,10 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Input/InputActionMapTests.cpp
         Engine/Auto/Core/Platform/CursorControlPolicyTests.cpp
         Engine/Auto/Core/Platform/CursorContextTests.cpp
+        Engine/Auto/Scene/Scripting/ScriptEventBusStateTests.cpp
         Engine/Auto/Input/InputStateTests.cpp
+        Engine/Auto/Input/InputActionMapContextTests.cpp
+        Engine/Auto/Input/GamepadContextTests.cpp
         Engine/Auto/Scene/UI/UIInputPolicyTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPipelineAssetTests.cpp
         Engine/Auto/Scene/Systems/Physics/JointComponentTests.cpp
@@ -382,6 +387,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Water/WaterTerrainInfoTests.cpp
         Engine/Auto/Scene/Water/WaterWavesAssetTests.cpp
         Engine/Auto/Scene/Water/WaterDepthFieldTests.cpp
+        Engine/Auto/Scene/Water/WaterDepthCacheStateTests.cpp
         Engine/Auto/Scene/Water/WaterSplineTests.cpp
         Engine/Auto/Scene/Water/WaterZoneTests.cpp
         Engine/Auto/Scene/Water/WaterExclusionTests.cpp
@@ -511,6 +517,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Script/Managed/ManagedSdkBindingTests.cpp
         Editor/Auto/Script/Managed/ManagedCompletionTests.cpp
     Editor/Auto/Scene/Editing/SceneFindPaginationTests.cpp
+    Editor/Auto/Scene/Editing/SelectionTests.cpp
         Editor/Auto/Script/Managed/ManagedDataAssetAuthoringTests.cpp
     Editor/Auto/Diagnostics/ProfilerBenchmarkTests.cpp
     Editor/Auto/Prefab/PrefabOverrideTests.cpp
@@ -653,6 +660,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
         Graphics/Auto/Pipeline/PipelineRequestTests.cpp
+        Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
         Graphics/Auto/RayTracing/RayGameContractTests.cpp
@@ -664,8 +672,10 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
+        Graphics/Auto/Resources/SharedPartsLifetimeTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp
         Graphics/Auto/Threading/RenderThreadTests.cpp
+        Graphics/Auto/Threading/ThreadedRendererCallKindTests.cpp
         Graphics/Auto/Water/WaterFarRenderPassTests.cpp
     LINKS FBZZGraphics ImGui
 )

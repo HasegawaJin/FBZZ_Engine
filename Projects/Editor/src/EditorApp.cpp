@@ -2291,8 +2291,9 @@ void EditorApp::OnUpdate(float dt)
             m_ctx.runtime = &m_runtime;
             m_undoStack.SetRecordingEnabled(true);
             m_runtime.ActivateScriptRuntime(*m_renderer, static_cast<uint32_t>(m_ctx.gameViewportWidth), static_cast<uint32_t>(m_ctx.gameViewportHeight));
-            ClearEntitySelection(m_ctx);
-            for (const auto& guid : selected) if (auto* object = m_scene->FindByGuid(guid)) m_ctx.selectedEntities.push_back(object->GetID());
+            std::vector<scene::EntityID> restored;
+            for (const auto& guid : selected) if (auto* object = m_scene->FindByGuid(guid)) restored.push_back(object->GetID());
+            RestoreEntitySelection(m_ctx, std::move(restored));
             m_ctx.playSceneName.clear();
             m_memoryLeakDiff.ScheduleCompare(3, "Play -> Stop");
         }

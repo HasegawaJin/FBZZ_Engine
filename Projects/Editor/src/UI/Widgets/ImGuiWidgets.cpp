@@ -14,6 +14,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -126,10 +127,22 @@ struct AssignedSpriteThumb {
     std::string displayName;
     std::string brokenReason;   ///< 非空なら参照が切れている (フィールドを赤で描く)
     std::filesystem::file_time_type metaWriteTime{};
-    std::uint64_t resetVersion = 0;
     bool resolved = false;
 };
-std::unordered_map<std::string, AssignedSpriteThumb> s_assignedSpriteCache;
+
+/// @brief 割り当て済み Sprite のサムネイルを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note texId は ResourceManager の GPU 資源に結び付くため、Reset で ReleaseResources が全件を捨てる。
+///       使う側は世代を見ず、捨てられた参照は次の問い合わせで解決し直される。
+struct AssignedSpriteThumbOwner final : renderer::IGpuResourceOwner {
+    std::unordered_map<std::string, AssignedSpriteThumb> cache; ///< Sprite 参照 → 解決済みサムネイル。
+
+    void CreateResources(renderer::ResourceManager& /*resources*/) override {}
+
+    void ReleaseResources(renderer::ResourceManager& /*resources*/) override
+    {
+        cache.clear();
+    }
+};
 
 bool IsImageExt(const std::string& ext)
 {
@@ -234,17 +247,15 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     std::error_code ec;
     const auto metaWriteTime = std::filesystem::last_write_time(
         util::FileSystem::PathFromUtf8(metaPath), ec);
-    const std::uint64_t resetVersion = s_thumbnailResources->GetResetVersion();
 
-    AssignedSpriteThumb& cached = s_assignedSpriteCache[reference];
-    if (cached.resolved && cached.metaWriteTime == metaWriteTime
-        && cached.resetVersion == resetVersion) {
+    AssignedSpriteThumb& cached =
+        s_thumbnailResources->AcquireOwnedSystem<AssignedSpriteThumbOwner>().cache[reference];
+    if (cached.resolved && cached.metaWriteTime == metaWriteTime) {
         return cached;
     }
 
     cached = {};
     cached.metaWriteTime = metaWriteTime;
-    cached.resetVersion = resetVersion;
     cached.resolved = true;
 
     const auto handle = s_thumbnailResources->LoadTexture(absPath);
@@ -294,10 +305,21 @@ struct TexturePreview {
 
 struct TexturePreviewCacheEntry {
     TexturePreview preview;
-    std::uint64_t  resetVersion = 0;
     bool           resolved     = false;
 };
-std::unordered_map<std::string, TexturePreviewCacheEntry> s_texturePreviewCache;
+
+/// @brief 画像・Sprite 参照のプレビューを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note texId は ResourceManager の GPU 資源に結び付くため、Reset で ReleaseResources が全件を捨てる。
+struct TexturePreviewCacheOwner final : renderer::IGpuResourceOwner {
+    std::unordered_map<std::string, TexturePreviewCacheEntry> cache; ///< 参照 → 解決済みプレビュー。
+
+    void CreateResources(renderer::ResourceManager& /*resources*/) override {}
+
+    void ReleaseResources(renderer::ResourceManager& /*resources*/) override
+    {
+        cache.clear();
+    }
+};
 
 /// @brief 画像パス / Sprite 参照をサムネイル描画に必要な情報へ解決する。
 /// @return 空欄・非画像・描画器未設定なら既定値 (texId は null)。
@@ -329,14 +351,13 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
         return {};
     }
 
-    const std::uint64_t resetVersion = s_thumbnailResources->GetResetVersion();
-    TexturePreviewCacheEntry& entry = s_texturePreviewCache[reference];
-    if (entry.resolved && entry.resetVersion == resetVersion) {
+    TexturePreviewCacheEntry& entry =
+        s_thumbnailResources->AcquireOwnedSystem<TexturePreviewCacheOwner>().cache[reference];
+    if (entry.resolved) {
         return entry.preview;
     }
 
     entry = {};
-    entry.resetVersion = resetVersion;
     entry.resolved     = true;
     const auto handle = s_thumbnailResources->LoadTexture(
         asset::AssetManager::ResolveAssetPath(texturePath));

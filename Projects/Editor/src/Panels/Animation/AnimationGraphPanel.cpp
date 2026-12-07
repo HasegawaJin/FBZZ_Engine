@@ -9,6 +9,7 @@
 #include <Editor/Panels/Animation/AnimationGraphInspector.hpp>
 #include <Editor/Panels/Animation/AnimationPreview.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
@@ -296,7 +297,7 @@ void PushAnimationGraphCommand(EditorContext& ctx,
             context->animationControllerDirty = true;
         }
         context->graphLayouts[owner] = layout;
-        context->animationGraphSelection.Clear();
+        ClearAnimationGraphSelection(*context);
     };
 
     ctx.undoStack->Push(std::make_unique<LambdaCommand>(
@@ -2699,9 +2700,7 @@ void AnimationGraphPanel::ApplyInspectorRenames(EditorContext& ctx)
         const std::string oldName = layerRenamed->from;
         const std::string newName = layerRenamed->to;
         AdoptLayerRename(oldName, newName);
-        if (ctx.animationGraphSelection.layerName == oldName) {
-            ctx.animationGraphSelection.layerName = newName;
-        }
+        RenameAnimationGraphSelectionLayer(ctx, oldName, newName);
     }
 }
 
@@ -2762,7 +2761,7 @@ bool AnimationGraphPanel::LoadControllerDocument(EditorContext& ctx, const std::
     m_editingLayer.clear();
     m_graphCanvas.ClearSelection();
     m_graphCanvas.ResetView();
-    ctx.animationGraphSelection.Clear();
+    ClearAnimationGraphSelection(ctx);
     return true;
 }
 
@@ -2867,7 +2866,7 @@ void AnimationGraphPanel::DrawControllerDocument(
             ctx.animationControllerEditorPath.clear();
             ctx.animationControllerEditor.reset();
             ctx.animationControllerDirty = false;
-            ctx.animationGraphSelection.Clear();
+            ClearAnimationGraphSelection(ctx);
         }
     }
     DrawZoomControls();
@@ -2925,7 +2924,7 @@ void AnimationGraphPanel::DrawSceneAnimator(EditorContext& ctx, bool allowEditin
         m_pendingTransitionFrom = -1;
         m_renamingStateName.clear();
         m_editingLayer.clear();
-        ctx.animationGraphSelection.Clear();
+        ClearAnimationGraphSelection(ctx);
     }
 
     scene::AnimatorComponent undoBeforeAnimator;
@@ -2951,7 +2950,6 @@ void AnimationGraphPanel::DrawSceneAnimator(EditorContext& ctx, bool allowEditin
     ImGui::EndDisabled();
     if (CanPublishSelection()) {
         PublishSelection(ctx, *go);
-        ctx.animationGraphSelection.layerName = m_editingLayer;
     }
 
     // Undo 比較の前にレイヤーグラフを元へ戻す。
@@ -3010,8 +3008,7 @@ void AnimationGraphPanel::DrawGraphCanvas(
 
 void AnimationGraphPanel::PublishControllerSelection(EditorContext& ctx, const std::string& docPath) const
 {
-    auto& selection = ctx.animationGraphSelection;
-    selection.Clear();
+    EditorContext::AnimationGraphSelection selection;
     selection.assetPath = docPath;
     // BlendTree 内の Motion を選んでいる間は、親 State より優先して Inspector に渡す。
     if (m_openBlendTreeState >= 0 && m_selectedMotion >= 0) {
@@ -3033,6 +3030,7 @@ void AnimationGraphPanel::PublishControllerSelection(EditorContext& ctx, const s
     }
     selection.layerName = m_editingLayer;
     selection.selectedCount = static_cast<int>(m_selectedStateNames.size());
+    SelectAnimationGraphNode(ctx, std::move(selection));
 }
 
 /// @note 編集対象レイヤーを選ぶツールバー。Base Layer と各 AnimationLayer を切り替える。
@@ -3055,7 +3053,7 @@ void AnimationGraphPanel::DrawLayerSelector(
         m_layerRenameFocusPending = false;
         m_layerRenameError.clear();
         m_graphCanvas.ClearSelection();
-        ctx.animationGraphSelection.Clear();
+        ClearAnimationGraphSelection(ctx);
     };
 
     if (const auto layerRemoved = ctx.requests.Take<request::AnimationGraphLayerRemoved>();
@@ -3891,7 +3889,7 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
     if (selection.type == EditorContext::AnimationGraphSelection::Type::BlendTreeMotion) {
         if (selection.stateIndex < 0 ||
             selection.stateIndex >= static_cast<int>(animator.states.size())) {
-            selection.Clear();
+            ClearAnimationGraphSelection(ctx);
             return false;
         }
 
@@ -3899,13 +3897,13 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
         const bool is1D = state.mode == scene::AnimationStateMode::BlendTree1D;
         const bool is2D = state.mode == scene::AnimationStateMode::BlendTree2D;
         if ((!is1D && !is2D) || selection.motionIndex < 0) {
-            selection.Clear();
+            ClearAnimationGraphSelection(ctx);
             return false;
         }
 
         auto& motions = is1D ? state.blendTree1D.motions : state.blendTree2D.motions;
         if (selection.motionIndex >= static_cast<int>(motions.size())) {
-            selection.Clear();
+            ClearAnimationGraphSelection(ctx);
             return false;
         }
 
@@ -3953,7 +3951,7 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
     if (selection.type == EditorContext::AnimationGraphSelection::Type::State) {
         if (selection.stateIndex < 0 ||
             selection.stateIndex >= static_cast<int>(animator.states.size())) {
-            selection.Clear();
+            ClearAnimationGraphSelection(ctx);
             return false;
         }
         auto& state = animator.states[static_cast<size_t>(selection.stateIndex)];
@@ -4005,7 +4003,7 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
     if (selection.type == EditorContext::AnimationGraphSelection::Type::AnyStateTransition) {
         if (selection.transitionIndex < 0 ||
             selection.transitionIndex >= static_cast<int>(animator.anyStateTransitions.size())) {
-            selection.Clear();
+            ClearAnimationGraphSelection(ctx);
             return false;
         }
         ImGui::TextUnformatted("Any State Transition");
@@ -4020,14 +4018,14 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
     if (selection.type != EditorContext::AnimationGraphSelection::Type::Transition ||
         selection.stateIndex < 0 ||
         selection.stateIndex >= static_cast<int>(animator.states.size())) {
-        selection.Clear();
+        ClearAnimationGraphSelection(ctx);
         return false;
     }
 
     auto& state = animator.states[static_cast<size_t>(selection.stateIndex)];
     if (selection.transitionIndex < 0 ||
         selection.transitionIndex >= static_cast<int>(state.transitions.size())) {
-        selection.Clear();
+        ClearAnimationGraphSelection(ctx);
         return false;
     }
 
@@ -4263,15 +4261,14 @@ static void DrawTransitionEditor(EditorContext& ctx,
 void AnimationGraphPanel::OnAfterEnd(EditorContext& ctx)
 {
     if (!WasContentRendered() || !visible) {
-        ctx.animationGraphSelection.Clear();
+        ClearAnimationGraphSelection(ctx);
     }
 }
 
 void AnimationGraphPanel::PublishSelection(EditorContext& ctx,
                                            const scene::GameObject& gameObject) const
 {
-    auto& selection = ctx.animationGraphSelection;
-    selection.Clear();
+    EditorContext::AnimationGraphSelection selection;
     selection.entityId = gameObject.GetID();
 
     // BlendTree を開いているときは Motion 選択を Inspector へ公開する。
@@ -4292,6 +4289,8 @@ void AnimationGraphPanel::PublishSelection(EditorContext& ctx,
     } else if (m_selectedAnyState) {
         selection.type = EditorContext::AnimationGraphSelection::Type::AnyState;
     }
+    selection.layerName = m_editingLayer;
+    SelectAnimationGraphNode(ctx, std::move(selection));
 }
 
 void AnimationGraphPanel::AddState(EditorContext& ctx, scene::AnimatorComponent& animator, const char* baseName)
@@ -4499,9 +4498,7 @@ void AnimationGraphPanel::RenameLayer(EditorContext& ctx,
     if (m_editingLayer == oldName) {
         m_editingLayer = newName;
     }
-    if (ctx.animationGraphSelection.layerName == oldName) {
-        ctx.animationGraphSelection.layerName = newName;
-    }
+    RenameAnimationGraphSelectionLayer(ctx, oldName, newName);
     ctx.animationGraphLayerFocus = newName;
     m_layerRenameActive = false;
     m_layerRenameFocusPending = false;

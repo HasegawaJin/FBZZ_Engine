@@ -13,6 +13,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 
@@ -242,11 +243,23 @@ struct FluidViewportBakedAtlas {
     bool gridFromMaterial = false;
     std::filesystem::file_time_type stamp{};
     float pollTimer = 0.0f;
+};
 
-    renderer::ResourceHandle<renderer::TextureTag> texture;
-    std::uint64_t resetVersion = 0;
+/// @brief 焼き上がり Atlas のテクスチャ参照を ResourceManager ごとに 1 つ持つ持ち主。
+/// @note ハンドルは LoadTexture が配るパスキャッシュの借り物で、ここでは Release しない。
+///       Reset でハンドルが無効になるので ReleaseResources が空に戻し、次に使うとき 1 回だけ引き直す。
+struct FluidBakedAtlasTextureOwner final : renderer::IGpuResourceOwner {
+    renderer::ResourceHandle<renderer::TextureTag> texture; ///< Atlas のテクスチャ。未取得なら無効。
     /// @note 一度読みに行ったか。読めないパスを毎フレーム引き直すとログが埋まる。
-    bool textureTried = false;
+    bool textureTried = false; ///< 読み込みを試みたか。
+
+    void CreateResources(renderer::ResourceManager& /*resources*/) override {}
+
+    void ReleaseResources(renderer::ResourceManager& /*resources*/) override
+    {
+        texture = {};
+        textureTried = false;
+    }
 };
 
 FluidViewportBakedAtlas& FluidViewportBakedAtlasState()
@@ -353,10 +366,12 @@ FluidViewportBakedAtlas& FluidViewportRefreshBakedAtlas(EditorContext& ctx, Stat
     if (ctx.resources == nullptr) {
         return baked;
     }
-    baked.resetVersion = ctx.resources->GetResetVersion();
+    // 走査し直したら前の参照は捨てる。
+    auto& atlasTexture = ctx.resources->AcquireOwnedSystem<FluidBakedAtlasTextureOwner>();
+    atlasTexture.ReleaseResources(*ctx.resources);
     // 同じ名前へ焼き直したときは、パスキャッシュが前の絵を返し続ける。
     if (baked.found && !previous.empty() && baked.atlasAssetPath == previous) {
-        baked.texture = ctx.resources->ReloadTexture(baked.atlasAssetPath);
+        atlasTexture.texture = ctx.resources->ReloadTexture(baked.atlasAssetPath);
     }
     return baked;
 }
@@ -371,33 +386,28 @@ ImTextureID FluidViewportBakedTexture(EditorContext& ctx, FluidViewportBakedAtla
         return ImTextureID{};
     }
 
-    if (const std::uint64_t resetVersion = ctx.resources->GetResetVersion();
-        resetVersion != baked.resetVersion) {
-        // デバイスリセットで前のハンドルは無効。1 回だけ引き直す。
-        baked.resetVersion = resetVersion;
-        baked.texture = {};
-        baked.textureTried = false;
-    }
-    if (baked.texture.IsValid() && ctx.resources->Get(baked.texture) == nullptr) {
+    // デバイスリセットで前のハンドルが無効になる扱いは、持ち主の ReleaseResources が受け持つ。
+    auto& atlasTexture = ctx.resources->AcquireOwnedSystem<FluidBakedAtlasTextureOwner>();
+    if (atlasTexture.texture.IsValid() && ctx.resources->Get(atlasTexture.texture) == nullptr) {
         // 誰かがキャッシュから外した (ホットリロード・削除)。引き直しは 1 回だけ許す。
-        baked.texture = {};
-        baked.textureTried = false;
+        atlasTexture.texture = {};
+        atlasTexture.textureTried = false;
     }
-    if (!baked.texture.IsValid()) {
-        if (baked.textureTried) {
+    if (!atlasTexture.texture.IsValid()) {
+        if (atlasTexture.textureTried) {
             return ImTextureID{};
         }
-        baked.textureTried = true;
-        baked.texture = ctx.resources->LoadTexture(baked.atlasAssetPath);
+        atlasTexture.textureTried = true;
+        atlasTexture.texture = ctx.resources->LoadTexture(baked.atlasAssetPath);
     }
-    renderer::ITexture* gpu = ctx.resources->Get(baked.texture);
+    renderer::ITexture* gpu = ctx.resources->Get(atlasTexture.texture);
     if (gpu == nullptr) {
         return ImTextureID{};
     }
     outWidth = gpu->GetWidth();
     outHeight = gpu->GetHeight();
     // ID を覚え込まない。DX12 は «画素として読む» 状態への移行をここで積む。
-    void* rawId = ctx.imguiRenderer->GetImTextureID(baked.texture, *ctx.resources);
+    void* rawId = ctx.imguiRenderer->GetImTextureID(atlasTexture.texture, *ctx.resources);
     if (rawId == nullptr) {
         return ImTextureID{};
     }

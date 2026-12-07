@@ -8,6 +8,7 @@
 ///       無く、他の面から選ぶと取りこぼしが残っていた。副作用をここへ集約し同じ状態へ収束させる。
 #pragma once
 
+#include <Editor/EditorContext.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <string>
 #include <vector>
@@ -49,6 +50,20 @@ void SelectAsset(EditorContext& ctx, std::string absolutePath);
 
 /// アセット選択だけを解除する。
 void ClearAssetSelection(EditorContext& ctx);
+
+/// GameObject の選択を ids で置き換える。他チャンネルの選択 (アセット・Animation Graph) には触れない。
+/// @note Play 開始・終了でシーンを差し替えた直後の復元用。SelectEntities と違いアセット選択を奪わず、Hierarchy への reveal もしない。
+void RestoreEntitySelection(EditorContext& ctx, std::vector<scene::EntityID> ids);
+
+/// Animation Graph の選択を selection で置き換える。アセット・GameObject の選択には触れない。
+/// @note Animation Graph パネルが毎フレーム、自分の選択状態を公開する経路。
+void SelectAnimationGraphNode(EditorContext& ctx, EditorContext::AnimationGraphSelection selection);
+
+/// Animation Graph の選択を解除する。アセット・GameObject の選択には触れない。
+void ClearAnimationGraphSelection(EditorContext& ctx);
+
+/// レイヤー名の変更を Animation Graph の選択へ反映する。選択が oldName のレイヤーを指していなければ何もしない。
+void RenameAnimationGraphSelectionLayer(EditorContext& ctx, const std::string& oldName, const std::string& newName);
 
 /// 選択を変えずに、対象を Hierarchy 上で見えるようにする。
 void RevealInHierarchy(EditorContext& ctx, scene::EntityID id);

@@ -130,6 +130,29 @@ void ClearAssetSelection(EditorContext& ctx)
     ctx.selectedAssetPath.clear();
 }
 
+void RestoreEntitySelection(EditorContext& ctx, std::vector<scene::EntityID> ids)
+{
+    ctx.selectedEntities = std::move(ids);
+    DropEntityBoundGraphSelection(ctx);
+}
+
+void SelectAnimationGraphNode(EditorContext& ctx, EditorContext::AnimationGraphSelection selection)
+{
+    ctx.animationGraphSelection = std::move(selection);
+}
+
+void ClearAnimationGraphSelection(EditorContext& ctx)
+{
+    ctx.animationGraphSelection.Clear();
+}
+
+void RenameAnimationGraphSelectionLayer(EditorContext& ctx, const std::string& oldName, const std::string& newName)
+{
+    if (ctx.animationGraphSelection.layerName == oldName) {
+        ctx.animationGraphSelection.layerName = newName;
+    }
+}
+
 void RevealInHierarchy(EditorContext& ctx, scene::EntityID id)
 {
     if (id.IsValid()) {

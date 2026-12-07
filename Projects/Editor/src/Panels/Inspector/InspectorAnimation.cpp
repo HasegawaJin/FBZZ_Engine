@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
@@ -50,9 +51,7 @@ void QueueLayerRename(EditorContext& ctx,
     }
     ctx.requests.Post(request::AnimationGraphLayerRenamed{ oldName, newName });
     ctx.animationGraphLayerFocus = newName;
-    if (ctx.animationGraphSelection.layerName == oldName) {
-        ctx.animationGraphSelection.layerName = newName;
-    }
+    RenameAnimationGraphSelectionLayer(ctx, oldName, newName);
 }
 
 template<typename Enum, size_t N>
@@ -327,7 +326,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
         const std::string removedName = anim.layers[static_cast<size_t>(removeIndex)].name;
         anim.layers.erase(anim.layers.begin() + removeIndex);
         if (ctx.animationGraphSelection.layerName == removedName) {
-            ctx.animationGraphSelection.Clear();
+            ClearAnimationGraphSelection(ctx);
         }
         ctx.requests.Post(request::AnimationGraphLayerRemoved{ removedName });
         markLayerDirty();

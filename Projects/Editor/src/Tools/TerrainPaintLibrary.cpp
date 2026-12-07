@@ -16,6 +16,7 @@
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
@@ -185,19 +186,42 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
 }
 } // namespace
 
+namespace {
+
+/// @brief Paint アセット 1 件分のサムネイル。
+struct PaintThumbnail {
+    renderer::ResourceHandle<renderer::RenderTargetTag> target; ///< サムネイルの描画先。
+    std::string signature; ///< 描画した内容の指紋。
+    int assetGeneration = -1; ///< 描画時のアセット世代。
+    bool rendered = false; ///< 描画に成功したか。
+    bool attempted = false; ///< 現在の内容で描画を試みたか。
+    int usedFrame = -1; ///< 最後に使ったフレーム。
+};
+
+/// @brief Paint ライブラリのサムネイル用レンダーターゲットを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note Reset ではハンドルが無効になるため ReleaseResources が全件を返して捨て、次の問い合わせで描き直す。
+struct PaintThumbnailOwner final : renderer::IGpuResourceOwner {
+    std::unordered_map<std::string, PaintThumbnail> thumbnails; ///< キー → サムネイル。
+
+    void CreateResources(renderer::ResourceManager& /*resources*/) override {}
+
+    void ReleaseResources(renderer::ResourceManager& resources) override
+    {
+        for (auto& [key, thumbnail] : thumbnails) {
+            if (thumbnail.target.IsValid()) {
+                resources.Release(thumbnail.target);
+            }
+        }
+        thumbnails.clear();
+    }
+};
+
+} // namespace
+
 struct TerrainPaintLibrary::Impl {
-    struct Thumbnail {
-        renderer::ResourceHandle<renderer::RenderTargetTag> target;
-        std::string signature;
-        int assetGeneration = -1;
-        bool rendered = false;
-        bool attempted = false;
-        int usedFrame = -1;
-    };
-    std::unordered_map<std::string, Thumbnail> thumbnails;
     std::unordered_map<std::string, asset::AssetHandle<asset::TerrainPaintAsset>> sources;
     renderer::ResourceManager* resources = nullptr;
-    uint64_t resourceId = 0, reset = 0;
+    uint64_t resourceId = 0;
     std::string project;
     std::string search, active, inspectorPath;
     int category = 0;
@@ -217,24 +241,30 @@ struct TerrainPaintLibrary::Impl {
         return asset::AssetManager::Get(handle);
     }
 
+    /// @brief resources の持ち主 (サムネイル) を返す。Begin で resources を設定した後だけ呼ぶ。
+    std::unordered_map<std::string, PaintThumbnail>& Thumbnails()
+    {
+        return resources->AcquireOwnedSystem<PaintThumbnailOwner>().thumbnails;
+    }
+
     void Release()
     {
-        if (resources && resources->GetInstanceId() == resourceId && resources->GetResetVersion() == reset)
-            for (auto& [path, thumbnail] : thumbnails) if (thumbnail.target.IsValid()) resources->Release(thumbnail.target);
-        thumbnails.clear();
+        if (resources && resources->GetInstanceId() == resourceId) {
+            if (auto* owner = resources->TryGetOwnedSystem<PaintThumbnailOwner>()) {
+                owner->ReleaseResources(*resources);
+            }
+        }
         sources.clear();
     }
 
     void Begin(EditorContext& ctx)
     {
         const auto id = ctx.resources ? ctx.resources->GetInstanceId() : 0;
-        const auto version = ctx.resources ? ctx.resources->GetResetVersion() : 0;
-        if (project != ctx.projectRoot || resources != ctx.resources || id != resourceId || version != reset) {
+        if (project != ctx.projectRoot || resources != ctx.resources || id != resourceId) {
             Release();
             project = ctx.projectRoot;
             resources = ctx.resources;
             resourceId = id;
-            reset = version;
             active.clear();
             inspectorPath.clear();
         }
@@ -249,6 +279,7 @@ struct TerrainPaintLibrary::Impl {
         if (!ctx.renderer || !ctx.resources || !ctx.imguiRenderer) {
             return nullptr;
         }
+        auto& thumbnails = Thumbnails();
         if (thumbnails.size() >= 48 && !thumbnails.contains(key)) {
             auto oldest = std::min_element(thumbnails.begin(), thumbnails.end(), [](const auto& a, const auto& b) { return a.second.usedFrame < b.second.usedFrame; });
             if (oldest == thumbnails.end() || oldest->second.usedFrame >= frame - 1) {
@@ -380,17 +411,18 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
     if(total<=0) {
         return nullptr;
     }
-    if(state.thumbnails.size()>=48&&!state.thumbnails.contains(key)){
-        auto oldest=std::min_element(state.thumbnails.begin(),state.thumbnails.end(),[](const auto& a,const auto& b){return a.second.usedFrame<b.second.usedFrame;});
-        if(oldest==state.thumbnails.end()||oldest->second.usedFrame>=state.frame-1) {
+    auto& thumbnails=state.Thumbnails();
+    if(thumbnails.size()>=48&&!thumbnails.contains(key)){
+        auto oldest=std::min_element(thumbnails.begin(),thumbnails.end(),[](const auto& a,const auto& b){return a.second.usedFrame<b.second.usedFrame;});
+        if(oldest==thumbnails.end()||oldest->second.usedFrame>=state.frame-1) {
             return nullptr;
         }
         if(oldest->second.target.IsValid()) {
             ctx.resources->Release(oldest->second.target);
         }
-        state.thumbnails.erase(oldest);
+        thumbnails.erase(oldest);
     }
-    auto& thumb=state.thumbnails[key];
+    auto& thumb=thumbnails[key];
     thumb.usedFrame=state.frame;
     const int generation=asset::AssetManager::GetAssetGeneration();
     if(thumb.signature!=signature||thumb.assetGeneration!=generation) {

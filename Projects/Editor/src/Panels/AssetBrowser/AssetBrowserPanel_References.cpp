@@ -5,6 +5,7 @@
 #include "AssetBrowserCommon.hpp"
 #include "AssetReferenceScan.hpp"
 #include <Editor/Asset/Browser/AssetSearch.hpp>
+#include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <memory>
 #include <string>
@@ -111,7 +112,7 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
             if (ImGui::Selectable(label.c_str())) {
                 // 既存 reveal 経路でフォルダ移動・選択・ping を行い、scene 自体は開かない。
                 ctx.requests.Post(request::RevealAsset{ owner.path, true });
-                ctx.selectedAssetPath = owner.path;
+                SelectAsset(ctx, owner.path);
                 ImGui::CloseCurrentPopup();
             }
             if (ImGui::IsItemHovered()) {

@@ -878,8 +878,9 @@ void EditorApp::StartPlayMode(bool shadowBakePrepared, bool allowPhysicalInput)
     m_ctx.activeScene = m_playMode.PlayScene();
     m_ctx.runtime = m_playMode.PlayRuntime();
     m_ctx.undoStack = m_playMode.TemporaryUndo();
-    ClearEntitySelection(m_ctx);
-    for (const auto& guid : selected) if (auto* object = m_ctx.activeScene->FindByGuid(guid)) m_ctx.selectedEntities.push_back(object->GetID());
+    std::vector<scene::EntityID> restored;
+    for (const auto& guid : selected) if (auto* object = m_ctx.activeScene->FindByGuid(guid)) restored.push_back(object->GetID());
+    RestoreEntitySelection(m_ctx, std::move(restored));
     // Restore editor-only visibility on the clone, leaving original authoring objects untouched.
     RemoveEditorHiding();
     auto& runtime = ActiveRuntime();
