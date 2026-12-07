@@ -608,7 +608,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
     ASSERT_TRUE(gbuffer);
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     renderer::RayTracingShared(shared).reflectionShader = m_resources->Shaders().Load((root / "RayTracing/RayReflection.cs.hlsl").generic_string());
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
@@ -989,7 +989,7 @@ TEST_F(RayReflectionReconstructionTest, MetadataOverwriteAndFailedReceiptsNeverC
 TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResourcesAndInvalidatesHistoryOnResizeOrLostStorage)
 {
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
@@ -1118,7 +1118,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
 TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGapsAndUnknownIblButValidatesCameraMotion)
 {
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
@@ -1344,7 +1344,7 @@ TEST_F(RayReflectionReconstructionTest, FailedMovingStagesDiscardPartialHistoryB
 TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQualityChangesResetItsEstimator)
 {
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
@@ -1384,7 +1384,7 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
 TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicationAndExactProbeContent)
 {
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;

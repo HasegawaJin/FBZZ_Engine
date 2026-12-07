@@ -4,6 +4,7 @@
 /// @date    2026-11-29
 #include "StencilShadowVolume.hpp"
 #include "../RenderScenePassHelpers.hpp"
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
@@ -26,27 +27,27 @@ struct VolumeConstants {
 };
 static_assert(sizeof(VolumeConstants) <= sizeof(PerObjectCB));
 
-bool PrepareVolumeResources(ResourceManager& resources, RenderSharedResources& shared)
+bool PrepareVolumeResources(ResourceManager& resources, ShadowResources& shadow)
 {
-    if (!resources.Get(shared.stencilVolumeShader)) {
-        shared.stencilVolumeShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/StencilVolume.hlsl");
+    if (!resources.Get(shadow.stencilVolumeShader)) {
+        shadow.stencilVolumeShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/StencilVolume.hlsl");
     }
-    if (!resources.Get(shared.stencilCountPso)) {
-        shared.stencilCountPso = resources.Pipelines().Create({
+    if (!resources.Get(shadow.stencilCountPso)) {
+        shadow.stencilCountPso = resources.Pipelines().Create({
             .rasterizer = RasterizerMode::SOLID_NOCULL, .depth = DepthMode::DEPTH_READ,
             .stencil = StencilMode::COUNT_DEPTH_FAIL});
     }
-    if (!resources.Get(shared.stencilShadePso)) {
-        shared.stencilShadePso = resources.Pipelines().Create({
+    if (!resources.Get(shadow.stencilShadePso)) {
+        shadow.stencilShadePso = resources.Pipelines().Create({
             .rasterizer = RasterizerMode::SOLID_NOCULL, .depth = DepthMode::DEPTH_OFF,
             .stencil = StencilMode::SHADE_NONZERO});
     }
-    return resources.Get(shared.stencilVolumeShader) && resources.Get(shared.stencilCountPso)
-        && resources.Get(shared.stencilShadePso);
+    return resources.Get(shadow.stencilVolumeShader) && resources.Get(shadow.stencilCountPso)
+        && resources.Get(shadow.stencilShadePso);
 }
 
 bool DrawCaster(RenderPassContext& context, const RenderObject& object, const RenderMeshItem& item,
-    const RenderSharedResources& shared)
+    const ShadowResources& shadow)
 {
     if (!item.visible || !item.slotVisible || item.material.capabilities.blend != BlendMode::OPAQUE_BLEND
         || item.material.partialCoverage) {
@@ -69,8 +70,8 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
         item.Geometry().vertexPositionOffset, item.Geometry().vertexCount};
     context.resources.Update(context.handles.objectCB, &constants, sizeof(constants));
     DrawCall draw;
-    draw.shader = shared.stencilVolumeShader;
-    draw.pipelineState = shared.stencilCountPso;
+    draw.shader = shadow.stencilVolumeShader;
+    draw.pipelineState = shadow.stencilCountPso;
     draw.constantBuffers[cb::CAMERA] = context.handles.frameCB;
     draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
     draw.vsRawBuffers = {item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
@@ -91,18 +92,18 @@ void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const Render
     if (!target || !target->HasStencil()) {
         return;
     }
-    auto& shared = context.resources.Rendering().Shared();
-    if (!PrepareVolumeResources(context.resources, shared)) {
+    auto& shadow = context.resources.Lifetime().AcquireOwnedSystem<ShadowResources>();
+    if (!PrepareVolumeResources(context.resources, shadow)) {
         return;
     }
     PipelineRequest count;
-    count.shader = shared.stencilVolumeShader;
-    count.pipelineState = shared.stencilCountPso;
+    count.shader = shadow.stencilVolumeShader;
+    count.pipelineState = shadow.stencilCountPso;
     count.target = hdr;
     sink.Add(count);
     PipelineRequest shade;
     shade.shader = lightingShader;
-    shade.pipelineState = shared.stencilShadePso;
+    shade.pipelineState = shadow.stencilShadePso;
     shade.target = hdr;
     sink.Add(shade);
 }
@@ -113,8 +114,8 @@ bool DrawStencilShadowVolumes(RenderPassContext& context)
     if (!context.renderInputs || !target || !target->HasStencil()) {
         return false;
     }
-    auto& shared = context.resources.Rendering().Shared();
-    if (!PrepareVolumeResources(context.resources, shared)) {
+    auto& shadow = context.resources.Lifetime().AcquireOwnedSystem<ShadowResources>();
+    if (!PrepareVolumeResources(context.resources, shadow)) {
         return false;
     }
 
@@ -134,7 +135,7 @@ bool DrawStencilShadowVolumes(RenderPassContext& context)
         if (item.Geometry().boundsRadius > 0.0f && (item.Geometry().boundsCenter - light).LengthSq() > reach * reach) {
             continue;
         }
-        if (DrawCaster(context, object, item, shared)) {
+        if (DrawCaster(context, object, item, shadow)) {
             submitted = true;
         }
     }

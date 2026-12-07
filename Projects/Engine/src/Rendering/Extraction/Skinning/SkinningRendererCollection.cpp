@@ -7,6 +7,7 @@
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
@@ -23,12 +24,12 @@ namespace fbzz::scene {
 
 static_assert(asset::MAX_SKINNING_BONES == renderer::RENDER_SKINNING_BONES);
 
-void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    const renderer::RenderSharedResources& shared)
+void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
+    const auto& skinning = resources.Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>();
     FBZZ_PROFILE_SCOPE("RenderSystem::SkinningPreparation");
     const bool canReadAhead = renderer::UseSkinningWaitOptimization() && renderer::UseOwnedSkinningBatch()
-        && resources.Get(shared.skinningComputeCS) && resources.Get(shared.skinningCB);
+        && resources.Get(skinning.skinningComputeCS) && resources.Get(skinning.skinningCB);
     bool hasReusableOutput = false;
     for (EntityID id : scene.GetEntities<SkinnedMeshRenderer>()) {
         const auto* smr = scene.GetComponent<SkinnedMeshRenderer>(id);

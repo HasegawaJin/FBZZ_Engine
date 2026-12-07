@@ -1,8 +1,25 @@
 /// @file    RenderResources.cpp
-/// @brief   描画資源の初期化・ビューのリサイズと解放。
+/// @brief   ビュー別の描画資源の準備・リサイズ・解放と、機能ごとの持ち主を引く共通の入口。
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Pipeline/Geometry/MeshletDrawResources.hpp>
+#include <Graphics/Passes/Geometry/DeferredResources.hpp>
+#include <Graphics/Passes/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/Passes/Geometry/Effects/DecalResources.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Passes/Geometry/Effects/TrailResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Passes/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Passes/Geometry/VelocityResources.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/TerrainRasterResources.hpp>
+#include <Graphics/Passes/PostProcess/FroxelFogResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Passes/PostProcess/VolumetricCloudResources.hpp>
 #include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/Passes/Geometry/Lighting/LightCookiePass.hpp>
@@ -18,140 +35,12 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include "CloudNoiseBake.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
 
 namespace fbzz::renderer {
 namespace {
-std::unique_ptr<Mesh> CreateSkyMesh(ResourceManager& resources)
-{
-    constexpr int segments = 32;
-    std::vector<Vertex>   verts;
-    std::vector<uint32_t> idx;
-
-    int rings = segments / 2;
-
-    for (int r = 0; r <= rings; ++r) {
-        // 0 → π
-        float phi    = math::PI * r / rings;
-        float sinPhi = std::sin(phi);
-        float cosPhi = std::cos(phi);
-
-        for (int s = 0; s <= segments; ++s) {
-            // 0 → 2π
-            float theta    = math::TWO_PI * s / segments;
-            float sinTheta = std::sin(theta);
-            float cosTheta = std::cos(theta);
-
-            math::Vector3 n = { sinPhi * cosTheta, cosPhi, sinPhi * sinTheta };
-            // tangent = dPos/dTheta 方向 (正規化)
-            math::Vector3 t = { -sinTheta, 0.0f, cosTheta };
-            verts.push_back({
-                .position = { n.x * 0.5f, n.y * 0.5f, n.z * 0.5f },
-                .normal   = n,
-                .tangent  = t,
-                .uv       = { static_cast<float>(s) / segments, static_cast<float>(r) / rings }
-            });
-        }
-    }
-
-    for (int r = 0; r < rings; ++r) {
-        for (int s = 0; s < segments; ++s) {
-            uint32_t a = r       * (segments + 1) + s;
-            uint32_t b = (r + 1) * (segments + 1) + s;
-            idx.push_back(a); idx.push_back(a + 1); idx.push_back(b);
-            idx.push_back(b); idx.push_back(a + 1); idx.push_back(b + 1);
-        }
-    }
-
-    auto mesh = std::make_unique<Mesh>();
-    if (!mesh) {
-        return nullptr;
-    }
-    mesh->vertexBuffer = resources.Buffers().CreateVertex(
-        verts.data(), verts.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh->indexBuffer  = resources.Buffers().CreateIndex(idx.data(), static_cast<uint32_t>(idx.size()));
-    mesh->vertexCount  = static_cast<uint32_t>(verts.size());
-    mesh->indexCount   = static_cast<uint32_t>(idx.size());
-    mesh->cpuVertices  = verts;
-    mesh->cpuIndices   = idx;
-    mesh->ComputeBounds();
-    return mesh;
-}
-constexpr uint32_t PROCEDURAL_LUT_SIZE = 32u;
-
-uint64_t HashLutSettings(const renderer::LUTColorGradingSettings& settings)
-{
-    uint64_t hash = 1469598103934665603ull;
-    const auto append = [&](float value) {
-        hash ^= std::bit_cast<uint32_t>(value);
-        hash *= 1099511628211ull;
-    };
-    append(settings.contrast);
-    append(settings.saturation);
-    append(settings.hueShift);
-    append(settings.temperature);
-    append(settings.tint);
-    return hash;
-}
-
-/// @brief RendererがサンプルするLDR RGB座標と同じ順序で32^3 RGBA8 LUTを生成する。
-/// @note x=R, y=G, z=B、xが最速で並ぶD3D11 Texture3Dのメモリ配置にする。
-std::vector<uint8_t> GenerateProceduralColorLut(const renderer::LUTColorGradingSettings& settings)
-{
-    constexpr float PI = 3.14159265358979323846f;
-    const float angle = settings.hueShift * (PI / 180.0f);
-    const float s = std::sin(angle);
-    const float c = std::cos(angle);
-    const float hue[3][3] = {
-        { 0.299f + 0.701f*c + 0.168f*s, 0.587f - 0.587f*c + 0.330f*s, 0.114f - 0.114f*c - 0.497f*s },
-        { 0.299f - 0.299f*c - 0.328f*s, 0.587f + 0.413f*c + 0.035f*s, 0.114f - 0.114f*c + 0.292f*s },
-        { 0.299f - 0.300f*c + 1.250f*s, 0.587f - 0.588f*c - 1.050f*s, 0.114f + 0.886f*c - 0.203f*s },
-    };
-    const float balance[3] = {
-        (std::max)(1.0f + settings.temperature * 0.08f - settings.tint * 0.03f, 0.0f),
-        (std::max)(1.0f + settings.tint * 0.06f, 0.0f),
-        (std::max)(1.0f - settings.temperature * 0.08f - settings.tint * 0.03f, 0.0f),
-    };
-
-    std::vector<uint8_t> pixels(PROCEDURAL_LUT_SIZE * PROCEDURAL_LUT_SIZE * PROCEDURAL_LUT_SIZE * 4u);
-    const auto toUnorm = [](float value) {
-        return static_cast<uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
-    };
-    const float denominator = static_cast<float>(PROCEDURAL_LUT_SIZE - 1u);
-    for (uint32_t b = 0; b < PROCEDURAL_LUT_SIZE; ++b) {
-        for (uint32_t g = 0; g < PROCEDURAL_LUT_SIZE; ++g) {
-            for (uint32_t r = 0; r < PROCEDURAL_LUT_SIZE; ++r) {
-                const float input[3] = { r / denominator, g / denominator, b / denominator };
-                const float balanced[3] = {
-                    input[0] * balance[0], input[1] * balance[1], input[2] * balance[2]
-                };
-                float color[3] = {
-                    hue[0][0]*balanced[0] + hue[0][1]*balanced[1] + hue[0][2]*balanced[2],
-                    hue[1][0]*balanced[0] + hue[1][1]*balanced[1] + hue[1][2]*balanced[2],
-                    hue[2][0]*balanced[0] + hue[2][1]*balanced[1] + hue[2][2]*balanced[2],
-                };
-                for (float& channel : color) {
-                    channel = (channel - 0.5f) * (1.0f + settings.contrast) + 0.5f;
-                }
-                const float luma = color[0] * 0.2126f + color[1] * 0.7152f + color[2] * 0.0722f;
-                for (float& channel : color) {
-                    channel = luma + (channel - luma) * settings.saturation;
-                }
-
-                const size_t index = ((static_cast<size_t>(b) * PROCEDURAL_LUT_SIZE + g) *
-                                      PROCEDURAL_LUT_SIZE + r) * 4u;
-                pixels[index + 0] = toUnorm(color[0]);
-                pixels[index + 1] = toUnorm(color[1]);
-                pixels[index + 2] = toUnorm(color[2]);
-                pixels[index + 3] = 255u;
-            }
-        }
-    }
-    return pixels;
-}
 /// @note Resize 前のネイティブリソースを ResourceManager から確実に解放する。
 void ReleaseRenderViewResources(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
@@ -400,407 +289,6 @@ void TaaHistoryResources::Bind(RenderPassHandles& handles) const
     handles.taaFlip = flip;
 }
 
-void RenderSharedResources::Initialize(ResourceManager& resources)
-{
-    // シャドウアトラスは «解像度が動く» リソース (画質プリセットとエディタの Play/Stop)。
-    // 作り直しと解放は SizedRenderTarget に任せる ─ 自前で書くと、返し忘れた 1 か所が
-    // そのまま «ShadowPass だけ突然重い» になる。
-
-    // Spot / Point 用のシャドウアトラス。Directional の CSM とは面積を共有しない。
-
-    // ライト Cookie を敷き詰めるアトラス。寸法は固定なので作り直しは起きない。
-
-    cookieBlitShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Lighting/CookieBlit.hlsl");
-    shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
-    // 束ねた caster 用の変種。@see Docs/design/gpu-instancing.md
-    shadowInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMapInstanced.hlsl");
-    skinnedShadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/SkinnedShadowMap.hlsl");
-    velocityShader = resources.Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
-    // 束ねた物体の速度用の変種。@see Docs/design/gpu-instancing.md
-    velocityInstancedShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocityInstanced.hlsl");
-    velocitySkinnedShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocitySkinned.hlsl");
-    // コンピュートスキニング。無効ならスキンド描画は従来の VS スキニング経路へ落ちる。
-    skinningComputeCS = resources.Shaders().Load("Assets/Shaders/Pipeline/Skinning/SkinningCompute.cs.hlsl");
-
-    // スキンドメッシュに AnimatorComponent がない場合のアイデンティティボーンパレット
-
-    if (!bindPoseSkinningCB.IsValid()) {
-        struct BindPoseData { math::Matrix4 bones[RENDER_SKINNING_BONES]; };
-        BindPoseData bp{};
-        for (auto& m : bp.bones) {
-            m = math::Matrix4::Identity();
-        }
-        bindPoseSkinningCB = resources.Buffers().CreateConstant(sizeof(BindPoseData));
-        resources.Update(bindPoseSkinningCB, &bp, sizeof(BindPoseData));
-    }
-
-    compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
-    causticsShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Water/Caustics.hlsl");
-    volumetricCloudShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Cloud/VolumetricCloud.hlsl");
-    cloudUpscaleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Cloud/CloudUpscale.hlsl");
-    ssaoShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/SSAO.cs.hlsl");
-    ssaoBlurShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/SSAOBlur.cs.hlsl");
-    bloomDownShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Bloom/BloomDownsample.cs.hlsl");
-    bloomUpShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Bloom/BloomUpsample.cs.hlsl");
-    selectionMaskShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMask.hlsl");
-    selectionMaskSkinnedShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskSkinnedMesh.hlsl");
-    selectionMaskParticleShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskParticle.hlsl");
-    selectionMaskParticleGpuShader = resources.Shaders().Load("Assets/Shaders/Debug/SelectionMaskParticleGPU.hlsl");
-    selectionOutlineShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Outline/SelectionOutline.hlsl");
-    objectMaskShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMask.hlsl");
-    // 束ねたシルエット用の変種。@see Docs/design/gpu-instancing.md
-    objectMaskInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMaskInstanced.hlsl");
-    objectMaskSkinnedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Mask/ObjectMaskSkinned.hlsl");
-    copyColorShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    customComposeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Custom/CustomCompose.hlsl");
-    fxaaShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AntiAliasing/FXAA.hlsl");
-    upscaleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Upscale/Upscale.hlsl");
-    downscaleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Upscale/Downscale.hlsl");
-
-    // Advanced Graphics シェーダー
-    iblBrdfBakeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/BRDFIntegration.cs.hlsl");
-    gtaoShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/GTAO.cs.hlsl");
-    gtaoBlurShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/GTAOBlur.cs.hlsl");
-    ssrShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSR.cs.hlsl");
-    ssrResolveShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSRResolve.hlsl");
-    volumetricShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLight.cs.hlsl");
-    contactShadowShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Shadow/ContactShadows.cs.hlsl");
-    taaShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AntiAliasing/TAA.hlsl");
-    motionBlurShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
-    lensFlareShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Flare/LensFlare.hlsl");
-    // BRDF LUT は 512x512 の定数テーブルで、解像度・シーンが変わっても内容は変わらない。
-    // Manager の初期化時に一度だけ生成し、IBLBakePass でのみ書き込む。
-    iblBrdfLut = resources.RenderTargets().CreateComputeTexture(512, 512);
-
-    proceduralColorLutHash = 0u;
-
-    skydomeShader = resources.Shaders().Load("Assets/Shaders/Material/Sky/Skydome.hlsl");
-    skyCloudCaptureShader = resources.Shaders().Load("Assets/Shaders/Material/Sky/SkyCloudCapture.hlsl");
-    sunMoonShader = resources.Shaders().Load("Assets/Shaders/Material/Sky/SunMoon.hlsl");
-    skydomeMesh = CreateSkyMesh(resources);
-
-    // 空連動 IBL (環境システム Phase A): 空を焼くキューブマップ RT と、面ごとの view/proj 用 CB。
-    // EnvironmentResources はフレームをまたいで保持し、SkyRenderer が変化した時だけ再キャプチャする。
-    constexpr uint32_t kSkyEnvCubeSize = 128;
-
-
-
-    if (!skyEnvCubeRT.IsValid()) {
-    
-        skyEnvCubeRT      = resources.RenderTargets().CreateCubemap(kSkyEnvCubeSize, 1);
-        skyCaptureFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
-        // リソース再生成後 (デバイスリセット等) は古い動的 IBL ハンドルが無効。クリアして焼き直す。
-        sEnvironmentResources.skyEnvCube    = {};
-        sEnvironmentResources.skyIrradiance = {};
-        sEnvironmentResources.skyPrefilter  = {};
-        sEnvironmentResources.immutableIblOwner = nullptr;
-        sEnvironmentResources.immutableIblEpoch = {};
-        sEnvironmentResources.immutableIrradiance = {};
-        sEnvironmentResources.immutablePrefilter = {};
-        sEnvironmentResources.pendingSkyLighting.reset();
-        sEnvironmentResources.retiredSkyIrradiance = {};
-        sEnvironmentResources.retiredSkyPrefilter = {};
-        sEnvironmentResources.needsConvolution = false;
-        sEnvironmentResources.MarkDirty();
-    }
-
-    // ボリューメトリック雲の 3D ノイズ (Shape 128³ + Detail 32³) を起動時に 1 回だけ CPU 焼きする。
-    // タイラブルなので WRAP サンプルで無限に並べられる。デバイスリセット後は SRV が無効になるため焼き直す。
-
-
-    if (resources.Get(cloudShapeTex) == nullptr || resources.Get(cloudDetailTex) == nullptr) {
-        const std::vector<uint8_t> shape  = cloudnoise::BakeShape(128);
-        const std::vector<uint8_t> detail = cloudnoise::BakeDetail(32);
-        cloudShapeTex  = resources.Textures().Create3D(shape.data(),  128, 128, 128);
-        cloudDetailTex = resources.Textures().Create3D(detail.data(),  32,  32,  32);
-        FBZZ_LOG_DEBUG("VolumetricCloud: baked tileable 3D noise (shape 128^3, detail 32^3)");
-    }
-
-    gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    // 束ねた不透明メッシュ用の変種。@see Docs/design/gpu-instancing.md
-    gbufferInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferInstanced.hlsl");
-    // スキンドを GBuffer へ入れる経路のフォールバック。@see Docs/design/pipeline-boundary.md
-    gbufferSkinnedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferSkinned.hlsl");
-    deferredLightingShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl");
-    directLightmapShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DirectLightmap.hlsl");
-    depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-
-    // クラスタライトカリング (Forward+ / Deferred+)。
-    clusterCullCS = resources.Shaders().Load("Assets/Shaders/Pipeline/Clustered/ClusterLightCull.cs.hlsl");
-    // clusterIndexBuffer は解像度非依存の固定長なので確保は初回の 1 回だけ。
-    // CS が u2 へ書き PS が t30 から読むので RW。
-    // punctualLightBuffer (CPU が書いて GPU が読むだけ) は 1 枚を共有せず、描くたびに借りる。
-    // DX12 の読み取り専用 StructuredBuffer は Upload ヒープへの直 memcpy。1 枚だと
-    // Scene View の Draw が Game View の書いた配列を読み、GPU がまだ読んでいる
-    // 前フレームの配列も上書きする (ライトが増減したフレームにだけ幽霊が出る)。
-
-    clusterIndexBuffer = resources.Buffers().CreateRWStructured(
-        nullptr, kClusterCount * kClusterStride, static_cast<uint32_t>(sizeof(uint32_t)));
-
-    // 自動露出のバッファはビュー単位 (ViewRenderTargets) で確保する。シェーダーだけ共有。
-    exposureHistogramCS = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureHistogram.cs.hlsl");
-    exposureAverageCS = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureAverage.cs.hlsl");
-
-    // フロクセル霧の CS。ボリューム本体はビュー単位なので、下の per-view ブロックで確保する。
-    froxelInjectCS = resources.Shaders().Load("Assets/Shaders/PostProcess/Cloud/FroxelInject.cs.hlsl");
-    froxelIntegrateCS = resources.Shaders().Load("Assets/Shaders/PostProcess/Cloud/FroxelIntegrate.cs.hlsl");
-
-    // Light Probe Volume の焼き。ボリュームと面の RT は各コンポーネントが持つので、ここは共有の CS と定数だけ。
-    lightProbeProjectCS = resources.Shaders().Load("Assets/Shaders/IBL/LightProbeProject.cs.hlsl");
-    lightProbeProjectCB = resources.Buffers().CreateConstant(kLightProbeProjectCBSize);
-    lightProbeCaptureFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
-    lightProbeCaptureAdvancedCB = resources.Buffers().CreateConstant(sizeof(AdvancedGraphicsCB));
-    lightProbeDilateCS = resources.Shaders().Load("Assets/Shaders/IBL/LightProbeDilate.cs.hlsl");
-    lightProbeDilateCB = resources.Buffers().CreateConstant(kLightProbeDilateCBSize);
-    lightProbeFacingShader = resources.Shaders().Load("Assets/Shaders/IBL/LightProbeFacing.hlsl");
-    clusterCB = resources.Buffers().CreateConstant(sizeof(ClusterConstantsCB));
-    // 別視点から描くパス用に、供給モードだけ Linear へ落とした同内容の CB。
-    clusterLinearCB = resources.Buffers().CreateConstant(sizeof(ClusterConstantsCB));
-
-    decalShader = resources.Shaders().Load("Assets/Shaders/Material/Decal/Decal.hlsl");
-    decalMaskShader = resources.Shaders().Load("Assets/Shaders/Material/Decal/DecalMask.hlsl");
-    decalMaskSkinnedShader = resources.Shaders().Load("Assets/Shaders/Material/Decal/DecalMaskSkinned.hlsl");
-
-    particleShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/Particle.hlsl");
-    particleCpuInstanceShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleCpuInstances.hlsl");
-    particleCpuInstanceReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveCpuInstances.hlsl");
-    particleCpuInstanceOverdrawShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdrawCpuInstances.hlsl");
-    particleGpuSimCS = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGpuSim.cs.hlsl");
-    particleGpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGPU.hlsl");
-    // GPU ソート 3 段 (キー生成 / グローバル段 / LDS 段)。sortMode != None のときだけ走る。
-    particleGpuSortKeysCS = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGpuSortKeys.cs.hlsl");
-    particleGpuSortStepCS = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGpuSortStep.cs.hlsl");
-    particleGpuSortLocalCS = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGpuSortLocal.cs.hlsl");
-    particleGpuMeshShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGpuMesh.hlsl");
-    // 自己影: 光源から見た密度を積む。selfShadowStrength > 0 のエミッターがあるときだけ走る。
-    particleSelfShadowShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleSelfShadowDensity.hlsl");
-    trailShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/Trail.hlsl");
-    meshTrailShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/MeshTrail.hlsl");
-    skinnedMeshTrailShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/SkinnedMeshTrail.hlsl");
-    frameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
-    directLightmapTileConstants.Reset(resources.Buffers().CreateConstant(DIRECT_LIGHTMAP_MAX_TILES * sizeof(math::Vector4)));
-    objectCB = resources.Buffers().CreateConstant(sizeof(PerObjectCB));
-    lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-    shadowCB = resources.Buffers().CreateConstant(sizeof(ShadowConstantsCB));
-    punctualShadowCB = resources.Buffers().CreateConstant(sizeof(PunctualShadowConstantsCB));
-    cookieBlitCB = resources.Buffers().CreateConstant(sizeof(CookieBlitCB));
-    exposureCB = resources.Buffers().CreateConstant(sizeof(AutoExposureCB));
-    froxelFogCB = resources.Buffers().CreateConstant(sizeof(FroxelFogCB));
-    // コンピュートスキニングの b0 (頂点数のみ)。16 バイト境界へ切り上げられる。
-    skinningCB = resources.Buffers().CreateConstant(16);
-    postprocCB = resources.Buffers().CreateConstant(sizeof(PostProcCB));
-    outlineCB = resources.Buffers().CreateConstant(sizeof(OutlineCB));
-    objectMaskCB = resources.Buffers().CreateConstant(sizeof(ObjectMaskCB));
-    atmCB = resources.Buffers().CreateConstant(sizeof(AtmosphereCB));
-    decalCB = resources.Buffers().CreateConstant(sizeof(DecalCB));
-    decalMaterialCB = resources.Buffers().CreateConstant(sizeof(DecalMaterialCB));
-    decalReceiverCB = resources.Buffers().CreateConstant(sizeof(DecalReceiverCB));
-    volumetricCloudCB = resources.Buffers().CreateConstant(176);
-    // パーティクル自己影: 光源側の密度 RT と、光源行列を入れる専用 frame CB。
-    // RenderPassHandles は毎フレーム作り直される値型なので、パス側で遅延生成すると RT を漏らす。
-    // 解像度が固定なのは、拾うのが「煙の内部で光がどれだけ減るか」という低周波の情報だから。
-
-    particleSelfShadowFrameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
-
-    // Manager の Reset で描画状態ごと破棄し、次の描画で再生成する。
-    // これによりデバイスロスト復帰時も旧ネイティブリソースへ触らない。
-    defaultPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_ON
-    });
-    wireframePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::WIREFRAME,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_ON
-    });
-    selectionMaskPso = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_ON
-    });
-    skydomePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_SKY
-    });
-    sunMoonPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_SKY
-    });
-    particlePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleAlphaPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particlePremultipliedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::PREMULTIPLIED,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleGpuPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleGpuAlphaPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    particleGpuPremultipliedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::PREMULTIPLIED,
-        renderer::DepthMode::DEPTH_READ
-    });
-    trailPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    meshTrailPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    meshTrailDoubleSidedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_READ
-    });
-    postprocPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    causticsPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    directLightmapTwoSided.Reset(resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID_NOCULL,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_OFF
-    }));
-    volumetricCloudPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    // VolumetricCloud.hlsl は scatter.rgb に既に透過率を積分した premultiplied 値を返す。
-    // Overdraw 可視化も volumetricCloudPSO を共有するため、雲の合成だけ専用 PSO に分離する。
-    volumetricCloudPremultipliedPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::PREMULTIPLIED,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    // Advanced Graphics PSO / 定数バッファ
-    // taaPSO: OPAQUE — TAA は ping-pong バッファへ上書きするため α ブレンドは不要
-    taaPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    // lensFlarePSO: ADDITIVE — ゴーストはフレアを HDR バッファに加算合成する
-    lensFlarePSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ADDITIVE,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    decalPSO = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::ALPHA_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    decalMaskPso = resources.Pipelines().Create({
-        renderer::RasterizerMode::SOLID,
-        renderer::BlendMode::OPAQUE_BLEND,
-        renderer::DepthMode::DEPTH_OFF
-    });
-    // パーティクルのクワッド用インデックスバッファ (最大描画数分を事前確保)。
-    // 頂点側は共有せず、描画時に DynamicVertexBufferPool から 1 エミッターぶんずつ借りる。
-    if (!particleIB.IsValid())
-    {
-        std::vector<uint32_t> idx;
-        idx.reserve(kMaxParticleDraw * 6);
-        for (int i = 0; i < kMaxParticleDraw; ++i) {
-            uint32_t b = static_cast<uint32_t>(i * 4);
-            idx.insert(idx.end(), { b, b+1, b+2, b+1, b+3, b+2 });
-        }
-        particleIB = resources.Buffers().CreateIndex(idx.data(), static_cast<uint32_t>(idx.size()));
-    }
-
-}
-void RenderSharedResources::ReleaseTargetsAndPools(ResourceManager& resources)
-{
-    shadowMapRT.Release(resources);
-    punctualShadowRT.Release(resources);
-    lightCookieRT.Release(resources);
-    particleSelfShadowRT.Release(resources);
-    meshletDraw.compactIds.ReleaseAll(resources);
-    meshletDraw.compactArguments.ReleaseAll(resources);
-    particleVertexPool.ReleaseAll(resources);
-    particleTrailVertexPool.ReleaseAll(resources);
-    particleCpuInstancePool.ReleaseAll(resources);
-    meshOcclusionCandidates.ReleaseAll(resources);
-    meshOcclusionArguments.ReleaseAll(resources);
-}
-
-bool RenderSharedResources::Prepare(ResourceManager& resources, const RenderSettings& rs)
-{
-    const bool initializedNow = !m_initialized;
-    if (initializedNow) {
-        Initialize(resources);
-        m_initialized = true;
-    }
-    // GPU リソースが «増え続けていないか» をフレーム単位で見張る。
-    // 描画は 1 フレームに 1 度だけ通り、resources を持っているのでここに置く。
-    resources.Diagnostics().TickLeakWatchdog();
-
-    // シャドウアトラス。解像度は «動く» ─ 画質プリセットの適用 (GameSettings が各シーンの
-    // OnStart で行う) と、エディタの Play / Stop による RenderSettings の差し替えで、
-    // 1 回の試遊につき数回作り直される。1 枚で数十 MB あるので、返し忘れると数回の Play で
-    // 数百 MB 漏れ «ShadowPass だけ突然重い / エディタ再起動で直る» として出る (2026-09-01)。
-    // 解像度は CSM と punctual で別設定なので、それぞれ独立に作り直す。
-    const uint32_t punctualShadowRes = (std::max)(rs.shadow.punctualMapResolution, 64u);
-    (void)punctualShadowRT.Ensure(resources, punctualShadowRes, punctualShadowRes, 0);
-
-    if (lightCookieRT.Ensure(resources, kLightCookieAtlasWidth, kLightCookieAtlasHeight, 1)) {
-        cookieBlitShader =
-            resources.Shaders().Load("Assets/Shaders/Pipeline/Lighting/CookieBlit.hlsl");
-        // アトラスの中身は作り直しで失われる。焼き直し済みの記録も捨てる。
-        ReleaseLightCookieCache();
-    }
-
-    // 下のシェーダー再ロードとは別に確保する。同居させると影解像度が 1 段変わるだけで
-    // シェーダー約 40 本・定数バッファ十数個・PSO・BRDF LUT まで作り直し、旧ハンドルが漏れる。
-    (void)shadowMapRT.Ensure(resources, rs.shadow.mapResolution, rs.shadow.mapResolution, 0);
-
-    (void)particleSelfShadowRT.Ensure(resources, RenderPassHandles::kSelfShadowResolution,
-                                      RenderPassHandles::kSelfShadowResolution, 1);
-    if (rs.lutColorGrading.enabled) {
-        const uint64_t lutHash = HashLutSettings(rs.lutColorGrading);
-        const bool lutResourceAlive = resources.Get(proceduralColorLut) != nullptr;
-        if (!lutResourceAlive || proceduralColorLutHash != lutHash) {
-            if (lutResourceAlive) {
-                resources.Release(proceduralColorLut);
-            }
-            const std::vector<uint8_t> pixels = GenerateProceduralColorLut(rs.lutColorGrading);
-            proceduralColorLut = resources.Textures().Create3D(
-                pixels.data(), PROCEDURAL_LUT_SIZE, PROCEDURAL_LUT_SIZE, PROCEDURAL_LUT_SIZE);
-            proceduralColorLutHash = lutHash;
-        }
-    }
-
-    return initializedNow;
-}
 RenderResources::RenderResources(ResourceManager& resources) : m_resources(resources)
 {
     m_ownerBinding.Bind(resources, *this);
@@ -822,8 +310,31 @@ void RenderResources::ReleaseResources(ResourceManager& resources)
     for (const uint32_t key : keys) {
         ReleaseView(key);
     }
-    m_shared.ReleaseTargetsAndPools(resources);
+    (void)resources;
 }
+bool RenderResources::PrepareFrame(const RenderSettings& settings)
+{
+    ResourceLifetime& lifetime = m_resources.Lifetime();
+
+    // 機能ごとの持ち主は、最初に引いた時点で資源を作る。計画や描画が空の持ち主を見ないよう、ここで全部引いておく。
+    const bool recreated = lifetime.AcquireOwnedSystem<CommonRenderResources>().PrepareFrame(m_resources);
+    lifetime.AcquireOwnedSystem<ShadowResources>().Prepare(m_resources, settings);
+    lifetime.AcquireOwnedSystem<PostProcessResources>().Prepare(m_resources, settings);
+    lifetime.AcquireOwnedSystem<ParticleResources>().Prepare(m_resources);
+    (void)lifetime.AcquireOwnedSystem<ProbeCaptureResources>();
+    (void)lifetime.AcquireOwnedSystem<SkyResources>();
+    (void)lifetime.AcquireOwnedSystem<ClusterLightResources>();
+    (void)lifetime.AcquireOwnedSystem<VelocityResources>();
+    (void)lifetime.AcquireOwnedSystem<SkinningComputeResources>();
+    (void)lifetime.AcquireOwnedSystem<DeferredResources>();
+    (void)lifetime.AcquireOwnedSystem<OutlineMaskResources>();
+    (void)lifetime.AcquireOwnedSystem<VolumetricCloudResources>();
+    (void)lifetime.AcquireOwnedSystem<FroxelFogResources>();
+    (void)lifetime.AcquireOwnedSystem<DecalResources>();
+    (void)lifetime.AcquireOwnedSystem<TrailResources>();
+    return recreated;
+}
+
 void RenderResources::SetExperimentalFeaturesEnabled(bool enabled)
 {
     if (m_experimentalFeaturesEnabled == enabled) {
@@ -836,7 +347,9 @@ void RenderResources::SetExperimentalFeaturesEnabled(bool enabled)
     for (auto& entry : m_views) {
         entry.second.extensionState.ReleaseAll(m_resources);
     }
-    m_shared.extensionState.ReleaseAll(m_resources);
+    if (auto* common = m_resources.Lifetime().TryGetOwnedSystem<CommonRenderResources>()) {
+        common->extensionState.ReleaseAll(m_resources);
+    }
 }
 RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
 bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer,
@@ -1130,16 +643,25 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
         view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
     }
     handles.gbufferMaterialCB = view.gbufferMaterialCB;
-    auto& shared = m_shared;
-    if (!resources.Get(shared.reflectionProbeCaptureShadowCB)) {
-        shared.reflectionProbeCaptureShadowCB = resources.Buffers().CreateConstant(sizeof(ShadowConstantsCB));
-    }
-    if (!resources.Get(shared.reflectionProbeCapturePunctualCB)) {
-        shared.reflectionProbeCapturePunctualCB = resources.Buffers().CreateConstant(sizeof(PunctualShadowConstantsCB));
-    }
-    if (!resources.Get(shared.surfaceCaptureAdvancedCB)) {
-        shared.surfaceCaptureAdvancedCB = resources.Buffers().CreateConstant(sizeof(AdvancedGraphicsCB));
-    }
+
+    // 機能ごとの持ち主が持つ非所有ハンドルを、このビューの RenderPassHandles へ書く。
+    // 持ち主はここで引いた時点で資源を作る。Reset の後は持ち主が作り直しているので、世代は見ない。
+    ResourceLifetime& lifetime = resources.Lifetime();
+    lifetime.AcquireOwnedSystem<CommonRenderResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<ShadowResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<ProbeCaptureResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<SkyResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<ClusterLightResources>().Bind(resources, handles);
+    lifetime.AcquireOwnedSystem<VelocityResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<SkinningComputeResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<DeferredResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<OutlineMaskResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<PostProcessResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<VolumetricCloudResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<FroxelFogResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<DecalResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<ParticleResources>().Bind(handles);
+    lifetime.AcquireOwnedSystem<TrailResources>().Bind(handles);
     auto& hdrRT                   = view.hdr;
     auto& ldrRT                   = view.ldr;
     auto& selectionMaskRT         = view.selectionMask;
@@ -1178,36 +700,8 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     }
     handles.bloomHalf         = bloomHalf;
     handles.ssaoRaw           = ssaoRaw;
-    handles.ssaoShader        = shared.ssaoShader;
-    handles.ssaoBlurShader    = shared.ssaoBlurShader;
-    handles.bloomDownShader   = shared.bloomDownShader;
-    handles.bloomUpShader     = shared.bloomUpShader;
-    handles.compositeShader   = shared.compositeShader;
-    handles.causticsShader    = shared.causticsShader;
-    handles.volumetricCloudShader = shared.volumetricCloudShader;
     handles.waterMediumAtlasRT = &view.waterMediumAtlasRT;
     handles.waterInterfaceRT = &view.waterInterfaceRT;
-    handles.cloudUpscaleShader    = shared.cloudUpscaleShader;
-    handles.selectionMaskShader       = shared.selectionMaskShader;
-    handles.selectionMaskSkinnedShader = shared.selectionMaskSkinnedShader;
-    handles.selectionMaskParticleShader = shared.selectionMaskParticleShader;
-    handles.selectionMaskParticleGpuShader = shared.selectionMaskParticleGpuShader;
-    handles.selectionOutlineShader    = shared.selectionOutlineShader;
-    handles.objectMaskShader         = shared.objectMaskShader;
-    handles.objectMaskInstancedShader = shared.objectMaskInstancedShader;
-    handles.objectMaskSkinnedShader  = shared.objectMaskSkinnedShader;
-    handles.copyColorShader           = shared.copyColorShader;
-    handles.upscaleShader             = shared.upscaleShader;
-    handles.downscaleShader           = shared.downscaleShader;
-    handles.customComposeShader       = shared.customComposeShader;
-    handles.fxaaShader        = shared.fxaaShader;
-    handles.selectionMaskPSO  = shared.selectionMaskPso;
-    handles.postprocPSO       = shared.postprocPSO;
-    // Cookie 焼き。全画面三角形を不透明で塗るだけなので postproc と同じ状態でよい。
-    handles.cookieBlitShader  = shared.cookieBlitShader;
-    handles.cookieBlitCB      = shared.cookieBlitCB;
-    handles.cookieBlitPSO     = shared.postprocPSO;
-
     handles.exposureHistogram   = view.exposureHistogram;
     handles.exposureResult      = view.exposureResult;
     handles.exposureResetGeneration = view.exposureResetGeneration;
@@ -1219,9 +713,6 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     handles.particleOverdrawRT   = &view.particleOverdrawRT;
     handles.particleReactiveRT   = &view.particleReactiveRT;
     handles.causticsDepthRT      = &view.causticsDepthRT;
-    handles.exposureHistogramCS = shared.exposureHistogramCS;
-    handles.exposureAverageCS   = shared.exposureAverageCS;
-    handles.exposureCB          = shared.exposureCB;
 
     // 散乱ボリュームは 2 枚をフレームごとに入れ替える。Inject が scatter へ書きながら
     // history を読むので、同じテクスチャを UAV と SRV に同時に張れない。
@@ -1232,137 +723,24 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     handles.froxelScatterHistory = view.froxelState.ping
                                      ? view.froxelScatterHistory : view.froxelScatter;
     handles.froxelIntegrated  = view.froxelIntegrated;
-    handles.froxelInjectCS    = shared.froxelInjectCS;
-    handles.froxelIntegrateCS = shared.froxelIntegrateCS;
-    handles.froxelFogCB       = shared.froxelFogCB;
-    handles.causticsPSO       = shared.causticsPSO;
-    handles.volumetricCloudPSO = shared.volumetricCloudPSO;
-    handles.volumetricCloudPremultipliedPSO = shared.volumetricCloudPremultipliedPSO;
-    handles.frameCB           = shared.frameCB;
-    handles.objectCB          = shared.objectCB;
-    handles.lightCB           = shared.lightCB;
-    handles.bindPoseSkinningCB = shared.bindPoseSkinningCB;
-
-    handles.postprocCB        = shared.postprocCB;
-    handles.outlineCB         = shared.outlineCB;
-    handles.objectMaskCB     = shared.objectMaskCB;
-    handles.volumetricCloudCB = shared.volumetricCloudCB;
-    handles.cloudShapeTex     = shared.cloudShapeTex;
-    handles.cloudDetailTex    = shared.cloudDetailTex;
     handles.decalMaskRT       = decalMaskRT;
-    handles.decalShader       = shared.decalShader;
-    handles.decalMaskShader   = shared.decalMaskShader;
-    handles.decalMaskSkinnedShader = shared.decalMaskSkinnedShader;
-    handles.decalPSO          = shared.decalPSO;
-    handles.decalMaskPSO      = shared.decalMaskPso;
-    handles.decalCB           = shared.decalCB;
-    handles.decalMaterialCB   = shared.decalMaterialCB;
-    handles.decalReceiverCB   = shared.decalReceiverCB;
-    // ジオメトリ用ハンドル
-    handles.shadowShader         = shared.shadowShader;
-    handles.shadowInstancedShader = shared.shadowInstancedShader;
-    handles.shadowSkinnedShader  = shared.skinnedShadowShader;
-    handles.shadowCB             = shared.shadowCB;
-    handles.velocityShader        = shared.velocityShader;
-    handles.velocityInstancedShader = shared.velocityInstancedShader;
-    handles.velocitySkinnedShader = shared.velocitySkinnedShader;
-    handles.punctualShadowCB     = shared.punctualShadowCB;
-    handles.reflectionProbeCaptureShadowCB = shared.reflectionProbeCaptureShadowCB;
-    handles.reflectionProbeCapturePunctualCB = shared.reflectionProbeCapturePunctualCB;
-    handles.surfaceCaptureAdvancedCB = shared.surfaceCaptureAdvancedCB;
-    handles.skinningComputeCS    = shared.skinningComputeCS;
-    handles.skinningCB           = shared.skinningCB;
-    handles.defaultPSO           = shared.defaultPSO;
-    handles.wireframePSO         = shared.wireframePSO;
-    handles.skyShader            = shared.skydomeShader;
-    handles.skyCloudCaptureShader = shared.skyCloudCaptureShader;
-    handles.sunMoonShader        = shared.sunMoonShader;
-    handles.skyPSO               = shared.skydomePSO;
-    handles.sunMoonPSO           = shared.sunMoonPSO;
-    if (shared.skydomeMesh) {
-        handles.skyVB         = shared.skydomeMesh->vertexBuffer;
-        handles.skyIB         = shared.skydomeMesh->indexBuffer;
-        handles.skyIndexCount = shared.skydomeMesh->indexCount;
-    }
-    handles.atmosphereCB         = shared.atmCB;
-    handles.skyEnvCubeRT         = shared.skyEnvCubeRT;
-    handles.skyCaptureFrameCB    = shared.skyCaptureFrameCB;
-    handles.lightProbeProjectCS         = shared.lightProbeProjectCS;
-    handles.lightProbeProjectCB         = shared.lightProbeProjectCB;
-    handles.lightProbeCaptureFrameCB    = shared.lightProbeCaptureFrameCB;
-    handles.lightProbeCaptureAdvancedCB = shared.lightProbeCaptureAdvancedCB;
-    handles.lightProbeDilateCS          = shared.lightProbeDilateCS;
-    handles.lightProbeDilateCB          = shared.lightProbeDilateCB;
-    handles.lightProbeFacingShader      = shared.lightProbeFacingShader;
     handles.lightProbeSH[0]             = {};
     handles.lightProbeSH[1]             = {};
     handles.lightProbeVisibility[0]     = {};
     handles.lightProbeVisibility[1]     = {};
-    handles.particleShader       = shared.particleShader;
-    handles.particlePSO          = shared.particlePSO;
-    handles.particleAlphaPSO     = shared.particleAlphaPSO;
-    handles.particlePremultipliedPSO = shared.particlePremultipliedPSO;
-    handles.particleIB           = shared.particleIB;
-    handles.particleGpuSimCS     = shared.particleGpuSimCS;
-    handles.particleGpuSortKeysCS  = shared.particleGpuSortKeysCS;
-    handles.particleGpuSortStepCS  = shared.particleGpuSortStepCS;
-    handles.particleGpuSortLocalCS = shared.particleGpuSortLocalCS;
-    handles.particleGpuMeshShader  = shared.particleGpuMeshShader;
-    handles.particleSelfShadowShader = shared.particleSelfShadowShader;
-    handles.particleSelfShadowRT      = shared.particleSelfShadowRT;
-    handles.particleSelfShadowFrameCB = shared.particleSelfShadowFrameCB;
-    handles.particleGpuShader    = shared.particleGpuShader;
-    handles.particleGpuPSO       = shared.particleGpuPSO;
-    handles.particleGpuAlphaPSO  = shared.particleGpuAlphaPSO;
-    handles.particleGpuPremultipliedPSO = shared.particleGpuPremultipliedPSO;
-    handles.trailShader          = shared.trailShader;
-    handles.trailPSO             = shared.trailPSO;
-    handles.meshTrailShader      = shared.meshTrailShader;
-    handles.skinnedMeshTrailShader = shared.skinnedMeshTrailShader;
-    handles.meshTrailPSO         = shared.meshTrailPSO;
-    handles.meshTrailDoubleSidedPSO = shared.meshTrailDoubleSidedPSO;
-    handles.gbufferShader        = shared.gbufferShader;
-    handles.gbufferInstancedShader = shared.gbufferInstancedShader;
-    handles.gbufferSkinnedShader   = shared.gbufferSkinnedShader;
-    handles.deferredLightingShader = shared.deferredLightingShader;
-    handles.depthCopyShader      = shared.depthCopyShader;
-    handles.clusterCullCS        = shared.clusterCullCS;
-    handles.punctualLightBuffer  = shared.punctualLightPool.Acquire(
-        resources, kMaxPunctualLights, static_cast<uint32_t>(sizeof(PunctualLightGPU)));
-    handles.clusterIndexBuffer   = shared.clusterIndexBuffer;
-    handles.clusterCB            = shared.clusterCB;
-    handles.clusterLinearCB      = shared.clusterLinearCB;
 
     // Advanced Graphics ハンドルを passHandles に束縛
     handles.advancedGraphicsCB   = advancedGraphicsCB;
-    handles.proceduralColorLut = shared.proceduralColorLut;
-    // IBLBakePass は Manager ごとの LUT へ初回だけ書き込む。
-    handles.iblBrdfLut           = shared.iblBrdfLut;
-    handles.iblBrdfBakeShader    = shared.iblBrdfBakeShader;
     // SSR
     handles.ssrResult            = ssrResult;
-    handles.ssrShader            = shared.ssrShader;
-    handles.ssrResolveShader     = shared.ssrResolveShader;
     // Volumetric Lighting
     handles.volumetricResult     = volumetricResult;
-    handles.volumetricShader     = shared.volumetricShader;
     // TAA (ping-pong)
     view.taa.Bind(handles);
-    handles.taaShader            = shared.taaShader;
-    handles.taaPSO               = shared.taaPSO;
     // Motion Blur
     handles.motionBlurResult     = motionBlurResult;
-    handles.motionBlurShader     = shared.motionBlurShader;
     // GTAO
     handles.gtaoRaw              = gtaoRaw;
-    handles.gtaoShader           = shared.gtaoShader;
-    handles.gtaoBlurShader       = shared.gtaoBlurShader;
-    // Contact Shadows
-    handles.contactShadowShader  = shared.contactShadowShader;
-    // Lens Flare
-    handles.lensFlareShader      = shared.lensFlareShader;
-    handles.lensFlarePSO         = shared.lensFlarePSO;
-
 }
 
 }

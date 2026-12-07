@@ -6,6 +6,7 @@
 /// @note 事前ベイクした 3D ノイズ (Shape + Detail / CloudNoiseBake) を使う本格ボリューメトリック雲。
 /// @note 太陽方向ライトマーチのセルフシャドウ + 空白スキップで負荷を抑える。レンダー解像度は
 /// @note kCloudResShift で Full/Half を切り替える (既定 Full)。
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -51,7 +52,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     // レイ終端判定の depth は専用 RT へコピーしてから t7 で SRV として読む。hdrRT を同時に
     // RTV/DSV としても使う Forward では、同じ depth を t7 で直接読むと DX11 で競合する。
     // GBuffer depth には地形が含まれないため使わず、常に hdrRT の depth (全不透明込み) を使う。
-    auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
+    auto& depthCopyShader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().depthCopyShader;
     if (!ctx.resources.Get(depthCopyShader)) {
         depthCopyShader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }
@@ -130,7 +131,7 @@ void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const Rend
 
     // 作業用の 2 枚はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
     // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
-    auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
+    auto& depthCopyShader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().depthCopyShader;
     if (!ctx.resources.Get(depthCopyShader)) {
         depthCopyShader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }

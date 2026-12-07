@@ -4,6 +4,7 @@
 /// @date    2026-09-30
 #include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
@@ -123,7 +124,7 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     r::RenderPassHandles handles;
     handles.depthCopyShader = resources.Shaders().Load((root / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
     handles.deferredLightingShader = resources.Shaders().Load((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
-    resources.Rendering().Shared().stencilVolumeShader = resources.Shaders().Load((root / "Pipeline/Shadow/StencilVolume.hlsl").generic_string());
+    resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().stencilVolumeShader = resources.Shaders().Load((root / "Pipeline/Shadow/StencilVolume.hlsl").generic_string());
     const auto geometryShader = resources.Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
     handles.defaultPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL});
     handles.postprocPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});

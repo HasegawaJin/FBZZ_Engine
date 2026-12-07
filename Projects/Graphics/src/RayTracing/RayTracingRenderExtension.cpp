@@ -5,6 +5,7 @@
 #include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
@@ -38,7 +39,7 @@ public:
         demands.boundsProbeCapture = demands.boundsProbeCapture || rayDemands.boundsProbeCapture;
     }
 
-    void PrepareView(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared) override
+    void PrepareView(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared) override
     {
         m_build.debugReady = PrepareRayDebugView(context, view, shared);
         m_build.reflectionReady = PrepareRayReflectionView(context, view, shared, view.renderPlan.rasterPlan);
@@ -75,7 +76,7 @@ public:
     }
 
     [[nodiscard]] bool BuildWholeView(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
-        RenderSharedResources& shared, const ViewPipelineExtensions& extensions) override
+        CommonRenderResources& shared, const ViewPipelineExtensions& extensions) override
     {
         if (m_build.pathReady && view.renderPlan.effectiveMode == RenderMode::PATH_TRACING) {
             BuildRayPathViewPipeline(pipeline, context, view, shared, extensions);
@@ -88,7 +89,7 @@ public:
     }
 
     void AddAfterGBufferPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
-        RenderSharedResources& shared) override
+        CommonRenderResources& shared) override
     {
         if (context.rayReflectionPlanned) {
             BuildRayReflectionPipeline(pipeline, view, shared, context);
@@ -96,7 +97,7 @@ public:
     }
 
     void AddPresentationDiagnostics(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
-        RenderSharedResources& shared, std::string_view source) override
+        CommonRenderResources& shared, std::string_view source) override
     {
         if (m_build.debugReady) {
             BuildRayDebugPipeline(pipeline, view, shared, context.resources, source);

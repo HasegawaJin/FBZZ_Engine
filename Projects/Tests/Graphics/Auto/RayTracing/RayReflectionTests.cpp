@@ -314,7 +314,7 @@ protected:
         gpu.surfaceMaterials = resources.Buffers().CreateStructured(surfaces.data(), gpu.instanceCount, sizeof(renderer::RaySurfaceRecord));
         gpu.ready = true;
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        renderer::RenderSharedResources shared;
+        renderer::CommonRenderResources shared;
         renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load((shaderRoot / "RayTracing/RayReflection.cs.hlsl").generic_string());
         if (testCase.reconstructionEnabled)
             renderer::RayTracingShared(shared).reflectionReconstructionShader = resources.Shaders().Load((shaderRoot / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());

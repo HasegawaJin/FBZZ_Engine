@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <TestKit/TestKit.hpp>
+#include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
+#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
@@ -395,6 +397,8 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
 TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbonsForCurrentCamera)
 {
     auto& resources = *m_resources;
+    // 描く順を頂点バッファの中身で確かめるため、インスタンス描画のシェーダーを持たない空の持ち主で始める。
+    renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     renderer::RenderPassHandles handles;
     handles.particleShader = resources.Shaders().Load("Particle.hlsl");
     handles.trailShader = resources.Shaders().Load("ParticleTrail.hlsl");

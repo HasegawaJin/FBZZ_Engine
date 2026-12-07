@@ -5,6 +5,11 @@
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Pipeline/Resources/OwnerHandles.hpp>
+#include <Graphics/Passes/Geometry/DeferredResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 
 namespace fbzz::renderer {
@@ -42,7 +47,7 @@ private:
 
 const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRenderer& renderer,
     const RenderSettings& settings, RenderViewResources& view,
-    const RenderSharedResources& shared, const RenderPassHandles& handles,
+    const CommonRenderResources& shared, const RenderPassHandles& handles,
     bool experimentalFeaturesEnabled, const RenderExtensionList& extensions)
 {
     FBZZ_PROFILE_SCOPE("Graphics::PrepareViewRenderPlan");
@@ -57,26 +62,40 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRen
             ? output && output->GetWidth() == view.nativeWidth && output->GetHeight() == view.nativeHeight
             : renderer.GetWidth() == view.nativeWidth && renderer.GetHeight() == view.nativeHeight);
 
+    // 機能ごとの持ち主は作らずに引く。まだ無い (または空の) 持ち主は、その機能の資源が無いものとして扱う。
+    const auto deferredShader = [&](ResourceHandle<ShaderTag> DeferredResources::* member) {
+        return OwnedHandle(resources, member);
+    };
+    const auto postShader = [&](ResourceHandle<ShaderTag> PostProcessResources::* member) {
+        return OwnedHandle(resources, member);
+    };
+    const auto clusterBuffer = [&](ResourceHandle<ConstantBufferTag> ClusterLightResources::* member) {
+        return OwnedHandle(resources, member);
+    };
+
     available.opaque = {
         hasViewExtent(view.gbuffer) && resources.Get(view.gbuffer)->GetColorCount() == GBUFFER_COLOR_COUNT
-            && resources.Get(shared.gbufferShader),
-        resources.Get(shared.deferredLightingShader) != nullptr,
+            && resources.Get(deferredShader(&DeferredResources::gbufferShader)),
+        resources.Get(deferredShader(&DeferredResources::deferredLightingShader)) != nullptr,
         resources.Get(shared.depthCopyShader) != nullptr,
     };
     available.rasterPipelineReady = hasViewExtent(view.hdr) && hasViewExtent(view.ldr)
         && resources.Get(shared.frameCB) && resources.Get(shared.objectCB)
-        && resources.Get(shared.lightCB) && resources.Get(shared.postprocCB) && resources.Get(view.advancedGraphicsCB)
+        && resources.Get(shared.lightCB) && resources.Get(OwnedHandle(resources, &PostProcessResources::postprocCB))
+        && resources.Get(view.advancedGraphicsCB)
         && resources.Get(settings.IsWireframe() ? shared.wireframePSO : shared.defaultPSO)
-        && resources.Get(shared.postprocPSO) && resources.Get(shared.compositeShader);
+        && resources.Get(shared.postprocPSO) && resources.Get(postShader(&PostProcessResources::compositeShader));
     if (view.needsUpscale && available.rasterPipelineReady) {
         const bool magnify = view.width < view.nativeWidth || view.height < view.nativeHeight;
-        const auto filter = magnify ? shared.upscaleShader : shared.downscaleShader;
+        const auto filter = magnify ? postShader(&PostProcessResources::upscaleShader)
+                                    : postShader(&PostProcessResources::downscaleShader);
         available.rasterPipelineReady = hasViewExtent(view.upscaleSrc)
             && (resources.Get(filter) || resources.Get(shared.copyColorShader));
     }
     available.clusteredLightingReady = !settings.IsUnlit() && !settings.clustered.forceAllLights
-        && resources.Get(handles.punctualLightBuffer) && resources.Get(shared.clusterCB)
-        && resources.Get(shared.clusterIndexBuffer) && resources.Get(shared.clusterCullCS);
+        && resources.Get(handles.punctualLightBuffer) && resources.Get(clusterBuffer(&ClusterLightResources::clusterCB))
+        && resources.Get(OwnedHandle(resources, &ClusterLightResources::clusterIndexBuffer))
+        && resources.Get(OwnedHandle(resources, &ClusterLightResources::clusterCullCS));
 
     // RASTER 以外の方式 (レイトレーシングなど) は、拡張が自分の状態から準備状況と被覆を決めて解決する。
     const RenderPlanInputs planInputs{resources, settings, view, shared, handles, renderer.GetCapabilities(),

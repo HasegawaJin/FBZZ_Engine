@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
@@ -37,6 +39,7 @@
 #include <future>
 #include <string>
 #include <vector>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 
 namespace fbzz::tests {
 namespace {
@@ -67,10 +70,10 @@ TEST_F(DX12RecordingTest, RemovedFenceDoesNotCompleteTextureUpload)
 {
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    auto* fence = context.GetFrameRetirementFence();
+    auto* fence = context.GetFrameSync().GetFrameRetirementFence();
     const auto previous = fence->GetCompletedValue();
     ASSERT_TRUE(SUCCEEDED(fence->Signal(UINT64_MAX)));
-    EXPECT_NE(context.GetUploadStatus(1), renderer::UploadStatus::COMPLETE);
+    EXPECT_NE(context.GetUploads().GetUploadStatus(1), renderer::UploadStatus::COMPLETE);
     ASSERT_TRUE(SUCCEEDED(fence->Signal(previous)));
 }
 
@@ -79,25 +82,25 @@ TEST_F(DX12RecordingTest, SynchronousTextureRegistrationPrefersCopyQueue)
 {
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.SetUseCopyQueue(true);
-    if (!context.UsesCopyQueue()) {
+    context.GetUploads().SetUseCopyQueue(true);
+    if (!context.GetUploads().UsesCopyQueue()) {
         GTEST_SKIP() << "専用コピーキューを利用できません";
     }
     const std::array<uint8_t, 4> pixel{17, 31, 63, 255};
-    const renderer::DX12Context::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
+    const renderer::DX12UploadQueue::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
     const std::span levels(&mip, 1);
     Microsoft::WRL::ComPtr<ID3D12Resource> first;
     Microsoft::WRL::ComPtr<ID3D12Resource> immediate;
     Microsoft::WRL::ComPtr<ID3D12Resource> last;
     uint64_t before = 0;
     uint64_t after = 0;
-    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, first, before));
-    ASSERT_NE(before & renderer::DX12Context::kCopyQueueTokenBit, 0u);
-    ASSERT_TRUE(context.UploadTexture2DMips(levels, immediate));
-    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, last, after));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, first, before));
+    ASSERT_NE(before & renderer::DX12UploadQueue::kCopyQueueTokenBit, 0u);
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, immediate));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, last, after));
     EXPECT_GT(after - before, 1u);
-    context.SetUseCopyQueue(false);
-    ASSERT_TRUE(context.UploadTexture2DMips(levels, immediate));
+    context.GetUploads().SetUseCopyQueue(false);
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, immediate));
 }
 
 /// @brief フレーム外の矩形更新は描画キューが停止中でも返り、後続の GPU コマンドから更新値を読める。
@@ -105,15 +108,15 @@ TEST_F(DX12RecordingTest, UpdatesDynamicTextureWithoutWaitingForEarlierGpuWork)
 {
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.SetRenderWhenOccluded(true);
+    context.GetSwapChain().SetRenderWhenOccluded(true);
     renderer::DX12Texture texture;
     ASSERT_TRUE(texture.InitDynamic(&context, nullptr, 2, 1, renderer::DynamicTextureFormat::R8));
-    context.Flush();
+    context.GetFrameSync().Flush();
 
     // 既存の GPU 作業をフェンスで止めたまま、CPU が連続更新を受け付けるか確認する。
     Microsoft::WRL::ComPtr<ID3D12Fence> gate;
     ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate))));
-    ASSERT_TRUE(SUCCEEDED(context.GetCommandQueue()->Wait(gate.Get(), 1)));
+    ASSERT_TRUE(SUCCEEDED(context.GetFrameSync().GetCommandQueue()->Wait(gate.Get(), 1)));
     auto update = std::async(std::launch::async, [&texture] {
         uint8_t pixel = 42;
         const bool first = texture.UpdateRegion(1, 0, 1, 1, &pixel, 1);
@@ -147,7 +150,7 @@ TEST_F(DX12RecordingTest, UpdatesDynamicTextureWithoutWaitingForEarlierGpuWork)
     ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
         &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))));
     ASSERT_TRUE(context.BeginFrame());
-    auto* commands = context.GetCommandList();
+    auto* commands = context.GetFrameSync().GetCommandList();
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition = {texture.GetResource(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
@@ -162,7 +165,7 @@ TEST_F(DX12RecordingTest, UpdatesDynamicTextureWithoutWaitingForEarlierGpuWork)
     destination.PlacedFootprint = layout;
     commands->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
     ASSERT_GT(context.EndFrame(), 0u);
-    context.Flush();
+    context.GetFrameSync().Flush();
 
     void* mapped = nullptr;
     ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));
@@ -178,26 +181,26 @@ TEST_F(DX12RecordingTest, CompletedCopyBecomesPublishableAtFrameBoundary)
 {
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.SetUseCopyQueue(true);
-    if (!context.UsesCopyQueue()) {
+    context.GetUploads().SetUseCopyQueue(true);
+    if (!context.GetUploads().UsesCopyQueue()) {
         GTEST_SKIP() << "専用コピーキューを利用できません";
     }
-    context.SetRenderWhenOccluded(true);
+    context.GetSwapChain().SetRenderWhenOccluded(true);
     ASSERT_TRUE(context.BeginFrame());
 
     const std::array<uint8_t, 4> pixel{17, 31, 63, 255};
-    const renderer::DX12Context::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
+    const renderer::DX12UploadQueue::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
     const std::span levels(&mip, 1);
     Microsoft::WRL::ComPtr<ID3D12Resource> streamed;
     Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
     uint64_t token = 0;
-    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, streamed, token));
-    ASSERT_TRUE(context.UploadTexture2DMips(levels, synchronous));
-    EXPECT_EQ(context.GetUploadStatus(token), renderer::UploadStatus::PENDING);
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, streamed, token));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, synchronous));
+    EXPECT_EQ(context.GetUploads().GetUploadStatus(token), renderer::UploadStatus::PENDING);
     ASSERT_GT(context.EndFrame(), 0u);
-    EXPECT_EQ(context.GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
+    EXPECT_EQ(context.GetUploads().GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
     ASSERT_TRUE(context.BeginFrame());
-    EXPECT_EQ(context.GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
+    EXPECT_EQ(context.GetUploads().GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
     ASSERT_GT(context.EndFrame(), 0u);
 }
 
@@ -212,20 +215,20 @@ TEST_F(DX12RecordingTest, DiscardedCopySurvivesItsGraphicsFrame)
     std::atomic_bool destroyed = false;
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.SetUseCopyQueue(true);
-    if (!context.UsesCopyQueue()) {
+    context.GetUploads().SetUseCopyQueue(true);
+    if (!context.GetUploads().UsesCopyQueue()) {
         GTEST_SKIP() << "専用コピーキューを利用できません";
     }
-    context.SetRenderWhenOccluded(true);
+    context.GetSwapChain().SetRenderWhenOccluded(true);
 
     const std::array<uint8_t, 4> pixel{17, 31, 63, 255};
-    const renderer::DX12Context::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
+    const renderer::DX12UploadQueue::TextureMip mip{pixel.data(), 1, 1, pixel.size()};
     const std::span levels(&mip, 1);
     Microsoft::WRL::ComPtr<ID3D12Resource> streamed;
     Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
     uint64_t token = 0;
-    ASSERT_TRUE(context.UploadTexture2DMipsAsync(levels, streamed, token));
-    ASSERT_TRUE(context.UploadTexture2DMips(levels, synchronous));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, streamed, token));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, synchronous));
     Microsoft::WRL::ComPtr<ID3DDestructionNotifier> notifier;
     ASSERT_TRUE(SUCCEEDED(streamed.As(&notifier)));
     UINT registration = 0;
@@ -244,14 +247,14 @@ TEST_F(DX12RecordingTest, DiscardedCopySurvivesItsGraphicsFrame)
         }
     } gate;
     ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence))));
-    ASSERT_TRUE(SUCCEEDED(context.GetCommandQueue()->Wait(gate.fence.Get(), 1)));
+    ASSERT_TRUE(SUCCEEDED(context.GetFrameSync().GetCommandQueue()->Wait(gate.fence.Get(), 1)));
     ASSERT_TRUE(context.BeginFrame());
     ASSERT_GT(context.EndFrame(), 0u);
     ASSERT_TRUE(context.BeginFrame());
     EXPECT_FALSE(destroyed.load());
     ASSERT_TRUE(SUCCEEDED(gate.fence->Signal(1)));
     ASSERT_GT(context.EndFrame(), 0u);
-    context.Flush();
+    context.GetFrameSync().Flush();
 }
 
 /// @brief 行・深度方向に余白がある 3D 入力を両方のキューで転送し、GPU から各画素を読み戻す。
@@ -259,7 +262,7 @@ TEST_F(DX12RecordingTest, TextureUploadPreservesPaddedVolumeRowsOnBothQueues)
 {
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.SetRenderWhenOccluded(true);
+    context.GetSwapChain().SetRenderWhenOccluded(true);
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
     desc.Width = 3;
@@ -295,16 +298,16 @@ TEST_F(DX12RecordingTest, TextureUploadPreservesPaddedVolumeRowsOnBothQueues)
 
     for (const bool useCopyQueue : {true, false}) {
         SCOPED_TRACE(useCopyQueue);
-        context.SetUseCopyQueue(useCopyQueue);
+        context.GetUploads().SetUseCopyQueue(useCopyQueue);
         ASSERT_TRUE(context.BeginFrame());
         Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-        ASSERT_TRUE(context.UploadTextureSubresources(desc, std::span(&source, 1), texture));
+        ASSERT_TRUE(context.GetUploads().UploadTextureSubresources(desc, std::span(&source, 1), texture));
 
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Transition = {texture.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
                               D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE};
-        auto* commands = context.GetCommandList();
+        auto* commands = context.GetFrameSync().GetCommandList();
         commands->ResourceBarrier(1, &barrier);
         D3D12_TEXTURE_COPY_LOCATION from{};
         from.pResource = texture.Get();
@@ -316,8 +319,8 @@ TEST_F(DX12RecordingTest, TextureUploadPreservesPaddedVolumeRowsOnBothQueues)
         commands->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
         const auto frame = context.EndFrame();
         ASSERT_GT(frame, 0u);
-        context.Flush();
-        ASSERT_EQ(context.GetUploadStatus(frame), renderer::UploadStatus::COMPLETE);
+        context.GetFrameSync().Flush();
+        ASSERT_EQ(context.GetUploads().GetUploadStatus(frame), renderer::UploadStatus::COMPLETE);
 
         void* mapped = nullptr;
         ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));
@@ -371,14 +374,14 @@ TEST_F(DX12RecordingTest, ComputeUnavailableKeepsGraphicsRecording)
 {
     renderer::DX12Context context;
     ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.SetRenderWhenOccluded(true);
-    context.SetUseAsyncCompute(false);
+    context.GetSwapChain().SetRenderWhenOccluded(true);
+    context.GetFrameSync().SetUseAsyncCompute(false);
     ASSERT_TRUE(context.BeginFrame());
-    EXPECT_EQ(context.BeginComputeList(0), nullptr);
-    EXPECT_FALSE(context.IsComputeListOpen());
-    ASSERT_TRUE(context.IsFrameOpen());
+    EXPECT_EQ(context.GetFrameSync().BeginComputeList(0), nullptr);
+    EXPECT_FALSE(context.GetFrameSync().IsComputeListOpen());
+    ASSERT_TRUE(context.GetFrameSync().IsFrameOpen());
     EXPECT_GT(context.EndFrame(), 0u);
-    EXPECT_FALSE(context.IsFrameOpen());
+    EXPECT_FALSE(context.GetFrameSync().IsFrameOpen());
     ASSERT_TRUE(context.BeginFrame());
     EXPECT_GT(context.EndFrame(), 0u);
 }
@@ -831,14 +834,15 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         EXPECT_NE(viewA.advancedGraphicsCB, viewB.advancedGraphicsCB);
         EXPECT_EQ(rendering.FindView(99), nullptr);
         // 構成の準備に必要な実 GPU 資源。ここではパス登録を検証し、シーンの描画は実行しない。
-        auto& shared = rendering.Shared();
+        auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
         shared.frameCB = resources.Buffers().CreateConstant(256);
         shared.objectCB = resources.Buffers().CreateConstant(256);
         shared.lightCB = resources.Buffers().CreateConstant(256);
-        shared.postprocCB = resources.Buffers().CreateConstant(256);
+        postProcessRes.postprocCB = resources.Buffers().CreateConstant(256);
         shared.defaultPSO = state;
         shared.postprocPSO = state;
-        shared.compositeShader = shader;
+        postProcessRes.compositeShader = shader;
         renderer::RenderPassHandles planHandles;
         const auto planA = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, shared, planHandles);
         ASSERT_TRUE(planA.IsValid());

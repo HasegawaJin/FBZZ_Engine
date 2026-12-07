@@ -6,6 +6,7 @@
 #include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionPass.hpp>
@@ -44,7 +45,7 @@ bool NeedsRaySceneInputs(const RenderPassContext& context)
     return capabilities.inlineRayQuery && capabilities.bindless;
 }
 
-ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, RenderSharedResources& shared, bool requested)
+ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, CommonRenderResources& shared, bool requested)
 {
     ProjectRayQueryScene result;
     if (!requested) {
@@ -219,7 +220,7 @@ bool IsRayDebugView(ViewMode mode)
         || mode == ViewMode::RayInstanceId;
 }
 
-bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
+bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -265,7 +266,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
 }
 
 bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& view,
-    RenderSharedResources& shared, const OpaqueRenderPlan& opaquePlan)
+    CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -489,7 +490,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
 }
 
 void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    RenderSharedResources& shared, RenderPassContext& context)
+    CommonRenderResources& shared, RenderPassContext& context)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -619,7 +620,7 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
 }
 
 void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    RenderSharedResources& shared, ResourceManager& resources, std::string_view outputName)
+    CommonRenderResources& shared, ResourceManager& resources, std::string_view outputName)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);

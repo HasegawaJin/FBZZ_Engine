@@ -6,6 +6,9 @@
 #include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Pipeline/Resources/OwnerHandles.hpp>
+#include <Graphics/Passes/Geometry/DeferredResources.hpp>
 #include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
 #include <Graphics/Passes/RayTracing/RayGameReconstructionPass.hpp>
 #include <Graphics/Passes/Geometry/GBufferPass.hpp>
@@ -81,7 +84,7 @@ void AppendGameWords(std::vector<uint32_t>& key, const T& value)
     key.insert(key.end(), words.begin(), words.end());
 }
 
-bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
+bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -94,7 +97,7 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
         rayShared.gameReconstructionShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayGameReconstruction.cs.hlsl");
     }
     if (!resources.Get(rayShared.gameReconstructionShader) || !resources.Get(view.gbuffer)
-        || !resources.Get(shared.gbufferShader)) {
+        || !resources.Get(OwnedHandle(resources, &DeferredResources::gbufferShader))) {
         return false;
     }
     if (!resources.Get(game.transport) || !resources.Get(game.surface)
@@ -211,7 +214,7 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
 
 }
 
-bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
+bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -461,7 +464,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
 }
 
 void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,
-    RenderViewResources& view, RenderSharedResources& shared, const ViewPipelineExtensions& extensions)
+    RenderViewResources& view, CommonRenderResources& shared, const ViewPipelineExtensions& extensions)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);

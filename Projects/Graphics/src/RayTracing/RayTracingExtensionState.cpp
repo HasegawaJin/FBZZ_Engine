@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 
 namespace fbzz::renderer {
@@ -99,12 +100,12 @@ const RayTracingViewState* FindRayTracingView(const RenderViewResources& view)
     return view.extensionState.Find<RayTracingViewState>(RAY_TRACING_EXTENSION_ID);
 }
 
-RayTracingSharedState& RayTracingShared(RenderSharedResources& shared)
+RayTracingSharedState& RayTracingShared(CommonRenderResources& shared)
 {
     return shared.extensionState.GetOrCreate<RayTracingSharedState>(RAY_TRACING_EXTENSION_ID);
 }
 
-const RayTracingSharedState* FindRayTracingShared(const RenderSharedResources& shared)
+const RayTracingSharedState* FindRayTracingShared(const CommonRenderResources& shared)
 {
     return shared.extensionState.Find<RayTracingSharedState>(RAY_TRACING_EXTENSION_ID);
 }

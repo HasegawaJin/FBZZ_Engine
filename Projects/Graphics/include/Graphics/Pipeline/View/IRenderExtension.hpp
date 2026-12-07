@@ -24,7 +24,7 @@ struct RenderPassHandles;
 struct RenderModeRequest;
 struct RenderSettings;
 struct RenderViewResources;
-struct RenderSharedResources;
+struct CommonRenderResources;
 struct ResolvedRenderPlan;
 struct ViewPipelineExtensions;
 
@@ -33,7 +33,7 @@ struct RenderPlanInputs {
     ResourceManager& resources; ///< GPU 資源の管理器。ハンドルの実在・寸法を確かめる。
     const RenderSettings& settings; ///< 当該ビューの描画設定。
     const RenderViewResources& view; ///< 当該ビューの資源 (拡張が預けた状態を含む)。
-    const RenderSharedResources& shared; ///< ビューをまたいで共有する資源 (拡張が預けた状態を含む)。
+    const CommonRenderResources& shared; ///< ビューをまたいで共有する資源 (拡張が預けた状態を含む)。
     const RenderPassHandles& handles; ///< 当該ビューのパス間で共有するハンドル。
     const GraphicsCapabilities& capabilities; ///< GPU の能力。
     bool experimentalFeaturesEnabled; ///< ホストが当該セッションで実験機能 (開発保留中の機能) を許可したか。
@@ -44,7 +44,7 @@ struct RenderPlanInputs {
 /// @note 実装は構築の途中経過を、次のフックへの引き継ぎとしてメンバーに持ってよい (次の BeginViewBuild で捨てる)。
 /// @note フックの呼び出し順: BeginViewBuild → PrepareView → (通常経路の計画の解決: ResolveRenderMode) → PlanView →
 /// @note       BuildWholeView → AddAfterGBufferPasses → AddPresentationDiagnostics。
-/// @note 拡張がビュー単位・共有で持つ状態は、RenderViewResources / RenderSharedResources の extensionState に
+/// @note 拡張がビュー単位・共有で持つ状態は、RenderViewResources / CommonRenderResources の extensionState に
 /// @note       拡張 ID (Name) をキーに預ける (RenderExtensionState)。通常経路は状態の型を知らない。
 class IRenderExtension {
 public:
@@ -62,7 +62,7 @@ public:
     /// @param[in,out] view 当該ビューの資源。
     /// @param[in,out] shared ビューをまたいで共有する資源。
     virtual void PrepareView([[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
-        [[maybe_unused]] RenderSharedResources& shared)
+        [[maybe_unused]] CommonRenderResources& shared)
     {
     }
 
@@ -108,7 +108,7 @@ public:
     /// @return 引き受けた場合は true。true を返した時点で通常経路はそのビューのパスを登録しない。
     [[nodiscard]] virtual bool BuildWholeView([[maybe_unused]] RenderPipeline& pipeline,
         [[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
-        [[maybe_unused]] RenderSharedResources& shared, [[maybe_unused]] const ViewPipelineExtensions& extensions)
+        [[maybe_unused]] CommonRenderResources& shared, [[maybe_unused]] const ViewPipelineExtensions& extensions)
     {
         return false;
     }
@@ -120,7 +120,7 @@ public:
     /// @param[in,out] shared ビューをまたいで共有する資源。
     virtual void AddAfterGBufferPasses([[maybe_unused]] RenderPipeline& pipeline,
         [[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
-        [[maybe_unused]] RenderSharedResources& shared)
+        [[maybe_unused]] CommonRenderResources& shared)
     {
     }
 
@@ -132,7 +132,7 @@ public:
     /// @param[in] source 診断表示の入力になる、LDR チェーンの終端の資源名。
     virtual void AddPresentationDiagnostics([[maybe_unused]] RenderPipeline& pipeline,
         [[maybe_unused]] RenderPassContext& context, [[maybe_unused]] RenderViewResources& view,
-        [[maybe_unused]] RenderSharedResources& shared, [[maybe_unused]] std::string_view source)
+        [[maybe_unused]] CommonRenderResources& shared, [[maybe_unused]] std::string_view source)
     {
     }
 };

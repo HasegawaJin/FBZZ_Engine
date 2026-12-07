@@ -4,6 +4,7 @@
 /// @date    2026-10-01
 #include <Graphics/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
@@ -43,7 +44,7 @@ void AppendTexture(std::vector<uint32_t>& key, ResourceHandle<TextureTag> handle
 } /// @note anonymous namespace
 
 bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewResources& view,
-    RenderSharedResources& shared)
+    CommonRenderResources& shared)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);

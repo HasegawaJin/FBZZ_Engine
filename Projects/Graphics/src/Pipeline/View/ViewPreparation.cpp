@@ -2,6 +2,11 @@
 /// @brief   カスケードのフィッティングとビュー別 GPU 定数の組み立て。
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
+#include <Graphics/Pipeline/Resources/OwnerHandles.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Passes/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
@@ -135,15 +140,16 @@ void PrepareViewJitter(RenderPassContext& context, RenderViewResources& view)
 }
 
 const char* ObjectMaskDisabledReason(const RenderViewResources& view,
-    const RenderSharedResources& shared, const RenderSettings& settings, uint64_t frame)
+    ResourceManager& resources, const RenderSettings& settings, uint64_t frame)
 {
     if (!view.objectMask.IsValid()) {
         return "objectMaskRT 未作成";
     }
-    if (!shared.selectionMaskPso.IsValid()) {
+    if (!OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()) {
         return "selectionMaskPso 未作成";
     }
-    if (!shared.objectMaskShader.IsValid() && !shared.objectMaskSkinnedShader.IsValid()) {
+    if (!OwnedHandle(resources, &OutlineMaskResources::objectMaskShader).IsValid()
+        && !OwnedHandle(resources, &OutlineMaskResources::objectMaskSkinnedShader).IsValid()) {
         return "Pipeline/Mask のシェーダーが両方とも読めない";
     }
     if (settings.objectMaskRequests.empty()) {
@@ -158,7 +164,7 @@ const char* ObjectMaskDisabledReason(const RenderViewResources& view,
 }
 
 StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources,
-    const Camera& camera, const RenderSettings& settings, const RenderSharedResources& shared, RenderViewResources& view,
+    const Camera& camera, const RenderSettings& settings, const CommonRenderResources& shared, RenderViewResources& view,
     const ShadowBounds& bounds, const math::Vector3& lightDirection, float shadowDistance, float shadowBias,
     PreparedShadows& shadows, const FarShadowCacheKey* key, uint64_t frame)
 {
@@ -198,22 +204,25 @@ StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resourc
 }
 
 ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
-    const RenderViewResources& view, const RenderSharedResources& shared, bool previewSelection, uint64_t frame)
+    const RenderViewResources& view, bool previewSelection, uint64_t frame)
 {
     const auto& settings = context.settings;
+    ResourceManager& resources = context.resources;
     const auto& opaque = view.renderPlan.rasterPlan;
     const bool screenSpaceReady = opaque.HasScreenSpaceInputs();
     context.isDeferred = opaque.UsesDeferredLighting();
     context.gbufferDepthReady = screenSpaceReady;
     context.ssaoEnabled = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
-        && shared.ssaoShader.IsValid() && shared.ssaoBlurShader.IsValid()
+        && OwnedHandle(resources, &PostProcessResources::ssaoShader).IsValid()
+        && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid()
         && view.ssaoRaw.IsValid() && view.ssaoBlur.IsValid();
     context.selectionOutlineEnabled = settings.showSelectionOutline
         && (!settings.selectedObjects.empty() || previewSelection) && view.selectionMask.IsValid()
-        && shared.selectionMaskPso.IsValid() && shared.selectionOutlineShader.IsValid();
+        && OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()
+        && OwnedHandle(resources, &OutlineMaskResources::selectionOutlineShader).IsValid();
 
     ScreenSpaceViewEffects effects;
-    effects.objectMaskDisabledReason = ObjectMaskDisabledReason(view, shared, settings, frame);
+    effects.objectMaskDisabledReason = ObjectMaskDisabledReason(view, resources, settings, frame);
     context.objectMaskEnabled = effects.objectMaskDisabledReason == nullptr;
     if (screenSpaceReady && settings.IsGtaoActive() && view.gtaoBlur.IsValid()) {
         context.screenAoTexture = view.gtaoBlur;
@@ -646,7 +655,7 @@ void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& 
     }
 }
 
-void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared)
+void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view)
 {
     const auto& camera = context.camera;
     context.cullProjScaleY = camera.GetProjectionMatrix().m[1][1];
@@ -657,7 +666,7 @@ void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& vie
     context.outputWidth = view.nativeWidth;
     context.outputHeight = view.nativeHeight;
     context.chainOutputRT = (view.needsUpscale && view.upscaleSrc.IsValid()) ? view.upscaleSrc : context.outputRT;
-    context.environmentResources = &shared.sEnvironmentResources;
+    context.environmentResources = &context.resources.Lifetime().AcquireOwnedSystem<SkyResources>().environmentResources;
     context.froxelFogState = &view.froxelState;
     PrepareViewJitter(context, view);
 }

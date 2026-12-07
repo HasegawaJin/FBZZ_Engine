@@ -14,7 +14,7 @@ SSR の生産者と解決パスは HDR / SSRResult の依存を宣言する。�
 
 ## 地形と環境光
 
-Forward / GBuffer は同じ TerrainSurface、材質の法線強度・roughness、天候と Specular AA を使う。描画方式による法線増幅・roughness 下限を持たない。法線は world の逆転置で変換し、非一様 scale と shear でも表面に垂直に保つ。描画資源は ResourceManager の RenderSharedResources が所有し、複数 Manager の交互描画と Reset で共有しない。Forward は IBL 有効時に Deferred と同じ PBR 環境光の供給元を使い、水中の光路による減衰も保持する。
+Forward / GBuffer は同じ TerrainSurface、材質の法線強度・roughness、天候と Specular AA を使う。描画方式による法線増幅・roughness 下限を持たない。法線は world の逆転置で変換し、非一様 scale と shear でも表面に垂直に保つ。描画資源は ResourceManager の持ち主 (CommonRenderResources と機能ごとの持ち主) が所有し、複数 Manager の交互描画と Reset で共有しない。Forward は IBL 有効時に Deferred と同じ PBR 環境光の供給元を使い、水中の光路による減衰も保持する。
 
 拡散と鏡面 IBL の色を一律に無彩色へ寄せない。ルックの彩度は既存の Post Process Profile が調整する。遮蔽・金属度を無視した定数の間接光下限を加えない。Raster と ray hit は同じ拡散間接光の式を使う。
 

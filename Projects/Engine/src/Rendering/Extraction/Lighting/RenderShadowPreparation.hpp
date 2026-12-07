@@ -21,7 +21,7 @@ struct ViewShadowPreparation {
 /// @param[in] frameCount 現在のフレーム番号 (RenderPassContext::frameCount)。静的カスケードのキャッシュ世代に使う。
 [[nodiscard]] ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
     renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
-    const renderer::RenderSharedResources& shared, renderer::RenderViewResources& viewTargets,
+    const renderer::CommonRenderResources& shared, renderer::RenderViewResources& viewTargets,
     const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask,
     uint64_t frameCount);
 

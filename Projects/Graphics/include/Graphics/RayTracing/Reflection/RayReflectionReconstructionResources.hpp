@@ -14,7 +14,7 @@
 namespace fbzz::renderer {
 struct RenderPassContext;
 struct RenderViewResources;
-struct RenderSharedResources;
+struct CommonRenderResources;
 
 /// @note Static-content keys prove unchanged terminal geometry/material; kind0 rejects moving reuse, kind1 is a reflected mesh terminal, kind2 is thin transmission with a known constant reflected environment.
 /// @note terminalPositionParameter.w is zero for opaque and the first thin interface IOR for transmission.
@@ -109,5 +109,5 @@ struct RayReflectionReconstructionViewResources {
 /// @return false は再構成だけを無効化し、同フレームの生 Reflection を維持する。
 /// @note 実験 RT のセッション許可なしでは専用 shader / GPU 資源を生成せず false。
 [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionReconstruction(RenderPassContext& context,
-    RenderViewResources& view, RenderSharedResources& shared);
+    RenderViewResources& view, CommonRenderResources& shared);
 } // namespace fbzz::renderer

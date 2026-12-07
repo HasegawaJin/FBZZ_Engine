@@ -16,7 +16,6 @@ namespace fbzz::renderer {
 /// @note RenderPassHandles が 1 ビュー分に束ねる機能別資源の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct WaterPassHandles {
-    renderer::ResourceHandle<renderer::ShaderTag> causticsShader; ///< 水面を通過する集光模様の描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::PipelineStateTag> causticsPSO; ///< 水面を通過する集光模様の描画に使うパイプライン状態のハンドル。
 
     /// @note 水面の屈折用コピー (ビュー単位)

@@ -354,7 +354,7 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
 TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpochHandleAndConsumedValues)
 {
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
@@ -398,7 +398,7 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
 TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnversionedWritesCannotReuse)
 {
     renderer::RenderViewResources view;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     ActiveVolume(0, ShVolume());
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;

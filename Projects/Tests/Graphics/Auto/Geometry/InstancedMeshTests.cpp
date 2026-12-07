@@ -6,6 +6,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Logger/ILogSink.hpp>
+#include <Graphics/Pipeline/Geometry/MeshletDrawResources.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
 #include <Graphics/Passes/Geometry/Lighting/ShadowPass.hpp>
@@ -272,7 +273,7 @@ TEST_F(InstancedMeshTest, ClusteredWindUsesCpuAndGpuSelectedPlacementIds)
     const auto reference = Render(scene, 1);
     ASSERT_TRUE(std::any_of(reference.begin(), reference.end(), [](float value) { return value > 0.1f; }));
     Same(reference, Render(scene, 4));
-    EXPECT_TRUE(m_resources->Rendering().Shared().meshletDraw.compactShader.IsValid());
+    EXPECT_TRUE(m_resources->Lifetime().AcquireOwnedSystem<renderer::MeshletDrawResources>().compactShader.IsValid());
     Same(reference, Render(scene, 5));
 }
 

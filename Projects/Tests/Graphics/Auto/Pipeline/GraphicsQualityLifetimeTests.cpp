@@ -5,6 +5,12 @@
 #include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Fixtures/GraphicsQualityFixture.hpp"
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include <Graphics/Passes/Geometry/VelocityResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Passes/Geometry/DeferredResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
@@ -715,7 +721,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     // 検出力の確認だけは旧シェーダーを注入し、本番アセットを書き換えない。
     if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
         mutation && std::string_view(mutation) == "velocity-alpha")
-        m_resources->Rendering().Shared().velocityAlphaShader = handles.velocityShader;
+        m_resources->Lifetime().AcquireOwnedSystem<r::VelocityResources>().velocityAlphaShader = handles.velocityShader;
     r::RenderSettings settings;
     r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
     context.renderInputs = scene; context.frustumCullingEnabled = false;
@@ -842,21 +848,24 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
 TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVelocityIsDisabled)
 {
     auto& rendering = m_resources->Rendering();
-    auto& view = rendering.View(94); auto& shared = rendering.Shared();
+    auto& view = rendering.View(94); auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
+    auto& velocityRes = fbzz::renderer_test::AcquireEmptyOwner<r::VelocityResources>(*m_resources);
     r::RenderSettings settings; settings.pipeline = r::RenderingPipeline::Forward;
     settings.postProcess.fxaaEnabled = false; settings.taa.enabled = true; settings.motionBlur.enabled = true;
     settings.postProcess.bloom.enabled = false; settings.passOverrides.push_back({"Velocity",false});
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    shared.frameCB = m_frame; shared.postprocCB = m_post;
+    shared.frameCB = m_frame; postProcessRes.postprocCB = m_post;
     shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-    shared.defaultPSO = shared.postprocPSO = shared.taaPSO = m_opaque;
+    shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    shared.defaultPSO = shared.postprocPSO = postProcessRes.taaPSO = m_opaque;
     shared.copyColorShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    shared.compositeShader = shared.upscaleShader = shared.downscaleShader = shared.copyColorShader;
-    shared.taaShader = m_taa;
-    shared.motionBlurShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
-    shared.velocityShader = m_resources->Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
+    postProcessRes.compositeShader = postProcessRes.upscaleShader = postProcessRes.downscaleShader = shared.copyColorShader;
+    postProcessRes.taaShader = m_taa;
+    postProcessRes.motionBlurShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
+    velocityRes.velocityShader = m_resources->Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
     r::RenderPassHandles handles; rendering.BindPassHandles(view, handles);
     r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = view.width; context.height = view.height; context.outputWidth = context.outputHeight = 8;
@@ -879,7 +888,9 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
     auto& rendering = m_resources->Rendering();
     constexpr uint32_t VIEW_ID = 97;
     auto& view = rendering.View(VIEW_ID);
-    auto& shared = rendering.Shared();
+    auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     r::RenderSettings settings;
     settings.pipeline = r::RenderingPipeline::ForwardPlus;
     settings.clustered.enabled = true;
@@ -890,14 +901,14 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
     settings.postProcess.fxaaEnabled = settings.postProcess.bloom.enabled = false;
 
     shared.frameCB = m_frame;
-    shared.postprocCB = m_post;
+    postProcessRes.postprocCB = m_post;
     shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-    shared.defaultPSO = shared.postprocPSO = shared.taaPSO = m_opaque;
+    shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    shared.defaultPSO = shared.postprocPSO = postProcessRes.taaPSO = m_opaque;
     shared.copyColorShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    shared.compositeShader = shared.copyColorShader;
-    shared.taaShader = m_taa;
+    postProcessRes.compositeShader = shared.copyColorShader;
+    postProcessRes.taaShader = m_taa;
 
     // LDR のカラー面数、体積光の幅、体積光の高さを、確保した実体とグラフの両方から読む。
     using Layout = std::array<uint32_t, 3>;
@@ -962,15 +973,17 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
     auto& rendering = m_resources->Rendering();
     constexpr uint32_t VIEW_ID = 99;
     auto& view = rendering.View(VIEW_ID);
-    auto& shared = rendering.Shared();
+    auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     shared.frameCB = m_frame;
-    shared.postprocCB = m_post;
+    postProcessRes.postprocCB = m_post;
     shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
     shared.defaultPSO = shared.postprocPSO = m_opaque;
     shared.copyColorShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    shared.compositeShader = shared.copyColorShader;
+    postProcessRes.compositeShader = shared.copyColorShader;
 
     const auto writesOutput = [&](std::string_view disabledPass) {
         r::RenderSettings settings;
@@ -1017,7 +1030,10 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
 {
     auto& rendering = m_resources->Rendering();
     auto& view = rendering.View(98);
-    auto& shared = rendering.Shared();
+    auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
+    auto& deferredRes = fbzz::renderer_test::AcquireEmptyOwner<r::DeferredResources>(*m_resources);
     r::RenderSettings settings;
     settings.pipeline = r::RenderingPipeline::Forward;
     settings.shadowEnabled = settings.ibl.enabled = settings.autoExposure.enabled = false;
@@ -1025,20 +1041,20 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
     settings.taa.enabled = settings.ssr.enabled = true;
 
     shared.frameCB = m_frame;
-    shared.postprocCB = m_post;
+    postProcessRes.postprocCB = m_post;
     shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-    shared.defaultPSO = shared.postprocPSO = shared.taaPSO = m_opaque;
+    shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    shared.defaultPSO = shared.postprocPSO = postProcessRes.taaPSO = m_opaque;
     shared.causticsPSO = m_resources->Pipelines().Create(
         {r::RasterizerMode::SOLID, r::BlendMode::ADDITIVE, r::DepthMode::DEPTH_OFF});
-    shared.gbufferShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    shared.ssrShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSR.cs.hlsl");
-    shared.ssrResolveShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSRResolve.hlsl");
+    deferredRes.gbufferShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    postProcessRes.ssrShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSR.cs.hlsl");
+    postProcessRes.ssrResolveShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSRResolve.hlsl");
     shared.copyColorShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    shared.compositeShader = shared.upscaleShader = shared.downscaleShader = shared.copyColorShader;
-    shared.taaShader = m_taa;
-    ASSERT_TRUE(shared.gbufferShader && shared.ssrShader && shared.ssrResolveShader && shared.causticsPSO);
+    postProcessRes.compositeShader = postProcessRes.upscaleShader = postProcessRes.downscaleShader = shared.copyColorShader;
+    postProcessRes.taaShader = m_taa;
+    ASSERT_TRUE(deferredRes.gbufferShader && postProcessRes.ssrShader && postProcessRes.ssrResolveShader && shared.causticsPSO);
 
     const auto renderInputs = std::make_shared<r::RenderInputs>();
     uint64_t previousEpoch = 0;
@@ -1080,7 +1096,9 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
 {
     auto& rendering = m_resources->Rendering();
     auto& view = rendering.View(96);
-    auto& shared = rendering.Shared();
+    auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     r::RenderSettings settings;
     settings.pipeline = r::RenderingPipeline::Forward;
     settings.postProcess.fxaaEnabled = false;
@@ -1088,13 +1106,13 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
 
     shared.frameCB = m_frame;
-    shared.postprocCB = m_post;
+    postProcessRes.postprocCB = m_post;
     shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
     shared.defaultPSO = shared.postprocPSO = m_opaque;
     shared.copyColorShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    shared.compositeShader = shared.upscaleShader = shared.downscaleShader = shared.copyColorShader;
+    postProcessRes.compositeShader = postProcessRes.upscaleShader = postProcessRes.downscaleShader = shared.copyColorShader;
 
     r::RenderPassHandles handles;
     rendering.BindPassHandles(view, handles);
@@ -1281,7 +1299,7 @@ public:
 
     [[nodiscard]] std::string_view Name() const override { return "Recording"; }
     void BeginViewBuild(r::RenderPassContext&) override { calls.emplace_back("BeginViewBuild"); }
-    void PrepareView(r::RenderPassContext&, r::RenderViewResources&, r::RenderSharedResources&) override
+    void PrepareView(r::RenderPassContext&, r::RenderViewResources&, r::CommonRenderResources&) override
     {
         calls.emplace_back("PrepareView");
     }
@@ -1290,13 +1308,13 @@ public:
         calls.emplace_back("PlanView");
     }
     [[nodiscard]] bool BuildWholeView(r::RenderPipeline&, r::RenderPassContext&, r::RenderViewResources&,
-        r::RenderSharedResources&, const r::ViewPipelineExtensions&) override
+        r::CommonRenderResources&, const r::ViewPipelineExtensions&) override
     {
         calls.emplace_back("BuildWholeView");
         return takeOver;
     }
     void AddPresentationDiagnostics(r::RenderPipeline&, r::RenderPassContext&, r::RenderViewResources&,
-        r::RenderSharedResources&, std::string_view) override
+        r::CommonRenderResources&, std::string_view) override
     {
         calls.emplace_back("AddPresentationDiagnostics");
     }
@@ -1308,15 +1326,17 @@ TEST_F(GraphicsQualityShaderTest, ViewBuildCallsRegisteredRenderExtensionsInOrde
     auto& rendering = m_resources->Rendering();
     constexpr uint32_t VIEW_ID = 98;
     auto& view = rendering.View(VIEW_ID);
-    auto& shared = rendering.Shared();
+    auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+    auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
     shared.frameCB = m_frame;
-    shared.postprocCB = m_post;
+    postProcessRes.postprocCB = m_post;
     shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
     shared.defaultPSO = shared.postprocPSO = m_opaque;
     shared.copyColorShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    shared.compositeShader = shared.copyColorShader;
+    postProcessRes.compositeShader = shared.copyColorShader;
 
     r::RenderSettings settings;
     settings.pipeline = r::RenderingPipeline::Forward;

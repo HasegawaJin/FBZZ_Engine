@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/View/IRenderExtension.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
@@ -19,7 +20,7 @@ namespace fbzz::renderer {
 /// @return view.renderPlan への参照。対象ビューの次回の計画更新で内容が変わる。
 [[nodiscard]] FBZZ_GRAPHICS_API const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources,
     IRenderer& renderer, const RenderSettings& settings, RenderViewResources& view,
-    const RenderSharedResources& shared, const RenderPassHandles& handles,
+    const CommonRenderResources& shared, const RenderPassHandles& handles,
     bool experimentalFeaturesEnabled = false, const RenderExtensionList& extensions = {});
 
 /// @brief このビューの TAA サンプルを選び、カメラのジッターを設定する。
@@ -65,14 +66,14 @@ struct ScreenSpaceViewEffects {
     float contactShadowStrength = 0.0f; ///< 合成で使うコンタクトシャドウの強さ。
 };
 [[nodiscard]] FBZZ_GRAPHICS_API ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderPassContext& context,
-    const RenderViewResources& view, const RenderSharedResources& shared, bool previewSelection, uint64_t frame);
+    const RenderViewResources& view, bool previewSelection, uint64_t frame);
 
 /// @brief ローカル光源の静的な影の再利用面を用意する。
 FBZZ_GRAPHICS_API void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResources& view);
 
 /// @brief 静的遠方影の確保とカスケード再利用を決める。
 [[nodiscard]] FBZZ_GRAPHICS_API StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resources,
-    const Camera& camera, const RenderSettings& settings, const RenderSharedResources& shared, RenderViewResources& view,
+    const Camera& camera, const RenderSettings& settings, const CommonRenderResources& shared, RenderViewResources& view,
     const ShadowBounds& bounds, const math::Vector3& lightDirection, float shadowDistance, float shadowBias,
     PreparedShadows& shadows, const FarShadowCacheKey* key, uint64_t frame);
 
@@ -98,8 +99,7 @@ FBZZ_GRAPHICS_API void PrepareAdvancedConstants(RenderPassContext& context, Rend
 FBZZ_GRAPHICS_API void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& view);
 
 /// @brief Graphics が所有するビュー出力とパスの実行状態を設定する。
-FBZZ_GRAPHICS_API void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view,
-    RenderSharedResources& shared);
+FBZZ_GRAPHICS_API void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& view);
 
 /// @brief Scene から渡された照明と影の準備結果を結合し、ビューの光源バッファを更新する。
 FBZZ_GRAPHICS_API void PrepareViewLighting(RenderPassContext& context, RenderViewResources& view,

@@ -187,7 +187,7 @@ protected:
         renderer::RenderPassHandles handles;
         renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
         context.experimentalFeaturesEnabled = true;
-        renderer::RenderSharedResources shared;
+        renderer::CommonRenderResources shared;
         view.renderPlan = {};
         view.renderPlan.failureReason = renderer::RenderPlanReason::NONE;
         renderer::BuildViewPipeline(view.pipeline, context, view, shared, {}, WithRayTracing());

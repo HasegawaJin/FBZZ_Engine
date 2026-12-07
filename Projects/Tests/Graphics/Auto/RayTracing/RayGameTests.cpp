@@ -4,6 +4,11 @@
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Passes/Geometry/DeferredResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RayTracing/Scene/RayGameResources.hpp>
@@ -199,24 +204,27 @@ protected:
         if (!rendering.PrepareView(view, device, m_target, settings)) {
             return nullptr;
         }
-        auto& shared = rendering.Shared();
+        auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(*m_resources);
+        auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(*m_resources);
+        auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(*m_resources);
+        auto& deferredRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::DeferredResources>(*m_resources);
         if (!m_resources->Get(shared.frameCB)) shared.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         if (!m_resources->Get(shared.objectCB)) shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
         if (!m_resources->Get(shared.lightCB)) shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-        if (!m_resources->Get(shared.postprocCB)) shared.postprocCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PostProcCB));
-        if (!m_resources->Get(shared.shadowCB)) shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
-        if (!m_resources->Get(shared.punctualShadowCB))
-            shared.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
+        if (!m_resources->Get(postProcessRes.postprocCB)) postProcessRes.postprocCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        if (!m_resources->Get(shadowRes.shadowCB)) shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        if (!m_resources->Get(shadowRes.punctualShadowCB))
+            shadowRes.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
         if (!m_resources->Get(shared.defaultPSO)) shared.defaultPSO = m_resources->Pipelines().Create({
             renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
         shared.postprocPSO = m_pipeline;
         const std::string root = FBZZ_GRAPHICS_SHADER_ROOT;
-        shared.gbufferShader = m_resources->Shaders().Load(root + "/Pipeline/Deferred/GBuffer.hlsl");
-        shared.gbufferInstancedShader = {};
-        shared.deferredLightingShader = m_copy; shared.depthCopyShader = m_copy;
+        deferredRes.gbufferShader = m_resources->Shaders().Load(root + "/Pipeline/Deferred/GBuffer.hlsl");
+        deferredRes.gbufferInstancedShader = {};
+        deferredRes.deferredLightingShader = m_copy; shared.depthCopyShader = m_copy;
         renderer::RayTracingShared(shared).pathShader = m_resources->Shaders().Load(root + "/RayTracing/RayPathTrace.cs.hlsl");
         renderer::RayTracingShared(shared).pathResolveShader = m_resources->Shaders().Load(root + "/RayTracing/RayPathResolve.hlsl");
-        renderer::RayTracingShared(shared).gameReconstructionShader = m_shader; shared.copyColorShader = m_copy; shared.compositeShader = m_copy;
+        renderer::RayTracingShared(shared).gameReconstructionShader = m_shader; shared.copyColorShader = m_copy; postProcessRes.compositeShader = m_copy;
         renderer::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
         renderer::RenderPassContext context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};

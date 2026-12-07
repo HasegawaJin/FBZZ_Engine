@@ -274,7 +274,26 @@ PSO のキャッシュはこの仕組みの対象外で、要求を集めてま�
 
 `ResourceEpoch` は ResourceManager のインスタンス ID と世代の組の値型で、結果を作った時点で `resources.Lifetime().CurrentEpoch()` を取って結果に添え、使う時点で `epoch.IsCurrent(resources)` で確かめる。等価比較もできる（同じ Manager の同じ世代でだけ等しい。Reset を挟むか別の Manager なら等しくない）。既定値は無印で、どの Manager にも一致しない。`ResourceManager::GetResetVersion()` は廃止した。診断の表示用に世代の数値が要るときだけ `GetGeneration()` を使い、照合には使わない。
 
-共通部品の `DynamicBufferPool` と `SizedRenderTarget` は世代を見ない。使い手は持ち主（`IGpuResourceOwner`・`AcquireOwnedSystem<T>()`・`ResourceOwnerBinding`）になり、`ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼ぶ。`RenderResources`（ビューと共有資源の描画ターゲット・借用プール）、DebugDraw、軌跡・粒子・スキニング・骨姿勢の再生・Editor のアニメーションプレビューの線分描画はこの形で、関数内・ファイルの `static` のプールは無い。`SizedRenderTarget` は `Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp` にある。
+共通部品の `DynamicBufferPool` と `SizedRenderTarget` は世代を見ない。使い手は持ち主（`IGpuResourceOwner`・`AcquireOwnedSystem<T>()`・`ResourceOwnerBinding`）になり、`ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼ぶ。`RenderResources`（ビューの描画ターゲット）、機能ごとの持ち主（後述）、DebugDraw、軌跡・粒子・スキニング・骨姿勢の再生・Editor のアニメーションプレビューの線分描画はこの形で、関数内・ファイルの `static` のプールは無い。`SizedRenderTarget` は `Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp` にある。
+
+#### 共通資源の持ち主（決定 2026-12-07、D15-B）
+
+旧 `RenderSharedResources`（約 170 個のメンバーを 1 つの構造体へ集めたもの）は廃止した。資源は機能ごとの `IGpuResourceOwner` が持ち、パスは `resources.Lifetime().AcquireOwnedSystem<T>()` で引く。`RenderResources` はビュー単位の描画ターゲットとパスへ渡すハンドルの集約 (`BindPassHandles`) だけを持つ。
+
+| 持ち主 | 持つもの | 置き場所 |
+|---|---|---|
+| `CommonRenderResources` | フレーム・オブジェクト・ライトの定数バッファ、既定・ワイヤー・後処理・集光模様の PSO、色・深度コピーのシェーダー、拡張の共有状態 (`extensionState`) | `Graphics/Pipeline/Resources/` |
+| `ShadowResources` | 影マップ・局所光の影・ライト Cookie の描画ターゲットと焼き直しの記録、影のシェーダー・定数バッファ、ステンシルボリューム | `Graphics/Passes/Geometry/Lighting/` |
+| `ProbeCaptureResources` / `SkyResources` / `ClusterLightResources` | 反射・ライトプローブの捕捉、空・IBL・大気、クラスターライト | 同上 |
+| `DeferredResources` / `VelocityResources` / `OutlineMaskResources` / `MeshOcclusionResources` | G-buffer と直接ライトマップ、速度、選択・オブジェクトマスク、遮蔽判定 | `Graphics/Passes/Geometry/` |
+| `SkinningComputeResources` / `DecalResources` / `ParticleResources` / `TrailResources` / `TerrainRasterResources` | スキニング、デカール、粒子 (プール含む)、軌跡、地形の描画 | `Graphics/Passes/Geometry/` の下位ディレクトリ |
+| `PostProcessResources` / `VolumetricCloudResources` / `FroxelFogResources` | ポストプロセス、体積雲 (ノイズ焼き込みは `CloudNoiseBake.hpp`)、フロクセル霧 | `Graphics/Passes/PostProcess/` |
+| `MeshletDrawResources` | メッシュレット描画の PSO・圧縮用バッファ・ストリーム | `Graphics/Pipeline/Geometry/` |
+
+- 寿命: 持ち主は Manager が所有し、Reset をまたいで同じ実体を返す。Reset は登録の逆順で `ReleaseResources`、Manager の全資源破棄と世代の更新、登録順の `CreateResources` の順に進む。旧 `RenderSharedResources` は `RenderResources` ごと作り直されていたが、持ち主は実体が残り、Reset 直後に作り直された資源を持つ。`CommonRenderResources::PrepareFrame` が作成・Reset 直後のフレームでだけ true を返し、Engine は他のキャッシュ (スキニング・インスタンス・デカール・カスタムパスの材質) を捨てる契機にする。
+- 遅延作成: 地形・遮蔽判定・速度の切り抜きなど、使われたときにだけ作る資源は従来どおりパス側が不足分を作る。持ち主は ReleaseResources でそれらも返す。
+- パスへの渡し方: 毎フレームの `RenderPassHandles` へ、各持ち主の `Bind` が自分の分だけを書く。持ち主が無いとき (まだ Acquire していない) は、ビュー準備側は `TryGetOwnedSystem` で空として扱う。
+- 互換用の窓口 (旧 `Shared()` など) は置かない。テストは `renderer_test::AcquireEmptyOwner<T>` (`Tests/Graphics/Fixtures/EmptyOwnerFixture.hpp`) で空の持ち主を取り、偽のハンドルを差し込む。
 
 ### 6.1.2 PSO の流れ（準備で要求し、切れ目でまとめて作り、Execute では探すだけ）
 
@@ -282,20 +301,42 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため
 
 1. **要求** — `RenderPipeline::CollectEnabledSetups` が、`Setup` の後に有効なパスの `IRenderPass::RequestPipelines(PipelineRequestSink&, ctx)` を呼ぶ。パスは (シェーダー, PSO 記述, 描画先) を `PipelineRequest` として出す。重複は `PipelineRequestSink` が除く。
 2. **まとめて作成** — `RenderPipeline` が要求を `IRenderer::RequestPipeline` で描画スレッドへ送り、続けて `FlushPipelineRequests` を送る。描画スレッドは `DX12PsoCache::Flush` で作成待ちをすべて作る。グラフの Execute より前なので、描画の記録中には作らない。
-3. **探す** — `DX12Renderer::ResolveDrawPipeline` は `DX12PsoCache::Find` で作成済みの PSO を引く。無いときだけ旧経路 (`GetOrCreate` / `GetOrCreateMesh`) でその場で作る。
+3. **探す** — `DX12PipelineResolver::ResolveDraw` (`DX12Renderer` の部品) は `DX12PsoCache::Find` で作成済みの PSO を引く。無いときだけ旧経路 (`GetOrCreate` / `GetOrCreateMesh`) でその場で作る。
 4. **検出** — 旧経路で作ると `DX12PsoCache::GetLateBuildCount` が増え、パス名別 (`GetLateBuildsByPass`) に数えられる。初めて作ったパスごとに警告 `パス X が描画中に PSO を作成しました` を 1 回出す。警告が出るパスは `RequestPipelines` が未実装か、要求が実際の描画と食い違っている。`IRenderer::GetLatePipelineBuildCount` で件数を読める (診断・テスト専用)。
 5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`Find` は nullptr、その PSO を使う描画は捨てられる)。シェーダー再読み込み (`ClearPipelines`) で記録を捨てる。
 
 - 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/Renderer/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。
 - スレッド: 台帳と `DX12PsoCache` は描画スレッドだけが触る。パスは生産側スレッドで要求を集め、描画コマンドの順序が「要求 → Flush → 描画」を保証するためロックは持たない。
 - 要求は実際の描画の上位集合でよい (視錐台や遮蔽の判定はしない)。
-- **描画先の構成 (色の形式・枚数・Reversed-Z・ステンシル)** は、PSO の鍵に入る 4 つの値で、要求 (`DX12Renderer::RequestPipeline` → `DX12PsoCache::Request`) と描画 (`DX12Renderer::ResolveDrawPipeline` → `Find`) が `src/Renderer/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp` の `MakeTargetKey` で同じ規則から作る (値だけの関数で、GPU 無しで一致をテストする: `PipelineTargetLayoutTests`)。
+- **描画先の構成 (色の形式・枚数・Reversed-Z・ステンシル)** は、PSO の鍵に入る 4 つの値で、要求 (`DX12Renderer::RequestPipeline` → `DX12PipelineResolver::Request` → `DX12PsoCache::Request`) と描画 (`DX12PipelineResolver::ResolveDraw` → `Find`) が `src/Renderer/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp` の `MakeTargetKey` で同じ規則から作る (値だけの関数で、GPU 無しで一致をテストする: `PipelineTargetLayoutTests`。入力の決定 `DX12PipelineResolver::MakeRequestInputs` / `MakeDrawInputs` の一致は `DX12PipelineResolverTests`)。
   - `PipelineRequest::layout` (`PipelineTargetLayout`) を指定すると、資源を引かずその構成を使う。指定が無ければ従来どおり `target` (無効ならバックバッファ) から決める。
   - layout が要るのは、(1) MRT の枚数が `target` と違う描画 (TAA の cycleReady は `SetRenderTargetColors` で履歴 2 枚 + 位相 1 枚の 3 枚を束縛する。MRT を明示した描画は深度を束縛しないので Reversed-Z・ステンシルは常に false)、(2) 初回フレームに描画先がまだ無い描画 (雲の作業用 RT・雲と集光の深度コピー先)。
   - layout は資源を作る記述子から `PipelineTargetLayout::FromDesc(desc)` / `ColorOnly(format, count)` で作り、資源の作成と要求が同じ定数 (`TAA_HISTORY_DESC` など) を使う。深度の形式は固定 (ステンシル無しは D32_FLOAT、有りは D32_FLOAT_S8X24_UINT) なので `withStencil` だけを持つ。
 - **グラフの外で描く撮影**は、撮影の入口で `PipelineRequestSink` に要求を集め、最初の描画の前に `SubmitPipelineRequests` (`Pipeline/PipelineRequestSubmission.hpp`) で `RequestPipeline` + `FlushPipelineRequests` を送る (フレームの切れ目の代わりに撮影の切れ目でまとめて作る)。対象: `CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`ExecuteSkyCapturePass`・`BakeDirectionalStaticShadow`。補助ビューのパス (`AuxiliaryViewPass`) はグラフのパスなので `RequestPipelines` で出す。
 - **カスタムポストプロセス**は lambda で登録される生のパスで `RequestPipelines` を持たないので、要求を出す関数 `RequestCustomPostProcessPipelines` を lambda の外へ出し、ViewPipeline の準備段階 (`BuildViewPipeline` の末尾、描画先はビューが持つハンドルで決まる) から送る。
 - 新しいパスは `RequestPipelines` を実装し、Execute が引くのと同じ (シェーダー, PSO 記述, 描画先) を要求する。移行状況は `Scratch/ReadabilityAudit` の 4-1b 報告を参照。
+
+### 6.1.3 DX12 バックエンドの部品構成 (DX12Context / DX12Renderer の分割)
+
+`DX12Context` と `DX12Renderer` は、1 クラスに状態が集まりすぎて責務ごとの検証ができなかったため、次の部品に分けた。`DX12Context` はデバイスを持ち、部品を所有して初期化順と解放順を決める。部品への転送関数は置かず、呼び出し側は `GetFrameSync()` / `GetSwapChain()` / `GetDescriptors()` / `GetUploads()` で部品を直接引く。`IRenderer` 系のインターフェースは変えていない。
+
+| 部品 | 責務 | 置き場所 (`Projects/Graphics/src/Renderer/Platform/DX12/`) |
+|---|---|---|
+| `DX12FrameSync` | コマンドキュー (DIRECT / COMPUTE)、フェンス、フレームスロット、記録フェーズ、遅延解放 (`DeferRelease`)、PIX の論理スコープ、外部記録の世代 | `DX12FrameSync.hpp/.cpp` |
+| `DX12SwapChain` | スワップチェーン、バックバッファ、RTV / DSV ヒープ、リサイズ、Present | `DX12SwapChain.hpp/.cpp` |
+| `DX12DescriptorHeaps` | ImGui 用 SRV、永続 bindless ヒープ、CPU 記述子の確保と返却 | `DX12DescriptorHeaps.hpp/.cpp` |
+| `DX12BindlessSlotAllocator` | bindless 枠の台帳 (GPU を使わない純粋なクラス。フェンス通過後にだけ再利用) | `DX12BindlessSlotAllocator.hpp/.cpp` |
+| `DX12UploadQueue` | 転送キュー、バッファ・テクスチャの転送、アップロード状態の回収 | `DX12UploadQueue.hpp/.cpp` |
+| `DX12GpuProfiler` | GPU タイムスタンプ、読み戻し、PIX のフレーム・ビュー・パスの枠 | `DX12GpuProfiler.hpp/.cpp` |
+| `DX12PipelineResolver` | PSO の要求・作成・検索。要求と描画が同じ鍵を作る静的関数を持つ | `DX12PipelineResolver.hpp/.cpp` |
+| `DX12RecordingState` | 束縛中の描画先、ビューポート、ルート CBV / ルートシグネチャ / PSO / ヒープの冗長設定の記憶 | `DX12RecordingState.hpp/.cpp` |
+
+`DX12Renderer` に残るのは Draw / Compute の記録と、資源・描画先の遷移の調整である (`DX12Renderer*.cpp`)。
+
+- **初期化順**: デバイス → `DX12FrameSync` → `DX12SwapChain` → `DX12DescriptorHeaps` → `DX12UploadQueue` → コマンドシグネチャ。`DX12Renderer::Init` は `DX12Context` の後に `DX12PipelineResolver` と `DX12GpuProfiler` を初期化する。
+- **解放順**: `DX12Renderer::Shutdown` は `DX12GpuProfiler` → `DX12PipelineResolver` → 状態追跡 → アップロードアリーナ → `DX12Context` の順で、`DX12Context::Shutdown` は GPU を待ち切って (フェンスをフラッシュして) から、遅延解放の列 → アップロード → 記述子 → スワップチェーン → フレーム同期の順に解放する。GPU が参照し得る資源を、フェンス完了前に捨てない規則は分割前と同じ。
+- **フェンス値の規則**: 資源・bindless 枠の解放は `DX12FrameSync::GetRetirementFenceValue` (フレームが開いていれば次のフェンス値、閉じていれば 1 つ前) を共有する。`DX12Context::RetireCompletedWork` が完了値を各部品へ配る。
+- **GPU なしで検証できる部分**: `DX12BindlessSlotAllocator` (`DX12BindlessSlotAllocatorTests`)、`DX12RecordingState` の値の規則 (`DX12RecordingStateTests`)、`DX12PipelineResolver` の鍵の決定 (`DX12PipelineResolverTests`)。キュー・フェンス・スワップチェーン・転送はデバイスが要るため `GraphicsStandalone` の範囲である。
 
 ### 6.2 RenderPassContext の解体
 
@@ -325,7 +366,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 拡張が構築の途中経過を持つ場合は、次の `BeginViewBuild` で捨てる。呼び出しは描画スレッドだけで、1 つのビューの構築は入れ子にならない。
 - 通常パスが拡張の結果を読むときは、結果をブラックボードのキーで受け取る。計画時に通常経路が読む値は、拡張の名前を持たない汎用の計画値にする (反射の解決を画面空間以外の経路が担う `externalReflectionResolvePlanned`)。
 - 拡張が Engine の資産データから作る入力は、Engine 側の `IRenderExtractionExtension` が抽出し、描画入力 (`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs`) の `RenderExtensionPayloads` (拡張 ID をキーにした型消去の箱) に載せる。Engine の抽出は `RenderExtensionRegistry` の `ExtractMaterial`・`ExtractLights`・`ExtractEnvironment`・`ExtractEffects` を呼ぶだけで、拡張固有の型を持たない。
-- 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `RenderSharedResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
+- 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
 - RASTER 以外の描画方式の解決は `IRenderExtension::ResolveRenderMode` が引き受ける (`IRenderModeResolver` 越し)。拡張が無ければ `ResolveRenderPlan` は RASTER へ戻し、理由 `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。
 - 拡張が通常経路へ求める値 (スキニング出力の保持・プローブ捕捉の予算) は `ContributeDemands` が `RenderExtensionDemands` へ書き、通常パスは `RenderPassContext::extensionDemands` だけを読む。
 - 加速構造の生成・構築は `IRayTracingDevice` に切り出した。`IRenderer` の束ねには含めるので、呼び出し側は変わらない。
@@ -345,6 +386,12 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 実装は `Projects/Graphics/src/RenderGraph/` の .cpp にあり、ブラックボードのキーなどテンプレートだけがヘッダーに残る。
 - `RenderPipeline` は `m_graph.Declaration()` へ登録し、`m_graph.Planner()` で方針を決め、`m_graph.Executor()` へ計測フックを渡し、`m_graph.Blackboard()` をパスへ渡す。
 - 検証は `RenderGraphDeclarationTest` / `RenderGraphPlannerTest` / `RenderGraphExecutorTest` が各クラスを単独で、`RenderGraphBundleTest` が束ねる境界を、既存の `RenderGraphTest` / `RenderBlackboardTest` が全体の契約を固定する。
+
+### 6.2.4 描画スレッドへの受け渡し (RenderCommandTransport と ThreadedRenderer)
+
+描画スレッドを使う構成の `IRenderer` は、受け渡しと代行の 2 つの型に分かれる。`RenderCommandTransport` (`src/Renderer/Commands/`) は実デバイスを知らず、コマンドの記録・パケット化と公開、描画スレッドの起動・停止、同期 (`Sync`)・待ち・終了の順序を持つ。生産側スレッドが主な呼び出し元で、ロックは `m_executionMutex` → `m_commandsMutex` の順に取る。`ThreadedRenderer` は `ThreadedRendererCalls.hpp` の表 (呼び出し名・分類・所属の 3 列) に従って `IRenderer` の各呼び出しを transport へ積む代行で、資源生成・読み戻しは基底の `ThreadedRendererResources` が同期に変える。
+
+ImGui の描画データの複製は `ThreadedImGuiRenderer`、`IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、窓口が無い構成への直接実行は `NativeCommandExecution` が持つ。他モジュールのフック (`gpu_cull_detail`、`buffer_state_detail` など) は `ThreadedRendererHooks.cpp` に集め、早期送信や読み取り境界の観測は `ThreadedRenderer::Transport()` から transport を直接呼ぶ。詳細は [描画スレッド](render-thread.md) を参照する。
 
 ### 6.3 Script・UI・Editor
 

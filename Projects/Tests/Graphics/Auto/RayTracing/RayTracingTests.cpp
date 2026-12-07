@@ -770,7 +770,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
     const auto target = resources.RenderTargets().Create(1, 1,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RayTracingShared(shared).debugShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayDebug.cs.hlsl").generic_string());
     shared.copyColorShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
@@ -953,7 +953,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayReflection.cs.hlsl").generic_string());
     ASSERT_TRUE(renderer::RayTracingShared(shared).reflectionShader.IsValid());
@@ -1032,7 +1032,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
 TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructures)
 {
     auto& resources = *m_resources;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::RenderViewResources view;
     renderer::Camera camera;
     renderer::RenderSettings settings;
@@ -1060,7 +1060,7 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
 TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
 {
     auto& resources = *m_resources;
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
@@ -1141,7 +1141,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(shader && copy && output && target && state);
 
-    renderer::RenderSharedResources shared;
+    renderer::CommonRenderResources shared;
     renderer::Camera camera;
     camera.m_position = {};
     camera.LookAt({0, 0, -1});

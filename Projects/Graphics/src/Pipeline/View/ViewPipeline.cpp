@@ -2,6 +2,7 @@
 /// @brief   ビューの資源宣言と描画・ポスト処理パスの構成。
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -343,21 +344,26 @@ bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderPassContext& c
 }
 
 bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContext& context,
-    RenderViewResources& view, const RenderSharedResources& shared, bool screenSpaceReady, bool upscaleActive)
+    RenderViewResources& view, bool screenSpaceReady, bool upscaleActive)
 {
     auto& resources = context.resources;
+    // 影の描画先は ShadowResources が持つ。持ち主がまだ無ければ空のハンドルとして申告する。
+    const auto* shadowResources = resources.Lifetime().TryGetOwnedSystem<ShadowResources>();
+    const auto shadowTarget = [&](SizedRenderTarget ShadowResources::* member) {
+        return shadowResources ? (shadowResources->*member).Handle() : ResourceHandle<RenderTargetTag>{};
+    };
     // バックバッファを描画先にする場合はハンドルが無いので、出力ビューの寸法で申告する。
     DeclareViewTarget(pipeline, resources, resname::OUTPUT, context.outputRT,
         {.width = context.outputWidth, .height = context.outputHeight, .withDepth = true, .external = true, .transient = false});
-    DeclareViewTarget(pipeline, resources, resname::SHADOW_MAP, shared.shadowMapRT.Handle(), {.transient = false});
+    DeclareViewTarget(pipeline, resources, resname::SHADOW_MAP, shadowTarget(&ShadowResources::shadowMapRT), {.transient = false});
     if (context.staticShadowCache.atlas.IsValid()) {
         DeclareViewTarget(pipeline, resources, resname::STATIC_SHADOW_MAP, context.staticShadowCache.atlas, {.transient = false});
     }
-    DeclareViewTarget(pipeline, resources, resname::PUNCTUAL_SHADOW_MAP, shared.punctualShadowRT, {.transient = false});
+    DeclareViewTarget(pipeline, resources, resname::PUNCTUAL_SHADOW_MAP, shadowTarget(&ShadowResources::punctualShadowRT), {.transient = false});
     if (context.staticPunctualShadowCache.atlas.IsValid()) {
         DeclareViewTarget(pipeline, resources, resname::STATIC_PUNCTUAL_SHADOW_MAP, context.staticPunctualShadowCache.atlas, {.transient = false});
     }
-    DeclareViewTarget(pipeline, resources, resname::LIGHT_COOKIE_ATLAS, shared.lightCookieRT, {.transient = false});
+    DeclareViewTarget(pipeline, resources, resname::LIGHT_COOKIE_ATLAS, shadowTarget(&ShadowResources::lightCookieRT), {.transient = false});
 
     DeclareViewTarget(pipeline, resources, resname::HDR, view.hdr);
     DeclareGpuOcclusionResources(pipeline, context, view);
@@ -581,7 +587,7 @@ void ResetWaterAndTaaState(RenderPassContext& context, RenderViewResources& view
 /// @param[in,out] view 当該ビューの資源。
 /// @param[in,out] shared ビューをまたいで共有する資源。
 /// @param[in] renderExtensions 登録された拡張の一覧。
-void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared,
+void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, CommonRenderResources& shared,
     const RenderExtensionList& renderExtensions)
 {
     const auto scope = profiler::Profiler::BeginScope(
@@ -688,7 +694,7 @@ void AddSceneHdrPasses(RenderPipeline& pipeline, RenderPassContext& context,
 }
 
 void AddPresentationPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
-    RenderSharedResources& shared, const ViewPipelineExtensions& extensions, std::string_view source)
+    CommonRenderResources& shared, const ViewPipelineExtensions& extensions, std::string_view source)
 {
     // 深度を使わない診断線はトーンマップ後の内部解像度へ描く。
     for (const auto& extension : extensions.renderExtensions) {
@@ -791,7 +797,7 @@ void FinishViewPassCapture(RenderPassContext& context, const RenderViewResources
 }
 
 void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
-    RenderViewResources& viewTargets, RenderSharedResources& shared,
+    RenderViewResources& viewTargets, CommonRenderResources& shared,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions)
 {
     const profiler::ProfileScope buildPipelineScope(
@@ -823,7 +829,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
     pipeline.SetSchedulePolicy(rs.schedulePolicy);
     const bool upscaleActive = viewTargets.needsUpscale && viewTargets.upscaleSrc.IsValid();
     const bool taaPhaseHistoryRegistered =
-        DeclareRasterViewResources(pipeline, passCtx, viewTargets, shared, opaquePlan.HasScreenSpaceInputs(), upscaleActive);
+        DeclareRasterViewResources(pipeline, passCtx, viewTargets, opaquePlan.HasScreenSpaceInputs(), upscaleActive);
 
     // IBL BRDF LUT 焼き付け。512x512 の積分テーブルはシーンにも設定にも依存しない定数なので、
     // 毎フレーム呼ぶが実処理は世代追跡で初回のみ走る。

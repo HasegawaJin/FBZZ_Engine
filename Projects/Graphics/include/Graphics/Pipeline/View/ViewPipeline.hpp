@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassInjectionPoint.hpp>
 #include <Graphics/Pipeline/View/IRenderExtension.hpp>
@@ -49,6 +50,6 @@ struct ViewPipelineExtensions {
 /// @note options/extensions は保持しない。実行後は BeginBuild でホストのコールバックを破棄する。
     /// @note 無効な Plan は登録しない。Reference Path は Raster の照明・TAA を使用しない。
 FBZZ_GRAPHICS_API void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& context,
-    RenderViewResources& view, RenderSharedResources& shared,
+    RenderViewResources& view, CommonRenderResources& shared,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions = {});
 }

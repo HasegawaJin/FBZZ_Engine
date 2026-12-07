@@ -12,6 +12,11 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
+#include <Graphics/Passes/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
@@ -35,6 +40,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 
 namespace fbzz::tests {
 namespace {
@@ -89,16 +95,20 @@ protected:
         m_reader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/CubeDepth.hlsl").lexically_normal().generic_string());
         m_pbr = m_resources->Shaders().Load((root / "Material/Surface/PBR.hlsl").generic_string());
         ASSERT_TRUE(m_inspector && m_reader && m_pbr);
-        auto& shared = m_resources->Rendering().Shared();
+        auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+        auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
+        auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
+        auto& skyRes = fbzz::renderer_test::AcquireEmptyOwner<r::SkyResources>(*m_resources);
+        auto& clusterLightRes = fbzz::renderer_test::AcquireEmptyOwner<r::ClusterLightResources>(*m_resources);
         shared.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
         shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
         shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-        shared.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
-        shared.postprocCB = m_resources->Buffers().CreateConstant(sizeof(r::PostProcCB));
-        shared.atmCB = m_resources->Buffers().CreateConstant(sizeof(r::AtmosphereCB));
-        shared.skyCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
-        shared.clusterLinearCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
+        shadowRes.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        shadowRes.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
+        postProcessRes.postprocCB = m_resources->Buffers().CreateConstant(sizeof(r::PostProcCB));
+        skyRes.atmCB = m_resources->Buffers().CreateConstant(sizeof(r::AtmosphereCB));
+        skyRes.skyCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        clusterLightRes.clusterLinearCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
         m_resources->Rendering().BindPassHandles(m_resources->Rendering().View(0), m_handles);
         const r::Vertex vertices[] = {
             {{-1, -1, 2}, {0, 0, -1}, {1, 0, 0}, {0, 1}},

@@ -12,7 +12,7 @@ struct RenderPassContext;
 /// @param[in,out] sink 要求の受け取り口。
 /// @param[in] context 光源と HDR の描画先を持つ文脈。ステンシルを持たない HDR や影の光源が無いときは何もしない。
 /// @param[in] lightingShader 影の画素へ照明を書くときに使う Deferred ライティングのシェーダー。
-/// @note 影ボリュームのシェーダーと PSO 記述は Shared 資源へ作る。Execute の DrawStencilShadowVolumes も同じ資源を使う。
+/// @note 影ボリュームのシェーダーと PSO 記述は影の持ち主 (ShadowResources) へ作る。Execute の DrawStencilShadowVolumes も同じ資源を使う。
 void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
                                          ResourceHandle<ShaderTag> lightingShader);
 

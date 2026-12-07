@@ -2,6 +2,8 @@
 /// @brief   パーティクルの CPU シミュレーション・GPU ディスパッチ・描画。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Effects/ParticleOverdrawPass.hpp>
 #include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
@@ -190,7 +192,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
         return;
     }
     const auto& handles = context.handles;
-    const auto instanceShader = context.resources.Rendering().Shared().particleCpuInstanceReactiveShader;
+    const auto instanceShader = context.resources.Lifetime().AcquireOwnedSystem<ParticleResources>().particleCpuInstanceReactiveShader;
     const auto sceneDepth = context.resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
@@ -362,7 +364,7 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
     });
     cb.uvTiling = 1.0f;
     cb.flags = emitter.runtime.textureIsSrgb ? kTrailFlagSrgbTexture : 0u;
-    const auto ribbonVB = resources.Rendering().Shared().particleTrailVertexPool.Acquire(
+    const auto ribbonVB = resources.Lifetime().AcquireOwnedSystem<ParticleResources>().particleTrailVertexPool.Acquire(
         resources, vertices.size(), static_cast<std::uint32_t>(sizeof(TrailVertex)));
     if (!ribbonVB.IsValid()) {
         return;
@@ -575,7 +577,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
     }
     auto& resources = context.resources;
     auto& target = *handles.particleSceneColorRT;
-    auto& shader = resources.Rendering().Shared().copyColorShader;
+    auto& shader = resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
     if (!resources.Get(shader)) {
         shader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
     }
@@ -638,18 +640,18 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderPassContext& cont
     ParticlePassScratch& scratch)
 {
     auto& resources = context.resources;
-    auto& shared = resources.Rendering().Shared();
+    auto& particleOwner = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
     const auto& trail = emitter.settings.trail;
     ParticleViewDraws::Billboard record{.bindings = ReadParticleBindings(emitter)};
     const bool canDrawInstances = !emitter.runtime.customShader.IsValid()
         && emitter.runtime.material.selfShadowStrength <= 0.0f
-        && shared.particleCpuInstanceShader.IsValid() && shared.particleCpuInstanceReactiveShader.IsValid()
-        && (!context.settings.particleOverdrawView || shared.particleCpuInstanceOverdrawShader.IsValid());
+        && particleOwner.particleCpuInstanceShader.IsValid() && particleOwner.particleCpuInstanceReactiveShader.IsValid()
+        && (!context.settings.particleOverdrawView || particleOwner.particleCpuInstanceOverdrawShader.IsValid());
     if (canDrawInstances) {
         auto& instances = scratch.instances;
         record.quadCount = BuildParticleBillboardInstances(particles, trail, trailTint, instances);
         constexpr auto STRIDE = static_cast<uint32_t>(sizeof(ParticleBillboardInstance));
-        record.instances = shared.particleCpuInstancePool.Acquire(resources, instances.size(), STRIDE);
+        record.instances = particleOwner.particleCpuInstancePool.Acquire(resources, instances.size(), STRIDE);
         if (record.instances.IsValid()) {
             resources.Update(record.instances, instances.data(), static_cast<uint32_t>(instances.size() * STRIDE));
             return record;
@@ -660,7 +662,7 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(RenderPassContext& cont
     auto& vertices = scratch.vertices;
     record.quadCount = BuildParticleBillboards(particles, trail, trailTint, vertices);
     constexpr auto STRIDE = static_cast<uint32_t>(sizeof(ParticleVertex));
-    record.vertexBuffer = shared.particleVertexPool.Acquire(resources, vertices.size(), STRIDE);
+    record.vertexBuffer = particleOwner.particleVertexPool.Acquire(resources, vertices.size(), STRIDE);
     if (!record.vertexBuffer.IsValid()) {
         return {};
     }
@@ -701,7 +703,7 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContex
 
     auto shader = emitter.runtime.customShader.IsValid() ? emitter.runtime.customShader : handles.particleShader;
     if (record.instances.IsValid()) {
-        shader = context.resources.Rendering().Shared().particleCpuInstanceShader;
+        shader = context.resources.Lifetime().AcquireOwnedSystem<ParticleResources>().particleCpuInstanceShader;
     }
     auto draw = MakeParticleBillboardDraw(record, handles, shader, pipelineState);
     BindParticleColorInputs(draw, emitter, scratch.sceneColor, context);
@@ -864,9 +866,9 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
         return;
     }
 
-    auto& shared = resources.Rendering().Shared();
-    auto& cpuShader = shared.particleReactiveShader;
-    auto& gpuShader = shared.particleReactiveGpuShader;
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    auto& cpuShader = particles.particleReactiveShader;
+    auto& gpuShader = particles.particleReactiveGpuShader;
     if (!resources.Get(cpuShader)) {
         cpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
     }
@@ -910,9 +912,9 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
         return;
     }
     renderer::SizedRenderTarget& overdrawRT = *h.particleOverdrawRT;
-    auto& shared = resources.Rendering().Shared();
-    auto& countShader = shared.particleOverdrawShader;
-    auto& heatmapShader = shared.particleHeatmapShader;
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    auto& countShader = particles.particleOverdrawShader;
+    auto& heatmapShader = particles.particleHeatmapShader;
     if (!resources.Get(countShader)) {
         countShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
     }
@@ -938,7 +940,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
         ? std::span<const ParticleViewDraws::Billboard>{ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards}
         : std::span<const ParticleViewDraws::Billboard>{};
     for (const auto& record : billboardDraws) {
-        const auto shader = record.instances.IsValid() ? shared.particleCpuInstanceOverdrawShader : countShader;
+        const auto shader = record.instances.IsValid() ? particles.particleCpuInstanceOverdrawShader : countShader;
         if (!shader.IsValid()) {
             continue;
         }
@@ -982,7 +984,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         return;
     }
     const auto& h = ctx.handles;
-    auto& shared = ctx.resources.Rendering().Shared();
+    auto& particles = ctx.resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
     const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
     const auto request = [&](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) {
         if (hdr.IsValid()) {
@@ -1011,7 +1013,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         request(custom.IsValid() ? custom : h.particleShader, state);
         // インスタンス描画用のレコードを借りられたときだけ使う専用シェーダー。借りられなければ頂点バッファの描画へ戻る。
         if (!custom.IsValid() && emitter.runtime.material.selfShadowStrength <= 0.0f) {
-            request(shared.particleCpuInstanceShader, state);
+            request(particles.particleCpuInstanceShader, state);
         }
         if (emitter.runtime.material.selfShadowStrength > 0.0f && h.particleSelfShadowRT.IsValid()) {
             RequestDrawPipeline(sink, h.particleSelfShadowShader, h.particlePSO, h.particleSelfShadowRT);
@@ -1023,7 +1025,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
     }
     if (distortion) {
         // 屈折元の退避 (CaptureParticleSceneColor)。退避先は Execute の中で初めて作られる。
-        auto& copyShader = shared.copyColorShader;
+        auto& copyShader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
         if (!ctx.resources.Get(copyShader)) {
             copyShader = ctx.resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
         }
@@ -1052,20 +1054,20 @@ void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const Ren
 {
     const auto& h = ctx.handles;
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    if (!resources.Get(shared.particleOverdrawShader)) {
-        shared.particleOverdrawShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    if (!resources.Get(particles.particleOverdrawShader)) {
+        particles.particleOverdrawShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
     }
-    if (!resources.Get(shared.particleHeatmapShader)) {
-        shared.particleHeatmapShader = resources.Shaders().Load("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
+    if (!resources.Get(particles.particleHeatmapShader)) {
+        particles.particleHeatmapShader = resources.Shaders().Load("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
     }
     // 計数先は Execute の中で初めて作られるので、構成を値で渡す。
     const auto layout = DefaultColorTargetLayout();
-    RequestDrawPipelineWithLayout(sink, shared.particleOverdrawShader, h.particlePSO, layout);
-    RequestDrawPipelineWithLayout(sink, shared.particleCpuInstanceOverdrawShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, particles.particleOverdrawShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, particles.particleCpuInstanceOverdrawShader, h.particlePSO, layout);
     const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
     if (hdr.IsValid()) {
-        RequestDrawPipeline(sink, shared.particleHeatmapShader,
+        RequestDrawPipeline(sink, particles.particleHeatmapShader,
             ctx.settings.particleOverdrawIncludeModels ? h.volumetricCloudPSO : h.postprocPSO, hdr);
     }
 }
@@ -1092,18 +1094,18 @@ void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const Ren
     }
     const auto& h = ctx.handles;
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    if (!resources.Get(shared.particleReactiveShader)) {
-        shared.particleReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
+    if (!resources.Get(particles.particleReactiveShader)) {
+        particles.particleReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
     }
-    if (!resources.Get(shared.particleReactiveGpuShader)) {
-        shared.particleReactiveGpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
+    if (!resources.Get(particles.particleReactiveGpuShader)) {
+        particles.particleReactiveGpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
     }
     // 反応マスクは本番描画と同じ形を数え直す。描画先は Execute の中で初めて作られるので、構成を値で渡す。
     const auto layout = DefaultColorTargetLayout();
-    RequestDrawPipelineWithLayout(sink, shared.particleReactiveShader, h.particlePSO, layout);
-    RequestDrawPipelineWithLayout(sink, shared.particleCpuInstanceReactiveShader, h.particlePSO, layout);
-    RequestDrawPipelineWithLayout(sink, shared.particleReactiveGpuShader, h.particleGpuPSO, layout);
+    RequestDrawPipelineWithLayout(sink, particles.particleReactiveShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, particles.particleCpuInstanceReactiveShader, h.particlePSO, layout);
+    RequestDrawPipelineWithLayout(sink, particles.particleReactiveGpuShader, h.particleGpuPSO, layout);
 }
 
 bool ParticleReactivePass::IsEnabled(const RenderPassContext& ctx) const

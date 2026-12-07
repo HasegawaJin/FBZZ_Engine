@@ -2,7 +2,7 @@
 /// @brief   RayTracing 拡張がビュー資源・共有資源へ預ける、ビュー単位と共有の状態。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-/// @note 通常経路の RenderViewResources / RenderSharedResources は、これらの型を知らない。
+/// @note 通常経路の RenderViewResources / CommonRenderResources は、これらの型を知らない。
 /// @note       RenderExtensionState の「RayTracing」の枠へ、RT の描画計画・パス・テストだけが入れ・読む。
 /// @see Docs/design/RayTracing.md 拡張点
 #pragma once
@@ -16,7 +16,7 @@
 namespace fbzz::renderer {
 
 struct RenderViewResources;
-struct RenderSharedResources;
+struct CommonRenderResources;
 
 /// @brief ビューごとに持つ RayTracing の状態。ビューの資源と同じ寿命で、リサイズ・ビュー解放で解放する。
 struct RayTracingViewState {
@@ -61,10 +61,10 @@ struct RayTracingSharedState {
 
 /// @param[in,out] shared 状態を預ける共有資源。
 /// @return 共有の RT 状態。無ければ既定値で作る。
-[[nodiscard]] FBZZ_GRAPHICS_API RayTracingSharedState& RayTracingShared(RenderSharedResources& shared);
+[[nodiscard]] FBZZ_GRAPHICS_API RayTracingSharedState& RayTracingShared(CommonRenderResources& shared);
 
 /// @param[in] shared 状態を預けた共有資源。
 /// @return 共有の RT 状態。RT 拡張が一度も準備していなければ nullptr。作らない。
-[[nodiscard]] FBZZ_GRAPHICS_API const RayTracingSharedState* FindRayTracingShared(const RenderSharedResources& shared);
+[[nodiscard]] FBZZ_GRAPHICS_API const RayTracingSharedState* FindRayTracingShared(const CommonRenderResources& shared);
 
 } // namespace fbzz::renderer

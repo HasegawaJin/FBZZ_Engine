@@ -13,7 +13,7 @@ namespace fbzz::scene::shadow_preparation_detail {
 
 ViewShadowPreparation PrepareViewShadows(Scene& scene, renderer::IRenderer& renderer,
     renderer::ResourceManager& resources, const renderer::Camera& camera, const renderer::RenderSettings& rs,
-    const renderer::RenderSharedResources& shared, renderer::RenderViewResources& viewTargets,
+    const renderer::CommonRenderResources& shared, renderer::RenderViewResources& viewTargets,
     const RenderLightExtraction& lighting, const math::Vector3& lightDir, fbzz::LayerMask cullingMask,
     uint64_t frameCount)
 {

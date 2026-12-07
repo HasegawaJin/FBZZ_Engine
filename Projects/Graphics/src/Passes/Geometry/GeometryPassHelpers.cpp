@@ -2,6 +2,8 @@
 /// @brief   Graphics の共通 PSO・定数バッファとビュー単位の遮蔽準備。
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
+#include <Graphics/Passes/Geometry/Surfaces/TerrainRasterResources.hpp>
+#include <Graphics/Passes/Geometry/MeshOcclusionResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Effects/RibbonGeometry.hpp>
 #include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
@@ -303,17 +305,17 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
         return false;
     }
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    if (!resources.Get(shared.opaqueOccluderDepthShader)) {
-        shared.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
+    auto& occlusion = resources.Lifetime().AcquireOwnedSystem<MeshOcclusionResources>();
+    if (!resources.Get(occlusion.opaqueOccluderDepthShader)) {
+        occlusion.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
     }
-    if (ctx.isDeferred && !resources.Get(shared.opaqueOccluderMaterialCB)) {
-        shared.opaqueOccluderMaterialCB = resources.Buffers().CreateConstant(96);
+    if (ctx.isDeferred && !resources.Get(occlusion.opaqueOccluderMaterialCB)) {
+        occlusion.opaqueOccluderMaterialCB = resources.Buffers().CreateConstant(96);
     }
-    if (!resources.Get(shared.opaqueOccluderDepthShader) || !resources.Get(ctx.handles.frameCB)
+    if (!resources.Get(occlusion.opaqueOccluderDepthShader) || !resources.Get(ctx.handles.frameCB)
         || !resources.Get(ctx.handles.objectCB)
         || (ctx.isDeferred && (!resources.Get(ctx.handles.gbufferShader)
-            || !resources.Get(shared.opaqueOccluderMaterialCB)))) {
+            || !resources.Get(occlusion.opaqueOccluderMaterialCB)))) {
         return false;
     }
 
@@ -372,15 +374,15 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
             draw.indexBuffer = item.Geometry().indexBuffer;
             draw.indexCount = item.Geometry().indexCount;
             draw.vertexCount = item.Geometry().vertexCount;
-            draw.shader = shared.opaqueOccluderDepthShader;
+            draw.shader = occlusion.opaqueOccluderDepthShader;
             draw.pipelineState = MaterialPipeline(ctx, item.material);
             draw.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
             draw.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
             draw.textures[srv::ALBEDO] = material->textures[srv::ALBEDO];
             if (ctx.isDeferred) {
                 const auto params = MakeMarkedGBufferParams(*material);
-                resources.Update(shared.opaqueOccluderMaterialCB, params.data(), params.size());
-                draw.constantBuffers[cb::MATERIAL] = shared.opaqueOccluderMaterialCB;
+                resources.Update(occlusion.opaqueOccluderMaterialCB, params.data(), params.size());
+                draw.constantBuffers[cb::MATERIAL] = occlusion.opaqueOccluderMaterialCB;
             } else {
                 if (!resources.Get(material->shader) || !resources.Get(material->paramsBuffer)) {
                     continue;
@@ -406,9 +408,9 @@ void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderPassC
         return;
     }
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    if (!resources.Get(shared.opaqueOccluderDepthShader)) {
-        shared.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
+    auto& occlusion = resources.Lifetime().AcquireOwnedSystem<MeshOcclusionResources>();
+    if (!resources.Get(occlusion.opaqueOccluderDepthShader)) {
+        occlusion.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
     }
     for (const auto& object : scene->Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx, object)
@@ -425,7 +427,7 @@ void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderPassC
             if (!material || UsesClusteredDepth(ctx, object, item) || !material->shaderCapabilities.SupportsGBuffer()) {
                 continue;
             }
-            RequestDrawPipeline(sink, shared.opaqueOccluderDepthShader, MaterialPipeline(ctx, item.material), target);
+            RequestDrawPipeline(sink, occlusion.opaqueOccluderDepthShader, MaterialPipeline(ctx, item.material), target);
         }
     }
 }
@@ -481,28 +483,28 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
     }
 
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    if (!resources.Get(shared.meshOcclusionShader)) {
-        shared.meshOcclusionShader = resources.Shaders().Load("Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl");
+    auto& occlusion = resources.Lifetime().AcquireOwnedSystem<MeshOcclusionResources>();
+    if (!resources.Get(occlusion.meshOcclusionShader)) {
+        occlusion.meshOcclusionShader = resources.Shaders().Load("Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl");
     }
-    if (!resources.Get(shared.meshOcclusionViewCB)) {
-        shared.meshOcclusionViewCB = resources.Buffers().CreateConstant(sizeof(MeshOcclusionView));
+    if (!resources.Get(occlusion.meshOcclusionViewCB)) {
+        occlusion.meshOcclusionViewCB = resources.Buffers().CreateConstant(sizeof(MeshOcclusionView));
     }
-    if (!resources.Get(shared.meshOcclusionShader) || !resources.Get(shared.meshOcclusionViewCB)) {
+    if (!resources.Get(occlusion.meshOcclusionShader) || !resources.Get(occlusion.meshOcclusionViewCB)) {
         return;
     }
-    const auto inputs = shared.meshOcclusionCandidates.Acquire(resources, candidates.size(), sizeof(MeshOcclusionCandidate));
-    const auto arguments = shared.meshOcclusionArguments.Acquire(resources, candidates.size(), OCCLUSION_DRAW_ARGUMENT_STRIDE);
+    const auto inputs = occlusion.meshOcclusionCandidates.Acquire(resources, candidates.size(), sizeof(MeshOcclusionCandidate));
+    const auto arguments = occlusion.meshOcclusionArguments.Acquire(resources, candidates.size(), OCCLUSION_DRAW_ARGUMENT_STRIDE);
     if (!resources.Get(inputs) || !resources.Get(arguments) || !IsViewOcclusionCurrent(ctx)) {
         return;
     }
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     const MeshOcclusionView view{frame.viewProjection, ctx.width, ctx.height, static_cast<uint32_t>(candidates.size())};
-    resources.Update(shared.meshOcclusionViewCB, &view, sizeof(view));
+    resources.Update(occlusion.meshOcclusionViewCB, &view, sizeof(view));
     resources.Update(inputs, candidates.data(), candidates.size() * sizeof(MeshOcclusionCandidate));
     ComputeCall compute;
-    compute.shader = shared.meshOcclusionShader;
-    compute.constantBuffers[cb::MESH_OCCLUSION_VIEW] = shared.meshOcclusionViewCB;
+    compute.shader = occlusion.meshOcclusionShader;
+    compute.constantBuffers[cb::MESH_OCCLUSION_VIEW] = occlusion.meshOcclusionViewCB;
     compute.srvBuffers[srv::CULL_CANDIDATES] = inputs;
     compute.srvBuffers[srv::TERRAIN_HIZ] = hierarchy.depths;
     compute.uavBuffers[StructuredUavIndex(uav::MESH_OCCLUSION_ARGUMENTS)] = arguments;
@@ -562,12 +564,12 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     ctx.occlusionPreparedPassOverrides = ctx.settings.passOverrides;
     ctx.occlusionPreparedResourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
     ctx.occlusionPreparedResourceFrame = ctx.resources.Lifetime().FrameStamp();
-    auto& shared = ctx.resources.Rendering().Shared();
+    auto& terrainRaster = ctx.resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
     if (!sameCuller()) {
         return;
     }
     const bool terrainEnabled = ctx.isDeferred ? passes.terrainGBuffer : passes.terrainForward;
-    const auto terrainShader = ctx.isDeferred ? shared.terrainGBufferShader : shared.terrainShader;
+    const auto terrainShader = ctx.isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
     const bool terrainReady = terrainEnabled && ctx.resources.Get(terrainShader);
     if (!sameCuller()) {
         return;

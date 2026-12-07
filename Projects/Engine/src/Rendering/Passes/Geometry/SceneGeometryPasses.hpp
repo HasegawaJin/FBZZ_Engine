@@ -31,8 +31,6 @@
 #include <string_view>
 #include <vector>
 
-namespace fbzz::renderer { struct RenderSharedResources; }
-
 namespace fbzz::scene {
 
 class  GameObject;
@@ -46,8 +44,7 @@ struct SkinnedMeshRenderer;
 /// @note 頂点レイアウトへ書き出す。Shadow より前に実行すること (結果を各パスが共有するため)。
 /// @brief 参照ポーズのハンドルを現在のリソース管理者と照合する。
 /// @note 参照姿勢を検証し、既存の変形出力を読むビューでは GPU コマンドの先行実行を試みる。
-void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::ResourceManager& resources,
-    const renderer::RenderSharedResources& shared);
+void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::ResourceManager& resources);
 /// @brief スキン付きモデルが共有する参照ポーズバッファを準備する。
 void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resources);
 

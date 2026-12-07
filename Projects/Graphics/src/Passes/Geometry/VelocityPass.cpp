@@ -4,6 +4,7 @@
 /// @date    2026-08-25
 /// @note Forward / Deferred で共通の専用 RT を使い、物体とカメラの移動を同じ UV 差分で渡す。
 
+#include <Graphics/Passes/Geometry/VelocityResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include "GeometryPipelineRequests.hpp"
@@ -123,23 +124,23 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
                 // 切り抜きの穴は背景の速度を保つ。材質更新と直接描画を遅延バッチの外で順序付ける。
                 /// @see Assets/Shaders/Motion/VelocityAlpha.hlsl 本描画と同じ albedo・UV・alphaCutoff。
                 batcher.Flush();
-                auto& shared = resources.Rendering().Shared();
-                if (!resources.Get(shared.velocityAlphaShader)) {
-                    shared.velocityAlphaShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
+                auto& velocity = resources.Lifetime().AcquireOwnedSystem<VelocityResources>();
+                if (!resources.Get(velocity.velocityAlphaShader)) {
+                    velocity.velocityAlphaShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
                 }
-                if (!resources.Get(shared.velocityMaterialCB)) {
-                    shared.velocityMaterialCB = resources.Buffers().CreateConstant(item.material.gbufferParams.size());
+                if (!resources.Get(velocity.velocityMaterialCB)) {
+                    velocity.velocityMaterialCB = resources.Buffers().CreateConstant(item.material.gbufferParams.size());
                 }
-                if (!resources.Get(shared.velocityAlphaShader) || !resources.Get(shared.velocityMaterialCB)) {
+                if (!resources.Get(velocity.velocityAlphaShader) || !resources.Get(velocity.velocityMaterialCB)) {
                     continue;
                 }
-                dc.shader = shared.velocityAlphaShader;
+                dc.shader = velocity.velocityAlphaShader;
                 dc.pipelineState = GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND,
                     item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope);
-                resources.Update(shared.velocityMaterialCB, item.material.gbufferParams.data(), item.material.gbufferParams.size());
+                resources.Update(velocity.velocityMaterialCB, item.material.gbufferParams.data(), item.material.gbufferParams.size());
                 resources.Update(h.objectCB, &constants, sizeof(constants));
                 dc.constantBuffers[cb::OBJECT] = h.objectCB;
-                dc.constantBuffers[cb::MATERIAL] = shared.velocityMaterialCB;
+                dc.constantBuffers[cb::MATERIAL] = velocity.velocityMaterialCB;
                 dc.textures[srv::ALBEDO] = item.material.textures[srv::ALBEDO];
                 SubmitCounted(ctx, dc);
                 batcher.InvalidateObjectConstants();
@@ -226,7 +227,7 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
     }
 
     // 切り抜き材質は専用のシェーダーと、材質ごとの PSO 記述で描く。
-    auto& shared = ctx.resources.Rendering().Shared();
+    auto& velocity = ctx.resources.Lifetime().AcquireOwnedSystem<VelocityResources>();
     const auto& input = *ctx.renderInputs;
     for (const auto& object : input.Objects()) {
         if (object.skinned || !MatchesView(ctx, object)) {
@@ -237,12 +238,12 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
             if (material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND || material.alphaCutoff <= 0.0f) {
                 continue;
             }
-            if (!ctx.resources.Get(shared.velocityAlphaShader)) {
-                shared.velocityAlphaShader = ctx.resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
+            if (!ctx.resources.Get(velocity.velocityAlphaShader)) {
+                velocity.velocityAlphaShader = ctx.resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
             }
             const auto alphaPSO = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND,
                 material.doubleSided, material.depthBias, material.depthBiasSlope);
-            RequestDrawPipeline(sink, shared.velocityAlphaShader, alphaPSO, target);
+            RequestDrawPipeline(sink, velocity.velocityAlphaShader, alphaPSO, target);
         }
     }
 }

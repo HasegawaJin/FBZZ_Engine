@@ -28,6 +28,7 @@
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
@@ -151,8 +152,7 @@ void RenderSystem(Scene& scene,
         profiler::ProfilerMarker("RenderSystem::SharedResourceSetup", "Rendering"));
     auto& renderResources = resources.Rendering();
     renderResources.SetExperimentalFeaturesEnabled(experimentalFeaturesEnabled);
-    auto& shared = renderResources.Shared();
-    if (shared.Prepare(resources, rs)) {
+    if (renderResources.PrepareFrame(rs)) {
         ReleaseSkinningComputeCaches(resources);
         renderer::ReleaseInstanceBatchCaches(resources);
         ReleaseDecalMaterialCache();
@@ -161,8 +161,10 @@ void RenderSystem(Scene& scene,
     cpuTrace.SetViewId(viewKey);
     auto& viewTargets = renderResources.View(viewKey);
     profiler::Profiler::EndScope(sharedResourcesProfile);
+    // 共通資源 (定数バッファ・既定の PSO・拡張の共有状態) の持ち主。機能ごとの持ち主は各パスが自分で引く。
+    auto& shared = resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
 
-    PrepareViewSkinning(scene, renderer, resources, shared);
+    PrepareViewSkinning(scene, renderer, resources);
 
     const auto viewResourcesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ViewResourceSetup", "Rendering"));
@@ -260,10 +262,10 @@ void RenderSystem(Scene& scene,
     }
     passCtx.directionalShadowBakeEnabled = rs.shadowEnabled && lighting.dirShadowBakeLight != EntityID::INVALID;
     passCtx.staticShadowCache = shadowPreparation.cache;
-    renderer::PrepareViewPassContext(passCtx, viewTargets, shared);
+    renderer::PrepareViewPassContext(passCtx, viewTargets);
     const bool previewSelection = uiOptions && std::any_of(uiOptions->instancePreviews.begin(), uiOptions->instancePreviews.end(),
         [](const auto& preview) { return preview.erase && preview.data && !preview.data->placements.empty(); });
-    const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, shared, previewSelection, frameCount);
+    const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, previewSelection, frameCount);
     const char* objectMaskOffReason = screenEffects.objectMaskDisabledReason;
     {
         const char* reason = passCtx.objectMaskEnabled ? "(有効)" : objectMaskOffReason;

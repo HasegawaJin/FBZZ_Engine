@@ -5,6 +5,9 @@
 #include "Graphics/Pipeline/Passes/Blackboard/WaterBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Core/Profiler/Profiler.hpp>
+#include <Graphics/Passes/Geometry/Surfaces/TerrainRasterResources.hpp>
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
@@ -45,6 +48,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 
 namespace fbzz::tests {
 namespace {
@@ -1230,9 +1234,9 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
 {
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
-    auto& shared = resources.Rendering().Shared();
-    shared.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
-    ASSERT_TRUE(shared.terrainShader);
+    auto& terrainRasterRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::TerrainRasterResources>(resources);
+    terrainRasterRes.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
+    ASSERT_TRUE(terrainRasterRes.terrainShader);
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::Camera camera;
@@ -1338,9 +1342,9 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
 {
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
-    auto& shared = resources.Rendering().Shared();
-    shared.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
-    ASSERT_TRUE(shared.terrainShader);
+    auto& terrainRasterRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::TerrainRasterResources>(resources);
+    terrainRasterRes.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
+    ASSERT_TRUE(terrainRasterRes.terrainShader);
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::Camera camera;
@@ -2760,7 +2764,8 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
         ASSERT_TRUE(output.IsValid());
         ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
 
-        auto& shared = rendering.Shared();
+        auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
         const auto baseState = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND,
@@ -2770,12 +2775,12 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
         shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
         shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-        shared.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        postProcessRes.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
         shared.defaultPSO = baseState;
         shared.postprocPSO = baseState;
-        shared.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+        postProcessRes.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
         ASSERT_TRUE(shared.frameCB.IsValid() && shared.objectCB.IsValid()
-            && shared.lightCB.IsValid() && shared.postprocCB.IsValid() && shared.compositeShader.IsValid());
+            && shared.lightCB.IsValid() && postProcessRes.postprocCB.IsValid() && postProcessRes.compositeShader.IsValid());
 
         rendering.BindPassHandles(view, handles);
         const auto plan = renderer::PrepareViewRenderPlan(resources, backend, settings, view, shared, handles);

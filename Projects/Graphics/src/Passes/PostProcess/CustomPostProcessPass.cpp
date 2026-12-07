@@ -10,6 +10,7 @@
 /// @note 描き戻す)。加算は入力を読まないので 1 パスで済む。縮小・反復は途中経過を置く RT が
 /// @note 要り、HDR 段の ping-pong 用 2 枚は借りられるが PostProcess 段はその 2 枚を入出力に
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
+#include <Graphics/Passes/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
@@ -101,7 +102,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
         return ctx.handles.postprocPSO;
     }
 
-    auto& states = ctx.resources.Rendering().Shared().customPassPSO;
+    auto& states = ctx.resources.Lifetime().AcquireOwnedSystem<PostProcessResources>().customPassPSO;
     const auto slot = static_cast<std::size_t>(blend);
     if (slot >= 4) {
         return ctx.handles.postprocPSO;

@@ -1,5 +1,5 @@
 /// @file    RenderResources.hpp
-/// @brief   描画共有資源とビュー別の履歴・中間ターゲットの寿命管理。
+/// @brief   ビュー別の履歴・中間ターゲットの寿命管理と、機能ごとの持ち主を揃える入口。
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
@@ -27,7 +27,6 @@ namespace fbzz::renderer {
 inline constexpr int RENDER_SKINNING_BONES = 128;
 /// @note RGBA16F: albedo / roughness、normal / metallic、線形 HDR emission / typed glass marker。
 inline constexpr uint32_t GBUFFER_COLOR_COUNT = 3;
-inline constexpr uint32_t DIRECT_LIGHTMAP_MAX_TILES = 64; ///< 同じ受光メッシュに束縛できるライトの上限。
 
 /// @note 照明・反射合成方式と実記録・連続フレームを追跡する。画素別の反射 motion 履歴ではない。
 struct TaaProviderHistory {
@@ -143,7 +142,7 @@ struct RenderViewResources {
     renderer::ResourceHandle<renderer::TextureTag> ssaoRaw;
     renderer::ResourceHandle<renderer::TextureTag> ssaoBlur;
     /// @note Advanced Graphics (解像度依存・ビュー単位)
-    /// @note 解像度非依存の LUT 等は RenderSharedResources が保持する。
+    /// @note 解像度非依存の LUT 等は機能ごとの持ち主 (ShadowResources など) が保持する。
     renderer::ResourceHandle<renderer::TextureTag>        ssrResult;           ///< SSR CS 出力
     renderer::ResourceHandle<renderer::TextureTag>        volumetricRaw;       ///< 半解像度の散乱 RGB / 正規化した視空間深度 A (空は -1)
     renderer::ResourceHandle<renderer::TextureTag>        volumetricResult;    ///< Volumetric CS 出力
@@ -208,222 +207,9 @@ struct RenderViewResources {
     ResourceHandle<ConstantBufferTag> gbufferMaterialCB; ///< G-buffer に格納する材質の指定に使う定数バッファのハンドル。
 };
 
-/// @brief Shared shader and metadata-buffer state for static meshlet draws.
-/// @note GPU 実体は ResourceManager が所有し、この状態も同じ Manager の Reset/終了時に破棄する。
-struct MeshletDrawResources {
-    uint64_t shaderVersion = 0;
-    bool gbufferShaderAttempted = false;
-    bool shadowShaderAttempted = false;
-    ResourceHandle<ShaderTag> gbufferShader{}; ///< 不透明面の G-buffer への記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> shadowShader{}; ///< 光源から見た深度の記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> maskedShadowShader{}; ///< アルファマスクを考慮したシャドウ深度の生成に使うシェーダーのハンドル。
-    bool maskedShadowShaderAttempted = false;
-    ResourceHandle<ConstantBufferTag> geometryConstants{};
-    ResourceHandle<ConstantBufferTag> windFrame{};
-    uint64_t windFrameStamp = UINT64_MAX;
-    ResourceHandle<ShaderTag> compactShader{}, resetShader{}; ///< 可視クラスターの描画候補の圧縮に使うシェーダーのハンドル。
-    DynamicRWStructuredBufferPool compactIds{32}, compactArguments{1};
-    struct Stream {
-        std::weak_ptr<const MeshletClusterData> source;
-        std::vector<ResourceHandle<StructuredBufferTag>> pages;
-        std::vector<uint32_t> descriptors;
-        ResourceHandle<StructuredBufferTag> table;
-        uint32_t tableDepth = UINT32_MAX;
-        uint64_t lastFrame = 0;
-        size_t nextPage = 0;
-        size_t bytes = 0;
-    };
-    std::unordered_map<uint64_t, Stream> streams;
-    size_t streamBytes = 0;
-    size_t uploadedBytes = 0;
-    uint64_t streamFrame = UINT64_MAX;
-};
-
-/// @note GPU 実体は ResourceManager が所有し、この状態も同じ Manager の Reset/終了時に破棄する。
-struct RenderSharedResources {
-    /// @note 描画拡張 (IRenderExtension) がビューをまたいで預ける状態 (幾何キャッシュ・拡張のシェーダー・PSO など)。
-    RenderExtensionState extensionState;
-    MeshletDrawResources meshletDraw;
-    SizedRenderTarget shadowMapRT{}; ///< 光源から見た深度の記録に使う描画ターゲットとその寸法。
-    SizedRenderTarget punctualShadowRT{}; ///< 局所光源のシャドウアトラスと投影の設定に使う描画ターゲットとその寸法。
-    SizedRenderTarget lightCookieRT{}; ///< 照明に投影するクッキーの格納に使う描画ターゲットとその寸法。
-    ResourceHandle<ShaderTag> cookieBlitShader{}; ///< ライトクッキーのアトラスへの転写に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> shadowShader{}; ///< 光源から見た深度の記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> shadowInstancedShader{}; ///< インスタンスをまとめたシャドウ深度描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> skinnedShadowShader{}; ///< スキニングした形状のシャドウ深度描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> velocityShader{}; ///< 画面上の移動量の記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> velocityInstancedShader{}; ///< インスタンスごとの画面上の移動量の記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> velocitySkinnedShader{}; ///< スキニングした形状の画面上の移動量の記録に使うシェーダーのハンドル。
-    /// @note 切り抜き速度の材質定数も Manager ごとに保持し、Reset で失効させる。
-    ResourceHandle<ShaderTag> velocityAlphaShader{}; ///< アルファ判定付きの面の移動量の記録に使うシェーダーのハンドル。
-    ResourceHandle<ConstantBufferTag> velocityMaterialCB{}; ///< 速度パスでの材質設定の転送に使う定数バッファのハンドル。
-    ResourceHandle<ShaderTag> skinningComputeCS{}; ///< ボーン変換による頂点の変形に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ConstantBufferTag> bindPoseSkinningCB{}; ///< バインドポーズ基準のスキニングに使う定数バッファのハンドル。
-    ResourceHandle<ShaderTag> compositeShader{}; ///< 描画済みの各画像の最終合成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> causticsShader{}; ///< 水面を通過する集光模様の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> volumetricCloudShader{}; ///< 雲の体積散乱の評価に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> cloudUpscaleShader{}; ///< 低解像度の雲の拡大合成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> ssaoShader{}; ///< 画面深度からの環境遮蔽の算出に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> ssaoBlurShader{}; ///< 画面空間の環境遮蔽の平滑化に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> bloomDownShader{}; ///< 高輝度成分の縮小と Bloom のミップ生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> bloomUpShader{}; ///< 小さいミップからの Bloom の合成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> selectionMaskShader{}; ///< Editor で選択中の物体のマスク生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> selectionMaskSkinnedShader{}; ///< 選択したスキニング形状のマスク生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> selectionMaskParticleShader{}; ///< 選択した粒子のマスク生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> selectionMaskParticleGpuShader{}; ///< 選択した GPU 粒子のマスク生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> selectionOutlineShader{}; ///< 選択マスクを使った輪郭線の合成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> objectMaskShader{}; ///< ランタイム輪郭用のオブジェクトマスクの生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> objectMaskInstancedShader{}; ///< インスタンス描画時の輪郭マスクの生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> objectMaskSkinnedShader{}; ///< スキニングした形状の輪郭マスクの生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> copyColorShader{}; ///< 描画済みのカラー画像の転送に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> customComposeShader{}; ///< カスタム効果の画像合成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> fxaaShader{}; ///< 画面空間の輪郭に対する FXAA 処理に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> upscaleShader{}; ///< 描画した画像の出力解像度への拡大に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> downscaleShader{}; ///< 描画結果の縮小に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> iblBrdfBakeShader{}; ///< 環境照明の BRDF 積分 LUT の生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> gtaoShader{}; ///< 画面深度からの GTAO の算出に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> gtaoBlurShader{}; ///< GTAO で求めた遮蔽量の平滑化に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> ssrShader{}; ///< スクリーン空間での反射の計算に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> ssrResolveShader{}; ///< スクリーン空間の反射結果の解決に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> volumetricShader{}; ///< ビューに沿った体積光の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> contactShadowShader{}; ///< 深度を使ったスクリーン空間の接触影の計算に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> taaShader{}; ///< 履歴を用いた時間方向のアンチエイリアスに使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> motionBlurShader{}; ///< 速度画像を使ったモーションブラーの合成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> lensFlareShader{}; ///< 光源のレンズフレア描画に使うシェーダーのハンドル。
-    ResourceHandle<TextureTag> iblBrdfLut{};
-    ResourceHandle<TextureTag> proceduralColorLut{};
-    uint64_t proceduralColorLutHash{};
-    ResourceHandle<ShaderTag> skydomeShader{}; ///< スカイドームの描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> skyCloudCaptureShader{}; ///< 環境マップに含める雲の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> sunMoonShader{}; ///< 天空の太陽と月の描画に使うシェーダーのハンドル。
-    std::unique_ptr<Mesh> skydomeMesh;
-    EnvironmentResources sEnvironmentResources{};
-    ResourceHandle<RenderTargetTag> skyEnvCubeRT{}; ///< 空の各方向のキューブマップへの描画に使う描画ターゲットのハンドル。
-    ResourceHandle<ConstantBufferTag> skyCaptureFrameCB{}; ///< 環境光を撮影する視点の指定に使う定数バッファのハンドル。
-    ResourceHandle<TextureTag> cloudShapeTex{};
-    ResourceHandle<TextureTag> cloudDetailTex{};
-    ResourceHandle<ShaderTag> gbufferShader{}; ///< 不透明面の G-buffer への記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> gbufferInstancedShader{}; ///< インスタンスをまとめた G-buffer 描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> gbufferSkinnedShader{}; ///< スキニングした形状の G-buffer 描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> deferredLightingShader{}; ///< G-buffer に記録した面のライティングに使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> directLightmapShader{}; ///< 静的メッシュ表面で照度を置換するシェーダー。
-    OwnedResource<ConstantBufferTag> directLightmapTileConstants; ///< 受光面が参照するライトとアトラスタイルの対応。
-    OwnedResource<PipelineStateTag> directLightmapTwoSided; ///< 両面材質の表面が使う加算描画状態。
-    ResourceHandle<ShaderTag> stencilVolumeShader{}; ///< 閉じた影ボリュームを頂点 ID から作るシェーダー。
-    ResourceHandle<PipelineStateTag> stencilCountPso{}; ///< 深度失敗時に表裏を数える状態。
-    ResourceHandle<PipelineStateTag> stencilShadePso{}; ///< 影の画素に照明を書いてステンシルを戻す状態。
-    ResourceHandle<ShaderTag> depthCopyShader{}; ///< 後続パスが参照する深度のコピーに使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> clusterCullCS{}; ///< クラスターごとの局所光源の選別に使うコンピュートシェーダーのハンドル。
-    DynamicStructuredBufferPool punctualLightPool{};
-    ResourceHandle<StructuredBufferTag> clusterIndexBuffer{};
-    ResourceHandle<ShaderTag> exposureHistogramCS{}; ///< 自動露出用の輝度ヒストグラムの集計に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> exposureAverageCS{}; ///< 輝度の集計からの露出算出に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> froxelInjectCS{}; ///< フロクセルごとの散乱光の計算に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> froxelIntegrateCS{}; ///< フロクセル列に沿った散乱光の積分に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> lightProbeProjectCS{}; ///< キャプチャ結果の照明プローブへの投影に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ConstantBufferTag> lightProbeProjectCB{}; ///< キャプチャ結果の照明プローブへの投影に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> lightProbeCaptureFrameCB{}; ///< 照明プローブのベイク視点の指定に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> lightProbeCaptureAdvancedCB{}; ///< 照明プローブのベイク時の描画効果の設定に使う定数バッファのハンドル。
-    ResourceHandle<ShaderTag> lightProbeDilateCS{}; ///< 照明プローブの値の近傍への拡張に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ConstantBufferTag> lightProbeDilateCB{}; ///< 照明プローブの値の近傍への拡張に使う定数バッファのハンドル。
-    ResourceHandle<ShaderTag> lightProbeFacingShader{}; ///< 照明プローブから見た面の向きの計測に使うシェーダーのハンドル。
-    ResourceHandle<ConstantBufferTag> clusterCB{}; ///< クラスター照明のタイル・深度分割に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> clusterLinearCB{}; ///< 線形の深度分割を使うクラスター照明に使う定数バッファのハンドル。
-    ResourceHandle<ShaderTag> decalShader{}; ///< デカールの投影に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> decalMaskShader{}; ///< デカールを受ける面のマスク生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> decalMaskSkinnedShader{}; ///< スキニングした面のデカール受け取りマスク生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleShader{}; ///< 粒子の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleGpuSimCS{}; ///< GPU 上の粒子の生成と状態更新に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleGpuShader{}; ///< GPU 粒子の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleGpuSortKeysCS{}; ///< GPU 粒子の並べ替えキーの生成に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleGpuSortStepCS{}; ///< GPU 粒子の並べ替えの各段に使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleGpuSortLocalCS{}; ///< グループ内での GPU 粒子の並べ替えに使うコンピュートシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleGpuMeshShader{}; ///< GPU 粒子のメッシュ描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleSelfShadowShader{}; ///< 粒子同士による自己影の生成に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> trailShader{}; ///< 連続する点列からなる軌跡の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> meshTrailShader{}; ///< メッシュを用いた軌跡の描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> skinnedMeshTrailShader{}; ///< スキニングしたメッシュ軌跡の描画に使うシェーダーのハンドル。
-    ResourceHandle<ConstantBufferTag> frameCB{}; ///< ビューとカメラのフレーム定数の転送に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> objectCB{}; ///< オブジェクトごとの変換と描画設定の転送に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> lightCB{}; ///< 光源情報の転送に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> shadowCB{}; ///< 光源から見た深度の記録に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> punctualShadowCB{}; ///< 局所光源のシャドウアトラスと投影の設定に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> cookieBlitCB{}; ///< ライトクッキーのアトラスへの転写に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> exposureCB{}; ///< 自動露出の算出に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> froxelFogCB{}; ///< カメラのフロクセル格子への霧の設定に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> skinningCB{}; ///< ボーン変換による頂点の変形に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> postprocCB{}; ///< ポストプロセスによる画面効果の合成に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> outlineCB{}; ///< マスクからの輪郭描画に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> objectMaskCB{}; ///< ランタイム輪郭用のオブジェクトマスクの生成に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> atmCB{}; ///< 大気散乱の評価に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> decalCB{}; ///< デカールの投影に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> decalMaterialCB{}; ///< デカール材質の色・法線の適用に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> decalReceiverCB{}; ///< デカールを受ける面の条件の指定に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> volumetricCloudCB{}; ///< 雲の体積散乱の評価に使う定数バッファのハンドル。
-    SizedRenderTarget particleSelfShadowRT{}; ///< 粒子同士による自己影の生成に使う描画ターゲットとその寸法。
-    ResourceHandle<ConstantBufferTag> particleSelfShadowFrameCB{}; ///< 粒子自己影の投影情報の転送に使う定数バッファのハンドル。
-    ResourceHandle<PipelineStateTag> defaultPSO{}; ///< 通常のラスタ描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> wireframePSO{}; ///< ワイヤーフレーム描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> selectionMaskPso{}; ///< Editor で選択中の物体のマスク生成に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> skydomePSO{}; ///< スカイドームの描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> sunMoonPSO{}; ///< 天空の太陽と月の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> particlePSO{}; ///< 粒子の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> particleAlphaPSO{}; ///< アルファ合成による粒子描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> particlePremultipliedPSO{}; ///< 乗算済みアルファでの粒子描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> particleGpuPSO{}; ///< GPU 粒子の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> particleGpuAlphaPSO{}; ///< GPU 粒子のアルファ合成に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> particleGpuPremultipliedPSO{}; ///< 乗算済みアルファでの GPU 粒子描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> trailPSO{}; ///< 連続する点列からなる軌跡の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> meshTrailPSO{}; ///< メッシュを用いた軌跡の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> meshTrailDoubleSidedPSO{}; ///< 両面を表示するメッシュ軌跡の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> postprocPSO{}; ///< ポストプロセスによる画面効果の合成に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> causticsPSO{}; ///< 水面を通過する集光模様の描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> volumetricCloudPSO{}; ///< 雲の体積散乱の評価に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> volumetricCloudPremultipliedPSO{}; ///< 乗算済みアルファによる体積雲の合成に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> taaPSO{}; ///< 履歴を用いた時間方向のアンチエイリアスに使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> lensFlarePSO{}; ///< 光源のレンズフレア描画に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> decalPSO{}; ///< デカールの投影に使うパイプライン状態のハンドル。
-    ResourceHandle<PipelineStateTag> decalMaskPso{}; ///< デカールを受ける面のマスク生成に使うパイプライン状態のハンドル。
-    ResourceHandle<BufferTag> particleIB{};
-    /// @note DynamicScene 捕捉は主カメラの前フレーム atlas を読まず、現在の光源だけを独立して束縛する。
-    ResourceHandle<ConstantBufferTag> reflectionProbeCaptureShadowCB{}; ///< 反射プローブの撮影時の影の設定に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> reflectionProbeCapturePunctualCB{}; ///< 反射プローブの撮影時の局所光源の設定に使う定数バッファのハンドル。
-    ResourceHandle<ConstantBufferTag> surfaceCaptureAdvancedCB{}; ///< 鏡などの面撮影の材質が読む描画効果の設定に使う定数バッファのハンドル。
-    /// @note 地形の描画資源は Manager ごとに所有し、Reset で他の共有資源と共に失効させる。
-    ResourceHandle<ShaderTag> terrainShader{}, terrainGBufferShader{}, terrainDepthShader{}; ///< 地形パッチの描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> opaqueOccluderDepthShader; ///< 遮蔽物になる不透明面を深度へ描くシェーダー。
-    ResourceHandle<ShaderTag> meshOcclusionShader; ///< メッシュの可視性を深度から判定するシェーダー。
-    ResourceHandle<ConstantBufferTag> opaqueOccluderMaterialCB; ///< 遮蔽用深度パスで使う材質定数。
-    ResourceHandle<ConstantBufferTag> meshOcclusionViewCB; ///< メッシュの遮蔽判定で使うビュー定数。
-    ResourceHandle<PipelineStateTag> terrainPSO{}, terrainWireframePSO{}; ///< 地形パッチの描画に使うパイプライン状態のハンドル。
-    ResourceHandle<ConstantBufferTag> terrainCameraCB{}, terrainObjectCB{}; ///< 地形描画で使うカメラ情報の転送に使う定数バッファのハンドル。
-    /// @note 遅延生成する粒子・カスタム合成資源も Manager の寿命に閉じる。
-    ResourceHandle<ShaderTag> particleReactiveShader{}, particleReactiveGpuShader{}; ///< 粒子が時間方向の合成に与える影響の記録に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleOverdrawShader{}, particleHeatmapShader{}; ///< 粒子の重なりの診断表示に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> particleCpuInstanceShader{}; ///< CPU 粒子の描画レコードを展開して色を描くシェーダー。
-    ResourceHandle<ShaderTag> particleCpuInstanceReactiveShader{}; ///< 同じレコードから反応マスクを描くシェーダー。
-    ResourceHandle<ShaderTag> particleCpuInstanceOverdrawShader{}; ///< 同じレコードから重なりを数えるシェーダー。
-    ResourceHandle<PipelineStateTag> customPassPSO[4]{}; ///< ユーザー定義のポスト処理に使うパイプライン状態のハンドル。
-    DynamicVertexBufferPool particleVertexPool{}, particleTrailVertexPool{};
-    DynamicStructuredBufferPool particleCpuInstancePool{}; ///< 後続パスが参照する板のレコードを描画ごとに貸し出す。
-    DynamicStructuredBufferPool meshOcclusionCandidates{}; ///< メッシュの遮蔽判定の候補を GPU へ渡すバッファを貸し出す。
-    DynamicRWStructuredBufferPool meshOcclusionArguments{}; ///< メッシュの遮蔽判定が書き出す描画引数を貸し出す。
-    /// @note 記録に成功した LUT だけを焼き済みとして扱う。
-    ResourceHandle<TextureTag> bakedBrdfTarget{};
-
-    FBZZ_GRAPHICS_API void Initialize(ResourceManager& resources);
-    FBZZ_GRAPHICS_API bool Prepare(ResourceManager& resources, const RenderSettings& rs);
-    /// @brief 寸法で作り直す描画ターゲットと、借用プールのバッファを返す。
-    /// @param[in] resources 返却先の Manager。
-    /// @note 持ち主 (RenderResources) の ReleaseResources から呼ぶ。シェーダーなど他のハンドルは Manager が畳む。
-    FBZZ_GRAPHICS_API void ReleaseTargetsAndPools(ResourceManager& resources);
-private:
-    bool m_initialized = false;
-};
-
 /// @note 描画スレッド専用。返したビュー参照は ReleaseView または Manager の Reset まで有効。
-/// @note 構築した Manager の持ち主として自分を登録する。Reset ではビューと共有資源の描画ターゲット・借用プールを
-/// @note       ReleaseResources で返し、その後 Manager が破棄して作り直す。
+/// @note 構築した Manager の持ち主として自分を登録する。Reset ではビューの描画ターゲット・借用プールを
+/// @note       ReleaseResources で返し、その後 Manager が破棄して作り直す。機能ごとの共有資源は各持ち主が持つ。
 /// @see Docs/design/graphics-library.md GPU 資源・終了順
 class RenderResources final : public IGpuResourceOwner {
 public:
@@ -432,16 +218,20 @@ public:
     RenderResources(const RenderResources&) = delete;
     RenderResources& operator=(const RenderResources&) = delete;
 
-    /// @note 作る資源は無い。ビューと共有資源は使う時に作る。
+    /// @note 作る資源は無い。ビューは使う時に作る。
     void CreateResources(ResourceManager&) override {}
-    /// @brief 全ビューと共有資源の描画ターゲット・借用プールを返す。
+    /// @brief 全ビューの描画ターゲット・借用プールを返す。
     /// @param[in] resources 返却先の Manager。
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
     /// @pre ビューの準備・記録開始前に呼ぶ。
     /// @note 許可を解除したら全ビューの実験 RT 専用資源を退役する。描画設定・Raster 資源は変更しない。
     /// @see Docs/design/developer-mode.md
     FBZZ_GRAPHICS_API void SetExperimentalFeaturesEnabled(bool enabled);
-    RenderSharedResources& Shared() { return m_shared; }
+    /// @brief 機能ごとの共有資源の持ち主を引いて揃え、設定に依存する資源 (影のアトラス・LUT など) を用意する。
+    /// @param[in] settings 解像度などを決める描画設定。
+    /// @return 持ち主の作成または Reset による作り直しの後、最初の呼び出しなら true。呼び出し側はフレームをまたぐ他のキャッシュを捨てる。
+    /// @pre フレームの先頭で、ビューの準備より前に呼ぶ。
+    FBZZ_GRAPHICS_API bool PrepareFrame(const RenderSettings& settings);
     FBZZ_GRAPHICS_API RenderViewResources& View(uint32_t key);
     /// @return 未登録なら nullptr。診断の照会でビューや GPU 資源を生成しない。
     [[nodiscard]] const RenderViewResources* FindView(uint32_t key) const
@@ -457,7 +247,6 @@ public:
     FBZZ_GRAPHICS_API void BindPassHandles(RenderViewResources& view, RenderPassHandles& handles);
 private:
     ResourceManager& m_resources;
-    RenderSharedResources m_shared;
     std::unordered_map<uint32_t, RenderViewResources> m_views;
     bool m_experimentalFeaturesEnabled = false; ///< ホストが当該セッションで実験機能を許可したか。変わったときに拡張の準備を捨てる。
     ResourceOwnerBinding m_ownerBinding; ///< 構築した Manager への持ち主の登録。

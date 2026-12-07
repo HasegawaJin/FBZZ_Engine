@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
+#include <Graphics/Pipeline/Geometry/MeshletDrawResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 
 #include <Graphics/Renderer/Shaders/IShader.hpp>
@@ -52,9 +53,9 @@ static_assert(sizeof(MeshletGeometryConstants) == 256);
 
 MeshletDrawResources& StateFor(ResourceManager& resources)
 {
-    MeshletDrawResources& state = resources.Rendering().Shared().meshletDraw;
+    MeshletDrawResources& state = resources.Lifetime().AcquireOwnedSystem<MeshletDrawResources>();
 
-    // 状態は RenderResources が持つ。Reset では ResourceManager が RenderResources ごと作り直すので、世代は比べない。
+    // 状態は MeshletDrawResources が持つ。Reset では持ち主の ReleaseResources が状態を捨てるので、世代は比べない。
     const uint64_t shaderVersion = resources.Shaders().Version();
     if (state.shaderVersion != shaderVersion) {
         state.shaderVersion = shaderVersion;

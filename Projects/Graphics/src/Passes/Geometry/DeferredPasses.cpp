@@ -2,6 +2,9 @@
 /// @brief   抽出済み RenderInputs の GBuffer・照明・Forward 合成。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
+#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Passes/Geometry/DeferredResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include "Lighting/StencilShadowVolume.hpp"
@@ -54,18 +57,19 @@ void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting, 
         return;
     }
     const auto& snapshot = *context.renderInputs;
-    const auto& shared = context.resources.Rendering().Shared();
-    if (!shared.directLightmapShader.IsValid() || !shared.directLightmapTileConstants.IsValid()
-        || !shared.causticsPSO.IsValid()) {
+    const auto& deferred = context.resources.Lifetime().AcquireOwnedSystem<DeferredResources>();
+    const auto& common = context.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>();
+    if (!deferred.directLightmapShader.IsValid() || !deferred.directLightmapTileConstants.IsValid()
+        || !common.causticsPSO.IsValid()) {
         return;
     }
 
     // GBuffer と同じ姿勢で受光メッシュを描き、拡散直接光の差分だけを HDR に加算する。
     DrawCall draw = lighting;
-    draw.shader = shared.directLightmapShader;
+    draw.shader = deferred.directLightmapShader;
     draw.vertexCount = 0;
     draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
-    draw.constantBuffers[cb::MATERIAL] = shared.directLightmapTileConstants.Get();
+    draw.constantBuffers[cb::MATERIAL] = deferred.directLightmapTileConstants.Get();
     const auto objects = snapshot.Objects();
     std::array<math::Vector4, DIRECT_LIGHTMAP_MAX_TILES> tiles{};
     for (const auto& lightmap : snapshot.View().directLightmaps) {
@@ -77,7 +81,7 @@ void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting, 
             || item.material.depthBias != 0 || item.material.depthBiasSlope != 0.0f) {
             continue;
         }
-        draw.pipelineState = item.material.doubleSided ? shared.directLightmapTwoSided.Get() : shared.causticsPSO;
+        draw.pipelineState = item.material.doubleSided ? deferred.directLightmapTwoSided.Get() : common.causticsPSO;
         if (!draw.pipelineState.IsValid()) {
             continue;
         }
@@ -425,7 +429,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
     if (ctx.Lighting().stencilLight.w > 0.0f && DrawStencilShadowVolumes(ctx)) {
         lightingPostData.stencilShadowStrength = ctx.Lighting().stencilLight.w;
         resources.Update(h.postprocCB, &lightingPostData, sizeof(lightingPostData));
-        dc.pipelineState = ctx.resources.Rendering().Shared().stencilShadePso;
+        dc.pipelineState = ctx.resources.Lifetime().AcquireOwnedSystem<ShadowResources>().stencilShadePso;
         renderer.Submit(dc, resources);
     }
     ApplyDirectLightmaps(ctx, dc, rayReflectionRecorded);
@@ -451,7 +455,7 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderPassContext& ctx
     if (!source.IsValid()) {
         return {};
     }
-    const auto shader = ctx.resources.Rendering().Shared().copyColorShader;
+    const auto shader = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
     if (!shader.IsValid() || !ctx.handles.postprocPSO.IsValid()) {
         return {};
     }
@@ -743,7 +747,7 @@ void ForwardTransparentPass::RequestPipelines(PipelineRequestSink& sink, const R
         return;
     }
     // 屈折面の直前に HDR を退避するコピー (CaptureForwardRefractionSource)。退避先はビューが持ち、作成済みのときだけ引ける。
-    RequestDrawPipeline(sink, ctx.resources.Rendering().Shared().copyColorShader, ctx.handles.postprocPSO,
+    RequestDrawPipeline(sink, ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader, ctx.handles.postprocPSO,
                         ctx.handles.particleSceneColorRT->Handle());
 }
 
@@ -781,10 +785,11 @@ void DeferredLightingPass::RequestPipelines(PipelineRequestSink& sink, const Ren
     RequestDrawPipeline(sink, h.deferredLightingShader, h.postprocPSO, hdr);
     RequestStencilShadowVolumePipelines(sink, ctx, h.deferredLightingShader);
     // 直接ライトマップの加算 (ApplyDirectLightmaps)。受光メッシュは両面の有無で 2 種類の PSO を引く。
-    const auto& shared = ctx.resources.Rendering().Shared();
+    const auto& deferred = ctx.resources.Lifetime().AcquireOwnedSystem<DeferredResources>();
+    const auto& common = ctx.resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>();
     if (ctx.renderInputs && !ctx.renderInputs->View().directLightmaps.empty()) {
-        RequestDrawPipeline(sink, shared.directLightmapShader, shared.causticsPSO, hdr);
-        RequestDrawPipeline(sink, shared.directLightmapShader, shared.directLightmapTwoSided.Get(), hdr);
+        RequestDrawPipeline(sink, deferred.directLightmapShader, common.causticsPSO, hdr);
+        RequestDrawPipeline(sink, deferred.directLightmapShader, deferred.directLightmapTwoSided.Get(), hdr);
     }
 }
 

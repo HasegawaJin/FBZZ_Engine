@@ -6,6 +6,7 @@
 /// @note LUT は NdotV × roughness の全組み合わせで積分した定数テーブルで、シーンや設定が
 /// @note 変わっても値は変わらない。毎フレーム計算するのは無駄なため初回フレームのみ実行し
 /// @note 以降はスキップする。
+#include <Graphics/Passes/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
@@ -26,7 +27,7 @@ void ExecuteIBLBakeBrdfLutPass(RenderPassContext& ctx)
 
     // 同じ LUT リソースに焼き済みの場合だけスキップする。bool だけだとデバイス
     // リセット後に再生成された未初期化テクスチャも焼き済み扱いになってしまう。
-    auto& bakedTarget = resources.Rendering().Shared().bakedBrdfTarget;
+    auto& bakedTarget = resources.Lifetime().AcquireOwnedSystem<SkyResources>().bakedBrdfTarget;
     if (bakedTarget == h.iblBrdfLut) {
         return;
     }

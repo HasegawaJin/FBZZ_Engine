@@ -2,6 +2,7 @@
 /// @brief   選択対象を画面空間のマスクに描く。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
+#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
@@ -72,7 +73,7 @@ void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, R
     }
 
     // 同じフレームの別パスやエミッターには、同じプールから別々のバッファを貸し出す。
-    const auto vertexBuffer = ctx.resources.Rendering().Shared().particleVertexPool.Acquire(
+    const auto vertexBuffer = ctx.resources.Lifetime().AcquireOwnedSystem<renderer::ParticleResources>().particleVertexPool.Acquire(
         ctx.resources, vertices.size(), static_cast<std::uint32_t>(sizeof(renderer::ParticleVertex)));
     if (!vertexBuffer.IsValid()) {
         return;

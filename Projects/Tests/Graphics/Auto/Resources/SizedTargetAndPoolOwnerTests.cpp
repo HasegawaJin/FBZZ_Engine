@@ -4,11 +4,14 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
+#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 
 namespace fbzz::tests {
 namespace {
@@ -112,38 +115,50 @@ TEST_F(SizedTargetAndPoolOwnerTest, StalePoolHandleReleaseKeepsTheNewBuffer)
     resources.Lifetime().UnregisterResourceOwner(owner);
 }
 
-/// @brief RenderResources は持ち主として登録され、登録を外すとビューと共有資源の描画ターゲット・プールを返す。
-TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesReleasesViewAndSharedTargetsAsOwner)
+/// @brief RenderResources はビューの描画ターゲットだけを返し、共有の描画ターゲット・プールは機能ごとの持ち主が返す。
+TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesReleasesViewTargetsAndFeatureOwnersReleaseSharedOnes)
 {
     renderer::ResourceManager resources(m_device);
     renderer::RenderResources& rendering = resources.Rendering();
-    renderer::RenderSharedResources& shared = rendering.Shared();
-    ASSERT_TRUE(shared.shadowMapRT.Ensure(resources, 8, 8, 1));
-    ASSERT_NE(shared.particleVertexPool.Acquire(resources, 4, 16), renderer::ResourceHandle<renderer::BufferTag>{});
+    auto& shadow = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources);
+    auto& particles = fbzz::renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
+    const size_t targetsBase = m_device.m_targetsAlive;
+    const size_t buffersBase = m_device.m_buffersAlive;
+    ASSERT_TRUE(shadow.shadowMapRT.Ensure(resources, 8, 8, 1));
+    ASSERT_NE(particles.particleVertexPool.Acquire(resources, 4, 16), renderer::ResourceHandle<renderer::BufferTag>{});
     renderer::RenderViewResources& view = rendering.View(1);
     ASSERT_TRUE(view.occluderDepth.Ensure(resources, 8, 8, 1));
-    ASSERT_EQ(m_device.m_targetsAlive, 2u);
-    ASSERT_EQ(m_device.m_buffersAlive, 1u);
+    ASSERT_EQ(m_device.m_targetsAlive, targetsBase + 2u);
+    ASSERT_EQ(m_device.m_buffersAlive, buffersBase + 1u);
 
     resources.Lifetime().UnregisterResourceOwner(rendering);
 
-    EXPECT_FALSE(shared.shadowMapRT.IsValid());
+    // ビューの分だけが消え、機能ごとの持ち主の資源は残る。
     EXPECT_EQ(rendering.FindView(1), nullptr);
+    EXPECT_TRUE(shadow.shadowMapRT.IsValid());
+    EXPECT_EQ(m_device.m_targetsAlive, targetsBase + 1u);
+    EXPECT_EQ(m_device.m_buffersAlive, buffersBase + 1u);
+
+    shadow.ReleaseResources(resources);
+    particles.ReleaseResources(resources);
+
+    EXPECT_FALSE(shadow.shadowMapRT.IsValid());
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
     EXPECT_EQ(m_device.m_buffersAlive, 0u);
 }
 
-/// @brief Reset 後の Rendering は新しい世代の空の状態で、旧世代の描画ターゲットが残らない。
+/// @brief Reset 後の Rendering は新しい世代の空の状態で、機能ごとの持ち主は作り直した資源だけを持つ。
 TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesStartsEmptyAfterReset)
 {
     renderer::ResourceManager resources(m_device);
-    ASSERT_TRUE(resources.Rendering().Shared().shadowMapRT.Ensure(resources, 8, 8, 1));
+    auto& shadow = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources);
+    ASSERT_TRUE(shadow.shadowMapRT.Ensure(resources, 8, 8, 1));
     ASSERT_TRUE(resources.Rendering().View(3).occluderDepth.Ensure(resources, 8, 8, 1));
 
     resources.Lifetime().Reset();
 
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
-    EXPECT_FALSE(resources.Rendering().Shared().shadowMapRT.IsValid());
+    EXPECT_FALSE(shadow.shadowMapRT.IsValid());
     EXPECT_EQ(resources.Rendering().FindView(3), nullptr);
 }
 } // namespace fbzz::tests

@@ -671,6 +671,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
+        Graphics/Auto/Pipeline/DX12PipelineResolverTests.cpp
         Graphics/Auto/Pipeline/PipelineRequestTests.cpp
         Graphics/Auto/Pipeline/PipelineTargetLayoutTests.cpp
         Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
@@ -688,6 +689,9 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/BufferStoreTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
+        Graphics/Auto/Resources/DX12BindlessSlotAllocatorTests.cpp
+        Graphics/Auto/Resources/DX12RecordingStateTests.cpp
+        Graphics/Auto/Resources/FeatureOwnerResourcesTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceLifetimeTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
@@ -698,6 +702,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/SizedTargetAndPoolOwnerTests.cpp
         Graphics/Auto/Resources/TextureStoreTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp
+        Graphics/Auto/Threading/RenderCommandTransportTests.cpp
         Graphics/Auto/Threading/RenderThreadTests.cpp
         Graphics/Auto/Threading/RendererInterfaceSplitTests.cpp
         Graphics/Auto/Threading/ThreadedRendererCallKindTests.cpp

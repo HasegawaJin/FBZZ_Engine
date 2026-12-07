@@ -2,6 +2,7 @@
 /// @brief   TerrainComponent → GPU チャンクメッシュ生成・描画 (IRenderPass 実装)。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
+#include <Graphics/Passes/Geometry/Surfaces/TerrainRasterResources.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
@@ -93,21 +94,21 @@ TerrainGpuResources& GetTerrainGpuResources(ResourceManager& resources)
 }
 /// @brief 地形の色・GBuffer 描画が引くシェーダーと PSO 記述を Shared 資源へ揃える。Execute と PSO の要求が同じ資源を使う。
 /// @param[in,out] resources 資源の作成先。
-/// @param[in,out] shared 共有資源。足りないものだけ作る。
-void PrepareTerrainColorPipelines(ResourceManager& resources, RenderSharedResources& shared)
+/// @param[in,out] terrainRaster 地形の描画資源の持ち主。足りないものだけ作る。
+void PrepareTerrainColorPipelines(ResourceManager& resources, TerrainRasterResources& terrainRaster)
 {
-    if (!resources.Get(shared.terrainShader)) {
-        shared.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
+    if (!resources.Get(terrainRaster.terrainShader)) {
+        terrainRaster.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
     }
-    if (!resources.Get(shared.terrainGBufferShader)) {
-        shared.terrainGBufferShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
+    if (!resources.Get(terrainRaster.terrainGBufferShader)) {
+        terrainRaster.terrainGBufferShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
     }
-    if (!resources.Get(shared.terrainPSO)) {
-        shared.terrainPSO = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID,
+    if (!resources.Get(terrainRaster.terrainPSO)) {
+        terrainRaster.terrainPSO = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
     }
-    if (!resources.Get(shared.terrainWireframePSO)) {
-        shared.terrainWireframePSO = resources.Pipelines().Create({ renderer::RasterizerMode::WIREFRAME,
+    if (!resources.Get(terrainRaster.terrainWireframePSO)) {
+        terrainRaster.terrainWireframePSO = resources.Pipelines().Create({ renderer::RasterizerMode::WIREFRAME,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
     }
 }
@@ -1505,23 +1506,23 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
         return false;
     }
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    auto& colorShader = ctx.isDeferred ? shared.terrainGBufferShader : shared.terrainShader;
+    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    auto& colorShader = ctx.isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
     if (!resources.Get(colorShader)) {
         colorShader = resources.Shaders().Load(ctx.isDeferred ? "Assets/Shaders/Terrain/TerrainGBuffer.hlsl"
             : "Assets/Shaders/Terrain/Terrain.hlsl");
     }
-    if (!resources.Get(shared.terrainDepthShader)) {
-        shared.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
+    if (!resources.Get(terrainRaster.terrainDepthShader)) {
+        terrainRaster.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
     }
-    if (!resources.Get(shared.terrainPSO)) {
-        shared.terrainPSO = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    if (!resources.Get(terrainRaster.terrainPSO)) {
+        terrainRaster.terrainPSO = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
     }
-    if (!resources.Get(shared.terrainObjectCB)) {
-        shared.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
+    if (!resources.Get(terrainRaster.terrainObjectCB)) {
+        terrainRaster.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
     }
-    if (!resources.Get(colorShader) || !resources.Get(shared.terrainDepthShader)
-        || !resources.Get(shared.terrainPSO) || !resources.Get(shared.terrainObjectCB)) {
+    if (!resources.Get(colorShader) || !resources.Get(terrainRaster.terrainDepthShader)
+        || !resources.Get(terrainRaster.terrainPSO) || !resources.Get(terrainRaster.terrainObjectCB)) {
         return false;
     }
 
@@ -1536,7 +1537,7 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
         auto constants = input.constants;
         const auto& world = constants.worldMatrix;
         constants.wvpMatrix = viewProjection * world;
-        resources.Update(shared.terrainObjectCB, &constants, sizeof(constants));
+        resources.Update(terrainRaster.terrainObjectCB, &constants, sizeof(constants));
         for (const auto& patch : input.patches) {
             if (!IsViewOcclusionCurrent(ctx)) {
                 return false;
@@ -1555,9 +1556,9 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
             draw.vertexBuffer = patch.vertexBuffer;
             draw.indexBuffer = patch.indexBufferLOD[lod];
             draw.indexCount = patch.indexCountLOD[lod];
-            draw.shader = shared.terrainDepthShader;
-            draw.pipelineState = shared.terrainPSO;
-            draw.constantBuffers[cb::OBJECT] = shared.terrainObjectCB;
+            draw.shader = terrainRaster.terrainDepthShader;
+            draw.pipelineState = terrainRaster.terrainPSO;
+            draw.constantBuffers[cb::OBJECT] = terrainRaster.terrainObjectCB;
             BindTerrainStrip(ctx, patch, lod, draw);
             if (HasTerrainBuffer(resources, draw.vertexBuffer) && HasTerrainBuffer(resources, draw.indexBuffer)) {
                 SubmitCounted(ctx, draw);
@@ -1595,12 +1596,12 @@ void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const Render
         return;
     }
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    PrepareTerrainColorPipelines(resources, shared);
+    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    PrepareTerrainColorPipelines(resources, terrainRaster);
     const bool gbuffer = m_mode == TerrainDrawMode::GBuffer;
     const auto target = ctx.resourceRegistry.Target(gbuffer ? resname::GBUFFER : resname::HDR);
-    const auto shader = gbuffer ? shared.terrainGBufferShader : shared.terrainShader;
-    const auto state = ctx.settings.IsWireframe() ? shared.terrainWireframePSO : shared.terrainPSO;
+    const auto shader = gbuffer ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
+    const auto state = ctx.settings.IsWireframe() ? terrainRaster.terrainWireframePSO : terrainRaster.terrainPSO;
     // 通常の索引描画。最も細かい LOD だけストリップで描く設定もある。
     RequestDrawPipeline(sink, shader, state, target);
     if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
@@ -1648,20 +1649,20 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     auto shadowCB           = ctx.handles.shadowCB;
     auto lightCB            = ctx.handles.lightCB;
 
-    auto& shared = resources.Rendering().Shared();
-    PrepareTerrainColorPipelines(resources, shared);
-    if (!resources.Get(shared.terrainCameraCB)) {
-        shared.terrainCameraCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
+    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    PrepareTerrainColorPipelines(resources, terrainRaster);
+    if (!resources.Get(terrainRaster.terrainCameraCB)) {
+        terrainRaster.terrainCameraCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
     }
-    if (!resources.Get(shared.terrainObjectCB)) {
-        shared.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
+    if (!resources.Get(terrainRaster.terrainObjectCB)) {
+        terrainRaster.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
     }
-    const auto terrainShader = shared.terrainShader;
-    const auto terrainGBufferShader = shared.terrainGBufferShader;
-    const auto terrainPSO = shared.terrainPSO;
-    const auto terrainWireframePSO = shared.terrainWireframePSO;
-    const auto cameraCBH = shared.terrainCameraCB;
-    const auto terrainCBH = shared.terrainObjectCB;
+    const auto terrainShader = terrainRaster.terrainShader;
+    const auto terrainGBufferShader = terrainRaster.terrainGBufferShader;
+    const auto terrainPSO = terrainRaster.terrainPSO;
+    const auto terrainWireframePSO = terrainRaster.terrainWireframePSO;
+    const auto cameraCBH = terrainRaster.terrainCameraCB;
+    const auto terrainCBH = terrainRaster.terrainObjectCB;
     // TAA ジッターを地形にも乗せる。乗せないと地形だけ AA されないうえ、b0 経由で描く
     // 他の不透明物とサブピクセル単位でずれた深度になり、TAA の再投影が濁る。
     const math::Matrix4 jitteredProj =
@@ -2091,16 +2092,16 @@ void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderPass
         return;
     }
     auto& resources = ctx.resources;
-    auto& shared = resources.Rendering().Shared();
-    PrepareTerrainColorPipelines(resources, shared);
-    if (!resources.Get(shared.terrainDepthShader)) {
-        shared.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
+    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    PrepareTerrainColorPipelines(resources, terrainRaster);
+    if (!resources.Get(terrainRaster.terrainDepthShader)) {
+        terrainRaster.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
     }
-    RequestDrawPipeline(sink, shared.terrainDepthShader, shared.terrainPSO, target);
+    RequestDrawPipeline(sink, terrainRaster.terrainDepthShader, terrainRaster.terrainPSO, target);
     if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
         PipelineRequest strip;
-        strip.shader = shared.terrainDepthShader;
-        strip.pipelineState = shared.terrainPSO;
+        strip.shader = terrainRaster.terrainDepthShader;
+        strip.pipelineState = terrainRaster.terrainPSO;
         strip.target = target;
         strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
         sink.Add(strip);
