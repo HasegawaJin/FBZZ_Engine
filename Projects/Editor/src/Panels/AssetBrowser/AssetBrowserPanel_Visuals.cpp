@@ -58,7 +58,7 @@ void AssetBrowserPanel::ResetAssetPreviewCache(const std::string& path)
 
 bool AssetBrowserPanel::DrawOriginalTypeIcon(ImVec2 origin, float size, const Entry& entry, const ImVec4* folderTint)
 {
-    const auto type = entry.isDir ? assetthumbnail::Icon::FOLDER : assetthumbnail::TypeIcon(entry.ext);
+    const auto type = entry.isDir ? assetthumbnail::Icon::FOLDER : assetthumbnail::TypeIcon(asset::ClassifyAssetExtension(entry.ext));
     if (type == assetthumbnail::Icon::NONE || !m_resources || !m_thumbnailGui) {
         return false;
     }

@@ -16,6 +16,7 @@
 #include <imgui.h>
 #include <algorithm>
 #include <chrono>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <filesystem>
 #include <string_view>
 
@@ -23,17 +24,25 @@ namespace fbzz::editor {
 
 namespace {
 
-/// @note 参照を書き込みうるファイル種別。ここに無い拡張子は中身を読まない。
-constexpr std::string_view kReferrerExts[] = {
-    ".scene", ".prefab", ".mat", ".animcontroller", ".animctrl",
-    ".vfx", ".sequence", ".behaviortree", ".terrain", ".fzdata", ".ibl",
-};
-
+/// @note 参照を書き込みうるファイル種別。ここに無い種別は中身を読まない。
 bool IsReferrerExt(std::string_view ext)
 {
-    return std::any_of(std::begin(kReferrerExts), std::end(kReferrerExts), [&](const std::string_view e) {
-        return ext == e;
-    });
+    switch (asset::ClassifyAssetExtension(ext)) {
+    case asset::AssetKind::Scene:
+    case asset::AssetKind::Prefab:
+    case asset::AssetKind::Material:
+    case asset::AssetKind::AnimatorController:
+    case asset::AssetKind::LegacyAnimatorController:
+    case asset::AssetKind::Vfx:
+    case asset::AssetKind::Sequence:
+    case asset::AssetKind::BehaviorTree:
+    case asset::AssetKind::Terrain:
+    case asset::AssetKind::DataAsset:
+    case asset::AssetKind::Ibl:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /// @note 絶対パスを "Assets/..." 形式へ落とす。プロジェクト外なら空文字列。
@@ -186,34 +195,33 @@ void DependencyViewPanel::OnRenderContent(EditorContext& ctx)
     ImGui::BeginChild("##depview_list", { 0.0f, ImGui::GetContentRegionAvail().y }, false);
     for (const auto& hit : m_results) {
         const std::string label = util::FileSystem::GetFilename(hit.path);
-        const std::string ext   = util::StringUtils::ToLower(
-            util::FileSystem::GetExtension(hit.path));
+        const asset::AssetKind kind = asset::ClassifyAssetPath(hit.path);
 
         const char* badge      = "?";
         ImVec4      badgeColor = { 0.5f, 0.5f, 0.5f, 1.0f };
-        if      (ext == ".scene") {
+        if      (kind == asset::AssetKind::Scene) {
             badge = "SC";
             badgeColor = { 0.3f,  0.6f,  1.0f,  1.0f };
-        } else if (ext == ".mat") {
+        } else if (kind == asset::AssetKind::Material) {
             badge = "MT";
             badgeColor = { 0.5f,  0.9f,  0.4f,  1.0f };
-        } else if (ext == ".prefab") {
+        } else if (kind == asset::AssetKind::Prefab) {
             badge = "PF";
             badgeColor = { 0.9f,  0.7f,  0.3f,  1.0f };
-        } else if (ext == ".animcontroller"
-              || ext == ".animctrl") {
+        } else if (kind == asset::AssetKind::AnimatorController
+              || kind == asset::AssetKind::LegacyAnimatorController) {
             badge = "AN";
             badgeColor = { 0.8f,  0.4f,  0.9f,  1.0f };
-        } else if (ext == ".vfx") {
+        } else if (kind == asset::AssetKind::Vfx) {
             badge = "VX";
             badgeColor = { 0.95f, 0.35f, 0.55f, 1.0f };
-        } else if (ext == ".sequence") {
+        } else if (kind == asset::AssetKind::Sequence) {
             badge = "SQ";
             badgeColor = { 0.85f, 0.6f,  0.3f,  1.0f };
-        } else if (ext == ".behaviortree") {
+        } else if (kind == asset::AssetKind::BehaviorTree) {
             badge = "AI";
             badgeColor = { 0.45f, 0.8f,  0.65f, 1.0f };
-        } else if (ext == ".terrain") {
+        } else if (kind == asset::AssetKind::Terrain) {
             badge = "TR";
             badgeColor = { 0.35f, 0.7f,  0.3f,  1.0f };
         }

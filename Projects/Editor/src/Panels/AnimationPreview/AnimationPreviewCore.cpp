@@ -50,6 +50,7 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::animpreview {
 
@@ -271,7 +272,7 @@ void AssignClipSource(PreviewTarget& out, const std::string& source,
         return;
     }
     const std::string resolvedSource = ResolvePreviewSourcePath(source);
-    if (util::StringUtils::EndsWith(util::StringUtils::ToLower(resolvedSource), ".anim")) {
+    if (asset::ClassifyAssetPath(resolvedSource) == asset::AssetKind::Animation) {
         out.animAssetPath = resolvedSource;
         out.clipName.clear();
         std::string geometry = FindGeometryForAnim(resolvedSource);
@@ -497,7 +498,7 @@ bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
     AssignClipSource(out, fromSource, fromClip);
     out.toClipName = toClip;
     const std::string resolvedToSource = ResolvePreviewSourcePath(toSource);
-    if (util::StringUtils::EndsWith(util::StringUtils::ToLower(resolvedToSource), ".anim")) {
+    if (asset::ClassifyAssetPath(resolvedToSource) == asset::AssetKind::Animation) {
         out.toAnimAssetPath = resolvedToSource;
         out.toSourcePath = FindGeometryForAnim(resolvedToSource);
         if (out.toSourcePath.empty()) {
@@ -1520,7 +1521,7 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
     }
     const std::string lower = util::StringUtils::ToLower(path);
 
-    if (util::StringUtils::EndsWith(lower, ".anim")) {
+    if (asset::ClassifyAssetPath(lower) == asset::AssetKind::Animation) {
         out.mode = PreviewTarget::Mode::Clip;
         out.animAssetPath = path;
         out.label = util::FileSystem::GetFilename(path);
@@ -1534,7 +1535,7 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
 
     if (asset::IsModelSourcePath(lower) ||
         util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
-        util::StringUtils::EndsWith(lower, ".asset")) {
+        asset::ClassifyAssetPath(lower) == asset::AssetKind::GenericAsset) {
         const asset::Model* model = asset::AssetManager::LoadAndGet<asset::Model>(path);
         // クリップを持たないモデルでも器として成立させる (バインドポーズを表示し、クリップは後からコンボ/ドロップで指定できる)。FBZZ のスキンメッシュ本体 FBX は clips が常に空なので、clips.empty() で弾くと本体モデルごと弾かれる。
         if (!IsPreviewableGeometry(model)) {
@@ -1603,7 +1604,7 @@ bool AcceptPreviewAssetDrop()
             const bool isModelDrop =
                 asset::IsModelSourcePath(lower) ||
                 util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
-                util::StringUtils::EndsWith(lower, ".asset");
+                asset::ClassifyAssetPath(lower) == asset::AssetKind::GenericAsset;
             const bool hasClip = !g_state.target.animAssetPath.empty() ||
                                  !g_state.target.clipName.empty();
             if (isModelDrop && hasClip && LoadsAsPreviewableGeometry(dropped)) {
@@ -1651,7 +1652,7 @@ void UpdatePreviewTarget(EditorContext& ctx)
         const std::string lower = util::StringUtils::ToLower(path);
         return asset::IsModelSourcePath(lower) ||
                util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
-               util::StringUtils::EndsWith(lower, ".asset");
+               asset::ClassifyAssetPath(lower) == asset::AssetKind::GenericAsset;
     };
 
     // Animator 付き GameObject の選択変化も対象切り替えのトリガーにする。

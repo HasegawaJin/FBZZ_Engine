@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include "AssetBrowserCommon.hpp"
 #include "../../UI/ContentGlyph.hpp"
 #include "AssetBrowserExplorer.hpp"
@@ -11,6 +12,7 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Storage/AssetFileOperations.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
+#include <Editor/Asset/Browser/AssetKindPreview.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/DragDropSet.hpp>
 #include <Editor/Project/IcoImage.hpp>
@@ -102,9 +104,9 @@ bool MoveProjectAssetToDirectory(const std::string& srcProjectPath,
 /// @brief 未知の拡張子は拡張子文字列のハッシュから色を生成し、
 /// @note 追加のコード変更なしにどんなファイルでも識別色が付く。
 struct ExtGroup {
-    const char*  exts[6];   ///< @brief 最大 6 拡張子。nullptr 終番。
-    ImVec4       color;
-    const char*  label;
+    asset::AssetKind kind;  ///< この色とラベルを使う種別。
+    ImVec4           color; ///< 種別のファミリー色。
+    const char*      label; ///< アイコン内に出す短いラベル。
 };
 
 /// @brief 種別色は 8 つのファミリー + 無彩色に畳んである。
@@ -126,56 +128,57 @@ constexpr ImVec4 kFamData  { 0.58f, 0.58f, 0.58f, 1.0f }; ///< @brief 無彩色 
 
 constexpr ExtGroup kExtGroups[] = {
     // Look
-    { { ".png", ".jpg", ".jpeg", ".dds", ".bmp", ".tga" },     kFamLook,  "TEX"       },
-    { { ".mat", nullptr },                                     kFamLook,  "MAT"       },
+    { asset::AssetKind::Texture, kFamLook, "TEX" },
+    { asset::AssetKind::CompressedTexture, kFamLook, "TEX" },
+    { asset::AssetKind::Material, kFamLook, "MAT" },
     // 物理マテリアルも「マテリアル」の一員。ラベルで見分ける。
-    { { ".physmat", nullptr },                                 kFamLook,  "PHYSMAT"   },
-    { { ".tex", nullptr },                                     kFamLook,  "TEXDESC"   },
+    { asset::AssetKind::PhysicsMaterial, kFamLook, "PHYSMAT" },
+    { asset::AssetKind::TextureDescriptor, kFamLook, "TEXDESC" },
     // .ico は «アプリのアイコン» という役割で、素材テクスチャとは用途が違う。
-    { { ".ico", nullptr },                                     kFamLook,  "ICON"      },
+    { asset::AssetKind::Icon, kFamLook, "ICON" },
 
     // Model
-    { { ".fbx", ".obj", ".gltf", ".glb", nullptr },            kFamModel, "MESH"      },
-    { { ".mesh", nullptr },                                    kFamModel, "MESH"      },
-    { { ".terrain", nullptr },                                 kFamModel, "TERRAIN"   },
+    { asset::AssetKind::Model, kFamModel, "MESH" },
+    { asset::AssetKind::Mesh, kFamModel, "MESH" },
+    { asset::AssetKind::Terrain, kFamModel, "TERRAIN" },
 
     // Animation (時間軸を持つもの)
-    { { ".anim", nullptr },                                    kFamAnim,  "ANIM"      },
-    { { ".animcontroller", nullptr },                          kFamAnim,  "ANIM CTRL" },
-    { { ".animctrl", nullptr },                                kFamAnim,  "CTRL"      },
-    { { ".mask", nullptr },                                    kFamAnim,  "MASK"      },
-    { { ".sequence", nullptr },                                kFamAnim,  "SEQ"       },
+    { asset::AssetKind::Animation, kFamAnim, "ANIM" },
+    { asset::AssetKind::AnimatorController, kFamAnim, "ANIM CTRL" },
+    { asset::AssetKind::LegacyAnimatorController, kFamAnim, "CTRL" },
+    { asset::AssetKind::AvatarMask, kFamAnim, "MASK" },
+    { asset::AssetKind::Sequence, kFamAnim, "SEQ" },
 
     // Code & Logic
-    { { ".hlsl", ".hlsli", nullptr },                          kFamCode,  "HLSL"      },
-    { { ".hpp", ".cpp", ".h", ".c", ".cc", ".cxx" },           kFamCode,  "CPP"       },
-    { { ".py", ".lua", ".cs", nullptr },                       kFamCode,  "SCRIPT"    },
-    { { ".behaviortree", nullptr },                            kFamCode,  "AI"        },
+    { asset::AssetKind::Shader, kFamCode, "HLSL" },
+    { asset::AssetKind::CppSource, kFamCode, "CPP" },
+    { asset::AssetKind::Script, kFamCode, "SCRIPT" },
+    { asset::AssetKind::BehaviorTree, kFamCode, "AI" },
 
     // UI & Font
-    { { ".ttf", ".ttc", ".otf", nullptr },                     kFamFont,  "FONT"      },
-    { { ".fnt", nullptr },                                     kFamFont,  "FNT"       },
+    { asset::AssetKind::Font, kFamFont, "FONT" },
+    { asset::AssetKind::BitmapFont, kFamFont, "FNT" },
 
     // Scene & Prefab
-    { { ".scene", nullptr },                                   kFamScene, "SCENE"     },
-    { { ".prefab", nullptr },                                  kFamScene, "PREFAB"    },
+    { asset::AssetKind::Scene, kFamScene, "SCENE" },
+    { asset::AssetKind::Prefab, kFamScene, "PREFAB" },
 
     // Audio
-    { { ".wav", ".mp3", ".ogg", ".flac", nullptr },            kFamAudio, "SFX"       },
-    { { ".synth", nullptr },                                   kFamAudio, "SYNTH"     },
+    { asset::AssetKind::Audio, kFamAudio, "SFX" },
+    { asset::AssetKind::Synth, kFamAudio, "SYNTH" },
 
     // VFX
-    { { ".vfx", nullptr },                                     kFamVfx,   "VFX"       },
-    { { ".fga", nullptr },                          kFamVfx,   "FGA"    },
-    { { ".fluid", nullptr },                                   kFamVfx,   "FLUID"     },
+    { asset::AssetKind::Vfx, kFamVfx, "VFX" },
+    { asset::AssetKind::VelocityField, kFamVfx, "FGA" },
+    { asset::AssetKind::Fluid, kFamVfx, "FLUID" },
     // 曲線と色は «時間軸を持つもの» の一員。エフェクト以外でも使い回すので Anim 側に置く。
-    { { ".curve", nullptr },                                   kFamAnim,  "CURVE"     },
-    { { ".gradient", nullptr },                                kFamLook,  "GRADIENT"  },
+    { asset::AssetKind::Curve, kFamAnim, "CURVE" },
+    { asset::AssetKind::Gradient, kFamLook, "GRADIENT" },
 
     // Data & Text
-    { { ".toml", ".json", ".yaml", ".yml", nullptr },          kFamData,  "DATA"      },
-    { { ".txt", ".md", ".rst", nullptr },                      kFamData,  "TEXT"      },
-    { { ".asset", nullptr },                                   kFamData,  "ASSET"     },
+    { asset::AssetKind::DataFile, kFamData, "DATA" },
+    { asset::AssetKind::TextFile, kFamData, "TEXT" },
+    { asset::AssetKind::GenericAsset, kFamData, "ASSET" },
 };
 
 /// @brief 未知拡張子をハッシュで色付けする。
@@ -207,34 +210,17 @@ ImVec4 ColorFromExt(const std::string& ext)
     }
 }
 
-/// @brief 拡張子がグループに含まれるか確認する。
-const ExtGroup* FindGroup(const std::string& ext)
+/// @brief 種別に対応する色・ラベルの組を返す。
+/// @param[in] kind 引く種別。
+/// @return 表にある種別ならその行。表に無い種別 (Unknown を含む) は nullptr。
+const ExtGroup* FindGroup(asset::AssetKind kind)
 {
     for (const auto& g : kExtGroups) {
-        for (int i = 0; i < 6 && g.exts[i]; ++i)
-            if (ext == g.exts[i]) {
-                return &g;
-            }
+        if (g.kind == kind) {
+            return &g;
+        }
     }
     return nullptr;
-}
-
-bool IsTextureExt(const std::string& ext)
-{
-    // DDS の配列・キューブ・3D は ResourceManager が先頭の面を 2D に展開する。
-    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
-           ext == ".bmp" || ext == ".tga" || ext == ".ico" || ext == ".dds";
-}
-
-bool IsFontExt(const std::string& ext)
-{
-    return ext == ".ttf" || ext == ".ttc" || ext == ".otf";
-}
-
-bool IsMeshExt(const std::string& ext)
-{
-    return ext == ".fbx" || ext == ".obj" || ext == ".gltf" ||
-           ext == ".glb" || ext == ".mesh";
 }
 
 std::filesystem::file_time_type ReadLastWriteTime(const std::string& path)
@@ -842,7 +828,7 @@ ImVec4 AssetBrowserPanel::EntryColor(const Entry& e)
     if (e.isDir) {
         return { 0.80f, 0.60f, 0.10f, 1.0f };
     }
-    if (const ExtGroup* g = FindGroup(e.ext)) {
+    if (const ExtGroup* g = FindGroup(asset::ClassifyAssetExtension(e.ext))) {
         return g->color;
     }
     if (e.ext.empty()) {
@@ -857,7 +843,7 @@ const char* AssetBrowserPanel::EntryLabel(const Entry& e)
     if (e.isDir) {
         return "DIR";
     }
-    if (const ExtGroup* g = FindGroup(e.ext)) {
+    if (const ExtGroup* g = FindGroup(asset::ClassifyAssetExtension(e.ext))) {
         return g->label;
     }
     // 未知拡張子: 拡張子文字列をそのままラベルに使う (最大 6 文字、先頭の . を除く)。
@@ -1140,11 +1126,12 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     }
 
     TouchAssetPreview(e.path);
-    const bool previewType = IsTextureExt(e.ext) || IsFontExt(e.ext) || IsMeshExt(e.ext) ||
-        e.isSpriteSubAsset || e.ext == ".tex" || e.ext == ".mat" || e.ext == ".prefab" ||
-        e.ext == ".vfx" || e.ext == ".terrain" || e.ext == ".curve" || e.ext == ".gradient" || e.isInstanceSet;
-    const bool textPreview = e.ext == ".mat" || e.ext == ".prefab" || e.ext == ".vfx" ||
-        e.ext == ".terrain" || e.ext == ".curve" || e.ext == ".gradient" || e.isInstanceSet;
+    // 種別はこの関数の全分岐で共通に使うので、拡張子から 1 度だけ引く。
+    const asset::AssetKind kind = asset::ClassifyAssetExtension(e.ext);
+    const bool previewType = asset::IsPreviewableTextureKind(kind) || kind == asset::AssetKind::Font ||
+        asset::IsMeshLikeKind(kind) || e.isSpriteSubAsset || kind == asset::AssetKind::TextureDescriptor ||
+        assetpreview::IsTextPreviewKind(kind) || e.isInstanceSet;
+    const bool textPreview = assetpreview::IsTextPreviewKind(kind) || e.isInstanceSet;
     if (textPreview) {
         std::error_code error;
         const auto bytes = std::filesystem::file_size(util::FileSystem::PathFromUtf8(e.path), error);
@@ -1155,7 +1142,8 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
         }
     }
     // Cold 3D thumbnail work is limited to one visible entry per ImGui frame across this panel.
-    if (IsMeshExt(e.ext) || e.ext == ".mat" || e.ext == ".prefab" || e.ext == ".terrain" || e.isInstanceSet) {
+    if (asset::IsMeshLikeKind(kind) || kind == asset::AssetKind::Material || kind == asset::AssetKind::Prefab ||
+        kind == asset::AssetKind::Terrain || e.isInstanceSet) {
         auto needsWork = [&](const auto& cache) {
             const auto it = cache.find(e.path);
             if (it == cache.end()) {
@@ -1186,10 +1174,10 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
                 return !item.mat.thumbnailRendered && (!item.parsed || item.hasMaterial) && CanAttemptPreview(item.mat);
             }
         };
-        const bool work = IsImportableRaw(e.ext) || e.isSubAsset ? needsWork(m_modelAssetPreviews)
-            : IsMeshExt(e.ext) ? needsWork(m_meshPreviews)
-            : e.ext == ".mat" ? needsWork(m_materialPreviews)
-            : e.ext == ".prefab" ? needsWork(m_prefabPreviews)
+        const bool work = kind == asset::AssetKind::Model || e.isSubAsset ? needsWork(m_modelAssetPreviews)
+            : asset::IsMeshLikeKind(kind) ? needsWork(m_meshPreviews)
+            : kind == asset::AssetKind::Material ? needsWork(m_materialPreviews)
+            : kind == asset::AssetKind::Prefab ? needsWork(m_prefabPreviews)
             : e.isInstanceSet ? needsWork(m_instanceSetPreviews) : needsWork(m_terrainPreviews);
         if (work) {
             const int frame = ImGui::GetFrameCount();
@@ -1201,7 +1189,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
             m_thumbnailWorkFrame = frame;
         }
     }
-    if ((IsTextureExt(e.ext) || IsFontExt(e.ext) || e.isSpriteSubAsset) && ctx.resources && ctx.imguiRenderer) {
+    if ((asset::IsPreviewableTextureKind(kind) || kind == asset::AssetKind::Font || e.isSpriteSubAsset) && ctx.resources && ctx.imguiRenderer) {
         const std::string& texturePath = e.isSpriteSubAsset ? e.sourceAssetPath : e.path;
         TouchAssetPreview(texturePath);
         TexturePreview& preview = m_texturePreviews[texturePath];
@@ -1220,7 +1208,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
         if (preview.handle.IsValid()) {
             void* rawID = ctx.imguiRenderer->GetImTextureID(preview.handle, *ctx.resources);
             if (rawID) {
-                if (IsFontExt(e.ext)) {
+                if (kind == asset::AssetKind::Font) {
                     DrawSpriteThumbnail(rawID, preview.width, preview.height,
                                         nullptr, "FONT", origin, sz, hovered);
                     return;
@@ -1268,7 +1256,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     }
 
     // 画像 + .meta sidecar: ImageImporter 経由でロードして GPU テクスチャを表示
-    if (e.ext == ".tex" && ctx.resources && ctx.imguiRenderer) {
+    if (kind == asset::AssetKind::TextureDescriptor && ctx.resources && ctx.imguiRenderer) {
         TexDescPreview& preview = m_texDescPreviews[e.path];
         const auto currentWriteTime = ReadLastWriteTime(e.path);
         if (currentWriteTime != preview.lastWriteTime) {
@@ -1298,7 +1286,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
         }
     }
 
-    if (e.ext == ".mat") {
+    if (kind == asset::AssetKind::Material) {
         MaterialPreview& preview = m_materialPreviews[e.path];
         const auto currentWriteTime = ReadLastWriteTime(e.path);
         // 3 つ目の条件は「取り込み直後にまだ書き終わっていなかった .mat」の救済。
@@ -1437,13 +1425,13 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     // インポート済み .fbx: LOD0 サブメッシュ + パッケージマテリアルを 3D プレビュー。
     // FBX を第一級アセットとして扱い、内部 .fzasset コンテナを UI へ露出しない。
     std::string previewModelPath;
-    if (IsImportableRaw(e.ext)) {
+    if (kind == asset::AssetKind::Model) {
         previewModelPath = e.path;
     }
     if (!previewModelPath.empty() && ctx.renderer && ctx.resources && ctx.imguiRenderer) {
         ModelAssetPreview& preview = m_modelAssetPreviews[previewModelPath];
         std::string previewWritePath = previewModelPath;
-        if (IsImportableRaw(e.ext)) {
+        if (kind == asset::AssetKind::Model) {
             const std::filesystem::path p = util::FileSystem::PathFromUtf8(e.path);
             const std::string stem = util::FileSystem::PathToUtf8(p.stem());
             const std::string fbxGuid = asset::AssetDatabase::TryGetGuidFromPath(
@@ -1585,7 +1573,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     // 仮想 .mesh サブアセット (::mesh:: 合成パス): .fzasset 内の特定サブメッシュを 3D プレビュー
     {
         const auto mark = e.path.find("::mesh::");
-        if (e.ext == ".mesh" && e.isSubAsset && mark != std::string::npos &&
+        if (kind == asset::AssetKind::Mesh && e.isSubAsset && mark != std::string::npos &&
             ctx.renderer && ctx.resources && ctx.imguiRenderer) {
             const std::string parentPath = e.path.substr(0, mark);
             const auto submeshIdx = static_cast<size_t>(std::stoi(e.path.substr(mark + 8)));
@@ -1641,7 +1629,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
         }
     }
 
-    if (IsMeshExt(e.ext) && !IsImportableRaw(e.ext) && e.path.find("::mesh::") == std::string::npos && ctx.renderer && ctx.resources && ctx.imguiRenderer) {
+    if (asset::IsMeshLikeKind(kind) && kind != asset::AssetKind::Model && e.path.find("::mesh::") == std::string::npos && ctx.renderer && ctx.resources && ctx.imguiRenderer) {
         MeshPreview& preview = m_meshPreviews[e.path];
         const auto currentWriteTime = ReadLastWriteTime(e.path);
         if (currentWriteTime != preview.lastWriteTime) {
@@ -1672,7 +1660,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
                 MarkPreviewFailed(preview);
             }
         }
-        const char* badge = (e.ext == ".asset") ? "ASSET" : "MESH";
+        const char* badge = (kind == asset::AssetKind::GenericAsset) ? "ASSET" : "MESH";
         if (DrawThumbnailIfReady(preview, origin, sz, ctx, hovered, badge)) {
             return;
         }
@@ -1744,7 +1732,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     }
 
     // .prefab: TOML を解析してメッシュを持つ場合は 3D サムネイル、なければキューブアイコン
-    if (e.ext == ".prefab") {
+    if (kind == asset::AssetKind::Prefab) {
         if (ctx.renderer && ctx.resources && ctx.imguiRenderer) {
             PrefabPreview& preview = m_prefabPreviews[e.path];
             const auto currentWriteTime = ReadLastWriteTime(e.path);
@@ -1825,7 +1813,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     // .vfx: 主役エミッターの .mat から素材テクスチャ 1 枚を出す。中身を焼かないのは、
     // 粒子は時間と GPU パスの産物で 1 枚絵にならないため。«何の絵か» だけ出して、
     // 確かめる導線は Inspector の Open in Prefab Mode に預ける。
-    if (e.ext == ".vfx" && ctx.resources && ctx.imguiRenderer) {
+    if (kind == asset::AssetKind::Vfx && ctx.resources && ctx.imguiRenderer) {
         VfxPreview& preview = m_vfxPreviews[e.path];
         const auto currentWriteTime = ReadLastWriteTime(e.path);
         if (currentWriteTime != preview.lastWriteTime) {
@@ -1908,7 +1896,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
     }
 
     // .terrain: 最初に .mat を持つ層の diffuse でサムネイル、なければ丘アイコン
-    if (e.ext == ".terrain") {
+    if (kind == asset::AssetKind::Terrain) {
         if (ctx.renderer && ctx.resources && ctx.imguiRenderer) {
             TerrainPreview& preview = m_terrainPreviews[e.path];
             const auto currentWriteTime = ReadLastWriteTime(e.path);
@@ -2005,7 +1993,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
         }
     }
 
-    if (e.ext == ".curve" || e.ext == ".gradient") {
+    if (kind == asset::AssetKind::Curve || kind == asset::AssetKind::Gradient) {
         CurveAssetPreview& preview = m_curveAssetPreviews[e.path];
         const auto writeTime = ReadLastWriteTime(e.path);
         if (writeTime != preview.lastWriteTime) {
@@ -2017,19 +2005,19 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
             preview.valid = asset::LoadParticleCurveAssetFile(e.path, preview.asset);
         }
         const bool hasPayload = preview.valid &&
-            (e.ext == ".curve" ? preview.asset.hasCurve : preview.asset.hasGradient);
+            (kind == asset::AssetKind::Curve ? preview.asset.hasCurve : preview.asset.hasGradient);
         if (hasPayload) {
             DrawThumbnailFrame(origin, sz, hovered);
             const ImVec2 previewOrigin{ origin.x + 6.0f, origin.y + 6.0f };
             const ImVec2 previewSize{ std::max(1.0f, sz - 12.0f),
                                       std::max(1.0f, sz - 25.0f) };
             ImDrawList* draw = ImGui::GetWindowDrawList();
-            if (e.ext == ".curve") {
+            if (kind == asset::AssetKind::Curve) {
                 curvepreview::DrawCurve(draw, preview.asset.curve, previewOrigin, previewSize);
             } else {
                 curvepreview::DrawGradient(draw, preview.asset.gradient, previewOrigin, previewSize);
             }
-            DrawThumbnailLabel(draw, origin, sz, e.ext == ".curve" ? "CURVE" : "GRAD");
+            DrawThumbnailLabel(draw, origin, sz, kind == asset::AssetKind::Curve ? "CURVE" : "GRAD");
             return;
         }
     }
@@ -2066,7 +2054,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
         read(m_modelAssetPreviews, e.path);
         read(m_prefabPreviews, e.path);
         read(m_texDescPreviews, e.path);
-        if (e.ext == ".vfx") {
+        if (kind == asset::AssetKind::Vfx) {
             const auto it = m_vfxPreviews.find(e.path);
             if (it != m_vfxPreviews.end()) {
                 if (it->second.failed) {
@@ -2076,7 +2064,7 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
                 }
             }
         }
-        if (e.ext == ".curve" || e.ext == ".gradient") {
+        if (kind == asset::AssetKind::Curve || kind == asset::AssetKind::Gradient) {
             state = assetthumbnail::State::FAILED;
         }
         DrawAssetPreviewState(origin, sz, e, state);
@@ -2150,7 +2138,7 @@ void AssetBrowserPanel::DrainTexLoadQueue(EditorContext& ctx)
         const auto diskPath = util::FileSystem::PathFromUtf8(ToTextureLoadPath(path, ctx));
         m_thumbnailFuture = std::async(std::launch::async, [diskPath] {
             const std::string extension = util::StringUtils::ToLower(util::FileSystem::PathToUtf8(diskPath.extension()));
-            if (IsFontExt(extension)) {
+            if (asset::ClassifyAssetExtension(extension) == asset::AssetKind::Font) {
                 assetthumbnail::Image out;
                 std::error_code error;
                 const auto bytes = std::filesystem::file_size(diskPath, error);
@@ -2319,7 +2307,8 @@ void AssetBrowserPanel::ResyncAfterWatcherOverflow()
         const std::string absPath = util::FileSystem::NormalizePathSeparators(
             util::FileSystem::PathToUtf8(p));
         const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
-        if (ext == ".meta" || IsImportableRaw(ext)) {
+        const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
+        if (kind == asset::AssetKind::Meta || kind == asset::AssetKind::Model) {
             continue;
         }
         (void)asset::AssetDatabase::GuidFromPath(absPath);
@@ -2339,7 +2328,7 @@ void AssetBrowserPanel::DrawEntryBadges(ImDrawList* dl, ImVec2 origin, float sz,
 {
     // 選択・ホバー表現は DrawEntry 側 (SelectionVisuals) が担当する。ここは状態バッジのみ。
     // 生成物が存在しないモデル原本だけに未変換警告を表示する。
-    if (!e.isDir && IsImportableRaw(e.ext) && !IsAlreadyImported(e.path)) {
+    if (!e.isDir && asset::ClassifyAssetExtension(e.ext) == asset::AssetKind::Model && !IsAlreadyImported(e.path)) {
         const float r  = sz * 0.15f;
         const float cx = origin.x + sz - r;
         const float cy = origin.y + r;
@@ -2447,7 +2436,7 @@ void AssetBrowserPanel::HandleEntryClick(const Entry& e, EditorContext& ctx, boo
             m_lastClickedPath     = e.path;
             m_pendingRenamePath.clear();
             // FBX コンテンツ更新をクリック時に実施 (ホバーから移行)
-            if (IsMeshExt(e.ext)) {
+            if (asset::IsMeshLikeKind(asset::ClassifyAssetExtension(e.ext))) {
                 m_selectedFbxPath = e.path;
                 m_selectedModel   = nullptr;
                 if (ctx.resources) {
@@ -2475,6 +2464,7 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
     const bool        isDir = e.isDir;
     const std::string path  = e.path;
     const std::string ext   = e.ext;
+    const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
 
     if (isDir) {
         m_pendingNavigate = path;
@@ -2483,7 +2473,7 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
 
     if (e.isSpriteSubAsset && ctx.openSpriteEditor) {
         ctx.openSpriteEditor(asset::MetaSidecarPath(e.sourceAssetPath));
-    } else if (ext == ".scene" && ctx.activeScene) {
+    } else if (kind == asset::AssetKind::Scene && ctx.activeScene) {
         if (ctx.requestOpenScene) {
             ctx.requestOpenScene(path);
         } else if (SceneIO::Load(*ctx.activeScene, path)) {
@@ -2498,14 +2488,14 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
         } else {
             FBZZ_LOG_ERROR("Failed to open scene: %s", path.c_str());
         }
-    } else if (ext == ".prefab" && ctx.activeScene &&
+    } else if (kind == asset::AssetKind::Prefab && ctx.activeScene &&
                (ImGui::GetIO().KeyAlt || ctx.InPrefabEditMode())) {
         // Alt+ダブルクリック: シーンへ置くのではなく、プレファブ本体を編集面で開く。既定は
         // «配置» のままで、編集は破壊的になりうるため明示的な修飾キーと右クリックメニューから
         // だけ入れる。ただし編集面に居る間は Alt 無しでも開く — «別のプレハブへ移る» が主な
         // 用件でそこへの導線が他に無いため (置く方は引き続き Hierarchy / Scene View へのドロップ)。
         ctx.requests.Post(request::OpenPrefabEdit{ NormalizeAssetPath(path) });
-    } else if (ext == ".prefab" && ctx.activeScene) {
+    } else if (kind == asset::AssetKind::Prefab && ctx.activeScene) {
         const bool canRecordUndo =
             ctx.undoStack != nullptr && ctx.undoStack->IsRecordingEnabled();
         const std::string before = canRecordUndo
@@ -2538,8 +2528,9 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
                 ctx.markSceneDirty();
             }
         }
-    } else if (ext == ".animcontroller" || ext == ".vfx" || ext == ".behaviortree"
-               || ext == ".synth" || ext == ".sequence") {
+    } else if (kind == asset::AssetKind::AnimatorController || kind == asset::AssetKind::Vfx
+               || kind == asset::AssetKind::BehaviorTree || kind == asset::AssetKind::Synth
+               || kind == asset::AssetKind::Sequence) {
         // ドキュメント面へ渡す振り分けは asset.open operator が持つ。分岐を写すと、
         // 対応拡張子を足したときに一部の経路だけ取りこぼす。
         OpArgs args;
@@ -2975,18 +2966,19 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
     // プレファブ本体の編集面へ入る動線。既定のダブルクリックは «シーンへ配置» なので、
     // アセットそのものを直したいときの入口が無かった。シーンに 1 個も置いていない
     // プレファブも編集できる。
-    if (e.ext == ".prefab" || e.ext == ".vfx" || e.ext == ".scene" || e.ext == ".fluid"
-        || e.ext == ".animcontroller" || e.ext == ".behaviortree" || e.ext == ".synth" || e.ext == ".sequence") {
+    const asset::AssetKind entryKind = asset::ClassifyAssetExtension(e.ext);
+    if (assetpreview::IsOpenableDocumentKind(entryKind)) {
         OpArgs args;
         args.Set("path", e.path);
-        const char* label = e.ext == ".prefab" ? "Open Prefab" : e.ext == ".scene" ? "Open Scene" : "Open Asset";
+        const char* label = entryKind == asset::AssetKind::Prefab ? "Open Prefab"
+            : entryKind == asset::AssetKind::Scene ? "Open Scene" : "Open Asset";
         if (ImGui::MenuItem(LOC(label), nullptr, false, CanInvokeOperator(ctx, "asset.open", args))) {
             m_pendingMenuAction = [&ctx, args = std::move(args)] { InvokeOperator(ctx, "asset.open", args); };
         }
         ImGui::Separator();
     }
 
-    if (!e.isPackageAsset && !IsBakedLibraryPath(e.path) && IsImportableRaw(e.ext)) {
+    if (!e.isPackageAsset && !IsBakedLibraryPath(e.path) && asset::ClassifyAssetExtension(e.ext) == asset::AssetKind::Model) {
         // 原本と設定の変更はウォッチャーが自動で焼き直すので、ここは
         // 「変更が無いのに作り直したい」ときの手動経路。
         // ラベルは m_outdatedPaths ではなく「既に入っているか」で出し分ける
@@ -3013,7 +3005,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         }
         ImGui::Separator();
     }
-    if (!e.isPackageAsset && !IsBakedLibraryPath(e.path) && IsTextureRaw(e.ext)) {
+    if (!e.isPackageAsset && !IsBakedLibraryPath(e.path) && asset::IsImportableImageKind(asset::ClassifyAssetExtension(e.ext))) {
         const std::string metaPath = asset::MetaSidecarPath(e.path);
         const bool hasPendingImportSettings = AssetDirtyRegistry::IsDirty(metaPath);
         if (ctx.openSpriteEditor) {
@@ -3314,9 +3306,9 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
         ImGui::TextUnformatted(e.path.c_str());
         if (e.isMount) {
             ImGui::TextDisabled("%s", LOCT("External source folder mounted under Assets"));
-        } else if (e.ext == ".fnt") {
+        } else if (asset::ClassifyAssetExtension(e.ext) == asset::AssetKind::BitmapFont) {
             ImGui::TextDisabled("%s", LOCT("Drop this font atlas onto the Font Path of a UI Text component."));
-        } else if (e.ext == ".ttf" || e.ext == ".ttc" || e.ext == ".otf") {
+        } else if (asset::ClassifyAssetExtension(e.ext) == asset::AssetKind::Font) {
             ImGui::TextDisabled("%s", LOCT("Drop this font onto the Font Path of a UI Text component. Glyphs are rasterized on demand."));
         }
         ImGui::PopTextWrapPos();

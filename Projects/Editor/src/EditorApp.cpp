@@ -123,6 +123,7 @@
 #include <vector>
 #include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 /// @note  imgui_impl_win32.h では #if 0 で隠されているため手動で前方宣言する
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -237,7 +238,7 @@ bool IsScenePathInsideProject(const std::string& projectRoot, const std::string&
     if (projectRoot.empty() || scenePath.empty()) {
         return false;
     }
-    if (util::StringUtils::ToLower(util::FileSystem::GetExtension(scenePath)) != ".scene") {
+    if (asset::ClassifyAssetPath(scenePath) != asset::AssetKind::Scene) {
         return false;
     }
     if (!util::FileSystem::Exists(scenePath)) {
@@ -2176,7 +2177,7 @@ void EditorApp::TickPlaytest()
         const fs::path relativePath = util::FileSystem::PathFromUtf8(fluidPath);
         const fs::path diskPath = util::FileSystem::MakeAbsolute(
             util::FileSystem::PathFromUtf8(m_projectRoot) / relativePath);
-        if (relativePath.is_absolute() || relativePath.extension() != ".fluid"
+        if (relativePath.is_absolute() || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(relativePath.extension())) != asset::AssetKind::Fluid
             || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(diskPath),
                                                    util::FileSystem::PathToUtf8(assetsRoot))) {
             error = "fluidPath はプロジェクトの Assets 配下の .fluid を指定してください";

@@ -23,6 +23,7 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::ai::bus {
 
@@ -1099,7 +1100,7 @@ bool ResolveBehaviorTreeTemplate(const editor::EditorContext& ctx, const std::st
             if (!file.is_regular_file(errorCode)) {
                 continue;
             }
-            if (file.path().extension() != ".behaviortree") {
+            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
                 continue;
             }
             if (file.path().stem().generic_string() != requested) {
@@ -1136,7 +1137,7 @@ Outcome DoBehaviorTreeTemplateCatalog(editor::EditorContext& ctx)
             if (!file.is_regular_file(errorCode)) {
                 continue;
             }
-            if (file.path().extension() != ".behaviortree") {
+            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
                 continue;
             }
             const std::string name = file.path().stem().generic_string();

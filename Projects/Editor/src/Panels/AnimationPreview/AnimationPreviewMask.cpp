@@ -19,6 +19,7 @@
 #include <cmath>
 #include <string>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -147,9 +148,9 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
         util::FileSystem::GetExtension(selected));
     if (selected != lastSelectedAsset) {
         lastSelectedAsset = selected;
-        if (asset::IsModelSourcePath(selectedExt) || selectedExt == asset::FZASSET_EXTENSION || selectedExt == ".asset") {
+        if (asset::IsModelSourcePath(selectedExt) || selectedExt == asset::FZASSET_EXTENSION || asset::ClassifyAssetExtension(selectedExt) == asset::AssetKind::GenericAsset) {
             modelPath = selected;
-        } else if (selectedExt == ".mask" || selectedExt == ".maskpreset") {
+        } else if (asset::ClassifyAssetExtension(selectedExt) == asset::AssetKind::AvatarMask || asset::ClassifyAssetExtension(selectedExt) == asset::AssetKind::AvatarMaskPreset) {
             maskPath = selected;
             asset::AvatarMaskAsset selectedMask;
             const std::string resolved = asset::AssetManager::ResolveAssetPath(selected);
@@ -214,7 +215,7 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry)
             if (action == "open") {
                 const auto path = NormalizeAssetPath(args.GetString("mask"));
                 const auto extension = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
-                if (extension != ".mask" && extension != ".maskpreset") {
+                if (asset::ClassifyAssetExtension(extension) != asset::AssetKind::AvatarMask && asset::ClassifyAssetExtension(extension) != asset::AssetKind::AvatarMaskPreset) {
                     return OpResult::Err("BAD_ARG", "mask");
                 }
                 asset::AvatarMaskAsset mask;

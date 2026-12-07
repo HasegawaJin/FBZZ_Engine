@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #pragma once
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -22,31 +23,33 @@ inline constexpr uint64_t MAX_PIXELS = 16ull * 1024 * 1024;
 inline constexpr uint32_t MAX_EDGE = 256;
 inline constexpr size_t MAX_CACHE_ENTRIES = 192;
 
-[[nodiscard]] constexpr Icon TypeIcon(std::string_view extension)
+/// @brief アセット種別から、Asset Browser が一覧に出す種別アイコンを選ぶ。
+/// @param[in] kind ClassifyAssetExtension で得たアセット種別。
+/// @return 専用アイコンがある種別はそのアイコン。画像・モデルなど実プレビューを出す種別や未知の種別は Icon::NONE。
+[[nodiscard]] constexpr Icon TypeIcon(asset::AssetKind kind)
 {
-    if (extension == ".cs" || extension == ".py" || extension == ".lua" ||
-        extension == ".cpp" || extension == ".hpp" || extension == ".c" ||
-        extension == ".h" || extension == ".cc" || extension == ".cxx") {
+    switch (kind) {
+    case asset::AssetKind::Script:
+    case asset::AssetKind::CppSource:
         return Icon::SCRIPT;
-    }
-    if (extension == ".scene") {
+    case asset::AssetKind::Scene:
         return Icon::SCENE;
-    }
-    if (extension == ".prefab") {
+    case asset::AssetKind::Prefab:
         return Icon::PREFAB;
-    }
-    if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" ||
-        extension == ".flac" || extension == ".synth") {
+    case asset::AssetKind::Audio:
+    case asset::AssetKind::Synth:
         return Icon::AUDIO;
-    }
-    if (extension == ".anim" || extension == ".animcontroller" || extension == ".animctrl" ||
-        extension == ".mask" || extension == ".sequence") {
+    case asset::AssetKind::Animation:
+    case asset::AssetKind::AnimatorController:
+    case asset::AssetKind::LegacyAnimatorController:
+    case asset::AssetKind::AvatarMask:
+    case asset::AssetKind::Sequence:
         return Icon::ANIMATION;
-    }
-    if (extension == ".hlsl" || extension == ".hlsli") {
+    case asset::AssetKind::Shader:
         return Icon::SHADER;
+    default:
+        return Icon::NONE;
     }
-    return Icon::NONE;
 }
 
 [[nodiscard]] constexpr const char* IconName(Icon icon)

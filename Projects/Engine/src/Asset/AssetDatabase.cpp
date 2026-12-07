@@ -24,6 +24,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::asset {
 
@@ -533,13 +534,8 @@ static void IndexBakedLibraryLocked(const std::string& libraryBakedRoot)
             // 参照されうるものだけ索引する。.fzasset/.mesh/.skel は原本の GUID から
             // 引かれるので個別の GUID を持たない。
             // 画像は .mat が guid: で参照するため索引が要る。
-            static constexpr std::string_view kIndexed[] = {
-                ".anim", ".mat",
-                ".png", ".jpg", ".jpeg", ".tga", ".dds", ".bmp", ".hdr", ".exr",
-            };
-            bool indexable = false;
-            for (const auto candidate : kIndexed)
-                if (ext == candidate) { indexable = true; break; }
+            const AssetKind kind = ClassifyAssetExtension(ext);
+            const bool indexable = kind == AssetKind::Animation || kind == AssetKind::Material || IsImageSourceKind(kind);
             if (!indexable) {
                 continue;
             }

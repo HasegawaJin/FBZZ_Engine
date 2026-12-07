@@ -22,6 +22,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -104,7 +105,7 @@ void DrawCreateMenuPrefabs(EditorContext& ctx, const std::string& parentGuid, Pe
     bool anyFound = false;
     for (const std::string& path : util::FileSystem::ListAll(assetRoot + "/Prefabs")) {
         const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
-        if (ext != ".prefab") {
+        if (asset::ClassifyAssetExtension(ext) != asset::AssetKind::Prefab) {
             continue;
         }
         anyFound = true;

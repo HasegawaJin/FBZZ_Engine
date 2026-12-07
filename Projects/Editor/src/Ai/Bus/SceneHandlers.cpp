@@ -46,6 +46,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::ai::bus {
 
@@ -613,7 +614,7 @@ Outcome DoSceneList(editor::EditorContext& ctx)
             }
             continue;
         }
-        if (util::StringUtils::ToLowerCopy(path.extension().string()) != ".scene") {
+        if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(path.extension())) != asset::AssetKind::Scene) {
             continue;
         }
         const fs::path relative = fs::relative(path, root, ec);
@@ -669,7 +670,7 @@ Outcome DoSceneOpen(editor::EditorContext& ctx, const JsonValue& payload, bool d
     if (!ResolveProjectFile(ctx, requested, absolute, relative)) {
         return Outcome::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
     }
-    if (util::StringUtils::ToLowerCopy(absolute.extension().string()) != ".scene") {
+    if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(absolute.extension())) != asset::AssetKind::Scene) {
         return Outcome::Err("BAD_PATH", ".scene を指定してください: " + relative);
     }
     std::error_code ec;
@@ -726,7 +727,7 @@ Outcome DoSceneSave(editor::EditorContext& ctx, const JsonValue& payload, bool d
         if (!ResolveProjectFile(ctx, requested, resolved, relative)) {
             return Outcome::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
         }
-        if (util::StringUtils::ToLowerCopy(resolved.extension().string()) != ".scene") {
+        if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Scene) {
             return Outcome::Err("BAD_PATH", ".scene を指定してください: " + relative);
         }
         absolute = resolved.generic_string();
@@ -1305,7 +1306,7 @@ std::unique_ptr<ICommand> BuildMaterialAssignCommand([[maybe_unused]] editor::Ed
         fs::path materialFile;
         std::string materialPath;
         if (!ResolveProjectFile(ctx, StringField(payload, "path"), materialFile, materialPath)
-            || util::StringUtils::ToLowerCopy(materialFile.extension().string()) != ".mat" || !fs::is_regular_file(materialFile)) {
+            || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material || !fs::is_regular_file(materialFile)) {
             err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
             return nullptr;
         }
@@ -1534,7 +1535,7 @@ std::unique_ptr<ICommand> BuildMaterialSetShaderCommand([[maybe_unused]] editor:
         fs::path shaderFile;
         std::string shaderPath;
         if (!ResolveProjectFile(ctx, StringField(payload, "path"), materialFile, materialPath)
-            || util::StringUtils::ToLowerCopy(materialFile.extension().string()) != ".mat" || !fs::is_regular_file(materialFile)) {
+            || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material || !fs::is_regular_file(materialFile)) {
             err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
             return nullptr;
         }

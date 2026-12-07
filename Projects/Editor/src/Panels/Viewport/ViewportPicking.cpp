@@ -19,6 +19,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -245,7 +246,7 @@ bool InstantiateAssetAtViewport(EditorContext& ctx,
     }
 
     // .mat は UpdateMaterialDragPreview / CommitMaterialDragPreview がホバープレビュー付きで扱う。
-    if (ext == ".mat") {
+    if (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Material) {
         return false;
     }
 

@@ -15,6 +15,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::asset {
 
@@ -247,7 +248,7 @@ TextureType GuessTextureType(std::string_view filename)
         : std::string_view(lower);
 
     // HDR ファイルは拡張子で判定
-    if (lower.ends_with(".hdr") || lower.ends_with(".exr")) {
+    if (ClassifyAssetPath(lower) == AssetKind::HdrTexture) {
         return TextureType::HDR;
     }
 

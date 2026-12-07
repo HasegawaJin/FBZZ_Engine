@@ -11,11 +11,27 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
+#include <array>
+#include <span>
 #include <fstream>
 #include <utility>
 #include <Core/Profiler/ProfileScope.hpp>
 
 namespace fbzz::editor {
+
+namespace {
+
+/// @brief 種別の固定長配列を span にする。KindsOfTypeFilter の表の書き出し用。
+/// @param[in] kinds 静的に確保された種別の配列。span はこの配列を借りるので、寿命は呼び出し側が保証する。
+/// @return kinds 全体を指す span。
+template <std::size_t N>
+constexpr std::span<const asset::AssetKind> AsSpan(const std::array<asset::AssetKind, N>& kinds)
+{
+    return std::span<const asset::AssetKind>(kinds.data(), kinds.size());
+}
+
+} // namespace
 
 
 
@@ -51,26 +67,56 @@ std::vector<std::string> AssetBrowserPanel::TypeFilterExtensions() const
 
 std::vector<std::string> AssetBrowserPanel::ExtensionsForTypeFilter(TypeFilter type)
 {
-    // MatchesTypeFilter を再利用しない: あちらは Entry を受け取る述語で、AssetSearch へ渡すのは
-    // 拡張子の列。分類が二重管理になるが、索引側で先に絞る方が候補を大幅に減らせる
-    // (全件を Entry 化してから捨てるのは無駄)。分類の対応は MatchesTypeFilter と揃えること。
+    // MatchesTypeFilter は Entry を受け取る述語で、AssetSearch へ渡すのは拡張子の列。
+    // 索引側で先に絞る方が候補を大幅に減らせる (全件を Entry 化してから捨てるのは無駄)。
+    // 両者は KindsOfTypeFilter の同じ種別表から作るので、対応は常に揃う。
+    std::vector<std::string> extensions;
+    for (const asset::AssetKind kind : KindsOfTypeFilter(type)) {
+        for (const std::string_view extension : asset::SupportedExtensions(kind)) {
+            extensions.emplace_back(extension);
+        }
+    }
+    return extensions;
+}
+
+std::span<const asset::AssetKind> AssetBrowserPanel::KindsOfTypeFilter(TypeFilter type)
+{
+    static constexpr std::array<asset::AssetKind, 1> kScene = { asset::AssetKind::Scene };
+    static constexpr std::array<asset::AssetKind, 1> kMaterial = { asset::AssetKind::Material };
+    static constexpr std::array<asset::AssetKind, 2> kScript = { asset::AssetKind::CppSource, asset::AssetKind::Script };
+    // フォントも «画像として見るもの» として Texture フィルタに入れる。
+    static constexpr std::array<asset::AssetKind, 4> kTexture = {
+        asset::AssetKind::Texture, asset::AssetKind::CompressedTexture,
+        asset::AssetKind::BitmapFont, asset::AssetKind::Font,
+    };
+    static constexpr std::array<asset::AssetKind, 2> kAudio = { asset::AssetKind::Audio, asset::AssetKind::Synth };
+    static constexpr std::array<asset::AssetKind, 2> kMesh = { asset::AssetKind::Model, asset::AssetKind::Mesh };
+    static constexpr std::array<asset::AssetKind, 1> kShader = { asset::AssetKind::Shader };
+    static constexpr std::array<asset::AssetKind, 1> kPrefab = { asset::AssetKind::Prefab };
+    // Animator Controller と Avatar Mask もアニメーション制作物として一緒に絞り込む: 上半身レイヤーを
+    // 組むときは .anim / .animcontroller / .mask を行き来するため、同じフィルタで一望できないと
+    // 毎回 All に戻すことになる。
+    static constexpr std::array<asset::AssetKind, 4> kAnimation = {
+        asset::AssetKind::Animation, asset::AssetKind::AnimatorController,
+        asset::AssetKind::LegacyAnimatorController, asset::AssetKind::AvatarMask,
+    };
+    static constexpr std::array<asset::AssetKind, 1> kAsset = { asset::AssetKind::GenericAsset };
+    static constexpr std::array<asset::AssetKind, 1> kInstanceSet = { asset::AssetKind::DataAsset };
+
     switch (type) {
-    case TypeFilter::Scene:     return { ".scene" };
-    case TypeFilter::Material:  return { ".mat" };
-    case TypeFilter::Script:    return { ".hpp", ".cpp", ".h", ".c", ".cc", ".cxx",
-                                         ".py", ".lua", ".cs" };
-    case TypeFilter::Texture:   return { ".png", ".jpg", ".jpeg", ".dds", ".bmp", ".tga",
-                                         ".fnt", ".ttf", ".ttc", ".otf" };
-    case TypeFilter::Audio:     return { ".wav", ".mp3", ".ogg", ".flac", ".synth" };
-    case TypeFilter::Mesh:      return { ".fbx", ".obj", ".gltf", ".glb", ".mesh" };
-    case TypeFilter::Shader:    return { ".hlsl", ".hlsli" };
-    case TypeFilter::Prefab:    return { ".prefab" };
-    case TypeFilter::Animation: return { ".anim", ".animcontroller", ".animctrl", ".mask",
-                                         ".sequence" };
-    case TypeFilter::Asset:     return { ".asset" };
-    case TypeFilter::InstanceSet: return { ".fzdata" };
+    case TypeFilter::Scene:       return AsSpan(kScene);
+    case TypeFilter::Material:    return AsSpan(kMaterial);
+    case TypeFilter::Script:      return AsSpan(kScript);
+    case TypeFilter::Texture:     return AsSpan(kTexture);
+    case TypeFilter::Audio:       return AsSpan(kAudio);
+    case TypeFilter::Mesh:        return AsSpan(kMesh);
+    case TypeFilter::Shader:      return AsSpan(kShader);
+    case TypeFilter::Prefab:      return AsSpan(kPrefab);
+    case TypeFilter::Animation:   return AsSpan(kAnimation);
+    case TypeFilter::Asset:       return AsSpan(kAsset);
+    case TypeFilter::InstanceSet: return AsSpan(kInstanceSet);
     case TypeFilter::All:
-    default:                    return {};
+    default:                      return {};
     }
 }
 
@@ -199,7 +245,8 @@ void AssetBrowserPanel::RefreshSearchResults()
         entry.name  = hit.entry.filename;
         entry.ext   = hit.entry.extension;
         entry.isDir = false;
-        entry.isInstanceSet = entry.ext == ".fzdata" && IsInstanceSetFile(entry.path);
+        entry.isInstanceSet = asset::ClassifyAssetExtension(entry.ext) == asset::AssetKind::DataAsset
+            && IsInstanceSetFile(entry.path);
         if (!PassesTypeFilter(entry)) {
             continue;
         }
@@ -941,8 +988,8 @@ void AssetBrowserPanel::DrawBreadcrumb(EditorContext&)
 
 bool AssetBrowserPanel::IsInstanceSetFile(const std::string& path)
 {
-    const auto extension = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
-    if (extension == ".terrainpaint" || extension == ".meshinstances") {
+    const asset::AssetKind kind = asset::ClassifyAssetPath(path);
+    if (kind == asset::AssetKind::TerrainPaint || kind == asset::AssetKind::MeshInstances) {
         return true;
     }
     // Native writers place the top-level type before arrays or at the end. Avoid reading all placements for filtering.
@@ -1007,8 +1054,7 @@ void AssetBrowserPanel::DrawTerrainPaintAction(EditorContext& ctx)
         if (!util::FileSystem::IsChildPathText(path, m_rootPath)) {
             return;
         }
-        const auto extension = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
-        if (extension != ".fzdata" && extension != ".terrainpaint" && extension != ".meshinstances") {
+        if (!asset::IsInstanceSetCandidateKind(asset::ClassifyAssetPath(path))) {
             return;
         }
         const auto hint = NormalizeAssetPath(path);
@@ -1085,31 +1131,15 @@ bool AssetBrowserPanel::PassesTypeFilter(const Entry& e) const
 
 bool AssetBrowserPanel::MatchesTypeFilter(const Entry& e, TypeFilter type)
 {
-    switch (type) {
-    case TypeFilter::Scene:    return e.ext == ".scene";
-    case TypeFilter::Material: return e.ext == ".mat";
-    case TypeFilter::Script:   return e.ext == ".hpp" || e.ext == ".cpp" || e.ext == ".h"
-                                   || e.ext == ".c"   || e.ext == ".cc"  || e.ext == ".cxx"
-                                   || e.ext == ".py"  || e.ext == ".lua" || e.ext == ".cs";
-    case TypeFilter::Texture:  return e.ext == ".png" || e.ext == ".jpg" || e.ext == ".jpeg"
-                                   || e.ext == ".dds" || e.ext == ".bmp" || e.ext == ".tga"
-                                   || e.ext == ".fnt" || e.ext == ".ttf" || e.ext == ".ttc"
-                                   || e.ext == ".otf";
-    case TypeFilter::Audio:    return e.ext == ".wav"  || e.ext == ".mp3" || e.ext == ".ogg"
-                                   || e.ext == ".flac" || e.ext == ".synth";
-    case TypeFilter::Mesh:      return e.ext == ".fbx"    || e.ext == ".obj"    || e.ext == ".gltf"
-                                     || e.ext == ".glb"    || e.ext == ".mesh";
-    case TypeFilter::Shader:    return e.ext == ".hlsl" || e.ext == ".hlsli";
-    case TypeFilter::Prefab:    return e.ext == ".prefab";
-    // Animator Controller と Avatar Mask もアニメーション制作物として一緒に絞り込む: 上半身レイヤーを
-    // 組むときは `.anim` / `.animcontroller` / `.mask` を行き来するため、同じフィルタで一望できないと
-    // 毎回 All に戻すことになる。
-    case TypeFilter::Animation: return e.ext == ".anim" || e.ext == ".animcontroller"
-                                     || e.ext == ".animctrl" || e.ext == ".mask";
-    case TypeFilter::Asset:     return e.ext == ".asset";
-    case TypeFilter::InstanceSet: return e.isInstanceSet && !NormalizeAssetPath(e.path).starts_with("Assets/Terrain/Scatter/Painted/");
-    default:                    return true;
+    if (type == TypeFilter::InstanceSet) {
+        return e.isInstanceSet && !NormalizeAssetPath(e.path).starts_with("Assets/Terrain/Scatter/Painted/");
     }
+    const asset::AssetKind entryKind = asset::ClassifyAssetExtension(e.ext);
+    const std::span<const asset::AssetKind> kinds = KindsOfTypeFilter(type);
+    if (kinds.empty()) {
+        return true;
+    }
+    return std::find(kinds.begin(), kinds.end(), entryKind) != kinds.end();
 }
 
 void AssetBrowserPanel::InvalidateListCache()

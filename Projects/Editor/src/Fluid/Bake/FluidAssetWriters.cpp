@@ -22,6 +22,7 @@
 #include <sstream>
 #include <system_error>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -68,7 +69,7 @@ std::string PreferPngSibling(const std::string& bakedPath)
 {
     std::filesystem::path pngPath = util::FileSystem::PathFromUtf8(bakedPath);
     const std::string extension = pngPath.extension().string();
-    if (extension != ".dds" && extension != ".DDS") {
+    if (asset::ClassifyAssetExtension(extension) != asset::AssetKind::CompressedTexture) {
         return bakedPath;
     }
     pngPath.replace_extension(".png");

@@ -31,7 +31,7 @@ TerrainTool をライブラリ化する方向は妥当である。ただし、�
 | [TerrainBrush.hpp](../../Projects/Editor/src/Tools/TerrainBrush.hpp) | 人と AI が共有する計算は分離済み。ただし TerrainComponent / scene::Transform が引数に入る |
 | [TerrainComponent.hpp](../../Projects/Engine/include/Engine/Scene/Components/Terrain/TerrainComponent.hpp) / [TerrainSplat.hpp](../../Projects/Engine/include/Engine/Scene/Terrain/TerrainSplat.hpp) | 高さ・穴・層重み・格子操作と、Component / asset path / dirty が混在する |
 | [SceneSerializer.cpp](../../Projects/Engine/src/Scene/Serialization/SceneSerializer.cpp) | Scene 保存時に .terrain / .mat も保存する。ロード後には Scene の layerMaterials をアセットへ上書きする |
-| [InspectorPanel_Asset.cpp](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_Asset.cpp) | .terrain を一時 TerrainComponent として開く経路がある。複数文書・専用 viewport の出発点になる |
+| [InspectorPanel_AssetTerrain.cpp](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_AssetTerrain.cpp) | .terrain を一時 TerrainComponent として開く経路がある。複数文書・専用 viewport の出発点になる |
 | [RenderInputs.hpp](../../Projects/Graphics/include/Graphics/Frame/RenderData/RenderInputs.hpp) / [ViewPipeline.hpp](../../Projects/Graphics/include/Graphics/Features/Pipeline/View/ViewPipeline.hpp) | Scene 非依存の描画入力と BuildViewPipeline が既にあり、専用ビューの基盤にできる |
 | [FbxImportTool.hpp](../../Projects/Editor/include/Editor/Import/Fbx/FbxImportTool.hpp) | FBX + .meta が source、Library/Baked/<guid> の .fzasset が cache という既存パイプラインがある |
 
@@ -192,7 +192,7 @@ Geometry に渡す座標は地形ローカル空間、長さは m とする。�
 | 外部モデル | 既存 .fbx + .meta の import 設定 | Library/Baked/<guid>/*.fzasset。派生 cache を編集・保存の正本にしない |
 | ネイティブ Mesh 編集 | 属性編集を始める段階の .meshdoc + .meta | .fzasset / .mesh と必要な依存アセット |
 
-.terrain の現行正本は scene::TerrainAssetSerializer の TOML である。旧 asset::FzTerrainSerializer は同じ拡張子で FZTN binary を扱う。[Inspector の注意書き](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_Asset.cpp) にも互換性がないと記載されている。独立編集の writer は現行 TOML を使い、旧 binary writer を source 保存へ接続しない。
+.terrain の現行正本は scene::TerrainAssetSerializer の TOML である。旧 asset::FzTerrainSerializer は同じ拡張子で FZTN binary を扱う。[Inspector の注意書き](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_AssetTerrain.cpp) にも互換性がないと記載されている。独立編集の writer は現行 TOML を使い、旧 binary writer を source 保存へ接続しない。
 
 codec は TerrainComponent を引数にする形から、アセットデータを読む形へ分ける。既存 Component 向け overload は移行用アダプターにする。最初の利用者のために Engine のアセットシステム全体を独立ライブラリへ移す必要はない。
 

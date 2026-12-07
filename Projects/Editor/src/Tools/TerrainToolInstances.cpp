@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace terrain_tool_instances {
@@ -408,7 +409,7 @@ void TerrainTool::UpdateInstanceSelection(EditorContext& context,const renderer:
                 continue;
             }
             const auto file=asset::AssetManager::ResolveAssetPath(component->m_instanceSetRef.path);
-            const auto* stored=util::FileSystem::GetExtension(file)==".meshinstances"?asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(file)):nullptr;
+            const auto* stored=asset::ClassifyAssetPath(file) == asset::AssetKind::MeshInstances?asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(file)):nullptr;
             bool eligible=m_paintPalette.empty();
             for(const auto& source:m_paintPalette){
                 if(stored&&!stored->terrainPaintRef.empty()){

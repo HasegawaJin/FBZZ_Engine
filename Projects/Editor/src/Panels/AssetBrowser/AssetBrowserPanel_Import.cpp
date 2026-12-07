@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include "AssetBrowserCommon.hpp"
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
 #include <Editor/Import/ModelImport.hpp>
@@ -22,20 +23,6 @@
 #include <string_view>
 
 namespace fbzz::editor {
-
-bool AssetBrowserPanel::IsImportableRaw(const std::string& ext)
-{
-    // この関数は .fzasset 生成が必要な raw モデル形式だけを扱う。テクスチャ形式は .meta sidecar 生成なので IsTextureRaw() と併用する。
-    return asset::IsModelSourcePath(ext);
-}
-
-bool AssetBrowserPanel::IsTextureRaw(const std::string& ext)
-{
-    // .dds は IBL ベイク済みキューブマップ等の GPU 直接ロード形式のため除外する。.meta サイドカー経由のインポートパイプラインは通さない。
-    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
-           ext == ".tga" || ext == ".bmp" ||
-           ext == ".hdr" || ext == ".exr";
-}
 
 namespace {
 
@@ -295,7 +282,7 @@ bool AssetBrowserPanel::IsOutdated(const std::string& absPath, ImportRecordUpdat
     const fs::path p = util::FileSystem::PathFromUtf8(absPath);
     const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
 
-    if (IsTextureRaw(ext)) {
+    if (asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext))) {
         const fs::path texFile = util::FileSystem::PathFromUtf8(GetTexDescPath(absPath));
         if (!util::FileSystem::Exists(texFile)) {
             return false;
@@ -421,7 +408,7 @@ bool AssetBrowserPanel::IsAlreadyImported(const std::string& absPath)
     namespace fs = std::filesystem;
     const fs::path p = util::FileSystem::PathFromUtf8(absPath);
     const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
-    if (IsTextureRaw(ext)) {
+    if (asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext))) {
         return util::FileSystem::Exists(util::FileSystem::PathFromUtf8(GetTexDescPath(absPath)));
     }
 
@@ -432,8 +419,8 @@ void AssetBrowserPanel::TryQueuePendingImport(const std::string& relPath)
 {
     const std::string ext = util::StringUtils::ToLower(
         util::FileSystem::GetExtension(relPath));
-    const bool isModelRaw = IsImportableRaw(ext);
-    const bool isTextureRaw = IsTextureRaw(ext);
+    const bool isModelRaw = asset::ClassifyAssetExtension(ext) == asset::AssetKind::Model;
+    const bool isTextureRaw = asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext));
     if (!isModelRaw && !isTextureRaw) {
         return;
     }
@@ -475,7 +462,7 @@ void AssetBrowserPanel::QueueAutomaticReimport(const std::string& absPath)
 {
     const std::string ext = util::StringUtils::ToLower(
         util::FileSystem::GetExtension(absPath));
-    if (!IsImportableRaw(ext) || IsExcludedByPattern(absPath) ||
+    if (asset::ClassifyAssetExtension(ext) != asset::AssetKind::Model || IsExcludedByPattern(absPath) ||
         !IsAlreadyImported(absPath)) {
         return;
     }
@@ -504,13 +491,13 @@ void AssetBrowserPanel::NotifyAssetTouched(const std::string& absPath)
 
     // `<原本>.meta` への変更は原本の import 設定変更。原本側へ読み替えて判定に回す。Inspector の Import Settings もテキストエディタでの直接編集も、最終的に書き換わるのは .meta だけで、ここを拾わないと「設定を変えたのに生成物が変わらない」ので結局 Reimport を手で押す運用に戻ってしまう。
     const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(source));
-    if (ext == ".meta") {
+    if (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Meta) {
         source = source.substr(0, source.size() - 5);
     }
 
     const std::string sourceExt = util::StringUtils::ToLower(
         util::FileSystem::GetExtension(source));
-    if (!IsImportableRaw(sourceExt)) {
+    if (asset::ClassifyAssetExtension(sourceExt) != asset::AssetKind::Model) {
         return;
     }
     if (IsExcludedByPattern(source)) {
@@ -553,7 +540,7 @@ void AssetBrowserPanel::ScanAndQueueUnimported(const std::string& dirAbsPath)
         const std::string absPath = util::FileSystem::PathToUtf8(path);
         const std::string ext = util::StringUtils::ToLower(
             util::FileSystem::GetExtension(absPath));
-        if (!IsImportableRaw(ext) && !IsTextureRaw(ext)) {
+        if (asset::ClassifyAssetExtension(ext) != asset::AssetKind::Model && !asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext))) {
             continue;
         }
 
@@ -577,7 +564,7 @@ void AssetBrowserPanel::ScanAndQueueUnimported(const std::string& dirAbsPath)
         }
 
         // ウォッチャー経由と同じ経路へ積む → 必ず種類別 Import Settings を経由してインポート
-        if (IsTextureRaw(ext)) {
+        if (asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext))) {
             m_pendingTextureConfirmImports.push_back(absPath);
         } else {
             m_pendingConfirmImports.push_back(absPath);
@@ -748,7 +735,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
             const std::string touched = util::FileSystem::NormalizePathSeparators(absPath);
             ResetAssetPreviewCache(touched);
             // `<原本>.meta` の更新は原本の見た目 (Sprite 切り抜き / インポート設定) に効く。
-            if (util::StringUtils::ToLower(util::FileSystem::GetExtension(touched)) == ".meta") {
+            if (asset::ClassifyAssetPath(touched) == asset::AssetKind::Meta) {
                 ResetAssetPreviewCache(touched.substr(0, touched.size() - 5));
             }
             if (!oldAbsPath.empty()) {
@@ -761,7 +748,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
             ev.type == AssetFileWatcher::EventType::Renamed)
         {
             if (ev.type == AssetFileWatcher::EventType::Removed
-                && util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath)) != ".meta") {
+                && asset::ClassifyAssetPath(absPath) != asset::AssetKind::Meta) {
                 // 削除後に同じ名前で別アセットを作成しても、旧 GUID の逆引きが残らないよう watcher の Removed を索引にも通知する。.meta 単体の通知は本体が残るため無視する。
                 asset::AssetDatabase::OnAssetRemoved(absPath);
             }
@@ -791,7 +778,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
             // 追加された対象に guid (.meta) を発行する。フォルダもここを通る。生成箇所 (Create メニュー / ツリー右クリック / エクスプローラー D&D / OS 側の操作) ごとに .meta 発行を書くと必ずどれかが抜けるため、ウォッチャーの Added という全経路が合流する唯一の地点に集約する。ただしモデル原本は Import ボタンまで原本の .meta を作らない。
             const std::string addedExt = util::StringUtils::ToLower(
                 util::FileSystem::GetExtension(absPath));
-            if (!IsImportableRaw(addedExt)) {
+            if (asset::ClassifyAssetExtension(addedExt) != asset::AssetKind::Model) {
                 (void)asset::AssetDatabase::GuidFromPath(absPath);
             }
         }
@@ -806,14 +793,14 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
         // .prefab の内容が変わったら、シーンに置いてあるインスタンスへ反映させる。アセットを直したのに配置済みの実体が古いままだとシーンとアセットの内容が黙って食い違う。反映の実行は EditorApp 側 (シーンを作り直すためパネル描画中に走らせられない) なので、ここでは対象パスを積むだけにする。自分の Apply / Prefab 保存で起きた変更は PrefabSerializer 側で弾かれる。
         if ((ev.type == AssetFileWatcher::EventType::Modified ||
              ev.type == AssetFileWatcher::EventType::Added) &&
-            util::FileSystem::GetExtension(absPath) == ".prefab")
+            asset::ClassifyAssetPath(absPath) == asset::AssetKind::Prefab)
         {
             ctx.pendingPrefabReloads.push_back(absPath);
         }
 
         // 手書き / 外部ツール / AI が直したアセットを、実行中のキャッシュへ反映させる。.prefab とは分ける。プレファブはシーン内の実体を作り直す必要があり、こちらは AssetManager の中身を差し替えるだけで済む。処理の重さも失敗したときの影響範囲も違うので同じキューに混ぜない。
         std::string reloadPath = absPath;
-        if (util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath)) == ".meta") {
+        if (asset::ClassifyAssetPath(absPath) == asset::AssetKind::Meta) {
             const std::string sourcePath = absPath.substr(0, absPath.size() - 5);
             if (asset::IsVectorFieldPng(sourcePath)) {
                 reloadPath = sourcePath;
@@ -831,7 +818,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
         if ((ev.type == AssetFileWatcher::EventType::Modified ||
              ev.type == AssetFileWatcher::EventType::Added    ||
              ev.type == AssetFileWatcher::EventType::Renamed) &&
-            util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath)) == ".scene")
+            asset::ClassifyAssetPath(absPath) == asset::AssetKind::Scene)
         {
             ctx.pendingSceneReloads.push_back(absPath);
         }

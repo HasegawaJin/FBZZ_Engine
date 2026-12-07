@@ -21,6 +21,7 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::scene::managed_detail {
 namespace {
@@ -36,9 +37,9 @@ bool ResolveTypedAsset(std::string_view reference, bool material, std::string& p
     std::string extension = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension());
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (material) {
-        return extension == ".mat" && asset::AssetManager::Load<asset::MaterialAsset>(path).IsValid();
+        return asset::ClassifyAssetExtension(extension) == asset::AssetKind::Material && asset::AssetManager::Load<asset::MaterialAsset>(path).IsValid();
     }
-    return extension != ".mat" && asset::AssetManager::Load<asset::TextureAsset>(path).IsValid();
+    return asset::ClassifyAssetExtension(extension) != asset::AssetKind::Material && asset::AssetManager::Load<asset::TextureAsset>(path).IsValid();
 }
 bool RegisteredGuid(const std::string& path, std::string& reference)
 {

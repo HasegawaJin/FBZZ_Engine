@@ -14,6 +14,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
@@ -46,7 +47,7 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
             }
             path = path.lexically_normal();
             const auto absolute = util::FileSystem::PathToUtf8(path);
-            if (path.extension() != ".terrainmix" || !util::FileSystem::IsChildPathText(absolute, asset::ProjectAssetsDirText(ctx.projectRoot))) {
+            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(path.extension())) != asset::AssetKind::TerrainMix || !util::FileSystem::IsChildPathText(absolute, asset::ProjectAssetsDirText(ctx.projectRoot))) {
                 return OpResult::Err("BAD_PATH", "配合はプロジェクトの Assets 内の .terrainmix を指定してください。");
             }
             if (save) {

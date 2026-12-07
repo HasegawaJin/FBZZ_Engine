@@ -68,6 +68,7 @@
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::asset {
 
@@ -414,9 +415,16 @@ static bool EndsWithCI(const std::string& s, const char* suffix)
 /// @note Assets/Materials/*.mat のような手作りはここで必ず外れ、上の "Assets 優先" 分岐でも守られる。
 static bool IsBakedModelExt(const std::string& key)
 {
-    return EndsWithCI(key, FZASSET_EXTENSION) || EndsWithCI(key, ".mesh") ||
-           EndsWithCI(key, ".skel")    || EndsWithCI(key, ".anim") ||
-           EndsWithCI(key, ".mat");
+    switch (ClassifyAssetPath(key)) {
+    case AssetKind::BakedModel:
+    case AssetKind::Mesh:
+    case AssetKind::Skeleton:
+    case AssetKind::Animation:
+    case AssetKind::Material:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /// @brief Extract で Assets 側へ取り出せる生成物か。取り出した実体があればそちらを優先する。
@@ -424,17 +432,8 @@ static bool IsBakedModelExt(const std::string& key)
 /// @brief (手持ちのテクスチャまで Library を探しに行かせない)。
 static bool IsExtractableBaked(const std::string& key)
 {
-    static constexpr const char* kImageExts[] = {
-        ".png", ".jpg", ".jpeg", ".tga", ".dds", ".bmp", ".hdr", ".exr"
-    };
-    if (EndsWithCI(key, ".anim") || EndsWithCI(key, ".mat")) {
-        return true;
-    }
-    for (const char* ext : kImageExts)
-        if (EndsWithCI(key, ext)) {
-            return true;
-        }
-    return false;
+    const AssetKind kind = ClassifyAssetPath(key);
+    return kind == AssetKind::Animation || kind == AssetKind::Material || IsImageSourceKind(kind);
 }
 
 /// @brief 論理パス → 物理パス `<projectRoot>/Library/Baked/<fbx-guid>/[anims/]<file>`。

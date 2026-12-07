@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <string>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -478,7 +479,7 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
                           m_settings.productName.c_str());
 
     const bool isIco =
-        util::StringUtils::ToLower(util::FileSystem::GetExtension(m_settings.iconPath)) == ".ico";
+        asset::ClassifyAssetPath(m_settings.iconPath) == asset::AssetKind::Icon;
 
     // パス文字列だけでは «どの絵が exe に付くのか» を確かめられないため、プレビューを出す。
     const std::string previewPath = m_settings.iconPath.empty()

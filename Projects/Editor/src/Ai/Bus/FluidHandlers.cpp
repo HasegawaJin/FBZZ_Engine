@@ -30,6 +30,7 @@
 #include <system_error>
 #include <type_traits>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::ai::bus {
 
@@ -136,7 +137,7 @@ bool ResolveFluidPath(const editor::EditorContext& ctx, const std::string& reque
         err = Outcome::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
         return false;
     }
-    if (util::StringUtils::ToLowerCopy(outFile.extension().string()) != ".fluid") {
+    if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(outFile.extension())) != asset::AssetKind::Fluid) {
         err = Outcome::Err("BAD_PATH", ".fluid のパスを指定してください: " + requested);
         return false;
     }

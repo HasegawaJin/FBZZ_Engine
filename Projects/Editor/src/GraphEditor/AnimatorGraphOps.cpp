@@ -17,6 +17,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -99,7 +100,7 @@ bool SaveAnimatorControllerWithLayout(EditorContext& ctx,
 
 bool MarkAnimatorControllerDirty(EditorContext& ctx)
 {
-    if (!util::StringUtils::EndsWith(ctx.animationControllerEditorPath, ".animcontroller")) {
+    if (asset::ClassifyAssetPath(ctx.animationControllerEditorPath) != asset::AssetKind::AnimatorController) {
         return false;
     }
 

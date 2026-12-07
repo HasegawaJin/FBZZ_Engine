@@ -19,6 +19,7 @@
 
 #include <string>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -126,17 +127,17 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                                      "アセットが見つかりません: " + args.GetString("path"));
             }
 
-            const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
+            const asset::AssetKind kind = asset::ClassifyAssetPath(path);
 
             OpResult result;
-            if (ext == ".scene") {
+            if (kind == asset::AssetKind::Scene) {
                 // 未保存確認は requestOpenScene (人の導線) が持つ。
                 if (!ctx.requestOpenScene) {
                     return OpResult::Err("NO_HANDLER", "シーンを開く経路が未結線です");
                 }
                 ctx.requestOpenScene(path);
                 result.message = "シーンを開きます";
-            } else if (ext == ".animcontroller") {
+            } else if (kind == asset::AssetKind::AnimatorController) {
                 // 開くドキュメントを先に渡してから窓を出す (AssetBrowser と同じ順)。
                 // 逆にすると、パネルは前回のドキュメントを 1 フレーム描いてしまう。
                 if (ctx.openAnimationGraph) {
@@ -144,29 +145,29 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                 }
                 ctx.requests.Post(request::OpenAnimationGraph{});
                 result.message = "Animation Graph で開きます";
-            } else if (ext == ".behaviortree") {
+            } else if (kind == asset::AssetKind::BehaviorTree) {
                 if (ctx.openBehaviorTree) {
                     ctx.openBehaviorTree(path);
                 }
                 ctx.requests.Post(request::OpenBehaviorTree{});
                 result.message = "Behavior Tree で開きます";
-            } else if (ext == ".synth") {
+            } else if (kind == asset::AssetKind::Synth) {
                 if (ctx.openSfxEditor) {
                     ctx.openSfxEditor(path);
                 }
                 ctx.requests.Post(request::OpenSfxEditor{});
                 result.message = "SFX Editor で開きます";
-            } else if (ext == ".sequence") {
+            } else if (kind == asset::AssetKind::Sequence) {
                 if (ctx.openSequence) {
                     ctx.openSequence(path);
                 }
                 ctx.requests.Post(request::OpenSequence{});
                 result.message = "Sequence で開きます";
-            } else if (ext == ".fluid") {
+            } else if (kind == asset::AssetKind::Fluid) {
                 // 読んで消すのは Fluid Editor パネル (未保存の確認もパネルが持つ)。閉じていれば EditorApp が開く。
                 ctx.requests.Post(request::OpenFluidEditor{ path });
                 result.message = "Fluid Editor で開きます";
-            } else if (ext == ".vfx" || ext == ".prefab") {
+            } else if (kind == asset::AssetKind::Vfx || kind == asset::AssetKind::Prefab) {
                 // どちらも同じプレハブ形式。中身は Prefab 編集モードで開く (Hierarchy / Inspector /
                 // ギズモがそのまま使える)。
                 // .prefab だけ «シーンへ置く» にすると拡張子ごとに操作の意味が変わるため «配置»
@@ -223,8 +224,8 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                                      "アセットが見つかりません: " + args.GetString("path"));
             }
             // .vfx もプレハブ形式なので同じ経路で開ける (旧 DAG 形式は除く)。
-            const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
-            if (ext != ".prefab" && ext != ".vfx")
+            const asset::AssetKind kind = asset::ClassifyAssetPath(path);
+            if (kind != asset::AssetKind::Prefab && kind != asset::AssetKind::Vfx)
                 return OpResult::Err("BAD_ARG",
                                      "prefab.edit が開けるのは .prefab / .vfx だけです: " + path);
 

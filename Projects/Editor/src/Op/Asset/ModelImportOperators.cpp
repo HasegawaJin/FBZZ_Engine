@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -277,7 +278,8 @@ OpData Outputs(const std::string& projectRoot, const std::string& sourceGuid)
         row.Set("path", OpData(util::FileSystem::PathToUtf8(root / util::FileSystem::PathFromUtf8(key))));
         row.Set("subKey", OpData(key));
         const std::string extension = fs::path(key).extension().string();
-        if (extension == ".anim" || extension == ".mat" || extension == ".png") {
+        const asset::AssetKind kind = asset::ClassifyAssetExtension(extension);
+        if (kind == asset::AssetKind::Animation || kind == asset::AssetKind::Material || extension == ".png") {
             row.Set("reference", OpData("guid:" + asset::AssetDatabase::DeriveGuid(sourceGuid, key)));
         }
         outputs.Push(std::move(row));

@@ -31,17 +31,19 @@ protected:
 TEST_F(AssetBrowserThumbnailTest, OriginalIconCategoriesLeaveRealPreviewTypesAvailable)
 {
     using namespace editor::assetthumbnail;
-    const std::array<Icon, 6> kinds{ TypeIcon(".cs"), TypeIcon(".scene"), TypeIcon(".prefab"),
-        TypeIcon(".wav"), TypeIcon(".animcontroller"), TypeIcon(".hlsli") };
+    // 拡張子から種別を引いてアイコンを選ぶ (Asset Browser と同じ経路)。
+    const auto iconOf = [](const char* extension) { return TypeIcon(asset::ClassifyAssetExtension(extension)); };
+    const std::array<Icon, 6> kinds{ iconOf(".cs"), iconOf(".scene"), iconOf(".prefab"),
+        iconOf(".wav"), iconOf(".animcontroller"), iconOf(".hlsli") };
     for (size_t left = 0; left < kinds.size(); ++left) {
         EXPECT_NE(kinds[left], Icon::NONE);
         EXPECT_STRNE(IconName(kinds[left]), "");
         for (size_t right = left + 1; right < kinds.size(); ++right) EXPECT_NE(kinds[left], kinds[right]);
     }
     for (const char* extension : { ".fbx", ".mesh", ".mat", ".png", ".dds", ".curve", ".gradient" })
-        EXPECT_EQ(TypeIcon(extension), Icon::NONE);
-    EXPECT_EQ(TypeIcon(".anim"), TypeIcon(".sequence"));
-    EXPECT_EQ(TypeIcon(".mp3"), TypeIcon(".flac"));
+        EXPECT_EQ(iconOf(extension), Icon::NONE);
+    EXPECT_EQ(iconOf(".anim"), iconOf(".sequence"));
+    EXPECT_EQ(iconOf(".mp3"), iconOf(".flac"));
 }
 
 /// @brief Shrinks source without losing source aspect and alpha.

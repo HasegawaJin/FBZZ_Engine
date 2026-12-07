@@ -176,11 +176,11 @@ seed           = 7
 |---|---|
 | [AssetDatabase.cpp:188](../../Projects/Engine/src/Asset/AssetDatabase.cpp#L188) | `ShouldHaveMeta` に `.synth` と `.flac` を追加 |
 | [AssetBrowserPanel_Create.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Create.cpp) | Create メニューにプリセット選択付き `.synth` 生成 |
-| [AssetBrowserPanel_Import.cpp:49](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Import.cpp#L49) | native 扱い (インポート対象外) に追加 |
-| [AssetBrowserPanel_Items.cpp:260](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Items.cpp#L260) | バッジ `SYNTH` と色 |
-| [AssetBrowserPanel.cpp:49](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel.cpp#L49) | `TypeFilter::Audio` に `.synth` を追加 |
+| [AssetKind.hpp](../../Projects/Engine/include/Engine/Asset/Registry/AssetKind.hpp) | `AssetKind::Synth` の行に `.synth`、`AssetKind::Audio` の行に `.flac` (種別と拡張子の唯一の正本) |
+| [AssetBrowserPanel_Items.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Items.cpp) | `kExtGroups` に `AssetKind::Synth` のバッジ `SYNTH` と色 |
+| [AssetBrowserPanel.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel.cpp) | `KindsOfTypeFilter` の `TypeFilter::Audio` に `AssetKind::Synth` を追加 |
 | [ImGuiReflector.hpp:87](../../Projects/Editor/include/Editor/Inspector/ImGuiReflector.hpp#L87) / [:542](../../Projects/Editor/include/Editor/Inspector/ImGuiReflector.hpp#L542) | `clipPath` フィルタを `.wav,.mp3,.ogg,.flac,.synth` に**統一** (現在 2 種類ある) |
-| [ImportSettingsSchema.cpp:37](../../Projects/Editor/src/Import/Settings/ImportSettingsSchema.cpp#L37) | `ImportCategory::Native` へ。`.flac` は `Audio` へ |
+| [ImportSettingsSchema.cpp](../../Projects/Editor/src/Import/Settings/ImportSettingsSchema.cpp) | `CategoryForExtension` で `AssetKind::Synth` を `ImportCategory::Native` へ。`AssetKind::Audio` は `Audio` へ |
 | [EditorApp_CommandPalette.cpp:43](../../Projects/Editor/src/App/EditorApp_CommandPalette.cpp#L43) | クイックオープンの拡張子一覧 |
 | [EditorContext.hpp:440](../../Projects/Editor/include/Editor/EditorContext.hpp#L440) | ファイル監視によるリロード対象 |
 | [JsonReflector.hpp:405](../../Projects/Editor/include/Editor/Ai/Serialization/JsonReflector.hpp#L405) | AI 経由の型名解決 |
@@ -402,7 +402,7 @@ audio::SynthSpec m_shotSpec{};
 - **▶ Preview** — `AudioManager` へ直接投げる。Play モードでなくても鳴らせること
 - **Save `.synth`** / **Export `.wav`** — 後者は `Synth::EncodeWav` で実素材へ焼き出す
 
-`.synth` の Inspector は `InspectorPanel_Asset.cpp` に `.physmat` と同じ形
+`.synth` の Inspector は `InspectorPanel_AssetAudio.cpp` (`DrawSynthAssetInspector`。`.physmat` は `InspectorPanel_AssetPhysicsMaterial.cpp`) に `.physmat` と同じ形
 (Undo トラッカー + 遅延保存) で追加し、パネルを開かなくても値が見えるようにする。
 
 ### 9.1 AI から触れる形にする

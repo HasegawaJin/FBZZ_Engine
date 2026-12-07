@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::scene {
 
@@ -21,22 +22,14 @@ namespace {
 
 std::optional<SceneAssetKind> KindOfPath(std::string_view path)
 {
-    const std::size_t dot = path.find_last_of('.');
-    if (dot == std::string_view::npos) {
-        return std::nullopt;
+    const asset::AssetKind kind = asset::ClassifyAssetPath(path);
+    if (asset::IsImageSourceKind(kind)) {
+        return SceneAssetKind::Texture;
     }
-    const std::string ext = util::StringUtils::ToLowerCopy(std::string(path.substr(dot)));
-    static constexpr std::string_view kTextures[] = {
-        ".png", ".jpg", ".jpeg", ".tga", ".dds", ".bmp", ".hdr", ".exr",
-    };
-    for (const std::string_view candidate : kTextures)
-        if (ext == candidate) {
-            return SceneAssetKind::Texture;
-        }
-    if (asset::IsModelSourcePath(ext) || ext == asset::FZASSET_EXTENSION) {
+    if (kind == asset::AssetKind::Model || kind == asset::AssetKind::BakedModel) {
         return SceneAssetKind::Model;
     }
-    if (ext == ".mat") {
+    if (kind == asset::AssetKind::Material) {
         return SceneAssetKind::Material;
     }
     return std::nullopt;

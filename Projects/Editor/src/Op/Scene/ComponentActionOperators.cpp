@@ -16,6 +16,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 namespace fbzz::editor {
 void RegisterDiagnosticOperators(OperatorRegistry& registry);
 void RegisterIntegrationOperators(OperatorRegistry& registry);
@@ -149,7 +150,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             }
             std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = file.lexically_relative(assets);
-            if (error || file.extension() != ".animcontroller" || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
+            if (error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) != asset::AssetKind::AnimatorController || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
                 || util::FileSystem::Exists(file) || util::FileSystem::Exists(asset::MetaSidecarPath(file.string()))) {
                 return OpResult::Err("BAD_PATH", "Assets内の未使用.animcontrollerを指定してください。");
             }

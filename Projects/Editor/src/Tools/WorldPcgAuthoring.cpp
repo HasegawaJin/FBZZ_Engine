@@ -51,6 +51,7 @@
 #include <unordered_map>
 #include <type_traits>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace world_pcg_profile_draft {
@@ -93,7 +94,7 @@ std::string ProfilePath(EditorContext& context,const std::string& input,bool all
     if(path.is_relative()) {
         path=util::FileSystem::PathFromUtf8(context.projectRoot)/path;
     }
-    std::error_code error;path=std::filesystem::weakly_canonical(path,error);if(error||path.extension()!=".pcg")return {};
+    std::error_code error;path=std::filesystem::weakly_canonical(path,error);if(error||asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(path.extension())) != asset::AssetKind::Pcg)return {};
     const auto root=std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.projectRoot)),error);
     if(error) {
         return {};

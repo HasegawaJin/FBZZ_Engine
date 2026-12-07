@@ -28,6 +28,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -316,7 +317,7 @@ struct ImGuiReflector : scene::IReflector {
                 for (char& c : ext) {
                     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 }
-                if (ext == ".png" || ext == ".fnt") {
+                if (ext == ".png" || asset::ClassifyAssetExtension(ext) == asset::AssetKind::BitmapFont) {
                     path.replace_extension();
                     v = util::FileSystem::PathToUtf8(path);
                 }

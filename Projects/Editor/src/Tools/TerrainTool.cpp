@@ -46,6 +46,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -186,7 +187,7 @@ namespace {
 
 bool IsTerrainPaintReference(const std::string& reference)
 {
-    return util::FileSystem::GetExtension(asset::AssetManager::ResolveAssetPath(reference)) == ".terrainpaint";
+    return asset::ClassifyAssetPath(asset::AssetManager::ResolveAssetPath(reference)) == asset::AssetKind::TerrainPaint;
 }
 
 ImU32 TerrainPaintColor(size_t index)
@@ -2819,7 +2820,7 @@ void TerrainTool::DrawInstancePaint(EditorContext& context, scene::GameObject* t
     std::string useMix;
     if (ImGui::BeginCombo("Load Mix", m_paintMixName.c_str())) {
         for (const auto& entry : AssetSearch::Entries()) {
-            if (entry.extension != ".terrainmix") {
+            if (asset::ClassifyAssetExtension(entry.extension) != asset::AssetKind::TerrainMix) {
                 continue;
             }
             TerrainPaintMix mix;

@@ -22,6 +22,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace terrain_instance_editing {
@@ -111,7 +112,7 @@ LinkedGroups GroupRows(scene::Scene& scene,const scene::TerrainComponent& terrai
             continue;
         }
         const auto path=asset::AssetManager::ResolveAssetPath(component->m_instanceSetRef.path);
-        const auto* stored=util::FileSystem::GetExtension(path)==".meshinstances"?asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path)):nullptr;
+        const auto* stored=asset::ClassifyAssetPath(path) == asset::AssetKind::MeshInstances?asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path)):nullptr;
         const auto provenance=stored?stored->terrainPaintRef:std::string{};
         if(!Matches(*definition,provenance,sources)) {
             continue;
@@ -320,7 +321,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             }
         }
         AssetSearch::SetProjectRoot(ctx.projectRoot);
-        for(const auto& entry:AssetSearch::Entries())if(entry.extension==".terrainpaint"){
+        for(const auto& entry:AssetSearch::Entries())if(asset::ClassifyAssetExtension(entry.extension) == asset::AssetKind::TerrainPaint){
             auto one=OpData::MakeArray();
             one.Push(OpData(entry.absolutePath));
             if(primaryDefinition&&Matches(*primaryDefinition,"",&one)) {
@@ -363,7 +364,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             return OpResult::Err("INVALID_TRANSFORM","配置先の変換が無効です。");
         }
         const auto path=asset::AssetManager::ResolveAssetPath(component->m_instanceSetRef.path);
-        const auto* stored=util::FileSystem::GetExtension(path)==".meshinstances" ? asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path)):nullptr;
+        const auto* stored=asset::ClassifyAssetPath(path) == asset::AssetKind::MeshInstances ? asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path)):nullptr;
         const std::string provenance=stored?stored->terrainPaintRef:std::string{};
         if(!individual&&!Matches(*definition,provenance,args.GetData("sources"))) {
             continue;
@@ -450,7 +451,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
                 }
                 float embed=0;
                 const asset::TerrainPaintAsset* paint=nullptr;
-                if(!provenance.empty()&&util::FileSystem::GetExtension(asset::AssetManager::ResolveAssetPath(provenance))==".terrainpaint")
+                if(!provenance.empty()&&asset::ClassifyAssetPath(asset::AssetManager::ResolveAssetPath(provenance)) == asset::AssetKind::TerrainPaint)
                     if(const auto* source=asset::AssetManager::Get(asset::AssetManager::Load<asset::TerrainPaintAsset>(provenance))) {
                         embed=source->placement.embedDepth;
                         paint=source;

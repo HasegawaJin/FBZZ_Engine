@@ -13,6 +13,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <cmath>
 #include <filesystem>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 namespace fbzz::editor {
 void RegisterVectorFieldOperators(OperatorRegistry& registry)
 {
@@ -83,7 +84,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
             if (bake && extension != ".png") {
                 return OpResult::Err("BAD_PATH", "出力先は.pngです。");
             }
-            if (!bake && extension != ".png" && extension != ".fga") {
+            if (!bake && extension != ".png" && asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(extension)) != asset::AssetKind::VelocityField) {
                 return OpResult::Err("BAD_PATH", INVALID_ASSET_PATH);
             }
             const auto path = util::FileSystem::PathToUtf8(file);
@@ -122,7 +123,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                     return OpResult::Err("SAVE_FAILED", "速度場を保存できません。");
                 }
                 asset::AssetManager::Unload<fluid::VectorFieldAsset>(path); asset::AssetManager::BumpAssetGeneration(); ctx.requests.Post(request::RefreshAssetBrowser{});
-            } else if (!(file.extension() == ".fga" ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
+            } else if (!(asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) == asset::AssetKind::VelocityField ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
                 return OpResult::Err("READ_FAILED", "速度場を読み取れません。");
             }
             const auto guid = bake ? asset::AssetDatabase::GuidFromPath(path) : asset::AssetDatabase::TryGetGuidFromPath(path);

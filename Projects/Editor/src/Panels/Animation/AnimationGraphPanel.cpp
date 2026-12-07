@@ -46,6 +46,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -377,10 +378,10 @@ std::string MakeUniqueStateName(const scene::AnimatorComponent& animator, const 
 bool IsAnimationSourceAsset(const std::string& path)
 {
     const std::string lower = util::StringUtils::ToLower(path);
-    return util::StringUtils::EndsWith(lower, ".anim")
+    return asset::ClassifyAssetPath(lower) == asset::AssetKind::Animation
         || asset::IsModelSourcePath(lower)
         || util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION)
-        || util::StringUtils::EndsWith(lower, ".asset");
+        || asset::ClassifyAssetPath(lower) == asset::AssetKind::GenericAsset;
 }
 
 /// @note ドロップされたアセットパスから State の初期名を作る。
@@ -907,7 +908,7 @@ void EnsureSourceClipsLoaded(scene::AnimatorComponent& animator, const std::stri
         return;
     }
 
-    if (util::StringUtils::EndsWith(util::StringUtils::ToLower(sourcePath), ".anim")) {
+    if (asset::ClassifyAssetPath(sourcePath) == asset::AssetKind::Animation) {
         const auto handle = asset::AssetManager::Load<asset::AnimationClip>(sourcePath);
         if (const asset::AnimationClip* clip = asset::AssetManager::Get(handle)) {
             animator.sharedClips.push_back({handle, {}, 0});
@@ -2680,7 +2681,7 @@ void AnimationGraphPanel::OnRenderContent(EditorContext& ctx)
     UpdateControllerPath(ctx);
 
     const std::string docPath = ctx.animationControllerEditorPath;
-    if (util::StringUtils::EndsWith(docPath, ".animcontroller")) {
+    if (asset::ClassifyAssetPath(docPath) == asset::AssetKind::AnimatorController) {
         DrawControllerDocument(ctx, docPath, allowEditing);
         return;
     }
@@ -2719,7 +2720,7 @@ void AnimationGraphPanel::UpdateControllerPath(EditorContext& ctx)
             ctx.animationControllerEditor.reset();
         }
     } else if (ctx.animationControllerEditorPath.empty() &&
-               util::StringUtils::EndsWith(ctx.selectedAssetPath, ".animcontroller")) {
+               asset::ClassifyAssetPath(ctx.selectedAssetPath) == asset::AssetKind::AnimatorController) {
         ctx.animationControllerEditorPath = ctx.selectedAssetPath;
     }
 }

@@ -72,6 +72,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -379,7 +380,7 @@ void QueueAssetDrop(EditorContext& ctx, const std::string& payloadPath,
                 args.Set("placeInView", true);
             }
             instantiate.push_back(std::move(args));
-        } else if (ext == ".mat" && parentId.IsValid() && materialPath.empty()) {
+        } else if (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Material && parentId.IsValid() && materialPath.empty()) {
             // 1 つの GameObject に割り当てられるのは 1 枚なので、複数なら先頭だけ。
             materialPath = path;
         }

@@ -39,6 +39,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -497,7 +498,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
         return OpResult::Err("BAD_GRID",error);
     }
     std::filesystem::path manifestPath; std::string manifestRelative;
-    if (!ResolvePath(ctx,settings.manifestPath,manifestPath,manifestRelative) || manifestPath.extension() != ".worldcells") {
+    if (!ResolvePath(ctx,settings.manifestPath,manifestPath,manifestRelative) || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(manifestPath.extension())) != asset::AssetKind::WorldCells) {
         return OpResult::Err("BAD_PATH","Manifest must be a .worldcells asset in this project's Assets directory");
     }
     std::string priorManifest;const bool hadManifest=util::FileSystem::ReadText(manifestPath,priorManifest);

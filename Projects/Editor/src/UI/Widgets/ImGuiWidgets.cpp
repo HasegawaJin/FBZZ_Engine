@@ -10,6 +10,7 @@
 #include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -144,12 +145,6 @@ struct AssignedSpriteThumbOwner final : renderer::IGpuResourceOwner {
     }
 };
 
-bool IsImageExt(const std::string& ext)
-{
-    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" ||
-           ext == ".dds" || ext == ".bmp" || ext == ".hdr"  || ext == ".exr";
-}
-
 /// @note 画像 / マテリアルのサムネイルを解決してキャッシュする (GPU ロードは ResourceManager がキャッシュ)。
 const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& rel,
                                 const std::string& ext,
@@ -162,7 +157,8 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
 
     PickerThumb t;
     if (res && imgui) {
-        if (IsImageExt(ext)) {
+        const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
+        if (asset::IsImageSourceKind(kind)) {
             const auto h = res->Textures().Load(absPath);
             if (h.IsValid()) {
                 t.texId = imgui->GetImTextureID(h, *res);
@@ -171,7 +167,7 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
                     t.height = texture->GetHeight();
                 }
             }
-        } else if (ext == ".mat") {
+        } else if (kind == asset::AssetKind::Material) {
             const auto mh = asset::AssetManager::Load<asset::MaterialAsset>(rel);
             if (const auto snapshot = asset::ReadMaterialAuthoring(mh)) {
                 const auto* m = &snapshot->Data();
@@ -347,7 +343,7 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
 
     const std::string ext =
         util::StringUtils::ToLower(util::FileSystem::GetExtension(texturePath));
-    if (!IsImageExt(ext)) {
+    if (!asset::IsImageSourceKind(asset::ClassifyAssetExtension(ext))) {
         return {};
     }
 
@@ -398,33 +394,32 @@ void DrawCheckerboard(ImDrawList* dl, ImVec2 min, ImVec2 max, int cells)
 ImVec4 ExtBadgeColor(const std::string& ext)
 {
     // purple
-    if (ext == ".mat") {
+    const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
+    if (kind == asset::AssetKind::Material) {
         return { 0.75f, 0.4f,  0.9f,  1.0f };
     }
     // cyan
-    if (ext == ".asset" || ext == asset::FZASSET_EXTENSION) {
+    if (kind == asset::AssetKind::GenericAsset || kind == asset::AssetKind::BakedModel) {
         return { 0.3f,  0.85f, 0.9f,  1.0f };
     }
     // blue
-    if (ext == ".scene") {
+    if (kind == asset::AssetKind::Scene) {
         return { 0.45f, 0.65f, 1.0f,  1.0f };
     }
     // yellow
-    if (ext == ".hlsl") {
+    if (kind == asset::AssetKind::Shader) {
         return { 1.0f,  0.9f,  0.3f,  1.0f };
     }
     // orange
-    if (ext == ".animcontroller" || ext == ".anim") {
+    if (kind == asset::AssetKind::AnimatorController || kind == asset::AssetKind::Animation) {
         return { 1.0f,  0.6f,  0.2f,  1.0f };
     }
     // pink
-    if (ext == ".skel") {
+    if (kind == asset::AssetKind::Skeleton) {
         return { 1.0f,  0.7f,  0.7f,  1.0f };
     }
-    if (ext == ".png"  || ext == ".jpg" || ext == ".jpeg" ||
-        ext == ".tga"  || ext == ".dds" || ext == ".bmp"  ||
-        // green
-        ext == ".hdr"  || ext == ".exr") {
+    // green
+    if (asset::IsImageSourceKind(kind)) {
         return { 0.4f,  0.9f,  0.5f,  1.0f };
     }
     // gray
@@ -1329,7 +1324,7 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
         drawEntry(absPath, ext, filename, textureReference, nullptr);
 
         // 切り抜きを読めない欄にコマを並べない。並べると «選べたのに効かない» になる。
-        if (!IsImageExt(ext) || !AllowsSprites(s_picker.filterExts)) {
+        if (!asset::IsImageSourceKind(asset::ClassifyAssetExtension(ext)) || !AllowsSprites(s_picker.filterExts)) {
             continue;
         }
 

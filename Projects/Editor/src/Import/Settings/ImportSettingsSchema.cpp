@@ -7,48 +7,48 @@
 #include <array>
 #include <utility>
 #include <imgui.h>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
 ImportCategory CategoryForExtension(std::string_view lowerExt)
 {
-    // モデルソース: Assimp で読み、Library 側の .fzasset へ変換する。
-    if (lowerExt == ".fbx" || lowerExt == ".obj" ||
-        lowerExt == ".gltf" || lowerExt == ".glb") {
+    switch (asset::ClassifyAssetExtension(lowerExt)) {
+    case asset::AssetKind::Model:
+        // モデルソース: Assimp で読み、Library 側の .fzasset へ変換する。
         return ImportCategory::Model;
-    }
-
-    // LDR 画像ソース: ImageImporter が .meta の設定でエンコードする。
-    if (lowerExt == ".png" || lowerExt == ".jpg" || lowerExt == ".jpeg" ||
-        lowerExt == ".tga" || lowerExt == ".bmp") {
+    case asset::AssetKind::Texture:
+        // LDR 画像ソース: ImageImporter が .meta の設定でエンコードする。
         return ImportCategory::Texture;
-    }
-
-    // 浮動小数リニア画像: ガンマも LDR ブロック圧縮も適用できない。
-    if (lowerExt == ".hdr" || lowerExt == ".exr") {
+    case asset::AssetKind::HdrTexture:
+        // 浮動小数リニア画像: ガンマも LDR ブロック圧縮も適用できない。
         return ImportCategory::TextureHdr;
-    }
-
-    // 既にブロック圧縮済み。Editor 側で再エンコードする経路を持たない。
-    if (lowerExt == ".dds") {
+    case asset::AssetKind::CompressedTexture:
+        // 既にブロック圧縮済み。Editor 側で再エンコードする経路を持たない。
         return ImportCategory::TexturePrebaked;
-    }
-
-    if (lowerExt == ".wav" || lowerExt == ".mp3" || lowerExt == ".ogg" ||
-        lowerExt == ".flac") {
+    case asset::AssetKind::Audio:
         return ImportCategory::Audio;
-    }
-
-    // エンジンが直接読み込む形式には、ソースを変換するインポート設定がない。
-    constexpr std::array<std::string_view, 16> NATIVE_EXTENSIONS{
-        ".mat", ".scene", ".prefab", ".anim", ".animcontroller", ".animctrl", ".mask", ".terrain",
-        ".fzdata", ".fnt", ".physmat", ".synth", ".ibl", ".hlsl", ".vfx", ".sequence",
-    };
-    if (std::find(NATIVE_EXTENSIONS.begin(), NATIVE_EXTENSIONS.end(), lowerExt) != NATIVE_EXTENSIONS.end()) {
+    case asset::AssetKind::Material:
+    case asset::AssetKind::Scene:
+    case asset::AssetKind::Prefab:
+    case asset::AssetKind::Animation:
+    case asset::AssetKind::AnimatorController:
+    case asset::AssetKind::LegacyAnimatorController:
+    case asset::AssetKind::AvatarMask:
+    case asset::AssetKind::Terrain:
+    case asset::AssetKind::DataAsset:
+    case asset::AssetKind::BitmapFont:
+    case asset::AssetKind::PhysicsMaterial:
+    case asset::AssetKind::Synth:
+    case asset::AssetKind::Ibl:
+    case asset::AssetKind::Shader:
+    case asset::AssetKind::Vfx:
+    case asset::AssetKind::Sequence:
+        // エンジンが直接読み込む形式には、ソースを変換するインポート設定がない。
         return ImportCategory::Native;
+    default:
+        return ImportCategory::None;
     }
-
-    return ImportCategory::None;
 }
 
 bool IsTextureCategory(ImportCategory category)

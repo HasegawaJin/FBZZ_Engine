@@ -21,6 +21,7 @@
 #include <array>
 #include <ctime>
 #include <filesystem>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 namespace fbzz::editor {
 namespace {
 
@@ -133,7 +134,7 @@ void ForgetDeletedAsset(const std::string& absPath, EditorContext& ctx)
 
     // .mat はテクスチャ参照を抱えたまま別ストアに載っている。パス一致で外す。
     const std::string lowerExt = util::StringUtils::ToLower(util::FileSystem::GetExtension(relative));
-    if (lowerExt == ".mat") {
+    if (asset::ClassifyAssetExtension(lowerExt) == asset::AssetKind::Material) {
         asset::AssetManager::Unload<asset::MaterialAsset>(relative);
     }
 }

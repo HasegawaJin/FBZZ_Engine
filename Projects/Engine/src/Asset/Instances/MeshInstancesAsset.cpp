@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <unordered_map>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::asset {
 namespace {
@@ -170,7 +171,7 @@ MeshInstancesAsset* LoadMeshInstancesReference(const std::string& reference, std
         loaded.erase(found);
     }
     const auto path = AssetManager::ResolveAssetPath(reference);
-    if (util::FileSystem::GetExtension(path) != ".meshinstances") {
+    if (ClassifyAssetPath(path) != AssetKind::MeshInstances) {
         return nullptr;
     }
     const auto handle = AssetManager::Load<MeshInstancesAsset>(reference);
@@ -223,7 +224,7 @@ const InstanceSetAsset* ResolveMeshInstanceDefinition(const std::string& referen
     }
     auto extension = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension());
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-    if (extension == ".meshinstances") {
+    if (ClassifyAssetExtension(extension) == AssetKind::MeshInstances) {
         AssetHandle<MeshInstancesAsset> handle;
         auto& store = AssetStore<MeshInstancesAsset>::Get();
         const auto found = store.cache.find(AssetManager::CanonicalKey(reference));
@@ -241,14 +242,14 @@ const InstanceSetAsset* ResolveMeshInstanceDefinition(const std::string& referen
         std::string resolved;
         if (asset && loaded.size() < 4096 && detail::IsCacheableLoadedReference(reference,
                 guid ? std::string_view(path) : std::string_view{}, &resolved)) {
-            if (util::FileSystem::GetExtension(resolved) != ".meshinstances") {
+            if (ClassifyAssetPath(resolved) != AssetKind::MeshInstances) {
                 resolved.clear();
             }
             loaded[reference] = {handle, {}, std::move(resolved)};
         }
         return asset ? &asset->instances : nullptr;
     }
-    if (extension == ".terrainpaint") {
+    if (ClassifyAssetExtension(extension) == AssetKind::TerrainPaint) {
         const auto handle = AssetManager::Load<TerrainPaintAsset>(reference);
         const auto* asset = AssetManager::Get(handle);
         if (asset && loaded.size() < 4096 && detail::IsCacheableLoadedReference(reference)) {

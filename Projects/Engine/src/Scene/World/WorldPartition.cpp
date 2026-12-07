@@ -42,6 +42,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::scene {
 namespace {
@@ -524,7 +525,7 @@ struct WorldPartitionRuntime::Impl {
         for (const auto& reference : instanceReferences) {
             const auto path = asset::AssetManager::ResolveAssetPath(reference);
             const auto extension = FoldPath(util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension()));
-            if (extension == ".meshinstances") {
+            if (asset::ClassifyAssetExtension(extension) == asset::AssetKind::MeshInstances) {
                 dependencies.emplace(ChannelName("MeshInstancesAsset"), reference);
                 cell.pendingInstanceReferences.push_back(reference);
             }

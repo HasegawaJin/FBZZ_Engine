@@ -27,6 +27,7 @@
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <filesystem>
 #include <unordered_map>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -371,7 +372,7 @@ void* TerrainPaintLibrary::Thumbnail(EditorContext& context,const std::string& r
 {
     m_impl->Begin(context);
     const auto path=asset::AssetManager::ResolveAssetPath(reference);
-    if(util::FileSystem::GetExtension(path)!=".terrainpaint") {
+    if(asset::ClassifyAssetPath(path) != asset::AssetKind::TerrainPaint) {
         return nullptr;
     }
     const auto* source=m_impl->Source(path);
@@ -404,7 +405,7 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
     }
     std::string signature;float total=0;
     std::vector<const asset::TerrainPaintAsset*> sources;
-    for(size_t i=0;i<references.size();++i){if(!std::isfinite(weights[i])||weights[i]<0||weights[i]>100)return nullptr;const auto path=asset::AssetManager::ResolveAssetPath(references[i]);if(util::FileSystem::GetExtension(path)!=".terrainpaint")return nullptr;const auto* value=state.Source(path);if(!value)return nullptr;
+    for(size_t i=0;i<references.size();++i){if(!std::isfinite(weights[i])||weights[i]<0||weights[i]>100)return nullptr;const auto path=asset::AssetManager::ResolveAssetPath(references[i]);if(asset::ClassifyAssetPath(path) != asset::AssetKind::TerrainPaint)return nullptr;const auto* value=state.Source(path);if(!value)return nullptr;
         sources.push_back(value);
         signature+=TerrainPaintAssetFingerprint(*value)+std::to_string(weights[i]);
         total+=weights[i];}
@@ -531,7 +532,7 @@ bool TerrainPaintLibrary::Draw(EditorContext& context, std::span<const std::stri
     ImGui::BeginChild("##PaintAssetLibrary", {0.0f, 260.0f}, true);
     if (ImGui::BeginTable("##PaintAssetTiles", columns, ImGuiTableFlags_SizingStretchSame)) {
         for (const auto& entry : entries) {
-            if (entry.extension != ".terrainpaint") {
+            if (asset::ClassifyAssetExtension(entry.extension) != asset::AssetKind::TerrainPaint) {
                 continue;
             }
             const auto* value = state.Source(entry.absolutePath);

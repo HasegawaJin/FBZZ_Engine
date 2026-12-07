@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <iterator>
 #include <string_view>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -1129,7 +1130,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
             if (ReadAssetPayload(payload, assetPath)) {
                 const std::string ext =
                     util::StringUtils::ToLower(util::FileSystem::GetExtension(assetPath));
-                if (ext == ".mat") {
+                if (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Material) {
                     materialDragHandled = true;
                     // 仮適用 → (リリース) → 確定。ビューポート外から入ってきて
                 // 1 フレーム目でリリースされた場合も取りこぼさないよう、

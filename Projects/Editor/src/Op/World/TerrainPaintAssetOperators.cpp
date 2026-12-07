@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <bit>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -108,7 +109,7 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
     const auto path = ToProjectAssetDiskPath(context.ctx.projectRoot, args.GetString("path"));
     const auto assets = util::FileSystem::PathToUtf8(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)));
     if (path.empty() || !util::FileSystem::IsChildPathText(path, assets)
-        || util::FileSystem::GetExtension(path) != ".terrainpaint") {
+        || asset::ClassifyAssetPath(path) != asset::AssetKind::TerrainPaint) {
         return OpResult::Err("BAD_PATH", "プロジェクト Assets 内の .terrainpaint 保存先を指定してください。");
     }
     std::error_code error;

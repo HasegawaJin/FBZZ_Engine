@@ -13,6 +13,7 @@
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
@@ -27,6 +28,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <span>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -325,9 +327,6 @@ private:
     void FinalizePendingAssetMove(EditorContext& ctx);
     /// @note sources を destDirUtf8 へコピーする共通処理 (同名は採番、Assets 配下の自己コピーは除外)。
     void CopyExternalFilesInto(const std::vector<std::string>& sources, const std::string& destDirUtf8);
-    /// @note 未変換ファイルかどうか判定する
-    [[nodiscard]] static bool IsImportableRaw(const std::string& ext);
-    [[nodiscard]] static bool IsTextureRaw(const std::string& ext);
     /// @}
 
     /// @name Type フィルタ (種別の enum は Entry の上で定義済み)
@@ -422,6 +421,10 @@ private:
     /// @note All の場合は空 (絞り込みなし) を返す。
     [[nodiscard]] std::vector<std::string> TypeFilterExtensions() const;
     [[nodiscard]] static std::vector<std::string> ExtensionsForTypeFilter(TypeFilter type);
+    /// @brief Type フィルタが拾うアセット種別の並びを返す (一覧の判定と索引の絞り込みが共有する表)。
+    /// @param[in] type 調べるフィルタ。All は空を返す。
+    /// @return 静的に確保した配列への view。呼び出し側は所有しない。
+    [[nodiscard]] static std::span<const asset::AssetKind> KindsOfTypeFilter(TypeFilter type);
     float                 m_iconSize  = 84.0f; ///< グリッドで使うアセットサムネイルの基準寸法 [px]。
     float                 m_treeWidth = 180.0f; ///< 左側のフォルダーツリーの現在の幅 [px]。
     /// @note 左の階層ツリーにファイルも並べるか。既定 OFF。

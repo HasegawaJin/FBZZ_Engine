@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <unordered_map>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -129,7 +130,7 @@ bool SpriteEditorPanel::OpenWorkingCopy(const std::string& metaPath)
     const auto previousMeta = m_metaPath;
     const auto previousTexture = m_texturePath;
     m_metaPath = metaPath;
-    m_texturePath = metaPath.ends_with(".meta")
+    m_texturePath = asset::ClassifyAssetPath(metaPath) == asset::AssetKind::Meta
         ? metaPath.substr(0, metaPath.size() - 5) : metaPath;
     if (LoadWorkingCopy()) {
         return true;

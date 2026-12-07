@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -203,7 +204,7 @@ OpResult ConfigureWorldCells(OpContext& context, const OpArgs& args)
         return OpResult::Err("BAD_ARG", error);
     }
     std::string path;
-    if (!ProjectAssetPath(ctx, after.manifestPath, path) || util::FileSystem::PathFromUtf8(path).extension() != ".worldcells") {
+    if (!ProjectAssetPath(ctx, after.manifestPath, path) || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension())) != asset::AssetKind::WorldCells) {
         return OpResult::Err("BAD_PATH", "Manifest must be a .worldcells asset inside this project's Assets directory");
     }
     if (!created && ConfigKey(before) == ConfigKey(after)) {

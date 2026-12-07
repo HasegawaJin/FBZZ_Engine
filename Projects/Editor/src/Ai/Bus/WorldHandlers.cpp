@@ -36,6 +36,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <Core/Util/FileSystem.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::ai::bus {
 
@@ -1304,7 +1306,7 @@ std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] edit
             std::filesystem::path resolved;
             std::string relative;
             if (!ResolveProjectFile(ctx, materialPath, resolved, relative)
-                || util::StringUtils::ToLowerCopy(resolved.extension().string()) != ".mat") {
+                || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Material) {
                 err = Outcome::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
                 return nullptr;
             }

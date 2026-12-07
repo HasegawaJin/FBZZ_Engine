@@ -24,6 +24,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -998,7 +999,7 @@ void BehaviorTreePanel::OnRenderContent(EditorContext& ctx)
             RequestLoadTree(requested);
         }
     } else if (m_path.empty() && !ctx.selectedAssetPath.empty()
-               && ctx.selectedAssetPath.ends_with(".behaviortree")) {
+               && asset::ClassifyAssetPath(ctx.selectedAssetPath) == asset::AssetKind::BehaviorTree) {
         (void)LoadTree(ctx.selectedAssetPath);
     }
 

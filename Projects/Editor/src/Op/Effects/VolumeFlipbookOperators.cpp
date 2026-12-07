@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <type_traits>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -346,7 +347,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
 
                 // プロジェクトに属するマテリアルを指定した場合だけ、既存ファイルを調べる。
                 constexpr char INVALID_MATERIAL[] = "Assets内の.matを指定してください。";
-                if (ctx.projectRoot.empty() || requested.empty() || error || file.extension() != ".mat") {
+                if (ctx.projectRoot.empty() || requested.empty() || error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) != asset::AssetKind::Material) {
                     return OpResult::Err("BAD_PATH", INVALID_MATERIAL);
                 }
                 if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {

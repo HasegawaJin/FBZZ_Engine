@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <sstream>
 #include <toml++/toml.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::scene::managed_detail {
 ManagedBridgeStatus ReadDataAsset(std::string_view reference, std::string& json)
@@ -17,7 +18,7 @@ ManagedBridgeStatus ReadDataAsset(std::string_view reference, std::string& json)
     }
     const auto resolved = asset::AssetManager::ResolveAssetPath(std::string(reference));
     const auto resolvedPath = util::FileSystem::PathFromUtf8(resolved);
-    if (resolved.empty() || resolvedPath.extension() != ".fzdata") {
+    if (resolved.empty() || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolvedPath.extension())) != asset::AssetKind::DataAsset) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     std::error_code error;

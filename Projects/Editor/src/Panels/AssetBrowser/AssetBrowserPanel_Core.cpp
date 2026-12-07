@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <algorithm>
 #include "AssetBrowserCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
@@ -621,11 +622,10 @@ void AssetBrowserPanel::RefreshDirectory()
             continue;
         }
         if (!e.isDir) {
-        e.isInstanceSet = (e.ext == ".fzdata" || e.ext == ".terrainpaint" || e.ext == ".meshinstances") && IsInstanceSetFile(e.path);
-            e.hasSubAssets = IsImportableRaw(e.ext);
-            if (e.ext == ".png" || e.ext == ".jpg" || e.ext == ".jpeg" ||
-                e.ext == ".tga" || e.ext == ".dds" || e.ext == ".hdr" ||
-                e.ext == ".exr" || e.ext == ".bmp") {
+            const asset::AssetKind entryKind = asset::ClassifyAssetExtension(e.ext);
+            e.isInstanceSet = asset::IsInstanceSetCandidateKind(entryKind) && IsInstanceSetFile(e.path);
+            e.hasSubAssets = entryKind == asset::AssetKind::Model;
+            if (asset::IsImageSourceKind(entryKind)) {
                 e.hasSubAssets = !GetAssetSubEntries(e.path).empty();
             }
         }
@@ -813,11 +813,9 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     AssetSubItems& cached = m_assetSubItemsCache[sourceAssetPath];
 
     const std::string modelExt = util::StringUtils::ToLower(util::FileSystem::GetExtension(sourceAssetPath));
-    const bool isTexture =
-        modelExt == ".png" || modelExt == ".jpg" || modelExt == ".jpeg" ||
-        modelExt == ".tga" || modelExt == ".dds" || modelExt == ".hdr" ||
-        modelExt == ".exr" || modelExt == ".bmp";
-    if (isTexture) {
+    const asset::AssetKind sourceKind = asset::ClassifyAssetExtension(modelExt);
+    const bool isModelSource = sourceKind == asset::AssetKind::Model;
+    if (asset::IsImageSourceKind(sourceKind)) {
         const std::string metaPath = asset::MetaSidecarPath(sourceAssetPath);
         const auto metaWriteTime = util::FileSystem::LastWriteTime(
             util::FileSystem::PathFromUtf8(metaPath));
@@ -854,17 +852,17 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         return cached.items;
     }
 
-    if (!IsImportableRaw(modelExt) && modelExt != asset::FZASSET_EXTENSION) {
+    if (!isModelSource && sourceKind != asset::AssetKind::BakedModel) {
         return cached.items;
     }
 
     // .fbx は Unity のように展開可能なモデルノードとして扱う。内部 .fzasset コンテナは Library の再生成物であり、UI と保存パスは原本 .fbx に一本化する。
     const std::filesystem::path sourcePath = util::FileSystem::PathFromUtf8(sourceAssetPath);
-    const std::filesystem::path packageDir = (IsImportableRaw(modelExt))
+    const std::filesystem::path packageDir = isModelSource
         ? sourcePath.parent_path() / sourcePath.stem()
         : sourcePath.parent_path();
     std::string modelWritePath = asset::AssetManager::ResolveAssetPath(sourceAssetPath);
-    if (IsImportableRaw(modelExt)) {
+    if (isModelSource) {
         const std::string containerLogical = util::FileSystem::NormalizePathSeparators(
             util::FileSystem::PathToUtf8(packageDir / (util::FileSystem::PathToUtf8(sourcePath.stem()) + asset::FZASSET_EXTENSION)));
         const std::string containerResolved = asset::AssetManager::ResolveAssetPath(containerLogical);
@@ -882,7 +880,7 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     // anims/ と materials/ は `Library/Baked/<fbx-guid>/` へ隔離済み。隔離を入れる前にインポートしたモデルは Assets 側にこれらを持ったままなので、再インポートするまでは旧配置もフォールバックで見ないとクリップとマテリアルが一覧から消える。Extract で Assets へ取り出した実体はモデル原本 の隣に置かれるため、通常のエントリとして並びこの経路では出てこない。
     const auto resolveGeneratedDir = [&](const char* name) {
         std::filesystem::path dir = packageDir / name;
-        if (!IsImportableRaw(modelExt)) {
+        if (!isModelSource) {
             return dir;
         }
         const std::string bakedDir =
@@ -998,20 +996,22 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     }
 
     // textures/ の元画像そのものをサブアセットとして見せる。.tex descriptor を廃止し、インポート設定は隣の `<画像>.meta` (非表示) が担うため、第一級アセットは元画像に一本化する。
-    static constexpr const char* kTextureExts[] = {
-        ".png", ".jpg", ".jpeg", ".tga", ".dds", ".hdr", ".exr", ".bmp"
+    static constexpr asset::AssetKind kTextureKinds[] = {
+        asset::AssetKind::Texture, asset::AssetKind::CompressedTexture, asset::AssetKind::HdrTexture,
     };
-    for (const char* imageExt : kTextureExts) {
-        for (const std::string& absPath : util::FileSystem::ListFiles(textureDirStr, imageExt)) {
-            Entry e;
-            e.path       = util::FileSystem::NormalizePathSeparators(absPath);
-            e.name       = util::FileSystem::GetFilename(absPath);
-            e.ext        = imageExt;
-            e.isDir      = false;
-            e.isSubAsset = true;
-            // 出所を持たせる。Extract の取り出し先 (モデル原本 の隣) を決めるのに使う。
-            e.sourceAssetPath = sourceAssetPath;
-            cached.items.push_back(std::move(e));
+    for (const asset::AssetKind textureKind : kTextureKinds) {
+        for (const std::string_view imageExt : asset::SupportedExtensions(textureKind)) {
+            for (const std::string& absPath : util::FileSystem::ListFiles(textureDirStr, std::string(imageExt))) {
+                Entry e;
+                e.path       = util::FileSystem::NormalizePathSeparators(absPath);
+                e.name       = util::FileSystem::GetFilename(absPath);
+                e.ext        = std::string(imageExt);
+                e.isDir      = false;
+                e.isSubAsset = true;
+                // 出所を持たせる。Extract の取り出し先 (モデル原本 の隣) を決めるのに使う。
+                e.sourceAssetPath = sourceAssetPath;
+                cached.items.push_back(std::move(e));
+            }
         }
     }
     return cached.items;

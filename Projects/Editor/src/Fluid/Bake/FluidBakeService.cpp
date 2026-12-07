@@ -46,6 +46,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -641,7 +642,7 @@ struct FluidBakeService::Impl {
             return false;
         }
         for (const std::string& file : files) {
-            if (std::filesystem::path(file).extension() == ".meta") {
+            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(std::filesystem::path(file).extension())) == asset::AssetKind::Meta) {
                 continue;
             }
             job.status.outputs.push_back(file);

@@ -46,6 +46,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 
@@ -132,7 +133,7 @@ struct ScatterChange {
 
 asset::MeshInstancesAsset* ResolvePlacement(const std::string& path)
 {
-    if (util::FileSystem::GetExtension(asset::AssetManager::ResolveAssetPath(path)) != ".meshinstances") {
+    if (asset::ClassifyAssetPath(asset::AssetManager::ResolveAssetPath(path)) != asset::AssetKind::MeshInstances) {
         return nullptr;
     }
     return asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path));
@@ -345,7 +346,7 @@ std::optional<OpResult> StageSet(EditorContext& ctx, const asset::InstanceSetAss
     asset::MeshInstancesAsset staged;
     bool reuse = reusable && previous && util::FileSystem::IsChildPathText(
             asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path), asset::ProjectAssetsDirText(ctx.projectRoot))
-        && util::FileSystem::GetExtension(asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path)) == ".meshinstances";
+        && asset::ClassifyAssetPath(asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path)) == asset::AssetKind::MeshInstances;
     if (reuse) {
         for (auto id : ctx.activeScene->GetEntities<scene::InstancedMeshComponent>()) {
             const auto* node = ctx.activeScene->GetGameObject(id);
@@ -580,7 +581,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         PaintSet set;
         set.guid = guid;
         set.reference = reference;
-        if (util::FileSystem::GetExtension(sourcePath) == ".terrainpaint") {
+        if (asset::ClassifyAssetPath(sourcePath) == asset::AssetKind::TerrainPaint) {
             set.paintAsset = asset::AssetManager::Get(asset::AssetManager::Load<asset::TerrainPaintAsset>(reference));
         }
         set.sourceIndex = index;
@@ -728,7 +729,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
                 continue;
             }
             const auto* stored = ResolvePlacement(component->m_instanceSetRef.path);
-            const auto* paint = stored && util::FileSystem::GetExtension(asset::AssetManager::ResolveAssetPath(stored->terrainPaintRef)) == ".terrainpaint"
+            const auto* paint = stored && asset::ClassifyAssetPath(asset::AssetManager::ResolveAssetPath(stored->terrainPaintRef)) == asset::AssetKind::TerrainPaint
                 ? asset::AssetManager::Get(asset::AssetManager::Load<asset::TerrainPaintAsset>(stored->terrainPaintRef)) : nullptr;
             const bool grass = paint && paint->category == asset::TerrainPaintCategory::GRASS;
             const auto world = owner->transform.GetWorldMatrix();

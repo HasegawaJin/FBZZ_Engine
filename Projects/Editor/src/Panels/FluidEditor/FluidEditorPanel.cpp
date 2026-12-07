@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <string>
 #include <utility>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -334,7 +335,7 @@ void FluidEditorPanel::FollowAssetSelection(EditorContext& ctx)
     }
 
     const std::string& picked = ctx.selectedAssetPath;
-    if (picked.empty() || util::StringUtils::ToLower(util::FileSystem::GetExtension(picked)) != ".fluid") {
+    if (picked.empty() || asset::ClassifyAssetPath(picked) != asset::AssetKind::Fluid) {
         return;
     }
     FluidDocument& document = m_state->document;

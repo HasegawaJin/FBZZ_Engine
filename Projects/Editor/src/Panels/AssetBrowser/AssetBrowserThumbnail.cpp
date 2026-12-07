@@ -75,7 +75,8 @@ Image Decode(const std::filesystem::path& path)
     std::string extension = util::FileSystem::PathToUtf8(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (extension == ".dds") {
+    const asset::AssetKind kind = asset::ClassifyAssetExtension(extension);
+    if (kind == asset::AssetKind::CompressedTexture) {
         DirectX::TexMetadata metadata;
         if (FAILED(DirectX::GetMetadataFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, metadata))) {
             return out;
@@ -108,7 +109,7 @@ Image Decode(const std::filesystem::path& path)
         }
         return Resize(top->pixels, static_cast<uint32_t>(top->width), static_cast<uint32_t>(top->height), top->rowPitch);
     }
-    if (extension == ".ico") {
+    if (kind == asset::AssetKind::Icon) {
         std::ifstream input(path, std::ios::binary);
         std::vector<uint8_t> encoded(static_cast<size_t>(bytes));
         if (!input.read(static_cast<char*>(static_cast<void*>(encoded.data())), static_cast<std::streamsize>(encoded.size())) || encoded.size() < 6) {
@@ -148,8 +149,7 @@ Image Decode(const std::filesystem::path& path)
         }
         return Resize(image.rgba.data(), image.width, image.height, static_cast<size_t>(image.width) * 4);
     }
-    if (extension != ".png" && extension != ".jpg" && extension != ".jpeg" &&
-        extension != ".bmp" && extension != ".tga") {
+    if (kind != asset::AssetKind::Texture) {
         out.state = State::UNSUPPORTED;
         return out;
     }

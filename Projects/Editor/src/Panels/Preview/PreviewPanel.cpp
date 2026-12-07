@@ -12,6 +12,7 @@
 #include <Editor/Project/IcoImage.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
@@ -25,36 +26,20 @@
 
 namespace fbzz::editor {
 
-namespace {
-
-std::string LowerPreviewExtension(std::string_view path)
-{
-    const size_t dot = path.find_last_of('.');
-    if (dot == std::string_view::npos) {
-        return {};
-    }
-    std::string extension(path.substr(dot));
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return extension;
-}
-
-}
-
 bool PreviewPanel::DrawPreview(EditorContext& ctx,
                                std::string_view assetPath,
                                float previewHeight)
 {
-    const std::string extension = LowerPreviewExtension(assetPath);
-    if (extension == ".mat") {
+    const asset::AssetKind kind = asset::ClassifyAssetPath(assetPath);
+    if (kind == asset::AssetKind::Material) {
         const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(NormalizeAssetPath(std::string(assetPath)));
         const auto material = asset::ReadMaterialAuthoring(handle);
         return material != nullptr && m_materialPreview.Draw(ctx, material->Data(), previewHeight);
     }
-    if (extension == ".ico") {
+    if (kind == asset::AssetKind::Icon) {
         return DrawIconPreview(ctx, assetPath, previewHeight);
     }
-    if (extension == ".mask" || extension == ".maskpreset") {
+    if (kind == asset::AssetKind::AvatarMask || kind == asset::AssetKind::AvatarMaskPreset) {
         return m_animationMaskPreview.DrawPreview(ctx, assetPath, previewHeight);
     }
     return DrawAnimationPreviewWidget(ctx, previewHeight);
@@ -146,10 +131,10 @@ void PreviewPanel::OnSaveSettings(EditorSettings& settings) const
 
 void PreviewPanel::OnRenderContent(EditorContext& ctx)
 {
-    const std::string extension = LowerPreviewExtension(ctx.selectedAssetPath);
-    if (extension == ".mat" || extension == ".mask" || extension == ".maskpreset" ||
-        extension == ".ico") {
-        const float previewHeight = extension == ".mat" ? 0.0f :
+    const asset::AssetKind kind = asset::ClassifyAssetPath(ctx.selectedAssetPath);
+    if (kind == asset::AssetKind::Material || kind == asset::AssetKind::AvatarMask ||
+        kind == asset::AssetKind::AvatarMaskPreset || kind == asset::AssetKind::Icon) {
+        const float previewHeight = kind == asset::AssetKind::Material ? 0.0f :
             (std::max)(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing(), 120.0f);
         if (!DrawPreview(ctx, ctx.selectedAssetPath, previewHeight))
             widgets::EmptyState(icons::Or(icons::kView, nullptr),

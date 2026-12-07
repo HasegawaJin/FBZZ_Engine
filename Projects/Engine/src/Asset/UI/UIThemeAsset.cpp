@@ -12,6 +12,7 @@
 #include <Core/Util/StringUtils.hpp>
 #include <cmath>
 #include <string_view>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::asset {
 namespace {
@@ -23,9 +24,8 @@ std::string EncodeFontReference(const std::string& reference)
     if (reference.empty() || AssetDatabase::IsGuidRef(encoded)) {
         return encoded;
     }
-    const std::string lower = util::StringUtils::ToLowerCopy(reference);
-    if (lower.ends_with(".fnt") || lower.ends_with(".ttf")
-        || lower.ends_with(".ttc") || lower.ends_with(".otf")) {
+    const asset::AssetKind referenceKind = asset::ClassifyAssetPath(reference);
+    if (referenceKind == asset::AssetKind::BitmapFont || referenceKind == asset::AssetKind::Font) {
         return encoded;
     }
     const std::string atlas = EncodeGuidRef(reference + ".fnt");

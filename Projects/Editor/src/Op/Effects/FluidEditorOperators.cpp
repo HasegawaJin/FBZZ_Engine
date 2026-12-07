@@ -18,6 +18,7 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 namespace fbzz::editor {
 namespace {
 std::string ResolveFluid(const EditorContext& ctx, std::string path, bool create = false)
@@ -37,7 +38,7 @@ std::string ResolveFluid(const EditorContext& ctx, std::string path, bool create
         file = root / file;
     }
     std::error_code error; file = std::filesystem::weakly_canonical(file, error);
-    if (error || file.extension() != ".fluid" || (!create && !std::filesystem::is_regular_file(file, error))) {
+    if (error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) != asset::AssetKind::Fluid || (!create && !std::filesystem::is_regular_file(file, error))) {
         return {};
     }
     if (create && (util::FileSystem::Exists(file) || util::FileSystem::Exists(asset::MetaSidecarPath(file.string())))) {

@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::scene { class Scene; }
 
@@ -15,7 +16,8 @@ namespace fbzz::editor {
 
 [[nodiscard]] inline bool IsInstantiableAssetExtension(std::string_view ext)
 {
-    return ext == ".prefab" || ext == ".vfx";
+    const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
+    return kind == asset::AssetKind::Prefab || kind == asset::AssetKind::Vfx;
 }
 
 /// @see Docs/design/prefab-safety.md

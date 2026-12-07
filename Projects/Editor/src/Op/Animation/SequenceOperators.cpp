@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -50,7 +51,7 @@ std::string ResolveSequence(EditorContext& ctx, const std::string& input)
     }
     std::error_code error;
     absolute = std::filesystem::weakly_canonical(absolute, error);
-    if (error || absolute.extension() != ".sequence" || !std::filesystem::is_regular_file(absolute, error)) {
+    if (error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(absolute.extension())) != asset::AssetKind::Sequence || !std::filesystem::is_regular_file(absolute, error)) {
         return {};
     }
     const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);

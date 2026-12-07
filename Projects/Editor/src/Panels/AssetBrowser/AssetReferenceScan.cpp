@@ -17,6 +17,7 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <system_error>
 #include <utility>
 
@@ -60,16 +61,14 @@ std::string PathKey(std::string value, const std::string& root)
 
 bool IsImage(std::string_view path)
 {
-    const std::string ext = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(std::string(path)));
-    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga"
-        || ext == ".dds" || ext == ".bmp" || ext == ".hdr" || ext == ".exr"
-        || ext == ".ico";
+    const asset::AssetKind kind = asset::ClassifyAssetPath(path);
+    return asset::IsImageSourceKind(kind) || kind == asset::AssetKind::Icon;
 }
 
 /// @note TexDescSerializer が定義する画像 .meta の別名だけを元画像へ揃える。
 std::string SourceBase(std::string base)
 {
-    if (util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(base)) != ".meta") {
+    if (asset::ClassifyAssetPath(base) != asset::AssetKind::Meta) {
         return base;
     }
     std::string source;
@@ -81,34 +80,28 @@ std::string SourceBase(std::string base)
 
 const char* Kind(std::string_view extension)
 {
-    if (extension == ".scene") {
+    switch (asset::ClassifyAssetExtension(extension)) {
+    case asset::AssetKind::Scene:
         return "Scene";
-    }
-    if (extension == ".mat") {
+    case asset::AssetKind::Material:
         return "Material";
-    }
-    if (extension == ".prefab") {
+    case asset::AssetKind::Prefab:
         return "Prefab";
-    }
-    if (extension == ".animcontroller") {
+    case asset::AssetKind::AnimatorController:
         return "Animation controller";
-    }
-    if (extension == ".vfx") {
+    case asset::AssetKind::Vfx:
         return "VFX";
-    }
-    if (extension == ".terrain") {
+    case asset::AssetKind::Terrain:
         return "Terrain";
-    }
-    if (extension == ".fzdata") {
+    case asset::AssetKind::DataAsset:
         return "Data asset";
-    }
-    if (extension == ".terrainpaint") {
+    case asset::AssetKind::TerrainPaint:
         return "Terrain paint";
-    }
-    if (extension == ".meshinstances") {
+    case asset::AssetKind::MeshInstances:
         return "Mesh instances";
+    default:
+        return nullptr;
     }
-    return nullptr;
 }
 
 enum class ReadResult { OK, UNREADABLE, OVERSIZED };
@@ -687,7 +680,7 @@ void GraphScan::Advance(size_t maxFiles)
                 const auto key = PathKey(target, m_projectDirectory);
                 const auto extension = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(target));
                 if ((!key.starts_with(m_assetsDirectory) && !key.starts_with(m_bakedDirectory))
-                    || extension.size() < 2 || extension.size() > 17 || extension == ".meta"
+                    || extension.size() < 2 || extension.size() > 17 || asset::ClassifyAssetExtension(extension) == asset::AssetKind::Meta
                     || !std::all_of(extension.begin() + 1, extension.end(), [](unsigned char c) { return std::isalnum(c) != 0; })) {
                     return true;
                 }

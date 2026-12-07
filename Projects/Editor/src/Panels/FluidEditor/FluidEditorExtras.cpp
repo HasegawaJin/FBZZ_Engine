@@ -62,6 +62,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::fluideditor {
 namespace {
@@ -120,7 +121,7 @@ bool FluidExtrasLoadRgba8(const std::filesystem::path& file, FluidExtrasImage& o
     const std::string extension = util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(file.extension()));
     DirectX::ScratchImage loaded;
     DirectX::TexMetadata metadata{};
-    const HRESULT hr = extension == ".dds"
+    const HRESULT hr = asset::ClassifyAssetExtension(extension) == asset::AssetKind::CompressedTexture
         ? DirectX::LoadFromDDSFile(native.c_str(), DirectX::DDS_FLAGS_NONE, &metadata, loaded)
         : DirectX::LoadFromWICFile(native.c_str(), DirectX::WIC_FLAGS_NONE, &metadata, loaded);
     if (FAILED(hr)) {

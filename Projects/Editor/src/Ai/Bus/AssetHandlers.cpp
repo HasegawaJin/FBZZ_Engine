@@ -30,6 +30,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::ai::bus {
 
@@ -686,7 +687,7 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
         const bool applyToMaterial = !StringField(payload, "materialPath").empty();
         if (applyToMaterial) {
             if (!ResolveProjectFile(ctx, StringField(payload, "materialPath"), materialFile, materialPath)
-                || util::StringUtils::ToLowerCopy(materialFile.extension().string()) != ".mat"
+                || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material
                 || !fs::is_regular_file(materialFile)) {
                 err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
                 return nullptr;

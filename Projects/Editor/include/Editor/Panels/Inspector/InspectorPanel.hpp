@@ -70,7 +70,49 @@ private:
     /// @note DrawAssetInspector の初回呼び出しで生成する。
     std::unique_ptr<AssetInspectorState> m_assetState; ///< アセット Inspector の編集中ドラフト・Undo 追跡・読み込みキャッシュ。
 
+    /// @brief 選択中のアセットの Inspector を描く。パスから種別を引き、下の種別ごとの描画関数へ振り分ける。
+    /// @param[in,out] ctx エディターの文脈。
+    /// @param[in] assetPath 選択中のアセットのパス。原本 (モデル・画像) なら隣の .meta を描く。
     void DrawAssetInspector(EditorContext& ctx, const std::string& assetPath);
+
+    /// @name 種別ごとのアセット Inspector
+    /// 実装は InspectorPanel_Asset<種別>.cpp。引数の absPath は描く対象のファイル (原本の場合は隣の .meta)、ext はその小文字の拡張子。
+    /// @{
+    /// @brief .mat (マテリアル) の Inspector。編集内容は編集の終わりで保存する。
+    void DrawMaterialAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief .vfx (エフェクト) の Inspector。
+    void DrawVfxAssetInspector(EditorContext& ctx, const std::string& absPath);
+    /// @brief .animcontroller の Inspector。編集は Animation Graph で行う。
+    void DrawAnimatorControllerAssetInspector(EditorContext& ctx, const std::string& absPath);
+    /// @brief モデル原本 (.fbx .obj .gltf .glb) の Inspector。
+    void DrawModelSourceAssetInspector(EditorContext& ctx, const std::string& absPath, const std::string& ext);
+    /// @brief 統合モデルバイナリ (.fzasset) の Inspector。
+    void DrawBakedModelAssetInspector(EditorContext& ctx, const std::string& absPath);
+    /// @brief .anim (アニメーションクリップ) の Inspector。
+    void DrawAnimationAssetInspector(EditorContext& ctx, const std::string& absPath);
+    /// @brief 原本の隣の .meta サイドカー (モデル・画像・音声のインポート設定) の Inspector。
+    void DrawImportSettingsAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief 画像 (.png .jpg .jpeg .bmp .tga .dds .hdr .exr) の Inspector。
+    void DrawTextureAssetInspector(EditorContext& ctx, const std::string& absPath, const std::string& ext, AssetInspectorState& inspectorState);
+    /// @brief .mask (アバターマスク) の Inspector。
+    void DrawAvatarMaskAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief .terrain (地形) の Inspector。
+    void DrawTerrainAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief .fzdata (共有データアセット) の Inspector。
+    void DrawDataAssetInspector(EditorContext& ctx, const std::string& absPath);
+    /// @brief 音声ファイル (.wav .mp3 .ogg .flac) の Inspector。
+    void DrawAudioClipAssetInspector(const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief .synth (シンセ定義) の Inspector。
+    void DrawSynthAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief フォント (.ttf .ttc .otf) の Inspector。
+    void DrawFontAssetInspector(EditorContext& ctx, const std::string& absPath, const std::string& ext);
+    /// @brief .curve / .gradient の Inspector。
+    void DrawCurveAssetInspector(const std::string& absPath, const std::string& ext, AssetInspectorState& inspectorState);
+    /// @brief .physmat (共有物理マテリアル) の Inspector。編集は離したときに保存する。
+    void DrawPhysicsMaterialAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState);
+    /// @brief 速度場 (.fga と、速度場として焼いた .png) の Inspector。
+    void DrawVelocityFieldAssetInspector(const std::string& absPath, const std::string& ext, AssetInspectorState& inspectorState);
+    /// @}
 };
 
 } // namespace fbzz::editor
