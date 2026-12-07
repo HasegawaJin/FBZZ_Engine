@@ -23,7 +23,7 @@ The pre-move traversal validates and retains a complete parent-before-child queu
 
 The shared ABI definition adds `FBZZ_MANAGED_ENUM_VALUE(AI_CROWD_STEP, AI_CROWD_STEP, 340)`. Index 0 is the numeric crowd step; index 1 is this Scene pose commit. This feature changes no existing operation numbers, packet layouts or `IScriptNativeBridge` interface. The new Host partial directly implements the independent `IScriptAiPoseNativeBridge` interface.
 
-`ManagedScriptRuntime.cpp` needs `#include "ManagedAiPoseTransfer.hpp"` and an `Impl` member `managed_detail::ManagedAiPoseTransfer aiPoseTransfer;`. Route index 1 after the existing callback identity, generation, main-thread and lifecycle policy checks, while requiring `Script::IsInPlayMode()`. It must run before the generic `request.integer` target-resolution path because integer carries the row count here. Keep it out of `IsConnectionOperation` and `IsDrawOperation` so Connect and readonly drawing callbacks cannot mutate poses.
+`ManagedScriptRuntime.cpp` needs `#include "ManagedAiPoseTransfer.hpp"` and the bridge member `managed_detail::ManagedAiPoseTransfer aiPoseTransfer;` in `ManagedServiceBridges` (`Impl::bridges`). Route index 1 after the existing callback identity, generation, main-thread and lifecycle policy checks, while requiring `Script::IsInPlayMode()`. It must run before the generic `request.integer` target-resolution path because integer carries the row count here. Keep it out of `IsConnectionOperation` and `IsDrawOperation` so Connect and readonly drawing callbacks cannot mutate poses.
 
 ```cpp
 if (request->op == ManagedBridgeOp::AI_CROWD_STEP && request->index == 1) {

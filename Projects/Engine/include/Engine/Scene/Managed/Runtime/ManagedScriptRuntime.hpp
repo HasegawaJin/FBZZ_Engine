@@ -118,6 +118,7 @@ private:
     FBZZ_ENGINE_API void Retire(uint64_t generation);
     FBZZ_ENGINE_API bool InvokePayload(ManagedScriptAdapter& adapter, ManagedCallback callback, std::string_view payload);
     FBZZ_ENGINE_API static int32_t __cdecl NativeDispatch(const ManagedBridgeRequest* request, ManagedBridgeReply* reply);
+    class ReloadTransaction; ///< Reload の段階を持つ非公開の取引。
     struct Impl;
     std::unique_ptr<Impl> m_impl; ///< Managed 実行、世代、ブリッジの状態実装を所有する。
 };

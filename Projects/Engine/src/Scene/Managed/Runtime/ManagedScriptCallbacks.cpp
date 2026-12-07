@@ -68,7 +68,7 @@ bool ManagedScriptRuntime::Invoke(ManagedScriptAdapter& adapter, ManagedCallback
 
 bool ManagedScriptRuntime::Resume(ManagedScriptAdapter& adapter, bool enabled)
 {
-    if (std::this_thread::get_id() != m_impl->mainThread) {
+    if (std::this_thread::get_id() != m_impl->loader.mainThread) {
         return false;
     }
     m_impl->diagnostic.clear();
@@ -77,7 +77,7 @@ bool ManagedScriptRuntime::Resume(ManagedScriptAdapter& adapter, bool enabled)
         return false;
     };
     if (!IsDispatchIdle()
-        || adapter.Generation() != m_impl->generation || !BindOwner(adapter) || !adapter.HasLiveContext()) {
+        || adapter.Generation() != m_impl->loader.generation || !BindOwner(adapter) || !adapter.HasLiveContext()) {
         if (m_impl->diagnostic.empty()) {
             m_impl->diagnostic = "Resume requires a current Script at an idle dispatch point.";
         }
@@ -129,7 +129,7 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
                                      std::string_view payload, float progress, bool completed, bool nativeSequence)
 {
     // 現在の Play 世代でコールバックを配送できるインスタンスか確認する。
-    if (!Script::IsInPlayMode() || adapter.Generation() != m_impl->generation || !adapter.HasLiveContext()
+    if (!Script::IsInPlayMode() || adapter.Generation() != m_impl->loader.generation || !adapter.HasLiveContext()
         || !ScriptProxyFor<ScriptSceneProxy>(adapter).IsActiveAndEnabled()) {
         return false;
     }
@@ -143,9 +143,9 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
     }
 
     m_impl->diagnostic.clear();
-    const auto previous = m_impl->scope;
-    const uint64_t call = m_impl->nextCall++;
-    m_impl->scope = {adapter.Generation(), adapter.InstanceId(), adapter.OwnerId(), call, callback};
+    const auto previous = m_impl->calls.scope;
+    const uint64_t call = m_impl->calls.nextCall++;
+    m_impl->calls.scope = {adapter.Generation(), adapter.InstanceId(), adapter.OwnerId(), call, callback};
     auto request = InstanceRequest(callback == ManagedCallback::EVENT ? ManagedBridgeOp::INVOKE_EVENT : ManagedBridgeOp::INVOKE_JOB,
         adapter.Generation(), adapter.InstanceId(), adapter.OwnerId());
     request.callId = call; request.integer = std::bit_cast<int64_t>(token);
@@ -162,8 +162,8 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
 
 void ManagedScriptRuntime::CancelOwned(ManagedScriptAdapter& adapter)
 {
-    m_impl->servicesBridge.CancelCursorOwner(adapter.OwnerId());
-    m_impl->servicesBridge.CancelOwner(adapter.OwnerId(), adapter.HasLiveContext() ? &adapter : nullptr);
+    m_impl->bridges.servicesBridge.CancelCursorOwner(adapter.OwnerId());
+    m_impl->bridges.servicesBridge.CancelOwner(adapter.OwnerId(), adapter.HasLiveContext() ? &adapter : nullptr);
     adapter.m_connectionsActive = false;
     managed_detail::CancelManagedOwner(adapter);
     if (!adapter.InstanceId()) {
@@ -192,7 +192,7 @@ bool ManagedScriptRuntime::InvokeCollision(ManagedScriptAdapter& adapter, Manage
             if (&object != info.other) {
                 continue;
             }
-            otherId = m_impl->RegisterObject(*adapter.m_scene, object);
+            otherId = m_impl->instances.RegisterObject(*adapter.m_scene, object);
             lifetime = adapter.m_scene->GetRenderSceneGeneration();
             guid = object.instanceId;
             break;
@@ -288,19 +288,19 @@ bool ManagedScriptRuntime::InvokePayload(ManagedScriptAdapter& adapter, ManagedC
     // 個体の失敗へ別個体・以前の要求の診断を帰属させない。
     m_impl->diagnostic.clear();
     if ((callback <= ManagedCallback::LATE_UPDATE || callback >= ManagedCallback::COLLISION_ENTER)
-        && adapter.Generation() != m_impl->generation) {
+        && adapter.Generation() != m_impl->loader.generation) {
         m_impl->diagnostic = "Managed callback belongs to an unpublished generation.";
         return false;
     }
     const uint32_t updateBit = callback == ManagedCallback::UPDATE ? UPDATE_CALLBACK
         : callback == ManagedCallback::FIXED_UPDATE ? FIXED_UPDATE_CALLBACK
         : callback == ManagedCallback::LATE_UPDATE ? LATE_UPDATE_CALLBACK : 0U;
-    if (updateBit && std::this_thread::get_id() == m_impl->mainThread) {
-        const auto found = m_impl->ownerBindings.find(adapter.InstanceId());
-        if (found != m_impl->ownerBindings.end()
+    if (updateBit && std::this_thread::get_id() == m_impl->loader.mainThread) {
+        const auto found = m_impl->instances.ownerBindings.find(adapter.InstanceId());
+        if (found != m_impl->instances.ownerBindings.end()
             && (found->second.lifecycleCallbacks & (TYPE_LIFECYCLE_METADATA_FLAG | updateBit)) == TYPE_LIFECYCLE_METADATA_FLAG
-            && m_impl->dispatch && IsDispatchIdle() && !adapter.IsRuntimeFaulted() && adapter.HasLiveContext()
-            && !m_impl->failedCallbackInstances.contains(adapter.InstanceId())) {
+            && m_impl->loader.dispatch && IsDispatchIdle() && !adapter.IsRuntimeFaulted() && adapter.HasLiveContext()
+            && !m_impl->instances.failedCallbackInstances.contains(adapter.InstanceId())) {
             const auto& bound = found->second;
             const auto* object = adapter.m_scene->GetGameObject(adapter.m_contextEntity);
             // 不在の更新だけを省き、owner・世代・直接 GUID 変更・失敗・再入は従来の Host 検証へ戻す。
@@ -323,9 +323,9 @@ bool ManagedScriptRuntime::InvokePayload(ManagedScriptAdapter& adapter, ManagedC
     if (callback == ManagedCallback::DISABLE || callback == ManagedCallback::DESTROY) {
         CancelOwned(adapter);
     }
-    const auto previous = m_impl->scope;
-    const uint64_t call = m_impl->nextCall++;
-    m_impl->scope = {adapter.m_generation, adapter.m_instanceId, adapter.m_ownerId, call, callback};
+    const auto previous = m_impl->calls.scope;
+    const uint64_t call = m_impl->calls.nextCall++;
+    m_impl->calls.scope = {adapter.m_generation, adapter.m_instanceId, adapter.m_ownerId, call, callback};
     auto request = InstanceRequest(ManagedBridgeOp::INVOKE, adapter.m_generation, adapter.m_instanceId, adapter.m_ownerId);
     request.callId = call;
     request.index = static_cast<uint32_t>(callback);
@@ -342,28 +342,28 @@ bool ManagedScriptRuntime::CaptureGizmos(ManagedScriptAdapter& adapter, bool sel
 {
     commands.clear();
     if (!capacity || capacity > (std::numeric_limits<uint32_t>::max() - 4U) / 52U
-        || adapter.Generation() != m_impl->generation || !BindOwner(adapter) || !adapter.HasLiveContext()) {
+        || adapter.Generation() != m_impl->loader.generation || !BindOwner(adapter) || !adapter.HasLiveContext()) {
         return false;
     }
     // 不在が確定した callback だけを省き、capacity・世代・owner 接続の拒否は従来と同じ順で行う。
     // callback の入れ子では Host が idle 契約で拒否するため、空描画も従来の query を通す。
-    const auto callbacks = m_impl->gizmoCallbacks.find(adapter.m_typeName);
-    if (!m_impl->scope.callId && callbacks != m_impl->gizmoCallbacks.end()
+    const auto callbacks = m_impl->loader.applied.gizmoCallbacks.find(adapter.m_typeName);
+    if (!m_impl->calls.scope.callId && callbacks != m_impl->loader.applied.gizmoCallbacks.end()
         && (callbacks->second & (selected ? GIZMO_SELECTED_CALLBACK : GIZMO_REGULAR_CALLBACK)) == 0) {
         return true;
     }
     const ManagedCallback callback = selected ? ManagedCallback::DRAW_GIZMOS_SELECTED : ManagedCallback::DRAW_GIZMOS;
-    const auto previous = m_impl->scope;
-    const uint64_t call = m_impl->nextCall++;
-    m_impl->scope = {adapter.Generation(), adapter.InstanceId(), adapter.OwnerId(), call, callback};
+    const auto previous = m_impl->calls.scope;
+    const uint64_t call = m_impl->calls.nextCall++;
+    m_impl->calls.scope = {adapter.Generation(), adapter.InstanceId(), adapter.OwnerId(), call, callback};
     auto request = InstanceRequest(ManagedBridgeOp::DRAW_GIZMOS_QUERY, adapter.Generation(), adapter.InstanceId(), adapter.OwnerId());
     request.callId = call; request.index = static_cast<uint32_t>(callback); request.flags = capacity;
     // 最大 command byte 数を先に確保し、作者 draw callback を容量不足で再実行しない。
     std::vector<char> output(4U + static_cast<size_t>(capacity) * 52U);
     request.output = output.data(); request.outputCapacity = static_cast<uint32_t>(output.size());
     ManagedBridgeReply reply;
-    const auto status = static_cast<ManagedBridgeStatus>(m_impl->dispatch(&request, &reply));
-    m_impl->scope = previous;
+    const auto status = static_cast<ManagedBridgeStatus>(m_impl->loader.dispatch(&request, &reply));
+    m_impl->calls.scope = previous;
     if (status != ManagedBridgeStatus::OK || reply.status != status || reply.outputBytes > output.size()) {
         m_impl->diagnostic = reply.outputBytes <= output.size() ? std::string(output.data(), reply.outputBytes) : "Managed gizmo output exceeded its command buffer.";
         FBZZ_LOG_WARN("Managed gizmo: %s", m_impl->diagnostic.c_str());

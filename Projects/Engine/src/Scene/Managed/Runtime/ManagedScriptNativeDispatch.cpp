@@ -22,6 +22,7 @@
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -66,6 +67,55 @@ ManagedBridgeStatus SetPadVibration(const ManagedBridgeRequest& request, const S
     }
     return ManagedBridgeStatus::OK;
 }
+
+/// @brief 固定長の SERVICE_* パケットではなく、生のバイト列を入力に取る要求の種類。
+enum class RawPayloadKind {
+    STORE,
+    MATERIAL,
+    JOINT,
+    TEXTURE,
+};
+
+/// @brief 生のバイト列を入力に取る (サービス, selector の範囲) と、その入力に課す規則。
+/// @note selector 番号は C# の `Invoke(Service, N)` と素の数字で対応する。A5 で contract の selector enum に置き換えるまで、番号はこの表だけに置く。
+struct RawPayloadRule {
+    ManagedBridgeOp op; ///< 対象のサービス。
+    uint32_t firstIndex; ///< 対象の selector の下限 (含む)。
+    uint32_t lastIndex; ///< 対象の selector の上限 (含む)。
+    RawPayloadKind kind; ///< 生の入力の種類。
+    bool rejectsFlags; ///< true のとき flags を 0 以外にした要求を拒否する (読み取り・ページ取得のフラグを受け付けない)。
+};
+
+constexpr std::array<RawPayloadRule, 6> RAW_PAYLOAD_RULES = {{
+    {ManagedBridgeOp::SERVICE_SAVE, 23, 25, RawPayloadKind::STORE, true},
+    {ManagedBridgeOp::SERVICE_CONFIG, 23, 25, RawPayloadKind::STORE, true},
+    {ManagedBridgeOp::SERVICE_MATERIAL, 31, 31, RawPayloadKind::MATERIAL, false},
+    {ManagedBridgeOp::SERVICE_MATERIAL, 33, 35, RawPayloadKind::MATERIAL, false},
+    {ManagedBridgeOp::SERVICE_JOINT, 20, 22, RawPayloadKind::JOINT, true},
+    {ManagedBridgeOp::SERVICE_ASSETS, 12, 14, RawPayloadKind::TEXTURE, true},
+}};
+
+/// @brief 要求が生のバイト列を入力に取る種類なら、その規則を返す。
+/// @param[in] request 検査する要求。op と index だけを見る。
+/// @return 該当しなければ nullptr。
+const RawPayloadRule* FindRawPayloadRule(const ManagedBridgeRequest& request)
+{
+    for (const RawPayloadRule& rule : RAW_PAYLOAD_RULES) {
+        if (rule.op == request.op && request.index >= rule.firstIndex && request.index <= rule.lastIndex) {
+            return &rule;
+        }
+    }
+    return nullptr;
+}
+
+/// @brief Material の読み取りパケット (固有の応答形式を持つ) の selector。
+constexpr uint32_t MATERIAL_READ_PACKET_INDEX = 31;
+/// @brief Display の解像度一覧を問い合わせる selector。
+constexpr uint32_t DISPLAY_MODE_QUERY_INDEX = 9;
+/// @brief SERVICE_CURSOR のうち、受け取り側の個体へ転送する selector の上限 (0 から含む)。
+constexpr uint32_t CURSOR_RECEIVER_MAX_INDEX = 3;
+/// @brief Display の snapshot 読み取りを示す flags の上位ビットの位置。
+constexpr uint32_t DISPLAY_SNAPSHOT_FLAG_SHIFT = 8;
 
 /// @note Connect はワールドの読み取りと自分が所有する処理の登録を許す。ワールドの変更と同期的な副作用の公開は禁止する。
 bool IsConnectionOperation(const ManagedBridgeRequest& request)
@@ -257,7 +307,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         }
         if (reference.id.IsValid()) {
             GameObject* object = ownerAdapter.m_scene->GetGameObject(reference.id);
-            reply->integer = std::bit_cast<int64_t>(impl.RegisterObject(*ownerAdapter.m_scene, *object));
+            reply->integer = std::bit_cast<int64_t>(impl.instances.RegisterObject(*ownerAdapter.m_scene, *object));
             reply->callId = ownerAdapter.m_scene->GetRenderSceneGeneration();
         }
         reply->valueKind = ManagedValueKind::GAME_OBJECT;
@@ -376,7 +426,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             }
         }
 
-        const uint64_t objectId = impl.RegisterObject(*ownerAdapter.m_scene, *target);
+        const uint64_t objectId = impl.instances.RegisterObject(*ownerAdapter.m_scene, *target);
         if (request->index == 0) {
             lifetime = objectId;
         }
@@ -387,12 +437,12 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
     };
 
     // 初期化中は通常のコールバック ID がまだないため、準備中のアダプターへ照会を届ける。
-    ManagedScriptAdapter* preparingAdapter = impl.preparation;
-    if (!preparingAdapter && !impl.settingsPreparation.empty()) {
-        const auto found = std::find_if(impl.settingsPreparation.begin(), impl.settingsPreparation.end(), [&](const ManagedScriptAdapter* adapter) {
+    ManagedScriptAdapter* preparingAdapter = impl.instances.preparation;
+    if (!preparingAdapter && !impl.instances.settingsPreparation.empty()) {
+        const auto found = std::find_if(impl.instances.settingsPreparation.begin(), impl.instances.settingsPreparation.end(), [&](const ManagedScriptAdapter* adapter) {
             return request->generation == adapter->Generation() && request->instanceId == adapter->InstanceId() && request->ownerId == adapter->OwnerId();
         });
-        if (found != impl.settingsPreparation.end()) {
+        if (found != impl.instances.settingsPreparation.end()) {
             preparingAdapter = *found;
         }
     }
@@ -402,7 +452,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         || request->op == ManagedBridgeOp::COMPONENT_READ;
     if (isPreparationQuery && preparingAdapter) {
         auto& preparing = *preparingAdapter;
-        if (std::this_thread::get_id() != impl.mainThread || request->callId) {
+        if (std::this_thread::get_id() != impl.loader.mainThread || request->callId) {
             return finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
         const bool matchesPreparationOwner = request->generation == preparing.Generation()
@@ -418,7 +468,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         }
         if (request->op == ManagedBridgeOp::COMPONENT_READ) {
             GameObject* target = preparing.HasLiveContext()
-                ? impl.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) : nullptr;
+                ? impl.instances.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) : nullptr;
             if (request->flags == 2) {
                 return hasScriptEntry(target);
             }
@@ -447,13 +497,13 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         }
         reply->valueKind = ManagedValueKind::BOOL;
         reply->integer = preparing.HasLiveContext()
-            && impl.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) ? 1 : 0;
+            && impl.instances.ResolveObject(*preparing.m_scene, std::bit_cast<uint64_t>(request->integer)) ? 1 : 0;
         return finish(ManagedBridgeStatus::OK);
     }
 
     // 通常の要求は、実行中のコールバックのスレッド・世代・所有者に結び付ける。
-    const auto& scope = impl.scope;
-    if (std::this_thread::get_id() != impl.mainThread) {
+    const auto& scope = impl.calls.scope;
+    if (std::this_thread::get_id() != impl.loader.mainThread) {
         return finish(ManagedBridgeStatus::INVALID_SCOPE);
     }
     if (!scope.callId || request->callId != scope.callId) {
@@ -476,8 +526,8 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
     if (policy == "draw_readonly" && !IsDrawOperation(*request)) {
         return finish(ManagedBridgeStatus::INVALID_SCOPE);
     }
-    const auto owner = impl.adapters.find(request->ownerId);
-    if (owner == impl.adapters.end()) {
+    const auto owner = impl.instances.adapters.find(request->ownerId);
+    if (owner == impl.instances.adapters.end()) {
         return finish(ManagedBridgeStatus::NOT_FOUND);
     }
     auto& adapter = *owner->second;
@@ -487,7 +537,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
     if (!adapter.HasLiveContext()) {
         return finish(ManagedBridgeStatus::NOT_FOUND);
     }
-    if (adapter.Generation() != impl.generation) {
+    if (adapter.Generation() != impl.loader.generation) {
         return finish(ManagedBridgeStatus::STALE_GENERATION);
     }
     Scene& scene = *adapter.m_scene;
@@ -509,8 +559,8 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         ManagedScriptAdapter* receiver = nullptr;
-        for (const auto& [id, candidate] : impl.adapters)
-            if (candidate->InstanceId() == receiverId && candidate->Generation() == impl.generation
+        for (const auto& [id, candidate] : impl.instances.adapters)
+            if (candidate->InstanceId() == receiverId && candidate->Generation() == impl.loader.generation
                 && candidate->HasLiveContext() && candidate->m_scene == &scene) { receiver = candidate; break; }
         if (!receiver) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
@@ -546,7 +596,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
     }
     if (request->op == ManagedBridgeOp::READ_ASSET) {
         if (request->flags == 1) {
-            if (request->integer || request->index || request->reserved0 || request->reserved1 || impl.assetReadIdsExhausted || impl.assetReads.size() >= 32) {
+            if (request->integer || request->index || request->reserved0 || request->reserved1 || impl.calls.assetReadIdsExhausted || impl.calls.assetReads.size() >= 32) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
             std::string json;
@@ -554,17 +604,17 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             if (status != ManagedBridgeStatus::OK) {
                 return finish(status);
             }
-            const uint64_t token = impl.nextAssetRead;
+            const uint64_t token = impl.calls.nextAssetRead;
             if (token == UINT64_MAX) {
-                impl.assetReadIdsExhausted = true;
-            } else ++impl.nextAssetRead;
+                impl.calls.assetReadIdsExhausted = true;
+            } else ++impl.calls.nextAssetRead;
             reply->integer = std::bit_cast<int64_t>(token); reply->generation = json.size();
-            impl.assetReads.emplace(token, Impl::AssetRead{scope, scene.GetRenderSceneGeneration(), adapter.m_objectId, std::move(json)});
+            impl.calls.assetReads.emplace(token, ManagedCallScope::AssetRead{scope, scene.GetRenderSceneGeneration(), adapter.m_objectId, std::move(json)});
             return finish(ManagedBridgeStatus::OK);
         }
         const uint64_t token = std::bit_cast<uint64_t>(request->integer);
-        const auto found = impl.assetReads.find(token);
-        if (found == impl.assetReads.end()) {
+        const auto found = impl.calls.assetReads.find(token);
+        if (found == impl.calls.assetReads.end()) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
         const auto& captured = found->second;
@@ -572,7 +622,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             || captured.caller.callId != scope.callId || captured.sceneLifetime != scene.GetRenderSceneGeneration() || captured.objectId != adapter.m_objectId) {
             return finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
-        if (request->flags == 3) { impl.assetReads.erase(found); return finish(ManagedBridgeStatus::OK); }
+        if (request->flags == 3) { impl.calls.assetReads.erase(found); return finish(ManagedBridgeStatus::OK); }
         if (request->flags != 2 || request->inputBytes || request->index > 65536) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
@@ -602,13 +652,13 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         struct ResolutionContext { Impl& impl; Scene& scene; } context{impl, scene};
         const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
             auto& context = *static_cast<ResolutionContext*>(state);
-            const auto found = context.impl.objects.Find(token);
+            const auto found = context.impl.instances.objects.Find(token);
             if (found && found->scene != &context.scene) {
                 return ManagedBridgeStatus::SCENE_MISMATCH;
             }
-            object = context.impl.ResolveObject(context.scene, token); return ManagedBridgeStatus::OK;
+            object = context.impl.instances.ResolveObject(context.scene, token); return ManagedBridgeStatus::OK;
         };
-        return finish(impl.batchTransfers.Run(scene, *request, *reply, impl.transformBatch, resolve, &context));
+        return finish(impl.bridges.batchTransfers.Run(scene, *request, *reply, impl.bridges.transformBatch, resolve, &context));
     }
     if (request->op == ManagedBridgeOp::OBJECTS_DESTROY) {
         if (request->flags || !std::isfinite(request->x) || request->x < 0.0f) {
@@ -634,11 +684,11 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             if (lifetime && lifetime != scene.GetRenderSceneGeneration()) {
                 return finish(ManagedBridgeStatus::SCENE_MISMATCH);
             }
-            const auto found = impl.objects.Find(token);
+            const auto found = impl.instances.objects.Find(token);
             if (found && found->scene != &scene) {
                 return finish(ManagedBridgeStatus::SCENE_MISMATCH);
             }
-            targets.push_back(token ? impl.ResolveObject(scene, token) : nullptr);
+            targets.push_back(token ? impl.instances.ResolveObject(scene, token) : nullptr);
         }
         return finish(managed_detail::ManagedObjectLifecycle::DestroyMany(scene, targets, request->x, reply->index, reply->flags));
     }
@@ -648,24 +698,24 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         struct ResolutionContext { Impl& impl; Scene& scene; } context{impl, scene};
         const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
             auto& context = *static_cast<ResolutionContext*>(state);
-            const auto found = context.impl.objects.Find(token);
+            const auto found = context.impl.instances.objects.Find(token);
             if (found && found->scene != &context.scene) {
                 return ManagedBridgeStatus::SCENE_MISMATCH;
             }
-            object = context.impl.ResolveObject(context.scene, token);
+            object = context.impl.instances.ResolveObject(context.scene, token);
             return ManagedBridgeStatus::OK;
         };
-        return finish(impl.transformBatch.Run(scene, *request, *reply, resolve, &context));
+        return finish(impl.bridges.transformBatch.Run(scene, *request, *reply, resolve, &context));
     }
-    if (request->op == ManagedBridgeOp::SERVICE_DISPLAY && request->flags >> 8) {
-        return finish(impl.batchTransfers.ReadSnapshot(scene, *request, *reply));
+    if (request->op == ManagedBridgeOp::SERVICE_DISPLAY && request->flags >> DISPLAY_SNAPSHOT_FLAG_SHIFT) {
+        return finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
     }
     if (request->op == ManagedBridgeOp::AI_CROWD_STEP) {
         if (!Script::IsInPlayMode()) {
             return finish(ManagedBridgeStatus::INVALID_SCOPE);
         }
         if (request->index == 0) {
-            return finish(impl.aiCrowdTransfer.Run(*request, *reply));
+            return finish(impl.bridges.aiCrowdTransfer.Run(*request, *reply));
         }
         if (request->index != 1) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
@@ -673,17 +723,17 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         struct ResolutionContext { Impl& impl; Scene& scene; } context{impl, scene};
         const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
             auto& context = *static_cast<ResolutionContext*>(state);
-            const auto found = context.impl.objects.Find(token);
+            const auto found = context.impl.instances.objects.Find(token);
             if (found && found->scene != &context.scene) {
                 return ManagedBridgeStatus::SCENE_MISMATCH;
             }
-            object = context.impl.ResolveObject(context.scene, token);
+            object = context.impl.instances.ResolveObject(context.scene, token);
             return ManagedBridgeStatus::OK;
         };
-        return finish(impl.aiPoseTransfer.Run(scene, *request, *reply, resolve, &context));
+        return finish(impl.bridges.aiPoseTransfer.Run(scene, *request, *reply, resolve, &context));
     }
-    GameObject* target = impl.ResolveObject(scene, std::bit_cast<uint64_t>(request->integer));
-    if (request->op == ManagedBridgeOp::SERVICE_DISPLAY && request->index == 9) {
+    GameObject* target = impl.instances.ResolveObject(scene, std::bit_cast<uint64_t>(request->integer));
+    if (request->op == ManagedBridgeOp::SERVICE_DISPLAY && request->index == DISPLAY_MODE_QUERY_INDEX) {
         constexpr size_t DISPLAY_MODE_QUERY_BYTES = 24;
         if (request->flags != 1 || !target || target != adapter.m_gameObject) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
@@ -702,14 +752,14 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         for (const auto& mode : modes) { managed_detail::Append(bytes, mode.width); managed_detail::Append(bytes, mode.height); }
         reply->index = static_cast<uint32_t>(modes.size()); reply->callId = scene.GetRenderSceneGeneration();
         if (bytes.size() > request->outputCapacity || !request->output) {
-            const auto captured = impl.batchTransfers.OpenRead(scene, *request, std::move(bytes), static_cast<uint32_t>(modes.size()), *reply);
+            const auto captured = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(bytes), static_cast<uint32_t>(modes.size()), *reply);
             return finish(captured == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : captured);
         }
         return output(bytes);
     }
     const auto objectReply = [&](GameObject& object) {
         reply->valueKind = ManagedValueKind::GAME_OBJECT;
-        reply->integer = std::bit_cast<int64_t>(impl.RegisterObject(scene, object));
+        reply->integer = std::bit_cast<int64_t>(impl.instances.RegisterObject(scene, object));
         reply->callId = scene.GetRenderSceneGeneration();
         return output(object.instanceId);
     };
@@ -723,23 +773,21 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
         const bool paged = request->flags == 257U;
-        const bool storeRaw = (request->op == ManagedBridgeOp::SERVICE_SAVE || request->op == ManagedBridgeOp::SERVICE_CONFIG)
-            && request->index >= 23 && request->index <= 25;
-        const bool materialRaw = request->op == ManagedBridgeOp::SERVICE_MATERIAL && (request->index == 31 || (request->index >= 33 && request->index <= 35));
-        const bool jointRaw = request->op == ManagedBridgeOp::SERVICE_JOINT && request->index >= 20 && request->index <= 22;
-        const bool textureRaw = request->op == ManagedBridgeOp::SERVICE_ASSETS && request->index >= 12 && request->index <= 14;
+        const RawPayloadRule* rawRule = FindRawPayloadRule(*request);
+        const bool usesRawPayload = rawRule != nullptr;
+        const bool rawRejectsFlags = rawRule && rawRule->rejectsFlags;
+        const bool jointRaw = rawRule && rawRule->kind == RawPayloadKind::JOINT;
         // 独自パケットのうち変更専用の要求は、読み取りやページ取得のフラグを受け付けない。
         if (!paged && request->flags > 1) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        if ((storeRaw || jointRaw || textureRaw) && request->flags) {
+        if (rawRejectsFlags && request->flags) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
 
         constexpr uint32_t MIN_RAW_PAYLOAD_BYTES = 8;
         constexpr uint32_t MIN_SERVICE_PAYLOAD_BYTES = 24;
         constexpr uint32_t MAX_PAGE_BYTES = 1048576;
-        const bool usesRawPayload = storeRaw || materialRaw || jointRaw || textureRaw;
         const uint32_t minInputBytes = usesRawPayload ? MIN_RAW_PAYLOAD_BYTES : MIN_SERVICE_PAYLOAD_BYTES;
         if (request->inputBytes < minInputBytes) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
@@ -751,19 +799,19 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (!(request->flags & 1U) && (!request->output || request->outputCapacity < 1024)) {
             reply->outputBytes = 1024; return finish(ManagedBridgeStatus::BUFFER_TOO_SMALL);
         }
-        if (request->op == ManagedBridgeOp::SERVICE_MATERIAL && request->index == 31) {
-            return finish(impl.servicesBridge.ReadMaterialPacket(scene, adapter, *target, *request, *reply));
+        if (request->op == ManagedBridgeOp::SERVICE_MATERIAL && request->index == MATERIAL_READ_PACKET_INDEX) {
+            return finish(impl.bridges.servicesBridge.ReadMaterialPacket(scene, adapter, *target, *request, *reply));
         }
         size_t offset = 0;
         uint64_t relatedId = 0;
         if (!usesRawPayload && !managed_detail::Read(std::string_view(request->input, request->inputBytes), offset, relatedId)) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const auto found = impl.objects.Find(relatedId);
+        const auto found = impl.instances.objects.Find(relatedId);
         if (found && found->scene != &scene) {
             return finish(ManagedBridgeStatus::SCENE_MISMATCH);
         }
-        GameObject* related = relatedId ? impl.ResolveObject(scene, relatedId) : nullptr;
+        GameObject* related = relatedId ? impl.instances.ResolveObject(scene, relatedId) : nullptr;
         if (relatedId && !related) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
@@ -773,13 +821,13 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             serviceRequest.flags = 1;
         }
         ManagedScriptAdapter* serviceOwner = &adapter;
-        if (request->op == ManagedBridgeOp::SERVICE_CURSOR && request->index <= 3) {
+        if (request->op == ManagedBridgeOp::SERVICE_CURSOR && request->index <= CURSOR_RECEIVER_MAX_INDEX) {
             uint64_t receiverOwner = 0;
             if (!managed_detail::ManagedServicesBridge::CursorOwner(serviceRequest, receiverOwner)) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
-            const auto receiver = impl.adapters.find(receiverOwner);
-            if (receiver == impl.adapters.end() || receiver->second->Generation() != impl.generation
+            const auto receiver = impl.instances.adapters.find(receiverOwner);
+            if (receiver == impl.instances.adapters.end() || receiver->second->Generation() != impl.loader.generation
                 || !receiver->second->HasLiveContext() || receiver->second->m_scene != &scene || receiver->second->m_gameObject != target) {
                 return finish(ManagedBridgeStatus::INVALID_SCOPE);
             }
@@ -794,14 +842,14 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (jointRaw) {
             struct ResolveContext { Impl& impl; Scene& scene; } context{impl, scene};
             const auto resolve = [](void* state, uint64_t token, GameObject*& object) {
-                auto& context = *static_cast<ResolveContext*>(state); const auto found = context.impl.objects.Find(token);
+                auto& context = *static_cast<ResolveContext*>(state); const auto found = context.impl.instances.objects.Find(token);
                 if (found && found->scene != &context.scene) {
                     return ManagedBridgeStatus::SCENE_MISMATCH;
                 }
-                object = context.impl.ResolveObject(context.scene, token); return ManagedBridgeStatus::OK;
+                object = context.impl.instances.ResolveObject(context.scene, token); return ManagedBridgeStatus::OK;
             };
-            status = impl.servicesBridge.RunJointPacket(scene, *target, *request, result, resolve, &context, scope.callback == ManagedCallback::FIXED_UPDATE);
-        } else status = impl.servicesBridge.Run(scene, *serviceOwner, *target, related, serviceRequest, result,
+            status = impl.bridges.servicesBridge.RunJointPacket(scene, *target, *request, result, resolve, &context, scope.callback == ManagedCallback::FIXED_UPDATE);
+        } else status = impl.bridges.servicesBridge.Run(scene, *serviceOwner, *target, related, serviceRequest, result,
             scope.callback == ManagedCallback::FIXED_UPDATE, scope.callback >= ManagedCallback::COLLISION_ENTER && scope.callback <= ManagedCallback::TRIGGER_EXIT);
         if (status != ManagedBridgeStatus::OK) {
             return finish(status);
@@ -859,7 +907,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         for (size_t index = 0; index < textCount; ++index) {
             const auto text = textAt(index); scalar(static_cast<uint32_t>(text.size())); append(text.data(), text.size());
         }
-        scalar(result.object ? impl.RegisterObject(scene, *result.object) : uint64_t{0});
+        scalar(result.object ? impl.instances.RegisterObject(scene, *result.object) : uint64_t{0});
         scalar(static_cast<uint32_t>(guid.size())); append(guid.data(), guid.size());
         reply->integer = result.integer; reply->callId = scene.GetRenderSceneGeneration();
         reply->outputBytes = written;
@@ -873,15 +921,15 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         ManagedScriptAdapter* receiver = nullptr;
-        for (const auto& [id, candidate] : impl.adapters)
-            if (candidate->InstanceId() == std::bit_cast<uint64_t>(request->integer) && candidate->Generation() == impl.generation
+        for (const auto& [id, candidate] : impl.instances.adapters)
+            if (candidate->InstanceId() == std::bit_cast<uint64_t>(request->integer) && candidate->Generation() == impl.loader.generation
                 && candidate->HasLiveContext() && candidate->m_scene == &scene) { receiver = candidate; break; }
         if (!receiver) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
         std::vector<EntityID> entities;
-        const auto previous = impl.ownedObjects.find(receiver->OwnerId());
-        if (previous != impl.ownedObjects.end() && previous->second.scene == &scene && previous->second.lifetime == scene.GetRenderSceneGeneration())
+        const auto previous = impl.instances.ownedObjects.find(receiver->OwnerId());
+        if (previous != impl.instances.ownedObjects.end() && previous->second.scene == &scene && previous->second.lifetime == scene.GetRenderSceneGeneration())
             for (EntityID entity : previous->second.entities) if (scene.GetGameObject(entity)) entities.push_back(entity);
         size_t offset = 0;
         const std::string_view bytes(request->input ? request->input : "", request->inputBytes);
@@ -891,7 +939,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
                 || lifetime != scene.GetRenderSceneGeneration()) {
                 return finish(ManagedBridgeStatus::SCENE_MISMATCH);
             }
-            GameObject* object = impl.ResolveObject(scene, token);
+            GameObject* object = impl.instances.ResolveObject(scene, token);
             if (!object) {
                 return finish(ManagedBridgeStatus::NOT_FOUND);
             }
@@ -899,7 +947,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
                 entities.push_back(object->GetID());
             }
         }
-        impl.ownedObjects.insert_or_assign(receiver->OwnerId(), Impl::OwnedObjects{&scene, scene.GetRenderSceneGeneration(), std::move(entities)});
+        impl.instances.ownedObjects.insert_or_assign(receiver->OwnerId(), ManagedInstanceTable::OwnedObjects{&scene, scene.GetRenderSceneGeneration(), std::move(entities)});
         return finish(ManagedBridgeStatus::OK);
     }
     case ManagedBridgeOp::OBJECT_READ: {
@@ -938,11 +986,11 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (!managed_detail::Read(bytes, offset, token)) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        const auto found = impl.objects.Find(token);
+        const auto found = impl.instances.objects.Find(token);
         if (found && found->scene != &scene) {
             return finish(ManagedBridgeStatus::SCENE_MISMATCH);
         }
-        GameObject* parent = token ? impl.ResolveObject(scene, token) : nullptr;
+        GameObject* parent = token ? impl.instances.ResolveObject(scene, token) : nullptr;
         if (token && !parent) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
@@ -1012,7 +1060,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (auto* component = target->GetComponent<ScriptComponent>())
             for (ScriptEntry& entry : component->scripts) {
                 auto* managed = runtime.FindAdapter(entry.script.get());
-                if (!managed || managed->InstanceId() != instance || managed->Generation() != impl.generation) {
+                if (!managed || managed->InstanceId() != instance || managed->Generation() != impl.loader.generation) {
                     continue;
                 }
                 entry.m_pendingRemoval = true; managed->enabled = false; runtime.CancelOwned(*managed); reply->integer = 1;
@@ -1026,8 +1074,8 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (request->flags > 1 || request->index || request->inputBytes) {
             return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        for (const auto& [id, candidate] : impl.adapters) {
-            if (candidate->InstanceId() != std::bit_cast<uint64_t>(request->integer) || candidate->Generation() != impl.generation) {
+        for (const auto& [id, candidate] : impl.instances.adapters) {
+            if (candidate->InstanceId() != std::bit_cast<uint64_t>(request->integer) || candidate->Generation() != impl.loader.generation) {
                 continue;
             }
             if (!candidate->HasLiveContext() || candidate->m_scene != &scene) {
@@ -1109,7 +1157,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             if (object->instanceId.size() > 64) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
-            managed_detail::Append(encoded, impl.RegisterObject(scene, *object));
+            managed_detail::Append(encoded, impl.instances.RegisterObject(scene, *object));
             managed_detail::Append(encoded, static_cast<uint32_t>(object->instanceId.size()));
             encoded.append(object->instanceId);
         }
@@ -1161,12 +1209,12 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (!target) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        return finish(impl.physicsBridge.RunBody(*target, *request, *reply, scope.callback == ManagedCallback::FIXED_UPDATE));
+        return finish(impl.bridges.physicsBridge.RunBody(*target, *request, *reply, scope.callback == ManagedCallback::FIXED_UPDATE));
     case ManagedBridgeOp::PHYSICS_WORLD_READ:
         if (!Script::GetPhysicsWorld()) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        return finish(impl.physicsBridge.RunWorld(*Script::GetPhysicsWorld(), *request, *reply));
+        return finish(impl.bridges.physicsBridge.RunWorld(*Script::GetPhysicsWorld(), *request, *reply));
     case ManagedBridgeOp::PHYSICS_RAYCAST:
     case ManagedBridgeOp::PHYSICS_SPHERE_CAST:
     case ManagedBridgeOp::PHYSICS_RAYCAST_ALL:
@@ -1181,7 +1229,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         }
         const bool wheelContact = request->op == ManagedBridgeOp::PHYSICS_WHEEL_CONTACT;
         if (request->flags >> 8) {
-            return finish(impl.batchTransfers.ReadSnapshot(scene, *request, *reply));
+            return finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
         }
         if (!Script::GetPhysicsWorld()) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
@@ -1232,18 +1280,18 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             if (!managed_detail::Read(std::string_view(query.input, query.inputBytes), ignoredIdOffset, token)) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
-            const auto found = impl.objects.Find(token);
+            const auto found = impl.instances.objects.Find(token);
             if (found && found->scene != &scene) {
                 return finish(ManagedBridgeStatus::SCENE_MISMATCH);
             }
-            ignored = token ? impl.ResolveObject(scene, token) : nullptr;
+            ignored = token ? impl.instances.ResolveObject(scene, token) : nullptr;
             if (token && !ignored) {
                 return finish(ManagedBridgeStatus::NOT_FOUND);
             }
         }
         std::vector<managed_detail::ManagedPhysicsHit> hits;
         if (!skipWheelContact) {
-            const auto status = impl.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), query, hits, ignored);
+            const auto status = impl.bridges.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), query, hits, ignored);
             if (status != ManagedBridgeStatus::OK) {
                 return finish(status);
             }
@@ -1257,7 +1305,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             if (!hit.object) {
                 return finish(ManagedBridgeStatus::INVALID_ARGUMENT);
             }
-            managed_detail::Append(bytes, impl.RegisterObject(scene, *hit.object));
+            managed_detail::Append(bytes, impl.instances.RegisterObject(scene, *hit.object));
             if (request->op != ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE && request->op != ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED) {
                 for (float value : {hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.distance}) {
                     managed_detail::Append(bytes, value);
@@ -1269,7 +1317,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         reply->index = static_cast<uint32_t>(hits.size());
         reply->callId = scene.GetRenderSceneGeneration();
         if (bytes.size() > request->outputCapacity || (!bytes.empty() && !request->output)) {
-            const auto captured = impl.batchTransfers.OpenRead(scene, *request, std::move(bytes), static_cast<uint32_t>(hits.size()), *reply);
+            const auto captured = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(bytes), static_cast<uint32_t>(hits.size()), *reply);
             return finish(captured == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : captured);
         }
         return output(bytes);
@@ -1367,7 +1415,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             while (cursor < size && count < capacity) {
                 auto& entry = component->scripts[cursor++];
                 ManagedScriptAdapter* item = runtime.FindAdapter(entry.script.get());
-                if (!item || item->Generation() != impl.generation || entry.m_pendingRemoval) {
+                if (!item || item->Generation() != impl.loader.generation || entry.m_pendingRemoval) {
                     continue;
                 }
                 if (item->m_scene != &scene || item->m_gameObject != target) {
@@ -1393,7 +1441,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (auto* component = target->GetComponent<ScriptComponent>()) {
             for (auto& entry : component->scripts) {
                 ManagedScriptAdapter* item = runtime.FindAdapter(entry.script.get());
-                if (!item || item->Generation() != impl.generation || entry.m_pendingRemoval) {
+                if (!item || item->Generation() != impl.loader.generation || entry.m_pendingRemoval) {
                     continue;
                 }
                 // inactive/未 Awake の個体も取得できる。所属の接続だけを確定し、callback と保存参照の再解決は行わない。
@@ -1442,14 +1490,14 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
         if (!target) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        return finish(impl.transformBatch.RunPose(*target, *request, *reply));
+        return finish(impl.bridges.transformBatch.RunPose(*target, *request, *reply));
     case ManagedBridgeOp::TRANSFORM_WRITE_LOCAL:
     case ManagedBridgeOp::TRANSFORM_WRITE_WORLD:
     case ManagedBridgeOp::TRANSFORM_TRANSLATE_LOCAL: {
         if (!target) {
             return finish(ManagedBridgeStatus::NOT_FOUND);
         }
-        return finish(impl.transformBatch.RunPosition(*target, *request));
+        return finish(impl.bridges.transformBatch.RunPosition(*target, *request));
     }
     case ManagedBridgeOp::TIME: {
         const bool isContactCallback = scope.callback >= ManagedCallback::COLLISION_ENTER
@@ -1489,7 +1537,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
     }
     case ManagedBridgeOp::INPUT_QUERY: {
         if (request->flags >> 8) {
-            return finish(impl.batchTransfers.ReadSnapshot(scene, *request, *reply));
+            return finish(impl.bridges.batchTransfers.ReadSnapshot(scene, *request, *reply));
         }
         if (request->flags > 1 || (request->flags == 1 && (request->index < static_cast<uint32_t>(ManagedInputQuery::BUTTON_NAMES)
             || request->index > static_cast<uint32_t>(ManagedInputQuery::AXIS_NAMES) || request->inputBytes))) {
@@ -1506,7 +1554,7 @@ int32_t __cdecl ManagedScriptRuntime::NativeDispatch(const ManagedBridgeRequest*
             if (names.size() <= request->outputCapacity) {
                 return output(names);
             }
-            const auto opened = impl.batchTransfers.OpenRead(scene, *request, std::move(names), reply->index, *reply);
+            const auto opened = impl.bridges.batchTransfers.OpenRead(scene, *request, std::move(names), reply->index, *reply);
             return finish(opened == ManagedBridgeStatus::OK ? ManagedBridgeStatus::BUFFER_TOO_SMALL : opened);
         }
         return names.empty() ? finish(status) : output(names);
