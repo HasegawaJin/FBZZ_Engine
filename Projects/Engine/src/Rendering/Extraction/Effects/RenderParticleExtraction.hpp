@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Graphics/Effects/Particles/RenderParticleInput.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
 #include <vector>
 
 namespace fbzz::renderer { class ResourceManager; }

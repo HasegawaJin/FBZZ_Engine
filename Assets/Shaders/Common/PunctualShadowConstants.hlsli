@@ -3,7 +3,7 @@
 /// @author Hasegawa Jin
 /// @date 2026-08-25
 ///
-/// @note Graphics/Pipeline/RenderConstants.hpp の
+/// @note Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp の
 /// @note PunctualShadowConstantsCB と完全に一致させること (2800 bytes)。
 /// @note C++ 側に static_assert を置いてある。
 ///

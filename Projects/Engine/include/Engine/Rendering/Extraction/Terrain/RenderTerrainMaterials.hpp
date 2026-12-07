@@ -5,7 +5,7 @@
 
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <string_view>
 

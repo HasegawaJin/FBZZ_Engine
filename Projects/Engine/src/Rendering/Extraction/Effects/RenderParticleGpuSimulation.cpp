@@ -4,7 +4,8 @@
 /// @date    2026-11-21
 
 #include "RenderParticleExtraction.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"

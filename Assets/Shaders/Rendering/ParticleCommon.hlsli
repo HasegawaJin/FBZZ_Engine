@@ -10,7 +10,7 @@
 /// @note 7 ファイルへ別々に書き写されていた。29 個の cbuffer メンバーを 1 つ足すたびに
 /// @note 7 か所 × 4 アセットツリー = 28 か所を見比べることになり、片方だけ直すと
 /// @note 「CPU では効くが GPU では効かない」形で静かに壊れる。定義をここへ集約する。
-/// @note C++ 側は Graphics/Pipeline/RenderConstants.hpp の ParticleRenderCB / ParticleVertex が正本。
+/// @note C++ 側は Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp の ParticleRenderCB / ParticleVertex が正本。
 
 #ifndef FBZZ_PARTICLE_COMMON_INCLUDED
 #define FBZZ_PARTICLE_COMMON_INCLUDED
@@ -65,7 +65,7 @@
 
 /// @note ── エンジンが毎ドロー埋める定数 ──
 ///
-/// @note Graphics/Pipeline/RenderConstants.hpp の
+/// @note Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp の
 /// @note ParticleRenderCB と 1 バイトも違わずに一致させること
 /// @note (static_assert(sizeof(ParticleRenderCB) == 144) がある)。
 ///
@@ -122,7 +122,7 @@ cbuffer ParticleRenderConstants : register(CB_PARTICLE)
 };
 
 /// @note ── 頂点入力 ──
-/// @note Graphics/Pipeline/RenderConstants.hpp の ParticleVertex が正本 (static_assert(sizeof == 92))。
+/// @note Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp の ParticleVertex が正本 (static_assert(sizeof == 92))。
 /// @note カスタムシェーダーは semantics / index / 順序をここと完全に一致させること。
 struct ParticleVSIn
 {

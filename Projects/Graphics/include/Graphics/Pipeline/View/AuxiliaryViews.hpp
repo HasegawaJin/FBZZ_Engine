@@ -4,7 +4,7 @@
 /// @date    2026-12-01
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AtmosphereConstantsCB.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <string>

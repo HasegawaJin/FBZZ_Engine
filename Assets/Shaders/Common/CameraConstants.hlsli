@@ -8,7 +8,7 @@
 /// @note シェーダーを開くたびに突き合わせる必要があった。定義と枠の意味をここへ集約する。
 /// @note Constants.hlsli は ObjectConstants (b1) も宣言するため、b1 を自前の構造体で使う
 /// @note Terrain / Decal / Water は Constants.hlsli ではなくこのファイルを include する。
-/// @note レイアウトは Graphics/Pipeline/Resources/RenderConstants.hpp の PerFrameCB と一致させる (288 bytes)。
+/// @note レイアウトは Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp の PerFrameCB と一致させる (288 bytes)。
 /// @note Water は WaterRenderPass.cpp の WaterCameraCB が同じ 288 bytes を別の構造体で書き込む。
 /// @note 先頭から同じ並びで、意味が分かれるのは末尾の 2 枠だけ。地形は PerFrameCB (MakeCameraFrameCB) をそのまま使う。
 #ifndef CAMERA_CONSTANTS_HLSLI

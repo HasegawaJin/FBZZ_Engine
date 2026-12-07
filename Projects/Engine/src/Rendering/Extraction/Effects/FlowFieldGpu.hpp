@@ -6,7 +6,7 @@
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
 #include <bit>
 
 namespace fbzz::scene {

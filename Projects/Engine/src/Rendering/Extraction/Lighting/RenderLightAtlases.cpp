@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "RenderLightExtraction.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
 #include <Graphics/Renderer/View/CubemapFaces.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <algorithm>

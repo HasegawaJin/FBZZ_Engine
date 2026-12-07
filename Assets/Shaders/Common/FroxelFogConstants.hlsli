@@ -7,7 +7,7 @@
 
 #include "Common/Binding.hlsli"
 
-/// @note Graphics/Pipeline/RenderConstants.hpp の FroxelFogCB と同じ 224 bytes。
+/// @note Graphics/Pipeline/Resources/Constants/FroxelFogConstantsCB.hpp の FroxelFogCB と同じ 224 bytes。
 cbuffer FroxelFogConstants : register(CB_FROXEL_FOG)
 {
     float4x4 froxelInvViewProj;

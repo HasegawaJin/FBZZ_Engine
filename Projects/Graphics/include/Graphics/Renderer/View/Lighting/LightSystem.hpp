@@ -38,7 +38,7 @@ struct SpotLight {
     float         _pad[3]   = {}; ///< 合計 64 バイトに揃えるためのパディング
 };
 
-/// @note Assets/Shaders/Common/LightConstants.hlsli の LightConstants cbuffer と完全一致 (560 bytes)
+/// @note Assets/Shaders/Common/LightConstants.hlsli の LightConstants cbuffer と完全一致 (576 bytes)
 struct LightConstantsCB {
     math::Vector3 lightDir;
     float         _lightPad0 = 0.0f;

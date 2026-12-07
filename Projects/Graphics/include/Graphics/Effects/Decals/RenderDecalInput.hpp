@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/DecalConstantsCB.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 namespace fbzz::renderer {
 struct RenderDecalInput {

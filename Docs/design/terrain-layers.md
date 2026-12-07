@@ -77,7 +77,7 @@ holeData       : vector<uint8>  セル × 1    1 = 穴。空 = 穴なし
 
 ### 定数とバッファ
 
-`TerrainObjectCB` (b1, 240 バイト)。正本は `Graphics/Pipeline/Resources/RenderConstants.hpp`、HLSL は `TerrainSurface.hlsli`。
+`TerrainObjectCB` (b1, 288 バイト)。正本は `Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp`、HLSL は `TerrainSurface.hlsli`。
 
 ```
 float4x4 worldMatrix

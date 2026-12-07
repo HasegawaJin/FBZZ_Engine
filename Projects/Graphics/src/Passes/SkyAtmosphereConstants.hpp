@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-25
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AtmosphereConstantsCB.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
 
 namespace fbzz::renderer {

@@ -4,7 +4,7 @@
 /// @date    2026-10-10
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Renderer/Geometry/RenderGeometryInput.hpp>
 
 namespace fbzz::renderer {

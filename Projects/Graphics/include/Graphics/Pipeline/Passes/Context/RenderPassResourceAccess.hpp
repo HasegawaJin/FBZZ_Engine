@@ -6,6 +6,7 @@
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
 #include <array>
 #include <functional>
@@ -13,6 +14,9 @@
 #include <vector>
 
 namespace fbzz::renderer {
+
+/// @note グラフの外から引くときの «申告» (空)。申告チェックを素通しにするために使う。
+inline const std::vector<renderer::RenderGraph::ResourceAccess> kOutsideGraphAccesses{};
 
 /// @brief 名前から GPU 資源を引く登録簿と、実行中パスの申告済みアクセス。
 /// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
