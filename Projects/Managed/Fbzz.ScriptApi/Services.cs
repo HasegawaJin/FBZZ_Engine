@@ -371,142 +371,149 @@ public sealed class UI
 {
     internal UI(GameObject owner) { m_owner = owner; }
     readonly GameObject m_owner;
-    NativeServiceResult Invoke(uint service, uint method, bool readOnly, long integer = 0,
-        ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default, GameObject? related = null)
-        => OwnerServiceCall.Invoke(m_owner, service, method, readOnly, integer, values, text, related);
+    NativeServiceResult Invoke<TSelector>(TSelector selector, long integer = 0,
+        ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default) where TSelector : unmanaged, Enum
+        => OwnerServiceCall.Invoke(m_owner, selector, integer, values, text);
     [ApiContract(Call = "read")]
-    public bool WasClicked() => Invoke(182, 0, true, 0, [], [], null).Flag;
+    public bool WasClicked() => Invoke(UISelector.WAS_CLICKED).Flag;
     [ApiContract(Call = "read")]
-    public bool WasHoverEnter() => Invoke(182, 1, true, 0, [], [], null).Flag;
+    public bool WasHoverEnter() => Invoke(UISelector.WAS_HOVER_ENTER).Flag;
     [ApiContract(Call = "read")]
-    public bool WasHoverExit() => Invoke(182, 2, true, 0, [], [], null).Flag;
+    public bool WasHoverExit() => Invoke(UISelector.WAS_HOVER_EXIT).Flag;
     [ApiContract(Call = "read")]
-    public bool IsHovered() => Invoke(182, 3, true, 0, [], [], null).Flag;
+    public bool IsHovered() => Invoke(UISelector.IS_HOVERED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsPressed() => Invoke(182, 4, true, 0, [], [], null).Flag;
+    public bool IsPressed() => Invoke(UISelector.IS_PRESSED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsInteractable() => Invoke(182, 5, true, 0, [], [], null).Flag;
+    public bool IsInteractable() => Invoke(UISelector.IS_INTERACTABLE).Flag;
     [ApiContract(Call = "read")]
-    public bool IsImageEnabled() => Invoke(182, 6, true, 0, [], [], null).Flag;
+    public bool IsImageEnabled() => Invoke(UISelector.IS_IMAGE_ENABLED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsTextEnabled() => Invoke(182, 7, true, 0, [], [], null).Flag;
+    public bool IsTextEnabled() => Invoke(UISelector.IS_TEXT_ENABLED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsPointerOverridden() => Invoke(182, 8, true, 0, [], [], null).Flag;
+    public bool IsPointerOverridden() => Invoke(UISelector.IS_POINTER_OVERRIDDEN).Flag;
     [ApiContract(Call = "read")]
-    public bool IsPointerOverUI() => Invoke(182, 9, true, 0, [], [], null).Flag;
+    public bool IsPointerOverUI() => Invoke(UISelector.IS_POINTER_OVER_UI).Flag;
     [ApiContract(Call = "read")]
-    public int GetButtonPhase() => Invoke(182, 10, true, 0, [], [], null).Int32;
+    public int GetButtonPhase() => Invoke(UISelector.GET_BUTTON_PHASE).Int32;
     [ApiContract(Call = "read")]
-    public Vector2 GetCanvasMousePosition() => Invoke(182, 11, true, 0, [], [], null).Vector2;
+    public Vector2 GetCanvasMousePosition() => Invoke(UISelector.GET_CANVAS_MOUSE_POSITION).Vector2;
     [ApiContract(Call = "read")]
-    public float GetImageFillAmount() => Invoke(182, 12, true, 0, [], [], null).Scalar;
+    public float GetImageFillAmount() => Invoke(UISelector.GET_IMAGE_FILL_AMOUNT).Scalar;
     [ApiContract(Call = "read")]
-    public Vector4 GetImageColor() => Invoke(182, 13, true, 0, [], [], null).Vector4;
+    public Vector4 GetImageColor() => Invoke(UISelector.GET_IMAGE_COLOR).Vector4;
     [ApiContract(Call = "read")]
-    public string GetText() => Invoke(182, 14, true, 0, [], [], null).String;
+    public string GetText() => Invoke(UISelector.GET_TEXT).String;
     [ApiContract(Call = "read")]
-    public Vector4 GetTextColor() => Invoke(182, 15, true, 0, [], [], null).Vector4;
+    public Vector4 GetTextColor() => Invoke(UISelector.GET_TEXT_COLOR).Vector4;
     [ApiContract(Call = "read")]
-    public GameObject? GetFocus() => Invoke(182, 16, true, 0, [], [], null).GameObject;
-    public void SetButtonInteractable(bool interactable) => Invoke(182, 17, false, interactable ? 1 : 0, [], [], null);
-    public void SetImageColor(Vector4 color) => Invoke(182, 18, false, 0, [color.X, color.Y, color.Z, color.W], [], null);
-    public void SetText(string text) => Invoke(182, 19, false, 0, [], [text], null);
-    public void SetTextColor(Vector4 color) => Invoke(182, 20, false, 0, [color.X, color.Y, color.Z, color.W], [], null);
-    public void SetCanvasSortOrder(int order) => Invoke(182, 21, false, (long)order, [], [], null);
-    public void SetPointer(Vector2 position, bool pressed) => Invoke(182, 22, false, pressed ? 1 : 0, [position.X, position.Y], [], null);
-    public void ClearPointer() => Invoke(182, 23, false, 0, [], [], null);
-    public void SetImageSpriteRect(float x, float y, float width, float height, float textureWidth, float textureHeight) => Invoke(182, 24, false, 0, [x, y, width, height, textureWidth, textureHeight], [], null);
-    public void SetImageTexture(string path) => Invoke(182, 25, false, 0, [], [path], null);
-    public void SetImageFillAmount(float amount) => Invoke(182, 26, false, 0, [amount], [], null);
-    public void SetImageEnabled(bool enabled) => Invoke(182, 27, false, enabled ? 1 : 0, [], [], null);
-    public void SetTextEnabled(bool enabled) => Invoke(182, 28, false, enabled ? 1 : 0, [], [], null);
+    public GameObject? GetFocus() => Invoke(UISelector.GET_FOCUS).GameObject;
+    public void SetButtonInteractable(bool interactable) => Invoke(UISelector.SET_BUTTON_INTERACTABLE, interactable ? 1 : 0);
+    public void SetImageColor(Vector4 color) => Invoke(UISelector.SET_IMAGE_COLOR, values: [color.X, color.Y, color.Z, color.W]);
+    public void SetText(string text) => Invoke(UISelector.SET_TEXT, text: [text]);
+    public void SetTextColor(Vector4 color) => Invoke(UISelector.SET_TEXT_COLOR, values: [color.X, color.Y, color.Z, color.W]);
+    public void SetCanvasSortOrder(int order) => Invoke(UISelector.SET_CANVAS_SORT_ORDER, (long)order);
+    public void SetPointer(Vector2 position, bool pressed) => Invoke(UISelector.SET_POINTER, pressed ? 1 : 0, values: [position.X, position.Y]);
+    public void ClearPointer() => Invoke(UISelector.CLEAR_POINTER);
+    public void SetImageSpriteRect(float x, float y, float width, float height, float textureWidth, float textureHeight) => Invoke(UISelector.SET_IMAGE_SPRITE_RECT, values: [x, y, width, height, textureWidth, textureHeight]);
+    public void SetImageTexture(string path) => Invoke(UISelector.SET_IMAGE_TEXTURE, text: [path]);
+    public void SetImageFillAmount(float amount) => Invoke(UISelector.SET_IMAGE_FILL_AMOUNT, values: [amount]);
+    public void SetImageEnabled(bool enabled) => Invoke(UISelector.SET_IMAGE_ENABLED, enabled ? 1 : 0);
+    public void SetTextEnabled(bool enabled) => Invoke(UISelector.SET_TEXT_ENABLED, enabled ? 1 : 0);
     [ApiContract(Call = "read")]
-    public float GetSliderValue() => Invoke(182, 29, true, 0, [], [], null).Scalar;
-    public void SetSliderValue(float value) => Invoke(182, 30, false, 0, [value], [], null);
+    public float GetSliderValue() => Invoke(UISelector.GET_SLIDER_VALUE).Scalar;
+    public void SetSliderValue(float value) => Invoke(UISelector.SET_SLIDER_VALUE, values: [value]);
     [ApiContract(Call = "read")]
-    public bool WasSliderChanged() => Invoke(182, 31, true, 0, [], [], null).Flag;
-    public void SetSliderRange(float minimum, float maximum) => Invoke(182, 32, false, 0, [minimum, maximum], [], null);
-    public void SetSliderInteractable(bool interactable) => Invoke(182, 33, false, interactable ? 1 : 0, [], [], null);
+    public bool WasSliderChanged() => Invoke(UISelector.WAS_SLIDER_CHANGED).Flag;
+    public void SetSliderRange(float minimum, float maximum) => Invoke(UISelector.SET_SLIDER_RANGE, values: [minimum, maximum]);
+    public void SetSliderInteractable(bool interactable) => Invoke(UISelector.SET_SLIDER_INTERACTABLE, interactable ? 1 : 0);
     [ApiContract(Call = "read")]
-    public bool IsToggleOn() => Invoke(182, 34, true, 0, [], [], null).Flag;
-    public void SetToggleOn(bool isOn) => Invoke(182, 35, false, isOn ? 1 : 0, [], [], null);
+    public bool IsToggleOn() => Invoke(UISelector.IS_TOGGLE_ON).Flag;
+    public void SetToggleOn(bool isOn) => Invoke(UISelector.SET_TOGGLE_ON, isOn ? 1 : 0);
     [ApiContract(Call = "read")]
-    public bool WasToggleChanged() => Invoke(182, 36, true, 0, [], [], null).Flag;
-    public void SetToggleInteractable(bool interactable) => Invoke(182, 37, false, interactable ? 1 : 0, [], [], null);
+    public bool WasToggleChanged() => Invoke(UISelector.WAS_TOGGLE_CHANGED).Flag;
+    public void SetToggleInteractable(bool interactable) => Invoke(UISelector.SET_TOGGLE_INTERACTABLE, interactable ? 1 : 0);
     [ApiContract(Call = "read")]
-    public Vector2 GetScrollPosition() => Invoke(182, 38, true, 0, [], [], null).Vector2;
-    public void SetScrollPosition(Vector2 position) => Invoke(182, 39, false, 0, [position.X, position.Y], [], null);
-    public void SetScrollContentSize(Vector2 size) => Invoke(182, 40, false, 0, [size.X, size.Y], [], null);
+    public Vector2 GetScrollPosition() => Invoke(UISelector.GET_SCROLL_POSITION).Vector2;
+    public void SetScrollPosition(Vector2 position) => Invoke(UISelector.SET_SCROLL_POSITION, values: [position.X, position.Y]);
+    public void SetScrollContentSize(Vector2 size) => Invoke(UISelector.SET_SCROLL_CONTENT_SIZE, values: [size.X, size.Y]);
     [ApiContract(Call = "read")]
-    public bool WasScrollChanged() => Invoke(182, 41, true, 0, [], [], null).Flag;
+    public bool WasScrollChanged() => Invoke(UISelector.WAS_SCROLL_CHANGED).Flag;
     [ApiContract(Call = "read")]
-    public string GetFieldText() => Invoke(182, 42, true, 0, [], [], null).String;
-    public void SetFieldText(string text) => Invoke(182, 43, false, 0, [], [text], null);
+    public string GetFieldText() => Invoke(UISelector.GET_FIELD_TEXT).String;
+    public void SetFieldText(string text) => Invoke(UISelector.SET_FIELD_TEXT, text: [text]);
     [ApiContract(Call = "read")]
-    public bool WasFieldChanged() => Invoke(182, 44, true, 0, [], [], null).Flag;
+    public bool WasFieldChanged() => Invoke(UISelector.WAS_FIELD_CHANGED).Flag;
     [ApiContract(Call = "read")]
-    public bool WasSubmitted() => Invoke(182, 45, true, 0, [], [], null).Flag;
+    public bool WasSubmitted() => Invoke(UISelector.WAS_SUBMITTED).Flag;
     [ApiContract(Call = "read")]
-    public bool IsFieldFocused() => Invoke(182, 46, true, 0, [], [], null).Flag;
-    public void SetFieldFocused(bool focused) => Invoke(182, 47, false, focused ? 1 : 0, [], [], null);
+    public bool IsFieldFocused() => Invoke(UISelector.IS_FIELD_FOCUSED).Flag;
+    public void SetFieldFocused(bool focused) => Invoke(UISelector.SET_FIELD_FOCUSED, focused ? 1 : 0);
     [ApiContract(Call = "read")]
-    public float GetGroupAlpha() => Invoke(182, 48, true, 0, [], [], null).Scalar;
-    public void SetGroupAlpha(float alpha) => Invoke(182, 49, false, 0, [alpha], [], null);
-    public void SetGroupInteractable(bool interactable) => Invoke(182, 50, false, interactable ? 1 : 0, [], [], null);
-    public void SetGroupBlocksRaycasts(bool blocks) => Invoke(182, 51, false, blocks ? 1 : 0, [], [], null);
-    public void SetFocus() => Invoke(182, 52, false, 0, [], [], null);
+    public float GetGroupAlpha() => Invoke(UISelector.GET_GROUP_ALPHA).Scalar;
+    public void SetGroupAlpha(float alpha) => Invoke(UISelector.SET_GROUP_ALPHA, values: [alpha]);
+    public void SetGroupInteractable(bool interactable) => Invoke(UISelector.SET_GROUP_INTERACTABLE, interactable ? 1 : 0);
+    public void SetGroupBlocksRaycasts(bool blocks) => Invoke(UISelector.SET_GROUP_BLOCKS_RAYCASTS, blocks ? 1 : 0);
+    public void SetFocus() => Invoke(UISelector.SET_FOCUS);
     [ApiContract(Call = "read")]
-    public bool IsFocused() => Invoke(182, 53, true, 0, [], [], null).Flag;
-    public void ClearFocus() => Invoke(182, 54, false, 0, [], [], null);
+    public bool IsFocused() => Invoke(UISelector.IS_FOCUSED).Flag;
+    public void ClearFocus() => Invoke(UISelector.CLEAR_FOCUS);
     [ApiContract(Call = "read")]
-    public bool IsDragging() => Invoke(182, 55, true, 0, [], [], null).Flag;
+    public bool IsDragging() => Invoke(UISelector.IS_DRAGGING).Flag;
     [ApiContract(Call = "read")]
-    public bool WasDropped() => Invoke(182, 56, true, 0, [], [], null).Flag;
+    public bool WasDropped() => Invoke(UISelector.WAS_DROPPED).Flag;
     [ApiContract(Call = "read")]
-    public GameObject? GetDropTarget() => Invoke(182, 57, true, 0, [], [], null).GameObject;
+    public GameObject? GetDropTarget() => Invoke(UISelector.GET_DROP_TARGET).GameObject;
     [ApiContract(Call = "read")]
-    public bool WasReceived() => Invoke(182, 58, true, 0, [], [], null).Flag;
+    public bool WasReceived() => Invoke(UISelector.WAS_RECEIVED).Flag;
     [ApiContract(Call = "read")]
-    public GameObject? GetReceivedFrom() => Invoke(182, 59, true, 0, [], [], null).GameObject;
+    public GameObject? GetReceivedFrom() => Invoke(UISelector.GET_RECEIVED_FROM).GameObject;
     [ApiContract(Call = "read")]
-    public string GetReceivedPayload() => Invoke(182, 60, true, 0, [], [], null).String;
+    public string GetReceivedPayload() => Invoke(UISelector.GET_RECEIVED_PAYLOAD).String;
     [ApiContract(Call = "read")]
-    public bool IsDropHovered() => Invoke(182, 61, true, 0, [], [], null).Flag;
-    public void SetVisibleCharacters(int count) => Invoke(182, 62, false, (long)count, [], [], null);
+    public bool IsDropHovered() => Invoke(UISelector.IS_DROP_HOVERED).Flag;
+    public void SetVisibleCharacters(int count) => Invoke(UISelector.SET_VISIBLE_CHARACTERS, (long)count);
     [ApiContract(Call = "read")]
-    public int GetVisibleCharacters() => Invoke(182, 63, true, 0, [], [], null).Int32;
+    public int GetVisibleCharacters() => Invoke(UISelector.GET_VISIBLE_CHARACTERS).Int32;
     [ApiContract(Call = "read")]
-    public int GetCharacterCount() => Invoke(182, 64, true, 0, [], [], null).Int32;
-    public void SetMaterial(string path) => Invoke(182, 65, false, 0, [], [path], null);
-    public void SetMaterialFloat(string parameter, float value) => Invoke(182, 66, false, 0, [value], [parameter], null);
-    public void SetMaterialVector2(string parameter, float x, float y) => Invoke(182, 67, false, 0, [x, y], [parameter], null);
-    public void SetMaterialVector4(string parameter, Vector4 value) => Invoke(182, 68, false, 0, [value.X, value.Y, value.Z, value.W], [parameter], null);
-    public void SetMaterialColor(string parameter, Vector4 color) => Invoke(182, 69, false, 0, [color.X, color.Y, color.Z, color.W], [parameter], null);
-    public void SetMaterialTexture(string slot, string texturePath) => Invoke(182, 70, false, 0, [], [slot, texturePath], null);
-    public void ClearMaterialOverride(string parameter) => Invoke(182, 71, false, 0, [], [parameter], null);
-    public void ClearMaterialOverrides() => Invoke(182, 72, false, 0, [], [], null);
+    public int GetCharacterCount() => Invoke(UISelector.GET_CHARACTER_COUNT).Int32;
+    public void SetMaterial(string path) => Invoke(UISelector.SET_MATERIAL, text: [path]);
+    public void SetMaterialFloat(string parameter, float value) => Invoke(UISelector.SET_MATERIAL_FLOAT, values: [value], text: [parameter]);
+    public void SetMaterialVector2(string parameter, float x, float y) => Invoke(UISelector.SET_MATERIAL_VECTOR2, values: [x, y], text: [parameter]);
+    public void SetMaterialVector4(string parameter, Vector4 value) => Invoke(UISelector.SET_MATERIAL_VECTOR4, values: [value.X, value.Y, value.Z, value.W], text: [parameter]);
+    public void SetMaterialColor(string parameter, Vector4 color) => Invoke(UISelector.SET_MATERIAL_COLOR, values: [color.X, color.Y, color.Z, color.W], text: [parameter]);
+    public void SetMaterialTexture(string slot, string texturePath) => Invoke(UISelector.SET_MATERIAL_TEXTURE, text: [slot, texturePath]);
+    public void ClearMaterialOverride(string parameter) => Invoke(UISelector.CLEAR_MATERIAL_OVERRIDE, text: [parameter]);
+    public void ClearMaterialOverrides() => Invoke(UISelector.CLEAR_MATERIAL_OVERRIDES);
     [ApiContract(Call = "read")]
-    public bool HasMaterialOverride(string parameter) => Invoke(182, 73, true, 0, [], [parameter], null).Flag;
+    public bool HasMaterialOverride(string parameter) => Invoke(UISelector.HAS_MATERIAL_OVERRIDE, text: [parameter]).Flag;
     [ApiContract(Call = "read")]
-    public GameObject? Find(string childName) => Invoke(182, 74, true, 0, [], [childName], null).GameObject;
+    public GameObject? Find(string childName) => Invoke(UISelector.FIND_CHILD, text: [childName]).GameObject;
     public bool TryGetCanvasSize(out Vector2 size)
     {
-        NativeServiceResult result = Invoke(182, 75, true, 0, [], [], null);
+        NativeServiceResult result = Invoke(UISelector.TRY_GET_CANVAS_SIZE);
         if (!result.Flag) { size = default; return false; }
         size = result.Vector2; return true;
     }
     [ApiContract(Call = "read", Summary = "World/camera-space UI occlusion against opaque scene meshes.")]
-    public CanvasDepthMode GetCanvasDepthMode() => (CanvasDepthMode)Invoke(182, 76, true, 0, [], [], null).Integer;
-    public void SetCanvasDepthMode(CanvasDepthMode mode) => Invoke(182, 77, false, (long)mode, [], [], null);
+    public CanvasDepthMode GetCanvasDepthMode() => (CanvasDepthMode)Invoke(UISelector.GET_CANVAS_DEPTH_MODE).Integer;
+    public void SetCanvasDepthMode(CanvasDepthMode mode) => Invoke(UISelector.SET_CANVAS_DEPTH_MODE, (long)mode);
     [ApiContract(Call = "read", Units = "m")]
-    public float GetCanvasSurfaceOffset() => Invoke(182, 78, true, 0, [], [], null).Scalar;
+    public float GetCanvasSurfaceOffset() => Invoke(UISelector.GET_CANVAS_SURFACE_OFFSET).Scalar;
     [ApiContract(ParameterUnits = new[] { "metres=m" }, Summary = "Offset toward the canvas front (-local Z); valid range -1..1 metres.")]
-    public void SetCanvasSurfaceOffset(float metres) => Invoke(182, 79, false, 0, [metres], [], null);
+    public void SetCanvasSurfaceOffset(float metres) => Invoke(UISelector.SET_CANVAS_SURFACE_OFFSET, values: [metres]);
 }
 
 /// @note pool や Type を保持せず、現在の callback と所有者寿命を同期検証する。
 internal static class OwnerServiceCall
 {
+    /// @brief 契約 (ManagedServiceSelectors.inl) が宣言する selector を名前で呼ぶ。サービス番号・素の番号・読み取りかは selector の型と値から決まる。
+    internal static NativeServiceResult Invoke<TSelector>(GameObject owner, TSelector selector, long integer,
+        ReadOnlySpan<float> values, ReadOnlySpan<string> text, GameObject? related = null) where TSelector : unmanaged, Enum
+    {
+        ManagedServiceSelectors.Describe(selector, out uint service, out uint number, out bool read);
+        return Invoke(owner, service, number, read, integer, values, text, related);
+    }
     internal static NativeServiceResult Invoke(GameObject owner, uint service, uint method, bool readOnly, long integer,
         ReadOnlySpan<float> values, ReadOnlySpan<string> text, GameObject? related)
     {

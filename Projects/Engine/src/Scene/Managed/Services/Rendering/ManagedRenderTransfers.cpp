@@ -4,6 +4,7 @@
 /// @date    2026-10-06
 #include "ManagedRenderTransfers.hpp"
 #include "../ManagedServicesBridge.hpp"
+#include "../ManagedServiceSelectors.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -25,6 +26,53 @@ namespace {
 bool Offset(std::string_view text, uint64_t& value)
 {
     return util::ParseInteger(text, value);
+}
+/// @brief 一括転送の段階。
+enum class TransferStep : uint8_t {
+    NONE,               ///< 転送の selector ではない。
+    BEGIN,              ///< 転送の開始。
+    APPEND_PAGE,        ///< 点または頂点のページの追記。
+    APPEND_INDEX_PAGE,  ///< 手続き Mesh の添字ページの追記。
+    COMMIT,             ///< 確定。
+    ABORT               ///< 中止。
+};
+
+/// @brief 要求の selector が、一括転送のどの段階かを返す。
+/// @param[in] request 受け取った要求。
+/// @return 段階。Line と手続き Mesh のどちらの転送でもなければ NONE。
+TransferStep ClassifyStep(const ManagedBridgeRequest& request)
+{
+    if (request.op == ManagedBridgeOp::SERVICE_LINE) {
+        switch (static_cast<LineRendererSelector>(request.index)) {
+        case LineRendererSelector::BEGIN_POSITION_TRANSFER:
+            return TransferStep::BEGIN;
+        case LineRendererSelector::APPEND_POSITION_PAGE:
+            return TransferStep::APPEND_PAGE;
+        case LineRendererSelector::COMMIT_POSITION_TRANSFER:
+            return TransferStep::COMMIT;
+        case LineRendererSelector::ABORT_POSITION_TRANSFER:
+            return TransferStep::ABORT;
+        default:
+            return TransferStep::NONE;
+        }
+    }
+    if (request.op == ManagedBridgeOp::SERVICE_MESH) {
+        switch (static_cast<MeshRendererSelector>(request.index)) {
+        case MeshRendererSelector::BEGIN_MESH_TRANSFER:
+            return TransferStep::BEGIN;
+        case MeshRendererSelector::APPEND_VERTEX_PAGE:
+            return TransferStep::APPEND_PAGE;
+        case MeshRendererSelector::APPEND_INDEX_PAGE:
+            return TransferStep::APPEND_INDEX_PAGE;
+        case MeshRendererSelector::COMMIT_MESH_TRANSFER:
+            return TransferStep::COMMIT;
+        case MeshRendererSelector::ABORT_MESH_TRANSFER:
+            return TransferStep::ABORT;
+        default:
+            return TransferStep::NONE;
+        }
+    }
+    return TransferStep::NONE;
 }
 uint32_t Kind(ManagedBridgeOp operation)
 {
@@ -55,19 +103,26 @@ struct ManagedRenderTransfers::Impl {
 ManagedRenderTransfers::ManagedRenderTransfers() : m_impl(std::make_unique<Impl>()) {}
 ManagedRenderTransfers::~ManagedRenderTransfers() = default;
 
+bool ManagedRenderTransfers::Handles(const ManagedBridgeRequest& request)
+{
+    return ClassifyStep(request) != TransferStep::NONE;
+}
 ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target, Script& view,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
     std::span<const std::string> text, ManagedServiceResult& result)
 {
     (void)view;
-    if (request.op != ManagedBridgeOp::SERVICE_LINE && request.op != ManagedBridgeOp::SERVICE_MESH) {
+    const TransferStep step = ClassifyStep(request);
+    if (step == TransferStep::NONE) {
         return ManagedBridgeStatus::UNSUPPORTED;
     }
     if (!request.callId || !request.ownerId || !request.instanceId || !request.generation
         || target.GetScene() != &scene || scene.GetGameObject(target.GetID()) != &target) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
-    if (request.flags) {
+    // 転送は全て WRITE。読み取りかどうかは契約の属性表から引く。
+    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
+    if (!info || info->access != ManagedSelectorAccess::WRITE || request.flags) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const bool line = request.op == ManagedBridgeOp::SERVICE_LINE;
@@ -76,7 +131,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
     if (!birth || ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
-    if (request.index == 50) {
+    if (step == TransferStep::BEGIN) {
         if (values.size() != 1 || (values[0] != 0 && values[0] != 1) || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -136,14 +191,13 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
     }
     if (record.birth != birth) { m_impl->records.erase(found); return ManagedBridgeStatus::NOT_FOUND; }
     const auto invalid = [&] { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; };
-    const uint32_t abort = line ? 53U : 54U;
-    if (request.index == abort) {
+    if (step == TransferStep::ABORT) {
         if (!values.empty() || !text.empty()) {
             return invalid();
         }
         m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK;
     }
-    if (request.index == 51) {
+    if (step == TransferStep::APPEND_PAGE) {
         uint64_t offset = 0;
         const size_t stride = line ? 3U : 15U;
         const size_t limit = line ? 126U : MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY;
@@ -170,7 +224,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         result = {}; result.integer = static_cast<int64_t>(line ? record.points.size() : record.vertices.size());
         return ManagedBridgeStatus::OK;
     }
-    if (!line && request.index == 52) {
+    if (step == TransferStep::APPEND_INDEX_PAGE) {
         uint64_t offset = 0;
         if (record.verticesOnly || !values.empty() || text.size() < 2 || text.size() > 128 || !Offset(text[0], offset)
             || offset != record.indices.size() || offset > record.expectedIndices || text.size() - 1 > record.expectedIndices - offset) {
@@ -189,8 +243,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         result = {}; result.integer = static_cast<int64_t>(record.indices.size());
         return ManagedBridgeStatus::OK;
     }
-    const uint32_t commit = line ? 52U : 53U;
-    if (request.index != commit || !values.empty() || !text.empty()) {
+    if (step != TransferStep::COMMIT || !values.empty() || !text.empty()) {
         return invalid();
     }
     if (line) {

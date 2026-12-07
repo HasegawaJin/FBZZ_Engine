@@ -15,13 +15,16 @@ class GameObject;
 class Script;
 namespace managed_detail {
 struct ManagedServiceResult;
-inline constexpr uint32_t MANAGED_MESH_VERTEX_PAGE_SELECTOR = 51; ///< 手続き Mesh の頂点を候補へ追記する操作番号。
 inline constexpr uint32_t MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY = 128u * 15u; ///< 128頂点分の座標・法線・接線・UV・色の合計要素数。
 
 class ManagedRenderTransfers final {
 public:
     FBZZ_ENGINE_API ManagedRenderTransfers();
     FBZZ_ENGINE_API ~ManagedRenderTransfers();
+    /// @brief 点列・頂点列の一括転送 (開始・ページの追記・確定・中止) の selector かを返す。
+    /// @param[in] request 受け取った要求。
+    /// @return Line の点列転送、または手続き Mesh の転送の selector なら true。
+    FBZZ_ENGINE_API static bool Handles(const ManagedBridgeRequest& request);
     /// @note 全 stage を owner/generation/instance/call/Scene/Entity/object token/Component birth に結ぶ。
     /// @return 失敗で live geometry と result は未変更。正常 commit だけが候補 buffer の所有を移す。
     FBZZ_ENGINE_API ManagedBridgeStatus Run(Scene& scene, GameObject& target, Script& view, const ManagedBridgeRequest& request,

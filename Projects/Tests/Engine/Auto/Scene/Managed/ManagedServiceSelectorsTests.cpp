@@ -9,6 +9,7 @@
 #include <TestKit/TestKit.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedComponentTransfers.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderTransfers.hpp"
 
 #include <cstdint>
 #include <iterator>
@@ -30,9 +31,20 @@ constexpr ManagedBridgeOp MIGRATED_SERVICES[] = {
     ManagedBridgeOp::SERVICE_AUDIO_MIXER_SEND, ManagedBridgeOp::SERVICE_FLOW_FIELD,
 };
 
-/// @brief 宣言表へ移した描画 Component のサービス (RunRenderComponentServices が扱う)。
+/// @brief 宣言表へ移した描画 Component のうち、selector が偶数なら読み取り・奇数なら書き込みの規則だったサービス。
 constexpr ManagedBridgeOp MIGRATED_RENDER_SERVICES[] = {
     ManagedBridgeOp::SERVICE_SPRITE, ManagedBridgeOp::SERVICE_SORTING_GROUP,
+};
+
+/// @brief 宣言表へ移した描画 Component のうち、読み取りかどうかが番号の偶奇では決まらなかったサービス (RunRenderComponentServices が扱う)。
+constexpr ManagedBridgeOp MIGRATED_IRREGULAR_RENDER_SERVICES[] = {
+    ManagedBridgeOp::SERVICE_LINE, ManagedBridgeOp::SERVICE_TRAIL, ManagedBridgeOp::SERVICE_MESH_TRAIL,
+    ManagedBridgeOp::SERVICE_MESH, ManagedBridgeOp::SERVICE_SKINNED_MESH, ManagedBridgeOp::SERVICE_INSTANCES,
+};
+
+/// @brief 宣言表へ移したサービスのうち、受け取り口 (ManagedScriptNativeDispatch) が Play 中以外の呼び出しを全て拒否する範囲 (SERVICE_ANIMATOR〜SERVICE_CHARACTER)。
+constexpr ManagedBridgeOp MIGRATED_PLAY_DISPATCH_SERVICES[] = {
+    ManagedBridgeOp::SERVICE_UI,
 };
 
 /// @brief 移行前の IsComponentServiceRead をそのまま写した控え。
@@ -66,6 +78,56 @@ bool LegacyIsRead(ManagedBridgeOp operation, uint32_t selector)
     default:
         return false;
     }
+}
+
+/// @brief 移行前に C# の facade が `readOnly: true` で呼んでいた selector を写した控え (SERVICE_ANIMATOR〜SERVICE_CHARACTER の範囲)。
+/// @note C++ の各 case も `MatchesServiceArguments(..., 1u, ...)` か `request.flags != 1u` で読み取りだけを受けていた。
+bool LegacyPlayDispatchIsRead(ManagedBridgeOp operation, uint32_t selector)
+{
+    switch (operation) {
+    case ManagedBridgeOp::SERVICE_UI:
+        return selector <= 16 || selector == 29 || selector == 31 || selector == 34 || selector == 36 || selector == 38
+            || selector == 41 || selector == 42 || (selector >= 44 && selector <= 46) || selector == 48 || selector == 53
+            || (selector >= 55 && selector <= 61) || selector == 63 || selector == 64 || (selector >= 73 && selector <= 76)
+            || selector == 78;
+    default:
+        return false;
+    }
+}
+
+/// @brief 移行前の RunRenderComponentServices が、読み取りの要求かどうかを selector ごとに判定していた規則を写した控え。
+/// @note 各サービスの switch は `case 0: case 1: Bool(..., read, request.index == 0, ...)` のように読み取りの番号を書いていた。
+bool LegacyRenderIsRead(ManagedBridgeOp operation, uint32_t selector)
+{
+    switch (operation) {
+    case ManagedBridgeOp::SERVICE_LINE:
+        return (selector <= 26 && selector % 2 == 0) || selector == 15 || selector == 54;
+    case ManagedBridgeOp::SERVICE_TRAIL:
+        return (selector <= 24 && selector % 2 == 0) || selector == 27 || selector == 29;
+    case ManagedBridgeOp::SERVICE_MESH_TRAIL:
+        return (selector <= 12 && selector % 2 == 0) || selector == 16;
+    case ManagedBridgeOp::SERVICE_MESH:
+        return selector == 0 || selector == 2 || selector == 7 || selector == 8 || selector == 55 || selector == 56;
+    case ManagedBridgeOp::SERVICE_SKINNED_MESH:
+        return selector == 0 || selector == 2;
+    case ManagedBridgeOp::SERVICE_INSTANCES:
+        return selector == 0 || selector == 2 || selector == 4 || selector == 5;
+    default:
+        return false;
+    }
+}
+
+/// @brief 移行前の RunRenderComponentServices が WRITE に課していた実行条件を写した控え。
+/// @note Trail と MeshTrail は書き込み全体を `!read && !play` で INVALID_SCOPE にし、Instances は selector 7〜10 だけ `!play` で拒否していた。
+ManagedSelectorScope LegacyRenderWriteScope(ManagedBridgeOp operation, uint32_t selector)
+{
+    if (operation == ManagedBridgeOp::SERVICE_TRAIL || operation == ManagedBridgeOp::SERVICE_MESH_TRAIL) {
+        return ManagedSelectorScope::PLAY;
+    }
+    if (operation == ManagedBridgeOp::SERVICE_INSTANCES && selector >= 7 && selector <= 10) {
+        return ManagedSelectorScope::PLAY;
+    }
+    return ManagedSelectorScope::ANY;
 }
 
 /// @brief 移行前の RunComponentServices が WRITE に課していた実行条件を写した控え。
@@ -108,6 +170,17 @@ static_assert(SelectorNumber(CameraShakeSelector::GET_SEED) == 8);
 static_assert(SelectorNumber(VirtualCameraSelector::SET_BLEND_IN_TIME) == 8);
 static_assert(SelectorNumber(AudioMixerSendSelector::SET_SEND) == 4);
 static_assert(SelectorNumber(FlowFieldSelector::GET_FORCE_COUNT) == 16);
+static_assert(SelectorNumber(LineRendererSelector::GET_POSITION_PAGE) == 54);
+static_assert(SelectorNumber(LineRendererSelector::BEGIN_POSITION_TRANSFER) == 50);
+static_assert(SelectorNumber(TrailRendererSelector::SET_UV) == 30);
+static_assert(SelectorNumber(MeshTrailSelector::TRY_SET_SHARED_MATERIAL) == 17);
+static_assert(SelectorNumber(MeshRendererSelector::APPEND_VERTEX_PAGE) == 51);
+static_assert(SelectorNumber(MeshRendererSelector::GET_INDEX_PAGE) == 56);
+static_assert(SelectorNumber(SkinnedMeshRendererSelector::TRY_SET_MODEL) == 5);
+static_assert(SelectorNumber(InstancedMeshSelector::ADD) == 10);
+static_assert(SelectorNumber(UISelector::WAS_CLICKED) == 0);
+static_assert(SelectorNumber(UISelector::SET_CANVAS_SORT_ORDER) == 21);
+static_assert(SelectorNumber(UISelector::SET_CANVAS_SURFACE_OFFSET) == 79);
 
 } // namespace
 
@@ -157,7 +230,8 @@ TEST(ManagedServiceSelectorsTest, DeclaredScopeMatchesLegacyScopeRules)
 TEST(ManagedServiceSelectorsTest, TablesCoverMigratedServicesWithUniqueNumbers)
 {
     const auto tables = GetManagedServiceSelectorTables();
-    EXPECT_EQ(tables.size(), std::size(MIGRATED_SERVICES) + std::size(MIGRATED_RENDER_SERVICES));
+    EXPECT_EQ(tables.size(), std::size(MIGRATED_SERVICES) + std::size(MIGRATED_RENDER_SERVICES) + std::size(MIGRATED_IRREGULAR_RENDER_SERVICES)
+        + std::size(MIGRATED_PLAY_DISPATCH_SERVICES));
     for (const ManagedServiceSelectorTable& table : tables) {
         std::set<uint32_t> numbers;
         for (const ManagedSelectorInfo& info : table.selectors) {
@@ -169,6 +243,12 @@ TEST(ManagedServiceSelectorsTest, TablesCoverMigratedServicesWithUniqueNumbers)
         EXPECT_FALSE(FindTable(operation).empty()) << "missing table for op=" << static_cast<uint32_t>(operation);
     }
     for (const ManagedBridgeOp operation : MIGRATED_RENDER_SERVICES) {
+        EXPECT_FALSE(FindTable(operation).empty()) << "missing table for op=" << static_cast<uint32_t>(operation);
+    }
+    for (const ManagedBridgeOp operation : MIGRATED_IRREGULAR_RENDER_SERVICES) {
+        EXPECT_FALSE(FindTable(operation).empty()) << "missing table for op=" << static_cast<uint32_t>(operation);
+    }
+    for (const ManagedBridgeOp operation : MIGRATED_PLAY_DISPATCH_SERVICES) {
         EXPECT_FALSE(FindTable(operation).empty()) << "missing table for op=" << static_cast<uint32_t>(operation);
     }
 }
@@ -190,13 +270,84 @@ TEST(ManagedServiceSelectorsTest, RenderComponentDeclarationsMatchLegacyParityRu
     EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_SORTING_GROUP).size(), 6u);
 }
 
+/// @brief 線・Trail・MeshTrail・Mesh・SkinnedMesh・Instances の「読み取りか」が、移行前の switch と宣言済みの全 selector で一致し、宣言の件数も移行前の case の数と合う。
+TEST(ManagedServiceSelectorsTest, RenderServiceAccessMatchesLegacySwitches)
+{
+    for (const ManagedBridgeOp operation : MIGRATED_IRREGULAR_RENDER_SERVICES) {
+        ASSERT_FALSE(FindTable(operation).empty()) << "op=" << static_cast<uint32_t>(operation);
+        for (const ManagedSelectorInfo& info : FindTable(operation)) {
+            EXPECT_EQ(info.access == ManagedSelectorAccess::READ, LegacyRenderIsRead(operation, info.value))
+                << "op=" << static_cast<uint32_t>(operation) << " selector=" << info.value;
+        }
+    }
+    // 移行前の switch に case があった番号の数 (Line は 0〜30 と転送・読み出しの 50〜54、Mesh は 0〜11 の 10 件と転送・読み出しの 50〜56)。
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_LINE).size(), 36u);
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_TRAIL).size(), 31u);
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_MESH_TRAIL).size(), 18u);
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_MESH).size(), 17u);
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_SKINNED_MESH).size(), 5u);
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_INSTANCES).size(), 11u);
+}
+
+/// @brief 書き込みの実行条件が移行前と一致する。Trail と MeshTrail は書き込みが全て Play 中だけ、Instances は selector 7〜10 だけ Play 中だけ、他は編集中も可。
+TEST(ManagedServiceSelectorsTest, RenderServiceScopeMatchesLegacyPlayChecks)
+{
+    for (const ManagedBridgeOp operation : MIGRATED_IRREGULAR_RENDER_SERVICES) {
+        for (const ManagedSelectorInfo& info : FindTable(operation)) {
+            const ManagedSelectorScope expected = info.access == ManagedSelectorAccess::READ
+                ? ManagedSelectorScope::ANY : LegacyRenderWriteScope(operation, info.value);
+            EXPECT_EQ(info.scope, expected) << "op=" << static_cast<uint32_t>(operation) << " selector=" << info.value;
+        }
+    }
+}
+
+/// @brief Play 中以外を受け取り口が拒否するサービスの宣言が移行前と一致する。読み取りかは facade が渡していた値と同じで、書き込みの実行条件は Play 中。
+TEST(ManagedServiceSelectorsTest, PlayDispatchServicesMatchLegacyAccessAndPlayScope)
+{
+    for (const ManagedBridgeOp operation : MIGRATED_PLAY_DISPATCH_SERVICES) {
+        ASSERT_FALSE(FindTable(operation).empty()) << "op=" << static_cast<uint32_t>(operation);
+        for (const ManagedSelectorInfo& info : FindTable(operation)) {
+            const bool declaredRead = info.access == ManagedSelectorAccess::READ;
+            EXPECT_EQ(declaredRead, LegacyPlayDispatchIsRead(operation, info.value))
+                << "op=" << static_cast<uint32_t>(operation) << " selector=" << info.value;
+            EXPECT_EQ(info.scope, declaredRead ? ManagedSelectorScope::ANY : ManagedSelectorScope::PLAY)
+                << "op=" << static_cast<uint32_t>(operation) << " selector=" << info.value;
+        }
+    }
+    // UI は 0〜79 の 80 件が連続している。
+    const auto ui = FindTable(ManagedBridgeOp::SERVICE_UI);
+    ASSERT_EQ(ui.size(), 80u);
+    for (uint32_t selector = 0; selector < ui.size(); ++selector) {
+        EXPECT_NE(FindManagedSelector(ManagedBridgeOp::SERVICE_UI, selector), nullptr) << "selector=" << selector;
+    }
+}
+
+/// @brief 線の点列転送 (50〜53) と手続き Mesh の転送 (50〜54) だけが ManagedRenderTransfers の担当になる。
+/// @note 移行前の振り分けは `LINE かつ 50〜53`、`MESH かつ 50〜54` だった。LINE の 54 (点のページの読み出し) と MESH の 55・56 (頂点・添字のページの読み出し) は読み取りで、担当にならない。
+TEST(ManagedServiceSelectorsTest, RenderTransferSelectorsAreRoutedToRenderTransfers)
+{
+    scene::ManagedBridgeRequest request;
+    for (const ManagedBridgeOp operation : MIGRATED_IRREGULAR_RENDER_SERVICES) {
+        request.op = operation;
+        for (uint32_t selector = 0; selector < SELECTOR_LIMIT; ++selector) {
+            request.index = selector;
+            const bool legacyTransfer = (operation == ManagedBridgeOp::SERVICE_LINE && selector >= 50 && selector <= 53)
+                || (operation == ManagedBridgeOp::SERVICE_MESH && selector >= 50 && selector <= 54);
+            EXPECT_EQ(ManagedRenderTransfers::Handles(request), legacyTransfer)
+                << "op=" << static_cast<uint32_t>(operation) << " selector=" << selector;
+        }
+    }
+}
+
 /// @brief 宣言の無い selector・宣言表に無いサービスは nullptr になる。
 TEST(ManagedServiceSelectorsTest, UndeclaredSelectorsAreNotFound)
 {
     EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_MOTION_WARP, 14), nullptr);
     EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_RAGDOLL, 37), nullptr);
     EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_FLOW_FIELD, 14), nullptr);
-    EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_LINE, 0), nullptr);
+    EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_ANIMATOR, 0), nullptr);
+    EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_LINE, 31), nullptr);
+    EXPECT_EQ(FindManagedSelector(ManagedBridgeOp::SERVICE_SKINNED_MESH, 6), nullptr);
 }
 
 /// @brief ANY は常に、PLAY は Play 中だけ、PLAY_FIXED は Play 中の固定更新だけ許す。

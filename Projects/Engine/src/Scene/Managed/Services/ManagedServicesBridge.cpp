@@ -72,7 +72,7 @@ bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& argumen
     uint32_t floatCapacity = 128;
     if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index == SelectorNumber(RagdollSelector::APPLY_DRIVE_PROFILE)) {
         floatCapacity = 1 + RAGDOLL_DRIVE_PROFILE_MAX_BODIES * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS;
-    } else if (request.op == ManagedBridgeOp::SERVICE_MESH && request.index == MANAGED_MESH_VERTEX_PAGE_SELECTOR) {
+    } else if (request.op == ManagedBridgeOp::SERVICE_MESH && request.index == SelectorNumber(MeshRendererSelector::APPEND_VERTEX_PAGE)) {
         floatCapacity = MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY;
     }
     if (!ReadManagedValue(bytes, offset, arguments.relatedId) || !ReadManagedValue(bytes, offset, arguments.integer)
@@ -194,8 +194,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             }
             return m_impl->componentTransfers.Run(scene, target, request, integer, p, t, result, fixedUpdate);
         }
-        if ((request.op == ManagedBridgeOp::SERVICE_LINE && request.index >= 50 && request.index <= 53)
-            || (request.op == ManagedBridgeOp::SERVICE_MESH && request.index >= 50 && request.index <= 54)) {
+        if (ManagedRenderTransfers::Handles(request)) {
             if (related) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -299,40 +298,8 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         break;
     case ManagedBridgeOp::SERVICE_UI:
-        if (request.index <= 5 || request.index == 10 || request.index == 17) {
-            componentKind = 13;
-        }
-        else if (request.index == 6 || request.index == 12 || request.index == 13 || request.index == 18
-            || (request.index >= 24 && request.index <= 27)) componentKind = 12;
-        else if (request.index == 7 || request.index == 14 || request.index == 15 || request.index == 19
-            || request.index == 20 || request.index == 28 || (request.index >= 62 && request.index <= 64)) componentKind = 11;
-        else if (request.index >= 29 && request.index <= 33) componentKind = 20;
-        else if (request.index >= 34 && request.index <= 37) componentKind = 21;
-        else if (request.index >= 38 && request.index <= 41) componentKind = 22;
-        else if (request.index >= 42 && request.index <= 47) componentKind = 23;
-        else if (request.index >= 48 && request.index <= 51) componentKind = 24;
-        else if (request.index >= 55 && request.index <= 57) componentKind = 25;
-        else if (request.index >= 58 && request.index <= 61) componentKind = 26;
-        else if (request.index >= 76 && request.index <= 79) componentKind = 14;
-        else if (request.index >= 65 && request.index <= 73) {
-            if (ManagedObjectControls::IsPendingComponentRemoval(target, 11)
-                || ManagedObjectControls::IsPendingComponentRemoval(target, 12)) {
-                return ManagedBridgeStatus::NOT_FOUND;
-            }
-        } else if (request.index >= 52 && request.index <= 54) {
-            for (uint32_t kind : {13U, 20U, 21U, 23U})
-                if (ManagedObjectControls::IsPendingComponentRemoval(target, kind)) {
-                    return ManagedBridgeStatus::NOT_FOUND;
-                }
-        } else if (request.index == 11 || request.index == 21 || request.index == 75) {
-            size_t depth = 0;
-            for (GameObject* current = &target; current && depth < scene.EntitySlotCount(); current = current->GetParent(), ++depth)
-                if (current->GetComponent<UICanvas>()) {
-                    if (ManagedObjectControls::IsPendingComponentRemoval(*current, 14)) {
-                        return ManagedBridgeStatus::NOT_FOUND;
-                    }
-                    break;
-                }
+        if (IsManagedUiServicePendingRemoval(scene, target, request.index)) {
+            return ManagedBridgeStatus::NOT_FOUND;
         }
         break;
     default: break;

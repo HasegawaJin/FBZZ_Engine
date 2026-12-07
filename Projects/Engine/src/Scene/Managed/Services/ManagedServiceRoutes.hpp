@@ -16,6 +16,12 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
     const ManagedServiceArguments& arguments, ManagedServiceResult& output);
 ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output);
+/// @brief UI の selector が操作する widget の Component (または所属する UICanvas) が削除予約中かどうかを返す。
+/// @param[in] scene 対象の Scene。
+/// @param[in] target 対象のオブジェクト。
+/// @param[in] selectorNumber C# から届いた UI サービスの素の selector 番号。
+/// @return 削除予約中で、対象を NOT_FOUND として扱うべきなら true。
+bool IsManagedUiServicePendingRemoval(Scene& scene, GameObject& target, uint32_t selectorNumber);
 ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, const ManagedBridgeRequest& request,
     const ManagedServiceArguments& arguments, ManagedServiceResult& output);
 ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, Script& view, GameObject& target,
