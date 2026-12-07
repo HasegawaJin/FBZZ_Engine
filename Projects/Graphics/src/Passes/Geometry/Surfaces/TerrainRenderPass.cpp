@@ -308,19 +308,6 @@ void BindTerrainGpu(DrawCall& call, const RenderTerrainInput& input,
     call.indirectInstanceOffset = true;
 }
 } // namespace
-struct TerrainCameraFrameCB {
-    math::Matrix4 view;
-    math::Matrix4 projection;
-    math::Matrix4 viewProjection;
-    math::Matrix4 invViewProjection;
-    math::Vector3 cameraPos; float nearZ;
-    /// @note LAYOUT: PerFrameCB / Common/CameraConstants.hlsli の CameraConstants と一致させること。
-    float         farZ;
-    float         waterSsrEnabled;
-    float         isOrthographic;
-    float         cameraPassFlag;
-};
-static_assert(sizeof(TerrainCameraFrameCB) == 288, "PerFrameCB size mismatch");
 struct TerrainChunkCullBounds {
     math::Vector3 center;
     math::Vector3 halfExtents;
@@ -1600,7 +1587,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
     }
     if (!resources.Get(shared.terrainCameraCB)) {
-        shared.terrainCameraCB = resources.CreateConstantBuffer(sizeof(TerrainCameraFrameCB));
+        shared.terrainCameraCB = resources.CreateConstantBuffer(sizeof(PerFrameCB));
     }
     if (!resources.Get(shared.terrainObjectCB)) {
         shared.terrainObjectCB = resources.CreateConstantBuffer(sizeof(TerrainObjectCB));
@@ -1618,16 +1605,9 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     const math::Matrix4 jitteredVP = jitteredProj * camera.GetViewMatrix();
 
     {
-        TerrainCameraFrameCB camData{};
-        camData.view              = camera.GetViewMatrix();
-        camData.projection        = jitteredProj;
-        camData.viewProjection    = jitteredVP;
-        camData.invViewProjection = math::Matrix4::Inverse(jitteredVP);
-        camData.cameraPos         = camera.m_position;
-        camData.nearZ             = camera.m_near;
-        camData.farZ              = camera.m_far;
-        camData.isOrthographic    =
-            camera.m_projection == renderer::ProjectionMode::Orthographic ? 1.0f : 0.0f;
+        // 他パスと同じ組み立てを使う。jitteredProj / jitteredVP と同じ式なので値は変わらない。
+        const PerFrameCB camData =
+            MakeCameraFrameCB(camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
         resources.Update(cameraCBH, &camData, sizeof(camData));
     }
 

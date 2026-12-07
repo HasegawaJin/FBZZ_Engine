@@ -51,6 +51,15 @@ if(FBZZ_ENABLE_DX12)
     # @note 診断用 DXIL は DLL へ埋め込み、実行時の Assets・GUID・DXC reflection に依存しない。
     # @see https://github.com/microsoft/DirectXShaderCompiler/blob/main/include/dxc/Support/HLSLOptions.td -Fh / -Vn.
     set(errorShaderSource "${CMAKE_CURRENT_SOURCE_DIR}/src/Renderer/Platform/DX12/ErrorMaterial.hlsl")
+    # @note ErrorMaterial.hlsl が (間接的に) include する正本。DXC の -I で解決する Assets/Shaders 側のファイルで、
+    # @note ここに載せないと正本を変えても埋め込み DXIL が再生成されない。include を足したら併せて足すこと。
+    set(errorShaderIncludes
+        "${bindingSource}"
+        "${CMAKE_SOURCE_DIR}/Assets/Shaders/Common/Constants.hlsli"
+        "${CMAKE_SOURCE_DIR}/Assets/Shaders/Common/CameraConstants.hlsli"
+        "${CMAKE_SOURCE_DIR}/Assets/Shaders/Common/LightConstants.hlsli"
+        "${CMAKE_SOURCE_DIR}/Assets/Shaders/Common/ShadowConstants.hlsli"
+        "${CMAKE_SOURCE_DIR}/Assets/Shaders/Common/AdvancedGraphicsConstants.hlsli")
     foreach(variant Surface Skinned Pixel)
         if(variant STREQUAL "Pixel")
             set(errorEntry PSMain)
@@ -72,7 +81,7 @@ if(FBZZ_ENABLE_DX12)
                 -D "FBZZ_ERROR_SKINNED=${errorSkinned}"
                 -I "${CMAKE_SOURCE_DIR}/Assets/Shaders"
                 -Fh "${errorHeader}" -Vn "ERROR_${errorVariantName}_BYTECODE"
-            DEPENDS "${errorShaderSource}" "${bindingSource}" "${FBZZ_DXC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+            DEPENDS "${errorShaderSource}" ${errorShaderIncludes} "${FBZZ_DXC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
             VERBATIM)
         list(APPEND errorShaderHeaders "${errorHeader}")
     endforeach()

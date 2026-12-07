@@ -3,25 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-05
 
-/// @note Camera b0 の viewProjection は 128 byte、Object b1 の world は先頭に格納する。
+/// @note b0 (CameraConstants)・b1 (ObjectConstants)・b7 (SkinningConstants) は Common/Constants.hlsli の正本をそのまま使う。
+/// @note 以前は先頭の一部だけを書き写していた。正本のレイアウトが変わっても、この診断シェーダーが追従する。
+/// @note 使わない cbuffer は DXC が DXIL のリソースから落とす。
+/// @note include を足したら Projects/Graphics/CMakeLists.txt の DEPENDS (errorShaderIncludes) にも足すこと。
 /// @see Docs/design/render-fallbacks.md
-#include "Common/Binding.hlsli"
-cbuffer CameraConstants : register(CB_CAMERA)
-{
-    float4x4 view;
-    float4x4 projection;
-    float4x4 viewProjection;
-};
-cbuffer ObjectConstants : register(CB_OBJECT)
-{
-    float4x4 world;
-};
-#if FBZZ_ERROR_SKINNED
-cbuffer SkinningConstants : register(CB_SKINNING)
-{
-    float4x4 boneMatrices[128];
-};
-#endif
+#include "Common/Constants.hlsli"
 
 struct VertexInput
 {
