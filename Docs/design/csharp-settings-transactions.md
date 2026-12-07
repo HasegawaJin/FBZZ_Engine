@@ -53,6 +53,13 @@ Script の表示キャッシュは未確定入力と区別する。64件は入�
 2. 初回追加だけ候補の `Reset` を実行し、明示された設定を適用する。既存値の編集や Undo で Reset しない。
 3. 候補の `OnValidate` を一度実行する。既存 callback 契約どおり Engine API は使えず、設定の補正・相互検証だけを行う。生個体を変更しない。
 4. 補正後の全設定を schema で検証する。範囲、有限値、参照型、階層と循環の有無を同じ validator で確認する。配列の総件数を表示・転送用の上限で拒否しない。
+
+差分の検証は Host の一か所 (`ManagedSettingsValidation.cs`) に置く。`PREPARE_SETTINGS` (preview / apply の準備) と `VALIDATE_FIELDS` はどちらも次の二つの関数を通り、同じ入力に同じ判定を返す。
+
+- `ApplySettingsDelta`: 候補へ差分を適用する。未知・重複・重なる path、参照の再接続 (`rebind`)・移動 (`moves`)・厳密な取り込み (`exactReferences`) の検査、保持中の参照 token の path / GUID による引き継ぎ、同じ GUID で token が異なる (曖昧な) 保持参照の配置変更の拒否を行う。配置変更の拒否は `fields` の全置換だけが対象で、`patches` は変更する要素だけを指すため path と GUID で解決する。曖昧な GUID の新しい配置はすべて `rebind` / `moves` / `exactReferences` のいずれかで明示する。
+- `CheckSettingValues`: 全設定の値 (範囲・型・null) を検査する。実行開始の検証 (`RUNTIME`) だけは必須参照の生存も要求する。
+
+`VALIDATE_FIELDS` は Reset / OnValidate を実行しないので、補正前の値を検査する。補正で有効になる値は `PREPARE_SETTINGS` だけが通す。`VALIDATE_FIELDS` の `RUNTIME` / `SNAPSHOT` は保持 token を引き継がず、全参照を現在の Scene で解決する。
 5. 全対象が成功した場合だけ、現在値と revision を再照合して同一メインスレッドで確定する。callback は確定中に再実行しない。
 
 例外・検証失敗・競合があれば、設定、Undo、dirty 状態を変更しない。C# の static 変更や外部 I/O は候補複製では巻き戻せないため、Reset / OnValidate で禁止する契約と診断を用意する。callback の失敗は対象・フィールド・元の C# 位置を含む診断として返す。

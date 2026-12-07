@@ -95,16 +95,14 @@ public sealed partial class ManagedScriptRuntime
                 bool initial = request.TryGetProperty("initial", out JsonElement initialFlag) && initialFlag.GetBoolean();
                 if (initial) InvokeCandidate(record, candidate, ScriptCallback.RESET);
                 JsonElement fields = request.TryGetProperty("fields", out JsonElement explicitFields) ? explicitFields : JsonSerializer.SerializeToElement(new Dictionary<string, object?>());
-                HashSet<string> structural = ApplyCandidate(record, candidate, fields, request);
+                HashSet<string> structural = ApplySettingsDelta(record, candidate, fields, ReadReferenceIntents(request), retainReferences: true, request);
                 if (request.TryGetProperty("action", out JsonElement action)) {
                     if (initial) throw new InvalidDataException("Editor actions require an existing Script; add and configure it before invoking an action.");
                     ManagedEditorActions.Invoke(record.Type, candidate, action.GetString() ?? "");
                 }
                 InvokeCandidate(record, candidate, ScriptCallback.ON_VALIDATE);
                 Dictionary<ScriptFieldDescriptor, object?> after = CaptureSettings(record, candidate);
-                foreach ((ScriptFieldDescriptor field, object? value) in after)
-                    if (!field.Validate(value) || (field.Kind == ScriptFieldKind.STRING && value is null))
-                        throw new InvalidDataException($"CS_SETTING_VALUE {record.Type.TypeName}.{field.Key}: normalized settings are invalid.");
+                if (CheckSettingValues(record, after, requireLive: false) is ManagedRuntimeResult invalid) return invalid;
                 SettingsLeafChanges.Change[] changes = SettingsLeafChanges.Diff(before, after, initial, structural);
                 string afterRevision = SettingsHash(after);
                 targets.Add(new SettingsTarget {
@@ -257,107 +255,5 @@ public sealed partial class ManagedScriptRuntime
         HashSet<string> keys = new(StringComparer.Ordinal);
         foreach (JsonProperty property in json.EnumerateObject())
             if (!keys.Add(property.Name) || !allowed.Contains(property.Name, StringComparer.Ordinal)) throw new InvalidDataException("Unknown or duplicate transaction key.");
-    }
-    HashSet<string> ApplyCandidate(ScriptInstance record, Script candidate, JsonElement fields, JsonElement request)
-    {
-            if (fields.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Settings delta must be an object.");
-        Dictionary<string, GameObject> retained = new(StringComparer.Ordinal);
-        Dictionary<string, SettingsReferenceSnapshot.Identity> imported = new(StringComparer.Ordinal);
-        HashSet<string> importedUsed = new(StringComparer.Ordinal);
-        if (request.TryGetProperty("exactReferences", out JsonElement exact)) {
-            if (exact.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Exact imported references require an object.");
-            foreach (JsonProperty property in exact.EnumerateObject())
-                if (!imported.TryAdd(property.Name, ReadReferenceIdentity(property.Value))) throw new InvalidDataException("Duplicate imported reference path.");
-        }
-        Dictionary<string, ComponentReferenceIdentity> retainedComponents = new(StringComparer.Ordinal);
-        foreach (ScriptFieldDescriptor field in record.Type.Fields.Where(field => field.IsSetting))
-            foreach ((string path, ComponentReferenceIdentity reference) in ComponentReferenceCodec.Paths(field.Read(record.Instance), field.ValueType))
-                retainedComponents.Add(StructuredFieldCodec.ChildPath("", field.Key) + path, reference);
-        foreach (ScriptFieldDescriptor field in record.Type.Fields.Where(field => field.IsSetting))
-            foreach ((string path, GameObject reference) in StructuredFieldCodec.ReferencePaths(field.Read(record.Instance), field.ValueType))
-                retained.Add(StructuredFieldCodec.ChildPath("", field.Key) + path, reference);
-        HashSet<string> rebind = new(StringComparer.Ordinal), used = new(StringComparer.Ordinal);
-        Dictionary<string, string> moves = new(StringComparer.Ordinal);
-        if (request.TryGetProperty("rebind", out JsonElement paths)) {
-            if (paths.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Reference rebind paths require an array.");
-            foreach (JsonElement path in paths.EnumerateArray()) if (!rebind.Add(ReferencePath(path))) throw new InvalidDataException("Duplicate rebind path.");
-        }
-        if (request.TryGetProperty("moves", out JsonElement entries)) {
-            if (entries.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Reference moves require an array.");
-            foreach (JsonElement entry in entries.EnumerateArray()) {
-                Keys(entry, "fromPath", "toPath");
-                string from = ReferencePath(entry.GetProperty("fromPath")), to = ReferencePath(entry.GetProperty("toPath"));
-                if ((!retained.ContainsKey(from) && !retainedComponents.ContainsKey(from)) || rebind.Contains(to) || !moves.TryAdd(to, from)) throw new InvalidDataException("Reference moves require existing source paths and unique, non-rebound destination paths.");
-            }
-        }
-        HashSet<string> structural = new(StringComparer.Ordinal);
-        List<string> writtenPaths = new();
-        void Unique(string path) {
-            if (writtenPaths.Any(previous => path == previous || path.StartsWith(previous + "/", StringComparison.Ordinal) || previous.StartsWith(path + "/", StringComparison.Ordinal)))
-                throw new InvalidDataException($"Duplicate or overlapping setting patch: {path}.");
-            writtenPaths.Add(path);
-        }
-        GameObject Resolve(string fullPath, string guid) {
-            used.Add(fullPath);
-            if (imported.TryGetValue(fullPath, out SettingsReferenceSnapshot.Identity? token)) {
-                GameObject exact = new(Number(token.objectId), Number(token.sceneLifetime), token.guid);
-                if (token.kind is not null || guid != token.guid || !IsExactImportedGameObject(record, exact)) throw new InvalidDataException("Imported GameObject token no longer matches its live saved address.");
-                importedUsed.Add(fullPath); return exact;
-            }
-            if (rebind.Contains(fullPath)) return ResolveGameObject(record, guid);
-            if (moves.TryGetValue(fullPath, out string? source)) {
-                if (!retained.TryGetValue(source, out GameObject? moved)) throw new InvalidDataException("Reference move target kind differs from its source.");
-                if (moved.Guid != guid) throw new InvalidDataException($"Reference move GUID mismatch at {fullPath}.");
-                return moved;
-            }
-            if (retained.TryGetValue(fullPath, out GameObject? previous) && previous.Guid == guid) return previous;
-            GameObject[] matching = retained.Values.Where(reference => reference.Guid == guid).ToArray();
-            if (matching.Length != 0) {
-                GameObject first = matching[0];
-                if (matching.Any(reference => reference.ObjectId != first.ObjectId || reference.SceneLifetime != first.SceneLifetime))
-                    throw new InvalidDataException($"Ambiguous reference identity at {fullPath}; supply an explicit move or rebind.");
-                return first;
-            }
-            return ResolveGameObject(record, guid);
-        }
-        ComponentReferenceIdentity ResolveComponent(string path, ComponentReferenceIdentity address, Type wrapper) {
-            used.Add(path);
-            if (imported.ContainsKey(path)) { importedUsed.Add(path); return ResolveExactImportedComponent(record, path, address, wrapper, imported); }
-            if (rebind.Contains(path)) return ResolveComponentReferencePrepared(record, address, wrapper);
-            if (moves.TryGetValue(path, out string? source)) {
-                if (!retainedComponents.TryGetValue(source, out ComponentReferenceIdentity? moved) || !ComponentReferenceCodec.SameAddress(address, moved))
-                    throw new InvalidDataException($"Component reference move address mismatch at {path}.");
-                return moved;
-            }
-            if (retainedComponents.TryGetValue(path, out ComponentReferenceIdentity? previous) && ComponentReferenceCodec.SameAddress(address, previous)) return previous;
-            ComponentReferenceIdentity[] matching = retainedComponents.Values.Where(value => ComponentReferenceCodec.SameAddress(value, address)).Distinct().ToArray();
-            if (matching.Length > 1) throw new InvalidDataException($"Ambiguous Component lifetime at {path}; supply an explicit move or rebind.");
-            return matching.Length == 1 ? matching[0] : ResolveComponentReferencePrepared(record, address, wrapper);
-        }
-        foreach (JsonProperty property in fields.EnumerateObject()) {
-            ScriptFieldDescriptor? field = record.Type.Fields.FirstOrDefault(field => field.IsSetting && (field.Key == property.Name || field.PreviousKeys.Contains(property.Name)));
-            if (field is null) throw new InvalidDataException($"Unknown setting: {property.Name}.");
-            string rootPath = StructuredFieldCodec.ChildPath("", field.Key);
-            Unique(rootPath);
-            field.AssignPrepared(candidate, StructuredFieldCodec.DecodeValue(property.Value, field.ValueType, guid => ResolveGameObject(record, guid),
-                (path, guid) => Resolve(rootPath + path, guid), validate: false,
-                resolveComponent: (path, address, wrapper) => ResolveComponent(rootPath + path, address, wrapper)));
-        }
-        if (request.TryGetProperty("patches", out JsonElement patches)) {
-            if (patches.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Settings patches require an array.");
-            SettingsPatchValue.ApplyBatch(record.Type, candidate, patches, (value, type, path) => StructuredFieldCodec.DecodeValue(value, type,
-                guid => ResolveGameObject(record, guid), (child, guid) => Resolve(path + child, guid), validate: false,
-                resolveComponent: (child, address, wrapper) => ResolveComponent(path + child, address, wrapper)), Unique, structural);
-        }
-        if (!rebind.IsSubsetOf(used) || moves.Keys.Any(path => !used.Contains(path)) || importedUsed.Count != imported.Count) throw new InvalidDataException("Reference rebind/move/import destinations must identify nonempty leaves in the delta.");
-        return structural;
-    }
-    static string ReferencePath(JsonElement json)
-    {
-        string path = json.GetString() ?? "";
-        if (!path.StartsWith("/", StringComparison.Ordinal) || path.Length > SettingsProtocolLimits.MAX_PATH_CHARACTERS) throw new InvalidDataException("Reference paths must be RFC 6901 leaf paths.");
-        for (int index = 0; index < path.Length; index++) if (path[index] == '~' && (++index >= path.Length || path[index] is not ('0' or '1')))
-            throw new InvalidDataException("Invalid RFC 6901 escape.");
-        return path;
     }
 }

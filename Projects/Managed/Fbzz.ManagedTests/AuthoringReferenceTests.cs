@@ -22,7 +22,8 @@ internal static class AuthoringReferenceTests
         ("AuthoringSiblingEditsRetainReferenceTokens", SiblingEditsRetainTokens),
         ("AuthoringReferenceRebindIsExplicitAndAtomic", RebindIsExplicitAndAtomic),
         ("AuthoringMovedCollectionTokensRemainStable", MovedCollectionTokens),
-        ("AuthoringAmbiguousReferenceMovesRejectAtomically", AmbiguousMovesReject)
+        ("AuthoringAmbiguousReferenceMovesRejectAtomically", AmbiguousMovesReject),
+        ("AuthoringPreviewAndPrepareShareOneValidation", PreviewAndPrepareAgree)
     ];
     const string TYPE = "ManagedFixtures.RequiredReferenceComponent";
     const string SETTINGS = """
@@ -205,6 +206,47 @@ internal static class AuthoringReferenceTests
         settings = world.Field("settings").Read(world.Instance)!;
         Program.Check(StructuredFieldCodec.ReferenceIdentities(settings, settings.GetType(), 1).All(static (ulong id) => id == 303),
             "An explicitly rebound ambiguous group may contain only its selected replacement tokens.");
+    }
+
+    /// @brief VALIDATE_FIELDS (preview) と PREPARE_SETTINGS (apply の準備) が同じ入力に同じ判定を返し、どちらも対象を変更しない。
+    static void PreviewAndPrepareAgree()
+    {
+        using World world = new(); world.Edit(SETTINGS);
+        world.Bridge.Alive.Remove(202); world.Bridge.Alive.Add(303); world.Bridge.Guids["target-guid"] = 303;
+        object retained = world.Field("settings").Read(world.Instance)!;
+        retained.GetType().GetField("targets")!.SetValue(retained, new[] { new GameObject(303, 1, "target-guid") });
+        string before = world.Value("settings");
+        (string Name, string Fields, string[]? Rebind, bool Expected)[] inputs = [
+            ("numeric edit", SETTINGS.Replace("\"speed\":2", "\"speed\":4", StringComparison.Ordinal), null, true),
+            ("moved ambiguous GUID", "{\"settings\":{\"target\":\"target-guid\",\"targets\":[\"target-guid\"],\"list\":[null,\"target-guid\"],\"speed\":4}}", null, false),
+            ("removed ambiguous duplicate", "{\"settings\":{\"target\":\"target-guid\",\"targets\":[],\"list\":[\"target-guid\"],\"speed\":4}}", null, false),
+            ("explicit rebind of every ambiguous leaf", "{\"settings\":{\"target\":\"target-guid\",\"targets\":[\"target-guid\"],\"list\":[null,\"target-guid\"],\"speed\":4}}",
+                ["/settings/list/1", "/settings/target", "/settings/targets/0"], true),
+            ("unknown setting", "{\"missing\":1}", null, false),
+            ("rebind path that is not a delta leaf", SETTINGS, ["/settings/missing"], false),
+            ("duplicate rebind path", SETTINGS, ["/settings/target", "/settings/target"], false),
+            ("invalid RFC 6901 escape", SETTINGS, ["/settings/~2"], false),
+            ("wrong value type", "{\"settings\":{\"speed\":\"fast\"}}", null, false)
+        ];
+        foreach ((string name, string fields, string[]? rebind, bool expected) in inputs) {
+            bool preview = world.Runtime.ValidateFields(1, world.Id, fields, SettingsValidationPurpose.AUTHORING, rebind).Success;
+            bool prepared = Prepares(world, fields, rebind);
+            Program.Check(preview == expected && prepared == expected, $"Preview and prepare must agree on '{name}': expected {expected}, preview {preview}, prepare {prepared}.");
+            Program.Check(world.Value("settings") == before, $"Validating '{name}' must not modify the live settings.");
+        }
+    }
+
+    /// @brief 公開せずに PREPARE_SETTINGS だけを通し、準備できたかを返す。
+    static bool Prepares(World world, string fieldsJson, string[]? rebind)
+    {
+        Program.Check(world.Runtime.TryInstance(1, world.Id, out ManagedScriptRuntime.ScriptInstance? record), "The authoring fixture must remain registered.");
+        using JsonDocument snapshot = JsonDocument.Parse(ManagedSettingsSnapshot.Read(record!, 1, world.Id));
+        string revision = snapshot.RootElement.GetProperty("revision").GetString()!;
+        string rebindJson = rebind is null ? "" : ",\"rebind\":" + JsonSerializer.Serialize(rebind);
+        string request = "{\"targets\":[{\"instanceId\":\"" + world.Id + "\",\"expectedRevision\":" + JsonSerializer.Serialize(revision) + ",\"fields\":" + fieldsJson + rebindJson + "}]}";
+        ManagedRuntimeResult prepared = world.Runtime.PrepareSettings(1, request, out ulong token);
+        if (prepared.Success) world.Runtime.DiscardSettings(1, token);
+        return prepared.Success;
     }
 
     sealed class World : IDisposable

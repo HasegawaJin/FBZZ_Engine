@@ -294,7 +294,8 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
     /// @param[in] purpose 検証段階。required 生存条件は段階ごとに決める。
     /// @param[in] rebindReferences Authoring のとき、現在の Scene で解決し直す参照の leaf path。
     /// @return 検証結果。
-    /// @note Authoring/Snapshot も型・数値・範囲を全件検証し、Runtime だけ開始要件の生存を要求する。
+    /// @note 参照の解決・曖昧な保持 GUID の拒否・値の検査は PREPARE_SETTINGS と同じ ApplySettingsDelta / CheckSettingValues を通る。
+    /// @note Authoring/Snapshot も型・数値・範囲を全件検証し、Runtime だけ開始要件の生存を要求する。Reset / OnValidate は実行しない。
     /// @note 設定の書き込みは PrepareSettings / PublishSettings (PREPARE_SETTINGS / COMMIT_SETTINGS) だけが行う。
     public ManagedRuntimeResult ValidateFields(ulong generation, ulong instanceId, string json,
         SettingsValidationPurpose purpose = SettingsValidationPurpose.RUNTIME, IReadOnlyCollection<string>? rebindReferences = null)
@@ -303,89 +304,18 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
         if (!TryInstance(generation, instanceId, out ScriptInstance? record)) return new(BridgeStatus.STALE_GENERATION);
         if (purpose is not (SettingsValidationPurpose.RUNTIME or SettingsValidationPurpose.SNAPSHOT or SettingsValidationPurpose.AUTHORING))
             return new(BridgeStatus.INVALID_ARGUMENT, "Unknown settings validation purpose.");
+        if (purpose != SettingsValidationPurpose.AUTHORING && rebindReferences is { Count: > 0 })
+            return new(BridgeStatus.INVALID_ARGUMENT, "Reference rebind paths must be unique Authoring leaf paths.");
         try
         {
-            HashSet<string> rebind = new(StringComparer.Ordinal);
-            if (rebindReferences is not null)
-                foreach (string path in rebindReferences) {
-                    if (purpose != SettingsValidationPurpose.AUTHORING || path is null || !path.StartsWith("/", StringComparison.Ordinal)
-                        || path.Length > SettingsProtocolLimits.MAX_PATH_CHARACTERS || !rebind.Add(path))
-                        return new(BridgeStatus.INVALID_ARGUMENT, "Reference rebind paths must be unique Authoring leaf paths.");
-                }
-            HashSet<string> referenceLeaves = new(StringComparer.Ordinal);
             using JsonDocument document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return new(BridgeStatus.INVALID_ARGUMENT, "Settings delta must be a JSON object.");
-            HashSet<string> names = new(StringComparer.Ordinal);
-            Dictionary<ScriptFieldDescriptor, object?> prepared = new();
-            foreach (JsonProperty property in document.RootElement.EnumerateObject())
-            {
-                ScriptFieldDescriptor? field = record.Type.Fields.FirstOrDefault((ScriptFieldDescriptor value)
-                    => value.IsSetting && (value.Key == property.Name || value.PreviousKeys.Contains(property.Name)));
-                if (field is null || !names.Add(field.Key)) return new(BridgeStatus.INVALID_ARGUMENT, $"Unknown or duplicate setting: {property.Name}.");
-                try {
-                    Dictionary<string, GameObject>? retained = purpose == SettingsValidationPurpose.AUTHORING
-                        ? StructuredFieldCodec.ReferencePaths(field.Read(record.Instance), field.ValueType) : null;
-                    Dictionary<string, GameObject[]>? byGuid = retained?.Values.GroupBy(static (GameObject reference) => reference.Guid, StringComparer.Ordinal)
-                        .ToDictionary(static (IGrouping<string, GameObject> group) => group.Key, static (IGrouping<string, GameObject> group) => group.ToArray(), StringComparer.Ordinal);
-                    Dictionary<string, HashSet<string>> incomingPaths = new(StringComparer.Ordinal);
-                    GameObject ResolveReference(string path, string guid) {
-                        string fullPath = StructuredFieldCodec.ChildPath("", field.Key) + path;
-                        referenceLeaves.Add(fullPath);
-                        if (!incomingPaths.TryGetValue(guid, out HashSet<string>? paths)) incomingPaths.Add(guid, paths = new(StringComparer.Ordinal));
-                        paths.Add(path);
-                        if (rebind.Contains(fullPath)) return ResolveGameObject(record, guid);
-                        if (retained is not null && !rebind.Contains(fullPath) && retained.TryGetValue(path, out GameObject? previous) && previous.Guid == guid)
-                            return previous;
-                        if (byGuid is not null && byGuid.TryGetValue(guid, out GameObject[]? existing)) {
-                            GameObject token = existing[0];
-                            if (existing.Any((GameObject reference) => reference.ObjectId != token.ObjectId || reference.SceneLifetime != token.SceneLifetime))
-                                throw new InvalidDataException($"Ambiguous retained GUID at {fullPath}; explicitly select the reference with rebindReferences.");
-                            return token;
-                        }
-                        return ResolveGameObject(record, guid);
-                    }
-                    Dictionary<string, ComponentReferenceIdentity>? retainedComponents = purpose == SettingsValidationPurpose.AUTHORING
-                        ? ComponentReferenceCodec.Paths(field.Read(record.Instance), field.ValueType) : null;
-                    ComponentReferenceIdentity ResolveComponent(string path, ComponentReferenceIdentity address, Type wrapper) {
-                        string fullPath = StructuredFieldCodec.ChildPath("", field.Key) + path;
-                        referenceLeaves.Add(fullPath);
-                        if (rebind.Contains(fullPath)) return ResolveComponentReferencePrepared(record, address, wrapper);
-                        if (retainedComponents is not null && retainedComponents.TryGetValue(path, out ComponentReferenceIdentity? previous)
-                            && ComponentReferenceCodec.SameAddress(previous, address)) return previous;
-                        ComponentReferenceIdentity[] matches = retainedComponents?.Values.Where(value => ComponentReferenceCodec.SameAddress(value, address)).Distinct().ToArray() ?? [];
-                        if (matches.Length > 1) throw new InvalidDataException($"Ambiguous Component lifetime at {fullPath}; supply an explicit rebind.");
-                        return matches.Length == 1 ? matches[0] : ResolveComponentReferencePrepared(record, address, wrapper);
-                    }
-                    object? decoded = ScriptFieldCodec.DecodeJson(property.Value, field, (string guid) => ResolveGameObject(record, guid), ResolveReference, ResolveComponent);
-                    if (retained is not null && byGuid is not null)
-                        foreach (var group in byGuid) {
-                            GameObject token = group.Value[0];
-                            if (!group.Value.Any((GameObject reference) => reference.ObjectId != token.ObjectId || reference.SceneLifetime != token.SceneLifetime)
-                                || !incomingPaths.TryGetValue(group.Key, out HashSet<string>? nextPaths)) continue;
-                            HashSet<string> oldPaths = retained.Where((KeyValuePair<string, GameObject> pair) => pair.Value.Guid == group.Key)
-                                .Select(static (KeyValuePair<string, GameObject> pair) => pair.Key).ToHashSet(StringComparer.Ordinal);
-                            if (!oldPaths.SetEquals(nextPaths) && nextPaths.Any((string path) => !rebind.Contains(StructuredFieldCodec.ChildPath("", field.Key) + path)))
-                                throw new InvalidDataException($"Ambiguous retained GUID layout in {field.Key}; explicitly select each retained reference with rebindReferences.");
-                        }
-                    prepared.Add(field, decoded);
-                }
-                catch (Exception exception) { return new(BridgeStatus.INVALID_ARGUMENT, $"{record.Type.TypeName}.{field.Key}: {Describe(exception)}"); }
-            }
-            if (!rebind.IsSubsetOf(referenceLeaves))
-                return new(BridgeStatus.INVALID_ARGUMENT, "Reference rebind paths must identify nonempty reference leaves in the settings delta.");
-            foreach (ScriptFieldDescriptor field in record.Type.Fields)
-            {
-                if (!field.IsSetting) continue;
-                object? value = prepared.TryGetValue(field, out object? next) ? next : field.Read(record.Instance);
-                if (!field.Validate(value) || (field.Kind == ScriptFieldKind.STRING && value is null))
-                    return new(BridgeStatus.INVALID_ARGUMENT, $"CS_SETTING_VALUE {record.Type.TypeName}.{field.Key}: setting value is invalid.");
-                if (purpose == SettingsValidationPurpose.RUNTIME
-                    && !field.ValidateRequired(value, (GameObject reference) => IsAlivePrepared(record, reference), identity => IsComponentAlivePrepared(record, identity), out string path))
-                    return new(BridgeStatus.INVALID_ARGUMENT, $"CS_REQUIRED_REFERENCE {record.Type.TypeName}.{field.Key}{path}: a required reference must be live; required collections must be nonempty with every element live.");
-            }
-            return new(BridgeStatus.OK);
+            SettingsReferenceIntents intents = RebindOnlyIntents(rebindReferences ?? Array.Empty<string>());
+            Script candidate = (Script)RuntimeHelpers.GetUninitializedObject(record.Type.Type);
+            AssignSettings(candidate, CopySettings(CaptureSettings(record)));
+            ApplySettingsDelta(record, candidate, document.RootElement, intents, retainReferences: purpose == SettingsValidationPurpose.AUTHORING);
+            return CheckSettingValues(record, CaptureSettings(record, candidate), requireLive: purpose == SettingsValidationPurpose.RUNTIME) ?? new ManagedRuntimeResult(BridgeStatus.OK);
         }
-        catch (Exception exception) { return new(BridgeStatus.INVALID_ARGUMENT, Describe(exception)); }
+        catch (Exception exception) { return new(BridgeStatus.INVALID_ARGUMENT, $"{record.Type.TypeName}: {Describe(exception)}"); }
     }
 
     public ManagedRuntimeResult ValidateReferences(ulong generation, ulong instanceId)
