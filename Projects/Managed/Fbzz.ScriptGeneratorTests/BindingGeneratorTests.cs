@@ -37,7 +37,9 @@ public static class BindingGeneratorTests
             ("MissingAndInvalidTargetsAreDiagnosed", MissingAndInvalidTargetsAreDiagnosed),
             ("MalformedContractsAreDiagnosed", MalformedContractsAreDiagnosed),
             ("QuotedCallFragmentsRemainIntact", QuotedCallFragmentsRemainIntact),
-            ("CrossTargetEnumNamesRemainIndependent", CrossTargetEnumNamesRemainIndependent)
+            ("CrossTargetEnumNamesRemainIndependent", CrossTargetEnumNamesRemainIndependent),
+            ("ComponentKindTablesAreGeneratedForSdkOnly", ComponentKindTablesAreGeneratedForSdkOnly),
+            ("MalformedComponentKindRowsAreDiagnosed", MalformedComponentKindRowsAreDiagnosed)
         ];
         foreach ((string name, Action test) in tests)
         {
@@ -195,6 +197,43 @@ public static class BindingGeneratorTests
             "A same-named SDK enum must not change Host operation resolution.");
         Assembly sdk = Compile("Sdk", schema);
         CheckEnum(sdk, "Fbzz.BridgeOp", "OTHER=1");
+    }
+
+    /// @brief ManagedNativeComponentKinds.inl は SDK だけに型表・名前表・Create の switch を生成し、TRANSFORM と UI は表から外れる。
+    private static void ComponentKindTablesAreGeneratedForSdkOnly()
+    {
+        const string kinds = "/// コメント行は読み飛ばす。\n\nFBZZ_MANAGED_COMPONENT_KIND(RIGID_BODY, RigidBodyComponent, RigidBody)\nFBZZ_MANAGED_COMPONENT_KIND(UI_TEXT, UIText, UIText)\n";
+        Run("Sdk", [new ContractText(Contract()), new ContractText(kinds, "Objects/ManagedNativeComponentKinds.inl")], out _, out ImmutableArray<Diagnostic> diagnostics, out GeneratorDriverRunResult result);
+        Check(!diagnostics.Any(static value => value.Severity == DiagnosticSeverity.Error), "A valid kind table must not be diagnosed: " + string.Join("; ", diagnostics));
+        string generated = result.Results.Single().GeneratedSources.Single(static value => value.HintName == "NativeComponentKinds.g.cs").SourceText.ToString();
+        Check(generated.Contains("table[(int)NativeComponentKind.TRANSFORM] = typeof(Transform);", StringComparison.Ordinal), "TRANSFORM must map to Transform in the type table.");
+        Check(generated.Contains("table[(int)NativeComponentKind.RIGID_BODY] = typeof(RigidBody);", StringComparison.Ordinal), "The type table must list each row.");
+        Check(generated.Contains("table[(int)NativeComponentKind.UI_TEXT] = \"UIText\";", StringComparison.Ordinal), "The name table must list each row's C++ type name.");
+        Check(generated.Contains("(uint)NativeComponentKind.RIGID_BODY => new RigidBody(owner, token),", StringComparison.Ordinal), "Create must build each row's facade.");
+        Check(!generated.Contains("NativeComponentKind.UI]", StringComparison.Ordinal) && !generated.Contains("NativeComponentKind.UI =>", StringComparison.Ordinal), "UI must stay out of every table.");
+        Run("Host", [new ContractText(Contract()), new ContractText(kinds, "ManagedNativeComponentKinds.inl")], out _, out _, out GeneratorDriverRunResult host);
+        Check(host.Results.Single().GeneratedSources.All(static value => value.HintName != "NativeComponentKinds.g.cs"), "Host must not receive the SDK Component tables.");
+        Run("Sdk", [new ContractText(Contract())], out _, out _, out GeneratorDriverRunResult without);
+        Check(without.Results.Single().GeneratedSources.All(static value => value.HintName != "NativeComponentKinds.g.cs"), "Without a kind table nothing is generated.");
+    }
+
+    /// @brief 形の違う行・TRANSFORM と UI の行・重複行・行の無い表は FBZZ1013 になる。
+    private static void MalformedComponentKindRowsAreDiagnosed()
+    {
+        string[] invalid =
+        [
+            "FBZZ_MANAGED_COMPONENT_KIND(RIGID_BODY, RigidBodyComponent)\n",
+            "FBZZ_MANAGED_COMPONENT_KIND(TRANSFORM, Transform, Transform)\n",
+            "FBZZ_MANAGED_COMPONENT_KIND(UI, UIText, UIText)\n",
+            "FBZZ_MANAGED_COMPONENT_KIND(RIGID_BODY, A, B)\nFBZZ_MANAGED_COMPONENT_KIND(RIGID_BODY, A, B)\n",
+            "unexpected text\n",
+            "\n"
+        ];
+        foreach (string kinds in invalid)
+        {
+            Run("Sdk", [new ContractText(Contract()), new ContractText(kinds, "ManagedNativeComponentKinds.inl")], out _, out ImmutableArray<Diagnostic> diagnostics, out _);
+            Check(diagnostics.Any(static value => value.Id == "FBZZ1013"), "An invalid kind table must be rejected: " + kinds.Trim());
+        }
     }
 
     private static void CheckEnum(Assembly assembly, string typeName, string specification)

@@ -2,9 +2,9 @@
 /// @brief   Component 型一覧の手書き箇所 (Registry・contract・ManagedObjectControls) の食い違いを落とす。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-/// @note 型一覧は ComponentRegistry.inl・ManagedBridgeContract.inl・ManagedObjectControls.cpp・C# の 2 表に手書きされている。
+/// @note 型一覧は ComponentRegistry.inl・ManagedBridgeContract.inl・ManagedNativeComponentKinds.inl に手書きされている (C# の表は .inl から生成する)。
 /// @note 1 か所だけ足すと «保存はできるが C# から見えない» «kind はあるが Add が UNSUPPORTED» になり、実行するまで気付けない。
-/// @note C# の 2 表 (NativeComponentFactory・ScriptAuthoringMetadata) は Fbzz.ManagedTests の ComponentKindTableTests が照合する。
+/// @note C# の生成表は Fbzz.ManagedTests の ComponentKindTableTests が .inl・contract・Registry と照合する。
 /// @note 一覧が 1 か所の生成物になったら、このテストの表ごと削除してよい (FixList A1・J2)。
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -45,65 +45,16 @@ struct ExcludedComponent {
 constexpr std::string_view kReasonInternal = "内部型 (FBZZ_INTERNAL_COMPONENT)。手動追加も C# 公開もしない";
 
 /// @note 現状 kind が割り当てられていない型。意図した除外か未着手かはコードからは判別できない。
-/// @note 公開するときは、この表から外して kExposedKinds へ移し、contract・switch・C# の 2 表へ kind を足す。
-constexpr std::string_view kReasonNotExposed = "C# 未公開 (kind 未割当)。公開する場合は kind を足して kExposedKinds へ移す";
+/// @note 公開するときは、この表から外し、contract へ kind を足して ManagedNativeComponentKinds.inl へ 1 行足し、C# の facade 型を足す (表は生成される)。
+constexpr std::string_view kReasonNotExposed = "C# 未公開 (kind 未割当)。公開する場合は kind と ManagedNativeComponentKinds.inl の行を足す";
 
-/// @brief C# へ公開する 53 種別。ManagedNativeComponentKind の 0 と 7 を除く全列挙子に当たる。
-/// @see Projects/Engine/include/Engine/Scene/ManagedBridgeContract.inl ManagedNativeComponentKind
+/// @brief C# へ公開する 53 種別。ManagedNativeComponentKinds.inl を展開した表で、ManagedObjectControls の switch と remove 表と同じ源から作る。
+/// @note ManagedNativeComponentKind の 0 と 7 を除く全列挙子に当たる (ManagedObjectControls.cpp が行数を static_assert する)。
+/// @see Projects/Engine/src/Scene/Managed/Objects/ManagedNativeComponentKinds.inl FBZZ_MANAGED_COMPONENT_KIND
 constexpr ExposedKind kExposedKinds[] = {
-    {NativeKind::RIGID_BODY, "RigidBodyComponent"},
-    {NativeKind::BOX_COLLIDER, "BoxColliderComponent"},
-    {NativeKind::SPHERE_COLLIDER, "SphereColliderComponent"},
-    {NativeKind::CAPSULE_COLLIDER, "CapsuleColliderComponent"},
-    {NativeKind::ANIMATOR, "AnimatorComponent"},
-    {NativeKind::AUDIO_SOURCE, "AudioSourceComponent"},
-    {NativeKind::CAMERA, "CameraComponent"},
-    {NativeKind::NAV_MESH_AGENT, "NavMeshAgentComponent"},
-    {NativeKind::CHARACTER_CONTROLLER, "CharacterControllerComponent"},
-    {NativeKind::UI_TEXT, "UIText"},
-    {NativeKind::UI_IMAGE, "UIImage"},
-    {NativeKind::UI_BUTTON, "UIButton"},
-    {NativeKind::UI_CANVAS, "UICanvas"},
-    {NativeKind::CYLINDER_COLLIDER, "CylinderColliderComponent"},
-    {NativeKind::AABB_COLLIDER, "AabbColliderComponent"},
-    {NativeKind::MESH_COLLIDER, "MeshColliderComponent"},
-    {NativeKind::CONVEX_HULL_COLLIDER, "ConvexHullColliderComponent"},
-    {NativeKind::TERRAIN_COLLIDER, "TerrainColliderComponent"},
-    {NativeKind::UI_SLIDER, "UISlider"},
-    {NativeKind::UI_TOGGLE, "UIToggle"},
-    {NativeKind::UI_SCROLL_VIEW, "UIScrollView"},
-    {NativeKind::UI_TEXT_FIELD, "UIInputField"},
-    {NativeKind::UI_CANVAS_GROUP, "UICanvasGroup"},
-    {NativeKind::UI_DRAGGABLE, "UIDragSource"},
-    {NativeKind::UI_DROP_TARGET, "UIDropTarget"},
-    {NativeKind::LIGHT, "LightComponent"},
-    {NativeKind::PARTICLE_SYSTEM, "ParticleEmitter"},
-    {NativeKind::MATERIAL, "MaterialComponent"},
-    {NativeKind::VFX, "VFXComponent"},
-    {NativeKind::SEQUENCE, "SequencePlayerComponent"},
-    {NativeKind::TERRAIN, "TerrainComponent"},
-    {NativeKind::WATER, "WaterComponent"},
-    {NativeKind::JOINT, "JointComponent"},
-    {NativeKind::LINE_RENDERER, "LineRendererComponent"},
-    {NativeKind::SPRITE_RENDERER, "SpriteRendererComponent"},
-    {NativeKind::SORTING_GROUP, "SortingGroupComponent"},
-    {NativeKind::TRAIL, "TrailComponent"},
-    {NativeKind::MESH_TRAIL, "MeshTrailComponent"},
-    {NativeKind::MESH_RENDERER, "MeshRenderer"},
-    {NativeKind::SKINNED_MESH_RENDERER, "SkinnedMeshRenderer"},
-    {NativeKind::MOTION_WARP, "MotionWarpComponent"},
-    {NativeKind::IK_SOLVER, "IKSolverComponent"},
-    {NativeKind::RAGDOLL, "RagdollComponent"},
-    {NativeKind::SPRING_BONE, "SpringBoneComponent"},
-    {NativeKind::UI_ANIMATOR, "UIAnimator"},
-    {NativeKind::NAV_MESH_PATROL, "NavMeshPatrolComponent"},
-    {NativeKind::SPLINE_FOLLOWER, "SplineFollowerComponent"},
-    {NativeKind::CAMERA_SHAKE, "CameraShakeComponent"},
-    {NativeKind::VIRTUAL_CAMERA, "VirtualCameraComponent"},
-    {NativeKind::AUDIO_MIXER_SEND, "AudioMixerSendComponent"},
-    {NativeKind::FLOW_FIELD, "FlowField"},
-    {NativeKind::INSTANCED_MESH, "InstancedMeshComponent"},
-    {NativeKind::WHEEL_COLLIDER, "WheelColliderComponent"},
+#define FBZZ_MANAGED_COMPONENT_KIND(Kind, Type, CsType) {NativeKind::Kind, #Type},
+#include "../../../../../Engine/src/Scene/Managed/Objects/ManagedNativeComponentKinds.inl"
+#undef FBZZ_MANAGED_COMPONENT_KIND
 };
 
 /// @brief Registry に型を持たない kind。
@@ -112,7 +63,7 @@ constexpr ExposedKind kExposedKinds[] = {
 constexpr NativeKind kKindsWithoutRegistryType[] = {NativeKind::TRANSFORM, NativeKind::UI};
 
 /// @brief C# へ公開しない Registry 上の型 (60 件)。
-/// @note Registry に型を足したら、公開するなら kExposedKinds、しないならここへ理由つきで載せる。
+/// @note Registry に型を足したら、公開するなら ManagedNativeComponentKinds.inl、しないならここへ理由つきで載せる。
 constexpr ExcludedComponent kExcludedComponents[] = {
     {"VolumeComponent", kReasonNotExposed},
     {"AudioListenerComponent", kReasonNotExposed},
@@ -276,7 +227,7 @@ TEST_F(ComponentKindParityTest, EveryRegisteredComponentIsExposedOrExcludedExact
         ++found->second;
     }
     for (const auto& [name, count] : useCounts) {
-        EXPECT_NE(count, 0) << name << " が公開表にも除外表にも無い。C# に公開するなら kind を足して kExposedKinds へ、しないなら kExcludedComponents へ理由つきで載せる";
+        EXPECT_NE(count, 0) << name << " が公開表にも除外表にも無い。C# に公開するなら kind を足して ManagedNativeComponentKinds.inl へ、しないなら kExcludedComponents へ理由つきで載せる";
         EXPECT_LE(count, 1) << name << " が公開表と除外表、または同じ表に重複して載っている";
     }
 }
@@ -313,7 +264,7 @@ TEST_F(ComponentKindParityTest, OnlyInternalComponentsUseTheInternalReason)
 }
 
 /// @brief ManagedObjectControls が公開表のすべての kind を、表の型へ追加・照会・除去できる。
-/// @note switch の kind と型の取り違え、case の欠落、FlushScriptRemovals 側の除去漏れをここで拾う。
+/// @note 公開表と switch・remove 表は同じ X-macro から作るので、表の食い違いではなく、追加・除去の挙動 (寿命・保留 bit・Flush) の取りこぼしをここで拾う。
 TEST_F(ComponentKindParityTest, ManagedObjectControlsAddsReadsAndRemovesEveryExposedKind)
 {
     for (const ExposedKind& entry : kExposedKinds) {

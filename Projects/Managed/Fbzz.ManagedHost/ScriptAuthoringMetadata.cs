@@ -35,40 +35,9 @@ internal static class ScriptAuthoringMetadata
                     yield return $"Unsupported required Component type: {required?.FullName ?? "null"}.";
         }
     }
-    internal static string? NativeName(Type type) => NativeComponentFactory.GetKind(type) switch
-    {
-        1 => "RigidBodyComponent", 2 => "BoxColliderComponent", 3 => "SphereColliderComponent", 4 => "CapsuleColliderComponent",
-        5 => "AnimatorComponent", 6 => "AudioSourceComponent", 8 => "CameraComponent", 9 => "NavMeshAgentComponent",
-        10 => "CharacterControllerComponent", 11 => "UIText", 12 => "UIImage", 13 => "UIButton", 14 => "UICanvas",
-        15 => "CylinderColliderComponent", 16 => "AabbColliderComponent", 17 => "MeshColliderComponent",
-        18 => "ConvexHullColliderComponent", 19 => "TerrainColliderComponent", 20 => "UISlider", 21 => "UIToggle",
-            22 => "UIScrollView", 23 => "UIInputField", 24 => "UICanvasGroup", 25 => "UIDragSource", 26 => "UIDropTarget",
-            (uint)NativeComponentKind.LIGHT => "LightComponent", (uint)NativeComponentKind.PARTICLE_SYSTEM => "ParticleEmitter",
-            (uint)NativeComponentKind.MATERIAL => "MaterialComponent",
-            (uint)NativeComponentKind.VFX => "VFXComponent", (uint)NativeComponentKind.SEQUENCE => "SequencePlayerComponent",
-            (uint)NativeComponentKind.TERRAIN => "TerrainComponent", (uint)NativeComponentKind.WATER => "WaterComponent", (uint)NativeComponentKind.JOINT => "JointComponent",
-            (uint)NativeComponentKind.LINE_RENDERER => "LineRendererComponent",
-            (uint)NativeComponentKind.SPRITE_RENDERER => "SpriteRendererComponent",
-            (uint)NativeComponentKind.SORTING_GROUP => "SortingGroupComponent",
-            (uint)NativeComponentKind.TRAIL => "TrailComponent",
-            (uint)NativeComponentKind.MESH_TRAIL => "MeshTrailComponent",
-            (uint)NativeComponentKind.MESH_RENDERER => "MeshRenderer",
-            (uint)NativeComponentKind.SKINNED_MESH_RENDERER => "SkinnedMeshRenderer",
-            (uint)NativeComponentKind.MOTION_WARP => "MotionWarpComponent",
-            (uint)NativeComponentKind.IK_SOLVER => "IKSolverComponent",
-            (uint)NativeComponentKind.RAGDOLL => "RagdollComponent",
-            (uint)NativeComponentKind.SPRING_BONE => "SpringBoneComponent",
-            (uint)NativeComponentKind.UI_ANIMATOR => "UIAnimator",
-            (uint)NativeComponentKind.NAV_MESH_PATROL => "NavMeshPatrolComponent",
-            (uint)NativeComponentKind.SPLINE_FOLLOWER => "SplineFollowerComponent",
-            (uint)NativeComponentKind.CAMERA_SHAKE => "CameraShakeComponent",
-            (uint)NativeComponentKind.VIRTUAL_CAMERA => "VirtualCameraComponent",
-            (uint)NativeComponentKind.AUDIO_MIXER_SEND => "AudioMixerSendComponent",
-            (uint)NativeComponentKind.FLOW_FIELD => "FlowField",
-            (uint)NativeComponentKind.INSTANCED_MESH => "InstancedMeshComponent",
-            (uint)NativeComponentKind.WHEEL_COLLIDER => "WheelColliderComponent",
-            _ => null
-    };
+    /// @brief facade 型に対応する C++ の Component 型名を返す。Transform・UI・未対応の型は null。
+    /// @note 名前表は ManagedNativeComponentKinds.inl から生成した NativeComponentFactory にある。
+    internal static string? NativeName(Type type) => NativeComponentFactory.NativeName(NativeComponentFactory.GetKind(type));
 }
 
 public sealed partial class ManagedScriptRuntime

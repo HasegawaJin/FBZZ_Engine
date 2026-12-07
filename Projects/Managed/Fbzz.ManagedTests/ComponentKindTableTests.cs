@@ -1,11 +1,10 @@
 /// @file    ComponentKindTableTests.cs
-/// @brief   Component 種別の C# 2 表を contract・C++ の switch・Registry と照合する。
+/// @brief   ManagedNativeComponentKinds.inl から生成した Component 種別の C# 表を、contract・.inl・Registry と照合する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-/// @note 種別の一覧は ManagedBridgeContract.inl・ManagedObjectControls.cpp・NativeComponentFactory.cs・ScriptAuthoringMetadata.cs に手書きされている。
-/// @note 1 か所だけ足すと «C# からは取れるが Engine が UNSUPPORTED を返す» «保存名が Registry に無い» になり、実行するまで気付けない。
+/// @note facade 型表・C++ 型名表・Create の switch は ManagedNativeComponentKinds.inl から Fbzz.ScriptGenerator が生成する。
+/// @note 手書きの一覧は ComponentRegistry.inl・ManagedBridgeContract.inl・ManagedNativeComponentKinds.inl の 3 つで、このテストが互いの食い違いを落とす。
 /// @note C++ 側の「Registry の全型が公開表か除外表に載る」「Controls が全 kind を操作できる」は Engine Auto の ComponentKindParityTests が検証する。
-/// @note 一覧が 1 か所の生成物になったら、このテストの表ごと削除してよい (FixList A1・J2)。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,8 +21,8 @@ internal static class ComponentKindTableTests
         (nameof(FactoryTableCoversEveryContractKind), FactoryTableCoversEveryContractKind),
         (nameof(NativeNamesCoverEveryContractKind), NativeNamesCoverEveryContractKind),
         (nameof(NativeNamesExistInRegistryAndAreNotInternal), NativeNamesExistInRegistryAndAreNotInternal),
-        (nameof(NativeNamesMatchManagedObjectControlsTables), NativeNamesMatchManagedObjectControlsTables),
-        (nameof(CreateSwitchMatchesFactoryTable), CreateSwitchMatchesFactoryTable)
+        (nameof(GeneratedTablesMatchNativeKindTable), GeneratedTablesMatchNativeKindTable),
+        (nameof(CreateBuildsTheListedFacadeForEveryKind), CreateBuildsTheListedFacadeForEveryKind)
     ];
 
     /// @brief 名前表 (C++ 型名) を持たない kind と、その理由。
@@ -85,45 +84,46 @@ internal static class ComponentKindTableTests
         }
     }
 
-    /// @brief 名前表が ManagedObjectControls の switch と除去表に使う C++ 型と一致する。
-    static void NativeNamesMatchManagedObjectControlsTables()
+    /// @brief 生成された型表・名前表が ManagedNativeComponentKinds.inl の各行 (kind・C++ 型・C# 型) と一致する。
+    static void GeneratedTablesMatchNativeKindTable()
     {
-        string source = ReadRepoFile("Projects/Engine/src/Scene/Managed/Objects/ManagedObjectControls.cpp");
-        Dictionary<uint, string> access = ReadComponentSwitch(source);
-        Dictionary<uint, string> removal = ReadRemovalTable(source);
+        string source = ReadRepoFile("Projects/Engine/src/Scene/Managed/Objects/ManagedNativeComponentKinds.inl");
+        Dictionary<uint, (string CppType, string CsType)> table = ReadNativeKindTable(source);
         HashSet<uint> expected = NamedKinds().ToHashSet();
-        Program.Check(access.Keys.ToHashSet().SetEquals(expected),
-            $"ManagedObjectControls::Component handles kinds [{string.Join(",", access.Keys.Order())}], but the C# tables expect [{string.Join(",", expected.Order())}].");
-        Program.Check(removal.Keys.ToHashSet().SetEquals(expected),
-            $"ManagedObjectControls::FlushScriptRemovals removes kinds [{string.Join(",", removal.Keys.Order())}], but the C# tables expect [{string.Join(",", expected.Order())}].");
+        Program.Check(table.Keys.ToHashSet().SetEquals(expected),
+            $"ManagedNativeComponentKinds.inl lists kinds [{string.Join(",", table.Keys.Order())}], but the contract expects [{string.Join(",", expected.Order())}].");
         foreach (uint kind in expected) {
-            string name = ScriptAuthoringMetadata.NativeName(NativeComponentFactory.GetType(kind)!) ?? "";
-            Program.Check(access[kind] == name, $"Kind {kind} ({(NativeComponentKind)kind}): C# names {name} but the Component switch uses {access[kind]}.");
-            Program.Check(removal[kind] == name, $"Kind {kind} ({(NativeComponentKind)kind}): C# names {name} but the removal table uses {removal[kind]}.");
+            Type? type = NativeComponentFactory.GetType(kind);
+            Program.Check(type is not null && type.Name == table[kind].CsType,
+                $"Kind {kind} ({(NativeComponentKind)kind}): the generated type table lists {type?.Name} but ManagedNativeComponentKinds.inl uses {table[kind].CsType}.");
+            string? name = NativeComponentFactory.NativeName(kind);
+            Program.Check(name == table[kind].CppType, $"Kind {kind} ({(NativeComponentKind)kind}): the generated name table lists {name} but ManagedNativeComponentKinds.inl uses {table[kind].CppType}.");
         }
     }
 
-    /// @brief 保存済み token の復元 switch が型表と同じ kind・同じ C# 型を生成する。
-    static void CreateSwitchMatchesFactoryTable()
+    /// @brief 保存済み token の復元が、全 kind で表の facade 型を生成する。
+    /// @note TRANSFORM は owner の ObjectId と一致する token のときだけ owner.Transform を返す。UI・範囲外・token 0 は null。
+    static void CreateBuildsTheListedFacadeForEveryKind()
     {
-        string source = ReadRepoFile("Projects/Managed/Fbzz.ScriptApi/NativeComponentFactory.cs");
-        int begin = source.IndexOf("internal static Component? Create(", StringComparison.Ordinal);
-        Program.Check(begin >= 0, "NativeComponentFactory.Create was not found; update this test with the refactor.");
-        var created = new Dictionary<uint, string>();
-        foreach (Match match in Regex.Matches(source[begin..], @"(?:\b(\d+)|\(uint\)NativeComponentKind\.(\w+))\s*=>\s*new\s+(\w+)\(owner,\s*token\)")) {
-            uint kind = KindOf(match.Groups[2], match.Groups[1]);
-            Program.Check(created.TryAdd(kind, match.Groups[3].Value), $"NativeComponentFactory.Create handles kind {kind} more than once.");
+        GameObject owner = new(202, 42, "owner");
+        for (uint kind = 0; kind < Count; kind++) {
+            Type? type = NativeComponentFactory.GetType(kind);
+            if (type is null) {
+                continue;
+            }
+            Program.Check(NativeComponentFactory.Create(type, owner, 0) is null, $"Kind {kind} ({(NativeComponentKind)kind}): Create must return null for token 0.");
+            if (kind == (uint)NativeComponentKind.TRANSFORM) {
+                Program.Check(ReferenceEquals(NativeComponentFactory.Create(type, owner, owner.ObjectId), owner.Transform),
+                    "Create must return the owner's Transform for the owner's ObjectId token.");
+                Program.Check(NativeComponentFactory.Create(type, owner, owner.ObjectId + 1) is null, "Create must reject a Transform token of another object.");
+                continue;
+            }
+            Component? created = NativeComponentFactory.Create(type, owner, 7);
+            Program.Check(created is not null && created.GetType() == type,
+                $"Kind {kind} ({(NativeComponentKind)kind}): Create built {created?.GetType().Name ?? "null"} instead of {type.Name}.");
         }
-        HashSet<uint> expected = NamedKinds().Where(static kind => kind != (uint)NativeComponentKind.TRANSFORM).ToHashSet();
-        Program.Check(created.Keys.ToHashSet().SetEquals(expected),
-            $"NativeComponentFactory.Create handles kinds [{string.Join(",", created.Keys.Order())}], but the type table expects [{string.Join(",", expected.Order())}].");
-        foreach (uint kind in expected)
-            Program.Check(NativeComponentFactory.GetType(kind)!.Name == created[kind],
-                $"Kind {kind} ({(NativeComponentKind)kind}): the type table lists {NativeComponentFactory.GetType(kind)!.Name} but Create builds {created[kind]}.");
+        Program.Check(NativeComponentFactory.Create(typeof(Script), owner, 7) is null, "Create must return null for a type without a kind.");
     }
-
-    /// @brief case ラベルの列挙子名または数値から kind を得る。
-    static uint KindOf(Group name, Group number) => name.Success ? (uint)Enum.Parse<NativeComponentKind>(name.Value) : uint.Parse(number.Value);
 
     /// @brief ComponentRegistry.inl の各行から C++ 型名と内部型かどうかを読む。
     static Dictionary<string, bool> ReadRegistry()
@@ -136,37 +136,17 @@ internal static class ComponentKindTableTests
         return result;
     }
 
-    /// @brief ManagedObjectControls::Component の switch から kind と ComponentAccess の型を読む。
-    static Dictionary<uint, string> ReadComponentSwitch(string source)
+    /// @brief ManagedNativeComponentKinds.inl の FBZZ_MANAGED_COMPONENT_KIND(KIND_NAME, CppType, CsType) 行から kind と 2 つの型名を読む。
+    static Dictionary<uint, (string CppType, string CsType)> ReadNativeKindTable(string source)
     {
-        int begin = source.IndexOf("ManagedBridgeStatus ManagedObjectControls::Component(", StringComparison.Ordinal);
-        int end = source.IndexOf("bool ManagedObjectControls::IsPendingComponentRemoval", StringComparison.Ordinal);
-        Program.Check(begin >= 0 && end > begin, "ManagedObjectControls::Component was not found; update this test with the refactor.");
-        string body = source[begin..end];
-        int switchStart = body.IndexOf("switch (kind)", StringComparison.Ordinal);
-        Program.Check(switchStart >= 0, "The kind switch in ManagedObjectControls::Component was not found; update this test with the refactor.");
-        body = body[switchStart..];
-        MatchCollection labels = Regex.Matches(body, @"\bcase\s+(?:static_cast<uint32_t>\(ManagedNativeComponentKind::(\w+)\)|(\d+))\s*:");
-        var result = new Dictionary<uint, string>();
-        for (int index = 0; index < labels.Count; index++) {
-            int segmentStart = labels[index].Index + labels[index].Length;
-            int segmentEnd = index + 1 < labels.Count ? labels[index + 1].Index : body.Length;
-            Match access = Regex.Match(body[segmentStart..segmentEnd], @"ComponentAccess<(\w+)>");
-            if (!access.Success) continue;
-            uint kind = KindOf(labels[index].Groups[1], labels[index].Groups[2]);
-            Program.Check(result.TryAdd(kind, access.Groups[1].Value), $"ManagedObjectControls::Component has kind {kind} more than once.");
+        var result = new Dictionary<uint, (string CppType, string CsType)>();
+        foreach (Match match in Regex.Matches(source, @"^FBZZ_MANAGED_COMPONENT_KIND\(\s*(\w+),\s*(\w+),\s*(\w+)\s*\)", RegexOptions.Multiline)) {
+            Program.Check(Enum.TryParse(match.Groups[1].Value, out NativeComponentKind parsed) && Enum.IsDefined(parsed),
+                $"ManagedNativeComponentKinds.inl names {match.Groups[1].Value}, which is not a ManagedNativeComponentKind enumerator.");
+            uint kind = (uint)parsed;
+            Program.Check(result.TryAdd(kind, (match.Groups[2].Value, match.Groups[3].Value)), $"ManagedNativeComponentKinds.inl lists kind {kind} ({parsed}) more than once.");
         }
-        return result;
-    }
-
-    /// @brief FlushScriptRemovals の remove 呼び出しから kind と型を読む。
-    static Dictionary<uint, string> ReadRemovalTable(string source)
-    {
-        var result = new Dictionary<uint, string>();
-        foreach (Match match in Regex.Matches(source, @"remove\.template operator\(\)<(\w+)>\((?:static_cast<uint32_t>\(ManagedNativeComponentKind::(\w+)\)|(\d+))\)")) {
-            uint kind = KindOf(match.Groups[2], match.Groups[3]);
-            Program.Check(result.TryAdd(kind, match.Groups[1].Value), $"ManagedObjectControls::FlushScriptRemovals removes kind {kind} more than once.");
-        }
+        Program.Check(result.Count > 0, "ManagedNativeComponentKinds.inl yielded no entries; update this parser with the refactor.");
         return result;
     }
 

@@ -22,11 +22,15 @@ namespace Fbzz.ScriptGenerator;
 public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
 {
     private const string CONTRACT_FILE = "ManagedBridgeContract.inl";
+    private const string COMPONENT_KINDS_FILE = "ManagedNativeComponentKinds.inl";
+    private const string COMPONENT_KIND_MACRO = "FBZZ_MANAGED_COMPONENT_KIND";
     private const string PREFIX = "FBZZ_MANAGED_";
     private static readonly DiagnosticDescriptor INVALID_CONTRACT = new(
         "FBZZ1010", "Managed bridge contract is invalid", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor MISSING_CONTRACT = new(
         "FBZZ1011", "Managed bridge contract is required", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor INVALID_COMPONENT_KINDS = new(
+        "FBZZ1013", "Managed native Component kind table is invalid", "{0}", "FBZZ", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor INVALID_TARGET = new(
         "FBZZ1012", "Managed bridge target is invalid", "FbzzBindingTarget must be Host or Sdk: {0}", "FBZZ", DiagnosticSeverity.Error, true);
 
@@ -38,6 +42,94 @@ public sealed class ManagedBridgeSourceGenerator : IIncrementalGenerator
             static file => string.Equals(Path.GetFileName(file.Path), CONTRACT_FILE, StringComparison.OrdinalIgnoreCase));
         context.RegisterSourceOutput(target.Combine(contracts.Collect()),
             static (production, input) => Emit(production, input.Left, input.Right));
+        IncrementalValuesProvider<AdditionalText> componentKinds = context.AdditionalTextsProvider.Where(
+            static file => string.Equals(Path.GetFileName(file.Path), COMPONENT_KINDS_FILE, StringComparison.OrdinalIgnoreCase));
+        context.RegisterSourceOutput(target.Combine(componentKinds.Collect()),
+            static (production, input) => EmitComponentKinds(production, input.Left, input.Right));
+    }
+
+    /// @brief ManagedNativeComponentKinds.inl から、SDK の NativeComponentFactory の型表・名前表・Create の switch を生成する。
+    /// @note 表は任意。AdditionalFiles に無ければ何も生成しない (欠落は NativeComponentFactory のコンパイルエラーで分かる)。
+    /// @note TRANSFORM (0) と UI (7) は .inl に載らない。TRANSFORM の型 Transform だけここで明示し、UI は型も名前も空にする。
+    private static void EmitComponentKinds(SourceProductionContext context, string? target, ImmutableArray<AdditionalText> files)
+    {
+        if (target != "Sdk" || files.Length == 0) return;
+        if (files.Length != 1)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_COMPONENT_KINDS, Location.None,
+                "Expose at most one " + COMPONENT_KINDS_FILE + " using AdditionalFiles."));
+            return;
+        }
+        SourceText? text = files[0].GetText(context.CancellationToken);
+        if (text is null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_COMPONENT_KINDS, Location.None, "Cannot read " + files[0].Path));
+            return;
+        }
+        List<(string Kind, string NativeType, string CsType)> rows = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (TextLine line in text.Lines)
+        {
+            string value = line.ToString().Trim();
+            if (value.Length == 0 || value.StartsWith("//", StringComparison.Ordinal)) continue;
+            string[]? arguments = ParseMacroArguments(value);
+            if (arguments is null || arguments.Length != 3 || arguments.Any(static item => item.Length == 0 || !item.All(static ch => char.IsLetterOrDigit(ch) || ch == '_')))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(INVALID_COMPONENT_KINDS, Location.Create(files[0].Path, line.Span, text.Lines.GetLinePositionSpan(line.Span)),
+                    "Expected " + COMPONENT_KIND_MACRO + "(KIND_NAME, CppType, CsType): " + value));
+                return;
+            }
+            if (arguments[0] is "TRANSFORM" or "UI" || !seen.Add(arguments[0]))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(INVALID_COMPONENT_KINDS, Location.Create(files[0].Path, line.Span, text.Lines.GetLinePositionSpan(line.Span)),
+                    "Kind " + arguments[0] + " is duplicated or has no Registry type (TRANSFORM and UI must not be listed)."));
+                return;
+            }
+            rows.Add((arguments[0], arguments[1], arguments[2]));
+        }
+        if (rows.Count == 0)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(INVALID_COMPONENT_KINDS, Location.None, COMPONENT_KINDS_FILE + " has no " + COMPONENT_KIND_MACRO + " rows."));
+            return;
+        }
+        context.AddSource("NativeComponentKinds.g.cs", SourceText.From(GenerateComponentKinds(rows), Encoding.UTF8));
+    }
+
+    /// @brief "FBZZ_MANAGED_COMPONENT_KIND(A, B, C)" の引数を取り出す。形が違えば null。
+    private static string[]? ParseMacroArguments(string line)
+    {
+        if (!line.StartsWith(COMPONENT_KIND_MACRO + "(", StringComparison.Ordinal) || !line.EndsWith(")", StringComparison.Ordinal)) return null;
+        string inner = line.Substring(COMPONENT_KIND_MACRO.Length + 1, line.Length - COMPONENT_KIND_MACRO.Length - 2);
+        return inner.Split(',').Select(static item => item.Trim()).ToArray();
+    }
+
+    private static string GenerateComponentKinds(List<(string Kind, string NativeType, string CsType)> rows)
+    {
+        StringBuilder output = Header("NativeComponentKinds.g.cs", "ManagedNativeComponentKinds.inl から投影した facade 型表・C++ 型名表・Create switch。", false);
+        output.AppendLine("using System;\n");
+        output.AppendLine("internal static partial class NativeComponentFactory\n{");
+        output.AppendLine("    /// @note kind をそのまま添字にする。7 (旧 aggregate UI の予約番号) は null。");
+        output.AppendLine("    static readonly Type?[] s_types = CreateTypeTable();");
+        output.AppendLine("    static readonly string?[] s_nativeNames = CreateNativeNameTable();");
+        output.AppendLine("    static Type?[] CreateTypeTable()\n    {");
+        output.AppendLine("        Type?[] table = new Type?[(int)NativeComponentKind.COUNT];");
+        output.AppendLine("        table[(int)NativeComponentKind.TRANSFORM] = typeof(Transform);");
+        foreach (var row in rows)
+            output.Append("        table[(int)NativeComponentKind.").Append(row.Kind).Append("] = typeof(").Append(row.CsType).AppendLine(");");
+        output.AppendLine("        return table;\n    }");
+        output.AppendLine("    static string?[] CreateNativeNameTable()\n    {");
+        output.AppendLine("        string?[] table = new string?[(int)NativeComponentKind.COUNT];");
+        foreach (var row in rows)
+            output.Append("        table[(int)NativeComponentKind.").Append(row.Kind).Append("] = ").Append(Quote(row.NativeType)).AppendLine(";");
+        output.AppendLine("        return table;\n    }");
+        output.AppendLine("    /// @brief kind に対応する C++ の Component 型名を返す。TRANSFORM・UI・範囲外は null。");
+        output.AppendLine("    internal static string? NativeName(uint kind) => kind < s_nativeNames.Length ? s_nativeNames[kind] : null;");
+        output.AppendLine("    /// @brief TRANSFORM と UI を除く kind の facade を保存済み token から復元する。未対応は null。");
+        output.AppendLine("    static Component? CreateNative(uint kind, GameObject owner, ulong token) => kind switch\n    {");
+        foreach (var row in rows)
+            output.Append("        (uint)NativeComponentKind.").Append(row.Kind).Append(" => new ").Append(row.CsType).AppendLine("(owner, token),");
+        output.AppendLine("        _ => null\n    };\n}");
+        return output.ToString();
     }
 
     private static void Emit(SourceProductionContext context, string? target, ImmutableArray<AdditionalText> files)
