@@ -64,7 +64,7 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
 
 void RayDebugPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Purpose = RenderResourceAccessPurpose;
     builder.Write(resname::RAY_DEBUG_RESULT, Purpose::UAV);
     if (m_scene.instanceCount) {
         builder.Read(resname::RAY_SCENE_TLAS, Purpose::TRACE_READ);
@@ -106,7 +106,7 @@ void RayDebugPass::Execute(PassResources& resources, RenderPassContext& context)
 
 void RayDebugCopyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read(resname::RAY_DEBUG_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
+    builder.Read(resname::RAY_DEBUG_RESULT, RenderResourceAccessPurpose::SHADER_READ);
     builder.ReadWrite(m_outputName);
 }
 void RayDebugCopyPass::Execute(PassResources& resources, RenderPassContext& context)

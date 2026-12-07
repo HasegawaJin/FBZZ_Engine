@@ -43,10 +43,10 @@ bool SameInstances(const std::vector<RayInstance>& left, const std::vector<RayIn
     }
     return true;
 }
-RenderGraph::ResourceDesc BufferDescription(const IBuffer& buffer)
+RenderGraphResourceDesc BufferDescription(const IBuffer& buffer)
 {
-    RenderGraph::ResourceDesc desc;
-    desc.kind = RenderGraph::ResourceKind::Buffer;
+    RenderGraphResourceDesc desc;
+    desc.kind = RenderGraphResourceKind::Buffer;
     desc.external = true;
     desc.transient = false;
     desc.allowAliasing = false;
@@ -54,10 +54,10 @@ RenderGraph::ResourceDesc BufferDescription(const IBuffer& buffer)
     desc.stride = buffer.GetStride();
     return desc;
 }
-RenderGraph::ResourceDesc AsDescription(bool external)
+RenderGraphResourceDesc AsDescription(bool external)
 {
-    RenderGraph::ResourceDesc desc;
-    desc.kind = RenderGraph::ResourceKind::AccelerationStructure;
+    RenderGraphResourceDesc desc;
+    desc.kind = RenderGraphResourceKind::AccelerationStructure;
     desc.external = external;
     desc.transient = false;
     desc.allowAliasing = false;
@@ -86,8 +86,8 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
     }
 
     m_preparation.BeginBuild();
-    using Usage = RenderGraph::ResourceUsage;
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Usage = RenderResourceUsage;
+    using Purpose = RenderResourceAccessPurpose;
     std::vector<ResourceHandle<AccelerationStructureTag>> bottomLevels;
     std::vector<std::string> bottomNames;
     std::vector<size_t> createdGeometry;
@@ -163,7 +163,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
             m_geometry.push_back({key, handle, frameStamp});
             found = m_geometry.end() - 1;
             m_preparation.DeclareAccelerationStructure(bottomName, handle, AsDescription(false));
-            std::vector<RenderGraph::ResourceAccess> accesses = {
+            std::vector<RenderResourceAccess> accesses = {
                 {vertexName, Usage::Read, Purpose::BUILD_INPUT},
                 {bottomName, Usage::Write, Purpose::AS_WRITE}};
             if (key.indexCount) {
@@ -284,7 +284,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
             return fail();
         }
         m_preparation.DeclareAccelerationStructure(resname::RAY_TLAS, result.topLevel, AsDescription(false));
-        std::vector<RenderGraph::ResourceAccess> topAccesses;
+        std::vector<RenderResourceAccess> topAccesses;
         topAccesses.reserve(bottomNames.size() + 1);
         topAccesses.push_back({std::string(resname::RAY_TLAS), Usage::Write, Purpose::AS_WRITE});
         for (const auto& name : bottomNames) {

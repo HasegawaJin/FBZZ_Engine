@@ -32,7 +32,7 @@ std::vector<std::string> OrderedNames(const RG& graph)
 {
     std::vector<std::string> names;
     for (const size_t index : graph.GetLastReport().executionOrder)
-        names.push_back(graph.GetPasses()[index].name);
+        names.push_back(graph.Declaration().Passes()[index].name);
     return names;
 }
 
@@ -40,7 +40,7 @@ std::vector<std::string> CulledNames(const RG& graph)
 {
     std::vector<std::string> names;
     for (const size_t index : graph.GetLastReport().culledPasses)
-        names.push_back(graph.GetPasses()[index].name);
+        names.push_back(graph.Declaration().Passes()[index].name);
     return names;
 }
 
@@ -50,19 +50,19 @@ void AddPass(RG& graph,
              std::initializer_list<std::string_view> writes,
              bool allowCulling = true)
 {
-    graph.AddPass(name, reads, writes, [] {}, allowCulling);
+    graph.Declaration().AddPass(name, reads, writes, [] {}, allowCulling);
 }
 
-RG::ResourceDesc TransientRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc TransientRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 1, true, false, true };
 }
 
 /// external か !transient が «外から持ち込まれた» の印。producer が居なくても読める。
-RG::ResourceDesc ImportedRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc ImportedRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 1, true, true, false };
 }
 
@@ -77,14 +77,14 @@ TEST_F(RenderGraphTest, CaptureHookRunsAfterProfilingAndBeforeTheNextOverwrite)
     int imageValue = 0;
     bool gpuActive = false;
     std::vector<int> captured;
-    graph.AddPass("Opaque", {}, { "HDR" }, [&] { imageValue = 7; });
-    graph.AddPass("Unused", {}, { "UnusedImage" }, [&] { ADD_FAILURE(); });
-    graph.AddPass("Transparent", { "HDR" }, { "HDR" }, [&] { imageValue = 42; });
-    graph.AddPass("Composite", { "HDR" }, { "Output" }, [] {});
-    graph.SetOutputs({ "Output" });
-    graph.SetGpuProfilerHooks([&](std::string_view) { gpuActive = true; },
+    graph.Declaration().AddPass("Opaque", {}, { "HDR" }, [&] { imageValue = 7; });
+    graph.Declaration().AddPass("Unused", {}, { "UnusedImage" }, [&] { ADD_FAILURE(); });
+    graph.Declaration().AddPass("Transparent", { "HDR" }, { "HDR" }, [&] { imageValue = 42; });
+    graph.Declaration().AddPass("Composite", { "HDR" }, { "Output" }, [] {});
+    graph.Declaration().SetOutputs({ "Output" });
+    graph.Executor().SetGpuProfilerHooks([&](std::string_view) { gpuActive = true; },
                               [&](std::string_view) { gpuActive = false; });
-    graph.SetPassCompletedHook([&](size_t index) {
+    graph.Executor().SetPassCompletedHook([&](size_t index) {
         EXPECT_FALSE(gpuActive);
         EXPECT_NE(index, 1u);
         EXPECT_EQ(graph.GetLastReport().profiles.size(), captured.size() + 1);
@@ -101,10 +101,10 @@ TEST_F(RenderGraphTest, FailedPlanDoesNotInvokeCaptureHook)
 {
     RG graph;
     bool captured = false;
-    graph.AddPass("A", { "B" }, { "A" }, [] {});
-    graph.AddPass("B", { "A" }, { "B" }, [] {});
-    graph.SetOutputs({ "A" });
-    graph.SetPassCompletedHook([&](size_t) { captured = true; });
+    graph.Declaration().AddPass("A", { "B" }, { "A" }, [] {});
+    graph.Declaration().AddPass("B", { "A" }, { "B" }, [] {});
+    graph.Declaration().SetOutputs({ "A" });
+    graph.Executor().SetPassCompletedHook([&](size_t) { captured = true; });
     EXPECT_FALSE(graph.Execute());
     EXPECT_FALSE(captured);
 }
@@ -115,12 +115,12 @@ TEST_F(RenderGraphTest, FailedPlanDoesNotInvokeCaptureHook)
 TEST_F(RenderGraphTest, ExecutesLivePassesInRegistrationOrder)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Bloom", { "HDR" }, { "Bloom" });
     AddPass(graph, "Composite", { "HDR", "Bloom" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -135,14 +135,14 @@ TEST_F(RenderGraphTest, KeepsRelativeOrderOfExistingPassesWhenAnotherIsInserted)
     // 無関係なパスの相対順序が入れ替わり、絵が静かに変わる。
     const auto orderWith = [](bool withExtra) {
         RG graph;
-        graph.DeclareResource("HDR", TransientRT());
-        graph.DeclareResource("Output", ImportedRT());
+        graph.Declaration().DeclareResource("HDR", TransientRT());
+        graph.Declaration().DeclareResource("Output", ImportedRT());
         AddPass(graph, "Geometry", {}, { "HDR" });
         if (withExtra)
             AddPass(graph, "Decal", { "HDR" }, { "HDR" });
         AddPass(graph, "Particle", { "HDR" }, { "HDR" });
         AddPass(graph, "Composite", { "HDR" }, { "Output" });
-        graph.SetOutputs({ "Output" });
+        graph.Declaration().SetOutputs({ "Output" });
         EXPECT_TRUE(graph.Plan());
         return OrderedNames(graph);
     };
@@ -161,13 +161,13 @@ TEST_F(RenderGraphTest, ProducesIdenticalOrderAcrossRepeatedPlans)
     // producer / readersSinceLastWrite / byName が unordered_map を経由するので、
     // 実装が «たまたま» 決まった順に依存していると、ここで揺れる。
     RG graph;
-    graph.DeclareResource("A", TransientRT());
-    graph.DeclareResource("B", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("A", TransientRT());
+    graph.Declaration().DeclareResource("B", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeA", {}, { "A" });
     AddPass(graph, "MakeB", {}, { "B" });
     AddPass(graph, "Combine", { "A", "B" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
     const std::vector<std::string> first = OrderedNames(graph);
@@ -185,14 +185,14 @@ TEST_F(RenderGraphTest, DoesNotDeadlockWhenAPassReadsAndWritesTheSameResource)
     // ReadWrite は RAW と WAR の両方の辺を張るが、自分自身への辺は張ってはいけない。
     // 張ると indegree が 0 に戻らず、そのパスが実行順から丸ごと落ちる。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
-    graph.AddPass("Tonemap",
-                  { RG::ResourceAccess{ "HDR", RG::ResourceUsage::ReadWrite } },
+    graph.Declaration().AddPass("Tonemap",
+                  { renderer::RenderResourceAccess{ "HDR", renderer::RenderResourceUsage::ReadWrite } },
                   [] {});
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -205,14 +205,14 @@ TEST_F(RenderGraphTest, OrdersOverwritingPassAfterEveryReaderOfThePreviousGenera
 {
     // WAR: HDR を読む Bloom / SSAO を追い越して HDR を上書きしてはいけない。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Bloom", { "HDR" }, { "Bloom" });
     AddPass(graph, "SSAO", { "HDR" }, { "SSAO" });
     AddPass(graph, "Overwrite", { "Bloom", "SSAO" }, { "HDR" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -230,13 +230,13 @@ TEST_F(RenderGraphTest, OrdersOverwritingPassAfterEveryReaderOfThePreviousGenera
 TEST_F(RenderGraphTest, CullsPassesThatNoOutputDependsOn)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Unused", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Unused", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Orphan", {}, { "Unused" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -249,12 +249,12 @@ TEST_F(RenderGraphTest, KeepsPassesThatOptedOutOfCullingEvenWhenUnreachable)
 {
     // 外部副作用だけが目的のパス (IBL の BRDF LUT 焼き付けなど) の受け皿。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "BakeLut", {}, {}, /*allowCulling=*/false);
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -267,7 +267,7 @@ TEST_F(RenderGraphTest, KeepsPassesThatOptedOutOfCullingEvenWhenUnreachable)
 TEST_F(RenderGraphTest, KeepsEveryPassWhenNoOutputIsDeclared)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Orphan", {}, { "Unused" });
 
@@ -285,15 +285,15 @@ TEST_F(RenderGraphTest, RejectsPlanWhenNoLivePassWritesARequiredOutput)
     // 実際に起きた不具合の回帰。Composite の «出力先を LDR にするか Output にするか» の
     // 判定が RenderSystem 側とパス側で食い違うと、Output を誰も書かないフレームになる。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("LDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("LDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Composite", { "HDR" }, { "LDR" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     std::string logged;
-    graph.SetDebugLogHook([&logged](const char* message) { logged = message; });
+    graph.Planner().SetDebugLogHook([&logged](const char* message) { logged = message; });
 
     EXPECT_FALSE(graph.Plan());
     EXPECT_NE(logged.find("Output"), std::string::npos);
@@ -303,13 +303,13 @@ TEST_F(RenderGraphTest, RejectsPlanWhenNoLivePassWritesARequiredOutput)
 TEST_F(RenderGraphTest, RejectsPlanWhenAReadResourceHasNoProducerAndIsNotImported)
 {
     RG graph;
-    graph.DeclareResource("Missing", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Missing", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Present", { "Missing" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     std::string logged;
-    graph.SetDebugLogHook([&logged](const char* message) { logged = message; });
+    graph.Planner().SetDebugLogHook([&logged](const char* message) { logged = message; });
 
     EXPECT_FALSE(graph.Plan());
     EXPECT_NE(logged.find("Missing"), std::string::npos);
@@ -321,13 +321,13 @@ TEST_F(RenderGraphTest, IgnoresUnresolvedReadsOfPassesThatGetCulled)
     // 申告を契約にするのは «実際に実行されるパス» だけ。刈られるパスの申告漏れで
     // Plan 全体を落とすと、設定を 1 つ切った途端に画面が出なくなる。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Missing", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Missing", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Orphan", { "Missing" }, { "Unused" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -338,10 +338,10 @@ TEST_F(RenderGraphTest, IgnoresUnresolvedReadsOfPassesThatGetCulled)
 TEST_F(RenderGraphTest, AllowsReadingAnImportedResourceWithoutAnyProducer)
 {
     RG graph;
-    graph.DeclareResource("History", ImportedRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("History", ImportedRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Resolve", { "History" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     EXPECT_TRUE(graph.Plan());
 }
@@ -351,11 +351,11 @@ TEST_F(RenderGraphTest, SchedulesProducerBeforeConsumerEvenWhenRegisteredLater)
 {
     // 登録順は正しいトポロジカル順でなくてよい。依存が順序を決める。
     RG graph;
-    graph.DeclareResource("Shadow", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Shadow", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Present", { "Shadow" }, { "Output" });
     AddPass(graph, "ShadowMap", {}, { "Shadow" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -368,13 +368,13 @@ TEST_F(RenderGraphTest, CullsIndependentlyOfRegistrationOrder)
     // 生存判定も «後ろから前へ 1 回» の走査ではなく、出力から辿れるかで決まる。
     // 消費者より後ろに登録された生産者が刈られてはいけない。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Unused", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Unused", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Present", { "HDR" }, { "Output" });
     AddPass(graph, "Orphan", {}, { "Unused" });
     AddPass(graph, "Geometry", {}, { "HDR" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -388,16 +388,16 @@ TEST_F(RenderGraphTest, RejectsPlanWhenPassesFormACycle)
     // 並べ替えができるようになった以上、循環は本当に作れる。
     // 無限ループにならず false を返すこと。
     RG graph;
-    graph.DeclareResource("Encoded", TransientRT());
-    graph.DeclareResource("Decoded", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Encoded", TransientRT());
+    graph.Declaration().DeclareResource("Decoded", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Encode", { "Decoded" }, { "Encoded" });
     AddPass(graph, "Decode", { "Encoded" }, { "Decoded" });
     AddPass(graph, "Present", { "Decoded" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     std::string logged;
-    graph.SetDebugLogHook([&logged](const char* message) { logged = message; });
+    graph.Planner().SetDebugLogHook([&logged](const char* message) { logged = message; });
 
     EXPECT_FALSE(graph.Plan());
     EXPECT_NE(logged.find("cycle"), std::string::npos);
@@ -410,14 +410,14 @@ TEST_F(RenderGraphTest, LinearisesMutuallyDependentPassesByWriteGeneration)
     // パスへ向かうので、A→B と B→A が同時に張られることが構造的に起きないため。
     // 「循環でグラフが止まる」を心配しなくてよい根拠をここに固定する。
     RG graph;
-    graph.DeclareResource("A", TransientRT());
-    graph.DeclareResource("B", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("A", TransientRT());
+    graph.Declaration().DeclareResource("B", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Seed", {}, { "A", "B" });
     AddPass(graph, "First", { "A" }, { "B" });
     AddPass(graph, "Second", { "B" }, { "A" });
     AddPass(graph, "Present", { "A" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -433,17 +433,17 @@ namespace {
 /// 言っていないので、2 本をどう混ぜるかはスケジューラーの自由になる。
 void BuildTwoIndependentChains(RG& graph)
 {
-    graph.DeclareResource("A", TransientRT());
-    graph.DeclareResource("B", TransientRT());
-    graph.DeclareResource("Out1", TransientRT());
-    graph.DeclareResource("Out2", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("A", TransientRT());
+    graph.Declaration().DeclareResource("B", TransientRT());
+    graph.Declaration().DeclareResource("Out1", TransientRT());
+    graph.Declaration().DeclareResource("Out2", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeA", {}, { "A" });
     AddPass(graph, "MakeB", {}, { "B" });
     AddPass(graph, "UseA", { "A" }, { "Out1" });
     AddPass(graph, "UseB", { "B" }, { "Out2" });
     AddPass(graph, "Combine", { "Out1", "Out2" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 }
 
 } // namespace
@@ -456,7 +456,7 @@ TEST_F(RenderGraphTest, FallsBackToRegistrationOrderWhenDependenciesLeaveTheChoi
 
     ASSERT_TRUE(graph.Plan());
 
-    EXPECT_EQ(graph.GetSchedulePolicy(), RG::SchedulePolicy::RegistrationOrder);
+    EXPECT_EQ(graph.Planner().GetScheduleMode(), renderer::RenderGraphScheduleMode::RegistrationOrder);
     EXPECT_EQ(OrderedNames(graph),
               (std::vector<std::string>{ "MakeA", "MakeB", "UseA", "UseB", "Combine" }));
 }
@@ -468,7 +468,7 @@ TEST_F(RenderGraphTest, InterleavesChainsToShortenLifetimesUnderMinimizeLifetime
     // 登録順のままだと A と B が同時に生きる区間ができる。
     RG graph;
     BuildTwoIndependentChains(graph);
-    graph.SetSchedulePolicy(RG::SchedulePolicy::MinimizeLifetimes);
+    graph.Planner().SetScheduleMode(renderer::RenderGraphScheduleMode::MinimizeLifetimes);
 
     ASSERT_TRUE(graph.Plan());
 
@@ -481,23 +481,23 @@ TEST_F(RenderGraphTest, KeepsWriteGenerationOrderRegardlessOfPolicy)
 {
     // 同じリソースへの書き込み順は «意図» なので、どの方針でも動かしてはいけない。
     // Sky は Geometry の上に描く。入れ替わったら絵が変わる。
-    const auto orderUnder = [](RG::SchedulePolicy policy) {
+    const auto orderUnder = [](renderer::RenderGraphScheduleMode policy) {
         RG graph;
-        graph.DeclareResource("HDR", TransientRT());
-        graph.DeclareResource("Side", TransientRT());
-        graph.DeclareResource("Output", ImportedRT());
+        graph.Declaration().DeclareResource("HDR", TransientRT());
+        graph.Declaration().DeclareResource("Side", TransientRT());
+        graph.Declaration().DeclareResource("Output", ImportedRT());
         AddPass(graph, "Geometry", {}, { "HDR" });
         AddPass(graph, "MakeSide", {}, { "Side" });
         AddPass(graph, "Sky", { "HDR" }, { "HDR" });
         AddPass(graph, "Composite", { "HDR", "Side" }, { "Output" });
-        graph.SetOutputs({ "Output" });
-        graph.SetSchedulePolicy(policy);
+        graph.Declaration().SetOutputs({ "Output" });
+        graph.Planner().SetScheduleMode(policy);
         EXPECT_TRUE(graph.Plan());
         return OrderedNames(graph);
     };
 
-    for (const RG::SchedulePolicy policy : { RG::SchedulePolicy::RegistrationOrder,
-                                             RG::SchedulePolicy::MinimizeLifetimes }) {
+    for (const renderer::RenderGraphScheduleMode policy : { renderer::RenderGraphScheduleMode::RegistrationOrder,
+                                             renderer::RenderGraphScheduleMode::MinimizeLifetimes }) {
         const std::vector<std::string> order = orderUnder(policy);
         const auto indexOf = [&order](std::string_view name) {
             return std::find(order.begin(), order.end(), name) - order.begin();
@@ -510,22 +510,22 @@ TEST_F(RenderGraphTest, KeepsWriteGenerationOrderRegardlessOfPolicy)
 TEST_F(RenderGraphTest, AgreesBetweenPoliciesWhenTheOrderIsFullyConstrained)
 {
     // 依存が一本道なら方針は結果に影響しない。
-    const auto orderUnder = [](RG::SchedulePolicy policy) {
+    const auto orderUnder = [](renderer::RenderGraphScheduleMode policy) {
         RG graph;
-        graph.DeclareResource("A", TransientRT());
-        graph.DeclareResource("B", TransientRT());
-        graph.DeclareResource("Output", ImportedRT());
+        graph.Declaration().DeclareResource("A", TransientRT());
+        graph.Declaration().DeclareResource("B", TransientRT());
+        graph.Declaration().DeclareResource("Output", ImportedRT());
         AddPass(graph, "First", {}, { "A" });
         AddPass(graph, "Second", { "A" }, { "B" });
         AddPass(graph, "Third", { "B" }, { "Output" });
-        graph.SetOutputs({ "Output" });
-        graph.SetSchedulePolicy(policy);
+        graph.Declaration().SetOutputs({ "Output" });
+        graph.Planner().SetScheduleMode(policy);
         EXPECT_TRUE(graph.Plan());
         return OrderedNames(graph);
     };
 
-    EXPECT_EQ(orderUnder(RG::SchedulePolicy::RegistrationOrder),
-              orderUnder(RG::SchedulePolicy::MinimizeLifetimes));
+    EXPECT_EQ(orderUnder(renderer::RenderGraphScheduleMode::RegistrationOrder),
+              orderUnder(renderer::RenderGraphScheduleMode::MinimizeLifetimes));
 }
 
 /// @name 構成テキスト
@@ -534,13 +534,13 @@ TEST_F(RenderGraphTest, AgreesBetweenPoliciesWhenTheOrderIsFullyConstrained)
 TEST_F(RenderGraphTest, DescribesExecutionOrderCulledPassesAndLifetimes)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT(1920, 1080));
-    graph.DeclareResource("Unused", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("Unused", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Orphan", {}, { "Unused" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
     const std::string described = graph.DescribeLastPlan();
@@ -559,11 +559,11 @@ TEST_F(RenderGraphTest, OmitsTimingFromTheDescriptionSoDiffsStayStable)
 {
     // 計測値が混ざるとフレームごとに差分が出て、順序の変化が埋もれる。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Execute());
     ASSERT_FALSE(graph.GetLastReport().profiles.empty());
@@ -581,15 +581,15 @@ TEST_F(RenderGraphTest, OmitsTimingFromTheDescriptionSoDiffsStayStable)
 TEST_F(RenderGraphTest, InvokesCallbacksOfLivePassesOnlyAndInExecutionOrder)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Unused", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Unused", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
 
     std::vector<std::string> invoked;
-    graph.AddPass("Geometry", {}, { "HDR" }, [&invoked] { invoked.push_back("Geometry"); });
-    graph.AddPass("Orphan", {}, { "Unused" }, [&invoked] { invoked.push_back("Orphan"); });
-    graph.AddPass("Present", { "HDR" }, { "Output" }, [&invoked] { invoked.push_back("Present"); });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().AddPass("Geometry", {}, { "HDR" }, [&invoked] { invoked.push_back("Geometry"); });
+    graph.Declaration().AddPass("Orphan", {}, { "Unused" }, [&invoked] { invoked.push_back("Orphan"); });
+    graph.Declaration().AddPass("Present", { "HDR" }, { "Output" }, [&invoked] { invoked.push_back("Present"); });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Execute());
 
@@ -600,11 +600,11 @@ TEST_F(RenderGraphTest, InvokesCallbacksOfLivePassesOnlyAndInExecutionOrder)
 TEST_F(RenderGraphTest, ReusedGraphExecutesCurrentFrameCallbacks)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, {"HDR"});
     AddPass(graph, "Present", {"HDR"}, {"Output"});
-    graph.SetOutputs({"Output"});
+    graph.Declaration().SetOutputs({"Output"});
     ASSERT_TRUE(graph.Plan());
     const auto* plannedOrder = graph.GetLastReport().executionOrder.data();
 

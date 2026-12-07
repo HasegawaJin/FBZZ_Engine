@@ -539,7 +539,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             first.BeginBuild();
             second.BeginBuild();
             for (auto* pipeline : {&first, &second}) {
-                pipeline->AddRawPass("SameName", std::vector<renderer::RenderGraph::ResourceAccess>{}, [&] {
+                pipeline->AddRawPass("SameName", std::vector<renderer::RenderResourceAccess>{}, [&] {
                     device.SetRenderTarget(output, resources);
                     device.Clear({0.2f, 0.3f, 0.4f, 1.0f});
                 }, false);
@@ -548,7 +548,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
                     [&](std::string_view name) { device.GpuProfEndPass(name.data()); });
             }
             if (frame >= 3) {
-                first.AddRawPass("Extra", std::vector<renderer::RenderGraph::ResourceAccess>{}, [] {}, false);
+                first.AddRawPass("Extra", std::vector<renderer::RenderResourceAccess>{}, [] {}, false);
             }
             if (frame >= 2)
                 plan.reflection.fallbackReason = renderer::RenderPlanReason::RAY_COVERAGE_INCOMPLETE;
@@ -888,7 +888,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             const auto gpuTable = resources.CreateStructuredBuffer(table, 1, sizeof(math::Vector4));
             ASSERT_TRUE(vertexBuffer.IsValid() && gpuTable.IsValid());
             renderer::RenderPipeline typedPipeline;
-            renderer::RenderGraph::ResourceDesc bufferDescription;
+            renderer::RenderGraphResourceDesc bufferDescription;
             bufferDescription.byteSize = sizeof(vertices);
             bufferDescription.stride = sizeof(math::Vector3);
             bufferDescription.external = true;
@@ -898,9 +898,9 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             tableDescription.stride = sizeof(math::Vector4);
             typedPipeline.DeclareStructuredBuffer("GpuTable", gpuTable, tableDescription);
             bool typedPassRan = false;
-            typedPipeline.AddRawPass("InspectTypedResources", std::vector<renderer::RenderGraph::ResourceAccess>{
-                {"Vertices", renderer::RenderGraph::ResourceUsage::Read, renderer::RenderGraph::ResourceAccessPurpose::BUILD_INPUT},
-                {"GpuTable", renderer::RenderGraph::ResourceUsage::Read, renderer::RenderGraph::ResourceAccessPurpose::SHADER_READ}
+            typedPipeline.AddRawPass("InspectTypedResources", std::vector<renderer::RenderResourceAccess>{
+                {"Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT},
+                {"GpuTable", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ}
             }, [&](renderer::PassResources& passResources) {
                 typedPassRan = true;
                 EXPECT_EQ(passResources.Buffer("Vertices"), vertexBuffer);
@@ -918,7 +918,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             EXPECT_EQ(context.resourceRegistry.StructuredBuffer("GpuTable"), gpuTable);
             const auto& lifetimes = typedPipeline.LastReport().lifetimes;
             const auto declaredVertices = std::find_if(lifetimes.begin(), lifetimes.end(),
-                [](const renderer::RenderGraph::ResourceLifetime& lifetime) { return lifetime.name == "Vertices"; });
+                [](const renderer::RenderGraphResourceLifetime& lifetime) { return lifetime.name == "Vertices"; });
             ASSERT_NE(declaredVertices, lifetimes.end());
             EXPECT_EQ(declaredVertices->desc.byteSize, sizeof(vertices));
             EXPECT_EQ(declaredVertices->desc.stride, sizeof(math::Vector3));

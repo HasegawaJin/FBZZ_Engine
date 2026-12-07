@@ -156,7 +156,7 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     const bool rayReflectionActive = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
         && resources.Get(ctx.handles.rayReflectionResult);
     postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
-    postData.reflectionResolveEnabled = ctx.hybridReflectionResolveActive ? 1.0f : 0.0f;
+    postData.reflectionResolveEnabled = ctx.externalReflectionResolvePlanned ? 1.0f : 0.0f;
     postData.texelSize[0] = 1.0f / static_cast<float>(ctx.width);
     postData.texelSize[1] = 1.0f / static_cast<float>(ctx.height);
     postData.screenSize[0] = static_cast<float>(ctx.width);

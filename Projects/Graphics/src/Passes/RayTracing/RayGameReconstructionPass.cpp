@@ -13,7 +13,7 @@ namespace fbzz::renderer {
 
 void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::RAY_GAME_TRANSPORT, Purpose::SHADER_READ);
     builder.Read(resname::RAY_GAME_SURFACE, Purpose::SHADER_READ);
     if (m_spatial) {

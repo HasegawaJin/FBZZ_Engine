@@ -53,8 +53,8 @@ void RenderPassCapture::Invalidate()
     // m_gallery は消さない。タイルは GPU リソースを持つため、毎フレーム捨てて作り直すと一覧を開いている間ずっと RT を確保し直すことになる。中身の更新は CaptureGallery。
 }
 
-void RenderPassCapture::Begin(const std::vector<renderer::RenderGraph::RenderPass>& passes,
-                              const renderer::RenderGraph::ExecutionReport& report)
+void RenderPassCapture::Begin(const std::vector<renderer::RenderGraphPass>& passes,
+                              const renderer::RenderGraphExecutionReport& report)
 {
     Invalidate();
     for (const auto& lifetime : report.lifetimes) {
@@ -209,7 +209,7 @@ void RenderPassCapture::CapturePreview(size_t graphIndex, RenderPassContext& ctx
         CollectImages(ctx, name, m_outputs);
     };
     for (const auto& access : pass->accesses) {
-        if (access.usage != renderer::RenderGraph::ResourceUsage::Read) {
+        if (access.usage != renderer::RenderResourceUsage::Read) {
             addResource(access.name);
         }
     }
@@ -344,7 +344,7 @@ void RenderPassCapture::CaptureGallery(RenderPassContext& ctx)
         : std::string("This renderer backend cannot capture diagnostic images.");
 }
 
-void RenderPassCapture::Finish(const renderer::RenderGraph::ExecutionReport& report,
+void RenderPassCapture::Finish(const renderer::RenderGraphExecutionReport& report,
                                const GpuProfilerSnapshot& gpuSnapshot,
                                const GpuProfilerViewMetadata& capturedView)
 {

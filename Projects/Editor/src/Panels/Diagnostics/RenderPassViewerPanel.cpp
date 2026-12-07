@@ -19,7 +19,7 @@ namespace fbzz::editor {
 namespace {
 
 using Capture = renderer::RenderPassCapture;
-using Usage = renderer::RenderGraph::ResourceUsage;
+using Usage = renderer::RenderResourceUsage;
 
 const ImVec4 READ_COLOR{ 0.45f, 0.72f, 1.00f, 1.0f };
 const ImVec4 WRITE_COLOR{ 1.00f, 0.66f, 0.32f, 1.0f };
@@ -85,7 +85,7 @@ IssueStyle StyleOf(Capture::GalleryTile::Issue issue)
 bool Reads(const Capture::PassInfo& pass, const std::string& name)
 {
     return std::any_of(pass.accesses.begin(), pass.accesses.end(),
-        [&name](const renderer::RenderGraph::ResourceAccess& access) {
+        [&name](const renderer::RenderResourceAccess& access) {
             return access.name == name && access.usage != Usage::Write;
         });
 }
@@ -93,7 +93,7 @@ bool Reads(const Capture::PassInfo& pass, const std::string& name)
 bool Writes(const Capture::PassInfo& pass, const std::string& name)
 {
     return std::any_of(pass.accesses.begin(), pass.accesses.end(),
-        [&name](const renderer::RenderGraph::ResourceAccess& access) {
+        [&name](const renderer::RenderResourceAccess& access) {
             return access.name == name && access.usage != Usage::Read;
         });
 }

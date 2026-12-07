@@ -276,7 +276,7 @@ protected:
         m_state.gpu = m_cache.Prepare(m_state.scene, context);
         EXPECT_TRUE(m_state.gpu.ready);
         renderer::RenderPipeline pipeline;
-        renderer::RenderGraph::ResourceDesc imported;
+        renderer::RenderGraphResourceDesc imported;
         imported.external = true;
         imported.transient = imported.allowAliasing = false;
         imported.width = imported.height = 1;

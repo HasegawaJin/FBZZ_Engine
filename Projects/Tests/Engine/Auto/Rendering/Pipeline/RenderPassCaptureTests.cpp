@@ -44,13 +44,13 @@ protected:
         return result;
     }
 
-    renderer::RenderGraph::ExecutionReport BeginSinglePass(renderer::RenderPassCapture& capture) const
+    renderer::RenderGraphExecutionReport BeginSinglePass(renderer::RenderPassCapture& capture) const
     {
         renderer::RenderGraph graph;
-        graph.AddPass("Effect", {}, {"Output"}, [] {});
-        graph.SetOutputs({"Output"});
+        graph.Declaration().AddPass("Effect", {}, {"Output"}, [] {});
+        graph.Declaration().SetOutputs({"Output"});
         EXPECT_TRUE(graph.Plan());
-        capture.Begin(graph.GetPasses(), graph.GetLastReport());
+        capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
         auto report = graph.GetLastReport();
         report.profiles = {{"Effect", 2}};
         return report;
@@ -64,21 +64,21 @@ TEST_F(RenderPassCaptureTest, SelectionTracksNameAndOccurrenceWhenEarlierPassesA
     capture.request.passName = "Effect";
     capture.request.occurrence = 1;
     renderer::RenderGraph graph;
-    graph.AddPass("Effect", {}, { "HDR" }, [] {});
-    graph.AddPass("Effect", { "HDR" }, { "HDR" }, [] {});
-    graph.SetOutputs({ "HDR" });
+    graph.Declaration().AddPass("Effect", {}, { "HDR" }, [] {});
+    graph.Declaration().AddPass("Effect", { "HDR" }, { "HDR" }, [] {});
+    graph.Declaration().SetOutputs({ "HDR" });
     ASSERT_TRUE(graph.Plan());
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     EXPECT_FALSE(capture.WantsPass(0));
     EXPECT_TRUE(capture.WantsPass(1));
 
     graph.Clear();
-    graph.AddPass("Setup", {}, {}, [] {}, false);
-    graph.AddPass("Effect", {}, { "HDR" }, [] {});
-    graph.AddPass("Effect", { "HDR" }, { "HDR" }, [] {});
-    graph.SetOutputs({ "HDR" });
+    graph.Declaration().AddPass("Setup", {}, {}, [] {}, false);
+    graph.Declaration().AddPass("Effect", {}, { "HDR" }, [] {});
+    graph.Declaration().AddPass("Effect", { "HDR" }, { "HDR" }, [] {});
+    graph.Declaration().SetOutputs({ "HDR" });
     ASSERT_TRUE(graph.Plan());
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     EXPECT_FALSE(capture.WantsPass(1));
     EXPECT_TRUE(capture.WantsPass(2));
     ASSERT_EQ(capture.Passes().size(), 3u);
@@ -91,16 +91,16 @@ TEST_F(RenderPassCaptureTest, CulledAndMissingSelectionsNeverKeepThePreviousInde
     renderer::RenderPassCapture capture;
     capture.request.passName = "Bloom";
     renderer::RenderGraph graph;
-    graph.AddPass("Bloom", {}, { "Bloom" }, [] {});
-    graph.SetOutputs({ "Bloom" });
+    graph.Declaration().AddPass("Bloom", {}, { "Bloom" }, [] {});
+    graph.Declaration().SetOutputs({ "Bloom" });
     ASSERT_TRUE(graph.Plan());
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     EXPECT_TRUE(capture.WantsPass(0));
 
-    graph.AddPass("Composite", {}, { "Output" }, [] {});
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().AddPass("Composite", {}, { "Output" }, [] {});
+    graph.Declaration().SetOutputs({ "Output" });
     ASSERT_TRUE(graph.Plan());
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     EXPECT_FALSE(capture.WantsPass(0));
     EXPECT_FALSE(capture.HasPreview());
     ASSERT_EQ(capture.Passes().size(), 2u);
@@ -108,7 +108,7 @@ TEST_F(RenderPassCaptureTest, CulledAndMissingSelectionsNeverKeepThePreviousInde
     EXPECT_NE(capture.Status().find("culled"), std::string::npos);
 
     graph.Clear();
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     EXPECT_FALSE(capture.WantsPass(0));
     EXPECT_TRUE(capture.Passes().empty());
     EXPECT_TRUE(capture.Outputs().empty());
@@ -120,12 +120,12 @@ TEST_F(RenderPassCaptureTest, AmbiguousGpuSamplesStayUnavailable)
 {
     renderer::RenderPassCapture capture;
     renderer::RenderGraph graph;
-    graph.AddPass("Effect", {}, { "HDR" }, [] {});
-    graph.AddPass("Effect", { "HDR" }, { "HDR" }, [] {});
-    graph.AddPass("Composite", { "HDR" }, { "Output" }, [] {});
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().AddPass("Effect", {}, { "HDR" }, [] {});
+    graph.Declaration().AddPass("Effect", { "HDR" }, { "HDR" }, [] {});
+    graph.Declaration().AddPass("Composite", { "HDR" }, { "Output" }, [] {});
+    graph.Declaration().SetOutputs({ "Output" });
     ASSERT_TRUE(graph.Plan());
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     auto report = graph.GetLastReport();
     report.profiles = { { "Effect", 1.0 }, { "Effect", 2.0 }, { "Composite", 3.0 } };
     const auto metadata = Metadata();
@@ -300,11 +300,11 @@ TEST_F(RenderPassCaptureTest, CulledAndInvalidatedPassesNeverAcquireDelayedGpuVa
 {
     renderer::RenderPassCapture capture;
     renderer::RenderGraph graph;
-    graph.AddPass("Effect", {}, {"HDR"}, [] {});
-    graph.AddPass("Composite", {}, {"Output"}, [] {});
-    graph.SetOutputs({"Output"});
+    graph.Declaration().AddPass("Effect", {}, {"HDR"}, [] {});
+    graph.Declaration().AddPass("Composite", {}, {"Output"}, [] {});
+    graph.Declaration().SetOutputs({"Output"});
     ASSERT_TRUE(graph.Plan());
-    capture.Begin(graph.GetPasses(), graph.GetLastReport());
+    capture.Begin(graph.Declaration().Passes(), graph.GetLastReport());
     auto report = graph.GetLastReport();
     report.profiles = {{"Composite", 2}};
     const auto metadata = Metadata();

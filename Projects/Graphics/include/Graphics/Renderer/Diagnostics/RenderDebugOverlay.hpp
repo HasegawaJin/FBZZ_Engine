@@ -89,7 +89,7 @@ public:
         ResourceHandle<RenderTargetTag> outlineRT;       ///< 選択アウトラインバッファ
         ResourceHandle<RenderTargetTag> gbufferRT;       ///< G-Buffer (ディファードのみ有効)
 
-        /// @note RenderGraph::ExecutionReport::profiles から詰めた {パス名, CPU時間(ms)} リスト。
+        /// @note RenderGraphExecutionReport::profiles から詰めた {パス名, CPU時間(ms)} リスト。
         /// @note 空のままにするとタイミング表示をスキップする。
         std::vector<std::pair<std::string, double>> passTimings;
 

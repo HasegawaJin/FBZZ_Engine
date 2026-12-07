@@ -14,7 +14,7 @@
 namespace fbzz::renderer {
 void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::RAY_REFLECTION_RAW, Purpose::SHADER_READ);
     builder.ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     builder.Read(resname::RAY_REFLECTION_SURFACE, Purpose::SHADER_READ);

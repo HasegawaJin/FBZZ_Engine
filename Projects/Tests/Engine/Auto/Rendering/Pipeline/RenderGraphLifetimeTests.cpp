@@ -23,47 +23,47 @@ void AddPass(RG& graph,
              std::initializer_list<std::string_view> reads,
              std::initializer_list<std::string_view> writes)
 {
-    graph.AddPass(name, reads, writes, [] {});
+    graph.Declaration().AddPass(name, reads, writes, [] {});
 }
 
-RG::ResourceDesc TransientRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc TransientRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 1, true, false, true };
 }
 
-RG::ResourceDesc ImportedRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc ImportedRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 1, true, true, false };
 }
 
 /// @note 永続資源は書き手なしで読めるが alias しない。
-RG::ResourceDesc PersistentRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc PersistentRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 1, true, false, false };
 }
 
 /// @note colorCount == 0 は深度専用 RT。
-RG::ResourceDesc TransientDepthOnlyRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc TransientDepthOnlyRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 0, true, false, true };
 }
 
 /// @note 深度を持たないカラー RT。
-RG::ResourceDesc TransientColorOnlyRT(uint32_t width = 1920, uint32_t height = 1080)
+renderer::RenderGraphResourceDesc TransientColorOnlyRT(uint32_t width = 1920, uint32_t height = 1080)
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, width, height,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, width, height,
                              renderer::Format::RGBA16F, 1, false, false, true };
 }
 
-const RG::ResourceLifetime* Find(const RG& graph, std::string_view name)
+const renderer::RenderGraphResourceLifetime* Find(const RG& graph, std::string_view name)
 {
     const auto& lifetimes = graph.GetLastReport().lifetimes;
     const auto it = std::find_if(lifetimes.begin(), lifetimes.end(),
-        [name](const RG::ResourceLifetime& lt) { return lt.name == name; });
+        [name](const renderer::RenderGraphResourceLifetime& lt) { return lt.name == name; });
     return it == lifetimes.end() ? nullptr : &*it;
 }
 
@@ -78,18 +78,18 @@ TEST_F(RenderGraphLifetimeTest, ReportsLifetimeBoundsAsExecutionOrderIndices)
 {
     // firstPass / lastPass はカリング後の実行順の番号。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Unused", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Unused", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Orphan", {}, { "Unused" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
     // Orphan が刈られるので、Present の実行順番号は登録番号の 2 ではなく 1。
-    const RG::ResourceLifetime* hdr = Find(graph, "HDR");
+    const renderer::RenderGraphResourceLifetime* hdr = Find(graph, "HDR");
     ASSERT_NE(hdr, nullptr);
     EXPECT_EQ(hdr->firstPass, 0);
     EXPECT_EQ(hdr->lastPass, 1);
@@ -99,13 +99,13 @@ TEST_F(RenderGraphLifetimeTest, ReportsLifetimeBoundsAsExecutionOrderIndices)
 TEST_F(RenderGraphLifetimeTest, OmitsResourcesTouchedOnlyByCulledPasses)
 {
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("Unused", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("Unused", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Orphan", {}, { "Unused" });
     AddPass(graph, "Present", { "HDR" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -117,12 +117,12 @@ TEST_F(RenderGraphLifetimeTest, SortsLifetimesByFirstUseThenName)
 {
     // 構成が同じときに異なる資源へ alias group が配られないよう順序を固定する。
     RG graph;
-    graph.DeclareResource("Zebra", TransientRT());
-    graph.DeclareResource("Alpha", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Zebra", TransientRT());
+    graph.Declaration().DeclareResource("Alpha", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeBoth", {}, { "Zebra", "Alpha" });
     AddPass(graph, "Present", { "Zebra", "Alpha" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
@@ -139,20 +139,20 @@ TEST_F(RenderGraphLifetimeTest, SharesOneGroupBetweenResourcesWhoseLifetimesDoNo
 {
     // Early は Middle で死に、Late は MakeLate で生まれる。間が 1 段空くので貸し回せる。
     RG graph;
-    graph.DeclareResource("Early", TransientRT());
-    graph.DeclareResource("Mid", TransientRT());
-    graph.DeclareResource("Late", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Early", TransientRT());
+    graph.Declaration().DeclareResource("Mid", TransientRT());
+    graph.Declaration().DeclareResource("Late", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeEarly", {}, { "Early" });
     AddPass(graph, "Middle", { "Early" }, { "Mid" });
     AddPass(graph, "MakeLate", { "Mid" }, { "Late" });
     AddPass(graph, "Present", { "Late" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* early = Find(graph, "Early");
-    const RG::ResourceLifetime* late  = Find(graph, "Late");
+    const renderer::RenderGraphResourceLifetime* early = Find(graph, "Early");
+    const renderer::RenderGraphResourceLifetime* late  = Find(graph, "Late");
     ASSERT_NE(early, nullptr);
     ASSERT_NE(late, nullptr);
     EXPECT_LT(early->lastPass, late->firstPass);
@@ -163,18 +163,18 @@ TEST_F(RenderGraphLifetimeTest, SharesOneGroupBetweenResourcesWhoseLifetimesDoNo
 TEST_F(RenderGraphLifetimeTest, SeparatesGroupsForResourcesAliveAtTheSameTime)
 {
     RG graph;
-    graph.DeclareResource("A", TransientRT());
-    graph.DeclareResource("B", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("A", TransientRT());
+    graph.Declaration().DeclareResource("B", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeA", {}, { "A" });
     AddPass(graph, "MakeB", {}, { "B" });
     AddPass(graph, "Combine", { "A", "B" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* a = Find(graph, "A");
-    const RG::ResourceLifetime* b = Find(graph, "B");
+    const renderer::RenderGraphResourceLifetime* a = Find(graph, "A");
+    const renderer::RenderGraphResourceLifetime* b = Find(graph, "B");
     ASSERT_NE(a, nullptr);
     ASSERT_NE(b, nullptr);
     EXPECT_NE(a->aliasGroup, b->aliasGroup);
@@ -185,20 +185,20 @@ TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupWhenDescriptorsDiffer)
 {
     // 寿命が重ならなくても寸法が違う資源は共有できない。
     RG graph;
-    graph.DeclareResource("Full", TransientRT(1920, 1080));
-    graph.DeclareResource("Mid", TransientRT(1920, 1080));
-    graph.DeclareResource("Half", TransientRT(960, 540));
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Full", TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("Mid", TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("Half", TransientRT(960, 540));
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeFull", {}, { "Full" });
     AddPass(graph, "Middle", { "Full" }, { "Mid" });
     AddPass(graph, "Downsample", { "Mid" }, { "Half" });
     AddPass(graph, "Present", { "Half" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* full = Find(graph, "Full");
-    const RG::ResourceLifetime* half = Find(graph, "Half");
+    const renderer::RenderGraphResourceLifetime* full = Find(graph, "Full");
+    const renderer::RenderGraphResourceLifetime* half = Find(graph, "Half");
     ASSERT_NE(full, nullptr);
     ASSERT_NE(half, nullptr);
     // 枠は空いている
@@ -212,20 +212,20 @@ TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupBetweenDepthOnlyAndColourTar
 {
     // 寸法と形式が一致しても colorCount の違う資源は共有できない。
     RG graph;
-    graph.DeclareResource("Colour", TransientRT(1920, 1080));
-    graph.DeclareResource("Mid",    TransientRT(1920, 1080));
-    graph.DeclareResource("Depth",  TransientDepthOnlyRT(1920, 1080));
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Colour", TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("Mid",    TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("Depth",  TransientDepthOnlyRT(1920, 1080));
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeColour", {}, { "Colour" });
     AddPass(graph, "Middle", { "Colour" }, { "Mid" });
     AddPass(graph, "MakeDepth", { "Mid" }, { "Depth" });
     AddPass(graph, "Present", { "Depth" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* colour = Find(graph, "Colour");
-    const RG::ResourceLifetime* depth  = Find(graph, "Depth");
+    const renderer::RenderGraphResourceLifetime* colour = Find(graph, "Colour");
+    const renderer::RenderGraphResourceLifetime* depth  = Find(graph, "Depth");
     ASSERT_NE(colour, nullptr);
     ASSERT_NE(depth, nullptr);
     // 枠は空いている
@@ -239,20 +239,20 @@ TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupWhenOnlyTheDepthFlagDiffers)
 {
     // colorCount も形式も同じで、深度を持つかだけが違う。
     RG graph;
-    graph.DeclareResource("WithDepth", TransientRT(1920, 1080));
-    graph.DeclareResource("Mid",       TransientRT(1920, 1080));
-    graph.DeclareResource("NoDepth",   TransientColorOnlyRT(1920, 1080));
-    graph.DeclareResource("Output",    ImportedRT());
+    graph.Declaration().DeclareResource("WithDepth", TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("Mid",       TransientRT(1920, 1080));
+    graph.Declaration().DeclareResource("NoDepth",   TransientColorOnlyRT(1920, 1080));
+    graph.Declaration().DeclareResource("Output",    ImportedRT());
     AddPass(graph, "MakeWithDepth", {}, { "WithDepth" });
     AddPass(graph, "Middle", { "WithDepth" }, { "Mid" });
     AddPass(graph, "MakeNoDepth", { "Mid" }, { "NoDepth" });
     AddPass(graph, "Present", { "NoDepth" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* withDepth = Find(graph, "WithDepth");
-    const RG::ResourceLifetime* noDepth   = Find(graph, "NoDepth");
+    const renderer::RenderGraphResourceLifetime* withDepth = Find(graph, "WithDepth");
+    const renderer::RenderGraphResourceLifetime* noDepth   = Find(graph, "NoDepth");
     ASSERT_NE(withDepth, nullptr);
     ASSERT_NE(noDepth, nullptr);
     EXPECT_LT(withDepth->lastPass, noDepth->firstPass);
@@ -264,18 +264,18 @@ TEST_F(RenderGraphLifetimeTest, ExcludesImportedAndPersistentResourcesFromAliasi
 {
     // 外部資源と履歴の aliasGroup は -1。
     RG graph;
-    graph.DeclareResource("HDR", TransientRT());
-    graph.DeclareResource("History", PersistentRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("HDR", TransientRT());
+    graph.Declaration().DeclareResource("History", PersistentRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "Geometry", {}, { "HDR" });
     AddPass(graph, "Resolve", { "HDR", "History" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* hdr     = Find(graph, "HDR");
-    const RG::ResourceLifetime* history = Find(graph, "History");
-    const RG::ResourceLifetime* output  = Find(graph, "Output");
+    const renderer::RenderGraphResourceLifetime* hdr     = Find(graph, "HDR");
+    const renderer::RenderGraphResourceLifetime* history = Find(graph, "History");
+    const renderer::RenderGraphResourceLifetime* output  = Find(graph, "Output");
     ASSERT_NE(hdr, nullptr);
     ASSERT_NE(history, nullptr);
     ASSERT_NE(output, nullptr);
@@ -289,20 +289,20 @@ TEST_F(RenderGraphLifetimeTest, SharesAGroupBetweenUndeclaredResourcesBecauseThe
 {
     // 未宣言資源は既定の Unknown 記述となり、現状では互いに alias できてしまう。
     RG graph;
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeA", {}, { "UndeclaredA" });
     AddPass(graph, "Middle", { "UndeclaredA" }, { "UndeclaredMid" });
     AddPass(graph, "MakeB", { "UndeclaredMid" }, { "UndeclaredB" });
     AddPass(graph, "Present", { "UndeclaredB" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
 
-    const RG::ResourceLifetime* a = Find(graph, "UndeclaredA");
-    const RG::ResourceLifetime* b = Find(graph, "UndeclaredB");
+    const renderer::RenderGraphResourceLifetime* a = Find(graph, "UndeclaredA");
+    const renderer::RenderGraphResourceLifetime* b = Find(graph, "UndeclaredB");
     ASSERT_NE(a, nullptr);
     ASSERT_NE(b, nullptr);
-    EXPECT_EQ(a->desc.kind, RG::ResourceKind::Unknown);
+    EXPECT_EQ(a->desc.kind, renderer::RenderGraphResourceKind::Unknown);
     EXPECT_EQ(a->desc.width, 0u);
     EXPECT_EQ(a->aliasGroup, b->aliasGroup);
 }
@@ -310,8 +310,8 @@ TEST_F(RenderGraphLifetimeTest, SharesAGroupBetweenUndeclaredResourcesBecauseThe
 /// @brief Buffer aliasing requires the same byte size and stride.
 TEST_F(RenderGraphLifetimeTest, BufferAliasingRequiresTheSameByteSizeAndStride)
 {
-    RG::ResourceDesc first;
-    first.kind = RG::ResourceKind::Buffer;
+    renderer::RenderGraphResourceDesc first;
+    first.kind = renderer::RenderGraphResourceKind::Buffer;
     first.byteSize = 4096;
     first.stride = 32;
     for (const auto [byteSize, stride] : {
@@ -322,15 +322,15 @@ TEST_F(RenderGraphLifetimeTest, BufferAliasingRequiresTheSameByteSizeAndStride)
         auto second = first;
         second.byteSize = byteSize;
         second.stride = stride;
-        graph.DeclareResource("Early", first);
-        graph.DeclareResource("Mid", TransientRT());
-        graph.DeclareResource("Late", second);
-        graph.DeclareResource("Output", ImportedRT());
+        graph.Declaration().DeclareResource("Early", first);
+        graph.Declaration().DeclareResource("Mid", TransientRT());
+        graph.Declaration().DeclareResource("Late", second);
+        graph.Declaration().DeclareResource("Output", ImportedRT());
         AddPass(graph, "MakeEarly", {}, { "Early" });
         AddPass(graph, "Middle", { "Early" }, { "Mid" });
         AddPass(graph, "MakeLate", { "Mid" }, { "Late" });
         AddPass(graph, "Present", { "Late" }, { "Output" });
-        graph.SetOutputs({ "Output" });
+        graph.Declaration().SetOutputs({ "Output" });
 
         ASSERT_TRUE(graph.Plan());
         const auto* early = Find(graph, "Early");
@@ -351,11 +351,11 @@ TEST_F(RenderGraphLifetimeTest, ExplicitNoAliasResourcesHaveNoAliasGroup)
     RG graph;
     auto noAlias = TransientRT();
     noAlias.allowAliasing = false;
-    graph.DeclareResource("History", noAlias);
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("History", noAlias);
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeHistory", {}, { "History" });
     AddPass(graph, "Present", { "History" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
     const auto* history = Find(graph, "History");
@@ -368,17 +368,17 @@ TEST_F(RenderGraphLifetimeTest, ExplicitNoAliasResourcesHaveNoAliasGroup)
 TEST_F(RenderGraphLifetimeTest, AccelerationStructuresCannotAliasEvenWhenRequested)
 {
     RG graph;
-    RG::ResourceDesc accelerationStructure;
-    accelerationStructure.kind = RG::ResourceKind::AccelerationStructure;
+    renderer::RenderGraphResourceDesc accelerationStructure;
+    accelerationStructure.kind = renderer::RenderGraphResourceKind::AccelerationStructure;
     accelerationStructure.byteSize = 4096;
     accelerationStructure.allowAliasing = true;
-    graph.DeclareResource("BLAS", accelerationStructure);
-    graph.DeclareResource("TLAS", accelerationStructure);
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("BLAS", accelerationStructure);
+    graph.Declaration().DeclareResource("TLAS", accelerationStructure);
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "BuildBLAS", {}, { "BLAS" });
     AddPass(graph, "BuildTLAS", { "BLAS" }, { "TLAS" });
     AddPass(graph, "Trace", { "TLAS" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
     for (const auto name : { "BLAS", "TLAS" }) {
@@ -393,32 +393,32 @@ TEST_F(RenderGraphLifetimeTest, AccelerationStructuresCannotAliasEvenWhenRequest
 TEST_F(RenderGraphLifetimeTest, RayPreparationAndTraceFollowDeclaredDependencies)
 {
     RG graph;
-    RG::ResourceDesc vertices;
-    vertices.kind = RG::ResourceKind::Buffer;
+    renderer::RenderGraphResourceDesc vertices;
+    vertices.kind = renderer::RenderGraphResourceKind::Buffer;
     vertices.byteSize = 4096;
-    RG::ResourceDesc accelerationStructure;
-    accelerationStructure.kind = RG::ResourceKind::AccelerationStructure;
-    graph.DeclareResource("Vertices", vertices);
-    graph.DeclareResource("BLAS", accelerationStructure);
-    graph.DeclareResource("TLAS", accelerationStructure);
-    graph.DeclareResource("Output", ImportedRT());
-    graph.AddPass("Trace", {
-        { "TLAS", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::TRACE_READ },
-        { "Vertices", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::SHADER_READ },
-        { "Output", RG::ResourceUsage::Write, RG::ResourceAccessPurpose::UAV }
+    renderer::RenderGraphResourceDesc accelerationStructure;
+    accelerationStructure.kind = renderer::RenderGraphResourceKind::AccelerationStructure;
+    graph.Declaration().DeclareResource("Vertices", vertices);
+    graph.Declaration().DeclareResource("BLAS", accelerationStructure);
+    graph.Declaration().DeclareResource("TLAS", accelerationStructure);
+    graph.Declaration().DeclareResource("Output", ImportedRT());
+    graph.Declaration().AddPass("Trace", {
+        { "TLAS", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::TRACE_READ },
+        { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ },
+        { "Output", renderer::RenderResourceUsage::Write, renderer::RenderResourceAccessPurpose::UAV }
     }, [] {});
-    graph.AddPass("BuildTLAS", {
-        { "BLAS", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::BUILD_INPUT },
-        { "TLAS", RG::ResourceUsage::Write, RG::ResourceAccessPurpose::AS_WRITE }
+    graph.Declaration().AddPass("BuildTLAS", {
+        { "BLAS", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT },
+        { "TLAS", renderer::RenderResourceUsage::Write, renderer::RenderResourceAccessPurpose::AS_WRITE }
     }, [] {});
-    graph.AddPass("BuildBLAS", {
-        { "Vertices", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::BUILD_INPUT },
-        { "BLAS", RG::ResourceUsage::Write, RG::ResourceAccessPurpose::AS_WRITE }
+    graph.Declaration().AddPass("BuildBLAS", {
+        { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT },
+        { "BLAS", renderer::RenderResourceUsage::Write, renderer::RenderResourceAccessPurpose::AS_WRITE }
     }, [] {});
-    graph.AddPass("Skinning", {
-        { "Vertices", RG::ResourceUsage::Write, RG::ResourceAccessPurpose::UAV }
+    graph.Declaration().AddPass("Skinning", {
+        { "Vertices", renderer::RenderResourceUsage::Write, renderer::RenderResourceAccessPurpose::UAV }
     }, [] {});
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Plan());
     EXPECT_EQ(graph.GetLastReport().executionOrder, (std::vector<size_t>{ 3, 2, 1, 0 }));
@@ -428,14 +428,14 @@ TEST_F(RenderGraphLifetimeTest, RayPreparationAndTraceFollowDeclaredDependencies
 TEST_F(RenderGraphLifetimeTest, PreparationOutputKeepsItsProducersWithoutAViewGraph)
 {
     RG graph;
-    RG::ResourceDesc accelerationStructure;
-    accelerationStructure.kind = RG::ResourceKind::AccelerationStructure;
-    graph.DeclareResource("BLAS", accelerationStructure);
-    graph.DeclareResource("TLAS", accelerationStructure);
+    renderer::RenderGraphResourceDesc accelerationStructure;
+    accelerationStructure.kind = renderer::RenderGraphResourceKind::AccelerationStructure;
+    graph.Declaration().DeclareResource("BLAS", accelerationStructure);
+    graph.Declaration().DeclareResource("TLAS", accelerationStructure);
     AddPass(graph, "BuildTLAS", { "BLAS" }, { "TLAS" });
     AddPass(graph, "BuildBLAS", {}, { "BLAS" });
     AddPass(graph, "Unused", {}, { "UnusedTable" });
-    graph.SetOutputs({ "TLAS" });
+    graph.Declaration().SetOutputs({ "TLAS" });
 
     ASSERT_TRUE(graph.Plan());
     EXPECT_EQ(graph.GetLastReport().executionOrder, (std::vector<size_t>{ 1, 0 }));
@@ -447,15 +447,15 @@ TEST_F(RenderGraphLifetimeTest, AssignsIdenticalAliasGroupsAcrossRepeatedPlans)
 {
     // unordered_map の走査順が alias group の割り当てを変えてはならない。
     RG graph;
-    graph.DeclareResource("A", TransientRT());
-    graph.DeclareResource("B", TransientRT());
-    graph.DeclareResource("C", TransientRT());
-    graph.DeclareResource("Output", ImportedRT());
+    graph.Declaration().DeclareResource("A", TransientRT());
+    graph.Declaration().DeclareResource("B", TransientRT());
+    graph.Declaration().DeclareResource("C", TransientRT());
+    graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeA", {}, { "A" });
     AddPass(graph, "MakeB", { "A" }, { "B" });
     AddPass(graph, "MakeC", { "B" }, { "C" });
     AddPass(graph, "Present", { "C" }, { "Output" });
-    graph.SetOutputs({ "Output" });
+    graph.Declaration().SetOutputs({ "Output" });
 
     const auto groupsOf = [&graph] {
         std::vector<std::pair<std::string, int>> result;

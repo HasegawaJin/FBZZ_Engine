@@ -459,8 +459,8 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
 {
     auto& state = view.rayPath;
     auto& resources = context.resources;
-    using Kind = RenderGraph::ResourceKind;
-    using Usage = RenderGraph::ResourceUsage;
+    using Kind = RenderGraphResourceKind;
+    using Usage = RenderResourceUsage;
     pipeline.SetPassOverrides(context.settings.passOverrides);
     pipeline.SetSchedulePolicy(context.settings.schedulePolicy);
     context.rayReflectionPlanned = false;
@@ -484,7 +484,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     }
     pipeline.DeclareTarget(resname::HDR, view.hdr,
         {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, 1, true, false, false});
-    RenderGraph::ResourceDesc image;
+    RenderGraphResourceDesc image;
     image.kind = Kind::Texture;
     image.width = context.width;
     image.height = context.height;
@@ -499,7 +499,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
             {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, GBUFFER_COLOR_COUNT, true, false, false});
         pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
     }
-    RenderGraph::ResourceDesc imported;
+    RenderGraphResourceDesc imported;
     imported.external = true;
     imported.transient = false;
     imported.allowAliasing = false;
@@ -585,7 +585,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         context.renderer.Submit(draw, context.resources);
     });
     // 深度試験は一部画素だけを上書きするので、Color のクリアと背景転写を先行依存として保持する。
-    pipeline.AddRawPass(passname::RAY_PATH_RESOLVE, std::vector<RenderGraph::ResourceAccess>{
+    pipeline.AddRawPass(passname::RAY_PATH_RESOLVE, std::vector<RenderResourceAccess>{
         {std::string(resname::RAY_PATH_RESULT), Usage::Read}, {std::string(resname::RAY_PATH_SURFACE), Usage::Read}, {std::string(resname::HDR), Usage::ReadWrite}}, [&context, &state, &shared]() {
         if (!state.dispatchSucceeded) {
             return;

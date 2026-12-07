@@ -594,7 +594,7 @@ struct VolumeSettings {
     }
 };
 
-/// @note RenderGraph::SchedulePolicy の設定側の写し。
+/// @note RenderGraphScheduleMode の設定側の写し。
 /// @note RenderSettings は RenderGraph.hpp を include していない (設定は依存解決器を知らなくて
 /// @note       よい) ため列挙を写す。値の対応は RenderPipeline が付ける。
 enum class RenderGraphSchedulePolicy : uint8_t {

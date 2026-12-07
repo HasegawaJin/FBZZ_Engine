@@ -32,7 +32,7 @@ bool MakeRayPathCameraConstants(const Camera& camera, RayPathTraceConstants& out
 
 void RayPathTracePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Purpose = RenderResourceAccessPurpose;
     builder.WriteBlackboard(bbkey::RAY_PATH_DISPATCHED);
     if (m_state.gameProfile) {
         builder.Read(resname::GBUFFER, Purpose::SHADER_READ);

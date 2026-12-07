@@ -81,7 +81,7 @@ void ProjectRayQueryScene::DeclareResources(RenderPipeline& pipeline, ResourceMa
     if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
         return;
     }
-    RenderGraph::ResourceDesc imported;
+    RenderGraphResourceDesc imported;
     imported.external = true;
     imported.transient = false;
     imported.allowAliasing = false;
@@ -115,7 +115,7 @@ void ProjectRayQueryScene::DeclareReads(PassBuilder& builder) const
     if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
         return;
     }
-    using Purpose = RenderGraph::ResourceAccessPurpose;
+    using Purpose = RenderResourceAccessPurpose;
     builder.Read(PROJECT_TLAS, Purpose::TRACE_READ);
     builder.Read(PROJECT_HIT_RECORDS, Purpose::SHADER_READ);
     builder.Read(PROJECT_MATERIALS, Purpose::SHADER_READ);
@@ -486,8 +486,8 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     RenderSharedResources& shared, RenderPassContext& context)
 {
     auto& state = view.rayReflection;
-    RenderGraph::ResourceDesc texture;
-    texture.kind = RenderGraph::ResourceKind::Texture;
+    RenderGraphResourceDesc texture;
+    texture.kind = RenderGraphResourceKind::Texture;
     texture.width = state.width;
     texture.height = state.height;
     texture.format = Format::RGBA16F;
@@ -503,7 +503,7 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
             halfTexture.height = state.traceHeight;
             pipeline.DeclareTexture(resname::RAY_REFLECTION_HALF_RAW, state.halfRaw, halfTexture);
         }
-        RenderGraph::ResourceDesc buffer;
+        RenderGraphResourceDesc buffer;
         buffer.external = true; buffer.transient = false; buffer.allowAliasing = false;
         const uint64_t count = static_cast<uint64_t>(state.width) * state.height;
         buffer.stride = sizeof(RayReflectionSurface); buffer.byteSize = count * buffer.stride;
@@ -513,7 +513,7 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
         pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_HISTORY, reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u], buffer);
         pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_HISTORY_PREVIOUS, reconstruction.histories[reconstruction.surfaceReadIndex], buffer);
     }
-    RenderGraph::ResourceDesc imported;
+    RenderGraphResourceDesc imported;
     imported.external = true;
     imported.transient = false;
     imported.allowAliasing = false;
@@ -550,7 +550,7 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     imported.byteSize = state.environmentDistribution.records.size() * sizeof(RayEnvironmentRecord);
     imported.stride = sizeof(RayEnvironmentRecord);
     pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_ENVIRONMENT_TABLE, state.environmentTable, imported);
-    RenderGraph::ResourceDesc externalTexture;
+    RenderGraphResourceDesc externalTexture;
     externalTexture.external = true;
     externalTexture.transient = false;
     externalTexture.allowAliasing = false;
@@ -574,7 +574,7 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
             pipeline.DeclareBuffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), state.gpu.readBuffers[i], imported);
         }
         for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
-            RenderGraph::ResourceDesc materialTexture = externalTexture;
+            RenderGraphResourceDesc materialTexture = externalTexture;
             materialTexture.width = materialTexture.height = 0;
             materialTexture.format = Format::RGBA8;
             if (const auto* source = context.resources.Get(state.gpu.readTextures[i])) {
@@ -614,8 +614,8 @@ void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     RenderSharedResources& shared, ResourceManager& resources, std::string_view outputName)
 {
     auto& state = view.rayDebug;
-    using Kind = RenderGraph::ResourceKind;
-    RenderGraph::ResourceDesc texture;
+    using Kind = RenderGraphResourceKind;
+    RenderGraphResourceDesc texture;
     texture.kind = Kind::Texture;
     texture.width = state.width;
     texture.height = state.height;
@@ -624,7 +624,7 @@ void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     texture.allowAliasing = false;
     pipeline.DeclareTexture(resname::RAY_DEBUG_RESULT, state.output, texture);
     if (state.gpu.instanceCount) {
-        RenderGraph::ResourceDesc imported;
+        RenderGraphResourceDesc imported;
         imported.external = true;
         imported.transient = false;
         imported.allowAliasing = false;

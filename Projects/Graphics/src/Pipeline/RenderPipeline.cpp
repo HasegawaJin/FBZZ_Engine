@@ -45,17 +45,17 @@ void RenderPipeline::BeginBuild()
     m_entries.clear();
     m_resources.clear();
     m_outputs.clear();
-    m_blackboard.Clear();
+    m_graph.Blackboard().Clear();
     m_gpuBegin = {};
     m_gpuEnd = {};
 }
 
-std::vector<renderer::RenderGraph::ResourceAccess> RenderPipeline::MakeAccesses(
+std::vector<renderer::RenderResourceAccess> RenderPipeline::MakeAccesses(
     std::initializer_list<std::string_view> reads,
     std::initializer_list<std::string_view> writes)
 {
-    using U  = renderer::RenderGraph::ResourceUsage;
-    using RA = renderer::RenderGraph::ResourceAccess;
+    using U  = renderer::RenderResourceUsage;
+    using RA = renderer::RenderResourceAccess;
     std::vector<RA> accesses;
     accesses.reserve(reads.size() + writes.size());
     for (std::string_view r : reads) {
@@ -69,7 +69,7 @@ std::vector<renderer::RenderGraph::ResourceAccess> RenderPipeline::MakeAccesses(
 
 void RenderPipeline::DeclareTarget(std::string_view name,
                                     renderer::ResourceHandle<renderer::RenderTargetTag> handle,
-                                    renderer::RenderGraph::ResourceDesc desc)
+                                    renderer::RenderGraphResourceDesc desc)
 {
     // 確保はしない。実体は呼び出し側 (ViewRenderTargets) が持ち、ここは «その名前が
     // どれを指すか» を申告と一緒に預かるだけ。記述の変更検出は Execute() の指紋が行う。
@@ -78,39 +78,39 @@ void RenderPipeline::DeclareTarget(std::string_view name,
 
 void RenderPipeline::DeclareTexture(std::string_view name,
                                      renderer::ResourceHandle<renderer::TextureTag> handle,
-                                     renderer::RenderGraph::ResourceDesc desc)
+                                     renderer::RenderGraphResourceDesc desc)
 {
     m_resources.push_back({ std::string(name), desc, {}, handle });
 }
 
 void RenderPipeline::DeclareBuffer(std::string_view name,
                                   renderer::ResourceHandle<renderer::BufferTag> handle,
-                                  renderer::RenderGraph::ResourceDesc desc)
+                                  renderer::RenderGraphResourceDesc desc)
 {
-    desc.kind = renderer::RenderGraph::ResourceKind::Buffer;
+    desc.kind = renderer::RenderGraphResourceKind::Buffer;
     m_resources.push_back({ std::string(name), desc, {}, {}, handle });
 }
 
 void RenderPipeline::DeclareBuffer(std::string_view name,
                                   renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
-                                  renderer::RenderGraph::ResourceDesc desc)
+                                  renderer::RenderGraphResourceDesc desc)
 {
     DeclareStructuredBuffer(name, handle, desc);
 }
 
 void RenderPipeline::DeclareStructuredBuffer(std::string_view name,
                                             renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
-                                            renderer::RenderGraph::ResourceDesc desc)
+                                            renderer::RenderGraphResourceDesc desc)
 {
-    desc.kind = renderer::RenderGraph::ResourceKind::Buffer;
+    desc.kind = renderer::RenderGraphResourceKind::Buffer;
     m_resources.push_back({ std::string(name), desc, {}, {}, {}, handle });
 }
 
 void RenderPipeline::DeclareAccelerationStructure(std::string_view name,
                                                  renderer::ResourceHandle<renderer::AccelerationStructureTag> handle,
-                                                 renderer::RenderGraph::ResourceDesc desc)
+                                                 renderer::RenderGraphResourceDesc desc)
 {
-    desc.kind = renderer::RenderGraph::ResourceKind::AccelerationStructure;
+    desc.kind = renderer::RenderGraphResourceKind::AccelerationStructure;
     desc.allowAliasing = false;
     m_resources.push_back({ std::string(name), desc, {}, {}, {}, {}, handle });
 }
@@ -152,7 +152,7 @@ void RenderPipeline::SetPassOverrides(std::vector<renderer::RenderPassOverride> 
 }
 
 void RenderPipeline::ApplyOverride(const renderer::RenderPassOverride& over,
-                                   std::vector<renderer::RenderGraph::ResourceAccess>& accesses,
+                                   std::vector<renderer::RenderResourceAccess>& accesses,
                                    bool& allowCulling)
 {
     allowCulling = allowCulling && over.allowCulling;
@@ -161,11 +161,11 @@ void RenderPipeline::ApplyOverride(const renderer::RenderPassOverride& over,
     // 代わりに依存を足させるので、実行順が動いても理由がグラフに残る。
     for (const std::string& read : over.extraReads) {
         const bool declared = std::any_of(accesses.begin(), accesses.end(),
-            [&read](const renderer::RenderGraph::ResourceAccess& access) {
+            [&read](const renderer::RenderResourceAccess& access) {
                 return access.name == read;
             });
         if (!declared) {
-            accesses.push_back({ read, renderer::RenderGraph::ResourceUsage::Read });
+            accesses.push_back({ read, renderer::RenderResourceUsage::Read });
         }
     }
 }
@@ -273,7 +273,7 @@ void RenderPipeline::GraphFingerprint::MixString(std::string_view text)
 }
 
 void RenderPipeline::GraphFingerprint::MixResource(
-    std::string_view name, const renderer::RenderGraph::ResourceDesc& desc)
+    std::string_view name, const renderer::RenderGraphResourceDesc& desc)
 {
     MixString(name);
     MixBytes(&desc.kind, sizeof(desc.kind));
@@ -296,7 +296,7 @@ void RenderPipeline::GraphFingerprint::MixOutput(std::string_view name)
 
 void RenderPipeline::GraphFingerprint::MixPass(
     std::string_view name, bool allowCulling,
-    const std::vector<renderer::RenderGraph::ResourceAccess>& accesses)
+    const std::vector<renderer::RenderResourceAccess>& accesses)
 {
     MixString(name);
     MixBytes(&allowCulling, sizeof(allowCulling));
@@ -331,27 +331,27 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
 {
     FBZZ_PROFILE_SCOPE("RenderPipeline::BuildGraph");
     m_graph.Clear();
-    m_graph.SetSchedulePolicy(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
-        ? renderer::RenderGraph::SchedulePolicy::MinimizeLifetimes
-        : renderer::RenderGraph::SchedulePolicy::RegistrationOrder);
+    m_graph.Planner().SetScheduleMode(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
+        ? renderer::RenderGraphScheduleMode::MinimizeLifetimes
+        : renderer::RenderGraphScheduleMode::RegistrationOrder);
 
     for (const auto& resource : m_resources) {
-        m_graph.DeclareResource(resource.name, resource.desc);
+        m_graph.Declaration().DeclareResource(resource.name, resource.desc);
     }
     for (const auto& output : m_outputs) {
-        m_graph.AddOutput(output);
+        m_graph.Declaration().AddOutput(output);
     }
     for (const size_t index : enabled) {
         const auto& setup = m_setups[index];
-        m_graph.AddPass(m_entries[index]->Name(), setup.accesses, {}, setup.allowCulling);
+        m_graph.Declaration().AddPass(m_entries[index]->Name(), setup.accesses, {}, setup.allowCulling);
     }
-    m_graph.SetProfilerHooks(
+    m_graph.Executor().SetProfilerHooks(
         [](std::string_view name) {
             profiler::Profiler::BeginSample(
                 profiler::ProfilerMarker(InternRenderPassProfileName(name), "Rendering"));
         },
         [](std::string_view) { profiler::Profiler::EndSample(); });
-    m_graph.SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
+    m_graph.Planner().SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
 }
 
 bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
@@ -405,7 +405,7 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
     if (ctx.occlusionCullingEnabled && ctx.occlusionCuller) {
         bool deferredDepth = false;
         bool depthPrepass = false;
-        const auto& passes = graph.GetPasses();
+        const auto& passes = graph.Declaration().Passes();
         for (const size_t passIndex : graph.GetLastReport().executionOrder) {
             // グラフのパス番号は enabledNow の添字と同じ順 (BuildGraph が enabledNow の順に追加する)。
             const IRenderPass& entry = *m_entries[enabledNow[passIndex]];
@@ -454,14 +454,14 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
     }
     // 受付後の native 開始失敗は executor がパス計測だけを抑止し、他ビューへの混入を防ぐ。
     if (!gpuView || gpuViewAccepted) {
-        graph.SetGpuProfilerHooks(m_gpuBegin, m_gpuEnd);
+        graph.Executor().SetGpuProfilerHooks(m_gpuBegin, m_gpuEnd);
     } else {
-        graph.SetGpuProfilerHooks({}, {});
+        graph.Executor().SetGpuProfilerHooks({}, {});
     }
 
     if (capture) {
-        capture->Begin(graph.GetPasses(), graph.GetLastReport());
-        graph.SetPassCompletedHook([capture, &ctx](size_t index) { capture->Capture(index, ctx); });
+        capture->Begin(graph.Declaration().Passes(), graph.GetLastReport());
+        graph.Executor().SetPassCompletedHook([capture, &ctx](size_t index) { capture->Capture(index, ctx); });
     }
 
     // グラフに描画を記録し、このビューの GPU 計測を閉じて実行結果を保持する。
@@ -486,7 +486,7 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
                     ctx.renderer.SetRenderTarget(target, ctx.resources);
                 }
             }
-            PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name(), &m_blackboard);
+            PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name(), &graph.Blackboard());
             ctx.passResources = &resources;
             pass.Execute(resources, ctx);
             ctx.passResources = nullptr;
@@ -495,8 +495,8 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
     if (gpuViewAccepted) {
         ctx.renderer.GpuProfEndRecordedView();
     }
-    graph.SetPassCompletedHook({});
-    graph.SetGpuProfilerHooks({}, {});
+    graph.Executor().SetPassCompletedHook({});
+    graph.Executor().SetGpuProfilerHooks({}, {});
 
     return ok;
 }

@@ -41,7 +41,7 @@ public:
         bool culled = false; ///< このフレームの実行計画から除外されたか。
         double cpuMs = -1.0; ///< CPU で計測した所要時間（ミリ秒）。負値は計測値なし。
         double gpuMs = -1.0; ///< GPU で計測した所要時間（ミリ秒）。負値は計測値なし。
-        std::vector<renderer::RenderGraph::ResourceAccess> accesses; ///< パスが申告した論理リソースとそのアクセス方法。
+        std::vector<renderer::RenderResourceAccess> accesses; ///< パスが申告した論理リソースとそのアクセス方法。
     };
 
     struct OutputInfo {
@@ -114,11 +114,11 @@ public:
 
     /// @note 描画を飛ばすフレームでも呼び、古い画像を有効なキャプチャとして扱わない。
     FBZZ_GRAPHICS_API void Invalidate();
-    FBZZ_GRAPHICS_API void Begin(const std::vector<renderer::RenderGraph::RenderPass>& passes,
-               const renderer::RenderGraph::ExecutionReport& report);
+    FBZZ_GRAPHICS_API void Begin(const std::vector<renderer::RenderGraphPass>& passes,
+               const renderer::RenderGraphExecutionReport& report);
     FBZZ_GRAPHICS_API void Capture(size_t graphIndex, RenderPassContext& ctx);
     /// @note 非同期 GPU 値を別フレームの画像へ結合しない。未完了・欠損・出自不一致は gpuMs=-1。
-    FBZZ_GRAPHICS_API void Finish(const renderer::RenderGraph::ExecutionReport& report,
+    FBZZ_GRAPHICS_API void Finish(const renderer::RenderGraphExecutionReport& report,
                 const GpuProfilerSnapshot& gpuSnapshot,
                 const GpuProfilerViewMetadata& capturedView);
     /// @note ResourceManager が生存している間に所有者が呼ぶ古い入口。登録先の Manager と同じときだけ GPU 資源を返す。

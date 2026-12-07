@@ -629,7 +629,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     // The closed-solid authoring precondition belongs to transport; this case isolates resource planning and an intentional no-op receipt.
     shared.rayReflectionShader = m_copyShader;
     renderer::RenderPipeline pipeline;
-    renderer::RenderGraph::ResourceDesc imported;
+    renderer::RenderGraphResourceDesc imported;
     imported.width = imported.height = kExtent;
     imported.colorCount = renderer::GBUFFER_COLOR_COUNT;
     imported.withDepth = imported.external = true;

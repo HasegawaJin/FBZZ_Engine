@@ -316,6 +316,33 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 計画時に決まる値 (`ssrPassPlanned`・`rayReflectionPlanned`・`waterMediumPlanned` など) はこれまでどおり ctx に置き、ビュー構築の段でだけ書く。Execute の結果は別名のキーに分ける (例: 計画 `rayReflectionPlanned` と結果 `RAY_REFLECTION_DISPATCHED`)。水の媒質・界面は、計画値と失敗キー (`WATER_MEDIUM_INVALIDATED` など) を `IsWaterMediumActive(ctx)` / `IsWaterInterfaceActive(ctx)` で合成して読む。
 - 遮蔽の作業領域 (`OCCLUSION_MESH_ARGUMENTS`・`OCCLUDER_ITEMS`・`OCCLUSION_COUNTED`) は、ビュー × フレーム単位の寿命なので `ResourceManager` 単位の持ち主ではなくブラックボードに置く。使うパスは `DeclareOcclusionWorkspaceUse(builder)` で申告する。
 
+### 6.2.2 拡張点 (IRenderExtension)
+
+通常経路 (`BuildViewPipeline`) は、機能ごとの処理を `IRenderExtension` の一覧として呼ぶだけで、どの機能が登録されているかを知らない。開発保留中の RayTracing / PathTracing はこの拡張の 1 つとして登録する (`RayTracingRenderExtension`)。拡張を登録しなければ、拡張が足すパス・計画値・準備は一切走らない。
+
+- 一覧は `ViewPipelineExtensions::renderExtensions` (借用の span) で `BuildViewPipeline` へ渡す。保持するのは Engine の `RenderExtensionRegistry` (`Engine/Rendering/Extension/`) で、ホスト (EditorLauncher の main、Standalone の `StandaloneProjectModule::OnInit`) が起動時に 1 回登録する。テストは `ScopedRenderExtensions` で一覧を入れ替える。
+- フックと呼び出し順: `BeginViewBuild` (前回の計画値を戻す) → `PrepareView` (通常経路が描画計画を解決する前の準備) → 通常経路の計画の解決 → `PlanView` (拡張が持つ計画値を決める) → `BuildWholeView` (true を返すと、その拡張がビュー全体を組み、通常経路は何も足さない。PathTracing 用) → `AddAfterGBufferPasses` (表面入力が揃った後、照明合成より前) → `AddPresentationDiagnostics` (提示直前の診断パス)。
+- 拡張が構築の途中経過を持つ場合は、次の `BeginViewBuild` で捨てる。呼び出しは描画スレッドだけで、1 つのビューの構築は入れ子にならない。
+- 通常パスが拡張の結果を読むときは、結果をブラックボードのキーで受け取る。計画時に通常経路が読む値は、拡張の名前を持たない汎用の計画値にする (反射の解決を画面空間以外の経路が担う `externalReflectionResolvePlanned`)。
+- 拡張が Engine の資産データから作る入力は、Engine 側の `IRenderExtractionExtension` が抽出し、描画入力の `RenderExtensionPayloads` (拡張 ID をキーにした型消去の箱) に載せる (載せ替えは段階的に進める)。
+- 加速構造の生成・構築は `IRayTracingDevice` に切り出した。`IRenderer` の束ねには含めるので、呼び出し側は変わらない。
+
+### 6.2.3 RenderGraph の構成 (宣言・計画・実行・ブラックボード)
+
+`RenderGraph` は 4 つの役割を別のクラス・ヘッダーに分け、自身は 4 つを持って計画と実行の手順をつなぐだけの型にした。呼び出し側は必要な相手を直接使う。
+
+| 役割 | クラス | 持つもの |
+|---|---|---|
+| 宣言 | [RenderGraphDeclaration](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphDeclaration.hpp) | 登録したパス・論理出力・資源の形。パス側の申告は [PassBuilder](../../Projects/Graphics/include/Graphics/RenderGraph/PassBuilder.hpp) |
+| 計画 | [RenderGraphPlanner](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphPlanner.hpp) | 依存解析・不要パスの除外・実行順・資源寿命とエイリアス・検査・計画の文字列化・Plan 失敗の報告 (デバッグフック) |
+| 実行 | [RenderGraphExecutor](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphExecutor.hpp) | 計画した順でのパス呼び出しと CPU/GPU 計測フック。資源の束縛は [RenderResourceRegistry](../../Projects/Graphics/include/Graphics/Pipeline/Resources/RenderResourceRegistry.hpp) と `PassResources` |
+| ブラックボード | [RenderBlackboard](../../Projects/Graphics/include/Graphics/RenderGraph/RenderBlackboard.hpp) | パス間の値 (6.2.1) |
+
+- 共有の値型 (`RenderGraphResourceDesc`・`RenderGraphPass`・`RenderGraphExecutionReport` など) は [RenderGraphTypes.hpp](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphTypes.hpp) にある。
+- 実装は `Projects/Graphics/src/RenderGraph/` の .cpp にあり、ブラックボードのキーなどテンプレートだけがヘッダーに残る。
+- `RenderPipeline` は `m_graph.Declaration()` へ登録し、`m_graph.Planner()` で方針を決め、`m_graph.Executor()` へ計測フックを渡し、`m_graph.Blackboard()` をパスへ渡す。
+- 検証は `RenderGraphDeclarationTest` / `RenderGraphPlannerTest` / `RenderGraphExecutorTest` が各クラスを単独で、`RenderGraphBundleTest` が束ねる境界を、既存の `RenderGraphTest` / `RenderBlackboardTest` が全体の契約を固定する。
+
 ### 6.3 Script・UI・Editor
 
 Script の呼び出し、UI のレイアウト / ヒットテスト、Physics / NavMesh のデバッグ形状収集は Engine / Editor で済ませる。Graphics は値へ変換済みの入力を描く。

@@ -5,7 +5,7 @@
 
 # RenderGraph の依存解決と責務
 
-Engine が Scene を `RenderScene` へ抽出し、Graphics の `RenderPipeline` がパスを登録・実行する。`RenderGraph` は資源アクセスから実行計画を導く。DX12 の資源状態と GPU への記録はバックエンドが扱う。 [RenderGraph](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraph.hpp) · [RenderPipeline](../../Projects/Graphics/src/Pipeline/RenderPipeline.cpp) · [Graphics の境界](graphics-library.md)
+Engine が Scene を `RenderScene` へ抽出し、Graphics の `RenderPipeline` がパスを登録・実行する。`RenderGraph` は資源アクセスから実行計画を導く (宣言・計画・実行・ブラックボードの 4 クラスに分かれている: [graphics-library.md 6.2.3](graphics-library.md))。DX12 の資源状態と GPU への記録はバックエンドが扱う。 [RenderGraph](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraph.hpp) · [RenderPipeline](../../Projects/Graphics/src/Pipeline/RenderPipeline.cpp) · [Graphics の境界](graphics-library.md)
 
 ---
 

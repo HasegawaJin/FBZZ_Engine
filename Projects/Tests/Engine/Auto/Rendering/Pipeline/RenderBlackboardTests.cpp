@@ -23,7 +23,7 @@ inline constexpr renderer::BlackboardKey<bool> TEST_FLAG{ "testFlag" };
 
 /// @brief パスの申告を組み立てる。
 /// @param[in] configure PassBuilder へ申告する処理。
-std::vector<RG::ResourceAccess> Declare(const std::function<void(renderer::PassBuilder&)>& configure)
+std::vector<renderer::RenderResourceAccess> Declare(const std::function<void(renderer::PassBuilder&)>& configure)
 {
     renderer::PassBuilder builder;
     configure(builder);
@@ -61,10 +61,10 @@ TEST_F(RenderBlackboardTest, BuilderDeclaresBlackboardKeysAsPrefixedResources)
     });
     ASSERT_EQ(accesses.size(), 3u);
     EXPECT_EQ(accesses[0].name, "bb:testCount");
-    EXPECT_EQ(accesses[0].usage, RG::ResourceUsage::Write);
+    EXPECT_EQ(accesses[0].usage, renderer::RenderResourceUsage::Write);
     EXPECT_EQ(accesses[1].name, "bb:testFlag");
-    EXPECT_EQ(accesses[1].usage, RG::ResourceUsage::Read);
-    EXPECT_EQ(accesses[2].purpose, RG::ResourceAccessPurpose::OPTIONAL_READ);
+    EXPECT_EQ(accesses[1].usage, renderer::RenderResourceUsage::Read);
+    EXPECT_EQ(accesses[2].purpose, renderer::RenderResourceAccessPurpose::OPTIONAL_READ);
 }
 
 /// @brief 読み手を先に登録しても、書き手が先に実行される。
@@ -72,10 +72,10 @@ TEST_F(RenderBlackboardTest, WriterRunsBeforeReaderEvenWhenRegisteredAfter)
 {
     RG graph;
     std::vector<std::string> order;
-    graph.AddPass("Reader",
+    graph.Declaration().AddPass("Reader",
         Declare([](renderer::PassBuilder& builder) { builder.ReadBlackboard(TEST_COUNT); }),
         [&] { order.push_back("Reader"); });
-    graph.AddPass("Writer",
+    graph.Declaration().AddPass("Writer",
         Declare([](renderer::PassBuilder& builder) { builder.WriteBlackboard(TEST_COUNT); }),
         [&] { order.push_back("Writer"); });
 
@@ -90,7 +90,7 @@ TEST_F(RenderBlackboardTest, WriterRunsBeforeReaderEvenWhenRegisteredAfter)
 TEST_F(RenderBlackboardTest, ReadWithoutAnyWriterFailsThePlan)
 {
     RG graph;
-    graph.AddPass("Reader",
+    graph.Declaration().AddPass("Reader",
         Declare([](renderer::PassBuilder& builder) { builder.ReadBlackboard(TEST_COUNT); }),
         [] {});
     EXPECT_FALSE(graph.Plan());
@@ -101,7 +101,7 @@ TEST_F(RenderBlackboardTest, OptionalReadPassesWithoutWriterAndKeepsOrderWithWri
 {
     {
         RG graph;
-        graph.AddPass("Reader",
+        graph.Declaration().AddPass("Reader",
             Declare([](renderer::PassBuilder& builder) { builder.ReadBlackboardIfWritten(TEST_FLAG); }),
             [] {});
         EXPECT_TRUE(graph.Plan());
@@ -109,10 +109,10 @@ TEST_F(RenderBlackboardTest, OptionalReadPassesWithoutWriterAndKeepsOrderWithWri
     {
         RG graph;
         std::vector<std::string> order;
-        graph.AddPass("Reader",
+        graph.Declaration().AddPass("Reader",
             Declare([](renderer::PassBuilder& builder) { builder.ReadBlackboardIfWritten(TEST_FLAG); }),
             [&] { order.push_back("Reader"); });
-        graph.AddPass("Writer",
+        graph.Declaration().AddPass("Writer",
             Declare([](renderer::PassBuilder& builder) { builder.WriteBlackboard(TEST_FLAG); }),
             [&] { order.push_back("Writer"); });
         ASSERT_TRUE(graph.Plan());
@@ -127,13 +127,13 @@ TEST_F(RenderBlackboardTest, MultipleWritersAreOrderedByRegistration)
 {
     RG graph;
     std::vector<std::string> order;
-    graph.AddPass("WriterB",
+    graph.Declaration().AddPass("WriterB",
         Declare([](renderer::PassBuilder& builder) { builder.WriteBlackboard(TEST_COUNT); }),
         [&] { order.push_back("WriterB"); });
-    graph.AddPass("WriterA",
+    graph.Declaration().AddPass("WriterA",
         Declare([](renderer::PassBuilder& builder) { builder.WriteBlackboard(TEST_COUNT); }),
         [&] { order.push_back("WriterA"); });
-    graph.AddPass("Reader",
+    graph.Declaration().AddPass("Reader",
         Declare([](renderer::PassBuilder& builder) { builder.ReadBlackboard(TEST_COUNT); }),
         [&] { order.push_back("Reader"); });
 
@@ -149,10 +149,10 @@ TEST_F(RenderBlackboardTest, MultipleWritersAreOrderedByRegistration)
 TEST_F(RenderBlackboardTest, BlackboardKeysAreExcludedFromResourceLifetimes)
 {
     RG graph;
-    graph.AddPass("Writer",
+    graph.Declaration().AddPass("Writer",
         Declare([](renderer::PassBuilder& builder) { builder.WriteBlackboard(TEST_COUNT); }),
         [] {});
-    graph.AddPass("Reader",
+    graph.Declaration().AddPass("Reader",
         Declare([](renderer::PassBuilder& builder) { builder.ReadBlackboard(TEST_COUNT); }),
         [] {});
     ASSERT_TRUE(graph.Plan());

@@ -20,25 +20,25 @@ using Pipeline = renderer::RenderPipeline;
 using RG       = renderer::RenderGraph;
 
 /// @brief 項目ごとの差分比較に使う記述を返す。
-RG::ResourceDesc BaseDesc()
+renderer::RenderGraphResourceDesc BaseDesc()
 {
-    return RG::ResourceDesc{ RG::ResourceKind::RenderTarget, 1920, 1080,
+    return renderer::RenderGraphResourceDesc{ renderer::RenderGraphResourceKind::RenderTarget, 1920, 1080,
                              renderer::Format::RGBA16F, 1, true, false, true };
 }
 
 /// @brief 単一リソースの指紋を返す。
-uint64_t ResourceKey(const RG::ResourceDesc& desc)
+uint64_t ResourceKey(const renderer::RenderGraphResourceDesc& desc)
 {
     Pipeline::GraphFingerprint fingerprint;
     fingerprint.MixResource("HDR", desc);
     return fingerprint.Value();
 }
 
-std::vector<RG::ResourceAccess> Accesses(std::initializer_list<const char*> reads)
+std::vector<renderer::RenderResourceAccess> Accesses(std::initializer_list<const char*> reads)
 {
-    std::vector<RG::ResourceAccess> result;
+    std::vector<renderer::RenderResourceAccess> result;
     for (const char* read : reads)
-        result.push_back({ std::string(read), RG::ResourceUsage::Read });
+        result.push_back({ std::string(read), renderer::RenderResourceUsage::Read });
     return result;
 }
 
@@ -65,7 +65,7 @@ TEST_F(RenderPipelineFingerprintTest, EveryResourceDescFieldChangesTheKey)
     const uint64_t base = ResourceKey(BaseDesc());
 
     auto kind = BaseDesc();
-    kind.kind = RG::ResourceKind::Texture;
+    kind.kind = renderer::RenderGraphResourceKind::Texture;
     EXPECT_NE(ResourceKey(kind), base);
 
     auto width = BaseDesc();
@@ -136,7 +136,7 @@ TEST_F(RenderPipelineFingerprintTest, PassAccessesAndCullingChangeTheKey)
     EXPECT_NE(culling.Value(), base.Value());
 
     Pipeline::GraphFingerprint usage;
-    usage.MixPass("SSR", true, { { std::string("GBuffer"), RG::ResourceUsage::Write } });
+    usage.MixPass("SSR", true, { { std::string("GBuffer"), renderer::RenderResourceUsage::Write } });
     EXPECT_NE(usage.Value(), base.Value());
 }
 
@@ -174,10 +174,10 @@ TEST_F(RenderPipelineFingerprintTest, AccessPurposeChangesTheKeyWithoutChangingD
 {
     Pipeline::GraphFingerprint build;
     build.MixPass("ReadVertices", true,
-                  { { "Vertices", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::BUILD_INPUT } });
+                  { { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT } });
     Pipeline::GraphFingerprint shader;
     shader.MixPass("ReadVertices", true,
-                   { { "Vertices", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::SHADER_READ } });
+                   { { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ } });
     EXPECT_NE(build.Value(), shader.Value());
 }
 
@@ -211,51 +211,51 @@ TEST_F(RenderPassResourcesTest, RegistryPreservesTypedHandlesAndClearsAllKinds)
 TEST_F(RenderPassResourcesTest, SetupKeepsDependencyUsageSeparateFromGpuPurpose)
 {
     renderer::PassBuilder builder;
-    builder.Read("Vertices", RG::ResourceAccessPurpose::BUILD_INPUT)
-           .Write("BLAS", RG::ResourceAccessPurpose::AS_WRITE)
-           .Read("TLAS", RG::ResourceAccessPurpose::TRACE_READ)
-           .Read("Table", RG::ResourceAccessPurpose::SHADER_READ)
-           .ReadWrite("Scratch", RG::ResourceAccessPurpose::UAV);
+    builder.Read("Vertices", renderer::RenderResourceAccessPurpose::BUILD_INPUT)
+           .Write("BLAS", renderer::RenderResourceAccessPurpose::AS_WRITE)
+           .Read("TLAS", renderer::RenderResourceAccessPurpose::TRACE_READ)
+           .Read("Table", renderer::RenderResourceAccessPurpose::SHADER_READ)
+           .ReadWrite("Scratch", renderer::RenderResourceAccessPurpose::UAV);
 
-    std::vector<RG::ResourceAccess> accesses;
+    std::vector<renderer::RenderResourceAccess> accesses;
     std::string autoTarget;
     builder.MoveOut(accesses, autoTarget);
     ASSERT_EQ(accesses.size(), 5u);
-    EXPECT_EQ(accesses[0].usage, RG::ResourceUsage::Read);
-    EXPECT_EQ(accesses[0].purpose, RG::ResourceAccessPurpose::BUILD_INPUT);
-    EXPECT_EQ(accesses[1].usage, RG::ResourceUsage::Write);
-    EXPECT_EQ(accesses[1].purpose, RG::ResourceAccessPurpose::AS_WRITE);
-    EXPECT_EQ(accesses[2].purpose, RG::ResourceAccessPurpose::TRACE_READ);
-    EXPECT_EQ(accesses[3].purpose, RG::ResourceAccessPurpose::SHADER_READ);
-    EXPECT_EQ(accesses[4].usage, RG::ResourceUsage::ReadWrite);
-    EXPECT_EQ(accesses[4].purpose, RG::ResourceAccessPurpose::UAV);
+    EXPECT_EQ(accesses[0].usage, renderer::RenderResourceUsage::Read);
+    EXPECT_EQ(accesses[0].purpose, renderer::RenderResourceAccessPurpose::BUILD_INPUT);
+    EXPECT_EQ(accesses[1].usage, renderer::RenderResourceUsage::Write);
+    EXPECT_EQ(accesses[1].purpose, renderer::RenderResourceAccessPurpose::AS_WRITE);
+    EXPECT_EQ(accesses[2].purpose, renderer::RenderResourceAccessPurpose::TRACE_READ);
+    EXPECT_EQ(accesses[3].purpose, renderer::RenderResourceAccessPurpose::SHADER_READ);
+    EXPECT_EQ(accesses[4].usage, renderer::RenderResourceUsage::ReadWrite);
+    EXPECT_EQ(accesses[4].purpose, renderer::RenderResourceAccessPurpose::UAV);
 }
 
 /// @brief Reused builder keeps storage but drops old declarations and auto target.
 TEST_F(RenderPassResourcesTest, ReusedBuilderKeepsStorageButDropsOldDeclarationsAndAutoTarget)
 {
-    std::vector<RG::ResourceAccess> accesses;
+    std::vector<renderer::RenderResourceAccess> accesses;
     accesses.reserve(4);
-    accesses.push_back({ "OldVertices", RG::ResourceUsage::Read });
+    accesses.push_back({ "OldVertices", renderer::RenderResourceUsage::Read });
     std::string autoTarget = "OldTarget";
     const auto* storage = accesses.data();
     const auto capacity = accesses.capacity();
     renderer::PassBuilder builder(std::move(accesses), std::move(autoTarget));
     EXPECT_TRUE(builder.Accesses().empty());
     EXPECT_TRUE(builder.AutoTarget().empty());
-    builder.Read("NewVertices", RG::ResourceAccessPurpose::BUILD_INPUT)
-           .Write("NewOutput", RG::ResourceAccessPurpose::UAV);
+    builder.Read("NewVertices", renderer::RenderResourceAccessPurpose::BUILD_INPUT)
+           .Write("NewOutput", renderer::RenderResourceAccessPurpose::UAV);
     builder.MoveOut(accesses, autoTarget);
 
     EXPECT_EQ(accesses.data(), storage);
     EXPECT_EQ(accesses.capacity(), capacity);
     ASSERT_EQ(accesses.size(), 2u);
     EXPECT_EQ(accesses[0].name, "NewVertices");
-    EXPECT_EQ(accesses[0].usage, RG::ResourceUsage::Read);
-    EXPECT_EQ(accesses[0].purpose, RG::ResourceAccessPurpose::BUILD_INPUT);
+    EXPECT_EQ(accesses[0].usage, renderer::RenderResourceUsage::Read);
+    EXPECT_EQ(accesses[0].purpose, renderer::RenderResourceAccessPurpose::BUILD_INPUT);
     EXPECT_EQ(accesses[1].name, "NewOutput");
-    EXPECT_EQ(accesses[1].usage, RG::ResourceUsage::Write);
-    EXPECT_EQ(accesses[1].purpose, RG::ResourceAccessPurpose::UAV);
+    EXPECT_EQ(accesses[1].usage, renderer::RenderResourceUsage::Write);
+    EXPECT_EQ(accesses[1].purpose, renderer::RenderResourceAccessPurpose::UAV);
     EXPECT_TRUE(autoTarget.empty());
 }
 
@@ -269,10 +269,10 @@ TEST_F(RenderPassResourcesTest, ExecuteResolvesDeclaredBuffersAndAccelerationStr
     registry.BindBuffer("Vertices", vertices);
     registry.BindStructuredBuffer("Table", table);
     registry.BindAccelerationStructure("TLAS", tlas);
-    const std::vector<RG::ResourceAccess> accesses{
-        { "Vertices", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::SHADER_READ },
-        { "Table", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::SHADER_READ },
-        { "TLAS", RG::ResourceUsage::Read, RG::ResourceAccessPurpose::TRACE_READ }
+    const std::vector<renderer::RenderResourceAccess> accesses{
+        { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ },
+        { "Table", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ },
+        { "TLAS", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::TRACE_READ }
     };
     renderer::PassResources resources(registry, accesses, "Trace");
 
@@ -298,7 +298,7 @@ TEST_F(RenderPipelineOverrideTest, ExtraReadsAreAppendedAsReads)
 
     ASSERT_EQ(accesses.size(), 2u);
     EXPECT_EQ(accesses[1].name, "ShadowMap");
-    EXPECT_EQ(accesses[1].usage, RG::ResourceUsage::Read);
+    EXPECT_EQ(accesses[1].usage, renderer::RenderResourceUsage::Read);
 }
 
 /// @brief Already declared names are not duplicated.
@@ -324,18 +324,18 @@ TEST_F(RenderPipelineOverrideTest, WriteDeclarationBlocksTheSameExtraRead)
     renderer::RenderPassOverride over;
     over.extraReads = { "HDR" };
 
-    std::vector<RG::ResourceAccess> accesses{ { std::string("HDR"), RG::ResourceUsage::Write } };
+    std::vector<renderer::RenderResourceAccess> accesses{ { std::string("HDR"), renderer::RenderResourceUsage::Write } };
     bool allowCulling = true;
     Pipeline::ApplyOverride(over, accesses, allowCulling);
 
     EXPECT_EQ(accesses.size(), 1u);
-    EXPECT_EQ(accesses[0].usage, RG::ResourceUsage::Write);
+    EXPECT_EQ(accesses[0].usage, renderer::RenderResourceUsage::Write);
 }
 
 /// @brief Culling only ever becomes stricter.
 TEST_F(RenderPipelineOverrideTest, CullingOnlyEverBecomesStricter)
 {
-    std::vector<RG::ResourceAccess> accesses;
+    std::vector<renderer::RenderResourceAccess> accesses;
 
     // 刈ってよいパスを «残す» へ倒せる。
     renderer::RenderPassOverride keep;

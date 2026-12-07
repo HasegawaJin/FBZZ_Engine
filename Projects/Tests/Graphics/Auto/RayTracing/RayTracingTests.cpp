@@ -794,7 +794,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
         BeginFrame();
         EXPECT_TRUE(renderer::PrepareRayDebugView(context, view, shared));
         renderer::RenderPipeline pipeline;
-        renderer::RenderGraph::ResourceDesc output;
+        renderer::RenderGraphResourceDesc output;
         output.external = true;
         output.width = output.height = 1;
         pipeline.DeclareTarget("Output", target, output);
@@ -1157,7 +1157,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
 
     renderer::RenderPipeline pipeline;
     scene.DeclareResources(pipeline, resources);
-    renderer::RenderGraph::ResourceDesc desc;
+    renderer::RenderGraphResourceDesc desc;
     desc.width = 4;
     desc.height = 1;
     pipeline.DeclareTexture("TestRayOutput", output, desc);

@@ -48,7 +48,7 @@ public:
     using PassFn = std::function<void(PassResources&)>;
 
     LambdaPass(std::string_view name,
-               std::vector<renderer::RenderGraph::ResourceAccess> accesses,
+               std::vector<renderer::RenderResourceAccess> accesses,
                PassFn fn,
                bool allowCulling)
         : m_name(name), m_accesses(std::move(accesses)),
@@ -56,8 +56,8 @@ public:
 
     /// @note 旧来の «引数なし» 本体。ctx.handles を直接触るパスがまだ多いので受け皿を残す。
     LambdaPass(std::string_view name,
-               std::vector<renderer::RenderGraph::ResourceAccess> accesses,
-               renderer::RenderGraph::ExecuteFn fn,
+               std::vector<renderer::RenderResourceAccess> accesses,
+               renderer::RenderGraphExecuteFn fn,
                bool allowCulling)
         : LambdaPass(name, std::move(accesses),
                      PassFn{ [fn = std::move(fn)](PassResources&) { fn(); } }, allowCulling) {}
@@ -78,7 +78,7 @@ public:
 
 private:
     std::string                                        m_name; ///< グラフ登録とパス上書きに使う名前の所有文字列。
-    std::vector<renderer::RenderGraph::ResourceAccess> m_accesses; ///< 外部から登録されたパスが読み書きする論理資源の一覧。
+    std::vector<renderer::RenderResourceAccess> m_accesses; ///< 外部から登録されたパスが読み書きする論理資源の一覧。
     PassFn                                             m_fn; ///< パス実行時に呼び出す処理本体。
     bool                                               m_allowCulling = true; ///< 出力から到達しない場合にパスを省略できるかどうか。
 };
@@ -94,10 +94,10 @@ public:
     class GraphFingerprint {
     public:
         /// @param[in] desc 寸法・形式だけでなく実体の «形» を決める項目もすべて混ぜる。
-        FBZZ_GRAPHICS_API void MixResource(std::string_view name, const renderer::RenderGraph::ResourceDesc& desc);
+        FBZZ_GRAPHICS_API void MixResource(std::string_view name, const renderer::RenderGraphResourceDesc& desc);
         FBZZ_GRAPHICS_API void MixOutput(std::string_view name);
         FBZZ_GRAPHICS_API void MixPass(std::string_view name, bool allowCulling,
-                     const std::vector<renderer::RenderGraph::ResourceAccess>& accesses);
+                     const std::vector<renderer::RenderResourceAccess>& accesses);
 
         [[nodiscard]] uint64_t Value() const { return m_value; }
 
@@ -115,7 +115,7 @@ public:
     /// @note extraReads のうち既に申告済みの名前は足さない (重複した辺は無意味)。
     /// @note ctx を要らないので単体で試せる。判定の本体はここに閉じる。
     FBZZ_GRAPHICS_API static void ApplyOverride(const renderer::RenderPassOverride& over,
-                              std::vector<renderer::RenderGraph::ResourceAccess>& accesses,
+                              std::vector<renderer::RenderResourceAccess>& accesses,
                               bool& allowCulling);
 
     /// @note 前フレームの登録内容だけを破棄し、Plan とトランジェント RT のキャッシュは維持する。
@@ -162,19 +162,19 @@ public:
     /// @note accesses を `initializer_list<ResourceAccess>` で指定 — ReadWrite 混在時
     template<typename Fn>
     void AddRawPass(std::string_view name,
-                    std::initializer_list<renderer::RenderGraph::ResourceAccess> accesses,
+                    std::initializer_list<renderer::RenderResourceAccess> accesses,
                     Fn&& fn,
                     bool allowCulling = true)
     {
         Emplace(name,
-                std::vector<renderer::RenderGraph::ResourceAccess>(accesses.begin(), accesses.end()),
+                std::vector<renderer::RenderResourceAccess>(accesses.begin(), accesses.end()),
                 std::forward<Fn>(fn), allowCulling);
     }
 
     /// @note accesses を `vector<ResourceAccess>` で指定する。実行時に組み立てた資源宣言を渡す呼び出し側向け。
     template<typename Fn>
     void AddRawPass(std::string_view name,
-                    std::vector<renderer::RenderGraph::ResourceAccess> accesses,
+                    std::vector<renderer::RenderResourceAccess> accesses,
                     Fn&& fn,
                     bool allowCulling = true)
     {
@@ -189,26 +189,26 @@ public:
     /// @note (TAA の ping-pong) はその後で上書きすればよい。
     FBZZ_GRAPHICS_API void DeclareTarget(std::string_view name,
                        renderer::ResourceHandle<renderer::RenderTargetTag> handle,
-                       renderer::RenderGraph::ResourceDesc desc);
+                       renderer::RenderGraphResourceDesc desc);
     FBZZ_GRAPHICS_API void DeclareTexture(std::string_view name,
                         renderer::ResourceHandle<renderer::TextureTag> handle,
-                        renderer::RenderGraph::ResourceDesc desc);
+                        renderer::RenderGraphResourceDesc desc);
 
     /// @note 実体の所有権は呼び出し側に残る。stride は頂点幅 [byte]、raw / index Buffer では 0。
     FBZZ_GRAPHICS_API void DeclareBuffer(std::string_view name,
                        renderer::ResourceHandle<renderer::BufferTag> handle,
-                       renderer::RenderGraph::ResourceDesc desc);
+                       renderer::RenderGraphResourceDesc desc);
     /// @note StructuredBuffer も ResourceKind::Buffer とし、byteSize / stride で記述する。
     FBZZ_GRAPHICS_API void DeclareBuffer(std::string_view name,
                        renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
-                       renderer::RenderGraph::ResourceDesc desc);
+                       renderer::RenderGraphResourceDesc desc);
     FBZZ_GRAPHICS_API void DeclareStructuredBuffer(std::string_view name,
                                  renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
-                                 renderer::RenderGraph::ResourceDesc desc);
+                                 renderer::RenderGraphResourceDesc desc);
     /// @note AS は transient 宣言でも alias しない。状態と build 同期は backend の契約。
     FBZZ_GRAPHICS_API void DeclareAccelerationStructure(std::string_view name,
                                       renderer::ResourceHandle<renderer::AccelerationStructureTag> handle,
-                                      renderer::RenderGraph::ResourceDesc desc);
+                                      renderer::RenderGraphResourceDesc desc);
 
     FBZZ_GRAPHICS_API void SetOutputs(std::initializer_list<std::string_view> outputs);
 
@@ -236,10 +236,10 @@ public:
 
     /// @brief パス間で受け渡す値のブラックボード。BeginBuild で空になり、Execute の間にパスが読み書きする。
     /// @note 計画時に決まる値は BeginBuild の後・Execute の前に書いておける。実行後も同じフレームの値を読める。
-    [[nodiscard]] RenderBlackboard& Blackboard() { return m_blackboard; }
-    [[nodiscard]] const RenderBlackboard& Blackboard() const { return m_blackboard; }
+    [[nodiscard]] RenderBlackboard& Blackboard() { return m_graph.Blackboard(); }
+    [[nodiscard]] const RenderBlackboard& Blackboard() const { return m_graph.Blackboard(); }
 
-    const renderer::RenderGraph::ExecutionReport& LastReport() const { return m_graph.GetLastReport(); }
+    const renderer::RenderGraphExecutionReport& LastReport() const { return m_graph.GetLastReport(); }
 
     /// @note 直近に Plan をやり直したときの構成テキスト (RenderGraph::DescribeLastPlan)。
     /// @note 毎フレームは作らない — トポロジが変わったフレームだけ更新する。
@@ -254,13 +254,13 @@ private:
     /// @note 契約は 1 つ。ラムダ式パスも LambdaPass として同じ列に並ぶ。
     using Entry = std::unique_ptr<IRenderPass>;
 
-    FBZZ_GRAPHICS_API static std::vector<renderer::RenderGraph::ResourceAccess>
+    FBZZ_GRAPHICS_API static std::vector<renderer::RenderResourceAccess>
     MakeAccesses(std::initializer_list<std::string_view> reads,
                  std::initializer_list<std::string_view> writes);
 
     template<typename Fn>
     void Emplace(std::string_view name,
-                 std::vector<renderer::RenderGraph::ResourceAccess> accesses,
+                 std::vector<renderer::RenderResourceAccess> accesses,
                  Fn&& fn,
                  bool allowCulling)
     {
@@ -285,7 +285,7 @@ private:
     /// @note Setup が返した申告に上書きを適用した «このフレームの確定値»。グラフへ渡すラムダが
     /// @note 参照で掴むので、Execute の間ずっと生きている場所へ置く。添字は m_entries と揃える。
     struct PassSetup {
-        std::vector<renderer::RenderGraph::ResourceAccess> accesses; ///< Setup の宣言とビュー上書きを反映した読み書き一覧。
+        std::vector<renderer::RenderResourceAccess> accesses; ///< Setup の宣言とビュー上書きを反映した読み書き一覧。
         std::string                                        autoTarget; ///< 実行前に自動束縛する論理ターゲット名。空なら自動束縛しない。
         bool                                               allowCulling = true; ///< このフレームの上書きまで反映したカリング可否。
     };
@@ -297,14 +297,14 @@ private:
     /// @note トランジェント 7 個が 7 グループに分かれて «1 枚も共有できていない» まま
     /// @note 7 枚ぶんの VRAM (1 ビュー約 34MB) を握っていたため削除した。使う当てが
     /// @note できるまで確保しない。寿命とエイリアスグループの解析自体は
-    /// @note RenderGraph::AnalyzeLifetimes に残る (構成テキストの alias= がそれ)。パスが
+    /// @note RenderGraphPlanner::AnalyzeLifetimes に残る (構成テキストの alias= がそれ)。パスが
     /// @note 増えて寿命が分かれたら、まず構成テキストで «何枚浮くか» を測ってから作り直す。
 
     /// @note 1 つの論理リソースについて «申告» と «実体» を同じ行に持つ。
     /// @note 各ハンドルのうち宣言した型だけが有効になる。StructuredBuffer は Buffer 種別。
     struct ResourceEntry {
         std::string                                         name; ///< パスが資源の読み書きを宣言する際の論理名。
-        renderer::RenderGraph::ResourceDesc                 desc; ///< グラフへ渡す資源の形式、寸法、所有・寿命の属性。
+        renderer::RenderGraphResourceDesc                 desc; ///< グラフへ渡す資源の形式、寸法、所有・寿命の属性。
         renderer::ResourceHandle<renderer::RenderTargetTag> target; ///< RenderTarget 宣言が参照する非所有ハンドル。
         renderer::ResourceHandle<renderer::TextureTag>      texture; ///< Texture 宣言が参照する非所有ハンドル。
         renderer::ResourceHandle<renderer::BufferTag> buffer; ///< Buffer 宣言が参照する非所有ハンドル。
@@ -318,7 +318,6 @@ private:
     std::vector<renderer::RenderPassOverride> m_overrides; ///< フレームをまたいで適用するパス単位の上書き設定。
     renderer::RenderGraphSchedulePolicy m_policy = renderer::RenderGraphSchedulePolicy::RegistrationOrder; ///< 複数の実行順が有効な場合に選択するグラフの方針。
     renderer::RenderGraph m_graph; ///< 構成の変化時だけ再生成するグラフと実行順。
-    RenderBlackboard m_blackboard; ///< このフレームのパス間の値。BeginBuild で空にする。
     std::string m_lastPlanDescription; ///< パス構成が変わった時点で生成するグラフの診断テキスト。
 
     /// @note 束縛毒用の 1x1 RT (RenderBindingGuard)。診断を立てたときだけ確保する。

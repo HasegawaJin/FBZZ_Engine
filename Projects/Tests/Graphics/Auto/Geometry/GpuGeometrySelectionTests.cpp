@@ -435,7 +435,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     ctx.occlusionCuller = &culler;
 
     r::RenderPipeline pipeline;
-    const auto targetDesc = r::RenderGraph::ResourceDesc{r::RenderGraph::ResourceKind::RenderTarget,
+    const auto targetDesc = r::RenderGraphResourceDesc{r::RenderGraphResourceKind::RenderTarget,
         kExtent, kExtent, r::Format::RGBA16F, 0, true};
     auto colorDesc = targetDesc;
     colorDesc.colorCount = 3;

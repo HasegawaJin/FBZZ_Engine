@@ -540,7 +540,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
     }
     std::unordered_set<std::string_view> names;
     std::unordered_set<uint32_t> targets;
-    std::vector<RenderGraph::ResourceDesc> descriptions;
+    std::vector<RenderGraphResourceDesc> descriptions;
     descriptions.reserve(views.size());
 
     // すべての入力を確かめてから宣言する。無効なビューがあっても名前の一部を登録しない。
@@ -567,7 +567,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
         }
         std::sort(view.excludedIndices.begin(), view.excludedIndices.end());
 
-        RenderGraph::ResourceDesc description;
+        RenderGraphResourceDesc description;
         description.format = Format::RGBA16F;
         description.width = target->GetWidth();
         description.height = target->GetHeight();
