@@ -101,6 +101,43 @@ bool WriteNewFile(const std::string& path, const std::string& bytes)
     std::filesystem::remove(temporary, error);
     return false;
 }
+/// @brief 履歴の退避ファイルを、改名を挟まずに最終パスへ直接書く。
+/// @param[in] path 書き込み先。呼び出し側が一意な名前で決め、他のプロセスが同じ名前を使わないこと。
+/// @param[in] bytes 書き込む内容。
+/// @param[out] lastError 失敗したときの Win32 エラーコード。成功時は 0。
+/// @return 最後まで書けたら true。失敗時は書きかけのファイルを削除する。
+/// @note 退避ファイルはこのプロセスだけが読む。作成先を横取りされる心配がないので WriteNewFile の「準備してから改名」は要らない。
+/// 改名は、直前に書いた大きなファイルをウイルス対策やインデクサーが開いている間だけ失敗することがあり、全件実行のような高負荷時の不安定さの原因になる。
+/// 永続化が目的ではないので FlushFileBuffers もしない。読み戻しは同じ OS のキャッシュ越しに行う。
+bool WriteSpillFile(const std::string& path, const std::string& bytes, DWORD& lastError)
+{
+    lastError = 0;
+    const auto target = util::FileSystem::PathFromUtf8(path);
+    HANDLE file = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        lastError = GetLastError();
+        return false;
+    }
+    bool complete = true;
+    size_t offset = 0;
+    while (offset < bytes.size()) {
+        const DWORD count = static_cast<DWORD>(std::min<size_t>(1024U * 1024U, bytes.size() - offset));
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data() + offset, count, &written, nullptr) || written != count) {
+            lastError = GetLastError();
+            complete = false;
+            break;
+        }
+        offset += written;
+    }
+    CloseHandle(file);
+    if (complete) {
+        return true;
+    }
+    std::error_code error;
+    std::filesystem::remove(target, error);
+    return false;
+}
 bool ResolvePath(const EditorContext& context, const std::string& input, std::string& path, std::string& reason)
 {
     if (input.empty() || input.find('\0') != std::string::npos || context.projectRoot.empty()) {
@@ -130,6 +167,7 @@ bool ResolvePath(const EditorContext& context, const std::string& input, std::st
 class AssetHistorySnapshot {
     std::string m_memoryBytes; ///< 1 MiB 以下の履歴は元の改行までバイト単位で保持する。
     std::filesystem::path m_spillPath; ///< 大きい履歴の退避先。この個体が破棄時に削除する。
+    DWORD m_lastError = 0; ///< 直近の Capture が退避ファイルの作成に失敗した原因 (Win32 エラーコード)。成功時は 0。
 public:
     AssetHistorySnapshot() = default;
     AssetHistorySnapshot(const AssetHistorySnapshot&) = delete;
@@ -152,12 +190,19 @@ public:
 
         std::error_code error;
         const auto candidate = std::filesystem::temp_directory_path(error) / ("fbzz-asset-history-" + util::GenerateUUID() + ".tmp");
-        if (error || !WriteNewFile(util::FileSystem::PathToUtf8(candidate), bytes)) {
+        if (error) {
+            m_lastError = static_cast<DWORD>(error.value());
+            return false;
+        }
+        if (!WriteSpillFile(util::FileSystem::PathToUtf8(candidate), bytes, m_lastError)) {
             return false;
         }
         m_spillPath = candidate;
         return true;
     }
+
+    /// @return 直近の Capture が失敗した原因の Win32 エラーコード。診断メッセージに載せる。
+    DWORD LastError() const { return m_lastError; }
 
     bool Read(std::string& bytes) const
     {
@@ -440,7 +485,12 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
         }
     }
     toml::table asset; asset.insert("formatVersion", 2); asset.insert("type", plan->m_scriptType); asset.insert("json", prepared);
-    std::ostringstream file; file << asset; if (!plan->m_afterEdit.Capture(file.str())) { Fail(reason, "DataAsset candidate history storage is unavailable."); return {}; }
+    std::ostringstream file;
+    file << asset;
+    if (!plan->m_afterEdit.Capture(file.str())) {
+        Fail(reason, "DataAsset candidate history storage is unavailable (Win32 error " + std::to_string(plan->m_afterEdit.LastError()) + ").");
+        return {};
+    }
     return plan;
 }
 bool MatchMeta(const DataAssetEditPlan& plan)
