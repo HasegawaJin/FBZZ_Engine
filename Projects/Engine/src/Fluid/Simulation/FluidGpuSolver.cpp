@@ -55,26 +55,12 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         outError = "3D で解けるのは気体 (kind = gas) のレシピだけです";
         return false;
     }
-    // 作成元の変更では旧資源を返却し、Reset 済みの世代では実体へ触れず再構築する。
+    // 作成元が変わるときは旧 Manager へ資源を返し、新しい Manager の持ち主として登録し直す。
     m_ready = false;
-    if (m_resourceOwner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()) {
-        m_ready = false;
-        m_kernels = {};
-        m_velocity = {};
-        m_scalars = {};
-        m_pressure = {};
-        m_fuelColor = {};
-        m_expansion = {};
-        m_aux = {};
-        m_solid = {};
-        m_maskAtlas = {};
-        m_stepConstants.clear();
-        m_forwardConstants = {};
-        m_backwardConstants = {};
-        m_outputConstants = {};
-        m_resolution = 0;
-        m_resetVersion = resources.GetResetVersion();
+    if (m_resourceOwner != resources.GetInstanceId()) {
+        DetachFromOwner();
         m_resourceOwner = resources.GetInstanceId();
+        resources.RegisterResourceOwner(*this);
     }
 
     static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == KernelCount,
@@ -93,7 +79,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
 
     const int clampedResolution = std::clamp(resolution, 16, 192);
     if (clampedResolution != m_resolution) {
-        ReleaseTextures(resources);
+        ReleaseTextures();
         const auto n = static_cast<std::uint32_t>(clampedResolution);
         const auto create = [&](auto& texture) {
             texture = resources.CreateComputeTexture3D(n, n, n);
@@ -116,7 +102,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         ok &= create(m_aux);
         ok &= create(m_solid);
         if (!ok) {
-            ReleaseTextures(resources);
+            ReleaseTextures();
             outError = "流体の 3D テクスチャを作れません (このバックエンドは未対応か、VRAM が足りません)";
             m_ready = false;
             return false;
@@ -170,9 +156,8 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
     return true;
 }
 
-void FluidGpuSolver::ReleaseTextures(renderer::ResourceManager& resources)
+void FluidGpuSolver::ReleaseTextures()
 {
-    (void)resources;
     const auto release = [](auto& texture) { texture.Reset(); };
     for (auto& texture : m_velocity) {
         release(texture);
@@ -229,9 +214,43 @@ void FluidGpuSolver::BuildMaskAtlas(renderer::ResourceManager& resources, const 
         FBZZ_LOG_WARN("FluidGpuSolver: マスクのアトラスを作れないので、Texture 発生源は板の形で湧かせます");
 }
 
-void FluidGpuSolver::Release(renderer::ResourceManager& resources)
+FluidGpuSolver::FluidGpuSolver() = default;
+
+FluidGpuSolver::~FluidGpuSolver()
 {
-    ReleaseTextures(resources);
+    DetachFromOwner();
+}
+
+void FluidGpuSolver::CreateResources(renderer::ResourceManager&)
+{
+}
+
+void FluidGpuSolver::DetachFromOwner()
+{
+    if (m_resourceOwner == 0) {
+        return;
+    }
+    // 持ち主が先に破棄されていれば FindOwner は null を返し、資源は破棄側で返却済みである。
+    if (auto* owner = renderer::ResourceManager::FindOwner(m_resourceOwner)) {
+        owner->UnregisterResourceOwner(*this);
+    }
+    ReleaseAllHandles();
+    m_resourceOwner = 0;
+}
+
+void FluidGpuSolver::Release(renderer::ResourceManager&)
+{
+    ReleaseAllHandles();
+}
+
+void FluidGpuSolver::ReleaseResources(renderer::ResourceManager&)
+{
+    ReleaseAllHandles();
+}
+
+void FluidGpuSolver::ReleaseAllHandles()
+{
+    ReleaseTextures();
     m_stepConstants.clear();
     m_forwardConstants = {};
     m_backwardConstants = {};
@@ -284,7 +303,7 @@ void FluidGpuSolver::Run(renderer::IRenderer& renderer, renderer::ResourceManage
 
 bool FluidGpuSolver::StepFrame(renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
-    if (m_resourceOwner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()
+    if (m_resourceOwner != resources.GetInstanceId()
         || !m_ready || m_nextStepConstant + static_cast<std::size_t>(m_substeps) > m_stepConstants.size()) {
         return false;
     }
@@ -517,7 +536,7 @@ void FluidGpuSolver::Step(renderer::IRenderer& renderer, renderer::ResourceManag
 void FluidGpuSolver::WriteVolumes(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                                   TextureHandle medium, TextureHandle velocity)
 {
-    if (m_resourceOwner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()
+    if (m_resourceOwner != resources.GetInstanceId()
         || !m_ready || !medium.IsValid() || !velocity.IsValid()) {
         return;
     }

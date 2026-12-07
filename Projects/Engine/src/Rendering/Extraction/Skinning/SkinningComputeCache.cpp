@@ -10,6 +10,7 @@
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/Buffers/BufferReadScope.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
@@ -52,61 +53,73 @@ struct SourceVertexCacheEntry {
     renderer::ResourceHandle<renderer::StructuredBufferTag> handle;
     uint32_t maxBoneIndex = 0;
 };
-std::unordered_map<SourceVertexCacheKey,
-                   SourceVertexCacheEntry,
-                   SourceVertexCacheKeyHash> g_srcVertexCache;
 
-/// @note DX12 の Upload 領域をフレーム間で使い回すと GPU が別ポーズを読むため、パレットをプールから借りる。
-renderer::DynamicStructuredBufferPool g_bonePalettePool;
+struct FrameSkinningStats {
+    uint32_t dispatches = 0; ///< このフレームで記録したスキニング Dispatch 数
+    uint32_t uploads = 0; ///< このフレームのパレット転送回数
+    uint64_t vertices = 0; ///< このフレームのスキニング頂点数
+    uint64_t bytes = 0; ///< このフレームのパレット転送バイト数
+};
 
-/// @note 同じ Animator のパレットを共有する。ComponentArray の詰め替えに備えて世代付き EntityID を引く。
-std::unordered_map<EntityID,
-                   renderer::ResourceHandle<renderer::StructuredBufferTag>,
-                   EntityIDHash> g_framePalettes;
-
-/// @note Scene View 専用の入力も保持できるよう、使用集合はフレーム内の全ビューで累積する。
-std::unordered_set<SourceVertexCacheKey, SourceVertexCacheKeyHash> g_usedSourceKeys;
-uint64_t g_cacheUsageFrame = (std::numeric_limits<uint64_t>::max)();
-uint64_t g_cacheOwner = 0;
-uint64_t g_cacheResetVersion = 0;
-struct FrameSkinningStats { uint32_t dispatches = 0, uploads = 0; uint64_t vertices = 0, bytes = 0; };
-FrameSkinningStats g_frameStats;
-
-void ReleaseSourceSkinningCache()
-{
-    if (auto* resources = renderer::ResourceManager::FindOwner(g_cacheOwner);
-        resources && resources->GetResetVersion() == g_cacheResetVersion) {
-        for (const auto& [key, entry] : g_srcVertexCache) {
-            resources->Release(entry.handle);
-        }
-        renderer::ReleaseSkinningRequestCaches(*resources);
+/// @brief コンピュートスキニングの GPU 入力キャッシュを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note ResourceManager::AcquireOwnedSystem で得る。Reset ではフックで返してから作り直されるため、
+/// @note 世代や Manager の ID を比べて作り直す必要がない。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+class SkinningComputeSystem final : public renderer::IGpuResourceOwner {
+public:
+    void CreateResources(renderer::ResourceManager&) override
+    {
+        // 入力頂点とパレットは使用時に作る。ここでは世代の最初の状態へ戻すだけにする。
+        ResetState();
     }
-    g_bonePalettePool.ReleaseAll();
-    g_srcVertexCache.clear();
-    g_framePalettes.clear();
-    g_usedSourceKeys.clear();
-    g_cacheUsageFrame = (std::numeric_limits<uint64_t>::max)();
-    g_cacheOwner = 0;
-    g_cacheResetVersion = 0;
-    g_frameStats = {};
+
+    void ReleaseResources(renderer::ResourceManager& resources) override
+    {
+        for (const auto& [key, entry] : m_srcVertexCache) {
+            if (entry.handle.IsValid()) {
+                resources.Release(entry.handle);
+            }
+        }
+        renderer::ReleaseSkinningRequestCaches(resources);
+        m_bonePalettePool.ReleaseAll(resources);
+        ResetState();
+    }
+
+    std::unordered_map<SourceVertexCacheKey, SourceVertexCacheEntry, SourceVertexCacheKeyHash> m_srcVertexCache; ///< 入力頂点の GPU 資源。同一フレームの全ビューで共有する。
+    renderer::DynamicStructuredBufferPool m_bonePalettePool; ///< パレットの貸出元。DX12 の Upload 領域の使い回しで GPU が別ポーズを読むのを避ける。
+    std::unordered_map<EntityID, renderer::ResourceHandle<renderer::StructuredBufferTag>, EntityIDHash> m_framePalettes; ///< 同じ Animator で共有するパレット。世代付き EntityID で引く。
+    std::unordered_set<SourceVertexCacheKey, SourceVertexCacheKeyHash> m_usedSourceKeys; ///< フレーム内の全ビューで累積する使用集合。Scene View 専用の入力も保持する。
+    uint64_t m_cacheUsageFrame = (std::numeric_limits<uint64_t>::max)(); ///< 使用集合を数え始めたフレーム
+    FrameSkinningStats m_frameStats; ///< 同一フレーム内の全ビューで累積する実績
+
+private:
+    void ResetState()
+    {
+        m_srcVertexCache.clear();
+        m_framePalettes.clear();
+        m_usedSourceKeys.clear();
+        m_cacheUsageFrame = (std::numeric_limits<uint64_t>::max)();
+        m_frameStats = {};
+    }
+};
+
+SkinningComputeSystem& System(renderer::ResourceManager& resources)
+{
+    return resources.AcquireOwnedSystem<SkinningComputeSystem>();
 }
 
 }
 
 void BeginSkinningCacheFrame(renderer::ResourceManager& resources, uint64_t frameStamp, AnimationSkinningCpuRow* trace)
 {
-    if (g_cacheOwner != resources.GetInstanceId() || g_cacheResetVersion != resources.GetResetVersion()) {
-        ReleaseSourceSkinningCache();
-        g_cacheOwner = resources.GetInstanceId();
-        g_cacheResetVersion = resources.GetResetVersion();
-    }
-    if (g_cacheUsageFrame == frameStamp) {
+    SkinningComputeSystem& system = System(resources);
+    if (system.m_cacheUsageFrame == frameStamp) {
         return;
     }
 
-    if (g_cacheUsageFrame != (std::numeric_limits<uint64_t>::max)()) {
-        for (auto it = g_srcVertexCache.begin(); it != g_srcVertexCache.end();) {
-            if (g_usedSourceKeys.contains(it->first)) {
+    if (system.m_cacheUsageFrame != (std::numeric_limits<uint64_t>::max)()) {
+        for (auto it = system.m_srcVertexCache.begin(); it != system.m_srcVertexCache.end();) {
+            if (system.m_usedSourceKeys.contains(it->first)) {
                 ++it;
                 continue;
             }
@@ -116,14 +129,14 @@ void BeginSkinningCacheFrame(renderer::ResourceManager& resources, uint64_t fram
                 }
                 resources.Release(it->second.handle);
             }
-            it = g_srcVertexCache.erase(it);
+            it = system.m_srcVertexCache.erase(it);
         }
     }
 
-    g_usedSourceKeys.clear();
-    g_framePalettes.clear();
-    g_frameStats = {};
-    g_cacheUsageFrame = frameStamp;
+    system.m_usedSourceKeys.clear();
+    system.m_framePalettes.clear();
+    system.m_frameStats = {};
+    system.m_cacheUsageFrame = frameStamp;
 }
 
 /// @note EnsureSourceVertexBuffer — スキニング入力の StructuredBuffer を Mesh 単位で用意する。
@@ -148,16 +161,17 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer
     if (capturedVersion) {
         *capturedVersion = key.contentVersion;
     }
-    g_usedSourceKeys.insert(key);
-    const auto it = g_srcVertexCache.find(key);
-    if (it != g_srcVertexCache.end()) {
+    SkinningComputeSystem& system = System(resources);
+    system.m_usedSourceKeys.insert(key);
+    const auto it = system.m_srcVertexCache.find(key);
+    if (it != system.m_srcVertexCache.end()) {
         if (resources.Get(it->second.handle)) {
             if(trace) {
                 ++trace->sourceCacheHits;
             }
             return it->second.maxBoneIndex < boneCount ? it->second.handle : renderer::ResourceHandle<renderer::StructuredBufferTag>{};
         }
-        g_srcVertexCache.erase(it);
+        system.m_srcVertexCache.erase(it);
     }
 
     if(trace) {
@@ -191,7 +205,7 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer
     if(trace && handle.IsValid()) {
         ++trace->sourceCreateSuccesses;
     }
-    g_srcVertexCache[key] = {handle, maxBoneIndex};
+    system.m_srcVertexCache[key] = {handle, maxBoneIndex};
     return handle;
 }
 
@@ -204,64 +218,67 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> AcquireBonePalette(
     if (matrices.empty()) {
         return {};
     }
-    if (const auto it = g_framePalettes.find(animatorEntity); it != g_framePalettes.end()) {
+    SkinningComputeSystem& system = System(resources);
+    if (const auto it = system.m_framePalettes.find(animatorEntity); it != system.m_framePalettes.end()) {
         return it->second;
     }
 
     const size_t count  = matrices.size();
-    const auto   handle = g_bonePalettePool.Acquire(
+    const auto   handle = system.m_bonePalettePool.Acquire(
         resources, count, static_cast<uint32_t>(sizeof(math::Matrix4)));
     if (handle.IsValid()) {
         resources.Update(handle, matrices.data(), count * sizeof(math::Matrix4));
         if(trace){++trace->requests.bonePaletteUploadCalls;trace->requests.bonePaletteUploadBytes+=count*sizeof(math::Matrix4);}
     }
-    g_framePalettes[animatorEntity] = handle;
+    system.m_framePalettes[animatorEntity] = handle;
     return handle;
 }
 
-void ResetSkinningPalettes()
+void ResetSkinningPalettes(renderer::ResourceManager& resources)
 {
-    g_framePalettes.clear();
+    System(resources).m_framePalettes.clear();
 }
 
-bool HasSkinningPalette(EntityID entity)
+bool HasSkinningPalette(renderer::ResourceManager& resources, EntityID entity)
 {
-    return g_framePalettes.contains(entity);
+    return System(resources).m_framePalettes.contains(entity);
 }
 
-void RetainSkinningSource(const renderer::Mesh& mesh, renderer::ResourceHandle<renderer::BufferTag> source,
+void RetainSkinningSource(renderer::ResourceManager& resources, const renderer::Mesh& mesh, renderer::ResourceHandle<renderer::BufferTag> source,
     uint64_t contentVersion)
 {
-    g_usedSourceKeys.insert({mesh.cpuSkinnedVertices.data(), static_cast<uint32_t>(mesh.cpuSkinnedVertices.size()),
+    System(resources).m_usedSourceKeys.insert({mesh.cpuSkinnedVertices.data(), static_cast<uint32_t>(mesh.cpuSkinnedVertices.size()),
         source, contentVersion});
 }
 
-void RecordDeferredSkinningDispatches(uint32_t dispatches, uint64_t vertices)
+void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint32_t dispatches, uint64_t vertices)
 {
-    g_frameStats.dispatches += dispatches;
-    g_frameStats.vertices += vertices;
+    FrameSkinningStats& stats = System(resources).m_frameStats;
+    stats.dispatches += dispatches;
+    stats.vertices += vertices;
 }
 
 void AccumulateSkinningFrameStats(RenderPassContext& context)
 {
-    g_frameStats.dispatches += context.statsSkinningDispatchCount;
-    g_frameStats.vertices += context.statsSkinningVertexCount;
-    g_frameStats.uploads += context.statsSkinningPaletteUploads;
-    g_frameStats.bytes += context.statsSkinningPaletteUploadBytes;
+    FrameSkinningStats& stats = System(context.resources).m_frameStats;
+    stats.dispatches += context.statsSkinningDispatchCount;
+    stats.vertices += context.statsSkinningVertexCount;
+    stats.uploads += context.statsSkinningPaletteUploads;
+    stats.bytes += context.statsSkinningPaletteUploadBytes;
     // ビューごとに、先行するビューで準備して再利用した分も含め、エンジンの同一フレーム内の実処理を報告する。
-    context.statsSkinningDispatchCount = g_frameStats.dispatches;
-    context.statsSkinningVertexCount = g_frameStats.vertices;
-    context.statsSkinningPaletteUploads = g_frameStats.uploads;
-    context.statsSkinningPaletteUploadBytes = g_frameStats.bytes;
+    context.statsSkinningDispatchCount = stats.dispatches;
+    context.statsSkinningVertexCount = stats.vertices;
+    context.statsSkinningPaletteUploads = stats.uploads;
+    context.statsSkinningPaletteUploadBytes = stats.bytes;
 }
 
 }
 
-/// @note Scene 切り替えやデバイスリセット時に退役させ、旧デバイス世代のハンドルを再利用しない。
-void ReleaseSkinningComputeCaches()
+/// @note 共有資源の作り直し時に退役させる。デバイスリセットは持ち主のフックが扱う。
+void ReleaseSkinningComputeCaches(renderer::ResourceManager& resources)
 {
     ReleaseBoneBakeSkinningCaches();
-    skinning_cache_detail::ReleaseSourceSkinningCache();
+    skinning_cache_detail::System(resources).ReleaseResources(resources);
 }
 
 }

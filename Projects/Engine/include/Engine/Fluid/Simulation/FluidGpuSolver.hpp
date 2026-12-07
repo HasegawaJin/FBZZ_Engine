@@ -18,6 +18,7 @@
 #include <Fluid/Recipe/FluidRecipe.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 
 #include <array>
 #include <cstdint>
@@ -29,8 +30,23 @@ namespace fbzz::renderer { class IRenderer; class ResourceManager; }
 
 namespace fbzz::asset {
 
-class FluidGpuSolver {
+/// @brief 気体の GPU ソルバー。作成元の ResourceManager へ持ち主として登録し、リセットや作成元の破棄で資源を返す。
+/// @note 登録は Initialize で行い、デストラクタで外す。登録中は ResourceManager が this を指すため移動・複製しない。
+/// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+class FluidGpuSolver final : public renderer::IGpuResourceOwner {
 public:
+    FBZZ_ENGINE_API FluidGpuSolver();
+    FBZZ_ENGINE_API ~FluidGpuSolver() override;
+    FluidGpuSolver(const FluidGpuSolver&) = delete;
+    FluidGpuSolver& operator=(const FluidGpuSolver&) = delete;
+    FluidGpuSolver(FluidGpuSolver&&) = delete;
+    FluidGpuSolver& operator=(FluidGpuSolver&&) = delete;
+
+    /// @note 作成する資源は Initialize が解像度ごとに作るため、ここでは何もしない。
+    FBZZ_ENGINE_API void CreateResources(renderer::ResourceManager& resources) override;
+    /// @note 全資源を返して未準備へ戻す。ResourceManager の Reset と登録解除から呼ばれる。何度呼んでもよい。
+    FBZZ_ENGINE_API void ReleaseResources(renderer::ResourceManager& resources) override;
+
     static constexpr int kMaxFramesPerTick = 4; ///< 1 Tick で進められるコマ数の上限。定数バッファを刻みごとに別に持つので、その本数で決まる。
     static constexpr int kMaxSubsteps = 8; ///< 1 出力コマで許可する気体ソルバーの内部ステップ数の上限。
     /// @note 1 Tick に積んでよい Dispatch のおおよその上限 (液体ソルバーと同じ値)。
@@ -76,7 +92,11 @@ private:
              renderer::ResourceHandle<renderer::ShaderTag> shader, ConstantHandle constants,
              std::initializer_list<TextureBinding> inputs, std::initializer_list<TextureBinding> outputs,
              ConstantHandle passConstants = {});
-    FBZZ_ENGINE_API void ReleaseTextures(renderer::ResourceManager& resources);
+    FBZZ_ENGINE_API void ReleaseTextures();
+    /// @note 全 GPU ハンドルを返して未準備へ戻す。何度呼んでもよい。
+    FBZZ_ENGINE_API void ReleaseAllHandles();
+    /// @note 登録中の持ち主 (ResourceManager) から外し、資源を返す。
+    FBZZ_ENGINE_API void DetachFromOwner();
     /// @note Texture 発生源のマスクを 1 枚のアトラスへ並べて作り直す (FluidGpuMaskPaths の順にタイルへ置く)。
     FBZZ_ENGINE_API void BuildMaskAtlas(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe);
 
@@ -124,8 +144,7 @@ private:
     int m_steppedFrames = 0; ///< ソルバーが進行済みの出力フレーム数。
     bool m_needsClear = true; ///< 次のシミュレーション前に GPU 格子の初期化を要するか。
     bool m_ready = false; ///< 計算パスを投入できるシェーダーと資源が揃っているか。
-    std::uint64_t m_resetVersion = 0; ///< 所有する資源を作ったときの GPU デバイスリセット世代。
-    std::uint64_t m_resourceOwner = 0; ///< GPU 資源を作った ResourceManager を識別する寿命 ID。
+    std::uint64_t m_resourceOwner = 0; ///< 持ち主として登録している ResourceManager を識別する寿命 ID。未登録は 0。
 };
 
 } // namespace fbzz::asset

@@ -147,7 +147,7 @@ void RenderSystem(Scene& scene,
     renderResources.SetExperimentalRayTracingEnabled(experimentalRayTracingEnabled);
     auto& shared = renderResources.Shared();
     if (shared.Prepare(resources, rs)) {
-        ReleaseSkinningComputeCaches();
+        ReleaseSkinningComputeCaches(resources);
         renderer::ReleaseInstanceBatchCaches(resources);
         ReleaseDecalMaterialCache();
         ReleaseCustomPassMaterialCache();

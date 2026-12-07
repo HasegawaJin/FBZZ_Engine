@@ -189,7 +189,7 @@ void ReuseCurrentOutput(SkinningPassState& pass, RendererStep& step,
         } else if (const auto* buffer = resources.Get(source)) {
             version = buffer->GetContentVersion();
         }
-        skinning_cache_detail::RetainSkinningSource(*mesh, source, version);
+        skinning_cache_detail::RetainSkinningSource(resources, *mesh, source, version);
     }
     if (smr->gpuSkinningFrame != frameStamp) {
         smr->gpuSkinningVertexCount = 0;

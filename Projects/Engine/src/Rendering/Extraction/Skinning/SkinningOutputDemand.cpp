@@ -374,7 +374,7 @@ bool GpuOutputDemandState::SubmitTicket(const std::shared_ptr<renderer::Prepared
         for (const auto& write : writes) {
             vertices += write.vertexCount;
         }
-        skinning_cache_detail::RecordDeferredSkinningDispatches(static_cast<uint32_t>(writes.size()), vertices);
+        skinning_cache_detail::RecordDeferredSkinningDispatches(context.resources, static_cast<uint32_t>(writes.size()), vertices);
         context.statsSkinningDispatchCount += static_cast<uint32_t>(writes.size());
         context.statsSkinningVertexCount += vertices;
     }

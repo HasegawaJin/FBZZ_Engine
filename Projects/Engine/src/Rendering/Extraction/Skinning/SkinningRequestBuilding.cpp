@@ -92,7 +92,7 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
             inputs.matrices.insert(inputs.matrices.end(), matrices->begin(), matrices->end());
         }
     } else {
-        const bool needsUpload = !skinning_cache_detail::HasSkinningPalette(paletteEntity);
+        const bool needsUpload = !skinning_cache_detail::HasSkinningPalette(resources, paletteEntity);
         bonePalette = skinning_cache_detail::AcquireBonePalette(resources, paletteEntity, *matrices, trace);
         const auto* palette = resources.Get(bonePalette);
         if (!palette || palette->GetStride() != sizeof(math::Matrix4) || palette->GetElementCount() == 0

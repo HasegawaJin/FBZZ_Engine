@@ -35,11 +35,11 @@ struct EntityIDHash {
 /// @note 前フレームの全ビューで未使用だった入力だけを回収する。
 void BeginSkinningCacheFrame(renderer::ResourceManager& resources, uint64_t frameStamp, AnimationSkinningCpuRow* trace);
 /// @note EntityID は同一 Scene 内だけで一意なので、ビューの準備前にパレット索引を消す。
-void ResetSkinningPalettes();
-[[nodiscard]] bool HasSkinningPalette(EntityID entity);
+void ResetSkinningPalettes(renderer::ResourceManager& resources);
+[[nodiscard]] bool HasSkinningPalette(renderer::ResourceManager& resources, EntityID entity);
 
 /// @note 再利用した入力もフレーム全体の使用集合へ含める。
-void RetainSkinningSource(const renderer::Mesh& mesh, renderer::ResourceHandle<renderer::BufferTag> source,
+void RetainSkinningSource(renderer::ResourceManager& resources, const renderer::Mesh& mesh, renderer::ResourceHandle<renderer::BufferTag> source,
     uint64_t contentVersion);
 [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer(
     renderer::ResourceManager& resources, const renderer::Mesh& mesh,
@@ -49,7 +49,7 @@ void RetainSkinningSource(const renderer::Mesh& mesh, renderer::ResourceHandle<r
     renderer::ResourceManager& resources, EntityID animatorEntity,
     const std::vector<math::Matrix4>& matrices, AnimationSkinningCpuRow* trace);
 
-void RecordDeferredSkinningDispatches(uint32_t dispatches, uint64_t vertices);
+void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint32_t dispatches, uint64_t vertices);
 void AccumulateSkinningFrameStats(RenderPassContext& context);
 
 }

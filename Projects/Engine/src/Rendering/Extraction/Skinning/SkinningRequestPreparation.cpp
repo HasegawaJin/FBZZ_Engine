@@ -229,7 +229,7 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
     skinning_cache_detail::BeginSkinningCacheFrame(resources, inputs.frameCount, trace);
     // EntityID は Scene 内だけで一意。別 Scene の同番号の Animator とパレットを共有しない。
     // 計算済み Renderer は gpuSkinningFrame で再利用するため、既存出力を再 Dispatch しない。
-    skinning_cache_detail::ResetSkinningPalettes();
+    skinning_cache_detail::ResetSkinningPalettes(resources);
     // 各 submesh の Dispatch は別出力へ書き、相互依存しない。DX12 は UAV バリアを
     // Dispatch ごとに発行せず、このバッチを閉じる時点の 1 回へ集約する。
 

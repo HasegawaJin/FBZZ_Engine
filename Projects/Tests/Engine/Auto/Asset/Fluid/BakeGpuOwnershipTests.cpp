@@ -94,6 +94,26 @@ TEST_F(BakeGpuOwnershipTest, LiquidSwitchReturnsOriginalResourcesAndDestructorCl
 /// @brief Gas reset and failed initialization preserve unrelated resources.
 TEST_F(BakeGpuOwnershipTest, GasResetAndFailedInitializationPreserveUnrelatedResources)
 { ResetAndFailure<asset::FluidGpuSolver>(fluid::FluidKind::Gas); }
+/// @brief Gas solver registered as a resource owner releases its state on Reset and rebuilds on Initialize.
+TEST_F(BakeGpuOwnershipTest, GasSolverIsReleasedByResetHookAndRebuilt)
+{
+    testkit::ResourceTrackingRenderer device;
+    renderer::ResourceManager resources(device);
+    fluid::FluidRecipe recipe;
+    recipe.kind = fluid::FluidKind::Gas;
+    std::string error;
+    asset::FluidGpuSolver solver;
+    ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
+    EXPECT_TRUE(solver.IsReady());
+    EXPECT_EQ(solver.Resolution(), 16);
+    // 世代の比較ではなく、Reset の通知で持ち主が自分の状態を返す。
+    resources.Reset();
+    EXPECT_FALSE(solver.IsReady());
+    EXPECT_EQ(solver.Resolution(), 0);
+    ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
+    EXPECT_TRUE(solver.IsReady());
+    EXPECT_EQ(solver.Resolution(), 16);
+}
 /// @brief Liquid reset and failed initialization preserve unrelated resources.
 TEST_F(BakeGpuOwnershipTest, LiquidResetAndFailedInitializationPreserveUnrelatedResources)
 { ResetAndFailure<asset::FluidGpuLiquidSolver>(fluid::FluidKind::Liquid); }

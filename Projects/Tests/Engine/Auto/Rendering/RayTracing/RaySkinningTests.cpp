@@ -188,7 +188,6 @@ protected:
         SetLogLevel(core::LogLevel::WARNING);
         core::Logger::AddSink(this);
         m_frame = Time::frameCount;
-        scene::ReleaseSkinningComputeCaches();
         m_comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         ASSERT_TRUE(SUCCEEDED(m_comResult));
         m_window = CreateWindowExW(0, L"STATIC", L"Ray skinning test", WS_POPUP,
@@ -212,7 +211,9 @@ protected:
     {
         if (m_frameOpen) m_bundle.renderer->EndFrame();
         m_frameOpen = false;
-        scene::ReleaseSkinningComputeCaches();
+        if (m_resources) {
+            scene::ReleaseSkinningComputeCaches(*m_resources);
+        }
         m_snapshot.reset();
         m_scene.Clear();
         asset::AssetManager::UnloadAll();
