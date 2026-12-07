@@ -59,9 +59,25 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 ## RHI 境界の実装
 
-`Application` の Editor/Standalone 共通ループから `BeginCpuFrame` を開始する。Scene 抽出、パス構築、Script の描画 callback はメインスレッドに残し、`ThreadedRenderer` が DrawCall/ComputeCall と所有済みの転送元を収集する。`EndFrame` が専用 executor へ渡し、native backend のコマンド記録と Present を処理する。
+`Application` の Editor/Standalone 共通ループから `BeginCpuFrame` を開始する。Scene 抽出、パス構築、Script の描画 callback はメインスレッドに残し、`ThreadedRenderer` が DrawCall/ComputeCall と所有済みの転送元を `RenderCommandTransport` へ積む。`EndFrame` が専用 executor へ渡し、native backend のコマンド記録と Present を処理する。
 
 各呼び出しが記録 (RECORD)、同期 (SYNC)、即時 (LOCAL)、フレーム (FRAME) のどれかは `Projects/Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp` の表で宣言し、`ThreadedRenderer.hpp` の宣言も同じ順に並べる。本体は `RecordCall` / `SyncCall` で書き、表と食い違う分類はコンパイルエラーになる。
+
+### 受け渡しと代行の分担
+
+`ThreadedRenderer` は IRenderer の代行だけを持つ。表の分類どおりに、実デバイスへ渡す処理を値で捕まえて `RenderCommandTransport` へ積む。資源生成・読み戻しは基底の `ThreadedRendererResources` が `Call<RendererCall::X>` で同期に変える。
+
+`RenderCommandTransport` (`RenderCommandTransport.hpp` / `.cpp`) は実デバイスを知らず、次を持つ。
+
+- 記録: `Record` / `RecordBufferStatePreserving` / `RecordFrameTail`。CPU フレームが閉じていれば同期へ切り替える。
+- 公開: `EndCpuFrame` がフレーム末尾の操作と終了処理を積んで 1 パケットにして描画スレッドへ送る。`PublishPendingCommands` と `TrySubmitPendingCommands` はフレームの途中で送る。
+- 描画スレッドの起動と終了: 構築で `RenderThread` を起動し、`Shutdown` が (CPU フレーム待ち → 終了処理を同期実行 → 停止) の順で行う。2 回目以降は何もしない。
+- 同期と待ち: `Sync` (結果を返す)、`WaitForCpuFrame`、`CancelCpuFrame`。
+- 読み取り境界の観測: `TryObserveIdleReadBoundary` / `TryWithStableBufferStates`。待たずに判定する。
+
+ロックの順序は常に `m_executionMutex` → `m_commandsMutex`。生産側スレッド以外から待つ操作を呼ばない。描画スレッド上の `Record` と `Sync` はその場で実行する。
+
+他の責務は次の型に分けた。ImGui の描画データの複製と描画側コンテキストは `ThreadedImGuiRenderer` (`OwnedImGuiDrawData` を使う)。パス側の `IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、その登録簿を使う他モジュール向けのフックは `ThreadedRendererHooks.cpp`。窓口が無い IRenderer へ直接出す CullDraw と連続ディスパッチは `NativeCommandExecution`。フックは `ThreadedRenderer::Transport()` から受け渡し口を直接呼ぶ。表の所属が `TRANSPORT_ONLY` の行がその入口で、`RenderCommandTransportTests` が GPU なしで順序・同期・終了を確かめる。
 
 表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceFactory` (資源の生成・読み戻し)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) の 5 つを継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しの 29 個は `ThreadedRendererResources` が `Call<RendererCall::X>` で転送し、表で SYNC でなければコンパイルエラーになる。
 

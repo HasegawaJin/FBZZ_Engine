@@ -1,0 +1,310 @@
+/// @file    RenderCommandTransportTests.cpp
+/// @brief   RenderCommandTransport の記録・公開の順序、同期、待ち、終了の冪等性を、GPU なしで検証する。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#include <TestKit/TestKit.hpp>
+#include "../../../../Graphics/src/Renderer/Commands/RenderCommandTransport.hpp"
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace fbzz::tests {
+namespace {
+
+using renderer::EarlySubmitKind;
+using renderer::OpaqueQueueOrigin;
+using renderer::RenderCommandTransport;
+using renderer::ResourceSubmitOutcome;
+using renderer::VertexBufferAccess;
+
+/// @brief 描画スレッドが実行した順序を残す。描画スレッドから書き、生産側から読む。
+class ExecutionLog {
+public:
+    void Add(int value)
+    {
+        std::lock_guard lock(m_mutex);
+        m_values.push_back(value);
+    }
+    std::vector<int> Snapshot() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_values;
+    }
+private:
+    mutable std::mutex m_mutex; ///< m_values を守る。
+    std::vector<int> m_values; ///< 実行された値。実行順。
+};
+
+class RenderCommandTransportTest : public testkit::Fixture {
+protected:
+    /// @brief 前回の早期送信が忙しい (BUSY) 間だけ、短く待って再試行する。
+    ResourceSubmitOutcome SubmitEarlyUntilNotBusy(EarlySubmitKind kind)
+    {
+        auto outcome = m_transport.TrySubmitPendingCommands(kind);
+        for (int attempt = 0; attempt < 200 && outcome == ResourceSubmitOutcome::BUSY; ++attempt) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            outcome = m_transport.TrySubmitPendingCommands(kind);
+        }
+        return outcome;
+    }
+
+    RenderCommandTransport m_transport; ///< 検証対象。実デバイスを持たない。
+    ExecutionLog m_log; ///< 描画スレッドで実行された順序。
+};
+
+/// @brief CPU フレームの間に記録したコマンドは、EndCpuFrame で公開されるまで実行されず、記録順に実行される。
+TEST_F(RenderCommandTransportTest, RecordedCommandsRunInOrderAfterEndCpuFrame)
+{
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([this] { m_log.Add(1); });
+    m_transport.Record([this] { m_log.Add(2); });
+    m_transport.Record([this] { m_log.Add(3); });
+    EXPECT_TRUE(m_log.Snapshot().empty());
+
+    m_transport.EndCpuFrame([this] { m_log.Add(4); });
+    m_transport.WaitForCpuFrame();
+
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3, 4}));
+}
+
+/// @brief フレーム末尾の操作は通常のコマンドの後、フレーム終了処理の前に実行される。
+TEST_F(RenderCommandTransportTest, FrameTailRunsAfterRecordedCommandsAndBeforeFrameEnd)
+{
+    m_transport.BeginCpuFrame(1);
+    EXPECT_TRUE(m_transport.RecordFrameTail([this] { m_log.Add(2); }));
+    m_transport.Record([this] { m_log.Add(1); });
+
+    m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    m_transport.WaitForCpuFrame();
+
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief CPU フレームが閉じている間は、フレーム末尾の操作を預けられない。
+TEST_F(RenderCommandTransportTest, FrameTailIsRejectedWhileFrameIsClosed)
+{
+    EXPECT_FALSE(m_transport.RecordFrameTail([this] { m_log.Add(1); }));
+    m_transport.WaitForCpuFrame();
+    EXPECT_TRUE(m_log.Snapshot().empty());
+}
+
+/// @brief CPU フレームの外の Record は同期へ切り替わり、戻る前に実行済みになる。
+TEST_F(RenderCommandTransportTest, RecordOutsideFrameRunsBeforeReturning)
+{
+    m_transport.Record([this] { m_log.Add(1); });
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1}));
+}
+
+/// @brief Sync は、それまでに記録したコマンドを先に流してから実行し、結果を返す。
+TEST_F(RenderCommandTransportTest, SyncFlushesPendingCommandsBeforeRunning)
+{
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([this] { m_log.Add(1); });
+    m_transport.Record([this] { m_log.Add(2); });
+
+    const int result = m_transport.Sync([this] {
+        m_log.Add(3);
+        return 7;
+    });
+    m_transport.EndCpuFrame([this] { m_log.Add(4); });
+    m_transport.WaitForCpuFrame();
+
+    EXPECT_EQ(result, 7);
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3, 4}));
+}
+
+/// @brief 生産側スレッドは描画スレッドではなく、Sync と Record の中身は描画スレッドで実行される。描画スレッド上の Record はその場で実行される。
+TEST_F(RenderCommandTransportTest, SyncRunsOnRenderThreadAndNestedRecordRunsInline)
+{
+    EXPECT_FALSE(m_transport.IsRenderThread());
+
+    bool onRenderThread = false;
+    bool nestedRanInline = false;
+    m_transport.Sync([&] {
+        onRenderThread = m_transport.IsRenderThread();
+        bool ran = false;
+        m_transport.Record([&ran] { ran = true; });
+        nestedRanInline = ran;
+    });
+
+    EXPECT_TRUE(onRenderThread);
+    EXPECT_TRUE(nestedRanInline);
+}
+
+/// @brief CancelCpuFrame は未送信のコマンドとフレーム末尾の操作を捨て、フレームを閉じる。
+TEST_F(RenderCommandTransportTest, CancelCpuFrameDiscardsPendingWork)
+{
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([this] { m_log.Add(1); });
+    EXPECT_TRUE(m_transport.RecordFrameTail([this] { m_log.Add(2); }));
+
+    m_transport.CancelCpuFrame();
+    m_transport.WaitForCpuFrame();
+
+    EXPECT_TRUE(m_log.Snapshot().empty());
+    EXPECT_FALSE(m_transport.RecordFrameTail([this] { m_log.Add(3); }));
+}
+
+/// @brief BeginCpuFrame で渡したフレーム番号を ApplicationSerial が返す。
+TEST_F(RenderCommandTransportTest, ApplicationSerialFollowsBeginCpuFrame)
+{
+    m_transport.BeginCpuFrame(42);
+    EXPECT_EQ(m_transport.ApplicationSerial(), 42u);
+    m_transport.CancelCpuFrame();
+}
+
+/// @brief WaitForCpuFrame は、公開済みの遅いコマンドが終わるまで戻らない。
+TEST_F(RenderCommandTransportTest, WaitForCpuFrameBlocksUntilSlowCommandFinishes)
+{
+    std::atomic<bool> finished{false};
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([&finished] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        finished.store(true);
+    });
+    m_transport.EndCpuFrame([] {});
+
+    m_transport.WaitForCpuFrame();
+
+    EXPECT_TRUE(finished.load());
+}
+
+/// @brief 何も積んでいないときの WaitForCpuFrame は待たずに戻る。
+TEST_F(RenderCommandTransportTest, WaitForCpuFrameReturnsWhenIdle)
+{
+    m_transport.WaitForCpuFrame();
+    m_transport.WaitForCpuFrame();
+    EXPECT_TRUE(m_log.Snapshot().empty());
+}
+
+/// @brief Shutdown は描画スレッドで終了処理を 1 回だけ実行し、2 回目以降は何もしない。
+TEST_F(RenderCommandTransportTest, ShutdownIsIdempotent)
+{
+    int teardownCount = 0;
+    bool teardownOnRenderThread = false;
+
+    m_transport.Shutdown([&] {
+        ++teardownCount;
+        teardownOnRenderThread = m_transport.IsRenderThread();
+    });
+    m_transport.Shutdown([&] { ++teardownCount; });
+
+    EXPECT_EQ(teardownCount, 1);
+    EXPECT_TRUE(teardownOnRenderThread);
+}
+
+/// @brief Shutdown は未送信のコマンドを流し切ってから終了処理を実行する。
+TEST_F(RenderCommandTransportTest, ShutdownDrainsPendingCommandsBeforeTeardown)
+{
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([this] { m_log.Add(1); });
+
+    m_transport.Shutdown([this] { m_log.Add(2); });
+
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2}));
+}
+
+/// @brief 読み取り境界の観測は、未送信のコマンドがある間は失敗し、空いたら成功して版が進む。
+TEST_F(RenderCommandTransportTest, IdleReadBoundaryIsObservedOnlyWhenNothingIsPending)
+{
+    uint64_t submission = 0;
+    uint64_t revision = 0;
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([] {});
+    EXPECT_FALSE(m_transport.TryObserveIdleReadBoundary(submission, revision));
+
+    m_transport.EndCpuFrame([] {});
+    m_transport.WaitForCpuFrame();
+    uint64_t firstRevision = 0;
+    EXPECT_TRUE(m_transport.TryObserveIdleReadBoundary(submission, firstRevision));
+    EXPECT_GE(submission, 1u);
+
+    m_transport.Record([] {});
+    uint64_t secondRevision = 0;
+    EXPECT_TRUE(m_transport.TryObserveIdleReadBoundary(submission, secondRevision));
+    EXPECT_GT(secondRevision, firstRevision);
+}
+
+/// @brief 生産側スレッド以外からの読み取り境界の観測は失敗する。
+TEST_F(RenderCommandTransportTest, IdleReadBoundaryIsRejectedFromOtherThreads)
+{
+    bool observed = true;
+    std::thread other([&] {
+        uint64_t submission = 0;
+        uint64_t revision = 0;
+        observed = m_transport.TryObserveIdleReadBoundary(submission, revision);
+    });
+    other.join();
+    EXPECT_FALSE(observed);
+}
+
+/// @brief 頂点バッファーを変更し得る記録が未送信の間は read を呼ばず、変更しない記録だけなら read を呼ぶ。
+TEST_F(RenderCommandTransportTest, StableBufferStatesRequireNoPendingMutation)
+{
+    struct ReadProbe {
+        int calls = 0;
+        static void Read(void* context) { ++static_cast<ReadProbe*>(context)->calls; }
+    };
+    ReadProbe probe;
+
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([] {}, false, OpaqueQueueOrigin::OTHER, VertexBufferAccess::UNKNOWN);
+    EXPECT_FALSE(m_transport.TryWithStableBufferStates(&ReadProbe::Read, &probe));
+    EXPECT_EQ(probe.calls, 0);
+
+    m_transport.EndCpuFrame([] {});
+    m_transport.WaitForCpuFrame();
+    EXPECT_TRUE(m_transport.TryWithStableBufferStates(&ReadProbe::Read, &probe));
+    EXPECT_EQ(probe.calls, 1);
+}
+
+/// @brief 早期送信は、CPU 影転送だけが溜まっているときだけ成功し、混ざっていれば MIXED、何もなければ NO_QUEUED を返す。
+TEST_F(RenderCommandTransportTest, EarlySubmitReportsWhyItDidNotSubmit)
+{
+    EXPECT_EQ(SubmitEarlyUntilNotBusy(EarlySubmitKind::CPU_SHADOW_TRANSFERS), ResourceSubmitOutcome::NO_QUEUED);
+
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([this] { m_log.Add(1); }, true, OpaqueQueueOrigin::RESOURCE_UPDATE);
+    m_transport.Record([this] { m_log.Add(2); });
+    EXPECT_EQ(SubmitEarlyUntilNotBusy(EarlySubmitKind::CPU_SHADOW_TRANSFERS), ResourceSubmitOutcome::MIXED);
+    m_transport.CancelCpuFrame();
+
+    m_transport.BeginCpuFrame(2);
+    m_transport.Record([this] { m_log.Add(3); }, true, OpaqueQueueOrigin::RESOURCE_UPDATE);
+    EXPECT_EQ(SubmitEarlyUntilNotBusy(EarlySubmitKind::CPU_SHADOW_TRANSFERS), ResourceSubmitOutcome::SUCCESS);
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{3}));
+
+    EXPECT_EQ(SubmitEarlyUntilNotBusy(EarlySubmitKind::CPU_SHADOW_TRANSFERS), ResourceSubmitOutcome::NO_QUEUED);
+    m_transport.CancelCpuFrame();
+}
+
+/// @brief PublishPendingCommands は、フレームの途中でもその時点までのコマンドを描画スレッドへ流す。
+TEST_F(RenderCommandTransportTest, PublishPendingCommandsSendsCommandsBeforeEndOfFrame)
+{
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([this] { m_log.Add(1); });
+    m_transport.PublishPendingCommands();
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1}));
+
+    m_transport.Record([this] { m_log.Add(2); });
+    m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief CPU フレームが閉じていれば、PublishPendingCommands は何もしない。
+TEST_F(RenderCommandTransportTest, PublishPendingCommandsDoesNothingWhileFrameIsClosed)
+{
+    m_transport.PublishPendingCommands();
+    m_transport.WaitForCpuFrame();
+    EXPECT_TRUE(m_log.Snapshot().empty());
+}
+
+} // namespace
+} // namespace fbzz::tests

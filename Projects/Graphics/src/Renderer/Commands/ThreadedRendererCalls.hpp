@@ -25,7 +25,7 @@ enum class RendererCallKind : uint8_t {
     FRAME,
 };
 
-/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 5 つと、IRenderer の外にある入口。
+/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 5 つと、IRenderer の外にある入口 (IRayTracingDevice・ThreadedRenderer・RenderCommandTransport)。
 enum class RendererInterface : uint8_t {
     RENDER_CONTEXT, ///< IRenderContext。描画・コンピュートの記録、描画先の束縛、PSO の要求。
     RESOURCE_FACTORY, ///< IRenderResourceFactory。資源の生成・読み戻し・資源更新の直列化。
@@ -34,10 +34,12 @@ enum class RendererInterface : uint8_t {
     RENDERER_INFO, ///< IRendererInfo。名前・寸法・能力の読み取り。
     RAY_TRACING_DEVICE, ///< IRayTracingDevice。加速構造の生成・構築。IRenderer の束ねには含まれるが、5 つの用途別インターフェースの外にある。
     THREADED_ONLY, ///< IRenderer にはなく、ThreadedRenderer だけが公開する入口。
+    TRANSPORT_ONLY, ///< IRenderer にはなく、RenderCommandTransport だけが公開する入口。他モジュールのフックが ThreadedRenderer::Transport() から呼ぶ。
 };
 
 /// @brief ThreadedRenderer が扱う全呼び出しの表。X(呼び出し名, RendererCallKind の値, RendererInterface の値) を 1 行ずつ並べる。
 /// @note 3 列目の所属は、呼び出しを宣言するインターフェース。Tests の RendererInterfaceSplitTests が宣言との一致を確かめる。
+/// @note TRANSPORT_ONLY の行は、受け渡し口 (RenderCommandTransport) が実装する。呼び出しの分類は表のとおり。
 /// @note SetCpuExecutor は ThreadedRenderer が実デバイスへ結線するだけで利用者の入口ではないため、表に載せない (IRenderFrameControl に宣言)。
 /// @note IRenderer の仮想関数と、IRenderer の外で ThreadedRenderer だけが公開する入口を含む。
 /// @note ThreadedRendererResources の資源生成・読み戻しは全行 SYNC。`ThreadedRendererResources::Call` が同期を行う。
@@ -122,15 +124,15 @@ enum class RendererInterface : uint8_t {
     X(GpuProfGetSnapshot, LOCAL, GPU_PROFILER) \
     X(IsRenderThread, LOCAL, RENDERER_INFO) \
     X(SetRenderWaitPump, LOCAL, FRAME_CONTROL) \
-    X(TryObserveIdleReadBoundary, LOCAL, THREADED_ONLY) \
-    X(TryWithStableBufferStates, LOCAL, THREADED_ONLY) \
-    X(TrySubmitPendingCommands, LOCAL, THREADED_ONLY) \
+    X(TryObserveIdleReadBoundary, LOCAL, TRANSPORT_ONLY) \
+    X(TryWithStableBufferStates, LOCAL, TRANSPORT_ONLY) \
+    X(TrySubmitPendingCommands, LOCAL, TRANSPORT_ONLY) \
     X(BeginCpuFrame, FRAME, FRAME_CONTROL) \
     X(WaitForCpuFrame, FRAME, FRAME_CONTROL) \
     X(CancelCpuFrame, FRAME, FRAME_CONTROL) \
     X(BeginFrame, FRAME, FRAME_CONTROL) \
     X(EndFrame, FRAME, FRAME_CONTROL) \
-    X(RecordFrameTail, FRAME, THREADED_ONLY) \
+    X(RecordFrameTail, FRAME, TRANSPORT_ONLY) \
     X(Shutdown, FRAME, FRAME_CONTROL)
 
 /// @brief FBZZ_THREADED_RENDERER_CALLS の呼び出し名。表の並びと同じ値を持つ。

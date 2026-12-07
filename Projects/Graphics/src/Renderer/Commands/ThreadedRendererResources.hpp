@@ -3,29 +3,40 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-28
 #pragma once
+#include "RenderCommandTransport.hpp"
 #include "ThreadedRendererCalls.hpp"
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <functional>
+#include <memory>
 #include <type_traits>
 #include <utility>
 
 namespace fbzz::renderer {
-class ThreadedRenderer;
 
+/// @brief 実行完了時に結果を返す資源生成・読み戻しを、RenderCommandTransport の同期で実デバイスへ転送する ThreadedRenderer の基底。
 /// @note 同期処理中は入力・出力への参照が有効。描画命令のキューには参照を持ち越さない。
+/// @note スレッド親和性: 全メソッドが生産側スレッドから呼ばれ、描画スレッドの完了を待つ。描画スレッド上なら直接実行する。
 class ThreadedRendererResources : public IRenderer {
 protected:
-    ThreadedRendererResources(ThreadedRenderer& executor, std::unique_ptr<IRenderer> native)
-        : m_native(std::move(native)), m_executor(executor) {}
+    /// @param[in] transport 同期の入口。派生クラス (ThreadedRenderer) のメンバーを借用するため、構築中は参照するだけで使わない。
+    /// @param[in] native 実デバイスの IRenderer。所有を受け取る。
+    ThreadedRendererResources(RenderCommandTransport& transport, std::unique_ptr<IRenderer> native)
+        : m_native(std::move(native)), m_transport(transport) {}
     std::unique_ptr<IRenderer> m_native; ///< 描画スレッドで使用する実デバイスを単独所有する。
 
 private:
-    ThreadedRenderer& m_executor; ///< このファサードを持つ描画スレッド実行器。同期呼び出しの順序を保証する。
+    RenderCommandTransport& m_transport; ///< このファサードを持つ受け渡し口。同期呼び出しの順序を保証する。
 
     /// @brief 呼び出し元の計測位置を保ち、入力・出力の参照が有効な間に実デバイスで処理する。
     /// @tparam CallId 呼び出しを表す表の行。表で SYNC と宣言されていなければコンパイルエラー。
     template<RendererCall CallId, typename Method, typename... Args>
-    std::invoke_result_t<Method, IRenderer&, Args&...> Call(Method method, Where caller, Args&... args) const;
+    std::invoke_result_t<Method, IRenderer&, Args&...> Call(Method method, Where caller, Args&... args) const
+    {
+        static_assert(KindOf(CallId) == RendererCallKind::SYNC, "表で SYNC と宣言された呼び出しだけが Call を使える");
+        return m_transport.Sync([this, method, &args...] {
+            return std::invoke(method, *m_native, args...);
+        }, caller);
+    }
 
     bool BakeSkyLight(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
         uint32_t size, uint32_t irradianceSize, uint32_t prefilterSize, uint32_t mips,

@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include "../../../../Graphics/src/Renderer/Commands/RenderCommandTransport.hpp"
 #include "../../../../Graphics/src/Renderer/Commands/ThreadedRenderer.hpp"
 #include "../../../../Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp"
 #include <array>
@@ -23,6 +24,7 @@ struct RendererInterfaceProbe {
 #define FBZZ_PROBE_RENDERER_INFO(name) static_assert(sizeof(&IRendererInfo::name) != 0, #name " は IRendererInfo の宣言ではない");
 #define FBZZ_PROBE_RAY_TRACING_DEVICE(name) static_assert(sizeof(&IRayTracingDevice::name) != 0, #name " は IRayTracingDevice の宣言ではない");
 #define FBZZ_PROBE_THREADED_ONLY(name) static_assert(sizeof(&ThreadedRenderer::name) != 0, #name " は ThreadedRenderer の入口ではない");
+#define FBZZ_PROBE_TRANSPORT_ONLY(name) static_assert(sizeof(&RenderCommandTransport::name) != 0, #name " は RenderCommandTransport の入口ではない");
 #define FBZZ_PROBE_ROW(name, kind, owner) FBZZ_PROBE_##owner(name)
     /// @brief 全行の宣言を確かめる。呼ぶ必要はなく、コンパイルが通ることが検証。
     static void VerifyEveryRow()
@@ -30,6 +32,7 @@ struct RendererInterfaceProbe {
         FBZZ_THREADED_RENDERER_CALLS(FBZZ_PROBE_ROW)
     }
 #undef FBZZ_PROBE_ROW
+#undef FBZZ_PROBE_TRANSPORT_ONLY
 #undef FBZZ_PROBE_THREADED_ONLY
 #undef FBZZ_PROBE_RAY_TRACING_DEVICE
 #undef FBZZ_PROBE_RENDERER_INFO
@@ -59,10 +62,10 @@ static_assert(std::is_abstract_v<renderer::IRendererInfo>);
 
 class RendererInterfaceSplitTest : public testkit::Fixture {};
 
-/// @brief 5 つのインターフェース・IRayTracingDevice・ThreadedRenderer だけの入口のそれぞれに、表の行が 1 つ以上ある。
+/// @brief 5 つのインターフェース・IRayTracingDevice・ThreadedRenderer だけの入口・RenderCommandTransport だけの入口のそれぞれに、表の行が 1 つ以上ある。
 TEST_F(RendererInterfaceSplitTest, EveryInterfaceOwnsAtLeastOneRow)
 {
-    std::array<size_t, 7> counts{};
+    std::array<size_t, 8> counts{};
     for (const auto& info : renderer::RENDERER_CALLS) {
         ++counts[static_cast<size_t>(info.owner)];
     }
@@ -82,6 +85,7 @@ TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::BuildAccelerationStructure)), static_cast<int>(RendererInterface::RAY_TRACING_DEVICE));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CreateNativeAccelerationStructure)), static_cast<int>(RendererInterface::RAY_TRACING_DEVICE));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CullDraw)), static_cast<int>(RendererInterface::THREADED_ONLY));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::TrySubmitPendingCommands)), static_cast<int>(RendererInterface::TRANSPORT_ONLY));
 }
 
 /// @brief 資源生成・読み戻しの全行は同期で、描画スレッドの完了を待って結果を返す。
