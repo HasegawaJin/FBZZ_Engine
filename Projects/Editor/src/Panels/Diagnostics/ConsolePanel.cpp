@@ -95,18 +95,6 @@ float LogLevelBadgeWidth()
     return ImGui::CalcTextSize(LogLevelBadge(core::LogLevel::WARNING)).x;
 }
 
-/// @note 詳細ペインの見出しに出すレベル名。
-const char* LogLevelName(core::LogLevel level)
-{
-    switch (level) {
-    case core::LogLevel::DEBUG:     return "DEBUG";
-    case core::LogLevel::INFO:      return "INFO";
-    case core::LogLevel::WARNING:   return "WARNING";
-    case core::LogLevel::LOG_ERROR: return "ERROR";
-    default:                        return "LOG";
-    }
-}
-
 /// @note 幅 width に収まるよう改行を挿し込んだ文字列を返す。
 /// @note InputTextMultiline は折り返しを持たないため、表示直前に自前で折る。
 std::string WrapText(const std::string& text, float width)
@@ -430,7 +418,7 @@ void ConsolePanel::DrawDetailPane(EditorContext& ctx)
     // 見出し: レベル / 件数 / 発生位置 / 操作
     // 読む前に要る情報 (レベル・件数・発生位置) は本文の外へ出す。
     ImGui::PushStyleColor(ImGuiCol_Text, LogLevelColor(entry.level));
-    ImGui::TextUnformatted(LogLevelName(entry.level));
+    ImGui::TextUnformatted(core::LOG_LEVEL_TABLE.ToDisplayCString(entry.level, "LOG"));
     ImGui::PopStyleColor();
     ImGui::SameLine();
 
@@ -688,7 +676,7 @@ void ConsolePanel::DrawLevelToggle(const char* label, core::LogLevel level, bool
     ImGui::PopStyleColor(2);
 
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s (%d)\n%s", LogLevelName(level), count,
+        ImGui::SetTooltip("%s (%d)\n%s", core::LOG_LEVEL_TABLE.ToDisplayCString(level, "LOG"), count,
                           enabled ? LOCT("Click to hide this level.") : LOCT("Click to show this level."));
     }
 }

@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Effects/Particles/ParticleDrawTypes.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Core/Util/EnumTable.hpp>
 #include <cstdint>
 namespace fbzz::scene {
 enum class ParticleEmitterShape : uint8_t {
@@ -87,12 +88,31 @@ enum class ParticleAlphaSource : uint8_t {
     AlphaInverted     = 6, ///< @brief アルファ反転
 };
 
+/// @brief ParticleAlphaSource の名前表。保存名は .mat の alpha_source に書く綴り (表示名も同じ)。
+inline constexpr util::EnumTable<ParticleAlphaSource, 7> PARTICLE_ALPHA_SOURCE_TABLE{{{
+    {ParticleAlphaSource::TextureAlpha,      "texture_alpha"},
+    {ParticleAlphaSource::Luminance,         "luminance"},
+    {ParticleAlphaSource::LuminanceInverted, "luminance_inverted"},
+    {ParticleAlphaSource::Red,               "red"},
+    {ParticleAlphaSource::Green,             "green"},
+    {ParticleAlphaSource::Blue,              "blue"},
+    {ParticleAlphaSource::AlphaInverted,     "alpha_inverted"},
+}}};
+
 enum class ParticleFlipbookMode : uint8_t {
     Lifetime = 0,
     FramesPerSecond,
     RandomFrame,
     PingPong,
 };
+
+/// @brief ParticleFlipbookMode の名前表。保存名は .mat の flipbook_mode に書く綴り (表示名も同じ)。
+inline constexpr util::EnumTable<ParticleFlipbookMode, 4> PARTICLE_FLIPBOOK_MODE_TABLE{{{
+    {ParticleFlipbookMode::Lifetime,        "lifetime"},
+    {ParticleFlipbookMode::FramesPerSecond, "fps"},
+    {ParticleFlipbookMode::RandomFrame,     "random"},
+    {ParticleFlipbookMode::PingPong,        "ping_pong"},
+}}};
 
 
 }

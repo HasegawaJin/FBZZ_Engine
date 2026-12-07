@@ -320,17 +320,6 @@ int LogLevelRank(core::LogLevel level)
     return static_cast<int>(level);
 }
 
-const char* LogLevelName(core::LogLevel level)
-{
-    switch (level) {
-    case core::LogLevel::DEBUG:     return "debug";
-    case core::LogLevel::INFO:      return "info";
-    case core::LogLevel::WARNING:   return "warning";
-    case core::LogLevel::LOG_ERROR: return "error";
-    }
-    return "unknown";
-}
-
 Outcome DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.consoleSink == nullptr) {
@@ -376,7 +365,7 @@ Outcome DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload
         }
         JsonValue entry = JsonValue::MakeObject();
         entry.Set("sequence", JsonValue(static_cast<std::int64_t>(entrySequence)));
-        entry.Set("level", JsonValue(LogLevelName(iterator->level)));
+        entry.Set("level", JsonValue(core::LOG_LEVEL_TABLE.ToCString(iterator->level, "unknown")));
         entry.Set("message", JsonValue(iterator->message));
         entries.Push(std::move(entry));
     }

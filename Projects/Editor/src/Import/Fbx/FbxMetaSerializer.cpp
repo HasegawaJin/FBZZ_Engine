@@ -38,68 +38,6 @@ NormalMapConvention StringToNormalMapConvention(std::string_view value)
     return NormalMapConvention::DirectX;
 }
 
-const char* FbxSourceDccToString(FbxSourceDcc value)
-{
-    switch (value) {
-    case FbxSourceDcc::Auto:    return "Auto";
-    case FbxSourceDcc::Maya:    return "Maya";
-    case FbxSourceDcc::Blender: return "Blender";
-    }
-    return "Auto";
-}
-
-FbxSourceDcc StringToFbxSourceDcc(std::string_view value)
-{
-    if (value == "Maya") {
-        return FbxSourceDcc::Maya;
-    }
-    if (value == "Blender") {
-        return FbxSourceDcc::Blender;
-    }
-    return FbxSourceDcc::Auto;
-}
-
-const char* TextureCompressionToString(asset::TextureCompression value)
-{
-    switch (value) {
-    case asset::TextureCompression::Auto: return "Auto";
-    case asset::TextureCompression::BC1:  return "BC1";
-    case asset::TextureCompression::BC3:  return "BC3";
-    case asset::TextureCompression::BC4:  return "BC4";
-    case asset::TextureCompression::BC5:  return "BC5";
-    case asset::TextureCompression::BC6H: return "BC6H";
-    case asset::TextureCompression::BC7:  return "BC7";
-    case asset::TextureCompression::None: return "None";
-    }
-    return "Auto";
-}
-
-asset::TextureCompression StringToTextureCompression(std::string_view value)
-{
-    if (value == "BC1") {
-        return asset::TextureCompression::BC1;
-    }
-    if (value == "BC3") {
-        return asset::TextureCompression::BC3;
-    }
-    if (value == "BC4") {
-        return asset::TextureCompression::BC4;
-    }
-    if (value == "BC5") {
-        return asset::TextureCompression::BC5;
-    }
-    if (value == "BC6H") {
-        return asset::TextureCompression::BC6H;
-    }
-    if (value == "BC7") {
-        return asset::TextureCompression::BC7;
-    }
-    if (value == "None") {
-        return asset::TextureCompression::None;
-    }
-    return asset::TextureCompression::Auto;
-}
-
 toml::array ToTomlArray(const std::vector<std::string>& values)
 {
     toml::array arr;
@@ -197,14 +135,14 @@ std::string ComputeSettingsHash(const FbxImportOptions& options)
     // インポータ版数をハッシュへ含める。これで版数を上げると settings_hash が変わり、
     // Library/Baked のコンテナも別キーになるので古い Bake が再利用されない。
     uint64_t hash = Fnv1a("iv:" + std::to_string(FbxMetaSerializer::kModelImporterVersion));
-    hash = Fnv1a(FbxSourceDccToString(options.sourceDcc), hash);
+    hash = Fnv1a(FBX_SOURCE_DCC_TABLE.ToCString(options.sourceDcc, "Auto"), hash);
     hash = Fnv1a(std::to_string(static_cast<int>(options.upAxis)), hash);
     hash = Fnv1a(NormalMapConventionToString(options.normalMapConvention), hash);
     hash = Fnv1a(std::to_string(options.unitScaleMultiplier), hash);
     hash = Fnv1a(options.generateNormals ? "normals:1" : "normals:0", hash);
     hash = Fnv1a(options.generateTangents ? "tangents:1" : "tangents:0", hash);
     hash = Fnv1a(options.generateTexDescriptors ? "tex:1" : "tex:0", hash);
-    hash = Fnv1a(TextureCompressionToString(options.defaultCompression), hash);
+    hash = Fnv1a(asset::TEXTURE_COMPRESSION_TABLE.ToCString(options.defaultCompression, "Auto"), hash);
     hash = Fnv1a("root_motion:" + options.rootMotionNodeName, hash);
     for (const std::string& meshName : options.selectedMeshNames) {
         hash = Fnv1a("mesh:" + meshName, hash);
@@ -308,14 +246,14 @@ void WriteOptionsToRoot(toml::table& root, const FbxImportOptions& options)
     model.insert("importer", "ModelImporter");
     model.insert("importer_version",
                  static_cast<int64_t>(FbxMetaSerializer::kModelImporterVersion));
-    model.insert("source_dcc", FbxSourceDccToString(options.sourceDcc));
+    model.insert("source_dcc", FBX_SOURCE_DCC_TABLE.ToCString(options.sourceDcc, "Auto"));
     model.insert("up_axis", static_cast<int64_t>(options.upAxis));
     model.insert("normal_map_convention", NormalMapConventionToString(options.normalMapConvention));
     model.insert("unit_scale_multiplier", options.unitScaleMultiplier);
     model.insert("generate_normals", options.generateNormals);
     model.insert("generate_tangents", options.generateTangents);
     model.insert("generate_tex_descriptors", options.generateTexDescriptors);
-    model.insert("default_compression", TextureCompressionToString(options.defaultCompression));
+    model.insert("default_compression", asset::TEXTURE_COMPRESSION_TABLE.ToCString(options.defaultCompression, "Auto"));
     model.insert("root_motion_node", options.rootMotionNodeName);
     model.insert("selected_meshes", ToTomlArray(options.selectedMeshNames));
     model.insert("selected_animations", ToTomlArray(options.selectedAnimNames));
@@ -341,7 +279,7 @@ bool FbxMetaSerializer::LoadOptions(const std::string& fbxAbsPath, FbxImportOpti
     }
 
     if (auto value = (*model)["source_dcc"].value<std::string>()) {
-        outOptions.sourceDcc = StringToFbxSourceDcc(*value);
+        outOptions.sourceDcc = FBX_SOURCE_DCC_TABLE.FromStringOr(*value, FbxSourceDcc::Auto);
     }
     if (auto value = (*model)["up_axis"].value<int64_t>()) {
         outOptions.upAxis = static_cast<FbxUpAxis>(*value);
@@ -367,7 +305,7 @@ bool FbxMetaSerializer::LoadOptions(const std::string& fbxAbsPath, FbxImportOpti
         outOptions.generateTexDescriptors = *value;
     }
     if (auto value = (*model)["default_compression"].value<std::string>()) {
-        outOptions.defaultCompression = StringToTextureCompression(*value);
+        outOptions.defaultCompression = asset::TEXTURE_COMPRESSION_TABLE.FromStringOr(*value, asset::TextureCompression::Auto);
     }
     if (auto value = (*model)["root_motion_node"].value<std::string>()) {
         outOptions.rootMotionNodeName = *value;

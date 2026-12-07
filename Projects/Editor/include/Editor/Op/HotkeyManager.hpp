@@ -6,6 +6,7 @@
 /// @note 各パネルが IsKeyPressed を直接叩くと再割り当ても F1 一覧生成もできない。
 ///       ホットキーは必ずここへ登録し、一覧は登録内容から生成する (手書きの二重管理をしない)。
 #pragma once
+#include <Core/Util/EnumTable.hpp>
 #include <Editor/Op/HotkeyScope.hpp>
 #include <cstdint>
 #include <functional>
@@ -28,9 +29,27 @@ enum class HotkeyCategory {
     Play,
     Panels,
     /// Operator の "Tools" / "Render" カテゴリ (Build Settings、デバッグ表示など)。
-    /// @note 分類が無いと HotkeyCategoryFromOperator が Edit へ倒し、F1 一覧で Build Settings が Edit 節に紛れる。
+    /// @note 分類が無いと HOTKEY_CATEGORY_TABLE を引けない category は Edit へ倒し、F1 一覧で Build Settings が Edit 節に紛れる。
     Tools,
 };
+
+/// @brief HotkeyCategory の名前表。保存名は Operator の category 文字列、表示名は F1 一覧の見出し (同じ綴り)。
+/// @note Operator の "Render" カテゴリは Tools 節に載せるため、読み込み専用の別名として持つ。
+inline constexpr util::EnumTable<HotkeyCategory, 8, 1> HOTKEY_CATEGORY_TABLE{
+    {{
+        {HotkeyCategory::File,      "File"},
+        {HotkeyCategory::Edit,      "Edit"},
+        {HotkeyCategory::Selection, "Selection"},
+        {HotkeyCategory::Viewport,  "Viewport"},
+        {HotkeyCategory::Gizmo,     "Gizmo"},
+        {HotkeyCategory::Play,      "Play"},
+        {HotkeyCategory::Panels,    "Panels"},
+        {HotkeyCategory::Tools,     "Tools"},
+    }},
+    util::EnumNameCase::Sensitive,
+    {{
+        {"Render", HotkeyCategory::Tools},
+    }}};
 
 struct Hotkey {
     std::string    name;

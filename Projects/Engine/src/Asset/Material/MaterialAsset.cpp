@@ -69,111 +69,6 @@ std::string ResolveTexturePath(std::string_view materialPath, std::string value)
     return (materialDir.parent_path() / "textures" / value).string();
 }
 
-/// @note 手書きされる綴りの揺れを受ける。未知の綴りは Opaque へ落ち、半透明のつもりで書いた
-/// @note .mat が不透明で描かれても «濃く出る» だけなので綴り違いに気付けないまま調整を続けて
-/// @note しまう。意図と結果がずれる経路を塞ぐ。
-renderer::BlendMode BlendModeFromString(std::string_view value)
-{
-    if (value == "AlphaBlend" || value == "Alpha Blend" || value == "Alpha" || value == "Transparent") {
-        return renderer::BlendMode::ALPHA_BLEND;
-    }
-    if (value == "Additive" || value == "Add") {
-        return renderer::BlendMode::ADDITIVE;
-    }
-    if (value == "Premultiplied" || value == "PremultipliedAlpha") {
-        return renderer::BlendMode::PREMULTIPLIED;
-    }
-    return renderer::BlendMode::OPAQUE_BLEND;
-}
-
-DepthTest DepthTestFromString(std::string_view value)
-{
-    if (value == "Always") {
-        return DepthTest::Always;
-    }
-    if (value == "Never") {
-        return DepthTest::Never;
-    }
-    if (value == "Less") {
-        return DepthTest::Less;
-    }
-    if (value == "Equal") {
-        return DepthTest::Equal;
-    }
-    if (value == "Greater") {
-        return DepthTest::Greater;
-    }
-    if (value == "GreaterEqual") {
-        return DepthTest::GreaterEqual;
-    }
-    if (value == "NotEqual") {
-        return DepthTest::NotEqual;
-    }
-    return DepthTest::LessEqual;
-}
-
-const char* DepthTestToString(DepthTest test)
-{
-    switch (test) {
-    case DepthTest::Always:       return "Always";
-    case DepthTest::Never:        return "Never";
-    case DepthTest::Less:         return "Less";
-    case DepthTest::Equal:        return "Equal";
-    case DepthTest::Greater:      return "Greater";
-    case DepthTest::GreaterEqual: return "GreaterEqual";
-    case DepthTest::NotEqual:     return "NotEqual";
-    case DepthTest::LessEqual:
-    default:                      return "LessEqual";
-    }
-}
-
-const char* BlendModeToString(renderer::BlendMode mode)
-{
-    switch (mode) {
-    case renderer::BlendMode::ALPHA_BLEND:  return "AlphaBlend";
-    case renderer::BlendMode::ADDITIVE:     return "Additive";
-    case renderer::BlendMode::PREMULTIPLIED: return "Premultiplied";
-    case renderer::BlendMode::OPAQUE_BLEND:
-    default:                                return "Opaque";
-    }
-}
-
-RenderPath RenderPathFromString(std::string_view value)
-{
-    if (value == "auto" || value == "Auto") {
-        return RenderPath::Auto;
-    }
-    if (value == "particle" || value == "Particle") {
-        return RenderPath::Particle;
-    }
-    if (value == "trail" || value == "Trail") {
-        return RenderPath::Trail;
-    }
-    if (value == "ui" || value == "UI") {
-        return RenderPath::UI;
-    }
-    if (value == "decal" || value == "Decal") {
-        return RenderPath::Decal;
-    }
-    if (value == "post_process" || value == "PostProcess") {
-        return RenderPath::PostProcess;
-    }
-    return RenderPath::Auto;
-}
-
-const char* RenderPathToString(RenderPath rp)
-{
-    switch (rp) {
-    case RenderPath::Particle: return "particle";
-    case RenderPath::Trail:    return "trail";
-    case RenderPath::UI:       return "ui";
-    case RenderPath::Decal:    return "decal";
-    case RenderPath::PostProcess: return "post_process";
-    case RenderPath::Auto:
-    default:                   return "auto";
-    }
-}
-
 MeshType MeshTypeFromString(std::string_view value)
 {
     if (value == "surface" || value == "Surface") {
@@ -276,68 +171,6 @@ void ReadParamsTable(const toml::table& table, MaterialAssetAuthoring& asset)
 /// @note `alpha_source = "luminance"` の方が «何が起きるか» が読んで分かる。未知の綴りは
 /// @note 既定へ落とす (壊れた .mat でも描画は続く)。
 
-scene::ParticleAlphaSource AlphaSourceFromString(std::string_view value)
-{
-    if (value == "luminance") {
-        return scene::ParticleAlphaSource::Luminance;
-    }
-    if (value == "luminance_inverted") {
-        return scene::ParticleAlphaSource::LuminanceInverted;
-    }
-    if (value == "red") {
-        return scene::ParticleAlphaSource::Red;
-    }
-    if (value == "green") {
-        return scene::ParticleAlphaSource::Green;
-    }
-    if (value == "blue") {
-        return scene::ParticleAlphaSource::Blue;
-    }
-    if (value == "alpha_inverted") {
-        return scene::ParticleAlphaSource::AlphaInverted;
-    }
-    return scene::ParticleAlphaSource::TextureAlpha;
-}
-
-const char* AlphaSourceToString(scene::ParticleAlphaSource value)
-{
-    switch (value) {
-    case scene::ParticleAlphaSource::Luminance:         return "luminance";
-    case scene::ParticleAlphaSource::LuminanceInverted: return "luminance_inverted";
-    case scene::ParticleAlphaSource::Red:               return "red";
-    case scene::ParticleAlphaSource::Green:             return "green";
-    case scene::ParticleAlphaSource::Blue:              return "blue";
-    case scene::ParticleAlphaSource::AlphaInverted:     return "alpha_inverted";
-    case scene::ParticleAlphaSource::TextureAlpha:
-    default:                                            return "texture_alpha";
-    }
-}
-
-scene::ParticleFlipbookMode FlipbookModeFromString(std::string_view value)
-{
-    if (value == "fps") {
-        return scene::ParticleFlipbookMode::FramesPerSecond;
-    }
-    if (value == "random") {
-        return scene::ParticleFlipbookMode::RandomFrame;
-    }
-    if (value == "ping_pong") {
-        return scene::ParticleFlipbookMode::PingPong;
-    }
-    return scene::ParticleFlipbookMode::Lifetime;
-}
-
-const char* FlipbookModeToString(scene::ParticleFlipbookMode value)
-{
-    switch (value) {
-    case scene::ParticleFlipbookMode::FramesPerSecond: return "fps";
-    case scene::ParticleFlipbookMode::RandomFrame:     return "random";
-    case scene::ParticleFlipbookMode::PingPong:        return "ping_pong";
-    case scene::ParticleFlipbookMode::Lifetime:
-    default:                                           return "lifetime";
-    }
-}
-
 void ReadParticleTable(const toml::table& table, ParticleMaterialSettings& out)
 {
     const ParticleMaterialSettings d{};
@@ -348,15 +181,17 @@ void ReadParticleTable(const toml::table& table, ParticleMaterialSettings& out)
         return static_cast<int>(table[key].value_or(static_cast<int64_t>(fallback)));
     };
 
-    out.alphaSource = AlphaSourceFromString(
-        table["alpha_source"].value_or(std::string{ AlphaSourceToString(d.alphaSource) }));
+    out.alphaSource = scene::PARTICLE_ALPHA_SOURCE_TABLE.FromStringOr(
+        table["alpha_source"].value_or(std::string{ scene::PARTICLE_ALPHA_SOURCE_TABLE.ToString(d.alphaSource, "texture_alpha") }),
+        scene::ParticleAlphaSource::TextureAlpha);
 
     out.flipbook.spriteColumns          = integer("sprite_columns", d.flipbook.spriteColumns);
     out.flipbook.spriteRows             = integer("sprite_rows", d.flipbook.spriteRows);
     out.flipbook.spriteStartFrame       = integer("sprite_start_frame", d.flipbook.spriteStartFrame);
     out.flipbook.spriteEndFrame         = integer("sprite_end_frame", d.flipbook.spriteEndFrame);
-    out.flipbook.flipbookMode           = FlipbookModeFromString(
-        table["flipbook_mode"].value_or(std::string{ FlipbookModeToString(d.flipbook.flipbookMode) }));
+    out.flipbook.flipbookMode           = scene::PARTICLE_FLIPBOOK_MODE_TABLE.FromStringOr(
+        table["flipbook_mode"].value_or(std::string{ scene::PARTICLE_FLIPBOOK_MODE_TABLE.ToString(d.flipbook.flipbookMode, "lifetime") }),
+        scene::ParticleFlipbookMode::Lifetime);
     out.flipbook.flipbookFramesPerSecond = flt("flipbook_fps", d.flipbook.flipbookFramesPerSecond);
     out.flipbook.flipbookFrameBlending  = table["flipbook_frame_blending"].value_or(d.flipbook.flipbookFrameBlending);
     out.flipbook.spriteRandomStartFrame = table["sprite_random_start_frame"].value_or(d.flipbook.spriteRandomStartFrame);
@@ -423,7 +258,7 @@ void WriteParticleTable(const ParticleMaterialSettings& value, toml::table& out)
     };
 
     if (value.alphaSource != d.alphaSource) {
-        out.insert("alpha_source", AlphaSourceToString(value.alphaSource));
+        out.insert("alpha_source", scene::PARTICLE_ALPHA_SOURCE_TABLE.ToCString(value.alphaSource, "texture_alpha"));
     }
 
     putI("sprite_columns", value.flipbook.spriteColumns, d.flipbook.spriteColumns);
@@ -431,7 +266,7 @@ void WriteParticleTable(const ParticleMaterialSettings& value, toml::table& out)
     putI("sprite_start_frame", value.flipbook.spriteStartFrame, d.flipbook.spriteStartFrame);
     putI("sprite_end_frame", value.flipbook.spriteEndFrame, d.flipbook.spriteEndFrame);
     if (value.flipbook.flipbookMode != d.flipbook.flipbookMode) {
-        out.insert("flipbook_mode", FlipbookModeToString(value.flipbook.flipbookMode));
+        out.insert("flipbook_mode", scene::PARTICLE_FLIPBOOK_MODE_TABLE.ToCString(value.flipbook.flipbookMode, "lifetime"));
     }
     putF("flipbook_fps", value.flipbook.flipbookFramesPerSecond, d.flipbook.flipbookFramesPerSecond);
     putB("flipbook_frame_blending", value.flipbook.flipbookFrameBlending, d.flipbook.flipbookFrameBlending);
@@ -657,15 +492,16 @@ bool LoadMaterialAssetFromFile(std::string_view path, MaterialAssetAuthoring& ou
     DecodeGuidRefs(parsed.table());
     const toml::table& table = parsed.table();
     asset.shaderPath = table["shader"].value_or(std::string{});
-    asset.blendMode = BlendModeFromString(table["blend_mode"].value_or(std::string{ "Opaque" }));
+    // 未知の綴りは Opaque へ落ちる。綴り違いに気付けるよう、受け付ける別名は BLEND_MODE_TABLE に集約している。
+    asset.blendMode = renderer::BLEND_MODE_TABLE.FromStringOr(table["blend_mode"].value_or(std::string{ "Opaque" }), renderer::BlendMode::OPAQUE_BLEND);
     asset.doubleSided = table["double_sided"].value_or(false);
     asset.depthWrite  = table["depth_write"].value_or(true);
-    asset.depthTest   = DepthTestFromString(table["depth_test"].value_or(std::string{ "LessEqual" }));
+    asset.depthTest   = DEPTH_TEST_TABLE.FromStringOr(table["depth_test"].value_or(std::string{ "LessEqual" }), DepthTest::LessEqual);
     asset.depthBias      = static_cast<int32_t>(table["depth_bias"].value_or(int64_t{ 0 }));
     asset.depthBiasSlope = static_cast<float>(table["depth_bias_slope"].value_or(0.0));
     asset.renderQueue = static_cast<int32_t>(table["render_queue"].value_or(
         static_cast<int64_t>(renderer::RenderQueue::GEOMETRY)));
-    asset.renderPath = RenderPathFromString(table["render_path"].value_or(std::string{ "auto" }));
+    asset.renderPath = RENDER_PATH_TABLE.FromStringOr(table["render_path"].value_or(std::string{ "auto" }), RenderPath::Auto);
     asset.meshType   = MeshTypeFromString(table["mesh_type"].value_or(std::string{ "any" }));
 
     if (auto* keywords = table["keywords"].as_array()) {
@@ -725,10 +561,10 @@ bool SaveMaterialAssetToFile(std::string_view path, const MaterialAssetAuthoring
     toml::table table;
     table.insert("version", int64_t{ 1 });
     table.insert("shader", asset.shaderPath);
-    table.insert("blend_mode", BlendModeToString(asset.blendMode));
+    table.insert("blend_mode", renderer::BLEND_MODE_TABLE.ToCString(asset.blendMode, "Opaque"));
     table.insert("double_sided", asset.doubleSided);
     table.insert("depth_write", asset.depthWrite);
-    table.insert("depth_test",  DepthTestToString(asset.depthTest));
+    table.insert("depth_test",  DEPTH_TEST_TABLE.ToCString(asset.depthTest, "LessEqual"));
     // 既定値のときは書かない (既存 .mat を保存し直しても差分を出さない)。
     if (asset.depthBias != 0) {
         table.insert("depth_bias", static_cast<int64_t>(asset.depthBias));
@@ -737,7 +573,7 @@ bool SaveMaterialAssetToFile(std::string_view path, const MaterialAssetAuthoring
         table.insert("depth_bias_slope", static_cast<double>(asset.depthBiasSlope));
     }
     table.insert("render_queue", static_cast<int64_t>(asset.renderQueue));
-    table.insert("render_path", RenderPathToString(asset.renderPath));
+    table.insert("render_path", RENDER_PATH_TABLE.ToCString(asset.renderPath, "auto"));
     table.insert("mesh_type",   MeshTypeToString(asset.meshType));
 
     if (!asset.keywords.empty()) {

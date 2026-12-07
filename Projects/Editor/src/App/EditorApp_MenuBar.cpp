@@ -1026,40 +1026,6 @@ bool EditorApp::MenuItemOpArgs(const char* operatorId, const OpArgs& args,
     return true;
 }
 
-/// @note  Operator のカテゴリ文字列を、ショートカット一覧の見出し分類へ対応づける。
-/// @note  一覧は enum、Operator 側は文字列カテゴリなので、対応表をここに 1 つ置く。
-static HotkeyCategory HotkeyCategoryFromOperator(const std::string& category)
-{
-    if (category == "File") {
-        return HotkeyCategory::File;
-    }
-    if (category == "Edit") {
-        return HotkeyCategory::Edit;
-    }
-    if (category == "Selection") {
-        return HotkeyCategory::Selection;
-    }
-    if (category == "Viewport") {
-        return HotkeyCategory::Viewport;
-    }
-    if (category == "Gizmo") {
-        return HotkeyCategory::Gizmo;
-    }
-    if (category == "Play") {
-        return HotkeyCategory::Play;
-    }
-    if (category == "Panels") {
-        return HotkeyCategory::Panels;
-    }
-    if (category == "Tools") {
-        return HotkeyCategory::Tools;
-    }
-    if (category == "Render") {
-        return HotkeyCategory::Tools;
-    }
-    return HotkeyCategory::Edit;
-}
-
 /// @note  ホットキー登録 — キー割り当ての単一の定義場所
 /// @note  ここに書けば入力処理・F1 の一覧・リバインド UI・設定への永続化が全部ついてくる
 /// @note  (パネル側で IsKeyPressed を直接叩くと、その 4 つが揃わない)。
@@ -1090,7 +1056,7 @@ void EditorApp::RegisterDefaultHotkeys()
         hk.shift      = shift;
         hk.alt        = alt;
         hk.scope      = scope;
-        hk.category   = HotkeyCategoryFromOperator(op->category);
+        hk.category   = HOTKEY_CATEGORY_TABLE.FromStringOr(op->category, HotkeyCategory::Edit);
 
         const std::string id = op->id;
         hk.callback = [this, id]() { InvokeOperator(id); };

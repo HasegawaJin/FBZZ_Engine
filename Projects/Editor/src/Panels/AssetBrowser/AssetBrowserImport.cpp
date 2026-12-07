@@ -53,16 +53,6 @@ bool IsHotReloadableAsset(const std::string& absPath)
         util::FileSystem::GetExtension(absPath));
 }
 
-const char* SourceDccLabel(FbxSourceDcc value)
-{
-    switch (value) {
-    case FbxSourceDcc::Auto:    return "Auto";
-    case FbxSourceDcc::Maya:    return "Maya / FBX SDK";
-    case FbxSourceDcc::Blender: return "Blender";
-    }
-    return "Auto";
-}
-
 struct ImportPreset {
     std::string      name;
     FbxImportOptions options;
@@ -1535,7 +1525,7 @@ void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
                         ? m_scanResult.detectedSourceDcc
                         : m_importSettings.options.sourceDcc;
                 ImGui::SameLine();
-                ImGui::TextDisabled("Detected: %s", SourceDccLabel(m_scanResult.detectedSourceDcc));
+                ImGui::TextDisabled("Detected: %s", FBX_SOURCE_DCC_TABLE.ToDisplayCString(m_scanResult.detectedSourceDcc, "Auto"));
                 ImGui::TextDisabled(
                     "Preview correction: %s",
                     resolvedDcc == FbxSourceDcc::Blender

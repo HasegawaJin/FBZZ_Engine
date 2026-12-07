@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Editor/Op/HotkeyManager.hpp>
+#include <algorithm>
 #include <bitset>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -105,12 +106,10 @@ void HotkeyManager::ProcessInput(bool capture)
         }
 
         if (!hk.operatorId.empty()) {
-            bool claimed = false;
-            for (const auto& id : suppressed)
-                if (id == hk.operatorId) {
-                    claimed = true;
-                    break;
-                }
+            const bool claimed = std::any_of(suppressed.begin(), suppressed.end(),
+                [&](const std::string& id) {
+                    return id == hk.operatorId;
+                });
             // フォーカスのあるパネルがこのキーを自分で処理する
             if (claimed) {
                 continue;
@@ -226,17 +225,7 @@ std::string HotkeyManager::FormatBinding(const Hotkey& hk)
 
 const char* HotkeyManager::CategoryLabel(HotkeyCategory category)
 {
-    switch (category) {
-    case HotkeyCategory::File:      return "File";
-    case HotkeyCategory::Edit:      return "Edit";
-    case HotkeyCategory::Selection: return "Selection";
-    case HotkeyCategory::Viewport:  return "Viewport";
-    case HotkeyCategory::Gizmo:     return "Gizmo";
-    case HotkeyCategory::Play:      return "Play";
-    case HotkeyCategory::Panels:    return "Panels";
-    case HotkeyCategory::Tools:     return "Tools";
-    }
-    return "Other";
+    return HOTKEY_CATEGORY_TABLE.ToDisplayCString(category, "Other");
 }
 
 } // namespace fbzz::editor

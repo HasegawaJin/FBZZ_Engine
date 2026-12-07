@@ -101,6 +101,7 @@ fbzz_add_test_suite(CoreAuto
         Core/Auto/Profiler/ProfileRecorderTests.cpp
         Core/Auto/Util/FileSystemTests.cpp
         Core/Auto/Util/TempDirTests.cpp
+        Core/Auto/Util/EnumTableTests.cpp
         Core/Auto/CrashHandler/CrashHandlerTests.cpp
         Core/Auto/CrashHandler/CrashHandlerInstallTests.cpp
         Core/Auto/CrashHandler/CrashLogTailTests.cpp
@@ -215,6 +216,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedScriptAssetPersistenceTests.cpp
         Engine/Auto/Asset/Registry/AssetPartialIoTests.cpp
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
+        Engine/Auto/Asset/Naming/EnumNameTableTests.cpp
         Engine/Auto/Asset/Streaming/AssetStreamingIntegrationTests.cpp
         Engine/Auto/Core/Events/EventBusTests.cpp
         Engine/Auto/Core/Diagnostics/PixCaptureTests.cpp
@@ -428,6 +430,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Asset/Browser/AssetBrowserThumbnailTests.cpp
     Editor/Auto/Asset/Storage/AssetDirtyRegistryTests.cpp
     Editor/Auto/Op/HotkeyManagerTests.cpp
+    Editor/Auto/Op/EditorEnumNameTableTests.cpp
     Editor/Auto/BuildPipeline/BuildOutputTests.cpp
     Editor/Auto/Inspector/Widgets/PropertyControlsTests.cpp
     Editor/Auto/Panels/EditorPanelToolbarTests.cpp

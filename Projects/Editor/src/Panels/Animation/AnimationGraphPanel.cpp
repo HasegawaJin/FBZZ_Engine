@@ -415,16 +415,6 @@ float ClampZoom(float zoom)
     return std::clamp(zoom, MIN_CANVAS_ZOOM, MAX_CANVAS_ZOOM);
 }
 
-const char* StateModeName(scene::AnimationStateMode mode)
-{
-    switch (mode) {
-    case scene::AnimationStateMode::Clip:        return "CLIP";
-    case scene::AnimationStateMode::BlendTree1D: return "BLEND TREE 1D";
-    case scene::AnimationStateMode::BlendTree2D: return "BLEND TREE 2D";
-    }
-    return "UNKNOWN";
-}
-
 ImVec4 StateModeTextColor(scene::AnimationStateMode mode)
 {
     switch (mode) {
@@ -563,7 +553,7 @@ std::string BuildStateTooltip(const scene::AnimationState& state)
 {
     std::string tooltip = state.name.empty() ? "(Unnamed)" : state.name;
     tooltip += "\n";
-    tooltip += StateModeName(state.mode);
+    tooltip += scene::ANIMATION_STATE_MODE_TABLE.ToDisplayCString(state.mode, "UNKNOWN");
 
     switch (state.mode) {
     case scene::AnimationStateMode::Clip:
@@ -597,19 +587,6 @@ std::string BuildStateTooltip(const scene::AnimationState& state)
     return tooltip;
 }
 
-const char* ConditionOpSymbol(scene::ConditionOp op)
-{
-    switch (op) {
-    case scene::ConditionOp::Greater:  return ">";
-    case scene::ConditionOp::Less:     return "<";
-    case scene::ConditionOp::Equal:    return "==";
-    case scene::ConditionOp::NotEqual: return "!=";
-    case scene::ConditionOp::True:     return "is true";
-    case scene::ConditionOp::False:    return "is false";
-    }
-    return "?";
-}
-
 std::string BuildTransitionBadge(const scene::AnimationTransition& transition)
 {
     std::string result;
@@ -630,7 +607,7 @@ std::string BuildTransitionBadge(const scene::AnimationTransition& transition)
         const auto& condition = transition.conditions.front();
         result += condition.paramName;
         result += " ";
-        result += ConditionOpSymbol(condition.op);
+        result += scene::CONDITION_OP_TABLE.ToDisplayCString(condition.op, "?");
         if (IsFloatCondition(condition.op)) {
             char thresholdBuffer[32]{};
             std::snprintf(

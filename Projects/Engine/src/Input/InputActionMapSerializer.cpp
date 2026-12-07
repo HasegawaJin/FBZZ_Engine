@@ -16,6 +16,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,34 +24,10 @@ namespace fbzz::input {
 
 namespace {
 
-const char* SourceToString(BindingSource source)
-{
-    switch (source) {
-    case BindingSource::KEY:            return "Key";
-    case BindingSource::MOUSE_BUTTON:   return "MouseButton";
-    case BindingSource::GAMEPAD_BUTTON: return "GamepadButton";
-    case BindingSource::GAMEPAD_AXIS:   return "GamepadAxis";
-    case BindingSource::MOUSE_AXIS:     return "MouseAxis";
-    default:                            return "Key";
-    }
-}
-
-/// @brief 未知の source 名は Key として扱わず、明示的に失敗させる。
-/// @note 綴り間違いを Key(0) に落とすと原因不明の無反応バインドになるため、読み込み時に警告を出し捨てる。
-bool ParseSource(std::string_view text, BindingSource& out)
-{
-    if (text == "Key")            { out = BindingSource::KEY;            return true; }
-    if (text == "MouseButton")    { out = BindingSource::MOUSE_BUTTON;   return true; }
-    if (text == "GamepadButton")  { out = BindingSource::GAMEPAD_BUTTON; return true; }
-    if (text == "GamepadAxis")    { out = BindingSource::GAMEPAD_AXIS;   return true; }
-    if (text == "MouseAxis")      { out = BindingSource::MOUSE_AXIS;     return true; }
-    return false;
-}
-
 toml::table BindingToTable(const InputBinding& binding, bool explicitDefaults)
 {
     toml::table table;
-    table.insert("source", SourceToString(binding.source));
+    table.insert("source", BINDING_SOURCE_TABLE.ToCString(binding.source, "Key"));
 
     // ゲームパッドは列挙名で保存する (数値だと enum への要素追加で既存ファイルの意味がずれる)。
     // キーコードは Win32 仮想キーコードで値が固定なので数値のままでよい。
@@ -84,11 +61,14 @@ bool TableToBinding(const toml::table& table, InputBinding& out)
     }
 
     InputBinding binding{};
-    if (!ParseSource(*sourceText, binding.source)) {
+    // 綴り間違いを Key(0) に落とすと原因不明の無反応バインドになるため、未知の綴りは警告を出して捨てる。
+    const std::optional<BindingSource> source = BINDING_SOURCE_TABLE.FromString(*sourceText);
+    if (!source.has_value()) {
         FBZZ_LOG_WARN("InputActionMap: 未知の binding source \"%s\" — このバインドを無視します",
                       sourceText->c_str());
         return false;
     }
+    binding.source = *source;
 
     if (binding.source == BindingSource::GAMEPAD_BUTTON) {
         const auto name = table["button"].value<std::string>();

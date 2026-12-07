@@ -4,6 +4,7 @@
 /// @date    2026-06-07
 #pragma once
 #include <Engine/Api.hpp>
+#include <Core/Util/EnumTable.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
 #include <Engine/Asset/Material/MaterialAuthoringState.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
@@ -28,6 +29,27 @@ namespace fbzz::asset {
 /// @note 全体で決める責務で、Material ごとに上書きするとライティング/GBuffer の前提が混在する。
 enum class RenderPath { Auto, Particle, Trail, UI, Decal, PostProcess };
 
+/// @brief RenderPath の名前表。保存名は .mat の render_path に書く小文字、読み込みでは旧来の大文字始まりの綴りも受け付ける。
+/// @note 保存名・読み込み別名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<RenderPath, 6, 6> RENDER_PATH_TABLE{
+    {{
+        {RenderPath::Auto,        "auto"},
+        {RenderPath::Particle,    "particle"},
+        {RenderPath::Trail,       "trail"},
+        {RenderPath::UI,          "ui"},
+        {RenderPath::Decal,       "decal"},
+        {RenderPath::PostProcess, "post_process"},
+    }},
+    util::EnumNameCase::Sensitive,
+    {{
+        {"Auto",        RenderPath::Auto},
+        {"Particle",    RenderPath::Particle},
+        {"Trail",       RenderPath::Trail},
+        {"UI",          RenderPath::UI},
+        {"Decal",       RenderPath::Decal},
+        {"PostProcess", RenderPath::PostProcess},
+    }}};
+
 /// @note fzmat の mesh_type フィールドが取れる値。
 /// @note Surface シェーダー判定をパス文字列検索から fzmat 宣言へ移し、任意フォルダの
 /// @note カスタムシェーダーでも SkinnedMeshRenderer への誤アサイン警告が機能するようにする。
@@ -38,6 +60,18 @@ enum class MeshType { Any, Surface, Skinned };
 
 /// @note 深度テスト比較関数
 enum class DepthTest { Always, Never, Less, LessEqual, Equal, Greater, GreaterEqual, NotEqual };
+
+/// @brief DepthTest の名前表。保存名は .mat の depth_test に書く綴り (表示名も同じ)。
+inline constexpr util::EnumTable<DepthTest, 8> DEPTH_TEST_TABLE{{{
+    {DepthTest::Always,       "Always"},
+    {DepthTest::Never,        "Never"},
+    {DepthTest::Less,         "Less"},
+    {DepthTest::LessEqual,    "LessEqual"},
+    {DepthTest::Equal,        "Equal"},
+    {DepthTest::Greater,      "Greater"},
+    {DepthTest::GreaterEqual, "GreaterEqual"},
+    {DepthTest::NotEqual,     "NotEqual"},
+}}};
 
 /// @brief .mat の内容を保持する共有マテリアルデータ。
 /// @note GameObject ごとの MaterialComponent に見た目の値を複製せず、同一ファイルを参照する

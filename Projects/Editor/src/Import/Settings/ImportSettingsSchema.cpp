@@ -256,57 +256,17 @@ bool SanitizeTextureSettings(ImportCategory category, asset::TextureImportSettin
 
 /// @name UI ヘルパー
 
-namespace {
-
-const char* TextureTypeLabel(asset::TextureType type)
-{
-    switch (type) {
-    case asset::TextureType::Color:  return "Color";
-    case asset::TextureType::Normal: return "Normal";
-    case asset::TextureType::Data:   return "Data";
-    case asset::TextureType::HDR:    return "HDR";
-    case asset::TextureType::UI:     return "UI";
-    case asset::TextureType::Sprite: return "Sprite";
-    }
-    return "Color";
-}
-
-const char* CompressionLabel(asset::TextureCompression compression)
-{
-    switch (compression) {
-    case asset::TextureCompression::Auto: return "Auto";
-    case asset::TextureCompression::BC1:  return "BC1 (RGB)";
-    case asset::TextureCompression::BC3:  return "BC3 (RGBA)";
-    case asset::TextureCompression::BC4:  return "BC4 (R)";
-    case asset::TextureCompression::BC5:  return "BC5 (RG)";
-    case asset::TextureCompression::BC6H: return "BC6H (HDR)";
-    case asset::TextureCompression::BC7:  return "BC7 (High)";
-    case asset::TextureCompression::None: return "None (Uncompressed)";
-    }
-    return "Auto";
-}
-
-constexpr asset::TextureType kAllTextureTypes[] = {
-    asset::TextureType::Color,  asset::TextureType::Normal, asset::TextureType::Data,
-    asset::TextureType::HDR,    asset::TextureType::UI,     asset::TextureType::Sprite,
-};
-
-constexpr asset::TextureCompression kAllCompressions[] = {
-    asset::TextureCompression::Auto, asset::TextureCompression::BC1,
-    asset::TextureCompression::BC3,  asset::TextureCompression::BC4,
-    asset::TextureCompression::BC5,  asset::TextureCompression::BC6H,
-    asset::TextureCompression::BC7,  asset::TextureCompression::None,
-};
-
-} // namespace
-
 bool DrawTextureTypeCombo(const char* label, ImportCategory category, asset::TextureType& type)
 {
     int allowedCount = 0;
-    for (const asset::TextureType t : kAllTextureTypes)
-        if (IsTextureTypeAllowed(category, t)) {
+    for (const auto& entry : asset::TEXTURE_TYPE_TABLE.Entries()) {
+        if (entry.hiddenInUi) {
+            continue;
+        }
+        if (IsTextureTypeAllowed(category, entry.value)) {
             ++allowedCount;
         }
+    }
 
     // 選択肢が 1 つしかないなら、触れるように見せない方が誤解が少ない。
     const bool locked = allowedCount <= 1;
@@ -315,13 +275,14 @@ bool DrawTextureTypeCombo(const char* label, ImportCategory category, asset::Tex
     }
 
     bool changed = false;
-    if (ImGui::BeginCombo(label, TextureTypeLabel(type))) {
-        for (const asset::TextureType t : kAllTextureTypes) {
-            if (!IsTextureTypeAllowed(category, t)) {
+    if (ImGui::BeginCombo(label, asset::TEXTURE_TYPE_TABLE.ToDisplayCString(type, "Color"))) {
+        for (const auto& entry : asset::TEXTURE_TYPE_TABLE.Entries()) {
+            const asset::TextureType t = entry.value;
+            if (entry.hiddenInUi || !IsTextureTypeAllowed(category, t)) {
                 continue;
             }
             const bool selected = (t == type);
-            if (ImGui::Selectable(TextureTypeLabel(t), selected)) {
+            if (ImGui::Selectable(asset::TEXTURE_TYPE_TABLE.ToDisplayCString(t, "Color"), selected)) {
                 if (!selected) {
                     type = t;
                     changed = true;
@@ -337,7 +298,7 @@ bool DrawTextureTypeCombo(const char* label, ImportCategory category, asset::Tex
     if (locked) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("この拡張子では %s 固定です", TextureTypeLabel(type));
+            ImGui::SetTooltip("この拡張子では %s 固定です", asset::TEXTURE_TYPE_TABLE.ToDisplayCString(type, "Color"));
         }
     }
     return changed;
@@ -347,13 +308,14 @@ bool DrawCompressionCombo(const char* label, ImportCategory category,
                           asset::TextureType type, asset::TextureCompression& compression)
 {
     bool changed = false;
-    if (ImGui::BeginCombo(label, CompressionLabel(compression))) {
-        for (const asset::TextureCompression c : kAllCompressions) {
-            if (!IsCompressionAllowed(category, type, c)) {
+    if (ImGui::BeginCombo(label, asset::TEXTURE_COMPRESSION_TABLE.ToDisplayCString(compression, "Auto"))) {
+        for (const auto& entry : asset::TEXTURE_COMPRESSION_TABLE.Entries()) {
+            const asset::TextureCompression c = entry.value;
+            if (entry.hiddenInUi || !IsCompressionAllowed(category, type, c)) {
                 continue;
             }
             const bool selected = (c == compression);
-            if (ImGui::Selectable(CompressionLabel(c), selected)) {
+            if (ImGui::Selectable(asset::TEXTURE_COMPRESSION_TABLE.ToDisplayCString(c, "Auto"), selected)) {
                 if (!selected) {
                     compression = c;
                     changed = true;

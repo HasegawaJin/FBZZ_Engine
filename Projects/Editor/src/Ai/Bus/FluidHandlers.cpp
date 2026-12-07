@@ -967,19 +967,6 @@ bool IsFluidEffectName(const std::string& name)
     return true;
 }
 
-const char* FluidJobStateName(editor::FluidJobState state)
-{
-    switch (state) {
-    case editor::FluidJobState::Queued:    return "queued";
-    case editor::FluidJobState::Running:   return "running";
-    case editor::FluidJobState::Encoding:  return "encoding";
-    case editor::FluidJobState::Done:      return "done";
-    case editor::FluidJobState::Failed:    return "failed";
-    case editor::FluidJobState::Cancelled: return "cancelled";
-    }
-    return "failed";
-}
-
 Outcome FluidServiceUnavailable()
 {
     return Outcome::Err("SERVICE_UNAVAILABLE", "流体の焼きサービスがありません (エディター本体でのみ使えます)");
@@ -1208,7 +1195,7 @@ Outcome DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
     JsonValue result = JsonValue::MakeObject();
     result.Set("job", JsonValue(static_cast<std::int64_t>(status->id)));
     result.Set("kind", JsonValue(status->kind == editor::FluidJobKind::Preview ? "preview" : "bake"));
-    result.Set("state", JsonValue(FluidJobStateName(status->state)));
+    result.Set("state", JsonValue(editor::FLUID_JOB_STATE_TABLE.ToCString(status->state, "failed")));
     result.Set("finished", JsonValue(status->Finished()));
     result.Set("progress", JsonValue(static_cast<double>(status->progress)));
     result.Set("simulationSeconds", JsonValue(static_cast<double>(status->simulationSeconds)));

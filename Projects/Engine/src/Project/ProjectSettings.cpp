@@ -82,37 +82,6 @@ float ReadFloat(const toml::table& table, const char* key, float fallback)
     return fallback;
 }
 
-renderer::RenderingPipeline RenderingPipelineFromString(std::string_view value,
-                                                        renderer::RenderingPipeline fallback)
-{
-    // 手編集された旧表記も受け付け、既存の ProjectSettings.toml を壊さず移行する。
-    if (value == "forward" || value == "Forward") {
-        return renderer::RenderingPipeline::Forward;
-    }
-    if (value == "deferred" || value == "Deferred") {
-        return renderer::RenderingPipeline::Deferred;
-    }
-    if (value == "forward_plus" || value == "forward+" || value == "Forward+") {
-        return renderer::RenderingPipeline::ForwardPlus;
-    }
-    if (value == "deferred_plus" || value == "deferred+" || value == "Deferred+") {
-        return renderer::RenderingPipeline::DeferredPlus;
-    }
-    return fallback;
-}
-
-const char* RenderingPipelineToString(renderer::RenderingPipeline pipeline)
-{
-    switch (pipeline) {
-    // 保存値も Editor の表示名に揃える。Load 側は旧 lowercase / underscore 表記も受け付ける。
-    case renderer::RenderingPipeline::Forward:      return "Forward";
-    case renderer::RenderingPipeline::Deferred:     return "Deferred";
-    case renderer::RenderingPipeline::ForwardPlus:  return "Forward+";
-    case renderer::RenderingPipeline::DeferredPlus: return "Deferred+";
-    }
-    return "Forward";
-}
-
 renderer::RenderMode RenderModeFromString(std::string_view value)
 {
     if (value == "Hybrid") {
@@ -329,7 +298,7 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
         render.modeRequest.rayDiffuseGi = ReadRayRequest(*renderTbl, "rayDiffuseGi");
         {
             const auto s = (*renderTbl)["pipeline"].value_or(std::string("forward"));
-            render.pipeline = RenderingPipelineFromString(s, render.pipeline);
+            render.pipeline = renderer::RENDERING_PIPELINE_TABLE.FromStringOr(s, render.pipeline);
         }
         {
             const int vm = (*renderTbl)["viewMode"].value_or(static_cast<int>(render.viewMode));
@@ -610,7 +579,7 @@ std::string ProjectSettings::ToToml(bool explicitDefaults) const
     // [render] の保存対象は Load と対になる「プロジェクト全体で固定の構成」のみ。
     // ルック (ポストプロセス / 高度グラフィクス) は PostProcessProfile (.fzdata) が保存する。
     toml::table renderTbl;
-    renderTbl.insert("pipeline", RenderingPipelineToString(render.pipeline));
+    renderTbl.insert("pipeline", renderer::RENDERING_PIPELINE_TABLE.ToCString(render.pipeline, "Forward"));
     renderTbl.insert("mode", RenderModeToString(render.modeRequest.mode));
     renderTbl.insert("pathProfile", render.modeRequest.pathProfile == renderer::PathTracingProfile::GAME
         ? "Game" : "Reference");

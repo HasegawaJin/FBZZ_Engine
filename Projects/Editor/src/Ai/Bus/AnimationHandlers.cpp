@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -234,63 +235,21 @@ const char* AnimatorParamTypeName(scene::ParamType type)
     return "unknown";
 }
 
-const char* AnimatorConditionOpName(scene::ConditionOp op)
-{
-    switch (op) {
-    case scene::ConditionOp::Greater:  return "greater";
-    case scene::ConditionOp::Less:     return "less";
-    case scene::ConditionOp::Equal:    return "equal";
-    case scene::ConditionOp::NotEqual: return "notEqual";
-    case scene::ConditionOp::True:     return "true";
-    case scene::ConditionOp::False:    return "false";
-    }
-    return "unknown";
-}
-
-/// @brief AnimatorConditionOpName の逆変換。未知文字列は false を返す。
+/// @brief CONDITION_OP_TABLE の保存名から ConditionOp を引く。未知文字列は false を返す。
 bool ParseConditionOp(const std::string& name, scene::ConditionOp& out)
 {
-    if (name == "greater") {
-        out = scene::ConditionOp::Greater;
-        return true;
+    const std::optional<scene::ConditionOp> parsed = scene::CONDITION_OP_TABLE.FromString(name);
+    if (!parsed.has_value()) {
+        return false;
     }
-    if (name == "less") {
-        out = scene::ConditionOp::Less;
-        return true;
-    }
-    if (name == "equal") {
-        out = scene::ConditionOp::Equal;
-        return true;
-    }
-    if (name == "notEqual") {
-        out = scene::ConditionOp::NotEqual;
-        return true;
-    }
-    if (name == "true") {
-        out = scene::ConditionOp::True;
-        return true;
-    }
-    if (name == "false") {
-        out = scene::ConditionOp::False;
-        return true;
-    }
-    return false;
+    out = *parsed;
+    return true;
 }
 
 /// @brief Bool/Trigger 用 (True/False) は閾値を使わない。それ以外 (Float/Int 比較) は threshold が有効。
 bool ConditionOpUsesThreshold(scene::ConditionOp op)
 {
     return op != scene::ConditionOp::True && op != scene::ConditionOp::False;
-}
-
-const char* AnimationStateModeName(scene::AnimationStateMode mode)
-{
-    switch (mode) {
-    case scene::AnimationStateMode::Clip:        return "clip";
-    case scene::AnimationStateMode::BlendTree1D: return "blendTree1D";
-    case scene::AnimationStateMode::BlendTree2D: return "blendTree2D";
-    }
-    return "unknown";
 }
 
 JsonValue TransitionToJson(const scene::AnimationTransition& transition)
@@ -306,7 +265,7 @@ JsonValue TransitionToJson(const scene::AnimationTransition& transition)
     for (const auto& condition : transition.conditions) {
         JsonValue conditionJson = JsonValue::MakeObject();
         conditionJson.Set("parameter", JsonValue(condition.paramName));
-        conditionJson.Set("op", JsonValue(AnimatorConditionOpName(condition.op)));
+        conditionJson.Set("op", JsonValue(scene::CONDITION_OP_TABLE.ToCString(condition.op, "unknown")));
         conditionJson.Set("threshold", JsonValue(condition.threshold));
         conditions.Push(std::move(conditionJson));
     }
@@ -577,7 +536,7 @@ Outcome DoAnimationGraph(editor::EditorContext& ctx, const JsonValue& payload)
     for (const auto& state : targetStates) {
         JsonValue entry = JsonValue::MakeObject();
         entry.Set("name", JsonValue(state.name));
-        entry.Set("mode", JsonValue(AnimationStateModeName(state.mode)));
+        entry.Set("mode", JsonValue(scene::ANIMATION_STATE_MODE_TABLE.ToCString(state.mode, "unknown")));
         entry.Set("clipName", JsonValue(state.clipName));
         entry.Set("sourcePath", JsonValue(state.sourcePath));
         entry.Set("speed", JsonValue(state.speed));
@@ -758,7 +717,7 @@ Outcome DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& payloa
     JsonValue result = JsonValue::MakeObject();
     result.Set("id", JsonValue(StringField(payload, "id")));
     result.Set("state", JsonValue(stateName));
-    result.Set("mode", JsonValue(AnimationStateModeName(state->mode)));
+    result.Set("mode", JsonValue(scene::ANIMATION_STATE_MODE_TABLE.ToCString(state->mode, "unknown")));
     result.Set("isCurrent", JsonValue(stateName == animator->currentStateName));
 
     JsonValue motions = JsonValue::MakeArray();
@@ -899,22 +858,15 @@ AnimatorGraphRefs GRAPH(scene::AnimatorComponent& animator, const std::string& l
     return AnimatorGraphRefs{ animator, layerName };
 }
 
-/// @brief AnimationStateModeName の逆変換。未知文字列は false。
+/// @brief ANIMATION_STATE_MODE_TABLE の保存名から AnimationStateMode を引く。未知文字列は false。
 bool ParseAnimationStateMode(const std::string& name, scene::AnimationStateMode& out)
 {
-    if (name == "clip") {
-        out = scene::AnimationStateMode::Clip;
-        return true;
+    const std::optional<scene::AnimationStateMode> parsed = scene::ANIMATION_STATE_MODE_TABLE.FromString(name);
+    if (!parsed.has_value()) {
+        return false;
     }
-    if (name == "blendTree1D") {
-        out = scene::AnimationStateMode::BlendTree1D;
-        return true;
-    }
-    if (name == "blendTree2D") {
-        out = scene::AnimationStateMode::BlendTree2D;
-        return true;
-    }
-    return false;
+    out = *parsed;
+    return true;
 }
 
 /// @brief BlendTree2D の座標解釈方式を文字列から解く。未知文字列は false。

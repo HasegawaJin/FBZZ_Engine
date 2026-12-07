@@ -6,6 +6,7 @@
 /// @note ログ出力先は非所有参照として扱い、Logger は所有しない。
 #pragma once
 #include <Core/Api.hpp>
+#include <Core/Util/EnumTable.hpp>
 #include <cstdarg>
 #include <cstring>
 #include <vector>
@@ -15,6 +16,16 @@ namespace fbzz::core {
 /// @brief DEBUG < INFO < WARNING < LOG_ERROR の順で重要度が上がる。
 /// @note SetMinLevel(INFO) がデフォルト。DEBUG はエディタの Console で個別に有効化する。
 enum class LogLevel { DEBUG = 0, INFO = 1, WARNING = 2, LOG_ERROR = 3 };
+
+/// @brief LogLevel の名前表。保存名は Editor Bus の JSON に使う小文字、表示名は Console パネルの見出し。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+/// @note クラッシュログ末尾の固定幅プレフィックス ("[WARN]  " など) は書式の都合が別なので CrashLogTail が持つ。
+inline constexpr util::EnumTable<LogLevel, 4> LOG_LEVEL_TABLE{{{
+    {LogLevel::DEBUG,     "debug",   "DEBUG"},
+    {LogLevel::INFO,      "info",    "INFO"},
+    {LogLevel::WARNING,   "warning", "WARNING"},
+    {LogLevel::LOG_ERROR, "error",   "ERROR"},
+}}};
 
 class ILogSink;
 

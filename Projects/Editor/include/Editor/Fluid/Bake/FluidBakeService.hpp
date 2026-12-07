@@ -8,6 +8,7 @@
 /// @note Enqueue* はすぐ戻り、結果は Find で追う。焼いた出力は Undo で消さない (同名の既存アセットを壊しうるため)。
 #pragma once
 
+#include <Core/Util/EnumTable.hpp>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -31,6 +32,17 @@ enum class FluidEffectTemplate : std::uint8_t;
 
 enum class FluidJobKind : std::uint8_t { Bake, Preview };
 enum class FluidJobState : std::uint8_t { Queued, Running, Encoding, Done, Failed, Cancelled };
+
+/// @brief FluidJobState の名前表。保存名は Editor Bus の JSON に使う小文字、表示名は Fluid Editor の進捗バーの文字。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<FluidJobState, 6> FLUID_JOB_STATE_TABLE{{{
+    {FluidJobState::Queued,    "queued",    "Queued"},
+    {FluidJobState::Running,   "running",   "Baking..."},
+    {FluidJobState::Encoding,  "encoding",  "Encoding..."},
+    {FluidJobState::Done,      "done",      "Done"},
+    {FluidJobState::Failed,    "failed",    "Failed"},
+    {FluidJobState::Cancelled, "cancelled", "Cancelled"},
+}}};
 
 struct FluidBakeRequest {
     /// @brief 焼く .fluid の実パス。

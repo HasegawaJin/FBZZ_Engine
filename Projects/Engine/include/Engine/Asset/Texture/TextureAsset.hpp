@@ -6,6 +6,7 @@
 /// @note .tex TOML descriptor または .png/.dds/.tga 直参照を統一型で扱う。
 #pragma once
 #include <Engine/Api.hpp>
+#include <Core/Util/EnumTable.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -24,6 +25,46 @@ enum class MipFilter          { Box, Kaiser, Lanczos };
 enum class AlphaMode          { Straight, Premultiplied, None };
 enum class CompQuality        { Fast, Normal, High };
 enum class SpriteMode         { Single, Multiple };
+
+/// @brief TextureType の名前表。保存名は .tex に書く小文字、表示名は UI の見出し。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<TextureType, 6> TEXTURE_TYPE_TABLE{{{
+    {TextureType::Color,  "color",  "Color"},
+    {TextureType::Normal, "normal", "Normal"},
+    {TextureType::Data,   "data",   "Data"},
+    {TextureType::HDR,    "hdr",    "HDR"},
+    {TextureType::UI,     "ui",     "UI"},
+    {TextureType::Sprite, "sprite", "Sprite"},
+}}};
+
+/// @brief TextureCompression の名前表。保存名は .tex / .fbx.meta に書く綴り、表示名は UI の見出し。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<TextureCompression, 8> TEXTURE_COMPRESSION_TABLE{{{
+    {TextureCompression::Auto, "Auto"},
+    {TextureCompression::BC1,  "BC1",  "BC1 (RGB)"},
+    {TextureCompression::BC3,  "BC3",  "BC3 (RGBA)"},
+    {TextureCompression::BC4,  "BC4",  "BC4 (R)"},
+    {TextureCompression::BC5,  "BC5",  "BC5 (RG)"},
+    {TextureCompression::BC6H, "BC6H", "BC6H (HDR)"},
+    {TextureCompression::BC7,  "BC7",  "BC7 (High)"},
+    {TextureCompression::None, "None", "None (Uncompressed)"},
+}}};
+
+/// @brief TextureFilter の名前表。保存名は .tex に書く綴り (表示名も同じ)。
+inline constexpr util::EnumTable<TextureFilter, 4> TEXTURE_FILTER_TABLE{{{
+    {TextureFilter::Point,       "Point"},
+    {TextureFilter::Bilinear,    "Bilinear"},
+    {TextureFilter::Trilinear,   "Trilinear"},
+    {TextureFilter::Anisotropic, "Anisotropic"},
+}}};
+
+/// @brief TextureWrap の名前表。保存名は .tex に書く綴り (表示名も同じ)。
+inline constexpr util::EnumTable<TextureWrap, 4> TEXTURE_WRAP_TABLE{{{
+    {TextureWrap::Repeat, "Repeat"},
+    {TextureWrap::Clamp,  "Clamp"},
+    {TextureWrap::Mirror, "Mirror"},
+    {TextureWrap::Border, "Border"},
+}}};
 
 /// @brief Texture 内の矩形を名前付きサブアセットとして公開する。
 /// @note width/height が 0 の Single Sprite は画像全体を表し、元画像サイズへの依存をメタから排除する。

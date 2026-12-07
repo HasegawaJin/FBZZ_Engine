@@ -6,6 +6,7 @@
 /// @note PipelineState の生成キーとして使うため、値型として扱う。
 #pragma once
 
+#include <Core/Util/EnumTable.hpp>
 #include <cstdint>
 
 /// @note wingdi.h が OPAQUE=2 を定義するため、公開 API 名には接尾辞を付ける。
@@ -39,6 +40,27 @@ namespace fbzz::renderer {
         /// @note を別エミッターに分ける必要がなく、爆炎のようなコアと煙の連続表現でも崩れない。
         PREMULTIPLIED, ///< ソース色にアルファを掛けた状態の入力を半透明合成する。
     };
+
+    /// @brief BlendMode の名前表。保存名は .mat の blend_mode に書く綴り、読み込みでは手書きの綴りの揺れも受け付ける。
+    /// @note 保存名・読み込み別名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+    /// @note 未知の綴りを読むと FromString は std::nullopt を返す。呼び出し側が Opaque に落とすと、
+    /// @note 半透明のつもりで書いた .mat が不透明に描かれる (濃く出るだけで綴り違いに気付けない)。
+    /// @note 手書きされる綴りの揺れは別名として足す。
+    inline constexpr util::EnumTable<BlendMode, 4, 5> BLEND_MODE_TABLE{
+        {{
+            {BlendMode::OPAQUE_BLEND, "Opaque"},
+            {BlendMode::ALPHA_BLEND,  "AlphaBlend"},
+            {BlendMode::ADDITIVE,     "Additive"},
+            {BlendMode::PREMULTIPLIED, "Premultiplied"},
+        }},
+        util::EnumNameCase::Sensitive,
+        {{
+            {"Alpha Blend",        BlendMode::ALPHA_BLEND},
+            {"Alpha",              BlendMode::ALPHA_BLEND},
+            {"Transparent",        BlendMode::ALPHA_BLEND},
+            {"Add",                BlendMode::ADDITIVE},
+            {"PremultipliedAlpha", BlendMode::PREMULTIPLIED},
+        }}};
 
     /// @note 比較の向きは束縛中の RT が決める (RenderTargetDesc::reversedZ)。
     /// @note 通常の Z では LESS / LESS_EQUAL、Reversed-Z では GREATER / GREATER_EQUAL になる。

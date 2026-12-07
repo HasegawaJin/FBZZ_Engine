@@ -6,6 +6,7 @@
 /// FbxImportTool::BuildPipeline() が IFbxSubExporter のリストを構築し、
 /// 各 Export() を順に呼ぶ。サブエクスポーターはそれぞれ独立した責務を持つ。
 #pragma once
+#include <Core/Util/EnumTable.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <string>
 #include <vector>
@@ -20,6 +21,14 @@ enum class NormalMapConvention { DirectX, OpenGL };
 /// FBX の作成元 DCC。Auto は FBX メタデータから判定し、Maya は FBX SDK 系として扱う。
 /// @note Blender はルートノードに座標系変換を焼き込みやすいため、手動指定で補正を固定できるようにする。
 enum class FbxSourceDcc { Auto, Maya, Blender };
+
+/// @brief FbxSourceDcc の名前表。保存名は .fbx.meta の source_dcc に書く綴り、表示名は Asset Browser の見出し。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<FbxSourceDcc, 3> FBX_SOURCE_DCC_TABLE{{{
+    {FbxSourceDcc::Auto,    "Auto"},
+    {FbxSourceDcc::Maya,    "Maya",    "Maya / FBX SDK"},
+    {FbxSourceDcc::Blender, "Blender"},
+}}};
 
 /// FBX の上方向。Auto は既存の Assimp / DCC 判定を維持し、ZUp は Y-up のエンジンへ変換する。
 enum class FbxUpAxis { Auto, YUp, ZUp };

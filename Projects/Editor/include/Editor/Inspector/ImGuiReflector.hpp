@@ -1569,40 +1569,10 @@ private:
         return !scope.visible || !scope.open;
     }
 
-    /// @note  Win32 VK コード → 表示名
+    /// @note  Win32 VK コード → 表示名。名前表は input::KEY_CODE_TABLE に集約している。
     static const char* KeyCodeName(int vk)
     {
-        switch (vk) {
-        case 'A': return "A"; case 'B': return "B"; case 'C': return "C";
-        case 'D': return "D"; case 'E': return "E"; case 'F': return "F";
-        case 'G': return "G"; case 'H': return "H"; case 'I': return "I";
-        case 'J': return "J"; case 'K': return "K"; case 'L': return "L";
-        case 'M': return "M"; case 'N': return "N"; case 'O': return "O";
-        case 'P': return "P"; case 'Q': return "Q"; case 'R': return "R";
-        case 'S': return "S"; case 'T': return "T"; case 'U': return "U";
-        case 'V': return "V"; case 'W': return "W"; case 'X': return "X";
-        case 'Y': return "Y"; case 'Z': return "Z";
-        case '0': return "0"; case '1': return "1"; case '2': return "2";
-        case '3': return "3"; case '4': return "4"; case '5': return "5";
-        case '6': return "6"; case '7': return "7"; case '8': return "8";
-        case '9': return "9";
-        case 0x20: return "Space";
-        case 0x0D: return "Enter";
-        case 0x08: return "Backspace";
-        case 0x1B: return "Escape";
-        case 0x10: return "Shift";
-        case 0x11: return "Ctrl";
-        case 0x12: return "Alt";
-        case 0x25: return "Left";
-        case 0x26: return "Up";
-        case 0x27: return "Right";
-        case 0x28: return "Down";
-        case 0x70: return "F1";  case 0x71: return "F2";  case 0x72: return "F3";
-        case 0x73: return "F4";  case 0x74: return "F5";  case 0x75: return "F6";
-        case 0x76: return "F7";  case 0x77: return "F8";  case 0x78: return "F9";
-        case 0x79: return "F10"; case 0x7A: return "F11"; case 0x7B: return "F12";
-        default:   return "?";
-        }
+        return input::KEY_CODE_TABLE.ToDisplayCString(static_cast<input::KeyCode>(vk), "?");
     }
 };
 

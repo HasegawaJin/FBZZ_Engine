@@ -7,6 +7,7 @@
 ///       「Jump」等の論理名と物理入力の集合を分離し、バインド差し替えがロジックへ影響しないようにする。
 #pragma once
 #include "GamepadButton.hpp"
+#include <Core/Util/EnumTable.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,6 +22,16 @@ enum class BindingSource : uint8_t {
     GAMEPAD_AXIS,   ///< code はゲームパッドの軸（GamepadAxis）。
     MOUSE_AXIS,     ///< code はマウスの軸（MouseAxis）。
 };
+
+/// @brief BindingSource の名前表。保存名は .inputmap の source に書く綴り (表示名も同じ)。
+/// @note 保存名の唯一の定義。未知の綴りは FromString が std::nullopt を返すので、呼び出し側は読み込みを失敗させる。
+inline constexpr util::EnumTable<BindingSource, 5> BINDING_SOURCE_TABLE{{{
+    {BindingSource::KEY,            "Key"},
+    {BindingSource::MOUSE_BUTTON,   "MouseButton"},
+    {BindingSource::GAMEPAD_BUTTON, "GamepadButton"},
+    {BindingSource::GAMEPAD_AXIS,   "GamepadAxis"},
+    {BindingSource::MOUSE_AXIS,     "MouseAxis"},
+}}};
 
 /// マウスの移動量を軸として扱うためのソース。
 /// @note 一人称/三人称視点は「マウス移動」と「右スティック」を同じ LookX/LookY へ束ねたいため、

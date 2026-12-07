@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #pragma once
+#include <Core/Util/EnumTable.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <string>
 #include <vector>
@@ -15,6 +16,17 @@ enum class ConditionOp : int {
     True     = 4,
     False    = 5,
 };
+
+/// @brief ConditionOp の名前表。保存名は Editor Bus の JSON に使う名前、表示名はグラフ上に出す記号。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<ConditionOp, 6> CONDITION_OP_TABLE{{{
+    {ConditionOp::Greater,  "greater",  ">"},
+    {ConditionOp::Less,     "less",     "<"},
+    {ConditionOp::Equal,    "equal",    "=="},
+    {ConditionOp::NotEqual, "notEqual", "!="},
+    {ConditionOp::True,     "true",     "is true"},
+    {ConditionOp::False,    "false",    "is false"},
+}}};
 
 struct AnimatorCondition {
     std::string paramName; ///< 遷移条件の判定に使う Animator パラメーター名。
@@ -55,6 +67,14 @@ enum class AnimationStateMode : int {
     BlendTree1D = 1,
     BlendTree2D = 2
 };
+
+/// @brief AnimationStateMode の名前表。保存名は Editor Bus の JSON に使う名前、表示名はグラフ上のバッジ。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<AnimationStateMode, 3> ANIMATION_STATE_MODE_TABLE{{{
+    {AnimationStateMode::Clip,        "clip",        "CLIP"},
+    {AnimationStateMode::BlendTree1D, "blendTree1D", "BLEND TREE 1D"},
+    {AnimationStateMode::BlendTree2D, "blendTree2D", "BLEND TREE 2D"},
+}}};
 
 enum class ParamType : int { Float = 0, Int = 1, Bool = 2, Trigger = 3 };
 

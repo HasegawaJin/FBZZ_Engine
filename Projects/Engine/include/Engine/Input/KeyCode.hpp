@@ -6,6 +6,7 @@
 /// ゲーム側が OS の定数を直接見ないための薄い列挙。
 /// 値は Win32 メッセージからそのまま変換できるように保つ。
 #pragma once
+#include <Core/Util/EnumTable.hpp>
 #include <cstdint>
 
 namespace fbzz::input {
@@ -46,5 +47,73 @@ enum class KeyCode : uint32_t {
     MouseRight  = 0x02,  ///< VK_RBUTTON
     MouseMiddle = 0x04,  ///< VK_MBUTTON
 };
+
+/// @brief KeyCode の名前表。保存名は .scene / .prefab の TOML に書く綴り (表示名も同じ)。
+/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<KeyCode, 63> KEY_CODE_TABLE{{{
+    {KeyCode::A, "A"},
+    {KeyCode::B, "B"},
+    {KeyCode::C, "C"},
+    {KeyCode::D, "D"},
+    {KeyCode::E, "E"},
+    {KeyCode::F, "F"},
+    {KeyCode::G, "G"},
+    {KeyCode::H, "H"},
+    {KeyCode::I, "I"},
+    {KeyCode::J, "J"},
+    {KeyCode::K, "K"},
+    {KeyCode::L, "L"},
+    {KeyCode::M, "M"},
+    {KeyCode::N, "N"},
+    {KeyCode::O, "O"},
+    {KeyCode::P, "P"},
+    {KeyCode::Q, "Q"},
+    {KeyCode::R, "R"},
+    {KeyCode::S, "S"},
+    {KeyCode::T, "T"},
+    {KeyCode::U, "U"},
+    {KeyCode::V, "V"},
+    {KeyCode::W, "W"},
+    {KeyCode::X, "X"},
+    {KeyCode::Y, "Y"},
+    {KeyCode::Z, "Z"},
+    {KeyCode::KEY_0, "0"},
+    {KeyCode::KEY_1, "1"},
+    {KeyCode::KEY_2, "2"},
+    {KeyCode::KEY_3, "3"},
+    {KeyCode::KEY_4, "4"},
+    {KeyCode::KEY_5, "5"},
+    {KeyCode::KEY_6, "6"},
+    {KeyCode::KEY_7, "7"},
+    {KeyCode::KEY_8, "8"},
+    {KeyCode::KEY_9, "9"},
+    {KeyCode::ESCAPE, "Escape"},
+    {KeyCode::SPACE, "Space"},
+    {KeyCode::ENTER, "Enter"},
+    {KeyCode::BACKSPACE, "Backspace"},
+    {KeyCode::TAB, "Tab"},
+    {KeyCode::SHIFT, "Shift"},
+    {KeyCode::CTRL, "Ctrl"},
+    {KeyCode::ALT, "Alt"},
+    {KeyCode::LEFT, "Left"},
+    {KeyCode::RIGHT, "Right"},
+    {KeyCode::UP, "Up"},
+    {KeyCode::DOWN, "Down"},
+    {KeyCode::F1, "F1"},
+    {KeyCode::F2, "F2"},
+    {KeyCode::F3, "F3"},
+    {KeyCode::F4, "F4"},
+    {KeyCode::F5, "F5"},
+    {KeyCode::F6, "F6"},
+    {KeyCode::F7, "F7"},
+    {KeyCode::F8, "F8"},
+    {KeyCode::F9, "F9"},
+    {KeyCode::F10, "F10"},
+    {KeyCode::F11, "F11"},
+    {KeyCode::F12, "F12"},
+    {KeyCode::MouseLeft, "MouseLeft"},
+    {KeyCode::MouseRight, "MouseRight"},
+    {KeyCode::MouseMiddle, "MouseMiddle"},
+}}};
 
 } // namespace fbzz::input

@@ -4,6 +4,7 @@
 /// @date    2026-05-21
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Core/Util/EnumTable.hpp>
 #include <Graphics/Renderer/State/RenderState.hpp>
 #include <Graphics/Renderer/View/RenderMode.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
@@ -24,6 +25,25 @@ enum class RenderingPipeline : uint8_t {
     ForwardPlus  = 2,
     DeferredPlus = 3,
 };
+
+/// @brief RenderingPipeline の名前表。保存名は ProjectSettings.toml の pipeline に書く綴り、読み込みでは旧来の小文字・記号の綴りも受け付ける。
+/// @note 保存名・読み込み別名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<RenderingPipeline, 4, 6> RENDERING_PIPELINE_TABLE{
+    {{
+        {RenderingPipeline::Forward,      "Forward"},
+        {RenderingPipeline::Deferred,     "Deferred"},
+        {RenderingPipeline::ForwardPlus,  "Forward+"},
+        {RenderingPipeline::DeferredPlus, "Deferred+"},
+    }},
+    util::EnumNameCase::Sensitive,
+    {{
+        {"forward",       RenderingPipeline::Forward},
+        {"deferred",      RenderingPipeline::Deferred},
+        {"forward_plus",  RenderingPipeline::ForwardPlus},
+        {"forward+",      RenderingPipeline::ForwardPlus},
+        {"deferred_plus", RenderingPipeline::DeferredPlus},
+        {"deferred+",     RenderingPipeline::DeferredPlus},
+    }}};
 
 /// @note Experimental geometry paths retain the existing draw path on unsupported devices or inputs.
 /// @see Docs/design/gpu-driven-geometry.md

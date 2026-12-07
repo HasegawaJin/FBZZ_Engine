@@ -73,19 +73,6 @@ std::string DisplayPath(const EditorContext& ctx, const std::string& path)
     return shown;
 }
 
-const char* JobStateLabel(FluidJobState state)
-{
-    switch (state) {
-    case FluidJobState::Queued:    return "Queued";
-    case FluidJobState::Running:   return "Baking...";
-    case FluidJobState::Encoding:  return "Encoding...";
-    case FluidJobState::Done:      return "Done";
-    case FluidJobState::Failed:    return "Failed";
-    case FluidJobState::Cancelled: return "Cancelled";
-    }
-    return "";
-}
-
 /// @brief 列の境目をつかんで幅を変える。sign はマウスを右 (下) へ動かしたときに value が増えるなら +1。
 void Splitter(const char* id, float& value, float sign, ImVec2 size, bool vertical)
 {
@@ -1013,7 +1000,7 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     if (m_bakeJob != 0 && ctx.fluidBake != nullptr) {
         if (const FluidJobStatus* job = ctx.fluidBake->Find(m_bakeJob); job != nullptr && !job->Finished()) {
             SameLineIfFits(140.0f);
-            ImGui::ProgressBar(job->progress, { 140.0f, 0.0f }, JobStateLabel(job->state));
+            ImGui::ProgressBar(job->progress, { 140.0f, 0.0f }, FLUID_JOB_STATE_TABLE.ToDisplayCString(job->state, ""));
             NextToolbarItem("Cancel");
             if (ImGui::SmallButton("Cancel##fe_bake_cancel")) {
                 (void)ctx.fluidBake->Cancel(m_bakeJob);

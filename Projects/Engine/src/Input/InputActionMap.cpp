@@ -13,6 +13,8 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace fbzz::input {
@@ -856,39 +858,16 @@ bool InputActionMap::ConsumeRebindCompleted()
 
 /// @name 表示用文字列
 
-namespace {
-
-/// @note 主要な仮想キーの表示名。網羅は目指さず、既定バインドと
-/// @note 一般的なキーコンフィグ対象を優先する。未知のキーは 16 進表記へフォールバックする。
-const char* DescribeKeyCode(uint32_t code)
-{
-    switch (code) {
-    case Vk(KeyCode::SPACE):     return "Space";
-    case Vk(KeyCode::ENTER):     return "Enter";
-    case Vk(KeyCode::ESCAPE):    return "Escape";
-    case Vk(KeyCode::BACKSPACE): return "Backspace";
-    case Vk(KeyCode::TAB):       return "Tab";
-    case Vk(KeyCode::SHIFT):     return "Shift";
-    case Vk(KeyCode::CTRL):      return "Ctrl";
-    case Vk(KeyCode::ALT):       return "Alt";
-    case Vk(KeyCode::LEFT):      return "Left";
-    case Vk(KeyCode::RIGHT):     return "Right";
-    case Vk(KeyCode::UP):        return "Up";
-    case Vk(KeyCode::DOWN):      return "Down";
-    default:         return nullptr;
-    }
-}
-
-} // namespace
-
 std::string InputActionMap::DescribeBinding(const InputBinding& binding)
 {
     char buffer[64] = {};
 
     switch (binding.source) {
     case BindingSource::KEY: {
-        if (const char* named = DescribeKeyCode(binding.code)) {
-            return named;
+        // 名前は KEY_CODE_TABLE が正本。表にないキーは 16 進表記へフォールバックする。
+        const std::optional<std::string_view> named = KEY_CODE_TABLE.TryToString(static_cast<KeyCode>(binding.code));
+        if (named.has_value()) {
+            return std::string(*named);
         }
         if (binding.code >= 0x20 && binding.code < 0x7F) {
             std::snprintf(buffer, sizeof(buffer), "%c", static_cast<char>(binding.code));

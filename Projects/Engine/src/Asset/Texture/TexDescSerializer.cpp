@@ -47,122 +47,6 @@ std::string MakeSpriteId(
     return buffer;
 }
 
-const char* TypeToStr(TextureType t) {
-    switch (t) {
-    case TextureType::Color:  return "color";
-    case TextureType::Normal: return "normal";
-    case TextureType::Data:   return "data";
-    case TextureType::HDR:    return "hdr";
-    case TextureType::UI:     return "ui";
-    case TextureType::Sprite: return "sprite";
-    }
-    return "color";
-}
-
-TextureType StrToType(std::string_view s) {
-    if (s == "normal") {
-        return TextureType::Normal;
-    }
-    if (s == "data") {
-        return TextureType::Data;
-    }
-    if (s == "hdr") {
-        return TextureType::HDR;
-    }
-    if (s == "ui") {
-        return TextureType::UI;
-    }
-    if (s == "sprite") {
-        return TextureType::Sprite;
-    }
-    return TextureType::Color;
-}
-
-const char* CompToStr(TextureCompression c) {
-    switch (c) {
-    case TextureCompression::Auto: return "Auto";
-    case TextureCompression::BC1:  return "BC1";
-    case TextureCompression::BC3:  return "BC3";
-    case TextureCompression::BC4:  return "BC4";
-    case TextureCompression::BC5:  return "BC5";
-    case TextureCompression::BC6H: return "BC6H";
-    case TextureCompression::BC7:  return "BC7";
-    case TextureCompression::None: return "None";
-    }
-    return "Auto";
-}
-
-TextureCompression StrToComp(std::string_view s) {
-    if (s == "BC1") {
-        return TextureCompression::BC1;
-    }
-    if (s == "BC3") {
-        return TextureCompression::BC3;
-    }
-    if (s == "BC4") {
-        return TextureCompression::BC4;
-    }
-    if (s == "BC5") {
-        return TextureCompression::BC5;
-    }
-    if (s == "BC6H") {
-        return TextureCompression::BC6H;
-    }
-    if (s == "BC7") {
-        return TextureCompression::BC7;
-    }
-    if (s == "None") {
-        return TextureCompression::None;
-    }
-    return TextureCompression::Auto;
-}
-
-const char* FilterToStr(TextureFilter f) {
-    switch (f) {
-    case TextureFilter::Point:       return "Point";
-    case TextureFilter::Bilinear:    return "Bilinear";
-    case TextureFilter::Trilinear:   return "Trilinear";
-    case TextureFilter::Anisotropic: return "Anisotropic";
-    }
-    return "Trilinear";
-}
-
-TextureFilter StrToFilter(std::string_view s) {
-    if (s == "Point") {
-        return TextureFilter::Point;
-    }
-    if (s == "Bilinear") {
-        return TextureFilter::Bilinear;
-    }
-    if (s == "Anisotropic") {
-        return TextureFilter::Anisotropic;
-    }
-    return TextureFilter::Trilinear;
-}
-
-const char* WrapToStr(TextureWrap w) {
-    switch (w) {
-    case TextureWrap::Repeat: return "Repeat";
-    case TextureWrap::Clamp:  return "Clamp";
-    case TextureWrap::Mirror: return "Mirror";
-    case TextureWrap::Border: return "Border";
-    }
-    return "Repeat";
-}
-
-TextureWrap StrToWrap(std::string_view s) {
-    if (s == "Clamp") {
-        return TextureWrap::Clamp;
-    }
-    if (s == "Mirror") {
-        return TextureWrap::Mirror;
-    }
-    if (s == "Border") {
-        return TextureWrap::Border;
-    }
-    return TextureWrap::Repeat;
-}
-
 const char* MipFilterToStr(MipFilter f) {
     switch (f) {
     case MipFilter::Box:     return "Box";
@@ -230,9 +114,9 @@ bool TexDescSerializer::Save(const TextureAsset& asset, const std::string& absPa
 
     toml::table tex;
     // source= は持たない。元画像は `<name>.<ext>.meta` から末尾 `.meta` を除いて導出する。
-    tex.insert("type",                std::string(TypeToStr(s.type)));
+    tex.insert("type",                std::string(TEXTURE_TYPE_TABLE.ToString(s.type, "color")));
     tex.insert("srgb",                s.srgb);
-    tex.insert("compression",         std::string(CompToStr(s.compression)));
+    tex.insert("compression",         std::string(TEXTURE_COMPRESSION_TABLE.ToString(s.compression, "Auto")));
     tex.insert("compression_quality", static_cast<int64_t>(static_cast<int>(s.compressionQuality)));
     tex.insert("mipmaps",             s.mipmaps);
     tex.insert("mip_filter",          std::string(MipFilterToStr(s.mipFilter)));
@@ -241,9 +125,9 @@ bool TexDescSerializer::Save(const TextureAsset& asset, const std::string& absPa
     tex.insert("normalize_mipmaps",   s.normalizeMipmaps);
     tex.insert("flip_green",          s.flipGreen);
     tex.insert("max_size",            static_cast<int64_t>(s.maxSize));
-    tex.insert("wrap_u",              std::string(WrapToStr(s.wrapU)));
-    tex.insert("wrap_v",              std::string(WrapToStr(s.wrapV)));
-    tex.insert("filter",              std::string(FilterToStr(s.filter)));
+    tex.insert("wrap_u",              std::string(TEXTURE_WRAP_TABLE.ToString(s.wrapU, "Repeat")));
+    tex.insert("wrap_v",              std::string(TEXTURE_WRAP_TABLE.ToString(s.wrapV, "Repeat")));
+    tex.insert("filter",              std::string(TEXTURE_FILTER_TABLE.ToString(s.filter, "Trilinear")));
     tex.insert("aniso",               static_cast<int64_t>(s.anisoLevel));
     tex.insert("alpha_mode",          std::string(AlphaModeToStr(s.alphaMode)));
     tex.insert("alpha_dither",        s.alphaDither);
@@ -341,7 +225,7 @@ bool TexDescSerializer::Load(const std::string& absPath, TextureAsset& outAsset)
     const std::string spriteIdentity = tbl["meta"]["guid"].value<std::string>()
         .value_or(absPath);
     if (auto v = (*tex)["type"].value<std::string>()) {
-        s.type = StrToType(*v);
+        s.type = TEXTURE_TYPE_TABLE.FromStringOr(*v, TextureType::Color);
     }
     // type が決まったらデフォルトを入れる (明示フィールドで上書き)
     s = DefaultSettingsForType(s.type);
@@ -350,7 +234,7 @@ bool TexDescSerializer::Load(const std::string& absPath, TextureAsset& outAsset)
         s.srgb              = *v;
     }
     if (auto v = (*tex)["compression"].value<std::string>()) {
-        s.compression       = StrToComp(*v);
+        s.compression       = TEXTURE_COMPRESSION_TABLE.FromStringOr(*v, TextureCompression::Auto);
     }
     if (auto v = (*tex)["compression_quality"].value<int64_t>()) {
         s.compressionQuality= static_cast<CompQuality>(*v);
@@ -377,13 +261,13 @@ bool TexDescSerializer::Load(const std::string& absPath, TextureAsset& outAsset)
         s.maxSize           = static_cast<uint32_t>(*v);
     }
     if (auto v = (*tex)["wrap_u"].value<std::string>()) {
-        s.wrapU             = StrToWrap(*v);
+        s.wrapU             = TEXTURE_WRAP_TABLE.FromStringOr(*v, TextureWrap::Repeat);
     }
     if (auto v = (*tex)["wrap_v"].value<std::string>()) {
-        s.wrapV             = StrToWrap(*v);
+        s.wrapV             = TEXTURE_WRAP_TABLE.FromStringOr(*v, TextureWrap::Repeat);
     }
     if (auto v = (*tex)["filter"].value<std::string>()) {
-        s.filter            = StrToFilter(*v);
+        s.filter            = TEXTURE_FILTER_TABLE.FromStringOr(*v, TextureFilter::Trilinear);
     }
     if (auto v = (*tex)["aniso"].value<int64_t>()) {
         s.anisoLevel        = static_cast<uint32_t>(*v);
