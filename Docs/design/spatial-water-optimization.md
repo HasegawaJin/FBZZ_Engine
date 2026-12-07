@@ -76,7 +76,7 @@ producerはO(N)のidentity容量、snapshotはO(k)のjournal容量を保持す�
 
 legacyまたは認証journalのない経路では、shared owner、非ゼロ`snapshotSerial`、`frameStamp`、`sceneGeneration`、padding、optionsの一致で同publicationを再利用し、serial=0なら毎回全件照合する。stableの認証journal経路は、Scene世代・件数・padding・optionsが互換なら同じgeometry versionを再利用でき、この再利用にsnapshotSerialの非ゼロは要求しない。異なるversionの差分適用には即時のbaseVersion一致も必要。poolの同addressやobject pointer一致だけではhitにしない。返却`CandidateBatch`はsnapshotのstrong ownerとordinal vectorを所有するため、後のRefresh、別view、slot evictionは既存batchを変更しない。Scene退役は別Scene query時にexpired weak ownerを検出して行い、次queryがなければ値capacityはthread終了まで残り得る。
 
-[ShadowPass.cpp](../../Projects/Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp)はcascadeとSpot/Point shadow viewのunionを一度作り、同じbatchをstatic/skinned収集へ渡す。camera frustumをshadow候補へ混ぜない。candidateの元snapshotはcaster提出完了まで保持し、resource callbackが別snapshotを公開しても既存item pointerのownerを失わない。無効snapshotは元のSceneInput経路へ戻す。
+[ShadowPass.cpp](../../Projects/Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp)(収集は`ShadowCasterCollector`)はcascadeとSpot/Point shadow viewのunionを一度作り、同じbatchをstatic/skinned収集へ渡す。camera frustumをshadow候補へ混ぜない。candidateの元snapshotはcaster提出完了まで保持し、resource callbackが別snapshotを公開しても既存item pointerのownerを失わない。無効snapshotは元のSceneInput経路へ戻す。
 
 既存のcastShadows、layer/LOD、colorEligible、draw distance、cascade/punctual texel判定、skinned submesh、material/geometry条件はleaf側に残る。candidate ordinalは元のObjects順へ戻す。全RenderScene object/item payloadとpreviousWorld更新も維持する。BVH導入をpayload生成削減や全consumerの可視性変更として扱わない。
 

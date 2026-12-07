@@ -114,7 +114,7 @@ Target2 の alpha は整数部に Hybrid マーカー (0、1、2)、小数部に
 
 `SkinningComputePass` はボーン変形の結果を**静的メッシュと同じ頂点レイアウト**で書き出していて、
 `ShadowPass` はそれを使ってスキンドを「ただの静的メッシュ」として影に描いている
-(`ShadowPass.cpp:293-300`)。GBuffer も同じ手が使える。
+(`ShadowCasterSubmission.cpp` の `EmitShadowCasters`)。GBuffer も同じ手が使える。
 
 | 状態 | 描き方 |
 |------|-------|

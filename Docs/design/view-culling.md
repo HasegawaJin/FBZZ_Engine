@@ -13,7 +13,7 @@
 | Deferred の半透明・Forward 専用・スキン | `DeferredPasses.cpp:412, :520, :578` | 同上 |
 | Velocity | `VelocityPass.cpp:115, :163` | 同上 |
 | 遮蔽カリング | 判定の後に `ComputeWorldBounds` をもう一度 (`ForwardPasses.cpp:281`, `DeferredPasses.cpp:163`) | ソート済みの列 |
-| 影 | `CollectStaticMeshShadowCasters` / `CollectSkinnedMeshShadowCasters` がカスケードごとに `IntersectsSphere` (`ShadowPass.cpp:85-133`) | フレームに 1 回の収集 |
+| 影 | `ShadowCasterCollector::CollectStatic` / `CollectSkinned` がカスケードごとに `IntersectsSphere` (`ShadowCasterCollection.cpp`) | フレームに 1 回の収集 |
 
 - 境界 (`ComputeWorldBounds`) は判定のたびに作り直している。`GetWorldMatrix` と sqrt 3 回。スキンは親をたどって `GetComponent<AnimatorComponent>` を引く
 - 判定の回数: Deferred で約 2 回 (GBuffer か半透明 + Velocity)、Forward + 前段 GBuffer (AO / SSR / 接触影が有効なとき) で 3 回
@@ -79,7 +79,7 @@ ViewCullResult  (ビューごと、EntityID.index で引く)
 
 - キャスターの収集でもキャッシュした境界を使う (同じ余白)
 - カスケード・Spot/Point の各錐台について `IntersectsSpheres` を 1 回ずつ呼び、ビットを立てて `cascadeMask` / `punctualMask` を作る。テクセル大きさの判定は今の関数のまま
-- スキンのサブメッシュごとの再判定 (`ShadowPass.cpp:276-279`) は対象外 (サブメッシュ単位の境界はキャッシュしない)
+- スキンのサブメッシュごとの再判定 (`ShadowCasterCollection.cpp` の `ShadowCasterCollector::Collect`) は対象外 (サブメッシュ単位の境界はキャッシュしない)
 
 ## 4. 正しさの確かめ方
 
