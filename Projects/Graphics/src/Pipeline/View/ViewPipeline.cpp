@@ -26,6 +26,7 @@
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassInjectionPoint.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -392,10 +393,10 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContex
     DeclareViewComputeTexture(pipeline, resources, resname::VOLUMETRIC_RESULT, view.volumetricResult);
     DeclareViewComputeTexture(pipeline, resources, resname::VOLUMETRIC_RAW, view.volumetricRaw);
 
-    if (context.waterMediumPassActive && view.waterMediumAtlasRT.IsValid()) {
+    if (context.waterMediumPlanned && view.waterMediumAtlasRT.IsValid()) {
         DeclareViewTarget(pipeline, resources, resname::WATER_MEDIUM_ATLAS, view.waterMediumAtlasRT, {.format = Format::RGBA32F});
     }
-    if (context.waterInterfacePassActive && view.waterInterfaceRT.IsValid()) {
+    if (context.waterInterfacePlanned && view.waterInterfaceRT.IsValid()) {
         DeclareViewTarget(pipeline, resources, resname::WATER_INTERFACE, view.waterInterfaceRT, {.format = Format::RGBA32F});
     }
     // Forward でも画面空間効果のプリパスが GBuffer に書く。
@@ -418,14 +419,19 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderPassContex
 
 template<typename Execute>
 void AddCustomColorPass(RenderPipeline& pipeline, std::string_view name, std::string_view input,
-    std::string_view output, bool readsObjectMask, Execute&& execute)
+    std::string_view output, bool readsObjectMask, bool readsVelocity, Execute&& execute)
 {
     using Usage = RenderGraph::ResourceUsage;
     std::vector<RenderGraph::ResourceAccess> accesses;
-    accesses.reserve(readsObjectMask ? 3u : 2u);
+    accesses.reserve(4u);
     accesses.push_back({std::string(input), Usage::Read});
     if (readsObjectMask) {
         accesses.push_back({std::string(resname::OBJECT_MASK), Usage::Read});
+    }
+    if (readsVelocity) {
+        // 速度の生成より後に走る段だけが、更新済みかどうかを読める。
+        accesses.push_back({BlackboardResourceName(bbkey::VELOCITY_WRITTEN.name), Usage::Read,
+            RenderGraph::ResourceAccessPurpose::OPTIONAL_READ});
     }
     accesses.push_back({std::string(output), Usage::Write});
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
@@ -437,7 +443,7 @@ void AddCustomHdrPasses(RenderPipeline& pipeline, RenderPassContext& context, st
     // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
     for (size_t position = 0; position < indices.size(); ++position) {
         const auto name = std::string(prefix) + std::to_string(position);
-        AddCustomColorPass(pipeline, name, resname::HDR, resname::HDR, context.objectMaskEnabled,
+        AddCustomColorPass(pipeline, name, resname::HDR, resname::HDR, context.objectMaskEnabled, false,
             [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
     }
 }
@@ -475,7 +481,7 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, RenderPassContext&
         const bool writesOutput = position + 1u == effects.size() && !hasNextEffect;
         const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % CUSTOM_POST_TARGETS.size());
         const auto next = writesOutput ? output : CUSTOM_POST_TARGETS[outputSlot];
-        AddCustomColorPass(pipeline, effect.name, current, next, context.objectMaskEnabled,
+        AddCustomColorPass(pipeline, effect.name, current, next, context.objectMaskEnabled, true,
             [&context, effectIndex = effect.index, outputSlot] {
                 ExecuteCustomPostProcessPass(context, effectIndex, outputSlot);
             });
@@ -550,19 +556,14 @@ void ResetPerBuildPassFlags(RenderPassContext& context)
 {
     context.rayPathViewActive = false;
     context.ssrPassPlanned = false;
-    context.ssrDispatchRecorded = false;
-    context.ssrContributionSubmitted = false;
-    context.velocityWritten = false;
-    context.underwaterLightPassActive = false;
     context.hybridReflectionResolveActive = false;
-    context.hybridReflectionSourcePass = false;
 }
 
 void ClearWaterMediumInputs(RenderPassContext& context)
 {
     auto& handles = context.handles;
-    context.waterMediumPassActive = false;
-    context.waterInterfacePassActive = false;
+    context.waterMediumPlanned = false;
+    context.waterInterfacePlanned = false;
     handles.waterMediumTable = {};
     handles.waterMediumBodyCount = 0;
     handles.waterMediumTileResolution = 0;
@@ -606,11 +607,11 @@ PreparedRayView PrepareRayView(RenderPassContext& context, RenderViewResources& 
     profiler::Profiler::EndScope(scope);
 
     // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
-    context.rayReflectionPassActive = reflectionReady && plan.reflection.enabled;
+    context.rayReflectionPlanned = reflectionReady && plan.reflection.enabled;
     context.hybridReflectionResolveActive = context.experimentalRayTracingEnabled
         && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
         && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
-    if (!context.rayReflectionPassActive) {
+    if (!context.rayReflectionPlanned) {
         view.rayReflection.reconstruction.historyValid = false;
         view.rayReflection.reconstruction.prepared = false;
         context.rayReflectionReconstructionPrepared = false;
@@ -622,7 +623,7 @@ void ApplyWaterPassOverrides(RenderPassContext& context)
 {
     const auto& settings = context.settings;
     if (HasDisabledPassOverride(settings, "WaterInterface")) {
-        context.waterInterfacePassActive = false;
+        context.waterInterfacePlanned = false;
     }
     if (!HasDisabledPassOverride(settings, "WaterMediumAtlas")) {
         return;
@@ -855,7 +856,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,
 
     BuildGeometryPreparation(pipeline, plan.clusteredLighting);
     BuildGeometryPipeline(pipeline, opaquePlan, [&]() {
-        if (passCtx.rayReflectionPassActive) {
+        if (passCtx.rayReflectionPlanned) {
             BuildRayReflectionPipeline(pipeline, viewTargets, shared, passCtx);
         }
     }, passCtx.IsHybridSsrPlanned());

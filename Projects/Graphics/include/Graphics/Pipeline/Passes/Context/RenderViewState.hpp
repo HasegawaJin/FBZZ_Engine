@@ -35,11 +35,6 @@ struct RenderViewLayout {
     /// @note 直接書くパスだけが実寸で走ってしまう。全段を内部解像度に揃え、実寸で走るのは
     /// @note UpscalePass の 1 回だけにする。
     renderer::ResourceHandle<renderer::RenderTargetTag> chainOutputRT; ///< LDR チェーンの出力先。描画スケールが等倍なら outputRT。
-    /// @note Composite の書き先。後段のチェーンがあれば ldrRT、無ければ chainOutputRT。
-    /// @note 以前は Composite 側が «後段があるか» を自前で判定しており、RenderSystem の
-    /// @note hasPostCompositeEffects (数え方が違う) と食い違い、AfterOpaque 段のカスタム
-    /// @note パスだけのシーンで «Output を誰も書かない» フレームが出た。判定は 1 か所に置く。
-    renderer::ResourceHandle<renderer::RenderTargetTag> compositeOutputRT; ///< Composite の書き込み先。LDR 後処理の有無を反映する。
     bool selectionOutlineEnabled = false; ///< エディター等の選択輪郭を描くビューかどうか。
     /// @note 今フレームに 1 件でも生きた輪郭要求があるか (RenderSettings::objectMaskRequests)。
     bool objectMaskEnabled = false; ///< アクティブなオブジェクト輪郭要求があるかどうか。
@@ -110,11 +105,7 @@ struct RenderOcclusionState {
     ResourceHandle<StructuredBufferTag> occlusionGpuRows; ///< GPU の遮蔽判定へアップロードした描画候補の行バッファ。
     bool gpuOcclusionEnabled = false; ///< GPU 遮蔽に必要な資源とパス構成がそろっているかどうか。
     bool gpuOcclusionTerrain = false; ///< このビューの CPU 地形深度を遮蔽の準備で参照できるかどうか。
-    bool gpuOccluderDepthReady = false; ///< 当該ビューの GPU 遮蔽深度を読み取れるかどうか。
-    /// @note このスナップショットのメッシュ項目をグラフの間接引数バッファへ対応付ける。
-    std::vector<uint32_t> gpuOcclusionArguments; ///< スナップショットのメッシュ項目をグラフの間接引数行へ対応付ける添字列。
-    std::vector<bool> gpuOccluderItems; ///< メッシュ項目ごとに GPU 遮蔽深度へ描く候補かどうかを示す列。
-    std::vector<bool> gpuOcclusionCounted; ///< RenderInputs::Objects() の添字ごとに GPU 遮蔽の統計へ計上したかどうかを示す列。
+    /// @note 遮蔽深度の準備完了と、メッシュ項目ごとの作業領域 (間接引数への対応・遮蔽物の候補・統計の計上済み) は Execute の結果なので、ブラックボード (OcclusionBlackboardKeys.hpp) が持つ。
     /// @note CPU 深度と転送済みの行は、この不変の公開データと該当ビューに属する。コールバックでいずれかの入力が置き換わると照合が失効する。
     std::shared_ptr<const renderer::RenderInputs> occlusionPreparedScene; ///< CPU 深度と GPU 入力を準備したシーンの同一性を照合する共有参照。
     const OcclusionCuller* occlusionPreparedCuller = nullptr; ///< 遮蔽準備時のカリング器の同一性を確認する借用ポインター。

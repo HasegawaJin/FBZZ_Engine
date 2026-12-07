@@ -273,7 +273,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     state.traceWidth = context.width;
     state.traceHeight = context.height;
     view.rayReflectionCovered = false;
-    context.rayReflectionPassActive = false;
+    context.rayReflectionPlanned = false;
     context.rayReflectionReconstructionPrepared = false;
     state.reconstruction.prepared = state.reconstruction.rawSucceeded = state.reconstruction.temporalSucceeded = false;
     context.handles.rayReflectionResult = {};
@@ -441,7 +441,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         return reject();
     }
     context.handles.rayReflectionResult = state.output;
-    context.rayReflectionPassActive = true;
+    context.rayReflectionPlanned = true;
     const auto& quality = context.settings.hybridQuality;
     if (IsHybridQualityValid(quality) && quality.reflectionResolutionDivisor == 2
         && (context.width > 1 || context.height > 1)) {

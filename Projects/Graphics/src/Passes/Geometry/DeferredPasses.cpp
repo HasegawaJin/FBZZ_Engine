@@ -6,6 +6,9 @@
 #include "RenderScenePassHelpers.hpp"
 #include "Lighting/StencilShadowVolume.hpp"
 #include "GeometryPipelineRequests.hpp"
+#include <Graphics/Pipeline/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
@@ -43,11 +46,12 @@ struct MeshEntry {
     std::array<uint8_t, 96> params{};
 };
 
-void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting)
+/// @param[in] rayReflectionRecorded レイ反射の結果で直接ライトマップの寄与を置き換えるかどうか。
+void ApplyDirectLightmaps(RenderPassContext& context, const DrawCall& lighting, bool rayReflectionRecorded)
 {
     if (!context.renderInputs || context.renderInputs->View().directLightmaps.empty()
         || context.Lighting().clusterLightMode == ClusterLightMode::Legacy
-        || context.settings.geometryDrawMode != GeometryDrawMode::CPU || context.rayReflectionPassActive) {
+        || context.settings.geometryDrawMode != GeometryDrawMode::CPU || rayReflectionRecorded) {
         return;
     }
     const auto& snapshot = *context.renderInputs;
@@ -105,6 +109,13 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.isDeferred && ctx.gpuOcclusionEnabled
         ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
+    // GPU 遮蔽の作業領域は、遮蔽を使うビューだけが引く。項目ごとのループの外で 1 度だけ参照を取る。
+    const std::vector<uint32_t> noArguments;
+    const std::vector<bool> noItems;
+    const auto& occlusionArguments = ctx.gpuOcclusionEnabled
+        ? ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments;
+    const auto& occluderItems = ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems;
+    const bool occluderDepthReady = ctx.gpuOcclusionEnabled && ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
     ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
     ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
@@ -229,8 +240,8 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
             }
 
             const size_t itemIndex = &item - input.items.data();
-            if (arguments.IsValid() && itemIndex < ctx.gpuOcclusionArguments.size()
-                && ctx.gpuOcclusionArguments[itemIndex] != UINT32_MAX) {
+            if (arguments.IsValid() && itemIndex < occlusionArguments.size()
+                && occlusionArguments[itemIndex] != UINT32_MAX) {
                 batcher.Flush();
                 const auto constants = ObjectConstants(*entry.object);
                 resources.Update(h.objectCB, &constants, sizeof(constants));
@@ -241,8 +252,8 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
                 continue;
             }
             // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
-            const bool seeded = ctx.gpuOccluderDepthReady && ctx.renderInputs.get() == &input
-                && itemIndex < ctx.gpuOccluderItems.size() && ctx.gpuOccluderItems[itemIndex];
+            const bool seeded = occluderDepthReady && ctx.renderInputs.get() == &input
+                && itemIndex < occluderItems.size() && occluderItems[itemIndex];
             if (!seeded && ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER) {
                 renderer::DrawCall meshCall = dc;
                 const bool clusterEligible = CanUseGBufferClusterLod(*entry.object, item);
@@ -301,7 +312,7 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
 }
 
 /// @name Deferred ライティング (フルスクリーン PBR)
-void ExecuteDeferredLightingPass(RenderPassContext& ctx)
+void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
 {
     auto& renderer  = ctx.renderer;
     auto& resources = ctx.resources;
@@ -326,14 +337,17 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
 
     PostProcCB lightingPostData{};
     lightingPostData.ssaoIntensity = aoIntensity;
-    const bool rayReflectionActive = !ctx.hybridReflectionSourcePass && ctx.rayReflectionPassActive
-        && resources.Get(ctx.handles.rayReflectionResult);
+    // 最終の照明はレイ反射の記録結果を読む。反射ソースの照明はレイ反射より前に走るので、計画の値を見る。
+    const bool rayReflectionDispatched = !reflectionSource && ctx.rayReflectionPlanned
+        && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    const bool rayReflectionRecorded = reflectionSource ? ctx.rayReflectionPlanned : rayReflectionDispatched;
+    const bool rayReflectionActive = rayReflectionDispatched && resources.Get(ctx.handles.rayReflectionResult);
     lightingPostData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
-    const bool reflectionResolveActive = ctx.hybridReflectionResolveActive && !ctx.hybridReflectionSourcePass;
-    const auto ssrResult = ctx.IsHybridSsrPlanned() && !ctx.hybridReflectionSourcePass && ctx.ssrDispatchRecorded
+    const bool reflectionResolveActive = ctx.hybridReflectionResolveActive && !reflectionSource;
+    const auto ssrResult = ctx.IsHybridSsrPlanned() && !reflectionSource && ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? ctx.Res().Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
     const bool reflectionSsrActive = ssrResult == h.ssrResult && resources.Get(ssrResult);
-    lightingPostData.reflectionResolveEnabled = static_cast<float>(ctx.hybridReflectionSourcePass
+    lightingPostData.reflectionResolveEnabled = static_cast<float>(reflectionSource
         ? ReflectionResolveStage::SOURCE : (reflectionResolveActive
             ? ReflectionResolveStage::FINAL : ReflectionResolveStage::LEGACY));
     lightingPostData.reflectionSsrEnabled = reflectionSsrActive ? 1.0f : 0.0f;
@@ -354,11 +368,11 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
     // b8: iblIntensity など IBL パラメータを含む AdvancedGraphicsCB
     // iblIntensity == 0.0 のとき HLSL は IBL テクスチャをサンプルせず fallback ambient を使う
     dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    const auto mediumAtlas = ctx.waterMediumPassActive && h.waterMediumAtlasRT
+    const auto mediumAtlas = IsWaterMediumActive(ctx) && h.waterMediumAtlasRT
         && h.waterMediumAtlasRT->IsValid()
         ? resources.GetColorTexture(*h.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
-    if (ctx.waterMediumPassActive && h.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
+    if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
         dc.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlas;
     } else {
@@ -415,9 +429,9 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx)
         dc.pipelineState = ctx.resources.Rendering().Shared().stencilShadePso;
         renderer.Submit(dc, resources);
     }
-    ApplyDirectLightmaps(ctx, dc);
+    ApplyDirectLightmaps(ctx, dc, rayReflectionRecorded);
     if (reflectionSsrActive) {
-        ctx.ssrContributionSubmitted = true;
+        ctx.Res().Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = true;
     }
 }
 
@@ -639,9 +653,14 @@ void GBufferPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) cons
     // ライティングをしないので、法線・深度・roughness を書くだけ。
     if (m_mode == GBufferPassMode::DepthNormalPrepass) {
         builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+        if (ctx.gpuOcclusionEnabled) {
+            // 間接引数は使わないが、遮蔽深度に描いた項目の列を GBuffer 描画の選別が読む。
+            bbkey::DeclareOcclusionWorkspaceUse(builder);
+        }
     }
     else if (ctx.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
+        bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     builder.Write(resname::GBUFFER);
 }
@@ -685,9 +704,10 @@ void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassCont
            .ReadWrite(resname::HDR);
     if (ctx.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_DRAW_ARGUMENTS);
+        bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 
@@ -712,8 +732,8 @@ void ForwardTransparentPass::Setup(PassBuilder& builder, const RenderPassContext
         }
         DeclareScreenSpaceOcclusionReads(builder, ctx);
     }
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 
@@ -737,18 +757,21 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderPassContext& 
 {
     builder.Read(resname::GBUFFER).ReadWrite(resname::HDR)
            .Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
-    if (!m_reflectionSource && ctx.rayReflectionPassActive) {
-        builder.Read(resname::RAY_REFLECTION_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
+    if (!m_reflectionSource && ctx.rayReflectionPlanned) {
+        builder.Read(resname::RAY_REFLECTION_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ)
+               .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     }
     if (!m_reflectionSource && ctx.rayReflectionReconstructionPrepared) {
         builder.Read(resname::RAY_REFLECTION_RAW, RenderGraph::ResourceAccessPurpose::SHADER_READ);
     }
     if (!m_reflectionSource && ctx.IsHybridSsrPlanned()) {
-        builder.Read(resname::SSR_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::SSR_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ)
+               .ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED)
+               .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     }
 }
 
@@ -768,9 +791,6 @@ void DeferredLightingPass::RequestPipelines(PipelineRequestSink& sink, const Ren
 
 void DeferredLightingPass::Execute(PassResources&, RenderPassContext& ctx)
 {
-    const bool previousSourcePass = ctx.hybridReflectionSourcePass;
-    ctx.hybridReflectionSourcePass = m_reflectionSource;
-    ExecuteDeferredLightingPass(ctx);
-    ctx.hybridReflectionSourcePass = previousSourcePass;
+    ExecuteDeferredLightingPass(ctx, m_reflectionSource);
 }
 }

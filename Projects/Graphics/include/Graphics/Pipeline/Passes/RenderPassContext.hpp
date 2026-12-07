@@ -9,6 +9,7 @@
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
 #include <array>
 #include <memory>
+#include <Graphics/Pipeline/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/Context/RenderPassInputs.hpp>
 #include <Graphics/Pipeline/Passes/Context/RenderPassBinding.hpp>
 #include <Graphics/Pipeline/Passes/Context/RenderPassResourceAccess.hpp>
@@ -40,8 +41,38 @@ struct RenderPassContext :
     RenderShadowState,
     RenderEnvironmentState,
     RenderSkinningState,
-    RenderParticleState,
     RenderFrameStats {};
+
+/// @brief Execute 中に、水域の媒質 (テーブルと世界 XZ アトラス) を使えるかどうか。
+/// @param[in] ctx 当該ビューの文脈。
+/// @return 計画で使える見込みで、かつ WaterMediumAtlasPass が失敗を記録していなければ true。
+/// @note 計画時 (Setup / RequestPipelines) は ctx.waterMediumPlanned を直接読むこと。失敗の記録は申告したパスだけが読める。
+/// @note 失敗の記録を申告していないパスは、計画の値をそのまま使う。
+[[nodiscard]] inline bool IsWaterMediumActive(const RenderPassContext& ctx)
+{
+    if (!ctx.waterMediumPlanned) {
+        return false;
+    }
+    if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::WATER_MEDIUM_INVALIDATED.name)) {
+        return true;
+    }
+    return !ctx.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED);
+}
+
+/// @brief Execute 中に、水面界面マスクを使えるかどうか。
+/// @param[in] ctx 当該ビューの文脈。
+/// @return 計画で生成する見込みで、かつ媒質アトラスと界面マスクの失敗が記録されていなければ true。
+/// @note 失敗の記録を申告していないパスは、計画の値をそのまま使う。
+[[nodiscard]] inline bool IsWaterInterfaceActive(const RenderPassContext& ctx)
+{
+    if (!ctx.waterInterfacePlanned) {
+        return false;
+    }
+    if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::WATER_INTERFACE_INVALIDATED.name)) {
+        return true;
+    }
+    return !ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED);
+}
 
 /// @note DrawCall 1 件が描く三角形数。
 /// @note indexCount=0 の非インデックス描画 (フルスクリーン三角形・SV_VertexID 生成ジオメトリ) は

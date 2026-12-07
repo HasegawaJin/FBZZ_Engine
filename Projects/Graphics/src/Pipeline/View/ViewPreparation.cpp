@@ -4,6 +4,8 @@
 /// @date    2026-09-21
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
@@ -620,19 +622,22 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
 void PrepareTaaProviderHistory(RenderPassContext& context, RenderViewResources& view)
 {
     auto& history = view.taa.provider;
+    // レイ反射と SSR の寄与は前段のパスの実行結果。TAA はそれらの後に走るので、ブラックボードから読む。
+    const bool rayReflectionActive = context.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    const bool screenReflectionActive = context.Res().Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     const bool changed = !history.valid || history.mode != view.renderPlan.effectiveMode
-        || history.reflectionActive != context.rayReflectionPassActive
+        || history.reflectionActive != rayReflectionActive
         || history.reflectionResolveActive != context.hybridReflectionResolveActive
-        || history.screenReflectionActive != context.ssrContributionSubmitted
+        || history.screenReflectionActive != screenReflectionActive
         || context.frameStamp <= history.frameStamp || context.frameStamp - history.frameStamp != 1;
     if (changed) {
         view.taa.valid = false;
         ++history.epoch;
     }
     history.mode = view.renderPlan.effectiveMode;
-    history.reflectionActive = context.rayReflectionPassActive;
+    history.reflectionActive = rayReflectionActive;
     history.reflectionResolveActive = context.hybridReflectionResolveActive;
-    history.screenReflectionActive = context.ssrContributionSubmitted;
+    history.screenReflectionActive = screenReflectionActive;
     history.frameStamp = context.frameStamp;
     history.valid = true;
     if (view.advancedGraphicsSnapshotValid) {

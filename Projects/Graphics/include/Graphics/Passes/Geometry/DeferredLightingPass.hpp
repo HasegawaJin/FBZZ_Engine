@@ -7,7 +7,10 @@
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 namespace fbzz::renderer {
-FBZZ_GRAPHICS_API void ExecuteDeferredLightingPass(RenderPassContext& ctx);
+/// @brief Deferred ライティングを記録する。
+/// @param[in,out] ctx 当該ビューの文脈。Execute の結果はブラックボード (ctx.Res()) へ書く。
+/// @param[in] reflectionSource true のとき、SSR に渡す反射合成前の照明入力 (反射ソース) として描く。
+FBZZ_GRAPHICS_API void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource = false);
 class DeferredLightingPass final : public IRenderPass {
 public:
     explicit DeferredLightingPass(bool reflectionSource = false) : m_reflectionSource(reflectionSource) {}

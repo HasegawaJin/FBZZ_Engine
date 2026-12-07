@@ -30,6 +30,9 @@ struct RenderPassResourceAccess {
     /// @note 散っていて、署名を全部変えても «申告した名前からしか引けない» という保証
     /// @note (強制しているのは PassResources 自身) が強くならないため。
     PassResources* passResources = nullptr; ///< 現在実行中のパスの資源アクセス。グラフ外とパス間では null。
+    /// @note グラフの外 (反射プローブ捕捉・IBL ベイク・単体テストの直接呼び出し) で Res().Blackboard() が読み書きする領域。
+    /// @note グラフの中では RenderPipeline が持つブラックボードが使われ、ここは使われない。
+    mutable RenderBlackboard outsideGraphBlackboard; ///< グラフ外の呼び出しでパス間の値を保持するブラックボード。
     /// @note 名前から実体を引く。パス実行中は «申告した名前しか引けない» PassResources を通す。
     /// @note グラフの外から呼ばれる処理 (反射プローブ捕捉・空のキャプチャ・IBL ベイク) は
     /// @note 申告する相手が居ないので登録簿を直接引く。
@@ -40,7 +43,7 @@ struct RenderPassResourceAccess {
     {
         return passResources
             ? *passResources
-            : PassResources{ resourceRegistry, kOutsideGraphAccesses, "<outside graph>" };
+            : PassResources{ resourceRegistry, kOutsideGraphAccesses, "<outside graph>", &outsideGraphBlackboard };
     }
 };
 

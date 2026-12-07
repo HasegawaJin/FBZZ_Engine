@@ -266,8 +266,9 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
 void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const
 {
     builder.Read(renderer::resname::HDR).Write(renderer::resname::SELECTION_MASK);
-    if (ctx.waterMediumPassActive && ctx.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid()) {
-        builder.Read(renderer::resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned && ctx.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid()) {
+        builder.Read(renderer::resname::WATER_MEDIUM_ATLAS)
+               .ReadBlackboardIfWritten(renderer::bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 

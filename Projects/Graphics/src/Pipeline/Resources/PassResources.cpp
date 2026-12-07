@@ -49,6 +49,35 @@ bool PassResources::IsDeclared(std::string_view name) const
     return false;
 }
 
+bool PassResources::IsBlackboardDeclared(std::string_view keyName) const
+{
+    for (const auto& access : m_accesses) {
+        if (access.name.size() != BLACKBOARD_RESOURCE_PREFIX.size() + keyName.size()) {
+            continue;
+        }
+        if (std::string_view(access.name).starts_with(BLACKBOARD_RESOURCE_PREFIX)
+            && std::string_view(access.name).substr(BLACKBOARD_RESOURCE_PREFIX.size()) == keyName) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PassResources::WarnIfUndeclaredBlackboard(std::string_view keyName) const
+{
+    if (IsBlackboardDeclared(keyName)) {
+        return;
+    }
+    WarnIfUndeclared(BlackboardResourceName(keyName));
+}
+
+RenderBlackboard& PassResources::OutsideGraphBlackboard()
+{
+    // 使い捨ての領域。グラフの外ではパス間の連絡が無いので、値は保証しない。
+    static thread_local RenderBlackboard scratch;
+    return scratch;
+}
+
 void PassResources::WarnIfUndeclared(std::string_view name) const
 {
     if (IsDeclared(name)) {

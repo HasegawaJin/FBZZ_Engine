@@ -1179,8 +1179,8 @@ protected:
                 resources, capture.pixels, capture.width, capture.height));
             context.renderInputs = std::make_shared<renderer::RenderInputs>();
             EXPECT_FALSE(renderer::PrepareWaterMediumResources(context, viewTargets));
-            capture.emptyViewReleasedBindings = !context.waterMediumPassActive
-                && !context.waterInterfacePassActive && !handles.waterMediumTable.IsValid()
+            capture.emptyViewReleasedBindings = !context.waterMediumPlanned
+                && !context.waterInterfacePlanned && !handles.waterMediumTable.IsValid()
                 && handles.waterMediumBodies.empty() && handles.waterMediumBodyCount == 0;
         }
         viewTargets.waterMediumAtlasRT.Release(resources);

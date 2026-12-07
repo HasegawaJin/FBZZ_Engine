@@ -1584,8 +1584,8 @@ void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     // Forward では HDR へ直接ライティング結果を描く。
     const std::string_view target = m_mode == TerrainDrawMode::GBuffer ? resname::GBUFFER : resname::HDR;
     builder.ReadWrite(target).SetAutoTarget(target);
-    if (m_mode == TerrainDrawMode::Forward && ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (m_mode == TerrainDrawMode::Forward && ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 

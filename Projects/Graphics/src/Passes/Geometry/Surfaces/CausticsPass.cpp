@@ -127,7 +127,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
 
     const auto& source = ctx.Environment().caustics;
     bool hasMediumCaustics = false;
-    if (ctx.waterMediumPassActive && ctx.renderInputs) {
+    if (IsWaterMediumActive(ctx) && ctx.renderInputs) {
         const auto& bodies = ctx.handles.waterMediumBodies;
         hasMediumCaustics = std::any_of(bodies.begin(), bodies.end(),
             [&](const auto& body) {
@@ -219,12 +219,12 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     dc.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
     dc.constantBuffers[cb::POSTPROC] = ctx.handles.postprocCB;
     dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-    if (ctx.waterMediumPassActive && ctx.handles.waterMediumTable.IsValid()
+    if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
         && ctx.handles.waterMediumAtlasRT && ctx.handles.waterMediumAtlasRT->IsValid()) {
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
         dc.textures[srv::WATER_MEDIUM_ATLAS] = ctx.resources.GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0);
     }
-    if (ctx.waterInterfacePassActive && ctx.handles.waterInterfaceRT
+    if (IsWaterInterfaceActive(ctx) && ctx.handles.waterInterfaceRT
         && ctx.handles.waterInterfaceRT->IsValid()) {
         dc.textures[srv::WATER_INTERFACE] = ctx.resources.GetColorTexture(*ctx.handles.waterInterfaceRT, 0);
     }
@@ -238,11 +238,11 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
 void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP);
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
-    if (ctx.waterInterfacePassActive) {
-        builder.Read(resname::WATER_INTERFACE);
+    if (ctx.waterInterfacePlanned) {
+        builder.Read(resname::WATER_INTERFACE).ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
     }
 }
 

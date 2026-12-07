@@ -12,6 +12,9 @@
 #include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
+#include <Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
@@ -412,20 +415,37 @@ struct RenderSharedResources {
     ResourceHandle<PipelineStateTag> customPassPSO[4]{}; ///< ユーザー定義のポスト処理に使うパイプライン状態のハンドル。
     DynamicVertexBufferPool particleVertexPool{}, particleTrailVertexPool{};
     DynamicStructuredBufferPool particleCpuInstancePool{}; ///< 後続パスが参照する板のレコードを描画ごとに貸し出す。
+    DynamicStructuredBufferPool meshOcclusionCandidates{}; ///< メッシュの遮蔽判定の候補を GPU へ渡すバッファを貸し出す。
+    DynamicRWStructuredBufferPool meshOcclusionArguments{}; ///< メッシュの遮蔽判定が書き出す描画引数を貸し出す。
     /// @note 記録に成功した LUT だけを焼き済みとして扱う。
     ResourceHandle<TextureTag> bakedBrdfTarget{};
 
     FBZZ_GRAPHICS_API void Initialize(ResourceManager& resources);
     FBZZ_GRAPHICS_API bool Prepare(ResourceManager& resources, const RenderSettings& rs);
+    /// @brief 寸法で作り直す描画ターゲットと、借用プールのバッファを返す。
+    /// @param[in] resources 返却先の Manager。
+    /// @note 持ち主 (RenderResources) の ReleaseResources から呼ぶ。シェーダーなど他のハンドルは Manager が畳む。
+    FBZZ_GRAPHICS_API void ReleaseTargetsAndPools(ResourceManager& resources);
 private:
     bool m_initialized = false;
 };
 
 /// @note 描画スレッド専用。返したビュー参照は ReleaseView または Manager の Reset まで有効。
+/// @note 構築した Manager の持ち主として自分を登録する。Reset ではビューと共有資源の描画ターゲット・借用プールを
+/// @note       ReleaseResources で返し、その後 Manager が破棄して作り直す。
 /// @see Docs/design/graphics-library.md GPU 資源・終了順
-class RenderResources {
+class RenderResources final : public IGpuResourceOwner {
 public:
     FBZZ_GRAPHICS_API explicit RenderResources(ResourceManager& resources);
+    FBZZ_GRAPHICS_API ~RenderResources() override;
+    RenderResources(const RenderResources&) = delete;
+    RenderResources& operator=(const RenderResources&) = delete;
+
+    /// @note 作る資源は無い。ビューと共有資源は使う時に作る。
+    void CreateResources(ResourceManager&) override {}
+    /// @brief 全ビューと共有資源の描画ターゲット・借用プールを返す。
+    /// @param[in] resources 返却先の Manager。
+    FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
     /// @pre ビューの準備・記録開始前に呼ぶ。
     /// @note 許可を解除したら全ビューの実験 RT 専用資源を退役する。描画設定・Raster 資源は変更しない。
     /// @see Docs/design/developer-mode.md
@@ -449,5 +469,6 @@ private:
     RenderSharedResources m_shared;
     std::unordered_map<uint32_t, RenderViewResources> m_views;
     bool m_experimentalRayTracingEnabled = false;
+    ResourceOwnerBinding m_ownerBinding; ///< 構築した Manager への持ち主の登録。
 };
 }

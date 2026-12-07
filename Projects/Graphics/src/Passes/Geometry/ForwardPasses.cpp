@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include "RenderScenePassHelpers.hpp"
 #include "GeometryPipelineRequests.hpp"
+#include <Graphics/Pipeline/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
@@ -181,14 +182,15 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS).Write(resname::HDR);
     if (ctx.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS);
+        bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     // GBuffer プリパスが走ったフレームだけ画面空間の遮蔽が存在する。
     // 走っていないのに申告すると、誰も書かない名前を読むことになり Plan が落ちる。
     if (ctx.gbufferDepthReady) {
         DeclareScreenSpaceOcclusionReads(builder, ctx);
     }
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 

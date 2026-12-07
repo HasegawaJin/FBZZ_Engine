@@ -23,6 +23,7 @@
 #include <Graphics/Passes/Geometry/Lighting/SunMoonPass.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterCausticsPass.hpp>
 #include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
 
 namespace fbzz::renderer {
@@ -34,7 +35,8 @@ public:
     bool IsEnabled(const RenderPassContext& ctx) const override { return ctx.gpuOcclusionEnabled; }
     void Setup(PassBuilder& builder, const RenderPassContext&) const override
     {
-        builder.Write(OCCLUDER_DEPTH).SetAutoTarget(OCCLUDER_DEPTH);
+        builder.Write(OCCLUDER_DEPTH).SetAutoTarget(OCCLUDER_DEPTH)
+               .WriteBlackboard(bbkey::OCCLUDER_DEPTH_READY).WriteBlackboard(bbkey::OCCLUDER_ITEMS);
     }
 
     void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override
@@ -54,7 +56,7 @@ public:
         ctx.renderer.ClearDepth();
         const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx);
         const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx);
-        ctx.gpuOccluderDepthReady = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ctx);
+        resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ctx);
     }
 };
 
@@ -64,12 +66,13 @@ public:
     bool IsEnabled(const RenderPassContext& ctx) const override { return ctx.gpuOcclusionEnabled; }
     void Setup(PassBuilder& builder, const RenderPassContext&) const override
     {
-        builder.Read(OCCLUDER_DEPTH, PassBuilder::Purpose::SHADER_READ).Write(OCCLUSION_HIZ, PassBuilder::Purpose::UAV);
+        builder.Read(OCCLUDER_DEPTH, PassBuilder::Purpose::SHADER_READ).Write(OCCLUSION_HIZ, PassBuilder::Purpose::UAV)
+               .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY);
     }
 
     void Execute(PassResources& resources, RenderPassContext& ctx) override
     {
-        if (!ctx.gpuOccluderDepthReady || !IsViewOcclusionCurrent(ctx)) {
+        if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
             return;
         }
         const auto hierarchy = BuildGpuHiZ(ctx.renderer, ctx.resources, resources.Target(OCCLUDER_DEPTH));
@@ -87,7 +90,10 @@ public:
     void Setup(PassBuilder& builder, const RenderPassContext&) const override
     {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ)
-            .Write(OCCLUSION_DRAW_ARGUMENTS, PassBuilder::Purpose::UAV);
+            .Write(OCCLUSION_DRAW_ARGUMENTS, PassBuilder::Purpose::UAV)
+            .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY)
+            .WriteBlackboard(bbkey::OCCLUSION_MESH_ARGUMENTS)
+            .WriteBlackboard(bbkey::OCCLUSION_COUNTED);
     }
     void Execute(PassResources&, RenderPassContext& ctx) override { CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx)); }
 };

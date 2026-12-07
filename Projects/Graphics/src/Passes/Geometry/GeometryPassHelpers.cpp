@@ -7,6 +7,7 @@
 #include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
 #include <Graphics/Passes/Geometry/MaterialPipelines.hpp>
 #include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include "GeometryPipelineRequests.hpp"
 #include "RenderScenePassHelpers.hpp"
@@ -65,7 +66,7 @@ std::array<uint32_t, 96> CaptureOcclusionView(const RenderPassContext& ctx)
         | (static_cast<uint32_t>(ctx.cullOrthographic) << 4)
         | (static_cast<uint32_t>(ctx.isDeferred) << 5)
         | (static_cast<uint32_t>(ctx.cameraFrustum != nullptr) << 6)
-        | (static_cast<uint32_t>(ctx.waterMediumPassActive) << 7);
+        | (static_cast<uint32_t>(ctx.waterMediumPlanned) << 7);
     return result;
 }
 
@@ -318,7 +319,8 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
 
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(ctx.handles.frameCB, &frame, sizeof(frame));
-    ctx.gpuOccluderItems.assign(scene->items.size(), false);
+    auto& occluderItems = ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS);
+    occluderItems.assign(scene->items.size(), false);
     bool submitted = false;
     for (const auto& object : scene->Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx, object)
@@ -389,7 +391,7 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
                 return false;
             }
             SubmitCounted(ctx, draw);
-            ctx.gpuOccluderItems[index] = true;
+            occluderItems[index] = true;
             submitted = true;
         }
     }
@@ -430,7 +432,7 @@ void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderPassC
 
 GpuHiZ ReadViewGpuHiZ(const RenderPassContext& ctx)
 {
-    if (!ctx.gpuOcclusionEnabled || !ctx.gpuOccluderDepthReady || !IsViewOcclusionCurrent(ctx)) {
+    if (!ctx.gpuOcclusionEnabled || !ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
         return {};
     }
     return {ctx.Res().StructuredBuffer(OCCLUSION_HIZ), ctx.width, ctx.height, true};
@@ -448,8 +450,9 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
         return;
     }
     std::vector<MeshOcclusionCandidate> candidates;
-    ctx.gpuOcclusionArguments.assign(scene->items.size(), UINT32_MAX);
-    ctx.gpuOcclusionCounted.assign(scene->Objects().size(), false);
+    auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
+    occlusionArguments.assign(scene->items.size(), UINT32_MAX);
+    ctx.Res().Blackboard(bbkey::OCCLUSION_COUNTED).assign(scene->Objects().size(), false);
     for (const auto& object : scene->Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart
             || !MatchesView(ctx, object) || object.leafWindBoundsPadding < 0.0f) {
@@ -469,7 +472,7 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
             if (!MeshOcclusionMaterial(ctx, item) || UsesClusteredDepth(ctx, object, item)) {
                 continue;
             }
-            ctx.gpuOcclusionArguments[index] = static_cast<uint32_t>(candidates.size());
+            occlusionArguments[index] = static_cast<uint32_t>(candidates.size());
             candidates.push_back({{bounds.center, bounds.radius}, item.Geometry().indexCount});
         }
     }
@@ -488,10 +491,8 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
     if (!resources.Get(shared.meshOcclusionShader) || !resources.Get(shared.meshOcclusionViewCB)) {
         return;
     }
-    static DynamicStructuredBufferPool candidatePool;
-    static DynamicRWStructuredBufferPool argumentPool;
-    const auto inputs = candidatePool.Acquire(resources, candidates.size(), sizeof(MeshOcclusionCandidate));
-    const auto arguments = argumentPool.Acquire(resources, candidates.size(), OCCLUSION_DRAW_ARGUMENT_STRIDE);
+    const auto inputs = shared.meshOcclusionCandidates.Acquire(resources, candidates.size(), sizeof(MeshOcclusionCandidate));
+    const auto arguments = shared.meshOcclusionArguments.Acquire(resources, candidates.size(), OCCLUSION_DRAW_ARGUMENT_STRIDE);
     if (!resources.Get(inputs) || !resources.Get(arguments) || !IsViewOcclusionCurrent(ctx)) {
         return;
     }
@@ -514,15 +515,19 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
 bool BindMeshOcclusionArguments(RenderPassContext& ctx, const RenderInputs& scene, size_t index,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw)
 {
-    if (!arguments.IsValid() || ctx.renderInputs.get() != &scene || index >= ctx.gpuOcclusionArguments.size()
-        || ctx.gpuOcclusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(ctx)) {
+    if (!arguments.IsValid() || ctx.renderInputs.get() != &scene) {
+        return false;
+    }
+    const auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
+    if (index >= occlusionArguments.size() || occlusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(ctx)) {
         return false;
     }
     const auto& item = scene.items[index];
     draw.indirectArguments = arguments;
-    draw.indirectArgumentOffset = uint64_t{ctx.gpuOcclusionArguments[index]} * OCCLUSION_DRAW_ARGUMENT_STRIDE;
-    if (item.Geometry().objectIndex < ctx.gpuOcclusionCounted.size() && !ctx.gpuOcclusionCounted[item.Geometry().objectIndex]) {
-        ctx.gpuOcclusionCounted[item.Geometry().objectIndex] = true;
+    draw.indirectArgumentOffset = uint64_t{occlusionArguments[index]} * OCCLUSION_DRAW_ARGUMENT_STRIDE;
+    auto& counted = ctx.Res().Blackboard(bbkey::OCCLUSION_COUNTED);
+    if (item.Geometry().objectIndex < counted.size() && !counted[item.Geometry().objectIndex]) {
+        counted[item.Geometry().objectIndex] = true;
         ++ctx.statsGpuVisibilityUnknownObjects;
     }
     return true;

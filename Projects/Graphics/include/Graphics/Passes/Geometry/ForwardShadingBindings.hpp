@@ -16,11 +16,11 @@ namespace fbzz::renderer {
 inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const RenderPassContext& ctx,
                                         bool forceLinearLights = false)
 {
-    const auto mediumAtlas = ctx.waterMediumPassActive && ctx.handles.waterMediumAtlasRT
+    const auto mediumAtlas = IsWaterMediumActive(ctx) && ctx.handles.waterMediumAtlasRT
         && ctx.handles.waterMediumAtlasRT->IsValid()
         ? ctx.resources.GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
-    if (ctx.waterMediumPassActive && ctx.handles.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
+    if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
         drawCall.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
         drawCall.textures[srv::WATER_MEDIUM_ATLAS] = mediumAtlas;
     } else {

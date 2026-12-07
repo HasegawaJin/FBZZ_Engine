@@ -5,6 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/Geometry/Effects/ParticleOverdrawPass.hpp>
 #include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ParticleBlackboardKeys.hpp>
 #include <Graphics/Passes/Geometry/Effects/ParticleReactivePass.hpp>
 #include <Graphics/Passes/Geometry/Effects/RibbonGeometry.hpp>
 #include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
@@ -176,7 +177,7 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
 
 bool HasCurrentParticleDraws(const RenderPassContext& ctx)
 {
-    const auto& draws = ctx.particleDraws;
+    const auto& draws = ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     return ctx.renderInputs && draws.snapshot.lock() == ctx.renderInputs
         && draws.frame == ctx.resources.FrameStamp()
         && draws.resourceEpoch.IsCurrent(ctx.resources);
@@ -198,7 +199,8 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
     };
 
     // 本番描画と同じ形を加算し、重なった粒子ほどマスクを濃くする。
-    for (const auto& record : context.particleDraws.billboards) {
+    const auto& draws = context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
+    for (const auto& record : draws.billboards) {
         const auto shader = record.instances.IsValid() ? instanceShader : cpuShader;
         if (!shader.IsValid()) {
             continue;
@@ -208,7 +210,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
     if (!gpuShader.IsValid() || !handles.particleGpuPSO.IsValid()) {
         return;
     }
-    for (const auto& record : context.particleDraws.gpu) {
+    for (const auto& record : draws.gpu) {
         if (!record.particleBuffer.IsValid() || record.drawCount <= 0) {
             continue;
         }
@@ -552,7 +554,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     auto draw = MakeGpuParticleBillboardDraw(record, h, gpuShader, gpuPSO);
     BindParticleColorInputs(draw, emitter, sceneColor, ctx);
     SubmitCounted(ctx, draw);
-    ctx.particleDraws.gpu.push_back(record);
+    ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).gpu.push_back(record);
 }
 
 struct ParticlePassScratch {
@@ -707,7 +709,7 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContex
         draw.textures[srv::PARTICLE_DENSITY] = context.resources.GetColorTexture(handles.particleSelfShadowRT, 0);
     }
     SubmitCounted(context, draw);
-    context.particleDraws.billboards.push_back(record);
+    context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards.push_back(record);
 
     // 面積の大きな帯は本体の後に合成する。
     if (ribbonTrail) {
@@ -804,7 +806,7 @@ ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, Reso
 
 void ExecuteParticlePass(RenderPassContext& context)
 {
-    auto& draws = context.particleDraws;
+    auto& draws = context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     draws.billboards.clear();
     draws.gpu.clear();
     const auto snapshot = context.renderInputs;
@@ -933,7 +935,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     // (作り直すと「実際に描いた形」とずれて測る意味がなくなる)。
     // GPU シミュレーションとメッシュパーティクルは対象外。
     const auto billboardDraws = HasCurrentParticleDraws(ctx)
-        ? std::span<const ParticleViewDraws::Billboard>{ctx.particleDraws.billboards}
+        ? std::span<const ParticleViewDraws::Billboard>{ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards}
         : std::span<const ParticleViewDraws::Billboard>{};
     for (const auto& record : billboardDraws) {
         const auto shader = record.instances.IsValid() ? shared.particleCpuInstanceOverdrawShader : countShader;
@@ -1032,7 +1034,8 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
 void ParticlePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
-           .Read(resname::LIGHT_COOKIE_ATLAS).ReadWrite(resname::HDR);
+           .Read(resname::LIGHT_COOKIE_ATLAS).ReadWrite(resname::HDR)
+           .WriteBlackboard(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
 void ParticlePass::Execute(PassResources&, RenderPassContext& ctx)
@@ -1042,7 +1045,7 @@ void ParticlePass::Execute(PassResources&, RenderPassContext& ctx)
 
 void ParticleOverdrawPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.ReadWrite(resname::HDR);
+    builder.ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
 void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
@@ -1079,7 +1082,7 @@ void ParticleOverdrawPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void ParticleReactivePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
+    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
 void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const

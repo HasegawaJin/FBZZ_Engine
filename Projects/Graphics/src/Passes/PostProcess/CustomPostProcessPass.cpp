@@ -12,6 +12,7 @@
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
@@ -45,6 +46,16 @@ PostProcCB MakeCustomPostProcCB(const renderer::CustomPostProcessSettings& custo
     return postData;
 }
 
+/// @brief 速度バッファが今回のビューで更新済みかどうか。
+/// @note 速度の生成より前に走る段 (HDR のカスタム効果) は速度を申告しないので、未更新として扱う。グラフの外では申告の有無を問わず値を読む。
+bool IsVelocityWritten(RenderPassContext& ctx)
+{
+    if (ctx.passResources && !ctx.passResources->IsBlackboardDeclared(bbkey::VELOCITY_WRITTEN.name)) {
+        return false;
+    }
+    return ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN);
+}
+
 /// @brief 宣言された追加入力だけを束ねる。
 /// @note 全部を無条件に渡さないのは、Velocity/GBuffer が有効なフレームにしか存在しない
 /// @note リソースで、無条件束縛は「たまたま動いていた」依存を生むため。宣言させれば足りない
@@ -74,7 +85,7 @@ void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
     if ((inputs & renderer::CUSTOM_PASS_INPUT_BLOOM) != 0u && ctx.Res().Texture(resname::BLOOM).IsValid()) {
         dc.textures[srv::BLOOM] = ctx.Res().Texture(resname::BLOOM);
     }
-    if ((inputs & renderer::CUSTOM_PASS_INPUT_VELOCITY) != 0u && ctx.velocityWritten && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+    if ((inputs & renderer::CUSTOM_PASS_INPUT_VELOCITY) != 0u && IsVelocityWritten(ctx) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
         dc.textures[srv::CUSTOM_VELOCITY] = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     if ((inputs & renderer::CUSTOM_PASS_INPUT_NORMAL) != 0u && ctx.Res().Target(resname::GBUFFER).IsValid()) {

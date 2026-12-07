@@ -18,6 +18,7 @@
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -233,6 +234,11 @@ public:
 
     const GpuProfilerViewMetadata& LastGpuProfilerView() const { return m_lastGpuProfilerView; }
 
+    /// @brief パス間で受け渡す値のブラックボード。BeginBuild で空になり、Execute の間にパスが読み書きする。
+    /// @note 計画時に決まる値は BeginBuild の後・Execute の前に書いておける。実行後も同じフレームの値を読める。
+    [[nodiscard]] RenderBlackboard& Blackboard() { return m_blackboard; }
+    [[nodiscard]] const RenderBlackboard& Blackboard() const { return m_blackboard; }
+
     const renderer::RenderGraph::ExecutionReport& LastReport() const { return m_graph.GetLastReport(); }
 
     /// @note 直近に Plan をやり直したときの構成テキスト (RenderGraph::DescribeLastPlan)。
@@ -312,6 +318,7 @@ private:
     std::vector<renderer::RenderPassOverride> m_overrides; ///< フレームをまたいで適用するパス単位の上書き設定。
     renderer::RenderGraphSchedulePolicy m_policy = renderer::RenderGraphSchedulePolicy::RegistrationOrder; ///< 複数の実行順が有効な場合に選択するグラフの方針。
     renderer::RenderGraph m_graph; ///< 構成の変化時だけ再生成するグラフと実行順。
+    RenderBlackboard m_blackboard; ///< このフレームのパス間の値。BeginBuild で空にする。
     std::string m_lastPlanDescription; ///< パス構成が変わった時点で生成するグラフの診断テキスト。
 
     /// @note 束縛毒用の 1x1 RT (RenderBindingGuard)。診断を立てたときだけ確保する。

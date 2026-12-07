@@ -234,7 +234,7 @@ void WaterDrawResources::ReleaseResources(ResourceManager& resources)
     }
     resources.Release(black);
     resources.Release(neutralRipple);
-    patchInstances.ReleaseAll();
+    patchInstances.ReleaseAll(resources);
     geometrySelection.reset();
     // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     waterShader = {};
@@ -915,8 +915,9 @@ void DisableWaterMediumExclusionOwner(RenderPassContext& ctx, uint32_t waterInpu
 void InvalidateWaterMediumAtlas(RenderPassContext& ctx)
 {
     DisableWaterMediumExclusionOwners(ctx);
-    ctx.waterMediumPassActive = false;
-    ctx.waterInterfacePassActive = false;
+    // 計画 (waterMediumPlanned) は変えず、このフレームの失敗として記録する。読み手は IsWaterMediumActive() で読む。
+    ctx.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED) = true;
+    ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
     ctx.handles.waterMediumTable = {};
     ctx.handles.waterMediumBodyCount = 0;
     ctx.handles.waterMediumTileResolution = 0;
@@ -968,8 +969,10 @@ bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources)
 
 void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    if (ctx.waterMediumPassActive) {
-        builder.Write(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Write(resname::WATER_MEDIUM_ATLAS)
+               .WriteBlackboard(bbkey::WATER_MEDIUM_INVALIDATED)
+               .WriteBlackboard(bbkey::WATER_INTERFACE_INVALIDATED);
     }
 }
 
@@ -1000,7 +1003,7 @@ void RequestWaterSurfacePipeline(PipelineRequestSink& sink, const RenderPassCont
 
 void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
-    if (!ctx.waterMediumPassActive || !ctx.handles.waterMediumAtlasRT) {
+    if (!ctx.waterMediumPlanned || !ctx.handles.waterMediumAtlasRT) {
         return;
     }
     const auto& handles = GetWaterDrawResources(ctx.resources);
@@ -1012,7 +1015,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // Resource and Submit callbacks may replace the context publication; keep this invocation's immutable inputs alive.
     const auto sceneOwner = ctx.renderInputs;
-    if (!ctx.waterMediumPassActive || !sceneOwner) {
+    if (!ctx.waterMediumPlanned || !sceneOwner) {
         return;
     }
     if (ctx.handles.waterMediumBodies.empty() || !ctx.handles.waterMediumAtlasRT
@@ -1115,15 +1118,17 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
 
 void WaterInterfacePass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    if (!ctx.waterMediumPassActive || !ctx.waterInterfacePassActive) {
+    if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned) {
         return;
     }
-    builder.Read(resname::HDR).Read(resname::WATER_MEDIUM_ATLAS).Write(resname::WATER_INTERFACE);
+    builder.Read(resname::HDR).Read(resname::WATER_MEDIUM_ATLAS).Write(resname::WATER_INTERFACE)
+           .ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED)
+           .WriteBlackboard(bbkey::WATER_INTERFACE_INVALIDATED);
 }
 
 void WaterInterfacePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
-    if (!ctx.waterMediumPassActive || !ctx.waterInterfacePassActive || !ctx.handles.waterInterfaceRT) {
+    if (!ctx.waterMediumPlanned || !ctx.waterInterfacePlanned || !ctx.handles.waterInterfaceRT) {
         return;
     }
     const auto& handles = GetWaterDrawResources(ctx.resources);
@@ -1135,7 +1140,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // A nested publication must not retire inputs still consumed by this invocation.
     const auto sceneOwner = ctx.renderInputs;
-    if (!ctx.waterMediumPassActive || !ctx.waterInterfacePassActive || !sceneOwner
+    if (!IsWaterMediumActive(ctx) || !IsWaterInterfaceActive(ctx) || !sceneOwner
         || ctx.handles.waterMediumBodies.empty() || !ctx.handles.waterInterfaceRT
         || !ctx.handles.waterInterfaceRT->IsValid()) {
         return;
@@ -1143,14 +1148,14 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
 
     const auto& handles = GetWaterDrawResources(ctx.resources);
     if (!handles.interfaceShader.IsValid() || !handles.interfacePSO.IsValid()) {
-        ctx.waterInterfacePassActive = false;
+        ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
         return;
     }
     const auto& atlasTarget = ctx.Res().Target(resname::WATER_MEDIUM_ATLAS);
     const auto atlasTexture = ctx.resources.GetColorTexture(atlasTarget, 0);
     const auto sceneDepth = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     if (!ctx.handles.waterMediumTable.IsValid() || !atlasTexture.IsValid() || !sceneDepth.IsValid()) {
-        ctx.waterInterfacePassActive = false;
+        ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
         return;
     }
 
@@ -1217,7 +1222,7 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
         return;
     }
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
-    bool mediumBindingsReady = ctx.waterMediumPassActive && h.waterMediumTable.IsValid()
+    bool mediumBindingsReady = IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resources.Get(h.waterMediumTable);
     if (mediumBindingsReady) {
@@ -1281,8 +1286,8 @@ void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
     // SetAutoTarget は呼ばない。屈折用のコピーを作る間に束縛を 3 回切り替えるので、
     // 描き先は Execute の中で自分で張る。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
@@ -1394,7 +1399,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     }
     const auto sceneDepth = resources.GetDepthTexture(sceneDepthRT);
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
-    bool mediumBindingsReady = ctx.waterMediumPassActive && ctx.handles.waterMediumTable.IsValid()
+    bool mediumBindingsReady = IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && resources.Get(ctx.handles.waterMediumTable);
     if (mediumBindingsReady) {

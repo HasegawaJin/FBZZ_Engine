@@ -215,7 +215,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     state.dispatchSucceeded = false;
     view.rayPathCovered = false;
     view.rayPathPrepared = false;
-    context.rayPathPassActive = false;
+    context.rayPathPlanned = false;
     const auto& request = context.settings.modeRequest;
     const auto capabilities = context.renderer.GetCapabilities();
     if (!context.experimentalRayTracingEnabled || request.mode != RenderMode::PATH_TRACING
@@ -449,7 +449,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     if (state.gameProfile && !PrepareGameResources(context, view, shared)) {
         return false;
     }
-    context.rayPathPassActive = true;
+    context.rayPathPlanned = true;
     view.rayPathPrepared = true;
     return true;
 }
@@ -463,11 +463,9 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     using Usage = RenderGraph::ResourceUsage;
     pipeline.SetPassOverrides(context.settings.passOverrides);
     pipeline.SetSchedulePolicy(context.settings.schedulePolicy);
-    context.rayReflectionPassActive = false;
+    context.rayReflectionPlanned = false;
     context.rayPathViewActive = true;
     context.ssrPassPlanned = false;
-    context.ssrDispatchRecorded = false;
-    context.ssrContributionSubmitted = false;
     context.taaJitterNdcX = 0;
     context.taaJitterNdcY = 0;
     view.taa.valid = false;

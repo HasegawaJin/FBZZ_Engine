@@ -2,6 +2,7 @@
 /// @brief   Reference Path の FP32 RAW・MIS・RR・誘電体の入出射と吸収を実 GPU で検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
+#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
@@ -356,12 +357,12 @@ protected:
                 }
                 device.Dispatch(call, resources);
                 m_state.dispatchSucceeded = m_state.history.Commit(constants.samplesPerDispatch);
-                context.rayPathPassActive = m_state.dispatchSucceeded;
+                passResources.Blackboard(fbzz::renderer::bbkey::RAY_PATH_DISPATCHED) = m_state.dispatchSucceeded;
             }, false);
         }
         pipeline.SetOutputs({"RayPathResult", "RayPathHistory", "RayPathSurface", "RayPathIds"});
         EXPECT_TRUE(pipeline.Execute(context));
-        EXPECT_TRUE(m_state.dispatchSucceeded && context.rayPathPassActive);
+        EXPECT_TRUE(m_state.dispatchSucceeded && pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_PATH_DISPATCHED));
         auto texture = auxiliary.IsValid() ? auxiliary : m_state.output;
         if (rawScale != 0 || readMode != 0) {
             texture = resources.CreateComputeTexture(1, 1);

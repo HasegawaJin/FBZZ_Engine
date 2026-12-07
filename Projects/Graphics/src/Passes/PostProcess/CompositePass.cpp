@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/FroxelFogConstantsCB.hpp>
@@ -86,7 +87,9 @@ bool CanUseWaterRectangleComposite(const RenderPassContext& ctx)
 
 void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context) const
 {
-    builder.Read(resname::HDR).Write(m_output);
+    builder.Read(resname::HDR).Write(m_output)
+           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
+           .ReadBlackboardIfWritten(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (context.settings.postProcess.bloom.enabled) {
         builder.Read(resname::BLOOM);
     }
@@ -97,16 +100,18 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
     // 水域と体積光は、生成されるグラフ資源だけを読み取る。
     const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
         && HasOpticalWaterMedium(*context.renderInputs);
-    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPassActive
-        && context.waterInterfacePassActive && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
+    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPlanned
+        && context.waterInterfacePlanned && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && context.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).Read(resname::WATER_INTERFACE);
+        builder.Read(resname::WATER_MEDIUM_ATLAS).Read(resname::WATER_INTERFACE)
+               .ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED)
+               .ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
     }
     if (ReadsVolumetricResult(context, sceneHasOpticalWater, sharedWaterOptics)) {
         builder.Read(resname::VOLUMETRIC_RESULT);
     }
-    if (context.rayReflectionPassActive) {
+    if (context.rayReflectionPlanned) {
         builder.Read(resname::RAY_REFLECTION_RESULT);
     }
     if (context.rayReflectionReconstructionPrepared) {
@@ -122,8 +127,8 @@ void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPass
     // 水域の矩形合成シェーダー (CompositeWaterRectangle) は、Execute と同じ条件のときだけ使う。
     const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
         && HasOpticalWaterMedium(*context.renderInputs);
-    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPassActive
-        && context.waterInterfacePassActive && context.handles.waterMediumTable.IsValid()
+    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPlanned
+        && context.waterInterfacePlanned && context.handles.waterMediumTable.IsValid()
         && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && context.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics && CanUseWaterRectangleComposite(context)) {
@@ -133,11 +138,10 @@ void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPass
 
 void CompositePass::Execute(PassResources& resources, RenderPassContext& context)
 {
-    context.compositeOutputRT = resources.Target(m_output);
-    ExecuteCompositePass(context);
+    ExecuteCompositePass(context, resources.Target(m_output));
 }
 
-void ExecuteCompositePass(RenderPassContext& ctx)
+void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
 {
     auto& r = ctx.renderer;
     auto& resources = ctx.resources;
@@ -145,11 +149,11 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     const auto& rs = ctx.settings;
 
     const auto& pp = rs.postProcess;
-    // 書き先はパイプラインを組んだ側が決める (理由は ctx.compositeOutputRT を参照)。
-    r.SetRenderTarget(ctx.compositeOutputRT, resources);
+    // 書き先は呼び出し側 (CompositePass の出力の申告) が決める。LDR 後処理があれば LDR、無ければチェーンの終端。
+    r.SetRenderTarget(output, resources);
 
     PostProcCB postData{};
-    const bool rayReflectionActive = ctx.rayReflectionPassActive
+    const bool rayReflectionActive = ctx.rayReflectionPlanned && ctx.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
         && resources.Get(ctx.handles.rayReflectionResult);
     postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
     postData.reflectionResolveEnabled = ctx.hybridReflectionResolveActive ? 1.0f : 0.0f;
@@ -221,8 +225,8 @@ void ExecuteCompositePass(RenderPassContext& ctx)
         && HasOpticalWaterMedium(*ctx.renderInputs);
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
     renderer::ResourceHandle<renderer::TextureTag> waterInterfaceTexture;
-    bool sharedWaterOptics = sceneHasOpticalWater && ctx.waterMediumPassActive
-        && ctx.waterInterfacePassActive && h.waterMediumTable.IsValid()
+    bool sharedWaterOptics = sceneHasOpticalWater && IsWaterMediumActive(ctx)
+        && IsWaterInterfaceActive(ctx) && h.waterMediumTable.IsValid()
         && resources.Get(h.waterMediumTable)
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
@@ -259,7 +263,7 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     const bool legacyWaterOptics = !ctx.rayPathViewActive && !sceneHasOpticalWater
         && UsesOpticalUnderwater(underwater);
     const bool underwaterLightWritten = rs.IsVolumetricLightActive()
-        && (sharedWaterOptics || legacyWaterOptics) && ctx.underwaterLightPassActive
+        && (sharedWaterOptics || legacyWaterOptics) && ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE)
         && h.volumetricResult.IsValid() && resources.Get(h.volumetricResult);
     postData.underwaterLightReady = underwaterLightWritten ? 1.0f : 0.0f;
     if (sharedWaterOptics && !underwaterLightWritten
@@ -362,7 +366,7 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     }
 
     // 後段へ渡すのは今回の出力。終端へ直書きする構成では LDR を申告も更新もしない。
-    h.postProcessInput = resources.GetColorTexture(ctx.compositeOutputRT, 0);
+    h.postProcessInput = resources.GetColorTexture(output, 0);
     h.fxaaInput = h.postProcessInput;
 }
 

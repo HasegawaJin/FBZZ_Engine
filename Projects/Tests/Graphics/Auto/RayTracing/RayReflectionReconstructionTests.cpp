@@ -2,6 +2,7 @@
 /// @brief   Linear HDR reflection reconstruction, confidence and history boundaries on DX12.
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
+#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/RayTracing/Reflection/RayReflectionResources.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
@@ -298,7 +299,7 @@ protected:
         context.frameStamp = ++m_frameStamp;
         context.taaJitterNdcX = data.currentJitterX;
         context.taaJitterNdcY = data.currentJitterY;
-        context.rayReflectionPassActive = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = true;
         context.resourceRegistry.BindTexture("RayReflectionRaw", view.output);
         if (halfRawValues)
             context.resourceRegistry.BindTexture("RayReflectionHalfRaw", m_resources->GetColorTexture(m_halfRaw, 0));
@@ -318,14 +319,14 @@ protected:
         const auto execute = [&](renderer::RayReflectionReconstructionPass& pass) {
             renderer::PassBuilder builder;
             pass.Setup(builder, context);
-            renderer::PassResources resources(context.resourceRegistry, builder.Accesses(), pass.Name());
+            renderer::PassResources resources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
             context.passResources = &resources;
             pass.Execute(resources, context);
             context.passResources = nullptr;
         };
         execute(temporal);
         execute(spatial);
-        EXPECT_TRUE(context.rayReflectionPassActive);
+        EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
         if (failure != StageFailure::NONE) EXPECT_EQ(m_handles.rayReflectionResult, view.output);
         else EXPECT_EQ(m_handles.rayReflectionResult, reconstruction.output);
         return Finish(m_handles.rayReflectionResult, captureResult);
@@ -623,7 +624,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     context.frameStamp = m_resources->FrameStamp();
     ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_TRUE(view.rayReflectionCovered);
-    EXPECT_TRUE(context.rayReflectionPassActive);
+    EXPECT_TRUE(context.rayReflectionPlanned);
     EXPECT_TRUE(view.rayReflection.reconstruction.prepared);
     // The closed-solid authoring precondition belongs to transport; this case isolates resource planning and an intentional no-op receipt.
     shared.rayReflectionShader = m_copyShader;
@@ -638,19 +639,19 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     pipeline.SetOutputs({"RayReflectionResult"});
     ASSERT_TRUE(pipeline.Execute(context));
     EXPECT_EQ(pipeline.LastReport().profiles.size(), 3u);
-    EXPECT_FALSE(context.rayReflectionPassActive);
+    EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
     EXPECT_FALSE(view.rayReflection.reconstruction.historyValid);
     EXPECT_EQ(m_handles.rayReflectionResult, view.rayReflection.output);
     (void)Finish(view.rayReflection.output, false);
 
     // A live old GBuffer is not a current surface when its named producer is disabled.
     view.rayReflection.reconstruction.historyValid = true;
-    context.rayReflectionPassActive = true;
+    context.rayReflectionPlanned = true;
     m_handles.rayReflectionResult = view.rayReflection.output;
     m_settings.passOverrides.push_back({"DeferredGBuffer", false});
     EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_FALSE(view.rayReflectionCovered);
-    EXPECT_FALSE(context.rayReflectionPassActive);
+    EXPECT_FALSE(context.rayReflectionPlanned);
     EXPECT_FALSE(context.rayReflectionReconstructionPrepared);
     EXPECT_FALSE(view.rayReflection.reconstruction.historyValid);
     EXPECT_FALSE(view.rayReflection.reconstruction.rawSucceeded);
@@ -668,11 +669,11 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         surface.dielectric.thinWalled = unsupported == 2;
         surface.dielectric.attenuationColor = unsupported == 2 ? math::Vector3{0.5f, 1, 1} : math::Vector3{1, 1, 1};
         view.rayReflection.reconstruction.historyValid = true;
-        context.rayReflectionPassActive = true;
+        context.rayReflectionPlanned = true;
         m_handles.rayReflectionResult = view.rayReflection.output;
         EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
         EXPECT_FALSE(view.rayReflectionCovered);
-        EXPECT_FALSE(context.rayReflectionPassActive);
+        EXPECT_FALSE(context.rayReflectionPlanned);
         EXPECT_FALSE(view.rayReflection.reconstruction.historyValid);
         EXPECT_FALSE(m_handles.rayReflectionResult);
         EXPECT_FALSE(view.rayReflection.scene.surfaceDiagnostics.empty());

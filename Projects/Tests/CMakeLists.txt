@@ -355,6 +355,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Extraction/RenderLightExtractorTests.cpp
         Engine/Auto/Rendering/Geometry/InstanceBatchTests.cpp
         Engine/Auto/Rendering/Geometry/InstanceSetTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderBlackboardTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPipelineTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPassCaptureTests.cpp
@@ -678,8 +679,10 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
         Graphics/Auto/Resources/SharedPartsLifetimeTests.cpp
+        Graphics/Auto/Resources/SizedTargetAndPoolOwnerTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp
         Graphics/Auto/Threading/RenderThreadTests.cpp
+        Graphics/Auto/Threading/RendererInterfaceSplitTests.cpp
         Graphics/Auto/Threading/ThreadedRendererCallKindTests.cpp
         Graphics/Auto/Water/WaterFarRenderPassTests.cpp
     LINKS FBZZGraphics ImGui

@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>
 #include <vector>

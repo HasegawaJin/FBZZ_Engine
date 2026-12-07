@@ -30,7 +30,10 @@ struct RenderPassContext;
 FBZZ_GRAPHICS_API void ExecuteBloomPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteSSAOPass(RenderPassContext& ctx);
 FBZZ_GRAPHICS_API void ExecuteCausticsPass(RenderPassContext& ctx);
-FBZZ_GRAPHICS_API void ExecuteCompositePass(RenderPassContext& ctx);
+/// @brief Composite を記録する。
+/// @param[in,out] ctx 当該ビューの文脈。
+/// @param[in] output Composite の書き込み先。LDR 後処理があれば LDR、無ければチェーンの終端。
+FBZZ_GRAPHICS_API void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output);
 FBZZ_GRAPHICS_API void ExecuteFxaaPass(RenderPassContext& context);
 /// @note 内部解像度で仕上がった ctx.chainOutputRT を ctx.outputRT の実寸へ解像する。
 /// @note 等倍のフレームでは登録されない (チェーンが outputRT へ直接書き終えている)。

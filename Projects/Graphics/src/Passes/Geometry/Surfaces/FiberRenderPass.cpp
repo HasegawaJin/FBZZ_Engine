@@ -572,8 +572,8 @@ void FiberRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
 void FiberRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
-    if (ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
 }

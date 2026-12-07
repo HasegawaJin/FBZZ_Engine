@@ -14,6 +14,7 @@
 #include <Graphics/Renderer/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp>
 #include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 
 #include <string>

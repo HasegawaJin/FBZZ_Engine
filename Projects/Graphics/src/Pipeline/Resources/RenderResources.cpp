@@ -783,6 +783,21 @@ void RenderSharedResources::Initialize(ResourceManager& resources)
     }
 
 }
+void RenderSharedResources::ReleaseTargetsAndPools(ResourceManager& resources)
+{
+    shadowMapRT.Release(resources);
+    punctualShadowRT.Release(resources);
+    lightCookieRT.Release(resources);
+    particleSelfShadowRT.Release(resources);
+    meshletDraw.compactIds.ReleaseAll(resources);
+    meshletDraw.compactArguments.ReleaseAll(resources);
+    particleVertexPool.ReleaseAll(resources);
+    particleTrailVertexPool.ReleaseAll(resources);
+    particleCpuInstancePool.ReleaseAll(resources);
+    meshOcclusionCandidates.ReleaseAll(resources);
+    meshOcclusionArguments.ReleaseAll(resources);
+}
+
 bool RenderSharedResources::Prepare(ResourceManager& resources, const RenderSettings& rs)
 {
     const bool initializedNow = !m_initialized;
@@ -833,6 +848,26 @@ bool RenderSharedResources::Prepare(ResourceManager& resources, const RenderSett
 }
 RenderResources::RenderResources(ResourceManager& resources) : m_resources(resources)
 {
+    m_ownerBinding.Bind(resources, *this);
+}
+
+RenderResources::~RenderResources()
+{
+    // メンバーの破棄より前に登録を外す。外す側の ReleaseResources は何度呼んでも安全。
+    m_ownerBinding.Unbind();
+}
+
+void RenderResources::ReleaseResources(ResourceManager& resources)
+{
+    std::vector<uint32_t> keys;
+    keys.reserve(m_views.size());
+    for (const auto& entry : m_views) {
+        keys.push_back(entry.first);
+    }
+    for (const uint32_t key : keys) {
+        ReleaseView(key);
+    }
+    m_shared.ReleaseTargetsAndPools(resources);
 }
 void RenderResources::SetExperimentalRayTracingEnabled(bool enabled)
 {

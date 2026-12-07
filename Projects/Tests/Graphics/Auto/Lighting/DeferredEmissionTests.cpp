@@ -2,6 +2,7 @@
 /// @brief   標準 GBuffer と DeferredLighting の発光を実 GPU の HDR 読み戻しで検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
+#include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
@@ -1362,21 +1363,21 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::SSRPass pass;
         renderer::PassBuilder builder;
         pass.Setup(builder, context);
-        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
         context.passResources = &passResources;
         // 入力はすべて有効だが、閉じた物理フレームではディスパッチの実行記録を生成できない。
-        context.ssrDispatchRecorded = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         renderer::ExecuteSSRPass(context);
-        EXPECT_FALSE(context.ssrDispatchRecorded);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
         context.resourceRegistry.BindTarget("HDR", {});
-        context.ssrDispatchRecorded = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         renderer::ExecuteSSRPass(context);
-        EXPECT_FALSE(context.ssrDispatchRecorded);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
         context.resourceRegistry.BindTarget("HDR", hdr);
         resources.Release(handles.frameCB);
-        context.ssrDispatchRecorded = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         renderer::ExecuteSSRPass(context);
-        EXPECT_FALSE(context.ssrDispatchRecorded);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
         context.passResources = nullptr;
         resources.Reset();
     }

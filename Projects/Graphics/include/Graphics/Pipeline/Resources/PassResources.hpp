@@ -14,6 +14,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 
+#include <Graphics/RenderGraph/RenderBlackboard.hpp>
 #include <Graphics/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 
@@ -177,6 +178,30 @@ public:
     PassBuilder& Write(std::string_view name, Purpose purpose) { return Add(name, Usage::Write, purpose); }
     PassBuilder& ReadWrite(std::string_view name, Purpose purpose) { return Add(name, Usage::ReadWrite, purpose); }
 
+    /// @brief ブラックボードの値を書くと申告する。書き手→読み手の順序は資源と同じ仕組みで解析する。
+    /// @param[in] key 書く値のキー。
+    template<typename T>
+    PassBuilder& WriteBlackboard(BlackboardKey<T> key) { return Add(BlackboardResourceName(key.name), Usage::Write); }
+
+    /// @brief ブラックボードの値を読むと申告する。書き手が 1 つも居ないと Plan が失敗する。
+    /// @param[in] key 読む値のキー。
+    template<typename T>
+    PassBuilder& ReadBlackboard(BlackboardKey<T> key) { return Add(BlackboardResourceName(key.name), Usage::Read); }
+
+    /// @brief ブラックボードの値を読み書きすると申告する (読んでから更新するパス)。
+    /// @param[in] key 読み書きする値のキー。
+    template<typename T>
+    PassBuilder& ReadWriteBlackboard(BlackboardKey<T> key) { return Add(BlackboardResourceName(key.name), Usage::ReadWrite); }
+
+    /// @brief ブラックボードの値を読むと申告する。書き手のパスが載っていなければ T{} を読む (Plan は失敗しない)。
+    /// @param[in] key 読む値のキー。
+    /// @note 書き手のパスが条件付きで載る値 (SSR の結果など) を後段が読む場合に使う。書き手が載るときは順序を守る。
+    template<typename T>
+    PassBuilder& ReadBlackboardIfWritten(BlackboardKey<T> key)
+    {
+        return Add(BlackboardResourceName(key.name), Usage::Read, Purpose::OPTIONAL_READ);
+    }
+
     /// @note 組み立て済みの申告をそのまま載せる。
     /// @note 登録時点で accesses を持つアダプタ (LambdaPass) が usage を Read/Write/ReadWrite へ
     /// @note 場合分けし直さずに済むようにする。
@@ -223,10 +248,12 @@ private:
 /// @note なるため。ログが空になってから assert へ昇格させる (計画 Phase 4.4)。
 class PassResources {
 public:
+    /// @param[in] blackboard パス間の値を保持するブラックボード。null のときは Blackboard() が使い捨ての領域を返す。
     PassResources(const RenderResourceRegistry& registry,
                   const std::vector<renderer::RenderGraph::ResourceAccess>& accesses,
-                  std::string_view passName)
-        : m_registry(registry), m_accesses(accesses), m_passName(passName) {}
+                  std::string_view passName,
+                  RenderBlackboard* blackboard = nullptr)
+        : m_registry(registry), m_accesses(accesses), m_passName(passName), m_blackboard(blackboard) {}
 
     [[nodiscard]] renderer::ResourceHandle<renderer::RenderTargetTag>
     Target(std::string_view name) const
@@ -263,14 +290,33 @@ public:
         return m_registry.AccelerationStructure(name);
     }
 
+    /// @brief ブラックボードの値への参照を返す。申告していないキーは警告する。
+    /// @param[in] key 読み書きする値のキー。
+    /// @return このフレームの値への参照。書かれていなければ T{} で始まる。
+    template<typename T>
+    [[nodiscard]] T& Blackboard(BlackboardKey<T> key) const
+    {
+        WarnIfUndeclaredBlackboard(key.name);
+        return (m_blackboard ? *m_blackboard : OutsideGraphBlackboard()).Get(key);
+    }
+
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsDeclared(std::string_view name) const;
+
+    /// @brief ブラックボードのキーを申告しているかどうか。
+    /// @param[in] keyName BlackboardKey::name。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool IsBlackboardDeclared(std::string_view keyName) const;
 
 private:
     FBZZ_GRAPHICS_API void WarnIfUndeclared(std::string_view name) const;
+    FBZZ_GRAPHICS_API void WarnIfUndeclaredBlackboard(std::string_view keyName) const;
+
+    /// @note パイプラインの外 (ブラックボードを渡されない呼び出し) で使う、スレッドごとの使い捨ての領域。
+    FBZZ_GRAPHICS_API static RenderBlackboard& OutsideGraphBlackboard();
 
     const RenderResourceRegistry&                              m_registry; ///< 論理名から、このフレームで束縛されている実リソースを探す登録表。
     const std::vector<renderer::RenderGraph::ResourceAccess>&  m_accesses; ///< パスが構築時に宣言した読み書きの一覧。
     std::string_view                                           m_passName; ///< 宣言と異なるリソースを参照したとき診断に載せるパス名。
+    RenderBlackboard*                                          m_blackboard = nullptr; ///< パス間の値を保持する借用ブラックボード。null ならグラフの外。
 };
 
 } // namespace fbzz::renderer

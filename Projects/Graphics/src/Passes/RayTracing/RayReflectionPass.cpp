@@ -5,6 +5,8 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionPass.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
@@ -20,9 +22,9 @@ static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
 void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& context) const
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
-    builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
+    builder.Read(resname::GBUFFER, Purpose::SHADER_READ).WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED);
     if (context.IsHybridSsrPlanned()) {
-        builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ);
+        builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ).ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED);
     }
     builder.Read(resname::RAY_REFLECTION_IRRADIANCE, Purpose::SHADER_READ);
     builder.Read(resname::RAY_REFLECTION_PREFILTER, Purpose::SHADER_READ);
@@ -71,7 +73,7 @@ void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& con
 
 void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& context)
 {
-    context.rayReflectionPassActive = false;
+    resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = false;
     if (m_reconstruction) {
         m_reconstruction->rawSucceeded = false;
         m_reconstruction->temporalSucceeded = false;
@@ -103,7 +105,7 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     constants.sceneLighting = m_lighting.sceneLighting;
     constants.diffuseIndirectEnabled = m_lighting.diffuseIndirectEnabled ? 1u : 0u;
     constants.reflectionResolveEnabled = context.hybridReflectionResolveActive ? 1u : 0u;
-    const auto ssrResult = context.IsHybridSsrPlanned() && context.ssrDispatchRecorded && !context.hybridReflectionSourcePass
+    const auto ssrResult = context.IsHybridSsrPlanned() && resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? resources.Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
     constants.reflectionSsrEnabled = context.resources.Get(ssrResult) ? 1u : 0u;
     constants.glassEnabled = m_lighting.glassEnabled ? 1u : 0u;
@@ -210,10 +212,11 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
         || (constants.glassEnabled && !context.resources.Get(call.srvInputs[srv::GBUFFER_EMISSION]))) {
         return;
     }
-    context.rayReflectionPassActive = context.renderer.TryDispatch(call, context.resources);
+    const bool dispatched = context.renderer.TryDispatch(call, context.resources);
+    resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = dispatched;
     if (m_reconstruction) {
-        m_reconstruction->rawSucceeded = context.rayReflectionPassActive;
-        if (!context.rayReflectionPassActive) {
+        m_reconstruction->rawSucceeded = dispatched;
+        if (!dispatched) {
             m_reconstruction->historyValid = false;
         }
     }

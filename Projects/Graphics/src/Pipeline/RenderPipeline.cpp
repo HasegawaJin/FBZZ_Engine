@@ -45,6 +45,7 @@ void RenderPipeline::BeginBuild()
     m_entries.clear();
     m_resources.clear();
     m_outputs.clear();
+    m_blackboard.Clear();
     m_gpuBegin = {};
     m_gpuEnd = {};
 }
@@ -400,10 +401,6 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
 
     // 遮蔽データはこのフレームの実行順から再構築し、除外されたパスの結果を使わない。
     ctx.gpuOcclusionTerrain = false;
-    ctx.gpuOccluderDepthReady = false;
-    ctx.gpuOcclusionArguments.clear();
-    ctx.gpuOccluderItems.clear();
-    ctx.gpuOcclusionCounted.clear();
     OcclusionPasses occlusionPasses{false, false, false, false};
     if (ctx.occlusionCullingEnabled && ctx.occlusionCuller) {
         bool deferredDepth = false;
@@ -489,7 +486,7 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
                     ctx.renderer.SetRenderTarget(target, ctx.resources);
                 }
             }
-            PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name());
+            PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name(), &m_blackboard);
             ctx.passResources = &resources;
             pass.Execute(resources, ctx);
             ctx.passResources = nullptr;

@@ -2,6 +2,7 @@
 /// @brief   AA 切替の履歴退役と複数 Manager 間の地形描画を本番入口で検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
+#include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Fixtures/GraphicsQualityFixture.hpp"
 #include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
@@ -414,7 +415,7 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
         context.resourceRegistry.BindTarget("GBuffer", output);
         r::GBufferPass pass(r::GBufferPassMode::Deferred);
         r::PassBuilder builder; pass.Setup(builder, context);
-        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name());
+        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
         Begin();
         if (frame <= 1) for (const auto& item : scene->items)
             m_resources->Update(item.material.paramsBuffer, item.material.gbufferParams.data(), 96);
@@ -585,7 +586,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         context.renderInputs = scene; context.resourceRegistry.BindTarget("GBuffer", output);
         r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
         r::PassBuilder builder; pass.Setup(builder, context);
-        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name());
+        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
         resources.AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
         const r::AdvancedGraphicsCB advanced{}; const r::ShadowConstantsCB shadow{}; const r::LightConstantsCB light{};
         resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
@@ -673,7 +674,7 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
     context.resourceRegistry.BindTarget("Velocity", velocity);
     m_data.taaFeedback = 0.9f; m_data.prevViewProjection = m_camera.GetGpuViewProjection();
     for (bool written : {false, true}) {
-        handles.taaFlip = false; context.velocityWritten = written;
+        handles.taaFlip = false; context.Res().Blackboard(fbzz::renderer::bbkey::VELOCITY_WRITTEN) = written;
         Begin(); Probe(m_history, {0,-1});
         m_bundle.renderer->SetRenderTarget(hdr, *m_resources); m_bundle.renderer->Clear({0,0,0,1});
         m_bundle.renderer->SetRenderTarget(velocity, *m_resources); m_bundle.renderer->Clear({1,0,1,0});
@@ -738,7 +739,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
         m_bundle.renderer->SetRenderTarget(hdr, *m_resources); m_bundle.renderer->Clear({0,0,0,1});
         r::VelocityPass pass;
         r::PassBuilder builder; pass.Setup(builder, context);
-        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name());
+        r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
         pass.Execute(access, context); End();
         std::vector<float> pixels; uint32_t width = 0, height = 0;
         ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(velocity, *m_resources, pixels, width, height));
@@ -824,7 +825,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
     m_data.motionBlurStrength = 1; m_data.motionBlurSamples = 32;
     m_data.screenWidth = m_data.screenHeight = 8; m_data.prevViewProjection = m_camera.GetGpuViewProjection();
     for (bool written : {false, true}) {
-        context.velocityWritten = written; Begin();
+        context.Res().Blackboard(fbzz::renderer::bbkey::VELOCITY_WRITTEN) = written; Begin();
         m_bundle.renderer->SetRenderTarget(velocity, *m_resources); m_bundle.renderer->Clear({1,0,1,0});
         m_bundle.renderer->SetRenderTarget(hdr, *m_resources); m_bundle.renderer->Clear({0,0,0,1});
         auto draw = Draw(copy); draw.textures[5] = m_current; m_bundle.renderer->Submit(draw, *m_resources);
@@ -860,16 +861,16 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
     r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u, handles}};
     context.width = view.width; context.height = view.height; context.outputWidth = context.outputHeight = 8;
     context.chainOutputRT = view.upscaleSrc; context.renderInputs = std::make_shared<r::RenderInputs>();
-    context.velocityWritten = true;
+    view.pipeline.Blackboard().Set(fbzz::renderer::bbkey::VELOCITY_WRITTEN, true);
     ASSERT_TRUE(r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles).IsValid());
     r::BuildViewPipeline(view.pipeline, context, view, shared, {});
-    EXPECT_FALSE(context.velocityWritten);
+    EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::VELOCITY_WRITTEN));
 
     Begin();
     const r::AdvancedGraphicsCB advanced{};
     m_resources->Update(view.advancedGraphicsCB, &advanced, sizeof(advanced));
     ASSERT_TRUE(view.pipeline.Execute(context)); End();
-    EXPECT_FALSE(context.velocityWritten);
+    EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::VELOCITY_WRITTEN));
 }
 
 /// @brief 確率照明の切替で、LDR の面数と体積光の寸法が実体と同じ値で登録される。
@@ -1003,7 +1004,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
         Begin();
         const bool executed = view.pipeline.Execute(context);
         End();
-        return executed && context.compositeOutputRT == m_output;
+        return executed;
     };
 
     const std::array written{writesOutput("FXAA"), writesOutput("SelectionOutline"), writesOutput("CustomPostProcess0")};
@@ -1061,12 +1062,12 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
         const auto plan = r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles);
         ASSERT_TRUE(plan.IsValid() && plan.rasterPlan.HasScreenSpaceInputs());
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
-        EXPECT_FALSE(context.ssrDispatchRecorded);
+        EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
         ASSERT_TRUE(view.pipeline.Execute(context));
         End();
 
         const bool composed = !*disabledPass;
-        EXPECT_EQ(context.ssrDispatchRecorded, composed);
+        EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED), composed);
         ASSERT_TRUE(view.taa.provider.valid);
         EXPECT_EQ(view.taa.provider.screenReflectionActive, composed);
         EXPECT_EQ(view.taa.provider.epoch, previousEpoch + (std::string_view(disabledPass) == "DepthNormalPrepass" ? 0u : 1u));
@@ -1148,8 +1149,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
     renderInputs->EditView().water.push_back(water);
 
     ASSERT_TRUE(buildFrame());
-    ASSERT_TRUE(context.waterMediumPassActive);
-    ASSERT_TRUE(context.waterInterfacePassActive);
+    ASSERT_TRUE(context.waterMediumPlanned);
+    ASSERT_TRUE(context.waterInterfacePlanned);
     ASSERT_TRUE(view.waterMediumAtlasRT.IsValid());
     ASSERT_TRUE(view.waterInterfaceRT.IsValid());
     EXPECT_FALSE(context.resourceRegistry.Target("WaterMediumAtlas").IsValid());

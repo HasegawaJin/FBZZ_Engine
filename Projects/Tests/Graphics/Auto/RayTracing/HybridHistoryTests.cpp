@@ -2,6 +2,8 @@
 /// @brief   Hybrid の実効照明方式変更と TAA 定数 snapshot を実 GPU で検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
+#include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
+#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
@@ -125,9 +127,10 @@ protected:
         context.experimentalRayTracingEnabled = true;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
-        context.rayReflectionPassActive = reflectionActive;
+        context.rayReflectionPlanned = reflectionActive;
+        context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = reflectionActive;
         context.hybridReflectionResolveActive = reflectionResolveActive;
-        context.ssrContributionSubmitted = screenReflectionActive;
+        context.Res().Blackboard(fbzz::renderer::bbkey::SSR_CONTRIBUTION_SUBMITTED) = screenReflectionActive;
         renderer::PrepareAdvancedConstants(context, view, {});
         EXPECT_FLOAT_EQ(view.advancedGraphicsSnapshot.taaFeedback, 0.8f);
         resources.AdvanceFrame();

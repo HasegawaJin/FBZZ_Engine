@@ -7,6 +7,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/RayTracing/RayResourceNames.hpp>
 
@@ -15,6 +16,7 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderPa
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
     builder.Read(resname::RAY_REFLECTION_RAW, Purpose::SHADER_READ);
+    builder.ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     builder.Read(resname::RAY_REFLECTION_SURFACE, Purpose::SHADER_READ);
     if (m_state.reconstruction.constantsData.resolutionDivisor == 2) {
         builder.Read(resname::RAY_REFLECTION_HALF_RAW, Purpose::SHADER_READ);
@@ -40,7 +42,7 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
         state.temporalSucceeded = false;
         context.handles.rayReflectionResult = m_state.output;
     };
-    if (!state.prepared || !state.rawSucceeded || !context.rayReflectionPassActive
+    if (!state.prepared || !state.rawSucceeded || !resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
         || !context.resources.Get(m_shader) || !context.resources.Get(state.constants)
         || (m_spatial && !state.temporalSucceeded)) { reject(); return; }
     auto constants = state.constantsData;

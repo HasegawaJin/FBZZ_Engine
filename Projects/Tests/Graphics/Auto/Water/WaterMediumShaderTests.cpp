@@ -464,7 +464,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     EXPECT_TRUE(prepared);
     bool packed = false;
     if (prepared) {
-        EXPECT_TRUE(mediumContext.waterMediumPassActive);
+        EXPECT_TRUE(mediumContext.waterMediumPlanned);
         EXPECT_EQ(mediumHandles.waterMediumBodyCount, 1u);
         EXPECT_EQ(mediumHandles.waterMediumBodies.size(), 1u);
         EXPECT_TRUE(mediumHandles.waterMediumTable.IsValid());

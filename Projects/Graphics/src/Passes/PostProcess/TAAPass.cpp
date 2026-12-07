@@ -5,6 +5,8 @@
 
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
@@ -62,6 +64,10 @@ void TaaPass::Setup(PassBuilder& builder, const RenderPassContext& context) cons
 {
     // HDR の深度を、速度の無い画素での再投影に使う。
     builder.ReadWrite(resname::LDR).Read(resname::HDR);
+    // 履歴の照合 (PrepareTaaProviderHistory) と速度の束縛が読む、前段の結果。
+    builder.ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN)
+           .ReadBlackboardIfWritten(bbkey::SSR_CONTRIBUTION_SUBMITTED)
+           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     const auto& settings = context.settings;
     if (settings.UsesGBuffer() && !settings.IsUnlit() && !settings.IsWireframe()) {
         builder.Read(resname::GBUFFER);
@@ -207,7 +213,7 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
     taaDC.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダー側は B=0 を読んで従来の深度再投影へフォールバックする。
-    if (ctx.velocityWritten && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+    if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
         taaDC.textures[srv::VELOCITY]   = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。

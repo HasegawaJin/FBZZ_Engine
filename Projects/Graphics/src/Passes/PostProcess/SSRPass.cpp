@@ -7,6 +7,7 @@
 /// @note GBuffer の法線・深度・金属度が要るため GBuffer 経路でのみ有効。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -53,8 +54,8 @@ void ExecuteSSRPass(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& ssr = ctx.settings.ssr;
-    ctx.ssrDispatchRecorded = false;
-    ctx.ssrContributionSubmitted = false;
+    ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED) = false;
+    ctx.Res().Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = false;
 
     // SSR はパイプライン名でなく GBuffer の有無で判定する。Forward 選択時も不透明物は
     // GBuffer 経由になるため、反射の見た目を Deferred と揃えられる。
@@ -99,7 +100,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
             }
         }
         // 水中の環境鏡面を差し引くときも、本描画と同じ媒質と光路を評価する。
-        if (ctx.waterMediumPassActive && h.waterMediumTable.IsValid() && h.waterMediumAtlasRT
+        if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && h.waterMediumAtlasRT
             && h.waterMediumAtlasRT->IsValid()) {
             ssrDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
             ssrDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.GetColorTexture(*h.waterMediumAtlasRT, 0);
@@ -122,7 +123,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
         compute_composite_detail::Submit(r, resources, ssrDC, ctx.Res().Target(resname::HDR), CompositeDraw(ctx));
         return;
     }
-    ctx.ssrDispatchRecorded = r.TryDispatch(ssrDC, resources);
+    ctx.Res().Blackboard(bbkey::SSR_DISPATCH_RECORDED) = r.TryDispatch(ssrDC, resources);
 }
 
 
@@ -130,15 +131,17 @@ std::string_view SSRPass::Name() const { return "SSR"; }
 
 void SSRPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read(resname::GBUFFER);
+    builder.Read(resname::GBUFFER)
+           .WriteBlackboard(bbkey::SSR_DISPATCH_RECORDED)
+           .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     if (QueueRasterComposite(ctx)) {
         builder.ReadWrite(resname::SSR_RESULT).ReadWrite(resname::HDR);
     }
     else {
         builder.Write(resname::SSR_RESULT).Read(resname::HDR);
     }
-    if (!ctx.hybridReflectionResolveActive && ctx.waterMediumPassActive) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+    if (!ctx.hybridReflectionResolveActive && ctx.waterMediumPlanned) {
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 
@@ -166,7 +169,9 @@ void SSRPass::Execute(PassResources& resources, RenderPassContext& ctx)
 std::string_view SSRResolvePass::Name() const { return "SSRResolve"; }
 void SSRResolvePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read(resname::SSR_RESULT).ReadWrite(resname::HDR);
+    builder.Read(resname::SSR_RESULT).ReadWrite(resname::HDR)
+           .ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED)
+           .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
 }
 bool SSRResolvePass::IsEnabled(const RenderPassContext& ctx) const
 {
@@ -178,10 +183,10 @@ void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderPas
 }
 void SSRResolvePass::Execute(PassResources& resources, RenderPassContext& ctx)
 {
-    ctx.ssrContributionSubmitted = false;
+    resources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = false;
     auto& h = ctx.handles;
     const auto hdr = resources.Target(resname::HDR);
-    if (!ctx.ssrDispatchRecorded || resources.Texture(resname::SSR_RESULT) != h.ssrResult
+    if (!resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED) || resources.Texture(resname::SSR_RESULT) != h.ssrResult
         || !ctx.resources.Get(h.ssrResult) || !ctx.resources.Get(h.advancedGraphicsCB)
         || !ctx.resources.Get(h.ssrResolveShader) || !ctx.resources.Get(h.causticsPSO)
         || !ctx.resources.Get(hdr)) {
@@ -189,7 +194,7 @@ void SSRResolvePass::Execute(PassResources& resources, RenderPassContext& ctx)
     }
     ctx.renderer.SetRenderTarget(hdr, ctx.resources);
     ctx.renderer.Submit(CompositeDraw(ctx), ctx.resources);
-    ctx.ssrContributionSubmitted = true;
+    resources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = true;
 }
 
 }

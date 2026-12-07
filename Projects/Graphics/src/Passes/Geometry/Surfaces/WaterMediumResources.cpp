@@ -756,8 +756,8 @@ void DisableBodies(const std::vector<BodyCandidate>& bodies,
 
 void ClearPreparedState(RenderPassContext& ctx, RenderViewResources& viewTargets)
 {
-    ctx.waterMediumPassActive = false;
-    ctx.waterInterfacePassActive = false;
+    ctx.waterMediumPlanned = false;
+    ctx.waterInterfacePlanned = false;
     ctx.waterOpticalDryTiles = {};
     ctx.waterMediumQualityLimited = false;
     ctx.handles.waterMediumAtlasRT = &viewTargets.waterMediumAtlasRT;
@@ -1018,8 +1018,8 @@ bool PrepareWaterMediumResources(RenderPassContext& ctx, RenderViewResources& vi
             ctx.handles.waterMediumQualityLimitedOwnerKeys.push_back(body.ownerKey);
         }
     }
-    ctx.waterMediumPassActive = true;
-    ctx.waterInterfacePassActive = true;
+    ctx.waterMediumPlanned = true;
+    ctx.waterInterfacePlanned = true;
     return finish(true);
 }
 

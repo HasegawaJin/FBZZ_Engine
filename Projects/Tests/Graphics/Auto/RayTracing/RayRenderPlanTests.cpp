@@ -2,6 +2,8 @@
 /// @brief   Engine をリンクせず明示選択の RT パイプラインと GPU 描画を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
+#include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
+#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Pipeline/RenderPipeline.hpp>
@@ -155,7 +157,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 context.frameStamp = resources.FrameStamp();
                 context.Lighting().punctualShadowResolution = 1;
                 // SSR パスが省略された場合、Engine が先に設定した有効フラグを引き継がない。
-                context.ssrDispatchRecorded = context.hybridReflectionSourcePass = true;
+                view.pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, true);
                 renderer::PrepareAdvancedConstants(context, view, {});
                 const auto initial = renderer::PrepareViewRenderPlan(resources, device, currentSettings,
                     view, shared, handles, true);
@@ -168,12 +170,10 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 const bool expectedSsr = viewIndex == 1 || (frame != 1 && frame != 2 && frame != 4);
                 EXPECT_TRUE(context.hybridReflectionResolveActive);
                 EXPECT_EQ(context.IsHybridSsrPlanned(), expectedSsr);
-                EXPECT_FALSE(context.ssrDispatchRecorded);
-                EXPECT_FALSE(context.hybridReflectionSourcePass);
+                EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
                 ASSERT_TRUE(view.pipeline.Execute(context));
-                EXPECT_EQ(context.rayReflectionPassActive, expectedRay);
-                EXPECT_EQ(context.ssrDispatchRecorded, expectedSsr);
-                EXPECT_FALSE(context.hybridReflectionSourcePass);
+                EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED), expectedRay);
+                EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED), expectedSsr);
                 if (gbufferDisabled) {
                     // RAW や保存領域が残っていても、停止した生成処理は新しい RT・SSR 結果や履歴を公開しない。
                     EXPECT_NE(resources.Get(view.rayReflection.output), nullptr);
@@ -369,7 +369,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         renderer::PrepareAdvancedConstants(context, gameView, input);
         EXPECT_TRUE(renderer::PrepareRayReflectionView(context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
-        EXPECT_TRUE(context.rayReflectionPassActive);
+        EXPECT_TRUE(context.rayReflectionPlanned);
         input.reflectionProbeSelected = false;
         renderer::PrepareAdvancedConstants(context, gameView, input, [](renderer::AdvancedGraphicsCB& data) {
             data.probeVolumes[0].intensity = 1;
@@ -386,7 +386,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             context.Lighting().rayLightsComplete = condition != 2;
             renderer::PrepareAdvancedConstants(context, gameView, input);
             EXPECT_FALSE(renderer::PrepareRayPathView(context, gameView, shared));
-            EXPECT_FALSE(context.rayPathPassActive);
+            EXPECT_FALSE(context.rayPathPlanned);
             const auto fallback = renderer::PrepareViewRenderPlan(resources, device, settings,
                 gameView, shared, handles, true);
             EXPECT_EQ(fallback.effectiveMode, renderer::RenderMode::RASTER);

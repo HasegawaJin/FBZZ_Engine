@@ -19,7 +19,9 @@ enum class RenderResourceAccessPurpose {
     AS_WRITE,
     TRACE_READ,
     SHADER_READ,
-    UAV
+    UAV,
+    /// 書き手が居なくても Plan を失敗させない読み (ブラックボードの任意読み)。書き手が有れば順序は守る。
+    OPTIONAL_READ
 };
 
 struct RenderResourceAccess {

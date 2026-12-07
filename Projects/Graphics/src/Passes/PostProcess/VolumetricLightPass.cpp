@@ -53,7 +53,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 
 void ExecuteVolumetricLightPass(RenderPassContext& ctx)
 {
-    ctx.underwaterLightPassActive = false;
+    ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = false;
     auto& r           = ctx.renderer;
     auto& resources   = ctx.resources;
     auto& h           = ctx.handles;
@@ -66,7 +66,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     const bool submerged = UsesOpticalUnderwater(ctx.Environment().underwater);
     const bool airLight = !submerged && ctx.settings.shadowEnabled && ctx.settings.IsPassEnabled("Shadow")
         && ctx.Res().Target(resname::SHADOW_MAP).IsValid();
-    const bool waterLight = ctx.waterMediumPassActive && ctx.waterInterfacePassActive
+    const bool waterLight = IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)
         && (sharedPlanned ? HasOpticalWaterMedium(*ctx.renderInputs, true)
                           : submerged && ctx.Environment().underwater.lightStrength > 0.0f);
 
@@ -116,7 +116,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
         volDC.srvInputs[srv::LIGHT_COOKIE] = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
-    if (ctx.waterMediumPassActive && ctx.waterInterfacePassActive) {
+    if (IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)) {
         volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
         volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         volDC.srvInputs[srv::WATER_INTERFACE] = resources.GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
@@ -233,13 +233,14 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     waterData.underwaterLightStrength *= vol.intensity;
     waterData.time = ctx.time;
     // Composite consumes the water result after applying Beer transmittance to the background.
-    ctx.underwaterLightPassActive = dispatchLight(waterData);
+    ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = dispatchLight(waterData);
 }
 
 
 void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
-    builder.Read(resname::SHADOW_MAP).Write(resname::VOLUMETRIC_RAW).Write(resname::VOLUMETRIC_RESULT);
+    builder.Read(resname::SHADOW_MAP).Write(resname::VOLUMETRIC_RAW).Write(resname::VOLUMETRIC_RESULT)
+           .WriteBlackboard(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (ctx.resourceRegistry.Target(resname::PUNCTUAL_SHADOW_MAP).IsValid()) {
         builder.Read(resname::PUNCTUAL_SHADOW_MAP);
     }
@@ -247,10 +248,10 @@ void VolumetricLightPass::Setup(PassBuilder& builder, const RenderPassContext& c
         builder.Read(resname::LIGHT_COOKIE_ATLAS);
     }
     if (ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS);
+        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
     if (ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid()) {
-        builder.Read(resname::WATER_INTERFACE);
+        builder.Read(resname::WATER_INTERFACE).ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
     }
     builder.ReadWrite(resname::HDR);
 }

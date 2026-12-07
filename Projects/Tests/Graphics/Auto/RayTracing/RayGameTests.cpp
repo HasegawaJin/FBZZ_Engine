@@ -233,7 +233,7 @@ protected:
         if (disabledPass) {
             EXPECT_EQ(view.renderPlan.effectiveMode, renderer::RenderMode::RASTER);
             EXPECT_FALSE(view.rayPathCovered); EXPECT_FALSE(view.rayPathPrepared);
-            EXPECT_FALSE(context.rayPathPassActive);
+            EXPECT_FALSE(context.rayPathPlanned);
             for (const char* name : {"RayPathTrace", "RayGameTemporal", "RayGameSpatial"})
                 EXPECT_EQ(std::find(names.begin(), names.end(), name), names.end());
             // 準備処理と描画計画の代替経路を検証する。フィクスチャのダミーのラスタ照明シェーダーは実行しない。
@@ -268,7 +268,7 @@ protected:
                 renderer::RayPathTracePass trace(view.rayPath, shared.rayPathShader);
                 renderer::PassBuilder builder;
                 trace.Setup(builder, context);
-                renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name());
+                renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name(), &context.outsideGraphBlackboard);
                 trace.Execute(pass, context);
                 EXPECT_TRUE(view.rayPath.dispatchSucceeded);
                 m_resources->Release(depthCopy); m_resources->Release(depthWriter); m_resources->Release(constants);

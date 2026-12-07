@@ -9,6 +9,7 @@
 /// @note 判定はシェーダー側で行う (velocity.b が書き込み済みフラグ)。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
@@ -45,7 +46,7 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     mbDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダーは B=0 を読んで深度再投影へフォールバックする。
-    if (ctx.velocityWritten && ctx.Res().Target(resname::VELOCITY).IsValid()) {
+    if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
         mbDC.srvInputs[srv::VELOCITY]  = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // u5: UAV_MOTION_BLUR
@@ -58,7 +59,7 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
 
 void MotionBlurPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Write(resname::MOTION_BLUR_RESULT).ReadWrite(resname::HDR);
+    builder.Write(resname::MOTION_BLUR_RESULT).ReadWrite(resname::HDR).ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN);
     // 速度の生成を省くビューでは深度再投影を使う。
     if (m_readsVelocity) {
         builder.Read(resname::VELOCITY);

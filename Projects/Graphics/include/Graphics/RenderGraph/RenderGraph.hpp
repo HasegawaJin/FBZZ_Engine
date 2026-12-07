@@ -10,6 +10,7 @@
 #pragma once
 
 #include <Graphics/Renderer/Resources/Format.hpp>
+#include <Graphics/RenderGraph/RenderBlackboard.hpp>
 #include <Graphics/RenderGraph/RenderGraphAccess.hpp>
 
 #include <algorithm>
@@ -427,6 +428,7 @@ private:
     struct PassInfo {
         std::vector<std::string> reads;
         std::vector<std::string> writes;
+        std::unordered_set<std::string> optionalReads; ///< 書き手が無くてもよい読み。ブラックボードの任意読みが入る。
     };
 
     [[nodiscard]] std::vector<PassInfo> BuildPassInfos() const
@@ -438,6 +440,9 @@ private:
             for (const auto& access : pass.accesses) {
                 if (access.usage == ResourceUsage::Read || access.usage == ResourceUsage::ReadWrite) {
                     info.reads.push_back(access.name);
+                    if (access.purpose == ResourceAccessPurpose::OPTIONAL_READ) {
+                        info.optionalReads.insert(access.name);
+                    }
                 }
                 if (access.usage == ResourceUsage::Write || access.usage == ResourceUsage::ReadWrite) {
                     info.writes.push_back(access.name);
@@ -486,7 +491,7 @@ private:
             for (const auto& read : infos[pass].reads) {
                 const auto it = writersOf.find(read);
                 if (it == writersOf.end()) {
-                    if (!IsImportedResource(read)) {
+                    if (!IsImportedResource(read) && !infos[pass].optionalReads.contains(read)) {
                         unresolvedReads.emplace_back(pass, read);
                     }
                     continue;
@@ -654,12 +659,17 @@ private:
                 if (!live[pass]) {
                     continue;
                 }
+                // ブラックボードは GPU 資源ではないので、寿命の最小化の対象にしない。
                 std::unordered_set<std::string> unique;
                 for (const auto& read : infos[pass].reads) {
-                    unique.insert(read);
+                    if (!IsBlackboardName(read)) {
+                        unique.insert(read);
+                    }
                 }
                 for (const auto& write : infos[pass].writes) {
-                    unique.insert(write);
+                    if (!IsBlackboardName(write)) {
+                        unique.insert(write);
+                    }
                 }
                 touches[pass].assign(unique.begin(), unique.end());
                 std::sort(touches[pass].begin(), touches[pass].end());
@@ -734,6 +744,12 @@ private:
         return true;
     }
 
+    /// @note ブラックボードのキーは資源名 "bb:<キー名>" で依存解析へ載る。GPU 資源ではないので寿命解析からは外す。
+    [[nodiscard]] static bool IsBlackboardName(const std::string& name)
+    {
+        return name.starts_with(BLACKBOARD_RESOURCE_PREFIX);
+    }
+
     [[nodiscard]] bool IsImportedResource(const std::string& name) const
     {
         auto it = m_resources.find(name);
@@ -747,6 +763,9 @@ private:
         for (size_t orderIndex = 0; orderIndex < order.size(); ++orderIndex) {
             const size_t passIndex = order[orderIndex];
             auto touch = [&](const std::string& name) {
+                if (IsBlackboardName(name)) {
+                    return;
+                }
                 auto& lt = byName[name];
                 lt.name = name;
                 if (lt.firstPass < 0) {

@@ -2,6 +2,7 @@
 /// @brief   水面と遮蔽準備の本番描画経路・資源同期の境界を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
+#include "Graphics/Pipeline/Passes/Blackboard/WaterBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
@@ -758,7 +759,6 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
 
     const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
     const auto shadow = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.compositeOutputRT = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
     const auto raw = resources.CreateComputeTexture(32, 32);
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", shadow);
@@ -772,7 +772,7 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
     handles.waterMediumTable = resources.CreateStructuredBuffer(mediumRows, 5, sizeof(math::Vector4));
     context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas);
     context.resourceRegistry.BindTarget("WaterInterface", interfaceMask);
-    context.waterMediumPassActive = context.waterInterfacePassActive = true;
+    context.waterMediumPlanned = context.waterInterfacePlanned = true;
     context.width = context.height = 64;
     context.time = 3.0f;
     auto inputs = std::make_shared<renderer::RenderInputs>();
@@ -797,9 +797,11 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::
 {
     renderer::PassBuilder builder;
     builder.Read("HDR").Read("VolumetricResult");
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Composite");
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Composite", &context.outsideGraphBlackboard);
     context.passResources = &passResources;
-    renderer::ExecuteCompositePass(context);
+    // 合成の出力先は呼び出し側が渡す (以前は ctx.compositeOutputRT に置いていた)。
+    const auto compositeOutput = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    renderer::ExecuteCompositePass(context, compositeOutput);
     context.passResources = nullptr;
 }
 
@@ -809,7 +811,7 @@ void ExecuteVolumetricLight(renderer::RenderPassContext& context)
     renderer::VolumetricLightPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
     context.passResources = nullptr;
@@ -860,7 +862,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     renderer::SurfacePatchSurface surface;
     surface.minHeight = -water.margin.vertical; surface.maxHeight = water.margin.vertical;
@@ -990,7 +992,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
         context.renderInputs = scene; context.width = context.height = 64;
         context.frustumCullingEnabled = false;
-        context.waterMediumPassActive = context.waterInterfacePassActive = context.selectionOutlineEnabled = true;
+        context.waterMediumPlanned = context.waterInterfacePlanned = context.selectionOutlineEnabled = true;
         const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
         context.resourceRegistry.BindTarget("HDR", hdr);
         context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas.Handle());
@@ -1013,7 +1015,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         if (mode == 0) atlasPass.Setup(builder, context);
         if (mode == 1) interfacePass.Setup(builder, context);
         if (mode == 2) builder.Read("WaterMediumAtlas");
-        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "WaterSnapshotLifetime");
+        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "WaterSnapshotLifetime", &context.outsideGraphBlackboard);
         context.passResources = &passResources;
         if (mode == 0) atlasPass.Execute(passResources, context);
         if (mode == 1) interfacePass.Execute(passResources, context);
@@ -1788,7 +1790,7 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
     ASSERT_EQ(backend.draws.size(), 2u);
@@ -1836,7 +1838,7 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder; pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
     ASSERT_FALSE(backend.draws.empty());
@@ -1885,7 +1887,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     const auto hdr = resources.CreateRenderTarget(64,64,renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR",hdr); context.resourceRegistry.BindTarget("ShadowMap",hdr);
     renderer::WaterRenderPass pass; renderer::PassBuilder builder; pass.Setup(builder,context);
-    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     renderer::OcclusionCuller culler; context.occlusionCuller = &culler;
     for (bool farOcean : {false,true}) {
@@ -1949,7 +1951,7 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     ASSERT_FALSE(culler.TestAabb(water.aabbMin,water.aabbMax));
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder; pass.Setup(builder,context);
-    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
     context.passResources=&passResources;
     pass.Execute(passResources,context);
     EXPECT_TRUE(backend.draws.empty());
@@ -1997,7 +1999,7 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder; pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
 
@@ -2069,7 +2071,7 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
 
     const auto isSpray = [](const FarPassDrawSnapshot& draw) {
@@ -2164,7 +2166,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
     EXPECT_TRUE(backend.draws.empty());
@@ -2340,7 +2342,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
-    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name());
+    renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     const auto colorRanges = [&] {
         backend.submittedCalls.clear();
@@ -2450,7 +2452,7 @@ TEST_F(WaterFarRenderPassTest, UnderwaterVolumeIsRecordedBeforeCompositeAndBound
     ExecuteVolumetricLight(context);
     ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
     EXPECT_EQ(backend.resourceOperationCount, 1u);
-    EXPECT_TRUE(context.underwaterLightPassActive);
+    EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     EXPECT_NE(backend.dispatchSnapshots[0].shaderPath.find("VolumetricLight.cs.hlsl"), std::string::npos);
     EXPECT_TRUE(backend.dispatchSnapshots[0].recorded);
     EXPECT_TRUE(backend.dispatchSnapshots[0].hasPostproc);
@@ -2485,7 +2487,7 @@ TEST_F(WaterFarRenderPassTest, MissingDirectionalShadowDoesNotStopOpticalLocalLi
     ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
     EXPECT_TRUE(backend.dispatchSnapshots[0].recorded);
     EXPECT_FALSE(backend.dispatchSnapshots[0].shadowTexture.IsValid());
-    EXPECT_TRUE(context.underwaterLightPassActive);
+    EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     backend.dispatchSnapshots.clear();
     auto legacyInputs = std::make_shared<renderer::RenderInputs>(*context.renderInputs);
     legacyInputs->EditView().environment.underwater.opticalEnabled = false;
@@ -2493,7 +2495,7 @@ TEST_F(WaterFarRenderPassTest, MissingDirectionalShadowDoesNotStopOpticalLocalLi
     settings.volumetricLight.enabled = true;
     ExecuteVolumetricLight(context);
     EXPECT_TRUE(backend.dispatchSnapshots.empty());
-    EXPECT_FALSE(context.underwaterLightPassActive);
+    EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
 }
 
 /// @brief Rectangle composite specialization requires the current views single uniform owner.
@@ -2587,25 +2589,25 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     EXPECT_FLOAT_EQ(water.postproc.underwaterOpticalMode, 1.0f);
     EXPECT_FLOAT_EQ(water.postproc.underwaterLightStrength, 1.0f);
     EXPECT_FLOAT_EQ(water.postproc.underwaterMaxDistance, 20.0f);
-    EXPECT_TRUE(context.underwaterLightPassActive);
+    EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     for (bool missingAtlas : {true, false}) {
         SCOPED_TRACE(missingAtlas);
         backend.dispatchSnapshots.clear();
-        context.waterMediumPassActive = !missingAtlas;
-        context.waterInterfacePassActive = missingAtlas;
+        context.waterMediumPlanned = !missingAtlas;
+        context.waterInterfacePlanned = missingAtlas;
         ExecuteVolumetricLight(context);
         ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
         EXPECT_FLOAT_EQ(backend.dispatchSnapshots.front().postproc.underwaterOpticalMode, 0.0f);
-        EXPECT_FALSE(context.underwaterLightPassActive);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     }
     scene->EditView().water.front().medium.scatteringLight.w = 0;
-    context.waterMediumPassActive = context.waterInterfacePassActive = true;
+    context.waterMediumPlanned = context.waterInterfacePlanned = true;
     backend.dispatchSnapshots.clear();
     EXPECT_TRUE(pass.IsEnabled(context));
     ExecuteVolumetricLight(context);
     ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
     EXPECT_FLOAT_EQ(backend.dispatchSnapshots.front().postproc.underwaterOpticalMode, -1.0f);
-    EXPECT_FALSE(context.underwaterLightPassActive);
+    EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
 }
 
 /// @brief Disabled or failed underwater light never publishes the persistent volume.
@@ -2625,7 +2627,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         EXPECT_FALSE(pass.IsEnabled(context));
         ExecuteVolumetricLight(context);
         EXPECT_TRUE(backend.dispatchSnapshots.empty());
-        EXPECT_FALSE(context.underwaterLightPassActive);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
         ExecuteUnderwaterComposite(resources, context);
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         EXPECT_TRUE(backend.drawSnapshots.back().hasPostproc);
@@ -2646,7 +2648,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
 
         ExecuteVolumetricLight(context);
         ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
-        ASSERT_TRUE(context.underwaterLightPassActive);
+        ASSERT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
         ExecuteUnderwaterComposite(resources, context);
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         ASSERT_TRUE(backend.drawSnapshots.back().texture21.IsValid());
@@ -2661,7 +2663,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         EXPECT_EQ(backend.resourceOperationCount, operationsBeforeFailure + 1u);
         EXPECT_TRUE(backend.dispatchSnapshots[2].recorded);
         EXPECT_FALSE(backend.dispatchSnapshots[3].recorded);
-        EXPECT_FALSE(context.underwaterLightPassActive);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
         ExecuteUnderwaterComposite(resources, context);
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         EXPECT_TRUE(backend.drawSnapshots.back().hasPostproc);
@@ -2685,7 +2687,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         ASSERT_EQ(backend.dispatchSnapshots.size(), 1u);
         EXPECT_EQ(backend.resourceOperationCount, 1u);
         EXPECT_FALSE(backend.dispatchSnapshots.front().recorded);
-        EXPECT_FALSE(context.underwaterLightPassActive);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
         ExecuteUnderwaterComposite(resources, context);
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         EXPECT_FLOAT_EQ(backend.drawSnapshots.back().postproc.underwaterLightReady, 0.0f);
@@ -2713,7 +2715,7 @@ TEST_F(WaterFarRenderPassTest, FailedAirUpsampleDoesNotSubmitTheHdrAdditiveCopy)
     EXPECT_EQ(backend.resourceOperationCount, 1u);
     EXPECT_TRUE(backend.dispatchSnapshots[0].recorded);
     EXPECT_FALSE(backend.dispatchSnapshots[1].recorded);
-    EXPECT_FALSE(context.underwaterLightPassActive);
+    EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     EXPECT_TRUE(backend.drawSnapshots.empty());
 }
 
@@ -2736,7 +2738,7 @@ TEST_F(WaterFarRenderPassTest, NonBindlessVolumetricDispatchKeepsTheLegacyTwoCal
     EXPECT_EQ(backend.legacyDispatchCount, 2u);
     EXPECT_EQ(backend.resourceOperationCount, 0u);
     EXPECT_TRUE(backend.dispatchSnapshots.empty());
-    EXPECT_TRUE(context.underwaterLightPassActive);
+    EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
 }
 
 /// @brief Composite omits optical volume read when post process or its writer is disabled.
@@ -2818,7 +2820,7 @@ TEST_F(WaterFarRenderPassTest, LegacyUnderwaterModeKeepsTheAirVolumetricHdrAddit
     ExecuteVolumetricLight(context);
     ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
     EXPECT_EQ(backend.resourceOperationCount, 1u);
-    EXPECT_FALSE(context.underwaterLightPassActive);
+    EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     const auto copy = std::find_if(backend.drawSnapshots.begin(), backend.drawSnapshots.end(),
         [](const FarPassDrawSnapshot& draw) {
             return draw.shaderPath.find("CopyColor.hlsl") != std::string::npos;
@@ -2864,16 +2866,16 @@ TEST_F(WaterFarRenderPassTest, PostProcessOptInIsRequiredForAirAndBothOpticalWat
         }
         renderer::VolumetricLightPass pass;
         EXPECT_FALSE(pass.IsEnabled(context));
-        context.underwaterLightPassActive = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE) = true;
         ExecuteVolumetricLight(context);
         EXPECT_TRUE(backend.dispatchSnapshots.empty());
         EXPECT_TRUE(backend.drawSnapshots.empty());
-        EXPECT_FALSE(context.underwaterLightPassActive);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
         settings.volumetricLight.enabled = true;
         EXPECT_TRUE(pass.IsEnabled(context));
         ExecuteVolumetricLight(context);
         ASSERT_EQ(backend.dispatchSnapshots.size(), sharedDryView ? 4u : 2u);
-        EXPECT_EQ(context.underwaterLightPassActive, mode != 0);
+        EXPECT_EQ(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE), mode != 0);
         settings.volumetricLight.enabled = false;
         backend.drawSnapshots.clear();
         ExecuteUnderwaterComposite(resources, context);
@@ -2941,10 +2943,10 @@ TEST_F(WaterFarRenderPassTest, EmptyOrInvalidPostProcessBudgetsNeverDispatchOrPu
         ConfigureUnderwaterPassContext(resources, context, true, 1);
         renderer::VolumetricLightPass pass;
         EXPECT_FALSE(pass.IsEnabled(context));
-        context.underwaterLightPassActive = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE) = true;
         ExecuteVolumetricLight(context);
         EXPECT_TRUE(backend.dispatchSnapshots.empty());
-        EXPECT_FALSE(context.underwaterLightPassActive);
+        EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE));
     }
 }
 

@@ -247,6 +247,8 @@ Graphics の ResourceManager は GPU 作成・ハンドル解決・アップロ�
 
 シェーダーの正本・複製・`.meta` の GUID はこの分離で移動しない。SDK へのシェーダー同梱は維持する。HLSL を変更する段ではエンジン・GreenWare・GameHub テンプレートの全コピーを検索して更新する。
 
+`ResourceManager` の実装 (`Graphics/src/Renderer/Resources/`) は責務ごとのファイルに分かれる。クラスは 1 つのまま、公開 API は変えない。`ResourceManager.cpp` は生成・破棄と生存 Manager の台帳、`ResourceManagerRegistry.cpp` は登録簿（ハンドルから実体の解決・内容の更新・個別の返却・バッファのメタデータ）、`ResourceManagerCreation.cpp` は生成と読み込み（`Create*`・`Load*`・`Reload*`・`Register*`）、`ResourceManagerLifetime.cpp` は寿命（持ち主の登録・Reset・描画先の切り離し・終了時の解放）、`ResourceManagerBuiltins.cpp` は組み込み資源（白テクスチャ・エラー材質）、`ResourceManagerDiagnostics.cpp` は生存資源の集計とリーク見張り。全責務が同じ `ResourcePool` 群と `m_` 状態を読み書きするため、クラスは分けず実装ファイルで分けている。
+
 ### 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 
 GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/Renderer/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が世代の値を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
@@ -272,7 +274,7 @@ PSO のキャッシュはこの仕組みの対象外で、要求を集めてま�
 
 `ResourceEpoch` は ResourceManager のインスタンス ID と世代の組の値型で、結果を作った時点で `ResourceManager::CurrentEpoch()` を取って結果に添え、使う時点で `epoch.IsCurrent(resources)` で確かめる。等価比較もできる（同じ Manager の同じ世代でだけ等しい。Reset を挟むか別の Manager なら等しくない）。既定値は無印で、どの Manager にも一致しない。`ResourceManager::GetResetVersion()` は廃止した。診断の表示用に世代の数値が要るときだけ `GetGeneration()` を使い、照合には使わない。
 
-共通部品の `DynamicBufferPool` と `SizedRenderTarget` は、持ち主の `ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼べば世代に頼らない。まだ持ち主へ移っていない使い手のために、内部に `ResourceEpoch` の照合を残している（全員の移行後に削除する）。
+共通部品の `DynamicBufferPool` と `SizedRenderTarget` は世代を見ない。使い手は持ち主（`IGpuResourceOwner`・`AcquireOwnedSystem<T>()`・`ResourceOwnerBinding`）になり、`ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼ぶ。`RenderResources`（ビューと共有資源の描画ターゲット・借用プール）、DebugDraw、軌跡・粒子・スキニング・骨姿勢の再生・Editor のアニメーションプレビューの線分描画はこの形で、関数内・ファイルの `static` のプールは無い。`SizedRenderTarget` は `Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp` にある。
 
 ### 6.1.2 PSO の流れ（準備で要求し、切れ目でまとめて作り、Execute では探すだけ）
 
@@ -302,6 +304,17 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 巨大な RenderPassHandles を単に別ディレクトリへ移さず、影・画面空間・水・VFX 等の機能別資源に分ける。パスの Setup と Execute は同じファイルで維持し、未申告の資源アクセスを許さない。GPU バリア・キュー・フェンスは現行どおりバックエンドが担当する。
 
 実装は 8.6 に記す。`RenderPassHandles` は機能別の基底型 10 個 (共通・スキニング・影・ライティング・画面空間・ポスト・選択・大気・水・VFX)、`RenderPassContext` は入力・バインド・ビュー配置・カリング・遮蔽・画面空間・レイトレ・水・影・環境・スキニング・粒子・統計の基底型 14 個を束ねる。`handles.xxx` と `ctx.xxx` の名前と型は変えていない。パスや補助関数の引数を必要な基底型だけへ絞る作業は、各パスの Setup / Execute を触るため別の段で行う。
+
+### 6.2.1 パス間の値の渡し方 (型付きブラックボード)
+
+あるパスが Execute で書き、別のパスが読む値は `RenderPassContext` のフィールドに置かず、`RenderPipeline` が持つ型付きブラックボードで渡す。
+
+- キーは `BlackboardKey<T>` の `inline constexpr` 定数で、機能ごとのヘッダー (`Graphics/Pipeline/Passes/Blackboard/*BlackboardKeys.hpp`、名前空間 `bbkey`) に置く。型と名前を持つので、型違いの読み書きはコンパイルで落ちる。
+- 書き手は Setup で `WriteBlackboard(key)`、読み手は `ReadBlackboard(key)` (書き手が居なければ Plan が失敗する) か `ReadBlackboardIfWritten(key)` (書き手が居れば後ろに並べるだけで、居なくても Plan は通る) を申告する。内部では `bb:<キー名>` という名前の資源として既存の依存解析に載るため、順序の入れ替えと検査は資源と同じ仕組みで働く。ブラックボード名は寿命解析と MinimizeLifetimes の対象外。
+- Execute では `resources.Blackboard(key)` (または `ctx.Res().Blackboard(key)`) で読み書きする。申告していないキーは `WarnIfUndeclared` と同じ扱いで警告する。
+- ブラックボードは `RenderPipeline::BeginBuild()` でフレームごとに空になり、実行後も `RenderPipeline::Blackboard()` で読める。グラフの外 (プローブ捕捉・単体テストの直接呼び出し) では `RenderPassContext::outsideGraphBlackboard` が使われる。
+- 計画時に決まる値 (`ssrPassPlanned`・`rayReflectionPlanned`・`waterMediumPlanned` など) はこれまでどおり ctx に置き、ビュー構築の段でだけ書く。Execute の結果は別名のキーに分ける (例: 計画 `rayReflectionPlanned` と結果 `RAY_REFLECTION_DISPATCHED`)。水の媒質・界面は、計画値と失敗キー (`WATER_MEDIUM_INVALIDATED` など) を `IsWaterMediumActive(ctx)` / `IsWaterInterfaceActive(ctx)` で合成して読む。
+- 遮蔽の作業領域 (`OCCLUSION_MESH_ARGUMENTS`・`OCCLUDER_ITEMS`・`OCCLUSION_COUNTED`) は、ビュー × フレーム単位の寿命なので `ResourceManager` 単位の持ち主ではなくブラックボードに置く。使うパスは `DeclareOcclusionWorkspaceUse(builder)` で申告する。
 
 ### 6.3 Script・UI・Editor
 

@@ -5,6 +5,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
 #include <Graphics/Passes/RayTracing/RayDebugPass.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
@@ -32,6 +33,7 @@ bool MakeRayPathCameraConstants(const Camera& camera, RayPathTraceConstants& out
 void RayPathTracePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     using Purpose = RenderGraph::ResourceAccessPurpose;
+    builder.WriteBlackboard(bbkey::RAY_PATH_DISPATCHED);
     if (m_state.gameProfile) {
         builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
         builder.Write(resname::RAY_GAME_TRANSPORT, Purpose::UAV);
@@ -75,7 +77,7 @@ void RayPathTracePass::Setup(PassBuilder& builder, const RenderPassContext&) con
 void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& context)
 {
     m_state.dispatchSucceeded = false;
-    context.rayPathPassActive = false;
+    resources.Blackboard(bbkey::RAY_PATH_DISPATCHED) = false;
     auto constants = m_state.constantsData;
     if (!MakeRayPathCameraConstants(context.camera, constants)
         || constants.samplesPerDispatch == 0 || constants.samplesPerDispatch > 64
@@ -178,7 +180,7 @@ void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& cont
     } else {
         m_state.dispatchSucceeded = m_state.history.Commit(constants.samplesPerDispatch);
     }
-    context.rayPathPassActive = m_state.dispatchSucceeded;
+    resources.Blackboard(bbkey::RAY_PATH_DISPATCHED) = m_state.dispatchSucceeded;
 }
 
 } // namespace fbzz::renderer

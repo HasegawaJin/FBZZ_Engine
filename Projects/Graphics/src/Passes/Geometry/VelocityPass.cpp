@@ -18,6 +18,7 @@
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Passes/Geometry/CullStatsRollback.hpp>
 #include <Graphics/Passes/Geometry/VelocityPass.hpp>
+#include <Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 
@@ -59,7 +60,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
-    ctx.velocityWritten = false;
+    ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = false;
     if (!resources.Get(ctx.Res().Target(resname::VELOCITY)) || !resources.Get(h.velocityShader)) {
         return;
     }
@@ -68,7 +69,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
     // B チャンネルが 0 の画素は「Velocity パスが触っていない」= 空・未描画。
     // TAA / MotionBlur はそこだけ従来の深度再投影へ落ちる。
     renderer.Clear(math::Vector4{ 0.0f, 0.0f, 0.0f, 0.0f });
-    ctx.velocityWritten = true;
+    ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = true;
 
     // 被覆は本描画と同じジッター。速度の UV 差分は各 shader がジッターを除いて書く。
     const PerFrameCB frameData = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
@@ -201,7 +202,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 
 void VelocityPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
-    builder.Read(resname::HDR).Write(resname::VELOCITY);
+    builder.Read(resname::HDR).Write(resname::VELOCITY).WriteBlackboard(bbkey::VELOCITY_WRITTEN);
 }
 
 void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
