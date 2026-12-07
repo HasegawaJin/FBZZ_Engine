@@ -272,7 +272,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
             ImGui::SameLine();
             if (ImGui::Button("Select")) {
                 SelectEntity(ctx, eid);
-                ctx.requestFocusOnSelected = true;
+                ctx.requests.Post(request::FocusOnSelected{});
             }
             ImGui::SameLine();
             ImGui::Checkbox("Enabled", &surface->enabled);

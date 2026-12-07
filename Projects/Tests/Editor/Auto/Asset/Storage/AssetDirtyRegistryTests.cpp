@@ -418,7 +418,7 @@ TEST_F(InspectorDataAssetSaveTest, FlushesOldSelectionAndHiddenInspectorWithoutL
     editor::InspectorPanel::FlushPendingDataAssetSaves(Context());
     EXPECT_NE(Text(second), secondDisk);
     EXPECT_FALSE(AssetDirtyRegistry::HasAny());
-    EXPECT_TRUE(Context().requestAssetBrowserRefresh);
+    EXPECT_TRUE(Context().requests.Has<editor::request::RefreshAssetBrowser>());
     asset::DataAssetRegistry::ClearCache();
     ASSERT_NE(Resolve(first), nullptr);
     ASSERT_NE(Resolve(second), nullptr);
@@ -437,7 +437,7 @@ TEST_F(InspectorDataAssetSaveTest, DefersCurrentActiveInputUntilRelease)
     editor::InspectorPanel::FlushPendingDataAssetSaves(Context());
     EXPECT_EQ(Text(path), disk);
     EXPECT_TRUE(AssetDirtyRegistry::IsDirty(path));
-    EXPECT_FALSE(Context().requestAssetBrowserRefresh);
+    EXPECT_FALSE(Context().requests.Has<editor::request::RefreshAssetBrowser>());
 
     m_imgui.Frame(1, false);
     editor::InspectorPanel::FlushPendingDataAssetSaves(Context());
@@ -485,7 +485,7 @@ TEST_F(InspectorDataAssetSaveTest, InvalidTypedEditKeepsValidDiskAndDirtyFailure
     editor::InspectorPanel::FlushPendingDataAssetSaves(Context());
     EXPECT_EQ(Text(path), disk);
     EXPECT_TRUE(AssetDirtyRegistry::IsDirty(path));
-    EXPECT_FALSE(Context().requestAssetBrowserRefresh);
+    EXPECT_FALSE(Context().requests.Has<editor::request::RefreshAssetBrowser>());
     EXPECT_EQ(AssetDirtyRegistry::SaveAll(), 1);
     EXPECT_EQ(Text(path), disk);
 }
@@ -502,7 +502,7 @@ TEST_F(InspectorDataAssetSaveTest, SchemaFailureRetriesOnlyAfterAnotherEditOrExp
     editor::InspectorPanel::FlushPendingDataAssetSaves(Context());
     EXPECT_EQ(Text(path), future);
     EXPECT_TRUE(AssetDirtyRegistry::IsDirty(path));
-    EXPECT_FALSE(Context().requestAssetBrowserRefresh);
+    EXPECT_FALSE(Context().requests.Has<editor::request::RefreshAssetBrowser>());
 
     Write(path, disk);
     m_imgui.Frame(2, false);

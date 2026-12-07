@@ -212,7 +212,7 @@ void RegisterAssetOperators(OperatorRegistry& registry)
         if (path == c.ctx.animationControllerEditorPath) {
             c.ctx.animationControllerDirty = false;
         }
-        c.ctx.requestAssetBrowserRefresh = true;
+        c.ctx.requests.Post(request::RefreshAssetBrowser{});
 
         OpResult result;
         result.message = "保存しました: " + path;

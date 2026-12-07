@@ -171,12 +171,12 @@ void FluidEditorPanel::OnLoadSettings(const EditorSettings& settings)
 {
     // 自動保存の入り切りは Extras 側が持っている。設定との往復はここで通す。
     if (m_context != nullptr) {
-        fluideditor::SetFluidAutoSaveEnabled(*m_context, settings.fluidEditorAutoSave);
+        fluideditor::SetFluidAutoSaveEnabled(*m_context, settings.autosave.fluidEditor);
     }
-    m_followSelection = settings.fluidEditorFollowSelection;
-    m_recentFluids = settings.recentFluids;
+    m_followSelection = settings.fluidEditor.followSelection;
+    m_recentFluids = settings.fluidEditor.recent;
     auto& state = *m_state;
-    const auto& view = settings.fluidEditorView;
+    const auto& view = settings.fluidEditor.view;
     state.loop = view.loop;
     state.checkerBackground = view.checkerBackground;
     state.preview.SetCheckerBackground(view.checkerBackground);
@@ -204,12 +204,12 @@ void FluidEditorPanel::OnLoadSettings(const EditorSettings& settings)
 void FluidEditorPanel::OnSaveSettings(EditorSettings& settings) const
 {
     if (m_context != nullptr) {
-        settings.fluidEditorAutoSave = fluideditor::FluidAutoSaveEnabled(*m_context);
+        settings.autosave.fluidEditor = fluideditor::FluidAutoSaveEnabled(*m_context);
     }
-    settings.fluidEditorFollowSelection = m_followSelection;
-    settings.recentFluids = m_recentFluids;
+    settings.fluidEditor.followSelection = m_followSelection;
+    settings.fluidEditor.recent = m_recentFluids;
     const auto& state = *m_state;
-    auto& view = settings.fluidEditorView;
+    auto& view = settings.fluidEditor.view;
     view.loop = state.loop;
     view.checkerBackground = state.checkerBackground;
     view.showOverlays = state.showOverlays;
@@ -307,11 +307,11 @@ void FluidEditorPanel::RememberRecent(EditorContext& ctx, const std::string& abs
     }
     ForgetRecent(normalized);
     m_recentFluids.insert(m_recentFluids.begin(), normalized);
-    if (m_recentFluids.size() > static_cast<std::size_t>(EditorSettings::kMaxRecentFluids)) {
-        m_recentFluids.resize(static_cast<std::size_t>(EditorSettings::kMaxRecentFluids));
+    if (m_recentFluids.size() > static_cast<std::size_t>(FluidEditorSettings::kMaxRecent)) {
+        m_recentFluids.resize(static_cast<std::size_t>(FluidEditorSettings::kMaxRecent));
     }
     // 次の起動へ持ち越す値なので、終了を待たずに書かせる (落ちても «さっき開いていた» が残る)。
-    ctx.requestEditorSettingsSave = true;
+    ctx.requests.Post(request::SaveEditorSettings{});
 }
 
 void FluidEditorPanel::ForgetRecent(const std::string& absPath)
@@ -420,7 +420,7 @@ void FluidEditorPanel::FinishSaveAs(EditorContext& ctx, const fluideditor::Fluid
         AssetDirtyRegistry::MarkClean(m_registeredDirtyPath);
         m_registeredDirtyPath.clear();
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     // 書いた先へ持ち替える。ここから先はただの .fluid なので、Save も自動保存もそのまま通る。
     OpenNow(ctx, result.path);
     SetStatus(state, "名前を付けて保存しました: " + DisplayPath(ctx, result.path), false);
@@ -485,7 +485,7 @@ void FluidEditorPanel::CreateFromPreset(EditorContext& ctx, const std::string& r
         SetStatus(state, "書き出せません: " + DisplayPath(ctx, path), true);
         return;
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     OpenNow(ctx, path);
 }
 
@@ -555,7 +555,7 @@ void FluidEditorPanel::PollBakeJob(EditorContext& ctx)
     switch (finished) {
     case FluidJobState::Done: {
         if (draftFluidPath.empty()) {
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
         }
         // 焼いた結果 (Flipbook / MV) を Baked タブへ渡し、そのタブを前へ出す。
         fluideditor::SetFluidBakedResult(ctx, draftFluidPath.empty() ? state.document.Path() : draftFluidPath,
@@ -737,12 +737,12 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
         m_recentFluids.erase(std::remove_if(m_recentFluids.begin(), m_recentFluids.end(), missing),
                              m_recentFluids.end());
         SetStatus(state, "履歴から " + std::to_string(before - m_recentFluids.size()) + " 件外しました", false);
-        ctx.requestEditorSettingsSave = true;
+        ctx.requests.Post(request::SaveEditorSettings{});
     }
     if (clearAll) {
         m_recentFluids.clear();
         SetStatus(state, "履歴を空にしました", false);
-        ctx.requestEditorSettingsSave = true;
+        ctx.requests.Post(request::SaveEditorSettings{});
     }
 }
 
@@ -754,7 +754,7 @@ void FluidEditorPanel::OpenRecent(EditorContext& ctx, const std::string& picked)
     if (!util::FileSystem::Exists(picked)) {
         // 押しても何も起きないのが一番困る。理由を出したうえで、次からは並べない。
         ForgetRecent(picked);
-        ctx.requestEditorSettingsSave = true;
+        ctx.requests.Post(request::SaveEditorSettings{});
         SetStatus(*m_state, "開けません: " + DisplayPath(ctx, picked) + " (もうありません。履歴から外しました)",
                   true);
         Toast::Error("Fluid Editor: 見つかりません " + util::FileSystem::GetFilename(picked));
@@ -774,7 +774,7 @@ void FluidEditorPanel::DrawOpenMenu(EditorContext& ctx)
     }
     ImGui::SetItemTooltip("最近開いた .fluid (新しい順に %d 件まで)・テンプレートから新しく作る・"
                           "レシピをプリセットで置き換える",
-                          EditorSettings::kMaxRecentFluids);
+                          FluidEditorSettings::kMaxRecent);
 
     // 押した結果はポップアップを閉じてから効かせる。開く経路 (RequestOpen) は確認モーダルを開くことがあり、
 // ポップアップを描いている最中にもう 1 枚開くと積み順が崩れる。
@@ -1325,10 +1325,9 @@ void FluidEditorPanel::OnBeforeBegin(EditorContext& ctx)
     }
     ImGui::SetNextWindowSize(initialSize, ImGuiCond_FirstUseEver);
 
-    if (!ctx.requestOpenFluidEditor.empty()) {
-        const std::string path = std::move(ctx.requestOpenFluidEditor);
-        ctx.requestOpenFluidEditor.clear();
-        RequestOpen(ctx, path);
+    if (const auto openRequest = ctx.requests.Take<request::OpenFluidEditor>();
+        openRequest && !openRequest->path.empty()) {
+        RequestOpen(ctx, openRequest->path);
         // 既に開いている OS ウィンドウも前へ出す (EditorApp は閉じているときだけ開く)。
         ImGui::SetNextWindowFocus();
     }
@@ -1362,7 +1361,7 @@ void FluidEditorPanel::OnRenderContent(EditorContext& ctx)
     // テンプレート一覧は文書を開いていなくても出す (何も無い所から作り始める道)。
     if (const std::string created = fluideditor::DrawFluidTemplateGallery(ctx, DefaultNewFolder(ctx));
         !created.empty()) {
-        ctx.requestAssetBrowserRefresh = true;
+        ctx.requests.Post(request::RefreshAssetBrowser{});
         RequestOpen(ctx, created);
     }
     if (const fluideditor::FluidSaveAsResult saveAs = fluideditor::DrawFluidSaveAsModal(ctx, document);

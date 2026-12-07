@@ -134,7 +134,7 @@ void RegisterPackageBuildOperators(OperatorRegistry& registry)
             }
             ctx.packageBuild->Settings() = value;
             ctx.packageBuild->RefreshChecks(ctx, value);
-            ctx.requestEditorSettingsSave = true;
+            ctx.requests.Post(request::SaveEditorSettings{});
             return true;
         };
         if (!apply(after, reason)) {

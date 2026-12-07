@@ -83,7 +83,7 @@ void DrawManagedProgress(EditorContext& ctx)
         std::snprintf(label, sizeof(label), "C#  %s###managed_build", ManagedBuildStateLabel(state));
     }
     if (ImGui::SmallButton(label)) {
-        ctx.requestOpenBuildOutput = true;
+        ctx.requests.Post(request::OpenBuildOutput{});
     }
     ImGui::SetItemTooltip("%s", LOCT("Open Build Output"));
     if (!ManagedBuildHistory::IsTerminal(state) && state != ManagedBuildState::DEFERRED && state != ManagedBuildState::COMPILED) {
@@ -252,7 +252,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "\xE2\x97\x8F");
         // クリックで即保存できるようにする (タイトルバー * と StatusBar 表示の導線を一致させる)。
         if (ImGui::IsItemClicked()) {
-            ctx.requestSaveScene = true;
+            ctx.requests.Post(request::SaveScene{});
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Scene has unsaved changes \xe2\x80\x94 click to save (Ctrl+S)");
@@ -430,7 +430,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
             ImGui::ProgressBar(progress, { pbW, pbH }, progressLabel);
             // クリックで Build Output を開けるようにする。
             if (ImGui::IsItemClicked()) {
-                ctx.requestOpenBuildOutput = true;
+                ctx.requests.Post(request::OpenBuildOutput{});
             }
             if (ImGui::IsItemHovered()) {
                 ImGui::BeginTooltip();
@@ -458,7 +458,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
             // ビルド結果テキストのクリックで Build Output を開く。
             const bool opensBuildOutput = latest || failed;
             if (opensBuildOutput && ImGui::IsItemClicked()) {
-                ctx.requestOpenBuildOutput = true;
+                ctx.requests.Post(request::OpenBuildOutput{});
             }
             if (opensBuildOutput && ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Click to open Build Output");

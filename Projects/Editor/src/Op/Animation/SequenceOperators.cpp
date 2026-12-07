@@ -243,7 +243,7 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (!Save()) {
                     return OpResult::Err("SAVE_FAILED", m_error);
                 }
-                ctx.requestAssetBrowserRefresh = true;
+                ctx.requests.Post(request::RefreshAssetBrowser{});
             } else if (name == "reload") {
                 if (!Load(ctx, m_path)) {
                     return OpResult::Err("LOAD_FAILED", m_error);

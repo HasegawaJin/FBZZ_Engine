@@ -23,7 +23,7 @@ void SfxEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
         op.exec = [this, configure](OpContext& context, const OpArgs& args) {
             if (configure && args.Has("autoPreview")) {
                 m_autoPreview = args.GetBool("autoPreview");
-                context.ctx.requestEditorSettingsSave = true;
+                context.ctx.requests.Post(request::SaveEditorSettings{});
             }
             auto data = OpData::MakeObject();
             data.Set("autoPreview", m_autoPreview);

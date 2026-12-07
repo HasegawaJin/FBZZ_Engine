@@ -214,8 +214,7 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
     if (manifestGuid.empty()) {
         return OpResult::Err("META_FAILED", "対応表の GUID を保存できません。");
     }
-    editor.requestRevealAssetPath = ddsPath;
-    editor.requestRevealAssetSelect = true;
+    editor.requests.Post(request::RevealAsset{ ddsPath, true });
     OpData result = OpData::MakeObject();
     result.Set("atlas", OpData(atlasRef));
     result.Set("description", OpData(descriptionPath));

@@ -121,7 +121,7 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 if (!util::FileSystem::EnsureDirectory(file.parent_path()) || !asset::SaveVectorField(path, field)) {
                     return OpResult::Err("SAVE_FAILED", "速度場を保存できません。");
                 }
-                asset::AssetManager::Unload<fluid::VectorFieldAsset>(path); asset::AssetManager::BumpAssetGeneration(); ctx.requestAssetBrowserRefresh = true;
+                asset::AssetManager::Unload<fluid::VectorFieldAsset>(path); asset::AssetManager::BumpAssetGeneration(); ctx.requests.Post(request::RefreshAssetBrowser{});
             } else if (!(file.extension() == ".fga" ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
                 return OpResult::Err("READ_FAILED", "速度場を読み取れません。");
             }

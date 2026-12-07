@@ -117,7 +117,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
 
     // クエリが空のときは Recent Scenes を先頭に提示し、素早い再オープンを可能にする。
     if (m_commandPaletteQuery[0] == '\0') {
-        for (const std::string& sp : m_settings.recentScenes) {
+        for (const std::string& sp : m_settings.sceneFile.recent) {
             const bool exists = util::FileSystem::Exists(sp);
             add("Recent", util::FileSystem::GetFilename(sp),
                 [this, sp] { RequestOpenScenePath(sp); }, exists, util::FileSystem::GetDirectory(sp));
@@ -269,7 +269,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
                     ctx.focusTargetPosition    = wp;
                     // バウンズ不明時は既定距離フォーカス
                     ctx.focusTargetRadius      = 0.0f;
-                    ctx.requestFocusOnSelected = true;
+                    ctx.requests.Post(request::FocusOnSelected{});
                 }, true, std::move(parentPath));
             }
         }

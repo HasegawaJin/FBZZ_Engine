@@ -20,7 +20,7 @@ bool ValidSettings(const EditorSettings& s)
     const auto range = [](float value, float lo, float hi) {
         return std::isfinite(value) && value >= lo && value <= hi;
     };
-    for (const auto& panel : s.assetBrowserPanels)
+    for (const auto& panel : s.assetBrowser.panels)
         if (!range(panel.iconSize, 56.0f, 132.0f) || !range(panel.treeWidth, 140.0f, 420.0f)
             || panel.viewMode < 0 || panel.viewMode > 1 || panel.sortMode < 0 || panel.sortMode > 3) {
             return false;
@@ -30,28 +30,28 @@ bool ValidSettings(const EditorSettings& s)
         && static_cast<int>(import.upAxis) >= 0 && static_cast<int>(import.upAxis) <= 2
         && static_cast<int>(import.normalMapConvention) >= 0 && static_cast<int>(import.normalMapConvention) <= 1
         && static_cast<int>(import.defaultCompression) >= 0 && static_cast<int>(import.defaultCompression) <= 7
-        && range(s.editorUiScale, 0.7f, 2.0f) && (s.language == "en" || s.language == "ja")
-        && range(s.cameraSpeed, 0.001f, 10000.0f) && range(s.cameraSensitivity, 0.001f, 100.0f)
-        && range(s.cameraOrthoHeight, 0.01f, 100000.0f) && range(s.gridSize, 0.001f, 10000.0f)
-        && range(s.snapPos, 0.001f, 10000.0f) && range(s.snapRot, 0.001f, 360.0f)
-        && range(s.snapScale, 0.001f, 10000.0f) && s.gizmoMode >= 0 && s.gizmoMode <= 2
-        && s.gizmoSpace >= 0 && s.gizmoSpace <= 1 && s.gizmoPivot >= 0 && s.gizmoPivot <= 1
-        && s.gameViewportAspect >= 0 && s.gameViewportAspect <= static_cast<int>(EditorContext::GameViewportAspect::iPhoneLandscape)
-        && s.playExecutionMode >= 0 && s.playExecutionMode <= static_cast<int>(PlayExecutionMode::STANDALONE)
-        && s.playFocusMode >= 0 && s.playFocusMode <= static_cast<int>(EditorContext::PlayFocusMode::Unfocused)
-        && s.mapActiveTool >= 0 && s.mapActiveTool <= static_cast<int>(EditorContext::MapTool::TerrainHole)
-        && s.navMeshDrawMode >= 0 && s.navMeshDrawMode <= 4 && s.viewMode >= 0 && s.viewMode <= 3
-        && range(s.navMeshDrawDistance, 0.0f, 100000.0f)
-        && s.autoSaveIntervalSec >= 10 && s.autoSaveIntervalSec <= 86400
-        && range(s.terrainBrushRadius, 0.01f, 10000.0f) && range(s.terrainBrushStrength, 0.0f, 10000.0f)
-        && s.terrainBrushFalloff >= 0 && s.terrainBrushFalloff <= 2
-        && s.terrainSculptMode >= 0 && s.terrainSculptMode <= 8
-        && s.animPreviewLabelMode >= 0 && s.animPreviewLabelMode <= 2
-        && s.animPreviewBackground >= 0 && s.animPreviewBackground <= 3
-        && range(s.animPreviewGhostOffset, 0.0f, 0.5f)
-        && range(s.animPreviewCameraPitch, -1.35f, 1.35f)
-        && range(s.animPreviewSpeed, 0.05f, 4.0f) && range(s.animPreviewFov, 12.0f, 90.0f)
-        && range(s.consoleDetailRatio, 0.1f, 0.8f)
+        && range(s.ui.scale, 0.7f, 2.0f) && (s.ui.language == "en" || s.ui.language == "ja")
+        && range(s.camera.speed, 0.001f, 10000.0f) && range(s.camera.sensitivity, 0.001f, 100.0f)
+        && range(s.camera.orthoHeight, 0.01f, 100000.0f) && range(s.sceneView.gridSize, 0.001f, 10000.0f)
+        && range(s.snap.pos, 0.001f, 10000.0f) && range(s.snap.rot, 0.001f, 360.0f)
+        && range(s.snap.scale, 0.001f, 10000.0f) && s.gizmo.mode >= 0 && s.gizmo.mode <= 2
+        && s.gizmo.space >= 0 && s.gizmo.space <= 1 && s.gizmo.pivot >= 0 && s.gizmo.pivot <= 1
+        && s.gameView.aspect >= 0 && s.gameView.aspect <= static_cast<int>(EditorContext::GameViewportAspect::iPhoneLandscape)
+        && s.gameView.playExecutionMode >= 0 && s.gameView.playExecutionMode <= static_cast<int>(PlayExecutionMode::STANDALONE)
+        && s.gameView.playFocusMode >= 0 && s.gameView.playFocusMode <= static_cast<int>(EditorContext::PlayFocusMode::Unfocused)
+        && s.mapMode.activeTool >= 0 && s.mapMode.activeTool <= static_cast<int>(EditorContext::MapTool::TerrainHole)
+        && s.debugOverlay.navMeshDrawMode >= 0 && s.debugOverlay.navMeshDrawMode <= 4 && s.debugOverlay.viewMode >= 0 && s.debugOverlay.viewMode <= 3
+        && range(s.debugOverlay.navMeshDrawDistance, 0.0f, 100000.0f)
+        && s.autosave.intervalSec >= 10 && s.autosave.intervalSec <= 86400
+        && range(s.terrainTool.brushRadius, 0.01f, 10000.0f) && range(s.terrainTool.brushStrength, 0.0f, 10000.0f)
+        && s.terrainTool.brushFalloff >= 0 && s.terrainTool.brushFalloff <= 2
+        && s.terrainTool.sculptMode >= 0 && s.terrainTool.sculptMode <= 8
+        && s.animationPreview.labelMode >= 0 && s.animationPreview.labelMode <= 2
+        && s.animationPreview.background >= 0 && s.animationPreview.background <= 3
+        && range(s.animationPreview.ghostOffset, 0.0f, 0.5f)
+        && range(s.animationPreview.cameraPitch, -1.35f, 1.35f)
+        && range(s.animationPreview.speed, 0.05f, 4.0f) && range(s.animationPreview.fov, 12.0f, 90.0f)
+        && range(s.console.detailRatio, 0.1f, 0.8f)
         && range(s.defaultImportOptions.unitScaleMultiplier, 0.000001f, 10000.0f);
 }
 } // namespace
@@ -96,7 +96,7 @@ void EditorApp::RegisterWorkspaceOperators()
                     return OpResult::Err("BAD_ARG", "設定値が許容範囲外です。");
                 }
                 std::unordered_set<std::string> names;
-                for (const auto& binding : after.hotkeyOverrides) {
+                for (const auto& binding : after.hotkeys.overrides) {
                     const auto& hotkeys = m_hotkeys.GetHotkeys();
                     const auto found = std::find_if(hotkeys.begin(), hotkeys.end(), [&binding](const auto& hotkey) {
                         return !hotkey.infoOnly && (hotkey.operatorId.empty() ? hotkey.name : hotkey.operatorId) == binding.name;
@@ -106,7 +106,7 @@ void EditorApp::RegisterWorkspaceOperators()
                         return OpResult::Err("BAD_ARG", "ホットキー名、重複またはキーコードが不正です。");
                     }
                 }
-                for (const auto& [panel, open] : after.panelVisibility) {
+                for (const auto& [panel, open] : after.panelState.visibility) {
                     static_cast<void>(open);
                     if (!FindPanelByName(panel)) {
                         return OpResult::Err("UNKNOWN_PANEL", panel);
@@ -115,7 +115,7 @@ void EditorApp::RegisterWorkspaceOperators()
                 m_settings = std::move(after);
                 ApplyEditorSettingsToContext(true);
                 ImGuiIO& io = ImGui::GetIO();
-                if (m_settings.multiViewportEnabled) {
+                if (m_settings.ui.multiViewport) {
                     io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
                 } else {
                     io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;

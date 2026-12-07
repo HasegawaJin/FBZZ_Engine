@@ -301,7 +301,7 @@ void RegisterSearchOperators(OperatorRegistry& registry)
         SelectEntity(ctx, object->GetID());
         ctx.focusTargetPosition = object->transform.worldPosition;
         ctx.focusTargetRadius = 0.0f;
-        ctx.requestFocusOnSelected = true;
+        ctx.requests.Post(request::FocusOnSelected{});
         return OpResult::Ok();
     };
     registry.Register(std::move(focus));
@@ -352,7 +352,7 @@ void EditorApp::CaptureNormalPanelVisibility()
         snapshot = &m_normalPanelVisibility;
     }
 
-    m_settings.panelVisibility.clear();
+    m_settings.panelState.visibility.clear();
     for (std::size_t index = 0; index < m_panels.size(); ++index) {
         const IPanel& panel = *m_panels[index];
         // View > Panels に出ないパネル (Build Settings / IBL Bake / Map Editor) は
@@ -361,13 +361,13 @@ void EditorApp::CaptureNormalPanelVisibility()
             continue;
         }
         const bool open = snapshot ? (*snapshot)[index] : panel.visible;
-        m_settings.panelVisibility.emplace_back(panel.GetWindowName(), open);
+        m_settings.panelState.visibility.emplace_back(panel.GetWindowName(), open);
     }
 }
 
 void EditorApp::RestorePanelVisibility()
 {
-    if (m_settings.panelVisibility.empty()) {
+    if (m_settings.panelState.visibility.empty()) {
         return;
     }
 
@@ -377,10 +377,10 @@ void EditorApp::RestorePanelVisibility()
         }
         const std::string name = panel->GetWindowName();
         const auto it = std::find_if(
-            m_settings.panelVisibility.begin(), m_settings.panelVisibility.end(),
+            m_settings.panelState.visibility.begin(), m_settings.panelState.visibility.end(),
             [&name](const auto& entry) { return entry.first == name; });
         // 保存に無いパネル (このバージョンで増えたもの) は既定の表示のままにする。
-        if (it != m_settings.panelVisibility.end()) {
+        if (it != m_settings.panelState.visibility.end()) {
             panel->visible = it->second;
         }
     }
@@ -578,7 +578,7 @@ void EditorApp::RegisterPanelOperators()
         op.kind     = OpKind::Action;
         op.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.InPrefabEditMode(); };
         op.exec = [](OpContext& c, const OpArgs&) -> OpResult {
-            c.ctx.requestClosePrefabEdit = true;
+            c.ctx.requests.Post(request::ClosePrefabEdit{});
             return OpResult::Ok();
         };
         m_operators.Register(std::move(op));

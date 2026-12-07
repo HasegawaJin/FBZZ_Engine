@@ -1558,7 +1558,7 @@ std::unique_ptr<ICommand> BuildMaterialSetShaderCommand([[maybe_unused]] editor:
                 return;
             }
             asset::AssetManager::ReloadPath(file.generic_string());
-            context->requestAssetBrowserRefresh = true;
+            context->requests.Post(request::RefreshAssetBrowser{});
         };
         return std::make_unique<LambdaCommand>("AI: Set Material Shader",
             [applyToDisk, materialFile, newAsset]() { applyToDisk(materialFile, newAsset); },

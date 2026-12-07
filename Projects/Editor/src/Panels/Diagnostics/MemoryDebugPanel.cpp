@@ -7,7 +7,7 @@
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Project/EditorSettings.hpp>
 namespace fbzz::editor {
-void MemoryDebugPanel::OnLoadSettings(const EditorSettings& settings) { SetMemoryHistoryRecording(settings.memoryProfilerRecording); }
-void MemoryDebugPanel::OnSaveSettings(EditorSettings& settings) const { settings.memoryProfilerRecording = IsMemoryHistoryRecording(); }
+void MemoryDebugPanel::OnLoadSettings(const EditorSettings& settings) { SetMemoryHistoryRecording(settings.profiler.memoryRecording); }
+void MemoryDebugPanel::OnSaveSettings(EditorSettings& settings) const { settings.profiler.memoryRecording = IsMemoryHistoryRecording(); }
 void MemoryDebugPanel::OnRenderContent(EditorContext& ctx) { DrawMemoryDebug(ctx); }
 }

@@ -418,7 +418,7 @@ OpResult PublishStroke(EditorContext& ctx, std::vector<ScatterChange> changes, s
     if (!command->TryExecute(reason)) {
         return OpResult::Err("SCATTER_FAILED", reason);
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     result.command = std::move(command);
     result.data = OpData::MakeObject();
     result.data.Set("count", OpData(static_cast<uint32_t>(count)));

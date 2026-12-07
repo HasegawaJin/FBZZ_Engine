@@ -216,7 +216,7 @@ bool SpriteEditorPanel::Apply(EditorContext& ctx)
     InvalidateSpriteUsers(ctx, m_texturePath);
     AssetDirtyRegistry::MarkClean(m_metaPath);
     m_pendingUndoSettings.erase(m_metaPath);
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     m_dirty = false;
     m_status = "Applied.";
     return true;

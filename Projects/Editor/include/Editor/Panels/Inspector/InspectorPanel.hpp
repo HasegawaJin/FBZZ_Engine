@@ -13,13 +13,21 @@
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <any>
+#include <memory>
 #include <string>
 #include <typeinfo>
 
 namespace fbzz::editor {
 
+struct AssetInspectorState;
+
 class InspectorPanel : public IPanel {
 public:
+    InspectorPanel();
+    ~InspectorPanel() override;
+    InspectorPanel(const InspectorPanel&) = delete;
+    InspectorPanel& operator=(const InspectorPanel&) = delete;
+
     void OnRegisterOperators(OperatorRegistry& registry) override;
     const char* GetWindowName() const override { return "Inspector"; }
     void OnShutdown() override;
@@ -58,6 +66,9 @@ private:
     MaterialPreviewView m_materialPreview; ///< Inspector で材質の編集内容を描くパネル所有のプレビュー。
     TexturePreviewView  m_texturePreview; ///< 画像の Inspector 下部プレビュー。
     FontPreviewView     m_fontPreview; ///< フォントの Inspector 下部プレビュー。
+
+    /// @note DrawAssetInspector の初回呼び出しで生成する。
+    std::unique_ptr<AssetInspectorState> m_assetState; ///< アセット Inspector の編集中ドラフト・Undo 追跡・読み込みキャッシュ。
 
     void DrawAssetInspector(EditorContext& ctx, const std::string& assetPath);
 };

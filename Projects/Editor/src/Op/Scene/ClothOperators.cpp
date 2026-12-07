@@ -106,9 +106,8 @@ void RegisterClothOperators(OperatorRegistry& registry)
         if (guid.empty()) {
             return OpResult::Err("META_FAILED", "布は保存済みですが .meta を作成できませんでした: " + filename);
         }
-        context.ctx.requestAssetBrowserRefresh = true;
-        context.ctx.requestRevealAssetPath = filename;
-        context.ctx.requestRevealAssetSelect = true;
+        context.ctx.requests.Post(request::RefreshAssetBrowser{});
+        context.ctx.requests.Post(request::RevealAsset{ filename, true });
         OpResult result;
         result.message = "Cloth saved: guid:" + guid + " (" + filename + ")";
         return result;

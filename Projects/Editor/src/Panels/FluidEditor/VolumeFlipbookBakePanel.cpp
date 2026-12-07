@@ -836,7 +836,7 @@ void VolumeFlipbookBakePanel::ApplyToMaterial(EditorContext& ctx)
             return false;
         }
         asset::AssetManager::ReloadPath(file);
-        context->requestAssetBrowserRefresh = true;
+        context->requests.Post(request::RefreshAssetBrowser{});
         return true;
     };
     auto command = std::make_unique<CheckedLambdaCommand>("Apply Volume Flipbook",
@@ -871,7 +871,7 @@ void VolumeFlipbookBakePanel::OpenInPrefabPreview(EditorContext& ctx)
         m_statusIsError = true;
         return;
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
 
     OpArgs args;
     args.Set("path", file.generic_string());

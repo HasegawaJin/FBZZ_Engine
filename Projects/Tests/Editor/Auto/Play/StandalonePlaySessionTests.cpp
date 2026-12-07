@@ -250,13 +250,13 @@ TEST_F(StandalonePlaySessionTest, SettingsKeepExecutionModeIndependentOfMaximize
     const auto config = m_request.project / L"Assets" / L"EditorConfig" / L"editor_settings.toml";
     ASSERT_TRUE(util::FileSystem::EnsureDirectory(config.parent_path()));
     editor::EditorSettings original;
-    original.playFocusMode = 1;
-    original.playExecutionMode = static_cast<int>(editor::PlayExecutionMode::STANDALONE);
+    original.gameView.playFocusMode = 1;
+    original.gameView.playExecutionMode = static_cast<int>(editor::PlayExecutionMode::STANDALONE);
     ASSERT_TRUE(original.Save(util::FileSystem::PathToUtf8(config), util::FileSystem::PathToUtf8(m_request.project)));
     editor::EditorSettings restored;
     ASSERT_TRUE(restored.Load(util::FileSystem::PathToUtf8(config), util::FileSystem::PathToUtf8(m_request.project)));
-    EXPECT_EQ(restored.playFocusMode, 1);
-    EXPECT_EQ(restored.playExecutionMode, 1);
+    EXPECT_EQ(restored.gameView.playFocusMode, 1);
+    EXPECT_EQ(restored.gameView.playExecutionMode, 1);
 }
 
 /// @brief Execution mode cannot switch while the owned child is running.

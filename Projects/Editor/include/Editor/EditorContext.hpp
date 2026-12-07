@@ -14,6 +14,7 @@
 #include <Editor/Scene/Editing/EditorSceneState.hpp>
 #include <Editor/Op/HotkeyScope.hpp>
 #include <Editor/Diagnostics/Rendering/RenderCaptureFrame.hpp>
+#include <Editor/EditorRequestQueue.hpp>
 #include <Editor/Script/Authoring/ScriptRequirementReview.hpp>
 #include <Editor/Diagnostics/Rendering/SpatialDebugVisualization.hpp>
 #include <Engine/Audio/Synthesis/SynthSpec.hpp>
@@ -148,18 +149,8 @@ struct EditorContext {
     /// @note AnimatorComponent はランタイム構造体なので、キャンバス座標は GO の instanceId または Controller アセットパスをキーにした別データとして保持する。
     std::unordered_map<std::string, GraphLayout> graphLayouts; ///< Animation Graph のエディター用配置。キーは Animator の instanceId または Controller アセットパス。
     AnimationGraphSelection animationGraphSelection; ///< Animation Graph、Inspector、プレビューが共有するグラフの選択状態。
-    /// @note  Inspector の Name 欄でステートを改名したことを Animation Graph パネルへ伝える 1 ショット。
-    /// @note  パネルの選択は名前が権威なので、伝えないと改名した瞬間に選択が外れる。
-    std::string animationGraphRenamedFrom; ///< Inspector が改名したステートの旧名。Graph が選択を更新したら消費する。
-    std::string animationGraphRenamedTo; ///< Inspector が改名したステートの新名。
-    /// @note  Inspector の Layers 欄でレイヤー名を改名したことを Animation Graph パネルへ伝える 1 ショット。
-    /// @note Graph はレイヤー名を識別子として保持するため、データ側だけ改名すると旧名が見つからず Base Layer へ戻り Mask 欄も消えたように見える。
-    std::string animationGraphLayerRenamedFrom; ///< Inspector が改名したアニメーションレイヤーの旧名。Graph が選択の保持に使う。
-    std::string animationGraphLayerRenamedTo; ///< Inspector が改名したアニメーションレイヤーの新名。
     /// @note  Inspector で追加・改名したレイヤーを Graph 側で表示する要求。空なら通常の選択を維持する。
     std::string animationGraphLayerFocus; ///< Inspector から Graph へ表示を依頼したレイヤー名。空なら現在の表示を維持する。
-    /// @note  Inspector で削除したレイヤー。Graph 側の古いステート選択を Base Layer に誤適用させない。
-    std::string animationGraphLayerRemoved; ///< Inspector が消したレイヤー名。Graph が失効したステート選択を取り除く。
     /// @note  Animation Graph と Inspector が共有する Controller アセット編集モデル。
     std::shared_ptr<scene::AnimatorComponent> animationControllerEditor; ///< Animation Graph と Inspector が共有所有する Controller アセットの編集中のモデル。
     std::string animationControllerEditorPath; ///< 編集中の Controller アセットを識別するパス。開いていなければ空。
@@ -303,9 +294,6 @@ struct EditorContext {
     {
         return HasScope(focusedPanelScope, scope);
     }
-    /// @note  F2 リネーム要求 (HotkeyManager → Hierarchy)。
-    /// @note リネームの編集バッファとフォーカス制御はパネル内部にあるため、キーの割り当てだけ HotkeyManager に集約し「何をするか」はパネルに残す 1 ショット。
-    bool  requestRenameSelected = false; ///< 選択中の名前を変更する一回限りの要求。Hierarchy が消費する。
     float viewportWidth   = 1280.0f; ///< Scene View の描画領域の幅 [px]。
     float viewportHeight  = 720.0f; ///< Scene View の描画領域の高さ [px]。
     bool  gameViewportFocused = false; ///< Game View が現在のフォーカスを持つか。
@@ -320,10 +308,6 @@ struct EditorContext {
     /// @note  Game View がこのフレームに実際に描かれ、上の矩形が «今の画面» を指しているか。
     /// @note 寸法と原点はパネルが描いたときにしか書かれず閉じている間は前回値が残るため、カーソル拘束のような «外れると操作不能» な用途は古い矩形を掴んではいけない。
     bool  gameViewportRectValid = false; ///< このフレームの Game View の表示矩形を、入力やカーソルの拘束で使えるか。
-    bool  requestGameViewportFocus = false; ///< Play 開始時の一回限りのフォーカス要求。ViewportPanel が消費する。
-    /// @note  Escape で解放したカーソルをゲームへ返す one-shot 要求。Game View をクリックしたときと
-    /// @note  オーバーレイの「Click to capture」から立ち、EditorApp が消費する。
-    bool  requestGameCursorCapture = false; ///< Game View がゲームへカーソルを返す一回限りの要求。EditorApp が消費する。
     /// @note  Play 開始時の «ウィンドウの並べ方»。カーソルの扱いはここでは決めない
     /// @note  (スクリプトの cursor.Push と playCursorOverride が決める)。
     enum class PlayFocusMode {
@@ -342,7 +326,6 @@ struct EditorContext {
     };
     PlayCursorOverride playCursorOverride = PlayCursorOverride::Game; ///< Play 中にゲームのカーソル制御を使うか、Editor で一時的に解放するか。
     bool  mapEditingMode = false; ///< Scene View を中心とするマップ制作向けワークスペースを有効にしているか。
-    bool  requestMapEditingModeToggle = false; ///< ツールバーやメニューからのワークスペース切り替え要求。
     /// @note  Map Editing Mode の選択中ツール。
     /// @note MapEditorPanel と Scene Viewport のオーバーレイツールバー / 数字キーが同じ選択状態を共有するため、パネルのローカル変数ではなく Context に置く。
     enum class MapTool {
@@ -487,37 +470,14 @@ struct EditorContext {
     PackageBuildService* packageBuild = nullptr; ///< EditorApp 所有の配布ビルドサービス。非表示の処理経路も同じ状態を使う。
     /// @note パネル外のビルド要求も配布ビルドと排他にする。
     std::function<bool()> packageOtherBuildBusy; ///< 配布ビルドと競合する別のビルドが実行中か問い合わせるコールバック。
-    bool           requestOpenBuildOutput  = false; ///< Build Output パネルを開く一回限りの要求。
-    bool           requestFocusBuildError  = false; ///< Build Output を開き、最初のエラーまで移動する一回限りの要求。
-
-    /// @note  パネル間リクエスト (one-shot フラグ: 発行側が true にセット → 受信側が処理後 false にリセット)
-    bool requestOpenProjectSettings  = false; ///< Project Settings パネルを開く一回限りの要求。
-    bool requestOpenBuildSettings    = false; ///< Build Settings パネルを開く一回限りの要求。
-    bool requestOpenAnalysis         = false; ///< Analysis パネルへ移動する一回限りの要求。
-    bool requestOpenAnimationGraph   = false; ///< 選んだ Controller を Animation Graph パネルで開く一回限りの要求。
-    bool requestOpenBehaviorTree     = false; ///< 選んだ .behaviortree を Behavior Tree パネルで開く一回限りの要求。
-    bool requestOpenSfxEditor        = false; ///< 選んだ .synth を SFX Editor で開く一回限りの要求。
-    bool requestOpenSequence         = false; ///< 選んだ .sequence を Sequence パネルで開く一回限りの要求。
-    /// @note  .fluid Inspector の «Bake in 3D» → Volume Flipbook Baker を開き、この .fluid を Fluid ソースにする。
-    /// @note  one-shot。消すのはパネル (要求を読んだとき)。
-    std::string requestVolumeFlipbookFluid; ///< Volume Flipbook Baker に読み込ませる .fluid のパス。空なら要求なし。
-    /// @note  .fluid ダブルクリック / Inspector の «Open in Fluid Editor» → Fluid Editor でこの .fluid を開く (実パス)。
-    /// @note  one-shot。消すのは Fluid Editor パネル (要求を読んだとき)。
-    std::string requestOpenFluidEditor; ///< Fluid Editor で開く .fluid の実パス。空なら要求なし。
-
-    /// @note  Inspector 等のアセット参照欄 → AssetBrowser: 参照先を一覧上で選択させる要求 (one-shot)。
-    /// @note パスは絶対 / Assets 相対どちらでもよく AssetBrowser 側が解決する。空文字 = 要求なし。
-    std::string requestRevealAssetPath; ///< Asset Browser で見せる項目のパス。絶対パスまたは Assets 相対で、空なら要求なし。
-    /// @note  true = 一覧で選択するだけでなく、Inspector の表示対象もそのアセットへ移す (ダブルクリック)。
-    bool        requestRevealAssetSelect = false; ///< 表示要求を処理した Asset Browser が選択と Inspector の対象も移すか。
+    /// @note  パネル・オペレーター・EditorApp の間の一回限りの要求 (パネルを開く、保存する、参照先を見せる、など)。
+    /// @note  発行側が request:: の型を Post し、処理側が同じ型を Take する。型の一覧は EditorRequestQueue.hpp。
+    EditorRequestQueue requests; ///< 未処理の一回限りの要求。
 
     /// @name Prefab 編集モード
     /// @{
     /// @note  編集中のシーンを一時退避して .prefab だけを開き、閉じるときに戻す。
     /// @note  「インスタンスを選んで Apply」だけだと、シーンに 1 個も置いていないものを直せない。
-    std::string requestOpenPrefabEdit; ///< Prefab 編集モードで開く .prefab の Assets 相対パス。空なら要求なし。
-    bool     requestSavePrefabEdit  = false; ///< 現在の Prefab 編集をディスクへ保存する一回限りの要求。
-    bool     requestClosePrefabEdit = false; ///< 現在の Prefab を保存せずに閉じる一回限りの要求。
     std::string prefabEditPath; ///< 編集中の Prefab の Assets 相対パス。通常のシーン編集時は空。
     bool     prefabEditDirty = false; ///< 編集中の Prefab に保存されていない変更があるか。
     [[nodiscard]] bool InPrefabEditMode() const { return !prefabEditPath.empty(); }
@@ -538,10 +498,6 @@ struct EditorContext {
     /// @note シーンの再読込は EntityID・選択・Undo 履歴を作り直すため、アセットとは別経路で未保存判定・Play 判定を通す。
     std::vector<std::string> pendingSceneReloads; ///< ディスク上で変わり、編集状態を確認してから読み直す .scene の絶対パス。
 
-    /// @note  パネルが書き換えた EditorSettings を今すぐ editor_settings.toml へ書き出す要求。
-    /// @note 通常の回収は Shutdown 一括だが、ビルド構成のように次の起動まで待てない設定があるため、強制終了しても直前の編集が残るようにする。
-    bool requestEditorSettingsSave   = false; ///< EditorSettings を通常の終了時保存を待たずに書き出す一回限りの要求。
-
     /// @brief ProjectSettings.toml の自動保存の状態。書くのは EditorApp、読むのは Project Settings パネル。
     enum class SettingsSaveState { Saved, Pending, Failed };
     SettingsSaveState projectSettingsSaveState = SettingsSaveState::Saved; ///< Project Settings パネルへ通知する自動保存の状態。EditorApp が更新する。
@@ -549,8 +505,6 @@ struct EditorContext {
     std::string       projectSettingsSavedClock; ///< 最後に ProjectSettings を保存したローカル時刻。まだ保存していなければ空。
     /// @brief 保存先の絶対パス (表示用)。
     std::string       projectSettingsPath; ///< Project Settings パネルに表示する ProjectSettings の絶対パス。
-    /// @brief 待ち時間を飛ばして今すぐ保存する要求 (失敗時の Retry)。one-shot。
-    bool              requestProjectSettingsSave = false; ///< 自動保存の待機を省いて ProjectSettings を書く一回限りの要求。
 
     /// @brief シーンのオートセーブ (Unreal 方式: 一定間隔で Library/AutoSave へ退避)。正本は EditorSettings。
     bool  sceneAutoSaveEnabled     = true; ///< 編集シーンを Library/AutoSave に定期退避するか。
@@ -559,19 +513,16 @@ struct EditorContext {
     float sceneAutoSaveRemainingSec = -1.0f; ///< 次の自動退避までの残り時間 [s]。計時していなければ負。
 
     /// @note  F キーフォーカス: ViewportPanel がセット → main.cpp が DebugCamera に適用してクリア
-    bool            requestFocusOnSelected = false; ///< Scene View の視点を現在の選択へ合わせる一回限りの要求。
     math::Vector3   focusTargetPosition    = {}; ///< フォーカス要求で使う選択対象の中心。ワールド座標。
     /// @note  選択バウンディング球の半径。0 は「バウンズ不明」で従来の固定距離フォーカスになる。
     float           focusTargetRadius      = 0.0f; ///< フォーカス対象を包む球の半径 [m]。不明なら 0。
 
     /// @note  カメラブックマーク呼び出し: ViewportPanel がセット → EditorApp が Teleport してクリア
-    bool             requestTeleportCamera  = false; ///< Scene View カメラをブックマーク位置へ移す一回限りの要求。
     math::Vector3    teleportPosition       = {}; ///< 移動要求に含まれるカメラ位置。ワールド座標。
     math::Quaternion teleportRotation       = {}; ///< 移動要求に含まれるカメラのワールド回転。
 
     /// @note  Scene View の射影切り替え: Operator / パネルがセット → EditorApp が DebugCamera へ適用してクリア。
     /// @note 射影を変えるとピボットからの距離も変わるため、Camera::m_projection だけの書き換えは pivot/focusDistance と食い違い、次のオービットで視点が飛ぶ (Teleport 要求と同じ理由)。ProjectionMode は enum class で完全な定義が要るため Camera.hpp を include する。
-    bool                    requestCameraProjection = false; ///< Scene View の射影モードを切り替える一回限りの要求。
     renderer::ProjectionMode cameraProjection       = renderer::ProjectionMode::Perspective; ///< Scene View カメラへ適用する透視または正投影の指定。
 
     /// @note  エディター専用: ロック中の EntityID 一覧（シリアライズしない）
@@ -641,9 +592,6 @@ struct EditorContext {
     /// @note  BehaviorTreePanel が開いているドキュメント (パネルが毎フレーム公開する)。
     /// @note  Operator の poll が「今この操作ができるか」を判定するのに使う。
     std::string behaviorTreeEditorPath; ///< Behavior Tree パネルが現在開いているドキュメントのパス。
-    /// @note  整列要求 (ワンショット)。パネルが消費して AutoLayout を実行する。
-    /// @note 整列は Undo スタックを通す必要があり、それを持つのはパネル。外から木の中身だけ書き換えると整列前へ戻せなくなる。
-    bool requestBehaviorTreeAutoLayout = false; ///< Undo 履歴を作る Behavior Tree の自動整列要求。パネルが消費する。
     /// @note  .animcontroller を AnimationGraphPanel へ渡す。
     /// @note selectedAssetPath への追従だと Asset Browser のクリックだけで編集対象が入れ替わり未保存の変更が確認なしに消えるため、「開く」を明示的な操作として切り出す。
     std::function<void(const std::string&)> openAnimationGraph; ///< 指定した .animcontroller を Animation Graph パネルで開くコールバック。
@@ -660,13 +608,8 @@ struct EditorContext {
     /// @note  デフォルトインポート設定 (EditorSettings に永続化)
     FbxImportOptions                        defaultImportOptions; ///< FBX インポートへ初期値として渡す設定。EditorSettings に保存する。
 
-    /// @note  Inspector → AssetBrowser: Reimport モーダルを開くリクエスト（empty = なし）
-    std::string                             requestOpenImportModal; ///< Asset Browser が再インポート画面を開く対象パス。空なら要求なし。
-
     std::function<void()>                   markSceneDirty; ///< 現在の編集対象に変更が発生したことを EditorApp に伝えるコールバック。
     std::function<void(const std::string&)> requestOpenScene; ///< 確認や未保存チェックを経由するシーンオープン要求のコールバック。
-    bool                                    requestAssetBrowserRefresh = false; ///< Asset Browser に一覧の再構築を要求する一回限りのフラグ。
-    bool                                    requestSaveScene = false; ///< 現在のシーンを保存する一回限りの要求。
 
     /// @note  AI (Command Bus の scene.open / scene.save) 専用のシーン入出力。確認モーダルを挟まない。
     /// @note  モーダルを開くとエディタが人のクリック待ちで止まり、バスの drain も止まる。
@@ -681,7 +624,7 @@ struct EditorContext {
     /// @note Favorites と同じく EditorSettings 経由で永続化され、左ツリー・グリッド・パンくずの複数の描画箇所が同じ 1 つの表を引くため ctx に置く。
     std::unordered_map<std::string, uint32_t> assetBrowserFolderColors; ///< フォルダーの絶対パスから IM_COL32 の表示色を引く永続設定。
     /// @note  一覧を作り直すべき変更が起きた回数。
-    /// @note requestAssetBrowserRefresh は Asset Browser を複数開けると最初に描いたパネルが消費して残りへ届かないため、世代を進め各パネルが自分の適用済み世代と比べる方式にした。
+    /// @note request::RefreshAssetBrowser は Asset Browser を複数開けると最初に描いたパネルが消費して残りへ届かないため、世代を進め各パネルが自分の適用済み世代と比べる方式にした。
     uint64_t                                 assetBrowserRefreshGeneration = 0; ///< 全 Asset Browser が自分の一覧を再構築するか比較する世代番号。
     /// @note ファイル内容の変更を全パネルの stat キャッシュへ伝え、選択と表示位置は維持する。
     uint64_t                                 assetBrowserMetadataGeneration = 0; ///< 一覧の選択と位置を保ちながらファイルの stat を更新するための世代番号。

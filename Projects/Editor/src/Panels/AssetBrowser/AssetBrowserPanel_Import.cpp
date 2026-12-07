@@ -844,7 +844,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
         }
         RefreshDirectory();
         // 他の枚も同じ変更を反映させる (監視しているのはこのパネルだけなので、 伝えないと 2 枚目以降は古い一覧のままになる)。
-        ctx.requestAssetBrowserRefresh = true;
+        ctx.requests.Post(request::RefreshAssetBrowser{});
     }
 
     // 書き込みが落ち着いた候補をインポートキューへ流す。ここから先は 手動 Import と同じ経路なので、進捗はいつもの EditorTaskOverlay に出る。
@@ -953,20 +953,23 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
 void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
 {
     // Inspector からの Reimport リクエスト（優先度高）
-    if (!ctx.requestOpenImportModal.empty()
+    const auto* importRequest = ctx.requests.Peek<request::OpenImportModal>();
+    if (importRequest != nullptr
+        && !importRequest->path.empty()
         && !m_importSettings.visible
         && !m_textureImportSettings.visible) {
+        const std::string requestedPath = importRequest->path;
         // 拡張子の分類で開くウィンドウを決める。以前は「テクスチャでなければモデル」という二分岐だったため、.mat や .wav に Reimport をかけると Model Import Settings が開き、Source DCC などそのアセットに存在しない項目が並んでいた。分類外は単に無視する。
         const ImportCategory reqCategory = CategoryForExtension(util::StringUtils::ToLower(
-            util::FileSystem::GetExtension(ctx.requestOpenImportModal)));
+            util::FileSystem::GetExtension(requestedPath)));
         if (IsTextureCategory(reqCategory)) {
-            m_textureImportSettings.path        = ctx.requestOpenImportModal;
+            m_textureImportSettings.path        = requestedPath;
             m_textureImportSettings.open        = true;
             m_textureImportSettings.visible     = true;
             m_textureImportSettings.needsInit   = true;
             m_textureImportSettings.fromWatcher = false;
         } else if (reqCategory == ImportCategory::Model) {
-            m_importSettings.path        = ctx.requestOpenImportModal;
+            m_importSettings.path        = requestedPath;
             m_importSettings.options     = ctx.defaultImportOptions;
             m_importSettings.open        = true;
             m_importSettings.visible     = true;
@@ -974,9 +977,9 @@ void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
             m_importSettings.fromWatcher = false;
         } else {
             FBZZ_LOG_WARN("AssetBrowser: no import settings for [%s]",
-                          ctx.requestOpenImportModal.c_str());
+                          requestedPath.c_str());
         }
-        ctx.requestOpenImportModal.clear();
+        ctx.requests.Cancel<request::OpenImportModal>();
     }
 
     // ウォッチャー確認キューが溜まっていて、Model Import Settings が閉じているなら自動オープン

@@ -225,7 +225,7 @@ void EditorApp::RegisterBuiltinOperators()
         "Hierarchy で選択中のノード名をインライン編集する。",
         OpKind::Action,
         [](OpContext& c, const OpArgs&) {
-            c.ctx.requestRenameSelected = true;
+            c.ctx.requests.Post(request::RenameSelected{});
             return OpResult::Ok();
         },
         [canEditScene](const OpContext& c, const OpArgs& a) {
@@ -287,7 +287,7 @@ void EditorApp::RegisterBuiltinOperators()
             }
             c.ctx.focusTargetPosition    = center;
             c.ctx.focusTargetRadius      = radius;
-            c.ctx.requestFocusOnSelected = true;
+            c.ctx.requests.Post(request::FocusOnSelected{});
             return OpResult::Ok();
         },
         hasSelection);
@@ -469,7 +469,7 @@ void EditorApp::RegisterBuiltinOperators()
         "マップ編集用のレイアウトへ切り替える。",
         OpKind::Action,
         [](OpContext& c, const OpArgs&) {
-            c.ctx.requestMapEditingModeToggle = true;
+            c.ctx.requests.Post(request::ToggleMapEditingMode{});
             return OpResult::Ok();
         },
         canEditScene,
@@ -478,17 +478,17 @@ void EditorApp::RegisterBuiltinOperators()
     add("tools.build_settings", "Build Settings...", "Tools",
         "ビルド設定を開く。",
         OpKind::Action,
-        [](OpContext& c, const OpArgs&) { c.ctx.requestOpenBuildSettings = true; return OpResult::Ok(); });
+        [](OpContext& c, const OpArgs&) { c.ctx.requests.Post(request::OpenBuildSettings{}); return OpResult::Ok(); });
 
     add("tools.project_settings", "Project Settings...", "Tools",
         "プロジェクト設定を開く。",
         OpKind::Action,
-        [](OpContext& c, const OpArgs&) { c.ctx.requestOpenProjectSettings = true; return OpResult::Ok(); });
+        [](OpContext& c, const OpArgs&) { c.ctx.requests.Post(request::OpenProjectSettings{}); return OpResult::Ok(); });
 
     add("tools.analysis", "Performance Profiler", "Tools",
         "Performance Profiler を開く。",
         OpKind::Action,
-        [](OpContext& c, const OpArgs&) { c.ctx.requestOpenAnalysis = true; return OpResult::Ok(); });
+        [](OpContext& c, const OpArgs&) { c.ctx.requests.Post(request::OpenAnalysis{}); return OpResult::Ok(); });
 
     add("tools.script_profiler", "Script Profiler", "Tools", "Script Profiler を開く。", OpKind::Action,
         [this](OpContext&, const OpArgs&) { InvokePanelFocus(FindPanelByName("Script Profiler")); return OpResult::Ok(); });

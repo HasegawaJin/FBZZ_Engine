@@ -299,7 +299,7 @@ void IblBakePanel::FinishBake(EditorContext& ctx, const BakeResult& result)
     m_progress = 100;
     m_status = Status::Done;
     m_statusMsg = std::string(LOCT("Saved")) + " " + result.message;
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
 }
 
 void IblBakePanel::OnShutdown()

@@ -1601,8 +1601,7 @@ bool RenameStateInGraph(EditorContext& ctx,
     // グラフパネルは「名前で覚えている選択」を持つので、Inspector から改名したときは
     // その追従を依頼する。放置すると次フレームの ResolveSelectionIndices が
     // 旧名を「消えたステート」と判定し、改名した瞬間に選択が外れる。
-    ctx.animationGraphRenamedFrom = oldName;
-    ctx.animationGraphRenamedTo   = newName;
+    ctx.requests.Post(request::AnimationGraphStateRenamed{ oldName, newName });
 
     MarkDirty(ctx);
     return true;
@@ -2691,20 +2690,18 @@ void AnimationGraphPanel::ApplyInspectorRenames(EditorContext& ctx)
 {
     // Inspector の Name 欄で起きた改名を、パネルが名前で覚えている選択へ取り込む。
     // グラフデータ側 (遷移・レイアウト) の張り替えは RenameStateInGraph が済ませている。
-    if (!ctx.animationGraphRenamedFrom.empty()) {
-        AdoptStateRename(ctx.animationGraphRenamedFrom, ctx.animationGraphRenamedTo);
-        ctx.animationGraphRenamedFrom.clear();
-        ctx.animationGraphRenamedTo.clear();
+    if (const auto stateRenamed = ctx.requests.Take<request::AnimationGraphStateRenamed>();
+        stateRenamed && !stateRenamed->from.empty()) {
+        AdoptStateRename(stateRenamed->from, stateRenamed->to);
     }
-    if (!ctx.animationGraphLayerRenamedFrom.empty()) {
-        const std::string oldName = ctx.animationGraphLayerRenamedFrom;
-        const std::string newName = ctx.animationGraphLayerRenamedTo;
+    if (const auto layerRenamed = ctx.requests.Take<request::AnimationGraphLayerRenamed>();
+        layerRenamed && !layerRenamed->from.empty()) {
+        const std::string oldName = layerRenamed->from;
+        const std::string newName = layerRenamed->to;
         AdoptLayerRename(oldName, newName);
         if (ctx.animationGraphSelection.layerName == oldName) {
             ctx.animationGraphSelection.layerName = newName;
         }
-        ctx.animationGraphLayerRenamedFrom.clear();
-        ctx.animationGraphLayerRenamedTo.clear();
     }
 }
 
@@ -2820,7 +2817,7 @@ void AnimationGraphPanel::DrawControllerDocument(
         if (saved) {
             ctx.animationControllerDirty = false;
             AssetDirtyRegistry::MarkClean(docPath);
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
             if (ctx.activeScene) {
                 asset::AnimatorControllerAsset controller;
                 if (asset::LoadAnimatorControllerAsset(docPath, controller)) {
@@ -3061,12 +3058,12 @@ void AnimationGraphPanel::DrawLayerSelector(
         ctx.animationGraphSelection.Clear();
     };
 
-    if (!ctx.animationGraphLayerRemoved.empty()) {
-        if (m_editingLayer == ctx.animationGraphLayerRemoved) {
+    if (const auto layerRemoved = ctx.requests.Take<request::AnimationGraphLayerRemoved>();
+        layerRemoved && !layerRemoved->name.empty()) {
+        if (m_editingLayer == layerRemoved->name) {
             m_editingLayer.clear();
             resetSelection();
         }
-        ctx.animationGraphLayerRemoved.clear();
     }
     if (!ctx.animationGraphLayerFocus.empty()) {
         const std::string requestedLayer = ctx.animationGraphLayerFocus;
@@ -4468,8 +4465,7 @@ void AnimationGraphPanel::RenameState(EditorContext& ctx,
     // 通知を残したままにすると次フレームに二重適用され (旧名はもう無いので実害は無いが)、
     // 「誰が改名したのか」が曖昧になるため、その場で消費しておく。
     AdoptStateRename(oldName, newName);
-    ctx.animationGraphRenamedFrom.clear();
-    ctx.animationGraphRenamedTo.clear();
+    ctx.requests.Cancel<request::AnimationGraphStateRenamed>();
 }
 
 void AnimationGraphPanel::RenameLayer(EditorContext& ctx,

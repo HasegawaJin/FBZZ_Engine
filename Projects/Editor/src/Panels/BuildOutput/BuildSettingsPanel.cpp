@@ -207,7 +207,7 @@ void BuildSettingsPanel::OnRenderContent(EditorContext& ctx)
             panel->m_checksValid = false;
             // Undo / Redo も編集と同じ重みで保存要求を出す: 落として開き直したとき、
             // 戻したはずの設定が復活していると追跡できない。
-            target->requestEditorSettingsSave = true;
+            target->requests.Post(request::SaveEditorSettings{});
         };
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Edit Build Settings",

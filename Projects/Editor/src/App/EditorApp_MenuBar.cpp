@@ -695,7 +695,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
                         ImGui::SetTooltip("%s\nClick to open Build Output", ctx.hotReloadMessage.c_str());
                     }
                     if (ImGui::IsItemClicked()) {
-                        ctx.requestOpenBuildOutput = true;
+                        ctx.requests.Post(request::OpenBuildOutput{});
                     }
                     if (playLabel) {
                         ImGui::SameLine(0.0f, kGap);
@@ -753,7 +753,7 @@ void EditorApp::DrawBuildNotificationBar(EditorContext& ctx)
     ImGui::SameLine(ImGui::GetWindowWidth() - btnW);
     if (ImGui::SmallButton("Show")) {
         // Build Output を開いて最初のエラーへスクロール
-        ctx.requestFocusBuildError = true;
+        ctx.requests.Post(request::FocusBuildError{});
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Dismiss")) {
@@ -863,8 +863,8 @@ void EditorApp::StartPlayMode(bool shadowBakePrepared, bool allowPhysicalInput)
     m_playPreviousPhysicalInputAllowed = core::Cursor::IsPhysicalInputAllowed();
     m_playInputPolicyApplied = true;
     core::Cursor::SetPhysicalInputAllowed(allowPhysicalInput);
-    m_ctx.requestGameViewportFocus = false;
-    m_ctx.requestGameCursorCapture = false;
+    m_ctx.requests.Cancel<request::FocusGameViewport>();
+    m_ctx.requests.Cancel<request::CaptureGameCursor>();
     m_playMode.Play(*m_scene, m_ctx.currentScenePath, m_resources);
     if (!m_playMode.IsPlaying()) {
         core::Cursor::SetPhysicalInputAllowed(m_playPreviousPhysicalInputAllowed);
@@ -906,7 +906,7 @@ void EditorApp::StartPlayMode(bool shadowBakePrepared, bool allowPhysicalInput)
         m_memoryLeakDiff.CaptureSessionBaselineIfAbsent(*m_ctx.resources);
     }
     if (m_playMode.IsPlaying() && allowPhysicalInput && m_ctx.playFocusMode != EditorContext::PlayFocusMode::Unfocused) {
-        m_ctx.requestGameViewportFocus = true;
+        m_ctx.requests.Post(request::FocusGameViewport{});
     }
 }
 

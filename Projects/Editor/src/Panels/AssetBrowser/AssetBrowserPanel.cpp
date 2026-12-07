@@ -237,8 +237,7 @@ void AssetBrowserPanel::OnRenderContent(EditorContext& ctx)
     // 一発フラグを世代番号へ移し替えてから、自分がまだ適用していない世代なら作り直す。
     // こうすると何枚開いていても、また閉じていた枚が開き直されたときも、
     // 同じ変更をちょうど 1 回ずつ反映できる。
-    if (ctx.requestAssetBrowserRefresh) {
-        ctx.requestAssetBrowserRefresh = false;
+    if (ctx.requests.Take<request::RefreshAssetBrowser>()) {
         ++ctx.assetBrowserRefreshGeneration;
     }
     if (m_appliedRefreshGeneration != ctx.assetBrowserRefreshGeneration) {

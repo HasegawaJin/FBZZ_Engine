@@ -181,7 +181,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             if (ctx.markSceneDirty) {
                 ctx.markSceneDirty();
             }
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
             OpResult result = OpResult::Ok();
             result.command = std::make_unique<CheckedLambdaCommand>("Create Animator Controller",
                 [apply, previous, next](std::string& reason) { return apply(previous, next, reason); },

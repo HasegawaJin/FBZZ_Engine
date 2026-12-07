@@ -618,7 +618,7 @@ std::string FluidExtrasWriteNewRecipe(EditorContext& ctx, const fluid::FluidReci
         outError = "Cannot write the .fluid: " + absPath;
         return {};
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     outError.clear();
     return absPath;
 }
@@ -2091,8 +2091,8 @@ void SetFluidAutoSaveEnabled(EditorContext& ctx, bool enabled)
     autoSave.enabled = enabled;
     autoSave.idle = 0.0f;
     // 次の起動へ持ち越す値なので、終了を待たずに editor_settings.toml へ書かせる
-    // (EditorSettings::fluidEditorAutoSave が保存先)。
-    ctx.requestEditorSettingsSave = true;
+    // (EditorSettings::autosave.fluidEditor が保存先)。
+    ctx.requests.Post(request::SaveEditorSettings{});
 }
 
 /// @name 部品の控え

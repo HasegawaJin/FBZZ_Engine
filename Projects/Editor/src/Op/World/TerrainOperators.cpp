@@ -1314,7 +1314,7 @@ OpResult RunTerrainMap(OpContext& context, const OpArgs& args, OpKind kind)
         if (!scene::SaveHeightMapToFile(path, image, true)) {
             return OpResult::Err("WRITE_FAILED", "Could not save " + path);
         }
-        context.ctx.requestAssetBrowserRefresh = true;
+        context.ctx.requests.Post(request::RefreshAssetBrowser{});
         const auto guid = asset::AssetDatabase::GuidFromPath(path);
         if (guid.empty()) {
             return OpResult::Err("META_FAILED", "PNG saved but asset metadata could not be created: " + path);
@@ -2575,7 +2575,7 @@ OpResult RunTerrainRecipe(OpContext& context, const OpArgs& args, bool save)
         if (content.size() > MAX_BYTES || !util::FileSystem::WriteTextAtomic(path, content)) {
             return OpResult::Err("WRITE_FAILED", "Could not save the terrain recipe.");
         }
-        context.ctx.requestAssetBrowserRefresh = true;
+        context.ctx.requests.Post(request::RefreshAssetBrowser{});
         if (asset::AssetDatabase::GuidFromPath(path).empty()) {
             return OpResult::Err("META_FAILED", "Recipe saved but its asset metadata could not be created: " + path);
         }

@@ -152,7 +152,7 @@ private:
                      const std::string& newName);
     /// 起きた改名を、名前で覚えている選択・編集状態へ反映する。
     /// パネル自身の RenameState からも、Inspector の Name 欄からの改名通知
-    /// (ctx.animationGraphRenamedFrom/To) からも通る。
+    /// (request::AnimationGraphStateRenamed) からも通る。
     void AdoptStateRename(const std::string& oldName, const std::string& newName);
     /// Inspector の Layers 欄で起きた改名を、Graph が名前で保持する編集対象へ反映する。
     void AdoptLayerRename(const std::string& oldName, const std::string& newName);

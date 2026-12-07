@@ -265,7 +265,7 @@ private:
     void CaptureEditorViewStateToSceneMeta();
     void ApplyEditorViewStateFromSceneMeta();
 
-    /// @brief 最近開いた/保存したシーンを先頭へ積む (EditorSettings::recentScenes を更新)。
+    /// @brief 最近開いた/保存したシーンを先頭へ積む (EditorSettings::sceneFile.recent を更新)。
     void AddRecentScene(const std::string& path);
 
     /// @brief オートセーブ / セッションロック / クラッシュ復旧 (Library/AutoSave 配下で完結)。

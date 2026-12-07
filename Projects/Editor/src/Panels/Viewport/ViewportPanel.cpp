@@ -206,13 +206,13 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
         auto& ctx = context.ctx;
         const auto action = args.GetString("action");
         if (action == "focus") {
-            ctx.requestGameViewportFocus = true;
+            ctx.requests.Post(request::FocusGameViewport{});
         } else if (!ctx.playMode || ctx.playMode->IsInEditor()) {
             return OpResult::Err("PLAY_REQUIRED", "ゲーム入力はPlay中に操作できます。");
         } else if (action == "acquire") {
-            ctx.requestGameCursorCapture = true;
+            ctx.requests.Post(request::CaptureGameCursor{});
         } else if (action == "release") {
-            ctx.requestGameCursorCapture = false;
+            ctx.requests.Cancel<request::CaptureGameCursor>();
             core::Cursor::ReleaseGameInput(core::CursorSuspendReason::RELEASED);
         } else {
             return OpResult::Err("BAD_ARG", "action");
@@ -471,7 +471,7 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
         ImGui::SetNextItemWidth(140.0f);
         DrawPlayCursorOverrideControl(ctx);
         if (released && ImGui::MenuItem("Acquire game input")) {
-            ctx.requestGameCursorCapture = true;
+            ctx.requests.Post(request::CaptureGameCursor{});
         }
         if (!released && ImGui::MenuItem("Release game input")) {
             core::Cursor::ReleaseGameInput(core::CursorSuspendReason::RELEASED);
@@ -988,7 +988,7 @@ void ViewportPanel::OnBeforeBegin(EditorContext& ctx)
         && ctx.playMode != nullptr && !ctx.playMode->IsInEditor()
         && !core::Cursor::IsSuppressed()
         && core::Cursor::GetEffectivePolicy().CapturesCursor();
-    if (m_kind == Kind::Game && ctx.requestGameViewportFocus && core::Cursor::IsPhysicalInputAllowed()) {
+    if (m_kind == Kind::Game && ctx.requests.Has<request::FocusGameViewport>() && core::Cursor::IsPhysicalInputAllowed()) {
         ImGui::SetNextWindowFocus();
     }
 }
@@ -1006,7 +1006,7 @@ ImGuiWindowFlags ViewportPanel::GetWindowFlags() const
 void ViewportPanel::OnAfterBegin(EditorContext& ctx)
 {
     if (m_kind == Kind::Game) {
-        ctx.requestGameViewportFocus = false;
+        ctx.requests.Cancel<request::FocusGameViewport>();
     }
     ImGui::PopStyleVar();
 }
@@ -1300,7 +1300,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
         if (viewportHovered && !core::Cursor::IsGameInputOwned() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)
             && !ImGui::IsAnyItemHovered()
             && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-            ctx.requestGameCursorCapture = true;
+            ctx.requests.Post(request::CaptureGameCursor{});
         }
 
         DrawCursorOverlay(ctx, viewportMin, size);
@@ -1410,7 +1410,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
                         bm.rotation = ctx.editorCamera->m_rotation;
                         bm.valid    = true;
                     } else if (bm.valid) {
-                        ctx.requestTeleportCamera = true;
+                        ctx.requests.Post(request::TeleportCamera{});
                         ctx.teleportPosition      = bm.position;
                         ctx.teleportRotation      = bm.rotation;
                     }
@@ -1479,7 +1479,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
                     bm.rotation = ctx.editorCamera->m_rotation;
                     bm.valid    = true;
                 } else if (bm.valid) {
-                    ctx.requestTeleportCamera = true;
+                    ctx.requests.Post(request::TeleportCamera{});
                     ctx.teleportPosition      = bm.position;
                     ctx.teleportRotation      = bm.rotation;
                 }

@@ -308,13 +308,13 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                         const std::string path = UniqueTerrainAssetPath(ctx, go ? go->name : "Terrain");
                         if (scene::TerrainAssetSerializer::Save(tc, TerrainAssetDiskPath(ctx, path))) {
                             edit.Change([&] { tc.terrainAssetPath = path; });
-                            ctx.requestAssetBrowserRefresh = true;
+                            ctx.requests.Post(request::RefreshAssetBrowser{});
                         }
                     }
                 } else {
                     if (ImGui::Button("Save Asset")) {
                         scene::TerrainAssetSerializer::Save(tc, TerrainAssetDiskPath(ctx, tc.terrainAssetPath));
-                        ctx.requestAssetBrowserRefresh = true;
+                        ctx.requests.Post(request::RefreshAssetBrowser{});
                     }
                     ImGui::SameLine();
                     if (ImGui::Button("Load Asset")) {
@@ -475,7 +475,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                         ImGui::BeginDisabled(result == material_edit_detail::CommitResult::CONFLICT);
                         if (ImGui::Button("Save .mat")) {
                             if (material_edit_detail::SaveAssetSnapshot(MaterialAssetDiskPath(ctx, capturedMaterialPath), matHandle)) {
-                                ctx.requestAssetBrowserRefresh = true;
+                                ctx.requests.Post(request::RefreshAssetBrowser{});
                             }
                         }
                         ImGui::EndDisabled();

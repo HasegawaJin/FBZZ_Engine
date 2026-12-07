@@ -339,7 +339,7 @@ void SaveSelectedAsAsset(EditorContext& ctx, const std::string& objectName,
                 if (auto* go = context->activeScene->GetGameObject(id)) {
                     go->prefabAssetPath = assetPath;
                 }
-            context->requestAssetBrowserRefresh = true;
+            context->requests.Post(request::RefreshAssetBrowser{});
         };
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Link Prefab Instance",
@@ -349,7 +349,7 @@ void SaveSelectedAsAsset(EditorContext& ctx, const std::string& objectName,
     if (ctx.markSceneDirty) {
         ctx.markSceneDirty();
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
 }
 
 
@@ -602,7 +602,7 @@ void DrawHierarchyPrefabMenu(EditorContext& ctx, DeferredHierarchyEdit& deferred
                 if (updated > 0) {
                     ClearEntitySelection(ctx);
                 }
-                ctx.requestAssetBrowserRefresh = true;
+                ctx.requests.Post(request::RefreshAssetBrowser{});
             };
         }
         if (ImGui::IsItemHovered()) {
@@ -1033,7 +1033,7 @@ void DrawHierarchyNode(EditorContext& ctx,
             ComputeGameObjectBounds(go, focusCenter, focusRadius);
             ctx.focusTargetPosition    = focusCenter;
             ctx.focusTargetRadius      = focusRadius;
-            ctx.requestFocusOnSelected = true;
+            ctx.requests.Post(request::FocusOnSelected{});
         }
     }
 
@@ -1233,10 +1233,10 @@ void SceneHierarchyPanel::HandlePanelRequests(EditorContext& ctx)
 {
     // フォーカスの申告は IPanel::OnRender が GetHotkeyScope() を見て行う。
     // ここに残すのは、パネル内部の状態 (編集バッファ) を要する要求だけ。
-    if (!ctx.requestRenameSelected) {
+    if (!ctx.requests.Has<request::RenameSelected>()) {
         return;
     }
-    ctx.requestRenameSelected = false;
+    ctx.requests.Cancel<request::RenameSelected>();
 
     if (!ctx.activeScene || ctx.selectedEntities.size() != 1) {
         return;

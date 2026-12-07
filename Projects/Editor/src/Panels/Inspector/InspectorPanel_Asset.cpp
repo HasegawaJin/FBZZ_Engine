@@ -8,6 +8,7 @@
 #include "InspectorCommon.hpp"
 #include "../../Material/MaterialAuthoringEditing.hpp"
 #include <optional>
+#include <Editor/Panels/Inspector/AssetInspectorState.hpp>
 #include <Editor/Panels/Inspector/InspectorPanel.hpp>
 #include <Editor/Panels/Animation/AnimationGraphInspector.hpp>
 #include <Editor/Panels/Animation/AnimationMaskPreview.hpp>
@@ -279,7 +280,7 @@ void InspectorPanel::FlushPendingDataAssetSaves(EditorContext& ctx)
         (void)AssetDirtyRegistry::Save(path);
     }
     if (state.refreshRequested) {
-        ctx.requestAssetBrowserRefresh = true;
+        ctx.requests.Post(request::RefreshAssetBrowser{});
         state.refreshRequested = false;
     }
 }
@@ -290,8 +291,16 @@ void InspectorPanel::ResetPendingDataAssetSaves()
     DataAssetState() = {};
 }
 
+/// AssetInspectorState が完全型になるこの翻訳単位で、unique_ptr メンバーの生成と破棄を実体化する。
+InspectorPanel::InspectorPanel() = default;
+InspectorPanel::~InspectorPanel() = default;
+
 void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& assetPath)
 {
+    if (!m_assetState) {
+        m_assetState = std::make_unique<AssetInspectorState>();
+    }
+    AssetInspectorState& inspectorState = *m_assetState;
     SynchronizeDataAssetProject(ctx);
     const std::string sourceExt =
         util::StringUtils::ToLower(util::FileSystem::GetExtension(assetPath));
@@ -321,7 +330,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
     {
         if (material_edit_detail::SaveAssetSnapshot(m_inspectedAssetPath, m_inspectedMat)) {
             AssetDirtyRegistry::MarkClean(m_inspectedAssetPath);
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
         }
     }
 
@@ -362,15 +371,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             return;
         }
         auto& mat = materialEdit->Draft();
-        struct MaterialUndoTracker {
-            ImGuiID activeId = 0;
-            asset::AssetHandle<asset::MaterialAsset> target;
-            asset::MaterialAsset::AuthoringSnapshotPtr expected;
-            asset::MaterialAssetAuthoring before;
-            bool active = false;
-            bool changed = false;
-        };
-        static MaterialUndoTracker undo;
+        auto& undo = inspectorState.materialUndo;
         const auto initialPublication = asset::ReadMaterialAuthoring(materialHandle);
         if (undo.target != materialHandle || (undo.expected && undo.expected != initialPublication)) {
             undo.active = false;
@@ -500,7 +501,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                     }
                 }
                 context->BumpMaterialPreviewRevision(capturedDisplay);
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             };
             ctx.undoStack->Push(std::make_unique<LambdaCommand>(
                 "Edit Material Asset",
@@ -510,7 +511,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             // 直接編集済みのため)。よってここで確定時点の保存を明示的に行う。apply() 内の
             // 保存は Undo/Redo 実行時にのみ効く。
             persistMaterial(after);
-            context->requestAssetBrowserRefresh = true;
+            context->requests.Post(request::RefreshAssetBrowser{});
         };
         if (!canRecordUndo || materialConflict) {
             undo.active = false;
@@ -621,7 +622,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             ImGui::TextColored({ 0.3f, 0.9f, 0.3f, 1.0f }, "Status: Imported");
             ImGui::Spacing();
             if (ImGui::Button("Reimport...")) {
-                ctx.requestOpenImportModal = absPath;
+                ctx.requests.Post(request::OpenImportModal{ absPath });
             }
 
             const auto handle = asset::AssetManager::Load<asset::ModelAsset>(absPath);
@@ -645,7 +646,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             ImGui::TextColored({ 1.0f, 0.6f, 0.1f, 1.0f }, "Status: Not Imported");
             ImGui::Spacing();
             if (ImGui::Button("Import...")) {
-                ctx.requestOpenImportModal = absPath;
+                ctx.requests.Post(request::OpenImportModal{ absPath });
             }
         }
     } else if (ext == asset::FZASSET_EXTENSION) {
@@ -740,7 +741,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 const std::string label =
                     "Reimport from " + util::FileSystem::GetFilename(fbxCandidate);
                 if (ImGui::Button(label.c_str())) {
-                    ctx.requestOpenImportModal = fbxCandidate;
+                    ctx.requests.Post(request::OpenImportModal{ fbxCandidate });
                 }
             }
         }
@@ -851,7 +852,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 const std::string label =
                     "Reimport from " + util::FileSystem::GetFilename(fbxCandidate);
                 if (ImGui::Button(label.c_str())) {
-                    ctx.requestOpenImportModal = fbxCandidate;
+                    ctx.requests.Post(request::OpenImportModal{ fbxCandidate });
                 }
             }
         }
@@ -870,11 +871,11 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             ImGui::TextDisabled("Type: Model Import Settings");
             ImGui::Spacing();
 
-            static std::shared_ptr<FbxImportOptions> modelDraft;
-            static std::uint64_t modelDiscardEpoch = 0;
-            static std::string      s_modelMetaPath;
-            static std::filesystem::file_time_type s_modelMetaWriteTime{};
-            static bool s_modelOptionsLoaded = false;
+            auto& modelDraft = inspectorState.model.draft;
+            auto& modelDiscardEpoch = inspectorState.model.discardEpoch;
+            auto& s_modelMetaPath = inspectorState.model.metaPath;
+            auto& s_modelMetaWriteTime = inspectorState.model.metaWriteTime;
+            auto& s_modelOptionsLoaded = inspectorState.model.optionsLoaded;
             std::error_code modelMetaTimeError;
             const auto currentModelMetaWriteTime =
                 std::filesystem::last_write_time(absPath, modelMetaTimeError);
@@ -953,8 +954,8 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             ImGui::SeparatorText("Animation");
             {
                 // スキャン結果は FBX ごとにキャッシュする。毎フレーム開くと重い。
-                static std::string   s_scannedFbxPath;
-                static FbxScanResult s_scan;
+                auto& s_scannedFbxPath = inspectorState.model.scannedFbxPath;
+                auto& s_scan = inspectorState.model.scan;
                 if (s_scannedFbxPath != sourcePath) {
                     s_scannedFbxPath = sourcePath;
                     s_scan = FbxImportTool::Scan(sourcePath);
@@ -1125,7 +1126,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 (isModelMetaDirty && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))) {
                 if (FbxMetaSerializer::SaveOptions(sourcePath, s_modelOptions)) {
                     AssetDirtyRegistry::MarkClean(absPath);
-                    ctx.requestAssetBrowserRefresh = true;
+                    ctx.requests.Post(request::RefreshAssetBrowser{});
                     s_modelOptionsLoaded = true;
                 }
             }
@@ -1137,7 +1138,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             }
             ImGui::SameLine();
             if (ImGui::Button("Reimport...")) {
-                ctx.requestOpenImportModal = sourcePath;
+                ctx.requests.Post(request::OpenImportModal{ sourcePath });
             }
 
             if (isModelMetaDirty) {
@@ -1151,10 +1152,10 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::Spacing();
 
         // TexDescSerializer で読み込んで設定を表示・編集できるようにする
-        static std::shared_ptr<asset::TextureAsset> textureDraft;
-        static std::uint64_t textureDiscardEpoch = 0;
-        static std::string         s_texPath;
-        static std::filesystem::file_time_type s_texWriteTime{};
+        auto& textureDraft = inspectorState.texture.draft;
+        auto& textureDiscardEpoch = inspectorState.texture.discardEpoch;
+        auto& s_texPath = inspectorState.texture.path;
+        auto& s_texWriteTime = inspectorState.texture.writeTime;
         std::error_code texTimeError;
         const auto currentTexWriteTime = std::filesystem::last_write_time(absPath, texTimeError);
         const bool externallyUpdated = !texTimeError
@@ -1227,7 +1228,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 asset::TexDescSerializer serializer;
                 if (serializer.Save(s_texAsset, absPath)) {
                     AssetDirtyRegistry::MarkClean(absPath);
-                    ctx.requestAssetBrowserRefresh = true;
+                    ctx.requests.Post(request::RefreshAssetBrowser{});
                     ctx.openSpriteEditor(absPath);
                 }
             }
@@ -1281,8 +1282,8 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             }
 
             if (s.spriteMode == asset::SpriteMode::Multiple) {
-                static int s_sliceColumns = 1;
-                static int s_sliceRows = 1;
+                auto& s_sliceColumns = inspectorState.texture.sliceColumns;
+                auto& s_sliceRows = inspectorState.texture.sliceRows;
                 ImGui::SeparatorText("Slice");
                 ImGui::SetNextItemWidth(90.0f);
                 property::InputInt("Columns", &s_sliceColumns);
@@ -1515,7 +1516,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             asset::TexDescSerializer ser;
             if (ser.Save(s_texAsset, absPath)) {
                 AssetDirtyRegistry::MarkClean(absPath);
-                ctx.requestAssetBrowserRefresh = true;
+                ctx.requests.Post(request::RefreshAssetBrowser{});
             }
         }
         ImGui::SameLine();
@@ -1553,9 +1554,9 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             if (ImGui::Button("Open .meta Inspector")) {
                 SelectAsset(ctx, texDescPath);
             }
-            static std::string s_cachedSpriteMetaPath;
-            static std::filesystem::file_time_type s_cachedSpriteMetaTime{};
-            static bool s_cachedIsSprite = false;
+            auto& s_cachedSpriteMetaPath = inspectorState.texture.cachedSpriteMetaPath;
+            auto& s_cachedSpriteMetaTime = inspectorState.texture.cachedSpriteMetaTime;
+            auto& s_cachedIsSprite = inspectorState.texture.cachedIsSprite;
             std::error_code spriteMetaTimeError;
             const auto spriteMetaTime = std::filesystem::last_write_time(
                 texDescPath, spriteMetaTimeError);
@@ -1591,7 +1592,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 asset::TexDescSerializer ser;
                 if (ser.Save(newAsset, texDescPath)) {
                     SelectAsset(ctx, texDescPath);
-                    ctx.requestAssetBrowserRefresh = true;
+                    ctx.requests.Post(request::RefreshAssetBrowser{});
                 }
             }
             ImGui::Spacing();
@@ -1605,15 +1606,15 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::TextDisabled("Type: Avatar Mask");
         ImGui::Spacing();
 
-        static std::shared_ptr<asset::AvatarMaskAsset> maskDraft;
-        static std::uint64_t maskDiscardEpoch = 0;
-        static std::string            s_maskPath;
-        static int                    s_maskAnchorNode = -1;
-        static std::string            s_maskSelectedPath;
-        static std::string            s_maskAnchorSourcePath;
-        static std::string            s_maskPresetPath;
-        static std::string            s_maskPresetMessage;
-        static std::filesystem::file_time_type s_maskWriteTime{};
+        auto& maskDraft = inspectorState.mask.draft;
+        auto& maskDiscardEpoch = inspectorState.mask.discardEpoch;
+        auto& s_maskPath = inspectorState.mask.path;
+        auto& s_maskAnchorNode = inspectorState.mask.anchorNode;
+        auto& s_maskSelectedPath = inspectorState.mask.selectedPath;
+        auto& s_maskAnchorSourcePath = inspectorState.mask.anchorSourcePath;
+        auto& s_maskPresetPath = inspectorState.mask.presetPath;
+        auto& s_maskPresetMessage = inspectorState.mask.presetMessage;
+        auto& s_maskWriteTime = inspectorState.mask.writeTime;
         std::error_code maskTimeError;
         const auto currentMaskWriteTime = std::filesystem::last_write_time(absPath, maskTimeError);
         const bool maskExternallyUpdated = !maskTimeError
@@ -1647,14 +1648,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         // .mask も他の Inspector アセットと同じく、1 回のウィジェット操作を 1 件の Undo
         // コマンドとして記録する。毎フレーム積むと Weight 入力中に中間値が大量に残り、
         // Apply 前の編集を Undo/Redo したとき表示と保存先が食い違う。
-        struct MaskUndoTracker {
-            std::string            path;
-            asset::AvatarMaskAsset before;
-            ImGuiID                activeId = 0;
-            bool                   active = false;
-            bool                   changed = false;
-        };
-        static MaskUndoTracker s_maskUndo;
+        auto& s_maskUndo = inspectorState.mask.undo;
         if (maskReloaded) {
             s_maskUndo = {};
         }
@@ -2040,8 +2034,8 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         drawDropZone("Drop bone here to Exclude", MaskRuleState::Exclude);
 
         if (maskSkeleton) {
-            static char s_maskSearch[128] = {};
-            static bool s_maskChangedOnly = false;
+            auto& s_maskSearch = inspectorState.mask.search;
+            auto& s_maskChangedOnly = inspectorState.mask.changedOnly;
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
             ImGui::InputTextWithHint("##mask_search", "Search bone name or path",
                                      s_maskSearch, sizeof(s_maskSearch));
@@ -2567,7 +2561,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                         capturedPath, error);
                 }
                 AssetDirtyRegistry::MarkClean(capturedPath);
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             };
             ctx.undoStack->Push(std::make_unique<LambdaCommand>(
                 "Edit Avatar Mask",
@@ -2638,7 +2632,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 std::error_code error;
                 s_maskWriteTime = std::filesystem::last_write_time(absPath, error);
                 AssetDirtyRegistry::MarkClean(absPath);
-                ctx.requestAssetBrowserRefresh = true;
+                ctx.requests.Post(request::RefreshAssetBrowser{});
             }
         }
         ImGui::SameLine();
@@ -2667,7 +2661,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0.20f, 0.90f, 0.35f, 1.0f), "1.0 Included");
 
-        static AnimationMaskPreview s_animationMaskPreview;
+        auto& s_animationMaskPreview = inspectorState.mask.preview;
         const float previewHeight =
             (std::max)(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing(), 180.0f);
         if (!s_animationMaskPreview.DrawPreview(ctx, absPath, s_mask, previewHeight)) {
@@ -2681,10 +2675,10 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::TextDisabled("Type: Terrain Asset");
         ImGui::Spacing();
 
-        static std::shared_ptr<scene::TerrainComponent> terrainDraft;
-        static std::uint64_t terrainDiscardEpoch = 0;
-        static std::string             s_terrainPath;
-        static bool                    s_terrainLoaded = false;
+        auto& terrainDraft = inspectorState.terrain.draft;
+        auto& terrainDiscardEpoch = inspectorState.terrain.discardEpoch;
+        auto& s_terrainPath = inspectorState.terrain.path;
+        auto& s_terrainLoaded = inspectorState.terrain.loaded;
         bool terrainDirty = false;
 
         if (!terrainDraft || s_terrainPath != absPath
@@ -2927,13 +2921,13 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
     } else if (ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac") {
         // 録音素材の試聴。テクスチャにプレビューがあって音だけ無いと、どんな音かは
         // ゲームを走らせるまで分からず探す手間が桁違いになる。
-        static std::string        s_audioPath;
-        static std::vector<float> s_audioWave;
-        static uint32_t           s_audioVoice = 0;
-        static bool               s_audioLoop  = false;
-        static bool               s_audioDecoded = false;
-        static float              s_audioSeconds = 0.0f;
-        static std::string        s_audioFormat;
+        auto& s_audioPath = inspectorState.audio.path;
+        auto& s_audioWave = inspectorState.audio.wave;
+        auto& s_audioVoice = inspectorState.audio.voice;
+        auto& s_audioLoop = inspectorState.audio.loop;
+        auto& s_audioDecoded = inspectorState.audio.decoded;
+        auto& s_audioSeconds = inspectorState.audio.seconds;
+        auto& s_audioFormat = inspectorState.audio.format;
 
         const std::string relPath = NormalizeAssetPath(absPath);
         auto* manager = core::Application::Get().GetAudioManager();
@@ -3054,9 +3048,9 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         // ここでは編集させない。SFX Editor が同じファイルの内容をメモリに持って編集するため、
         // 両方から書けると片方の未保存の変更をもう片方が黙って上書きする。ここは「今どんな音か」
         // を確かめ、必要なら編集面へ移るための面に絞る。
-        static std::string       s_synthPath;
-        static asset::SynthAsset s_synth;
-        static bool              s_synthValid = false;
+        auto& s_synthPath = inspectorState.synth.path;
+        auto& s_synth = inspectorState.synth.synth;
+        auto& s_synthValid = inspectorState.synth.valid;
         if (s_synthPath != absPath) {
             s_synthPath  = absPath;
             s_synthValid = asset::LoadSynthAssetFromFile(absPath, s_synth);
@@ -3086,7 +3080,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::SameLine();
         if (ImGui::Button("Open in SFX Editor")) {
             SelectAsset(ctx, absPath);
-            ctx.requestOpenSfxEditor = true;
+            ctx.requests.Post(request::OpenSfxEditor{});
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("Reload")) {
@@ -3097,13 +3091,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::SeparatorText("Preview");
         m_fontPreview.Draw(ctx, absPath, 240.0f);
     } else if (ext == ".curve" || ext == ".gradient") {
-        struct CachedPreview {
-            std::string path;
-            std::filesystem::file_time_type lastWriteTime{};
-            asset::ParticleCurveAsset asset;
-            bool valid = false;
-        };
-        static CachedPreview preview;
+        auto& preview = inspectorState.curvePreview;
         std::error_code ec;
         const auto writeTime = std::filesystem::last_write_time(
             util::FileSystem::PathFromUtf8(absPath), ec);
@@ -3196,13 +3184,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         }
 
         // Undo: 掴んでから離すまでを 1 操作として積む (.mat / .fzdata と同じ粒度)。
-        struct PhysMatUndoTracker {
-            std::string                  path;
-            asset::PhysicsMaterialAsset  before;
-            ImGuiID                      activeId = 0;
-            bool                         active   = false;
-        };
-        static PhysMatUndoTracker physmatUndo;
+        auto& physmatUndo = inspectorState.physMatUndo;
         const ImGuiID activeAfter = ImGui::GetActiveID();
 
         auto pushPhysMatCommand = [&ctx, &relPath, &absPath](
@@ -3224,7 +3206,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 // メモリだけ戻すと次のロードで巻き戻るため、ディスクへも書き戻す。
                 QueuePhysicsMaterialSave(capturedAbs, h);
                 if (AssetDirtyRegistry::Save(capturedAbs)) {
-                    context->requestAssetBrowserRefresh = true;
+                    context->requests.Post(request::RefreshAssetBrowser{});
                 }
             };
             ctx.undoStack->Push(std::make_unique<LambdaCommand>(
@@ -3270,7 +3252,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
             ImGui::TextDisabled(AssetDirtyRegistry::IsDirty(savePath)
                                 ? "Saving on release..." : "Auto-saved");
     } else if (ext == ".fluid") {
-        DrawFluidAssetInspector(absPath, ctx.resources, ctx.imguiRenderer, &ctx.requestVolumeFlipbookFluid);
+        DrawFluidAssetInspector(absPath, ctx.resources, ctx.imguiRenderer);
     } else if (ext == ".fga" || asset::IsVectorFieldPng(absPath)) {
         // VectorField (焼いた速度場)
         // 焼き直しは «レシピ → グリッド» の一方通行で、元のレシピはファイルに残らない
@@ -3298,11 +3280,11 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         ImGui::SeparatorText("Re-bake");
 
         static const char* kRecipeLabels[] = { "Curl", "Vortex", "Tornado", "Sphere", "Turbulence" };
-        static int   s_recipe     = 0;
-        static int   s_resolution = 32;
-        static float s_extents[3] = { 5.0f, 5.0f, 5.0f };
-        static int   s_seed       = 1;
-        static float s_strength   = 1.0f;
+        auto& s_recipe = inspectorState.vectorField.recipe;
+        auto& s_resolution = inspectorState.vectorField.resolution;
+        auto& s_extents = inspectorState.vectorField.extents;
+        auto& s_seed = inspectorState.vectorField.seed;
+        auto& s_strength = inspectorState.vectorField.strength;
 
         property::Combo("Recipe", &s_recipe, kRecipeLabels, IM_ARRAYSIZE(kRecipeLabels));
         property::SliderInt("Resolution", &s_resolution, 8, 64);

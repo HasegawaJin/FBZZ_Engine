@@ -165,28 +165,28 @@ void ConsolePanel::OnShutdown()
 
 void ConsolePanel::OnLoadSettings(const EditorSettings& settings)
 {
-    m_showDebug   = settings.consoleShowDebug;
-    m_showInfo    = settings.consoleShowInfo;
-    m_showWarn    = settings.consoleShowWarn;
-    m_showError   = settings.consoleShowError;
-    m_autoScroll  = settings.consoleAutoScroll;
-    m_collapse    = settings.consoleCollapse;
-    m_clearOnPlay = settings.consoleClearOnPlay;
-    m_showDetail  = settings.consoleShowDetail;
-    m_detailRatio = std::clamp(settings.consoleDetailRatio, 0.10f, 0.80f);
+    m_showDebug   = settings.console.showDebug;
+    m_showInfo    = settings.console.showInfo;
+    m_showWarn    = settings.console.showWarn;
+    m_showError   = settings.console.showError;
+    m_autoScroll  = settings.console.autoScroll;
+    m_collapse    = settings.console.collapse;
+    m_clearOnPlay = settings.console.clearOnPlay;
+    m_showDetail  = settings.console.showDetail;
+    m_detailRatio = std::clamp(settings.console.detailRatio, 0.10f, 0.80f);
 }
 
 void ConsolePanel::OnSaveSettings(EditorSettings& settings) const
 {
-    settings.consoleShowDebug   = m_showDebug;
-    settings.consoleShowInfo    = m_showInfo;
-    settings.consoleShowWarn    = m_showWarn;
-    settings.consoleShowError   = m_showError;
-    settings.consoleAutoScroll  = m_autoScroll;
-    settings.consoleCollapse    = m_collapse;
-    settings.consoleClearOnPlay = m_clearOnPlay;
-    settings.consoleShowDetail  = m_showDetail;
-    settings.consoleDetailRatio = m_detailRatio;
+    settings.console.showDebug   = m_showDebug;
+    settings.console.showInfo    = m_showInfo;
+    settings.console.showWarn    = m_showWarn;
+    settings.console.showError   = m_showError;
+    settings.console.autoScroll  = m_autoScroll;
+    settings.console.collapse    = m_collapse;
+    settings.console.clearOnPlay = m_clearOnPlay;
+    settings.console.showDetail  = m_showDetail;
+    settings.console.detailRatio = m_detailRatio;
 }
 
 bool ConsolePanel::FiltersChanged() const

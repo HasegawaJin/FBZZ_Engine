@@ -193,7 +193,7 @@ void RegisterStandalonePlayOperators(OperatorRegistry& registry)
     operation.exec = [](OpContext& context, const OpArgs& arguments) {
         context.ctx.playExecutionMode = arguments.GetString("mode") == "standalone"
             ? PlayExecutionMode::STANDALONE : PlayExecutionMode::IN_EDITOR;
-        context.ctx.requestEditorSettingsSave = true;
+        context.ctx.requests.Post(request::SaveEditorSettings{});
         return OpResult::Ok();
     };
     registry.Register(std::move(operation));

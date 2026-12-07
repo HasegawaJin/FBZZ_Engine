@@ -1251,7 +1251,7 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
                 std::error_code createError;
                 fs::create_directories(fs::path(target).parent_path(), createError);
                 if (fbzz::ai::SaveBehaviorTreeAsset(target, templateTree)) {
-                    context->requestAssetBrowserRefresh = true;
+                    context->requests.Post(request::RefreshAssetBrowser{});
                 }
             },
             [context, target, existed, previous]() {
@@ -1261,7 +1261,7 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
                 } else {
                     fs::remove(target, removeError);
                 }
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             });
     }
 
@@ -1702,12 +1702,12 @@ std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
     return std::make_unique<LambdaCommand>(std::move(commandLabel),
         [context, target, newTree]() {
             if (fbzz::ai::SaveBehaviorTreeAsset(target, newTree)) {
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             }
         },
         [context, target, oldTree]() {
             if (fbzz::ai::SaveBehaviorTreeAsset(target, oldTree)) {
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             }
         });
 }

@@ -166,7 +166,7 @@ TEST_F(EditorIdleWorkTest, StatusBarShowsManagedBuildProgressWithConsoleClosed)
     Frame(draw);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
     Frame(draw);
-    EXPECT_TRUE(Context().requestOpenBuildOutput);
+    EXPECT_TRUE(Context().requests.Has<editor::request::OpenBuildOutput>());
     EXPECT_FALSE(consoleVisible);
     editor::ConsoleSink sink;
     editor::ConsolePanel console(sink);
@@ -452,7 +452,7 @@ TEST_F(EditorIdleWorkTest, AssetMetadataRemainsCachedUntilRefreshAndThenUpdates)
     const auto root = util::FileSystem::PathToUtf8(directory);
     IdleAssetBrowser browser(root);
     editor::EditorSettings settings;
-    auto& state = settings.AssetBrowserPanelAt(1);
+    auto& state = settings.assetBrowser.PanelAt(1);
     state.viewMode = 1;
     state.currentFolder = root;
     browser.OnLoadSettings(settings);
@@ -464,7 +464,7 @@ TEST_F(EditorIdleWorkTest, AssetMetadataRemainsCachedUntilRefreshAndThenUpdates)
     ++Context().assetBrowserMetadataGeneration;
     EXPECT_NE(Frame(draw).find("6 B"), std::string::npos);
     { std::ofstream output(directory / "New.txt"); output << "new"; }
-    Context().requestAssetBrowserRefresh = true;
+    Context().requests.Post(editor::request::RefreshAssetBrowser{});
     EXPECT_NE(Frame(draw).find("New.txt"), std::string::npos);
 }
 
@@ -477,7 +477,7 @@ TEST_F(EditorIdleWorkTest, AssetBrowserMenusDistinguishFileFolderAndBackground)
     const auto root = util::FileSystem::PathToUtf8(directory);
     IdleAssetBrowser browser(root);
     editor::EditorSettings settings;
-    auto& state = settings.AssetBrowserPanelAt(1);
+    auto& state = settings.assetBrowser.PanelAt(1);
     state.viewMode = 1;
     state.currentFolder = root;
     browser.OnLoadSettings(settings);

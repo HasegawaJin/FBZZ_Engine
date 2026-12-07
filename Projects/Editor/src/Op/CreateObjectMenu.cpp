@@ -226,7 +226,7 @@ OpResult InvokePendingObjectCreate(EditorContext& ctx, PendingObjectCreate& pend
     if (result.ok && taken.beginRename && !rowMayBeHidden) {
         const OpData* ids = result.data.Find("ids");
         if (ids != nullptr && ids->AsArray().size() == 1) {
-            ctx.requestRenameSelected = true;
+            ctx.requests.Post(request::RenameSelected{});
         }
     }
     return result;

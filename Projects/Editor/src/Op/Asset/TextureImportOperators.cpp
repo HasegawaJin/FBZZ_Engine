@@ -416,13 +416,13 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
                             reason = "Texture settings could not be saved.";
                             return false;
                         }
-                        ctx.requestAssetBrowserRefresh = true;
+                        ctx.requests.Post(request::RefreshAssetBrowser{});
                         return true;
                     };
                     result.command = std::make_unique<CheckedLambdaCommand>("Edit Texture Import Settings",
                         [apply, before, after](std::string& reason) { return apply(before, after, reason); },
                         [apply, before, after](std::string& reason) { return apply(after, before, reason); });
-                    ctx.requestAssetBrowserRefresh = true;
+                    ctx.requests.Post(request::RefreshAssetBrowser{});
                 }
             } else if (name == "import") {
                 asset::InvalidateTextureImportSettings(path);

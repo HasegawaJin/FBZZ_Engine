@@ -136,7 +136,7 @@ export function MigrateProjectSettings(text) {
 }
 
 
-/** @brief 個人状態 (Library/EditorLocalState.toml) が持つトップレベルのセクション。EditorSettings.cpp の ReflectLocal と同じ。 */
+/** @brief 個人状態 (Library/EditorLocalState.toml) が持つトップレベルのセクション。EditorSettings.cpp の ReflectLocal (EditorSettingsSections.cpp の各 Reflect) と同じ。 */
 const LOCAL_SECTIONS = new Set(['profiler', 'camera', 'camera_bookmarks', 'scene', 'asset_browser', 'panels',
     'console', 'animation_preview', 'inspector_sections', 'fluid_editor_state', 'sfx_editor']);
 

@@ -309,7 +309,7 @@ bool WriteParticleMaterial(const std::string& fluidPath, const FluidMaterialSour
     asset::AssetManager::ReloadPath(materialDisk);
     asset::AssetManager::FlushFailed();
     if (s_context != nullptr) {
-        s_context->requestAssetBrowserRefresh = true;
+        s_context->requests.Post(request::RefreshAssetBrowser{});
     }
     s_state.outputsChecked = false;
     outRelativePath = NormalizeAssetPath(materialDisk);
@@ -462,7 +462,7 @@ void DrawFluidAssetInspector(const std::string& absPath,
 
     ImGui::BeginDisabled(s_context == nullptr);
     if (ImGui::Button("Open in Fluid Editor", { -1.0f, ImGui::GetFrameHeight() * 1.8f })) {
-        s_context->requestOpenFluidEditor = absPath;
+        s_context->requests.Post(request::OpenFluidEditor{ absPath });
     }
     ImGui::EndDisabled();
     Tooltip("発生源・力・障害物・見た目・出力の編集と、ライブプレビューは Fluid Editor で行います。\n"

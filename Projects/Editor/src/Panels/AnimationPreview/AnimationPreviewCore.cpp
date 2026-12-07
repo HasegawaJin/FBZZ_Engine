@@ -2377,56 +2377,56 @@ void ShutdownAnimationPreview()
 void LoadAnimationPreviewSettings(const EditorSettings& settings)
 {
     auto& state = animpreview::g_state;
-    state.showMesh           = settings.animPreviewShowMesh;
-    state.showBones          = settings.animPreviewShowBones;
-    state.showBoneNames      = settings.animPreviewShowBoneNames;
-    state.showTrail          = settings.animPreviewShowTrail;
-    state.showGhost          = settings.animPreviewShowGhost;
-    state.showInfo           = settings.animPreviewShowInfo;
-    state.showCurves         = settings.animPreviewShowCurves;
-    state.showRootMotion     = settings.animPreviewShowRootMotion;
-    state.labelMode          = std::clamp(settings.animPreviewLabelMode, 0, 2);
-    state.ghostOffsetSeconds = std::clamp(settings.animPreviewGhostOffset, 0.0f, 0.5f);
-    state.loop               = settings.animPreviewLoop;
-    state.speed              = std::clamp(settings.animPreviewSpeed, 0.05f, 4.0f);
-    state.yaw                = settings.animPreviewCameraYaw;
-    state.pitch              = std::clamp(settings.animPreviewCameraPitch, -1.35f, 1.35f);
+    state.showMesh           = settings.animationPreview.showMesh;
+    state.showBones          = settings.animationPreview.showBones;
+    state.showBoneNames      = settings.animationPreview.showBoneNames;
+    state.showTrail          = settings.animationPreview.showTrail;
+    state.showGhost          = settings.animationPreview.showGhost;
+    state.showInfo           = settings.animationPreview.showInfo;
+    state.showCurves         = settings.animationPreview.showCurves;
+    state.showRootMotion     = settings.animationPreview.showRootMotion;
+    state.labelMode          = std::clamp(settings.animationPreview.labelMode, 0, 2);
+    state.ghostOffsetSeconds = std::clamp(settings.animationPreview.ghostOffset, 0.0f, 0.5f);
+    state.loop               = settings.animationPreview.loop;
+    state.speed              = std::clamp(settings.animationPreview.speed, 0.05f, 4.0f);
+    state.yaw                = settings.animationPreview.cameraYaw;
+    state.pitch              = std::clamp(settings.animationPreview.cameraPitch, -1.35f, 1.35f);
 
-    state.view.showGrid      = settings.animPreviewShowGrid;
-    state.view.showGroundRing = settings.animPreviewShowGroundRing;
-    state.view.wireframe     = settings.animPreviewWireframe;
-    state.view.showAxisGizmo = settings.animPreviewShowAxisGizmo;
+    state.view.showGrid      = settings.animationPreview.showGrid;
+    state.view.showGroundRing = settings.animationPreview.showGroundRing;
+    state.view.wireframe     = settings.animationPreview.wireframe;
+    state.view.showAxisGizmo = settings.animationPreview.showAxisGizmo;
     state.view.background    =
-        std::clamp(settings.animPreviewBackground, 0, animpreview::kPreviewBackgroundCount - 1);
-    state.view.fovY          = std::clamp(settings.animPreviewFov, 12.0f, 90.0f);
-    state.view.lightYaw      = settings.animPreviewLightYaw;
+        std::clamp(settings.animationPreview.background, 0, animpreview::kPreviewBackgroundCount - 1);
+    state.view.fovY          = std::clamp(settings.animationPreview.fov, 12.0f, 90.0f);
+    state.view.lightYaw      = settings.animationPreview.lightYaw;
 }
 
 void SaveAnimationPreviewSettings(EditorSettings& settings)
 {
     const auto& state = animpreview::g_state;
-    settings.animPreviewShowMesh       = state.showMesh;
-    settings.animPreviewShowBones      = state.showBones;
-    settings.animPreviewShowBoneNames  = state.showBoneNames;
-    settings.animPreviewShowTrail      = state.showTrail;
-    settings.animPreviewShowGhost      = state.showGhost;
-    settings.animPreviewShowInfo       = state.showInfo;
-    settings.animPreviewShowCurves     = state.showCurves;
-    settings.animPreviewShowRootMotion = state.showRootMotion;
-    settings.animPreviewLabelMode      = state.labelMode;
-    settings.animPreviewGhostOffset    = state.ghostOffsetSeconds;
-    settings.animPreviewLoop           = state.loop;
-    settings.animPreviewSpeed          = state.speed;
-    settings.animPreviewCameraYaw      = state.yaw;
-    settings.animPreviewCameraPitch    = state.pitch;
+    settings.animationPreview.showMesh       = state.showMesh;
+    settings.animationPreview.showBones      = state.showBones;
+    settings.animationPreview.showBoneNames  = state.showBoneNames;
+    settings.animationPreview.showTrail      = state.showTrail;
+    settings.animationPreview.showGhost      = state.showGhost;
+    settings.animationPreview.showInfo       = state.showInfo;
+    settings.animationPreview.showCurves     = state.showCurves;
+    settings.animationPreview.showRootMotion = state.showRootMotion;
+    settings.animationPreview.labelMode      = state.labelMode;
+    settings.animationPreview.ghostOffset    = state.ghostOffsetSeconds;
+    settings.animationPreview.loop           = state.loop;
+    settings.animationPreview.speed          = state.speed;
+    settings.animationPreview.cameraYaw      = state.yaw;
+    settings.animationPreview.cameraPitch    = state.pitch;
 
-    settings.animPreviewShowGrid       = state.view.showGrid;
-    settings.animPreviewShowGroundRing = state.view.showGroundRing;
-    settings.animPreviewWireframe      = state.view.wireframe;
-    settings.animPreviewShowAxisGizmo  = state.view.showAxisGizmo;
-    settings.animPreviewBackground     = state.view.background;
-    settings.animPreviewFov            = state.view.fovY;
-    settings.animPreviewLightYaw       = state.view.lightYaw;
+    settings.animationPreview.showGrid       = state.view.showGrid;
+    settings.animationPreview.showGroundRing = state.view.showGroundRing;
+    settings.animationPreview.wireframe      = state.view.wireframe;
+    settings.animationPreview.showAxisGizmo  = state.view.showAxisGizmo;
+    settings.animationPreview.background     = state.view.background;
+    settings.animationPreview.fov            = state.view.fovY;
+    settings.animationPreview.lightYaw       = state.view.lightYaw;
 }
 
 } // namespace fbzz::editor

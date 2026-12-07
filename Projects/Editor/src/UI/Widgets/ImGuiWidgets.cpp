@@ -2589,7 +2589,7 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
                                       contentRight - btn - style.ItemInnerSpacing.x - x);
 
     // 表示だけを訳す。ID は上の PushID(label) が原文から作っているので、
-    // カードの開閉状態 (EditorSettings::inspectorSectionState) は言語を跨いで保たれる。
+    // カードの開閉状態 (EditorSettings::panelState.inspectorSections) は言語を跨いで保たれる。
     const char* localized = LOCT(label);
 
     const std::string shown      = ElideToWidth(localized, labelAvail);

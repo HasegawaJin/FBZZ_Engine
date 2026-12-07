@@ -900,7 +900,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     if(!unchanged&&!scene::SaveWorldPartitionManifest(util::FileSystem::PathToUtf8(manifestPath),manifest,error)) {
         return OpResult::Err("WRITE_FAILED",error);
     }
-    ctx.requestAssetBrowserRefresh=true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     OpData data=OpData::MakeObject();
     data.Set("partition",owner);
     data.Set("manifest",reference);
@@ -1064,7 +1064,7 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
     if(!unchanged&&!scene::SaveWorldPartitionManifest(util::FileSystem::PathToUtf8(manifestPath),manifest,error)) {
         return OpResult::Err("WRITE_FAILED",error);
     }
-    ctx.requestAssetBrowserRefresh=true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     OpData data=OpData::MakeObject();
     data.Set("manifest",settings.manifestPath);
     data.Set("cells",static_cast<int>(manifest.cells.size()));

@@ -415,7 +415,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             std::vector<scene::EntityID> connectedRoots;
             if (PrefabSerializer::SaveSelectionAndConnect(
                     *ctx.activeScene, ctx.selectedEntities, savePath, connectedRoots)) {
-                ctx.requestAssetBrowserRefresh = true;
+                ctx.requests.Post(request::RefreshAssetBrowser{});
                 if (ctx.markSceneDirty) {
                     ctx.markSceneDirty();
                 }
@@ -466,7 +466,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             const int updated = PrefabSerializer::ApplyAndPropagate(
                 *ctx.activeScene, go->GetID(), ctx.projectRoot);
             if (updated >= 0) {
-                ctx.requestAssetBrowserRefresh = true;
+                ctx.requests.Post(request::RefreshAssetBrowser{});
                 if (ctx.markSceneDirty) {
                     ctx.markSceneDirty();
                 }
@@ -640,7 +640,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                         const int updated = PrefabSerializer::ApplyAndPropagate(
                             *ctx.activeScene, go->GetID(), ctx.projectRoot);
                         if (updated >= 0) {
-                            ctx.requestAssetBrowserRefresh = true;
+                            ctx.requests.Post(request::RefreshAssetBrowser{});
                             if (ctx.markSceneDirty) {
                                 ctx.markSceneDirty();
                             }
@@ -673,7 +673,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         // プレファブ本体を隔離シーンで開く動線。
         ImGui::SameLine();
         if (ImGui::SmallButton("Open Prefab")) {
-            ctx.requestOpenPrefabEdit = go->prefabAssetPath;
+            ctx.requests.Post(request::OpenPrefabEdit{ go->prefabAssetPath });
             // このフレーム中にシーンが差し替わるため描画を打ち切る
             return;
         }
@@ -776,7 +776,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             }
             ImGui::Separator();
             if (ImGui::Selectable("Add Tag...")) {
-                ctx.requestOpenProjectSettings = true;
+                ctx.requests.Post(request::OpenProjectSettings{});
             }
             ImGui::EndCombo();
         }

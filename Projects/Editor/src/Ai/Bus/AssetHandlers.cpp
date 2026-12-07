@@ -642,11 +642,11 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
     return std::make_unique<LambdaCommand>("AI: " + type,
         [write, after, context]() {
             write(after);
-            context->requestAssetBrowserRefresh = true;
+            context->requests.Post(request::RefreshAssetBrowser{});
         },
         [write, before, context]() {
             write(before);
-            context->requestAssetBrowserRefresh = true;
+            context->requests.Post(request::RefreshAssetBrowser{});
         });
 }
 
@@ -712,7 +712,7 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
                 if (!result.success) {
                     return;
                 }
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
                 if (!applyToMaterial) {
                     return;
                 }
@@ -732,7 +732,7 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
                 if (asset::SaveMaterialAssetToFile(materialFile.generic_string(), oldMaterial)) {
                     asset::AssetManager::ReloadPath(materialFile.generic_string());
                 }
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             });
     }
 
@@ -778,7 +778,7 @@ Outcome DoAssetImport(editor::EditorContext& ctx, const JsonValue& payload, bool
         return Outcome::Err("IMPORT_FAILED", "コピーに失敗しました: " + ec.message());
     }
     // 取り込み後に AssetBrowser を更新させる。
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     JsonValue result = JsonValue::MakeObject();
     result.Set("imported", JsonValue(dst));
     return Outcome::Ok(std::move(result));

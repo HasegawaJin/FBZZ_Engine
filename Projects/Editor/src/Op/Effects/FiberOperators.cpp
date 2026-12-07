@@ -200,7 +200,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
             }
             entry.lifetime = c.ctx.activeScene->GetComponentLifetime<scene::FiberComponent>(go->GetID());
         }
-        c.ctx.requestAssetBrowserRefresh = true;
+        c.ctx.requests.Post(request::RefreshAssetBrowser{});
         if (c.ctx.markSceneDirty) {
             c.ctx.markSceneDirty();
         }

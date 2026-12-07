@@ -539,7 +539,7 @@ void ProjectSettingsPanel::DrawSaveStatus(EditorContext& ctx)
             ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "%s", LOCT("Could not save ProjectSettings.toml"));
             ImGui::SameLine();
             if (ImGui::SmallButton(LOC("Retry"))) {
-                ctx.requestProjectSettingsSave = true;
+                ctx.requests.Post(request::SaveProjectSettings{});
             }
             break;
         }
@@ -747,7 +747,7 @@ void ProjectSettingsPanel::FlushEditorPreferences(EditorContext& ctx)
         return;
     }
     m_editorPrefsDirty = false;
-    ctx.requestEditorSettingsSave = true;
+    ctx.requests.Post(request::SaveEditorSettings{});
 }
 
 void ProjectSettingsPanel::TickInputAutoSave(EditorContext& ctx)
@@ -924,7 +924,7 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
                         settings.renderPipelineAssetPath = asset::EncodeGuidRef(assetPath);
                         valid = asset::ResolveRenderPipelineSettings(settings.render,
                             settings.renderPipelineAssetPath, resolved);
-                        ctx.requestAssetBrowserRefresh = true;
+                        ctx.requests.Post(request::RefreshAssetBrowser{});
                         SelectAsset(ctx, diskPath);
                         m_pipelineAssetError.clear();
                         MarkStructuralEdit();
@@ -2114,11 +2114,11 @@ void ProjectSettingsPanel::DrawEditorPreferences(EditorContext& ctx)
     EndGroup();
 
     if (BeginGroup("Scene Auto Save", true, "autosave backup crash recovery オートセーブ 自動保存 復旧")) {
-        Field("Enabled", ctx.sceneAutoSaveEnabled, &d.autoSaveEnabled,
+        Field("Enabled", ctx.sceneAutoSaveEnabled, &d.autosave.enabled,
               "未保存の変更があるとき、一定間隔で Library/AutoSave へ退避する。本体のシーンファイルは上書きしない",
               [&] { return ImGui::Checkbox("##v", &ctx.sceneAutoSaveEnabled); });
         int minutes = (std::max)(1, ctx.sceneAutoSaveIntervalSec / 60);
-        const int defaultMinutes = (std::max)(1, d.autoSaveIntervalSec / 60);
+        const int defaultMinutes = (std::max)(1, d.autosave.intervalSec / 60);
         if (Field("Interval", minutes, &defaultMinutes,
                   "変更してからこの時間が経つと保存する。直前 10 秒は通知が出て、延期できる",
                   [&] { return ImGui::SliderInt("##v", &minutes, 1, 60, "%d min"); })) {
@@ -2139,10 +2139,10 @@ void ProjectSettingsPanel::DrawEditorPreferences(EditorContext& ctx)
     EndGroup();
 
     if (BeginGroup("Hot Reload", true, "script shader dll compile sound スクリプト シェーダー 音")) {
-        Field("Watch Scripts & Shaders", ctx.hotReloadEnabled, &d.hotReloadEnabled,
+        Field("Watch Scripts & Shaders", ctx.hotReloadEnabled, &d.general.hotReloadEnabled,
               "Assets のスクリプトとシェーダーの保存を監視し、自動でビルドしてリロードする",
               [&] { return ImGui::Checkbox("##v", &ctx.hotReloadEnabled); });
-        Field("Completion Sound", ctx.hotReloadSound, &d.hotReloadSound,
+        Field("Completion Sound", ctx.hotReloadSound, &d.general.hotReloadSound,
               "ホットリロードの成功・失敗を音で知らせる。エディターを見ていなくても気づける",
               [&] { return ImGui::Checkbox("##v", &ctx.hotReloadSound); });
     }

@@ -139,7 +139,7 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
     if (guid.empty()) {
         return OpResult::Err("META_FAILED", ".meta を発行できませんでした: " + path);
     }
-    context.ctx.requestAssetBrowserRefresh = true;
+    context.ctx.requests.Post(request::RefreshAssetBrowser{});
     AssetSearch::SetProjectRoot(context.ctx.projectRoot);
     AssetSearch::Rebuild();
     auto result = OpResult::Ok();

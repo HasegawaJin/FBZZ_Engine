@@ -311,7 +311,7 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     m_outlinerWidth = outlinerWidth;
                     m_propertiesWidth = propertiesWidth;
                     m_timelineHeight = timelineHeight;
-                    ctx.requestEditorSettingsSave = true;
+                    ctx.requests.Post(request::SaveEditorSettings{});
                 } else if (name == "part") {
                     FluidSelection selection{SelectionKind(args.GetString("kind")), args.GetInt("index", -1)};
                     const auto action = args.GetString("action");

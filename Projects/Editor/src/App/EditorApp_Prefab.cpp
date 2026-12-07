@@ -206,7 +206,7 @@ void EditorApp::ExitPrefabEditMode(bool save)
             FBZZ_LOG_INFO("Prefab saved: %s (%d instance(s) updated)",
                           editedPath.c_str(), updated);
         }
-        m_ctx.requestAssetBrowserRefresh = true;
+        m_ctx.requests.Post(request::RefreshAssetBrowser{});
     }
 
     RebuildEditorUIFromScene();
@@ -263,19 +263,16 @@ void EditorApp::ProcessPrefabEditRequests()
 {
     ProcessPrefabDiskReloads();
 
-    if (!m_ctx.requestOpenPrefabEdit.empty()) {
-        const std::string path = m_ctx.requestOpenPrefabEdit;
-        m_ctx.requestOpenPrefabEdit.clear();
-        EnterPrefabEditMode(path);
+    if (const auto openRequest = m_ctx.requests.Take<request::OpenPrefabEdit>();
+        openRequest && !openRequest->path.empty()) {
+        EnterPrefabEditMode(openRequest->path);
         // 開いた直後に保存/終了要求まで処理しない
         return;
     }
-    if (m_ctx.requestSavePrefabEdit) {
-        m_ctx.requestSavePrefabEdit = false;
+    if (m_ctx.requests.Take<request::SavePrefabEdit>()) {
         SavePrefabEdit();
     }
-    if (m_ctx.requestClosePrefabEdit) {
-        m_ctx.requestClosePrefabEdit = false;
+    if (m_ctx.requests.Take<request::ClosePrefabEdit>()) {
         // 未保存の変更があるなら黙って捨てない。「戻る」だけで作業が消えるのは取り返しがつかない。
         if (m_ctx.prefabEditDirty) {
             const std::string name = util::FileSystem::GetFilename(m_ctx.prefabEditPath);
@@ -312,7 +309,7 @@ void EditorApp::DrawPrefabEditBar(EditorContext& ctx)
     ImGui::Spacing();
 
     if (ImGui::SmallButton("< Back to Scene")) {
-        ctx.requestClosePrefabEdit = true;
+        ctx.requests.Post(request::ClosePrefabEdit{});
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Return to the scene you were editing (unsaved prefab changes are lost)");
@@ -324,7 +321,7 @@ void EditorApp::DrawPrefabEditBar(EditorContext& ctx)
 
     ImGui::SameLine();
     if (ImGui::SmallButton("Save Prefab")) {
-        ctx.requestSavePrefabEdit = true;
+        ctx.requests.Post(request::SavePrefabEdit{});
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Write the current state back to the .prefab asset");
@@ -332,8 +329,8 @@ void EditorApp::DrawPrefabEditBar(EditorContext& ctx)
 
     ImGui::SameLine();
     if (ImGui::SmallButton("Save and Close")) {
-        ctx.requestSavePrefabEdit = true;
-        ctx.requestClosePrefabEdit = true;
+        ctx.requests.Post(request::SavePrefabEdit{});
+        ctx.requests.Post(request::ClosePrefabEdit{});
     }
 
     ImGui::SameLine();

@@ -256,26 +256,26 @@ void ScriptProfilerPanel::OnRenderContent(EditorContext& ctx)
 }
 void ScriptProfilerPanel::OnLoadSettings(const EditorSettings& settings)
 {
-    m_group = std::clamp(settings.scriptProfilerGroup, 0, 2);
-    m_mode = std::clamp(settings.scriptProfilerMode, 0, 2);
-    m_range = std::clamp(settings.scriptProfilerRange, 1, 240);
-    SetBuffer(m_name, sizeof(m_name), settings.scriptProfilerNameFilter);
-    SetBuffer(m_type, sizeof(m_type), settings.scriptProfilerTypeFilter);
-    SetBuffer(m_instance, sizeof(m_instance), settings.scriptProfilerInstanceFilter);
-    SetBuffer(m_callback, sizeof(m_callback), settings.scriptProfilerCallbackFilter);
-    SetBuffer(m_scene, sizeof(m_scene), settings.scriptProfilerSceneFilter);
-    scene::ScriptProfiler::RequestRecording(settings.scriptProfilerRecording);
+    m_group = std::clamp(settings.profiler.scriptGroup, 0, 2);
+    m_mode = std::clamp(settings.profiler.scriptMode, 0, 2);
+    m_range = std::clamp(settings.profiler.scriptRange, 1, 240);
+    SetBuffer(m_name, sizeof(m_name), settings.profiler.scriptNameFilter);
+    SetBuffer(m_type, sizeof(m_type), settings.profiler.scriptTypeFilter);
+    SetBuffer(m_instance, sizeof(m_instance), settings.profiler.scriptInstanceFilter);
+    SetBuffer(m_callback, sizeof(m_callback), settings.profiler.scriptCallbackFilter);
+    SetBuffer(m_scene, sizeof(m_scene), settings.profiler.scriptSceneFilter);
+    scene::ScriptProfiler::RequestRecording(settings.profiler.scriptRecording);
 }
 void ScriptProfilerPanel::OnSaveSettings(EditorSettings& settings) const
 {
-    settings.scriptProfilerGroup = m_group;
-    settings.scriptProfilerMode = m_mode;
-    settings.scriptProfilerRange = m_range;
-    settings.scriptProfilerNameFilter = m_name;
-    settings.scriptProfilerTypeFilter = m_type;
-    settings.scriptProfilerInstanceFilter = m_instance;
-    settings.scriptProfilerCallbackFilter = m_callback;
-    settings.scriptProfilerSceneFilter = m_scene;
-    settings.scriptProfilerRecording = scene::ScriptProfiler::IsRecording();
+    settings.profiler.scriptGroup = m_group;
+    settings.profiler.scriptMode = m_mode;
+    settings.profiler.scriptRange = m_range;
+    settings.profiler.scriptNameFilter = m_name;
+    settings.profiler.scriptTypeFilter = m_type;
+    settings.profiler.scriptInstanceFilter = m_instance;
+    settings.profiler.scriptCallbackFilter = m_callback;
+    settings.profiler.scriptSceneFilter = m_scene;
+    settings.profiler.scriptRecording = scene::ScriptProfiler::IsRecording();
 }
 }

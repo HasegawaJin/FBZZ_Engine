@@ -199,7 +199,7 @@ OpResult UpdateFolderColor(EditorContext& ctx, const ColorFolder& folder,
     const bool recentChanged = color && RememberFolderColor(ctx, *color);
     const bool changed = changedCount > 0 || recentChanged;
     if (changed) {
-        ctx.requestEditorSettingsSave = true;
+        ctx.requests.Post(request::SaveEditorSettings{});
     }
     auto data = OpData::MakeObject();
     data.Set("path", OpData(FileSystem::PathToUtf8(folder.path)));
@@ -322,8 +322,8 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
                 return OpResult::Err("CREATE_FAILED", "C# source could not be created; the name may already exist.");
             }
 
-            context.ctx.requestAssetBrowserRefresh = true;
-            context.ctx.requestRevealAssetPath = path;
+            context.ctx.requests.Post(request::RefreshAssetBrowser{});
+            context.ctx.requests.Post(request::RevealAsset{ path, false });
             OpData data = OpData::MakeObject();
             data.Set("path", OpData(path));
             const std::string className = kind == ScriptCodeGen::CSharpKind::Script && !name.ends_with("Component")
@@ -352,7 +352,7 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
         op.desc     = "AssetBrowser の一覧とファイル監視由来の検索結果を更新する。";
         op.kind     = OpKind::Action;
         op.exec     = [](OpContext& context, const OpArgs&) {
-            context.ctx.requestAssetBrowserRefresh = true;
+            context.ctx.requests.Post(request::RefreshAssetBrowser{});
             return OpResult::Ok();
         };
         registry.Register(std::move(op));
@@ -378,8 +378,7 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
             return !args.GetString("path").empty();
         };
         op.exec = [](OpContext& context, const OpArgs& args) {
-            context.ctx.requestRevealAssetPath   = args.GetString("path");
-            context.ctx.requestRevealAssetSelect = args.GetBool("select");
+            context.ctx.requests.Post(request::RevealAsset{ args.GetString("path"), args.GetBool("select") });
             return OpResult::Ok();
         };
         registry.Register(std::move(op));

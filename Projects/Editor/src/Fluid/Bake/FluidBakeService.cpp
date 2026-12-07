@@ -751,7 +751,7 @@ struct FluidBakeService::Impl {
         }
         InvalidateFlipbookAtlasPreview();
         asset::AssetManager::FlushFailed();
-        ctx.requestAssetBrowserRefresh = true;
+        ctx.requests.Post(request::RefreshAssetBrowser{});
         if (!job.effectLayers.empty()) {
             if (job.status.materialPath.empty()) {
                 Fail(job, "テンプレートの素材を保存できません: " + job.status.message);
@@ -778,7 +778,7 @@ struct FluidBakeService::Impl {
             job.status.vfxPath = job.effectVfxPath;
             job.status.outputs.push_back(job.effectVfxPath);
             job.status.message = "演出テンプレートを作成しました: " + NormalizeAssetPath(job.effectVfxPath);
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
         }
         job.status.state = FluidJobState::Done;
         Retire(job, std::move(record));
@@ -836,7 +836,7 @@ struct FluidBakeService::Impl {
         job.status.progress = 1.0f;
         if (!job.status.draft) {
             asset::AssetManager::FlushFailed();
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
         }
         job.status.state = FluidJobState::Done;
         Retire(job, std::move(record));

@@ -82,7 +82,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             if (id == 0) {
                 return OpResult::Err(error.code, error.message);
             }
-            context.ctx.requestAssetBrowserRefresh = true;
+            context.ctx.requests.Post(request::RefreshAssetBrowser{});
             OpResult result;
             result.message = "素材と演出テンプレートを作成しています";
             result.data.Set("jobId", static_cast<int>(id));
@@ -142,29 +142,29 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                 if (ctx.openAnimationGraph) {
                     ctx.openAnimationGraph(path);
                 }
-                ctx.requestOpenAnimationGraph = true;
+                ctx.requests.Post(request::OpenAnimationGraph{});
                 result.message = "Animation Graph で開きます";
             } else if (ext == ".behaviortree") {
                 if (ctx.openBehaviorTree) {
                     ctx.openBehaviorTree(path);
                 }
-                ctx.requestOpenBehaviorTree = true;
+                ctx.requests.Post(request::OpenBehaviorTree{});
                 result.message = "Behavior Tree で開きます";
             } else if (ext == ".synth") {
                 if (ctx.openSfxEditor) {
                     ctx.openSfxEditor(path);
                 }
-                ctx.requestOpenSfxEditor = true;
+                ctx.requests.Post(request::OpenSfxEditor{});
                 result.message = "SFX Editor で開きます";
             } else if (ext == ".sequence") {
                 if (ctx.openSequence) {
                     ctx.openSequence(path);
                 }
-                ctx.requestOpenSequence = true;
+                ctx.requests.Post(request::OpenSequence{});
                 result.message = "Sequence で開きます";
             } else if (ext == ".fluid") {
                 // 読んで消すのは Fluid Editor パネル (未保存の確認もパネルが持つ)。閉じていれば EditorApp が開く。
-                ctx.requestOpenFluidEditor = path;
+                ctx.requests.Post(request::OpenFluidEditor{ path });
                 result.message = "Fluid Editor で開きます";
             } else if (ext == ".vfx" || ext == ".prefab") {
                 // どちらも同じプレハブ形式。中身は Prefab 編集モードで開く (Hierarchy / Inspector /
@@ -175,7 +175,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                 // Alt+ダブルクリック = 編集) を持つ。使われ方の違いによる意図した非対称。
                 // 編集中でも受け付ける。EnterPrefabEditMode は編集中なら保存して閉じてから開き
                 // 直すため (EditorApp_Prefab.cpp:64)、弾くと «プレハブ間を移る» 手段が無くなる。
-                ctx.requestOpenPrefabEdit = NormalizeAssetPath(path);
+                ctx.requests.Post(request::OpenPrefabEdit{ NormalizeAssetPath(path) });
                 result.message = ctx.InPrefabEditMode()
                     ? "今のプレハブを保存して切り替えます"
                     : "Prefab 編集モードで開きます";
@@ -231,7 +231,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
             // 要求だけを立てる。実際の差し替えは ProcessPrefabEditRequests が
             // フレーム先頭で行う (パネル描画の途中でシーンを入れ替えると、
             // 以降のパネルが破棄済みの GameObject を掴む)。
-            context.ctx.requestOpenPrefabEdit = NormalizeAssetPath(path);
+            context.ctx.requests.Post(request::OpenPrefabEdit{ NormalizeAssetPath(path) });
             return OpResult::Ok();
         };
         registry.Register(std::move(op));
@@ -286,7 +286,7 @@ void RegisterDocumentOperators(OperatorRegistry& registry)
                 }
             }
             ctx.aiCommandBusEnabled = next;
-            ctx.requestEditorSettingsSave = true;
+            ctx.requests.Post(request::SaveEditorSettings{});
             return result;
         };
         registry.Register(std::move(op));

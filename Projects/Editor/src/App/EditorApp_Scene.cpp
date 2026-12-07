@@ -371,7 +371,7 @@ void EditorApp::NewScene()
     m_ctx.lockedEntities.clear();
     m_ctx.editorSceneState.Clear();
     RebuildEditorUIFromScene();
-    m_settings.lastScenePath.clear();
+    m_settings.sceneFile.lastPath.clear();
     m_ctx.currentScenePath.clear();
     m_lastSceneWriteTime = 0;
     CaptureCleanScene();
@@ -431,7 +431,7 @@ bool EditorApp::OpenScenePath(const std::string& path)
 
     // Undo コマンドは読込前シーンの EntityID と状態を保持するため、 別シーンへ持ち越さず読込成功時点で破棄する。
     m_undoStack.Clear();
-    m_settings.lastScenePath = path;
+    m_settings.sceneFile.lastPath = path;
     m_ctx.currentScenePath = path;
     ClearEntitySelection(m_ctx);
     ApplyEditorViewStateFromSceneMeta();
@@ -475,7 +475,7 @@ bool EditorApp::SaveScene(bool background, std::function<void()> afterSave)
     if (m_ctx.InPrefabEditMode()) {
         return SavePrefabEdit();
     }
-    if (m_settings.lastScenePath.empty()) {
+    if (m_settings.sceneFile.lastPath.empty()) {
         return SaveSceneAsDialog(background, std::move(afterSave));
     }
 
@@ -485,7 +485,7 @@ bool EditorApp::SaveScene(bool background, std::function<void()> afterSave)
         return false;
     }
 
-    return StartSceneSave(m_settings.lastScenePath, false, background, std::move(afterSave));
+    return StartSceneSave(m_settings.sceneFile.lastPath, false, background, std::move(afterSave));
 }
 
 bool EditorApp::SaveSceneAsDialog(bool background, std::function<void()> afterSave)
@@ -607,7 +607,7 @@ bool EditorApp::FinishSceneSave(const std::string& path, bool backup, uint64_t e
         Toast::Error(std::string("Save failed: ") + reason);
         return false;
     }
-    m_settings.lastScenePath = path;
+    m_settings.sceneFile.lastPath = path;
     m_ctx.currentScenePath = path;
     m_sceneDiskStamp = result.writeTime;
     m_sceneDiskStampValid = result.writeTime != std::filesystem::file_time_type{};
@@ -633,14 +633,14 @@ void EditorApp::AddRecentScene(const std::string& path)
     if (path.empty()) {
         return;
     }
-    auto& recent = m_settings.recentScenes;
+    auto& recent = m_settings.sceneFile.recent;
     // 同一パス (大小・区切り無視) を除去してから先頭へ差し込む。
     recent.erase(std::remove_if(recent.begin(), recent.end(),
         [&](const std::string& p) { return util::FileSystem::SamePathText(p, path); }),
         recent.end());
     recent.insert(recent.begin(), path);
-    if (static_cast<int>(recent.size()) > EditorSettings::kMaxRecentScenes) {
-        recent.resize(EditorSettings::kMaxRecentScenes);
+    if (static_cast<int>(recent.size()) > SceneFileSettings::kMaxRecent) {
+        recent.resize(SceneFileSettings::kMaxRecent);
     }
 }
 
@@ -770,8 +770,7 @@ void EditorApp::TickProjectSettingsAutoSave(float dt)
         return;
     }
 
-    if (m_ctx.requestProjectSettingsSave) {
-        m_ctx.requestProjectSettingsSave = false;
+    if (m_ctx.requests.Take<request::SaveProjectSettings>()) {
         SaveProjectSettingsNow();
         return;
     }
@@ -979,11 +978,11 @@ void EditorApp::RequestExit()
 
 void EditorApp::CacheSceneWriteTime()
 {
-    if (m_settings.lastScenePath.empty()) {
+    if (m_settings.sceneFile.lastPath.empty()) {
         return;
     }
     WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (GetFileAttributesExA(m_settings.lastScenePath.c_str(), GetFileExInfoStandard, &info)) {
+    if (GetFileAttributesExA(m_settings.sceneFile.lastPath.c_str(), GetFileExInfoStandard, &info)) {
         m_lastSceneWriteTime = ToWriteTimestamp(info.ftLastWriteTime);
     }
 }
@@ -1010,7 +1009,7 @@ void EditorApp::CheckHotReload()
     if (m_pendingSceneSave.result.valid()) {
         return;
     }
-    if (m_settings.lastScenePath.empty() || !m_ctx.editScene) {
+    if (m_settings.sceneFile.lastPath.empty() || !m_ctx.editScene) {
         return;
     }
     if (m_ctx.playMode && !m_ctx.playMode->IsInEditor()) {
@@ -1019,7 +1018,7 @@ void EditorApp::CheckHotReload()
 
     FBZZ_PROFILE_SCOPE("HotReload::Scene");
     WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (!GetFileAttributesExA(m_settings.lastScenePath.c_str(), GetFileExInfoStandard, &info)) {
+    if (!GetFileAttributesExA(m_settings.sceneFile.lastPath.c_str(), GetFileExInfoStandard, &info)) {
         return;
     }
 
@@ -1032,14 +1031,14 @@ void EditorApp::CheckHotReload()
     if (ft != m_lastSceneWriteTime) {
         m_lastSceneWriteTime = ft;
         const core::Window::LoadingScope loading(*m_window, L"Reloading scene");
-        if (!SceneIO::Load(*m_ctx.editScene, m_settings.lastScenePath, &core::Window::LoadingScope::Pump))
-            FBZZ_LOG_WARN("Hot reload failed: %s", m_settings.lastScenePath.c_str());
+        if (!SceneIO::Load(*m_ctx.editScene, m_settings.sceneFile.lastPath, &core::Window::LoadingScope::Pump))
+            FBZZ_LOG_WARN("Hot reload failed: %s", m_settings.sceneFile.lastPath.c_str());
         else {
             ClearEntitySelection(m_ctx);
             ApplyEditorViewStateFromSceneMeta();
             RebuildEditorUIFromScene();
             CaptureCleanScene();
-            FBZZ_LOG_INFO("Hot reloaded: %s", m_settings.lastScenePath.c_str());
+            FBZZ_LOG_INFO("Hot reloaded: %s", m_settings.sceneFile.lastPath.c_str());
         }
     }
 }

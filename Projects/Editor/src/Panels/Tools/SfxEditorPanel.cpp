@@ -44,12 +44,12 @@ bool Slider(const char* label, float& value, float min, float max, const char* t
 
 void SfxEditorPanel::OnLoadSettings(const EditorSettings& settings)
 {
-    m_autoPreview = settings.sfxAutoPreview;
+    m_autoPreview = settings.sfxEditor.autoPreview;
 }
 
 void SfxEditorPanel::OnSaveSettings(EditorSettings& settings) const
 {
-    settings.sfxAutoPreview = m_autoPreview;
+    settings.sfxEditor.autoPreview = m_autoPreview;
 }
 
 void SfxEditorPanel::EnsureWaveform(const EditorContext& ctx)

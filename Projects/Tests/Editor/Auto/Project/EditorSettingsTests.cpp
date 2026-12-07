@@ -71,11 +71,11 @@ TEST_F(EditorSettingsTest, LoadingAMissingFileKeepsDefaults)
 {
     // 新規プロジェクトには設定が無い。既定値のまま素通りできること。
     EditorSettings settings;
-    const bool showGridDefault = settings.showGrid;
+    const bool showGridDefault = settings.sceneView.showGrid;
 
     settings.Load(ConfigPathUtf8(), ProjectRootUtf8());
 
-    EXPECT_EQ(settings.showGrid, showGridDefault);
+    EXPECT_EQ(settings.sceneView.showGrid, showGridDefault);
 }
 
 /// @brief Rejects a corrupt file.
@@ -91,20 +91,20 @@ TEST_F(EditorSettingsTest, RejectsACorruptFile)
 TEST_F(EditorSettingsTest, RoundTripsSharedViewSettings)
 {
     EditorSettings saved;
-    saved.showGrid       = false;
-    saved.showSkeleton   = true;
-    saved.showStats      = false;
-    saved.gridSize       = 2.5f;
+    saved.sceneView.showGrid       = false;
+    saved.sceneView.showSkeleton   = true;
+    saved.sceneView.showStats      = false;
+    saved.sceneView.gridSize       = 2.5f;
 
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     EditorSettings loaded;
     ASSERT_TRUE(loaded.Load(ConfigPathUtf8(), ProjectRootUtf8()));
 
-    EXPECT_FALSE(loaded.showGrid);
-    EXPECT_TRUE(loaded.showSkeleton);
-    EXPECT_FALSE(loaded.showStats);
-    EXPECT_FLOAT_EQ(loaded.gridSize, 2.5f);
+    EXPECT_FALSE(loaded.sceneView.showGrid);
+    EXPECT_TRUE(loaded.sceneView.showSkeleton);
+    EXPECT_FALSE(loaded.sceneView.showStats);
+    EXPECT_FLOAT_EQ(loaded.sceneView.gridSize, 2.5f);
 }
 
 /// @brief Round-trips the baked sweep toggle.
@@ -112,39 +112,39 @@ TEST_F(EditorSettingsTest, RoundTripsTheBakedSweepToggle)
 {
     // 起動時の Library/Baked 掃除。既定は on で、off にしたら残ること。
     EditorSettings defaults;
-    EXPECT_TRUE(defaults.sweepOrphanedBakedOnOpen);
+    EXPECT_TRUE(defaults.general.sweepOrphanedBakedOnOpen);
 
     EditorSettings saved;
-    saved.sweepOrphanedBakedOnOpen = false;
+    saved.general.sweepOrphanedBakedOnOpen = false;
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     EditorSettings loaded;
     ASSERT_TRUE(loaded.Load(ConfigPathUtf8(), ProjectRootUtf8()));
-    EXPECT_FALSE(loaded.sweepOrphanedBakedOnOpen);
+    EXPECT_FALSE(loaded.general.sweepOrphanedBakedOnOpen);
 }
 
 /// @brief Round-trips the hot reload toggle.
 TEST_F(EditorSettingsTest, RoundTripsTheHotReloadToggle)
 {
     EditorSettings saved;
-    saved.hotReloadEnabled = false;
+    saved.general.hotReloadEnabled = false;
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     EditorSettings loaded;
     ASSERT_TRUE(loaded.Load(ConfigPathUtf8(), ProjectRootUtf8()));
-    EXPECT_FALSE(loaded.hotReloadEnabled);
+    EXPECT_FALSE(loaded.general.hotReloadEnabled);
 }
 
 /// @brief Round-trips the hot reload sound toggle.
 TEST_F(EditorSettingsTest, RoundTripsTheHotReloadSoundToggle)
 {
     EditorSettings saved;
-    saved.hotReloadSound = false;
+    saved.general.hotReloadSound = false;
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     EditorSettings loaded;
     ASSERT_TRUE(loaded.Load(ConfigPathUtf8(), ProjectRootUtf8()));
-    EXPECT_FALSE(loaded.hotReloadSound);
+    EXPECT_FALSE(loaded.general.hotReloadSound);
 }
 
 /// @brief Keeps the camera out of the shared file.
@@ -152,7 +152,7 @@ TEST_F(EditorSettingsTest, KeepsTheCameraOutOfTheSharedFile)
 {
     // カメラ位置は人ごとに違う。共有ファイルへ書くと全員の手元が常に差分になる。
     EditorSettings saved;
-    saved.cameraLastPx = 123.5f;
+    saved.camera.lastPx = 123.5f;
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     const std::string shared = ReadFile(ConfigPath());
@@ -163,7 +163,7 @@ TEST_F(EditorSettingsTest, KeepsTheCameraOutOfTheSharedFile)
 TEST_F(EditorSettingsTest, WritesTheCameraToTheLocalStateFile)
 {
     EditorSettings saved;
-    saved.cameraLastPx = 123.5f;
+    saved.camera.lastPx = 123.5f;
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     ASSERT_TRUE(std::filesystem::exists(LocalStatePath()));
@@ -174,19 +174,19 @@ TEST_F(EditorSettingsTest, WritesTheCameraToTheLocalStateFile)
 TEST_F(EditorSettingsTest, RoundTripsTheCameraThroughTheLocalStateFile)
 {
     EditorSettings saved;
-    saved.cameraLastPx      = 1.5f;
-    saved.cameraLastPy      = 2.5f;
-    saved.cameraSpeed       = 12.0f;
-    saved.cameraOrthographic = true;
+    saved.camera.lastPx      = 1.5f;
+    saved.camera.lastPy      = 2.5f;
+    saved.camera.speed       = 12.0f;
+    saved.camera.orthographic = true;
     ASSERT_TRUE(saved.Save(ConfigPathUtf8(), ProjectRootUtf8()));
 
     EditorSettings loaded;
     loaded.Load(ConfigPathUtf8(), ProjectRootUtf8());
 
-    EXPECT_FLOAT_EQ(loaded.cameraLastPx, 1.5f);
-    EXPECT_FLOAT_EQ(loaded.cameraLastPy, 2.5f);
-    EXPECT_FLOAT_EQ(loaded.cameraSpeed, 12.0f);
-    EXPECT_TRUE(loaded.cameraOrthographic);
+    EXPECT_FLOAT_EQ(loaded.camera.lastPx, 1.5f);
+    EXPECT_FLOAT_EQ(loaded.camera.lastPy, 2.5f);
+    EXPECT_FLOAT_EQ(loaded.camera.speed, 12.0f);
+    EXPECT_TRUE(loaded.camera.orthographic);
 }
 
 /// @brief Local state wins over the shared file.
@@ -200,7 +200,7 @@ TEST_F(EditorSettingsTest, LocalStateWinsOverTheSharedFile)
     EditorSettings loaded;
     loaded.Load(ConfigPathUtf8(), ProjectRootUtf8());
 
-    EXPECT_FLOAT_EQ(loaded.cameraSpeed, 7.0f);
+    EXPECT_FLOAT_EQ(loaded.camera.speed, 7.0f);
 }
 
 /// @brief A personal-state section left in the shared file is no longer read.
@@ -213,7 +213,7 @@ TEST_F(EditorSettingsTest, PersonalSectionsLeftInTheSharedFileAreNoLongerRead)
     EditorSettings loaded;
     loaded.Load(ConfigPathUtf8(), ProjectRootUtf8());
 
-    EXPECT_FLOAT_EQ(loaded.cameraSpeed, EditorSettings{}.cameraSpeed);
+    EXPECT_FLOAT_EQ(loaded.camera.speed, EditorSettings{}.camera.speed);
 }
 
 /// @brief Unknown keys are ignored not fatal.
@@ -226,7 +226,7 @@ TEST_F(EditorSettingsTest, UnknownKeysAreIgnoredNotFatal)
 
     EditorSettings loaded;
     ASSERT_TRUE(loaded.Load(ConfigPathUtf8(), ProjectRootUtf8()));
-    EXPECT_FALSE(loaded.showGrid);
+    EXPECT_FALSE(loaded.sceneView.showGrid);
 }
 
 /// @brief Missing keys keep their defaults.
@@ -238,9 +238,9 @@ TEST_F(EditorSettingsTest, MissingKeysKeepTheirDefaults)
     EditorSettings loaded;
     ASSERT_TRUE(loaded.Load(ConfigPathUtf8(), ProjectRootUtf8()));
 
-    EXPECT_FALSE(loaded.showGrid);
-    EXPECT_EQ(loaded.showSkeleton, defaults.showSkeleton);
-    EXPECT_EQ(loaded.hotReloadEnabled, defaults.hotReloadEnabled);
+    EXPECT_FALSE(loaded.sceneView.showGrid);
+    EXPECT_EQ(loaded.sceneView.showSkeleton, defaults.sceneView.showSkeleton);
+    EXPECT_EQ(loaded.general.hotReloadEnabled, defaults.general.hotReloadEnabled);
 }
 
 /// @brief Save creates the local state directory.

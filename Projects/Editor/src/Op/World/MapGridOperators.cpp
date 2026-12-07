@@ -175,7 +175,7 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                         const auto* terrain = target->GetComponent<scene::TerrainComponent>();
                         ctx.focusTargetPosition = target->transform.worldPosition;
                         ctx.focusTargetRadius = terrain ? static_cast<float>(terrain->columns - 1) * terrain->cellSize * 0.6f : 1;
-                        ctx.requestFocusOnSelected = true;
+                        ctx.requests.Post(request::FocusOnSelected{});
                     }
                 }
             }

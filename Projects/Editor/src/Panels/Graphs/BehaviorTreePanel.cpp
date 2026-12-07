@@ -1015,8 +1015,7 @@ void BehaviorTreePanel::OnRenderContent(EditorContext& ctx)
 
     // Operator / メニュー / コマンドパレットからの整列要求。要求経由にするのは、整列が PushUndo を
     // 通す必要があり Undo スタックをこのパネルが持つため。外から m_asset だけ書き換えると元に戻せない。
-    if (ctx.requestBehaviorTreeAutoLayout) {
-        ctx.requestBehaviorTreeAutoLayout = false;
+    if (ctx.requests.Take<request::AutoLayoutBehaviorTree>()) {
         AutoLayout();
     }
 

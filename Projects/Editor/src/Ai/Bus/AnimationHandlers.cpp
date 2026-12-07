@@ -485,7 +485,7 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
     if (!asset::SaveAvatarMaskAsset(absPath, mask)) {
         return Outcome::Err("SAVE_FAILED", "マスクを保存できません: " + absPath);
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     return Outcome::Ok(AvatarMaskToJson(mask, StringField(payload, "path")));
 }
 

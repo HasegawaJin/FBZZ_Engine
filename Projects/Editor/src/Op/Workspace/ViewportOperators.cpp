@@ -84,7 +84,7 @@ void RegisterGameViewportOperators(OperatorRegistry& registry)
                         : layout == "normal" ? EditorContext::GameViewportLayout::NORMAL : EditorContext::GameViewportLayout::AUTOMATIC;
                 }
                 if (persist) {
-                    ctx.requestEditorSettingsSave = true;
+                    ctx.requests.Post(request::SaveEditorSettings{});
                 }
             }
             auto data = OpData::MakeObject();

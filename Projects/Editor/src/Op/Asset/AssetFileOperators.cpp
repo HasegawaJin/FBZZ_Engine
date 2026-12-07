@@ -333,7 +333,7 @@ OpResult ApplyMoveReview(EditorContext& ctx, const AssetMoveReview& review)
             message += " Restore " + FileSystem::PathToUtf8(files[index].destination) +
                 " to " + FileSystem::PathToUtf8(files[index].source) + ".";
         }
-        ctx.requestAssetBrowserRefresh = true;
+        ctx.requests.Post(request::RefreshAssetBrowser{});
         return OpResult::Err(result.unrestored.empty() ? "MOVE_FAILED" : "ROLLBACK_INCOMPLETE", std::move(message));
     }
 
@@ -341,7 +341,7 @@ OpResult ApplyMoveReview(EditorContext& ctx, const AssetMoveReview& review)
         asset::AssetDatabase::OnAssetMoved(FileSystem::PathToUtf8(move.source), FileSystem::PathToUtf8(move.destination));
     }
     asset::AssetManager::FlushFailed();
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     return OpResult::Data(MoveReviewData(review));
 }
 
@@ -488,7 +488,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             if (path.empty()) {
                 return OpResult::Err("CREATE_FAILED", "HLSLを作成できません。既存ファイルと書込先を確認してください。");
             }
-            static_cast<void>(asset::AssetDatabase::GuidFromPath(path)); context.ctx.requestAssetBrowserRefresh = true;
+            static_cast<void>(asset::AssetDatabase::GuidFromPath(path)); context.ctx.requests.Post(request::RefreshAssetBrowser{});
             return OpResult::Data(ResultPath(path));
         }; registry.Register(std::move(op));
     }
@@ -594,7 +594,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             if (!asset::IsModelSourcePath(destination)) {
                 static_cast<void>(asset::AssetDatabase::GuidFromPath(destination));
             }
-            asset::AssetManager::FlushFailed(); ctx.requestAssetBrowserRefresh = true;
+            asset::AssetManager::FlushFailed(); ctx.requests.Post(request::RefreshAssetBrowser{});
             return OpResult::Data(ResultPath(destination));
         }; registry.Register(std::move(op));
     }

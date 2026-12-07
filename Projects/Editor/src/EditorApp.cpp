@@ -549,7 +549,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         m_panels.push_back(std::move(movie));
     }
     {
-        // .fluid は asset.open が ctx.requestOpenFluidEditor に積み、パネル自身が読んで消す。
+        // .fluid は asset.open が request::OpenFluidEditor を積み、パネル自身が読んで消す。
         // 未保存の確認をパネルが持つので、SFX Editor のような «開く» 関数は渡さない。
         auto fluidEditor = std::make_unique<FluidEditorPanel>();
         m_fluidEditorPanel = fluidEditor.get();
@@ -796,116 +796,116 @@ void EditorApp::Shutdown()
 
 void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
 {
-    m_ctx.inspectorSectionState = m_settings.inspectorSectionState;
-    m_ctx.showGrid           = m_settings.showGrid;
-    m_ctx.gridSize           = m_settings.gridSize;
-    m_ctx.snapEnabled = m_settings.snapEnabled;
-    m_ctx.snapPos     = m_settings.snapPos;
-    m_ctx.snapRot     = m_settings.snapRot;
-    m_ctx.snapScale   = m_settings.snapScale;
+    m_ctx.inspectorSectionState = m_settings.panelState.inspectorSections;
+    m_ctx.showGrid           = m_settings.sceneView.showGrid;
+    m_ctx.gridSize           = m_settings.sceneView.gridSize;
+    m_ctx.snapEnabled = m_settings.snap.enabled;
+    m_ctx.snapPos     = m_settings.snap.pos;
+    m_ctx.snapRot     = m_settings.snap.rot;
+    m_ctx.snapScale   = m_settings.snap.scale;
     // TOML は手で書き換えられ、enum の値を減らした版で保存したファイルも残る。範囲外の
     // int を enum へキャストすると switch が既定へ落ちず原因不明の挙動になるため、
     // 読み口で clamp して潰す。
-    m_ctx.gizmoMode          = static_cast<EditorContext::GizmoMode>(std::clamp(m_settings.gizmoMode, 0, 2));
-    m_ctx.gizmoSpace         = static_cast<EditorContext::GizmoSpace>(std::clamp(m_settings.gizmoSpace, 0, 1));
-    m_ctx.gizmoPivot         = static_cast<EditorContext::GizmoPivot>(std::clamp(m_settings.gizmoPivot, 0, 1));
-    m_ctx.showLightRange     = m_settings.showLightRange;
-    m_ctx.showVFXGizmos      = m_settings.showVFXGizmos;
-    m_ctx.showFlowFields     = m_settings.showFlowFields;
-    m_ctx.showFlowSamples    = m_settings.showFlowSamples;
-    m_ctx.showPhysicsVolumes = m_settings.showPhysicsVolumes;
-    m_ctx.showWaterFlow      = m_settings.showWaterFlow;
-    m_ctx.showRagdoll        = m_settings.showRagdoll;
-    m_ctx.showSkeleton       = m_settings.showSkeleton;
-    m_ctx.skeletonSelectedOnly = m_settings.skeletonSelectedOnly;
-    m_ctx.showScriptGizmos   = m_settings.showScriptGizmos;
-    m_ctx.showConstraints    = m_settings.showConstraints;
-    m_ctx.showRigidBodies    = m_settings.showRigidBodies;
-    m_ctx.showIK             = m_settings.showIK;
-    m_ctx.showSpringBones    = m_settings.showSpringBones;
-    m_ctx.showAttachments    = m_settings.showAttachments;
-    m_ctx.showVFXPaths       = m_settings.showVFXPaths;
-    m_ctx.showTerrainBounds  = m_settings.showTerrainBounds;
-    m_ctx.showLODBounds      = m_settings.showLODBounds;
-    m_ctx.showSceneIcons     = m_settings.showSceneIcons;
-    m_ctx.hiddenSceneIcons   = m_settings.hiddenSceneIcons;
-    m_ctx.showStats          = m_settings.showStats;
-    m_ctx.sceneViewOcclusionCulling = m_settings.sceneViewOcclusionCulling;
-    m_ctx.hotReloadEnabled   = m_settings.hotReloadEnabled;
-    m_ctx.hotReloadSound     = m_settings.hotReloadSound;
-    m_ctx.sceneAutoSaveEnabled     = m_settings.autoSaveEnabled;
-    m_ctx.sceneAutoSaveIntervalSec = m_settings.autoSaveIntervalSec;
-    m_ctx.aiCommandBusEnabled = m_settings.aiCommandBusEnabled;
-    core::DeveloperMode::SetPreference(m_settings.developerMode);
-    m_ctx.showTerrainTool    = m_settings.showTerrainTool;
+    m_ctx.gizmoMode          = static_cast<EditorContext::GizmoMode>(std::clamp(m_settings.gizmo.mode, 0, 2));
+    m_ctx.gizmoSpace         = static_cast<EditorContext::GizmoSpace>(std::clamp(m_settings.gizmo.space, 0, 1));
+    m_ctx.gizmoPivot         = static_cast<EditorContext::GizmoPivot>(std::clamp(m_settings.gizmo.pivot, 0, 1));
+    m_ctx.showLightRange     = m_settings.sceneView.showLightRange;
+    m_ctx.showVFXGizmos      = m_settings.sceneView.showVFXGizmos;
+    m_ctx.showFlowFields     = m_settings.sceneView.showFlowFields;
+    m_ctx.showFlowSamples    = m_settings.sceneView.showFlowSamples;
+    m_ctx.showPhysicsVolumes = m_settings.sceneView.showPhysicsVolumes;
+    m_ctx.showWaterFlow      = m_settings.sceneView.showWaterFlow;
+    m_ctx.showRagdoll        = m_settings.sceneView.showRagdoll;
+    m_ctx.showSkeleton       = m_settings.sceneView.showSkeleton;
+    m_ctx.skeletonSelectedOnly = m_settings.sceneView.skeletonSelectedOnly;
+    m_ctx.showScriptGizmos   = m_settings.sceneView.showScriptGizmos;
+    m_ctx.showConstraints    = m_settings.sceneView.showConstraints;
+    m_ctx.showRigidBodies    = m_settings.sceneView.showRigidBodies;
+    m_ctx.showIK             = m_settings.sceneView.showIK;
+    m_ctx.showSpringBones    = m_settings.sceneView.showSpringBones;
+    m_ctx.showAttachments    = m_settings.sceneView.showAttachments;
+    m_ctx.showVFXPaths       = m_settings.sceneView.showVFXPaths;
+    m_ctx.showTerrainBounds  = m_settings.sceneView.showTerrainBounds;
+    m_ctx.showLODBounds      = m_settings.sceneView.showLODBounds;
+    m_ctx.showSceneIcons     = m_settings.sceneView.showSceneIcons;
+    m_ctx.hiddenSceneIcons   = m_settings.sceneView.hiddenSceneIcons;
+    m_ctx.showStats          = m_settings.sceneView.showStats;
+    m_ctx.sceneViewOcclusionCulling = m_settings.sceneView.sceneViewOcclusionCulling;
+    m_ctx.hotReloadEnabled   = m_settings.general.hotReloadEnabled;
+    m_ctx.hotReloadSound     = m_settings.general.hotReloadSound;
+    m_ctx.sceneAutoSaveEnabled     = m_settings.autosave.enabled;
+    m_ctx.sceneAutoSaveIntervalSec = m_settings.autosave.intervalSec;
+    m_ctx.aiCommandBusEnabled = m_settings.general.aiCommandBusEnabled;
+    core::DeveloperMode::SetPreference(m_settings.general.developerMode);
+    m_ctx.showTerrainTool    = m_settings.terrainTool.showWindow;
     m_ctx.gameViewportAspect = static_cast<EditorContext::GameViewportAspect>(
-        std::clamp(m_settings.gameViewportAspect,
+        std::clamp(m_settings.gameView.aspect,
                    0, static_cast<int>(EditorContext::GameViewportAspect::iPhoneLandscape)));
     m_ctx.playFocusMode      = static_cast<EditorContext::PlayFocusMode>(
-        std::clamp(m_settings.playFocusMode,
+        std::clamp(m_settings.gameView.playFocusMode,
                    0, static_cast<int>(EditorContext::PlayFocusMode::Unfocused)));
     m_ctx.playExecutionMode = static_cast<PlayExecutionMode>(
-        std::clamp(m_settings.playExecutionMode, 0, static_cast<int>(PlayExecutionMode::STANDALONE)));
-    m_ctx.surfaceSnapAlignToNormal = m_settings.surfaceSnapAlignToNormal;
-    m_ctx.showGeneratedObjects     = m_settings.showGeneratedObjects;
+        std::clamp(m_settings.gameView.playExecutionMode, 0, static_cast<int>(PlayExecutionMode::STANDALONE)));
+    m_ctx.surfaceSnapAlignToNormal = m_settings.sceneView.surfaceSnapAlignToNormal;
+    m_ctx.showGeneratedObjects     = m_settings.hierarchy.showGeneratedObjects;
     m_ctx.mapActiveTool      = static_cast<EditorContext::MapTool>(
-        std::clamp(m_settings.mapActiveTool,
+        std::clamp(m_settings.mapMode.activeTool,
                    0, static_cast<int>(EditorContext::MapTool::TerrainHole)));
-    m_ctx.cameraSpeed        = m_settings.cameraSpeed;
-    m_ctx.cameraSensitivity  = m_settings.cameraSensitivity;
+    m_ctx.cameraSpeed        = m_settings.camera.speed;
+    m_ctx.cameraSensitivity  = m_settings.camera.sensitivity;
     if (m_ctx.editorCamera) {
-        m_ctx.editorCamera->m_orthoHeight = m_settings.cameraOrthoHeight;
-        m_ctx.editorCamera->m_projection  = m_settings.cameraOrthographic
+        m_ctx.editorCamera->m_orthoHeight = m_settings.camera.orthoHeight;
+        m_ctx.editorCamera->m_projection  = m_settings.camera.orthographic
             ? renderer::ProjectionMode::Orthographic
             : renderer::ProjectionMode::Perspective;
         // Teleport 経由にして DebugCamera の yaw / pitch / pivot まで揃える。
         // 直書きだけだと、復元直後の 1 回目のオービットで視点が飛ぶ。
         m_debugCamera.Teleport(
-            { m_settings.cameraLastPx, m_settings.cameraLastPy, m_settings.cameraLastPz },
-            { m_settings.cameraLastRx, m_settings.cameraLastRy, m_settings.cameraLastRz,
-              m_settings.cameraLastRw });
+            { m_settings.camera.lastPx, m_settings.camera.lastPy, m_settings.camera.lastPz },
+            { m_settings.camera.lastRx, m_settings.camera.lastRy, m_settings.camera.lastRz,
+              m_settings.camera.lastRw });
     }
-    m_ctx.editorUiScale = m_settings.editorUiScale;
+    m_ctx.editorUiScale = m_settings.ui.scale;
     // ロードしたスケールを即適用
     EditorTheme::SetUiScale(m_ctx.editorUiScale);
     // 表示言語。辞書の作り直しだけなので、UI スケールと違ってフォントには触らない
     // (EditorTheme が日本語グリフを最初から merge している)。
-    loc::SetLanguage(loc::FromId(m_settings.language));
-    m_ctx.assetBrowserBookmarks = m_settings.assetBrowserBookmarks;
+    loc::SetLanguage(loc::FromId(m_settings.ui.language));
+    m_ctx.assetBrowserBookmarks = m_settings.assetBrowser.bookmarks;
     m_ctx.assetBrowserFolderColors.clear();
-    for (const auto& [path, color] : m_settings.assetBrowserFolderColors) {
+    for (const auto& [path, color] : m_settings.assetBrowser.folderColors) {
         m_ctx.assetBrowserFolderColors.emplace(AssetBrowserFolderKey(path), color);
     }
     m_ctx.assetBrowserRecentFolderColors.assign(
-        m_settings.assetBrowserRecentFolderColors.begin(),
-        m_settings.assetBrowserRecentFolderColors.end());
+        m_settings.assetBrowser.recentFolderColors.begin(),
+        m_settings.assetBrowser.recentFolderColors.end());
     m_ctx.defaultImportOptions  = m_settings.defaultImportOptions;
     for (std::size_t i = 0; i < 9; ++i) {
-        const auto& s = m_settings.cameraBookmarks[i];
+        const auto& s = m_settings.camera.bookmarks[i];
         auto& d = m_ctx.cameraBookmarks[i];
         d.valid      = s.valid;
         d.position   = { s.px, s.py, s.pz };
         d.rotation   = { s.rx, s.ry, s.rz, s.rw };
     }
-    m_ctx.mapHierarchyFilter = m_settings.mapHierarchyFilter;
-    m_ctx.mapInspectorFilter = m_settings.mapInspectorFilter;
+    m_ctx.mapHierarchyFilter = m_settings.mapMode.hierarchyFilter;
+    m_ctx.mapInspectorFilter = m_settings.mapMode.inspectorFilter;
     if (m_terrainTool) {
         m_terrainTool->SetBrush(
-            m_settings.terrainBrushRadius,
-            m_settings.terrainBrushStrength,
+            m_settings.terrainTool.brushRadius,
+            m_settings.terrainTool.brushStrength,
             static_cast<TerrainTool::FalloffType>(
-                std::clamp(m_settings.terrainBrushFalloff,
+                std::clamp(m_settings.terrainTool.brushFalloff,
                            0, static_cast<int>(TerrainFalloff::Gaussian))));
         m_terrainTool->SetSculptMode(
             static_cast<TerrainTool::SculptMode>(
-                std::clamp(m_settings.terrainSculptMode,
+                std::clamp(m_settings.terrainTool.sculptMode,
                            0, static_cast<int>(TerrainSculptOp::Terrace))));
-        m_terrainTool->SetPaintLayer(m_settings.terrainPaintLayer);
+        m_terrainTool->SetPaintLayer(m_settings.terrainTool.paintLayer);
     }
 
     // 設定を読むのはこの OpenProject なので、適用もここで行う。Init 時点の
     // m_settings は既定値のままで、上書きしたキーが戻らない。
-    for (const auto& ov : m_settings.hotkeyOverrides) {
+    for (const auto& ov : m_settings.hotkeys.overrides) {
         m_hotkeys.Rebind(ov.name, ov.key, ov.ctrl, ov.shift, ov.alt);
     }
     if (loadPanels) {
@@ -913,16 +913,16 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
             panel->OnLoadSettings(m_settings);
         }
         RestorePanelVisibility();
-        m_ctx.projectSettings.debugView.showColliders        = m_settings.showColliders;
-        m_ctx.projectSettings.debugView.showUIRects          = m_settings.showUIRects;
-        m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.showTerrainCollision;
-        m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.showDecalBounds;
-        m_ctx.projectSettings.debugView.showNavMesh          = m_settings.showNavMesh;
-        m_ctx.projectSettings.debugView.showNavSensors       = m_settings.showNavSensors;
+        m_ctx.projectSettings.debugView.showColliders        = m_settings.debugOverlay.showColliders;
+        m_ctx.projectSettings.debugView.showUIRects          = m_settings.debugOverlay.showUIRects;
+        m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.debugOverlay.showTerrainCollision;
+        m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.debugOverlay.showDecalBounds;
+        m_ctx.projectSettings.debugView.showNavMesh          = m_settings.debugOverlay.showNavMesh;
+        m_ctx.projectSettings.debugView.showNavSensors       = m_settings.debugOverlay.showNavSensors;
         m_ctx.projectSettings.debugView.navMeshDrawMode =
-            static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.navMeshDrawMode, 0, 4));
-        m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.navMeshDrawDistance;
-        m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.viewMode);
+            static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.debugOverlay.navMeshDrawMode, 0, 4));
+        m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.debugOverlay.navMeshDrawDistance;
+        m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.debugOverlay.viewMode);
     }
 }
 
@@ -931,79 +931,79 @@ void EditorApp::CaptureEditorSettingsFromContext()
     // EditorContext → EditorSettings への書き戻し
     // パネルは EditorContext のライブ値を直接変更する。ここで書き戻さないと、
     // 起動時に読んだ初期値がそのまま保存される。
-    m_settings.showGrid           = m_ctx.showGrid;
-    m_settings.gridSize           = m_ctx.gridSize;
-    m_settings.snapEnabled = m_ctx.snapEnabled;
-    m_settings.snapPos    = m_ctx.snapPos;
-    m_settings.snapRot    = m_ctx.snapRot;
-    m_settings.snapScale  = m_ctx.snapScale;
-    m_settings.gizmoMode          = static_cast<int>(m_ctx.gizmoMode);
-    m_settings.gizmoSpace         = static_cast<int>(m_ctx.gizmoSpace);
-    m_settings.gizmoPivot         = static_cast<int>(m_ctx.gizmoPivot);
-    m_settings.showLightRange     = m_ctx.showLightRange;
-    m_settings.showVFXGizmos      = m_ctx.showVFXGizmos;
-    m_settings.showFlowFields     = m_ctx.showFlowFields;
-    m_settings.showFlowSamples    = m_ctx.showFlowSamples;
-    m_settings.showPhysicsVolumes = m_ctx.showPhysicsVolumes;
-    m_settings.showWaterFlow      = m_ctx.showWaterFlow;
-    m_settings.showRagdoll        = m_ctx.showRagdoll;
-    m_settings.showSkeleton       = m_ctx.showSkeleton;
-    m_settings.skeletonSelectedOnly = m_ctx.skeletonSelectedOnly;
-    m_settings.showScriptGizmos   = m_ctx.showScriptGizmos;
-    m_settings.showConstraints    = m_ctx.showConstraints;
-    m_settings.showRigidBodies    = m_ctx.showRigidBodies;
-    m_settings.showIK             = m_ctx.showIK;
-    m_settings.showSpringBones    = m_ctx.showSpringBones;
-    m_settings.showAttachments    = m_ctx.showAttachments;
-    m_settings.showVFXPaths       = m_ctx.showVFXPaths;
-    m_settings.showTerrainBounds  = m_ctx.showTerrainBounds;
-    m_settings.showLODBounds      = m_ctx.showLODBounds;
-    m_settings.showSceneIcons     = m_ctx.showSceneIcons;
-    m_settings.hiddenSceneIcons   = m_ctx.hiddenSceneIcons;
-    m_settings.showStats          = m_ctx.showStats;
-    m_settings.sceneViewOcclusionCulling = m_ctx.sceneViewOcclusionCulling;
-    m_settings.hotReloadEnabled   = m_ctx.hotReloadEnabled;
-    m_settings.hotReloadSound     = m_ctx.hotReloadSound;
-    m_settings.autoSaveEnabled     = m_ctx.sceneAutoSaveEnabled;
-    m_settings.autoSaveIntervalSec = m_ctx.sceneAutoSaveIntervalSec;
-    m_settings.aiCommandBusEnabled = m_ctx.aiCommandBusEnabled;
-    m_settings.developerMode       = core::DeveloperMode::Preference();
-    m_settings.showTerrainTool    = m_ctx.showTerrainTool;
-    m_settings.gameViewportAspect = static_cast<int>(m_ctx.gameViewportAspect);
-    m_settings.playFocusMode      = static_cast<int>(m_ctx.playFocusMode);
-    m_settings.playExecutionMode  = static_cast<int>(m_ctx.playExecutionMode);
-    m_settings.cameraSpeed           = m_ctx.cameraSpeed;
-    m_settings.cameraSensitivity     = m_ctx.cameraSensitivity;
+    m_settings.sceneView.showGrid           = m_ctx.showGrid;
+    m_settings.sceneView.gridSize           = m_ctx.gridSize;
+    m_settings.snap.enabled = m_ctx.snapEnabled;
+    m_settings.snap.pos    = m_ctx.snapPos;
+    m_settings.snap.rot    = m_ctx.snapRot;
+    m_settings.snap.scale  = m_ctx.snapScale;
+    m_settings.gizmo.mode          = static_cast<int>(m_ctx.gizmoMode);
+    m_settings.gizmo.space         = static_cast<int>(m_ctx.gizmoSpace);
+    m_settings.gizmo.pivot         = static_cast<int>(m_ctx.gizmoPivot);
+    m_settings.sceneView.showLightRange     = m_ctx.showLightRange;
+    m_settings.sceneView.showVFXGizmos      = m_ctx.showVFXGizmos;
+    m_settings.sceneView.showFlowFields     = m_ctx.showFlowFields;
+    m_settings.sceneView.showFlowSamples    = m_ctx.showFlowSamples;
+    m_settings.sceneView.showPhysicsVolumes = m_ctx.showPhysicsVolumes;
+    m_settings.sceneView.showWaterFlow      = m_ctx.showWaterFlow;
+    m_settings.sceneView.showRagdoll        = m_ctx.showRagdoll;
+    m_settings.sceneView.showSkeleton       = m_ctx.showSkeleton;
+    m_settings.sceneView.skeletonSelectedOnly = m_ctx.skeletonSelectedOnly;
+    m_settings.sceneView.showScriptGizmos   = m_ctx.showScriptGizmos;
+    m_settings.sceneView.showConstraints    = m_ctx.showConstraints;
+    m_settings.sceneView.showRigidBodies    = m_ctx.showRigidBodies;
+    m_settings.sceneView.showIK             = m_ctx.showIK;
+    m_settings.sceneView.showSpringBones    = m_ctx.showSpringBones;
+    m_settings.sceneView.showAttachments    = m_ctx.showAttachments;
+    m_settings.sceneView.showVFXPaths       = m_ctx.showVFXPaths;
+    m_settings.sceneView.showTerrainBounds  = m_ctx.showTerrainBounds;
+    m_settings.sceneView.showLODBounds      = m_ctx.showLODBounds;
+    m_settings.sceneView.showSceneIcons     = m_ctx.showSceneIcons;
+    m_settings.sceneView.hiddenSceneIcons   = m_ctx.hiddenSceneIcons;
+    m_settings.sceneView.showStats          = m_ctx.showStats;
+    m_settings.sceneView.sceneViewOcclusionCulling = m_ctx.sceneViewOcclusionCulling;
+    m_settings.general.hotReloadEnabled   = m_ctx.hotReloadEnabled;
+    m_settings.general.hotReloadSound     = m_ctx.hotReloadSound;
+    m_settings.autosave.enabled     = m_ctx.sceneAutoSaveEnabled;
+    m_settings.autosave.intervalSec = m_ctx.sceneAutoSaveIntervalSec;
+    m_settings.general.aiCommandBusEnabled = m_ctx.aiCommandBusEnabled;
+    m_settings.general.developerMode       = core::DeveloperMode::Preference();
+    m_settings.terrainTool.showWindow    = m_ctx.showTerrainTool;
+    m_settings.gameView.aspect = static_cast<int>(m_ctx.gameViewportAspect);
+    m_settings.gameView.playFocusMode      = static_cast<int>(m_ctx.playFocusMode);
+    m_settings.gameView.playExecutionMode  = static_cast<int>(m_ctx.playExecutionMode);
+    m_settings.camera.speed           = m_ctx.cameraSpeed;
+    m_settings.camera.sensitivity     = m_ctx.cameraSensitivity;
     if (m_ctx.editorCamera) {
-        m_settings.cameraLastPx = m_ctx.editorCamera->m_position.x;
-        m_settings.cameraLastPy = m_ctx.editorCamera->m_position.y;
-        m_settings.cameraLastPz = m_ctx.editorCamera->m_position.z;
-        m_settings.cameraLastRx = m_ctx.editorCamera->m_rotation.x;
-        m_settings.cameraLastRy = m_ctx.editorCamera->m_rotation.y;
-        m_settings.cameraLastRz = m_ctx.editorCamera->m_rotation.z;
-        m_settings.cameraLastRw = m_ctx.editorCamera->m_rotation.w;
-        m_settings.cameraOrthographic = m_ctx.editorCamera->m_projection
+        m_settings.camera.lastPx = m_ctx.editorCamera->m_position.x;
+        m_settings.camera.lastPy = m_ctx.editorCamera->m_position.y;
+        m_settings.camera.lastPz = m_ctx.editorCamera->m_position.z;
+        m_settings.camera.lastRx = m_ctx.editorCamera->m_rotation.x;
+        m_settings.camera.lastRy = m_ctx.editorCamera->m_rotation.y;
+        m_settings.camera.lastRz = m_ctx.editorCamera->m_rotation.z;
+        m_settings.camera.lastRw = m_ctx.editorCamera->m_rotation.w;
+        m_settings.camera.orthographic = m_ctx.editorCamera->m_projection
                                       == renderer::ProjectionMode::Orthographic;
-        m_settings.cameraOrthoHeight  = m_ctx.editorCamera->m_orthoHeight;
+        m_settings.camera.orthoHeight  = m_ctx.editorCamera->m_orthoHeight;
     }
-    m_settings.editorUiScale         = m_ctx.editorUiScale;
-    m_settings.language              = loc::Id(loc::GetLanguage());
+    m_settings.ui.scale         = m_ctx.editorUiScale;
+    m_settings.ui.language              = loc::Id(loc::GetLanguage());
     // アイコンサイズとツリー幅は AssetBrowserPanel::OnSaveSettings が書く
     // (ここでも書くと 2 つの書き手ができ、どちらが勝つか呼び順任せになる)。
-    m_settings.assetBrowserBookmarks = m_ctx.assetBrowserBookmarks;
-    m_settings.assetBrowserFolderColors.assign(m_ctx.assetBrowserFolderColors.begin(),
+    m_settings.assetBrowser.bookmarks = m_ctx.assetBrowserBookmarks;
+    m_settings.assetBrowser.folderColors.assign(m_ctx.assetBrowserFolderColors.begin(),
                                                m_ctx.assetBrowserFolderColors.end());
-    m_settings.assetBrowserRecentFolderColors.assign(
+    m_settings.assetBrowser.recentFolderColors.assign(
         m_ctx.assetBrowserRecentFolderColors.begin(), m_ctx.assetBrowserRecentFolderColors.end());
     m_settings.defaultImportOptions  = m_ctx.defaultImportOptions;
     // ホットキーバインドをオーバーライドとして保存 (デフォルト値でも全件保存して確実に復元)
-    m_settings.hotkeyOverrides.clear();
+    m_settings.hotkeys.overrides.clear();
     for (const auto& hk : m_hotkeys.GetHotkeys()) {
         // 説明専用エントリ (マウス操作など) は割り当てを持たないので保存しない。
         if (hk.infoOnly) {
             continue;
         }
-        EditorSettings::HotkeyOverride ov;
+        HotkeySettings::Override ov;
         // 鍵は operator id を優先する。表示名を鍵にしていると、ラベルを変えた瞬間に
         // 保存済みのリバインドが誰にも一致せず黙って既定へ戻ってしまう。
         ov.name  = hk.operatorId.empty() ? hk.name : hk.operatorId;
@@ -1011,11 +1011,11 @@ void EditorApp::CaptureEditorSettingsFromContext()
         ov.ctrl  = hk.ctrl;
         ov.shift = hk.shift;
         ov.alt   = hk.alt;
-        m_settings.hotkeyOverrides.push_back(std::move(ov));
+        m_settings.hotkeys.overrides.push_back(std::move(ov));
     }
     for (std::size_t i = 0; i < 9; ++i) {
         const auto& s = m_ctx.cameraBookmarks[i];
-        auto& d = m_settings.cameraBookmarks[i];
+        auto& d = m_settings.camera.bookmarks[i];
         d.valid = s.valid;
         d.px = s.position.x;
         d.py = s.position.y;
@@ -1025,18 +1025,18 @@ void EditorApp::CaptureEditorSettingsFromContext()
         d.rz = s.rotation.z;
         d.rw = s.rotation.w;
     }
-    m_settings.mapHierarchyFilter = m_ctx.mapHierarchyFilter;
-    m_settings.mapInspectorFilter = m_ctx.mapInspectorFilter;
-    m_settings.mapActiveTool      = static_cast<int>(m_ctx.mapActiveTool);
-    m_settings.showGeneratedObjects   = m_ctx.showGeneratedObjects;
-    m_settings.surfaceSnapAlignToNormal = m_ctx.surfaceSnapAlignToNormal;
+    m_settings.mapMode.hierarchyFilter = m_ctx.mapHierarchyFilter;
+    m_settings.mapMode.inspectorFilter = m_ctx.mapInspectorFilter;
+    m_settings.mapMode.activeTool      = static_cast<int>(m_ctx.mapActiveTool);
+    m_settings.hierarchy.showGeneratedObjects   = m_ctx.showGeneratedObjects;
+    m_settings.sceneView.surfaceSnapAlignToNormal = m_ctx.surfaceSnapAlignToNormal;
     if (m_terrainTool) {
         const auto b = m_terrainTool->GetBrush();
-        m_settings.terrainBrushRadius   = b.radius;
-        m_settings.terrainBrushStrength = b.strength;
-        m_settings.terrainBrushFalloff  = static_cast<int>(b.falloff);
-        m_settings.terrainSculptMode    = static_cast<int>(m_terrainTool->GetSculptMode());
-        m_settings.terrainPaintLayer    = m_terrainTool->GetPaintLayer();
+        m_settings.terrainTool.brushRadius   = b.radius;
+        m_settings.terrainTool.brushStrength = b.strength;
+        m_settings.terrainTool.brushFalloff  = static_cast<int>(b.falloff);
+        m_settings.terrainTool.sculptMode    = static_cast<int>(m_terrainTool->GetSculptMode());
+        m_settings.terrainTool.paintLayer    = m_terrainTool->GetPaintLayer();
     }
 
     // パネル固有の設定 (Console のフィルター、Asset Browser の表示モード等) を回収する。
@@ -1058,23 +1058,23 @@ void EditorApp::CaptureEditorSettingsFromContext()
             merged[id] = win->StateStorage.GetInt(id, 0) != 0;
         }
 
-        m_settings.inspectorSectionState.assign(merged.begin(), merged.end());
+        m_settings.panelState.inspectorSections.assign(merged.begin(), merged.end());
         // TOML の差分を安定させる (毎回並びが変わると保存のたびに全行が変更扱いになる)。
-        std::sort(m_settings.inspectorSectionState.begin(),
-                  m_settings.inspectorSectionState.end(),
+        std::sort(m_settings.panelState.inspectorSections.begin(),
+                  m_settings.panelState.inspectorSections.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });
     }
 
     // Debug メニュー - レンダリングオーバーレイ
-    m_settings.showColliders        = m_ctx.projectSettings.debugView.showColliders;
-    m_settings.showUIRects          = m_ctx.projectSettings.debugView.showUIRects;
-    m_settings.showTerrainCollision = m_ctx.projectSettings.debugView.showTerrainCollision;
-    m_settings.showDecalBounds      = m_ctx.projectSettings.debugView.showDecalBounds;
-    m_settings.showNavMesh          = m_ctx.projectSettings.debugView.showNavMesh;
-    m_settings.showNavSensors       = m_ctx.projectSettings.debugView.showNavSensors;
-    m_settings.navMeshDrawMode      = static_cast<int>(m_ctx.projectSettings.debugView.navMeshDrawMode);
-    m_settings.navMeshDrawDistance  = m_ctx.projectSettings.debugView.navMeshDrawDistance;
-    m_settings.viewMode = static_cast<int>(m_ctx.projectSettings.render.viewMode);
+    m_settings.debugOverlay.showColliders        = m_ctx.projectSettings.debugView.showColliders;
+    m_settings.debugOverlay.showUIRects          = m_ctx.projectSettings.debugView.showUIRects;
+    m_settings.debugOverlay.showTerrainCollision = m_ctx.projectSettings.debugView.showTerrainCollision;
+    m_settings.debugOverlay.showDecalBounds      = m_ctx.projectSettings.debugView.showDecalBounds;
+    m_settings.debugOverlay.showNavMesh          = m_ctx.projectSettings.debugView.showNavMesh;
+    m_settings.debugOverlay.showNavSensors       = m_ctx.projectSettings.debugView.showNavSensors;
+    m_settings.debugOverlay.navMeshDrawMode      = static_cast<int>(m_ctx.projectSettings.debugView.navMeshDrawMode);
+    m_settings.debugOverlay.navMeshDrawDistance  = m_ctx.projectSettings.debugView.navMeshDrawDistance;
+    m_settings.debugOverlay.viewMode = static_cast<int>(m_ctx.projectSettings.render.viewMode);
 }
 
 void EditorApp::PersistEditorSettings()
@@ -1133,7 +1133,7 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
         const std::string configDir = projectRoot + "/Assets/EditorConfig";
         util::FileSystem::EnsureDirectory(configDir);
         m_settings.Load(configDir + "/editor_settings.toml", projectRoot);
-        m_ctx.inspectorSectionState = m_settings.inspectorSectionState;
+        m_ctx.inspectorSectionState = m_settings.panelState.inspectorSections;
 
         // EditorSettings → EditorContext への全フィールド適用。EditorSettings は TOML の
         // raw 値、EditorContext はライブ値を保持し、OpenProject で一括コピー、Shutdown で
@@ -1155,7 +1155,7 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
 
     // 参照を失った import 生成物を片付ける。ルートを配ると Asset Browser が未 import の
     // 走査を始めるため、それより前に孤児を落としておかないと数え直しになる。
-    if (m_settings.sweepOrphanedBakedOnOpen) {
+    if (m_settings.general.sweepOrphanedBakedOnOpen) {
         const auto sweep = asset::AssetDatabase::SweepOrphanedBaked(false);
         if (sweep.aborted) {
             FBZZ_LOG_WARN("EditorApp: baked sweep skipped (%s)", sweep.abortReason.c_str());
@@ -1199,16 +1199,16 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
 
     // Debug メニューのレンダリング設定はエディター個人設定であり projectSettings より
     // 優先する。projectSettings.Load() の後に上書きし、プロジェクト共有値に左右されない。
-    m_ctx.projectSettings.debugView.showColliders        = m_settings.showColliders;
-    m_ctx.projectSettings.debugView.showUIRects          = m_settings.showUIRects;
-    m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.showTerrainCollision;
-    m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.showDecalBounds;
-    m_ctx.projectSettings.debugView.showNavMesh          = m_settings.showNavMesh;
-    m_ctx.projectSettings.debugView.showNavSensors       = m_settings.showNavSensors;
+    m_ctx.projectSettings.debugView.showColliders        = m_settings.debugOverlay.showColliders;
+    m_ctx.projectSettings.debugView.showUIRects          = m_settings.debugOverlay.showUIRects;
+    m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.debugOverlay.showTerrainCollision;
+    m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.debugOverlay.showDecalBounds;
+    m_ctx.projectSettings.debugView.showNavMesh          = m_settings.debugOverlay.showNavMesh;
+    m_ctx.projectSettings.debugView.showNavSensors       = m_settings.debugOverlay.showNavSensors;
     m_ctx.projectSettings.debugView.navMeshDrawMode =
-        static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.navMeshDrawMode, 0, 4));
-    m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.navMeshDrawDistance;
-    m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.viewMode);
+        static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.debugOverlay.navMeshDrawMode, 0, 4));
+    m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.debugOverlay.navMeshDrawDistance;
+    m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.debugOverlay.viewMode);
 
     // 上書きの後で «保存済み» を採る。ファイルの本文ではなく今の値を基準にしないと、
     // 開いただけで (表記揺れ・個人設定の上書きで) 未保存扱いになり即座に書き直す。
@@ -1237,7 +1237,7 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
     });
 
     std::string sceneToOpen = scenePath;
-    const std::string lastScenePath = ResolveScenePathForProject(projectRoot, m_settings.lastScenePath);
+    const std::string lastScenePath = ResolveScenePathForProject(projectRoot, m_settings.sceneFile.lastPath);
     if (IsScenePathInsideProject(projectRoot, lastScenePath)) {
         sceneToOpen = lastScenePath;
     } else if (sceneToOpen.empty() && !m_ctx.projectSettings.game.runtime.startScene.empty()) {
@@ -1255,7 +1255,7 @@ bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& p
         // OnInit の WarmupRenderResources がスケジューラより前に描画するため、
         // ここで即時フラッシュしてロード直後の最初のフレームも正しい位置で表示する。
         scene::FlushWorldTransforms(*m_ctx.editScene);
-        m_settings.lastScenePath = sceneToOpen;
+        m_settings.sceneFile.lastPath = sceneToOpen;
         m_ctx.currentScenePath   = sceneToOpen;
         ClearEntitySelection(m_ctx);
         ApplyEditorViewStateFromSceneMeta();
@@ -1505,15 +1505,15 @@ void EditorApp::RenderPanels(EditorContext& ctx)
 
     // Build Output パネルの表示要求を処理する (StatusBar クリック / 失敗通知バーの Show)。
     if (m_buildOutputPanel) {
-        if (ctx.requestFocusBuildError) {
+        if (ctx.requests.Has<request::FocusBuildError>()) {
             // 表示 ON + 最初のエラーへスクロール
             m_buildOutputPanel->RequestFocusFirstError();
-            ctx.requestFocusBuildError = false;
-            ctx.requestOpenBuildOutput = false;
+            ctx.requests.Cancel<request::FocusBuildError>();
+            ctx.requests.Cancel<request::OpenBuildOutput>();
             ImGui::SetWindowFocus(m_buildOutputPanel->GetWindowName());
-        } else if (ctx.requestOpenBuildOutput) {
+        } else if (ctx.requests.Has<request::OpenBuildOutput>()) {
             m_buildOutputPanel->visible = true;
-            ctx.requestOpenBuildOutput = false;
+            ctx.requests.Cancel<request::OpenBuildOutput>();
             ImGui::SetWindowFocus(m_buildOutputPanel->GetWindowName());
         }
     }
@@ -1531,8 +1531,7 @@ void EditorApp::RenderPanels(EditorContext& ctx)
     }
     InspectorPanel::FlushPendingDataAssetSaves(ctx);
 
-    if (ctx.requestEditorSettingsSave) {
-        ctx.requestEditorSettingsSave = false;
+    if (ctx.requests.Take<request::SaveEditorSettings>()) {
         PersistEditorSettings();
     }
     TickProjectSettingsAutoSave(ImGui::GetIO().DeltaTime);
@@ -1565,8 +1564,7 @@ void EditorApp::RenderPanels(EditorContext& ctx)
             }
         }
 
-        ctx.requestRevealAssetPath   = std::move(reveal.path);
-        ctx.requestRevealAssetSelect = reveal.selectInInspector;
+        ctx.requests.Post(request::RevealAsset{ std::move(reveal.path), reveal.selectInInspector });
         for (auto& panel : m_panels) {
             if (std::strcmp(panel->GetWindowName(), "Asset Browser") != 0) {
                 continue;
@@ -1586,34 +1584,31 @@ void EditorApp::RenderPanels(EditorContext& ctx)
     // 選択の変化を毎フレーム拾って往復ヒストリへ積む (Alt+←/→ の材料)。
     RecordSelectionHistory();
 
-    if (ctx.requestOpenProjectSettings) {
+    if (ctx.requests.Has<request::OpenProjectSettings>()) {
         if (m_projectSettingsPanel) {
             m_projectSettingsPanel->visible = true;
         }
-        ctx.requestOpenProjectSettings = false;
+        ctx.requests.Cancel<request::OpenProjectSettings>();
     }
 
-    if (ctx.requestOpenBuildSettings) {
-        ctx.requestOpenBuildSettings = false;
+    if (ctx.requests.Take<request::OpenBuildSettings>()) {
         if (m_buildSettingsPanel) {
             m_buildSettingsPanel->visible = true;
             ImGui::SetNextWindowFocus();
         }
     }
 
-    if (ctx.requestOpenAnalysis) {
-        ctx.requestOpenAnalysis = false;
+    if (ctx.requests.Take<request::OpenAnalysis>()) {
         if (m_analysisPanel) {
             m_analysisPanel->visible = true;
             ImGui::SetNextWindowFocus();
         }
     }
 
-    // requestOpenAnimationGraph は「窓を出す」だけ。どの .animcontroller を開くかは
+    // request::OpenAnimationGraph は「窓を出す」だけ。どの .animcontroller を開くかは
     // ctx.openAnimationGraph(path) で呼び出し元が明示する。ここで兼ねると Inspector が
     // 渡したパスを selectedAssetPath で上書きしてしまう。
-    if (ctx.requestOpenAnimationGraph) {
-        ctx.requestOpenAnimationGraph = false;
+    if (ctx.requests.Take<request::OpenAnimationGraph>()) {
         for (auto& panel : m_panels) {
             if (std::strcmp(panel->GetWindowName(), "Animation Graph") == 0) {
                 panel->visible = true;
@@ -1623,8 +1618,7 @@ void EditorApp::RenderPanels(EditorContext& ctx)
         }
     }
 
-    if (ctx.requestOpenBehaviorTree) {
-        ctx.requestOpenBehaviorTree = false;
+    if (ctx.requests.Take<request::OpenBehaviorTree>()) {
         if (ctx.openBehaviorTree) {
             ctx.openBehaviorTree(ctx.selectedAssetPath);
         }
@@ -1638,12 +1632,13 @@ void EditorApp::RenderPanels(EditorContext& ctx)
     }
 
     // 要求を読んで消すのはパネル自身 (OnBeforeBegin)。ここは閉じていれば開くだけ。
-    if (!ctx.requestOpenFluidEditor.empty() && m_fluidEditorPanel != nullptr && !m_fluidEditorPanel->visible) {
+    const auto* openFluidRequest = ctx.requests.Peek<request::OpenFluidEditor>();
+    if (openFluidRequest != nullptr && !openFluidRequest->path.empty()
+        && m_fluidEditorPanel != nullptr && !m_fluidEditorPanel->visible) {
         InvokePanelFocus(m_fluidEditorPanel);
     }
 
-    if (ctx.requestOpenSfxEditor) {
-        ctx.requestOpenSfxEditor = false;
+    if (ctx.requests.Take<request::OpenSfxEditor>()) {
         if (ctx.openSfxEditor) {
             ctx.openSfxEditor(ctx.selectedAssetPath);
         }
@@ -1656,10 +1651,9 @@ void EditorApp::RenderPanels(EditorContext& ctx)
         }
     }
 
-    // requestOpenAnimationGraph と同じく「窓を出す」だけ。どの .sequence を開くかは
+    // request::OpenAnimationGraph と同じく「窓を出す」だけ。どの .sequence を開くかは
     // ctx.openSequence(path) で呼び出し元が明示済み。
-    if (ctx.requestOpenSequence) {
-        ctx.requestOpenSequence = false;
+    if (ctx.requests.Take<request::OpenSequence>()) {
         for (auto& panel : m_panels) {
             if (std::strcmp(panel->GetWindowName(), "Sequence") == 0) {
                 panel->visible = true;
@@ -1682,15 +1676,15 @@ void EditorApp::ProcessMapEditingModeTransition(uint32_t dockId)
 {
     if (m_ctx.mapEditingMode && !m_playMode.IsInEditor()) {
         ExitMapEditingMode(dockId);
-        m_ctx.requestMapEditingModeToggle = false;
+        m_ctx.requests.Cancel<request::ToggleMapEditingMode>();
         return;
     }
 
-    if (!m_ctx.requestMapEditingModeToggle) {
+    if (!m_ctx.requests.Has<request::ToggleMapEditingMode>()) {
         return;
     }
 
-    m_ctx.requestMapEditingModeToggle = false;
+    m_ctx.requests.Cancel<request::ToggleMapEditingMode>();
     if (m_ctx.mapEditingMode) {
         ExitMapEditingMode(dockId);
     } else if (m_playMode.IsInEditor() && m_ctx.activeScene) {
@@ -1814,7 +1808,7 @@ void EditorApp::EnterPlayViewportLayout(uint32_t dockId)
         m_gameViewportPanel->visible = true;
     }
     if (m_playAllowsPhysicalInput && m_ctx.gameViewportLayout == EditorContext::GameViewportLayout::AUTOMATIC) {
-        m_ctx.requestGameViewportFocus = true;
+        m_ctx.requests.Post(request::FocusGameViewport{});
     }
 
     BuildPlayViewportLayout(dockId);
@@ -1904,7 +1898,7 @@ void EditorApp::UpdatePlayCursorControls()
         m_playCursorApplied = false;
         m_playCursorReleased = false;
         m_playCursorAcquireAttempts = 0;
-        m_ctx.requestGameCursorCapture = false;
+        m_ctx.requests.Cancel<request::CaptureGameCursor>();
         core::Cursor::ReleaseGameInput(core::CursorSuspendReason::NOT_PLAYING);
         core::Cursor::SetSuppressed(true);
         return;
@@ -1914,8 +1908,8 @@ void EditorApp::UpdatePlayCursorControls()
     m_playCursorApplied = true;
     if (!m_playAllowsPhysicalInput) {
         m_playCursorAcquireAttempts = 0;
-        m_ctx.requestGameCursorCapture = false;
-        m_ctx.requestGameViewportFocus = false;
+        m_ctx.requests.Cancel<request::CaptureGameCursor>();
+        m_ctx.requests.Cancel<request::FocusGameViewport>();
         core::Cursor::SetSuppressed(true);
         return;
     }
@@ -1929,8 +1923,8 @@ void EditorApp::UpdatePlayCursorControls()
         core::Cursor::ClearClipRegion();
     }
 
-    const bool captureRequested = m_ctx.requestGameCursorCapture;
-    m_ctx.requestGameCursorCapture = false;
+    const bool captureRequested = m_ctx.requests.Has<request::CaptureGameCursor>();
+    m_ctx.requests.Cancel<request::CaptureGameCursor>();
     const auto* imguiContext = ImGui::GetCurrentContext();
     const bool movingWindow = imguiContext && imguiContext->MovingWindow != nullptr;
     const bool paused = m_playMode.IsPaused();
@@ -2075,15 +2069,15 @@ bool EditorApp::OnInit()
 
     // OpenProject() 時点では editorCamera が nullptr なので、確定した OnInit() で適用する。
     // EditorSettings の既定値は従来のハードコード値 {0,2.5,-8} と一致する。
-    m_debugCamera.camera.m_position = { m_settings.cameraLastPx, m_settings.cameraLastPy, m_settings.cameraLastPz };
-    m_debugCamera.camera.m_rotation = { m_settings.cameraLastRx, m_settings.cameraLastRy, m_settings.cameraLastRz, m_settings.cameraLastRw };
+    m_debugCamera.camera.m_position = { m_settings.camera.lastPx, m_settings.camera.lastPy, m_settings.camera.lastPz };
+    m_debugCamera.camera.m_rotation = { m_settings.camera.lastRx, m_settings.camera.lastRy, m_settings.camera.lastRz, m_settings.camera.lastRw };
     m_debugCamera.camera.m_aspect   = 1920.0f / 1080.0f;
     // Scene View は広い地形を編集するため、シーン内の CameraComponent の farZ と独立して遠景を映す。
     m_debugCamera.camera.m_far      = renderer::DEFAULT_CAMERA_FAR_Z;
     // 射影は Teleport の後に直接書く。SetProjection は「見かけの大きさを引き継ぐ」ため
     // 保存した orthoHeight を上書きしてしまう。復元では保存値をそのまま採用したい。
-    m_debugCamera.camera.m_orthoHeight = m_settings.cameraOrthoHeight;
-    m_debugCamera.camera.m_projection  = m_settings.cameraOrthographic
+    m_debugCamera.camera.m_orthoHeight = m_settings.camera.orthoHeight;
+    m_debugCamera.camera.m_projection  = m_settings.camera.orthographic
         ? renderer::ProjectionMode::Orthographic
         : renderer::ProjectionMode::Perspective;
     // 位置・回転を直書きした後なので、pivot / yaw / pitch を実際の姿勢へ合わせ直す。
@@ -2588,19 +2582,16 @@ void EditorApp::UpdateFocusAnim(float dt)
     constexpr float kFocusDist         = 5.0f;
 
     // 射影の切り替えはカメラ位置も動かすため、Teleport や補間より先に確定させる。
-    if (m_ctx.requestCameraProjection) {
-        m_ctx.requestCameraProjection = false;
+    if (m_ctx.requests.Take<request::SwitchCameraProjection>()) {
         m_debugCamera.SetProjection(m_ctx.cameraProjection);
     }
 
-    if (m_ctx.requestTeleportCamera) {
-        m_ctx.requestTeleportCamera = false;
+    if (m_ctx.requests.Take<request::TeleportCamera>()) {
         m_focusAnim.active = false;
         m_debugCamera.Teleport(m_ctx.teleportPosition, m_ctx.teleportRotation);
     }
 
-    if (m_ctx.requestFocusOnSelected) {
-        m_ctx.requestFocusOnSelected = false;
+    if (m_ctx.requests.Take<request::FocusOnSelected>()) {
         const math::Vector3 target = m_ctx.focusTargetPosition;
         const math::Vector3 dir    = m_debugCamera.camera.m_position - target;
         const float         dist   = dir.Length();

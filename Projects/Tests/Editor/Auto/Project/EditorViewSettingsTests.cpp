@@ -77,7 +77,7 @@ TEST_F(EditorViewSettingsTest, GameViewConfiguresNamedModesAndPreservesOmittedFi
     EXPECT_EQ(result.data.Find("aspect")->AsString(), "9:16");
     EXPECT_EQ(result.data.Find("playFocusMode")->AsString(), "unfocused");
     EXPECT_EQ(result.data.Find("cursorOverride")->AsString(), "free");
-    EXPECT_TRUE(Context().requestEditorSettingsSave);
+    EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
     args = {};
     args.Set("aspect", std::string("16:9"));
     ASSERT_TRUE(Call("viewport.game.configure", args).ok);
@@ -179,13 +179,13 @@ TEST_F(EditorViewSettingsTest, FluidDisplayControlsRoundTripThroughPersonalSetti
 TEST_F(EditorViewSettingsTest, ExplicitLayoutPreservesInputPolicyAndDoesNotRequestPersistence)
 {
     const bool physicalInputAllowed = core::Cursor::IsPhysicalInputAllowed();
-    Context().requestEditorSettingsSave = false;
+    Context().requests.Cancel<editor::request::SaveEditorSettings>();
     editor::OpArgs args;
     args.Set("layout", std::string("maximized"));
     ASSERT_TRUE(Call("viewport.game.configure", args).ok);
     EXPECT_EQ(Call("viewport.game.inspect").data.Find("layout")->AsString(), "maximized");
-    EXPECT_FALSE(Context().requestGameViewportFocus);
-    EXPECT_FALSE(Context().requestEditorSettingsSave);
+    EXPECT_FALSE(Context().requests.Has<editor::request::FocusGameViewport>());
+    EXPECT_FALSE(Context().requests.Has<editor::request::SaveEditorSettings>());
     EXPECT_EQ(core::Cursor::IsPhysicalInputAllowed(), physicalInputAllowed);
     args.Set("layout", std::string("normal"));
     ASSERT_TRUE(Call("viewport.game.configure", args).ok);
@@ -217,8 +217,8 @@ TEST_F(EditorViewSettingsTest, LegacySettingsKeepDefaultsAndIgnoreInvalidDisplay
     EXPECT_FLOAT_EQ(result.data.Find("playback")->Find("pitch")->AsFloat(), 0.0f);
     editor::EditorSettings roundTrip;
     ASSERT_TRUE(roundTrip.LoadFromToml(settings.ToToml()));
-    EXPECT_EQ(roundTrip.gameViewportAspect, 4);
-    EXPECT_EQ(roundTrip.playFocusMode, 2);
+    EXPECT_EQ(roundTrip.gameView.aspect, 4);
+    EXPECT_EQ(roundTrip.gameView.playFocusMode, 2);
 }
 
 /// @brief SFXの自動試聴はパネルを表示せず変更でき、保存して再起動した値へ戻せる。
@@ -230,7 +230,7 @@ TEST_F(EditorViewSettingsTest, SfxAutoPreviewRoundTripsThroughPersonalSettings)
     auto result = Call("sfx.editor.inspect");
     ASSERT_TRUE(result.ok);
     EXPECT_FALSE(result.data.Find("autoPreview")->AsBool());
-    EXPECT_TRUE(Context().requestEditorSettingsSave);
+    EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
     editor::EditorSettings settings;
     m_sfx.OnSaveSettings(settings);
     const auto path = File("Assets/EditorConfig/editor_settings.toml").generic_string();

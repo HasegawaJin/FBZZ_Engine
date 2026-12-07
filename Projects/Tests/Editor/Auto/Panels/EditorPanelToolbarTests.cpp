@@ -172,7 +172,7 @@ TEST_F(EditorPanelToolbarTest, DeepAssetBreadcrumbFitsTheDock)
     std::filesystem::create_directories(nested);
     editor::AssetBrowserPanel panel(util::FileSystem::PathToUtf8(root));
     editor::EditorSettings settings;
-    settings.AssetBrowserPanelAt(0).currentFolder = util::FileSystem::PathToUtf8(nested);
+    settings.assetBrowser.PanelAt(0).currentFolder = util::FileSystem::PathToUtf8(nested);
     panel.OnLoadSettings(settings);
     Frame(panel, 336);
     Frame(panel, 336);
@@ -190,7 +190,7 @@ TEST_F(EditorPanelToolbarTest, DeepAssetBreadcrumbFitsTheDock)
     ImGui::ActivateItemByID(ImHashStr("WaterMaterials", 0, menu->GetID(3)));
     Frame(panel, 336);
     panel.OnSaveSettings(settings);
-    EXPECT_TRUE(util::FileSystem::SamePathText(settings.AssetBrowserPanelAt(0).currentFolder,
+    EXPECT_TRUE(util::FileSystem::SamePathText(settings.assetBrowser.PanelAt(0).currentFolder,
         util::FileSystem::PathToUtf8(root / "Environment" / "Rivers" / "WaterMaterials")));
 }
 
@@ -223,7 +223,7 @@ TEST_F(EditorPanelToolbarTest, OrdersAssetGridByModificationTime)
     const std::string root = util::FileSystem::PathToUtf8(directory);
     editor::AssetBrowserPanel panel(root, 1);
     editor::EditorSettings settings;
-    auto& state = settings.AssetBrowserPanelAt(1);
+    auto& state = settings.assetBrowser.PanelAt(1);
     state.sortMode = 3;
     state.currentFolder = root;
     state.treeShowFiles = false;
@@ -244,7 +244,7 @@ TEST_F(EditorPanelToolbarTest, LongAssetCaptionRetainsTheWholeUtf8Name)
     std::ofstream(root / util::FileSystem::PathFromUtf8(name)).put('x');
     editor::AssetBrowserPanel panel(util::FileSystem::PathToUtf8(root));
     editor::EditorSettings settings;
-    auto& state = settings.AssetBrowserPanelAt(0);
+    auto& state = settings.assetBrowser.PanelAt(0);
     state.currentFolder = util::FileSystem::PathToUtf8(root);
     state.treeShowFiles = false;
     state.iconSize = 56;
@@ -270,7 +270,7 @@ TEST_F(EditorPanelToolbarTest, ClickingGridCaptionSelectsTheAsset)
     const std::string path = util::FileSystem::NormalizePathSeparators(util::FileSystem::PathToUtf8(file));
     editor::AssetBrowserPanel panel(rootPath);
     editor::EditorSettings settings;
-    auto& state = settings.AssetBrowserPanelAt(0);
+    auto& state = settings.assetBrowser.PanelAt(0);
     state.currentFolder = rootPath;
     state.treeShowFiles = false;
     auto& io = ImGui::GetIO();

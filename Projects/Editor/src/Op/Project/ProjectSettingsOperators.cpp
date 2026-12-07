@@ -34,7 +34,7 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
                 if (ctx.projectSettingsPath.empty()) {
                     return OpResult::Err("NO_SETTINGS_PATH", "プロジェクト設定の保存先がありません。");
                 }
-                ctx.requestProjectSettingsSave = true;
+                ctx.requests.Post(request::SaveProjectSettings{});
             } else if (actionName != "inspect") {
                 const ProjectSettings before = ctx.projectSettings;
                 ProjectSettings after = before;
@@ -68,7 +68,7 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
             OpData data = OpData::MakeObject();
             data.Set("path", OpData(ctx.projectSettingsPath));
             data.Set("settings", settingsdocument::Inspect(ctx.projectSettings.ToToml()));
-            data.Set("saveState", OpData(ctx.requestProjectSettingsSave ? "pending"
+            data.Set("saveState", OpData(ctx.requests.Has<request::SaveProjectSettings>() ? "pending"
                 : ctx.projectSettingsSaveState == EditorContext::SettingsSaveState::Failed ? "failed"
                 : ctx.projectSettingsSaveState == EditorContext::SettingsSaveState::Pending ? "pending" : "saved"));
             return OpResult::Data(std::move(data));

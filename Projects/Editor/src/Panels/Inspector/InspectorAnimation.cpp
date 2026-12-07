@@ -48,8 +48,7 @@ void QueueLayerRename(EditorContext& ctx,
     if (oldName.empty() || newName.empty() || oldName == newName) {
         return;
     }
-    ctx.animationGraphLayerRenamedFrom = oldName;
-    ctx.animationGraphLayerRenamedTo = newName;
+    ctx.requests.Post(request::AnimationGraphLayerRenamed{ oldName, newName });
     ctx.animationGraphLayerFocus = newName;
     if (ctx.animationGraphSelection.layerName == oldName) {
         ctx.animationGraphSelection.layerName = newName;
@@ -330,7 +329,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
         if (ctx.animationGraphSelection.layerName == removedName) {
             ctx.animationGraphSelection.Clear();
         }
-        ctx.animationGraphLayerRemoved = removedName;
+        ctx.requests.Post(request::AnimationGraphLayerRemoved{ removedName });
         markLayerDirty();
     }
 
@@ -559,7 +558,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         anim.controllerPath = NormalizeAssetPath(path);
                         anim.loadedControllerPath = anim.controllerPath;
                         SelectAsset(ctx, path);
-                        ctx.requestAssetBrowserRefresh = true;
+                        ctx.requests.Post(request::RefreshAssetBrowser{});
                         if (ctx.markSceneDirty) {
                             ctx.markSceneDirty();
                         }
@@ -575,7 +574,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                 if (ctx.openAnimationGraph) {
                     ctx.openAnimationGraph(anim.controllerPath);
                 }
-                ctx.requestOpenAnimationGraph = true;
+                ctx.requests.Post(request::OpenAnimationGraph{});
             }
 
             property::DragFloat("Speed", &anim.speed, 0.01f, -10.0f, 10.0f);

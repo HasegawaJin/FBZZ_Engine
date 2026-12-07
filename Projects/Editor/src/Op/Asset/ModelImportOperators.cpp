@@ -414,7 +414,7 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
                 return OpResult::Data(std::move(status));
             }
             if (!inspect) {
-                context.ctx.requestAssetBrowserRefresh = true;
+                context.ctx.requests.Post(request::RefreshAssetBrowser{});
             }
             const std::string guid = asset::AssetDatabase::TryGetGuidFromPath(source);
             OpData data = OpData::MakeObject();
@@ -461,7 +461,7 @@ void RegisterModelImportOperators(OperatorRegistry& registry)
                     asset::AssetDatabase::IndexBakedLibrary(job.projectRoot + "/Library/Baked");
                     asset::AssetManager::FlushFailed();
                     asset::AssetManager::Unload<asset::ModelAsset>(job.path);
-                    context.ctx.requestAssetBrowserRefresh = true;
+                    context.ctx.requests.Post(request::RefreshAssetBrowser{});
                 }
                 const std::string& guid = job.sourceGuid;
                 job.status.Set("outputs", guid.empty() ? OpData::MakeArray() : Outputs(job.projectRoot, guid));

@@ -1918,7 +1918,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
                 return OpResult::Err("LOAD_FAILED","PCG output readback failed: "+change.path);
             }
             change.afterAsset=std::make_shared<asset::MeshInstancesAsset>(*loaded);
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
         }
         // Multiple unsaved strokes share the last saved baseline while history owns each draft revision.
         change.persisted = PersistedPlacement(change.path);
@@ -2561,7 +2561,7 @@ OpResult SaveWorldPcgProfile(OpContext& context,const OpArgs& args)
     if(asset::AssetDatabase::GuidFromPath(path).empty()) {
         return OpResult::Err("META_FAILED","Profile was saved but its metadata could not be registered: "+path);
     }
-    context.ctx.requestAssetBrowserRefresh=true;
+    context.ctx.requests.Post(request::RefreshAssetBrowser{});
     std::string saved;if(!ReadProfileBytes(path,saved))return OpResult::Err("IO_FAILED","Profile was saved but could not be read back: "+path);
     return OpResult::Data(ProfileData(path,saved,profile));
 }

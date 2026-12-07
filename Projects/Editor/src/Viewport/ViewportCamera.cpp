@@ -29,7 +29,7 @@ void PointEditorCamera(EditorContext& ctx, float yawDeg, float pitchDeg)
 
     ctx.teleportRotation      = rot;
     ctx.teleportPosition      = ctx.editorCameraPivot - fwd * ctx.editorCameraViewDistance;
-    ctx.requestTeleportCamera = true;
+    ctx.requests.Post(request::TeleportCamera{});
 }
 
 void SetEditorCameraAxisView(EditorContext& ctx, AxisView view)
@@ -52,7 +52,7 @@ void SetEditorCameraAxisView(EditorContext& ctx, AxisView view)
 void SetEditorCameraProjection(EditorContext& ctx, renderer::ProjectionMode mode)
 {
     ctx.cameraProjection        = mode;
-    ctx.requestCameraProjection = true;
+    ctx.requests.Post(request::SwitchCameraProjection{});
 }
 
 bool IsEditorCameraOrthographic(const EditorContext& ctx)

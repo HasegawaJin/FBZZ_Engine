@@ -92,7 +92,7 @@ bool MoveProjectAssetToDirectory(const std::string& srcProjectPath,
 
     // 移動も Undo 履歴には積まない。ファイルの場所はディスクの状態で、シーン編集の
     // 履歴とは別の軸にある (同じスタックだと Ctrl+Z がアセットを勝手に動かす)。
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
 
     outSrcAbs = srcAbs;
     outDstAbs = dstAbs;
@@ -680,7 +680,7 @@ void AssetBrowserPanel::FinalizePendingAssetMove(EditorContext& ctx)
 
     // ここは全アイテムの描画が終わった後なので、m_entries を安全に再構築できる。
     RefreshDirectory();
-    ctx.requestAssetBrowserRefresh = false;
+    ctx.requests.Cancel<request::RefreshAssetBrowser>();
     if (movedCount == 1) {
         Toast::Success("Moved " + util::FileSystem::GetFilename(lastMoved));
     } else {
@@ -2504,7 +2504,7 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
         // «配置» のままで、編集は破壊的になりうるため明示的な修飾キーと右クリックメニューから
         // だけ入れる。ただし編集面に居る間は Alt 無しでも開く — «別のプレハブへ移る» が主な
         // 用件でそこへの導線が他に無いため (置く方は引き続き Hierarchy / Scene View へのドロップ)。
-        ctx.requestOpenPrefabEdit = NormalizeAssetPath(path);
+        ctx.requests.Post(request::OpenPrefabEdit{ NormalizeAssetPath(path) });
     } else if (ext == ".prefab" && ctx.activeScene) {
         const bool canRecordUndo =
             ctx.undoStack != nullptr && ctx.undoStack->IsRecordingEnabled();
@@ -3037,7 +3037,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
                     textureAsset.settings.sprites.push_back(std::move(sprite));
                 }
                 if (serializer.Save(textureAsset, metaPath)) {
-                    ctx.requestAssetBrowserRefresh = true;
+                    ctx.requests.Post(request::RefreshAssetBrowser{});
                     ctx.openSpriteEditor(metaPath);
                 }
             }
@@ -3130,7 +3130,7 @@ void AssetBrowserPanel::DrawEntryRenameLabel(const Entry& e, EditorContext& ctx)
                             // リネームも Undo 履歴には積まない (移動・生成・削除と同じ扱い)。
                             // ファイル名はディスクの状態であり、シーン編集の履歴に混ぜると
                             // Scene View の Ctrl+Z がアセットを勝手に改名することになる。
-                            context->requestAssetBrowserRefresh = true;
+                            context->requests.Post(request::RefreshAssetBrowser{});
                             if (m_selectedFbxPath == oldPath) {
                                 m_selectedFbxPath = newPath;
                             }
@@ -3294,7 +3294,7 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
     }
     // ドロップターゲット (ディレクトリのみ)
     if (e.isDir && ImGui::BeginDragDropTarget()) {
-        // SaveHierarchyPayloadAsPrefab が requestAssetBrowserRefresh を立てるため、ここで
+        // SaveHierarchyPayloadAsPrefab が request::RefreshAssetBrowser を積むため、ここで
         // RefreshDirectory() は呼ばない。DrawEntry の参照列を描画中に無効化してしまう。
         SaveHierarchyPayloadAsPrefab(
             ImGui::AcceptDragDropPayload("FBZZ_HIERARCHY_ENTITY"), ctx, e.path);

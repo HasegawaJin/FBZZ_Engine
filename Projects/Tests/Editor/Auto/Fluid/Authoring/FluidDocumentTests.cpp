@@ -135,10 +135,10 @@ TEST_F(FluidDocumentTest, OpenEditSaveRoundTrip)
     SetBuoyancy(doc, Context(), 3.5f);
     EXPECT_TRUE(doc.IsDirty());
 
-    Context().requestAssetBrowserRefresh = false;
+    Context().requests.Cancel<editor::request::RefreshAssetBrowser>();
     ASSERT_TRUE(doc.Save(Context(), error)) << error;
     EXPECT_FALSE(doc.IsDirty());
-    EXPECT_TRUE(Context().requestAssetBrowserRefresh);
+    EXPECT_TRUE(Context().requests.Has<editor::request::RefreshAssetBrowser>());
     EXPECT_FLOAT_EQ(LoadRecipe(path).gas.buoyancy, 3.5f);
 }
 
@@ -296,10 +296,10 @@ TEST_F(FluidDocumentTest, UndoAfterCloseWritesTheFile)
     }
     ASSERT_FLOAT_EQ(LoadRecipe(path).gas.buoyancy, 3.5f);
 
-    Context().requestAssetBrowserRefresh = false;
+    Context().requests.Cancel<editor::request::RefreshAssetBrowser>();
     m_undo.Undo();
     EXPECT_FLOAT_EQ(LoadRecipe(path).gas.buoyancy, 1.5f);
-    EXPECT_TRUE(Context().requestAssetBrowserRefresh);
+    EXPECT_TRUE(Context().requests.Has<editor::request::RefreshAssetBrowser>());
 
     m_undo.Redo();
     EXPECT_FLOAT_EQ(LoadRecipe(path).gas.buoyancy, 3.5f);

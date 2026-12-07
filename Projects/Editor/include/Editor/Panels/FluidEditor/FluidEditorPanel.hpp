@@ -4,7 +4,7 @@
 /// @date    2026-09-12
 /// @note Inspector の縦 1 列では «どの部品がいつ・どこで効くか» が見えず、値を 1 つ触るたびに頭から解き直していた。
 /// @note 部品を絵の上で掴んで動かし、タイムラインで出番をずらし、スクラブで同じ瞬間を見比べる UI にする。
-/// @note 開くのは asset.open (Asset Browser のダブルクリック) が積む EditorContext::requestOpenFluidEditor。
+/// @note 開くのは asset.open (Asset Browser のダブルクリック) が積む request::OpenFluidEditor。
 /// @note 要求はこのパネルが OnBeforeBegin で読んで消す (ウィンドウの中身を描く前に受け取る)。
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
@@ -105,9 +105,9 @@ private:
     bool m_apiPreview = false; ///< Editor API が非表示の間もプレビューの処理を要求しているか。
     std::string m_apiProject; ///< Editor API がプレビューを要求したプロジェクトのルート。
     float m_autoSaveNotice = 0.0f; ///< 「自動保存しました」を出しておく残り時間 [秒]。
-    bool m_followSelection = true; ///< Asset Browser の選択に追従するか (EditorSettings::fluidEditorFollowSelection が保存先)。
+    bool m_followSelection = true; ///< Asset Browser の選択に追従するか (EditorSettings::fluidEditor.followSelection が保存先)。
     std::string m_followBlockedPath; ///< 追従したかったが未保存の変更で止めた相手。空でなければツールバーに «切り替える» を出す。
-    std::vector<std::string> m_recentFluids; ///< 最近開いた .fluid (新しい順・絶対パス)。保存先は EditorSettings::recentFluids。
+    std::vector<std::string> m_recentFluids; ///< 最近開いた .fluid (新しい順・絶対パス)。保存先は EditorSettings::fluidEditor.recent。
 
     std::uint32_t m_bakeJob = 0; ///< このパネルが結果を追う流体ベイクジョブの番号。保留がなければ 0。
     std::uint32_t m_effectJob = 0; ///< VFX 生成処理の結果を追うジョブ番号。保留がなければ 0。

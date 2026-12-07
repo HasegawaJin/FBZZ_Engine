@@ -387,7 +387,7 @@ bool FluidDocument::Save(EditorContext& ctx, std::string& outError)
     m_diskStamp = DiskStamp(m_path);
     LastPolls().erase(this);
     (void)asset::AssetManager::ReloadPath(m_path);
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     return true;
 }
 
@@ -593,7 +593,7 @@ void FluidDocument::PushUndo(EditorContext& ctx, const char* label, const fluid:
             return;
         }
         (void)asset::AssetManager::ReloadPath(path);
-        context->requestAssetBrowserRefresh = true;
+        context->requests.Post(request::RefreshAssetBrowser{});
     };
 
     ctx.undoStack->Push(std::make_unique<LambdaCommand>(

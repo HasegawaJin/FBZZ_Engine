@@ -110,8 +110,7 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
             ImGui::TextDisabled("%s", owner.kind.c_str());
             if (ImGui::Selectable(label.c_str())) {
                 // 既存 reveal 経路でフォルダ移動・選択・ping を行い、scene 自体は開かない。
-                ctx.requestRevealAssetPath = owner.path;
-                ctx.requestRevealAssetSelect = true;
+                ctx.requests.Post(request::RevealAsset{ owner.path, true });
                 ctx.selectedAssetPath = owner.path;
                 ImGui::CloseCurrentPopup();
             }

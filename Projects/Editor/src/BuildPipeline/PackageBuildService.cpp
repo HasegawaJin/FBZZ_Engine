@@ -341,7 +341,7 @@ bool PackageBuildService::Start(EditorContext& ctx, const BuildSettings& setting
     m_launched = false;
     m_managedRequired = !managedProject.empty();
     m_lastOutputDir = util::FileSystem::PathToUtf8(settings.ResolveOutputPath(ctx.projectRoot));
-    ctx.requestEditorSettingsSave = true;
+    ctx.requests.Post(request::SaveEditorSettings{});
     m_pipeline.Start(normalized, ctx.projectRoot, ctx.projectBuildRoot,
         ctx.standaloneTargetName, ctx.engineRoot, runAfterBuild);
     return true;

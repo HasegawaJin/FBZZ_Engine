@@ -89,125 +89,13 @@ bool SaveEditorLocalState(const std::string& projectRoot, const std::string& loc
 
 
 /// @name 共有設定 (Assets/EditorConfig/editor_settings.toml) のセクション
-/// @note キー名とテーブル構造の唯一の定義。読み込みと書き出しは同じ関数を TomlReadReflector / TomlWriteReflector で通す。
+/// @note テーブル名とキー名は各構造体の Reflect (EditorSettingsSections.cpp) が持つ。ここは束ねる順に呼ぶだけ。
+/// @note 読み込みと書き出しは同じ関数を TomlReadReflector / TomlWriteReflector で通す。
 /// @{
 
-void ReflectUi(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "ui");
-    r.Field("language", s.language);
-    r.Field("scale", s.editorUiScale);
-    r.Field("multi_viewport", s.multiViewportEnabled);
-}
-
-void ReflectView(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "view");
-    r.Field("show_grid", s.showGrid);
-    r.Field("grid_size", s.gridSize);
-    r.Field("show_light_range", s.showLightRange);
-    r.Field("show_vfx_gizmos", s.showVFXGizmos);
-    r.Field("show_flow_fields", s.showFlowFields);
-    r.Field("show_flow_samples", s.showFlowSamples);
-    r.Field("show_physics_volumes", s.showPhysicsVolumes);
-    r.Field("show_water_flow", s.showWaterFlow);
-    r.Field("show_ragdoll", s.showRagdoll);
-    r.Field("show_skeleton", s.showSkeleton);
-    r.Field("skeleton_selected_only", s.skeletonSelectedOnly);
-    r.Field("show_script_gizmos", s.showScriptGizmos);
-    r.Field("show_constraints", s.showConstraints);
-    r.Field("show_rigid_bodies", s.showRigidBodies);
-    r.Field("show_ik", s.showIK);
-    r.Field("show_spring_bones", s.showSpringBones);
-    r.Field("show_attachments", s.showAttachments);
-    r.Field("show_vfx_paths", s.showVFXPaths);
-    r.Field("show_terrain_bounds", s.showTerrainBounds);
-    r.Field("show_lod_bounds", s.showLODBounds);
-    r.Field("show_scene_icons", s.showSceneIcons);
-    r.ListField("hidden_scene_icons", s.hiddenSceneIcons);
-    r.Field("show_stats", s.showStats);
-    r.Field("scene_view_occlusion_culling", s.sceneViewOcclusionCulling);
-    r.Field("surface_snap_align_to_normal", s.surfaceSnapAlignToNormal);
-}
-
-void ReflectSnapAndGizmo(scene::IReflector& r, EditorSettings& s)
-{
-    {
-        util::ObjectScope scope(r, "snap");
-        r.Field("enabled", s.snapEnabled);
-        r.Field("pos", s.snapPos);
-        r.Field("rot", s.snapRot);
-        r.Field("scale", s.snapScale);
-    }
-    {
-        util::ObjectScope scope(r, "gizmo");
-        r.Field("mode", s.gizmoMode);
-        r.Field("space", s.gizmoSpace);
-        r.Field("pivot", s.gizmoPivot);
-    }
-}
-
-void ReflectGameView(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "game_view");
-    r.Field("aspect", s.gameViewportAspect);
-    r.Field("play_focus_mode", s.playFocusMode);
-    r.Field("play_execution_mode", s.playExecutionMode);
-}
-
-void ReflectMiscAndTools(scene::IReflector& r, EditorSettings& s)
-{
-    {
-        util::ObjectScope scope(r, "misc");
-        r.Field("hot_reload", s.hotReloadEnabled);
-        r.Field("hot_reload_sound", s.hotReloadSound);
-        r.Field("ai_command_bus", s.aiCommandBusEnabled);
-        r.Field("developer_mode", s.developerMode);
-        r.Field("sweep_orphaned_baked", s.sweepOrphanedBakedOnOpen);
-    }
-    {
-        util::ObjectScope scope(r, "tools");
-        r.Field("show_terrain", s.showTerrainTool);
-    }
-    {
-        util::ObjectScope scope(r, "map_mode");
-        r.Field("hierarchy_filter", s.mapHierarchyFilter);
-        r.Field("inspector_filter", s.mapInspectorFilter);
-        r.Field("active_tool", s.mapActiveTool);
-    }
-    {
-        util::ObjectScope scope(r, "hierarchy");
-        r.Field("show_generated_objects", s.showGeneratedObjects);
-    }
-}
-
-void ReflectTerrainTool(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "terrain_tool");
-    r.Field("brush_radius", s.terrainBrushRadius);
-    r.Field("brush_strength", s.terrainBrushStrength);
-    r.Field("brush_falloff", s.terrainBrushFalloff);
-    r.Field("sculpt_mode", s.terrainSculptMode);
-    r.UInt32Field("paint_layer", s.terrainPaintLayer);
-}
-
-void ReflectHotkeys(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "hotkeys");
-    util::ObjectListField(r, "overrides", s.hotkeyOverrides,
-        [](scene::IReflector& element, EditorSettings::HotkeyOverride& hotkey) {
-            element.Field("name", hotkey.name);
-            element.Field("key", hotkey.key);
-            element.Field("ctrl", hotkey.ctrl);
-            element.Field("shift", hotkey.shift);
-            element.Field("alt", hotkey.alt);
-        });
-}
-
-void ReflectImport(scene::IReflector& r, EditorSettings& s)
+void ReflectImport(scene::IReflector& r, FbxImportOptions& options)
 {
     util::ObjectScope scope(r, "import");
-    FbxImportOptions& options = s.defaultImportOptions;
     util::IntegralField(r, "source_dcc", options.sourceDcc);
     util::IntegralField(r, "up_axis", options.upAxis);
     util::IntegralField(r, "normal_map_convention", options.normalMapConvention);
@@ -216,33 +104,6 @@ void ReflectImport(scene::IReflector& r, EditorSettings& s)
     r.Field("generate_tangents", options.generateTangents);
     r.Field("generate_tex_descriptors", options.generateTexDescriptors);
     util::IntegralField(r, "default_compression", options.defaultCompression);
-}
-
-void ReflectAutosaveAndDebug(scene::IReflector& r, EditorSettings& s)
-{
-    {
-        util::ObjectScope scope(r, "autosave");
-        r.Field("enabled", s.autoSaveEnabled);
-        r.Field("interval_sec", s.autoSaveIntervalSec);
-        r.Field("fluid_editor", s.fluidEditorAutoSave);
-    }
-    {
-        // 履歴・表示状態は個人状態の [fluid_editor_state] にあり、この節は共有の設定だけを持つ。
-        util::ObjectScope scope(r, "fluid_editor");
-        r.Field("follow_selection", s.fluidEditorFollowSelection);
-    }
-    {
-        util::ObjectScope scope(r, "debug");
-        r.Field("show_colliders", s.showColliders);
-        r.Field("show_ui_rects", s.showUIRects);
-        r.Field("show_terrain_collision", s.showTerrainCollision);
-        r.Field("show_decal_bounds", s.showDecalBounds);
-        r.Field("show_navmesh", s.showNavMesh);
-        r.Field("show_nav_sensors", s.showNavSensors);
-        r.Field("navmesh_draw_mode", s.navMeshDrawMode);
-        r.Field("navmesh_draw_distance", s.navMeshDrawDistance);
-        r.Field("view_mode", s.viewMode);
-    }
 }
 
 void ReflectBuild(scene::IReflector& r, BuildSettings& build)
@@ -263,15 +124,20 @@ void ReflectBuild(scene::IReflector& r, BuildSettings& build)
 
 void ReflectShared(scene::IReflector& r, EditorSettings& s)
 {
-    ReflectUi(r, s);
-    ReflectView(r, s);
-    ReflectSnapAndGizmo(r, s);
-    ReflectGameView(r, s);
-    ReflectMiscAndTools(r, s);
-    ReflectTerrainTool(r, s);
-    ReflectHotkeys(r, s);
-    ReflectImport(r, s);
-    ReflectAutosaveAndDebug(r, s);
+    s.ui.Reflect(r);
+    s.sceneView.Reflect(r);
+    s.snap.Reflect(r);
+    s.gizmo.Reflect(r);
+    s.gameView.Reflect(r);
+    s.general.Reflect(r);
+    s.terrainTool.Reflect(r);
+    s.mapMode.Reflect(r);
+    s.hierarchy.Reflect(r);
+    s.hotkeys.Reflect(r);
+    ReflectImport(r, s.defaultImportOptions);
+    s.autosave.Reflect(r);
+    s.fluidEditor.ReflectShared(r);
+    s.debugOverlay.Reflect(r);
     ReflectBuild(r, s.build);
 }
 
@@ -280,190 +146,17 @@ void ReflectShared(scene::IReflector& r, EditorSettings& s)
 /// @name 個人状態 (Library/EditorLocalState.toml) のセクション
 /// @{
 
-void ReflectCamera(scene::IReflector& r, EditorSettings& s)
-{
-    {
-        util::ObjectScope scope(r, "camera");
-        r.Field("speed", s.cameraSpeed);
-        r.Field("sensitivity", s.cameraSensitivity);
-        r.Field("last_pos_x", s.cameraLastPx);
-        r.Field("last_pos_y", s.cameraLastPy);
-        r.Field("last_pos_z", s.cameraLastPz);
-        r.Field("last_rot_x", s.cameraLastRx);
-        r.Field("last_rot_y", s.cameraLastRy);
-        r.Field("last_rot_z", s.cameraLastRz);
-        r.Field("last_rot_w", s.cameraLastRw);
-        r.Field("orthographic", s.cameraOrthographic);
-        r.Field("ortho_height", s.cameraOrthoHeight);
-    }
-
-    // ブックマークは固定 9 件。ファイルに無い・足りない分は現在の値を残す。
-    std::vector<EditorSettings::CameraBookmark> bookmarks(s.cameraBookmarks.begin(), s.cameraBookmarks.end());
-    util::ObjectListField(r, "camera_bookmarks", bookmarks,
-        [](scene::IReflector& element, EditorSettings::CameraBookmark& bookmark) {
-            element.Field("valid", bookmark.valid);
-            element.Field("px", bookmark.px);
-            element.Field("py", bookmark.py);
-            element.Field("pz", bookmark.pz);
-            element.Field("rx", bookmark.rx);
-            element.Field("ry", bookmark.ry);
-            element.Field("rz", bookmark.rz);
-            element.Field("rw", bookmark.rw);
-        });
-    for (std::size_t i = 0; i < s.cameraBookmarks.size() && i < bookmarks.size(); ++i) {
-        s.cameraBookmarks[i] = bookmarks[i];
-    }
-}
-
-void ReflectScene(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "scene");
-    r.Field("last_path", s.lastScenePath);
-    r.ListField("recent", s.recentScenes);
-}
-
-void ReflectAssetBrowser(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "asset_browser");
-    util::ObjectListField(r, "panels", s.assetBrowserPanels,
-        [](scene::IReflector& element, EditorSettings::AssetBrowserPanelState& panel) {
-            element.Field("icon_size", panel.iconSize);
-            element.Field("tree_width", panel.treeWidth);
-            element.Field("view_mode", panel.viewMode);
-            element.Field("sort_mode", panel.sortMode);
-            element.UInt32Field("type_filter_mask", panel.typeFilterMask);
-            element.Field("search_all_folders", panel.searchAllFolders);
-            element.Field("tree_show_files", panel.treeShowFiles);
-            element.Field("current_folder", panel.currentFolder);
-        });
-    r.ListField("bookmarks", s.assetBrowserBookmarks);
-    util::ObjectListField(r, "folder_colors", s.assetBrowserFolderColors,
-        [](scene::IReflector& element, std::pair<std::string, unsigned int>& entry) {
-            element.Field("path", entry.first);
-            element.UInt32Field("color", entry.second);
-        });
-    r.UInt32ListField("recent_folder_colors", s.assetBrowserRecentFolderColors);
-}
-
-void ReflectConsole(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "console");
-    r.Field("show_debug", s.consoleShowDebug);
-    r.Field("show_info", s.consoleShowInfo);
-    r.Field("show_warn", s.consoleShowWarn);
-    r.Field("show_error", s.consoleShowError);
-    r.Field("auto_scroll", s.consoleAutoScroll);
-    r.Field("collapse", s.consoleCollapse);
-    r.Field("clear_on_play", s.consoleClearOnPlay);
-    r.Field("show_detail", s.consoleShowDetail);
-    r.Field("detail_ratio", s.consoleDetailRatio);
-}
-
-void ReflectAnimationPreview(scene::IReflector& r, EditorSettings& s)
-{
-    util::ObjectScope scope(r, "animation_preview");
-    r.Field("show_mesh", s.animPreviewShowMesh);
-    r.Field("show_bones", s.animPreviewShowBones);
-    r.Field("show_bone_names", s.animPreviewShowBoneNames);
-    r.Field("show_trail", s.animPreviewShowTrail);
-    r.Field("show_ghost", s.animPreviewShowGhost);
-    r.Field("show_info", s.animPreviewShowInfo);
-    r.Field("show_curves", s.animPreviewShowCurves);
-    r.Field("show_root_motion", s.animPreviewShowRootMotion);
-    r.Field("label_mode", s.animPreviewLabelMode);
-    r.Field("ghost_offset", s.animPreviewGhostOffset);
-    r.Field("loop", s.animPreviewLoop);
-    r.Field("speed", s.animPreviewSpeed);
-    r.Field("camera_yaw", s.animPreviewCameraYaw);
-    r.Field("camera_pitch", s.animPreviewCameraPitch);
-    r.Field("show_grid", s.animPreviewShowGrid);
-    r.Field("show_ground_ring", s.animPreviewShowGroundRing);
-    r.Field("wireframe", s.animPreviewWireframe);
-    r.Field("show_axis_gizmo", s.animPreviewShowAxisGizmo);
-    r.Field("background", s.animPreviewBackground);
-    r.Field("fov", s.animPreviewFov);
-    r.Field("light_yaw", s.animPreviewLightYaw);
-}
-
-void ReflectProfilerAndPanels(scene::IReflector& r, EditorSettings& s)
-{
-    {
-        util::ObjectScope scope(r, "profiler");
-        r.Field("performance_recording", s.performanceProfilerRecording);
-        r.Field("script_recording", s.scriptProfilerRecording);
-        r.Field("memory_recording", s.memoryProfilerRecording);
-        r.Field("script_group", s.scriptProfilerGroup);
-        r.Field("script_mode", s.scriptProfilerMode);
-        r.Field("script_range", s.scriptProfilerRange);
-        r.Field("script_name", s.scriptProfilerNameFilter);
-        r.Field("script_type", s.scriptProfilerTypeFilter);
-        r.Field("script_instance", s.scriptProfilerInstanceFilter);
-        r.Field("script_callback", s.scriptProfilerCallbackFilter);
-        r.Field("script_scene", s.scriptProfilerSceneFilter);
-    }
-    {
-        util::ObjectScope scope(r, "panels");
-        util::ObjectListField(r, "visible", s.panelVisibility,
-            [](scene::IReflector& element, std::pair<std::string, bool>& entry) {
-                element.Field("name", entry.first);
-                element.Field("open", entry.second);
-            });
-    }
-    {
-        util::ObjectScope scope(r, "inspector_sections");
-        util::ObjectListField(r, "states", s.inspectorSectionState,
-            [](scene::IReflector& element, std::pair<uint32_t, bool>& entry) {
-                element.UInt32Field("k", entry.first);
-                element.Field("v", entry.second);
-            });
-    }
-}
-
-void ReflectFluidAndSfx(scene::IReflector& r, EditorSettings& s)
-{
-    {
-        util::ObjectScope scope(r, "fluid_editor_state");
-        {
-            util::ObjectScope view(r, "view");
-            EditorSettings::FluidEditorViewSettings& v = s.fluidEditorView;
-            r.Field("loop", v.loop);
-            r.Field("checker_background", v.checkerBackground);
-            r.Field("show_overlays", v.showOverlays);
-            r.Field("compare_baked", v.compareBaked);
-            r.Field("show_volume_center_plane", v.showVolumeCenterPlane);
-            r.Field("view_mode_chosen", v.viewModeChosen);
-            r.Field("orbit_initialized", v.orbitInitialized);
-            r.Field("quality", v.quality);
-            r.Field("view_mode", v.viewMode);
-            r.Field("center_plane", v.centerPlane);
-            r.Field("gizmo", v.gizmo);
-            r.Field("zoom", v.zoom);
-            r.Field("pan_x", v.panX);
-            r.Field("pan_y", v.panY);
-            r.Field("yaw", v.yaw);
-            r.Field("pitch", v.pitch);
-            r.Field("outliner_width", v.outlinerWidth);
-            r.Field("properties_width", v.propertiesWidth);
-            r.Field("timeline_height", v.timelineHeight);
-        }
-        // 履歴は個人の作業状態。共有ファイルの [fluid_editor] と同名にすると、セクションごと差し替える重ね合わせが follow_selection を隠す。
-        r.ListField("recent", s.recentFluids);
-    }
-    {
-        util::ObjectScope scope(r, "sfx_editor");
-        r.Field("auto_preview", s.sfxAutoPreview);
-    }
-}
-
 void ReflectLocal(scene::IReflector& r, EditorSettings& s)
 {
-    ReflectProfilerAndPanels(r, s);
-    ReflectCamera(r, s);
-    ReflectScene(r, s);
-    ReflectAssetBrowser(r, s);
-    ReflectConsole(r, s);
-    ReflectAnimationPreview(r, s);
-    ReflectFluidAndSfx(r, s);
+    s.profiler.Reflect(r);
+    s.panelState.Reflect(r);
+    s.camera.Reflect(r);
+    s.sceneFile.Reflect(r);
+    s.assetBrowser.Reflect(r);
+    s.console.Reflect(r);
+    s.animationPreview.Reflect(r);
+    s.fluidEditor.ReflectLocal(r);
+    s.sfxEditor.Reflect(r);
 }
 
 /// @}
@@ -487,9 +180,9 @@ std::vector<std::string> LocalSectionNames()
 /// @{
 
 /// @brief 範囲外・非有限の値を Fluid Editor の既定値へ戻す。丸めず捨てるのは、壊れたファイルの値を表示へ持ち込まないため。
-void SanitizeFluidView(EditorSettings::FluidEditorViewSettings& view)
+void SanitizeFluidView(FluidEditorSettings::ViewSettings& view)
 {
-    const EditorSettings::FluidEditorViewSettings defaults;
+    const FluidEditorSettings::ViewSettings defaults;
     const auto keepInt = [](int& value, int fallback, int upper) {
         if (value < 0 || value > upper) {
             value = fallback;
@@ -516,28 +209,29 @@ void SanitizeFluidView(EditorSettings::FluidEditorViewSettings& view)
 
 void Sanitize(EditorSettings& s)
 {
-    s.consoleDetailRatio = std::clamp(s.consoleDetailRatio, 0.10f, 0.80f);
+    s.console.detailRatio = std::clamp(s.console.detailRatio, 0.10f, 0.80f);
 
-    s.animPreviewLabelMode   = std::clamp(s.animPreviewLabelMode, 0, 2);
-    s.animPreviewGhostOffset = std::clamp(s.animPreviewGhostOffset, 0.0f, 0.5f);
-    s.animPreviewSpeed       = std::clamp(s.animPreviewSpeed, 0.05f, 4.0f);
-    s.animPreviewCameraPitch = std::clamp(s.animPreviewCameraPitch, -1.35f, 1.35f);
-    s.animPreviewBackground  = std::clamp(s.animPreviewBackground, 0, 3);
-    s.animPreviewFov         = std::clamp(s.animPreviewFov, 12.0f, 90.0f);
+    AnimationPreviewSettings& preview = s.animationPreview;
+    preview.labelMode   = std::clamp(preview.labelMode, 0, 2);
+    preview.ghostOffset = std::clamp(preview.ghostOffset, 0.0f, 0.5f);
+    preview.speed       = std::clamp(preview.speed, 0.05f, 4.0f);
+    preview.cameraPitch = std::clamp(preview.cameraPitch, -1.35f, 1.35f);
+    preview.background  = std::clamp(preview.background, 0, 3);
+    preview.fov         = std::clamp(preview.fov, 12.0f, 90.0f);
 
-    s.scriptProfilerGroup = std::clamp(s.scriptProfilerGroup, 0, 2);
-    s.scriptProfilerMode  = std::clamp(s.scriptProfilerMode, 0, 2);
-    s.scriptProfilerRange = std::clamp(s.scriptProfilerRange, 1, 240);
+    s.profiler.scriptGroup = std::clamp(s.profiler.scriptGroup, 0, 2);
+    s.profiler.scriptMode  = std::clamp(s.profiler.scriptMode, 0, 2);
+    s.profiler.scriptRange = std::clamp(s.profiler.scriptRange, 1, 240);
 
-    SanitizeFluidView(s.fluidEditorView);
-    if (s.recentFluids.size() > static_cast<std::size_t>(EditorSettings::kMaxRecentFluids)) {
-        s.recentFluids.resize(static_cast<std::size_t>(EditorSettings::kMaxRecentFluids));
+    SanitizeFluidView(s.fluidEditor.view);
+    if (s.fluidEditor.recent.size() > static_cast<std::size_t>(FluidEditorSettings::kMaxRecent)) {
+        s.fluidEditor.recent.resize(static_cast<std::size_t>(FluidEditorSettings::kMaxRecent));
     }
 
     // 名前の無い行は復元できないので捨てる。
-    std::erase_if(s.hotkeyOverrides, [](const EditorSettings::HotkeyOverride& hotkey) { return hotkey.name.empty(); });
-    std::erase_if(s.panelVisibility, [](const std::pair<std::string, bool>& panel) { return panel.first.empty(); });
-    std::erase_if(s.assetBrowserFolderColors, [](const std::pair<std::string, unsigned int>& entry) { return entry.first.empty(); });
+    std::erase_if(s.hotkeys.overrides, [](const HotkeySettings::Override& hotkey) { return hotkey.name.empty(); });
+    std::erase_if(s.panelState.visibility, [](const std::pair<std::string, bool>& panel) { return panel.first.empty(); });
+    std::erase_if(s.assetBrowser.folderColors, [](const std::pair<std::string, unsigned int>& entry) { return entry.first.empty(); });
     std::erase_if(s.build.scenes, [](const SceneEntry& entry) { return entry.path.empty(); });
 }
 
@@ -554,17 +248,17 @@ void ToAbsolutePaths(EditorSettings& s, const std::string& projectRoot)
             path = util::FileSystem::PathToUtf8(abs);
         }
     };
-    toAbs(s.lastScenePath);
-    for (std::string& path : s.recentScenes) {
+    toAbs(s.sceneFile.lastPath);
+    for (std::string& path : s.sceneFile.recent) {
         toAbs(path);
     }
-    for (std::string& path : s.recentFluids) {
+    for (std::string& path : s.fluidEditor.recent) {
         toAbs(path);
     }
-    for (EditorSettings::AssetBrowserPanelState& panel : s.assetBrowserPanels) {
+    for (AssetBrowserSettings::PanelState& panel : s.assetBrowser.panels) {
         toAbs(panel.currentFolder);
     }
-    for (auto& entry : s.assetBrowserFolderColors) {
+    for (auto& entry : s.assetBrowser.folderColors) {
         toAbs(entry.first);
     }
 }
@@ -582,17 +276,17 @@ void ToRelativePaths(EditorSettings& s, const std::string& projectRoot)
             path = rel.generic_string();
         }
     };
-    toRel(s.lastScenePath);
-    for (std::string& path : s.recentScenes) {
+    toRel(s.sceneFile.lastPath);
+    for (std::string& path : s.sceneFile.recent) {
         toRel(path);
     }
-    for (std::string& path : s.recentFluids) {
+    for (std::string& path : s.fluidEditor.recent) {
         toRel(path);
     }
-    for (EditorSettings::AssetBrowserPanelState& panel : s.assetBrowserPanels) {
+    for (AssetBrowserSettings::PanelState& panel : s.assetBrowser.panels) {
         toRel(panel.currentFolder);
     }
-    for (auto& entry : s.assetBrowserFolderColors) {
+    for (auto& entry : s.assetBrowser.folderColors) {
         toRel(entry.first);
     }
 }
@@ -645,14 +339,14 @@ bool EditorSettings::LoadFromToml(const std::string& text, const std::string& pr
     const toml::table& tbl = parsed.table();
 
     // 旧ファイルや別プロジェクトの欠落項目に、直前の個人表示設定を引き継がない。
-    fluidEditorView = FluidEditorViewSettings{};
-    sfxAutoPreview = true;
+    fluidEditor.view = FluidEditorSettings::ViewSettings{};
+    sfxEditor.autoPreview = true;
     // 一覧は «キーが無ければ空» が正で、ListField は無いキーでは何もしないため先に空にする (オブジェクトの配列は読み込みが要素数を決める)。
-    hiddenSceneIcons.clear();
-    assetBrowserBookmarks.clear();
-    assetBrowserRecentFolderColors.clear();
-    recentScenes.clear();
-    recentFluids.clear();
+    sceneView.hiddenSceneIcons.clear();
+    assetBrowser.bookmarks.clear();
+    assetBrowser.recentFolderColors.clear();
+    sceneFile.recent.clear();
+    fluidEditor.recent.clear();
     const std::vector<SceneEntry> previousScenes = build.scenes;
 
     util::TomlReadReflector reader(tbl);
@@ -666,8 +360,8 @@ bool EditorSettings::LoadFromToml(const std::string& text, const std::string& pr
     Sanitize(*this);
     ToAbsolutePaths(*this, projectRoot);
     // パネルが 1 枚も無いファイルでも Asset Browser は 1 枚目を既定の状態で開く。
-    if (assetBrowserPanels.empty()) {
-        assetBrowserPanels.emplace_back();
+    if (assetBrowser.panels.empty()) {
+        assetBrowser.panels.emplace_back();
     }
     return true;
 }

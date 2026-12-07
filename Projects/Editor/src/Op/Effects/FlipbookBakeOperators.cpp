@@ -240,7 +240,7 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                 asset::AssetManager::ReloadPath(materialPath);
             }
             InvalidateFlipbookAtlasPreview();
-            ctx.requestAssetBrowserRefresh = true;
+            ctx.requests.Post(request::RefreshAssetBrowser{});
             return result;
         }; registry.Register(std::move(op));
     }

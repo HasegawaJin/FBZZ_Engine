@@ -600,12 +600,12 @@ std::unique_ptr<ICommand> MakeFluidWriteCommand(editor::EditorContext& ctx, std:
                 *written = ok;
             }
             if (ok) {
-                context->requestAssetBrowserRefresh = true;
+                context->requests.Post(request::RefreshAssetBrowser{});
             }
         },
         [context, file, before]() {
             RestoreFluidFile(file, before);
-            context->requestAssetBrowserRefresh = true;
+            context->requests.Post(request::RefreshAssetBrowser{});
         });
 }
 

@@ -121,19 +121,23 @@ TEST_F(ClothPinBrushTest, ExportSkinnedSubmeshTransfersWeightsAndRejectsInvalidS
     args.Set("submesh", 0);
     const auto result = editor::InvokeOperator(Context(), "cloth.export_mesh", args);
     ASSERT_TRUE(result.ok) << result.message;
+    const auto revealedPath = [this] {
+        const auto* reveal = Context().requests.Peek<editor::request::RevealAsset>();
+        return reveal != nullptr ? reveal->path : std::string{};
+    };
     asset::ClothAsset loaded;
-    ASSERT_TRUE(asset::LoadClothAssetFromFile(Context().requestRevealAssetPath, loaded));
+    ASSERT_TRUE(asset::LoadClothAssetFromFile(revealedPath(), loaded));
     ASSERT_EQ(loaded.skinBones.size(), 1u);
     EXPECT_EQ(loaded.skinBones[0].name, "Bone");
     EXPECT_EQ(loaded.skinWeights.size(), 3u);
     EXPECT_FLOAT_EQ(loaded.skinWeights[0].weights[0], 1.0f);
-    const std::string lowPath = Context().requestRevealAssetPath;
+    const std::string lowPath = revealedPath();
     args.Set("simulationAsset",lowPath);
     args.Set("maxBindDistance",0.1f);
     const auto boundResult = editor::InvokeOperator(Context(),"cloth.export_mesh",args);
     ASSERT_TRUE(boundResult.ok) << boundResult.message;
-    EXPECT_NE(Context().requestRevealAssetPath,lowPath);
-    ASSERT_TRUE(asset::LoadClothAssetFromFile(Context().requestRevealAssetPath,loaded));
+    EXPECT_NE(revealedPath(),lowPath);
+    ASSERT_TRUE(asset::LoadClothAssetFromFile(revealedPath(),loaded));
     EXPECT_EQ(loaded.renderBindings.size(),3u);
     EXPECT_EQ(loaded.simulationIndices,(std::vector<uint32_t>{0,1,2}));
 }

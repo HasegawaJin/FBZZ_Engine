@@ -40,7 +40,7 @@ void RegisterBehaviorTreeOperators(OperatorRegistry& registry)
     op.exec      = [](OpContext& c, const OpArgs&) -> OpResult {
         // 実体はパネルが持つドキュメントなので、要求を渡すだけにする。パネルは Undo スタックと
         // 選択状態を自分で持ち、外から中身だけ書き換えると整列前へ戻せなくなる (PushUndo を通らない)。
-        c.ctx.requestBehaviorTreeAutoLayout = true;
+        c.ctx.requests.Post(request::AutoLayoutBehaviorTree{});
         return OpResult::Ok();
     };
     registry.Register(std::move(op));

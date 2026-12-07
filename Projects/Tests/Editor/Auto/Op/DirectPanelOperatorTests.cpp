@@ -80,13 +80,13 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     ASSERT_TRUE(dryRun.ok) << dryRun.message;
     ASSERT_TRUE(dryRun.result.Find("available")->AsBool());
     EXPECT_TRUE(Context().assetBrowserFolderColors.empty());
-    EXPECT_FALSE(Context().requestEditorSettingsSave);
+    EXPECT_FALSE(Context().requests.Has<editor::request::SaveEditorSettings>());
     EXPECT_FALSE(ai::QueryOperator(Context(), set).ok);
 
     const auto applied = ai::InvokeOperator(Context(), set, false);
     ASSERT_TRUE(applied.ok) << applied.message;
     EXPECT_EQ(applied.result.Find("data")->Find("changedCount")->AsInt(), 2);
-    EXPECT_TRUE(Context().requestEditorSettingsSave);
+    EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
     EXPECT_EQ(Context().assetBrowserFolderColors.size(), 2u);
     ASSERT_EQ(Context().assetBrowserRecentFolderColors.size(), 1u);
     EXPECT_FALSE(m_undo.CanUndo());
@@ -104,7 +104,7 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     EXPECT_FALSE(ai::InvokeOperator(Context(), set, false).ok);
     EXPECT_EQ(Context().assetBrowserFolderColors.size(), 2u);
 
-    Context().requestEditorSettingsSave = false;
+    Context().requests.Cancel<editor::request::SaveEditorSettings>();
     auto clear = payload("asset.folder_color.clear", "Assets/ColorFolder");
     auto clearArgs = *clear.Find("args");
     clearArgs.Set("recursive", ai::JsonValue(true));
@@ -114,7 +114,7 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     ASSERT_TRUE(cleared.ok) << cleared.message;
     EXPECT_TRUE(cleared.result.Find("data")->Find("color")->IsNull());
     EXPECT_TRUE(Context().assetBrowserFolderColors.empty());
-    EXPECT_TRUE(Context().requestEditorSettingsSave);
+    EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
 
     auto mount = payload("asset.folder_color.set", File("MountedShaders/Tools").generic_string());
     auto mountArgs = *mount.Find("args");
@@ -299,12 +299,12 @@ TEST_F(DirectPanelOperatorTest, AiBusCanDisableStartupAfterListenerFailure)
     args.Set("enabled", true);
     EXPECT_FALSE(Invoke("ai.command_bus", args).ok);
     EXPECT_TRUE(Context().aiCommandBusEnabled);
-    EXPECT_FALSE(Context().requestEditorSettingsSave);
+    EXPECT_FALSE(Context().requests.Has<editor::request::SaveEditorSettings>());
 
     args.Set("enabled", false);
     ASSERT_TRUE(Invoke("ai.command_bus", args).ok);
     EXPECT_FALSE(Context().aiCommandBusEnabled);
-    EXPECT_TRUE(Context().requestEditorSettingsSave);
+    EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
 }
 
 /// @brief Procedural flipbook assigns GUID and material undo keeps output.

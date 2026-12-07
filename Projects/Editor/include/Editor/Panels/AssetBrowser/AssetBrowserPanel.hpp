@@ -220,7 +220,7 @@ private:
     void HandleEntryClick(const Entry& e, EditorContext& ctx, bool hov);
     void HandleEntryDoubleClick(const Entry& e, EditorContext& ctx, bool hov);
 
-    /// @note ctx.requestRevealAssetPath (Inspector 等の参照欄クリック) を処理する。
+    /// @note request::RevealAsset (Inspector 等の参照欄クリック) を処理する。
     /// @note 対象フォルダへ移動し、そのアセットを選択して Ping ハイライトを開始する。
     /// @note FBX の従属アセット (Foo/materials/*.mat 等) は親 FBX を展開してから選択する。
     void HandleRevealRequest(EditorContext& ctx);

@@ -67,7 +67,7 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                     return OpResult::Err("NO_CONFLICT", "そのGUIDの衝突はありません。");
                 }
                 Rescan();
-                context.ctx.requestAssetBrowserRefresh = true;
+                context.ctx.requests.Post(request::RefreshAssetBrowser{});
             }
             OpData groups = OpData::MakeArray();
             for (const auto& group : m_groups) {

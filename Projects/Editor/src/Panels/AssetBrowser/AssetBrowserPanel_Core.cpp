@@ -162,7 +162,7 @@ bool SaveHierarchyPayloadAsPrefab(const ImGuiPayload* payload,
             [applyLink, relPath]() { applyLink(relPath); },
             [applyLink]()          { applyLink({}); }));
     }
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     return true;
 }
 
@@ -266,8 +266,8 @@ void AssetBrowserPanel::OnInit(EditorContext& ctx)
 void AssetBrowserPanel::OnLoadSettings(const EditorSettings& settings)
 {
     // OnInit は projectRoot が決まる前に走り EditorContext がまだ既定値のため、ここで読む。以前はここで読まず、アイコンサイズとツリー幅が保存だけされて復元されず毎起動で 84 / 180 に戻っていた。
-    const EditorSettings::AssetBrowserPanelState state =
-        settings.AssetBrowserPanelAt(m_instanceIndex);
+    const AssetBrowserSettings::PanelState state =
+        settings.assetBrowser.PanelAt(m_instanceIndex);
 
     m_iconSize  = std::clamp(state.iconSize, 56.0f, 132.0f);
     m_treeWidth = std::clamp(state.treeWidth, 140.0f, 420.0f);
@@ -296,8 +296,8 @@ void AssetBrowserPanel::OnLoadSettings(const EditorSettings& settings)
 
 void AssetBrowserPanel::OnSaveSettings(EditorSettings& settings) const
 {
-    EditorSettings::AssetBrowserPanelState& state =
-        settings.AssetBrowserPanelAt(m_instanceIndex);
+    AssetBrowserSettings::PanelState& state =
+        settings.assetBrowser.PanelAt(m_instanceIndex);
     state.iconSize         = m_iconSize;
     state.treeWidth        = m_treeWidth;
     state.viewMode         = static_cast<int>(m_viewMode);
@@ -333,15 +333,13 @@ void AssetBrowserPanel::SetRootPath(const std::string& rootPath)
 
 void AssetBrowserPanel::HandleRevealRequest(EditorContext& ctx)
 {
-    if (ctx.requestRevealAssetPath.empty()) {
+    // 要求は 1 回で消費する。解決に失敗しても再挑戦させない (毎フレーム同じ探索を繰り返さないため)。
+    const auto revealRequest = ctx.requests.Take<request::RevealAsset>();
+    if (!revealRequest || revealRequest->path.empty()) {
         return;
     }
-
-    // 要求は 1 回で消費する。解決に失敗しても再挑戦させない (毎フレーム同じ探索を繰り返さないため)。
-    const std::string request           = ctx.requestRevealAssetPath;
-    const bool        selectForInspector = ctx.requestRevealAssetSelect;
-    ctx.requestRevealAssetPath.clear();
-    ctx.requestRevealAssetSelect = false;
+    const std::string request           = revealRequest->path;
+    const bool        selectForInspector = revealRequest->select;
 
     // Sprite 参照 (`<画像>::sprite::<id>`) は元画像の位置を示す。
     std::string logicalPath;

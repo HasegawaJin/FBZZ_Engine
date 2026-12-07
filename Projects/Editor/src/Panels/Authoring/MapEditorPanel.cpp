@@ -74,7 +74,7 @@ bool EnsureTerrainAsset(EditorContext& ctx, scene::GameObject& go, scene::Terrai
     }
 
     terrain.terrainAssetPath = assetPath;
-    ctx.requestAssetBrowserRefresh = true;
+    ctx.requests.Post(request::RefreshAssetBrowser{});
     return true;
 }
 
@@ -549,7 +549,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
                 if (const auto* go = scene.GetGameObject(cellId)) {
                     ctx.focusTargetPosition    = go->transform.worldPosition;
                     ctx.focusTargetRadius      = cellWorldSize * 0.6f;
-                    ctx.requestFocusOnSelected = true;
+                    ctx.requests.Post(request::FocusOnSelected{});
                 }
             }
 
@@ -579,7 +579,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
                     if (const auto* go = scene.GetGameObject(cellId)) {
                         ctx.focusTargetPosition    = go->transform.worldPosition;
                         ctx.focusTargetRadius      = cellWorldSize * 0.6f;
-                        ctx.requestFocusOnSelected = true;
+                        ctx.requests.Post(request::FocusOnSelected{});
                     }
                 }
                 if (ImGui::MenuItem("Select in Hierarchy")) {

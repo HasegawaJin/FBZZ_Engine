@@ -177,7 +177,7 @@ void DrawMaterialSlotBody(const material_edit_detail::SlotTarget& target, Editor
                 const std::string diskPath = MaterialAssetDiskPath(ctx, materialPath);
                 if (material_edit_detail::SaveAssetSnapshot(diskPath, materialHandle)) {
                     AssetDirtyRegistry::MarkClean(diskPath);
-                    ctx.requestAssetBrowserRefresh = true;
+                    ctx.requests.Post(request::RefreshAssetBrowser{});
                 }
             }
             if (!canSave) {

@@ -534,7 +534,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
             }
         }
     }
-    context.requestAssetBrowserRefresh = true;
+    context.requests.Post(request::RefreshAssetBrowser{});
     return true;
 }
 OpData Describe(const DataAssetEditPlan& plan)
@@ -1099,8 +1099,8 @@ void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& d
         commit.Set("plan", Text(prepared.data, "plan"));
         const auto applied = InvokeOperator(context, "asset.data.commit", commit);
         if (applied.ok) {
-            context.requestRevealAssetPath = path;
-            context.requestAssetBrowserRefresh = true;
+            context.requests.Post(request::RevealAsset{ path, false });
+            context.requests.Post(request::RefreshAssetBrowser{});
         } else {
             (void)InvokeOperator(context, "asset.data.discard", commit);
         }
