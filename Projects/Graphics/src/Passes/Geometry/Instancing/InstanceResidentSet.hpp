@@ -1,0 +1,177 @@
+/// @file    InstanceResidentSet.hpp
+/// @brief   配置物の常駐データ (InstanceSource) と、ResourceManager ごとに 1 つ持つ GPU 資源 (InstanceResources)。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#pragma once
+#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
+#include <Graphics/RenderData/RenderInstanceInput.hpp>
+#include <Graphics/Renderer/Geometry/RenderGeometryInput.hpp>
+#include <Graphics/Renderer/Materials/RenderMaterial.hpp>
+#include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <vector>
+
+namespace fbzz::renderer {
+class ResourceManager;
+struct RenderPassContext;
+} // namespace fbzz::renderer
+
+namespace fbzz::renderer::instancing {
+/// @brief 配置物を描くパスの種類。シェーダーと描画状態の選択、対象の絞り込みに使う。
+enum class InstancePass { GBUFFER, FORWARD, SHADOW, SELECTION, VELOCITY, CAPTURE };
+
+/// @brief InstanceResources::shaders と読み込みパス配列に共通する添字。
+enum InstanceShaderSlot : size_t {
+    RESIDENT_GBUFFER_SHADER,
+    RESIDENT_FORWARD_SHADER,
+    RESIDENT_SHADOW_SHADER,
+    RESIDENT_ALPHA_SHADOW_SHADER,
+    RESIDENT_SELECTION_SHADER,
+    RESIDENT_VELOCITY_SHADER,
+    INSTANCE_CULL_SHADER,
+    DRAW_ALPHA_SHADOW_SHADER,
+    DRAW_ALPHA_SELECTION_SHADER,
+    DRAW_VELOCITY_SHADER,
+    INSTANCE_SHADER_COUNT,
+};
+
+/// @brief 常駐バッファの 1 要素。GPU の InstanceLodCull.cs.hlsl と各常駐シェーダーが同じ配置で読む。
+struct ResidentInstanceRecord {
+    math::Matrix4 world; ///< このフレームのインスタンスからワールド空間への変換。
+    math::Matrix4 normal; ///< 法線をワールド空間へ移すための逆転置行列。
+    math::Matrix4 previousWorld; ///< 速度パスが使う前フレームのワールド変換。
+    math::Vector4 bounds; ///< 全 LOD を覆うワールド空間の境界球。xyz は中心、w は半径 [m]。
+};
+static_assert(sizeof(ResidentInstanceRecord) == 208);
+
+constexpr uint32_t TERRAIN_HIZ_SLOT=srv::TERRAIN_HIZ;
+constexpr uint32_t VEGETATION_SLOTS=srv::VEGETATION_SLOTS;
+constexpr uint32_t MIN_GPU_PLACEMENTS=64;
+constexpr uint32_t INSTANCE_GROUP_SIZE=64;
+constexpr uint32_t MAX_DISPATCH_X=65535;
+struct InstanceBoundsNode {
+    math::Vector3 low{}, high{};
+    uint32_t first = 0, count = 0, left = 0, right = 0;
+};
+struct VegetationCell {
+    math::Vector3 low, high;
+    uint32_t first, count;
+};
+struct VegetationCandidates {
+    uint32_t active = 0; ///< GPU で個別に可視性を調べる配置数。
+    uint32_t frustum = 0; ///< 視錐台の外にある区画の配置数。
+    uint32_t distance = 0; ///< 描画距離を超えた区画の配置数。
+    uint32_t occluded = 0; ///< 現在のビューで区画全体が遮蔽された配置数。
+    bool partitioned = false; ///< 候補数が区画単位で確定しているか。
+};
+/// @brief 1 つの配置元 (identity) の常駐データ。CPU 側の行・境界・空間分割と、GPU の常駐バッファのハンドルを持つ。
+struct InstanceSource {
+    ResourceHandle<StructuredBufferTag> gpu;
+    ResourceHandle<StructuredBufferTag> vegetationGpu;
+    uint64_t gpuBytes=0;
+    std::vector<ResidentInstanceRecord> rows;
+    std::shared_ptr<const InstanceSetData> data;
+    math::Matrix4 world=math::Matrix4::Identity();
+    math::Vector3 center{};
+    float radius=0;
+    uint64_t preparedFrame=UINT64_MAX, lastSeen=0;
+    std::vector<uint32_t> motionSlots;
+    bool moved=false;
+    uint32_t activeCount=0;
+    math::Vector3 boundsMin{}, boundsMax{};
+    float maxActiveRadius=0;
+    bool hasBounds=false, finiteBounds=true;
+    std::vector<uint32_t> spatialSlots;
+    std::vector<InstanceBoundsNode> spatialNodes;
+    std::vector<uint32_t> vegetationSlots;
+    std::vector<VegetationCell> vegetationCells;
+    bool vegetationPrepared=false;
+
+    /// @brief キャッシュしている配置・変換・境界が、描画入力と一致するか調べる。
+    /// @param[in] input このフレームの描画入力。
+    /// @return 配置データの版・ワールド変換・ローカル境界球がすべて一致すれば true。
+    [[nodiscard]] bool Matches(const RenderInstanceInput& input) const;
+
+    /// @brief 植生用に、配置を 128 m のセルへ並べ替えてセルごとの境界を作る。作成済みなら何もしない。
+    /// @note 境界が有限でない配置元では、準備済みの印だけを立てて区画を作らない。
+    void PrepareVegetationCells();
+
+    /// @brief CPU 遮蔽用に、常駐球を包む境界階層 (BVH) を作る。作成済みなら何もしない。
+    /// @note 個体・owner・モデル境界の変更時に破棄する。ビューごとの可視結果は保存しない。
+    void PrepareSpatialBounds();
+};
+
+/// @brief 配置物の描画が ResourceManager ごとに 1 つ持つ GPU 資源と常駐データ。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note generation は Reset のたびに進む。1 フレームの途中で資源が作り直されたかを、提出待ちの状態が見分けるために使う。
+struct InstanceResources final : IGpuResourceOwner {
+    uint64_t generation=0; ///< 解放のたびに進む世代。Reset をまたいだ提出待ちの状態を無効にする。
+    using SourceMap=std::map<std::array<uint64_t,2>,InstanceSource>;
+    SourceMap sources;
+    uint64_t residentGpuBytes=0, lastSweepFrame=UINT64_MAX, evictionFrame=UINT64_MAX;
+    std::vector<SourceMap::iterator> evictionOrder;
+    std::array<ResourceHandle<ShaderTag>, INSTANCE_SHADER_COUNT> shaders{}; ///< InstanceShaderSlot で参照する描画・計算シェーダー。
+    ResourceHandle<ShaderTag> cascadeCullShader;
+    DynamicStructuredBufferPool views{1}, partLods{1}, cpuIds{64};
+    DynamicStructuredBufferPool occlusion{OcclusionCuller::kGpuRows};
+    DynamicRWStructuredBufferPool ids{64}, arguments{1};
+    ResourceHandle<ConstantBufferTag> material;
+    ResourceHandle<ConstantBufferTag> windFrame;
+    uint64_t windStamp = UINT64_MAX;
+    float windTime = 0.0f, previousWindTime = 0.0f;
+    std::set<std::array<uint32_t,2>> warnedCustom;
+    std::map<std::array<uint32_t,2>,ResourceHandle<ShaderTag>> customForwardShaders;
+
+    /// @brief 同じフレームで同じ identity に別データが来たとき、確定前の提出待ちを先に描き切るための関数。
+    using SubmitPendingFunction = std::function<bool(const InstanceSource&)>;
+
+    /// @brief ResourceManager の持ち主を引き、フレームが変わっていれば長く使われない配置元を解放する。
+    /// @param[in,out] manager 持ち主の登録先。
+    /// @return ResourceManager ごとの InstanceResources。
+    [[nodiscard]] static InstanceResources& Acquire(ResourceManager& manager);
+
+    void CreateResources(ResourceManager& resources) override;
+    void ReleaseResources(ResourceManager& resources) override;
+
+    /// @brief 配置元の常駐 GPU バッファを解放し、常駐バイト数から差し引く。
+    /// @param[in,out] resources バッファの解放先。
+    /// @param[in,out] source 解放する配置元。gpu と gpuBytes を空にする。
+    void ReleaseResidentGpu(ResourceManager& resources, InstanceSource& source);
+
+    /// @brief 常駐 GPU バイト数の上限に収まるよう、使われていない配置元の GPU バッファを追い出す。
+    /// @param[in,out] resources バッファの解放先。
+    /// @param[in] requiredBytes これから確保したいバイト数。
+    /// @param[in] frame 現在の資源フレーム。このフレームで準備済みの配置元は追い出さない。
+    /// @return requiredBytes を確保できる余地ができれば true。
+    [[nodiscard]] bool MakeResidentGpuRoom(ResourceManager& resources, uint64_t requiredBytes, uint64_t frame);
+
+    /// @brief このフレームの風の時刻を更新し、風の定数バッファへ書き込む。
+    /// @param[in,out] ctx 時刻と ResourceManager を持つ文脈。
+    void UpdateWindFrame(RenderPassContext& ctx);
+
+    /// @brief Forward 経路で配置物を常駐描画するシェーダーを返す。標準材質は共通の常駐シェーダー、独自シェーダーは ".Resident" 版を読む。
+    /// @param[in,out] resources シェーダーの読み込み先。
+    /// @param[in] material 描く材質。
+    /// @return 常駐描画に使うシェーダー。使えなければ無効なハンドル。
+    [[nodiscard]] ResourceHandle<ShaderTag> ForwardShader(ResourceManager& resources, const RenderMaterial& material);
+
+    /// @brief 描画入力に合わせて配置元の常駐データを更新し、変更のあった行だけ GPU へ送る。
+    /// @param[in,out] ctx 統計とリソースの文脈。
+    /// @param[in] input このフレームの描画入力。
+    /// @param[in] submitPending 同じフレームで同じ identity の別データが来たとき、先に描き切るための関数。false を返すと中断する。
+    /// @return 準備済みの配置元。同一フレームの差し替えを描き切れなければ nullptr。
+    [[nodiscard]] InstanceSource* PrepareSource(RenderPassContext& ctx, const RenderInstanceInput& input,
+        const SubmitPendingFunction& submitPending);
+};
+} // namespace fbzz::renderer::instancing
