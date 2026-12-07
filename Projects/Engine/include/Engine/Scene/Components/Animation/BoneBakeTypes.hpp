@@ -5,8 +5,8 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Animation/Clips/BakedBoneAnimation.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <memory>
 

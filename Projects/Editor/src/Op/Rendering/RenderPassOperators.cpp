@@ -5,7 +5,7 @@
 #include <Editor/Panels/Diagnostics/RenderPassViewerPanel.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <cmath>
 #include <filesystem>

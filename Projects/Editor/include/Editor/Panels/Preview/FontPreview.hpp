@@ -4,9 +4,9 @@
 /// @date    2026-09-25
 #pragma once
 
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
 #include <cstdint>
 #include <string>
 #include <string_view>

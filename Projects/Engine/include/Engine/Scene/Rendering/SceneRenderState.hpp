@@ -6,7 +6,7 @@
 /// @note ここにある状態はすべて実行時専用で、保存・Prefab・個体複製の対象外。SceneSerializer は読み書きしない。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <array>
 #include <atomic>
 #include <cstddef>

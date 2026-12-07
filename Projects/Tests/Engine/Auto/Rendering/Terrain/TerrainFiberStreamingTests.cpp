@@ -24,10 +24,10 @@
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>

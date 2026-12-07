@@ -20,9 +20,9 @@
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterZoneSnapshot.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
-#include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterDetailNoise.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>

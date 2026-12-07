@@ -4,7 +4,7 @@
 /// @date    2026-10-16
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 
 namespace fbzz::scene {

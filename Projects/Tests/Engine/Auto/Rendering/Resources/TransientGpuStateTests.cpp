@@ -15,7 +15,7 @@
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <any>
 
 namespace fbzz::tests {

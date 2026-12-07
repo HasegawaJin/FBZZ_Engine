@@ -5,7 +5,7 @@
 #include <Engine/Scene/ScriptProxy/Runtime/GizmoProxy.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Input/Input.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <limits>

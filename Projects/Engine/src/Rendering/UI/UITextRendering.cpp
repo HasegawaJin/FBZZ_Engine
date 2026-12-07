@@ -2,15 +2,15 @@
 /// @brief   テキストの表示設定、ページ別のグリフ頂点と描画バッチ。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "UIRendering.hpp"
 
 #include "../../Scene/Systems/UI/UIRuntimeGeometry.hpp"
 #include "../../Scene/Systems/UI/UITextLayout.hpp"
 
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 
 namespace fbzz::scene::ui_render_detail {

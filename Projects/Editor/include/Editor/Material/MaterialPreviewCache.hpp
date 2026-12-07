@@ -6,7 +6,7 @@
 
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <array>
 #include <cstdint>
 #include <string>

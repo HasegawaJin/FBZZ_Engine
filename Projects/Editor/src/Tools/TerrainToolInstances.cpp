@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <ImGuizmo.h>

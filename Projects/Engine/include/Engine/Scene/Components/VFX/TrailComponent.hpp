@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 
-#include <Graphics/Effects/Trails/RenderTrailInput.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderTrailInput.hpp>
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

@@ -5,8 +5,8 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/Visibility/RenderVisibility.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <algorithm>
 #include <array>

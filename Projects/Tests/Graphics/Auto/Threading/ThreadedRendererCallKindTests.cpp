@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include "../../../../Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp"
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../../../../Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp"
 #include <array>
 #include <atomic>
 #include <cstring>

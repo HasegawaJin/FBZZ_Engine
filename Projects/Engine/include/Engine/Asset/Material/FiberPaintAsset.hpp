@@ -4,7 +4,7 @@
 /// @date    2026-10-11
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Geometry/FiberPlacement.hpp>
+#include <Graphics/RHI/Geometry/FiberPlacement.hpp>
 #include <Engine/Asset/Import/IAssetImporter.hpp>
 
 namespace fbzz::asset {

@@ -4,7 +4,7 @@
 /// @date    2026-09-30
 #include "Common/BindlessIndices.hlsli"
 
-/// @note LAYOUT: Graphics/Passes/RayTracing/RayDebugPass.hpp; right/up.w store half screen extents.
+/// @note LAYOUT: Graphics/Features/RayTracing/Passes/RayDebugPass.hpp; right/up.w store half screen extents.
 cbuffer RayDebugConstants : register(FBZZ_REGISTER(b, CB_RAY_DEBUG_SLOT))
 {
     float4 cameraPosition;
@@ -21,7 +21,7 @@ cbuffer RayDebugConstants : register(FBZZ_REGISTER(b, CB_RAY_DEBUG_SLOT))
     float farDistance;
 };
 
-/// @note LAYOUT: Graphics/RayTracing/RayGeometryCache.hpp.
+/// @note LAYOUT: Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp.
 struct RayHitRecord
 {
     uint vertexSrv;

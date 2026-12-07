@@ -13,7 +13,7 @@
 #include "SceneMeshInputs.hpp"
 #include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include "../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"
 #include "../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"

@@ -5,7 +5,7 @@
 /// @note    Query は副作用なし、Command は UndoStack 経由で Undo 可能に適用し、dryRun は変更せず試算のみ返す。
 /// @see     Docs/design/ai-verification-loop.md «6. バスの分割»
 #pragma once
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <memory>
 #include <string>
 

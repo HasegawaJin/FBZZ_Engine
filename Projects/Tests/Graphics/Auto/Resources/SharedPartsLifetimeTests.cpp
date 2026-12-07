@@ -4,13 +4,13 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
-#include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
+#include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
 
 #include <memory>
 

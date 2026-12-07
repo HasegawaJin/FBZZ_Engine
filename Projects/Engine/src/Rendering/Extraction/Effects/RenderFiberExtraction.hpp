@@ -5,14 +5,14 @@
 #pragma once
 
 #include <Engine/Rendering/Extraction/Effects/RenderFiberMask.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
-#include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include "FiberSurfaceSources.hpp"

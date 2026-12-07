@@ -10,9 +10,9 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/ShaderDependencyTracker.hpp>
-#include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
+#include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>

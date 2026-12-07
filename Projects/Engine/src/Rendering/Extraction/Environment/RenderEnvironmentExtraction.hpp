@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
+#include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
 
 namespace fbzz::scene { struct RenderPassContext; }
 

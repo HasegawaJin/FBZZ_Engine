@@ -15,10 +15,10 @@
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
 #include <TestKit/Engine/LogSinks.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include "../../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <functional>

@@ -11,7 +11,7 @@
 ///   IsEnabled … このフレームに載せるか。Execute 冒頭の早期 return は書かない
 ///   Execute   … 申告した名前からだけ実体を引いて描く
 #pragma once
-#include "Graphics/Pipeline/Resources/PassResources.hpp"
+#include "Graphics/Frame/Resources/PassResources.hpp"
 
 #include <string_view>
 

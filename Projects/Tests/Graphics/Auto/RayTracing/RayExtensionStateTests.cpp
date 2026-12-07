@@ -3,14 +3,14 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/Resources/RenderExtensionState.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/RayTracingExtensionId.hpp>
-#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
-#include <Graphics/Renderer/Materials/RenderMaterial.hpp>
-#include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
-#include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
+#include <Graphics/Frame/Resources/RenderExtensionState.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
+#include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RHI/Materials/RenderMaterial.hpp>
+#include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
+#include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <string_view>
 
 namespace fbzz::tests {

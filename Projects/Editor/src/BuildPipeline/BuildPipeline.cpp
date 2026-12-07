@@ -15,7 +15,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
-#include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
+#include <Graphics/RHI/Platform/RuntimePackageValidation.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

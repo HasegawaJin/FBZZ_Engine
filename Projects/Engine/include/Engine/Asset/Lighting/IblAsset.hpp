@@ -12,7 +12,7 @@
 /// @note 粗さ別の環境反射 TEX_IBL_PREFILTER は t17。
 /// @note BRDF の参照表 TEX_IBL_BRDF_LUT は t18。
 #pragma once
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>

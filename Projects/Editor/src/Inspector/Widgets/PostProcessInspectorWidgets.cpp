@@ -11,8 +11,8 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/RenderSettings/PostProcessProfile.hpp>
 #include <Engine/Asset/RenderSettings/VolumeOverride.hpp>
-#include <Graphics/Renderer/Diagnostics/PipelineDiagnostics.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/Diagnostics/PipelineDiagnostics.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>

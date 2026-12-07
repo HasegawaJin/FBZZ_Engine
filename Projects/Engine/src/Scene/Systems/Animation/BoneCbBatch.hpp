@@ -4,7 +4,7 @@
 /// @date    2026-10-12
 #pragma once
 #include "AnimationWorkTrace.hpp"
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>

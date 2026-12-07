@@ -7,7 +7,7 @@
 #include "UIVideo.hpp"
 #include "../../Scene/Systems/UI/UIRuntimeGeometry.hpp"
 
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <algorithm>
 #include <vector>
 

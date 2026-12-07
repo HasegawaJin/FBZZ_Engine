@@ -8,8 +8,8 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>

@@ -4,13 +4,13 @@
 /// @date    2026-11-06
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Passes/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Features/Geometry/ViewOcclusion.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Culling/OcclusionCuller.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

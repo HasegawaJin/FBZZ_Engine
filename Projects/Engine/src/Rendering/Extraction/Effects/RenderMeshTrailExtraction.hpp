@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
-#include <Graphics/Effects/Trails/RenderMeshTrailInput.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderMeshTrailInput.hpp>
 #include <string>
 
 namespace fbzz::renderer { class ResourceManager; }

@@ -14,7 +14,7 @@
 #include <Engine/Asset/Streaming/CellAssetStreaming.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>

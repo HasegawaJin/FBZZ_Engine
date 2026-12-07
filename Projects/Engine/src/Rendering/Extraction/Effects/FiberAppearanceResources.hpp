@@ -3,13 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #pragma once
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cstring>

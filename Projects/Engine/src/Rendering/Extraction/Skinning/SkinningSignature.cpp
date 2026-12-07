@@ -5,8 +5,8 @@
 /// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、DirectSignature と SignatureWordWriter を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <cassert>
 #include <cstddef>

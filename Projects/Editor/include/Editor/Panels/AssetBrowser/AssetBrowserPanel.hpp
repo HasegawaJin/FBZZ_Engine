@@ -17,9 +17,9 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
 #include <atomic>
 #include <chrono>
 #include <cstdint>

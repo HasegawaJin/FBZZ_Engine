@@ -8,7 +8,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 
 namespace fbzz::renderer {

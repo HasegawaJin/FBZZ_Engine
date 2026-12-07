@@ -11,16 +11,16 @@
 /// @note 要り、HDR 段の ping-pong 用 2 枚は借りられるが PostProcess 段はその 2 枚を入出力に
 /// @note 使い切っていて 3 枚目が無いため HDR 段限定にする。
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include "EffectMaterialBinding.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/State/RenderState.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <string>

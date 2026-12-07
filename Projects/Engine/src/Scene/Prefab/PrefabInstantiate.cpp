@@ -8,7 +8,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>

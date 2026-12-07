@@ -19,7 +19,7 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>

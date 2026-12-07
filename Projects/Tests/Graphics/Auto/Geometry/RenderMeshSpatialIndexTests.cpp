@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-23
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Renderer/Visibility/RenderMeshFrustumQuery.hpp"
-#include "../../../../Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp"
+#include "../../../../Graphics/src/Frame/Visibility/RenderMeshFrustumQuery.hpp"
+#include "../../../../Graphics/src/Frame/Visibility/RenderMeshSpatialIndex.hpp"
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>

@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <cstring>
 
 namespace fbzz::tests {

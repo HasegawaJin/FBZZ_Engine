@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
-#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 

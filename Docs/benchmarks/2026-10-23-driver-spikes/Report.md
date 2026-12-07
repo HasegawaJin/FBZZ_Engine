@@ -22,7 +22,7 @@ serial896の長い単一区間3.7562msはBeginFrame側に位置する。switch-o
 
 ## Presentまで絞った根拠
 
-Release LTOの保存DLLのPE export・unwind開始位置とサンプルを照合し、さらにそのDLLだけのEndFrame関数を逆アセンブルした。preferred image baseは0x180000000、EndFrameは0x180121D30〜0x1801221FD。スタックの戻り番地0x180122136は `call [rax+40h]` の直後に一致し、ソースとCOM vtable上の `IDXGISwapChain::Present` に対応する。0x180121FDAは `ExecuteCommandLists`、0x18012200Bは `Signal` の直後に対応する。ASLR後の実アドレスをそのまま比較せず、各PIDのimage baseからRVAへ戻した。[戻り番地一覧](EndFrameCallSites.json)、[対象関数だけの逆アセンブル](GraphicsDisassembly.txt.gz)、[対応ソース](../../../Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.cpp)。
+Release LTOの保存DLLのPE export・unwind開始位置とサンプルを照合し、さらにそのDLLだけのEndFrame関数を逆アセンブルした。preferred image baseは0x180000000、EndFrameは0x180121D30〜0x1801221FD。スタックの戻り番地0x180122136は `call [rax+40h]` の直後に一致し、ソースとCOM vtable上の `IDXGISwapChain::Present` に対応する。0x180121FDAは `ExecuteCommandLists`、0x18012200Bは `Signal` の直後に対応する。ASLR後の実アドレスをそのまま比較せず、各PIDのimage baseからRVAへ戻した。[戻り番地一覧](EndFrameCallSites.json)、[対象関数だけの逆アセンブル](GraphicsDisassembly.txt.gz)、[対応ソース](../../../Projects/Graphics/src/RHI/Platform/DX12/DX12Context.cpp)。
 
 計測フレーム内のEndFrame戻り番地はPresent側234件、ExecuteCommandLists側59件、Signal側5件。これはサンプリング件数であり、呼び出し回数や厳密な時間比ではない。r0 serial895、r2 serial849を含む複数の遅いフレームでPresent側の戻り番地とNVIDIAドライバー内のleafが一致した。未公開のドライバー内部ルーチンはmodule+RVAのままで、名前を推測していない。
 

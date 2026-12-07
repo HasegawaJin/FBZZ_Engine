@@ -10,8 +10,8 @@
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>

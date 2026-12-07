@@ -4,11 +4,11 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Passes/Geometry/Animation/SkinningComputeResources.hpp>
-#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
-#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
-#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::tests {
 namespace {

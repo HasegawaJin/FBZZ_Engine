@@ -3,17 +3,17 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include "Engine/Rendering/RenderSystem.hpp"
-#include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/Culling/OcclusionCuller.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include "Engine/Scene/Hierarchy/SceneUtils.hpp"
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/RenderSceneSync.hpp>
 #include "../Scene/Systems/Water/WaterfallFluidRuntime.hpp"
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
-#include "Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp"
-#include "Graphics/Renderer/Diagnostics/DebugDraw.hpp"
+#include "Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp"
+#include "Graphics/RHI/Diagnostics/DebugDraw.hpp"
 #include <Physics/World/World.hpp>
 #include "Passes/Geometry/SceneGeometryPasses.hpp"
 #include "Extraction/Skinning/SkinningOutputDemand.hpp"
@@ -27,23 +27,24 @@
 #include "Extraction/RenderSceneGeometryCache.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Pipeline/Resources/CommonRenderResources.hpp>
-#include <Graphics/Pipeline/View/ViewPipeline.hpp>
-#include <Graphics/Pipeline/View/ViewPreparation.hpp>
-#include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/View/RenderDebugPublish.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "Engine/Core/Platform/Application.hpp"
 #include "Engine/Core/Timing/Time.hpp"
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "Engine/Scene/Scene.hpp"
-#include "Graphics/Renderer/IRenderer.hpp"
-#include "Graphics/Renderer/View/Camera.hpp"
-#include "Graphics/Renderer/Diagnostics/PipelineDiagnostics.hpp"
+#include "Graphics/RHI/IRenderer.hpp"
+#include "Graphics/Frame/View/Camera.hpp"
+#include "Graphics/Frame/Diagnostics/PipelineDiagnostics.hpp"
 #include "Engine/Rendering/Passes/RenderPipeline.hpp"
-#include "Graphics/Renderer/Resources/ResourceManager.hpp"
-#include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
+#include "Graphics/RHI/Resources/ResourceManager.hpp"
+#include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
@@ -349,7 +350,7 @@ void RenderSystem(Scene& scene,
     (void)graphExecuted;
     renderer::CommitViewRenderState(passCtx, viewTargets, graphExecuted);
 
-    renderer::RenderDebugOverlay::PublishView(passCtx, viewTargets, graphExecuted);
+    renderer::PublishRenderDebugView(passCtx, viewTargets, graphExecuted);
     cleanupProfile.emplace(profiler::ProfilerMarker("RenderSystem::Cleanup", "Rendering"));
 
 }

@@ -6,10 +6,10 @@
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Visibility/RenderLayer.hpp>
-#include <Graphics/Renderer/State/RenderState.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Commands/RenderLayer.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <algorithm>
 #include <array>

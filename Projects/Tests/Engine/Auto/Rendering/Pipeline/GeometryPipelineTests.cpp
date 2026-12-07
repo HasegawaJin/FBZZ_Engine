@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-20
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
-#include <Graphics/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <algorithm>
 #include <string>
 #include <vector>

@@ -12,7 +12,7 @@
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Engine/Scene/Systems/Physics/ClothSystem.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Physics/World/World.hpp>
 #include <imgui.h>
 #include <limits>

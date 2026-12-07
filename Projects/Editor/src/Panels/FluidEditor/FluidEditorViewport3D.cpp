@@ -14,8 +14,8 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <ImGuizmo.h>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

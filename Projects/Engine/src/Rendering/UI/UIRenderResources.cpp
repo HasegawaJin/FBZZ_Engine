@@ -2,7 +2,7 @@
 /// @brief   UI の GPU 資源、マテリアル、フォントアトラスの寿命とキャッシュを管理する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "UIRendering.hpp"
 
 #include <Engine/Asset/AssetManager.hpp>
@@ -10,10 +10,10 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/UI/UIImage.hpp>
 #include <Engine/Scene/UI/UITheme.hpp>
 #include <cstring>

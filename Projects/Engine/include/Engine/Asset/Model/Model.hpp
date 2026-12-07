@@ -12,9 +12,9 @@
 #include "Engine/Asset/Animation/Clips/AnimationClip.hpp"
 #include "ModelNode.hpp"
 #include "Engine/Asset/Animation/Rig/Skeleton.hpp"
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 
 namespace fbzz::asset {
 

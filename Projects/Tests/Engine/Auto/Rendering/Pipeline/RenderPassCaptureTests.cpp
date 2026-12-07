@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-15
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 #include <limits>
 
 namespace fbzz::tests {

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/Scene/RayGameResources.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayGameResources.hpp>
 #include <cstdint>
 
 namespace fbzz::tests {

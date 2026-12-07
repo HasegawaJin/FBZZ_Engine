@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-22
 #pragma once
-#include <Graphics/Renderer/RendererFactory.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
 #include <semaphore>
 #include <string>
 #include <utility>

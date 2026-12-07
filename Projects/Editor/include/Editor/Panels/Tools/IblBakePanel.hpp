@@ -7,7 +7,7 @@
 /// @note IIblBaker::Bake() → 4 DDS + .ibl バイナリ記述子
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
-#include <Graphics/Renderer/View/Lighting/IIblBaker.hpp>
+#include <Graphics/RHI/Resources/IIblBaker.hpp>
 #include <array>
 #include <atomic>
 #include <future>

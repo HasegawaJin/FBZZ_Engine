@@ -7,9 +7,9 @@
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/Renderer/View/Lighting/ColorTemperature.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Frame/View/Lighting/ColorTemperature.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <algorithm>
 #include <limits>
 

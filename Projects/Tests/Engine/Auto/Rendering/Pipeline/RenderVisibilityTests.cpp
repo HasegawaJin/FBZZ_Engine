@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-20
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
+#include <Graphics/Frame/Visibility/RenderVisibility.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 

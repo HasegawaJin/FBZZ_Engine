@@ -6,7 +6,7 @@
 /// @note lastPass == firstPass の資源は同じパスで生存しているため共有できない。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 
 #include <algorithm>
 #include <string>

@@ -23,8 +23,8 @@
 #include <Engine/Core/Platform/Window.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/ShaderCompileDiagnostics.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/ShaderCompileDiagnostics.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileSystem.hpp>

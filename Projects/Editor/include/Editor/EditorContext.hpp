@@ -19,7 +19,7 @@
 #include <Editor/Diagnostics/Rendering/SpatialDebugVisualization.hpp>
 #include <Engine/Audio/Synthesis/SynthSpec.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

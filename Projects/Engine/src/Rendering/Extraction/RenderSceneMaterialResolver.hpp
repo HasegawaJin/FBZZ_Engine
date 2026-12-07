@@ -6,8 +6,8 @@
 
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <array>
 #include <optional>
 #include <unordered_map>

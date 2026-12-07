@@ -27,12 +27,12 @@
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Terrain/TerrainSplat.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <array>
 #include <algorithm>
 #include <filesystem>

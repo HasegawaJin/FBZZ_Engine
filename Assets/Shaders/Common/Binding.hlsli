@@ -286,7 +286,7 @@
 #define CB_PUNCTUAL_SHADOW   FBZZ_REGISTER(b, CB_PUNCTUAL_SHADOW_SLOT)  /// @note PunctualShadowConstants (VP / アトラス矩形 / バイアス / Cookie)
 
 /// @note ライトデータ。DrawCall::psBuffers[0..1] と ComputeCall::srvBuffers[29] / [30] が束縛される。
-/// @note Graphics/Renderer/DrawCall.hpp の kPsBufferBaseSlot (=29) と一致させること。
+/// @note Graphics/RHI/Commands/DrawCall.hpp の kPsBufferBaseSlot (=29) と一致させること。
 /// @note t14/t15 を使わないか: あちらは両バックエンドとも頂点シェーダー専用スロットで、
 /// @note PS からは読めない (DX11 は VSSetShaderResources、DX12 の root param 15 は VERTEX 可視)。
 /// @note フロクセル霧の Inject CS もここを読む。CS の SRV テーブルは t0〜t31 を覆うので、

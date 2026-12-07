@@ -2,7 +2,7 @@
 
 ## パスからバインド先を追う
 
-スロット番号の正本は `Assets/Shaders/Common/Binding.hlsli` の `*_SLOT` 定義。Graphics の configure で公開 C++ ヘッダー `Graphics/Renderer/Commands/ShaderBindingSlots.hpp` を生成し、SDK にも同梱する。新しい用途を追加するときはここに名前と番号を一度登録し、パスとシェーダーの両方から参照する。
+スロット番号の正本は `Assets/Shaders/Common/Binding.hlsli` の `*_SLOT` 定義。Graphics の configure で公開 C++ ヘッダー `Graphics/RHI/Commands/ShaderBindingSlots.hpp` を生成し、SDK にも同梱する。新しい用途を追加するときはここに名前と番号を一度登録し、パスとシェーダーの両方から参照する。
 
 | Contact Shadows の用途 | C++ の添字 | HLSL のスロット |
 |---|---|---|
@@ -185,7 +185,7 @@ Submit 経路を同時に切り替えると、失敗したときに「画面が�
 
 | 追加したもの | 場所 |
 |---|---|
-| 添字ブロックのレイアウト | `Graphics/Renderer/Resources/BindlessIndices.hpp` ↔ `Common/BindlessIndices.hlsli` |
+| 添字ブロックのレイアウト | `Graphics/RHI/Resources/BindlessIndices.hpp` ↔ `Common/BindlessIndices.hlsli` |
 | ルートパラメーター 16 = `b14` (root CBV) | `DX12PsoCache::CreateRootSignature` / `CreateComputeRootSignature` |
 | ドローごとの添字書き込み | `DX12Renderer::Submit` / `Dispatch` |
 | バッファ側の添字 | `IStructuredBuffer::GetBindlessIndex()` + DX12 実装 |

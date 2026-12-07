@@ -10,8 +10,8 @@
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Graphics/Pipeline/View/ViewPreparation.hpp>
-#include <Graphics/Passes/Geometry/Lighting/SkyCapture.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 

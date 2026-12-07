@@ -10,7 +10,7 @@
 ///       FBZZ_REGISTER_VOLUME_OVERRIDE。Add Override メニューと .fzdata の読み書きは自動で追随する。
 #pragma once
 #include <Engine/Asset/RenderSettings/VolumeOverride.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 
 namespace fbzz::asset {
 

@@ -21,7 +21,7 @@
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <bit>

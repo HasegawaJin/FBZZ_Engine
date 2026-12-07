@@ -10,8 +10,8 @@
 #include <Engine/Input/InputBinding.hpp>
 #include <Engine/Input/KeyCode.hpp>
 #include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
-#include <Graphics/Renderer/State/RenderState.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <optional>
 #include <string_view>
 

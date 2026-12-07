@@ -18,7 +18,7 @@
 #include <Engine/Asset/Import/IAssetImporter.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <algorithm>
 #include <cassert>
 #include <limits>

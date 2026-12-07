@@ -16,7 +16,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/Geometry/Ray.hpp>
 #include <array>

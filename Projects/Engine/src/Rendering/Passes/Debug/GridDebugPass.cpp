@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
-#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 
@@ -32,7 +32,7 @@ void GridDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     constexpr math::Vector4 kAxisColorZ = { 0.18f, 0.18f, 0.60f, 1.0f };
 
     // TAA 前の HDR 深度と同じ射影で比較し、モデルとの重なりを位相ごとにずらさない。
-    /// @see Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp の MakeJitteredViewProjection。
+    /// @see Graphics/Frame/Constants/CameraConstantsCB.hpp の MakeJitteredViewProjection。
     const auto viewProjection = renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, viewProjection);
     const float extent = static_cast<float>(kHalfCount) * kCellSize;

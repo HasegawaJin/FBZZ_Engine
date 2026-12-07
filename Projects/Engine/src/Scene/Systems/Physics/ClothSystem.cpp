@@ -9,7 +9,7 @@
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>

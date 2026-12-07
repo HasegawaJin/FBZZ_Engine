@@ -7,7 +7,7 @@
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptCameraProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Input/Input.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>

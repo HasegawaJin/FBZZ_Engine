@@ -6,9 +6,9 @@
 /// @note 需要経路の設計は Docs/design/gpu-skinning-demand.md を参照。
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Effects/Animation/PreparedSkinning.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <bit>
 #include <cstdint>
 #include <cstring>

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-16
 #include "DebugPasses.hpp"
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Components/Geometry/LODGroupComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>

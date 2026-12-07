@@ -24,7 +24,7 @@
 #include <Engine/Core/Platform/IModule.hpp>
 #include <Engine/Rendering/DebugCamera.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
 #include <Engine/Scene/Runtime/ProjectRuntime.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>

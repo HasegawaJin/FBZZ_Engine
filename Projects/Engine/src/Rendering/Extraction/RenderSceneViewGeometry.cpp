@@ -6,7 +6,7 @@
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <utility>

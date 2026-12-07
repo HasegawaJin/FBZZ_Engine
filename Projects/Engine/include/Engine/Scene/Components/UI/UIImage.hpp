@@ -6,7 +6,7 @@
 /// @note 位置とサイズは GameObject::transform の local 値から読む。
 /// @note Texture は ResourceHandle で参照し、AssetManager / ResourceManager が所有する。
 #pragma once
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Engine/Scene/Components/UI/UIRect.hpp>

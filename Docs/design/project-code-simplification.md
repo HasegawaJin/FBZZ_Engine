@@ -94,7 +94,7 @@ C++ / C# / TypeScript / JavaScript / HLSL を本体比較対象にした。Power
 | Shaders | atlas UV を直接渡す UI 頂点変換 | 2 | 1 | `UI/UICommon.hlsli` |
 | Core/Util | 区切り末尾の契約を保持するパス比較 | 3 | 1 | `Core/Util/FileSystem.hpp` |
 | Engine/Scene/Managed | packet の境界検査と POD 読み取り | 4 | 1 | `src/Scene/Managed/ManagedPacketRead.hpp` |
-| Graphics/Passes/Geometry | ForwardDraw | 2 | 1 | `Projects/Graphics/src/Passes/Geometry/RenderSceneDraw.cpp` |
+| Graphics/Features/Geometry | ForwardDraw | 2 | 1 | `Projects/Graphics/src/Passes/Geometry/RenderSceneDraw.cpp` |
 | Engine/Scene/Systems | WriteWorldPoseToTransform | 2 | 1 | `Projects/Engine/src/Scene/Systems/Transform/WorldPoseHelpers.cpp` |
 | Engine/Scene/Systems | FindLoadedClip / FindClipBySource | 2 | 1 | `Projects/Engine/src/Scene/Systems/Animation/AnimationClipHelpers.cpp` |
 | Engine/Scene | ExecuteProfiledCallback (typed argument) | 5 | 1 | `Projects/Engine/src/Scene/Scripting/Script.cpp::ExecuteProfiledCallbackWithArgument` |
@@ -213,13 +213,13 @@ C++ / C# / TypeScript / JavaScript / HLSL を本体比較対象にした。Power
 | GameHub/ui | 3 | 12 | 0 | 0 |
 | Graphics/Effects | 17 | 24 | 0 | 0 |
 | Graphics/Graphics | 1 | 1 | 0 | 0 |
-| Graphics/Passes/Geometry | 33 | 256 | 1 | 0 |
-| Graphics/Passes/PostProcess | 19 | 80 | 0 | 0 |
-| Graphics/Passes/RayTracing | 10 | 26 | 0 | 0 |
+| Graphics/Features/Geometry | 33 | 256 | 1 | 0 |
+| Graphics/Features/PostProcess | 19 | 80 | 0 | 0 |
+| Graphics/Features/RayTracing/Passes | 10 | 26 | 0 | 0 |
 | Graphics/Pipeline | 31 | 196 | 0 | 0 |
 | Graphics/RayTracing | 23 | 97 | 0 | 0 |
 | Graphics/Renderer | 106 | 658 | 2 | 2 |
-| Graphics/Renderer/Platform | 40 | 403 | 0 | 0 |
+| Graphics/RHI/Platform | 40 | 403 | 0 | 0 |
 | Managed/Fbzz.ManagedBuildTasks | 2 | 16 | 0 | 0 |
 | Managed/Fbzz.ManagedDependencyFixtures | 1 | 1 | 0 | 0 |
 | Managed/Fbzz.ManagedFixtureUtility | 1 | 0 | 0 | 0 |
@@ -258,7 +258,7 @@ IDは初回に本体字句の重複量順で固定した番号。型別の短い
 | 2 | `VSMain` (Shaders) | 9 | 共通化済み |
 | 3 | `VSMain` (Shaders) | 10 | 共通化済み |
 | 4 | `VSMain` (Shaders) | 3 | 共通化済み |
-| 5 | `ForwardDraw` (Engine/Scene/Systems, Graphics/Passes/Geometry) | 2 | 共通化済み（型付きの薄い入口は維持） |
+| 5 | `ForwardDraw` (Engine/Scene/Systems, Graphics/Features/Geometry) | 2 | 共通化済み（型付きの薄い入口は維持） |
 | 6 | `ExecuteProfiledCallback` (Engine/Scene) | 4 | 共通化済み（型付きの薄い入口は維持） |
 | 7 | `TraverseNodes` (Editor/Import) | 2 | 共通化済み |
 | 8 | `LiquidColliderDistance / FluidColliderDistance` (Shaders) | 2 | 共通化済み |

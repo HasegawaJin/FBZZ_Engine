@@ -267,7 +267,7 @@ float WaterHorizonDepthTieOffset(float2 worldXZ)
 }
 
 /// @brief 有限矩形の外周を保ったまま、軸の中央へ近景の頂点を集める。
-/// @note Graphics/Effects/WaterGrid.hpp と同じ式。中心はセル単位で揃え、カメラ移動で近景の格子を滑らせない。
+/// @note Graphics/Features/Geometry/Surfaces/WaterGrid.hpp と同じ式。中心はセル単位で揃え、カメラ移動で近景の格子を滑らせない。
 /// @see https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-18-using-vertex-texture-displacement GPU Gems 2 Chapter 18, camera-centered grid
 float WaterGridAxisPosition(float coordinate, float extent, float resolution, float focus, float nearCellSize)
 {

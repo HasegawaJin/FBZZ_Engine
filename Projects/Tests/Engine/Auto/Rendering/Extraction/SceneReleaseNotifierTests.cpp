@@ -6,7 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/SceneScopedGpuOwner.hpp"
 #include <vector>
 

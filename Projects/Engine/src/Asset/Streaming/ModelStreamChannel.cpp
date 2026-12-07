@@ -13,9 +13,9 @@
 #include <Engine/Asset/Model/Import/ModelAssetImporter.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 
 #include <algorithm>
 #include <cctype>

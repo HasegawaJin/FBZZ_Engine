@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Passes/Geometry/Surfaces/TerrainChunkCulling.hpp"
-#include "../../../../Graphics/src/Passes/Geometry/Surfaces/TerrainLodSelection.hpp"
-#include "../../../../Graphics/src/Passes/Geometry/Surfaces/TerrainOcclusionProofMath.hpp"
-#include <Graphics/Effects/Surfaces/RenderTerrainInput.hpp>
+#include "../../../../Graphics/src/Features/Geometry/Surfaces/TerrainChunkCulling.hpp"
+#include "../../../../Graphics/src/Features/Geometry/Surfaces/TerrainLodSelection.hpp"
+#include "../../../../Graphics/src/Features/Geometry/Surfaces/TerrainOcclusionProofMath.hpp"
+#include <Graphics/Frame/RenderData/Effects/RenderTerrainInput.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

@@ -18,7 +18,7 @@
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Physics/World/World.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

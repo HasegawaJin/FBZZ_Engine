@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/Scene/RayScene.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayScene.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <limits>
 #include <cmath>
 #include <cstring>

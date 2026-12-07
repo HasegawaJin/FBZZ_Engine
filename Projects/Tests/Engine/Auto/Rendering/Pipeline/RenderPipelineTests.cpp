@@ -6,9 +6,9 @@
 /// @note 記述変更が指紋へ反映されないと古い実行順を再利用するため、項目ごとに差を確認する。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Pipeline/Resources/PassResources.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Resources/PassResources.hpp>
 
 #include <string>
 #include <vector>

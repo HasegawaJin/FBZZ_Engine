@@ -21,7 +21,7 @@
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/World/WorldCell.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
 #include <limits>

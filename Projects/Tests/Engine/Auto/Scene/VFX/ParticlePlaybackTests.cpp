@@ -11,8 +11,8 @@
 #include <Engine/Scene/Systems/VFX/ParticleSimulationSystem.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>

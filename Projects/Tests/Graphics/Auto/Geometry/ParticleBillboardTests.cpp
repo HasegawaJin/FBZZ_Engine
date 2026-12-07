@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-03
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Effects/Particles/ParticleBillboards.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleBillboards.hpp>
 #include <vector>
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <array>

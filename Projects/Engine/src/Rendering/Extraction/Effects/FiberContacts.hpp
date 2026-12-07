@@ -6,7 +6,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
-#include <Graphics/Effects/Fiber/RenderFiberInput.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderFiberInput.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

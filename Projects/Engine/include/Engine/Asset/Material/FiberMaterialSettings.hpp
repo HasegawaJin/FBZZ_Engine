@@ -4,7 +4,7 @@
 /// @date    2026-09-17
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Effects/Fiber/FiberMaterialSettings.hpp>
+#include <Graphics/Frame/RenderData/Effects/FiberMaterialSettings.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>
 

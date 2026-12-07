@@ -12,7 +12,7 @@
 #include "Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp"
 #include <Core/Logger/Logger.hpp>
 #include "Engine/Core/Timing/Time.hpp"
-#include "Graphics/Renderer/Resources/ResourceManager.hpp"
+#include "Graphics/RHI/Resources/ResourceManager.hpp"
 #include "Engine/Util/Types/Uuid.hpp"
 #include <algorithm>
 #include <atomic>

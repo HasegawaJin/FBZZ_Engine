@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
-#include "Renderer/Geometry/StaticClusterLod.hpp"
+#include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
+#include "RHI/Geometry/StaticClusterLod.hpp"
 #include <array>
 #include <bit>
 #include <cmath>

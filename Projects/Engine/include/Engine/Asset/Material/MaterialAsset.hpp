@@ -8,9 +8,9 @@
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
 #include <Engine/Asset/Material/MaterialAuthoringState.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
-#include <Graphics/Renderer/Visibility/RenderLayer.hpp>
-#include <Graphics/Renderer/State/RenderState.hpp>
-#include <Graphics/Renderer/Materials/SolidDielectricSettings.hpp>
+#include <Graphics/RHI/Commands/RenderLayer.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
+#include <Graphics/RHI/Materials/SolidDielectricSettings.hpp>
 #include <cstdint>
 #include <string>
 #include <string_view>

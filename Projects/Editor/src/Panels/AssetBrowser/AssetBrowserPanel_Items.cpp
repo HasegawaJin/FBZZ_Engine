@@ -28,9 +28,9 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <toml++/toml.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>

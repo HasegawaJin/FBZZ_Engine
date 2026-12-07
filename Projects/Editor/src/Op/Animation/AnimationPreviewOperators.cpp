@@ -7,8 +7,8 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <filesystem>

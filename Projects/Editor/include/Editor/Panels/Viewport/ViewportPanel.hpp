@@ -9,8 +9,8 @@
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <optional>
 #include <string>
-#include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 
 namespace fbzz::renderer { class IRenderer; class ResourceManager; }

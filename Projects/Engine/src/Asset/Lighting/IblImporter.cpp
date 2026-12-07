@@ -5,7 +5,7 @@
 #include <Engine/Asset/Lighting/IblImporter.hpp>
 #include <Engine/Asset/Storage/BinaryReader.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <filesystem>

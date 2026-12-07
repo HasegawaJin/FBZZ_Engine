@@ -4,7 +4,7 @@
 /// @date    2026-11-17
 #include <Editor/Diagnostics/Rendering/RenderCaptureFrame.hpp>
 #include <Editor/EditorContext.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::editor {
 bool CanReadCaptureFrame(const EditorContext& context, const RenderCaptureFrame& capture,

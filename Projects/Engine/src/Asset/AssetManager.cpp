@@ -48,10 +48,10 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
-#include <Graphics/Renderer/Resources/AssetPathService.hpp>
-#include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
+#include <Graphics/RHI/Resources/AssetPathService.hpp>
+#include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Logger/Logger.hpp>

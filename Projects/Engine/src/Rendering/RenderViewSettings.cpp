@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderViewSettings.hpp"
-#include <Graphics/Renderer/View/PostProcessBlend.hpp>
+#include <Graphics/Frame/View/PostProcessBlend.hpp>
 #include <Engine/Scene/Components/Rendering/PostProcessVolumeComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXScreenEffect.hpp>
 #include <Engine/Scene/Scene.hpp>

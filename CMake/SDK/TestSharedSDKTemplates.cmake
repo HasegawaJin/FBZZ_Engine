@@ -201,7 +201,7 @@ foreach(FIXTURE_PATH
         "include/Physics/World.hpp" "include/Fluid/FluidSolver.hpp"
         "include/Math/Vector3.hpp" "include/Core/Logger.hpp" "include/Graphics/Effects/RenderInstanceInput.hpp"
         "include/Physics/World/World.hpp" "include/Fluid/Solver/FluidSolver.hpp"
-        "include/Math/LinearAlgebra/Vector3.hpp" "include/Core/Logger/Logger.hpp" "include/Graphics/RenderData/RenderInstanceInput.hpp")
+        "include/Math/LinearAlgebra/Vector3.hpp" "include/Core/Logger/Logger.hpp" "include/Graphics/RHI/Geometry/RenderInstanceInput.hpp")
     file(WRITE "${FIXTURE_SDK}/${FIXTURE_PATH}" "")
 endforeach()
 # @note Managed artifacts model the same install contract without running CoreCLR or requiring an SDK build for this layout regression.

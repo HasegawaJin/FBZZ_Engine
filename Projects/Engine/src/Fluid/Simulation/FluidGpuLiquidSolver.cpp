@@ -9,9 +9,9 @@
 /// @note 原子加算だと同じセル内の順番が実行ごとに変わり焼くたびに絵が変わるため。
 /// @note x 方向に隣り合う 3 セルは鍵が連続するので、27 セルは 9 本の連続した範囲になる。範囲は刻みの頭に 1 回だけ
 /// @note 二分探索で求め (LiquidRanges)、密度拘束の反復と粘性で使い回す。
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Engine/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Fluid/Simulation/FluidGpuLiquidPack.hpp>
@@ -19,9 +19,9 @@
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Math/Noise/CurlNoise.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <algorithm>
 #include <array>

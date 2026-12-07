@@ -5,10 +5,10 @@
 
 #include "RenderTerrainExtraction.hpp"
 #include "TerrainPatchIndices.hpp"
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 

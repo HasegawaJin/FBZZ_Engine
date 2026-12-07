@@ -7,9 +7,9 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <bit>
 #include <cstdlib>

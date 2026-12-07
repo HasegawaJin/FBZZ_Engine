@@ -10,7 +10,7 @@
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Model/ModelNode.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <memory>
 #include <string>
 #include <vector>

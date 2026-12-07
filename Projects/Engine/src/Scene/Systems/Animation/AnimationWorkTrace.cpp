@@ -5,7 +5,7 @@
 #include "AnimationWorkTrace.hpp"
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Diagnostics/GpuProfiler.hpp>
+#include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>

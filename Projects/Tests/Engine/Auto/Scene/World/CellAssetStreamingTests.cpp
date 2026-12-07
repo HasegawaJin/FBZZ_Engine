@@ -11,7 +11,7 @@
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <array>
 #include <functional>

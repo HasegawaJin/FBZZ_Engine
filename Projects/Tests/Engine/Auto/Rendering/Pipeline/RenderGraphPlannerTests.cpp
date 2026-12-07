@@ -5,8 +5,8 @@
 /// @note 宣言を直接組み、Plan・Validate・Describe の結果を見る。パスは実行しない (本体が呼ばれないことも確かめる)。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/RenderGraph/RenderGraphDeclaration.hpp>
-#include <Graphics/RenderGraph/RenderGraphPlanner.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp>
 
 #include <string>
 #include <vector>

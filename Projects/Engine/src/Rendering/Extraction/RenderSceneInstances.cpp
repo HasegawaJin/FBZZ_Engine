@@ -15,7 +15,7 @@
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

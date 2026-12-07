@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #pragma once
-#include <Graphics/Effects/Particles/ParticleDrawTypes.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleDrawTypes.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Core/Util/EnumTable.hpp>
 #include <cstdint>

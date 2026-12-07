@@ -9,7 +9,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

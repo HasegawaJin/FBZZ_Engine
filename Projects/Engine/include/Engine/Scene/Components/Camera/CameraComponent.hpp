@@ -5,7 +5,7 @@
 
 #pragma once
 #include <Physics/Collision/Filtering/Layer.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

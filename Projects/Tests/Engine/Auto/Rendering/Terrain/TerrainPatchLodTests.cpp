@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
+#include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Terrain/TerrainPatchIndices.hpp"

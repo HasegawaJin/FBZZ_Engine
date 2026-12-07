@@ -4,8 +4,8 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Graphics/Effects/Particles/RenderParticleInput.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderParticleInput.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <vector>
 
 namespace fbzz::renderer { class ResourceManager; }

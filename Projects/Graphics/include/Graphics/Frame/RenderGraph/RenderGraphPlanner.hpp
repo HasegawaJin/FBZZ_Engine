@@ -1,0 +1,101 @@
+/// @file    RenderGraphPlanner.hpp
+/// @brief   グラフの計画: 依存解析・不要パスの除外・実行順の決定・資源寿命とエイリアスの解析・検査・計画の文字列化。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+/// @note 実行順は «申告された依存» から導く。登録順は 2 つの役目しか持たない。
+/// @note   1. 同じリソースへ複数のパスが書くときの世代の順序 (Sky は Geometry の上に描く)
+/// @note   2. 依存が何も言っていないときのタイブレーク (RenderGraphScheduleMode::RegistrationOrder)
+/// @note どちらも «意図» であって偶然ではないので、そこだけは登録順に従う。それ以外の順序は
+/// @note 依存が決めるため、生産者を消費者より後ろに登録しても正しく並ぶ。
+/// @note パスは実行しない (RenderGraphExecutor の仕事)。宣言 (RenderGraphDeclaration) を読むだけで、書き換えない。
+#pragma once
+
+#include <Graphics/Api.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphTypes.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace fbzz::renderer {
+
+/// @brief 宣言から実行計画 (実行順・除外・資源寿命) を作る。
+class RenderGraphPlanner {
+public:
+    /// @brief 実行計画を作れない理由を受け取るデバッグフック。
+    using DebugLogFn = std::function<void(const char*)>;
+
+    /// @brief 実行順の決め方を切り替える。次の Plan から効く。
+    /// @param[in] mode 実行順の方針。
+    void SetScheduleMode(RenderGraphScheduleMode mode) { m_mode = mode; }
+
+    /// @brief 現在の実行順の方針。
+    [[nodiscard]] RenderGraphScheduleMode GetScheduleMode() const { return m_mode; }
+
+    /// @brief Plan 失敗時にどのリソース依存が壊れているかを報告するフックを設定する。
+    /// @param[in] fn 診断文字列を受け取る関数。空なら報告しない。
+    void SetDebugLogHook(DebugLogFn fn) { m_debugLog = std::move(fn); }
+
+    /// @brief 実行順だけを求め、計画が成り立つかを返す (除外と寿命は残さない)。
+    /// @param[in] declaration 解析する宣言。
+    /// @return 依存が満たせれば true。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool Validate(const RenderGraphDeclaration& declaration) const;
+
+    /// @brief パスを実行せずに、依存解決・カリング・ライフタイム解析を行う。
+    /// @param[in] declaration 解析する宣言。
+    /// @param[out] report 実行順・除外・寿命を書く。先に空へ戻す。失敗時は途中までの結果 (除外) が残る。
+    /// @return 計画が成り立てば true。出力の書き手が居ない・生きるパスの読みに書き手が居ない・依存が循環する場合は false。
+    /// @note TransientRTPool が Execute より前に資源割り当てを確定できるよう、何が実行されどの資源がどのパス間で生きているかを事前に知る必要がある。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool Plan(const RenderGraphDeclaration& declaration,
+                                              RenderGraphExecutionReport& report) const;
+
+    /// @brief 計画の結果を «差分の取れる» テキストにする。
+    /// @param[in] declaration 計画の元になった宣言 (パス名の解決に使う)。
+    /// @param[in] report Plan の結果。
+    /// @return policy・実行順・除外・資源寿命の各行。計測値は入れない (毎フレーム変わり差分が意味を失う)。
+    /// @note 実行順やエイリアスの割り当てが変わったことは絵を見ても分からない。パスを作り替える改修で «絵は同じだが順序が変わった» を捕まえる手掛かり。
+    [[nodiscard]] FBZZ_GRAPHICS_API std::string Describe(const RenderGraphDeclaration& declaration,
+                                                         const RenderGraphExecutionReport& report) const;
+
+    /// @brief 形式の表示名。
+    [[nodiscard]] FBZZ_GRAPHICS_API static const char* DescribeFormat(Format format);
+
+    /// @brief 資源種別の表示名。
+    [[nodiscard]] FBZZ_GRAPHICS_API static const char* DescribeKind(RenderGraphResourceKind kind);
+
+private:
+    /// @brief パス 1 つの申告を、読み・書き・任意読みへ分けたもの。
+    struct PassInfo {
+        std::vector<std::string> reads; ///< 読む資源名 (Read と ReadWrite)。
+        std::vector<std::string> writes; ///< 書く資源名 (Write と ReadWrite)。
+        std::unordered_set<std::string> optionalReads; ///< 書き手が無くてもよい読み。ブラックボードの任意読みが入る。
+    };
+
+    [[nodiscard]] static std::vector<PassInfo> BuildPassInfos(const std::vector<RenderGraphPass>& passes);
+
+    /// @note 依存グラフを «登録順から独立に» 組み、実行順を導く。
+    /// @note 同じリソースへ複数のパスが書く場合、その «世代» の順序だけは登録順が決める。
+    /// @note これは事故ではなく仕様そのもの (Sky は Geometry の上に描く) なので動かさない。
+    /// @note 動かせるのは «世代が競合しないパス同士» の相対順序で、そこはスケジューラーが決める。
+    [[nodiscard]] bool BuildExecutionOrder(const RenderGraphDeclaration& declaration,
+                                           std::vector<size_t>* culledPasses,
+                                           std::vector<size_t>* outOrder) const;
+
+    /// @note ブラックボードのキーは資源名 "bb:<キー名>" で依存解析へ載る。GPU 資源ではないので寿命解析からは外す。
+    [[nodiscard]] static bool IsBlackboardName(const std::string& name);
+
+    [[nodiscard]] static std::vector<RenderGraphResourceLifetime> AnalyzeLifetimes(
+        const RenderGraphDeclaration& declaration, const std::vector<size_t>& order);
+
+    /// @note 貸し回してよいのは «実体の作られ方が完全に同じ» ときだけ。
+    /// @note 1 項目でも違えば別グループにする (寸法だけ見ていた頃の取りこぼしを塞ぐ)。
+    [[nodiscard]] static bool CanAlias(const RenderGraphResourceDesc& a, const RenderGraphResourceDesc& b);
+
+    DebugLogFn m_debugLog; ///< 実行計画を作れない場合に診断を受け取るフック。
+    RenderGraphScheduleMode m_mode = RenderGraphScheduleMode::RegistrationOrder; ///< 依存条件を満たす候補から次のパスを選ぶ方針。
+};
+
+} // namespace fbzz::renderer

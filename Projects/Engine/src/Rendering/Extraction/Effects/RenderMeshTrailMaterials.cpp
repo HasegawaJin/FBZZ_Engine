@@ -11,10 +11,10 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include "../SceneScopedGpuOwner.hpp"
-#include <Graphics/Renderer/Shaders/IShader.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
 #include <algorithm>
 #include <memory>
 #include <unordered_map>

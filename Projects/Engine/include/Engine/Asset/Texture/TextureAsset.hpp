@@ -7,7 +7,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Core/Util/EnumTable.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>

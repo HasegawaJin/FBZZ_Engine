@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Editor/Panels/IPanel.hpp>
-#include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
+#include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 
 #include <cstddef>
 #include <string>

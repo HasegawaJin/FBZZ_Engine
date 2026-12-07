@@ -4,11 +4,11 @@
 /// @date    2026-11-21
 
 #include "RenderParticleExtraction.hpp"
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <algorithm>
 
 namespace fbzz::scene::particle_extraction_detail {

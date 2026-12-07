@@ -4,12 +4,12 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/RayTracing/AccelerationStructure.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
-#include <Graphics/Renderer/Resources/BufferStore.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/AccelerationStructure.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
+#include <Graphics/RHI/Resources/BufferStore.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <array>
 #include <cstdint>
 #include <cstring>

@@ -1,0 +1,66 @@
+/// @file    InstanceRenderPasses.cpp
+/// @brief   配置物 (樹木・ディテール) を G-buffer・Forward・影・選択・速度・撮影の各パスで描く公開入口と、Hi-Z 候補の判定。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
+#include "InstanceInputRules.hpp"
+#include "InstancePassExecutor.hpp"
+#include "InstancePassPlan.hpp"
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <span>
+
+namespace fbzz::renderer {
+bool HasTerrainHiZInstanceCandidates(const RenderPassContext& context)
+{
+    if (!context.renderInputs || !instancing::SupportsTerrainHiZMode(context)) {
+        return false;
+    }
+    return std::any_of(context.renderInputs->View().instances.begin(),context.renderInputs->View().instances.end(),[&](const auto& input) {
+        return instancing::HasValidInput(context,input) && instancing::IsTerrainHiZCandidate(input);
+    });
+}
+void ExecuteInstanceGBuffer(RenderPassContext& context)
+{
+    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::GBUFFER, .acceptInput = instancing::InstancePassPlan::All}).Run();
+}
+void ExecuteInstanceForward(RenderPassContext& context)
+{
+    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::FORWARD, .acceptInput = instancing::InstancePassPlan::Forward}).Run();
+}
+void ExecuteInstanceGBuffer(RenderPassContext& context,const GpuHiZ& hierarchy)
+{
+    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::GBUFFER, .acceptInput = instancing::InstancePassPlan::All, .hierarchy = &hierarchy}).Run();
+}
+void ExecuteInstanceForward(RenderPassContext& context,const GpuHiZ& hierarchy)
+{
+    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::FORWARD, .acceptInput = instancing::InstancePassPlan::Forward, .hierarchy = &hierarchy}).Run();
+}
+void ExecuteInstanceSelection(RenderPassContext& context)
+{
+    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::SELECTION, .acceptInput = instancing::InstancePassPlan::Selected}).Run();
+}
+void ExecuteInstanceVelocity(RenderPassContext& context)
+{
+    instancing::InstancePassExecutor(context, {.pass = instancing::InstancePass::VELOCITY, .acceptInput = instancing::InstancePassPlan::All}).Run();
+}
+void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
+                            uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
+{
+    RenderPassContext capture{{ctx.lighting},{ctx.renderer,ctx.resources,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles}};
+    capture.renderInputs=ctx.renderInputs;capture.resourceRegistry=ctx.resourceRegistry;capture.height=resolution;
+    capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
+    capture.time=ctx.time;capture.frameStamp=ctx.frameStamp;
+    const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
+    instancing::InstancePassExecutor(capture, {.pass = instancing::InstancePass::CAPTURE, .acceptInput = instancing::InstancePassPlan::OutsideCaptureOwner,
+                      .excludedOwner = owner, .excludedIndices = excludedIndices}).Run();
+}
+void SubmitInstanceShadows(RenderPassContext& ctx,const math::Frustum& frustum,ResourceHandle<ConstantBufferTag> frame)
+{
+    instancing::InstancePassExecutor(ctx, instancing::InstancePassPlan::Shadow(frustum, frame)).Run();
+}
+} // namespace fbzz::renderer

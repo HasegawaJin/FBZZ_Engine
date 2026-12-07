@@ -16,7 +16,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Water/WaterfallComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
+#include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <algorithm>
 #include <atomic>
 #include <bit>

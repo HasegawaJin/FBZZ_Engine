@@ -7,7 +7,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Core/Memory/MemorySystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <algorithm>
 #include <cmath>

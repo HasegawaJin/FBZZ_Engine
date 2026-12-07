@@ -15,7 +15,7 @@
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Scene/Components/Animation/BoneBakeTypes.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>

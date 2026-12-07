@@ -8,8 +8,8 @@
 #include <Engine/Fluid/Simulation/FluidGpuSolver.hpp>
 #include <Engine/Fluid/Simulation/FluidGpuLiquidSolver.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <type_traits>
 
 namespace fbzz::tests {

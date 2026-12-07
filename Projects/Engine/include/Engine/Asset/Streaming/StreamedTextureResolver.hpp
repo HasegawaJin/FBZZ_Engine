@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <functional>
 #include <string>

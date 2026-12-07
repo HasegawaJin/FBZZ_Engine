@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
 #include <cmath>
 #include <limits>
 

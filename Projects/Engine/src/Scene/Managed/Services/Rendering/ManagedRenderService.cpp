@@ -10,8 +10,8 @@
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptGraphicsProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Core/Platform/Window.hpp>
 #include <charconv>

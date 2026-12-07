@@ -22,7 +22,7 @@
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>

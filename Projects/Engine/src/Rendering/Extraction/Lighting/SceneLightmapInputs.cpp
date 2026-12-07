@@ -7,8 +7,8 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/View/Lighting/ColorTemperature.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/View/Lighting/ColorTemperature.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <bit>

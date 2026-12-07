@@ -10,7 +10,7 @@
 #include <Editor/Panels/Preview/TexturePreview.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <any>
 #include <memory>

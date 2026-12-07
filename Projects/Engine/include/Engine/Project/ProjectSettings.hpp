@@ -12,8 +12,8 @@
 #include <Engine/Audio/Playback/AudioBus.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Graphics/Renderer/Platform/RendererBackend.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <Graphics/RHI/Platform/RendererBackend.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <string>
 #include <string_view>

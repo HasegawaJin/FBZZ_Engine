@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-01
 #pragma once
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <string>
 

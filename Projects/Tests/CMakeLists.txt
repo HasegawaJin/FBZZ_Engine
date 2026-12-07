@@ -24,6 +24,17 @@ add_test(NAME AgentLintReadabilityRules
 set_tests_properties(AgentLintReadabilityRules PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
 
+add_test(NAME AgentLintGraphicsLayerRule
+    COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintGraphicsLayersTests.mjs")
+set_tests_properties(AgentLintGraphicsLayerRule PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
+
+# @note Graphics の層 (Features → Frame → RHI) の逆向きの include を、全ファイルで検査する。違反があれば一覧を出して失敗する。
+add_test(NAME GraphicsLayerDependencies
+    COMMAND node "${CMAKE_SOURCE_DIR}/Projects/DevTools/AgentLint/graphicsLayers.mjs")
+set_tests_properties(GraphicsLayerDependencies PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
+
 add_test(NAME AgentLintEditorHooks
     COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintHookTests.mjs")
 set_tests_properties(AgentLintEditorHooks PROPERTIES

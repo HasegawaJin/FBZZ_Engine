@@ -12,9 +12,9 @@
 
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Window.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <imgui.h>
 

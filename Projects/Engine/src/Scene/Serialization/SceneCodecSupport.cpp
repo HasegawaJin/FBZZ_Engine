@@ -5,7 +5,7 @@
 #include "SceneCodecSupport.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cctype>
 #include <sstream>
 #include <utility>

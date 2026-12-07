@@ -8,8 +8,8 @@
 /// @see Docs/design/asset-streaming.md
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/Textures/UploadStatus.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <cstddef>
 #include <cstdint>

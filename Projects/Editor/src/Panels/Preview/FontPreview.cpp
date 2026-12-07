@@ -6,8 +6,8 @@
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 /// @note プレビューの実装は Editor 内へ閉じ、Graphics DLL の第三者ライブラリシンボルへ依存しない。

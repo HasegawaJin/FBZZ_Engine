@@ -7,7 +7,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include "MapToolCommon.hpp"
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>

@@ -12,10 +12,10 @@
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Rendering/Extraction/Environment/RenderEnvironmentExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

@@ -5,7 +5,7 @@
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>

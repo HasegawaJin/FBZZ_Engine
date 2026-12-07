@@ -16,7 +16,7 @@
 /// スケジューラーの導入で動かないことの根拠がこれ。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 
 #include <algorithm>
 #include <string>

@@ -9,7 +9,7 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
-#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 

@@ -4,7 +4,7 @@
 /// @date    2026-09-16
 #include "DebugPasses.hpp"
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Components/Physics/ConstraintComponents.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>

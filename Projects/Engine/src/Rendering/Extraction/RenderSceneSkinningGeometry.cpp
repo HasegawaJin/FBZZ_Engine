@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Geometry/MeshletGeometry.hpp>
+#include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <algorithm>
 #include <cmath>
 #include <span>

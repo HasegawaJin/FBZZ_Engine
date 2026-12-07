@@ -9,8 +9,8 @@
 #include <Engine/Asset/Model/LightmapBaker.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
-#include <Graphics/Renderer/View/Lighting/ColorTemperature.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Lighting/ColorTemperature.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 
 namespace fbzz::tests {
 namespace {

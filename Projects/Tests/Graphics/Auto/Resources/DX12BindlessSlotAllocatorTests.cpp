@@ -5,7 +5,7 @@
 ///
 /// @note DX12DescriptorHeaps から台帳を分けたのは、この規則をデバイスなしで検証するため。
 #include <TestKit/TestKit.hpp>
-#include "Renderer/Platform/DX12/DX12BindlessSlotAllocator.hpp"
+#include "RHI/Platform/DX12/DX12BindlessSlotAllocator.hpp"
 
 namespace fbzz::tests {
 namespace {

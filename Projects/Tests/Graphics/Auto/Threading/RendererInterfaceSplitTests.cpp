@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include "../../../../Graphics/src/Renderer/Commands/RenderCommandTransport.hpp"
-#include "../../../../Graphics/src/Renderer/Commands/ThreadedRenderer.hpp"
-#include "../../../../Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp"
+#include <Graphics/RHI/IRenderer.hpp>
+#include "../../../../Graphics/src/RHI/Commands/RenderCommandTransport.hpp"
+#include "../../../../Graphics/src/RHI/Commands/ThreadedRenderer.hpp"
+#include "../../../../Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp"
 #include <array>
 #include <string>
 #include <type_traits>

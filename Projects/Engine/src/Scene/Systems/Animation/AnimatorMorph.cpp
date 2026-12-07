@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <vector>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::scene {
 

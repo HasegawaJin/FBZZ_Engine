@@ -12,7 +12,7 @@
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <bit>
-#include <Graphics/Renderer/Materials/Material.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <array>
 #include <cstring>

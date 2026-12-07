@@ -6,9 +6,9 @@
 #include <Editor/Panels/IPanel.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <cstdint>
 #include <string>

@@ -4,16 +4,16 @@
 /// @date    2026-11-21
 
 #include "RenderFiberExtraction.hpp"
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
+#include <Graphics/RHI/Geometry/FiberGeometry.hpp>
 #include "FlowFieldGpu.hpp"
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <bit>
 #include <utility>

@@ -27,7 +27,7 @@
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>

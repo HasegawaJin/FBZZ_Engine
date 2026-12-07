@@ -5,7 +5,7 @@
 ///
 /// @note ResolveRenderTarget 等の資源を引く関数は ResourceManager を要るため対象外 (ここは値だけの規則)。
 #include <TestKit/TestKit.hpp>
-#include "Renderer/Platform/DX12/DX12RecordingState.hpp"
+#include "RHI/Platform/DX12/DX12RecordingState.hpp"
 
 #include <array>
 #include <bit>

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-23
 #include <TestKit/TestKit.hpp>
-#include "Renderer/Resources/DeferredDirtySet.hpp"
+#include "RHI/Resources/DeferredDirtySet.hpp"
 #include <cstdint>
 #include <vector>
 

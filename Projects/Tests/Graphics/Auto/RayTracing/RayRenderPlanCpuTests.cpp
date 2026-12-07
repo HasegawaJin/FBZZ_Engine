@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
-#include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
+#include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <algorithm>

@@ -4,7 +4,7 @@
 /// @date    2026-10-02
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Shaders/ShaderCapabilities.hpp>
+#include <Graphics/RHI/Shaders/ShaderCapabilities.hpp>
 #include <string_view>
 
 namespace fbzz::asset {

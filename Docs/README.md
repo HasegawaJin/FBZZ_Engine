@@ -27,6 +27,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 
 | 項目 | 現在の状態・参照先 |
 |---|---|
+| Graphics の全体像 | 3 層 (Features → Frame → RHI)、1 フレームの流れ、主要クラス、読む順番 ([graphics-architecture.md](design/graphics-architecture.md)) |
 | Core / Graphics | `Projects/Core` と `Projects/Graphics` を独立 DLL に分割済み。Graphics の公開依存は Core / Math。Engine / Physics / Fluid へ依存しない ([設計と検証](design/graphics-library.md)) |
 | 描画入力 | メッシュ・スキニングに加え、ライト・環境・各エフェクト固有入力を Engine で抽出し、`RenderInputs` の値と非所有 GPU ハンドルで Graphics へ渡す |
 | Forward / Deferred | Graphics 内のパイプライン構成として分離。材質ごとの経路と共通処理は [graphics-library.md](design/graphics-library.md)、導入背景は [pipeline-boundary.md](design/pipeline-boundary.md) |

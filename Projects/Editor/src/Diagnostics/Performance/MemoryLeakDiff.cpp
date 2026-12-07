@@ -6,7 +6,7 @@
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Memory/Diagnostics/AllocationInfo.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <algorithm>
 #include <cstdio>

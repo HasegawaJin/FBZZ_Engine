@@ -6,8 +6,8 @@
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Engine/Scene/Runtime/ProjectLauncher.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>

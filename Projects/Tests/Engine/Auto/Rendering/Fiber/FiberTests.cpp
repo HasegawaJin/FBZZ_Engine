@@ -7,13 +7,13 @@
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
-#include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/FiberGeometry.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
-#include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
+#include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <cstring>
 #include <limits>

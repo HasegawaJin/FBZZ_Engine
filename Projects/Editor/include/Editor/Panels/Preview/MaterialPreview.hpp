@@ -6,7 +6,7 @@
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 #include <Editor/Material/MaterialPreviewCache.hpp>
 #include <Editor/Util/RevisionCache.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 
 #include <imgui.h>
 

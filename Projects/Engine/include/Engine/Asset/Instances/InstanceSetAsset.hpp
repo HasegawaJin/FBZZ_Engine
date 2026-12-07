@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Data/DataAsset.hpp>
-#include <Graphics/RenderData/RenderInstanceInput.hpp>
+#include <Graphics/RHI/Geometry/RenderInstanceInput.hpp>
 #include <array>
 #include <memory>
 #include <span>

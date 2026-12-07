@@ -18,9 +18,9 @@
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <imgui.h>
 #include <chrono>
 #include <ctime>

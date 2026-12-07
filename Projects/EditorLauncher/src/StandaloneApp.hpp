@@ -9,8 +9,8 @@
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Scene/Runtime/ProjectRuntime.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <filesystem>
 #include <fstream>
 #include <memory>

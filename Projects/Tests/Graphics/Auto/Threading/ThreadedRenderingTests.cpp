@@ -4,11 +4,11 @@
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Support/TempDir.hpp>
-#include "../../../../Graphics/src/Renderer/Commands/QueuedComputeComposite.hpp"
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include "../../../../Graphics/src/RHI/Commands/QueuedComputeComposite.hpp"
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <imgui.h>
 #define WIN32_LEAN_AND_MEAN

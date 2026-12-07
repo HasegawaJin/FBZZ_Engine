@@ -12,7 +12,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Scene/Runtime/StandaloneProjectModule.hpp>
 #include <Core/Util/FileSystem.hpp>

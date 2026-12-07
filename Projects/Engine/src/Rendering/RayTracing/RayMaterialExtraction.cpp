@@ -5,15 +5,15 @@
 #include "RayTracingExtraction.hpp"
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/Scene/MaterialRaySurface.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Geometry/RenderGeometryInput.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <cmath>
 #include <cstring>
 

@@ -40,7 +40,7 @@ SamplerState sampDecal        : register(SAMPLER_DEFAULT);
 /// @note 法線マップの陰影を「相対的な明暗差」として乗せるのに主平行光だけ要る。
 
 /// @note DecalPass が毎ドロー埋める。材質側からは読み取り専用。
-/// @note Graphics/Pipeline/Resources/Constants/DecalConstantsCB.hpp の DecalCB と一致させること。
+/// @note Graphics/Frame/Constants/DecalConstantsCB.hpp の DecalCB と一致させること。
 cbuffer DecalConstants : register(CB_DECAL)
 {
     float4x4 invDecalWorld;      /// @note ワールド → デカールローカル ([-0.5, 0.5]^3)

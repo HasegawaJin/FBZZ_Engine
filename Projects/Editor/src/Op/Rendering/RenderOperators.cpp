@@ -20,9 +20,9 @@
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
 

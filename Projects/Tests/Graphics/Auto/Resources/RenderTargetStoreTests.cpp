@@ -5,10 +5,10 @@
 /// @note 色・深度の SRV ラッパーは ResourceTrackingRenderer の m_supportRenderTargetTextures を立てたときだけ作られる。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Renderer/Resources/Format.hpp>
-#include <Graphics/Renderer/Resources/RenderTargetStore.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/RenderTargetStore.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <cstdint>
 
 namespace fbzz::tests {

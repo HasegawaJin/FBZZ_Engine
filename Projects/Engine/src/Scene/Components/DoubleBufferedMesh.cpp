@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <utility>
 
 namespace fbzz::scene {

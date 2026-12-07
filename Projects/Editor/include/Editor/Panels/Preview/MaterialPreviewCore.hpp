@@ -8,7 +8,7 @@
 ///       置き場所で見た目が違う» が起きていた。焼く処理はここ 1 本に閉じ、呼び出し側は «どこに出すか» だけ持つ。
 #pragma once
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 

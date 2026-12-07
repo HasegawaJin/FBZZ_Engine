@@ -8,7 +8,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <initializer_list>
 #include <limits>
 

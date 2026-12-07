@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Engine/Reflection/Reflection.hpp>
-#include <Graphics/Renderer/View/HybridQualitySettings.hpp>
+#include <Graphics/Frame/View/HybridQualitySettings.hpp>
 #include <toml++/toml.hpp>
 
 namespace fbzz::asset {

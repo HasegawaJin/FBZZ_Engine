@@ -2,25 +2,25 @@
 /// @brief   選択対象を画面空間のマスクに描く。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
-#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/PassResources.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Frame/Resources/PassResources.hpp>
 #include "SelectionPasses.hpp"
 #include "../RenderViewExtensions.hpp"
-#include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
-#include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
+#include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
+#include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "../Geometry/SceneGeometryPasses.hpp"
-#include <Graphics/Passes/Geometry/RenderSceneDraw.hpp>
-#include <Graphics/Passes/Geometry/Surfaces/TerrainRenderPass.hpp>
-#include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Effects/Particles/ParticleBillboards.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Features/Geometry/RenderSceneDraw.hpp>
+#include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleBillboards.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
 #include <Engine/Scene/GameObject.hpp>

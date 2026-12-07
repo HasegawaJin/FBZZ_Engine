@@ -23,8 +23,8 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cfloat>
 #include <charconv>

@@ -2,7 +2,7 @@
 /// @brief   材質テクスチャの bindless 添字とアクセスマクロ。
 /// @author  Hasegawa Jin
 /// @date    2026-09-16
-/// @note 並びは Graphics/Renderer/ShaderDescriptor.hpp の kMaterialTextureSlots が正本。
+/// @note 並びは Graphics/RHI/Shaders/ShaderDescriptor.hpp の kMaterialTextureSlots が正本。
 /// @note フィールド名が食い違うと «Inspector に枠が出ない» か «別の枠へ差さる» になる。
 ///
 /// @note cbuffer に添字を置くか: bindless のテクスチャは DXIL に束縛情報を残さないため、

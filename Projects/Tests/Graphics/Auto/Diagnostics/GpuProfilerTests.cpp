@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/Diagnostics/GpuProfilerLedger.hpp>
+#include <Graphics/RHI/Diagnostics/GpuProfilerLedger.hpp>
 #include <array>
 #include <limits>
 #include <span>

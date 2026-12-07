@@ -27,8 +27,8 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Physics/World/World.hpp>
 #include <cstdlib>
 #include <filesystem>

@@ -26,9 +26,9 @@
 #include <Engine/Profiler/ProfilerFrame.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <ApplicationFrameElapsedObserver.hpp>
-#include "Graphics/Renderer/Resources/ResourceManager.hpp"
-#include "Graphics/Renderer/RendererFactory.hpp"
-#include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
+#include "Graphics/RHI/Resources/ResourceManager.hpp"
+#include "Graphics/RHI/RendererFactory.hpp"
+#include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
 #include "Engine/Util/Files/SaveStore.hpp"
 #include "Math/Scalar/MathContract.hpp"

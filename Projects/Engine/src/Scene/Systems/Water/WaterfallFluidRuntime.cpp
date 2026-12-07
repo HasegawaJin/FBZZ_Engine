@@ -16,7 +16,7 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Waterfall/WaterfallFluid.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <algorithm>
 #include <chrono>

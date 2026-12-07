@@ -8,9 +8,9 @@
 #include "TerrainPatchIndices.hpp"
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <algorithm>
 #include <charconv>
 #include <limits>

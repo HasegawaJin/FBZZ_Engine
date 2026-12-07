@@ -6,10 +6,10 @@
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <unordered_map>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
+#include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 
 #include <cctype>

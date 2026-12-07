@@ -9,7 +9,7 @@
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/Water/WaterWavesAsset.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
-#include <Graphics/Pipeline/Resources/Constants/WaterConstantsCB.hpp>
+#include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
 #include <cstring>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>

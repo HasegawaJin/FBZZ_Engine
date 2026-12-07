@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 
-/// @note Graphics/Renderer/BindlessIndices.hpp と同じ b14 配列。TLAS は slot 0、固定レイ列は slot 14。
+/// @note Graphics/RHI/Resources/BindlessIndices.hpp と同じ b14 配列。TLAS は slot 0、固定レイ列は slot 14。
 /// @see Docs/design/bindless.md
 cbuffer BindlessIndicesConstants : register(b14)
 {

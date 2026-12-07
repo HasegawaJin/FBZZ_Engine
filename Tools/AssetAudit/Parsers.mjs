@@ -79,7 +79,7 @@ function Skeleton(reader, result) {
     result.metrics.bones = boneCount; result.metrics.skeletonNodes = nodeCount;
 }
 
-/// @see Projects/Graphics/include/Graphics/Renderer/Geometry/Mesh.hpp Vertex/SkinnedVertex.
+/// @see Projects/Graphics/include/Graphics/RHI/Geometry/Mesh.hpp Vertex/SkinnedVertex.
 function MeshPayload(reader, result, vertices, indices, format, version, label) {
     if (format !== 0 && format !== 1) throw new UnknownFormat(`unsupported vertex format ${format}`);
     const stride = format === 1 ? 76 : version >= 5 ? 60 : 44;

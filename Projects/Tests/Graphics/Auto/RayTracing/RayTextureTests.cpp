@@ -3,17 +3,17 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/RayTracing/Scene/RayGeometryCache.hpp>
-#include <Graphics/RayTracing/Scene/MaterialRaySurface.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

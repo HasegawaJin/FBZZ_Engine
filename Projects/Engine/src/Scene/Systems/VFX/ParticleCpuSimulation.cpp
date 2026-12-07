@@ -5,7 +5,7 @@
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include "Engine/Scene/Scene.hpp"
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include "ParticlePlayback.hpp"
 #include "ParticleRandom.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"

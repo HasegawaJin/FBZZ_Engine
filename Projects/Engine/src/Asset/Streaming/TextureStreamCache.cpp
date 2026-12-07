@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-19
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
-#include <Graphics/Renderer/Resources/AssetPathService.hpp>
+#include <Graphics/RHI/Resources/AssetPathService.hpp>
 #include <Engine/Asset/Storage/ChunkFile.hpp>
 #include <Core/Logger/Logger.hpp>
 

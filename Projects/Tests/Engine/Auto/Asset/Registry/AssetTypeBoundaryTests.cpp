@@ -10,7 +10,7 @@
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 
 namespace fbzz::tests {

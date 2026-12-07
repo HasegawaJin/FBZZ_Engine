@@ -4,8 +4,8 @@
 /// @date    2026-12-07
 /// @note 拡張を登録しないビュー構築では RT のパスが一切入らない。RT のテストだけがここから拡張を借りる。
 #pragma once
-#include <Graphics/Pipeline/View/ViewPipeline.hpp>
-#include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
 #include <array>
 #include <memory>
 

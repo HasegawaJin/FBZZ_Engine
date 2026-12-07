@@ -6,7 +6,7 @@
 /// @note 以前は Constants.hlsli / Terrain / Water が全文を、Decal が先頭 3 枠だけを手書きしていた。
 /// @note Terrain は skyDimmer の枠を float2 _lightPad2 と書き、片方の更新に追従できていなかった。
 /// @note Constants.hlsli を include できない Terrain / Decal / Water のために、定義をここへ集める。
-/// @note レイアウトは Graphics/Renderer/View/Lighting/LightSystem.hpp の LightConstantsCB と完全に一致させる (576 bytes)。
+/// @note レイアウトは Graphics/Frame/View/Lighting/LightSystem.hpp の LightConstantsCB と完全に一致させる (576 bytes)。
 #ifndef LIGHT_CONSTANTS_HLSLI
 #define LIGHT_CONSTANTS_HLSLI
 

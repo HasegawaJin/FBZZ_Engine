@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 #include <fstream>
-#include <Graphics/Renderer/Resources/BindlessIndices.hpp>
+#include <Graphics/RHI/Resources/BindlessIndices.hpp>
 
 namespace fbzz::tests {
 namespace {

@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-17
 #pragma once
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <string>
 #include <utility>

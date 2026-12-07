@@ -8,7 +8,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Core/Platform/Application.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

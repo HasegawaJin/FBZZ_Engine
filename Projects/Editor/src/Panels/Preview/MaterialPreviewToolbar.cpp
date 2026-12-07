@@ -2,7 +2,7 @@
 /// @brief   材質プレビューの形状選択・表示チャンネル・撮影設定。
 /// @author  Hasegawa Jin
 /// @date    2026-11-23
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "MaterialPreviewChoices.hpp"
 #include <Editor/UI/Localization.hpp>
 

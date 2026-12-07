@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/Reflection/RayReflectionMediumCache.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionMediumCache.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <cmath>
 #include <cstring>
 #include <limits>

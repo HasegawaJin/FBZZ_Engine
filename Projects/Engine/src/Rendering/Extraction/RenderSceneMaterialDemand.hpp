@@ -5,7 +5,7 @@
 #pragma once
 
 #include "MaterialDemandTrace.hpp"
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <optional>
 
 namespace fbzz::scene::material_demand_detail {

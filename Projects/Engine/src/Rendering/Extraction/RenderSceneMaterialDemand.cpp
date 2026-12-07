@@ -14,7 +14,7 @@
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
-#include <Graphics/Renderer/Materials/MaterialTransferScope.hpp>
+#include <Graphics/RHI/Materials/MaterialTransferScope.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>

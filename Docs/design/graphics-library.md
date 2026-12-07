@@ -28,17 +28,19 @@ Engine 側のシーン構造と、Graphics 側の描画方式を別々に変更�
 | `RenderPassContext.hpp` | `Scene&`、`physics::World*`、WaterComponent、Model、GPU 定数とビュー資源が同居している (`Scene&` と `physics::World*` は Engine の派生型 `scene::RenderPassContext` が持つ。Graphics 側の型の分割は 8.6) |
 | `Geometry/ForwardPasses.cpp` / `DeferredPasses.cpp` | 両方がコンポーネントを直接走査し、透明キューのソート・提出にも重複がある |
 | `GeometryRoute.hpp` | 材質ごとの経路を一意に決める純粋関数が既にある。MaterialSlot から事実を集める overload は Engine 側に残す |
-| `Renderer/ResourceManager` | GPU 所有とファイルパスのキャッシュ・ロード、`Time`、全体の `Active()` が結び付いている |
-| `Renderer/Platform/DX12/DX12Shader.cpp` | DXC 処理に Engine のアセットルート探索が混ざっている |
+| `RHI/Resources/ResourceManager` | GPU 所有とファイルパスのキャッシュ・ロード、`Time`、全体の `Active()` が結び付いている |
+| `RHI/Platform/DX12/Pipeline/DX12Shader.cpp` | DXC 処理に Engine のアセットルート探索が混ざっている |
 | `Engine/CMakeLists.txt` | `FBZZCore` / `FBZZRHI` / バックエンドは OBJECT だが、共通関数が Physics・Fluid・ImGui 等を一律に渡すため、独立性を保証していない |
 
 既存の [pipeline-boundary.md](pipeline-boundary.md) は材質の振り分けを、[render-graph.md](render-graph.md) は依存解決と実行の契約を定める。本書はその上にライブラリ境界・構成の境界を置く。両方の仕組みを置き換えない。
 
 ## 3. 依存方向と配置
 
-`Projects/Graphics/src/Pipeline/` がビューと描画グラフを組み立て、`src/Passes/` が各処理を記録する。`Passes/Geometry/` の共通描画処理の下に、照明、スキニング、インスタンシング、地形と水面、VFX の実装を置く。
+`Projects/Graphics` は **Features → Frame → RHI** の 3 つの層に分ける (3.1)。`include/Graphics/` と `src/` の最上位は同じ 3 つのディレクトリで、公開宣言は `include/Graphics/` から、実装と非公開ヘッダーは `src/` から提供する。`Graphics/` 直下には、層に属さない共通ヘッダー (`Api.hpp`) だけを置く。
 
-バックエンド非依存の資源管理、コマンド、可視性はそれぞれ `src/Renderer/Resources/`、`Commands/`、`Visibility/` に置く。DX12 固有の資源、アップロードと状態管理、PSO とシェーダー、環境マップベイクは `src/Renderer/Platform/DX12/` 内の `Resources/`、`Commands/`、`Pipeline/`、`Baking/` に置く。公開宣言は `include/Graphics/` から提供する。
+- `Features/Geometry/` と `Features/PostProcess/` に、照明、スキニング、インスタンシング、地形と水面、VFX、ポストプロセスの各パスと、機能ごとの資源の持ち主を置く。`Features/Pipeline/` がビューと描画グラフを組み立てる。
+- `Frame/` に、RenderGraph、パスの文脈、シーン入力、可視性、定数バッファなど、1 フレームを描く土台を置く。
+- `RHI/` に、バックエンド非依存の資源管理 (`RHI/Resources/`)、コマンド (`RHI/Commands/`)、DX12 固有の実装 (`RHI/Platform/DX12/` の `Resources/`、`Commands/`、`Pipeline/`、`Baking/`) を置く。
 
 矢印は利用側から依存先へ向く。Core の独立化も本分離の前提作業に含める。
 
@@ -72,23 +74,33 @@ Projects/
   Core/                         FBZZCore.dll：必要な共通基盤
   Graphics/                     FBZZGraphics.dll：描画ライブラリ
     include/Graphics/
-      GraphicsContext.hpp       デバイス・資源の寿命
-      RenderData/RenderInputs.hpp ビューごとの描画入力
-      RenderView.hpp             ビュー入力・永続状態
-      RenderSettings.hpp         描画設定 (Scene の参照を含まない)
-      RenderExtension.hpp        型付きパスと拡張点
-      Renderer/                  IRenderer、資源ハンドルなど
+      Api.hpp                   エクスポート指定 (層の外に置く唯一の共通ヘッダー)
+      Features/                 描画機能 (パス・組み立て・RayTracing)
+      Frame/                    1 フレームの土台 (RenderGraph・シーン入力・可視性)
+      RHI/                      GPU 資源・コマンド・IRenderer
     src/
-      Pipeline/                  構成選択、Forward / Deferred の登録
-      Passes/                    共通・方式固有パス
-      Resources/                 GPU 資源とビュー履歴
-      Platform/DX12/             非公開の具体実装
+      Features/ Frame/ RHI/     上と同じ 3 層。RHI/Platform/DX12/ は非公開の具体実装
   Engine/
     src/Scene/Rendering/          抽出、Script・UI・デバッグ描画の変換
     src/Asset/                   インポート、解決、ストリーミング
 ```
 
-これは予定配置であり、本書の追加でディレクトリは作らない。Graphics の namespace は既存の `fbzz::renderer` を維持する。移す `fbzz::scene` のパス型は `fbzz::renderer` へ寄せ、Engine 側の互換ヘッダーだけが旧名を提供できる。Graphics から旧名を include しない。
+Graphics の namespace は既存の `fbzz::renderer` を維持する。移す `fbzz::scene` のパス型は `fbzz::renderer` へ寄せ、Engine 側の互換ヘッダーだけが旧名を提供できる。Graphics から旧名を include しない。
+
+### 3.1 Graphics 内の 3 つの層と依存の向き (決定 2026-12-08、D13)
+
+Graphics の内部は次の 3 つの層に分け、依存は **Features → Frame → RHI** の上から下への一方向だけを許す。診断は独立した層にせず、各層の `Diagnostics/` に置く。
+
+| 層 | 置くもの | 主なディレクトリ |
+|---|---|---|
+| `Features` (描画機能) | パス、機能ごとの資源の持ち主、どのパスをどの順で並べるかの組み立て、拡張 (RayTracing) | `Geometry/` (`Animation`・`Effects`・`Instancing`・`Lighting`・`Surfaces`)、`PostProcess/`、`RayTracing/` (`Passes`・`Scene`・`PathTracing`・`Reflection`)、`Pipeline/` (`View`・`Geometry`・`Resources`・`Capture`、`RenderPipeline.hpp`) |
+| `Frame` (1 フレームの土台) | RenderGraph、`IRenderPass` と `RenderPassContext`・ブラックボードのキー、シーン入力 (`RenderData`)、カメラ・描画設定・ライト入力 (`View`)、可視性と空間索引、カリング、撮影、定数バッファの構造体、共通資源 (`CommonRenderResources`)、拡張点 (`IRenderExtension`) | `RenderGraph/`、`Passes/` (`Context`・`Blackboard`)、`RenderData/` (`Effects/` に設定・入力の値型)、`View/` (`Lighting/`)、`Visibility/`、`Culling/`、`Capture/`、`Constants/`、`Resources/` (`PassHandles/`)、`Extension/`、`Diagnostics/` |
+| `RHI` (GPU とコマンド) | `IRenderer` 系のインターフェース、GPU 資源 (`ResourceManager` と各 Store)、コマンドと描画スレッド、DX12、シェーダー、状態、メッシュ、材質、文字、UI | `Resources/`、`Commands/`、`Platform/` (`DX12/`)、`Shaders/`、`State/`、`Geometry/`、`Materials/`、`Text/`、`UI/`、`Diagnostics/`、`RHI/` 直下の `IRenderer.hpp` など |
+
+- **向き**: `RHI` は `Frame` と `Features` を include しない。`Frame` は `Features` を include しない。`Features` は両方を読んでよい。
+- **共有の値型は、それを使う層のうち最も下へ置く**。`Frame` の `RenderData` が読む設定・入力の値型 (`RenderWaterInput`・`RenderParticleInput` など) は `Frame/RenderData/Effects/` に、`RHI` が読む型 (`PreparedSkinning`・`RenderInstanceInput`・`RenderLayer`・`WaterVertex` など) は `RHI` に置く。実行するコードは `Features` に残す。値型とロジックが 1 つのファイルに混ざっていたものは分けた (水面クラスターは `RHI/Geometry/WaterSurfaceCluster.hpp`、描画状態の持ち主への窓口は `RHI/Resources/IRenderStateOwner.hpp`、デバッグ表示の公開は `Features/Pipeline/View/RenderDebugPublish.hpp`)。
+- **強制**: AgentLint の規則 `graphics-layer` (ERROR) が、編集したファイルの include の向きを検査する。全ファイルを走査する CTest `GraphicsLayerDependencies` (`node Projects/DevTools/AgentLint/graphicsLayers.mjs`) が違反を 1 件でも見つけたら失敗する。規則の単体テストは `AgentLintGraphicsLayerRule`。
+- **前方宣言の例外** (include ではなく名前だけを参照する): `RHI/Resources/ResourceManager.hpp` の `RenderResources` (`Rendering()` の戻り値。定義は Features の `RenderResources.cpp` にあり、RHI は `IRenderStateOwner` 越しに破棄と返却の通知だけを行う)、`Frame/Extension/IRenderExtension.hpp` の `RenderPipeline`・`RenderViewResources`・`ResolvedRenderPlan`・`ViewPipelineExtensions`・`RenderAvailability` (拡張点が Features の組み立てへ参照で渡される)、`Frame/Resources/EnvironmentResources.hpp` の `SkyLightingBakeResult` (中身を知らない `shared_ptr` の不透明な保持)。
 
 ## 4. Engine → Graphics の入力契約
 
@@ -251,7 +263,7 @@ Graphics の ResourceManager は GPU 作成・ハンドル解決・アップロ�
 
 ### 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 
-GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/Renderer/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が世代の値を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
+GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/RHI/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が世代の値を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
 
 ResourceManager は持ち主の登録簿を持ち、次の順で通知する。どれも資源管理スレッド（描画フレームの外）で呼び、`Execute` 中には呼ばない。実体の確保・解放は ResourceManager の API が描画スレッドへ同期するので、フック内で `Buffers().CreateConstant` / `Release` を直接呼んでよい。
 
@@ -270,11 +282,11 @@ PSO のキャッシュはこの仕組みの対象外で、要求を集めてま�
 | 目的 | 使うもの |
 |---|---|
 | Reset で GPU 資源を作り直す（返す・作る） | 持ち主の `CreateResources` / `ReleaseResources`。世代の値を比べて作り直さない |
-| 「この結果（チケット・publication・読み戻し・レシート・履歴キーなど）は今の Manager の今の世代で作られたか」の確認 | `ResourceEpoch`（`Graphics/Renderer/Resources/ResourceEpoch.hpp`） |
+| 「この結果（チケット・publication・読み戻し・レシート・履歴キーなど）は今の Manager の今の世代で作られたか」の確認 | `ResourceEpoch`（`Graphics/RHI/Resources/ResourceEpoch.hpp`） |
 
 `ResourceEpoch` は ResourceManager のインスタンス ID と世代の組の値型で、結果を作った時点で `resources.Lifetime().CurrentEpoch()` を取って結果に添え、使う時点で `epoch.IsCurrent(resources)` で確かめる。等価比較もできる（同じ Manager の同じ世代でだけ等しい。Reset を挟むか別の Manager なら等しくない）。既定値は無印で、どの Manager にも一致しない。`ResourceManager::GetResetVersion()` は廃止した。診断の表示用に世代の数値が要るときだけ `GetGeneration()` を使い、照合には使わない。
 
-共通部品の `DynamicBufferPool` と `SizedRenderTarget` は世代を見ない。使い手は持ち主（`IGpuResourceOwner`・`AcquireOwnedSystem<T>()`・`ResourceOwnerBinding`）になり、`ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼ぶ。`RenderResources`（ビューの描画ターゲット）、機能ごとの持ち主（後述）、DebugDraw、軌跡・粒子・スキニング・骨姿勢の再生・Editor のアニメーションプレビューの線分描画はこの形で、関数内・ファイルの `static` のプールは無い。`SizedRenderTarget` は `Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp` にある。
+共通部品の `DynamicBufferPool` と `SizedRenderTarget` は世代を見ない。使い手は持ち主（`IGpuResourceOwner`・`AcquireOwnedSystem<T>()`・`ResourceOwnerBinding`）になり、`ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼ぶ。`RenderResources`（ビューの描画ターゲット）、機能ごとの持ち主（後述）、DebugDraw、軌跡・粒子・スキニング・骨姿勢の再生・Editor のアニメーションプレビューの線分描画はこの形で、関数内・ファイルの `static` のプールは無い。`SizedRenderTarget` は `Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp` にある。
 
 #### 共通資源の持ち主（決定 2026-12-07、D15-B）
 
@@ -282,13 +294,13 @@ PSO のキャッシュはこの仕組みの対象外で、要求を集めてま�
 
 | 持ち主 | 持つもの | 置き場所 |
 |---|---|---|
-| `CommonRenderResources` | フレーム・オブジェクト・ライトの定数バッファ、既定・ワイヤー・後処理・集光模様の PSO、色・深度コピーのシェーダー、拡張の共有状態 (`extensionState`) | `Graphics/Pipeline/Resources/` |
-| `ShadowResources` | 影マップ・局所光の影・ライト Cookie の描画ターゲットと焼き直しの記録、影のシェーダー・定数バッファ、ステンシルボリューム | `Graphics/Passes/Geometry/Lighting/` |
+| `CommonRenderResources` | フレーム・オブジェクト・ライトの定数バッファ、既定・ワイヤー・後処理・集光模様の PSO、色・深度コピーのシェーダー、拡張の共有状態 (`extensionState`) | `Graphics/Frame/Resources/` |
+| `ShadowResources` | 影マップ・局所光の影・ライト Cookie の描画ターゲットと焼き直しの記録、影のシェーダー・定数バッファ、ステンシルボリューム | `Graphics/Features/Geometry/Lighting/` |
 | `ProbeCaptureResources` / `SkyResources` / `ClusterLightResources` | 反射・ライトプローブの捕捉、空・IBL・大気、クラスターライト | 同上 |
-| `DeferredResources` / `VelocityResources` / `OutlineMaskResources` / `MeshOcclusionResources` | G-buffer と直接ライトマップ、速度、選択・オブジェクトマスク、遮蔽判定 | `Graphics/Passes/Geometry/` |
-| `SkinningComputeResources` / `DecalResources` / `ParticleResources` / `TrailResources` / `TerrainRasterResources` | スキニング、デカール、粒子 (プール含む)、軌跡、地形の描画 | `Graphics/Passes/Geometry/` の下位ディレクトリ |
-| `PostProcessResources` / `VolumetricCloudResources` / `FroxelFogResources` | ポストプロセス、体積雲 (ノイズ焼き込みは `CloudNoiseBake.hpp`)、フロクセル霧 | `Graphics/Passes/PostProcess/` |
-| `MeshletDrawResources` | メッシュレット描画の PSO・圧縮用バッファ・ストリーム | `Graphics/Pipeline/Geometry/` |
+| `DeferredResources` / `VelocityResources` / `OutlineMaskResources` / `MeshOcclusionResources` | G-buffer と直接ライトマップ、速度、選択・オブジェクトマスク、遮蔽判定 | `Graphics/Features/Geometry/` |
+| `SkinningComputeResources` / `DecalResources` / `ParticleResources` / `TrailResources` / `TerrainRasterResources` | スキニング、デカール、粒子 (プール含む)、軌跡、地形の描画 | `Graphics/Features/Geometry/` の下位ディレクトリ |
+| `PostProcessResources` / `VolumetricCloudResources` / `FroxelFogResources` | ポストプロセス、体積雲 (ノイズ焼き込みは `CloudNoiseBake.hpp`)、フロクセル霧 | `Graphics/Features/PostProcess/` |
+| `MeshletDrawResources` | メッシュレット描画の PSO・圧縮用バッファ・ストリーム | `Graphics/Features/Pipeline/Geometry/` |
 
 - 寿命: 持ち主は Manager が所有し、Reset をまたいで同じ実体を返す。Reset は登録の逆順で `ReleaseResources`、Manager の全資源破棄と世代の更新、登録順の `CreateResources` の順に進む。旧 `RenderSharedResources` は `RenderResources` ごと作り直されていたが、持ち主は実体が残り、Reset 直後に作り直された資源を持つ。`CommonRenderResources::PrepareFrame` が作成・Reset 直後のフレームでだけ true を返し、Engine は他のキャッシュ (スキニング・インスタンス・デカール・カスタムパスの材質) を捨てる契機にする。
 - 遅延作成: 地形・遮蔽判定・速度の切り抜きなど、使われたときにだけ作る資源は従来どおりパス側が不足分を作る。持ち主は ReleaseResources でそれらも返す。
@@ -305,14 +317,14 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため
 4. **検出** — 旧経路で作ると `DX12PsoCache::GetLateBuildCount` が増え、パス名別 (`GetLateBuildsByPass`) に数えられる。初めて作ったパスごとに警告 `パス X が描画中に PSO を作成しました` を 1 回出す。警告が出るパスは `RequestPipelines` が未実装か、要求が実際の描画と食い違っている。`IRenderer::GetLatePipelineBuildCount` で件数を読める (診断・テスト専用)。
 5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`Find` は nullptr、その PSO を使う描画は捨てられる)。シェーダー再読み込み (`ClearPipelines`) で記録を捨てる。
 
-- 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/Renderer/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。
+- 要求から Flush までの状態 (作成待ち・作成済み・失敗・遅延作成の計数) は `src/RHI/State/PipelineRequestBook.hpp` の台帳が持ち、GPU 無しで単体テストできる (`PipelineRequestTests`)。
 - スレッド: 台帳と `DX12PsoCache` は描画スレッドだけが触る。パスは生産側スレッドで要求を集め、描画コマンドの順序が「要求 → Flush → 描画」を保証するためロックは持たない。
 - 要求は実際の描画の上位集合でよい (視錐台や遮蔽の判定はしない)。
-- **描画先の構成 (色の形式・枚数・Reversed-Z・ステンシル)** は、PSO の鍵に入る 4 つの値で、要求 (`DX12Renderer::RequestPipeline` → `DX12PipelineResolver::Request` → `DX12PsoCache::Request`) と描画 (`DX12PipelineResolver::ResolveDraw` → `Find`) が `src/Renderer/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp` の `MakeTargetKey` で同じ規則から作る (値だけの関数で、GPU 無しで一致をテストする: `PipelineTargetLayoutTests`。入力の決定 `DX12PipelineResolver::MakeRequestInputs` / `MakeDrawInputs` の一致は `DX12PipelineResolverTests`)。
+- **描画先の構成 (色の形式・枚数・Reversed-Z・ステンシル)** は、PSO の鍵に入る 4 つの値で、要求 (`DX12Renderer::RequestPipeline` → `DX12PipelineResolver::Request` → `DX12PsoCache::Request`) と描画 (`DX12PipelineResolver::ResolveDraw` → `Find`) が `src/RHI/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp` の `MakeTargetKey` で同じ規則から作る (値だけの関数で、GPU 無しで一致をテストする: `PipelineTargetLayoutTests`。入力の決定 `DX12PipelineResolver::MakeRequestInputs` / `MakeDrawInputs` の一致は `DX12PipelineResolverTests`)。
   - `PipelineRequest::layout` (`PipelineTargetLayout`) を指定すると、資源を引かずその構成を使う。指定が無ければ従来どおり `target` (無効ならバックバッファ) から決める。
   - layout が要るのは、(1) MRT の枚数が `target` と違う描画 (TAA の cycleReady は `SetRenderTargetColors` で履歴 2 枚 + 位相 1 枚の 3 枚を束縛する。MRT を明示した描画は深度を束縛しないので Reversed-Z・ステンシルは常に false)、(2) 初回フレームに描画先がまだ無い描画 (雲の作業用 RT・雲と集光の深度コピー先)。
   - layout は資源を作る記述子から `PipelineTargetLayout::FromDesc(desc)` / `ColorOnly(format, count)` で作り、資源の作成と要求が同じ定数 (`TAA_HISTORY_DESC` など) を使う。深度の形式は固定 (ステンシル無しは D32_FLOAT、有りは D32_FLOAT_S8X24_UINT) なので `withStencil` だけを持つ。
-- **グラフの外で描く撮影**は、撮影の入口で `PipelineRequestSink` に要求を集め、最初の描画の前に `SubmitPipelineRequests` (`Pipeline/PipelineRequestSubmission.hpp`) で `RequestPipeline` + `FlushPipelineRequests` を送る (フレームの切れ目の代わりに撮影の切れ目でまとめて作る)。対象: `CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`ExecuteSkyCapturePass`・`BakeDirectionalStaticShadow`。補助ビューのパス (`AuxiliaryViewPass`) はグラフのパスなので `RequestPipelines` で出す。
+- **グラフの外で描く撮影**は、撮影の入口で `PipelineRequestSink` に要求を集め、最初の描画の前に `SubmitPipelineRequests` (`Features/Pipeline/PipelineRequestSubmission.hpp`) で `RequestPipeline` + `FlushPipelineRequests` を送る (フレームの切れ目の代わりに撮影の切れ目でまとめて作る)。対象: `CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`ExecuteSkyCapturePass`・`BakeDirectionalStaticShadow`。補助ビューのパス (`AuxiliaryViewPass`) はグラフのパスなので `RequestPipelines` で出す。
 - **カスタムポストプロセス**は lambda で登録される生のパスで `RequestPipelines` を持たないので、要求を出す関数 `RequestCustomPostProcessPipelines` を lambda の外へ出し、ViewPipeline の準備段階 (`BuildViewPipeline` の末尾、描画先はビューが持つハンドルで決まる) から送る。
 - 新しいパスは `RequestPipelines` を実装し、Execute が引くのと同じ (シェーダー, PSO 記述, 描画先) を要求する。移行状況は `Scratch/ReadabilityAudit` の 4-1b 報告を参照。
 
@@ -320,7 +332,7 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得るため
 
 `DX12Context` と `DX12Renderer` は、1 クラスに状態が集まりすぎて責務ごとの検証ができなかったため、次の部品に分けた。`DX12Context` はデバイスを持ち、部品を所有して初期化順と解放順を決める。部品への転送関数は置かず、呼び出し側は `GetFrameSync()` / `GetSwapChain()` / `GetDescriptors()` / `GetUploads()` で部品を直接引く。`IRenderer` 系のインターフェースは変えていない。
 
-| 部品 | 責務 | 置き場所 (`Projects/Graphics/src/Renderer/Platform/DX12/`) |
+| 部品 | 責務 | 置き場所 (`Projects/Graphics/src/RHI/Platform/DX12/`) |
 |---|---|---|
 | `DX12FrameSync` | コマンドキュー (DIRECT / COMPUTE)、フェンス、フレームスロット、記録フェーズ、遅延解放 (`DeferRelease`)、PIX の論理スコープ、外部記録の世代 | `DX12FrameSync.hpp/.cpp` |
 | `DX12SwapChain` | スワップチェーン、バックバッファ、RTV / DSV ヒープ、リサイズ、Present | `DX12SwapChain.hpp/.cpp` |
@@ -350,7 +362,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 
 あるパスが Execute で書き、別のパスが読む値は `RenderPassContext` のフィールドに置かず、`RenderPipeline` が持つ型付きブラックボードで渡す。
 
-- キーは `BlackboardKey<T>` の `inline constexpr` 定数で、機能ごとのヘッダー (`Graphics/Pipeline/Passes/Blackboard/*BlackboardKeys.hpp`、名前空間 `bbkey`) に置く。型と名前を持つので、型違いの読み書きはコンパイルで落ちる。
+- キーは `BlackboardKey<T>` の `inline constexpr` 定数で、機能ごとのヘッダー (`Graphics/Frame/Passes/Blackboard/*BlackboardKeys.hpp`、名前空間 `bbkey`) に置く。型と名前を持つので、型違いの読み書きはコンパイルで落ちる。
 - 書き手は Setup で `WriteBlackboard(key)`、読み手は `ReadBlackboard(key)` (書き手が居なければ Plan が失敗する) か `ReadBlackboardIfWritten(key)` (書き手が居れば後ろに並べるだけで、居なくても Plan は通る) を申告する。内部では `bb:<キー名>` という名前の資源として既存の依存解析に載るため、順序の入れ替えと検査は資源と同じ仕組みで働く。ブラックボード名は寿命解析と MinimizeLifetimes の対象外。
 - Execute では `resources.Blackboard(key)` (または `ctx.Res().Blackboard(key)`) で読み書きする。申告していないキーは `WarnIfUndeclared` と同じ扱いで警告する。
 - ブラックボードは `RenderPipeline::BeginBuild()` でフレームごとに空になり、実行後も `RenderPipeline::Blackboard()` で読める。グラフの外 (プローブ捕捉・単体テストの直接呼び出し) では `RenderPassContext::outsideGraphBlackboard` が使われる。
@@ -377,19 +389,19 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 
 | 役割 | クラス | 持つもの |
 |---|---|---|
-| 宣言 | [RenderGraphDeclaration](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphDeclaration.hpp) | 登録したパス・論理出力・資源の形。パス側の申告は [PassBuilder](../../Projects/Graphics/include/Graphics/RenderGraph/PassBuilder.hpp) |
-| 計画 | [RenderGraphPlanner](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphPlanner.hpp) | 依存解析・不要パスの除外・実行順・資源寿命とエイリアス・検査・計画の文字列化・Plan 失敗の報告 (デバッグフック) |
-| 実行 | [RenderGraphExecutor](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphExecutor.hpp) | 計画した順でのパス呼び出しと CPU/GPU 計測フック。資源の束縛は [RenderResourceRegistry](../../Projects/Graphics/include/Graphics/Pipeline/Resources/RenderResourceRegistry.hpp) と `PassResources` |
-| ブラックボード | [RenderBlackboard](../../Projects/Graphics/include/Graphics/RenderGraph/RenderBlackboard.hpp) | パス間の値 (6.2.1) |
+| 宣言 | [RenderGraphDeclaration](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp) | 登録したパス・論理出力・資源の形。パス側の申告は [PassBuilder](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/PassBuilder.hpp) |
+| 計画 | [RenderGraphPlanner](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp) | 依存解析・不要パスの除外・実行順・資源寿命とエイリアス・検査・計画の文字列化・Plan 失敗の報告 (デバッグフック) |
+| 実行 | [RenderGraphExecutor](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphExecutor.hpp) | 計画した順でのパス呼び出しと CPU/GPU 計測フック。資源の束縛は [RenderResourceRegistry](../../Projects/Graphics/include/Graphics/Frame/Resources/RenderResourceRegistry.hpp) と `PassResources` |
+| ブラックボード | [RenderBlackboard](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderBlackboard.hpp) | パス間の値 (6.2.1) |
 
-- 共有の値型 (`RenderGraphResourceDesc`・`RenderGraphPass`・`RenderGraphExecutionReport` など) は [RenderGraphTypes.hpp](../../Projects/Graphics/include/Graphics/RenderGraph/RenderGraphTypes.hpp) にある。
+- 共有の値型 (`RenderGraphResourceDesc`・`RenderGraphPass`・`RenderGraphExecutionReport` など) は [RenderGraphTypes.hpp](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphTypes.hpp) にある。
 - 実装は `Projects/Graphics/src/RenderGraph/` の .cpp にあり、ブラックボードのキーなどテンプレートだけがヘッダーに残る。
 - `RenderPipeline` は `m_graph.Declaration()` へ登録し、`m_graph.Planner()` で方針を決め、`m_graph.Executor()` へ計測フックを渡し、`m_graph.Blackboard()` をパスへ渡す。
 - 検証は `RenderGraphDeclarationTest` / `RenderGraphPlannerTest` / `RenderGraphExecutorTest` が各クラスを単独で、`RenderGraphBundleTest` が束ねる境界を、既存の `RenderGraphTest` / `RenderBlackboardTest` が全体の契約を固定する。
 
 ### 6.2.4 描画スレッドへの受け渡し (RenderCommandTransport と ThreadedRenderer)
 
-描画スレッドを使う構成の `IRenderer` は、受け渡しと代行の 2 つの型に分かれる。`RenderCommandTransport` (`src/Renderer/Commands/`) は実デバイスを知らず、コマンドの記録・パケット化と公開、描画スレッドの起動・停止、同期 (`Sync`)・待ち・終了の順序を持つ。生産側スレッドが主な呼び出し元で、ロックは `m_executionMutex` → `m_commandsMutex` の順に取る。`ThreadedRenderer` は `ThreadedRendererCalls.hpp` の表 (呼び出し名・分類・所属の 3 列) に従って `IRenderer` の各呼び出しを transport へ積む代行で、資源生成・読み戻しは基底の `ThreadedRendererResources` が同期に変える。
+描画スレッドを使う構成の `IRenderer` は、受け渡しと代行の 2 つの型に分かれる。`RenderCommandTransport` (`src/RHI/Commands/`) は実デバイスを知らず、コマンドの記録・パケット化と公開、描画スレッドの起動・停止、同期 (`Sync`)・待ち・終了の順序を持つ。生産側スレッドが主な呼び出し元で、ロックは `m_executionMutex` → `m_commandsMutex` の順に取る。`ThreadedRenderer` は `ThreadedRendererCalls.hpp` の表 (呼び出し名・分類・所属の 3 列) に従って `IRenderer` の各呼び出しを transport へ積む代行で、資源生成・読み戻しは基底の `ThreadedRendererResources` が同期に変える。
 
 ImGui の描画データの複製は `ThreadedImGuiRenderer`、`IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、窓口が無い構成への直接実行は `NativeCommandExecution` が持つ。他モジュールのフック (`gpu_cull_detail`、`buffer_state_detail` など) は `ThreadedRendererHooks.cpp` に集め、早期送信や読み取り境界の観測は `ThreadedRenderer::Transport()` から transport を直接呼ぶ。詳細は [描画スレッド](render-thread.md) を参照する。
 
@@ -439,7 +451,7 @@ Engine の新しい `src/Scene/Rendering` を作る段で CMake のモジュー�
 
 `feature/graphics-library` で、ライブラリの物理移動に先立ち以下を実装した。
 
-- `Renderer/OpaqueRenderPlan`：設定と資源の可用性から、Forward / Forward + DepthNormalPrepass / Deferred の実効経路を一度だけ解決する。ライト供給方式は既存のまま独立して扱う。
+- `Frame/View/OpaqueRenderPlan`：設定と資源の可用性から、Forward / Forward + DepthNormalPrepass / Deferred の実効経路を一度だけ解決する。ライト供給方式は既存のまま独立して扱う。
 - `RenderPasses/GeometryPipeline`：共通準備、Forward / Deferred の構成、空と遮蔽の共有登録、水面合成を担当する。実行は同じ RenderPipeline に委ねる。
 - `RenderSystem`：資源を確保し、解決済み計画をパス文脈と登録側へ渡す。Scene からの入力抽出やポスト処理・拡張点はまだここに残る。
 - `GeometryPipelineTests`：資源欠落時の縮退、画面空間効果の要求、Unlit、ライト供給との独立性、3 経路 × クラスタ有無の登録列、方式切り替え時の旧パス残存を検証する。
@@ -456,7 +468,7 @@ Engine の新しい `src/Scene/Rendering` を作る段で CMake のモジュー�
 
 ### 段 C の着手: 可視性判定の入力境界
 
-`Renderer/RenderVisibility` は `RenderCullingView` と `RenderCullingItem` のみを読み、Scene / GameObject / Component を参照しない。入力はビュー姿勢・射影情報・非所有の視錐台参照と、ワールド境界球・解決済みの描画距離。距離 → 極小 → 視錐台の順に最初の除外理由を返す。
+`Frame/Visibility/RenderVisibility` は `RenderCullingView` と `RenderCullingItem` のみを読み、Scene / GameObject / Component を参照しない。入力はビュー姿勢・射影情報・非所有の視錐台参照と、ワールド境界球・解決済みの描画距離。距離 → 極小 → 視錐台の順に最初の除外理由を返す。
 
 Engine 側の `GeometryPassHelpers` は従来どおり Transform・Animator から境界球を作り、レイヤー別の描画距離を解決する。各判定時点の RenderPassContext からビューを抽出するため、派生ビューでメインカメラの情報を保持し続けない。返された理由から従来の統計を加算し、Forward / Deferred / 共有ヘルパーの呼び出し元へ結果を返す。
 
@@ -468,7 +480,7 @@ Engine 側の `GeometryPassHelpers` は従来どおり Transform・Animator か�
 
 ### 段 C の継続: 材質能力の抽出
 
-`Renderer/GeometryRoute.hpp` が `GeometryMaterialInput` と純粋な経路判定を持つ。入力はブレンド方式・GBuffer 相当シェーダー・拡張ローブの値だけで、描画方式も Scene / Asset 参照も保持しない。Engine 側の `ExtractGeometryMaterial` が共有材質とインスタンスの上書きを解決し、GUID・シェーダー名・材質パラメーターの解釈を Engine に閉じる。
+`RHI/Geometry/GeometryRoute.hpp` が `GeometryMaterialInput` と純粋な経路判定を持つ。入力はブレンド方式・GBuffer 相当シェーダー・拡張ローブの値だけで、描画方式も Scene / Asset 参照も保持しない。Engine 側の `ExtractGeometryMaterial` が共有材質とインスタンスの上書きを解決し、GUID・シェーダー名・材質パラメーターの解釈を Engine に閉じる。
 
 既存の Forward / Deferred パスは Scene の互換 overload 経由でこの境界を使用する。材質のロードや GPU 同期を抽出処理へ移しておらず、スキニング結果を読む時点や描画順も変えない。未解決の材質は Forward、透明は最優先、空のシェーダーパスは既定 PBR という規則を維持する。
 
@@ -535,7 +547,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 
 ### 8.3 描画構成と資源寿命の移管
 
-`RenderSystem` の関数内 static とビュー登録簿を `Graphics/Pipeline/RenderResources` へ移した。`ResourceManager` が描画状態を単独所有し、Reset と終了で GPU プールより先に破棄する。共有シェーダー・PSO・定数・LUT は Manager ごとに初回だけ確保し、初回初期化とリセット用再生成の重複をなくした。空の球メッシュもこの所有域で生成し、別 Manager の PrimitiveMesh キャッシュを参照しない。
+`RenderSystem` の関数内 static とビュー登録簿を `Graphics/Features/Pipeline/Resources/RenderResources` へ移した。`ResourceManager` が描画状態を単独所有し、Reset と終了で GPU プールより先に破棄する。共有シェーダー・PSO・定数・LUT は Manager ごとに初回だけ確保し、初回初期化とリセット用再生成の重複をなくした。空の球メッシュもこの所有域で生成し、別 Manager の PrimitiveMesh キャッシュを参照しない。
 
 ビューの中間 RT・TAA・露出・霧・Plan キャッシュは個別に保持する。リサイズでは解像度依存資源を返して TAA の有効性を落とし、露出と解像度非依存の状態は維持する。`ReleaseRenderView(key)` はビュー全体を解放し、外部出力 RT の Release もその出力を使用するビューの解放へ接続する。バックバッファを使うホストはビュー終了時に明示解放でき、Manager 終了時は残りも破棄される。
 
@@ -559,7 +571,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 配置と名前だけの変更で、描画結果・パス名・登録順・保存形式は変えない。
 
 - 撤去: `Graphics/Scene/RenderScene.hpp`、`RenderInputsFwd.hpp` の `RenderScene` 別名、`Engine/Rendering/Extraction/RenderSceneExtractor.hpp` の inline 別名を削除した。呼び出し元はテストとベンチだけで、`ExtractRenderScene` は `PrepareViewRenderInputs`、`ExtractRenderSceneGeometry` は `BuildSceneMeshInputs`、`CompletePreparedSkinningSnapshot` は `PublishCompletedSkinningOutputs`、`NotifyMeshRendererChanged` は `InvalidateCachedMeshInputs`、型名は `RenderInputs` へ置き換えた。プロファイラーのマーカー名 (`RenderSystem::ExtractRenderScene`、`RenderSceneExtractor::*`) は過去の計測記録との対応を保つため変えていない。
-- 移動 (Graphics): `Scene/RenderInstanceInput.hpp` と `Scene/RenderProbeInput.hpp` は `RenderData/` へ、`Scene/ReflectionProbeResources.hpp` は GPU 資源の保持なので `Pipeline/Resources/` へ移した。空になった `Graphics/Scene/` は削除した。`RenderProbeInput.hpp` は値入力に加えて `RenderPassContext&` を受ける捕捉・ベイク関数も宣言している。値と関数の分離は `RenderPassContext` を分ける段で行う。この分離はフェーズ 3 で行った (8.6)。
+- 移動 (Graphics): `Scene/RenderInstanceInput.hpp` と `Scene/RenderProbeInput.hpp` は `RenderData/` (現在の `Frame/RenderData/`、`RenderInstanceInput.hpp` は `RHI/Geometry/`) へ、`Scene/ReflectionProbeResources.hpp` は GPU 資源の保持なので `Pipeline/Resources/` (現在の `Features/Pipeline/Resources/`) へ移した。空になった `Graphics/Scene/` は削除した。`RenderProbeInput.hpp` は値入力に加えて `RenderPassContext&` を受ける捕捉・ベイク関数も宣言している。値と関数の分離は `RenderPassContext` を分ける段で行う。この分離はフェーズ 3 で行った (8.6)。
 - 移動 (Engine/src/Rendering): `Passes/Geometry/` にあった `FiberContacts` / `FiberSurfaceSources` / `FiberAppearanceResources` / `FiberPlacementResources` / `FlowFieldGpu` を `Extraction/Effects/` へ、`TerrainPatchIndices` / `TerrainSurfacePatch` を `Extraction/Terrain/` へ移した。中身は変えていない。ヘッダー内のロジックを .cpp へ分ける作業は、コンパイルで確かめられる段へ回した。
 - SDK: 旧ヘッダー互換から `Graphics/Renderer/RenderScene.hpp` の転送を外し、`Graphics/Effects/` の `RenderInstanceInput.hpp` と `RenderProbeInput.hpp` の転送先を `Graphics/RenderData/` へ変えた。SDK 検証 (`ValidateFBZZSDK.cmake`、`TestSharedSDKTemplates.cmake`) と GameHub の SDK 照合 (`SdkFreshness.mjs`、`configStore.ts`) の必須ヘッダーも同じ組へ更新した。ネイティブ利用側の include パスが変わるため、同じ SDK の全利用側を再ビルドする。公開 C# SDK と managed POD ABI は変えていない。
 - 許可表: `EngineModuleBoundaries.cmake` の RenderingContracts から `RenderSceneExtractor.hpp` を外した。依存先の分類は変わらない。
@@ -583,12 +595,12 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 描画結果・パス名・登録順・保存形式は変えない。メンバーの名前と型は変えず、型を機能別に分けて置き場所を整理した。
 
 - 分け方: `RenderPassContext` を名指すコード約 1,070 箇所と、`handles` を使う 142 ファイルの `ctx.xxx` / `handles.xxx` を書き換えずに済むよう、機能別の型を基底型として束ねる形にした。ネストしたメンバーへ変えると全パスとテストの書き換えになり、コンパイルで確かめられない状態では差分が大きすぎるため。パスが自分の機能の型だけを受け取る絞り込みは、この分割で可能になったが、まだ行っていない。
-- `RenderPassHandles` (`Pipeline/Resources/RenderPassHandles.hpp`): `RenderConstants.hpp` から出し、`Pipeline/Resources/PassHandles/` の 10 型へ分けた。`CommonPassHandles` (フレーム・オブジェクト・ライトの定数と既定 PSO)、`SkinningPassHandles`、`ShadowPassHandles` (影と光源 Cookie)、`LightingPassHandles` (GBuffer・クラスタ・IBL・ライトプローブ・反射プローブ捕捉)、`ScreenSpacePassHandles` (SSAO・GTAO・接触影・SSR・レイ反射)、`PostProcessPassHandles` (Bloom・合成・FXAA・拡縮・露出・TAA・モーションブラー・レンズフレア)、`SelectionPassHandles`、`AtmospherePassHandles` (空・体積雲・霧)、`WaterPassHandles`、`VfxPassHandles` (粒子・トレイル・デカール)。宣言とコメントの 316 行は分割前後で過不足なく一致する (空行の整理と、機能をまたいで対応が崩れる doxygen のグループ記号 22 行の削除を除く。`@name` の見出しは `@note` に読み替えた)。定数バッファの構造体は `Pipeline/Resources/Constants/` の機能別ヘッダー (カメラ・ライト・影・後処理・粒子・地形・水など 15 本) へ分け、集約ヘッダーだった `RenderConstants.hpp` は削除した。参照側は必要な `Constants/*.hpp` を直接 include する。C++ の `sizeof` / `offsetof` と HLSL の cbuffer の配置は `Projects/Tests/Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp` が照合する。
-- `RenderPassContext` (`Pipeline/Passes/RenderPassContext.hpp`): `Pipeline/Passes/Context/` の基底型へ分けた。`RenderPassInputs` (照明・不変シーン入力・スキニング要求・フレーム時刻)、`RenderPassBinding` (GraphicsContext・RenderView・ビューの資源ハンドルへの参照)、`RenderPassResourceAccess` (登録簿と申告済みアクセス)、`RenderViewLayout` / `RenderCullingState` / `RenderOcclusionState` (`RenderViewState.hpp`)、`RenderScreenSpaceState` / `RenderRayTracingState` / `RenderWaterState` / `RenderSkinningState` / `RenderParticleState` (`RenderFeatureState.hpp`)、`RenderShadowState`、`RenderEnvironmentState`、`RenderFrameStats`。Scene・physics::World・Component・Asset Model は従来どおり Graphics 側に無く、Engine の `scene::RenderPassContext` が派生型として持つ。
+- `RenderPassHandles` (`Frame/Resources/RenderPassHandles.hpp`): `RenderConstants.hpp` から出し、`Frame/Resources/PassHandles/` の 10 型へ分けた。`CommonPassHandles` (フレーム・オブジェクト・ライトの定数と既定 PSO)、`SkinningPassHandles`、`ShadowPassHandles` (影と光源 Cookie)、`LightingPassHandles` (GBuffer・クラスタ・IBL・ライトプローブ・反射プローブ捕捉)、`ScreenSpacePassHandles` (SSAO・GTAO・接触影・SSR・レイ反射)、`PostProcessPassHandles` (Bloom・合成・FXAA・拡縮・露出・TAA・モーションブラー・レンズフレア)、`SelectionPassHandles`、`AtmospherePassHandles` (空・体積雲・霧)、`WaterPassHandles`、`VfxPassHandles` (粒子・トレイル・デカール)。宣言とコメントの 316 行は分割前後で過不足なく一致する (空行の整理と、機能をまたいで対応が崩れる doxygen のグループ記号 22 行の削除を除く。`@name` の見出しは `@note` に読み替えた)。定数バッファの構造体は `Pipeline/Resources/Constants/` の機能別ヘッダー (カメラ・ライト・影・後処理・粒子・地形・水など 15 本) へ分け、集約ヘッダーだった `RenderConstants.hpp` は削除した。参照側は必要な `Constants/*.hpp` を直接 include する。C++ の `sizeof` / `offsetof` と HLSL の cbuffer の配置は `Projects/Tests/Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp` が照合する。
+- `RenderPassContext` (`Frame/Passes/RenderPassContext.hpp`): `Frame/Passes/Context/` の基底型へ分けた。`RenderPassInputs` (照明・不変シーン入力・スキニング要求・フレーム時刻)、`RenderPassBinding` (GraphicsContext・RenderView・ビューの資源ハンドルへの参照)、`RenderPassResourceAccess` (登録簿と申告済みアクセス)、`RenderViewLayout` / `RenderCullingState` / `RenderOcclusionState` (`RenderViewState.hpp`)、`RenderScreenSpaceState` / `RenderRayTracingState` / `RenderWaterState` / `RenderSkinningState` / `RenderParticleState` (`RenderFeatureState.hpp`)、`RenderShadowState`、`RenderEnvironmentState`、`RenderFrameStats`。Scene・physics::World・Component・Asset Model は従来どおり Graphics 側に無く、Engine の `scene::RenderPassContext` が派生型として持つ。
 - 初期化の形: 集成体初期化は基底型の順に変わり、`RenderPassContext{ {}, { renderer, resources, camera, settings, outputRT, cullingMask, handles } }` と書く (先頭の `{}` は `RenderPassInputs`)。照明を引き継ぐ 2 箇所 (反射プローブの捕捉とインスタンス描画の捕捉) は `{ {lighting}, { … } }`。テスト・ベンチの 134 箇所と、Engine の派生型のコンストラクターを同じ形へ直した。新しい設定は参照メンバーを持つ `RenderPassBinding` へ足さず、機能別の基底型へ足す。
 - 消した記述: 分割時に、既に存在しないフィールド (カスケード影・Spot / Point 影・Cookie・レガシー b3 経路・UI 設定) の説明だけが残っていた注記と、空の `@{` `@}` を落とした。宣言は消していない。
 - include: `RenderPassHandles` を名前で使うが `RenderPassContext.hpp` を読まない 27 ファイルへ `RenderPassHandles.hpp` の include を足した。新しいヘッダー同士に include の循環が無いことは、依存を辿る簡易検査で確かめた。
-- プローブ入力: `RenderProbeInput.hpp` (`RenderData/`) は値入力と結果の型だけにした。`CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`DilateLightProbeVolume` は `Pipeline/Capture/RenderProbeCapture.hpp` へ移し、呼び出し元 5 ファイル (Engine 2、Graphics 2、テスト 1) の include を足した。旧 SDK パスの転送ヘッダー `Graphics/Effects/RenderProbeInput.hpp` は値入力だけを指す。C++ SDK でこれらの関数を呼んでいる場合は新しいヘッダーを読む必要がある。
+- プローブ入力: `RenderProbeInput.hpp` (`RenderData/`) は値入力と結果の型だけにした。`CaptureReflectionProbe`・`CaptureSurfaceView`・`BakeLightProbe`・`DilateLightProbeVolume` は `Frame/Capture/RenderProbeCapture.hpp` へ移し、呼び出し元 5 ファイル (Engine 2、Graphics 2、テスト 1) の include を足した。旧 SDK パスの転送ヘッダー `Graphics/Effects/RenderProbeInput.hpp` は値入力だけを指す。C++ SDK でこれらの関数を呼んでいる場合は新しいヘッダーを読む必要がある。
 - 許可表: `EngineModuleBoundaries.cmake` は変えていない。新しいヘッダーはすべて Graphics 配下で同じ分類であり、Engine から読むのは従来どおり Graphics のヘッダーだけ。SDK の旧パス転送表 (`LegacyNativeHeaders.cmake`) は旧名の転送だけなので、新しいヘッダーは足していない。
 - 検証: 変更・追加した C++ 71 ファイルの AgentLint はエラー 0・警告 0。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施で、集成体初期化の入れ子とヘッダーの自己完結はコンパイラーで確かめていない。この記録を合格の根拠にしない。
 

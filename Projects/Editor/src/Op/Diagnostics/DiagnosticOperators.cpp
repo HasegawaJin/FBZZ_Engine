@@ -9,7 +9,7 @@
 #include <Editor/Project/StandaloneLauncher.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <charconv>
 #include <filesystem>

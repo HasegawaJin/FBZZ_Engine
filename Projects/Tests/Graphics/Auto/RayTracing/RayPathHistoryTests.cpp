@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/PathTracing/RayPathHistory.hpp>
-#include <Graphics/RayTracing/PathTracing/RayPathScene.hpp>
+#include <Graphics/Features/RayTracing/PathTracing/RayPathHistory.hpp>
+#include <Graphics/Features/RayTracing/PathTracing/RayPathScene.hpp>
 #include <cmath>
 #include <limits>
 

@@ -10,7 +10,7 @@
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Format/FzChunkFormat.hpp>
-#include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
+#include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>

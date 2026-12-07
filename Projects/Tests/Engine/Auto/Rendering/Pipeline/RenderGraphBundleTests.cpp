@@ -4,8 +4,8 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/RenderGraph/RenderBlackboard.hpp>
-#include <Graphics/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 
 namespace fbzz::tests {
 namespace {

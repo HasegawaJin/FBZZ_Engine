@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/RenderData/RenderInputsFwd.hpp>
+#include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Engine/Api.hpp>
 namespace fbzz::math { struct Vector4; }
 namespace fbzz::scene {

@@ -9,9 +9,9 @@
 #include <Engine/Api.hpp>
 #include <Core/Memory/MemorySystem.hpp>
 #include "Engine/Core/Platform/Window.hpp"
-#include "Graphics/Renderer/UI/IImGuiRenderer.hpp"
-#include "Graphics/Renderer/IRenderer.hpp"
-#include "Graphics/Renderer/Platform/RendererBackend.hpp"
+#include "Graphics/RHI/UI/IImGuiRenderer.hpp"
+#include "Graphics/RHI/IRenderer.hpp"
+#include "Graphics/RHI/Platform/RendererBackend.hpp"
 #include "Engine/Scene/SceneManager.hpp"
 #include <cstdint>
 #include <memory>

@@ -103,7 +103,7 @@ Vector2/3/4・Matrix3/4・Quaternion・Ray・Segment・Frustum・Plane を GLM �
 
 ### 2. バックエンドは上位から見えない
 
-`IRenderer` / `IBuffer` / `ITexture` / `IShader` / `IPipelineState` を `Projects/Graphics/include/Graphics/Renderer/` に公開し、DX12 の実装は Graphics 内部に閉じる。Graphics は Engine / Scene / Physics / Fluid を include・link せず、単独で DX12 の描画と読み戻しまで実行できる。
+`IRenderer` / `IBuffer` / `ITexture` / `IShader` / `IPipelineState` を `Projects/Graphics/include/Graphics/RHI/` に公開し、DX12 の実装は Graphics 内部に閉じる。Graphics は Engine / Scene / Physics / Fluid を include・link せず、単独で DX12 の描画と読み戻しまで実行できる。
 
 現行バックエンドは DX12。DX11 の撤去経緯と旧設定の扱いは [設計文書](Docs/design/dx11-removal.md) に残している。同文書の v1.0 表記は導入時の記録で、現在の CMake プロジェクト版とは区別する。
 
@@ -212,10 +212,10 @@ Core: Logger / Memory / Profiler の共通基盤
 
 | 追いたい処理 | 実装の場所 |
 |---|---|
-| ビューの組み立て、描画順、RenderGraph の実行 | [Pipeline](Projects/Graphics/src/Pipeline/) |
-| Forward・Deferred、照明と影、スキニング、地形と水面、VFX | [ジオメトリパスと機能別の実装](Projects/Graphics/src/Passes/Geometry/) · [ポストプロセス](Projects/Graphics/src/Passes/PostProcess/) |
-| GPU 資源とその寿命、描画コマンドとスレッド、可視性 | [Resources](Projects/Graphics/src/Renderer/Resources/) · [Commands](Projects/Graphics/src/Renderer/Commands/) · [Visibility](Projects/Graphics/src/Renderer/Visibility/) |
-| DirectX 12 の GPU 資源、コマンド、PSO・シェーダー、環境マップベイク | [DX12 実装](Projects/Graphics/src/Renderer/Platform/DX12/) |
+| ビューの組み立て、描画順、RenderGraph の実行 | [Features/Pipeline](Projects/Graphics/src/Features/Pipeline/) · [Frame](Projects/Graphics/src/Frame/) |
+| Forward・Deferred、照明と影、スキニング、地形と水面、VFX | [ジオメトリパスと機能別の実装](Projects/Graphics/src/Features/Geometry/) · [ポストプロセス](Projects/Graphics/src/Features/PostProcess/) |
+| GPU 資源とその寿命、描画コマンドとスレッド、可視性 | [Resources](Projects/Graphics/src/RHI/Resources/) · [Commands](Projects/Graphics/src/RHI/Commands/) · [Visibility](Projects/Graphics/src/Frame/Visibility/) |
+| DirectX 12 の GPU 資源、コマンド、PSO・シェーダー、環境マップベイク | [DX12 実装](Projects/Graphics/src/RHI/Platform/DX12/) |
 | 描画の検証 | [機能別の Graphics テスト](Projects/Tests/Graphics/Auto/) · [テスト用シェーダーとフィクスチャ](Projects/Tests/Graphics/Fixtures/) |
 
 ### RenderGraph

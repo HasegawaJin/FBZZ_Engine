@@ -10,7 +10,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 
 namespace fbzz::tests {

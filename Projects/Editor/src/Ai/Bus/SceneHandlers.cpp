@@ -19,8 +19,8 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include "../../Material/MaterialAuthoringEditing.hpp"
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>

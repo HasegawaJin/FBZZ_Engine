@@ -12,8 +12,8 @@
 #include <Editor/Project/IcoImage.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/UI/IImGuiRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <bit>

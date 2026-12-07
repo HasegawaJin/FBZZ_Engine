@@ -7,7 +7,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 
 namespace fbzz::scene::ray_tracing_extraction_detail {
 

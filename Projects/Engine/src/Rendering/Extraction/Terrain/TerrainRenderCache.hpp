@@ -8,7 +8,7 @@
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <array>
 #include <optional>
 #include <string>

@@ -59,11 +59,11 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 
 - Graphics 側の拡張: `RayTracingRenderExtension` (`MakeRayTracingRenderExtension()`)。`IRenderExtension` のフックで、診断・反射・パスのビュー準備 (`PrepareView`)、反射・ハイブリッドの計画値 (`PlanView`)、PathTracing のビュー全体の構築 (`BuildWholeView`)、G-Buffer 後の反射パス (`AddAfterGBufferPasses`)、提示直前の診断 (`AddPresentationDiagnostics`) を行う。
 - Engine 側の拡張: `IRenderExtractionExtension` の RT 実装 (`Engine/Rendering/RayTracing/`)。RT 入力が要るかの判定 (`NeedsSceneInputs`)、材質 (`ExtractMaterial`)・光源 (`ExtractLights`)・環境 (`ExtractEnvironment`)・エフェクト (`ExtractEffects`) の RT 入力の抽出を持つ。Engine の抽出 (`RenderSystem`・`Rendering/Extraction/`) は `RenderExtensionRegistry` の同名の呼び出しだけを行い、RT の型を知らない。
-- RT の入力は、`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs` の `extensionPayloads` (拡張 ID `RAY_TRACING_EXTENSION_ID` をキーにした `RenderExtensionPayloads`) に載る。型 (`RayMaterialPayload`・`RayLightingPayload`・`RayEnvironmentInput`・`RayEffectPayload`) と出し入れ (`RayMaterialOf`/`EditRayMaterial` など) は `Graphics/RayTracing/RayRenderPayloads.hpp`。書き手は Engine の RT 抽出拡張、読み手は Graphics の RT 拡張とパス。拡張が決める通常経路の値 (切り抜きのしきい値 `alphaCutoff`、部分被覆 `partialCoverage`、G-Buffer の表面印 `gbufferSurfaceMarker`) だけは `RenderMaterial` の汎用の欄へ書く。
-- RT のビュー単位・共有の状態 (交差診断・反射・パスの資源と履歴、幾何キャッシュ、RT のシェーダー・PSO) は、`RenderViewResources::extensionState` と `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に載る。型 (`RayTracingViewState`・`RayTracingSharedState`) と取り出し (`RayTracingView`・`RayTracingShared`) は `Graphics/RayTracing/RayTracingExtensionState.hpp`。通常経路は `BeginFrame`・`ReleaseAll` の通知だけを送る。
-- 描画方式の解決 (D12c): `ResolveRenderPlan` (通常経路) は RASTER と不正な要求だけを解決し、HYBRID / PATH_TRACING は `IRenderModeResolver` 越しに `IRenderExtension::ResolveRenderMode` (`PrepareViewRenderPlan` の `extensions`) へ任せる。RT 拡張は自分の状態から準備状況 (`RayTracingAvailability`) と被覆 (`SceneRayCoverage`) を決め、`ResolveRayTracingRenderPlan` (`Graphics/RayTracing/RayRenderPlanResolver.hpp`。旧 `ResolveHybridEffects` など) で効果と復帰を解決する。拡張が無い、または引き受けなければ RASTER へ戻し、`fallbackReason` に `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。`RenderMode::HYBRID` / `PATH_TRACING` と設定項目 (`RenderModeRequest`) は、保存される設定データとして通常経路に残す。
+- RT の入力は、`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs` の `extensionPayloads` (拡張 ID `RAY_TRACING_EXTENSION_ID` をキーにした `RenderExtensionPayloads`) に載る。型 (`RayMaterialPayload`・`RayLightingPayload`・`RayEnvironmentInput`・`RayEffectPayload`) と出し入れ (`RayMaterialOf`/`EditRayMaterial` など) は `Graphics/Features/RayTracing/RayRenderPayloads.hpp`。書き手は Engine の RT 抽出拡張、読み手は Graphics の RT 拡張とパス。拡張が決める通常経路の値 (切り抜きのしきい値 `alphaCutoff`、部分被覆 `partialCoverage`、G-Buffer の表面印 `gbufferSurfaceMarker`) だけは `RenderMaterial` の汎用の欄へ書く。
+- RT のビュー単位・共有の状態 (交差診断・反射・パスの資源と履歴、幾何キャッシュ、RT のシェーダー・PSO) は、`RenderViewResources::extensionState` と `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に載る。型 (`RayTracingViewState`・`RayTracingSharedState`) と取り出し (`RayTracingView`・`RayTracingShared`) は `Graphics/Features/RayTracing/RayTracingExtensionState.hpp`。通常経路は `BeginFrame`・`ReleaseAll` の通知だけを送る。
+- 描画方式の解決 (D12c): `ResolveRenderPlan` (通常経路) は RASTER と不正な要求だけを解決し、HYBRID / PATH_TRACING は `IRenderModeResolver` 越しに `IRenderExtension::ResolveRenderMode` (`PrepareViewRenderPlan` の `extensions`) へ任せる。RT 拡張は自分の状態から準備状況 (`RayTracingAvailability`) と被覆 (`SceneRayCoverage`) を決め、`ResolveRayTracingRenderPlan` (`Graphics/Features/RayTracing/RayRenderPlanResolver.hpp`。旧 `ResolveHybridEffects` など) で効果と復帰を解決する。拡張が無い、または引き受けなければ RASTER へ戻し、`fallbackReason` に `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。`RenderMode::HYBRID` / `PATH_TRACING` と設定項目 (`RenderModeRequest`) は、保存される設定データとして通常経路に残す。
 - 通常経路への要求: スキニング出力の保持・反射プローブの捕捉の予算は、`IRenderExtension::ContributeDemands` が `RenderExtensionDemands` (`RenderPassContext::extensionDemands`) へ書き、通常パスは値だけを読む (RT の決め方は `RayTracingExtensionDemands`)。
-- 材質の RT 表面入力 (`ResolveRaySurface`) は、`Material` の持ち物ではなく RT 側の変換 (`Graphics/RayTracing/Scene/MaterialRaySurface.hpp`)。誘電体設定 (`SolidDielectricSettings`) は材質データなので `Renderer/Materials/` にある。加速構造の資源の型 (`IAccelerationStructure`) は `Renderer/Resources/` の汎用の資源インターフェース、構築入力 (`AccelerationStructureDesc`) は RT 側。
+- 材質の RT 表面入力 (`ResolveRaySurface`) は、`Material` の持ち物ではなく RT 側の変換 (`Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp`)。誘電体設定 (`SolidDielectricSettings`) は材質データなので `Renderer/Materials/` にある。加速構造の資源の型 (`IAccelerationStructure`) は `Renderer/Resources/` の汎用の資源インターフェース、構築入力 (`AccelerationStructureDesc`) は RT 側。
 - メッシュ抽出の LOD0 未解決の診断は、`IRenderExtractionExtension::ExtractMeshView` が `MeshViewInputs::extensionPayloads` へ載せる (`RayLodDiagnosticsOf`)。材質の変形の検証 (`VerifyRayDeformation` / `RefreshRayGeometryVersions`) は RT 抽出拡張の中で行う。
 - 登録: `scene::RegisterRayTracingRenderExtensions()` を、ホストが起動時に呼ぶ (EditorLauncher の main、`StandaloneProjectModule::OnInit`)。テストは RT を使うものだけが登録する (`Tests/Graphics/Fixtures/RayTracingViewExtensions.hpp`、`Tests/Engine/Fixtures/RayTracingRenderExtensions.hpp`)。登録の有無の振る舞いは `GraphicsQualityLifetimeTests`・`RayRenderPlanTests`・`RaySkinningTests` が確かめる。
 - 通常パスへの結果: 合成などが読むのは、ブラックボードのキー (`RayTracingBlackboardKeys.hpp`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。RT 専用の計画値 (`rayReflectionPlanned` など) は RT 拡張が持つ状態へ移す。
@@ -77,18 +77,18 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 | 確認した場所 | 現状 | 今回の接続方針 |
 |---|---|---|
 | `Projects/Graphics/CMakeLists.txt` | `FBZZGraphics` は独立した SHARED ライブラリ。Core / Math に依存し、DX12 は非公開実装 | RT も Graphics 内に置く。Engine / Physics / Fluid への逆依存を作らない |
-| `Renderer/RenderSettings.hpp` | Forward / Deferred / ForwardPlus / DeferredPlus と画質設定がある | 既存値を Raster の設定として維持し、描画モードを別に追加 |
-| `Renderer/OpaqueRenderPlan.hpp` | 必須資源が欠けた Deferred を Forward へ解決する純粋関数がある | 上位の `ResolvedRenderPlan` にこの結果を含める |
+| `Frame/View/RenderSettings.hpp` | Forward / Deferred / ForwardPlus / DeferredPlus と画質設定がある | 既存値を Raster の設定として維持し、描画モードを別に追加 |
+| `Frame/View/OpaqueRenderPlan.hpp` | 必須資源が欠けた Deferred を Forward へ解決する純粋関数がある | 上位の `ResolvedRenderPlan` にこの結果を含める |
 | `Renderer/RenderScene.hpp` | Scene ポインターを含まない描画候補と解決済みハンドルを持つ | 同じ候補から Raster キューと Ray Scene を構築 |
-| `Pipeline/GeometryPipeline.cpp` | Forward / Deferred の登録関数が分かれ、同じグラフへパスを積む | Raster の構成を残し、RT の生産者と消費者を組み込む |
-| `Pipeline/ViewPipeline.cpp` | ビューの資源宣言・ジオメトリ・水・ポスト処理・UI を構成する | 最終 Plan を受け取り、モード別の HDR 生産者を選ぶ |
+| `Features/Pipeline/Geometry/GeometryPipeline.cpp` | Forward / Deferred の登録関数が分かれ、同じグラフへパスを積む | Raster の構成を残し、RT の生産者と消費者を組み込む |
+| `Features/Pipeline/View/ViewPipeline.cpp` | ビューの資源宣言・ジオメトリ・水・ポスト処理・UI を構成する | 最終 Plan を受け取り、モード別の HDR 生産者を選ぶ |
 | `Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl` | 3 枚に albedo / roughness、shading normal / metallic、線形 HDR emission を保存。材質 ID・幾何法線は出力しない | emission の欠落は修正。GAME Path の SurfaceInputs には依然として追加出力または検証済みの再構築が必要 |
-| `Pipeline/PassResources.hpp` | RenderTarget / Texture / Buffer / StructuredBuffer / AccelerationStructure の型付き登録・取得を持つ | Ray Scene の共有準備と追跡パスから同じ名前で宣言・取得する |
-| `Renderer/Platform/DX12/DX12Context.hpp` | DXR Tier、Inline RayQuery、Ray Pipeline の能力を検出済み | 能力をバックエンド非依存の値として `IRenderer` から公開 |
-| `Renderer/RenderSettings.hpp` / `Renderer/QualityPreset.cpp` | 手動 `renderScale` と Low / Medium / High / Ultra がある。倍率は 0.5–2.0、内部寸法に床がある | 既存の要求値とプリセットを維持し、自動調整の実効値を別に持つ |
-| `Pipeline/RenderResources.cpp` | 内部寸法の変更でビューの中間資源と TAA 履歴を作り直す。露出・霧など一部は維持 | 資源を解像度の領域と用途で分け、効果別の変更を局所化する |
-| `Passes/PostProcess/UpscalePass.cpp` / `Pipeline/ViewPipeline.cpp` | 内部解像度で仕上げた LDR を Catmull-Rom 等で拡大し、UI は出力実寸で描く。現行 TAA は内部解像度の LDR | 既存の空間拡大を互換経路として残す。HDR の Temporal Upscale は別契約・別の検証段で追加 |
-| `Renderer/IGpuProfiler.hpp` / `DX12RendererProfiler.cpp` | フェンス完了後の GPU パス時間を取得できる。公開結果は名前と ms の組 | 自動制御には計測元のフレーム・ビュー・Plan の版・完全性を追加。現在の遅延結果を今フレームの構成と混同しない |
+| `Frame/Resources/PassResources.hpp` | RenderTarget / Texture / Buffer / StructuredBuffer / AccelerationStructure の型付き登録・取得を持つ | Ray Scene の共有準備と追跡パスから同じ名前で宣言・取得する |
+| `RHI/Platform/DX12/DX12Context.hpp` | DXR Tier、Inline RayQuery、Ray Pipeline の能力を検出済み | 能力をバックエンド非依存の値として `IRenderer` から公開 |
+| `Frame/View/RenderSettings.hpp` / `Frame/View/QualityPreset.cpp` | 手動 `renderScale` と Low / Medium / High / Ultra がある。倍率は 0.5–2.0、内部寸法に床がある | 既存の要求値とプリセットを維持し、自動調整の実効値を別に持つ |
+| `Features/Pipeline/Resources/RenderResources.cpp` | 内部寸法の変更でビューの中間資源と TAA 履歴を作り直す。露出・霧など一部は維持 | 資源を解像度の領域と用途で分け、効果別の変更を局所化する |
+| `Features/PostProcess/UpscalePass.cpp` / `Features/Pipeline/View/ViewPipeline.cpp` | 内部解像度で仕上げた LDR を Catmull-Rom 等で拡大し、UI は出力実寸で描く。現行 TAA は内部解像度の LDR | 既存の空間拡大を互換経路として残す。HDR の Temporal Upscale は別契約・別の検証段で追加 |
+| `RHI/IGpuProfiler.hpp` / `DX12RendererProfiler.cpp` | フェンス完了後の GPU パス時間を取得できる。公開結果は名前と ms の組 | 自動制御には計測元のフレーム・ビュー・Plan の版・完全性を追加。現在の遅延結果を今フレームの構成と混同しない |
 
 反射の既存実装には、次の接続点と制約がある。
 
@@ -1329,33 +1329,33 @@ C++ を変えた段では `Tools/AgentBuild.ps1 check <変更ファイル...>`�
 
 ```text
 Projects/Graphics/include/Graphics/
-  Renderer/GraphicsCapabilities.hpp
-  Renderer/AccelerationStructure.hpp
-  Renderer/SurfaceMaterialData.hpp
+  RHI/Platform/GraphicsCapabilities.hpp
+  RHI/Resources/AccelerationStructure.hpp
+  Features/RayTracing/Scene/SurfaceMaterialData.hpp
   Renderer/ReflectionPolicy.hpp
   Renderer/RenderScalePolicy.hpp
   Renderer/RenderTelemetryFrame.hpp
-  RayTracing/RayScene.hpp
-  Pipeline/ResolvedRenderPlan.hpp
+  Features/RayTracing/Scene/RayScene.hpp
+  Features/Pipeline/View/ResolvedRenderPlan.hpp
   Pipeline/ViewResolutionPlan.hpp
   Pipeline/ScalabilityController.hpp
   Pipeline/SceneReconstruction.hpp
-  Pipeline/RayTracingPipeline.hpp
+  Features/RayTracing/RayTracingPipeline.hpp
 Projects/Graphics/src/
-  RayTracing/RaySceneBuilder.cpp
-  RayTracing/RayGeometryCache.cpp
-  Pipeline/ResolvedRenderPlan.cpp
+  Features/RayTracing/RaySceneBuilder.cpp
+  Features/RayTracing/Scene/RayGeometryCache.cpp
+  Features/Pipeline/View/ResolvedRenderPlan.cpp
   Pipeline/ViewResolutionPlan.cpp
   Pipeline/ScalabilityController.cpp
   Pipeline/SceneReconstruction.cpp
-  Pipeline/RayTracingPipeline.cpp
+  Features/RayTracing/RayTracingPipeline.cpp
   Passes/RayTracing/AccelerationStructureBuildPass.cpp
-  Passes/RayTracing/RayDebugPass.cpp
+  Features/RayTracing/Passes/RayDebugPass.cpp
   Passes/RayTracing/RayShadowPass.cpp
-  Passes/RayTracing/RayReflectionPass.cpp
+  Features/RayTracing/Passes/RayReflectionPass.cpp
   Passes/RayTracing/PathTracingPass.cpp
-  Renderer/Platform/DX12/DX12AccelerationStructure.hpp
-  Renderer/Platform/DX12/DX12AccelerationStructure.cpp
+  RHI/Platform/DX12/Resources/DX12AccelerationStructure.hpp
+  RHI/Platform/DX12/Resources/DX12AccelerationStructure.cpp
 Assets/Shaders/RayTracing/
   RayScene.hlsli
   ReflectionPolicy.hlsli

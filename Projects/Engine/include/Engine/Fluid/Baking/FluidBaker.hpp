@@ -9,7 +9,7 @@
 #include <Engine/Api.hpp>
 
 #include <Fluid/Recipe/FluidRecipe.hpp>
-#include <Graphics/Renderer/State/RenderState.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
 #include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
 #include <atomic>
 #include <span>

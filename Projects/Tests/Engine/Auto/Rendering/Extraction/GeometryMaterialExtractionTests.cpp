@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
-#include <Graphics/Renderer/Geometry/GeometryRoute.hpp>
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>

@@ -6,7 +6,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 
 namespace fbzz::scene::ray_tracing_extraction_detail {
 

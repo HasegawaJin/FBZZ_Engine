@@ -7,7 +7,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Script/Managed/ManagedSdkBinding.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Core/Util/FileSystem.hpp>

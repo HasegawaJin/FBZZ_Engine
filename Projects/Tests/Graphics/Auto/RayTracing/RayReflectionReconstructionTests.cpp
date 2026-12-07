@@ -2,22 +2,22 @@
 /// @brief   Linear HDR reflection reconstruction, confidence and history boundaries on DX12.
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
-#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
+#include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/RayTracing/Reflection/RayReflectionResources.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
-#include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Passes/RayTracing/RayReflectionReconstructionPass.hpp>
-#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionResources.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/RayTracing/Passes/RayReflectionReconstructionPass.hpp>
+#include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

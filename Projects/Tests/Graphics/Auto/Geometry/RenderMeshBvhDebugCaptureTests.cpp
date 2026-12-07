@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Renderer/Visibility/RenderMeshBvhDebugCapture.hpp"
-#include "../../../../Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp"
+#include "../../../../Graphics/src/Frame/Visibility/RenderMeshBvhDebugCapture.hpp"
+#include "../../../../Graphics/src/Frame/Visibility/RenderMeshSpatialIndex.hpp"
 #include <cstdint>
 #include <vector>
 

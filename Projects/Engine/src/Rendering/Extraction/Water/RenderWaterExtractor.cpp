@@ -16,8 +16,8 @@
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Scene/Water/Surface/WaterExclusion.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
-#include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterDetailNoise.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <algorithm>
 #include <unordered_set>
 #include <utility>

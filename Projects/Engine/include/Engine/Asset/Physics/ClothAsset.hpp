@@ -4,7 +4,7 @@
 /// @date    2026-09-17
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <array>
 #include <span>

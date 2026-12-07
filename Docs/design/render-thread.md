@@ -61,7 +61,7 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 `Application` の Editor/Standalone 共通ループから `BeginCpuFrame` を開始する。Scene 抽出、パス構築、Script の描画 callback はメインスレッドに残し、`ThreadedRenderer` が DrawCall/ComputeCall と所有済みの転送元を `RenderCommandTransport` へ積む。`EndFrame` が専用 executor へ渡し、native backend のコマンド記録と Present を処理する。
 
-各呼び出しが記録 (RECORD)、同期 (SYNC)、即時 (LOCAL)、フレーム (FRAME) のどれかは `Projects/Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp` の表で宣言し、`ThreadedRenderer.hpp` の宣言も同じ順に並べる。本体は `RecordCall` / `SyncCall` で書き、表と食い違う分類はコンパイルエラーになる。
+各呼び出しが記録 (RECORD)、同期 (SYNC)、即時 (LOCAL)、フレーム (FRAME) のどれかは `Projects/Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp` の表で宣言し、`ThreadedRenderer.hpp` の宣言も同じ順に並べる。本体は `RecordCall` / `SyncCall` で書き、表と食い違う分類はコンパイルエラーになる。
 
 ### 受け渡しと代行の分担
 

@@ -14,7 +14,7 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Physics/World/World.hpp>
 
 namespace fbzz::tests {

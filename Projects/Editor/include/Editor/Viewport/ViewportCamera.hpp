@@ -8,7 +8,7 @@
 ///       EditorApp が DebugCamera 側の内部状態ごと同期させる。
 #pragma once
 
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 
 namespace fbzz::editor {
 

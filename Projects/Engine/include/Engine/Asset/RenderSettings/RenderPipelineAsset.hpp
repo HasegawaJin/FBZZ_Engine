@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Data/DataAsset.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <cstddef>
 #include <string>
 #include <string_view>

@@ -9,10 +9,10 @@
 #include <Engine/Rendering/Extension/IRenderExtractionExtension.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <memory>
 #include <string_view>
 #include <vector>

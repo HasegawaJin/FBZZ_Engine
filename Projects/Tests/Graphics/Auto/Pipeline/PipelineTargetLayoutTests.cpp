@@ -7,18 +7,18 @@
 /// @note GPU を使わず、値だけで「layout から作った鍵 == 実際に束縛した描画先から作った鍵」を確かめる。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/Format.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/State/PipelineRequest.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include "Passes/PostProcess/PostProcessGraphPasses.hpp"
-#include "Renderer/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp"
+#include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include "Features/PostProcess/PostProcessGraphPasses.hpp"
+#include "RHI/Platform/DX12/Pipeline/DX12PipelineTargetKey.hpp"
 
 #include <algorithm>
 #include <memory>

@@ -245,7 +245,7 @@ void GetMonitorSize(uint32_t& outWidth, uint32_t& outHeight) const;
 `BorderlessFullscreen` の実装は
 `SetWindowLongPtr(GWL_STYLE, WS_POPUP)` → `MonitorFromWindow` → `SetWindowPos` の 3 手。
 `WM_SIZE` が飛ぶので既存の `SetResizeCallback` → `IRenderer::Resize`
-([IRenderer.hpp:71](../../Projects/Graphics/include/Graphics/Renderer/IRenderer.hpp)) の経路がそのまま繋がる。
+([IRenderer.hpp:71](../../Projects/Graphics/include/Graphics/RHI/IRenderer.hpp)) の経路がそのまま繋がる。
 
 **WHY 排他フルスクリーンを採らないか:** DXGI `SetFullscreenState` は
 スワップチェーンの作り直しとデバイスロスト処理を DX11 / DX12 の両バックエンドに
@@ -325,7 +325,7 @@ struct RenderSettings {
 ```
 
 `CompositePass` が `PostProcCB` へ流し、**画面フェードの直前**に 1 回掛ける
-([CompositePass.cpp:162](../../Projects/Graphics/src/Passes/PostProcess/CompositePass.cpp) の隣)。
+([CompositePass.cpp:162](../../Projects/Graphics/src/Features/PostProcess/CompositePass.cpp) の隣)。
 
 ```hlsl
 color.rgb *= userBrightness;
@@ -388,7 +388,7 @@ void  SetRenderScale(float scale) const;   ///< 0.5 - 2.0
 
 **アップスケール専用のパスは要らない。** ポストプロセスはどれもフルスクリーン三角形の
 再サンプルで、`SetRenderTarget` がビューポートを RT 全体へ戻す規約
-([IRenderer.hpp](../../Projects/Graphics/include/Graphics/Renderer/IRenderer.hpp))。
+([IRenderer.hpp](../../Projects/Graphics/include/Graphics/RHI/IRenderer.hpp))。
 小さい `hdrRT` を実寸の `outputRT` へ描いた時点で linear サンプラーが引き伸ばす。
 
 丸め規則は `renderer::ResolveRenderResolution()` に閉じる。

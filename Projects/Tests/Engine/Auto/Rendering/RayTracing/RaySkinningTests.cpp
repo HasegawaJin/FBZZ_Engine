@@ -32,15 +32,15 @@
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Math/Scalar/MathContract.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/RayTracing/Scene/RayScene.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/Shaders/BuiltinShader.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayScene.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -60,12 +60,12 @@
 #include <optional>
 #include <semaphore>
 #include <utility>
-#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
-#include "../../../../../Graphics/src/Passes/Geometry/Animation/OwnedSkinningBatch.hpp"
-#include <Graphics/Effects/Animation/PreparedSkinning.hpp>
-#include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
-#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
+#include "../../../../../Graphics/src/RHI/Geometry/OwnedSkinningBatch.hpp"
+#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
+#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
+#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 
 namespace fbzz::tests {

@@ -28,12 +28,12 @@
 #include <Engine/Input/Gamepad.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Graphics/Renderer/Diagnostics/PipelineDiagnostics.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Diagnostics/PipelineDiagnostics.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>

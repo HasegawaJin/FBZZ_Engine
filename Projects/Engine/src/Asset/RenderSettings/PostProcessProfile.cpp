@@ -4,7 +4,7 @@
 /// @date    2026-08-12
 #include <Engine/Asset/RenderSettings/PostProcessProfile.hpp>
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <cstddef>
 #include <cstring>
 #include <string>

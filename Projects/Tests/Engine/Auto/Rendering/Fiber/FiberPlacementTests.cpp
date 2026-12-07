@@ -5,12 +5,12 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Material/FiberPaintAsset.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/Geometry/FiberPlacement.hpp>
+#include <Graphics/RHI/Geometry/FiberPlacement.hpp>
 #include <limits>
 #include <set>
 

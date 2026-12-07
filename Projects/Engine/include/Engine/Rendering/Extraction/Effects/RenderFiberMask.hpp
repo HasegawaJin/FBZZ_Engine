@@ -4,7 +4,7 @@
 /// @date    2026-09-17
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <string>
 
 namespace fbzz::asset { struct MaterialAsset; }

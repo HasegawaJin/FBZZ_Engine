@@ -558,7 +558,7 @@ Phase 1・2 は Phase 3 の依存ではないので、先に通してパイプ�
 
 - [ParticleEmitter.hpp](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitter.hpp) — `ParticleCurve` / `ParticleGradient` / `GpuParticle`
 - [MaterialAsset.hpp](../../Projects/Engine/include/Engine/Asset/Material/MaterialAsset.hpp) — `.mat` のスキーマと名前束縛の設計意図
-- [ShaderDescriptor.hpp](../../Projects/Graphics/include/Graphics/Renderer/Shaders/ShaderDescriptor.hpp) — リフレクション結果。生成 HLSL の接続先
+- [ShaderDescriptor.hpp](../../Projects/Graphics/include/Graphics/RHI/Shaders/ShaderDescriptor.hpp) — リフレクション結果。生成 HLSL の接続先
 - [VFXGraphAsset.hpp](https://github.com/HasegawaJin/FBZZ_Engine/blob/37570f85e28545dc51f02bdc85e7d93969ffa248/Projects/Engine/include/Engine/Asset/VFXGraphAsset.hpp) — `.vfx` のノード種別
 - [IFbxSubExporter.hpp](../../Projects/Editor/include/Editor/Import/Fbx/IFbxSubExporter.hpp) — `FbxSourceDcc::Blender` の補正仕様
 - [FbxImportTool.cpp](../../Projects/Editor/src/Import/Fbx/FbxImportTool.cpp) — root 焼き込み正規化の実装

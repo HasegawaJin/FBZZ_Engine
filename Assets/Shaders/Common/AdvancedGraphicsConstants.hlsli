@@ -4,7 +4,7 @@
 /// @date    2026-08-25
 ///
 /// @note Constants.hlsli を include できない Terrain / Water (b0 / b1 / b3 が自前レイアウト) も b8 を読むので、定義を 1 か所に集める。
-/// @note レイアウトは Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp の AdvancedGraphicsCB と完全に一致させる (464 bytes)。
+/// @note レイアウトは Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp の AdvancedGraphicsCB と完全に一致させる (464 bytes)。
 #ifndef ADVANCED_GRAPHICS_CONSTANTS_HLSLI
 #define ADVANCED_GRAPHICS_CONSTANTS_HLSLI
 

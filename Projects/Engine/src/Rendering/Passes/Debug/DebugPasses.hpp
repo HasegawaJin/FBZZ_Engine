@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 

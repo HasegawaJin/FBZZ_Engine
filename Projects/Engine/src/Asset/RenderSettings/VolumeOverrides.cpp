@@ -6,7 +6,7 @@
 /// 各 Apply は「対象の現在値と自分の値を weight で混ぜ、対応する enabled を立てる」だけ。
 /// 混ぜ方の規則 (float は線形、bool / int は閾値) は BlendXxx に集約されている。
 #include <Engine/Asset/RenderSettings/VolumeOverrides.hpp>
-#include <Graphics/Renderer/View/PostProcessBlend.hpp>
+#include <Graphics/Frame/View/PostProcessBlend.hpp>
 #include <cstdio>
 
 namespace fbzz::asset {

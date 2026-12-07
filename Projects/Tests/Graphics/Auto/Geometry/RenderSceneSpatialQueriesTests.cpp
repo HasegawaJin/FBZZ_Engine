@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-23
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Renderer/Visibility/RenderSceneSpatialQueries.hpp"
+#include "../../../../Graphics/src/Frame/Visibility/RenderSceneSpatialQueries.hpp"
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <array>

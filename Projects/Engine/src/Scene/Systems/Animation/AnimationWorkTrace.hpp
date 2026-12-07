@@ -8,7 +8,7 @@
 #include <memory>
 #include <array>
 #include <Engine/Scene/Systems/Animation/SkinningDemandTypes.hpp>
-#include <Graphics/Renderer/Geometry/SkinningTrace.hpp>
+#include <Graphics/RHI/Geometry/SkinningTrace.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstring>

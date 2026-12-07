@@ -3,7 +3,7 @@
 /// @author Hasegawa Jin
 /// @date 2026-08-25
 ///
-/// @note Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp の
+/// @note Graphics/Frame/Constants/PostProcessConstantsCB.hpp の
 /// @note AutoExposureCB と完全に一致させること。
 #ifndef EXPOSURE_COMMON_HLSLI
 #define EXPOSURE_COMMON_HLSLI

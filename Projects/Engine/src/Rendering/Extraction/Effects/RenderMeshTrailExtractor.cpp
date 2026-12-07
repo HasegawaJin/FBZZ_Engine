@@ -14,8 +14,8 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>

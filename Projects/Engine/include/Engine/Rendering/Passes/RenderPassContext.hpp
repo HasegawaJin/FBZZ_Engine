@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #pragma once
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 
 namespace fbzz::physics { class World; }

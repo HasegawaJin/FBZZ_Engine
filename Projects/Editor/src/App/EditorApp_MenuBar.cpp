@@ -33,7 +33,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Platform/Window.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
 #include <Core/Util/FileSystem.hpp>

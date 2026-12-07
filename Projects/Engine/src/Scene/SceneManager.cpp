@@ -41,7 +41,7 @@
 #include "Engine/Scene/Systems/Lighting/LightFlickerSystem.hpp"
 #include "Engine/Scene/Systems/Gameplay/GameplayComponentSystems.hpp"
 #include "Engine/Scene/Systems/Geometry/RuntimeMeshSystem.hpp"
-#include "Graphics/Renderer/Resources/ResourceManager.hpp"
+#include "Graphics/RHI/Resources/ResourceManager.hpp"
 #include "Engine/Asset/AssetDatabase.hpp"
 #include "Engine/Scene/Serialization/SceneAssetReferences.hpp"
 #include <Core/Util/FileSystem.hpp>

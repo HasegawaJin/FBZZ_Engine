@@ -10,8 +10,8 @@
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
-#include <Graphics/Pipeline/View/ViewPipeline.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
 
 namespace fbzz::scene {

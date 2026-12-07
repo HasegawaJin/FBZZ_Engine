@@ -11,7 +11,7 @@
 #include <Panels/Viewport/ViewportCommon.hpp>
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>

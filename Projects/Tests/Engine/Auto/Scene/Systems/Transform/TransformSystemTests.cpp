@@ -5,8 +5,8 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/VFX/VFXLineSystem.hpp>
 #include <Engine/Scene/Systems/VFX/VFXBeamSystem.hpp>

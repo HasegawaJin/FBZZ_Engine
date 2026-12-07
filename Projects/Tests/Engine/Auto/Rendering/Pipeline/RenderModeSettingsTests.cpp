@@ -7,8 +7,8 @@
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
-#include <Graphics/RayTracing/RayRenderPlanResolver.hpp>
+#include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPlanResolver.hpp>
 #include <fstream>
 
 namespace fbzz::tests {

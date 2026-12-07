@@ -5,10 +5,10 @@
 /// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、要求の構築と公開を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <bit>
 #include <cstdint>
 #include <limits>

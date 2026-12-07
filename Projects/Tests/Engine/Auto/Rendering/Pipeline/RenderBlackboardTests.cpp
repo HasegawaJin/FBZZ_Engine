@@ -5,9 +5,9 @@
 /// @note デバイス不要。キーの読み書き、書き手→読み手の順序、書き手が無い読みの失敗、任意読み、PassResources 経由のアクセスを確かめる。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/Pipeline/Resources/PassResources.hpp>
-#include <Graphics/RenderGraph/RenderBlackboard.hpp>
-#include <Graphics/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Frame/Resources/PassResources.hpp>
+#include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 
 #include <functional>
 #include <string>

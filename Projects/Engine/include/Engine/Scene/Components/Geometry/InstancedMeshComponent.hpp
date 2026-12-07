@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Reflection/Reflection.hpp>
-#include <Graphics/RenderData/RenderInstanceInput.hpp>
+#include <Graphics/RHI/Geometry/RenderInstanceInput.hpp>
 #include <memory>
 #include <unordered_map>
 

@@ -9,9 +9,9 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Effects/Animation/BakedBoneReplay.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Geometry/Animation/BakedBoneReplay.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>

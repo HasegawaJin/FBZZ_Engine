@@ -4,8 +4,8 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::tests {
 namespace {

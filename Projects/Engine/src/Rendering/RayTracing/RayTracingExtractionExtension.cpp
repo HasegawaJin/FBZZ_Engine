@@ -4,11 +4,11 @@
 /// @date    2026-12-07
 #include "RayTracingExtraction.hpp"
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/RayTracingExtensionId.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
-#include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
+#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
 #include <utility>
 
 namespace fbzz::scene {

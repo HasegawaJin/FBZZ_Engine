@@ -11,7 +11,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <cstdint>
 
 namespace fbzz::scene {

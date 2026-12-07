@@ -6,8 +6,8 @@
 #include <Engine/Api.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Scene/References/Entity.hpp>
-#include <Graphics/Pipeline/Resources/PassResources.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/Resources/PassResources.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <algorithm>
 #include <span>
 #include <unordered_set>

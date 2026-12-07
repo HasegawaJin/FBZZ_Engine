@@ -51,10 +51,10 @@
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>

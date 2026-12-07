@@ -64,7 +64,7 @@ set(REQUIRED_PATHS
     "include/Fluid/Solver/FluidSolver.hpp"
     "include/Math/LinearAlgebra/Vector3.hpp"
     "include/Core/Logger/Logger.hpp"
-    "include/Graphics/RenderData/RenderInstanceInput.hpp"
+    "include/Graphics/RHI/Geometry/RenderInstanceInput.hpp"
     "lib/${CONFIG}/FBZZMath.lib"
     "lib/${CONFIG}/FBZZPhysics.lib"
     "lib/${CONFIG}/FBZZFluid.lib"

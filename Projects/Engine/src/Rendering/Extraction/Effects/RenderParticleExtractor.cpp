@@ -4,10 +4,10 @@
 /// @date    2026-06-18
 
 #include "RenderParticleExtraction.hpp"
-#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
+#include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
-#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
-#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -20,8 +20,8 @@
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include "../RenderExtractionPhases.hpp"
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <utility>
 

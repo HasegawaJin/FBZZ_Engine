@@ -4,12 +4,12 @@
 /// @date    2026-10-31
 #include <TestKit/TestKit.hpp>
 #include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
-#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
@@ -22,10 +22,10 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Passes/Geometry/Effects/ParticlePass.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include "../../../../../Engine/src/Rendering/Passes/Debug/SelectionPasses.hpp"
 #include <array>
 #include <cmath>

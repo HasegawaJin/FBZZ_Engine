@@ -32,7 +32,7 @@ TerrainTool をライブラリ化する方向は妥当である。ただし、�
 | [TerrainComponent.hpp](../../Projects/Engine/include/Engine/Scene/Components/Terrain/TerrainComponent.hpp) / [TerrainSplat.hpp](../../Projects/Engine/include/Engine/Scene/Terrain/TerrainSplat.hpp) | 高さ・穴・層重み・格子操作と、Component / asset path / dirty が混在する |
 | [SceneSerializer.cpp](../../Projects/Engine/src/Scene/Serialization/SceneSerializer.cpp) | Scene 保存時に .terrain / .mat も保存する。ロード後には Scene の layerMaterials をアセットへ上書きする |
 | [InspectorPanel_Asset.cpp](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_Asset.cpp) | .terrain を一時 TerrainComponent として開く経路がある。複数文書・専用 viewport の出発点になる |
-| [RenderInputs.hpp](../../Projects/Graphics/include/Graphics/RenderData/RenderInputs.hpp) / [ViewPipeline.hpp](../../Projects/Graphics/include/Graphics/Pipeline/View/ViewPipeline.hpp) | Scene 非依存の描画入力と BuildViewPipeline が既にあり、専用ビューの基盤にできる |
+| [RenderInputs.hpp](../../Projects/Graphics/include/Graphics/Frame/RenderData/RenderInputs.hpp) / [ViewPipeline.hpp](../../Projects/Graphics/include/Graphics/Features/Pipeline/View/ViewPipeline.hpp) | Scene 非依存の描画入力と BuildViewPipeline が既にあり、専用ビューの基盤にできる |
 | [FbxImportTool.hpp](../../Projects/Editor/include/Editor/Import/Fbx/FbxImportTool.hpp) | FBX + .meta が source、Library/Baked/<guid> の .fzasset が cache という既存パイプラインがある |
 
 特に保存の責任を先に決める。アセット編集画面が保存した後、古い Scene 側のコピーを保存すると編集結果を巻き戻せる。単なるコード移設では解消しない問題である。
@@ -362,7 +362,7 @@ meshoptimizer の通常の順序は indexing、vertex cache、必要なら overd
 
 MikkTSpace の結果は face corner ごとに受ける。旧 index のまま接線を平均・上書きせず、接線を含む属性で描画頂点を再構築する。xatlas も UV seam により頂点を増やすため、元の編集要素との対応を保存する。[MikkTSpace の契約](https://raw.githubusercontent.com/mmikk/MikkTSpace/master/mikktspace.h)・[xatlas の説明](https://github.com/jpcy/xatlas)
 
-現行 [Mesh.hpp](../../Projects/Graphics/include/Graphics/Renderer/Geometry/Mesh.hpp) の static / skinned tangent は Vector3 で、PBR は cross(N, T) から bitangent を作る。MikkTSpace の符号を保持するには、頂点レイアウト・Engine 形式の版と旧形式の読み込み・skinning / GPU skinning・全対応シェーダーへ tangent sign を通し、B = sign * cross(N, T) の規則を揃える必要がある。corner 分割だけで鏡像 UV に対応済みとはしない。導入の受け入れ条件に鏡像 UV の normal map 描画を加える。
+現行 [Mesh.hpp](../../Projects/Graphics/include/Graphics/RHI/Geometry/Mesh.hpp) の static / skinned tangent は Vector3 で、PBR は cross(N, T) から bitangent を作る。MikkTSpace の符号を保持するには、頂点レイアウト・Engine 形式の版と旧形式の読み込み・skinning / GPU skinning・全対応シェーダーへ tangent sign を通し、B = sign * cross(N, T) の規則を揃える必要がある。corner 分割だけで鏡像 UV に対応済みとはしない。導入の受け入れ条件に鏡像 UV の normal map 描画を加える。
 
 外部ライブラリは Cook / 高度な編集のアダプターに PRIVATE で置く。Math のみの Geometry に OpenMesh / Eigen / GLM 型を持ち込まない。libigl、Geometry Central、CGAL は高度な solver などの目的が出るまで導入しない。これは初期工数・公開ヘッダーの重さ・依存とライセンスの確認範囲を抑える設計判断である。
 

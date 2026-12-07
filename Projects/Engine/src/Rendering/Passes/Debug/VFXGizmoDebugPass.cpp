@@ -7,7 +7,7 @@
 /// @see FlowFieldDebugPass.cpp (流れの場はこちらから分けた)
 #include "DebugPasses.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <algorithm>

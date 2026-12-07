@@ -6,7 +6,7 @@
 #include <Engine/Api.hpp>
 #include <string>
 namespace fbzz::scene { FBZZ_ENGINE_API bool IsEffectTextureSrgb(const std::string& texturePath); }
-#include <Graphics/Effects/Particles/ParticleColorSpace.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleColorSpace.hpp>
 namespace fbzz::scene {
 using renderer::ParticleColorSpace;
 using renderer::ParticleSrgbToLinear;

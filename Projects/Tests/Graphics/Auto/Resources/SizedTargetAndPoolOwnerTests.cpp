@@ -4,13 +4,13 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Passes/Geometry/Effects/ParticleResources.hpp>
-#include <Graphics/Passes/Geometry/Lighting/ShadowResources.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 
 namespace fbzz::tests {

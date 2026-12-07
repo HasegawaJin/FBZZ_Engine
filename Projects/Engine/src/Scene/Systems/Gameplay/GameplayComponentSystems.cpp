@@ -26,11 +26,11 @@
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>

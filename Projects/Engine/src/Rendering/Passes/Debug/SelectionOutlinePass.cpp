@@ -2,13 +2,13 @@
 /// @brief   選択マスクから輪郭を描く。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/SelectionConstantsCB.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include "SelectionPasses.hpp"
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::scene {
 

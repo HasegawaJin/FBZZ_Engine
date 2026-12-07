@@ -7,7 +7,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Physics/SpatialDebugSnapshot.hpp>
 #include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderBvhDebug.hpp>
+#include <Graphics/RHI/Diagnostics/RenderBvhDebug.hpp>
 #include <Physics/Collision/BroadPhase/BroadPhaseDebugSnapshot.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>

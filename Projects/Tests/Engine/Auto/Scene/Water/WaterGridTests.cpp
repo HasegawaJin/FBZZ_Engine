@@ -4,7 +4,7 @@
 /// @date    2026-10-03
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
-#include <Graphics/Effects/Surfaces/WaterGrid.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterGrid.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

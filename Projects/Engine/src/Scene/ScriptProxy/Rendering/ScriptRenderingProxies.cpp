@@ -7,7 +7,7 @@
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptGraphicsProxy.hpp>
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Input/Input.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>

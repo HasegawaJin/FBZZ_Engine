@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
+#include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>

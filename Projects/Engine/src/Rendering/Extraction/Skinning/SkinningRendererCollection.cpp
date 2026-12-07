@@ -6,11 +6,11 @@
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Passes/Geometry/Animation/SkinningComputeResources.hpp>
-#include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
+#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>

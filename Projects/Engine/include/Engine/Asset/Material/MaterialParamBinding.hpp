@@ -13,7 +13,7 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
+#include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <array>
 #include <cstdint>
 #include <string>

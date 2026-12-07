@@ -3,10 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include "../RenderCandidateLease.hpp"
-#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include "../RenderExtractionPhases.hpp"
@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Water/Surface/WaterExclusion.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <cassert>

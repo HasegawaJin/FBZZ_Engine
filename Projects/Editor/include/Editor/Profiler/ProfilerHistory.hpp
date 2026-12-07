@@ -5,7 +5,7 @@
 #pragma once
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Core/Memory/Diagnostics/MemoryTracker.hpp>
 #include <array>
 #include <deque>

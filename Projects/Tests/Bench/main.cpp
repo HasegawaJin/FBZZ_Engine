@@ -15,7 +15,7 @@
 
 #include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Core/Platform/Window.hpp>
-#include <Graphics/Renderer/Platform/RendererBackend.hpp>
+#include <Graphics/RHI/Platform/RendererBackend.hpp>
 
 #include <cstdio>
 

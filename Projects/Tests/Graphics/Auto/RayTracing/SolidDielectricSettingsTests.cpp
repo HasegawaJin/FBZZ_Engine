@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/Scene/SurfaceMaterialData.hpp>
-#include <Graphics/Renderer/Materials/SolidDielectricSettings.hpp>
+#include <Graphics/Features/RayTracing/Scene/SurfaceMaterialData.hpp>
+#include <Graphics/RHI/Materials/SolidDielectricSettings.hpp>
 #include <array>
 #include <cmath>
 #include <cstdint>

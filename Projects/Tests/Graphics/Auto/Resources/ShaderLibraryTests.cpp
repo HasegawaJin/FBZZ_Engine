@@ -5,9 +5,9 @@
 /// @note 再読み込みとホットリロードの契約は ShaderReloadTests.cpp が検証する。ここは窓口の基本だけを扱う。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/ShaderLibrary.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ShaderLibrary.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
 
 namespace fbzz::tests {
 namespace {

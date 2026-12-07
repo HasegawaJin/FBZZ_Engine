@@ -6,22 +6,22 @@
 /// @note 明示リクエストで間引く。昼夜変化だけを追う用途には DynamicSky、室内・配置物の反射には
 /// @note DynamicScene を使う。
 #include "SceneGeometryPasses.hpp"
-#include <Graphics/Pipeline/Resources/Constants/AtmosphereConstantsCB.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/Constants/AtmosphereConstantsCB.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
-#include <Graphics/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
-#include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
-#include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Pipeline/View/AuxiliaryViews.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
+#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Frame/Resources/EnvironmentResources.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
+#include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <algorithm>

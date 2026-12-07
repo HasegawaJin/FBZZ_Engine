@@ -10,7 +10,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptCameraProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>

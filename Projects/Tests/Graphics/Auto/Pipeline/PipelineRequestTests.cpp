@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/State/PipelineRequest.hpp>
-#include "Renderer/State/PipelineRequestBook.hpp"
+#include <Graphics/RHI/State/PipelineRequest.hpp>
+#include "RHI/State/PipelineRequestBook.hpp"
 
 #include <functional>
 #include <string>

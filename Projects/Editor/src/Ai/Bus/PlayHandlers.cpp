@@ -7,7 +7,7 @@
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Playtest/ImageCompare.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -15,8 +15,8 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <cstdint>
 #include <algorithm>

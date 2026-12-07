@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-23
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Renderer/Platform/DX12/Commands/DX12UploadArenaSizing.hpp"
+#include "../../../../Graphics/src/RHI/Platform/DX12/Commands/DX12UploadArenaSizing.hpp"
 #include <array>
 #include <string_view>
 

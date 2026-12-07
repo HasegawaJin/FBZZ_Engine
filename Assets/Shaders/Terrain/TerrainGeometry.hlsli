@@ -7,7 +7,7 @@
 #include "Common/Binding.hlsli"
 #include "Common/BindlessIndices.hlsli"
 
-/// @note Layout matches Graphics/Effects/RenderTerrainInput.hpp; samples contain a one-vertex border.
+/// @note Layout matches Graphics/Frame/RenderData/Effects/RenderTerrainInput.hpp; samples contain a one-vertex border.
 struct TerrainGpuPatch
 {
     uint originX, originZ;

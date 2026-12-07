@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Renderer/Visibility/RenderMeshSpatialBounds.hpp"
+#include "../../../../Graphics/src/Frame/Visibility/RenderMeshSpatialBounds.hpp"
 #include <Math/Scalar/MathUtils.hpp>
 #include <limits>
 

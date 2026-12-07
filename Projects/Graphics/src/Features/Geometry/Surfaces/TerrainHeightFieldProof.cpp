@@ -1,0 +1,478 @@
+/// @file    TerrainHeightFieldProof.cpp
+/// @brief   地形の高さ場の証明 (パッチの被覆・継ぎ目の高さ一致・遮蔽列の木) の構築。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#include "TerrainHeightFieldProof.hpp"
+#include "TerrainDrawBinding.hpp"
+#include "TerrainLodSelection.hpp"
+#include <Core/Profiler/ProfileScope.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <unordered_map>
+
+namespace fbzz::renderer {
+
+namespace {
+struct TerrainSeamVertex {
+    size_t patch = 0;
+    uint32_t vertex = 0;
+};
+
+template<class Visit>
+void VisitTerrainPatchBorder(uint32_t columns, uint32_t rows, Visit&& visit)
+{
+    for (uint32_t x = 0; x < columns; ++x) {
+        visit(x, 0);
+    }
+    for (uint32_t z = 1; z + 1 < rows; ++z) {
+        visit(0, z);
+        visit(columns - 1, z);
+    }
+    for (uint32_t x = 0; x < columns; ++x) {
+        visit(x, rows - 1);
+    }
+}
+
+bool ProveTerrainPatchTopology(const RenderTerrainPatch& patch, size_t lodCount, TerrainPatchTopologyProof& proof)
+{
+    const auto& grid = patch.gpuPatch;
+    if (proof.owner == patch.occlusion && proof.columns == grid.columns && proof.rows == grid.rows
+        && proof.lodCount == lodCount && proof.indexBuffers == patch.indexBufferLOD) {
+        return true;
+    }
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainPatchTopology");
+    proof = {};
+    const auto& heights = patch.occlusion->heights;
+    for (float height : heights) {
+        if (!std::isfinite(height)) {
+            return false;
+        }
+    }
+    for (size_t lod = 1; lod < lodCount; ++lod) {
+        if (!HasFullTerrainTopology(*patch.occlusion, grid, patch.occlusion->indices[lod])) {
+            return false;
+        }
+    }
+    // Exact row-major LOD0 quads prove coverage and connectivity without sorting triangle edges.
+    // The near-plane test indexes this order by cell offset.
+    const auto& levelZero = patch.occlusion->indices[0];
+    for (uint32_t z = 0; z + 1 < grid.rows; ++z) {
+        for (uint32_t x = 0; x + 1 < grid.columns; ++x) {
+            const uint32_t a = z * grid.columns + x, b = a + grid.columns, c = a + 1, d = b + 1;
+            const size_t first = (size_t(z) * (grid.columns - 1) + x) * 6;
+            if (levelZero[first] != a || levelZero[first + 1] != b || levelZero[first + 2] != c
+                || levelZero[first + 3] != c || levelZero[first + 4] != b || levelZero[first + 5] != d) {
+                return false;
+            }
+        }
+    }
+    float borderMin = heights.front(), borderMax = borderMin;
+    VisitTerrainPatchBorder(grid.columns, grid.rows, [&](uint32_t x, uint32_t z) {
+        const float height = heights[z * grid.columns + x];
+        borderMin = std::min(borderMin, height);
+        borderMax = std::max(borderMax, height);
+    });
+    proof = {patch.occlusion, patch.indexBufferLOD, grid.columns, grid.rows, lodCount, borderMin, borderMax};
+    return true;
+}
+} // namespace
+
+bool TerrainHeightFieldProof::ValidateSeams()
+{
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainSeams");
+    if (m_currentLayout != m_seamLayout) {
+        FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainSeamLayout");
+        m_seamLayout = m_currentLayout;
+        m_seamPatches.clear();
+        m_seamPatches.resize(m_seamLayout.size());
+        std::unordered_map<uint64_t, TerrainSeamVertex> border;
+        border.reserve(16384);
+        for (size_t i = 0; i < m_seamLayout.size(); ++i) {
+            const auto& grid = m_seamLayout[i];
+            VisitTerrainPatchBorder(grid.columns, grid.rows, [&](uint32_t x, uint32_t z) {
+                const auto worldX = static_cast<uint32_t>(int64_t(grid.x) + x);
+                const auto worldZ = static_cast<uint32_t>(int64_t(grid.z) + z);
+                const uint64_t location = (uint64_t(worldX) << 32) | worldZ;
+                const TerrainSeamVertex vertex{i, z * grid.columns + x};
+                const auto [first, inserted] = border.emplace(location, vertex);
+                if (inserted) {
+                    return;
+                }
+                const auto& adjacent = first->second;
+                m_seamPatches[i].neighbors.push_back({adjacent.patch, vertex.vertex, adjacent.vertex});
+                m_seamPatches[adjacent.patch].neighbors.push_back({i, adjacent.vertex, vertex.vertex});
+            });
+        }
+    }
+    for (size_t i = 0; i < m_seamPatches.size(); ++i) {
+        auto& patch = m_seamPatches[i];
+        patch.changed = patch.validatedOwner != m_owners[i]
+            || patch.validatedWorldY != std::bit_cast<uint32_t>(m_worldHeights[i]);
+    }
+    for (size_t i = 0; i < m_seamPatches.size(); ++i) {
+        const auto& patch = m_seamPatches[i];
+        if (!patch.changed || patch.neighbors.empty()) {
+            continue;
+        }
+        FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainSeamPatch");
+        const auto& heights = m_owners[i]->heights;
+        const float worldY = m_worldHeights[i];
+        for (const auto& adjacent : patch.neighbors) {
+            if (adjacent.patch < i && m_seamPatches[adjacent.patch].changed) {
+                continue;
+            }
+            const float height = heights[adjacent.vertex] + worldY;
+            const float neighborHeight = m_owners[adjacent.patch]->heights[adjacent.neighborVertex]
+                + m_worldHeights[adjacent.patch];
+            if (height != neighborHeight) {
+                return false;
+            }
+        }
+    }
+    // A failed check leaves the last proven owners intact, so another edit cannot hide an unresolved crack.
+    for (size_t i = 0; i < m_seamPatches.size(); ++i) {
+        auto& patch = m_seamPatches[i];
+        if (!patch.changed) {
+            continue;
+        }
+        patch.validatedOwner = m_owners[i];
+        patch.validatedWorldY = std::bit_cast<uint32_t>(m_worldHeights[i]);
+    }
+    return true;
+}
+
+bool TerrainHeightFieldProof::TryRefitVolumeTree()
+{
+    if (m_nodes.empty() || m_volumes.size() != m_currentVolumes.size()) {
+        return false;
+    }
+    // The original partition depends only on XZ and source order, including equal-center ties.
+    const auto equalCoordinate = [](float a, float b) {
+        return std::isfinite(a) && std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b);
+    };
+    for (const auto& volume : m_volumes) {
+        const auto& a = volume.bounds;
+        const auto& b = m_currentVolumes[volume.sourceIndex].bounds;
+        if (!equalCoordinate(a.low.x, b.low.x) || !equalCoordinate(a.low.z, b.low.z)
+            || !equalCoordinate(a.high.x, b.high.x) || !equalCoordinate(a.high.z, b.high.z)
+            || !std::isfinite(b.high.y) || std::bit_cast<uint32_t>(b.high.y) == std::bit_cast<uint32_t>(-0.0f)) {
+            return false;
+        }
+    }
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainVolumeRefit");
+    for (auto& volume : m_volumes) {
+        volume.bounds.low.y = m_low.y;
+        volume.bounds.high.y = m_currentVolumes[volume.sourceIndex].bounds.high.y;
+    }
+    // Parents precede both children. Finite Y maxima without negative zero are independent of reduction order.
+    for (auto it = m_nodes.rbegin(); it != m_nodes.rend(); ++it) {
+        auto& node = *it;
+        node.bounds.low.y = m_low.y;
+        if (node.count) {
+            node.bounds.high.y = m_volumes[node.first].bounds.high.y;
+            node.lowestRoof = node.bounds.high.y;
+            for (uint32_t i = node.first + 1; i < node.first + node.count; ++i) {
+                node.bounds.high.y = std::max(node.bounds.high.y, m_volumes[i].bounds.high.y);
+                node.lowestRoof = std::min(node.lowestRoof, m_volumes[i].bounds.high.y);
+            }
+        } else {
+            node.bounds.high.y = std::max(m_nodes[node.left].bounds.high.y, m_nodes[node.right].bounds.high.y);
+            node.lowestRoof = std::min(m_nodes[node.left].lowestRoof, m_nodes[node.right].lowestRoof);
+        }
+    }
+    return true;
+}
+
+void TerrainHeightFieldProof::RebuildVolumeTree()
+{
+    m_volumes.swap(m_currentVolumes);
+    m_nodes.clear();
+    for (auto& volume : m_volumes) {
+        volume.bounds.low.y = m_low.y;
+    }
+    // 節の箱は検査対象の和集合を包むだけ。形状の証明と同時に作り、隠れた山裏の列を一括で省く。
+    m_nodes.reserve(m_volumes.size() * 2);
+    const auto build = [&](auto&& self, uint32_t first, uint32_t count) -> uint32_t {
+        const uint32_t index = uint32_t(m_nodes.size());
+        TerrainVolumeNode node;
+        node.first = first;
+        node.count = count;
+        node.bounds = m_volumes[first].bounds;
+        node.lowestRoof = node.bounds.high.y;
+        for (uint32_t i = first + 1; i < first + count; ++i) {
+            const auto& box = m_volumes[i].bounds;
+            node.lowestRoof = std::min(node.lowestRoof, box.high.y);
+            node.bounds.low = {std::min(node.bounds.low.x,box.low.x),std::min(node.bounds.low.y,box.low.y),std::min(node.bounds.low.z,box.low.z)};
+            node.bounds.high = {std::max(node.bounds.high.x,box.high.x),std::max(node.bounds.high.y,box.high.y),std::max(node.bounds.high.z,box.high.z)};
+        }
+        m_nodes.push_back(node);
+        if (count > TERRAIN_VOLUME_LEAF_CAPACITY) {
+            const bool splitX = node.bounds.high.x - node.bounds.low.x > node.bounds.high.z - node.bounds.low.z;
+            const uint32_t half = count / 2;
+            std::nth_element(m_volumes.begin() + first,m_volumes.begin() + first + half,m_volumes.begin() + first + count,
+                [=](const auto& a,const auto& b) {
+                    const auto& left = a.bounds;
+                    const auto& right = b.bounds;
+                    return splitX ? left.low.x + left.high.x < right.low.x + right.high.x
+                                  : left.low.z + left.high.z < right.low.z + right.high.z;
+                });
+            const auto left = self(self,first,half), right = self(self,first + half,count - half);
+            m_nodes[index].left = left;
+            m_nodes[index].right = right;
+            m_nodes[index].count = 0;
+            if (m_nodes[left].fillsFootprint && m_nodes[right].fillsFootprint) {
+                const std::array children{m_nodes[left].bounds, m_nodes[right].bounds};
+                m_nodes[index].fillsFootprint = TerrainColumnsCoverFootprint(children, node.bounds);
+            }
+        } else {
+            std::array<TerrainVolume, TERRAIN_VOLUME_LEAF_CAPACITY> boxes{};
+            for (uint32_t i = 0; i < count; ++i) {
+                boxes[i] = m_volumes[first + i].bounds;
+            }
+            m_nodes[index].fillsFootprint = TerrainColumnsCoverFootprint(std::span(boxes).first(count), node.bounds);
+        }
+        return index;
+    };
+    build(build,0,uint32_t(m_volumes.size()));
+}
+
+bool TerrainHeightFieldProof::Build(RenderPassContext& ctx)
+{
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProof");
+    auto& key = m_currentKey;
+    size_t ownerCount = 0;
+    bool sameOwners = true;
+    // The filtered terrain inputs and all LOD geometry define this proof; view-only choices must not rebuild it.
+    key.clear();
+    {
+        const ResourceEpoch epoch = ctx.resources.Lifetime().CurrentEpoch();
+        key.push_back(epoch.GetInstanceId());
+        key.push_back(epoch.GetGeneration());
+    }
+    for (const auto& input : ctx.renderInputs->View().terrains) {
+        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+            continue;
+        }
+        key.push_back(input.patches.size());
+        key.push_back(input.LODCount());
+        for (const auto& row : input.constants.worldMatrix.m) {
+            for (float value : row) {
+                key.push_back(std::bit_cast<uint32_t>(value));
+            }
+        }
+        for (const auto& patch : input.patches) {
+            if (!patch.occlusion || patch.occlusion->columns.empty() || !HasTerrainBuffer(ctx.resources, patch.vertexBuffer)) {
+                return false;
+            }
+            sameOwners = sameOwners && ownerCount < m_owners.size()
+                && m_owners[ownerCount].get() == patch.occlusion.get();
+            ++ownerCount;
+            key.push_back(patch.vertexBuffer.id);
+            key.push_back(patch.vertexBuffer.gen);
+            const auto& g = patch.gpuPatch;
+            key.insert(key.end(), {g.originX,g.originZ,g.columns,g.rows,g.terrainColumns,g.terrainRows,std::bit_cast<uint32_t>(g.cellSize)});
+            const int selectedLod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
+            const auto& selectedIndices = patch.occlusion->indices[selectedLod];
+            // LOD の閾値やカメラが変わっても、実際に描かない level の列を cache hit で復活させない。
+            // Only the selected GPU LOD must remain live; the cached column proof still covers every CPU LOD.
+            if (!HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[selectedLod])
+                || selectedIndices.empty() || selectedIndices.size() % 3 != 0
+                || selectedIndices.size() != patch.indexCountLOD[selectedLod]) {
+                return false;
+            }
+            for (size_t lod = 0; lod < input.LODCount(); ++lod) {
+                key.push_back(patch.indexBufferLOD[lod].id);
+                key.push_back(patch.indexBufferLOD[lod].gen);
+                key.push_back(patch.indexCountLOD[lod]);
+                key.push_back(patch.occlusion->indices[lod].size());
+            }
+            for (float v : {patch.aabbMin.y,patch.aabbMax.y}) {
+                key.push_back(std::bit_cast<uint32_t>(v));
+            }
+        }
+    }
+    // A view with no terrain must not evict the proof another view uses in the same frame.
+    if (ownerCount == 0) {
+        return false;
+    }
+    if (sameOwners && ownerCount == m_owners.size() && key == m_key) {
+        return m_valid;
+    }
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProofBuild");
+    // Pin new geometry only on a miss, including negative proofs; old owners prevent address reuse while comparing.
+    if (m_key.empty() || m_key[0] != key[0] || m_key[1] != key[1]) {
+        m_seamLayout.clear();
+        m_nodes.clear();
+    }
+    m_key = key;
+    m_owners.clear();
+    m_owners.reserve(ownerCount);
+    m_topology.resize(ownerCount);
+    for (const auto& input : ctx.renderInputs->View().terrains) {
+        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+            continue;
+        }
+        for (const auto& patch : input.patches) {
+            m_owners.push_back(patch.occlusion);
+        }
+    }
+    m_valid = false;
+    m_currentVolumes.clear();
+    std::vector<TerrainVolume> tiles;
+    m_currentLayout.clear();
+    m_currentLayout.reserve(ownerCount);
+    m_worldHeights.clear();
+    m_worldHeights.reserve(ownerCount);
+    float commonCell = 0;
+    double area = 0;
+    size_t patchIndex = 0;
+    for (const auto& input : ctx.renderInputs->View().terrains) {
+        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+            continue;
+        }
+        if (input.patches.empty()) {
+            return false;
+        }
+        const auto& world = input.constants.worldMatrix;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 4; ++c) {
+                if (c != 3 && world.m[r][c] != (r == c ? 1.0f : 0.0f)) {
+                    return false;
+                }
+            }
+        }
+        if (world.m[3][3] != 1) {
+            return false;
+        }
+        const auto& base = input.patches.front().gpuPatch;
+        if (base.terrainColumns < 2 || base.terrainRows < 2) {
+            return false;
+        }
+        int exponent = 0;
+        if (std::frexp(base.cellSize,&exponent) != 0.5f || (commonCell && commonCell != base.cellSize)) {
+            return false;
+        }
+        commonCell = base.cellSize;
+        const double rootX = world.m[0][3] / commonCell, rootZ = world.m[2][3] / commonCell;
+        if (!std::isfinite(rootX) || !std::isfinite(rootZ) || std::floor(rootX) != rootX || std::floor(rootZ) != rootZ
+            || std::abs(rootX) + base.terrainColumns > 4000000 || std::abs(rootZ) + base.terrainRows > 4000000) {
+            return false;
+        }
+        TerrainVolume tile{{world.m[0][3],0,world.m[2][3]},
+            {world.m[0][3] + float(base.terrainColumns - 1) * commonCell,0,world.m[2][3] + float(base.terrainRows - 1) * commonCell}};
+        area += double(tile.high.x - tile.low.x) * (tile.high.z - tile.low.z);
+        uint32_t nextX = 0, nextZ = 0, rowHeight = 0;
+        const size_t lodCount = input.LODCount();
+        const auto largestStep = static_cast<uint32_t>(TERRAIN_LOD_STEPS[lodCount - 1]);
+        for (const auto& patch : input.patches) {
+            const auto& g = patch.gpuPatch;
+            // 粗い LOD でも境界が隣のパッチと揃うよう、同じ地形格子を順に覆うことを確認する。
+            if (g.columns < 2 || g.rows < 2) {
+                return false;
+            }
+            const bool alignedOrigin = g.originX == nextX && g.originZ == nextZ
+                && g.originX % largestStep == 0 && g.originZ % largestStep == 0;
+            if (!alignedOrigin) {
+                return false;
+            }
+            const bool sameTerrainGrid = g.terrainColumns == base.terrainColumns
+                && g.terrainRows == base.terrainRows && g.cellSize == commonCell;
+            if (!sameTerrainGrid) {
+                return false;
+            }
+
+            // 最細 LOD が全面を覆い、CPU 側の頂点高さとインデックスが揃っている場合だけ連結を証明する。
+            const bool completeFinestGrid = patch.indexCountLOD[0] == (g.columns - 1) * (g.rows - 1) * 6u
+                && patch.occlusion->indices[0].size() == patch.indexCountLOD[0]
+                && patch.occlusion->heights.size() == size_t(g.columns) * g.rows;
+            if (!completeFinestGrid) {
+                return false;
+            }
+            for (size_t lod = 0; lod < lodCount; ++lod) {
+                if (patch.occlusion->indices[lod].size() != patch.indexCountLOD[lod]) {
+                    return false;
+                }
+            }
+            auto& topology = m_topology[patchIndex++];
+            if (!ProveTerrainPatchTopology(patch, lodCount, topology)) {
+                return false;
+            }
+            if (!nextX) {
+                rowHeight = g.rows - 1;
+            }
+            if (rowHeight != g.rows - 1) {
+                return false;
+            }
+            nextX += g.columns - 1;
+            if (nextX == base.terrainColumns - 1) {
+                nextX = 0;
+                nextZ += rowHeight;
+            }
+            if (nextX >= base.terrainColumns || nextZ >= base.terrainRows) {
+                return false;
+            }
+            const float minimum = patch.aabbMin.y + world.m[1][3], maximum = patch.aabbMax.y + world.m[1][3];
+            if (!std::isfinite(minimum) || !std::isfinite(maximum)) {
+                return false;
+            }
+            if (tiles.empty() && m_currentVolumes.empty()) {
+                m_low = tile.low;
+                m_high = tile.high;
+                m_low.y = minimum;
+                m_high.y = maximum;
+            }
+            m_low.y = std::min(m_low.y,minimum);
+            m_high.y = std::max(m_high.y,maximum);
+            // Shared samples are indexed by the integer XZ lattice. Boundary extrema prove every sample remains finite in world Y.
+            if (!std::isfinite(topology.borderMin + world.m[1][3])
+                || !std::isfinite(topology.borderMax + world.m[1][3])) {
+                return false;
+            }
+            m_currentLayout.push_back({static_cast<int32_t>(int64_t(rootX) + g.originX),
+                static_cast<int32_t>(int64_t(rootZ) + g.originZ), g.columns, g.rows});
+            m_worldHeights.push_back(world.m[1][3]);
+            for (const auto& column : patch.occlusion->columns) {
+                const auto& r = column.rectangle;
+                if (!std::isfinite(column.minimumHeight)) {
+                    return false;
+                }
+                const TerrainVolume bounds{{r.x + world.m[0][3],0,r.y + world.m[2][3]},
+                    {r.z + world.m[0][3],column.minimumHeight + world.m[1][3] - 0.01f,r.w + world.m[2][3]}};
+                m_currentVolumes.push_back({bounds, static_cast<uint32_t>(m_currentVolumes.size())});
+            }
+        }
+        if (nextX || nextZ + 1 != base.terrainRows) {
+            return false;
+        }
+        tiles.push_back(tile);
+        m_low.x = std::min(m_low.x,tile.low.x);
+        m_low.z = std::min(m_low.z,tile.low.z);
+        m_high.x = std::max(m_high.x,tile.high.x);
+        m_high.z = std::max(m_high.z,tile.high.z);
+    }
+    if (tiles.empty() || area != double(m_high.x - m_low.x) * (m_high.z - m_low.z)
+        || !TerrainTilesDisjoint(tiles)) {
+        return false;
+    }
+    if (!ValidateSeams()) {
+        return false;
+    }
+    FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainVolumeTree");
+    if (TryRefitVolumeTree()) {
+        m_valid = true;
+        return true;
+    }
+    if (m_currentVolumes.empty() || m_currentVolumes.size() > UINT32_MAX / 2) {
+        return false;
+    }
+    RebuildVolumeTree();
+    m_valid = true;
+    return true;
+}
+
+} // namespace fbzz::renderer

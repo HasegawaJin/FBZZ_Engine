@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
+#include <Graphics/RHI/Geometry/FiberGeometry.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

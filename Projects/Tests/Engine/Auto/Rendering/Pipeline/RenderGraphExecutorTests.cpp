@@ -5,8 +5,8 @@
 /// @note 実行順は Planner を使わず report.executionOrder へ直接書く。フックの呼び出し順と executePass の差し替えを固定する。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/RenderGraph/RenderGraphDeclaration.hpp>
-#include <Graphics/RenderGraph/RenderGraphExecutor.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphExecutor.hpp>
 
 #include <string>
 #include <string_view>

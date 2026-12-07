@@ -8,7 +8,7 @@
 /// @note シェーダーが黙って別のオフセットを読む (影が消える・座標がずれる) 事故になる。
 /// @note 定義をここへ集約し、C++ の ShadowConstantsCB と 1 対 1 で対応させる。
 
-/// @note Graphics/Pipeline/Resources/Constants/ShadowConstantsCB.hpp の
+/// @note Graphics/Frame/Constants/ShadowConstantsCB.hpp の
 /// @note ShadowConstantsCB と完全に一致させること (512 bytes / 32 レジスタ)。
 /// @note C++ 側に static_assert(sizeof == 512) を置いてある。
 #ifndef SHADOW_CONSTANTS_HLSLI

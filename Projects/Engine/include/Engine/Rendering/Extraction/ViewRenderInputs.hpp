@@ -4,8 +4,8 @@
 /// @date    2026-09-20
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <cstddef>
 #include <memory>
 

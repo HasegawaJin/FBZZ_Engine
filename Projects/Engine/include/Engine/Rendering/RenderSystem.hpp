@@ -6,13 +6,13 @@
 /// @note Renderer の具体実装には依存せず、ResourceManager とインターフェースだけを使う。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Pipeline/Capture/RenderPassCapture.hpp>
+#include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <memory>
 #include <span>
 #include <string>
-#include <Graphics/RenderData/RenderInstanceInput.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Geometry/RenderInstanceInput.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 

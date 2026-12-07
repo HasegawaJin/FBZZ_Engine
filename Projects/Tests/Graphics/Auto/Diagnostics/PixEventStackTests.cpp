@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Renderer/Platform/DX12/Commands/DX12PixEventStack.hpp"
+#include "../../../../Graphics/src/RHI/Platform/DX12/Commands/DX12PixEventStack.hpp"
 #include <string>
 #include <vector>
 

@@ -6,7 +6,7 @@
 /// @note 範囲と向きは physics::ColliderVolume::Contains / Apply の式から描く。
 ///       Vortex は «コライダーの AABB 中心を通るワールド Y 軸» 周りで、Transform の回転を受けない。
 #include "DebugPasses.hpp"
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>

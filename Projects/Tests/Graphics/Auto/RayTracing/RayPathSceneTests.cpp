@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/PathTracing/RayPathScene.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/Features/RayTracing/PathTracing/RayPathScene.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -12,7 +12,7 @@
 #include <Engine/Scene/ScriptProxy/Navigation/ScriptPatrolProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Runtime/ScriptGameplayProxy.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>

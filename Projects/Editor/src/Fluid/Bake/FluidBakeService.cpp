@@ -19,8 +19,8 @@
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #include <DirectXTex.h>

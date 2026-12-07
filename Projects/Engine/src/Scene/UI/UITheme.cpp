@@ -5,7 +5,7 @@
 #include <Engine/Scene/UI/UITheme.hpp>
 #include <Engine/Asset/UI/UIThemeAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Graphics/Renderer/Text/FontAtlas.hpp>
+#include <Graphics/RHI/Text/FontAtlas.hpp>
 #include <Engine/Scene/Components/UI/UIButton.hpp>
 #include <Engine/Scene/Components/UI/UIImage.hpp>
 #include <Engine/Scene/Components/UI/UIText.hpp>

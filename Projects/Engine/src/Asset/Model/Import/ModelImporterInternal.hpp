@@ -9,9 +9,9 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <assimp/config.h>
 #include <assimp/scene.h>

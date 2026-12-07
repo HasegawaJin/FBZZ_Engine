@@ -19,11 +19,11 @@
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
-#include <Graphics/Effects/Animation/PreparedSkinning.hpp>
-#include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
+#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
+#include <Graphics/Features/Geometry/Animation/ComputedSkinningDemand.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
-#include <Graphics/Renderer/Visibility/RenderVisibility.hpp>
-#include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
+#include <Graphics/Frame/Visibility/RenderVisibility.hpp>
+#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
 #include <cmath>
 #include <limits>
 #include <utility>

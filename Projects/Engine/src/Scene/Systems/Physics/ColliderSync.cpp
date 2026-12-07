@@ -16,7 +16,7 @@
 #include "Engine/Scene/Components/Terrain/TerrainGridComponent.hpp"
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Physics/Collision/Shapes/ConvexHullCollider.hpp>
 #include <Physics/Collision/Shapes/HeightFieldCollider.hpp>
 #include <Physics/Collision/Shapes/TriangleMeshCollider.hpp>

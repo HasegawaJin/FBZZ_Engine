@@ -9,7 +9,7 @@
 /// @note Detail ノイズと同じ)、128³ が何枚も常駐する予算事故も防げる。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 
 namespace fbzz::renderer { class ResourceManager; }

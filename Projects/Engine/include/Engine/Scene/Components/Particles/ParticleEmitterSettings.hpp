@@ -5,7 +5,7 @@
 
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Effects/Particles/ParticleDrawTypes.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleDrawTypes.hpp>
 #include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>

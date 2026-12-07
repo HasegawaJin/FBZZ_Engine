@@ -22,7 +22,7 @@
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Engine/Rendering/Extraction/Water/RenderWaterExtractor.hpp>
-#include <Graphics/Renderer/Materials/MaterialTransferScope.hpp>
+#include <Graphics/RHI/Materials/MaterialTransferScope.hpp>
 #include <algorithm>
 #include <utility>
 

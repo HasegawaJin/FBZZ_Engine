@@ -7,7 +7,7 @@
 ///       (解決時に 0 へ落ちる) のような «見えるのに効かない値» を描いてしまう。
 /// @see Docs/design/flow-field.md
 #include "DebugPasses.hpp"
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/GameObject.hpp>

@@ -38,7 +38,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Physics/Volumes/ColliderVolume.hpp>
 #include <Physics/Collision/Shapes/ConvexHullCollider.hpp>
 #include <Physics/Volumes/FlowVolume.hpp>

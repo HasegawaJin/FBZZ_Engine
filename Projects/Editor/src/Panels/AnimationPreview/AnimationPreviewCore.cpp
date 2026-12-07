@@ -6,7 +6,7 @@
 /// @note 選択中の State / Transition / .anim / モデルからクリップを解決し、
 /// @note スキンメッシュを SkinnedLit でレンダーターゲットへ毎フレーム描画する。
 /// @note UI (ツールバー・トランスポート・オーバーレイ) は AnimationPreviewUI.cpp が持つ。
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
@@ -19,23 +19,23 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ShadowConstantsCB.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ShadowConstantsCB.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

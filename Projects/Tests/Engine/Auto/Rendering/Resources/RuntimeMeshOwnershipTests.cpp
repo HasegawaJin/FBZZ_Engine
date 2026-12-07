@@ -16,7 +16,7 @@
 #include <Engine/Scene/Systems/Geometry/RuntimeMeshSystem.hpp>
 #include <Engine/Scene/Systems/Physics/ClothSystem.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Physics/World/World.hpp>
 #include <array>
 

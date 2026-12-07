@@ -11,7 +11,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <optional>

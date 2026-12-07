@@ -3,19 +3,19 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
-#include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
-#include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
-#include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/Pipeline/View/ViewPreparation.hpp>
-#include "Pipeline/View/TaaDepthWitness.hpp"
-#include "Passes/Geometry/RenderScenePassHelpers.hpp"
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
+#include <Graphics/Frame/Resources/EnvironmentResources.hpp>
+#include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
+#include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include "Features/Pipeline/View/TaaDepthWitness.hpp"
+#include "Features/Geometry/RenderScenePassHelpers.hpp"
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Platform/RuntimePackageValidation.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <algorithm>

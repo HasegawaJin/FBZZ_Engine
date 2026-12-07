@@ -10,9 +10,9 @@
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Lighting/RenderDirectionalShadowBake.hpp"
-#include <Graphics/Pipeline/View/ViewPreparation.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <filesystem>
 #include <memory>
 

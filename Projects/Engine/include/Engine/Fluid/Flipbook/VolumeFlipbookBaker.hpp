@@ -19,9 +19,9 @@
 #include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

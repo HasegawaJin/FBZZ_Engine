@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-02
 #pragma once
-#include <Graphics/RenderData/RenderInputsFwd.hpp>
+#include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 
 namespace fbzz::scene {
 struct RenderPassContext;

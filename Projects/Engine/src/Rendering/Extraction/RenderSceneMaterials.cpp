@@ -10,13 +10,13 @@
 #include "../Passes/Debug/SelectionPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/BuiltinShader.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::scene {
 

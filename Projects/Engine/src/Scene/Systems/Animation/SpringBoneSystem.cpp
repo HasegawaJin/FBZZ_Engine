@@ -16,7 +16,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>

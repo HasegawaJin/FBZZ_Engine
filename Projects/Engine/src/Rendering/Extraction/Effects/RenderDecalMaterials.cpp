@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include "RenderDecalMaterials.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
@@ -14,8 +14,8 @@
 #include "EffectMaterialBinding.hpp"
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cstring>
 #include <string>

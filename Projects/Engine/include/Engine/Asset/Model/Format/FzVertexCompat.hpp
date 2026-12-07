@@ -6,7 +6,7 @@
 
 #include <Engine/Asset/Storage/BinaryReader.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 
 #include <cstdint>
 #include <vector>

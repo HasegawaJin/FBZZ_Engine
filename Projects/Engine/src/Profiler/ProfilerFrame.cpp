@@ -6,7 +6,7 @@
 #include "ApplicationFrameElapsedObserver.hpp"
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 

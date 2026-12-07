@@ -12,7 +12,7 @@
 #include <Editor/Panels/IPanel.hpp>
 #include <Editor/Panels/Preview/IPreviewPanel.hpp>
 #include <Editor/Panels/Preview/MaterialPreview.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <string>
 #include <string_view>
 

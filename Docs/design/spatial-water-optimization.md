@@ -24,14 +24,14 @@ Materialのdirty集約は今回実装していない。既存authoring snapshot/
 
 ## APIと更新境界
 
-Graphics内部の差分集約には[DeferredDirtySet.hpp](../../Projects/Graphics/src/Renderer/Resources/DeferredDirtySet.hpp)の`fbzz::renderer::spatial_detail::DeferredDirtySet<Key, ReasonBits, Hash, Equal>`を使う。単一threadの値型で、呼び出し側が通知とbatchの取り出しを直列化する。
+Graphics内部の差分集約には[DeferredDirtySet.hpp](../../Projects/Graphics/src/RHI/Resources/DeferredDirtySet.hpp)の`fbzz::renderer::spatial_detail::DeferredDirtySet<Key, ReasonBits, Hash, Equal>`を使う。単一threadの値型で、呼び出し側が通知とbatchの取り出しを直列化する。
 
 - `Reset(ownerGeneration)`へcaller所有の非ゼロ寿命値を設定する。frame番号ではない。
 - `Mark(ownerGeneration, key, reasons)`は同じkeyをcoalesceし、古い寿命・ゼロ寿命・空reasonを拒否する。pending中のkeyとHash/Equalは安定している必要がある。
 - `TakePending(ownerGeneration, output)`はvectorをswapしてcallerへbatch所有権を渡す。処理中の追加Markは次batchへ残る。callerは前batchを使い終えてから次をtakeする。
 - 重複Markはgrow前に判定し、通常drain/resetはepoch更新でhash slotのhigh-water全走査を避ける。保持capacityとhash衝突の費用は残り、epoch wrap時だけstamp全消去を行う。
 
-Graphics内部の[RenderMeshSpatialIndex.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp)は`Refresh(sceneGeneration, sources, options)`と`ApplyChanges`による構築・更新と木の保持だけを持つ。視錐台の和集合の問い合わせ`QueryUnion(frusta, output, diagnostics, mode)`は[RenderMeshFrustumQuery.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshFrustumQuery.hpp)、BVH診断の取り出しは[RenderMeshBvhDebugCapture.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshBvhDebugCapture.hpp)、球・箱・視錐台の判定は[RenderMeshSpatialBounds.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshSpatialBounds.hpp)に分かれ、問い合わせ側は索引への const 参照だけを持つ。`MeshIdentity`はsource entity index/generation、renderer種別と任意lifetime値を扱う。adapterが持たないComponent寿命tokenを捏造しない。現在boundsが同じ置換は空間結果を変えない。
+Graphics内部の[RenderMeshSpatialIndex.hpp](../../Projects/Graphics/src/Frame/Visibility/RenderMeshSpatialIndex.hpp)は`Refresh(sceneGeneration, sources, options)`と`ApplyChanges`による構築・更新と木の保持だけを持つ。視錐台の和集合の問い合わせ`QueryUnion(frusta, output, diagnostics, mode)`は[RenderMeshFrustumQuery.hpp](../../Projects/Graphics/src/Frame/Visibility/RenderMeshFrustumQuery.hpp)、BVH診断の取り出しは[RenderMeshBvhDebugCapture.hpp](../../Projects/Graphics/src/Frame/Visibility/RenderMeshBvhDebugCapture.hpp)、球・箱・視錐台の判定は[RenderMeshSpatialBounds.hpp](../../Projects/Graphics/src/Frame/Visibility/RenderMeshSpatialBounds.hpp)に分かれ、問い合わせ側は索引への const 参照だけを持つ。`MeshIdentity`はsource entity index/generation、renderer種別と任意lifetime値を扱う。adapterが持たないComponent寿命tokenを捏造しない。現在boundsが同じ置換は空間結果を変えない。
 
 `Refresh`は現在snapshotの全sphere witnessを比較する。boundsが変わったordinalを`DeferredDirtySet`へ集約し、leafと重複ancestorのrefitへ渡す。既定のlegacy更新では、scene世代・membership・並び・renderer種別等の変更でtopologyを再構築し、変更K件のtree更新でも全R件のprojection/witness照合はO(R)で残る。任意のstable/journal経路は、後述するproducerの完全な変更一覧を`ApplyChanges`へ渡して、この重複した全件投影・照合を省く。認証がない場合や適用条件を満たさない場合は全件`Refresh`へ戻す。
 
@@ -72,11 +72,11 @@ producerはO(N)のidentity容量、snapshotはO(k)のjournal容量を保持す�
 
 ## snapshot・世代・候補の寿命
 
-[RenderSceneSpatialQueries.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderSceneSpatialQueries.hpp)の`RenderSceneSpatialCache::Collect`がimmutable `RenderScene`を値入力へ投影する。cacheはthread_localで最大4 Scene世代。Scene/Component/Mesh/resource pointerは保持せず、値index・source scratchとweak snapshot ownerを保持する。
+[RenderSceneSpatialQueries.hpp](../../Projects/Graphics/src/Frame/Visibility/RenderSceneSpatialQueries.hpp)の`RenderSceneSpatialCache::Collect`がimmutable `RenderScene`を値入力へ投影する。cacheはthread_localで最大4 Scene世代。Scene/Component/Mesh/resource pointerは保持せず、値index・source scratchとweak snapshot ownerを保持する。
 
 legacyまたは認証journalのない経路では、shared owner、非ゼロ`snapshotSerial`、`frameStamp`、`sceneGeneration`、padding、optionsの一致で同publicationを再利用し、serial=0なら毎回全件照合する。stableの認証journal経路は、Scene世代・件数・padding・optionsが互換なら同じgeometry versionを再利用でき、この再利用にsnapshotSerialの非ゼロは要求しない。異なるversionの差分適用には即時のbaseVersion一致も必要。poolの同addressやobject pointer一致だけではhitにしない。返却`CandidateBatch`はsnapshotのstrong ownerとordinal vectorを所有するため、後のRefresh、別view、slot evictionは既存batchを変更しない。Scene退役は別Scene query時にexpired weak ownerを検出して行い、次queryがなければ値capacityはthread終了まで残り得る。
 
-[ShadowPass.cpp](../../Projects/Graphics/src/Passes/Geometry/Lighting/ShadowPass.cpp)はcascadeとSpot/Point shadow viewのunionを一度作り、同じbatchをstatic/skinned収集へ渡す。camera frustumをshadow候補へ混ぜない。candidateの元snapshotはcaster提出完了まで保持し、resource callbackが別snapshotを公開しても既存item pointerのownerを失わない。無効snapshotは元のSceneInput経路へ戻す。
+[ShadowPass.cpp](../../Projects/Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp)はcascadeとSpot/Point shadow viewのunionを一度作り、同じbatchをstatic/skinned収集へ渡す。camera frustumをshadow候補へ混ぜない。candidateの元snapshotはcaster提出完了まで保持し、resource callbackが別snapshotを公開しても既存item pointerのownerを失わない。無効snapshotは元のSceneInput経路へ戻す。
 
 既存のcastShadows、layer/LOD、colorEligible、draw distance、cascade/punctual texel判定、skinned submesh、material/geometry条件はleaf側に残る。candidate ordinalは元のObjects順へ戻す。全RenderScene object/item payloadとpreviousWorld更新も維持する。BVH導入をpayload生成削減や全consumerの可視性変更として扱わない。
 
@@ -105,7 +105,7 @@ shadow mode・dense policy・update mode・traceはprocess内の初回読取り�
 
 ## DX12 upload arenaとメモリ予算
 
-[DX12Renderer.cpp](../../Projects/Graphics/src/Renderer/Platform/DX12/DX12Renderer.cpp)はrenderer初期化時に`FBZZ_DX12_UPLOAD_ARENA_MIB`を読み、[DX12UploadArenaSizing.hpp](../../Projects/Graphics/src/Renderer/Platform/DX12/Commands/DX12UploadArenaSizing.hpp)の`ParseUploadArenaMiB`で完全一致の4値だけを受ける。符号、単位、空白、先頭ゼロ、空文字、範囲外の数値を変換せず、明示無効値は既定16 MiBとする。
+[DX12Renderer.cpp](../../Projects/Graphics/src/RHI/Platform/DX12/DX12Renderer.cpp)はrenderer初期化時に`FBZZ_DX12_UPLOAD_ARENA_MIB`を読み、[DX12UploadArenaSizing.hpp](../../Projects/Graphics/src/RHI/Platform/DX12/Commands/DX12UploadArenaSizing.hpp)の`ParseUploadArenaMiB`で完全一致の4値だけを受ける。符号、単位、空白、先頭ゼロ、空文字、範囲外の数値を変換せず、明示無効値は既定16 MiBとする。
 
 rendererは2つのframe slotを持つ。初期ページの合計は既定16 MiBで32 MiB、比較用64 MiBで128 MiBとなり、初期容量の差は96 MiB。保持するページで割り当て要求を満たせない場合にページを追加する。設定した初期容量を追加ページの標準サイズとし、それを超える要求も一つのページに収める。追加はslotあたり16ページまでで、初期ページを含む容量は128 MiB以内とする。
 

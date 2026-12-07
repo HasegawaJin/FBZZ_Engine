@@ -13,8 +13,8 @@
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Audio/Playback/VoiceLifetime.hpp>
 #include <Engine/Util/Types/Uuid.hpp>

@@ -8,7 +8,7 @@
 /// @see Docs/design/gpu-instancing.md
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 
 namespace fbzz::tests {
 namespace {

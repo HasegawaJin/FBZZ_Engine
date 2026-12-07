@@ -8,8 +8,8 @@
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/Water/Surface/WaterTerrainInfo.hpp>
-#include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
 #include <array>
 #include <memory>
 #include <unordered_map>

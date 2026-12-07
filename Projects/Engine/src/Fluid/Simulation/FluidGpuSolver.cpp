@@ -2,7 +2,7 @@
 /// @brief   気体の格子ソルバーの GPU 版
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Engine/Fluid/Simulation/FluidGpuSolver.hpp>
 
 #include <Fluid/Stepping/FluidGpuStep.hpp>
@@ -10,9 +10,9 @@
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
 #include <Core/Util/FileSystem.hpp>
 

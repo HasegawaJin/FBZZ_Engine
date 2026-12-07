@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Graphics/Renderer/Diagnostics/DebugDrawBatch.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDrawBatch.hpp>
 
 #include <cstddef>
 #include <vector>

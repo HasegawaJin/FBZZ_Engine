@@ -11,9 +11,9 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RHI/Geometry/FiberGeometry.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <array>
 #include <cmath>
 #include <map>

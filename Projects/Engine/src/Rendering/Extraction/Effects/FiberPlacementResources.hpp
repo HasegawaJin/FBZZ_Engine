@@ -6,7 +6,7 @@
 #include <Engine/Asset/Material/FiberPaintAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <bit>
 #include <map>

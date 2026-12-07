@@ -10,7 +10,7 @@
 #include <Engine/Core/Platform/Window.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <Physics/World/World.hpp>

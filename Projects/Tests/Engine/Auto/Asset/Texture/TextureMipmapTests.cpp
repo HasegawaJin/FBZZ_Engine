@@ -13,9 +13,9 @@
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
 #include <Engine/Scene/SceneManager.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <array>
 #include <filesystem>
 #include <fstream>

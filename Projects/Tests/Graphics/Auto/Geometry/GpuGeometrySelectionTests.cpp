@@ -4,20 +4,20 @@
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/Pipeline/Culling/GpuHiZ.hpp>
-#include <Graphics/Pipeline/Geometry/GeometryPipeline.hpp>
-#include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Visibility/GpuGeometrySelection.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/View/OpaqueRenderPlan.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

@@ -11,7 +11,7 @@
 #include <Engine/Scene/Animation/SkinnedPoseBounds.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 
 namespace fbzz::scene {

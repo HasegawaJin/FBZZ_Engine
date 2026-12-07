@@ -6,7 +6,7 @@
 
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/References/Entity.hpp>
-#include <Graphics/Effects/Surfaces/RenderWaterInput.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <span>
 
 namespace fbzz::renderer { class ResourceManager; struct WaterDetailNoise; }

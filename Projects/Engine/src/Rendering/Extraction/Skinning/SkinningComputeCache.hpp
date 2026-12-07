@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <functional>
 #include <vector>

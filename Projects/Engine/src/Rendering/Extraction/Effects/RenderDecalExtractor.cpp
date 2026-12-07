@@ -9,8 +9,8 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cmath>
 #include <utility>

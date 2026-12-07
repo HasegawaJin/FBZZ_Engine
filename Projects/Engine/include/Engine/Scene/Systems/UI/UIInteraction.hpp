@@ -4,7 +4,7 @@
 /// @date    2026-10-31
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Text/FontAtlas.hpp>
+#include <Graphics/RHI/Text/FontAtlas.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

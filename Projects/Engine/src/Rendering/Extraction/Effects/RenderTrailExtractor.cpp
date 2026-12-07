@@ -5,7 +5,7 @@
 
 #include "../ActiveRenderComponents.hpp"
 #include "RenderTrailSampling.hpp"
-#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
+#include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -13,8 +13,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include <algorithm>
 
 namespace fbzz::scene {

@@ -4,7 +4,7 @@
 /// @date    2026-09-20
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Renderer/Geometry/GeometryRoute.hpp>
+#include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <string_view>
 
 namespace fbzz::asset { struct MaterialAsset; struct MaterialAssetAuthoring; }

@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/Passes/Context/RenderExtensionDemands.hpp>
-#include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/Passes/Context/RenderExtensionDemands.hpp>
+#include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 
 namespace fbzz::tests {
 namespace {

@@ -32,9 +32,9 @@ foreach(binding IN LISTS bindingSlots)
     string(APPEND ${kind}_SLOTS "inline constexpr uint32_t ${name} = ${slot};\n")
 endforeach()
 set(bindingInclude "${CMAKE_CURRENT_BINARY_DIR}/include")
-set(bindingHeader "Graphics/Renderer/Commands/ShaderBindingSlots.hpp")
+set(bindingHeader "Graphics/RHI/Commands/ShaderBindingSlots.hpp")
 configure_file(ShaderBindingSlots.hpp.in "${bindingInclude}/${bindingHeader}" @ONLY)
-install(FILES "${bindingInclude}/${bindingHeader}" DESTINATION "include/Graphics/Renderer/Commands")
+install(FILES "${bindingInclude}/${bindingHeader}" DESTINATION "include/Graphics/RHI/Commands")
 set_target_properties(FBZZGraphics PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS OFF EXPORT_NAME Graphics)
 target_include_directories(FBZZGraphics
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>" "$<BUILD_INTERFACE:${bindingInclude}>" "$<INSTALL_INTERFACE:include>"
@@ -45,12 +45,12 @@ target_link_libraries(FBZZGraphics PUBLIC FBZZCore FBZZMath
     "$<$<CONFIG:Debug>:${DIRECTXTEX_LIB_DEBUG}>"
     "$<$<OR:$<CONFIG:Release>,$<CONFIG:Development>>:${DIRECTXTEX_LIB_RELEASE}>")
 fbzz_use_std_pch(FBZZGraphics)
-fbzz_use_unity_build(FBZZGraphics EXCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/Renderer/Text/StbFontImpl.cpp")
+fbzz_use_unity_build(FBZZGraphics EXCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/RHI/Text/StbFontImpl.cpp")
 
 if(FBZZ_ENABLE_DX12)
     # @note 診断用 DXIL は DLL へ埋め込み、実行時の Assets・GUID・DXC reflection に依存しない。
     # @see https://github.com/microsoft/DirectXShaderCompiler/blob/main/include/dxc/Support/HLSLOptions.td -Fh / -Vn.
-    set(errorShaderSource "${CMAKE_CURRENT_SOURCE_DIR}/src/Renderer/Platform/DX12/ErrorMaterial.hlsl")
+    set(errorShaderSource "${CMAKE_CURRENT_SOURCE_DIR}/src/RHI/Platform/DX12/ErrorMaterial.hlsl")
     # @note ErrorMaterial.hlsl が (間接的に) include する正本。DXC の -I で解決する Assets/Shaders 側のファイルで、
     # @note ここに載せないと正本を変えても埋め込み DXIL が再生成されない。include を足したら併せて足すこと。
     set(errorShaderIncludes

@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #pragma once
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 
 namespace fbzz::scene {

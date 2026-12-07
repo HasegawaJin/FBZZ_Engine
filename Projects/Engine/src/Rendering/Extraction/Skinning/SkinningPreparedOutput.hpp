@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #pragma once
-#include <Graphics/RenderData/RenderInputsFwd.hpp>
+#include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Engine/Scene/References/Entity.hpp>

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LintGraphicsLayers } from './graphicsLayers.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -384,6 +385,8 @@ function LintCpp(repoPath, source) {
         }
     }
     LintReadability(lines, codeLines, add);
+    // Graphics の層 (Features → Frame → RHI) を逆向きに include していないか。
+    findings.push(...LintGraphicsLayers(repoPath, source));
     return findings;
 }
 

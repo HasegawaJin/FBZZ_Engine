@@ -14,7 +14,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <bit>
 #include <charconv>
 #include <cmath>

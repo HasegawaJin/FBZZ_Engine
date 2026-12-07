@@ -32,7 +32,7 @@ SDK を正本にした起動と更新は [shared-engine-sdk.md](shared-engine-sd
 
 ## 導入の目的と範囲
 
-`Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.cpp` は SM 6.8 と Resource Binding Tier 3 を必須にしている。同じディレクトリの `DX12Shader.cpp` は標準の `cs_6_8` / `vs_6_8` / `ps_6_8` を使う。導入前は Agility SDK の選択指定と同梱ランタイムがなかったため、本実装で両方を追加した。
+`Projects/Graphics/src/RHI/Platform/DX12/DX12Context.cpp` は SM 6.8 と Resource Binding Tier 3 を必須にしている。同じディレクトリの `DX12Shader.cpp` は標準の `cs_6_8` / `vs_6_8` / `ps_6_8` を使う。導入前は Agility SDK の選択指定と同梱ランタイムがなかったため、本実装で両方を追加した。
 
 対応する D3D12 ランタイムを配布し、OS 側の更新状況への依存を減らす。GPU / ドライバーの能力不足と、同梱物の不足・不整合を区別して診断する。GPU やドライバーの能力を SDK 導入で補えるとは扱わない。
 

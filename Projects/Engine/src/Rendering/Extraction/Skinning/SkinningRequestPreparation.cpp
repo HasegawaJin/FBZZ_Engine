@@ -6,9 +6,9 @@
 /// @note 静的頂点と同じレイアウトを共有し、入力や GPU 書き込みが未対応なら頂点シェーダーへ戻す。
 /// @note 旧 SceneSkinningComputePass.cpp。Graphics の実行は変えず、準備を役割ごとの翻訳単位へ分け、入力を SkinningPreparationInputs に切り出した。
 #include "SkinningPreparationInternal.hpp"
-#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
-#include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
+#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
 #include <Engine/Scene/Animation/BoneBakeRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

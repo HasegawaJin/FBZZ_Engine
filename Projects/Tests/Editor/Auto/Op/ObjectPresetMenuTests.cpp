@@ -12,7 +12,7 @@
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Editor/Inspector/Authoring/ComponentDefaults.hpp>
 #include <Editor/Scene/Persistence/SceneIO.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Editor/Scene/Objects/ObjectCreation.hpp>
 #include <Editor/Scene/Objects/ObjectPresets.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>

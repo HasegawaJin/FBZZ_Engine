@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/View/Lighting/ProbeCaptureBudget.hpp>
+#include <Graphics/Frame/View/Lighting/ProbeCaptureBudget.hpp>
 
 namespace fbzz::tests {
 namespace {

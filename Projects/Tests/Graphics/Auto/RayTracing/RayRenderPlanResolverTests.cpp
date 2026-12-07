@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
-#include <Graphics/RayTracing/RayRenderPlanResolver.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPlanResolver.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 
 namespace fbzz::tests {
 namespace {

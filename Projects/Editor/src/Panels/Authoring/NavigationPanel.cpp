@@ -16,7 +16,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Systems/Navigation/NavMeshBakeSystem.hpp>
-#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cstdio>

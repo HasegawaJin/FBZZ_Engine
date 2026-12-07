@@ -5,8 +5,8 @@
 
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <string_view>
 
 namespace fbzz::asset { struct MaterialAsset; struct MaterialAssetAuthoring; }

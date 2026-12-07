@@ -5,9 +5,9 @@
 /// @note 持ち主の登録と Reset の通知順は ResourceOwnerLifetimeTests.cpp が検証する。ここはそれ以外の寿命の契約を扱う。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceLifetime.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceLifetime.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstdint>
 #include <memory>
 

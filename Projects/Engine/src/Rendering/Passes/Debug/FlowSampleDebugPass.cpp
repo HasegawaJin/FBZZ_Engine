@@ -7,7 +7,7 @@
 ///       足し合わせた «粒子や剛体が実際に受ける流れ» はここでしか見えない。
 /// @see Docs/design/flow-field.md
 #include "DebugPasses.hpp"
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/GameObject.hpp>

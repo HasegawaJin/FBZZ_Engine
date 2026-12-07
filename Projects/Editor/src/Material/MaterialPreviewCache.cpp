@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <Editor/Material/MaterialPreviewCache.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <bit>
 #include <tuple>

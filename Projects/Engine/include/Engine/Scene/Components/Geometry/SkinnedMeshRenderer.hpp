@@ -9,7 +9,7 @@
 #include <Engine/Scene/References/Entity.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
-#include <Graphics/Effects/Animation/PreparedSkinning.hpp>
+#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <cstdint>
 #include <limits>
 #include <string>

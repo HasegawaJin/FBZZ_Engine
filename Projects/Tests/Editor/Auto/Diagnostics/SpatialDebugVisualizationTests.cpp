@@ -8,7 +8,7 @@
 #include <Editor/Diagnostics/Rendering/SpatialDebugVisualization.hpp>
 #include <Editor/Diagnostics/Rendering/SpatialDebugOverlay.hpp>
 #include <Engine/Scene/Physics/SpatialDebugSnapshot.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderBvhDebug.hpp>
+#include <Graphics/RHI/Diagnostics/RenderBvhDebug.hpp>
 #include <limits>
 #include <memory>
 #include <Engine/Scene/Rendering/ScriptDebugDraw.hpp>

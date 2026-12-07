@@ -4,7 +4,7 @@
 /// @date    2026-06-22
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Core/Platform/Application.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 

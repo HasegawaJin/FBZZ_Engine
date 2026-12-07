@@ -8,7 +8,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cmath>
 #include <memory>

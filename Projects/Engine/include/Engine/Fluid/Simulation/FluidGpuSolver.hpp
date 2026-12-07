@@ -16,9 +16,9 @@
 #include <Engine/Api.hpp>
 
 #include <Fluid/Recipe/FluidRecipe.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 
 #include <array>
 #include <cstdint>

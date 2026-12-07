@@ -6,7 +6,7 @@
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <limits>

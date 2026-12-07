@@ -21,7 +21,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Core/Profiler/Profiler.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Core/Util/FileSystem.hpp>

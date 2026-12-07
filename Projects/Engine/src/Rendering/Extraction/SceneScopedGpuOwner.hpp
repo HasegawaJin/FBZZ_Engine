@@ -10,8 +10,8 @@
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 #pragma once
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>

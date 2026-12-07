@@ -5,10 +5,10 @@
 #include "RenderSceneMaterialBindings.hpp"
 #include "RenderSceneMaterialResolver.hpp"
 
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Shaders/BuiltinShader.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cmath>
 #include <cstring>
 

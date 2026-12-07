@@ -10,8 +10,8 @@
 #include <Editor/Playtest/InputRecorder.hpp>
 #include <Editor/Playtest/PlaytestRunner.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <algorithm>
 #include <chrono>

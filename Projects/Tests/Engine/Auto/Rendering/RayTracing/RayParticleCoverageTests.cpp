@@ -23,13 +23,13 @@
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/RayTracing/Scene/RayScene.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/FiberGeometry.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayScene.hpp>
 #include <array>
 
 namespace fbzz::tests {

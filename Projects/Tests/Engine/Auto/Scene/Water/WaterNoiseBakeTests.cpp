@@ -8,7 +8,7 @@
 /// @see Docs/design/water-waves.md
 #include <TestKit/TestKit.hpp>
 
-#include "../../../../../Graphics/src/Passes/Geometry/Surfaces/WaterNoiseBake.hpp"
+#include "../../../../../Graphics/src/Features/Geometry/Surfaces/WaterNoiseBake.hpp"
 
 #include <algorithm>
 #include <cmath>

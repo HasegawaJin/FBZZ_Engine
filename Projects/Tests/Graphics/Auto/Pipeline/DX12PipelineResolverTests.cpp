@@ -6,7 +6,7 @@
 /// @note 要求 (MakeRequestInputs) と描画 (MakeDrawInputs) が同じ鍵になることが、準備済み PSO が描画で見つかる条件。
 /// @note PSO の作成・キャッシュ命中そのものはデバイスが要るため GraphicsStandalone 側の範囲 (ここでは検証しない)。
 #include <TestKit/TestKit.hpp>
-#include "Renderer/Platform/DX12/DX12PipelineResolver.hpp"
+#include "RHI/Platform/DX12/DX12PipelineResolver.hpp"
 
 namespace fbzz::tests {
 namespace {

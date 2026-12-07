@@ -6,7 +6,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
-#include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <cmath>
 

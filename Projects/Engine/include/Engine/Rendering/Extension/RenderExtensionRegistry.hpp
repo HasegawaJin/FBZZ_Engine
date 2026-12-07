@@ -8,7 +8,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Rendering/Extension/IRenderExtractionExtension.hpp>
-#include <Graphics/Pipeline/View/IRenderExtension.hpp>
+#include <Graphics/Frame/Extension/IRenderExtension.hpp>
 #include <memory>
 #include <mutex>
 #include <vector>

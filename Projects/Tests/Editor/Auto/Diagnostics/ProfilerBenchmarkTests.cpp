@@ -4,7 +4,7 @@
 /// @date    2026-10-07
 #include <TestKit/TestKit.hpp>
 #include <Engine/Profiler/ProfilerFrame.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Profiler/PassiveFrameElapsedCapture.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>

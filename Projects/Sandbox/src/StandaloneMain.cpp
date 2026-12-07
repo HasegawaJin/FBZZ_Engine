@@ -15,7 +15,7 @@
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Core/Platform/EngineRebuildBootstrap.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <Windows.h>
 

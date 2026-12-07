@@ -2,23 +2,23 @@
 /// @brief   Production GGX 反射の radiance・validity・深度復元を GPU で読み戻す。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
-#include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
-#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
+#include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
+#include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
-#include <Graphics/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/RenderData/RenderInputs.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
-#include <Graphics/Passes/RayTracing/RayReflectionPass.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
-#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
+#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
+#include <Graphics/Features/RayTracing/Passes/RayReflectionPass.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

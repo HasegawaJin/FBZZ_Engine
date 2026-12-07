@@ -5,7 +5,7 @@
 /// @note 計画も実行も使わない。登録した内容がそのまま読み出せることと、取り込みの規則 (AS は alias 不可、imported 判定) を固定する。
 #include <TestKit/TestKit.hpp>
 
-#include <Graphics/RenderGraph/RenderGraphDeclaration.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
 
 #include <string>
 #include <vector>

@@ -15,7 +15,7 @@ static const uint FBZZ_RAY_QUERY_INSTANCE_MASK = 0xFFu;
 static const uint FBZZ_RAY_QUERY_VERTEX_STRIDE = 60u;
 static const uint FBZZ_RAY_QUERY_NORMAL_OFFSET = 12u;
 
-/// @note Graphics/RayTracing/Scene/RayGeometryCache.hpp の RayHitRecord と同じ配置。
+/// @note Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp の RayHitRecord と同じ配置。
 struct FbzzQueryHitRecord {
     uint vertexSrv;
     uint indexSrv;

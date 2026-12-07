@@ -8,9 +8,9 @@
 #pragma once
 
 #include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
 
 #include <cstdint>
 #include <string>

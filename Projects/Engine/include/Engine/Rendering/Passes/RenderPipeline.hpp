@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #pragma once
-#include <Graphics/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <type_traits>

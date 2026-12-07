@@ -7,7 +7,7 @@ Wireframe Lit / Unlit は、水面の頂点変形を維持したまま両面の�
 帯の境目が切れないように繋ぐ**方針を取る。
 
 実装は `Assets/Shaders/Water/Water.hlsl`、
-`Projects/Graphics/src/Passes/Geometry/Surfaces/WaterRenderPass.cpp` (水面の本描画)、
+`Projects/Graphics/src/Features/Geometry/Surfaces/WaterRenderPass.cpp` (水面の本描画)、
 同ディレクトリの `WaterPatchVisitor.cpp` / `WaterPatchBatcher.cpp` (パッチの選択と束ね)、
 `WaterMediumResources.cpp` / `WaterMediumAtlasPass.cpp` / `WaterInterfacePass.cpp` (水中媒質)、
 `WaterSelectionMask.cpp` (選択マスク)、`WaterDetailNoise.cpp` (さざ波タイルの取得)。

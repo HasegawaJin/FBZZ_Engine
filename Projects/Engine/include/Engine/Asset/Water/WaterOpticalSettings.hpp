@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
-#include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
+#include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <cstdint>
 #include <vector>
 namespace fbzz::asset {

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
-#include "../../../../Graphics/src/Passes/Geometry/Instancing/InstanceLodRules.hpp"
+#include "../../../../Graphics/src/Features/Geometry/Instancing/InstanceLodRules.hpp"
 #include <cmath>
 #include <cstdint>
 #include <limits>

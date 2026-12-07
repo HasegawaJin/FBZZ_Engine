@@ -7,7 +7,7 @@
 ///       .mat の値を読むと環境風や倍率を掛ける前の «効いていない» 値になる。
 /// @see Docs/design/water-waves.md
 #include "DebugPasses.hpp"
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>

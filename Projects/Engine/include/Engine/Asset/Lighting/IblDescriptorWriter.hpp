@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <filesystem>
-#include <Graphics/Renderer/View/Lighting/IIblBaker.hpp>
+#include <Graphics/RHI/Resources/IIblBaker.hpp>
 namespace fbzz::asset {
 /// @return 書き込みに失敗した場合は false。
 FBZZ_ENGINE_API bool WriteIblDescriptor(const std::filesystem::path& path, const renderer::IblBakeOutput& output);

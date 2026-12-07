@@ -14,8 +14,8 @@
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>

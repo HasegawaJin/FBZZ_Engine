@@ -7,7 +7,7 @@
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 
 namespace fbzz::scene::shadow_preparation_detail {
 

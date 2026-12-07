@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #pragma once
-#include <Graphics/Effects/Fiber/RenderFiberInput.hpp>
+#include <Graphics/Frame/RenderData/Effects/RenderFiberInput.hpp>
 #include <Engine/Reflection/Reflection.hpp>
-#include <Graphics/Renderer/Geometry/FiberMotionHistory.hpp>
+#include <Graphics/RHI/Geometry/FiberMotionHistory.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
 #include <string>

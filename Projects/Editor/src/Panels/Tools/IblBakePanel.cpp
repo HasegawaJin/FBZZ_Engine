@@ -9,9 +9,9 @@
 #include <Editor/Import/HdriLoader.hpp>
 #include <Editor/UI/Widgets/FileDialog.hpp>
 #include <Editor/EditorContext.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/View/Lighting/IIblBaker.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/IIblBaker.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Lighting/IblDescriptorWriter.hpp>
 #include <filesystem>

@@ -61,8 +61,8 @@
 #include <Editor/Inspector/Authoring/ColliderFit.hpp>
 #include <Editor/Inspector/Authoring/TerrainWaterDefaults.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>

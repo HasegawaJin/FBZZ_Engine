@@ -332,7 +332,7 @@ XAudio2 の複数出力 (`SetOutputVoices`) へ結び、主出力のゲインを
 
 `SynthSpec` は依存ゼロの POD なので、`ScriptAudioProxy.hpp` から
 `Engine/Audio/Synthesis/SynthSpec.hpp` を直接 include する。既存プロキシも
-`Engine/Core/Platform/Cursor.hpp` や `Graphics/Renderer/View/RenderSettings.hpp` を include しており前例に沿う。
+`Engine/Core/Platform/Cursor.hpp` や `Graphics/Frame/View/RenderSettings.hpp` を include しており前例に沿う。
 
 ```cpp
 // ScriptAudioProxy への追加

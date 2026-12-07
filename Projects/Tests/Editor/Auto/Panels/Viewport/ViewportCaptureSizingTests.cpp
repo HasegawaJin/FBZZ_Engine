@@ -8,8 +8,8 @@
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
 #include <Editor/Ai/Serialization/Json.hpp>
 #include <Editor/Playtest/ImageCompare.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 
 namespace fbzz::tests {

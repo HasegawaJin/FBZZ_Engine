@@ -6,9 +6,9 @@
 
 #include <Editor/Material/MaterialPreviewCache.hpp>
 #include <Editor/Util/RevisionCache.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <bit>
 #include <cstdint>

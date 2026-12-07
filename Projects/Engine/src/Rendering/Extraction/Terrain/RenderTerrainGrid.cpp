@@ -7,7 +7,7 @@
 #include "../../../Scene/Systems/Geometry/TerrainHeightHelpers.hpp"
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <unordered_set>
 

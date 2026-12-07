@@ -2,18 +2,18 @@
 /// @brief   Hybrid の実効照明方式変更と TAA 定数 snapshot を実 GPU で検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
-#include "Graphics/Pipeline/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
-#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
+#include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
+#include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
-#include <Graphics/Pipeline/View/ViewPipeline.hpp>
-#include <Graphics/Pipeline/View/ViewPreparation.hpp>
-#include <Graphics/Passes/PostProcess/PostProcessPasses.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
-#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

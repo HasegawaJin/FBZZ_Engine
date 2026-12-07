@@ -5,10 +5,10 @@
 
 #pragma once
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
-#include <Graphics/Effects/Particles/ParticleDrawTypes.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleDrawTypes.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
-#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceEpoch.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
 #include <array>

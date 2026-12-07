@@ -7,7 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <dxgi1_4.h>
-#include "../../../../Graphics/src/Renderer/Platform/DX12/Commands/DX12UploadArena.hpp"
+#include "../../../../Graphics/src/RHI/Platform/DX12/Commands/DX12UploadArena.hpp"
 
 #include <array>
 #include <cstring>

@@ -7,7 +7,7 @@
 ///       Hierarchy の Create の両方がここを使う。メッシュが無い GameObject は Unity 相当の既定値
 ///       (Box 1m³ / Sphere r0.5 / Capsule r0.5,h2 / Cylinder r0.5,h2)。
 #pragma once
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>

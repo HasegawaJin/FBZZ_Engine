@@ -11,9 +11,9 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
-#include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Physics/Collision/Shapes/SphereCollider.hpp>

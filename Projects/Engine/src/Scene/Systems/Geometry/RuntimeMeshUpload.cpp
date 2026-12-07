@@ -5,8 +5,8 @@
 #include "RuntimeMeshUpload.hpp"
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <algorithm>
 #include <limits>
 

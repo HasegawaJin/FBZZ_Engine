@@ -2,7 +2,7 @@
 /// @brief   ドローごとの bindless ディスクリプター添字。
 /// @author  Hasegawa Jin
 /// @date    2026-09-16
-/// @note Graphics/Renderer/BindlessIndices.hpp と完全に一致させること。ずらすと別スロットの
+/// @note Graphics/RHI/Resources/BindlessIndices.hpp と完全に一致させること。ずらすと別スロットの
 /// @note 添字を読み、無関係なテクスチャが貼られる (コンパイルも実行も通るので見た目でしか気づけない)。
 ///
 /// @note uint4 で束ねるか: 定数バッファは配列要素を 16 バイト境界へパディングするため、

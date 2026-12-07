@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-24
 #pragma once
-#include <Graphics/Effects/Particles/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 namespace fbzz::scene {
 using renderer::ParticleCurveKey;
 using renderer::kMaxParticleCurveKeys;

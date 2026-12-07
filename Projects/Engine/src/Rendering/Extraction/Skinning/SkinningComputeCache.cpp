@@ -7,13 +7,13 @@
 #include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include "../../../Scene/Systems/Animation/AnimationWorkTrace.hpp"
 
-#include <Graphics/Passes/Geometry/Animation/SkinningComputePass.hpp>
-#include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/Buffers/BufferReadScope.hpp>
-#include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
+#include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
+#include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Buffers/BufferReadScope.hpp>
+#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>

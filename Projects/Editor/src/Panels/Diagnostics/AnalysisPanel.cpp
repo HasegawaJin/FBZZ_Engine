@@ -20,8 +20,8 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
 #include <Core/Util/StringUtils.hpp>
 

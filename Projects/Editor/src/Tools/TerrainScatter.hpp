@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
 #pragma once
-#include <Graphics/RenderData/RenderInstanceInput.hpp>
+#include <Graphics/RHI/Geometry/RenderInstanceInput.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstdint>
 #include <functional>

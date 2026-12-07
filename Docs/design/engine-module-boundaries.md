@@ -43,7 +43,7 @@ EngineRendering の実装は `Projects/Engine/src/Rendering/`、宣言は `Proje
 
 診断表示のスイッチ (コライダー・NavMesh・ギズモ等) は Engine の Debug パスだけが読むため、`Engine/Rendering/DebugViewSettings.hpp` の `scene::DebugViewSettings` が持ち、`RenderSettings` (Graphics) には置かない。ProjectSettings から読まれるので RenderingContracts に分類する。Graphics が読む診断設定 (`viewMode`、`passViewerEnabled`、`shadow.debugVisualizeCascades` など) は `RenderSettings` に残す。
 
-Graphics のパス文脈 `RenderPassContext` とパス資源 `RenderPassHandles` は機能別の基底型を束ねる型で、Scene・physics::World・Component・Asset Model を持たない。これらは Engine の `scene::RenderPassContext` が派生型として足す。値入力 (`RenderData/RenderProbeInput.hpp`) と、文脈へ記録する捕捉・ベイク関数 (`Pipeline/Capture/RenderProbeCapture.hpp`) は別のヘッダーである。新しいヘッダーはすべて Graphics 配下のため、依存方向の許可表は変わらない。詳細は [graphics-library.md](graphics-library.md) の 8.6。
+Graphics のパス文脈 `RenderPassContext` とパス資源 `RenderPassHandles` は機能別の基底型を束ねる型で、Scene・physics::World・Component・Asset Model を持たない。これらは Engine の `scene::RenderPassContext` が派生型として足す。値入力 (`Frame/RenderData/RenderProbeInput.hpp`) と、文脈へ記録する捕捉・ベイク関数 (`Frame/Capture/RenderProbeCapture.hpp`) は別のヘッダーである。新しいヘッダーはすべて Graphics 配下のため、依存方向の許可表は変わらない。詳細は [graphics-library.md](graphics-library.md) の 8.6。
 
 Scene 更新のシステムは `Scene/Systems/` に機能別に置く。保存処理は `Scene/Serialization/`（`SceneSerializer.cpp` は保存の進行に絞り、コンポーネント種別ごとの読み書きは同じフォルダーの `Scene*Codec.cpp` と `SceneCodecSupport.*` に置く。これらは Serialization の内部専用で、公開 API は `SceneSerializer.hpp` のみ）、Prefab の生成と再利用は `Scene/Prefab/`、地形・水域・ワールド分割は `Scene/Terrain/`、`Scene/Water/`、`Scene/World/` に置く。物理コンポーネントは `Scene/Components/Physics/`、Scene と Physics World の同期は `Scene/Systems/Physics/` で扱う。
 

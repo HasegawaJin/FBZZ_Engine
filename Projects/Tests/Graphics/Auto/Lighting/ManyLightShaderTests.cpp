@@ -3,19 +3,19 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
-#include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
-#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
+#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Core/Util/FileSystem.hpp>

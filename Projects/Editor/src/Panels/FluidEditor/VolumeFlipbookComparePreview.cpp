@@ -2,15 +2,15 @@
 /// @brief   焼いた Flipbook の «MV なし | MV あり» 比較再生の実装。
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "VolumeFlipbookComparePreview.hpp"
 
 #include <Engine/Asset/AssetManager.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Resources/Format.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/State/RenderState.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/State/RenderState.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <algorithm>
 #include <cmath>

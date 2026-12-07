@@ -8,7 +8,7 @@
 /// @note しまう。宣言だけをヘッダーに置き、実体はここへ閉じる。
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 namespace fbzz::asset {
 namespace {

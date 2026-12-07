@@ -8,7 +8,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/GameObject.hpp>
 
 #include <filesystem>

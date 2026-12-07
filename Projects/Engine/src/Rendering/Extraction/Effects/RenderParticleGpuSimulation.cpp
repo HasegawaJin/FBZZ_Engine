@@ -4,9 +4,9 @@
 /// @date    2026-11-21
 
 #include "RenderParticleExtraction.hpp"
-#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
-#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
-#include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
+#include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include "FlowFieldGpu.hpp"
@@ -20,9 +20,9 @@
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
-#include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
-#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -3,11 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-22
 #include "../../Fixtures/ProfilerRecordingProbe.hpp"
-#include <Graphics/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Renderer/View/Camera.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <TestKit/TestKit.hpp>
 
 namespace fbzz::tests {

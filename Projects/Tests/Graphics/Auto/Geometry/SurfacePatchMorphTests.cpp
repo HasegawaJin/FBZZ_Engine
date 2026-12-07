@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Renderer/Geometry/SurfacePatchMorph.hpp>
+#include <Graphics/RHI/Geometry/SurfacePatchMorph.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cmath>
 #include <cstdint>

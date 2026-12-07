@@ -5,9 +5,9 @@
 /// @note ResourceTrackingRenderer はファイルからの読み込みに応えないので、キャッシュへは Publish で載せ、Load はキャッシュ命中だけを確かめる。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include <Graphics/Renderer/Resources/TextureStore.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/TextureStore.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <cstdint>
 #include <memory>
 

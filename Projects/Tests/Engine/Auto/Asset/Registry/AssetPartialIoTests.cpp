@@ -16,8 +16,8 @@
 #include <Engine/Asset/Model/Import/ModelAssetImporter.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 
 #include <array>
 #include <barrier>

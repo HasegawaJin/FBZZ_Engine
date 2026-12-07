@@ -2,19 +2,19 @@
 /// @brief   Reference Path の FP32 RAW・MIS・RR・誘電体の入出射と吸収を実 GPU で検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
-#include "Graphics/Pipeline/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
+#include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Passes/RayTracing/RayPathTracePass.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/RayTracing/Scene/RayEnvironment.hpp>
-#include <Graphics/Renderer/Commands/ComputeCall.hpp>
-#include <Graphics/Renderer/Commands/DrawCall.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Geometry/PrimitiveMesh.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Features/RayTracing/Passes/RayPathTracePass.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
+#include <Graphics/RHI/Commands/ComputeCall.hpp>
+#include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
+#include <Graphics/RHI/RendererFactory.hpp>
+#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #define WIN32_LEAN_AND_MEAN

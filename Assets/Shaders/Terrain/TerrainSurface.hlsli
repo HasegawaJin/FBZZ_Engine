@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 ///
-/// @note TerrainCB と TerrainLayer は Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp の TerrainObjectCB と TerrainLayerGpu に一致させる。
+/// @note TerrainCB と TerrainLayer は Graphics/Frame/Constants/TerrainConstantsCB.hpp の TerrainObjectCB と TerrainLayerGpu に一致させる。
 /// @note t0 = 層番号マップ (RGBA8 UNORM)、t1 = 重みマップ。層テクスチャは TerrainLayer の bindless 添字から引く。
 /// @see Docs/design/terrain-layers.md
 #ifndef TERRAIN_SURFACE_HLSLI

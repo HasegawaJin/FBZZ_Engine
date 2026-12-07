@@ -17,7 +17,7 @@
 #include <Engine/Api.hpp>
 
 #include <Fluid/Recipe/FluidRecipe.hpp>
-#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 
 #include <memory>
 #include <string>

@@ -1,0 +1,228 @@
+<!-- @file    graphics-architecture.md -->
+<!-- @brief   Graphics の 3 層 (Features・Frame・RHI)、1 フレームの流れ、主要なクラスと読む順番をまとめた設計ガイド。 -->
+<!-- @author  Hasegawa Jin -->
+<!-- @date    2026-12-08 -->
+# Graphics の設計ガイド
+
+FBZZ Graphics を初めて読む人 (と、しばらく離れていた自分) が、30 分で全体の形をつかむための文書。細部は各節の「読む場所」から本文へ降りる。
+
+- 対象: `Projects/Graphics` (C++20 / DX12) と、それを呼ぶ `Projects/Engine/src/Rendering`
+- 前提: D9〜D15・D12・D13 のリファクタ (2026-12-06〜08) の後の形
+
+## 1. 一枚で見る
+
+Graphics は 3 つの層だけでできている。依存は **上から下への一方向だけ**。逆向きの include は AgentLint のルールとテストで止まる。
+
+```mermaid
+flowchart TB
+    Engine["Engine (Rendering)<br/>シーンを読み、描画入力を作り、ビューごとに描画を頼む"]
+    subgraph Graphics
+        Features["<b>Features</b> — 何を描くか<br/>パス (影・水・地形・後処理…)、機能ごとの資源の持ち主、<br/>パスを並べる組み立て (ViewPipeline)、RayTracing 拡張"]
+        Frame["<b>Frame</b> — 1 フレームを描く土台<br/>RenderGraph、パスの文脈、シーン入力、カメラと設定、<br/>可視性 (空間索引・カリング)、共通資源、拡張点"]
+        RHI["<b>RHI</b> — GPU とのやりとり<br/>資源 (ResourceManager と Store)、コマンドと描画スレッド、<br/>シェーダー・状態・メッシュ・材質、DX12"]
+    end
+    Engine --> Features
+    Engine --> Frame
+    Engine --> RHI
+    Features --> Frame --> RHI
+```
+
+覚えておくことは 3 つ。
+
+1. **パスは Features にあり、Frame の道具 (RenderGraph・文脈・入力) と RHI の資源を使って描く。** Frame や RHI はどのパスがあるかを知らない。
+2. **資源は「持ち主」が持つ。** 機能の資源はその機能の持ち主 (`IGpuResourceOwner`) が、GPU 資源の実体は `ResourceManager` の登録簿が持つ。パスは毎フレーム作り直されるので何も持たない。
+3. **レイトレーシングは外付け。** 通常の経路は `IRenderExtension` という口しか知らない。RT を外しても通常の描画はそのまま動く。
+
+## 2. 1 フレームの流れ
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant RS as Engine RenderSystem
+    participant EX as 抽出 (Engine)
+    participant VP as ViewPipeline (Features)
+    participant RG as RenderPipeline (Features) + RenderGraph (Frame)
+    participant P as 各パス (Features)
+    participant IR as IRenderer (RHI)
+    participant RT as 描画スレッド → DX12
+    RS->>RS: SyncRenderSceneState (材質・粒子などを揃える)
+    RS->>EX: 抽出 → RenderInputs (不変のスナップショット)
+    RS->>VP: PrepareViewRenderPlan (どの方式・効果で描くか)
+    RS->>VP: BuildViewPipeline (使うパスを並べる)
+    VP->>RG: パスを登録
+    RG->>P: Setup (読む/書く資源の申告)
+    RG->>P: RequestPipelines (使う PSO を申告)
+    RG->>IR: PSO をまとめて作る (FlushPipelineRequests)
+    RG->>RG: Plan (依存・順序・資源の寿命。構成が変わらなければ前回の結果を使う)
+    RG->>P: Execute (計画の順に実行。PSO は探すだけ)
+    P->>IR: DrawCall / Dispatch を記録
+    IR->>RT: コマンドを積んで描画スレッドへ渡す
+```
+
+| 段 | 何をするか | 主な型・関数 |
+|---|---|---|
+| 同期 | 抽出とパスが読む材質・粒子・診断用の状態を、抽出の前に 1 回だけ揃える | `SyncRenderSceneState` |
+| 抽出 | シーンから描画入力を作る。結果は不変のスナップショットで、パスは読むだけ | `RenderInputs`、`PrepareViewRenderInputs` |
+| 計画 | ラスター / ハイブリッド / パストレースのどれで、どの効果を使うかを決める | `PrepareViewRenderPlan`、`ResolvedRenderPlan` |
+| 組み立て | 計画に合わせてパスを並べる。拡張 (RT) はここでパスを足す | `BuildViewPipeline`、`IRenderExtension` |
+| グラフ | `RenderPipeline` がパスの申告と PSO の要求を集め、`RenderGraph` が宣言 → 計画 → 実行する。資源の確保と解放の時期もここで決まる | `RenderPipeline`、`RenderGraph` (`RenderGraphDeclaration` / `RenderGraphPlanner` / `RenderGraphExecutor`) |
+| パス | `Setup` で申告、`RequestPipelines` で PSO を申告、`Execute` で描く (記録中に PSO を作らない) | `IRenderPass`、`RenderPassContext`、`PassBuilder` |
+| 記録 | DrawCall を IRenderer に渡す。描画スレッドが有効なら積むだけで戻る | `IRenderer`、`ThreadedRenderer`、`RenderCommandTransport` |
+| GPU | 描画スレッドが DX12 のコマンドリストに記録して提出する | `DX12Renderer`、`DX12Context` |
+
+## 3. Features — 何を描くか
+
+- **パス**: `IRenderPass` を実装する。`Setup` (読み書きする資源の申告) → `RequestPipelines` (使う PSO の要求) → `Execute` (描画) の 3 段。パスはフレームごとに作られるので、状態を持たない。
+- **機能ごとの資源の持ち主**: 影なら `ShadowResources`、粒子なら `ParticleResources` のように、機能ごとに 1 つ。`resources.Lifetime().AcquireOwnedSystem<ShadowResources>()` で引く。初めて引いたときと Reset のときに資源を作り、Reset・終了のときに返す。
+- **パスの間の受け渡し**: 計画時に決まる値は `RenderPassContext` に、実行結果 (前のパスが作った深度ピラミッドなど) は RenderGraph のブラックボードに型付きのキー (`BlackboardKey<T>`) で置く。
+- **大きい機能はクラスに分けてある**: 地形 (`TerrainHeightFieldProof`・`TerrainGpuResources`…)、インスタンス (`InstancePassExecutor`・`InstanceSetSubmitter`・`InstanceCpuSelector`・`InstanceGpuCuller`)、水 (`WaterPatchVisitor`・`WaterMediumViewState`・`WaterSceneCapture`)。
+- **組み立て** (`Features/Pipeline/`): `ViewPipeline` が計画 (`ResolvedRenderPlan`) を見て使うパスを並べ、`RenderPipeline` がパスの申告と PSO の要求を集めて `RenderGraph` に渡す。「どの機能をどの順で使うか」は機能側の知識なので、ここ (Features の最上段) に置いている。描画方式の計画 (`ResolvedRenderPlan`) もここ。
+
+## 4. Frame — 1 フレームの土台
+
+- **RenderGraph**: 宣言 (`RenderGraphDeclaration` と `PassBuilder`)、計画 (`RenderGraphPlanner`: 依存の解析と順序と検査)、実行 (`RenderGraphExecutor`: 資源の束縛と各パスの実行) の 3 つに分かれ、`RenderGraph` はそれを束ねる窓口。ブラックボードも RenderGraph が持つ。
+- **シーン入力**: `RenderInputs` (メッシュ・照明・エフェクトのビュー入力)。Engine が組み立て、Graphics は const で読む。粒子・デカール・水などの入力の値型も `Frame/RenderData/Effects/` にある (値型は読む層のうち最も下に置く)。拡張が要る追加の入力は `RenderExtensionPayloads` の箱に入る (材質も使うので箱の型は RHI にある)。
+- **カメラ・設定・ライト入力**: `Camera`、`RenderSettings`、`RenderLightingInput`、`RenderEnvironment`。
+- **可視性**: `RenderMeshSpatialIndex` (索引の構築と更新) と、問い合わせ (`RenderMeshFrustumQuery` など)、カリング。
+- **共通資源**: 複数の機能が本当に共有するものだけ (`CommonRenderResources`: フレーム・物体・光源の定数バッファ、既定の PSO、コピー用シェーダー、拡張の状態)。
+- **拡張点**: `IRenderExtension` (Graphics 側。計画・パスの追加・ビューの準備のフック) と、Engine 側の `IRenderExtractionExtension` (抽出のフック)。
+
+## 5. RHI — GPU とのやりとり
+
+### 資源: `ResourceManager`
+
+`ResourceManager` は部品を持つだけの組み立て役。
+
+```mermaid
+flowchart LR
+    RM["ResourceManager"] --> REG["ResourceRegistry<br/>Get / Release / Update / IsLive<br/>(ResourceTraits&lt;Tag&gt; のテンプレート)"]
+    RM --> TS["Textures()<br/>TextureStore"]
+    RM --> SL["Shaders()<br/>ShaderLibrary"]
+    RM --> BS["Buffers()<br/>BufferStore"]
+    RM --> RTS["RenderTargets()<br/>RenderTargetStore"]
+    RM --> PS["Pipelines()<br/>PipelineStateStore"]
+    RM --> LT["Lifetime()<br/>持ち主・Reset・epoch"]
+    RM --> DG["Diagnostics()<br/>生存資源・リーク監視"]
+```
+
+- 作る: `rm.Textures().Load(path)`、`rm.Buffers().CreateVertex(...)`、`rm.Pipelines().Create(desc)`
+- 引く・返す: `rm.Get(handle)`、`rm.Release(handle)` (どの種類のハンドルでも同じ書き方)
+- 寿命: `rm.Lifetime().AcquireOwnedSystem<T>()` で機能の持ち主を引く。ハンドルの有効性は `ResourceEpoch` で照合する (Reset をまたいだ古いハンドルは無効になる)。
+
+### 描画スレッド
+
+```mermaid
+flowchart LR
+    Caller["呼び出し側<br/>(メインスレッド)"] --> TR["ThreadedRenderer<br/>IRenderer の代行"]
+    TR --> TP["RenderCommandTransport<br/>記録・公開・Sync・待ち"]
+    TP --> TH["描画スレッド"]
+    TH --> DX["DX12Renderer<br/>(ネイティブの IRenderer)"]
+```
+
+- `ThreadedRenderer` は `ThreadedRendererCalls` の表 (名前・種類・持ち主) に従って、呼び出しを「積むだけ」か「同期して結果を待つ」かに振り分ける。
+- `RenderCommandTransport` は描画器を知らない。コマンドの受け渡しとスレッドの同期だけを持つ。
+
+### DX12
+
+- `DX12Context` = デバイス + 4 つの部品: `DX12FrameSync` (キュー・フェンス・フレームの枠・遅延解放)、`DX12SwapChain`、`DX12DescriptorHeaps` (バインドレスのヒープ)、`DX12UploadQueue` (COPY キュー)。
+- `DX12Renderer` = 描画と計算の記録 + 3 つの部品: `DX12GpuProfiler`、`DX12PipelineResolver` (PSO の解決とキャッシュ)、`DX12RecordingState` (束縛中の描画先・ビューポート・ルートの重複キャッシュ)。
+- 終了の順序は「フェンスを流してから解放」。部品の宣言順がそのまま破棄順になるように並べてある。
+
+## 6. レイトレーシング (外付けの拡張)
+
+```mermaid
+flowchart TB
+    subgraph Engine
+        EXT["IRenderExtractionExtension<br/>RayTracingExtractionExtension"]
+    end
+    subgraph "Graphics 通常経路"
+        PAY["RenderExtensionPayloads<br/>(入力の箱)"]
+        ST["RenderExtensionState<br/>(ビュー・共有の状態の箱)"]
+        IFX["IRenderExtension"]
+    end
+    subgraph "Features/RayTracing"
+        RTX["RayTracingRenderExtension"]
+    end
+    EXT -- 材質・光源・環境・エフェクトの RT 入力 --> PAY
+    RTX -- 実装 --> IFX
+    RTX -- 読む --> PAY
+    RTX -- 持つ --> ST
+```
+
+- 通常経路は箱 (`RenderExtensionPayloads`・`RenderExtensionState`) と口 (`IRenderExtension`) しか知らない。中身の型は RT 側だけが知っている。
+- 描画方式 (ハイブリッド / パストレース) の決定も拡張が受け持つ。拡張が登録されていなければラスターに戻し、理由 (`RENDER_MODE_EXTENSION_UNAVAILABLE`) を返す。
+- 加速構造などの RT のデバイス機能は `IRayTracingDevice` に分けてある。
+
+## 7. 読む順番 (最短ルート)
+
+パスは `Projects/` からの相対。`include/Graphics/…` は公開ヘッダー、`src/…` は Graphics の内部。
+
+| # | 読むもの | 分かること |
+|---|---|---|
+| 1 | `Engine/src/Rendering/RenderSystem.cpp` | 1 フレームの段の並び (同期 → 抽出 → 計画 → 組み立て → 実行) |
+| 2 | `Graphics/src/Features/Pipeline/View/ViewPipeline.cpp` の `BuildViewPipeline` | どのパスをどう並べるか |
+| 3 | `Graphics/src/Features/Pipeline/RenderPipeline.cpp` | Setup → RequestPipelines → Plan → Execute の順序 |
+| 4 | `Graphics/include/Graphics/Frame/RenderGraph/RenderGraph.hpp` → `Graphics/src/Frame/RenderGraph/RenderGraphPlanner.cpp` | 依存の解析と資源の寿命 |
+| 5 | `Graphics/include/Graphics/Frame/Passes/IRenderPass.hpp` と `RenderPassContext.hpp` | パスの契約と、パスに渡されるもの |
+| 6 | パスを 1 つ: `Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp` か `Graphics/src/Features/Geometry/Surfaces/TerrainRenderPass.cpp` | 実際のパスの形 |
+| 7 | `Graphics/include/Graphics/RHI/Resources/ResourceManager.hpp` と同じ場所の Store のヘッダー | 資源の作り方と寿命 |
+| 8 | `Graphics/src/RHI/Commands/ThreadedRenderer.hpp` → `RenderCommandTransport.hpp` | 描画スレッド |
+| 9 | `Graphics/src/RHI/Platform/DX12/DX12Renderer.hpp` → `DX12Context.hpp` | GPU 側 |
+| 10 | `Graphics/include/Graphics/Frame/Extension/IRenderExtension.hpp` → `Graphics/include/Graphics/Features/RayTracing/RayTracingRenderExtension.hpp` | 拡張の口と RT の実装 |
+
+### ディレクトリ早見表
+
+| ディレクトリ | 中身 |
+|---|---|
+| `Features/Pipeline/` | ViewPipeline・RenderPipeline・ResolvedRenderPlan・RenderResources (パスの組み立て) |
+| `Features/Geometry/` | 幾何のパス。`Animation`・`Effects` (粒子・デカール・軌跡)・`Instancing`・`Lighting` (影・空・プローブ)・`Surfaces` (地形・水・ファイバー) |
+| `Features/PostProcess/` | 後処理のパスと持ち主 (雲・霧・TAA など) |
+| `Features/RayTracing/` | RT の拡張 (パス・シーン・パストレース・反射) |
+| `Frame/RenderGraph/` | RenderGraph と宣言・計画・実行 |
+| `Frame/Passes/` | IRenderPass・RenderPassContext・ブラックボードのキー |
+| `Frame/RenderData/` | シーン入力 RenderInputs と各機能の入力の値型 |
+| `Frame/View/` | カメラ・描画設定・ライト入力 |
+| `Frame/Visibility/`・`Frame/Culling/` | 空間索引・視錐台の問い合わせ・カリング |
+| `Frame/Resources/`・`Frame/Constants/` | 共通資源・パスのハンドル・資源名・定数バッファの構造体 |
+| `Frame/Extension/` | IRenderExtension |
+| `RHI/` (直下) | IRenderer 系のインターフェースと生成 |
+| `RHI/Resources/` | ResourceManager・Registry・Store・Lifetime・Diagnostics |
+| `RHI/Commands/` | DrawCall・描画スレッド (ThreadedRenderer・RenderCommandTransport) |
+| `RHI/Platform/DX12/` | DX12 の実装 |
+| `RHI/Geometry`・`Materials`・`Shaders`・`State`・`Text`・`UI`・`Diagnostics` | メッシュ・材質・シェーダー・パイプライン状態・文字・ImGui・診断 |
+
+## 8. 規則
+
+- **層の向き**: Features → Frame → RHI 以外の include はエラー。AgentLint のルール `graphics-layer` (編集のたびにフックで走る) と、ctest の `GraphicsLayerDependencies` (全ファイル) で止まる。検査本体は `Projects/DevTools/AgentLint/graphicsLayers.mjs`。
+- **値型は使う層のうち最も下に置く**: 上の層の型を下の層が読みたくなったら、型を下へ移す。
+- **持ち主の規則**: 資源を作ったものが返す。パスは資源を持たない。
+- **転送だけの関数を置かない**: 窓口クラス (ResourceManager・DX12Context・RenderGraph) は部品への入口 (`Textures()` など) を返し、部品の関数を写した関数を持たない。
+- **ファイル名は中身に合わせる**。
+
+## 9. 何が変わったか (2026-12-06〜08 のリファクタ)
+
+前の形を知っている人向けの対応表。
+
+| 前 | 今 |
+|---|---|
+| `Renderer/`・`Pipeline/`・`Passes/`・`Effects/`・`RenderData/`・`RenderGraph/`・`RayTracing/` の 7 つが互いに読み合う | `Features` → `Frame` → `RHI` の 3 層、一方向だけ |
+| `RenderGraph` 1 クラス (ヘッダー 864 行) | 宣言・計画・実行の 3 クラス + 束ねる窓口 |
+| `ResourceManager` に 100 関数 (`LoadTexture`・`CreateVertexBuffer`…、`Get`×8 の多重定義) | 登録簿 (テンプレート) + Store 5 つ + 寿命 + 診断。`rm.Textures().Load()` |
+| `RenderSharedResources` (データ約 155) を全パスが共有 | 機能ごとの持ち主 20 種 + 本当に共有する `CommonRenderResources` |
+| `DX12Context`・`DX12Renderer` が何でも持つ | Context = デバイス + 4 部品、Renderer = 記録 + 3 部品 |
+| `ThreadedRenderer.cpp` 1475 行に受け渡し・代行・フック・ImGui | `RenderCommandTransport` ほか役割ごとのクラス |
+| RT の型と分岐が通常経路の 26 ファイルに散る | `IRenderExtension` の向こうへ。通常経路の RT の include は 0 (DX12 の実装 1 つを除く) |
+| `TerrainRenderPass.cpp` 2111 行、`InstanceRenderPasses.cpp` 2043 行、`WaterRenderPass.cpp` 1625 行 | 描き方ごとのクラスとファイル (地形 13・インスタンス 21・水 20) |
+| パスの間の受け渡しが `RenderPassContext` の可変フラグ | 実行結果は型付きのブラックボード、計画値は ctx |
+| PSO を記録中に遅延作成 | `RequestPipelines` で申告し、記録の前にまとめて作る |
+
+主なコミット (feature/csharp-script): RenderGraph 分割 `16fd1f19`、RT の拡張化 `016d214d`・`38acf0bd`・`d94f8310`、ResourceManager `f2c56283`・`bb4716f1`、DX12 `a8480b24`、描画スレッド `9bfc5be0`、共有資源の解体 `33954e8b`、大きいパス `29787ad8`・`3d90a4dd`・`e839b1e9`、3 層 (このガイドと同じコミット)。
+
+## 10. 残っている課題
+
+- **`ResourceManager::Rendering()`**: ビューごとの描画状態 (`RenderResources`、Features の型) を RHI の `ResourceManager` が持っていて、定義だけ Features の .cpp に置いている (層の規則は守っているが、持ち主として不自然)。ビューの描画状態は Features の組み立て側が持つ形に移したい。
+- **`RenderPassContext::renderer`**: パスが IRenderer の全機能に触れる。パスが使う分 (記録と問い合わせ) だけの小さなインターフェースに絞りたい。
+- **前方宣言の例外 3 つ**: `ResourceManager.hpp` の `RenderResources`、`IRenderExtension.hpp` のフックの引数型、`EnvironmentResources.hpp` の `SkyLightingBakeResult`。どれも参照で渡すだけだが、上の 2 つは上の課題が片付けば消える。
+- **大きいファイルの残り**: `ParticlePass.cpp`・`ShadowPass.cpp` (各約 1100 行)。
+- **テストの揺れ**: `ManagedDataAssetAuthoringTest.LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB` が全件実行のときだけ落ちる (単独では通る。Editor 側。グラフィックスとは無関係)。
+- **Editor のリファクタ**: 見送り中 (Graphics の変更で壊れた呼び出しだけ直した)。

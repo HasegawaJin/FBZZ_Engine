@@ -61,7 +61,7 @@ Scene 上の球を1個選び、`ExtractRenderSceneGeometry` から `RenderScene`
 
 ### #03　FBZZEngineのGPUリソース管理！（FBZZGraphics・前提 #02）
 
-ゲーム更新、描画命令を記録する CPU スレッド、GPU の3本の時間軸を描く。`RenderThread::Submit` でフレームの所有権が移り、描画側は `Execute` とフレームの破棄を終えてから完了番号を通知する。一方、記録した命令が使う GPU 資源の解放には、GPU がどこまで実行したかを示すフェンス値が要る。 [所有権を渡す箇所](../Projects/Graphics/src/Renderer/Commands/RenderThread.cpp#L67) · [GPU 資源の解放判定](../Projects/Graphics/src/Renderer/Platform/DX12/DX12Context.cpp#L1333) · [描画スレッドの設計](design/render-thread.md)
+ゲーム更新、描画命令を記録する CPU スレッド、GPU の3本の時間軸を描く。`RenderThread::Submit` でフレームの所有権が移り、描画側は `Execute` とフレームの破棄を終えてから完了番号を通知する。一方、記録した命令が使う GPU 資源の解放には、GPU がどこまで実行したかを示すフェンス値が要る。 [所有権を渡す箇所](../Projects/Graphics/src/RHI/Commands/RenderThread.cpp#L67) · [GPU 資源の解放判定](../Projects/Graphics/src/RHI/Platform/DX12/DX12Context.cpp#L1333) · [描画スレッドの設計](design/render-thread.md)
 
 **図に置く証拠。** 提出元が配列を空にしても、テストの描画側は `{2, 3, 5}` を読む。図に「元配列を消せる」「CPU 側のフレームが終わる」「GPU 資源を解放できる」の3点を打つ。シェーダーを古い命令が使っている場合にも、この区別が利く。 [所有入力のテスト](../Projects/Tests/Graphics/Auto/Threading/RenderThreadTests.cpp#L118) · [シェーダー差し替えの契約](design/shader-reload-lifetime.md)
 
@@ -79,7 +79,7 @@ Editor は専用の球・カメラ・照明で材質を画面外の画像に描�
 
 ### #05　FBZZEngineの描画パイプライン！（FBZZGraphics・前提 #01–04）
 
-第1〜4回をつなぎ、シーン入力から画素までを俯瞰する。Engine が姿勢・材質・ハンドルを抽出し、Graphics がビュー別の可視判定、材質の振り分け、影・照明・画面効果を担う。RenderPipeline がビューの設定に応じてパスを集め、RenderGraph は各パスが申告した資源の読み書きと必要な出力から実行計画を作る。幾何・水面や粒子・レイを使う経路・時間方向の履歴・DX12 実行・計測の位置を示す。Editor の材質プレビューは独自の描画先から同じ描画 API を利用する。 [分離で保証すること](design/graphics-library.md) · [ビューのパス構成](../Projects/Graphics/src/Pipeline/View/ViewPipeline.cpp) · [グラフの契約](design/render-graph.md)
+第1〜4回をつなぎ、シーン入力から画素までを俯瞰する。Engine が姿勢・材質・ハンドルを抽出し、Graphics がビュー別の可視判定、材質の振り分け、影・照明・画面効果を担う。RenderPipeline がビューの設定に応じてパスを集め、RenderGraph は各パスが申告した資源の読み書きと必要な出力から実行計画を作る。幾何・水面や粒子・レイを使う経路・時間方向の履歴・DX12 実行・計測の位置を示す。Editor の材質プレビューは独自の描画先から同じ描画 API を利用する。 [分離で保証すること](design/graphics-library.md) · [ビューのパス構成](../Projects/Graphics/src/Features/Pipeline/View/ViewPipeline.cpp) · [グラフの契約](design/render-graph.md)
 
 **記事で答える問い。** 影を使うパスを先に登録したら何が起きるか。`Present` が読む `Shadow` の生成側を後から登録するテストで、`ShadowMap → Present` になる理由と、出力に届かない省略可能なパスを外す条件を読む。第2回の三角形をシーン入力を経ない直接描画の例として再掲し、最後に CPU 完了と GPU フェンスの違いまで戻る。#09 は依存解決と中間画像の観察を詳説し、#10 は Forward / Deferred、#11 は反射と履歴、#12 は遮蔽カリングを掘り下げる。 [順序の実測テスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp#L350) · [最終出力と枝の省略](../Projects/Tests/Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp#L230)
 
@@ -105,27 +105,27 @@ Editor は専用の球・カメラ・照明で材質を画面外の画像に描�
 
 ### #09　FBZZEngineのレンダーグラフ！（FBZZGraphics・前提 #02・#07）
 
-描画パスを「どの画像を読み、どの画像を書く工程か」で表す。既存テストでは `Present` を先に、そこで読む `Shadow` を作る `ShadowMap` を後に登録する。`SetOutputs` で必要な出力を指定し、`Plan` が返す順序を予想する。作る側が先に動き、最終出力へ届かない省略可能な枝は実行から外れる。 [読み書きと計画の実装](../Projects/Graphics/include/Graphics/RenderGraph/RenderGraph.hpp) · [登録順を逆にしたテスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp#L350) · [孤立した枝のテスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp#L230)
+描画パスを「どの画像を読み、どの画像を書く工程か」で表す。既存テストでは `Present` を先に、そこで読む `Shadow` を作る `ShadowMap` を後に登録する。`SetOutputs` で必要な出力を指定し、`Plan` が返す順序を予想する。作る側が先に動き、最終出力へ届かない省略可能な枝は実行から外れる。 [読み書きと計画の実装](../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraph.hpp) · [登録順を逆にしたテスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp#L350) · [孤立した枝のテスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp#L230)
 
 **記事の図**には `ShadowMap → Shadow → Present → Output` と孤立した枝を描く。応用として、同じ HDR 画像を別パスが上書きする例で、Render Pass Viewer がどのパスの直後に画像を採ると途中結果を見られるかを説明する。 [RenderGraph の設計](design/render-graph.md) · [Viewer の取得タイミング](design/render-pass-viewer.md)
 
 ### #10　FBZZEngineのディファード描画！（FBZZGraphics・前提 #08・#09）
 
-Deferred では、面の材質情報を GBuffer に保存して後段で照明を計算する。Forward では面を描くときに照明を計算する。`ResolveGeometryRoute` は半透明か、標準シェーダーと同じ情報で描けるか、追加の材質特性があるかをスロット単位で判定する。これで独自シェーダーの見た目を保ち、同じ面を二重に描くことも防げる。 [振り分けを決める関数](../Projects/Graphics/include/Graphics/Renderer/Geometry/GeometryRoute.hpp#L30) · [材質別のテスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/GeometryRouteTests.cpp#L59)
+Deferred では、面の材質情報を GBuffer に保存して後段で照明を計算する。Forward では面を描くときに照明を計算する。`ResolveGeometryRoute` は半透明か、標準シェーダーと同じ情報で描けるか、追加の材質特性があるかをスロット単位で判定する。これで独自シェーダーの見た目を保ち、同じ面を二重に描くことも防げる。 [振り分けを決める関数](../Projects/Graphics/include/Graphics/RHI/Geometry/GeometryRoute.hpp#L30) · [材質別のテスト](../Projects/Tests/Engine/Auto/Rendering/Pipeline/GeometryRouteTests.cpp#L59)
 
-**記事の比較表**は Deferred ビューに標準の不透明 PBR、独自の不透明材質、半透明材質を置き、順に `GBuffer`、`ForwardOpaque`、`ForwardTransparent` と埋める。光源の話は、空間の区画ごとに参照するライトを絞る方法と、視距離の区間ごとに影を描くカスケードの図を、この表に添える。 [クラスタのライト](../Projects/Graphics/src/Passes/Geometry/Lighting/ClusterLightPass.cpp) · [影のパス](../Projects/Graphics/src/Passes/Geometry/Lighting/ShadowPass.cpp)
+**記事の比較表**は Deferred ビューに標準の不透明 PBR、独自の不透明材質、半透明材質を置き、順に `GBuffer`、`ForwardOpaque`、`ForwardTransparent` と埋める。光源の話は、空間の区画ごとに参照するライトを絞る方法と、視距離の区間ごとに影を描くカスケードの図を、この表に添える。 [クラスタのライト](../Projects/Graphics/src/Features/Geometry/Lighting/ClusterLightPass.cpp) · [影のパス](../Projects/Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp)
 
 ### #11　FBZZEngineのSSRとTAA！（FBZZGraphics・前提 #10）
 
-床に物体が映る場面を使う。画面空間反射（SSR）は現在の画面の深度から反射先を探すため、映したい物体が画面外に出ると、その表面をこの方法で参照できない。時間方向のアンチエイリアシング（TAA）は、前フレームの同じ表面を探して色を混ぜる。`TAA.hlsl` では有効な速度があると `previousUV = uv - velocity.xy` で前の画素位置を求める。 [SSR の入力](../Projects/Graphics/src/Passes/PostProcess/SSRPass.cpp#L42) · [TAA のパス](../Projects/Graphics/src/Passes/PostProcess/TAAPass.cpp) · [再投影と履歴深度の照合](../Assets/Shaders/PostProcess/AntiAliasing/TAA.hlsl#L199)
+床に物体が映る場面を使う。画面空間反射（SSR）は現在の画面の深度から反射先を探すため、映したい物体が画面外に出ると、その表面をこの方法で参照できない。時間方向のアンチエイリアシング（TAA）は、前フレームの同じ表面を探して色を混ぜる。`TAA.hlsl` では有効な速度があると `previousUV = uv - velocity.xy` で前の画素位置を求める。 [SSR の入力](../Projects/Graphics/src/Features/PostProcess/SSRPass.cpp#L42) · [TAA のパス](../Projects/Graphics/src/Features/PostProcess/TAAPass.cpp) · [再投影と履歴深度の照合](../Assets/Shaders/PostProcess/AntiAliasing/TAA.hlsl#L199)
 
 **記事の図**は現在と前フレームの2枚。物体が横に動いたとき、表面上の画素からは前の位置へ矢印を引き、新しく露出した背景では深度が合わず履歴を採用できない例を描く。SSR が使える範囲と、TAA が過去の色を信頼できる条件を一枚で説明できる。
 
 ### #12　FBZZEngineのHi-Zカリング！（FBZZGraphics・前提 #11）
 
-壁と、その奥に完全に隠れる静的メッシュを置く。Hi-Z は深度を粗い解像度までまとめた階層で、候補の投影範囲がすべて隠れているかを調べられる。`CullOccludedMeshes` と計算シェーダーを追い、遮蔽が確定した候補の間接描画引数 `instanceCount` が0になる箇所を読む。GPU が作った引数を描画に使えば、可視判定を CPU へ読み戻す往復を省ける。 [深度階層とパスの設計](design/occlusion-culling.md) · [呼び出し側](../Projects/Graphics/src/Passes/Geometry/GeometryPassHelpers.cpp#L231) · [0 または 1 を書く箇所](../Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl#L45)
+壁と、その奥に完全に隠れる静的メッシュを置く。Hi-Z は深度を粗い解像度までまとめた階層で、候補の投影範囲がすべて隠れているかを調べられる。`CullOccludedMeshes` と計算シェーダーを追い、遮蔽が確定した候補の間接描画引数 `instanceCount` が0になる箇所を読む。GPU が作った引数を描画に使えば、可視判定を CPU へ読み戻す往復を省ける。 [深度階層とパスの設計](design/occlusion-culling.md) · [呼び出し側](../Projects/Graphics/src/Features/Geometry/GeometryPassHelpers.cpp#L231) · [0 または 1 を書く箇所](../Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl#L45)
 
-**記事の比較**では「壁で隠れる」と「視錐台からはみ出す」を別々に描く。後者では、高密度な静的メッシュを小さな三角形のまとまり（Meshlet）に分ける経路を読む。対象全体が見える場合と十分にはみ出す場合で経路が変わる。Bindless はシェーダーが番号で資源を参照する仕組みで、この例では頂点と Meshlet データの参照を担う。 [Meshlet の選択条件](../Projects/Graphics/src/Pipeline/Geometry/MeshletDrawHelpers.cpp) · [GPU 駆動描画の比較条件](design/gpu-driven-geometry.md) · [Bindless の設計](design/bindless.md)
+**記事の比較**では「壁で隠れる」と「視錐台からはみ出す」を別々に描く。後者では、高密度な静的メッシュを小さな三角形のまとまり（Meshlet）に分ける経路を読む。対象全体が見える場合と十分にはみ出す場合で経路が変わる。Bindless はシェーダーが番号で資源を参照する仕組みで、この例では頂点と Meshlet データの参照を担う。 [Meshlet の選択条件](../Projects/Graphics/src/Features/Pipeline/Geometry/MeshletDrawHelpers.cpp) · [GPU 駆動描画の比較条件](design/gpu-driven-geometry.md) · [Bindless の設計](design/bindless.md)
 
 ## 形状の重なりから足の接地まで
 
