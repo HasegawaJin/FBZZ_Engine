@@ -8,7 +8,7 @@
 #include "../Geometry/PreparedSkinningBackend.hpp"
 #include "../Visibility/GpuCullDrawQueue.hpp"
 #include "QueuedComputeComposite.hpp"
-#include "ThreadedRendererResources.hpp"
+#include "ThreadedRenderer.hpp"
 #include <Graphics/Renderer/Commands/RenderThread.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
 #include <Graphics/Renderer/Geometry/SkinningPolicy.hpp>
@@ -33,7 +33,6 @@
 #include <imgui.h>
 
 namespace fbzz::renderer {
-class ThreadedRenderer;
 namespace {
 
 /// @note Classification is private to this Graphics DLL; a consumed token cannot classify reentrant closures.
@@ -46,15 +45,11 @@ bool ConsumeCpuShadowTransfer(IRenderer& renderer)
     return std::exchange(s_cpuShadowTransfer, nullptr) == &renderer;
 }
 
-enum class ResourceSubmitOutcome : uint8_t { UNKNOWN, SUCCESS, MIXED, REENTRY, NO_QUEUED, WORKER, SERIAL_EXHAUSTED, BUSY };
-enum class EarlySubmitKind : uint8_t { CPU_SHADOW_TRANSFERS, SKINNING_READ_AHEAD };
-enum class VertexBufferAccess : uint8_t { UNKNOWN, PRESERVING };
 constexpr std::array<const char*, 8> RESOURCE_SUBMIT_LABELS{
     "AsyncResourceSubmit::Unknown", "AsyncResourceSubmit::Success", "AsyncResourceSubmit::Mixed",
     "AsyncResourceSubmit::Reentry", "AsyncResourceSubmit::NoQueued", "AsyncResourceSubmit::Worker",
     "AsyncResourceSubmit::SerialExhausted", "AsyncResourceSubmit::Busy"};
 
-enum class OpaqueQueueOrigin : uint8_t { OTHER, RESOURCE_UPDATE, IMGUI_GPU_PREPARE, BEGIN_FRAME, GPU_PROFILER };
 struct OpaqueQueueLabels { const char* atFront; const char* afterPending; };
 constexpr std::array<OpaqueQueueLabels, 5> OPAQUE_QUEUE_LABELS{{
     {"OpaqueQueue::Other::AtFront", "OpaqueQueue::Other::AfterPending"},
@@ -187,43 +182,6 @@ struct DispatchCommand {
     void operator()() const { renderer.Dispatch(call, resources); }
 };
 
-using CommandList = std::vector<std::function<void()>>;
-
-/// @note Producer は idle 待ちまたは submission reservation 後だけ取得する。worker は完了通知前に返却し、既存 mutex で同期する。
-class CommandStoragePool final {
-public:
-    CommandList Acquire()
-    {
-        size_t selected = 0;
-        for (size_t index = 1; index < m_recycled.size(); ++index) {
-            if (m_recycled[index].capacity() > m_recycled[selected].capacity()) {
-                selected = index;
-            }
-        }
-        return std::move(m_recycled[selected]);
-    }
-    /// @pre Capture の破棄が完了した空配列だけを渡す。
-    void Recycle(CommandList&& commands)
-    {
-        assert(commands.empty());
-        if (commands.capacity() == 0 || commands.capacity() > MAX_COMMANDS) {
-            return;
-        }
-        size_t selected = 0;
-        for (size_t index = 1; index < m_recycled.size(); ++index) {
-            if (m_recycled[index].capacity() < m_recycled[selected].capacity()) {
-                selected = index;
-            }
-        }
-        if (commands.capacity() > m_recycled[selected].capacity()) {
-            m_recycled[selected] = std::move(commands);
-        }
-    }
-private:
-    static constexpr size_t MAX_COMMANDS = 16384;
-    std::array<CommandList, 3> m_recycled;
-};
-
 class RenderCommands final : public IRenderFrame {
 public:
     RenderCommands(CommandList commands, CommandStoragePool& storage) : m_commands(std::move(commands)), m_storage(storage) {}
@@ -351,634 +309,685 @@ std::shared_ptr<T> AcquireGuiSnapshot(std::vector<std::shared_ptr<T>>& pool)
 
 } // namespace
 
-class ThreadedRenderer final : public ThreadedRendererResources {
-public:
-    explicit ThreadedRenderer(std::unique_ptr<IRenderer> native)
-        : ThreadedRendererResources(*this, std::move(native)), m_capabilities(m_native->GetCapabilities()),
-          m_supportsIndirectDraw(m_native->SupportsIndirectDraw()),
-          m_supportsMeshShaders(m_native->SupportsMeshShaders()),
-          m_width(m_native->GetWidth()), m_height(m_native->GetHeight()), m_vsync(m_native->GetVSync())
-    {
-        cpu_trace::InitializeFromEnvironment();
-        cpu_trace::RegisterThread(&m_thread);
-        m_native->SetCpuExecutor(this);
-        RegisterRenderer(*this, *this);
-    }
-    ~ThreadedRenderer() override { UnregisterRenderer(*this); Shutdown(); }
+ThreadedRenderer::ThreadedRenderer(std::unique_ptr<IRenderer> native)
+    : ThreadedRendererResources(*this, std::move(native)), m_capabilities(m_native->GetCapabilities()),
+      m_supportsIndirectDraw(m_native->SupportsIndirectDraw()),
+      m_supportsMeshShaders(m_native->SupportsMeshShaders()),
+      m_width(m_native->GetWidth()), m_height(m_native->GetHeight()), m_vsync(m_native->GetVSync())
+{
+    cpu_trace::InitializeFromEnvironment();
+    cpu_trace::RegisterThread(&m_thread);
+    m_native->SetCpuExecutor(this);
+    RegisterRenderer(*this, *this);
+}
 
-    template<typename Function>
-    auto Sync(Function&& function, std::source_location caller = std::source_location::current()) -> decltype(function())
-    {
-        m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
-        if (IsRenderThread()) {
-            return function();
-        }
-        const cpu_trace::SourceScope traceSource(cpu_trace::Source::UNKNOWN, caller.function_name(), true);
-        cpu_trace::Count(cpu_trace::Counter::SYNC);
-        // 同期 API の要求元を別 scope に残し、同名の packet 完了待ちから原因の操作を辿れるようにする。
-        const profiler::ProfileScope callerScope(profiler::ProfilerMarker(caller.function_name(), "Render synchronization"));
-        FBZZ_PROFILE_SCOPE("ThreadedRenderer::Sync");
-        cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
-        const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
-        std::lock_guard executionLock(m_executionMutex);
-        profiler::frame_timeline::End(timelineMutex);
-        traceAcquire.Acquired();
-        const SynchronousScope synchronousScope(m_synchronousActive);
-        using Result = decltype(function());
-        if constexpr (std::is_void_v<Result>) {
-            ExecuteAndWait([&function] { function(); });
-        } else {
-            Result result{};
-            ExecuteAndWait([&result, &function] { result = function(); });
-            return result;
-        }
-    }
+ThreadedRenderer::~ThreadedRenderer()
+{
+    UnregisterRenderer(*this);
+    Shutdown();
+}
 
-    void Record(std::function<void()> command, bool cpuShadowTransfer = false,
-        OpaqueQueueOrigin opaqueOrigin = OpaqueQueueOrigin::OTHER,
-        VertexBufferAccess bufferAccess = VertexBufferAccess::UNKNOWN)
-    {
-        m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
-        if (IsRenderThread()) { command(); return; }
-        {
-            std::lock_guard lock(m_commandsMutex);
-            if (m_cpuFrameOpen) {
-                // Count only the first opaque entry in this pending vector; labels classify diagnostics, never eligibility.
-                if (!cpuShadowTransfer && m_resourceUpdatesOnly && cpu_trace::HasSelectedFrame()) {
-                    const auto& labels = OPAQUE_QUEUE_LABELS[static_cast<size_t>(opaqueOrigin)];
-                    const cpu_trace::SourceScope traceOpaque(cpu_trace::Source::UNKNOWN,
-                        m_commands.empty() ? labels.atFront : labels.afterPending);
-                }
-                m_resourceUpdatesOnly &= cpuShadowTransfer;
-                m_pendingBufferMutation |= bufferAccess == VertexBufferAccess::UNKNOWN;
-                m_commands.push_back(std::move(command));
-                return;
-            }
-        }
-        Sync(std::move(command));
+template<typename Function>
+auto ThreadedRenderer::Sync(Function&& function, std::source_location caller) -> decltype(function())
+{
+    m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
+    if (IsRenderThread()) {
+        return function();
     }
-
-    void RecordBufferStatePreserving(std::function<void()> command, OpaqueQueueOrigin origin = OpaqueQueueOrigin::OTHER)
-    {
-        Record(std::move(command), false, origin, VertexBufferAccess::PRESERVING);
+    const cpu_trace::SourceScope traceSource(cpu_trace::Source::UNKNOWN, caller.function_name(), true);
+    cpu_trace::Count(cpu_trace::Counter::SYNC);
+    // 同期 API の要求元を別 scope に残し、同名の packet 完了待ちから原因の操作を辿れるようにする。
+    const profiler::ProfileScope callerScope(profiler::ProfilerMarker(caller.function_name(), "Render synchronization"));
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::Sync");
+    cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
+    const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
+    std::lock_guard executionLock(m_executionMutex);
+    profiler::frame_timeline::End(timelineMutex);
+    traceAcquire.Acquired();
+    const SynchronousScope synchronousScope(m_synchronousActive);
+    using Result = decltype(function());
+    if constexpr (std::is_void_v<Result>) {
+        ExecuteAndWait([&function] { function(); });
+    } else {
+        Result result{};
+        ExecuteAndWait([&result, &function] { result = function(); });
+        return result;
     }
+}
 
-    const char* GetBackendName() const override { return m_native->GetBackendName(); }
-    bool SupportsIndirectDraw() const override { return m_supportsIndirectDraw; }
-    bool SupportsMeshShaders() const override { return m_supportsMeshShaders; }
-    void BeginCpuFrame(uint64_t serial) override
+void ThreadedRenderer::Record(std::function<void()> command, bool cpuShadowTransfer,
+    OpaqueQueueOrigin opaqueOrigin, VertexBufferAccess bufferAccess)
+{
+    m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
+    if (IsRenderThread()) { command(); return; }
     {
-        m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
-        cpu_trace::BeginFrame(&m_thread, serial);
         std::lock_guard lock(m_commandsMutex);
-        assert(!m_cpuFrameOpen && m_commands.empty() && m_frameTailOperations.empty());
-        m_resourceUpdatesOnly = true;
-        m_pendingBufferMutation = false;
-        m_skinningReadAheadSerial = 0;
-        m_applicationSerial = serial;
-        m_cpuFrameOpen = true;
-    }
-    void WaitForCpuFrame() override
-    {
-        m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
-        if (IsRenderThread()) {
+        if (m_cpuFrameOpen) {
+            // Count only the first opaque entry in this pending vector; labels classify diagnostics, never eligibility.
+            if (!cpuShadowTransfer && m_resourceUpdatesOnly && cpu_trace::HasSelectedFrame()) {
+                const auto& labels = OPAQUE_QUEUE_LABELS[static_cast<size_t>(opaqueOrigin)];
+                const cpu_trace::SourceScope traceOpaque(cpu_trace::Source::UNKNOWN,
+                    m_commands.empty() ? labels.atFront : labels.afterPending);
+            }
+            m_resourceUpdatesOnly &= cpuShadowTransfer;
+            m_pendingBufferMutation |= bufferAccess == VertexBufferAccess::UNKNOWN;
+            m_commands.push_back(std::move(command));
             return;
         }
-        FBZZ_PROFILE_SCOPE("ThreadedRenderer::WaitForCpuFrame");
-        cpu_trace::Count(cpu_trace::Counter::CPU_FRAME_WAIT);
-        cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
-        const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
-        std::lock_guard executionLock(m_executionMutex);
-        profiler::frame_timeline::End(timelineMutex);
-        traceAcquire.Acquired();
-        const SynchronousScope synchronousScope(m_synchronousActive);
-        {
-            // Keep the queue locked through the idle witness; in-flight work, input destruction and reserved submissions retain the full pump/drain path.
-            std::lock_guard commandsLock(m_commandsMutex);
-            if (m_commands.empty() && m_thread.TryIsIdle()) {
-                return;
-            }
-        }
-        Flush();
     }
-    void CancelCpuFrame() override
-    {
-        m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
-        std::lock_guard lock(m_commandsMutex);
-        m_commands.clear();
-        m_frameTailOperations.clear();
-        m_resourceUpdatesOnly = true;
-        m_pendingBufferMutation = false;
-        m_cpuFrameOpen = false;
+    Sync(std::move(command));
+}
+
+void ThreadedRenderer::RecordBufferStatePreserving(std::function<void()> command, OpaqueQueueOrigin origin)
+{
+    Record(std::move(command), false, origin, VertexBufferAccess::PRESERVING);
+}
+
+void ThreadedRenderer::BeginCpuFrame(uint64_t serial)
+{
+    m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
+    cpu_trace::BeginFrame(&m_thread, serial);
+    std::lock_guard lock(m_commandsMutex);
+    assert(!m_cpuFrameOpen && m_commands.empty() && m_frameTailOperations.empty());
+    m_resourceUpdatesOnly = true;
+    m_pendingBufferMutation = false;
+    m_skinningReadAheadSerial = 0;
+    m_applicationSerial = serial;
+    m_cpuFrameOpen = true;
+}
+
+void ThreadedRenderer::WaitForCpuFrame()
+{
+    m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
+    if (IsRenderThread()) {
+        return;
     }
-    void SetRenderWaitPump(void (*pump)()) override { m_thread.SetWaitPump(pump); }
-    bool IsRenderThread() const override { return m_thread.IsCurrentThread(); }
-    bool SupportsPreparedSkinning() const noexcept { return prepared_skinning_detail::HasRegisteredBackend(*m_native); }
-    void ExecuteResourceOperation(const std::function<void()>& operation) override { Sync(operation); }
-    std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareSkinning(ResourceManager& resources,
-        ResourceHandle<ShaderTag> shader, std::span<const CapturedSkinningRequest> requests,
-        std::span<const math::Matrix4> matrices)
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::WaitForCpuFrame");
+    cpu_trace::Count(cpu_trace::Counter::CPU_FRAME_WAIT);
+    cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
+    const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
+    std::lock_guard executionLock(m_executionMutex);
+    profiler::frame_timeline::End(timelineMutex);
+    traceAcquire.Acquired();
+    const SynchronousScope synchronousScope(m_synchronousActive);
     {
-        return Sync([&] { return prepared_skinning_detail::PrepareExactNative(*m_native, resources, shader, requests, matrices); });
+        // Keep the queue locked through the idle witness; in-flight work, input destruction and reserved submissions retain the full pump/drain path.
+        std::lock_guard commandsLock(m_commandsMutex);
+        if (m_commands.empty() && m_thread.TryIsIdle()) {
+            return;
+        }
     }
-    bool TryObserveIdleReadBoundary(uint64_t& submission, uint64_t& revision)
+    Flush();
+}
+
+void ThreadedRenderer::CancelCpuFrame()
+{
+    m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
+    std::lock_guard lock(m_commandsMutex);
+    m_commands.clear();
+    m_frameTailOperations.clear();
+    m_resourceUpdatesOnly = true;
+    m_pendingBufferMutation = false;
+    m_cpuFrameOpen = false;
+}
+
+bool ThreadedRenderer::SupportsPreparedSkinning() const noexcept
+{
+    return prepared_skinning_detail::HasRegisteredBackend(*m_native);
+}
+
+void ThreadedRenderer::ExecuteResourceOperation(const std::function<void()>& operation)
+{
+    SyncCall<RendererCall::ExecuteResourceOperation>(operation);
+}
+
+std::unique_ptr<prepared_skinning_detail::NativeWork> ThreadedRenderer::PrepareSkinning(ResourceManager& resources,
+    ResourceHandle<ShaderTag> shader, std::span<const CapturedSkinningRequest> requests,
+    std::span<const math::Matrix4> matrices)
+{
+    return SyncCall<RendererCall::PrepareSkinning>([&] { return prepared_skinning_detail::PrepareExactNative(*m_native, resources, shader, requests, matrices); });
+}
+
+bool ThreadedRenderer::TryObserveIdleReadBoundary(uint64_t& submission, uint64_t& revision)
+{
+    if (std::this_thread::get_id() != m_producerThread || IsRenderThread()) {
+        return false;
+    }
+    std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
+    if (!executionLock.owns_lock() || m_synchronousActive || m_shutdown) {
+        return false;
+    }
+    std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
+    if (!commandsLock.owns_lock() || !m_commands.empty() || !m_thread.TryIsIdle()) {
+        return false;
+    }
+    submission = m_submissionSerial;
+    revision = m_bufferReadRevision.load(std::memory_order_relaxed);
+    return true;
+}
+
+bool ThreadedRenderer::TryWithStableBufferStates(void (*read)(void*), void* context)
+{
+    if (std::this_thread::get_id() != m_producerThread) {
+        return false;
+    }
+    std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
+    if (!executionLock.owns_lock() || m_synchronousActive || m_shutdown) {
+        return false;
+    }
+    uint64_t revision = 0;
     {
-        if (std::this_thread::get_id() != m_producerThread || IsRenderThread()) {
-            return false;
-        }
-        std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
-        if (!executionLock.owns_lock() || m_synchronousActive || m_shutdown) {
-            return false;
-        }
         std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
-        if (!commandsLock.owns_lock() || !m_commands.empty() || !m_thread.TryIsIdle()) {
+        if (!commandsLock.owns_lock() || m_pendingBufferMutation) {
             return false;
         }
-        submission = m_submissionSerial;
         revision = m_bufferReadRevision.load(std::memory_order_relaxed);
-        return true;
     }
-    bool TryWithStableBufferStates(void (*read)(void*), void* context)
-    {
-        if (std::this_thread::get_id() != m_producerThread) {
-            return false;
-        }
-        std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
-        if (!executionLock.owns_lock() || m_synchronousActive || m_shutdown) {
-            return false;
-        }
-        uint64_t revision = 0;
-        {
-            std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
-            if (!commandsLock.owns_lock() || m_pendingBufferMutation) {
-                return false;
-            }
-            revision = m_bufferReadRevision.load(std::memory_order_relaxed);
-        }
-        if (m_bufferMutationSerial != 0 && !m_thread.TryHasCompleted(m_bufferMutationSerial)) {
-            return false;
-        }
-        // 頂点バッファーを更新できるパケットは完了済み。実値を読む間も新しいパケットの送信を防ぐ。
-        read(context);
-        std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
-        return commandsLock.owns_lock() && !m_pendingBufferMutation
-            && m_bufferReadRevision.load(std::memory_order_relaxed) == revision;
+    if (m_bufferMutationSerial != 0 && !m_thread.TryHasCompleted(m_bufferMutationSerial)) {
+        return false;
     }
-    bool RecordResourceUpdate(std::function<void()> operation) override
-    {
-        const bool cpuShadowTransfer = ConsumeCpuShadowTransfer(*this);
-        const bool preservesBuffers = std::exchange(s_bufferStatePreservingTransfer, nullptr) == this;
-        if (IsRenderThread()) {
-            return false;
-        }
-        Record(std::move(operation), cpuShadowTransfer, OpaqueQueueOrigin::RESOURCE_UPDATE,
-            preservesBuffers ? VertexBufferAccess::PRESERVING : VertexBufferAccess::UNKNOWN);
-        return true;
+    // 頂点バッファーを更新できるパケットは完了済み。実値を読む間も新しいパケットの送信を防ぐ。
+    read(context);
+    std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
+    return commandsLock.owns_lock() && !m_pendingBufferMutation
+        && m_bufferReadRevision.load(std::memory_order_relaxed) == revision;
+}
+
+bool ThreadedRenderer::RecordResourceUpdate(std::function<void()> operation)
+{
+    const bool cpuShadowTransfer = ConsumeCpuShadowTransfer(*this);
+    const bool preservesBuffers = std::exchange(s_bufferStatePreservingTransfer, nullptr) == this;
+    if (IsRenderThread()) {
+        return false;
     }
-    bool RecordFrameTail(std::function<void()> operation)
-    {
-        if (IsRenderThread()) {
-            return false;
-        }
-        std::lock_guard lock(m_commandsMutex);
-        if (!m_cpuFrameOpen) {
-            return false;
-        }
-        m_frameTailOperations.push_back(std::move(operation));
-        return true;
+    RecordCall<RendererCall::RecordResourceUpdate>(std::move(operation), OpaqueQueueOrigin::RESOURCE_UPDATE,
+        preservesBuffers ? VertexBufferAccess::PRESERVING : VertexBufferAccess::UNKNOWN, cpuShadowTransfer);
+    return true;
+}
+
+bool ThreadedRenderer::RecordFrameTail(std::function<void()> operation)
+{
+    if (IsRenderThread()) {
+        return false;
     }
-    /// @note Registry lifetime is borrowed by the caller; all existing synchronization uses the same execution mutex.
-    ResourceSubmitOutcome TrySubmitPendingCommands(EarlySubmitKind kind)
-    {
-        const bool skinning = kind == EarlySubmitKind::SKINNING_READ_AHEAD;
-        if (IsRenderThread() || (skinning && std::this_thread::get_id() != m_producerThread)) {
-            return ResourceSubmitOutcome::WORKER;
-        }
-        std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
-        if (!executionLock.owns_lock()) {
-            return ResourceSubmitOutcome::BUSY;
-        }
-        if (m_synchronousActive) {
-            return ResourceSubmitOutcome::REENTRY;
-        }
-        std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
-        if (!commandsLock.owns_lock()) {
-            return ResourceSubmitOutcome::BUSY;
-        }
-        if (m_shutdown || !m_cpuFrameOpen || m_commands.empty()) {
-            return ResourceSubmitOutcome::NO_QUEUED;
-        }
-        if (skinning && m_skinningReadAheadSerial != 0) {
-            return ResourceSubmitOutcome::NO_QUEUED;
-        }
-        if (!skinning && !m_resourceUpdatesOnly) {
-            return ResourceSubmitOutcome::MIXED;
-        }
-        if (m_submissionSerial == std::numeric_limits<uint64_t>::max()) {
-            return ResourceSubmitOutcome::SERIAL_EXHAUSTED;
-        }
-        const uint64_t serial = m_submissionSerial + 1;
-        auto reservation = m_thread.TryReserveSubmission(serial);
-        if (!reservation.IsValid()) {
-            return ResourceSubmitOutcome::BUSY;
-        }
-        const auto commandCount = m_commands.size();
-        auto timelineContext = profiler::frame_timeline::CurrentContext();
-        timelineContext.submissionSerial = serial;
-        profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_SUBMIT, timelineContext, commandCount);
-        auto frame = std::make_unique<RenderCommands>(std::move(m_commands), m_commandStorage);
-        m_commands = m_commandStorage.Acquire();
-        cpu_trace::BindPacket(&m_thread, serial, commandCount);
-        // Commit before publication because the worker may finish immediately after notification.
-        m_submissionSerial = serial;
-        m_resourceUpdatesOnly = true;
-        if (std::exchange(m_pendingBufferMutation, false)) {
-            m_bufferMutationSerial = serial;
-        }
-        if (skinning) {
-            m_skinningReadAheadSerial = serial;
-        }
-        const bool accepted = reservation.Publish(std::move(frame));
-        assert(accepted);
-        cpu_trace::PacketAccepted(&m_thread, serial, accepted);
-        return ResourceSubmitOutcome::SUCCESS;
+    std::lock_guard lock(m_commandsMutex);
+    if (!m_cpuFrameOpen) {
+        return false;
     }
-    void Shutdown() override
-    {
-        if (m_shutdown) {
-            return;
-        }
-        WaitForCpuFrame();
-        Sync([this] { CloseRecordedGpuViews(); m_native->SetCpuExecutor(nullptr); m_native->Shutdown(); });
-        m_thread.Stop();
-        (void)cpu_trace::WriteCsvAfterStop();
-        m_shutdown = true;
+    m_frameTailOperations.push_back(std::move(operation));
+    return true;
+}
+
+ResourceSubmitOutcome ThreadedRenderer::TrySubmitPendingCommands(EarlySubmitKind kind)
+{
+    const bool skinning = kind == EarlySubmitKind::SKINNING_READ_AHEAD;
+    if (IsRenderThread() || (skinning && std::this_thread::get_id() != m_producerThread)) {
+        return ResourceSubmitOutcome::WORKER;
     }
-    void BeginFrame() override
-    {
-        if (m_resizePending) {
-            const auto width = m_width, height = m_height;
-            Record([this, width, height] { m_native->Resize(width, height); });
-            m_resizePending = false;
-        }
-        const auto serial = m_applicationSerial;
-        const bool recording = profiler::Profiler::IsEnabled();
-        RecordBufferStatePreserving([this, serial, recording] {
-            m_workerFrameTimeline = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::WORKER_FRAME, {}, 0, true);
-            profiler::Profiler::SetEnabled(recording);
-            profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
-            CloseRecordedGpuViews();
-            m_native->BeginFrame();
-        }, OpaqueQueueOrigin::BEGIN_FRAME);
+    std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
+    if (!executionLock.owns_lock()) {
+        return ResourceSubmitOutcome::BUSY;
     }
-    void EndFrame() override
-    {
-        {
-            std::lock_guard lock(m_commandsMutex);
-            // 結果が不要な処理はここまで、通常パスが行う同期・早期提出の対象にしない。
-            for (auto& operation : m_frameTailOperations) {
-                m_commands.push_back(std::move(operation));
-            }
-            if (!m_frameTailOperations.empty()) {
-                m_resourceUpdatesOnly = false;
-                m_pendingBufferMutation = true;
-                m_frameTailOperations.clear();
-            }
-        }
-        Record([this] {
-            CloseRecordedGpuViews();
-            m_native->EndFrame();
-            profiler::frame_timeline::End(m_workerFrameTimeline);
-            m_workerFrameTimeline = 0;
-            profiler::Profiler::EndFrame();
-            std::lock_guard lock(m_snapshotMutex);
-            m_completedGpuSnapshot = m_native->GpuProfGetSnapshot();
-            m_completedGpuResults = m_native->GpuProfGetResults();
-        });
-        bool submit = false;
-        { std::lock_guard lock(m_commandsMutex); submit = std::exchange(m_cpuFrameOpen, false); }
-        if (submit) {
-            SubmitCommands();
-        }
+    if (m_synchronousActive) {
+        return ResourceSubmitOutcome::REENTRY;
     }
-    void Clear(const math::Vector4& color) override
-    {
-        RecordBufferStatePreserving([this, color] { m_native->Clear(color); });
+    std::unique_lock commandsLock(m_commandsMutex, std::try_to_lock);
+    if (!commandsLock.owns_lock()) {
+        return ResourceSubmitOutcome::BUSY;
     }
-    void Submit(const DrawCall& call, ResourceManager& resources) override
-    {
-        Record(SubmitCommand{*m_native, resources, call});
+    if (m_shutdown || !m_cpuFrameOpen || m_commands.empty()) {
+        return ResourceSubmitOutcome::NO_QUEUED;
     }
-    void CullDraw(const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback,
-        ResourceManager& resources, const ComputeCall* setup)
-    {
-        Record([this, compute, indirect, fallback, &resources,
-                setup = setup ? std::optional<ComputeCall>(*setup) : std::nullopt] {
-            ExecuteCullDraw(*m_native, resources, compute, indirect, fallback, setup ? &*setup : nullptr);
-        });
+    if (skinning && m_skinningReadAheadSerial != 0) {
+        return ResourceSubmitOutcome::NO_QUEUED;
     }
-    void Dispatch(const ComputeCall& call, ResourceManager& resources) override
-    {
-        Record(DispatchCommand{*m_native, resources, call});
+    if (!skinning && !m_resourceUpdatesOnly) {
+        return ResourceSubmitOutcome::MIXED;
     }
-    void ComputeComposite(const ComputeCall& compute, ResourceHandle<RenderTargetTag> target,
-        const DrawCall& composite, ResourceManager& resources)
-    {
-        Record([this, compute, target, composite, &resources] {
-            FBZZ_PROFILE_SCOPE("Render::ComputeComposite");
-            if (!m_native->TryDispatch(compute, resources)) {
-                return;
-            }
-            m_native->SetRenderTarget(target, resources);
-            m_native->Submit(composite, resources);
-        });
-        if (IsRenderThread()) {
-            return;
-        }
-        bool frameOpen = false;
-        { std::lock_guard lock(m_commandsMutex); frameOpen = m_cpuFrameOpen; }
-        // Publish at the original dispatch boundary so removing the receipt does not postpone the frame's native work until EndFrame.
-        if (frameOpen) {
-            SubmitCommands();
-        }
+    if (m_submissionSerial == std::numeric_limits<uint64_t>::max()) {
+        return ResourceSubmitOutcome::SERIAL_EXHAUSTED;
     }
-    bool TryDispatch(const ComputeCall& call, ResourceManager& resources) override
-    {
-        return Sync([&] { return m_native->TryDispatch(call, resources); });
+    const uint64_t serial = m_submissionSerial + 1;
+    auto reservation = m_thread.TryReserveSubmission(serial);
+    if (!reservation.IsValid()) {
+        return ResourceSubmitOutcome::BUSY;
     }
-    void TryDispatchSequence(std::span<const ComputeCall> calls, std::span<uint8_t> receipts,
-        ResourceManager& resources, bool stopOnFailure)
-    {
-        Sync([&] { DispatchSequenceNative(*m_native, resources, calls, receipts, stopOnFailure); });
-    }
-    bool RenderDebugPreview(const DrawCall& call, ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override
-    {
-        return Sync([&] { return m_native->RenderDebugPreview(call, target, resources); });
-    }
-    void BeginComputeBatch() override { Record([this] { m_native->BeginComputeBatch(); }); }
-    void EndComputeBatch() override { Record([this] { m_native->EndComputeBatch(); }); }
-    bool BeginAsyncCompute(ResourceManager& resources) override
-    {
-        return Sync([&] { return m_native->BeginAsyncCompute(resources); });
-    }
-    void EndAsyncCompute() override { Record([this] { m_native->EndAsyncCompute(); }); }
-    void SetRenderWhenOccluded(bool enabled) override { Record([this, enabled] { m_native->SetRenderWhenOccluded(enabled); }); }
-    void Resize(uint32_t width, uint32_t height) override
-    {
-        // WM_SIZE から Present 待ちへ入らない。次の物理フレーム開始前に Render Thread で適用する。
-        m_width = width;
-        m_height = height;
-        m_resizePending = true;
-    }
-    uint32_t GetWidth() const override { return m_width; }
-    uint32_t GetHeight() const override { return m_height; }
-    void SetVSync(bool enabled) override { m_vsync = enabled; Record([this, enabled] { m_native->SetVSync(enabled); }); }
-    bool GetVSync() const override { return m_vsync; }
-    void SetRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override
-    {
-        RecordBufferStatePreserving([this, target, &resources] { m_native->SetRenderTarget(target, resources); });
-    }
-    bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override
-    {
-        if (colors.empty() || colors.size() > 8u) {
-            return false;
-        }
-        std::array<RenderTargetColorAttachment, 8> owned{};
-        std::copy(colors.begin(), colors.end(), owned.begin());
-        return Sync([this, owned, count = colors.size(), &resources] {
-            return m_native->SetRenderTargetColors(std::span{owned.data(), count}, resources);
-        });
-    }
-    void RequestPipeline(const PipelineRequest& request, ResourceManager& resources) override
-    {
-        Record([this, request, &resources] { m_native->RequestPipeline(request, resources); });
-    }
-    void FlushPipelineRequests() override { Record([this] { m_native->FlushPipelineRequests(); }); }
-    uint64_t GetLatePipelineBuildCount() const override
-    {
-        return const_cast<ThreadedRenderer*>(this)->Sync([&] { return m_native->GetLatePipelineBuildCount(); });
-    }
-    void ClearDepth() override { Record([this] { m_native->ClearDepth(); }); }
-    void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override
-    {
-        Record([=, this] { m_native->ClearDepthRegion(x, y, width, height); });
-    }
-    void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override
-    {
-        Record([=, this] { m_native->SetViewport(x, y, width, height); });
-    }
-    void SetRenderTargetFace(ResourceHandle<RenderTargetTag> target, uint32_t face, uint32_t mip, ResourceManager& resources) override
-    {
-        Record([this, target, face, mip, &resources] { m_native->SetRenderTargetFace(target, face, mip, resources); });
-    }
-    GraphicsCapabilities GetCapabilities() const override { return m_capabilities; }
-    bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources) override
-    {
-        return Sync([&] { return m_native->BuildAccelerationStructure(handle, resources); });
-    }
-    void GpuProfBeginFrame() override { Record([this] { m_native->GpuProfBeginFrame(); }, false, OpaqueQueueOrigin::GPU_PROFILER); }
-    void GpuProfEndFrame() override { Record([this] { m_native->GpuProfEndFrame(); }, false, OpaqueQueueOrigin::GPU_PROFILER); }
-    void GpuProfBeginPass(const char* name) override
-    {
-        Record([this, name = std::string(name ? name : "Unnamed")] {
-            if (m_recordedGpuViews.empty() || m_recordedGpuViews.back()) {
-                m_native->GpuProfBeginPass(name.c_str());
-            }
-        }, false, OpaqueQueueOrigin::GPU_PROFILER);
-    }
-    void GpuProfEndPass(const char* name) override
-    {
-        Record([this, name = std::string(name ? name : "Unnamed")] {
-            if (m_recordedGpuViews.empty() || m_recordedGpuViews.back()) {
-                m_native->GpuProfEndPass(name.c_str());
-            }
-        }, false, OpaqueQueueOrigin::GPU_PROFILER);
-    }
-    bool GpuProfBeginView(const GpuProfilerViewMetadata& metadata) override
-    {
-        return Sync([&] { return m_native->GpuProfBeginView(metadata); });
-    }
-    void GpuProfEndView() override { Record([this] { m_native->GpuProfEndView(); }, false, OpaqueQueueOrigin::GPU_PROFILER); }
-    bool GpuProfRecordView(const GpuProfilerViewMetadata& metadata) override
-    {
-        // Only the worker owns recording success; metadata is copied before producer inputs can change.
-        /// @see https://docs.godotengine.org/en/stable/classes/class_renderingserver.html#class-renderingserver-method-call-on-render-thread Queued render-thread calls.
-        Record([this, metadata] {
-            const bool parentEnabled = m_recordedGpuViews.empty() || m_recordedGpuViews.back();
-            const bool opened = parentEnabled && m_native->GpuProfBeginView(metadata);
-            m_recordedGpuViews.push_back(opened);
-        }, false, OpaqueQueueOrigin::GPU_PROFILER);
-        return true;
-    }
-    void GpuProfEndRecordedView() override
-    {
-        Record([this] {
-            assert(!m_recordedGpuViews.empty());
-            if (m_recordedGpuViews.empty()) {
-                return;
-            }
-            const bool opened = m_recordedGpuViews.back();
-            m_recordedGpuViews.pop_back();
-            if (opened) {
-                m_native->GpuProfEndView();
-            }
-        }, false, OpaqueQueueOrigin::GPU_PROFILER);
-    }
-    void GpuProfCollect() override { Record([this] { m_native->GpuProfCollect(); }, false, OpaqueQueueOrigin::GPU_PROFILER); }
-    const std::vector<GpuPassProfile>& GpuProfGetResults() const override
-    {
-        std::lock_guard lock(m_snapshotMutex);
-        m_gpuResults = m_completedGpuResults;
-        return m_gpuResults;
-    }
-    const GpuProfilerSnapshot& GpuProfGetSnapshot() const override
-    {
-        std::lock_guard lock(m_snapshotMutex);
-        m_gpuSnapshot = m_completedGpuSnapshot;
-        return m_gpuSnapshot;
-    }
-private:
-    void CloseRecordedGpuViews()
-    {
-        // A synchronous operation may have executed a begin before CancelCpuFrame discarded its pending end.
-        while (!m_recordedGpuViews.empty()) {
-            const bool opened = m_recordedGpuViews.back();
-            m_recordedGpuViews.pop_back();
-            if (opened) {
-                m_native->GpuProfEndView();
-            }
-        }
-    }
-    void ExecuteAndWait(std::function<void()> operation)
-    {
-        WaitForSubmissionSlot();
-        std::vector<std::function<void()>> commands;
-        {
-            std::lock_guard lock(m_commandsMutex);
-            commands = std::move(m_commands);
-            m_commands = m_commandStorage.Acquire();
-            m_resourceUpdatesOnly = true;
-            m_pendingBufferMutation = false;
-        }
-        commands.push_back(std::move(operation));
-        const auto serial = ++m_submissionSerial;
+    const auto commandCount = m_commands.size();
+    auto timelineContext = profiler::frame_timeline::CurrentContext();
+    timelineContext.submissionSerial = serial;
+    profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_SUBMIT, timelineContext, commandCount);
+    auto frame = std::make_unique<RenderCommands>(std::move(m_commands), m_commandStorage);
+    m_commands = m_commandStorage.Acquire();
+    cpu_trace::BindPacket(&m_thread, serial, commandCount);
+    // Commit before publication because the worker may finish immediately after notification.
+    m_submissionSerial = serial;
+    m_resourceUpdatesOnly = true;
+    if (std::exchange(m_pendingBufferMutation, false)) {
         m_bufferMutationSerial = serial;
-        auto timelineContext = profiler::frame_timeline::CurrentContext();
-        timelineContext.submissionSerial = serial;
-        timelineContext.targetSerial = serial;
-        const profiler::frame_timeline::ContextScope timelineOrigin(timelineContext);
-        profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_SUBMIT, {}, commands.size());
-        cpu_trace::BindPacket(&m_thread, serial, commands.size());
-        FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitPacket");
-        bool accepted = false;
-        {
-            FBZZ_PROFILE_SCOPE("ThreadedRenderer::PacketAcceptance");
-            const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::ACCEPTANCE);
-            const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_ACCEPTANCE);
-            accepted = m_thread.Submit(serial, std::make_unique<RenderCommands>(std::move(commands), m_commandStorage));
+    }
+    if (skinning) {
+        m_skinningReadAheadSerial = serial;
+    }
+    const bool accepted = reservation.Publish(std::move(frame));
+    assert(accepted);
+    cpu_trace::PacketAccepted(&m_thread, serial, accepted);
+    return ResourceSubmitOutcome::SUCCESS;
+}
+
+void ThreadedRenderer::Shutdown()
+{
+    if (m_shutdown) {
+        return;
+    }
+    WaitForCpuFrame();
+    Sync([this] { CloseRecordedGpuViews(); m_native->SetCpuExecutor(nullptr); m_native->Shutdown(); });
+    m_thread.Stop();
+    (void)cpu_trace::WriteCsvAfterStop();
+    m_shutdown = true;
+}
+
+void ThreadedRenderer::BeginFrame()
+{
+    if (m_resizePending) {
+        const auto width = m_width, height = m_height;
+        Record([this, width, height] { m_native->Resize(width, height); });
+        m_resizePending = false;
+    }
+    const auto serial = m_applicationSerial;
+    const bool recording = profiler::Profiler::IsEnabled();
+    RecordBufferStatePreserving([this, serial, recording] {
+        m_workerFrameTimeline = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::WORKER_FRAME, {}, 0, true);
+        profiler::Profiler::SetEnabled(recording);
+        profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
+        CloseRecordedGpuViews();
+        m_native->BeginFrame();
+    }, OpaqueQueueOrigin::BEGIN_FRAME);
+}
+
+void ThreadedRenderer::EndFrame()
+{
+    {
+        std::lock_guard lock(m_commandsMutex);
+        // 結果が不要な処理はここまで、通常パスが行う同期・早期提出の対象にしない。
+        for (auto& operation : m_frameTailOperations) {
+            m_commands.push_back(std::move(operation));
         }
-        cpu_trace::PacketAccepted(&m_thread, serial, accepted);
-        assert(accepted);
-        if (accepted) {
-            FBZZ_PROFILE_SCOPE("ThreadedRenderer::PacketCompletionWait");
-            const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::COMPLETION);
-            const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_COMPLETION);
-            const bool completed = m_thread.WaitUntilCompleted(serial);
-            assert(completed);
-            (void)completed;
+        if (!m_frameTailOperations.empty()) {
+            m_resourceUpdatesOnly = false;
+            m_pendingBufferMutation = true;
+            m_frameTailOperations.clear();
         }
     }
-    bool SubmitCommands()
+    Record([this] {
+        CloseRecordedGpuViews();
+        m_native->EndFrame();
+        profiler::frame_timeline::End(m_workerFrameTimeline);
+        m_workerFrameTimeline = 0;
+        profiler::Profiler::EndFrame();
+        std::lock_guard lock(m_snapshotMutex);
+        m_completedGpuSnapshot = m_native->GpuProfGetSnapshot();
+        m_completedGpuResults = m_native->GpuProfGetResults();
+    });
+    bool submit = false;
+    { std::lock_guard lock(m_commandsMutex); submit = std::exchange(m_cpuFrameOpen, false); }
+    if (submit) {
+        SubmitCommands();
+    }
+}
+
+void ThreadedRenderer::Clear(const math::Vector4& color)
+{
+    RecordBufferPreservingCall<RendererCall::Clear>([this, color] { m_native->Clear(color); });
+}
+
+void ThreadedRenderer::Submit(const DrawCall& call, ResourceManager& resources)
+{
+    RecordCall<RendererCall::Submit>(SubmitCommand{*m_native, resources, call});
+}
+
+void ThreadedRenderer::CullDraw(const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback,
+    ResourceManager& resources, const ComputeCall* setup)
+{
+    RecordCall<RendererCall::CullDraw>([this, compute, indirect, fallback, &resources,
+            setup = setup ? std::optional<ComputeCall>(*setup) : std::nullopt] {
+        ExecuteCullDraw(*m_native, resources, compute, indirect, fallback, setup ? &*setup : nullptr);
+    });
+}
+
+void ThreadedRenderer::Dispatch(const ComputeCall& call, ResourceManager& resources)
+{
+    RecordCall<RendererCall::Dispatch>(DispatchCommand{*m_native, resources, call});
+}
+
+void ThreadedRenderer::ComputeComposite(const ComputeCall& compute, ResourceHandle<RenderTargetTag> target,
+    const DrawCall& composite, ResourceManager& resources)
+{
+    RecordCall<RendererCall::ComputeComposite>([this, compute, target, composite, &resources] {
+        FBZZ_PROFILE_SCOPE("Render::ComputeComposite");
+        if (!m_native->TryDispatch(compute, resources)) {
+            return;
+        }
+        m_native->SetRenderTarget(target, resources);
+        m_native->Submit(composite, resources);
+    });
+    if (IsRenderThread()) {
+        return;
+    }
+    bool frameOpen = false;
+    { std::lock_guard lock(m_commandsMutex); frameOpen = m_cpuFrameOpen; }
+    // Publish at the original dispatch boundary so removing the receipt does not postpone the frame's native work until EndFrame.
+    if (frameOpen) {
+        SubmitCommands();
+    }
+}
+
+bool ThreadedRenderer::TryDispatch(const ComputeCall& call, ResourceManager& resources)
+{
+    return SyncCall<RendererCall::TryDispatch>([&] { return m_native->TryDispatch(call, resources); });
+}
+
+void ThreadedRenderer::TryDispatchSequence(std::span<const ComputeCall> calls, std::span<uint8_t> receipts,
+    ResourceManager& resources, bool stopOnFailure)
+{
+    SyncCall<RendererCall::TryDispatchSequence>([&] { DispatchSequenceNative(*m_native, resources, calls, receipts, stopOnFailure); });
+}
+
+bool ThreadedRenderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<RenderTargetTag> target, ResourceManager& resources)
+{
+    return SyncCall<RendererCall::RenderDebugPreview>([&] { return m_native->RenderDebugPreview(call, target, resources); });
+}
+
+void ThreadedRenderer::BeginComputeBatch()
+{
+    RecordCall<RendererCall::BeginComputeBatch>([this] { m_native->BeginComputeBatch(); });
+}
+
+void ThreadedRenderer::EndComputeBatch()
+{
+    RecordCall<RendererCall::EndComputeBatch>([this] { m_native->EndComputeBatch(); });
+}
+
+bool ThreadedRenderer::BeginAsyncCompute(ResourceManager& resources)
+{
+    return SyncCall<RendererCall::BeginAsyncCompute>([&] { return m_native->BeginAsyncCompute(resources); });
+}
+
+void ThreadedRenderer::EndAsyncCompute()
+{
+    RecordCall<RendererCall::EndAsyncCompute>([this] { m_native->EndAsyncCompute(); });
+}
+
+void ThreadedRenderer::SetRenderWhenOccluded(bool enabled)
+{
+    RecordCall<RendererCall::SetRenderWhenOccluded>([this, enabled] { m_native->SetRenderWhenOccluded(enabled); });
+}
+
+void ThreadedRenderer::Resize(uint32_t width, uint32_t height)
+{
+    // WM_SIZE から Present 待ちへ入らない。次の物理フレーム開始前に Render Thread で適用する。
+    m_width = width;
+    m_height = height;
+    m_resizePending = true;
+}
+
+void ThreadedRenderer::SetVSync(bool enabled)
+{
+    m_vsync = enabled;
+    RecordCall<RendererCall::SetVSync>([this, enabled] { m_native->SetVSync(enabled); });
+}
+
+void ThreadedRenderer::SetRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources)
+{
+    RecordBufferPreservingCall<RendererCall::SetRenderTarget>([this, target, &resources] { m_native->SetRenderTarget(target, resources); });
+}
+
+bool ThreadedRenderer::SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
+{
+    if (colors.empty() || colors.size() > 8u) {
+        return false;
+    }
+    std::array<RenderTargetColorAttachment, 8> owned{};
+    std::copy(colors.begin(), colors.end(), owned.begin());
+    return SyncCall<RendererCall::SetRenderTargetColors>([this, owned, count = colors.size(), &resources] {
+        return m_native->SetRenderTargetColors(std::span{owned.data(), count}, resources);
+    });
+}
+
+void ThreadedRenderer::RequestPipeline(const PipelineRequest& request, ResourceManager& resources)
+{
+    RecordCall<RendererCall::RequestPipeline>([this, request, &resources] { m_native->RequestPipeline(request, resources); });
+}
+
+void ThreadedRenderer::FlushPipelineRequests()
+{
+    RecordCall<RendererCall::FlushPipelineRequests>([this] { m_native->FlushPipelineRequests(); });
+}
+
+uint64_t ThreadedRenderer::GetLatePipelineBuildCount() const
+{
+    return const_cast<ThreadedRenderer*>(this)->SyncCall<RendererCall::GetLatePipelineBuildCount>([&] { return m_native->GetLatePipelineBuildCount(); });
+}
+
+void ThreadedRenderer::ClearDepth()
+{
+    RecordCall<RendererCall::ClearDepth>([this] { m_native->ClearDepth(); });
+}
+
+void ThreadedRenderer::ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+{
+    RecordCall<RendererCall::ClearDepthRegion>([=, this] { m_native->ClearDepthRegion(x, y, width, height); });
+}
+
+void ThreadedRenderer::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+{
+    RecordCall<RendererCall::SetViewport>([=, this] { m_native->SetViewport(x, y, width, height); });
+}
+
+void ThreadedRenderer::SetRenderTargetFace(ResourceHandle<RenderTargetTag> target, uint32_t face, uint32_t mip, ResourceManager& resources)
+{
+    RecordCall<RendererCall::SetRenderTargetFace>([this, target, face, mip, &resources] { m_native->SetRenderTargetFace(target, face, mip, resources); });
+}
+
+bool ThreadedRenderer::BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources)
+{
+    return SyncCall<RendererCall::BuildAccelerationStructure>([&] { return m_native->BuildAccelerationStructure(handle, resources); });
+}
+
+void ThreadedRenderer::GpuProfBeginFrame()
+{
+    RecordCall<RendererCall::GpuProfBeginFrame>([this] { m_native->GpuProfBeginFrame(); }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+void ThreadedRenderer::GpuProfEndFrame()
+{
+    RecordCall<RendererCall::GpuProfEndFrame>([this] { m_native->GpuProfEndFrame(); }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+void ThreadedRenderer::GpuProfBeginPass(const char* name)
+{
+    RecordCall<RendererCall::GpuProfBeginPass>([this, name = std::string(name ? name : "Unnamed")] {
+        if (m_recordedGpuViews.empty() || m_recordedGpuViews.back()) {
+            m_native->GpuProfBeginPass(name.c_str());
+        }
+    }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+void ThreadedRenderer::GpuProfEndPass(const char* name)
+{
+    RecordCall<RendererCall::GpuProfEndPass>([this, name = std::string(name ? name : "Unnamed")] {
+        if (m_recordedGpuViews.empty() || m_recordedGpuViews.back()) {
+            m_native->GpuProfEndPass(name.c_str());
+        }
+    }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+bool ThreadedRenderer::GpuProfBeginView(const GpuProfilerViewMetadata& metadata)
+{
+    return SyncCall<RendererCall::GpuProfBeginView>([&] { return m_native->GpuProfBeginView(metadata); });
+}
+
+void ThreadedRenderer::GpuProfEndView()
+{
+    RecordCall<RendererCall::GpuProfEndView>([this] { m_native->GpuProfEndView(); }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+bool ThreadedRenderer::GpuProfRecordView(const GpuProfilerViewMetadata& metadata)
+{
+    // Only the worker owns recording success; metadata is copied before producer inputs can change.
+    /// @see https://docs.godotengine.org/en/stable/classes/class_renderingserver.html#class-renderingserver-method-call-on-render-thread Queued render-thread calls.
+    RecordCall<RendererCall::GpuProfRecordView>([this, metadata] {
+        const bool parentEnabled = m_recordedGpuViews.empty() || m_recordedGpuViews.back();
+        const bool opened = parentEnabled && m_native->GpuProfBeginView(metadata);
+        m_recordedGpuViews.push_back(opened);
+    }, OpaqueQueueOrigin::GPU_PROFILER);
+    return true;
+}
+
+void ThreadedRenderer::GpuProfEndRecordedView()
+{
+    RecordCall<RendererCall::GpuProfEndRecordedView>([this] {
+        assert(!m_recordedGpuViews.empty());
+        if (m_recordedGpuViews.empty()) {
+            return;
+        }
+        const bool opened = m_recordedGpuViews.back();
+        m_recordedGpuViews.pop_back();
+        if (opened) {
+            m_native->GpuProfEndView();
+        }
+    }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+void ThreadedRenderer::GpuProfCollect()
+{
+    RecordCall<RendererCall::GpuProfCollect>([this] { m_native->GpuProfCollect(); }, OpaqueQueueOrigin::GPU_PROFILER);
+}
+
+const std::vector<GpuPassProfile>& ThreadedRenderer::GpuProfGetResults() const
+{
+    std::lock_guard lock(m_snapshotMutex);
+    m_gpuResults = m_completedGpuResults;
+    return m_gpuResults;
+}
+
+const GpuProfilerSnapshot& ThreadedRenderer::GpuProfGetSnapshot() const
+{
+    std::lock_guard lock(m_snapshotMutex);
+    m_gpuSnapshot = m_completedGpuSnapshot;
+    return m_gpuSnapshot;
+}
+
+void ThreadedRenderer::CloseRecordedGpuViews()
+{
+    // A synchronous operation may have executed a begin before CancelCpuFrame discarded its pending end.
+    while (!m_recordedGpuViews.empty()) {
+        const bool opened = m_recordedGpuViews.back();
+        m_recordedGpuViews.pop_back();
+        if (opened) {
+            m_native->GpuProfEndView();
+        }
+    }
+}
+
+void ThreadedRenderer::ExecuteAndWait(std::function<void()> operation)
+{
+    WaitForSubmissionSlot();
+    std::vector<std::function<void()>> commands;
     {
-        cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
-        const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
-        std::lock_guard executionLock(m_executionMutex);
-        profiler::frame_timeline::End(timelineMutex);
-        traceAcquire.Acquired();
-        WaitForSubmissionSlot();
-        std::vector<std::function<void()>> commands;
-        bool mayMutateBuffers = false;
-        {
-            std::lock_guard lock(m_commandsMutex);
-            if (m_commands.empty()) { cpu_trace::Count(cpu_trace::Counter::EMPTY_SUBMIT); return false; }
-            commands = std::move(m_commands);
-            m_commands = m_commandStorage.Acquire();
-            m_resourceUpdatesOnly = true;
-            mayMutateBuffers = std::exchange(m_pendingBufferMutation, false);
-        }
-        const auto serial = ++m_submissionSerial;
-        if (mayMutateBuffers) {
-            m_bufferMutationSerial = serial;
-        }
-        auto timelineContext = profiler::frame_timeline::CurrentContext();
-        timelineContext.submissionSerial = serial;
-        timelineContext.targetSerial = serial;
-        const profiler::frame_timeline::ContextScope timelineOrigin(timelineContext);
-        profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_SUBMIT, {}, commands.size());
-        cpu_trace::BindPacket(&m_thread, serial, commands.size());
-        FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitPacket");
+        std::lock_guard lock(m_commandsMutex);
+        commands = std::move(m_commands);
+        m_commands = m_commandStorage.Acquire();
+        m_resourceUpdatesOnly = true;
+        m_pendingBufferMutation = false;
+    }
+    commands.push_back(std::move(operation));
+    const auto serial = ++m_submissionSerial;
+    m_bufferMutationSerial = serial;
+    auto timelineContext = profiler::frame_timeline::CurrentContext();
+    timelineContext.submissionSerial = serial;
+    timelineContext.targetSerial = serial;
+    const profiler::frame_timeline::ContextScope timelineOrigin(timelineContext);
+    profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_SUBMIT, {}, commands.size());
+    cpu_trace::BindPacket(&m_thread, serial, commands.size());
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitPacket");
+    bool accepted = false;
+    {
         FBZZ_PROFILE_SCOPE("ThreadedRenderer::PacketAcceptance");
         const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::ACCEPTANCE);
         const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_ACCEPTANCE);
-        const bool accepted = m_thread.Submit(serial, std::make_unique<RenderCommands>(std::move(commands), m_commandStorage));
-        cpu_trace::PacketAccepted(&m_thread, serial, accepted);
-        assert(accepted);
-        return accepted;
+        accepted = m_thread.Submit(serial, std::make_unique<RenderCommands>(std::move(commands), m_commandStorage));
     }
-    void WaitForSubmissionSlot()
+    cpu_trace::PacketAccepted(&m_thread, serial, accepted);
+    assert(accepted);
+    if (accepted) {
+        FBZZ_PROFILE_SCOPE("ThreadedRenderer::PacketCompletionWait");
+        const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::COMPLETION);
+        const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_COMPLETION);
+        const bool completed = m_thread.WaitUntilCompleted(serial);
+        assert(completed);
+        (void)completed;
+    }
+}
+
+bool ThreadedRenderer::SubmitCommands()
+{
+    cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
+    const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
+    std::lock_guard executionLock(m_executionMutex);
+    profiler::frame_timeline::End(timelineMutex);
+    traceAcquire.Acquired();
+    WaitForSubmissionSlot();
+    std::vector<std::function<void()>> commands;
+    bool mayMutateBuffers = false;
     {
-        FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitCommandsBackpressure");
-        const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::SLOT);
+        std::lock_guard lock(m_commandsMutex);
+        if (m_commands.empty()) { cpu_trace::Count(cpu_trace::Counter::EMPTY_SUBMIT); return false; }
+        commands = std::move(m_commands);
+        m_commands = m_commandStorage.Acquire();
+        m_resourceUpdatesOnly = true;
+        mayMutateBuffers = std::exchange(m_pendingBufferMutation, false);
+    }
+    const auto serial = ++m_submissionSerial;
+    if (mayMutateBuffers) {
+        m_bufferMutationSerial = serial;
+    }
+    auto timelineContext = profiler::frame_timeline::CurrentContext();
+    timelineContext.submissionSerial = serial;
+    timelineContext.targetSerial = serial;
+    const profiler::frame_timeline::ContextScope timelineOrigin(timelineContext);
+    profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_SUBMIT, {}, commands.size());
+    cpu_trace::BindPacket(&m_thread, serial, commands.size());
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitPacket");
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::PacketAcceptance");
+    const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::ACCEPTANCE);
+    const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_ACCEPTANCE);
+    const bool accepted = m_thread.Submit(serial, std::make_unique<RenderCommands>(std::move(commands), m_commandStorage));
+    cpu_trace::PacketAccepted(&m_thread, serial, accepted);
+    assert(accepted);
+    return accepted;
+}
+
+void ThreadedRenderer::WaitForSubmissionSlot()
+{
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::SubmitCommandsBackpressure");
+    const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::SLOT);
+    auto context = profiler::frame_timeline::CurrentContext();
+    context.targetSerial = m_submissionSerial;
+    const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_SLOT, context);
+    m_thread.WaitIdle();
+}
+
+void ThreadedRenderer::Flush()
+{
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::Flush");
+    while (SubmitCommands()) {
+        const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::DRAIN);
         auto context = profiler::frame_timeline::CurrentContext();
         context.targetSerial = m_submissionSerial;
-        const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_SLOT, context);
+        const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_DRAIN, context);
         m_thread.WaitIdle();
     }
-    void Flush()
-    {
-        FBZZ_PROFILE_SCOPE("ThreadedRenderer::Flush");
-        while (SubmitCommands()) {
-            const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::DRAIN);
-            auto context = profiler::frame_timeline::CurrentContext();
-            context.targetSerial = m_submissionSerial;
-            const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_DRAIN, context);
-            m_thread.WaitIdle();
-        }
-    }
-
-    /// @note 宣言順により worker の Stop/join が storage 破棄より先になる。
-    CommandStoragePool m_commandStorage;
-    RenderThread m_thread;
-    GraphicsCapabilities m_capabilities;
-    bool m_supportsIndirectDraw = false;
-    bool m_supportsMeshShaders = false;
-    std::vector<std::function<void()>> m_commands;
-    std::vector<std::function<void()>> m_frameTailOperations; ///< EndFrame まで同期操作へ渡さない遅延描画命令。
-    uint64_t m_applicationSerial = 0;
-    uint64_t m_workerFrameTimeline = 0;
-    /// @note Worker-only state spans synchronous packet splits; failed nested views suppress only their own markers.
-    std::vector<bool> m_recordedGpuViews;
-    uint64_t m_submissionSerial = 0;
-    std::atomic<uint64_t> m_bufferReadRevision{0};
-    const std::thread::id m_producerThread = std::this_thread::get_id();
-    uint32_t m_width = 0, m_height = 0;
-    bool m_vsync = false;
-    bool m_cpuFrameOpen = false;
-    bool m_resourceUpdatesOnly = true;
-    bool m_pendingBufferMutation = false; ///< 未送信のパケットが頂点バッファーを変更し得るか。
-    uint64_t m_bufferMutationSerial = 0; ///< 頂点バッファーを変更し得る最新の送信番号。
-    uint64_t m_skinningReadAheadSerial = 0;
-    bool m_synchronousActive = false;
-    bool m_resizePending = false;
-    bool m_shutdown = false;
-    std::mutex m_commandsMutex;
-    std::recursive_mutex m_executionMutex;
-    mutable std::mutex m_snapshotMutex;
-    GpuProfilerSnapshot m_completedGpuSnapshot;
-    std::vector<GpuPassProfile> m_completedGpuResults;
-    mutable GpuProfilerSnapshot m_gpuSnapshot;
-    mutable std::vector<GpuPassProfile> m_gpuResults;
-};
+}
 
 template<typename Method, typename... Args>
 std::invoke_result_t<Method, IRenderer&, Args&...> ThreadedRendererResources::Call(

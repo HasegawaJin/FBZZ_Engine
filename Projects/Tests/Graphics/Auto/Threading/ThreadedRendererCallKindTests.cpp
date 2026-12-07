@@ -1,0 +1,267 @@
+/// @file    ThreadedRendererCallKindTests.cpp
+/// @brief   ThreadedRenderer の分類表 (記録・同期) と、実際の描画スレッドへの渡し方が一致することを検証する。
+/// @author  Hasegawa Jin
+/// @date    2026-12-07
+#include <TestKit/TestKit.hpp>
+#include <Graphics/Renderer/RendererFactory.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include "../../../../Graphics/src/Renderer/Commands/ThreadedRendererCalls.hpp"
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace fbzz::tests {
+namespace {
+
+using renderer::RendererCall;
+using renderer::RendererCallKind;
+
+/// @brief 実デバイス側で呼び出しごとに数える。描画スレッドから書き、生産側から読む。
+class CallHits {
+public:
+    void Hit(RendererCall call) { m_counts[static_cast<size_t>(call)].fetch_add(1); }
+    int Get(RendererCall call) const { return m_counts[static_cast<size_t>(call)].load(); }
+private:
+    std::array<std::atomic<int>, renderer::RENDERER_CALL_COUNT> m_counts{}; ///< 呼び出しごとの到達回数。
+};
+
+class CountingRhi final : public renderer::IRenderer {
+public:
+    explicit CountingRhi(CallHits& hits) : m_hits(hits) {}
+    void Shutdown() override {}
+    void BeginFrame() override {}
+    void EndFrame() override {}
+    void Clear(const math::Vector4&) override { m_hits.Hit(RendererCall::Clear); }
+    void Submit(const renderer::DrawCall&, renderer::ResourceManager&) override { m_hits.Hit(RendererCall::Submit); }
+    void Dispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override { m_hits.Hit(RendererCall::Dispatch); }
+    void Resize(uint32_t, uint32_t) override {}
+    uint32_t GetWidth() const override { return 1; }
+    uint32_t GetHeight() const override { return 1; }
+    void SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::SetRenderTarget);
+    }
+    void ClearDepth() override { m_hits.Hit(RendererCall::ClearDepth); }
+    void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override { m_hits.Hit(RendererCall::SetViewport); }
+    void SetRenderWhenOccluded(bool) override { m_hits.Hit(RendererCall::SetRenderWhenOccluded); }
+    void BeginComputeBatch() override { m_hits.Hit(RendererCall::BeginComputeBatch); }
+    void EndComputeBatch() override { m_hits.Hit(RendererCall::EndComputeBatch); }
+    void EndAsyncCompute() override { m_hits.Hit(RendererCall::EndAsyncCompute); }
+    void RequestPipeline(const renderer::PipelineRequest&, renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::RequestPipeline);
+    }
+    void FlushPipelineRequests() override { m_hits.Hit(RendererCall::FlushPipelineRequests); }
+    void SetVSync(bool) override { m_hits.Hit(RendererCall::SetVSync); }
+    void ClearDepthRegion(uint32_t, uint32_t, uint32_t, uint32_t) override { m_hits.Hit(RendererCall::ClearDepthRegion); }
+    void SetRenderTargetFace(renderer::ResourceHandle<renderer::RenderTargetTag>, uint32_t, uint32_t,
+        renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::SetRenderTargetFace);
+    }
+    void GpuProfBeginFrame() override { m_hits.Hit(RendererCall::GpuProfBeginFrame); }
+    void GpuProfEndFrame() override { m_hits.Hit(RendererCall::GpuProfEndFrame); }
+    void GpuProfBeginPass(const char*) override { m_hits.Hit(RendererCall::GpuProfBeginPass); }
+    void GpuProfEndPass(const char*) override { m_hits.Hit(RendererCall::GpuProfEndPass); }
+    void GpuProfCollect() override { m_hits.Hit(RendererCall::GpuProfCollect); }
+    void GpuProfEndView() override { m_hits.Hit(RendererCall::GpuProfEndView); }
+    bool GpuProfBeginView(const renderer::GpuProfilerViewMetadata&) override
+    {
+        m_hits.Hit(RendererCall::GpuProfBeginView);
+        return true;
+    }
+    bool RenderDebugPreview(const renderer::DrawCall&, renderer::ResourceHandle<renderer::RenderTargetTag>,
+        renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::RenderDebugPreview);
+        return true;
+    }
+    bool TryDispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::TryDispatch);
+        return true;
+    }
+    bool BeginAsyncCompute(renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::BeginAsyncCompute);
+        return true;
+    }
+    uint64_t GetLatePipelineBuildCount() const override
+    {
+        m_hits.Hit(RendererCall::GetLatePipelineBuildCount);
+        return 0;
+    }
+    bool BuildAccelerationStructure(renderer::ResourceHandle<renderer::AccelerationStructureTag>,
+        renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::BuildAccelerationStructure);
+        return true;
+    }
+    bool SetRenderTargetColors(std::span<const renderer::RenderTargetColorAttachment>, renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::SetRenderTargetColors);
+        return true;
+    }
+private:
+    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
+    std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromRenderTarget(renderer::IRenderTarget&, uint32_t, renderer::RenderTargetTextureKind) override { return {}; }
+    std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc&) override { return {}; }
+    std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t, uint32_t, const renderer::RenderTargetDesc&) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
+    CallHits& m_hits; ///< 到達回数の記録先。
+};
+
+class StubGui final : public renderer::IImGuiRenderer {
+public:
+    void ImGuiInit(void*) override {}
+    void ImGuiShutdown() override {}
+    void ImGuiNewFrame() override {}
+    void ImGuiRenderDrawData() override {}
+    void ImGuiRenderPlatformWindows() override {}
+    void* GetImTextureID(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&, int) override { return nullptr; }
+    void* GetImTextureID(renderer::ResourceHandle<renderer::TextureTag>, renderer::ResourceManager&) override { return nullptr; }
+};
+
+/// @brief IRenderer の入口から 1 回だけ呼ぶ操作と、表で期待する分類。
+struct CallProbe {
+    RendererCall call; ///< 表の行。実デバイスに届いた回数もこの行で数える。
+    RendererCallKind expected; ///< このテストが期待する分類。表と食い違えば表の更新漏れ。
+    std::function<void(renderer::IRenderer&, renderer::ResourceManager&)> invoke; ///< 呼び出し。
+};
+
+std::vector<CallProbe> MakeProbes()
+{
+    constexpr auto RECORD = RendererCallKind::RECORD;
+    constexpr auto PRESERVING = RendererCallKind::RECORD_BUFFER_PRESERVING;
+    constexpr auto SYNC = RendererCallKind::SYNC;
+    using R = renderer::IRenderer;
+    using M = renderer::ResourceManager;
+    return {
+        {RendererCall::SetRenderWhenOccluded, RECORD, [](R& r, M&) { r.SetRenderWhenOccluded(true); }},
+        {RendererCall::Submit, RECORD, [](R& r, M& m) { r.Submit(renderer::DrawCall{}, m); }},
+        {RendererCall::Dispatch, RECORD, [](R& r, M& m) { r.Dispatch(renderer::ComputeCall{}, m); }},
+        {RendererCall::BeginComputeBatch, RECORD, [](R& r, M&) { r.BeginComputeBatch(); }},
+        {RendererCall::EndComputeBatch, RECORD, [](R& r, M&) { r.EndComputeBatch(); }},
+        {RendererCall::EndAsyncCompute, RECORD, [](R& r, M&) { r.EndAsyncCompute(); }},
+        {RendererCall::RequestPipeline, RECORD, [](R& r, M& m) { r.RequestPipeline(renderer::PipelineRequest{}, m); }},
+        {RendererCall::FlushPipelineRequests, RECORD, [](R& r, M&) { r.FlushPipelineRequests(); }},
+        {RendererCall::SetVSync, RECORD, [](R& r, M&) { r.SetVSync(true); }},
+        {RendererCall::ClearDepth, RECORD, [](R& r, M&) { r.ClearDepth(); }},
+        {RendererCall::ClearDepthRegion, RECORD, [](R& r, M&) { r.ClearDepthRegion(0, 0, 1, 1); }},
+        {RendererCall::SetViewport, RECORD, [](R& r, M&) { r.SetViewport(0, 0, 1, 1); }},
+        {RendererCall::SetRenderTargetFace, RECORD, [](R& r, M& m) { r.SetRenderTargetFace({}, 0, 0, m); }},
+        {RendererCall::GpuProfBeginFrame, RECORD, [](R& r, M&) { r.GpuProfBeginFrame(); }},
+        {RendererCall::GpuProfEndFrame, RECORD, [](R& r, M&) { r.GpuProfEndFrame(); }},
+        {RendererCall::GpuProfBeginPass, RECORD, [](R& r, M&) { r.GpuProfBeginPass("Probe"); }},
+        {RendererCall::GpuProfEndPass, RECORD, [](R& r, M&) { r.GpuProfEndPass("Probe"); }},
+        {RendererCall::GpuProfEndView, RECORD, [](R& r, M&) { r.GpuProfEndView(); }},
+        {RendererCall::GpuProfCollect, RECORD, [](R& r, M&) { r.GpuProfCollect(); }},
+        {RendererCall::Clear, PRESERVING, [](R& r, M&) { r.Clear(math::Vector4{}); }},
+        {RendererCall::SetRenderTarget, PRESERVING, [](R& r, M& m) { r.SetRenderTarget({}, m); }},
+        {RendererCall::RenderDebugPreview, SYNC, [](R& r, M& m) { (void)r.RenderDebugPreview(renderer::DrawCall{}, {}, m); }},
+        {RendererCall::TryDispatch, SYNC, [](R& r, M& m) { (void)r.TryDispatch(renderer::ComputeCall{}, m); }},
+        {RendererCall::BeginAsyncCompute, SYNC, [](R& r, M& m) { (void)r.BeginAsyncCompute(m); }},
+        {RendererCall::SetRenderTargetColors, SYNC, [](R& r, M& m) {
+            const std::array<renderer::RenderTargetColorAttachment, 1> colors{};
+            (void)r.SetRenderTargetColors(colors, m);
+        }},
+        {RendererCall::GetLatePipelineBuildCount, SYNC, [](R& r, M&) { (void)r.GetLatePipelineBuildCount(); }},
+        {RendererCall::BuildAccelerationStructure, SYNC, [](R& r, M& m) { (void)r.BuildAccelerationStructure({}, m); }},
+        {RendererCall::GpuProfBeginView, SYNC, [](R& r, M&) { (void)r.GpuProfBeginView(renderer::GpuProfilerViewMetadata{}); }},
+    };
+}
+
+class ThreadedRendererCallKindTest : public testkit::Fixture {
+protected:
+    void SetUp() override
+    {
+        testkit::Fixture::SetUp();
+        renderer::RendererBundle native{std::make_unique<CountingRhi>(m_hits), std::make_unique<StubGui>()};
+        m_bundle = renderer::EnableRenderThread(std::move(native));
+        ASSERT_TRUE(m_bundle.renderer != nullptr);
+        m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
+    }
+    void TearDown() override
+    {
+        if (m_bundle.renderer) {
+            m_bundle.renderer->WaitForCpuFrame();
+        }
+        m_resources.reset();
+        m_bundle.imguiRenderer.reset();
+        m_bundle.renderer.reset();
+        testkit::Fixture::TearDown();
+    }
+    CallHits m_hits; ///< 実デバイスへ届いた呼び出しの回数。
+    renderer::RendererBundle m_bundle; ///< 描画スレッド付きの描画器。
+    std::unique_ptr<renderer::ResourceManager> m_resources; ///< 描画器へ紐づく資源管理者。
+};
+
+class RendererCallTableTest : public testkit::Fixture {};
+
+/// @brief 表の呼び出し名は重複せず、列挙値と添字が一致する。
+TEST_F(RendererCallTableTest, NamesAreUniqueAndIndexedByEnumeration)
+{
+    std::set<std::string> names;
+    for (size_t index = 0; index < renderer::RENDERER_CALL_COUNT; ++index) {
+        const std::string name = renderer::RENDERER_CALLS[index].name;
+        EXPECT_FALSE(name.empty());
+        EXPECT_TRUE(names.insert(name).second) << name << " が表に二度ある";
+        EXPECT_EQ(static_cast<int>(renderer::KindOf(static_cast<RendererCall>(index))),
+            static_cast<int>(renderer::RENDERER_CALLS[index].kind));
+    }
+    EXPECT_EQ(names.size(), renderer::RENDERER_CALL_COUNT);
+    EXPECT_EQ(std::strcmp(renderer::RENDERER_CALLS[static_cast<size_t>(RendererCall::TryDispatch)].name, "TryDispatch"), 0);
+}
+
+/// @brief 表の全ての分類に 1 行以上ある。
+TEST_F(RendererCallTableTest, EveryKindIsUsed)
+{
+    std::array<size_t, 6> counts{};
+    for (const auto& info : renderer::RENDERER_CALLS) {
+        ++counts[static_cast<size_t>(info.kind)];
+    }
+    for (size_t kind = 0; kind < counts.size(); ++kind) {
+        EXPECT_GT(counts[kind], 0u) << "分類 " << kind << " の行がない";
+    }
+}
+
+/// @brief 記録は CPU フレームの送信まで実デバイスへ届かず、同期は戻る前に実デバイスで完了する。
+TEST_F(ThreadedRendererCallKindTest, ProbedCallsFollowTheirDeclaredKind)
+{
+    auto& renderer = *m_bundle.renderer;
+    uint64_t frame = 0;
+    for (const auto& probe : MakeProbes()) {
+        const std::string name = renderer::RENDERER_CALLS[static_cast<size_t>(probe.call)].name;
+        SCOPED_TRACE(name);
+        ASSERT_EQ(static_cast<int>(renderer::KindOf(probe.call)), static_cast<int>(probe.expected)) << name << " の分類が表と違う";
+        const int before = m_hits.Get(probe.call);
+        renderer.BeginCpuFrame(++frame);
+        renderer.BeginFrame();
+        probe.invoke(renderer, *m_resources);
+        if (probe.expected == RendererCallKind::SYNC) {
+            EXPECT_EQ(m_hits.Get(probe.call), before + 1) << name << " は戻る前に描画スレッドで完了する";
+        } else {
+            EXPECT_EQ(m_hits.Get(probe.call), before) << name << " は送信まで描画スレッドへ届かない";
+        }
+        renderer.EndFrame();
+        renderer.WaitForCpuFrame();
+        EXPECT_EQ(m_hits.Get(probe.call), before + 1) << name << " は送信後に 1 回だけ実行される";
+    }
+}
+
+} // namespace
+} // namespace fbzz::tests
