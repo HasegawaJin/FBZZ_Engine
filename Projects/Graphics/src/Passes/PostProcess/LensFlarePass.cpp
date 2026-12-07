@@ -9,6 +9,7 @@
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include "../Geometry/GeometryPipelineRequests.hpp"
 #include <algorithm>
 
 namespace fbzz::renderer {
@@ -83,6 +84,11 @@ void LensFlarePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 bool LensFlarePass::IsEnabled(const RenderPassContext& ctx) const
 {
     return ctx.settings.lensFlare.enabled;
+}
+
+void LensFlarePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestDrawPipeline(sink, ctx.handles.lensFlareShader, ctx.handles.lensFlarePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void LensFlarePass::Execute(PassResources&, RenderPassContext& ctx)

@@ -13,9 +13,43 @@
 #include <Graphics/Renderer/State/RenderState.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "UnderwaterPassHelpers.hpp"
+#include "../Geometry/GeometryPipelineRequests.hpp"
 #include <algorithm>
 
 namespace fbzz::renderer {
+
+namespace {
+
+/// @brief 体積光が ResourceManager ごとに 1 つ持つ GPU 資源。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note Execute と PSO の要求は作られた資源を使うだけで、リセット世代は見ない。
+struct VolumetricLightResources final : IGpuResourceOwner {
+    ResourceHandle<ShaderTag> upsampleShader; ///< 低解像度の積分結果を実寸へ拡大する Compute シェーダー。
+    ResourceHandle<ShaderTag> copyShader; ///< 積分結果を HDR へ書き足す全画面コピーのシェーダー。
+    ResourceHandle<PipelineStateTag> additivePSO; ///< 加算合成・深度なしの PSO 記述。
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        upsampleShader = resources.LoadShader("Assets/Shaders/PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl");
+        copyShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+        additivePSO = resources.CreatePipelineState({
+            renderer::RasterizerMode::SOLID,
+            renderer::BlendMode::ADDITIVE,
+            renderer::DepthMode::DEPTH_OFF
+        });
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        resources.Release(additivePSO);
+        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        upsampleShader = {};
+        copyShader = {};
+        additivePSO = {};
+    }
+};
+
+} // namespace
 
 void ExecuteVolumetricLightPass(RenderPassContext& ctx)
 {
@@ -41,21 +75,10 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         return;
     }
 
-    static uint64_t s_resourceOwner = 0;
-    static uint64_t s_resetVersion = 0;
-    static ResourceHandle<ShaderTag> upsampleShader, copyShader;
-    static ResourceHandle<PipelineStateTag> additivePSO;
-    if (s_resourceOwner != resources.GetInstanceId() || s_resetVersion != resources.GetResetVersion()) {
-        s_resourceOwner = resources.GetInstanceId();
-        s_resetVersion = resources.GetResetVersion();
-        upsampleShader = resources.LoadShader("Assets/Shaders/PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl");
-        copyShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        additivePSO = resources.CreatePipelineState({
-            renderer::RasterizerMode::SOLID,
-            renderer::BlendMode::ADDITIVE,
-            renderer::DepthMode::DEPTH_OFF
-        });
-    }
+    const auto& owned = resources.AcquireOwnedSystem<VolumetricLightResources>();
+    const auto upsampleShader = owned.upsampleShader;
+    const auto copyShader = owned.copyShader;
+    const auto additivePSO = owned.additivePSO;
     if (!upsampleShader.IsValid()) {
         return;
     }
@@ -245,6 +268,13 @@ bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
         return HasOpticalWaterMedium(*ctx.renderInputs, true);
     }
     return water.lightStrength > 0.0f;
+}
+
+void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    // 空気の体積光は積分結果を HDR へ加算する全画面コピーで書き足す。
+    const auto& owned = ctx.resources.AcquireOwnedSystem<VolumetricLightResources>();
+    RequestDrawPipeline(sink, owned.copyShader, owned.additivePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void VolumetricLightPass::Execute(PassResources&, RenderPassContext& ctx)

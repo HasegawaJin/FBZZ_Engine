@@ -14,6 +14,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include "../Geometry/GeometryPipelineRequests.hpp"
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 
@@ -111,6 +112,26 @@ std::string_view VolumetricCloudPass::Name() const { return "VolumetricCloud"; }
 void VolumetricCloudPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.ReadWrite(resname::HDR);
+}
+
+void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    const auto& h = ctx.handles;
+    // フル解像度 HDR へのアップスケール合成。描画先は常にグラフの HDR。
+    RequestDrawPipeline(sink, h.cloudUpscaleShader, h.volumetricCloudPremultipliedPSO, ctx.resourceRegistry.Target(resname::HDR));
+
+    // 作業用の 2 枚はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
+    // 作成済み (2 フレーム目以降) のときだけ要求する。初回だけは描画中の作成が残る。
+    if (h.cloudDepthRT && h.cloudDepthRT->IsValid()) {
+        auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
+        if (!ctx.resources.Get(depthCopyShader)) {
+            depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+        }
+        RequestDrawPipeline(sink, depthCopyShader, h.defaultPSO, h.cloudDepthRT->Handle());
+    }
+    if (h.cloudRT && h.cloudRT->IsValid()) {
+        RequestDrawPipeline(sink, h.volumetricCloudShader, h.postprocPSO, h.cloudRT->Handle());
+    }
 }
 
 void VolumetricCloudPass::Execute(PassResources&, RenderPassContext& ctx)

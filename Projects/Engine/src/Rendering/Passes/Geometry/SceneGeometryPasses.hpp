@@ -54,7 +54,7 @@ void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resour
 FBZZ_ENGINE_API void ExecuteSkinningComputePass            (RenderPassContext& ctx);
 /// @note Mesh* / AnimatorComponent* をキーにした内部キャッシュを破棄する。
 /// @note シーン切り替えやリソースリセットの際に呼ぶこと。
-FBZZ_ENGINE_API void ReleaseSkinningComputeCaches          ();
+FBZZ_ENGINE_API void ReleaseSkinningComputeCaches          (renderer::ResourceManager& resources);
 
 /// @note ReflectionProbe の動的キューブマップを更新し、メインカメラに最も近い有効プローブを返す。
 /// @note 戻り値が nullptr の場合は既存のグローバル IBL をそのまま使う。

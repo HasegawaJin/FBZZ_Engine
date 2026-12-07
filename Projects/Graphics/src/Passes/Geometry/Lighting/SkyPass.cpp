@@ -7,6 +7,7 @@
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../../SkyAtmosphereConstants.hpp"
+#include "../GeometryPipelineRequests.hpp"
 
 namespace fbzz::renderer {
 
@@ -89,6 +90,11 @@ void SkyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
     builder.ReadWrite(resname::HDR);
 }
 
+void SkyPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestDrawPipeline(sink, ctx.handles.skyShader, ctx.handles.skyPSO, ctx.resourceRegistry.Target(resname::HDR));
+}
+
 void SkyPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     ExecuteSkyPass(ctx);
@@ -99,6 +105,11 @@ std::string_view SunMoonPass::Name() const { return "SunMoon"; }
 void SunMoonPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.ReadWrite(resname::HDR);
+}
+
+void SunMoonPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestDrawPipeline(sink, ctx.handles.sunMoonShader, ctx.handles.sunMoonPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 void SunMoonPass::Execute(PassResources&, RenderPassContext& ctx)

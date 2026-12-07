@@ -12,6 +12,7 @@
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../../Renderer/Commands/QueuedComputeComposite.hpp"
+#include "../Geometry/GeometryPipelineRequests.hpp"
 #include <cstdlib>
 
 namespace fbzz::renderer {
@@ -26,6 +27,12 @@ bool QueueRasterComposite(const RenderPassContext& ctx)
     }();
     return !forceSynchronous && ctx.renderer.GetCapabilities().bindless && !ctx.hybridReflectionResolveActive
         && !ctx.settings.taa.enabled && ctx.settings.passOverrides.empty();
+}
+
+/// @brief 反射を HDR へ加算する全画面描画の PSO を要求する。CompositeDraw と同じシェーダーと PSO 記述を使う。
+void RequestCompositePipeline(PipelineRequestSink& sink, const RenderPassContext& ctx)
+{
+    RequestDrawPipeline(sink, ctx.handles.ssrResolveShader, ctx.handles.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 
 DrawCall CompositeDraw(const RenderPassContext& ctx)
@@ -140,6 +147,14 @@ bool SSRPass::IsEnabled(const RenderPassContext& ctx) const
     return ctx.ssrPassPlanned;
 }
 
+void SSRPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    // 非同期キュー内で合成する構成 (QueueRasterComposite) だけが、このパスの中で全画面描画を出す。
+    if (QueueRasterComposite(ctx)) {
+        RequestCompositePipeline(sink, ctx);
+    }
+}
+
 void SSRPass::Execute(PassResources& resources, RenderPassContext& ctx)
 {
     if (resources.Texture(resname::SSR_RESULT) != ctx.handles.ssrResult) {
@@ -156,6 +171,10 @@ void SSRResolvePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 bool SSRResolvePass::IsEnabled(const RenderPassContext& ctx) const
 {
     return ctx.ssrPassPlanned && !ctx.hybridReflectionResolveActive && !QueueRasterComposite(ctx);
+}
+void SSRResolvePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestCompositePipeline(sink, ctx);
 }
 void SSRResolvePass::Execute(PassResources& resources, RenderPassContext& ctx)
 {

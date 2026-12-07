@@ -7,6 +7,7 @@
 /// @note (カスタムパスのシェーダー) の取り決めで、輪郭の色にも強さにもボカし量にもなる。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
+#include "GeometryPipelineRequests.hpp"
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -145,6 +146,21 @@ void ObjectMaskPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 bool ObjectMaskPass::IsEnabled(const RenderPassContext& ctx) const
 {
     return ctx.objectMaskEnabled;
+}
+
+void ObjectMaskPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    // 描く物体の種類 (スキニング・束ね描き) は Execute が決めるので、使い得るシェーダーをすべて同じ PSO 記述で要求する。
+    const auto& h = ctx.handles;
+    const auto target = ctx.resourceRegistry.Target(resname::OBJECT_MASK);
+    if (!target.IsValid()) {
+        return;
+    }
+    RequestDrawPipeline(sink, h.objectMaskShader, h.selectionMaskPSO, target);
+    RequestDrawPipeline(sink, h.objectMaskSkinnedShader, h.selectionMaskPSO, target);
+    if (ctx.settings.gpuInstancing) {
+        RequestDrawPipeline(sink, h.objectMaskInstancedShader, h.selectionMaskPSO, target);
+    }
 }
 
 void ObjectMaskPass::Execute(PassResources&, RenderPassContext& ctx)

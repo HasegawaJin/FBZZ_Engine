@@ -124,18 +124,32 @@ skinning_trace_detail::RequestCounters* skinning_trace_detail::ExchangeRequestCo
     return previous;
 }
 
+namespace {
+/// @brief バッチ化したスキニングの Compute シェーダーを ResourceManager ごとに 1 つ持つ持ち主。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+struct SkinningBatchShaderOwner final : IGpuResourceOwner {
+    ResourceHandle<ShaderTag> shader; ///< バッチ化スキニングの Compute シェーダー。
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        shader = resources.LoadShader("Assets/Shaders/Pipeline/Skinning/SkinningBatch.cs.hlsl");
+    }
+
+    void ReleaseResources(ResourceManager& /*resources*/) override
+    {
+        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        shader = {};
+    }
+};
+} // namespace
+
 ResourceHandle<ShaderTag> ResolveSkinningBatchShader(RenderPassContext& ctx)
 {
     if (!ctx.renderer.GetCapabilities().bindless) {
         return {};
     }
-    struct Cache { uint64_t owner = 0, epoch = UINT64_MAX; ResourceHandle<ShaderTag> shader; };
-    static Cache cache;
-    if (cache.owner != ctx.resources.GetInstanceId() || cache.epoch != ctx.resources.GetResetVersion()) {
-        cache = {}; cache.owner = ctx.resources.GetInstanceId(); cache.epoch = ctx.resources.GetResetVersion();
-        cache.shader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Skinning/SkinningBatch.cs.hlsl");
-    }
-    return ctx.resources.Get(cache.shader) ? cache.shader : ResourceHandle<ShaderTag>{};
+    const auto shader = ctx.resources.AcquireOwnedSystem<SkinningBatchShaderOwner>().shader;
+    return ctx.resources.Get(shader) ? shader : ResourceHandle<ShaderTag>{};
 }
 
 static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)

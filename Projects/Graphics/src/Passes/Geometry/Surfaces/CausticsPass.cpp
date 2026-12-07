@@ -11,6 +11,7 @@
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Textures/TextureFileDecoder.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include "../GeometryPipelineRequests.hpp"
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -92,6 +93,28 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
     return resources.CreateTextureWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
 }
 
+/// @brief 水の集光模様が ResourceManager ごとに 1 つ持つ GPU 資源。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note Execute と PSO の要求は作られた資源を使うだけで、リセット世代は見ない。
+struct CausticsResources final : IGpuResourceOwner {
+    ResourceHandle<TextureTag> fallbackCaustics; ///< 模様のテクスチャが無いときに使う手続き生成の模様。
+    ResourceHandle<ShaderTag> depthCopyShader; ///< HDR の深度を専用ターゲットへ写すシェーダー。
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        fallbackCaustics = CreateProceduralCaustics(resources);
+        depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        resources.Release(fallbackCaustics);
+        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        fallbackCaustics = {};
+        depthCopyShader = {};
+    }
+};
+
 } // namespace
 
 void ExecuteCausticsPass(RenderPassContext& ctx)
@@ -114,22 +137,15 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         return;
     }
 
-    static ResourceHandle<TextureTag> fallbackCaustics;
-    static ResourceHandle<ShaderTag> depthCopyShader;
-    static uint64_t s_resourceOwner = 0;
-    static uint64_t s_resetVersion = 0;
     // 深度のコピー先はビューが持つ (理由は WaterPassHandles::causticsDepthRT を参照)。
     if (!ctx.handles.causticsDepthRT) {
         return;
     }
     renderer::SizedRenderTarget& s_causticsDepthRT = *ctx.handles.causticsDepthRT;
 
-    if (s_resourceOwner != ctx.resources.GetInstanceId() || s_resetVersion != ctx.resources.GetResetVersion()) {
-        s_resourceOwner = ctx.resources.GetInstanceId();
-        s_resetVersion = ctx.resources.GetResetVersion();
-        fallbackCaustics = CreateProceduralCaustics(ctx.resources);
-        depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-    }
+    const auto& owned = ctx.resources.AcquireOwnedSystem<CausticsResources>();
+    const auto fallbackCaustics = owned.fallbackCaustics;
+    const auto depthCopyShader = owned.depthCopyShader;
     if (!depthCopyShader.IsValid() || (!source.texture.IsValid() && !fallbackCaustics.IsValid())) {
         return;
     }
@@ -225,6 +241,19 @@ void WaterCausticsPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     }
     if (ctx.waterInterfacePassActive) {
         builder.Read(resname::WATER_INTERFACE);
+    }
+}
+
+void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    const auto& h = ctx.handles;
+    RequestDrawPipeline(sink, h.causticsShader, h.causticsPSO, ctx.resourceRegistry.Target(resname::HDR));
+
+    // 深度のコピー先はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
+    // 作成済み (2 フレーム目以降) のときだけ要求する。初回だけは描画中の作成が残る。
+    if (h.causticsDepthRT && h.causticsDepthRT->IsValid()) {
+        const auto& owned = ctx.resources.AcquireOwnedSystem<CausticsResources>();
+        RequestDrawPipeline(sink, owned.depthCopyShader, h.defaultPSO, h.causticsDepthRT->Handle());
     }
 }
 

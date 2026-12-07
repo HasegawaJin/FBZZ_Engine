@@ -658,6 +658,11 @@ void DeferredDepthCopyPass::Setup(PassBuilder& builder, const RenderPassContext&
     builder.Read(resname::GBUFFER).Write(resname::HDR);
 }
 
+void DeferredDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestDrawPipeline(sink, ctx.handles.depthCopyShader, ctx.handles.defaultPSO, ctx.resourceRegistry.Target(resname::HDR));
+}
+
 void DeferredDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     ExecuteDeferredDepthCopyPass(ctx);
@@ -673,6 +678,11 @@ void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderPassCont
     if (ctx.waterMediumPassActive) {
         builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
+}
+
+void DeferredForwardOpaquePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestForwardRoutePipelines(sink, ctx, GeometryRoute::ForwardOpaque, false);
 }
 
 void DeferredForwardOpaquePass::Execute(PassResources&, RenderPassContext& ctx)
@@ -693,6 +703,17 @@ void ForwardTransparentPass::Setup(PassBuilder& builder, const RenderPassContext
     if (ctx.waterMediumPassActive) {
         builder.Read(resname::WATER_MEDIUM_ATLAS);
     }
+}
+
+void ForwardTransparentPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestForwardRoutePipelines(sink, ctx, GeometryRoute::ForwardTransparent, m_waterfalls);
+    if (m_waterfalls || !ctx.handles.particleSceneColorRT || !ctx.handles.particleSceneColorRT->IsValid()) {
+        return;
+    }
+    // 屈折面の直前に HDR を退避するコピー (CaptureForwardRefractionSource)。退避先はビューが持ち、作成済みのときだけ引ける。
+    RequestDrawPipeline(sink, ctx.resources.Rendering().Shared().copyColorShader, ctx.handles.postprocPSO,
+                        ctx.handles.particleSceneColorRT->Handle());
 }
 
 void ForwardTransparentPass::Execute(PassResources&, RenderPassContext& ctx)
@@ -716,6 +737,20 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderPassContext& 
     }
     if (!m_reflectionSource && ctx.IsHybridSsrPlanned()) {
         builder.Read(resname::SSR_RESULT, RenderGraph::ResourceAccessPurpose::SHADER_READ);
+    }
+}
+
+void DeferredLightingPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    const auto& h = ctx.handles;
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    RequestDrawPipeline(sink, h.deferredLightingShader, h.postprocPSO, hdr);
+    RequestStencilShadowVolumePipelines(sink, ctx, h.deferredLightingShader);
+    // 直接ライトマップの加算 (ApplyDirectLightmaps)。受光メッシュは両面の有無で 2 種類の PSO を引く。
+    const auto& shared = ctx.resources.Rendering().Shared();
+    if (ctx.renderInputs && !ctx.renderInputs->View().directLightmaps.empty()) {
+        RequestDrawPipeline(sink, shared.directLightmapShader, shared.causticsPSO, hdr);
+        RequestDrawPipeline(sink, shared.directLightmapShader, shared.directLightmapTwoSided.Get(), hdr);
     }
 }
 

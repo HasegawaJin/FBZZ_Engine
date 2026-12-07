@@ -250,6 +250,7 @@ class SkyPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -257,6 +258,7 @@ class SunMoonPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -279,6 +281,7 @@ class ObjectMaskPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "ObjectMask"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
@@ -287,6 +290,7 @@ class WaterCausticsPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "WaterCaustics"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -302,12 +306,14 @@ class DecalDepthCopyPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "DecalDepthCopy"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 class DecalPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "Decal"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 FBZZ_GRAPHICS_API void ExecuteDecalPass(RenderPassContext& ctx);
@@ -348,6 +354,7 @@ public:
     std::string_view Name() const override { return passname::DEFERRED_DEPTH_COPY; }
     OcclusionDepthRole GetOcclusionDepthRole() const override { return OcclusionDepthRole::DEFERRED_DEPTH_COPY; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 /// @brief Deferred ビューの不透明 Forward 描画を HDR に合成する。
@@ -356,6 +363,7 @@ public:
     std::string_view Name() const override { return passname::DEFERRED_FORWARD_OPAQUE; }
     OcclusionDepthRole GetOcclusionDepthRole() const override { return OcclusionDepthRole::MESH_FORWARD; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 class ForwardTransparentPass final : public IRenderPass {
@@ -371,6 +379,7 @@ public:
         return m_deferred ? "DeferredForwardTransparent" : "ForwardTransparent";
     }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 private:
     bool m_deferred;
@@ -385,6 +394,7 @@ public:
         return m_reflectionSource ? "ReflectionSourceLighting" : "DeferredLighting";
     }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 
 private:
@@ -394,12 +404,14 @@ class ShadowPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "Shadow"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 class VelocityPass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "Velocity"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 class ParticlePass final : public IRenderPass {

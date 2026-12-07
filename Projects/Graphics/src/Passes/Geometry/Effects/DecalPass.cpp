@@ -13,6 +13,7 @@
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include "../RenderScenePassHelpers.hpp"
+#include "../GeometryPipelineRequests.hpp"
 #include <algorithm>
 namespace fbzz::renderer {
 namespace {
@@ -170,6 +171,12 @@ void DecalDepthCopyPass::Setup(PassBuilder& builder, const RenderPassContext& ct
     builder.Read(ctx.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
 }
 
+void DecalDepthCopyPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    RequestDrawPipeline(sink, ctx.handles.depthCopyShader, ctx.handles.defaultPSO,
+                        ctx.resourceRegistry.Target(resname::DECAL_DEPTH));
+}
+
 void DecalDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     ExecuteDecalDepthCopyPass(ctx);
@@ -178,6 +185,24 @@ void DecalDepthCopyPass::Execute(PassResources&, RenderPassContext& ctx)
 void DecalPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
+}
+
+void DecalPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs) {
+        return;
+    }
+    // 各デカールは自分の束縛 (組み込み Decal.hlsl または .mat のシェーダー) をそのまま描く。
+    const auto hdr = ctx.resourceRegistry.Target(resname::HDR);
+    for (const auto& input : ctx.renderInputs->View().decals) {
+        RequestDrawPipeline(sink, input.binding.shader, input.binding.pipelineState, hdr);
+    }
+    // 受光レイヤーの絞り込みに使うマスクの書き込み (RenderDecalReceiverLayers)。
+    const auto& h = ctx.handles;
+    if (h.decalMaskRT.IsValid()) {
+        RequestDrawPipeline(sink, h.decalMaskShader, h.decalMaskPSO, h.decalMaskRT);
+        RequestDrawPipeline(sink, h.decalMaskSkinnedShader, h.decalMaskPSO, h.decalMaskRT);
+    }
 }
 
 void DecalPass::Execute(PassResources&, RenderPassContext& ctx)

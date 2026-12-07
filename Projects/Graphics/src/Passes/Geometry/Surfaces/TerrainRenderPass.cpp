@@ -20,6 +20,7 @@
 #include <bit>
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include "TerrainShadowBatch.hpp"
+#include "../GeometryPipelineRequests.hpp"
 #include "TerrainLodSelection.hpp"
 #include <algorithm>
 #include <cmath>
@@ -41,12 +42,25 @@ constexpr uint32_t kTerrainMeshletVertexStride = 44;
 constexpr uint32_t kTerrainMeshletMaximumGroups = 65535;
 constexpr uint32_t kTerrainMeshletMinimumIndices = 126 * 3;
 
-struct TerrainGpuResources {
-    uint64_t owner = 0, version = UINT64_MAX;
-    GpuGeometrySelection selection;
-    std::array<ResourceHandle<ShaderTag>, 3> shaders{};
-    std::array<ResourceHandle<ShaderTag>, 3> meshletShaders{};
-    ResourceHandle<ConstantBufferTag> meshletConstants;
+/// @brief 地形の GPU 駆動描画が ResourceManager ごとに 1 つ持つ資源。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、解放は IGpuResourceOwner のフックで行う。
+/// @note シェーダーは使う直前に読み込む (メッシュシェーダー非対応の環境で無駄にコンパイルしないため)。Reset ではハンドルを捨てて読み直す。
+struct TerrainGpuResources final : IGpuResourceOwner {
+    GpuGeometrySelection selection; ///< 地形の LOD と視錐台による GPU 選択。自身が持ち主として登録され、Reset の通知で資源を返す。
+    std::array<ResourceHandle<ShaderTag>, 3> shaders{}; ///< GPU 駆動の色・GBuffer・影のシェーダー。
+    std::array<ResourceHandle<ShaderTag>, 3> meshletShaders{}; ///< メッシュシェーダー経路の色・GBuffer・影のシェーダー。
+    ResourceHandle<ConstantBufferTag> meshletConstants; ///< メッシュレット描画の視点ごとの定数。
+
+    void CreateResources(ResourceManager& /*resources*/) override {}
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        resources.Release(meshletConstants);
+        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        shaders = {};
+        meshletShaders = {};
+        meshletConstants = {};
+    }
 };
 
 /// @note The resource ledger validates the generation without waiting for native render recording.
@@ -71,16 +85,29 @@ void BindTerrainStrip(const RenderPassContext& ctx, const RenderTerrainPatch& pa
 
 TerrainGpuResources& GetTerrainGpuResources(ResourceManager& resources)
 {
-    static TerrainGpuResources state;
-    if (state.owner != resources.GetInstanceId() || state.version != resources.GetResetVersion()) {
-        state.owner = resources.GetInstanceId();
-        state.version = resources.GetResetVersion();
-        state.shaders = {};
-        state.meshletShaders = {};
-        state.meshletConstants = {};
-    }
-    return state;
+    return resources.AcquireOwnedSystem<TerrainGpuResources>();
 }
+/// @brief 地形の色・GBuffer 描画が引くシェーダーと PSO 記述を Shared 資源へ揃える。Execute と PSO の要求が同じ資源を使う。
+/// @param[in,out] resources 資源の作成先。
+/// @param[in,out] shared 共有資源。足りないものだけ作る。
+void PrepareTerrainColorPipelines(ResourceManager& resources, RenderSharedResources& shared)
+{
+    if (!resources.Get(shared.terrainShader)) {
+        shared.terrainShader = resources.LoadShader("Assets/Shaders/Terrain/Terrain.hlsl");
+    }
+    if (!resources.Get(shared.terrainGBufferShader)) {
+        shared.terrainGBufferShader = resources.LoadShader("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
+    }
+    if (!resources.Get(shared.terrainPSO)) {
+        shared.terrainPSO = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID,
+            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+    }
+    if (!resources.Get(shared.terrainWireframePSO)) {
+        shared.terrainWireframePSO = resources.CreatePipelineState({ renderer::RasterizerMode::WIREFRAME,
+            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
+    }
+}
+
 ResourceHandle<ShaderTag> TerrainGpuShader(ResourceManager& resources, size_t mode)
 {
     constexpr std::array<const char*, 3> paths{
@@ -1554,6 +1581,46 @@ void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx
     }
 }
 
+void TerrainRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.renderInputs || ctx.renderInputs->View().terrains.empty()) {
+        return;
+    }
+    auto& resources = ctx.resources;
+    auto& shared = resources.Rendering().Shared();
+    PrepareTerrainColorPipelines(resources, shared);
+    const bool gbuffer = m_mode == TerrainDrawMode::GBuffer;
+    const auto target = ctx.resourceRegistry.Target(gbuffer ? resname::GBUFFER : resname::HDR);
+    const auto shader = gbuffer ? shared.terrainGBufferShader : shared.terrainShader;
+    const auto state = ctx.settings.IsWireframe() ? shared.terrainWireframePSO : shared.terrainPSO;
+    // 通常の索引描画。最も細かい LOD だけストリップで描く設定もある。
+    RequestDrawPipeline(sink, shader, state, target);
+    if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {
+        PipelineRequest strip;
+        strip.shader = shader;
+        strip.pipelineState = state;
+        strip.target = target;
+        strip.topology = PrimitiveTopology::TRIANGLE_STRIP;
+        sink.Add(strip);
+    }
+
+    // メッシュシェーダー経路と GPU 間接描画経路 (Execute の選択と同じ条件)。
+    const size_t shaderMode = gbuffer ? 1u : 0u;
+    if (UsesTerrainMeshlets(ctx)) {
+        PipelineRequest meshlet;
+        meshlet.shader = TerrainMeshletShader(resources, shaderMode);
+        meshlet.pipelineState = state;
+        meshlet.target = target;
+        meshlet.meshShader = true;
+        sink.Add(meshlet);
+    }
+    else if (ctx.frustumCullingEnabled && !ctx.occlusionCullingEnabled
+        && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
+            || ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER)) {
+        RequestDrawPipeline(sink, TerrainGpuShader(resources, shaderMode), state, target);
+    }
+}
+
 void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // 描き先の束縛は Setup の SetAutoTarget が済ませている。
@@ -1574,20 +1641,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     auto lightCB            = ctx.handles.lightCB;
 
     auto& shared = resources.Rendering().Shared();
-    if (!resources.Get(shared.terrainShader)) {
-        shared.terrainShader = resources.LoadShader("Assets/Shaders/Terrain/Terrain.hlsl");
-    }
-    if (!resources.Get(shared.terrainGBufferShader)) {
-        shared.terrainGBufferShader = resources.LoadShader("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
-    }
-    if (!resources.Get(shared.terrainPSO)) {
-        shared.terrainPSO = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID,
-            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
-    }
-    if (!resources.Get(shared.terrainWireframePSO)) {
-        shared.terrainWireframePSO = resources.CreatePipelineState({ renderer::RasterizerMode::WIREFRAME,
-            renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
-    }
+    PrepareTerrainColorPipelines(resources, shared);
     if (!resources.Get(shared.terrainCameraCB)) {
         shared.terrainCameraCB = resources.CreateConstantBuffer(sizeof(PerFrameCB));
     }

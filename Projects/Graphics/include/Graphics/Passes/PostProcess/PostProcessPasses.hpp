@@ -119,6 +119,7 @@ public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -128,6 +129,7 @@ public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -135,6 +137,7 @@ class VolumetricCloudPass final : public IRenderPass {
 public:
     FBZZ_GRAPHICS_API std::string_view Name() const override;
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -154,6 +157,7 @@ public:
     std::string_view Name() const override { return "VolumetricLight"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };
 
@@ -184,6 +188,7 @@ class LensFlarePass final : public IRenderPass {
 public:
     std::string_view Name() const override { return "LensFlare"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& ctx) const override;
+    FBZZ_GRAPHICS_API void RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API bool IsEnabled(const RenderPassContext& ctx) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 };

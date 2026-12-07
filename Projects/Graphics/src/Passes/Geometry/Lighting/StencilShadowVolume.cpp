@@ -80,6 +80,33 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
 }
 }
 
+void RequestStencilShadowVolumePipelines(PipelineRequestSink& sink, const RenderPassContext& context,
+                                         ResourceHandle<ShaderTag> lightingShader)
+{
+    if (context.Lighting().stencilLight.w <= 0.0f || !context.renderInputs) {
+        return;
+    }
+    const auto hdr = context.resourceRegistry.Target(resname::HDR);
+    const auto* target = context.resources.Get(hdr);
+    if (!target || !target->HasStencil()) {
+        return;
+    }
+    auto& shared = context.resources.Rendering().Shared();
+    if (!PrepareVolumeResources(context.resources, shared)) {
+        return;
+    }
+    PipelineRequest count;
+    count.shader = shared.stencilVolumeShader;
+    count.pipelineState = shared.stencilCountPso;
+    count.target = hdr;
+    sink.Add(count);
+    PipelineRequest shade;
+    shade.shader = lightingShader;
+    shade.pipelineState = shared.stencilShadePso;
+    shade.target = hdr;
+    sink.Add(shade);
+}
+
 bool DrawStencilShadowVolumes(RenderPassContext& context)
 {
     const auto* target = context.resources.Get(context.Res().Target(resname::HDR));

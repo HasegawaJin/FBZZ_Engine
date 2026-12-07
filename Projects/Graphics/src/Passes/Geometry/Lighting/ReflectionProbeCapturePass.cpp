@@ -163,16 +163,26 @@ DrawCall PrepareCaptureDrawBindings(RenderPassContext& context, const CaptureDra
     return draw;
 }
 
+/// @brief 撮影コマンドの記録済み入力を ResourceManager ごとに 1 つ持つ持ち主。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理する。コマンドは PSO などのハンドルを含むため、Reset の解放通知で捨てる。
+struct CaptureDrawCache final : IGpuResourceOwner {
+    std::array<uint64_t, 2> revisions{}; ///< シェーダー、シーンの版。変わったら記録済み入力を捨てる。
+    std::unordered_map<uint64_t, CachedCaptureDraw> draws; ///< 個体とサブメッシュごとの記録済み入力。
+
+    void CreateResources(ResourceManager& /*resources*/) override {}
+
+    void ReleaseResources(ResourceManager& /*resources*/) override
+    {
+        draws.clear();
+        revisions = {};
+    }
+};
+
 DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawInputs& input,
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
-    struct Cache {
-        std::array<uint64_t, 4> revisions{}; ///< リソース管理者、リセット、シェーダー、シーンの版。
-        std::unordered_map<uint64_t, CachedCaptureDraw> draws; ///< 個体とサブメッシュごとの記録済み入力。
-    };
-    static thread_local Cache cache;
-    const std::array revisions{context.resources.GetInstanceId(), context.resources.GetResetVersion(),
-        context.resources.GetShaderVersion(), SceneInput(context).sceneGeneration};
+    auto& cache = context.resources.AcquireOwnedSystem<CaptureDrawCache>();
+    const std::array revisions{context.resources.GetShaderVersion(), SceneInput(context).sceneGeneration};
     if (cache.revisions != revisions) {
         cache.draws.clear();
         cache.revisions = revisions;

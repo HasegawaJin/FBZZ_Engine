@@ -9,6 +9,7 @@
 /// @note を分割数ぶん繰り返すだけになっている。
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "../RenderScenePassHelpers.hpp"
+#include "../GeometryPipelineRequests.hpp"
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include "ShadowCasterVisibility.hpp"
@@ -30,6 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <set>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -49,30 +51,38 @@ float ReadShadowWindStrength(const RenderMaterial& material)
     return strength;
 }
 
-struct MaskedShadowResources {
-    uint64_t owner=0, epoch=UINT64_MAX;
-    std::array<ResourceHandle<ShaderTag>,3> shaders{};
-    ResourceHandle<ConstantBufferTag> material;
-    std::array<uint8_t,96> lastMaterial{};
-    bool hasMaterial=false;
+/// @brief 切り抜き・風のある材質の影が ResourceManager ごとに 1 つ持つ GPU 資源。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note 影の提出と PSO の要求は作られた資源を使うだけで、リセット世代は見ない。
+struct MaskedShadowResources final : IGpuResourceOwner {
+    std::array<ResourceHandle<ShaderTag>,3> shaders{}; ///< 静的・束ね描き・スキンドの順の切り抜き影シェーダー。
+    ResourceHandle<ConstantBufferTag> material; ///< 切り抜き材質の定数。
+    std::array<uint8_t,96> lastMaterial{}; ///< 直前に material へ書いた内容。同じなら書き直さない。
+    bool hasMaterial=false; ///< lastMaterial が有効か。
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        constexpr std::array<const char*,3> paths{"Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl",
+            "Assets/Shaders/Pipeline/Shadow/AlphaShadowInstanced.hlsl","Assets/Shaders/Pipeline/Shadow/AlphaShadowSkinned.hlsl"};
+        for (size_t i=0; i<3; ++i) {
+            shaders[i]=resources.LoadShader(paths[i]);
+        }
+        material=resources.CreateConstantBuffer(96);
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        resources.Release(material);
+        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        shaders={};
+        material={};
+        lastMaterial={};
+        hasMaterial=false;
+    }
 };
 MaskedShadowResources& MaskedShadows(ResourceManager& resources)
 {
-    static MaskedShadowResources state;
-    if (state.owner!=resources.GetInstanceId() || state.epoch!=resources.GetResetVersion()) {
-        state={}; state.owner=resources.GetInstanceId(); state.epoch=resources.GetResetVersion();
-    }
-    constexpr std::array<const char*,3> paths{"Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl",
-        "Assets/Shaders/Pipeline/Shadow/AlphaShadowInstanced.hlsl","Assets/Shaders/Pipeline/Shadow/AlphaShadowSkinned.hlsl"};
-    for (size_t i=0; i<3; ++i) {
-        if (!resources.Get(state.shaders[i])) {
-            state.shaders[i]=resources.LoadShader(paths[i]);
-        }
-    }
-    if (!resources.Get(state.material)) {
-        state.material=resources.CreateConstantBuffer(96);
-    }
-    return state;
+    return resources.AcquireOwnedSystem<MaskedShadowResources>();
 }
 
 /// @brief ShadowCaster — 深度専用パスへ流す 1 描画分の最小情報。
@@ -997,6 +1007,79 @@ void ShadowPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
     }
     if (ctx.staticPunctualShadowCache.atlas.IsValid()) {
         builder.ReadWrite(resname::STATIC_PUNCTUAL_SHADOW_MAP);
+    }
+}
+
+void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    if (!ctx.settings.shadowEnabled) {
+        return;
+    }
+    const auto& h = ctx.handles;
+    const auto& registry = ctx.resourceRegistry;
+    std::vector<ResourceHandle<RenderTargetTag>> targets;
+    for (const auto name : {resname::SHADOW_MAP, resname::PUNCTUAL_SHADOW_MAP, resname::STATIC_SHADOW_MAP,
+                            resname::STATIC_PUNCTUAL_SHADOW_MAP}) {
+        const auto target = registry.Target(name);
+        if (target.IsValid()) {
+            targets.push_back(target);
+        }
+    }
+    const auto request = [&](ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> state) {
+        for (const auto target : targets) {
+            RequestDrawPipeline(sink, shader, state, target);
+        }
+    };
+    // 地形の影・静的深度の復元・ベイク深度の復元は、メッシュと無関係の固定の組み合わせ。
+    request(h.shadowShader, h.defaultPSO);
+    request(h.depthCopyShader, h.defaultPSO);
+    const auto& baked = ctx.directionalShadowBake;
+    RequestDrawPipeline(sink, baked.restoreShader, baked.restorePipeline, registry.Target(resname::SHADOW_MAP));
+    if (!ctx.renderInputs) {
+        return;
+    }
+
+    // メッシュ影は材質の PSO 記述 (両面・深度バイアス) と、切り抜き・スキンの別で組み合わせが決まる。
+    // 集計してから 1 種類ずつ要求し、物体数に比例して要求を出さない。
+    using VariantKey = std::tuple<bool, int32_t, float, bool, bool>;
+    std::set<VariantKey> variants;
+    const auto& input = *ctx.renderInputs;
+    for (const auto& object : input.Objects()) {
+        if (!MatchesView(ctx, object) || !object.castShadows || !object.colorEligible) {
+            continue;
+        }
+        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+            const auto& item = input.items[i];
+            if (!HasColorGeometry(item) || item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
+                continue;
+            }
+            const bool masked = item.material.surface.alphaCutoff > 0.0f || ReadShadowWindStrength(item.material) > 0.0f;
+            variants.emplace(item.material.doubleSided, item.material.depthBias, item.material.depthBiasSlope,
+                             masked, object.skinned);
+        }
+    }
+    for (const auto& [doubleSided, depthBias, depthBiasSlope, masked, skinned] : variants) {
+        const auto materialState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND, doubleSided,
+            depthBias, depthBiasSlope, false);
+        if (masked) {
+            const auto& maskedShadow = MaskedShadows(ctx.resources);
+            request(skinned ? maskedShadow.shaders[2] : maskedShadow.shaders[0], materialState);
+            if (ctx.settings.gpuInstancing && !skinned) {
+                request(maskedShadow.shaders[1], materialState);
+            }
+            continue;
+        }
+        if (skinned) {
+            request(h.shadowSkinnedShader, materialState);
+            continue;
+        }
+        // 深度だけの高速な PSO は CPU 描画の静的メッシュだけが引く。それ以外は材質の PSO 記述で描く。
+        request(h.shadowShader, GetOrCreateOpaqueShadowPSO(ctx.resources, doubleSided, depthBias, depthBiasSlope));
+        request(h.shadowShader, materialState);
+        if (ctx.settings.gpuInstancing) {
+            request(h.shadowInstancedShader, materialState);
+            request(h.shadowInstancedShader, GetOrCreateOpaqueShadowPSO(ctx.resources, doubleSided, depthBias, depthBiasSlope));
+        }
     }
 }
 

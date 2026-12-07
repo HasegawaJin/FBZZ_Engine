@@ -115,8 +115,11 @@ struct InstanceSource {
     std::vector<VegetationCell> vegetationCells;
     bool vegetationPrepared=false;
 };
-struct InstanceResources {
-    uint64_t owner=0, epoch=UINT64_MAX;
+/// @brief 配置物の描画が ResourceManager ごとに 1 つ持つ GPU 資源と常駐データ。
+/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note generation は Reset のたびに進む。1 フレームの途中で資源が作り直されたかを、提出待ちの状態が見分けるために使う。
+struct InstanceResources final : IGpuResourceOwner {
+    uint64_t generation=0; ///< 解放のたびに進む世代。Reset をまたいだ提出待ちの状態を無効にする。
     using SourceMap=std::map<std::array<uint64_t,2>,InstanceSource>;
     SourceMap sources;
     uint64_t residentGpuBytes=0, lastSweepFrame=UINT64_MAX, evictionFrame=UINT64_MAX;
@@ -132,12 +135,53 @@ struct InstanceResources {
     float windTime = 0.0f, previousWindTime = 0.0f;
     std::set<std::array<uint32_t,2>> warnedCustom;
     std::map<std::array<uint32_t,2>,ResourceHandle<ShaderTag>> customForwardShaders;
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        constexpr std::array<const char*, INSTANCE_SHADER_COUNT> paths{"Assets/Shaders/Pipeline/Deferred/GBufferResident.hlsl",
+            "Assets/Shaders/Material/Surface/PBRResident.hlsl","Assets/Shaders/Pipeline/Shadow/ShadowResident.hlsl",
+            "Assets/Shaders/Pipeline/Shadow/AlphaShadowResident.hlsl","Assets/Shaders/Pipeline/InstanceSelection.hlsl",
+            "Assets/Shaders/Motion/VelocityResident.hlsl","Assets/Shaders/Pipeline/InstanceLodCull.cs.hlsl",
+            "Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl","Assets/Shaders/Pipeline/AlphaSelection.hlsl","Assets/Shaders/Motion/VelocityAlpha.hlsl"};
+        for (size_t i=0;i<paths.size();++i) {
+            shaders[i]=resources.LoadShader(paths[i]);
+        }
+        material=resources.CreateConstantBuffer(96);
+        windFrame=resources.CreateConstantBuffer(sizeof(PostProcCB));
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        for (const auto& [identity, source] : sources) {
+            resources.Release(source.gpu);
+            resources.Release(source.vegetationGpu);
+        }
+        resources.Release(material);
+        resources.Release(windFrame);
+        views.ReleaseAll(resources);
+        partLods.ReleaseAll(resources);
+        cpuIds.ReleaseAll(resources);
+        occlusion.ReleaseAll(resources);
+        ids.ReleaseAll(resources);
+        arguments.ReleaseAll(resources);
+        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        sources.clear();
+        residentGpuBytes=0;
+        lastSweepFrame=UINT64_MAX;
+        evictionFrame=UINT64_MAX;
+        evictionOrder.clear();
+        shaders={};
+        cascadeCullShader={};
+        material={};
+        windFrame={};
+        windStamp=UINT64_MAX;
+        windTime=0.0f;
+        previousWindTime=0.0f;
+        warnedCustom.clear();
+        customForwardShaders.clear();
+        ++generation;
+    }
 };
-InstanceResources& ResourceCache()
-{
-    static InstanceResources cache;
-    return cache;
-}
 void ReleaseResidentGpu(ResourceManager& resources,InstanceResources& cache,InstanceSource& source)
 {
     const auto buffer=source.gpu;
@@ -188,34 +232,7 @@ bool MakeResidentGpuRoom(ResourceManager& resources,InstanceResources& cache,uin
 
 InstanceResources& Resources(ResourceManager& manager)
 {
-    auto& cache=ResourceCache();
-    if (cache.owner!=manager.GetInstanceId() || cache.epoch!=manager.GetResetVersion()) {
-        if (auto* owner = ResourceManager::FindOwner(cache.owner)) {
-            for (const auto& [identity, source] : cache.sources) {
-                owner->Release(source.gpu);
-                owner->Release(source.vegetationGpu);
-            }
-            owner->Release(cache.material);
-            owner->Release(cache.windFrame);
-        }
-        cache={}; cache.owner=manager.GetInstanceId(); cache.epoch=manager.GetResetVersion();
-    }
-    constexpr std::array<const char*, INSTANCE_SHADER_COUNT> paths{"Assets/Shaders/Pipeline/Deferred/GBufferResident.hlsl",
-        "Assets/Shaders/Material/Surface/PBRResident.hlsl","Assets/Shaders/Pipeline/Shadow/ShadowResident.hlsl",
-        "Assets/Shaders/Pipeline/Shadow/AlphaShadowResident.hlsl","Assets/Shaders/Pipeline/InstanceSelection.hlsl",
-        "Assets/Shaders/Motion/VelocityResident.hlsl","Assets/Shaders/Pipeline/InstanceLodCull.cs.hlsl",
-        "Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl","Assets/Shaders/Pipeline/AlphaSelection.hlsl","Assets/Shaders/Motion/VelocityAlpha.hlsl"};
-    for (size_t i=0;i<paths.size();++i) {
-        if (!manager.Get(cache.shaders[i])) {
-            cache.shaders[i]=manager.LoadShader(paths[i]);
-        }
-    }
-    if (!manager.Get(cache.material)) {
-        cache.material=manager.CreateConstantBuffer(96);
-    }
-    if (!manager.Get(cache.windFrame)) {
-        cache.windFrame=manager.CreateConstantBuffer(sizeof(PostProcCB));
-    }
+    auto& cache=manager.AcquireOwnedSystem<InstanceResources>();
     const uint64_t frame=manager.FrameStamp();
     if (cache.lastSweepFrame!=frame) {
         cache.lastSweepFrame=frame;
@@ -1361,12 +1378,10 @@ void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
         return;
     }
     auto& cache=Resources(ctx.resources);
-    const auto resourceOwner=cache.owner;
-    const auto resourceEpoch=cache.epoch;
+    const auto resourceGeneration=cache.generation;
     const auto resourceFrame=ctx.resources.FrameStamp();
     const auto resourcesCurrent=[&] {
-        return cache.owner==resourceOwner && cache.epoch==resourceEpoch && ctx.resources.GetResetVersion()==resourceEpoch
-            && ctx.resources.FrameStamp()==resourceFrame;
+        return cache.generation==resourceGeneration && ctx.resources.FrameStamp()==resourceFrame;
     };
     UpdateWindFrame(ctx,cache);
     auto frame=MakeCameraFrameCB(ctx.camera,ctx.taaJitterNdcX,ctx.taaJitterNdcY);
@@ -1589,7 +1604,7 @@ struct PreparedInstanceShadowBatch::State {
     };
     std::shared_ptr<const RenderInputs> scene;
     InstanceResources* cache=nullptr;
-    uint64_t owner=0,epoch=0,frame=0;
+    uint64_t generation=0,frame=0;
     ViewPolicy policy;
     std::vector<SourceEntry> sources;
     std::vector<LightView> views;
@@ -1597,8 +1612,7 @@ struct PreparedInstanceShadowBatch::State {
 
     bool ResourcesCurrent(const ResourceManager& resources) const
     {
-        return cache->owner==owner && cache->epoch==epoch && resources.GetInstanceId()==owner
-            && resources.GetResetVersion()==epoch && resources.FrameStamp()==frame;
+        return cache->generation==generation && resources.FrameStamp()==frame;
     }
 };
 
@@ -1624,20 +1638,20 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<co
         return 0;
     }
 
-    const auto& cache=ResourceCache();
-    const uint64_t owner=context.resources.GetInstanceId();
-    const uint64_t epoch=context.resources.GetResetVersion();
+    // 持ち主は Manager ごとに 1 つで、Reset のたびに常駐データを空にする。まだ作られていなければ空の表を引く。
+    static const InstanceResources::SourceMap NO_SOURCES;
+    const auto* ownedCache=context.resources.TryGetOwnedSystem<InstanceResources>();
+    const auto& sources=ownedCache ? ownedCache->sources : NO_SOURCES;
     const uint64_t frame=context.resources.FrameStamp();
-    const bool cacheCurrent=cache.owner==owner && cache.epoch==epoch;
     uint32_t mask=0;
     for (const auto& input : scene->View().instances) {
         if (!input.castShadows || input.selectionOnly || !HasValidInput(context,input)
             || input.data->placements.size()<MIN_GPU_PLACEMENTS || !HasShadowHiZBounds(input)) {
             continue;
         }
-        const auto entry=cacheCurrent ? cache.sources.find(input.identity) : cache.sources.end();
+        const auto entry=sources.find(input.identity);
         // Cold and edited sets may enter any light view. The batch prepares their rows and GPU buffers once.
-        if (entry==cache.sources.end() || entry->second.preparedFrame>frame || !MatchesSource(entry->second,input)) {
+        if (entry==sources.end() || entry->second.preparedFrame>frame || !MatchesSource(entry->second,input)) {
             return eligible;
         }
         const auto& source=entry->second;
@@ -1675,8 +1689,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
     auto& state=*result.m_state;
     state.scene=scene;
     state.cache=&cache;
-    state.owner=cache.owner;
-    state.epoch=cache.epoch;
+    state.generation=cache.generation;
     state.frame=ctx.resources.FrameStamp();
     state.policy=PreparedInstanceShadowBatch::State::CapturePolicy(ctx);
     state.views.reserve(views.size());

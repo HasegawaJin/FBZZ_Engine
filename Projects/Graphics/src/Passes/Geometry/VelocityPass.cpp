@@ -6,6 +6,7 @@
 
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
+#include "GeometryPipelineRequests.hpp"
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
@@ -199,6 +200,46 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 void VelocityPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Read(resname::HDR).Write(resname::VELOCITY);
+}
+
+void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
+{
+    const auto& h = ctx.handles;
+    const auto target = ctx.resourceRegistry.Target(resname::VELOCITY);
+    if (!target.IsValid() || !h.velocityShader.IsValid()) {
+        return;
+    }
+    // 通常・束ね描き・スキンドは同じ不透明 PSO 記述を使う。
+    const auto opaquePSO = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND, false);
+    RequestDrawPipeline(sink, h.velocityShader, opaquePSO, target);
+    if (ctx.settings.gpuInstancing) {
+        RequestDrawPipeline(sink, h.velocityInstancedShader, opaquePSO, target);
+    }
+    RequestDrawPipeline(sink, h.velocitySkinnedShader, opaquePSO, target);
+    if (!ctx.renderInputs) {
+        return;
+    }
+
+    // 切り抜き材質は専用のシェーダーと、材質ごとの PSO 記述で描く。
+    auto& shared = ctx.resources.Rendering().Shared();
+    const auto& input = *ctx.renderInputs;
+    for (const auto& object : input.Objects()) {
+        if (object.skinned || !MatchesView(ctx, object)) {
+            continue;
+        }
+        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+            const auto& material = input.items[i].material;
+            if (material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND || material.surface.alphaCutoff <= 0.0f) {
+                continue;
+            }
+            if (!ctx.resources.Get(shared.velocityAlphaShader)) {
+                shared.velocityAlphaShader = ctx.resources.LoadShader("Assets/Shaders/Motion/VelocityAlpha.hlsl");
+            }
+            const auto alphaPSO = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND,
+                material.doubleSided, material.depthBias, material.depthBiasSlope);
+            RequestDrawPipeline(sink, shared.velocityAlphaShader, alphaPSO, target);
+        }
+    }
 }
 
 void VelocityPass::Execute(PassResources&, RenderPassContext& ctx)

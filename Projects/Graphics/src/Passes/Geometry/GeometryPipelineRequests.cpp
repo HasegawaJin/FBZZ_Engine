@@ -26,6 +26,51 @@ void AddMaterialRequest(PipelineRequestSink& sink, const RenderPassContext& ctx,
 
 } // namespace
 
+void RequestDrawPipeline(PipelineRequestSink& sink, ResourceHandle<ShaderTag> shader,
+                         ResourceHandle<PipelineStateTag> pipelineState, ResourceHandle<RenderTargetTag> target)
+{
+    PipelineRequest request;
+    request.shader = shader;
+    request.pipelineState = pipelineState;
+    request.target = target;
+    sink.Add(request);
+}
+
+void RequestForwardRoutePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx, GeometryRoute route,
+                                  bool waterfalls)
+{
+    if (!ctx.renderInputs) {
+        return;
+    }
+    const auto& input = *ctx.renderInputs;
+    const auto target = ctx.resourceRegistry.Target(resname::HDR);
+    const auto objects = input.Objects();
+    const auto addObject = [&](const RenderObject& object) {
+        if ((object.waterfallFarIndexStart != 0) != waterfalls || !object.colorEligible || !MatchesView(ctx, object)) {
+            return;
+        }
+        for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
+            const auto& item = input.items[i];
+            if (!HasColorGeometry(item) || !item.material.valid || !item.material.shader.IsValid()
+                || ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred) != route) {
+                continue;
+            }
+            AddMaterialRequest(sink, ctx, item.material, item.material.shader, target);
+        }
+    };
+    if (!waterfalls) {
+        for (const auto& object : objects) {
+            addObject(object);
+        }
+        return;
+    }
+    for (const auto index : input.View().waterfallObjects) {
+        if (index < objects.size()) {
+            addObject(objects[index]);
+        }
+    }
+}
+
 void RequestForwardOpaquePipelines(PipelineRequestSink& sink, const RenderPassContext& ctx)
 {
     if (!ctx.renderInputs) {

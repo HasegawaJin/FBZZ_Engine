@@ -23,6 +23,9 @@
 namespace fbzz::renderer {
 namespace {
 
+/// @brief 一定水深の矩形水域を特殊化して合成するシェーダー。Execute と PSO の要求が同じパスを引く。
+constexpr const char* WATER_RECTANGLE_COMPOSITE_SHADER = "Assets/Shaders/PostProcess/Color/CompositeWaterRectangle.hlsl";
+
 bool ReadsVolumetricResult(const RenderPassContext& context, bool sceneHasOpticalWater, bool sharedWaterOptics)
 {
     if (!context.settings.IsVolumetricLightActive() || !context.resourceRegistry.Texture(resname::VOLUMETRIC_RESULT).IsValid()) {
@@ -113,8 +116,19 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
 
 void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& context) const
 {
-    // 水域の矩形合成シェーダー (CompositeWaterRectangle) は条件が Execute の中で決まるため、まだ要求しない。
-    RequestFullscreenPipeline(sink, context, context.handles.compositeShader, context.resourceRegistry.Target(m_output));
+    const auto target = context.resourceRegistry.Target(m_output);
+    RequestFullscreenPipeline(sink, context, context.handles.compositeShader, target);
+
+    // 水域の矩形合成シェーダー (CompositeWaterRectangle) は、Execute と同じ条件のときだけ使う。
+    const bool sceneHasOpticalWater = !context.rayPathViewActive && context.renderInputs
+        && HasOpticalWaterMedium(*context.renderInputs);
+    const bool sharedWaterOptics = sceneHasOpticalWater && context.waterMediumPassActive
+        && context.waterInterfacePassActive && context.handles.waterMediumTable.IsValid()
+        && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
+        && context.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
+    if (sharedWaterOptics && CanUseWaterRectangleComposite(context)) {
+        RequestFullscreenPipeline(sink, context, context.resources.LoadShader(WATER_RECTANGLE_COMPOSITE_SHADER), target);
+    }
 }
 
 void CompositePass::Execute(PassResources& resources, RenderPassContext& context)
@@ -260,7 +274,7 @@ void ExecuteCompositePass(RenderPassContext& ctx)
     renderer::DrawCall compositeDC;
     compositeDC.shader = h.compositeShader;
     if (sharedWaterOptics && CanUseWaterRectangleComposite(ctx)) {
-        const auto specialized = resources.LoadShader("Assets/Shaders/PostProcess/Color/CompositeWaterRectangle.hlsl");
+        const auto specialized = resources.LoadShader(WATER_RECTANGLE_COMPOSITE_SHADER);
         if (specialized.IsValid()) {
             compositeDC.shader = specialized;
         }
