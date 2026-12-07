@@ -511,7 +511,7 @@ void RenderShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade,
     lightFrameData.isOrthographic = 1.0f;
     const bool farCascade = cascadeIndex >= NEAR_VEGETATION_SHADOW_CASCADES
         && cascade.texelWorldSize > 0.0f && std::isfinite(cascade.texelWorldSize);
-    lightFrameData.stableLeafShadow = (ctx.directionalShadowBakeEnabled || farCascade) ? 1.0f : 0.0f;
+    lightFrameData.cameraPassFlag = (ctx.directionalShadowBakeEnabled || farCascade) ? 1.0f : 0.0f;
     ctx.resources.Update(ctx.handles.frameCB, &lightFrameData, sizeof(PerFrameCB));
 
     if (phase != ShadowTilePhase::INSTANCES) {
@@ -694,7 +694,7 @@ void UpdateStaticShadowCascade(RenderPassContext& ctx, const ShadowCascade& casc
     frame.view = cascade.view;
     frame.cameraPos = cascade.eyePos;
     frame.isOrthographic = 1.0f;
-    frame.stableLeafShadow = 1.0f;
+    frame.cameraPassFlag = 1.0f;
     const auto& h = ctx.handles;
     ctx.resources.Update(h.frameCB, &frame, sizeof(frame));
     EmitShadowCasters(ctx, casters, cascadeIndex, false, cascade.viewProjection,

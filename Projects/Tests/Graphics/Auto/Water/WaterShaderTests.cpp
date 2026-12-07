@@ -328,7 +328,7 @@ protected:
         resources.AdvanceFrame();
         device.BeginFrame();
         auto frame = renderer::MakeCameraFrameCB(camera, 0, 0);
-        frame._reserved = visual && visual->ssrEnabled ? 1.0f : 0.0f;
+        frame.waterSsrEnabled = visual && visual->ssrEnabled ? 1.0f : 0.0f;
         renderer::WaterEffectParams effects{};
         effects.rimGlowStrength = 0;
         effects.minShallowAlpha = 0;

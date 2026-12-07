@@ -11,22 +11,10 @@
 
 #include "Common/Binding.hlsli"
 #include "Common/BindlessIndices.hlsli"
+#include "Common/CameraConstants.hlsli"
 #include "Common/Color.hlsli"
 
-/// @note 共通の ObjectConstants と b1 が重なるため、地形は b0 のみ宣言する。
-cbuffer CameraConstants : register(CB_CAMERA)
-{
-    float4x4 view;
-    float4x4 projection;
-    float4x4 viewProjection;
-    float4x4 invViewProjection;
-    float3   cameraPos;
-    float    nearZ;
-    float    farZ;
-    float    _camReserved;   ///< @note Water パスのみ waterSsrEnabled として使う枠
-    float    isOrthographic; ///< @note 1 = 平行投影
-    float    _camPad;
-};
+/// @note 共通の ObjectConstants と b1 が重なるため、地形は Constants.hlsli ではなく b0 だけの CameraConstants.hlsli を読む。
 
 cbuffer TerrainCB : register(CB_OBJECT)
 {

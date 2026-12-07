@@ -27,7 +27,7 @@
 #define FBZZ_MAX_LIGHT_COOKIES 8
 
 /// @note legacyPunctualSlots 内でスポットが始まる位置。
-/// @note Common/Constants.hlsli の MAX_POINT_LIGHTS と一致させること。
+/// @note Common/LightConstants.hlsli の MAX_POINT_LIGHTS と一致させること。
 #define FBZZ_LEGACY_SPOT_SLOT_BASE 8
 
 /// @note レガシー経路 (b3) が型を扱えない「大きさを持つ光源」(Area / Sphere / Tube) を、

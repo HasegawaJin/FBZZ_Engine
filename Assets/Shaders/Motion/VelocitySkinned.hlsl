@@ -3,13 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-25
 #define FBZZ_OBJECT_CONSTANTS
-#include "Common/Binding.hlsli"
-cbuffer ObjectConstants : register(CB_OBJECT)
-{
-    float4x4 world;
-    float4x4 prevWorld;
-    float4 objectParams;
-};
+#include "Common/VelocityObjectConstants.hlsli"
 
 #include "Common/Constants.hlsli"
 #include "Common/Structs.hlsli"

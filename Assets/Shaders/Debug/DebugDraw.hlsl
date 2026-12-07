@@ -4,7 +4,10 @@
 /// @date    2026-05-17
 
 #include "Common/Binding.hlsli"
-cbuffer CameraConstants : register(CB_CAMERA) {
+/// @note b0 だが CameraConstants (Common/CameraConstants.hlsli) ではない。
+/// @note DebugDraw.cpp の DebugCamCB が viewProjection 1 本 (64 bytes) だけを書く別の定数バッファ。
+/// @note 名前を CameraConstants のままにすると、先頭が viewProjection の別レイアウトが同名で並ぶ。
+cbuffer DebugDrawConstants : register(CB_CAMERA) {
     float4x4 viewProjection;
 };
 

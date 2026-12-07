@@ -11,29 +11,7 @@
 
 #include "Terrain/TerrainSurface.hlsli"
 
-#define MAX_POINT_LIGHTS 8
-#define MAX_SPOT_LIGHTS  4
-
-struct PointLightData { float3 position; float range; float3 color; float intensity; };
-struct SpotLightData  {
-    float3 position; float range;
-    float3 direction; float innerCos;
-    float3 color; float outerCos;
-    float  intensity; float3 _pad;
-};
-
-cbuffer LightConstants : register(CB_LIGHT)
-{
-    float3         lightDir;       float _lightPad;
-    float3         lightColor;     float lightIntensity;
-    PointLightData pointLights[MAX_POINT_LIGHTS];
-    SpotLightData  spotLights[MAX_SPOT_LIGHTS];
-    int            pointLightCount;
-    int            spotLightCount;
-    float2         _lightPad2;
-    float3         ambientColor;
-    float          _ambientPad;
-};
+#include "Common/LightConstants.hlsli"
 
 /// @note 画面空間 AO / 接触影を Forward でも効かせるため、地形の画素で結果を引く。強度は b8 が運ぶ。
 #include "Common/AdvancedGraphicsConstants.hlsli"

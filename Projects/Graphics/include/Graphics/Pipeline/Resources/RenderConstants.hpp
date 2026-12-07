@@ -165,17 +165,20 @@ struct PerFrameCB {
     math::Vector3 cameraPos; ///< ビューを描画するカメラのワールド座標。
     float         nearZ; ///< カメラの近クリップ距離。
     float         farZ; ///< カメラの遠クリップ距離。
-    /// @note WaterRenderPass だけが waterSsrEnabled として使う枠。他パスは 0 のまま。
-    float         _reserved;
+    /// @note 1 = 水面 PS で画面空間反射を追跡する。WaterRenderPass だけが WaterCameraCB 経由で立てる。他パスは 0 のまま。
+    float         waterSsrEnabled;
     /// @note 平行投影なら 1、遠近投影なら 0。
     /// @note カメラ視点の projection / viewProjection は Reversed-Z (near → 1、far → 0)。
     /// @note 深度バッファの値と視空間 Z の関係が射影で変わるため、Space.hlsli の
     /// @note LinearizeDepthAuto がこれで式を切り替えないと SSAO/SSR/コンタクトシャドウ/
     /// @note ソフトパーティクル/デカールが正投影ビューで一斉に破綻する。
     float         isOrthographic;
-    /// @note Directional Auto Bake の影では、風変形前の葉の形状を使う。
-    float         stableLeafShadow;
+    /// @note パスごとに意味が変わる枠。Shadow パスでは 1 = Directional Auto Bake の影で風変形前の葉の形状を使う。
+    /// @note Water パスは別構造体 WaterCameraCB の wireframeMode が同じ位置に載る。
+    /// @note HLSL は別名 stableLeafShadow / waterWireframeMode で読む。
+    float         cameraPassFlag;
 };
+/// @note LAYOUT: Assets/Shaders/Common/CameraConstants.hlsli と完全に一致させること (288 bytes)。
 
 /// @note TAA サブピクセルジッターを織り込んだ GPU 用射影行列 (Reversed-Z) を返す。
 /// @param[in] jitterNdcX,jitterNdcY NDC 単位のジッター量。TAA 非有効時は 0 を渡す。
@@ -337,7 +340,7 @@ static_assert(kLightCookieAtlasCols * kLightCookieAtlasRows
                   == static_cast<uint32_t>(kMaxLightCookies),
               "cookie atlas tiling must cover exactly kMaxLightCookies tiles");
 /// @note レガシー経路 (b3) が運べるライト数 = 点 8 + スポット 4。
-/// @note LAYOUT: Common/Constants.hlsli の MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS と一致させること。
+/// @note LAYOUT: Common/LightConstants.hlsli の MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS と一致させること。
 inline constexpr int kMaxLegacyPunctualLights = 12;
 /// @note legacyPunctualSlots 内でスポットが始まる位置。
 inline constexpr int kLegacySpotSlotBase = 8;
@@ -364,8 +367,8 @@ struct PunctualShadowConstantsCB {
     /// @note レガシー経路 (b3 の固定長配列) 用のスロット番号。x = shadowIndex, y = cookieIndex。
     /// @note [0..7]  → LightConstantsCB::pointLights[0..7]
     /// @note [8..11] → LightConstantsCB::spotLights[0..3]
-    /// @note LightConstants の HLSL 定義は 4 か所へ手書きで複製されており、1 つ漏らすと
-    /// @note そのシェーダーだけ全ライトが別オフセットを読む。番号だけ逃がして b3 は不変にする。
+    /// @note b3 の HLSL 定義は Common/LightConstants.hlsli の 1 か所だが、レイアウトを変えると
+    /// @note 全シェーダーの全ライトが別オフセットを読む。番号だけ逃がして b3 は不変にする。
     math::Vector4 legacyPunctualSlots[kMaxLegacyPunctualLights];
 
     /// @note レガシー経路用の「大きさを持つ光源」の実体。1 本あたり kLegacyShapedLightStride レジスタ。

@@ -17,8 +17,6 @@
 #include "Rendering/WaterMedium.hlsli"
 #endif
 
-#define MAX_POINT_LIGHTS 8
-#define MAX_SPOT_LIGHTS 4
 /// @note Water SSR は PS 内で走るため、全画面 Compute SSR より低い上限にして面積負荷を抑える。
 #define WATER_SSR_MAX_STEPS 16
 
@@ -37,39 +35,9 @@
 /// @note kVelocityFieldTileResolution と一致させること。
 #define WATER_VELOCITY_FIELD_TILE 32
 
-struct PointLightData
-{
-    float3 position;
-    float  range;
-    float3 color;
-    float  intensity;
-};
-
-struct SpotLightData
-{
-    float3 position;
-    float  range;
-    float3 direction;
-    float  innerCos;
-    float3 color;
-    float  outerCos;
-    float  intensity;
-    float3 _pad;
-};
-
-cbuffer CameraConstants : register(CB_CAMERA)
-{
-    float4x4 view;
-    float4x4 projection;
-    float4x4 viewProjection;
-    float4x4 invViewProjection;
-    float3   cameraPos;
-    float    nearZ;
-    float    farZ;
-    float    waterSsrEnabled;
-    float    isOrthographic;
-    float    waterWireframeMode; ///< @brief 0=通常、1=Wireframe Lit、2=Wireframe Unlit
-};
+/// @note CameraConstants (b0) の定義は Common/CameraConstants.hlsli が持つ。
+/// @note waterSsrEnabled と、末尾の枠を指す別名 waterWireframeMode (0=通常、1=Wireframe Lit、2=Wireframe Unlit) もそこで宣言する。
+#include "Common/CameraConstants.hlsli"
 
 /// @note Water は半透明 Forward 描画で GBuffer に法線を書かないため、通常の SSR Compute の
 /// @note 反射元にはなれない。共通設定だけを受け取り、水面 PS 内でコピー済み深度を追跡する。
@@ -184,20 +152,8 @@ float WaterWavePhase(int index)
 /// @note 見えている輪と浮力が別の高さになる。
 static const float kRippleHeightScale = 0.5f;
 
-cbuffer LightConstants : register(CB_LIGHT)
-{
-    float3         lightDir;       float _lightPad;
-    float3         lightColor;     float lightIntensity;
-    PointLightData pointLights[MAX_POINT_LIGHTS];
-    SpotLightData  spotLights[MAX_SPOT_LIGHTS];
-    int            pointLightCount;
-    int            spotLightCount;
-    /// @note Common/Constants.hlsli と同じ並び。IBL が無いときの空反射の明るさに使う。
-    float          skyDimmer;
-    float          _lightPad2;
-    float3         ambientColor;
-    float          _ambientPad;
-};
+/// @note LightConstants (b3) と点・スポット光源の構造体は Common/LightConstants.hlsli が持つ。
+#include "Common/LightConstants.hlsli"
 
 /// @note ShadowConstants (b4) はカスケード配列を含むためレイアウトを 1 か所で定義する。
 #include "Common/ShadowConstants.hlsli"

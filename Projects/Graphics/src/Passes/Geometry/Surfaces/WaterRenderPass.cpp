@@ -191,6 +191,7 @@ void FocusWaterChunkBounds(const RenderWaterInput& input, const math::Vector2& f
     outMin.z = z.x; outMax.z = z.y;
 }
 
+/// @note LAYOUT: Assets/Shaders/Common/CameraConstants.hlsli と完全に一致させること。末尾の wireframeMode は HLSL の waterWireframeMode (cameraPassFlag と同じ枠)。
 struct WaterCameraCB {
     math::Matrix4 view, projection, viewProjection, invViewProjection;
     math::Vector3 cameraPos;

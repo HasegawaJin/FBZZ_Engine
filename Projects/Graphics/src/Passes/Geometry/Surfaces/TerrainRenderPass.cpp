@@ -314,9 +314,11 @@ struct TerrainCameraFrameCB {
     math::Matrix4 viewProjection;
     math::Matrix4 invViewProjection;
     math::Vector3 cameraPos; float nearZ;
-    /// @note LAYOUT: PerFrameCB / Constants.hlsli の CameraConstants と一致させること。
-    float         farZ;      float _reserved;
-    float         isOrthographic; float _pad;
+    /// @note LAYOUT: PerFrameCB / Common/CameraConstants.hlsli の CameraConstants と一致させること。
+    float         farZ;
+    float         waterSsrEnabled;
+    float         isOrthographic;
+    float         cameraPassFlag;
 };
 static_assert(sizeof(TerrainCameraFrameCB) == 288, "PerFrameCB size mismatch");
 struct TerrainChunkCullBounds {

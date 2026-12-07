@@ -24,6 +24,8 @@
 #endif
 
 #include "Common/Binding.hlsli"
+#include "Common/CameraConstants.hlsli"
+#include "Common/LightConstants.hlsli"
 #include "Common/Space.hlsli"
 #include "Platform/Backend.hlsli"
 #include "Common/BindlessIndices.hlsli"
@@ -32,29 +34,10 @@ FBZZ_TEX2D(texDecalDepth, TEX_DEPTH_SLOT);
 FBZZ_TEX2D(texDecalReceiver, TEX_DECAL_MASK_SLOT);
 SamplerState sampDecal        : register(SAMPLER_DEFAULT);
 
-cbuffer CameraConstants : register(CB_CAMERA)
-{
-    float4x4 view;
-    float4x4 projection;
-    float4x4 viewProjection;
-    float4x4 invViewProjection;
-    float3   cameraPos;
-    float    nearZ;
-    float    farZ;
-    float    _camReserved;   /// @note Water パスのみ waterSsrEnabled として使う枠
-    float    isOrthographic; /// @note 1 = 平行投影
-    float    _camPad;
-};
-
+/// @note CameraConstants (b0) / LightConstants (b3) の定義は Common/ の共通ヘッダーが持つ。
+/// @note Constants.hlsli は MaterialConstants (b2) も宣言するため include しない (上の #error)。
 /// @note デカールパスは DeferredLighting 後の HDR へ合成するため GBuffer 法線を更新できない。
 /// @note 法線マップの陰影を「相対的な明暗差」として乗せるのに主平行光だけ要る。
-cbuffer LightConstants : register(CB_LIGHT)
-{
-    float3 lightDir;
-    float  _lightPad;
-    float3 lightColor;
-    float  lightIntensity;
-};
 
 /// @note DecalPass が毎ドロー埋める。材質側からは読み取り専用。
 /// @note Graphics/Pipeline/RenderConstants.hpp の DecalCB と一致させること。

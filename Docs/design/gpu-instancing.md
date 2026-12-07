@@ -95,7 +95,7 @@ PSInput VSMain(VSInput v) { return GBufferVS(v, world, worldInvTranspose); }
 
 ### 5.1 Velocity — 2 枠目の意味だけが違う
 
-`Velocity.hlsl` は `FBZZ_OBJECT_CONSTANTS` で b1 を `{ world, prevWorld }` として宣言し直している。
+`Velocity.hlsl` は `FBZZ_OBJECT_CONSTANTS` で ObjectConstants を抑え、`Common/VelocityObjectConstants.hlsli` の `VelocityObjectConstants` として b1 を `{ world, prevWorld, objectParams }` で宣言している。
 per-instance 側も同じ 128 バイトのままで、読む名前だけが変わる
 (`ObjectInstance.hlsli` の `ObjectInstanceMotion`)。
 

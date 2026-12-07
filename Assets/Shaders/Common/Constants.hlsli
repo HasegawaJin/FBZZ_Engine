@@ -6,24 +6,11 @@
 #define CONSTANTS_HLSLI
 
 #include "Binding.hlsli"
+#include "Common/CameraConstants.hlsli"
+#include "Common/LightConstants.hlsli"
 
-cbuffer CameraConstants : register(CB_CAMERA)
-{
-    float4x4 view;
-    float4x4 projection;
-    float4x4 viewProjection;
-    float4x4 invViewProjection;
-    float3   cameraPos;
-    float    nearZ;
-    float    farZ;
-    /// @note Water パスだけがこの枠を waterSsrEnabled として使う。他パスは 0。
-    float    _camReserved;
-    /// @note 1 = 平行投影。深度バッファと視空間 Z の関係が射影で変わるため、
-    /// @note 深度を線形化する側 (Space.hlsli の LinearizeDepth) が式を切り替える。
-    float    isOrthographic;
-    /// @note 1 = Directional Auto Bake の影では風変形前の葉の形状を使う。
-    float    stableLeafShadow;
-};
+/// @note CameraConstants (b0) — 定義は Common/CameraConstants.hlsli が持つ。
+/// @note LightConstants (b3) と点・スポット光源の構造体も Common/LightConstants.hlsli が持つ。
 
 /// @note b1 の 2 枠目を別の意味で使いたいシェーダーは、#include より前に
 /// @note FBZZ_OBJECT_CONSTANTS を定義して自前で宣言する (MaterialConstants と同じ規約)。
@@ -64,49 +51,6 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float3 _matPad1;              /// @note offset 84
 };
 #endif /// @note FBZZ_MATERIAL_CONSTANTS
-
-#define MAX_POINT_LIGHTS 8
-#define MAX_SPOT_LIGHTS  4
-
-struct PointLightData
-{
-    float3 position;
-    float  range;
-    float3 color;
-    float  intensity;
-};
-
-struct SpotLightData
-{
-    float3 position;
-    float  range;
-    float3 direction;
-    float  innerCos;
-    float3 color;
-    float  outerCos;
-    float  intensity;
-    float3 _pad;
-};
-
-cbuffer LightConstants : register(CB_LIGHT)
-{
-    float3 lightDir;
-    float  _lightPad;
-    float3 lightColor;
-    float  lightIntensity;
-    PointLightData pointLights[MAX_POINT_LIGHTS];
-    SpotLightData  spotLights[MAX_SPOT_LIGHTS];
-    int   pointLightCount;
-    int   spotLightCount;
-    /// @note 空・雲・光芒の昼夜減光係数。DirectionalLight の lightIntensity とは独立した軸。
-    /// @note 以前は空系シェーダーが lightIntensity をそのまま減光に使っていたため、
-    /// @note 太陽を明るくすると空まで白飛びして両者を別々に詰められなかった。
-    /// @note CB レイアウトを変えずに済むよう、未使用だった _lightPad2 の 1 枠を充てている。
-    float  skyDimmer;
-    float  _lightPad2;
-    float3 ambientColor;
-    float  _ambientPad;
-};
 
 /// @note ShadowConstants (b4) — カスケード配列を含む定義は Common/ShadowConstants.hlsli が持つ。
 /// @note Terrain / Water も同じ cbuffer を宣言する必要があり、レイアウトを 3 か所へ
