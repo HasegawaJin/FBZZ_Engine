@@ -1,8 +1,8 @@
-/// @file    ManagedComponentTransfers.cpp
+/// @file    ManagedRagdollTransfers.cpp
 /// @brief   UTF8 と recipe revision を検証し全骨名の受信後だけ実 row に移す。
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
-#include "ManagedComponentTransfers.hpp"
+#include "ManagedRagdollTransfers.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../../Interop/ManagedUtf8.hpp"
@@ -24,7 +24,7 @@ bool IsBoneNameChunk(std::string_view text)
     return text.find('\0') == std::string_view::npos && validator.Push(text) && validator.IsComplete();
 }
 } // namespace
-struct ManagedComponentTransfers::Impl {
+struct ManagedRagdollTransfers::Impl {
     struct Record {
         uint64_t owner, generation, instance, call, scene, birth, expected;
         EntityID entity;
@@ -36,9 +36,9 @@ struct ManagedComponentTransfers::Impl {
     uint64_t next = 1;
     std::unordered_map<uint64_t, Record> records;
 };
-ManagedComponentTransfers::ManagedComponentTransfers() : m_impl(std::make_unique<Impl>()) {}
-ManagedComponentTransfers::~ManagedComponentTransfers() = default;
-bool ManagedComponentTransfers::Handles(const ManagedBridgeRequest& request)
+ManagedRagdollTransfers::ManagedRagdollTransfers() : m_impl(std::make_unique<Impl>()) {}
+ManagedRagdollTransfers::~ManagedRagdollTransfers() = default;
+bool ManagedRagdollTransfers::Handles(const ManagedBridgeRequest& request)
 {
     if (request.op != ManagedBridgeOp::SERVICE_RAGDOLL) {
         return false;
@@ -53,7 +53,7 @@ bool ManagedComponentTransfers::Handles(const ManagedBridgeRequest& request)
         return false;
     }
 }
-ManagedBridgeStatus ManagedComponentTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
+ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     int64_t integer, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixedUpdate)
 {
     if (!Handles(request)) {
@@ -147,10 +147,10 @@ ManagedBridgeStatus ManagedComponentTransfers::Run(Scene& scene, GameObject& tar
     }
     m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK;
 }
-void ManagedComponentTransfers::EndCall(uint64_t call)
+void ManagedRagdollTransfers::EndCall(uint64_t call)
 { std::erase_if(m_impl->records, [call](const auto& item) { return item.second.call == call; }); }
-void ManagedComponentTransfers::CancelOwner(uint64_t owner)
+void ManagedRagdollTransfers::CancelOwner(uint64_t owner)
 { std::erase_if(m_impl->records, [owner](const auto& item) { return item.second.owner == owner; }); }
-void ManagedComponentTransfers::RetireGeneration(uint64_t generation)
+void ManagedRagdollTransfers::RetireGeneration(uint64_t generation)
 { std::erase_if(m_impl->records, [generation](const auto& item) { return item.second.generation == generation; }); }
 } // namespace fbzz::scene::managed_detail

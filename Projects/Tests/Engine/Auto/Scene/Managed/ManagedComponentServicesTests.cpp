@@ -20,7 +20,7 @@
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedComponentServices.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.hpp"
-#include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedComponentTransfers.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedRagdollTransfers.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include <array>
 #include <limits>
@@ -57,7 +57,7 @@ protected:
     scene::Script m_view;
     scene::GameObject* m_object = nullptr;
     scene::managed_detail::ManagedServiceResult m_result;
-    scene::managed_detail::ManagedComponentTransfers m_transfers;
+    scene::managed_detail::ManagedRagdollTransfers m_transfers;
     bool m_previousPlay = false;
 };
 /// @brief Motion warp normalizes pose and rejects degenerate input before mutation.

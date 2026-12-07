@@ -1,5 +1,5 @@
-/// @file    FxaaPass.cpp
-/// @brief   ポストプロセスチェーンの最新画像を FXAA で最終出力へ描く。
+/// @file    PostProcessOutputPass.cpp
+/// @brief   ポストプロセスチェーンの最新画像を最終出力へ描くパス (FXAA・コピー・TAA の書き出し)。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>

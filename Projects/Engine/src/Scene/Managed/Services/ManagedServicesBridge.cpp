@@ -5,7 +5,8 @@
 #include "ManagedServicesBridge.hpp"
 #include "../Interop/ManagedPacketRead.hpp"
 #include "../Objects/ManagedObjectControls.hpp"
-#include "Persistence/ManagedAuthoringServices.hpp"
+#include "Persistence/ManagedMaterialServices.hpp"
+#include "Persistence/ManagedStoreServices.hpp"
 #include "Persistence/ManagedStoreTransfers.hpp"
 #include "Rendering/ManagedMaterialTransfers.hpp"
 #include "Physics/ManagedPhysicsBridge.hpp"
@@ -20,7 +21,7 @@
 #include "Audio/ManagedServiceAudio.hpp"
 #include "ManagedServiceRoutes.hpp"
 #include "ManagedServiceSelectors.hpp"
-#include "Physics/ManagedComponentTransfers.hpp"
+#include "Physics/ManagedRagdollTransfers.hpp"
 #include "Rendering/ManagedRenderComponentServices.hpp"
 #include "Rendering/ManagedRenderTransfers.hpp"
 #include "Rendering/ManagedParticleServices.hpp"
@@ -95,7 +96,7 @@ bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& argumen
 }
 
 struct ManagedServicesBridge::Impl {
-    ManagedComponentTransfers componentTransfers;
+    ManagedRagdollTransfers ragdollTransfers;
     ManagedRenderTransfers renderTransfers;
     ManagedAssetServices assetServices;
     ManagedJointTransfers jointTransfers;
@@ -133,7 +134,7 @@ bool ManagedServicesBridge::CursorOwner(const ManagedBridgeRequest& request, uin
 void ManagedServicesBridge::CancelOwner(uint64_t ownerId, Script* caller)
 {
     m_impl->storeTransfers.CancelOwner(ownerId);
-    m_impl->componentTransfers.CancelOwner(ownerId);
+    m_impl->ragdollTransfers.CancelOwner(ownerId);
     m_impl->renderTransfers.CancelOwner(ownerId);
     m_impl->assetServices.CancelOwner(ownerId, caller);
     m_impl->jointTransfers.CancelOwner(ownerId);
@@ -145,7 +146,7 @@ void ManagedServicesBridge::CancelOwner(uint64_t ownerId, Script* caller)
 void ManagedServicesBridge::RetireGeneration(uint64_t generation)
 {
     m_impl->storeTransfers.RetireGeneration(generation);
-    m_impl->componentTransfers.RetireGeneration(generation);
+    m_impl->ragdollTransfers.RetireGeneration(generation);
     m_impl->renderTransfers.RetireGeneration(generation);
     m_impl->assetServices.RetireGeneration(generation);
     m_impl->jointTransfers.RetireGeneration(generation);
@@ -194,11 +195,11 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
-        if (ManagedComponentTransfers::Handles(request)) {
+        if (ManagedRagdollTransfers::Handles(request)) {
             if (related) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            return m_impl->componentTransfers.Run(scene, target, request, integer, p, t, result, fixedUpdate);
+            return m_impl->ragdollTransfers.Run(scene, target, request, integer, p, t, result, fixedUpdate);
         }
         if (ManagedRenderTransfers::Handles(request)) {
             if (related) {
@@ -262,7 +263,10 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const ManagedServiceBindingScope binding(m_impl->view, scene, target);
-        return RunManagedAuthoringService(scene, m_impl->view, target, request, integer, p, t, result);
+        if (request.op == ManagedBridgeOp::SERVICE_MATERIAL) {
+            return RunManagedMaterialService(m_impl->view, target, request, integer, p, t, result);
+        }
+        return RunManagedStoreService(request, integer, p, t, result);
     }
     if (request.op >= ManagedBridgeOp::SERVICE_CURSOR && request.op <= ManagedBridgeOp::SERVICE_SCENE) {
         if (arguments.relatedId || related) {
@@ -378,7 +382,7 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
 void ManagedServicesBridge::EndCall(uint64_t call)
 {
     m_impl->storeTransfers.EndCall(call); m_impl->materialTransfers.EndCall(call); m_impl->jointTransfers.EndCall(call);
-    m_impl->componentTransfers.EndCall(call); m_impl->renderTransfers.EndCall(call);
+    m_impl->ragdollTransfers.EndCall(call); m_impl->renderTransfers.EndCall(call);
     m_impl->assetServices.EndCall(call);
 }
 ManagedBridgeStatus ManagedServicesBridge::ReadMaterialPacket(Scene& scene, Script& caller, GameObject& target,

@@ -331,7 +331,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         }
         break;
     }
-    // Ragdoll: 有効化・開始・終了・外力・各種設定。部位ごとの操作は RunRagdollControls、骨名の転送は ManagedComponentTransfers が担当する。
+    // Ragdoll: 有効化・開始・終了・外力・各種設定。部位ごとの操作は RunRagdollControls、骨名の転送は ManagedRagdollTransfers が担当する。
     case ManagedBridgeOp::SERVICE_RAGDOLL: {
         const auto selector = static_cast<RagdollSelector>(request.index);
         auto* row = Row<RagdollComponent>(target, ManagedNativeComponentKind::RAGDOLL);

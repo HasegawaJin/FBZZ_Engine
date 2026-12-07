@@ -255,7 +255,7 @@ Core: Logger / Memory / Profiler の共通基盤
 | `AutoExposurePass` | 輝度ヒストグラムによる自動露出 |
 | `BloomPass` | Downsample → Upsample (CS) |
 | `MotionBlurPass` | モーションベクターによるブラー (CS) |
-| `TAAPass` / `FxaaPass` | アンチエイリアシング (排他選択) |
+| `TAAPass` / `PostProcessOutputPass` | アンチエイリアシング (TAA と FXAA の排他選択。FXAA は最終出力のパスが担う) |
 | `LensFlarePass` | スクリーンスペースレンズフレア |
 | `CustomPostProcessPass` | スクリプトから挿入するユーザー定義パス (`.mat` + 多段 + 反復) |
 | `IBLBakePass` | HDRI から Irradiance / Prefiltered EnvMap / BRDF LUT をベイク |

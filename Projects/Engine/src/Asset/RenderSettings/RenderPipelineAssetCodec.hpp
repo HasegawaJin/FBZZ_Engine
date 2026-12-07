@@ -21,4 +21,9 @@ struct RenderPipelineAssetCodec {
     FBZZ_ENGINE_API static bool Save(const RenderPipelineAsset& asset, toml::table& out);
 };
 
+/// @brief 描画設定が値域内かを検査する。読み込み・保存・解決が共通に使う。
+/// @param[in] value 検査する設定。
+/// @return 全項目が値域内なら true。
+bool IsRenderSettingsValid(const renderer::RenderSettings& value);
+
 } // namespace fbzz::asset

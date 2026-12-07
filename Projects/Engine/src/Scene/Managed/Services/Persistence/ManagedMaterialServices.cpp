@@ -1,13 +1,13 @@
-/// @file    ManagedAuthoringServices.cpp
-/// @brief   明示スロット・実 GUID 解決・型検証と別ストアへの原子的な値転送。
+/// @file    ManagedMaterialServices.cpp
+/// @brief   型付き Material override の selector 実行。明示スロット・実 GUID 解決・型検証を行う。
 /// @author  Hasegawa Jin
-/// @date    2026-10-05
-#include "ManagedAuthoringServices.hpp"
+/// @date    2026-12-07
+#include "ManagedMaterialServices.hpp"
+#include "ManagedServiceText.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include <Engine/Util/Text/NumberParsing.hpp>
 #include "../../Objects/ManagedObjectControls.hpp"
-#include <Engine/Core/Platform/Application.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -16,7 +16,6 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Engine/Util/Files/SaveStore.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <cctype>
@@ -25,10 +24,6 @@
 
 namespace fbzz::scene::managed_detail {
 namespace {
-/// @brief Save と Config は同じ selector 表を持つので、Store の処理は Save の列挙で共通に扱う (両表の一致は ManagedServiceSelectorsTests が確かめる)。
-using StoreSelector = SaveSelector;
-bool Text(std::string_view text) { return !text.empty() && text.find('\0') == std::string_view::npos; }
-
 bool ResolveTypedAsset(std::string_view reference, bool material, std::string& path)
 {
     if (!reference.starts_with("guid:") || !Text(reference.substr(5))) {
@@ -391,179 +386,13 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
     }
     return ManagedBridgeStatus::OK;
 }
-/// @brief Save / Config の selector が受け取る文字列引数の数 (キー 1 個、SET_STRING だけ キー + 値 の 2 個)。
-size_t StoreStringCount(StoreSelector selector)
-{
-    switch (selector) {
-    case StoreSelector::GET_PATH:
-    case StoreSelector::GET_IS_DIRTY:
-    case StoreSelector::CLEAR:
-    case StoreSelector::SAVE_TO_DISK:
-    case StoreSelector::LOAD_FROM_DISK:
-        return 0U;
-    case StoreSelector::SET_STRING:
-        return 2U;
-    default:
-        return 1U;
-    }
-}
-
-/// @brief Save / Config の selector が受け取る float 引数の数 (Get 系は既定値を同じ個数で受け取る)。
-size_t StoreFloatCount(StoreSelector selector)
-{
-    switch (selector) {
-    case StoreSelector::GET_FLOAT:
-    case StoreSelector::SET_FLOAT:
-        return 1U;
-    case StoreSelector::GET_VECTOR2:
-    case StoreSelector::SET_VECTOR2:
-        return 2U;
-    case StoreSelector::GET_VECTOR3:
-    case StoreSelector::SET_VECTOR3:
-        return 3U;
-    case StoreSelector::GET_VECTOR4:
-    case StoreSelector::SET_VECTOR4:
-        return 4U;
-    default:
-        return 0U;
-    }
-}
-
-ManagedBridgeStatus StoreOperation(const ManagedBridgeRequest& request, int64_t integer,
-    std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& out)
-{
-    // 契約の READ は ANY としか書けないが、Save と Config は読み取りも含めて Play 中だけ受け付ける。書き込みの実行条件 (PLAY) もこの判定が満たす。
-    if (!Script::IsInPlayMode()) {
-        return ManagedBridgeStatus::INVALID_SCOPE;
-    }
-    const ManagedSelectorInfo* info = FindManagedSelector(request.op, request.index);
-    const auto selector = static_cast<StoreSelector>(request.index);
-    // 転送用の selector は ManagedStoreTransfers が扱うので、この入口には届かない。
-    const bool transfer = selector == StoreSelector::BEGIN_STRING_TRANSFER || selector == StoreSelector::SEND_TRANSFER_CHUNK
-        || selector == StoreSelector::COMMIT_TRANSFER || selector == StoreSelector::CANCEL_TRANSFER
-        || selector == StoreSelector::BEGIN_DOCUMENT_TRANSFER;
-    if (request.flags > 1 || !info || transfer) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    const bool read = request.flags == 1;
-    if (read != (info->access == ManagedSelectorAccess::READ)) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    const size_t strings = StoreStringCount(selector);
-    const size_t floats = StoreFloatCount(selector);
-    if (text.size() != strings || values.size() != floats || (strings && !Text(text[0]))) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    if (selector == StoreSelector::GET_BOOL || selector == StoreSelector::SET_BOOL) {
-        if (integer < 0 || integer > 1) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    } else if (selector == StoreSelector::GET_INT || selector == StoreSelector::SET_INT) {
-        if (integer < INT32_MIN || integer > INT32_MAX) {
-            return ManagedBridgeStatus::INVALID_ARGUMENT;
-        }
-    } else if (integer) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    auto& app = core::Application::Get();
-    auto& store = request.op == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore();
-    switch (selector) {
-    case StoreSelector::GET_PATH:
-        out.text = {store.GetPath()};
-        break;
-    case StoreSelector::SET_PATH:
-        store.SetPath(text[0]);
-        break;
-    case StoreSelector::GET_IS_DIRTY:
-        out.integer = store.IsDirty();
-        break;
-    case StoreSelector::HAS_KEY:
-        out.integer = store.Has(text[0]);
-        break;
-    case StoreSelector::REMOVE:
-        store.Remove(text[0]);
-        break;
-    case StoreSelector::CLEAR:
-        store.Clear();
-        break;
-    case StoreSelector::SAVE_TO_DISK:
-        out.integer = store.Save();
-        break;
-    case StoreSelector::LOAD_FROM_DISK:
-        out.integer = store.Load();
-        break;
-    case StoreSelector::GET_BOOL:
-        out.integer = store.GetBool(text[0], integer != 0);
-        break;
-    case StoreSelector::SET_BOOL:
-        store.SetBool(text[0], integer != 0);
-        break;
-    case StoreSelector::GET_INT:
-        out.integer = store.GetInt(text[0], static_cast<int>(integer));
-        break;
-    case StoreSelector::SET_INT:
-        store.SetInt(text[0], static_cast<int>(integer));
-        break;
-    case StoreSelector::GET_FLOAT:
-        out.values = {store.GetFloat(text[0], values[0])};
-        break;
-    case StoreSelector::SET_FLOAT:
-        store.SetFloat(text[0], values[0]);
-        break;
-    case StoreSelector::GET_STRING:
-        out.hasBorrowedText = store.TryGetStringView(text[0], out.borrowedText);
-        out.integer = out.hasBorrowedText;
-        break;
-    case StoreSelector::SET_STRING:
-        store.SetString(text[0], text[1]);
-        break;
-    case StoreSelector::GET_VECTOR2: {
-        const auto value = store.GetVector2(text[0], {values[0], values[1]});
-        out.values = {value.x, value.y};
-        break;
-    }
-    case StoreSelector::SET_VECTOR2:
-        store.SetVector2(text[0], {values[0], values[1]});
-        break;
-    case StoreSelector::GET_VECTOR3: {
-        const auto value = store.GetVector3(text[0], {values[0], values[1], values[2]});
-        out.values = {value.x, value.y, value.z};
-        break;
-    }
-    case StoreSelector::SET_VECTOR3:
-        store.SetVector3(text[0], {values[0], values[1], values[2]});
-        break;
-    case StoreSelector::GET_VECTOR4: {
-        const auto value = store.GetVector4(text[0], {values[0], values[1], values[2], values[3]});
-        out.values = {value.x, value.y, value.z, value.w};
-        break;
-    }
-    case StoreSelector::SET_VECTOR4:
-        store.SetVector4(text[0], {values[0], values[1], values[2], values[3]});
-        break;
-    case StoreSelector::GET_DOCUMENT: {
-        std::string_view type, schema;
-        out.hasBorrowedText = store.TryGetDocumentView(text[0], type, schema, out.borrowedText);
-        out.integer = out.hasBorrowedText;
-        if (out.hasBorrowedText) {
-            out.text = {std::string(type), std::string(schema)};
-        }
-        break;
-    }
-    default:
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    return ManagedBridgeStatus::OK;
-}
 } // namespace
-ManagedBridgeStatus RunManagedAuthoringService(Scene&, Script& proxy, GameObject& target,
+ManagedBridgeStatus RunManagedMaterialService(Script& proxy, GameObject& target,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
     std::span<const std::string> text, ManagedServiceResult& result)
 {
     ManagedServiceResult output;
-    const auto status = request.op == ManagedBridgeOp::SERVICE_MATERIAL
-        ? MaterialOperation(proxy, target, request, integer, values, text, output)
-        : StoreOperation(request, integer, values, text, output);
+    const auto status = MaterialOperation(proxy, target, request, integer, values, text, output);
     if (status == ManagedBridgeStatus::OK) {
         result = std::move(output);
     }

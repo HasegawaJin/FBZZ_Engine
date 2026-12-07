@@ -9,7 +9,7 @@
 #include <TestKit/TestKit.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Audio/ManagedServiceAudio.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.hpp"
-#include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedComponentTransfers.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedRagdollTransfers.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderTransfers.hpp"
 
 #include <cstdint>
@@ -647,7 +647,7 @@ TEST(ManagedServiceSelectorsTest, ScopeAllowsOnlyDeclaredPhases)
     scene::Script::SetInPlayMode(previous);
 }
 
-/// @brief Ragdoll の骨名転送 (40〜43) だけが ManagedComponentTransfers の担当になる。
+/// @brief Ragdoll の骨名転送 (40〜43) だけが ManagedRagdollTransfers の担当になる。
 TEST(ManagedServiceSelectorsTest, RagdollRootTransferSelectorsAreRoutedToTransfers)
 {
     scene::ManagedBridgeRequest request;
@@ -655,11 +655,11 @@ TEST(ManagedServiceSelectorsTest, RagdollRootTransferSelectorsAreRoutedToTransfe
     for (uint32_t selector = 0; selector < SELECTOR_LIMIT; ++selector) {
         request.index = selector;
         const bool transfer = selector >= 40 && selector <= 43;
-        EXPECT_EQ(ManagedComponentTransfers::Handles(request), transfer) << "selector=" << selector;
+        EXPECT_EQ(ManagedRagdollTransfers::Handles(request), transfer) << "selector=" << selector;
     }
     request.op = ManagedBridgeOp::SERVICE_IK;
     request.index = SelectorNumber(RagdollSelector::BEGIN_ROOT_TRANSFER);
-    EXPECT_FALSE(ManagedComponentTransfers::Handles(request));
+    EXPECT_FALSE(ManagedRagdollTransfers::Handles(request));
 }
 
 /// @brief Light・Particle・Material・Terrain・Water・VFX・Render の「読み取りか」が、移行前の判定と宣言済みの全 selector で一致し、宣言の件数も移行前に case があった番号の数と合う。
