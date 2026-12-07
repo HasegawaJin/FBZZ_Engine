@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #include <TestKit/TestKit.hpp>
+#include <Engine/Scene/Animation/BoneBakeRuntime.hpp>
 #include <Engine/Scene/Systems/Animation/AnimatorSystem.hpp>
 #include <Engine/Scene/Systems/Animation/IKSystem.hpp>
 #include <Engine/Scene/Systems/Animation/SpringBoneSystem.hpp>
@@ -367,6 +368,7 @@ TEST_F(BakedBoneAnimationTest, RuntimeSharesContentAndReimportGenerationReplaces
     }
     const auto evaluate = [](scene::AnimatorComponent& animator, const asset::Model& source) {
         const std::array inputs{scene::BoneBakeClipInput{&animator.ClipAt(0), 1.0, 1.0f}};
+        scene::PrepareBoneBakeAssets(animator, source);
         return scene::TryEvaluateBoneBake(animator, source, inputs);
     };
     ASSERT_TRUE(evaluate(first, model)); ASSERT_TRUE(evaluate(second, otherModel));
@@ -389,6 +391,27 @@ TEST_F(BakedBoneAnimationTest, RuntimeSharesContentAndReimportGenerationReplaces
     EXPECT_FALSE(evaluate(first, model)); EXPECT_FALSE(first.boneBake.active);
     EXPECT_EQ(first.boneBake.fallback, scene::BoneBakeFallback::MUTABLE_CLIP);
     for (size_t i = 0; i < retained.size(); ++i) ExpectBoneBakeTestMatrix(first.boneMatrices[i], retained[i], 0);
+}
+
+/// @brief 評価は読み込みをしない。準備段階 (PrepareBoneBakeAssets) を済ませたクリップだけがベイクに載る。
+TEST_F(BakedBoneAnimationTest, EvaluationDoesNotLoadBakesUntilPrepared)
+{
+    BoneBakeRuntimeTestAssets assets;
+    const auto path = assets.temp.File("Assets/MakeBoneBakeTestSwim.anim").generic_string();
+    ASSERT_TRUE(WriteBoneBakeTestClip(path,MakeBoneBakeTestSwim()));
+    const auto handle = asset::AssetManager::Load<asset::AnimationClip>(path);
+    ASSERT_NE(asset::AssetManager::Get(handle),nullptr);
+    auto model = MakeBoneBakeRuntimeTestModel();
+    scene::AnimatorComponent animator;
+    animator.boneBakeMode = static_cast<int>(scene::BoneBakeMode::CPU_BAKED);
+    animator.boneBakeRequireCpuBones = false;
+    animator.sharedClips.push_back({handle, {}, 0});
+    const std::array inputs{scene::BoneBakeClipInput{&animator.ClipAt(0), 1.0, 1.0f}};
+    EXPECT_FALSE(scene::TryEvaluateBoneBake(animator, model, inputs));
+    EXPECT_EQ(animator.boneBake.source, nullptr);
+    scene::PrepareBoneBakeAssets(animator, model);
+    EXPECT_TRUE(scene::TryEvaluateBoneBake(animator, model, inputs));
+    EXPECT_NE(animator.boneBake.source, nullptr);
 }
 
 /// @brief Rejects cycle children mismatch and bone mismatch.

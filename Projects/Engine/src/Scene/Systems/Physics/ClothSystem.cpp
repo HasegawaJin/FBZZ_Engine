@@ -46,7 +46,14 @@ void Fail(ClothComponent& cloth)
     if (!cloth.runtime.failed) FBZZ_LOG_ERROR("Cloth: invalid settings, topology, attachment target or non-finite simulation; check Cloth fields and Transform scale.");
     cloth.runtime.failed = true;
 }
-bool EnsureCloth(ClothComponent& cloth, const Transform& t, bool force, const asset::ClothAsset** outSource = nullptr)
+/// @brief 設定・姿勢を検証し、形状・アセット・ピンが変わったときだけ実行時の格子を作り直す。
+/// @param[in,out] cloth 対象。作り直した結果は cloth.runtime へ入る。
+/// @param[in] t 対象の Transform。
+/// @param[in] force true なら変更が無くても作り直す。
+/// @param[out] outSource 使用したクロスアセット。アセット無しなら nullptr。
+/// @return 検証と作り直しに成功したら true。失敗時は runtime.failed が立つ。
+/// @note 設定が公開フィールドで直接変わるため、生成は追加時ではなく毎回この差分判定で行う。
+bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, const asset::ClothAsset** outSource = nullptr)
 {
     auto& state = cloth.runtime;
     const auto& q = t.worldRotation;
@@ -476,7 +483,7 @@ void ClothSystem::Update(SystemContext& ctx)
             || cloth->interCollisionDistance < 0 || cloth->interCollisionDistance > 100
             || (cloth->interCollisionDistance > 0 && cloth->interCollisionDistance < 1.0e-6f)) { Fail(*cloth); continue; }
         const asset::ClothAsset* source = nullptr;
-        if (!EnsureCloth(*cloth, go->transform, false, &source)) {
+        if (!SyncClothRuntime(*cloth, go->transform, false, &source)) {
             continue;
         }
         auto& state = cloth->runtime;
@@ -564,7 +571,7 @@ void ClothRenderSystem::Update(SystemContext& ctx)
             continue;
         }
         (void)PrepareRuntimeMesh(ctx.scene, id, cloth->runtimeMesh, *ctx.resources);
-        if (!EnsureCloth(*cloth, go->transform, !ctx.playing && !ctx.simulating)) {
+        if (!SyncClothRuntime(*cloth, go->transform, !ctx.playing && !ctx.simulating)) {
             if (meshRenderer && meshRenderer->mesh == cloth->runtimeMesh.Current()) {
                 meshRenderer->enabled = false;
             }

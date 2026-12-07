@@ -32,6 +32,7 @@ FBZZ_ENGINE_API bool CanHoldBoneBake(const AnimatorComponent& animator, const as
 /// @return false のときは前回の履歴を無効にする。検証済みの不変ベイク入力は通常評価に失敗しない。
 FBZZ_ENGINE_API bool MaterializeBoneBakeCpu(AnimatorComponent& animator, renderer::ResourceManager& resources, bool current);
 
+/// @note 読み込みはしない。呼ぶ前に同じ世代で PrepareBoneBakeAssets を済ませる。未準備のクリップは通常評価へ戻る (bakeStatus は INVALID_DATA)。
 FBZZ_ENGINE_API bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
                          std::span<const BoneBakeClipInput> clips);
 }

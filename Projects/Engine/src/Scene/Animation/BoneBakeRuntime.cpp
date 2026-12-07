@@ -85,7 +85,14 @@ void SaveBoneBakeCache(const std::string& path, const asset::BakedBoneAnimation&
         FBZZ_LOG_WARN("BoneBake: unable to save derived cache '%s'; using in-memory bake", path.c_str());
 }
 
-BoneBakeCachedValue GetCachedBoneBake(const asset::Model& model, const asset::AnimationClip& clip, float rate, int generation)
+/// @brief ベイクを読み込み (キャッシュファイル) または生成し、共有キャッシュへ登録する。
+/// @param[in] model ベイク対象のモデル。
+/// @param[in] clip ベイク対象のクリップ。
+/// @param[in] rate サンプルレート。
+/// @param[in] generation 現在のアセット世代。キャッシュの世代と違えば共有キャッシュを空にする。
+/// @return 登録した値。拒否されたクリップは bake が空。
+/// @note ファイル I/O とベイク計算を行うので、準備段階 (PrepareBoneBakeAssets) からだけ呼ぶ。
+BoneBakeCachedValue LoadBoneBake(const asset::Model& model, const asset::AnimationClip& clip, float rate, int generation)
 {
     if (s_boneBakeGeneration != generation) { s_boneBakeBlendRadii.clear(); s_boneBakeLookup.clear(); s_boneBakeContent.clear(); s_boneBakeGeneration = generation; }
     const BoneBakeLookupKey lookup{&model, &clip, std::bit_cast<uint32_t>(rate)};
@@ -143,6 +150,25 @@ BoneBakeCachedValue GetCachedBoneBake(const asset::Model& model, const asset::An
     }
     s_boneBakeLookup.emplace(lookup, result); return result;
 }
+
+/// @brief 準備済みのベイクを引く。読み込みも生成もしない。
+/// @param[in] model ベイク対象のモデル。
+/// @param[in] clip ベイク対象のクリップ。
+/// @param[in] rate サンプルレート。
+/// @param[in] generation 現在のアセット世代。
+/// @return 準備済みなら登録された値。未準備・世代違いなら status が INVALID_DATA で bake が空の値。
+BoneBakeCachedValue FindCachedBoneBake(const asset::Model& model, const asset::AnimationClip& clip, float rate, int generation)
+{
+    if (s_boneBakeGeneration != generation) {
+        return {};
+    }
+    const BoneBakeLookupKey lookup{&model, &clip, std::bit_cast<uint32_t>(rate)};
+    const auto it = s_boneBakeLookup.find(lookup);
+    if (it == s_boneBakeLookup.end()) {
+        return {};
+    }
+    return it->second;
+}
 }
 
 const char* BoneBakeFallbackName(BoneBakeFallback reason)
@@ -197,7 +223,7 @@ void PrepareBoneBakeAssets(AnimatorComponent& animator, const asset::Model& mode
 
     const int generation = asset::AssetManager::GetAssetGeneration();
     for (const auto& clip : animator.Clips()) {
-        GetCachedBoneBake(model, clip, animator.boneBakeSampleRate, generation);
+        LoadBoneBake(model, clip, animator.boneBakeSampleRate, generation);
     }
 }
 
@@ -317,14 +343,14 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
     }
     if (!std::isfinite(sum) || std::abs(sum - 1.0f) > 0.0001f) { runtime.fallback = BoneBakeFallback::CLIP_COUNT; return false; }
     const int generation = asset::AssetManager::GetAssetGeneration();
-    const auto source = GetCachedBoneBake(model, *clips[0].clip, animator.boneBakeSampleRate, generation);
+    const auto source = FindCachedBoneBake(model, *clips[0].clip, animator.boneBakeSampleRate, generation);
     runtime.bakeStatus = source.status;
     if (!source.bake) {
         return false;
     }
     BoneBakeCachedValue target;
     if (clips.size() == 2) {
-        target = GetCachedBoneBake(model, *clips[1].clip, animator.boneBakeSampleRate, generation);
+        target = FindCachedBoneBake(model, *clips[1].clip, animator.boneBakeSampleRate, generation);
         runtime.bakeStatus = target.status;
         if (!target.bake) {
             return false;
