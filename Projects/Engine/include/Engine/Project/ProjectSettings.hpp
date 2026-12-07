@@ -19,6 +19,10 @@
 #include <string_view>
 #include <vector>
 
+namespace fbzz::scene {
+struct IReflector;
+} // namespace fbzz::scene
+
 namespace fbzz {
 
 struct PhysicsSettings {
@@ -126,13 +130,17 @@ struct ProjectSettings {
     FBZZ_ENGINE_API static ProjectSettings Default();
     FBZZ_ENGINE_API bool Load(const std::string& path);
     /// @note 設定値だけを読む。入力バインドやディスクを変更せず、呼び出し側の編集用コピーへ適用できる。
+    /// @note 読めない型の render.hybrid / render.pipelineAsset があれば何も適用せず false を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool LoadFromToml(std::string_view text);
     FBZZ_ENGINE_API bool Save(const std::string& path) const;
-    /// @brief Save が書く TOML 本文。
-    /// @note エディターの自動保存が «前回保存した内容と違うか» の比較に使う (構造体に == が無いため)。
+    /// @brief Save が書く TOML 本文。既定値や空配列も含め全キーを列挙する。
+    /// @note エディターの自動保存が «前回保存した内容と違うか» の比較や、設定ドキュメントの編集 (Inspect / Patch) にも使う (構造体に == が無いため)。
     [[nodiscard]] FBZZ_ENGINE_API std::string ToToml() const;
-    /// @note trueは既定値や空配列も列挙する編集用表現。通常保存は引数なしの簡潔な形式を使う。
-    [[nodiscard]] FBZZ_ENGINE_API std::string ToToml(bool explicitDefaults) const;
+
+    /// @brief 読み込みと書き出しで共通の、キー名とファイル上の構造の唯一の定義。
+    /// @param[in,out] reflector TomlReadReflector なら値を上書きし、TomlWriteReflector なら書き出す。
+    /// @note render.hybrid と physics.ignoreCollisions は Reflect で表せないため LoadFromToml / ToToml が別に扱う。値の範囲は Reflect の外 (ProjectSettings.cpp の Sanitize) で丸める。
+    FBZZ_ENGINE_API void Reflect(scene::IReflector& reflector);
 };
 
 } // namespace fbzz

@@ -19,7 +19,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Memory/Allocators/MakeUnique.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <cstddef>
 #include <vector>
 #include <Physics/Collision/Filtering/Layer.hpp>
@@ -203,7 +203,7 @@ void TransformSceneAssetRefs(toml::table& document, const Fn& transform)
     }
 }
 
-/// @note 値型 ⇔ TOML 配列の変換は util 共通版を使う (Engine/Scene/Serialization/TomlReflector.hpp)。
+/// @note 値型 ⇔ TOML 配列の変換は util 共通版を使う (Engine/Serialization/TomlReflector.hpp)。
 using util::ArrToQuat;
 using util::ArrToVec2;
 using util::ArrToVec3;

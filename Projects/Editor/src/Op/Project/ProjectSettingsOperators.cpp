@@ -48,26 +48,26 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
                         }
                     } else {
                         const OpData* patch = args.GetData("settings");
-                        if (!patch || !settingsdocument::Patch(before.ToToml(true), *patch, text)) {
+                        if (!patch || !settingsdocument::Patch(before.ToToml(), *patch, text)) {
                             return OpResult::Err("BAD_ARG", "settingsに未知のキーまたは不正な型があります。");
                         }
                     }
                     if (!after.LoadFromToml(text)) {
                         return OpResult::Err("BAD_ARG", "設定内容を解析できません。");
                     }
-                    if (actionName == "configure" && !settingsdocument::Preserves(after.ToToml(true), *args.GetData("settings"))) {
+                    if (actionName == "configure" && !settingsdocument::Preserves(after.ToToml(), *args.GetData("settings"))) {
                         return OpResult::Err("BAD_ARG", "設定値が許容範囲外、またはローダーが受け付けない値です。");
                     }
                 }
                 OpResult result;
                 result.command = CommitProjectSettingsEdit(ctx, before, after);
                 result.noChange = !result.command;
-                result.data = settingsdocument::Inspect(ctx.projectSettings.ToToml(true));
+                result.data = settingsdocument::Inspect(ctx.projectSettings.ToToml());
                 return result;
             }
             OpData data = OpData::MakeObject();
             data.Set("path", OpData(ctx.projectSettingsPath));
-            data.Set("settings", settingsdocument::Inspect(ctx.projectSettings.ToToml(true)));
+            data.Set("settings", settingsdocument::Inspect(ctx.projectSettings.ToToml()));
             data.Set("saveState", OpData(ctx.requestProjectSettingsSave ? "pending"
                 : ctx.projectSettingsSaveState == EditorContext::SettingsSaveState::Failed ? "failed"
                 : ctx.projectSettingsSaveState == EditorContext::SettingsSaveState::Pending ? "pending" : "saved"));

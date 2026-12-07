@@ -39,7 +39,6 @@ struct EditorSettings {
     bool  showLightRange      = true; ///< Scene View に光源の有効範囲を表示するか。
     /// @note エミッター発生形状。常時出すと邪魔なので既定は off。
     bool  showVFXGizmos       = false; ///< Scene View に VFX の発生形状と初速を表示するか。
-    /// @note show_flow_fields が無い旧設定では showVFXGizmos を引き継ぐ (以前は同じスイッチだった)。
     bool  showFlowFields      = false; ///< Scene View に FlowField の範囲・減衰・向きを表示するか。
     bool  showFlowSamples     = false; ///< Scene View に格子点で評価した実効流速の矢印を表示するか。
     bool  showPhysicsVolumes  = false; ///< Scene View に物理 Volume のトリガー形状と効果を表示するか。

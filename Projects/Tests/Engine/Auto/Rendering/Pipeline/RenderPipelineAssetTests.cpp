@@ -9,7 +9,7 @@
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>

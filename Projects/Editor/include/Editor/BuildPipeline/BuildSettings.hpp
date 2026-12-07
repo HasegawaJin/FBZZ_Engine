@@ -50,9 +50,6 @@ struct BuildSettings {
     /// @param[out] outReason false のときに UI とビルドログへ出す理由
     /// @return 安全なら true
     bool ValidateOutputPath(const std::string& projectRoot, std::string& outReason) const;
-
-    /// @note EditorSettings の [build] が無い場合だけ、旧 BuildSettings.toml から移行する。
-    static bool LoadLegacyFile(const std::string& projectRoot, BuildSettings& out);
 };
 
 } // namespace fbzz::editor

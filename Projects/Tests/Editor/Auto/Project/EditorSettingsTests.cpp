@@ -203,16 +203,17 @@ TEST_F(EditorSettingsTest, LocalStateWinsOverTheSharedFile)
     EXPECT_FLOAT_EQ(loaded.cameraSpeed, 7.0f);
 }
 
-/// @brief Falls back to the shared file when there is no local state.
-TEST_F(EditorSettingsTest, FallsBackToTheSharedFileWhenThereIsNoLocalState)
+/// @brief A personal-state section left in the shared file is no longer read.
+TEST_F(EditorSettingsTest, PersonalSectionsLeftInTheSharedFileAreNoLongerRead)
 {
-    // 個人状態がまだ無い手元では、旧形式の値を拾って移行できる必要がある。
+    // 個人状態のセクションは Library/EditorLocalState.toml だけが持つ。
+    // 共有ファイルに残った旧形式は、Projects/DevTools/SettingsMigrate で個人状態のファイルへ移してから開く。
     WriteFile(ConfigPath(), "[camera]\nspeed = 99.0\n");
 
     EditorSettings loaded;
     loaded.Load(ConfigPathUtf8(), ProjectRootUtf8());
 
-    EXPECT_FLOAT_EQ(loaded.cameraSpeed, 99.0f);
+    EXPECT_FLOAT_EQ(loaded.cameraSpeed, EditorSettings{}.cameraSpeed);
 }
 
 /// @brief Unknown keys are ignored not fatal.

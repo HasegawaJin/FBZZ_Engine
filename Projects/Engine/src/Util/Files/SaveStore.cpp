@@ -6,7 +6,7 @@
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include "PortableStoreValidation.hpp"
 
 #include <toml++/toml.hpp>

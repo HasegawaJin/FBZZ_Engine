@@ -10,7 +10,7 @@
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
 #include <Engine/Scene/Scripting/ScriptEvent.hpp>
 #include "../Objects/ManagedObjectControls.hpp"
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "../Interop/ManagedFieldCodec.hpp"
 #include <algorithm>

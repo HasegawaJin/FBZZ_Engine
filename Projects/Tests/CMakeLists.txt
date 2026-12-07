@@ -297,6 +297,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Fluid/VectorFieldTests.cpp
         Engine/Auto/Asset/Registry/AssetTypeBoundaryTests.cpp
     Engine/Auto/Project/SharedSDKAssetTests.cpp
+        Engine/Auto/Project/ProjectSettingsRoundTripTests.cpp
         Engine/Auto/Rendering/Resources/TransientGpuStateTests.cpp
         Engine/Auto/Rendering/Resources/RuntimeMeshOwnershipTests.cpp
         Engine/Auto/Rendering/Resources/HostResourceBindingTests.cpp
@@ -457,6 +458,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Ai/Bus/NamedPipeServerTests.cpp
     Editor/Auto/Project/EditorProjectFileTests.cpp
     Editor/Auto/Project/EditorSettingsTests.cpp
+    Editor/Auto/Project/EditorSettingsRoundTripTests.cpp
     Editor/Auto/Op/EditorMenuCatalogTests.cpp
     Editor/Auto/Op/ObjectPresetMenuTests.cpp
     Editor/Auto/Op/EditableResolveTests.cpp

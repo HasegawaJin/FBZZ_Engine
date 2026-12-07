@@ -230,6 +230,8 @@ set(ENGINE_SOURCES ${ENGINE_HEADERS})
 file(GLOB ENGINE_ROOT_SOURCES CONFIGURE_DEPENDS
     src/*.cpp src/*.hpp
     src/Project/*.cpp src/Project/*.hpp
+    # @note TomlReflector.cpp は値型の TOML 変換に Asset の ParticleCurve codec を使うため、Assets を読める合成ルートでコンパイルする。
+    src/Serialization/*.cpp src/Serialization/*.hpp
 )
 list(APPEND ENGINE_SOURCES
     ${ENGINE_ROOT_SOURCES}

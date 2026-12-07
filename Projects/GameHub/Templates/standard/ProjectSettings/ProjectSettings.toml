@@ -80,7 +80,7 @@ name = '{{PROJECT_NAME}}'
 # Assets/PostProcess/DefaultPostProcess.fzdata が既定値を持つ。
 # 効かせるにはシーンへ "Post Process Volume" を置き、そこから参照すること。
 [render]
-pipeline             = 'deferred'
+pipeline             = 'Deferred'
 
 shadow               = true
 shadowResolution     = 2048

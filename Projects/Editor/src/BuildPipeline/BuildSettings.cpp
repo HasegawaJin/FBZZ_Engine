@@ -19,9 +19,6 @@
 namespace fbzz::editor {
 
 namespace {
-/// @note 旧形式でプロジェクトルートに置かれていた設定ファイル。
-constexpr const char* LEGACY_BUILD_SETTINGS_FILE = "BuildSettings.toml";
-
 /// @note Windows の ordinal ignore-case でパス構成要素を比較し、名前の前方一致を包含扱いしない。
 /// @see https://learn.microsoft.com/windows/win32/api/stringapiset/nf-stringapiset-comparestringordinal CompareStringOrdinal の非言語的比較。
 bool ContainsOrEquals(const std::filesystem::path& a, const std::filesystem::path& b)
@@ -202,53 +199,6 @@ bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::stri
         }
     }
 
-    return true;
-}
-
-bool BuildSettings::LoadLegacyFile(const std::string& projectRoot, BuildSettings& out)
-{
-    if (projectRoot.empty()) {
-        return false;
-    }
-
-    const std::string path = projectRoot + "/" + LEGACY_BUILD_SETTINGS_FILE;
-    std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
-        return false;
-    }
-
-    auto result = toml::parse(text);
-    if (!result) {
-        FBZZ_LOG_WARN("BuildSettings: failed to parse legacy file: %s", path.c_str());
-        return false;
-    }
-
-    auto& tbl = result.table();
-    if (auto* buildTbl = tbl["build"].as_table()) {
-        out.productName      = (*buildTbl)["product_name"].value_or(out.productName);
-        out.version          = (*buildTbl)["version"].value_or(out.version);
-        out.outputDirectory  = (*buildTbl)["output_dir"].value_or(out.outputDirectory);
-        out.developmentBuild = (*buildTbl)["development"].value_or(out.developmentBuild);
-    }
-
-    out.scenes.clear();
-    if (auto* scenesArr = tbl["scenes"].as_array()) {
-        for (auto& elem : *scenesArr) {
-            auto* entryTbl = elem.as_table();
-            if (!entryTbl) {
-                continue;
-            }
-            SceneEntry entry;
-            entry.path    = (*entryTbl)["path"].value_or(std::string{});
-            entry.enabled = (*entryTbl)["enabled"].value_or(true);
-            if (!entry.path.empty()) {
-                out.scenes.push_back(std::move(entry));
-            }
-        }
-    }
-
-    FBZZ_LOG_INFO("BuildSettings: migrated legacy %s into editor_settings.toml",
-                  LEGACY_BUILD_SETTINGS_FILE);
     return true;
 }
 

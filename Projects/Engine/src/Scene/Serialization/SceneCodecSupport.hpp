@@ -9,7 +9,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

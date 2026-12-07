@@ -63,13 +63,13 @@ FluidGpuSolver、FluidGpuLiquidSolver、VolumeFlipbookBaker の作成した GPU 
 
 AnimatorControllerAsset は AnimatorControllerDefinition の保存用値型だけを含む。Component の再生時刻、BlendTree の平滑化／位相、Mask の読込みキャッシュ、Slot の再生要求を共有アセットに保持しない。Make／Apply が保存対象を明示変換し、同じ Controller の編集反映では既存の再生ステート時間を維持する。.animcontroller のキーと公開 C# API は維持する。検証は AnimatorControllerDefinitionTest で行う。
 
-IReflector、IScriptSerializable とフィールド宣言の共通処理は Reflection.hpp が所有する。Component・DataAsset・Serializer はこのヘッダーを読み、Script と ScriptProxy を反射のために読み込まない。Script.hpp は既存の利用側との互換性を保つため Reflection.hpp を公開する。衝突情報は CollisionInfo.hpp、粒子の共有列挙型は Components/ParticleTypes.hpp に置き、接地制御やアセット形式から ScriptProxy への依存を作らない。
+IReflector、IScriptSerializable とフィールド宣言の共通処理は Reflection.hpp が所有する。Component・DataAsset・Serializer はこのヘッダーを読み、Script と ScriptProxy を反射のために読み込まない。Script.hpp は既存の利用側との互換性を保つため Reflection.hpp を公開する。衝突情報は CollisionInfo.hpp、粒子の共有列挙型は Components/ParticleTypes.hpp に置き、接地制御やアセット形式から ScriptProxy への依存を作らない。IReflector を TOML テーブルへ読み書きする `Serialization/TomlReflector.hpp` も Reflection と同じ層として扱い (ヘッダーの依存は Reflection.hpp と toml++ だけ)、Scene・Asset・設定ファイルのどれからも読める。実装 `src/Serialization/TomlReflector.cpp` は Asset の ParticleCurve codec を使うため合成ルートでコンパイルする。
 
-ScriptProxy の実装は Runtime、Input、Physics、Joint、Audio、Camera、Material、Effects、UI、Scene、Animation、Gizmo、Rendering、Navigation、Environment の各 Script*Proxies.cpp に分ける。領域固有のヘルパーはその翻訳単位の匿名名前空間へ閉じ、複数領域が使う非所有の解決処理だけを内部 ScriptProxyCommon.hpp に置く。制御点の共有ヘルパーは ScriptControlPointProxyHelpers.hpp へ置き、その領域の利用側だけが読み込む。ScriptProxy は Script* だけを保持する軽い値型で、Script のメンバーにはしない。使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。Script.hpp が完全型で持つのは、Script 個体ごとの状態を持つ assets / gizmo の 2 つだけである。
+ScriptProxy の実装は、Proxy を複数持つ領域 (Animation、Effects、Environment、Navigation、Rendering、Runtime の Time / Display) だけ領域名の Script*Proxies.cpp にまとめ、Proxy が 1 つの領域 (Input、Collider、Joint、Ragdoll、Audio、Camera、Material、UI、Scene、Gameplay、Gizmo) はその Proxy 名の .cpp (ScriptAudioProxy.cpp、役割で分けたものは ScriptAudioProxy_Loops.cpp) に置く。領域固有のヘルパーはその翻訳単位の匿名名前空間へ閉じ、複数領域が使う非所有の解決処理だけを内部 ScriptProxyCommon.hpp に置く。制御点の共有ヘルパーは ScriptControlPointProxyHelpers.hpp へ置き、その領域の利用側だけが読み込む。ScriptProxy は Script* だけを保持する軽い値型で、Script のメンバーにはしない。使う側が個別ヘッダーを include し、`ScriptProxyFor<ScriptXxxProxy>(script)` で都度構築する。Script.hpp が完全型で持つのは、Script 個体ごとの状態を持つ assets / gizmo の 2 つだけである。
 
 CMake/EngineModuleBoundaries.cmake が各 OBJECT モジュールのソースからリポジトリ内の include を再帰走査し、直接・推移依存と明示リンク先を configure 時に検査する。共通の値型・反射、アセット契約、描画契約、managed POD 契約は実装とは別に分類する。許可表を変えるときはこの設計と検査を同時に更新する。
 
-SceneContracts は `Components/` 以下のデータ契約と、`Terrain/TerrainSplat.hpp`、`Terrain/TerrainSurfaceGeometry.hpp`、`Fields/FlowField.hpp`、`Serialization/TomlReflector.hpp` に限定する。他の Scene ヘッダーは Scene 実行系として扱い、Assets から Scene.hpp、ISystem、Systems の実行システムや BoneBakeRuntime.hpp を直接・推移的に読み込むことを拒否する。Animator のベイク姿勢・状態型は Components/BoneBakeTypes.hpp に分け、評価関数は BoneBakeRuntime.hpp に残す。走査した既存ソース・ヘッダーの include 変更も構成の再実行対象にする。
+SceneContracts は `Components/` 以下のデータ契約と、`Terrain/TerrainSplat.hpp`、`Terrain/TerrainSurfaceGeometry.hpp`、`Fields/FlowField.hpp` に限定する。他の Scene ヘッダーは Scene 実行系として扱い、Assets から Scene.hpp、ISystem、Systems の実行システムや BoneBakeRuntime.hpp を直接・推移的に読み込むことを拒否する。Animator のベイク姿勢・状態型は Components/BoneBakeTypes.hpp に分け、評価関数は BoneBakeRuntime.hpp に残す。走査した既存ソース・ヘッダーの include 変更も構成の再実行対象にする。
 
 | 利用側 | 許可する Engine 内部依存 |
 | --- | --- |

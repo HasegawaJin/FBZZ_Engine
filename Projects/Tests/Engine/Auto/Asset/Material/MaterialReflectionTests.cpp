@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <bit>
 #include <Graphics/Renderer/Materials/Material.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <array>
 #include <cstring>
 #include <filesystem>

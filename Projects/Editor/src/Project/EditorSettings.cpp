@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Editor/Project/EditorSettings.hpp>
+#include <Engine/Serialization/ReflectorFields.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <toml++/toml.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -11,6 +13,8 @@
 #include <limits>
 #include <filesystem>
 #include <sstream>
+#include <string>
+#include <vector>
 
 namespace fbzz::editor {
 namespace {
@@ -83,6 +87,518 @@ bool SaveEditorLocalState(const std::string& projectRoot, const std::string& loc
     return false;
 }
 
+
+/// @name 共有設定 (Assets/EditorConfig/editor_settings.toml) のセクション
+/// @note キー名とテーブル構造の唯一の定義。読み込みと書き出しは同じ関数を TomlReadReflector / TomlWriteReflector で通す。
+/// @{
+
+void ReflectUi(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "ui");
+    r.Field("language", s.language);
+    r.Field("scale", s.editorUiScale);
+    r.Field("multi_viewport", s.multiViewportEnabled);
+}
+
+void ReflectView(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "view");
+    r.Field("show_grid", s.showGrid);
+    r.Field("grid_size", s.gridSize);
+    r.Field("show_light_range", s.showLightRange);
+    r.Field("show_vfx_gizmos", s.showVFXGizmos);
+    r.Field("show_flow_fields", s.showFlowFields);
+    r.Field("show_flow_samples", s.showFlowSamples);
+    r.Field("show_physics_volumes", s.showPhysicsVolumes);
+    r.Field("show_water_flow", s.showWaterFlow);
+    r.Field("show_ragdoll", s.showRagdoll);
+    r.Field("show_skeleton", s.showSkeleton);
+    r.Field("skeleton_selected_only", s.skeletonSelectedOnly);
+    r.Field("show_script_gizmos", s.showScriptGizmos);
+    r.Field("show_constraints", s.showConstraints);
+    r.Field("show_rigid_bodies", s.showRigidBodies);
+    r.Field("show_ik", s.showIK);
+    r.Field("show_spring_bones", s.showSpringBones);
+    r.Field("show_attachments", s.showAttachments);
+    r.Field("show_vfx_paths", s.showVFXPaths);
+    r.Field("show_terrain_bounds", s.showTerrainBounds);
+    r.Field("show_lod_bounds", s.showLODBounds);
+    r.Field("show_scene_icons", s.showSceneIcons);
+    r.ListField("hidden_scene_icons", s.hiddenSceneIcons);
+    r.Field("show_stats", s.showStats);
+    r.Field("scene_view_occlusion_culling", s.sceneViewOcclusionCulling);
+    r.Field("surface_snap_align_to_normal", s.surfaceSnapAlignToNormal);
+}
+
+void ReflectSnapAndGizmo(scene::IReflector& r, EditorSettings& s)
+{
+    {
+        util::ObjectScope scope(r, "snap");
+        r.Field("enabled", s.snapEnabled);
+        r.Field("pos", s.snapPos);
+        r.Field("rot", s.snapRot);
+        r.Field("scale", s.snapScale);
+    }
+    {
+        util::ObjectScope scope(r, "gizmo");
+        r.Field("mode", s.gizmoMode);
+        r.Field("space", s.gizmoSpace);
+        r.Field("pivot", s.gizmoPivot);
+    }
+}
+
+void ReflectGameView(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "game_view");
+    r.Field("aspect", s.gameViewportAspect);
+    r.Field("play_focus_mode", s.playFocusMode);
+    r.Field("play_execution_mode", s.playExecutionMode);
+}
+
+void ReflectMiscAndTools(scene::IReflector& r, EditorSettings& s)
+{
+    {
+        util::ObjectScope scope(r, "misc");
+        r.Field("hot_reload", s.hotReloadEnabled);
+        r.Field("hot_reload_sound", s.hotReloadSound);
+        r.Field("ai_command_bus", s.aiCommandBusEnabled);
+        r.Field("developer_mode", s.developerMode);
+        r.Field("sweep_orphaned_baked", s.sweepOrphanedBakedOnOpen);
+    }
+    {
+        util::ObjectScope scope(r, "tools");
+        r.Field("show_terrain", s.showTerrainTool);
+    }
+    {
+        util::ObjectScope scope(r, "map_mode");
+        r.Field("hierarchy_filter", s.mapHierarchyFilter);
+        r.Field("inspector_filter", s.mapInspectorFilter);
+        r.Field("active_tool", s.mapActiveTool);
+    }
+    {
+        util::ObjectScope scope(r, "hierarchy");
+        r.Field("show_generated_objects", s.showGeneratedObjects);
+    }
+}
+
+void ReflectTerrainTool(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "terrain_tool");
+    r.Field("brush_radius", s.terrainBrushRadius);
+    r.Field("brush_strength", s.terrainBrushStrength);
+    r.Field("brush_falloff", s.terrainBrushFalloff);
+    r.Field("sculpt_mode", s.terrainSculptMode);
+    r.UInt32Field("paint_layer", s.terrainPaintLayer);
+}
+
+void ReflectHotkeys(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "hotkeys");
+    util::ObjectListField(r, "overrides", s.hotkeyOverrides,
+        [](scene::IReflector& element, EditorSettings::HotkeyOverride& hotkey) {
+            element.Field("name", hotkey.name);
+            element.Field("key", hotkey.key);
+            element.Field("ctrl", hotkey.ctrl);
+            element.Field("shift", hotkey.shift);
+            element.Field("alt", hotkey.alt);
+        });
+}
+
+void ReflectImport(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "import");
+    FbxImportOptions& options = s.defaultImportOptions;
+    util::IntegralField(r, "source_dcc", options.sourceDcc);
+    util::IntegralField(r, "up_axis", options.upAxis);
+    util::IntegralField(r, "normal_map_convention", options.normalMapConvention);
+    r.Field("unit_scale_multiplier", options.unitScaleMultiplier);
+    r.Field("generate_normals", options.generateNormals);
+    r.Field("generate_tangents", options.generateTangents);
+    r.Field("generate_tex_descriptors", options.generateTexDescriptors);
+    util::IntegralField(r, "default_compression", options.defaultCompression);
+}
+
+void ReflectAutosaveAndDebug(scene::IReflector& r, EditorSettings& s)
+{
+    {
+        util::ObjectScope scope(r, "autosave");
+        r.Field("enabled", s.autoSaveEnabled);
+        r.Field("interval_sec", s.autoSaveIntervalSec);
+        r.Field("fluid_editor", s.fluidEditorAutoSave);
+    }
+    {
+        // 履歴・表示状態は個人状態の [fluid_editor_state] にあり、この節は共有の設定だけを持つ。
+        util::ObjectScope scope(r, "fluid_editor");
+        r.Field("follow_selection", s.fluidEditorFollowSelection);
+    }
+    {
+        util::ObjectScope scope(r, "debug");
+        r.Field("show_colliders", s.showColliders);
+        r.Field("show_ui_rects", s.showUIRects);
+        r.Field("show_terrain_collision", s.showTerrainCollision);
+        r.Field("show_decal_bounds", s.showDecalBounds);
+        r.Field("show_navmesh", s.showNavMesh);
+        r.Field("show_nav_sensors", s.showNavSensors);
+        r.Field("navmesh_draw_mode", s.navMeshDrawMode);
+        r.Field("navmesh_draw_distance", s.navMeshDrawDistance);
+        r.Field("view_mode", s.viewMode);
+    }
+}
+
+void ReflectBuild(scene::IReflector& r, BuildSettings& build)
+{
+    util::ObjectScope scope(r, "build");
+    r.Field("product_name", build.productName);
+    r.Field("version", build.version);
+    r.Field("output_dir", build.outputDirectory);
+    r.Field("icon", build.iconPath);
+    r.Field("development", build.developmentBuild);
+    r.Field("strip_editor_assets", build.stripEditorAssets);
+    util::ObjectListField(r, "scenes", build.scenes,
+        [](scene::IReflector& element, SceneEntry& entry) {
+            element.Field("path", entry.path);
+            element.Field("enabled", entry.enabled);
+        });
+}
+
+void ReflectShared(scene::IReflector& r, EditorSettings& s)
+{
+    ReflectUi(r, s);
+    ReflectView(r, s);
+    ReflectSnapAndGizmo(r, s);
+    ReflectGameView(r, s);
+    ReflectMiscAndTools(r, s);
+    ReflectTerrainTool(r, s);
+    ReflectHotkeys(r, s);
+    ReflectImport(r, s);
+    ReflectAutosaveAndDebug(r, s);
+    ReflectBuild(r, s.build);
+}
+
+/// @}
+
+/// @name 個人状態 (Library/EditorLocalState.toml) のセクション
+/// @{
+
+void ReflectCamera(scene::IReflector& r, EditorSettings& s)
+{
+    {
+        util::ObjectScope scope(r, "camera");
+        r.Field("speed", s.cameraSpeed);
+        r.Field("sensitivity", s.cameraSensitivity);
+        r.Field("last_pos_x", s.cameraLastPx);
+        r.Field("last_pos_y", s.cameraLastPy);
+        r.Field("last_pos_z", s.cameraLastPz);
+        r.Field("last_rot_x", s.cameraLastRx);
+        r.Field("last_rot_y", s.cameraLastRy);
+        r.Field("last_rot_z", s.cameraLastRz);
+        r.Field("last_rot_w", s.cameraLastRw);
+        r.Field("orthographic", s.cameraOrthographic);
+        r.Field("ortho_height", s.cameraOrthoHeight);
+    }
+
+    // ブックマークは固定 9 件。ファイルに無い・足りない分は現在の値を残す。
+    std::vector<EditorSettings::CameraBookmark> bookmarks(s.cameraBookmarks.begin(), s.cameraBookmarks.end());
+    util::ObjectListField(r, "camera_bookmarks", bookmarks,
+        [](scene::IReflector& element, EditorSettings::CameraBookmark& bookmark) {
+            element.Field("valid", bookmark.valid);
+            element.Field("px", bookmark.px);
+            element.Field("py", bookmark.py);
+            element.Field("pz", bookmark.pz);
+            element.Field("rx", bookmark.rx);
+            element.Field("ry", bookmark.ry);
+            element.Field("rz", bookmark.rz);
+            element.Field("rw", bookmark.rw);
+        });
+    for (std::size_t i = 0; i < s.cameraBookmarks.size() && i < bookmarks.size(); ++i) {
+        s.cameraBookmarks[i] = bookmarks[i];
+    }
+}
+
+void ReflectScene(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "scene");
+    r.Field("last_path", s.lastScenePath);
+    r.ListField("recent", s.recentScenes);
+}
+
+void ReflectAssetBrowser(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "asset_browser");
+    util::ObjectListField(r, "panels", s.assetBrowserPanels,
+        [](scene::IReflector& element, EditorSettings::AssetBrowserPanelState& panel) {
+            element.Field("icon_size", panel.iconSize);
+            element.Field("tree_width", panel.treeWidth);
+            element.Field("view_mode", panel.viewMode);
+            element.Field("sort_mode", panel.sortMode);
+            element.UInt32Field("type_filter_mask", panel.typeFilterMask);
+            element.Field("search_all_folders", panel.searchAllFolders);
+            element.Field("tree_show_files", panel.treeShowFiles);
+            element.Field("current_folder", panel.currentFolder);
+        });
+    r.ListField("bookmarks", s.assetBrowserBookmarks);
+    util::ObjectListField(r, "folder_colors", s.assetBrowserFolderColors,
+        [](scene::IReflector& element, std::pair<std::string, unsigned int>& entry) {
+            element.Field("path", entry.first);
+            element.UInt32Field("color", entry.second);
+        });
+    r.UInt32ListField("recent_folder_colors", s.assetBrowserRecentFolderColors);
+}
+
+void ReflectConsole(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "console");
+    r.Field("show_debug", s.consoleShowDebug);
+    r.Field("show_info", s.consoleShowInfo);
+    r.Field("show_warn", s.consoleShowWarn);
+    r.Field("show_error", s.consoleShowError);
+    r.Field("auto_scroll", s.consoleAutoScroll);
+    r.Field("collapse", s.consoleCollapse);
+    r.Field("clear_on_play", s.consoleClearOnPlay);
+    r.Field("show_detail", s.consoleShowDetail);
+    r.Field("detail_ratio", s.consoleDetailRatio);
+}
+
+void ReflectAnimationPreview(scene::IReflector& r, EditorSettings& s)
+{
+    util::ObjectScope scope(r, "animation_preview");
+    r.Field("show_mesh", s.animPreviewShowMesh);
+    r.Field("show_bones", s.animPreviewShowBones);
+    r.Field("show_bone_names", s.animPreviewShowBoneNames);
+    r.Field("show_trail", s.animPreviewShowTrail);
+    r.Field("show_ghost", s.animPreviewShowGhost);
+    r.Field("show_info", s.animPreviewShowInfo);
+    r.Field("show_curves", s.animPreviewShowCurves);
+    r.Field("show_root_motion", s.animPreviewShowRootMotion);
+    r.Field("label_mode", s.animPreviewLabelMode);
+    r.Field("ghost_offset", s.animPreviewGhostOffset);
+    r.Field("loop", s.animPreviewLoop);
+    r.Field("speed", s.animPreviewSpeed);
+    r.Field("camera_yaw", s.animPreviewCameraYaw);
+    r.Field("camera_pitch", s.animPreviewCameraPitch);
+    r.Field("show_grid", s.animPreviewShowGrid);
+    r.Field("show_ground_ring", s.animPreviewShowGroundRing);
+    r.Field("wireframe", s.animPreviewWireframe);
+    r.Field("show_axis_gizmo", s.animPreviewShowAxisGizmo);
+    r.Field("background", s.animPreviewBackground);
+    r.Field("fov", s.animPreviewFov);
+    r.Field("light_yaw", s.animPreviewLightYaw);
+}
+
+void ReflectProfilerAndPanels(scene::IReflector& r, EditorSettings& s)
+{
+    {
+        util::ObjectScope scope(r, "profiler");
+        r.Field("performance_recording", s.performanceProfilerRecording);
+        r.Field("script_recording", s.scriptProfilerRecording);
+        r.Field("memory_recording", s.memoryProfilerRecording);
+        r.Field("script_group", s.scriptProfilerGroup);
+        r.Field("script_mode", s.scriptProfilerMode);
+        r.Field("script_range", s.scriptProfilerRange);
+        r.Field("script_name", s.scriptProfilerNameFilter);
+        r.Field("script_type", s.scriptProfilerTypeFilter);
+        r.Field("script_instance", s.scriptProfilerInstanceFilter);
+        r.Field("script_callback", s.scriptProfilerCallbackFilter);
+        r.Field("script_scene", s.scriptProfilerSceneFilter);
+    }
+    {
+        util::ObjectScope scope(r, "panels");
+        util::ObjectListField(r, "visible", s.panelVisibility,
+            [](scene::IReflector& element, std::pair<std::string, bool>& entry) {
+                element.Field("name", entry.first);
+                element.Field("open", entry.second);
+            });
+    }
+    {
+        util::ObjectScope scope(r, "inspector_sections");
+        util::ObjectListField(r, "states", s.inspectorSectionState,
+            [](scene::IReflector& element, std::pair<uint32_t, bool>& entry) {
+                element.UInt32Field("k", entry.first);
+                element.Field("v", entry.second);
+            });
+    }
+}
+
+void ReflectFluidAndSfx(scene::IReflector& r, EditorSettings& s)
+{
+    {
+        util::ObjectScope scope(r, "fluid_editor_state");
+        {
+            util::ObjectScope view(r, "view");
+            EditorSettings::FluidEditorViewSettings& v = s.fluidEditorView;
+            r.Field("loop", v.loop);
+            r.Field("checker_background", v.checkerBackground);
+            r.Field("show_overlays", v.showOverlays);
+            r.Field("compare_baked", v.compareBaked);
+            r.Field("show_volume_center_plane", v.showVolumeCenterPlane);
+            r.Field("view_mode_chosen", v.viewModeChosen);
+            r.Field("orbit_initialized", v.orbitInitialized);
+            r.Field("quality", v.quality);
+            r.Field("view_mode", v.viewMode);
+            r.Field("center_plane", v.centerPlane);
+            r.Field("gizmo", v.gizmo);
+            r.Field("zoom", v.zoom);
+            r.Field("pan_x", v.panX);
+            r.Field("pan_y", v.panY);
+            r.Field("yaw", v.yaw);
+            r.Field("pitch", v.pitch);
+            r.Field("outliner_width", v.outlinerWidth);
+            r.Field("properties_width", v.propertiesWidth);
+            r.Field("timeline_height", v.timelineHeight);
+        }
+        // 履歴は個人の作業状態。共有ファイルの [fluid_editor] と同名にすると、セクションごと差し替える重ね合わせが follow_selection を隠す。
+        r.ListField("recent", s.recentFluids);
+    }
+    {
+        util::ObjectScope scope(r, "sfx_editor");
+        r.Field("auto_preview", s.sfxAutoPreview);
+    }
+}
+
+void ReflectLocal(scene::IReflector& r, EditorSettings& s)
+{
+    ReflectProfilerAndPanels(r, s);
+    ReflectCamera(r, s);
+    ReflectScene(r, s);
+    ReflectAssetBrowser(r, s);
+    ReflectConsole(r, s);
+    ReflectAnimationPreview(r, s);
+    ReflectFluidAndSfx(r, s);
+}
+
+/// @}
+
+/// @brief 個人状態のセクション名。ReflectLocal が書くトップレベルのキーそのもので、別に一覧を持たない。
+std::vector<std::string> LocalSectionNames()
+{
+    EditorSettings defaults;
+    toml::table table;
+    util::TomlWriteReflector writer(table);
+    ReflectLocal(writer, defaults);
+    std::vector<std::string> names;
+    for (const auto& [key, value] : table) {
+        names.emplace_back(key.str());
+    }
+    return names;
+}
+
+/// @name 読み込み後・書き出し前の段階
+/// @note Reflect は型と鍵だけを宣言する。範囲の丸めとパス変換はここに集める (IntRange / FloatRange は Inspector の表示範囲で、TOML 読み込みで丸めると Scene の読み込みまで変わるため使わない)。
+/// @{
+
+/// @brief 範囲外・非有限の値を Fluid Editor の既定値へ戻す。丸めず捨てるのは、壊れたファイルの値を表示へ持ち込まないため。
+void SanitizeFluidView(EditorSettings::FluidEditorViewSettings& view)
+{
+    const EditorSettings::FluidEditorViewSettings defaults;
+    const auto keepInt = [](int& value, int fallback, int upper) {
+        if (value < 0 || value > upper) {
+            value = fallback;
+        }
+    };
+    const auto keepFloat = [](float& value, float fallback, float lower, float upper) {
+        if (!(std::isfinite(value) && value >= lower && value <= upper)) {
+            value = fallback;
+        }
+    };
+    keepInt(view.quality, defaults.quality, 2);
+    keepInt(view.viewMode, defaults.viewMode, 1);
+    keepInt(view.centerPlane, defaults.centerPlane, 2);
+    keepInt(view.gizmo, defaults.gizmo, 2);
+    keepFloat(view.zoom, defaults.zoom, 0.1f, 20.0f);
+    keepFloat(view.panX, defaults.panX, -100000.0f, 100000.0f);
+    keepFloat(view.panY, defaults.panY, -100000.0f, 100000.0f);
+    keepFloat(view.yaw, defaults.yaw, std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max());
+    keepFloat(view.pitch, defaults.pitch, -89.0f, 89.0f);
+    keepFloat(view.outlinerWidth, defaults.outlinerWidth, 140.0f, 100000.0f);
+    keepFloat(view.propertiesWidth, defaults.propertiesWidth, 220.0f, 100000.0f);
+    keepFloat(view.timelineHeight, defaults.timelineHeight, 32.0f, 100000.0f);
+}
+
+void Sanitize(EditorSettings& s)
+{
+    s.consoleDetailRatio = std::clamp(s.consoleDetailRatio, 0.10f, 0.80f);
+
+    s.animPreviewLabelMode   = std::clamp(s.animPreviewLabelMode, 0, 2);
+    s.animPreviewGhostOffset = std::clamp(s.animPreviewGhostOffset, 0.0f, 0.5f);
+    s.animPreviewSpeed       = std::clamp(s.animPreviewSpeed, 0.05f, 4.0f);
+    s.animPreviewCameraPitch = std::clamp(s.animPreviewCameraPitch, -1.35f, 1.35f);
+    s.animPreviewBackground  = std::clamp(s.animPreviewBackground, 0, 3);
+    s.animPreviewFov         = std::clamp(s.animPreviewFov, 12.0f, 90.0f);
+
+    s.scriptProfilerGroup = std::clamp(s.scriptProfilerGroup, 0, 2);
+    s.scriptProfilerMode  = std::clamp(s.scriptProfilerMode, 0, 2);
+    s.scriptProfilerRange = std::clamp(s.scriptProfilerRange, 1, 240);
+
+    SanitizeFluidView(s.fluidEditorView);
+    if (s.recentFluids.size() > static_cast<std::size_t>(EditorSettings::kMaxRecentFluids)) {
+        s.recentFluids.resize(static_cast<std::size_t>(EditorSettings::kMaxRecentFluids));
+    }
+
+    // 名前の無い行は復元できないので捨てる。
+    std::erase_if(s.hotkeyOverrides, [](const EditorSettings::HotkeyOverride& hotkey) { return hotkey.name.empty(); });
+    std::erase_if(s.panelVisibility, [](const std::pair<std::string, bool>& panel) { return panel.first.empty(); });
+    std::erase_if(s.assetBrowserFolderColors, [](const std::pair<std::string, unsigned int>& entry) { return entry.first.empty(); });
+    std::erase_if(s.build.scenes, [](const SceneEntry& entry) { return entry.path.empty(); });
+}
+
+/// @brief 保存ファイルのプロジェクト相対パスを絶対パスへ戻す。
+void ToAbsolutePaths(EditorSettings& s, const std::string& projectRoot)
+{
+    const auto toAbs = [&projectRoot](std::string& path) {
+        if (projectRoot.empty() || path.empty()) {
+            return;
+        }
+        const std::filesystem::path fp = util::FileSystem::PathFromUtf8(path);
+        if (fp.is_relative()) {
+            const auto abs = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(projectRoot) / fp);
+            path = util::FileSystem::PathToUtf8(abs);
+        }
+    };
+    toAbs(s.lastScenePath);
+    for (std::string& path : s.recentScenes) {
+        toAbs(path);
+    }
+    for (std::string& path : s.recentFluids) {
+        toAbs(path);
+    }
+    for (EditorSettings::AssetBrowserPanelState& panel : s.assetBrowserPanels) {
+        toAbs(panel.currentFolder);
+    }
+    for (auto& entry : s.assetBrowserFolderColors) {
+        toAbs(entry.first);
+    }
+}
+
+/// @brief 絶対パスを projectRoot 相対へ変換する (プロジェクトを移動しても壊れない)。
+void ToRelativePaths(EditorSettings& s, const std::string& projectRoot)
+{
+    const auto toRel = [&projectRoot](std::string& path) {
+        if (projectRoot.empty() || path.empty()) {
+            return;
+        }
+        const std::filesystem::path rel = util::FileSystem::RelativePath(
+            util::FileSystem::PathFromUtf8(path), util::FileSystem::PathFromUtf8(projectRoot));
+        if (!rel.empty()) {
+            path = rel.generic_string();
+        }
+    };
+    toRel(s.lastScenePath);
+    for (std::string& path : s.recentScenes) {
+        toRel(path);
+    }
+    for (std::string& path : s.recentFluids) {
+        toRel(path);
+    }
+    for (EditorSettings::AssetBrowserPanelState& panel : s.assetBrowserPanels) {
+        toRel(panel.currentFolder);
+    }
+    for (auto& entry : s.assetBrowserFolderColors) {
+        toRel(entry.first);
+    }
+}
+
+/// @}
+
 } // namespace
 
 bool EditorSettings::Load(const std::string& path, const std::string& projectRoot)
@@ -99,22 +615,22 @@ bool EditorSettings::Load(const std::string& path, const std::string& projectRoo
             return false;
         }
         tbl = std::move(result.table());
+        // 個人状態のセクションは共有ファイルに置かない。旧ファイルに残っていても読まない (移行は Projects/DevTools/SettingsMigrate)。
+        for (const std::string& name : LocalSectionNames()) {
+            tbl.erase(name);
+        }
         sharedLoaded = true;
     }
     // 共有設定がまだ無いプロジェクトでも読み出しは続ける。空テーブル相手なら
-    // 全項目が既定値のまま素通りし、個人状態と旧 BuildSettings.toml だけが拾われる。
+    // 全項目が既定値のまま素通りし、個人状態だけが拾われる。
 
-    // 個人状態を上書きで被せる。旧 editor_settings.toml に [camera] や [scene] が
-    // 残っていても local 側が勝つので、移行はこの 1 行で済む。
+    // 個人状態のセクションを被せる。共有側からは上で取り除いてあるので、互いに素な合流になる。
     OverlayEditorLocalState(projectRoot, tbl);
 
     std::ostringstream merged;
     merged << tbl;
     if (!LoadFromToml(merged.str(), projectRoot)) {
         return false;
-    }
-    if (!tbl["build"].is_table()) {
-        BuildSettings::LoadLegacyFile(projectRoot, build);
     }
 
     return sharedLoaded;
@@ -126,716 +642,33 @@ bool EditorSettings::LoadFromToml(const std::string& text, const std::string& pr
     if (!parsed) {
         return false;
     }
-    auto& tbl = parsed.table();
+    const toml::table& tbl = parsed.table();
+
     // 旧ファイルや別プロジェクトの欠落項目に、直前の個人表示設定を引き継がない。
     fluidEditorView = FluidEditorViewSettings{};
     sfxAutoPreview = true;
-    // カメラ
-    if (auto v = tbl["camera"]["speed"].value<float>()) {
-        cameraSpeed        = *v;
-    }
-    if (auto v = tbl["camera"]["sensitivity"].value<float>()) {
-        cameraSensitivity  = *v;
-    }
-    if (auto v = tbl["camera"]["last_pos_x"].value<float>()) {
-        cameraLastPx       = *v;
-    }
-    if (auto v = tbl["camera"]["last_pos_y"].value<float>()) {
-        cameraLastPy       = *v;
-    }
-    if (auto v = tbl["camera"]["last_pos_z"].value<float>()) {
-        cameraLastPz       = *v;
-    }
-    if (auto v = tbl["camera"]["last_rot_x"].value<float>()) {
-        cameraLastRx       = *v;
-    }
-    if (auto v = tbl["camera"]["last_rot_y"].value<float>()) {
-        cameraLastRy       = *v;
-    }
-    if (auto v = tbl["camera"]["last_rot_z"].value<float>()) {
-        cameraLastRz       = *v;
-    }
-    if (auto v = tbl["camera"]["last_rot_w"].value<float>()) {
-        cameraLastRw       = *v;
-    }
-    if (auto v = tbl["camera"]["orthographic"].value<bool>()) {
-        cameraOrthographic = *v;
-    }
-    if (auto v = tbl["camera"]["ortho_height"].value<float>()) {
-        cameraOrthoHeight  = *v;
-    }
-
-    // ビュー
-    if (auto v = tbl["view"]["show_grid"].value<bool>()) {
-        showGrid      = *v;
-    }
-    if (auto v = tbl["view"]["grid_size"].value<float>()) {
-        gridSize      = *v;
-    }
-    if (auto v = tbl["view"]["show_light_range"].value<bool>()) {
-        showLightRange = *v;
-    }
-    if (auto v = tbl["view"]["show_vfx_gizmos"].value<bool>()) {
-        showVFXGizmos = *v;
-    }
-    if (auto v = tbl["view"]["show_flow_fields"].value<bool>()) {
-        showFlowFields = *v;
-    } else {
-        showFlowFields = showVFXGizmos;
-    }
-    if (auto v = tbl["view"]["show_flow_samples"].value<bool>()) {
-        showFlowSamples    = *v;
-    }
-    if (auto v = tbl["view"]["show_physics_volumes"].value<bool>()) {
-        showPhysicsVolumes = *v;
-    }
-    if (auto v = tbl["view"]["show_water_flow"].value<bool>()) {
-        showWaterFlow      = *v;
-    }
-    if (auto v = tbl["view"]["show_ragdoll"].value<bool>()) {
-        showRagdoll = *v;
-    }
-    if (auto v = tbl["view"]["show_skeleton"].value<bool>()) {
-        showSkeleton  = *v;
-    }
-    if (auto v = tbl["view"]["skeleton_selected_only"].value<bool>()) {
-        skeletonSelectedOnly = *v;
-    }
-    if (auto v = tbl["view"]["show_script_gizmos"].value<bool>()) {
-        showScriptGizmos     = *v;
-    }
-    if (auto v = tbl["view"]["show_constraints"].value<bool>()) {
-        showConstraints      = *v;
-    }
-    if (auto v = tbl["view"]["show_rigid_bodies"].value<bool>()) {
-        showRigidBodies      = *v;
-    }
-    if (auto v = tbl["view"]["show_ik"].value<bool>()) {
-        showIK               = *v;
-    }
-    if (auto v = tbl["view"]["show_spring_bones"].value<bool>()) {
-        showSpringBones      = *v;
-    }
-    if (auto v = tbl["view"]["show_attachments"].value<bool>()) {
-        showAttachments      = *v;
-    }
-    if (auto v = tbl["view"]["show_vfx_paths"].value<bool>()) {
-        showVFXPaths         = *v;
-    }
-    if (auto v = tbl["view"]["show_terrain_bounds"].value<bool>()) {
-        showTerrainBounds    = *v;
-    }
-    if (auto v = tbl["view"]["show_lod_bounds"].value<bool>()) {
-        showLODBounds        = *v;
-    }
-    if (auto v = tbl["view"]["show_scene_icons"].value<bool>()) {
-        showSceneIcons = *v;
-    }
+    // 一覧は «キーが無ければ空» が正で、ListField は無いキーでは何もしないため先に空にする (オブジェクトの配列は読み込みが要素数を決める)。
     hiddenSceneIcons.clear();
-    if (auto* arr = tbl["view"]["hidden_scene_icons"].as_array()) {
-        for (auto& elem : *arr)
-            if (auto v = elem.value<std::string>()) {
-                hiddenSceneIcons.push_back(*v);
-            }
-    }
-    if (auto v = tbl["view"]["show_stats"].value<bool>()) {
-        showStats = *v;
-    }
-    if (auto v = tbl["view"]["scene_view_occlusion_culling"].value<bool>()) {
-        sceneViewOcclusionCulling = *v;
-    }
-    if (auto v = tbl["view"]["surface_snap_align_to_normal"].value<bool>()) {
-        surfaceSnapAlignToNormal = *v;
-    }
-
-    // スナップ
-    if (auto v = tbl["snap"]["enabled"].value<bool>()) {
-        snapEnabled = *v;
-    }
-    if (auto v = tbl["snap"]["pos"].value<float>()) {
-        snapPos     = *v;
-    }
-    if (auto v = tbl["snap"]["rot"].value<float>()) {
-        snapRot     = *v;
-    }
-    if (auto v = tbl["snap"]["scale"].value<float>()) {
-        snapScale   = *v;
-    }
-
-    // ギズモ
-    if (auto v = tbl["gizmo"]["mode"].value<int64_t>()) {
-        gizmoMode     = static_cast<int>(*v);
-    }
-    if (auto v = tbl["gizmo"]["space"].value<int64_t>()) {
-        gizmoSpace    = static_cast<int>(*v);
-    }
-    if (auto v = tbl["gizmo"]["pivot"].value<int64_t>()) {
-        gizmoPivot    = static_cast<int>(*v);
-    }
-
-    // ゲームビュー
-    if (auto v = tbl["game_view"]["aspect"].value<int64_t>()) {
-        gameViewportAspect = static_cast<int>(*v);
-    }
-    if (auto v = tbl["game_view"]["play_focus_mode"].value<int64_t>()) {
-        playFocusMode = static_cast<int>(*v);
-    }
-    if (auto v = tbl["game_view"]["play_execution_mode"].value<int64_t>()) {
-        playExecutionMode = static_cast<int>(*v);
-    }
-
-    // その他
-    if (auto v = tbl["misc"]["hot_reload"].value<bool>()) {
-        hotReloadEnabled = *v;
-    }
-    if (auto v = tbl["misc"]["hot_reload_sound"].value<bool>()) {
-        hotReloadSound = *v;
-    }
-    if (auto v = tbl["misc"]["ai_command_bus"].value<bool>()) {
-        aiCommandBusEnabled = *v;
-    }
-    if (auto v = tbl["misc"]["developer_mode"].value<bool>()) {
-        developerMode = *v;
-    }
-    if (auto v = tbl["misc"]["sweep_orphaned_baked"].value<bool>()) {
-        sweepOrphanedBakedOnOpen = *v;
-    }
-
-    // ツールウィンドウ
-    if (auto v = tbl["tools"]["show_terrain"].value<bool>()) {
-        showTerrainTool = *v;
-    }
-
-    // Map Mode フィルター
-    if (auto v = tbl["map_mode"]["hierarchy_filter"].value<bool>()) {
-        mapHierarchyFilter = *v;
-    }
-    if (auto v = tbl["map_mode"]["inspector_filter"].value<bool>()) {
-        mapInspectorFilter = *v;
-    }
-    if (auto v = tbl["map_mode"]["active_tool"].value<int64_t>()) {
-        mapActiveTool = static_cast<int>(*v);
-    }
-
-    // Hierarchy
-    if (auto v = tbl["hierarchy"]["show_generated_objects"].value<bool>()) {
-        showGeneratedObjects = *v;
-    }
-
-    // TerrainTool ブラシ設定
-    if (auto v = tbl["terrain_tool"]["brush_radius"].value<float>()) {
-        terrainBrushRadius   = *v;
-    }
-    if (auto v = tbl["terrain_tool"]["brush_strength"].value<float>()) {
-        terrainBrushStrength = *v;
-    }
-    if (auto v = tbl["terrain_tool"]["brush_falloff"].value<int64_t>()) {
-        terrainBrushFalloff  = static_cast<int>(*v);
-    }
-    if (auto v = tbl["terrain_tool"]["sculpt_mode"].value<int64_t>()) {
-        terrainSculptMode    = static_cast<int>(*v);
-    }
-    if (auto v = tbl["terrain_tool"]["paint_layer"].value<int64_t>()) {
-        terrainPaintLayer    = static_cast<uint32_t>(*v);
-    }
-
-    // Camera Bookmarks
-    if (auto* arr = tbl["camera_bookmarks"].as_array()) {
-        for (std::size_t i = 0; i < arr->size() && i < cameraBookmarks.size(); ++i) {
-            auto* t = (*arr)[i].as_table();
-            if (!t) {
-                continue;
-            }
-            auto& bk = cameraBookmarks[i];
-            if (auto v = (*t)["valid"].value<bool>()) {
-                bk.valid = *v;
-            }
-            if (auto v = (*t)["px"].value<float>()) {
-                bk.px = *v;
-            }
-            if (auto v = (*t)["py"].value<float>()) {
-                bk.py = *v;
-            }
-            if (auto v = (*t)["pz"].value<float>()) {
-                bk.pz = *v;
-            }
-            if (auto v = (*t)["rx"].value<float>()) {
-                bk.rx = *v;
-            }
-            if (auto v = (*t)["ry"].value<float>()) {
-                bk.ry = *v;
-            }
-            if (auto v = (*t)["rz"].value<float>()) {
-                bk.rz = *v;
-            }
-            if (auto v = (*t)["rw"].value<float>()) {
-                bk.rw = *v;
-            }
-        }
-    }
-
-    // デフォルトインポート設定
-    if (auto v = tbl["import"]["source_dcc"].value<int64_t>()) {
-        defaultImportOptions.sourceDcc = static_cast<fbzz::editor::FbxSourceDcc>(*v);
-    }
-    if (auto v = tbl["import"]["up_axis"].value<int64_t>()) {
-        defaultImportOptions.upAxis = static_cast<fbzz::editor::FbxUpAxis>(*v);
-    }
-    if (auto v = tbl["import"]["normal_map_convention"].value<int64_t>()) {
-        defaultImportOptions.normalMapConvention = static_cast<fbzz::editor::NormalMapConvention>(*v);
-    }
-    if (auto v = tbl["import"]["unit_scale_multiplier"].value<float>()) {
-        defaultImportOptions.unitScaleMultiplier = *v;
-    }
-    if (auto v = tbl["import"]["generate_normals"].value<bool>()) {
-        defaultImportOptions.generateNormals = *v;
-    }
-    if (auto v = tbl["import"]["generate_tangents"].value<bool>()) {
-        defaultImportOptions.generateTangents = *v;
-    }
-    if (auto v = tbl["import"]["generate_tex_descriptors"].value<bool>()) {
-        defaultImportOptions.generateTexDescriptors = *v;
-    }
-    if (auto v = tbl["import"]["default_compression"].value<int64_t>()) {
-        defaultImportOptions.defaultCompression = static_cast<fbzz::asset::TextureCompression>(*v);
-    }
-
-    // ホットキーオーバーライド
-    hotkeyOverrides.clear();
-    if (auto* arr = tbl["hotkeys"]["overrides"].as_array()) {
-        for (auto& elem : *arr) {
-            if (auto* t = elem.as_table()) {
-                HotkeyOverride ov;
-                if (auto v = (*t)["name"].value<std::string>()) {
-                    ov.name  = *v;
-                }
-                if (auto v = (*t)["key"].value<int64_t>()) {
-                    ov.key   = static_cast<int>(*v);
-                }
-                if (auto v = (*t)["ctrl"].value<bool>()) {
-                    ov.ctrl  = *v;
-                }
-                if (auto v = (*t)["shift"].value<bool>()) {
-                    ov.shift = *v;
-                }
-                if (auto v = (*t)["alt"].value<bool>()) {
-                    ov.alt   = *v;
-                }
-                if (!ov.name.empty()) {
-                    hotkeyOverrides.push_back(std::move(ov));
-                }
-            }
-        }
-    }
-
-    // UI
-    if (auto v = tbl["ui"]["language"].value<std::string>()) {
-        language = *v;
-    }
-    if (auto v = tbl["ui"]["scale"].value<float>()) {
-        editorUiScale = *v;
-    }
-    if (auto v = tbl["ui"]["multi_viewport"].value<bool>()) {
-        multiViewportEnabled = *v;
-    }
-
-    // 相対パスで保存されたパスを projectRoot と組み合わせて絶対パスへ戻すヘルパー。
-    const auto toAbsProjectPath = [&projectRoot](std::string p) -> std::string {
-        if (!projectRoot.empty() && !p.empty()) {
-            std::filesystem::path fp = util::FileSystem::PathFromUtf8(p);
-            if (fp.is_relative()) {
-                const auto abs = util::FileSystem::MakeAbsolute(
-                    util::FileSystem::PathFromUtf8(projectRoot) / fp);
-                return util::FileSystem::PathToUtf8(abs);
-            }
-        }
-        return p;
-    };
-
-    // Asset Browser
-    // 1 パネルぶんの状態を 1 つのテーブルから読む。旧形式 ([asset_browser] 直下の
-    // スカラー) も新形式 ([[asset_browser.panels]] の各要素) も同じ形なので共用する。
-    const auto readPanelState = [](const auto& src, AssetBrowserPanelState& dst,
-                                   const auto& toAbs) {
-        if (auto v = src["icon_size"].template value<float>()) {
-            dst.iconSize  = *v;
-        }
-        if (auto v = src["tree_width"].template value<float>()) {
-            dst.treeWidth = *v;
-        }
-        if (auto v = src["view_mode"].template value<int64_t>()) {
-            dst.viewMode  = static_cast<int>(*v);
-        }
-        if (auto v = src["sort_mode"].template value<int64_t>()) {
-            dst.sortMode  = static_cast<int>(*v);
-        }
-        // 新形式のマスクが無ければ、旧版が書いた単一 enum 値から組み立てる。名前を分けるのは if の条件変数のスコープが else 節まで伸びるため (同じ名前だと再定義になる)。
-        if (auto mask = src["type_filter_mask"].template value<int64_t>()) {
-            dst.typeFilterMask = static_cast<unsigned int>(*mask);
-        } else if (auto legacy = src["type_filter"].template value<int64_t>(); legacy && *legacy > 0) {
-            dst.typeFilterMask = 1u << static_cast<int>(*legacy);
-        }
-        if (auto v = src["search_all_folders"].template value<bool>()) {
-            dst.searchAllFolders = *v;
-        }
-        if (auto v = src["tree_show_files"].template value<bool>()) {
-            dst.treeShowFiles    = *v;
-        }
-        if (auto v = src["current_folder"].template value<std::string>()) {
-            dst.currentFolder = toAbs(*v);
-        }
-    };
-
-    assetBrowserPanels.clear();
-    if (auto* arr = tbl["asset_browser"]["panels"].as_array()) {
-        for (auto& elem : *arr) {
-            AssetBrowserPanelState state;
-            if (auto* entry = elem.as_table()) {
-                readPanelState(*entry, state, toAbsProjectPath);
-            }
-            assetBrowserPanels.push_back(std::move(state));
-        }
-    } else {
-        // 旧形式からの移行。1 枚目のパネルの状態として読み取る。
-        AssetBrowserPanelState state;
-        readPanelState(tbl["asset_browser"], state, toAbsProjectPath);
-        assetBrowserPanels.push_back(std::move(state));
-    }
-
     assetBrowserBookmarks.clear();
-    if (auto* arr = tbl["asset_browser"]["bookmarks"].as_array()) {
-        for (auto& elem : *arr)
-            if (auto v = elem.value<std::string>()) {
-                assetBrowserBookmarks.push_back(*v);
-            }
-    }
-    assetBrowserFolderColors.clear();
-    if (auto* arr = tbl["asset_browser"]["folder_colors"].as_array()) {
-        for (auto& elem : *arr) {
-            auto* entry = elem.as_table();
-            if (!entry) {
-                continue;
-            }
-            auto path  = (*entry)["path"].value<std::string>();
-            auto color = (*entry)["color"].value<int64_t>();
-            if (!path || !color) {
-                continue;
-            }
-            assetBrowserFolderColors.emplace_back(toAbsProjectPath(*path),
-                                                  static_cast<unsigned int>(*color));
-        }
-    }
     assetBrowserRecentFolderColors.clear();
-    if (auto* arr = tbl["asset_browser"]["recent_folder_colors"].as_array()) {
-        for (auto& elem : *arr)
-            if (auto v = elem.value<int64_t>()) {
-                assetBrowserRecentFolderColors.push_back(static_cast<unsigned int>(*v));
-            }
-    }
-
-    // Console
-    if (auto v = tbl["console"]["show_debug"].value<bool>()) {
-        consoleShowDebug   = *v;
-    }
-    if (auto v = tbl["console"]["show_info"].value<bool>()) {
-        consoleShowInfo    = *v;
-    }
-    if (auto v = tbl["console"]["show_warn"].value<bool>()) {
-        consoleShowWarn    = *v;
-    }
-    if (auto v = tbl["console"]["show_error"].value<bool>()) {
-        consoleShowError   = *v;
-    }
-    if (auto v = tbl["console"]["auto_scroll"].value<bool>()) {
-        consoleAutoScroll  = *v;
-    }
-    if (auto v = tbl["console"]["collapse"].value<bool>()) {
-        consoleCollapse    = *v;
-    }
-    if (auto v = tbl["console"]["clear_on_play"].value<bool>()) {
-        consoleClearOnPlay = *v;
-    }
-    if (auto v = tbl["console"]["show_detail"].value<bool>()) {
-        consoleShowDetail  = *v;
-    }
-    if (auto v = tbl["console"]["detail_ratio"].value<double>()) {
-        consoleDetailRatio = std::clamp(static_cast<float>(*v), 0.10f, 0.80f);
-    }
-
-    // Animation Preview
-    {
-        const auto& ap = tbl["animation_preview"];
-        if (auto v = ap["show_mesh"].value<bool>()) {
-            animPreviewShowMesh       = *v;
-        }
-        if (auto v = ap["show_bones"].value<bool>()) {
-            animPreviewShowBones      = *v;
-        }
-        if (auto v = ap["show_bone_names"].value<bool>()) {
-            animPreviewShowBoneNames  = *v;
-        }
-        if (auto v = ap["show_trail"].value<bool>()) {
-            animPreviewShowTrail      = *v;
-        }
-        if (auto v = ap["show_ghost"].value<bool>()) {
-            animPreviewShowGhost      = *v;
-        }
-        if (auto v = ap["show_info"].value<bool>()) {
-            animPreviewShowInfo       = *v;
-        }
-        if (auto v = ap["show_curves"].value<bool>()) {
-            animPreviewShowCurves     = *v;
-        }
-        if (auto v = ap["show_root_motion"].value<bool>()) {
-            animPreviewShowRootMotion = *v;
-        }
-        if (auto v = ap["label_mode"].value<int64_t>()) {
-            animPreviewLabelMode = std::clamp(static_cast<int>(*v), 0, 2);
-        }
-        if (auto v = ap["ghost_offset"].value<double>()) {
-            animPreviewGhostOffset = std::clamp(static_cast<float>(*v), 0.0f, 0.5f);
-        }
-        if (auto v = ap["loop"].value<bool>()) {
-            animPreviewLoop           = *v;
-        }
-        if (auto v = ap["speed"].value<double>()) {
-            animPreviewSpeed = std::clamp(static_cast<float>(*v), 0.05f, 4.0f);
-        }
-        if (auto v = ap["camera_yaw"].value<double>()) {
-            animPreviewCameraYaw = static_cast<float>(*v);
-        }
-        if (auto v = ap["camera_pitch"].value<double>()) {
-            animPreviewCameraPitch = std::clamp(static_cast<float>(*v), -1.35f, 1.35f);
-        }
-        if (auto v = ap["show_grid"].value<bool>()) {
-            animPreviewShowGrid       = *v;
-        }
-        if (auto v = ap["show_ground_ring"].value<bool>()) {
-            animPreviewShowGroundRing = *v;
-        }
-        if (auto v = ap["wireframe"].value<bool>()) {
-            animPreviewWireframe      = *v;
-        }
-        if (auto v = ap["show_axis_gizmo"].value<bool>()) {
-            animPreviewShowAxisGizmo  = *v;
-        }
-        if (auto v = ap["background"].value<int64_t>()) {
-            animPreviewBackground = std::clamp(static_cast<int>(*v), 0, 3);
-        }
-        if (auto v = ap["fov"].value<double>()) {
-            animPreviewFov = std::clamp(static_cast<float>(*v), 12.0f, 90.0f);
-        }
-        if (auto v = ap["light_yaw"].value<double>()) {
-            animPreviewLightYaw = static_cast<float>(*v);
-        }
-    }
-
-    // パネル表示状態
-    panelVisibility.clear();
-    if (auto v = tbl["profiler"]["performance_recording"].value<bool>()) {
-        performanceProfilerRecording = *v;
-    }
-    if (auto v = tbl["profiler"]["script_recording"].value<bool>()) {
-        scriptProfilerRecording = *v;
-    }
-    if (auto v = tbl["profiler"]["memory_recording"].value<bool>()) {
-        memoryProfilerRecording = *v;
-    }
-    if (auto v = tbl["profiler"]["script_group"].value<int64_t>()) {
-        scriptProfilerGroup = std::clamp(static_cast<int>(*v), 0, 2);
-    }
-    if (auto v = tbl["profiler"]["script_mode"].value<int64_t>()) {
-        scriptProfilerMode = std::clamp(static_cast<int>(*v), 0, 2);
-    }
-    if (auto v = tbl["profiler"]["script_range"].value<int64_t>()) {
-        scriptProfilerRange = std::clamp(static_cast<int>(*v), 1, 240);
-    }
-    if (auto v = tbl["profiler"]["script_name"].value<std::string>()) {
-        scriptProfilerNameFilter = *v;
-    }
-    if (auto v = tbl["profiler"]["script_type"].value<std::string>()) {
-        scriptProfilerTypeFilter = *v;
-    }
-    if (auto v = tbl["profiler"]["script_instance"].value<std::string>()) {
-        scriptProfilerInstanceFilter = *v;
-    }
-    if (auto v = tbl["profiler"]["script_callback"].value<std::string>()) {
-        scriptProfilerCallbackFilter = *v;
-    }
-    if (auto v = tbl["profiler"]["script_scene"].value<std::string>()) {
-        scriptProfilerSceneFilter = *v;
-    }
-    if (auto* arr = tbl["panels"]["visible"].as_array()) {
-        for (auto& elem : *arr) {
-            if (auto* t = elem.as_table()) {
-                auto name = (*t)["name"].value<std::string>();
-                auto open = (*t)["open"].value<bool>();
-                if (name && !name->empty() && open) {
-                    panelVisibility.emplace_back(*name, *open);
-                }
-            }
-        }
-    }
-
-    // Debug メニュー - レンダリングオーバーレイ
-    if (auto v = tbl["debug"]["show_colliders"].value<bool>()) {
-        showColliders        = *v;
-    }
-    if (auto v = tbl["debug"]["show_ui_rects"].value<bool>()) {
-        showUIRects          = *v;
-    }
-    if (auto v = tbl["debug"]["show_terrain_collision"].value<bool>()) {
-        showTerrainCollision = *v;
-    }
-    if (auto v = tbl["debug"]["show_decal_bounds"].value<bool>()) {
-        showDecalBounds      = *v;
-    }
-    if (auto v = tbl["debug"]["show_navmesh"].value<bool>()) {
-        showNavMesh          = *v;
-    }
-    if (auto v = tbl["debug"]["show_nav_sensors"].value<bool>()) {
-        showNavSensors       = *v;
-    }
-    if (auto v = tbl["debug"]["navmesh_draw_mode"].value<int64_t>()) {
-        navMeshDrawMode      = static_cast<int>(*v);
-    }
-    if (auto v = tbl["debug"]["navmesh_draw_distance"].value<double>()) {
-        navMeshDrawDistance = static_cast<float>(*v);
-    }
-    if (auto v = tbl["debug"]["view_mode"].value<int64_t>()) {
-        viewMode = static_cast<int>(*v);
-    }
-
-    // Inspector セクション折り畳み状態
-    inspectorSectionState.clear();
-    if (auto* arr = tbl["inspector_sections"]["states"].as_array()) {
-        for (auto& elem : *arr) {
-            if (auto* t = elem.as_table()) {
-                auto k = (*t)["k"].value<int64_t>();
-                auto v = (*t)["v"].value<bool>();
-                if (k && v)
-                    inspectorSectionState.emplace_back(
-                        static_cast<uint32_t>(*k), *v);
-            }
-        }
-    }
-
-    // シーン
-    if (auto v = tbl["scene"]["last_path"].value<std::string>()) {
-        lastScenePath = toAbsProjectPath(*v);
-    }
-
-    // 最近開いたシーン
     recentScenes.clear();
-    if (auto* arr = tbl["scene"]["recent"].as_array()) {
-        for (auto& elem : *arr)
-            if (auto v = elem.value<std::string>()) {
-                recentScenes.push_back(toAbsProjectPath(*v));
-            }
-    }
-
-    // オートセーブ
-    if (auto v = tbl["autosave"]["enabled"].value<bool>()) {
-        autoSaveEnabled     = *v;
-    }
-    if (auto v = tbl["autosave"]["interval_sec"].value<int64_t>()) {
-        autoSaveIntervalSec = static_cast<int>(*v);
-    }
-    if (auto v = tbl["autosave"]["fluid_editor"].value<bool>()) {
-        fluidEditorAutoSave = *v;
-    }
-    if (auto v = tbl["fluid_editor"]["follow_selection"].value<bool>()) {
-        fluidEditorFollowSelection = *v;
-    }
-    if (auto v = tbl["sfx_editor"]["auto_preview"].value<bool>()) {
-        sfxAutoPreview = *v;
-    }
-    const auto fluidView = tbl["fluid_editor_state"]["view"];
-    if (auto v = fluidView["loop"].value<bool>()) {
-        fluidEditorView.loop = *v;
-    }
-    if (auto v = fluidView["checker_background"].value<bool>()) {
-        fluidEditorView.checkerBackground = *v;
-    }
-    if (auto v = fluidView["show_overlays"].value<bool>()) {
-        fluidEditorView.showOverlays = *v;
-    }
-    if (auto v = fluidView["compare_baked"].value<bool>()) {
-        fluidEditorView.compareBaked = *v;
-    }
-    if (auto v = fluidView["show_volume_center_plane"].value<bool>()) {
-        fluidEditorView.showVolumeCenterPlane = *v;
-    }
-    if (auto v = fluidView["view_mode_chosen"].value<bool>()) {
-        fluidEditorView.viewModeChosen = *v;
-    }
-    if (auto v = fluidView["orbit_initialized"].value<bool>()) {
-        fluidEditorView.orbitInitialized = *v;
-    }
-    const auto readViewInt = [&fluidView](const char* key, int& target, int upper) {
-        if (auto v = fluidView[key].value<int64_t>(); v && *v >= 0 && *v <= upper) {
-            target = static_cast<int>(*v);
-        }
-    };
-    const auto readViewFloat = [&fluidView](const char* key, float& target, float lower, float upper) {
-        if (auto v = fluidView[key].value<float>(); v && std::isfinite(*v) && *v >= lower && *v <= upper) {
-            target = *v;
-        }
-    };
-    readViewInt("quality", fluidEditorView.quality, 2);
-    readViewInt("view_mode", fluidEditorView.viewMode, 1);
-    readViewInt("center_plane", fluidEditorView.centerPlane, 2);
-    readViewInt("gizmo", fluidEditorView.gizmo, 2);
-    readViewFloat("zoom", fluidEditorView.zoom, 0.1f, 20.0f);
-    readViewFloat("pan_x", fluidEditorView.panX, -100000.0f, 100000.0f);
-    readViewFloat("pan_y", fluidEditorView.panY, -100000.0f, 100000.0f);
-    readViewFloat("yaw", fluidEditorView.yaw, std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max());
-    readViewFloat("pitch", fluidEditorView.pitch, -89.0f, 89.0f);
-    readViewFloat("outliner_width", fluidEditorView.outlinerWidth, 140.0f, 100000.0f);
-    readViewFloat("properties_width", fluidEditorView.propertiesWidth, 220.0f, 100000.0f);
-    readViewFloat("timeline_height", fluidEditorView.timelineHeight, 32.0f, 100000.0f);
-
-    // 最近 Fluid Editor で開いた .fluid
     recentFluids.clear();
-    // 節を分ける: 履歴は個人の作業状態なので EditorLocalState.toml 側に置く。`OverlayEditorLocalState` はセクション単位で差し替えるため、
-    // 同じ [fluid_editor] を両方のファイルに置くと local 側が共有側の follow_selection ごと隠してしまう。
-    if (auto* arr = tbl["fluid_editor_state"]["recent"].as_array()) {
-        for (auto& elem : *arr)
-            if (auto v = elem.value<std::string>()) {
-                recentFluids.push_back(toAbsProjectPath(*v));
-            }
-    }
-    // 手で書き足された / 古い形式で膨らんだファイルからでも件数は超えて持たない。
-    if (recentFluids.size() > static_cast<std::size_t>(kMaxRecentFluids)) {
-        recentFluids.resize(static_cast<std::size_t>(kMaxRecentFluids));
-    }
+    const std::vector<SceneEntry> previousScenes = build.scenes;
 
-    // Build Settings
-    if (auto* buildTbl = tbl["build"].as_table()) {
-        build.productName       = (*buildTbl)["product_name"].value_or(build.productName);
-        build.version           = (*buildTbl)["version"].value_or(build.version);
-        build.outputDirectory   = (*buildTbl)["output_dir"].value_or(build.outputDirectory);
-        build.iconPath          = (*buildTbl)["icon"].value_or(build.iconPath);
-        build.developmentBuild  = (*buildTbl)["development"].value_or(build.developmentBuild);
-        build.stripEditorAssets = (*buildTbl)["strip_editor_assets"].value_or(build.stripEditorAssets);
+    util::TomlReadReflector reader(tbl);
+    ReflectShared(reader, *this);
+    ReflectLocal(reader, *this);
 
-        build.scenes.clear();
-        if (auto* scenesArr = (*buildTbl)["scenes"].as_array()) {
-            for (auto& elem : *scenesArr) {
-                auto* entryTbl = elem.as_table();
-                if (!entryTbl) {
-                    continue;
-                }
-                SceneEntry entry;
-                entry.path    = (*entryTbl)["path"].value_or(std::string{});
-                entry.enabled = (*entryTbl)["enabled"].value_or(true);
-                if (!entry.path.empty()) {
-                    build.scenes.push_back(std::move(entry));
-                }
-            }
-        }
+    // [build] 自体が無いファイルではシーン一覧を現在値のまま残す。
+    if (!tbl["build"].is_table()) {
+        build.scenes = previousScenes;
     }
-
+    Sanitize(*this);
+    ToAbsolutePaths(*this, projectRoot);
+    // パネルが 1 枚も無いファイルでも Asset Browser は 1 枚目を既定の状態で開く。
+    if (assetBrowserPanels.empty()) {
+        assetBrowserPanels.emplace_back();
+    }
     return true;
 }
 
@@ -850,402 +683,22 @@ bool EditorSettings::Save(const std::string& path, const std::string& projectRoo
 
 void EditorSettings::SerializeToml(std::string& shared, std::string& local, const std::string& projectRoot) const
 {
-    // カメラ。これだけ書き出し先が Library/EditorLocalState.toml (git 管理外)。
-    toml::table camTbl;
-    camTbl.insert("speed",       cameraSpeed);
-    camTbl.insert("sensitivity", cameraSensitivity);
-    camTbl.insert("last_pos_x",  cameraLastPx);
-    camTbl.insert("last_pos_y",  cameraLastPy);
-    camTbl.insert("last_pos_z",  cameraLastPz);
-    camTbl.insert("last_rot_x",  cameraLastRx);
-    camTbl.insert("last_rot_y",  cameraLastRy);
-    camTbl.insert("last_rot_z",  cameraLastRz);
-    camTbl.insert("last_rot_w",  cameraLastRw);
-    camTbl.insert("orthographic", cameraOrthographic);
-    camTbl.insert("ortho_height", cameraOrthoHeight);
+    // Reflect は読み込みと共用で非 const。範囲外の値を書き出さず、パスを相対へ直した複製を書く。
+    EditorSettings normalized = *this;
+    Sanitize(normalized);
+    ToRelativePaths(normalized, projectRoot);
 
-    // ビュー
-    toml::table viewTbl;
-    viewTbl.insert("show_grid",        showGrid);
-    viewTbl.insert("grid_size",        gridSize);
-    viewTbl.insert("show_light_range", showLightRange);
-    viewTbl.insert("show_vfx_gizmos", showVFXGizmos);
-    viewTbl.insert("show_flow_fields",     showFlowFields);
-    viewTbl.insert("show_flow_samples",    showFlowSamples);
-    viewTbl.insert("show_physics_volumes", showPhysicsVolumes);
-    viewTbl.insert("show_water_flow",      showWaterFlow);
-    viewTbl.insert("show_ragdoll", showRagdoll);
-    viewTbl.insert("show_skeleton",    showSkeleton);
-    viewTbl.insert("skeleton_selected_only", skeletonSelectedOnly);
-    viewTbl.insert("show_script_gizmos",     showScriptGizmos);
-    viewTbl.insert("show_constraints",       showConstraints);
-    viewTbl.insert("show_rigid_bodies",      showRigidBodies);
-    viewTbl.insert("show_ik",                showIK);
-    viewTbl.insert("show_spring_bones",      showSpringBones);
-    viewTbl.insert("show_attachments",       showAttachments);
-    viewTbl.insert("show_vfx_paths",         showVFXPaths);
-    viewTbl.insert("show_terrain_bounds",    showTerrainBounds);
-    viewTbl.insert("show_lod_bounds",        showLODBounds);
-    viewTbl.insert("show_scene_icons", showSceneIcons);
-    {
-        toml::array hiddenArr;
-        for (const auto& key : hiddenSceneIcons) {
-            hiddenArr.push_back(key);
-        }
-        viewTbl.insert("hidden_scene_icons", std::move(hiddenArr));
-    }
-    viewTbl.insert("show_stats",       showStats);
-    viewTbl.insert("scene_view_occlusion_culling", sceneViewOcclusionCulling);
-    viewTbl.insert("surface_snap_align_to_normal", surfaceSnapAlignToNormal);
-
-    // スナップ
-    toml::table snapTbl;
-    snapTbl.insert("enabled", snapEnabled);
-    snapTbl.insert("pos",     snapPos);
-    snapTbl.insert("rot",     snapRot);
-    snapTbl.insert("scale",   snapScale);
-
-    // ギズモ
-    toml::table gizmoTbl;
-    gizmoTbl.insert("mode",  static_cast<int64_t>(gizmoMode));
-    gizmoTbl.insert("space", static_cast<int64_t>(gizmoSpace));
-    gizmoTbl.insert("pivot", static_cast<int64_t>(gizmoPivot));
-
-    // ゲームビュー
-    toml::table gameViewTbl;
-    gameViewTbl.insert("aspect", static_cast<int64_t>(gameViewportAspect));
-    gameViewTbl.insert("play_focus_mode", static_cast<int64_t>(playFocusMode));
-    gameViewTbl.insert("play_execution_mode", static_cast<int64_t>(playExecutionMode));
-
-    // その他
-    toml::table miscTbl;
-    miscTbl.insert("hot_reload", hotReloadEnabled);
-    miscTbl.insert("hot_reload_sound", hotReloadSound);
-    miscTbl.insert("ai_command_bus", aiCommandBusEnabled);
-    miscTbl.insert("developer_mode", developerMode);
-    miscTbl.insert("sweep_orphaned_baked", sweepOrphanedBakedOnOpen);
-
-    // ツールウィンドウ
-    toml::table toolsTbl;
-    toolsTbl.insert("show_terrain", showTerrainTool);
-
-    // Map Mode フィルター
-    toml::table mapModeTbl;
-    mapModeTbl.insert("hierarchy_filter", mapHierarchyFilter);
-    mapModeTbl.insert("inspector_filter", mapInspectorFilter);
-    mapModeTbl.insert("active_tool",      static_cast<int64_t>(mapActiveTool));
-
-    // Hierarchy
-    toml::table hierarchyTbl;
-    hierarchyTbl.insert("show_generated_objects", showGeneratedObjects);
-
-    // TerrainTool ブラシ設定
-    toml::table terrainToolTbl;
-    terrainToolTbl.insert("brush_radius",   terrainBrushRadius);
-    terrainToolTbl.insert("brush_strength", terrainBrushStrength);
-    terrainToolTbl.insert("brush_falloff",  static_cast<int64_t>(terrainBrushFalloff));
-    terrainToolTbl.insert("sculpt_mode",    static_cast<int64_t>(terrainSculptMode));
-    terrainToolTbl.insert("paint_layer",    static_cast<int64_t>(terrainPaintLayer));
-
-    // Camera Bookmarks
-    toml::array camBkArr;
-    for (const auto& bk : cameraBookmarks) {
-        toml::table t;
-        t.insert("valid", bk.valid);
-        t.insert("px", bk.px);
-        t.insert("py", bk.py);
-        t.insert("pz", bk.pz);
-        t.insert("rx", bk.rx);
-        t.insert("ry", bk.ry);
-        t.insert("rz", bk.rz);
-        t.insert("rw", bk.rw);
-        camBkArr.push_back(std::move(t));
-    }
-
-    // 絶対パスを projectRoot 相対へ変換して保存する (プロジェクトを移動しても壊れない)。
-    const auto toRelProjectPath = [&projectRoot](const std::string& p) -> std::string {
-        if (!projectRoot.empty() && !p.empty()) {
-            const std::filesystem::path rel = util::FileSystem::RelativePath(
-                util::FileSystem::PathFromUtf8(p),
-                util::FileSystem::PathFromUtf8(projectRoot));
-            if (!rel.empty()) {
-                return rel.generic_string();
-            }
-        }
-        return p;
-    };
-
-    // Asset Browser
-    toml::table assetBrowserTbl;
-    {
-        toml::array panelArr;
-        for (const AssetBrowserPanelState& state : assetBrowserPanels) {
-            toml::table entry;
-            entry.insert("icon_size",          state.iconSize);
-            entry.insert("tree_width",         state.treeWidth);
-            entry.insert("view_mode",          static_cast<int64_t>(state.viewMode));
-            entry.insert("sort_mode",          static_cast<int64_t>(state.sortMode));
-            entry.insert("type_filter_mask",   static_cast<int64_t>(state.typeFilterMask));
-            entry.insert("search_all_folders", state.searchAllFolders);
-            entry.insert("tree_show_files",    state.treeShowFiles);
-            entry.insert("current_folder",     toRelProjectPath(state.currentFolder));
-            panelArr.push_back(std::move(entry));
-        }
-        assetBrowserTbl.insert("panels", std::move(panelArr));
-    }
-    {
-        toml::array bkArr;
-        for (const auto& bk : assetBrowserBookmarks) {
-            bkArr.push_back(bk);
-        }
-        assetBrowserTbl.insert("bookmarks", std::move(bkArr));
-    }
-    {
-        toml::array colorArr;
-        for (const auto& [path, color] : assetBrowserFolderColors) {
-            toml::table entry;
-            entry.insert("path",  toRelProjectPath(path));
-            entry.insert("color", static_cast<int64_t>(color));
-            colorArr.push_back(std::move(entry));
-        }
-        assetBrowserTbl.insert("folder_colors", std::move(colorArr));
-    }
-    {
-        toml::array recentArr;
-        for (unsigned int color : assetBrowserRecentFolderColors) {
-            recentArr.push_back(static_cast<int64_t>(color));
-        }
-        assetBrowserTbl.insert("recent_folder_colors", std::move(recentArr));
-    }
-
-    // Console
-    toml::table consoleTbl;
-    consoleTbl.insert("show_debug",    consoleShowDebug);
-    consoleTbl.insert("show_info",     consoleShowInfo);
-    consoleTbl.insert("show_warn",     consoleShowWarn);
-    consoleTbl.insert("show_error",    consoleShowError);
-    consoleTbl.insert("auto_scroll",   consoleAutoScroll);
-    consoleTbl.insert("collapse",      consoleCollapse);
-    consoleTbl.insert("clear_on_play", consoleClearOnPlay);
-    consoleTbl.insert("show_detail",   consoleShowDetail);
-    consoleTbl.insert("detail_ratio",  static_cast<double>(consoleDetailRatio));
-
-    // Animation Preview
-    toml::table animPreviewTbl;
-    animPreviewTbl.insert("show_mesh",        animPreviewShowMesh);
-    animPreviewTbl.insert("show_bones",       animPreviewShowBones);
-    animPreviewTbl.insert("show_bone_names",  animPreviewShowBoneNames);
-    animPreviewTbl.insert("show_trail",       animPreviewShowTrail);
-    animPreviewTbl.insert("show_ghost",       animPreviewShowGhost);
-    animPreviewTbl.insert("show_info",        animPreviewShowInfo);
-    animPreviewTbl.insert("show_curves",      animPreviewShowCurves);
-    animPreviewTbl.insert("show_root_motion", animPreviewShowRootMotion);
-    animPreviewTbl.insert("label_mode",       static_cast<int64_t>(animPreviewLabelMode));
-    animPreviewTbl.insert("ghost_offset",     static_cast<double>(animPreviewGhostOffset));
-    animPreviewTbl.insert("loop",             animPreviewLoop);
-    animPreviewTbl.insert("speed",            static_cast<double>(animPreviewSpeed));
-    animPreviewTbl.insert("camera_yaw",       static_cast<double>(animPreviewCameraYaw));
-    animPreviewTbl.insert("camera_pitch",     static_cast<double>(animPreviewCameraPitch));
-    animPreviewTbl.insert("show_grid",        animPreviewShowGrid);
-    animPreviewTbl.insert("show_ground_ring", animPreviewShowGroundRing);
-    animPreviewTbl.insert("wireframe",        animPreviewWireframe);
-    animPreviewTbl.insert("show_axis_gizmo",  animPreviewShowAxisGizmo);
-    animPreviewTbl.insert("background",       static_cast<int64_t>(animPreviewBackground));
-    animPreviewTbl.insert("fov",              static_cast<double>(animPreviewFov));
-    animPreviewTbl.insert("light_yaw",        static_cast<double>(animPreviewLightYaw));
-
-    // パネル表示状態
-    toml::array panelArr;
-    for (const auto& [name, open] : panelVisibility) {
-        toml::table entry;
-        entry.insert("name", name);
-        entry.insert("open", open);
-        panelArr.push_back(std::move(entry));
-    }
-    toml::table panelsTbl;
-    panelsTbl.insert("visible", std::move(panelArr));
-
-    // Inspector セクション折り畳み状態
-    toml::array statesArr;
-    for (auto& [key, open] : inspectorSectionState) {
-        toml::table entry;
-        entry.insert("k", static_cast<int64_t>(key));
-        entry.insert("v", open);
-        statesArr.push_back(std::move(entry));
-    }
-    toml::table inspectorTbl;
-    inspectorTbl.insert("states", std::move(statesArr));
-
-    // シーン
-    toml::table sceneTbl;
-    sceneTbl.insert("last_path", toRelProjectPath(lastScenePath));
-    {
-        toml::array recentArr;
-        for (const auto& s : recentScenes) {
-            recentArr.push_back(toRelProjectPath(s));
-        }
-        sceneTbl.insert("recent", std::move(recentArr));
-    }
-
-    // オートセーブ
-    toml::table autosaveTbl;
-    autosaveTbl.insert("enabled",      autoSaveEnabled);
-    autosaveTbl.insert("interval_sec", static_cast<int64_t>(autoSaveIntervalSec));
-    autosaveTbl.insert("fluid_editor",  fluidEditorAutoSave);
-
-    toml::table fluidEditorTbl;
-    fluidEditorTbl.insert("follow_selection", fluidEditorFollowSelection);
-
-    // 履歴は個人の作業状態。共有ファイルへ置くと、同じプロジェクトを触る全員がこの行で衝突する
-    // (recentScenes が [scene] で local 側に居るのと同じ理由)。
-    toml::table fluidEditorStateTbl;
-    toml::table fluidViewTbl;
-    fluidViewTbl.insert("loop", fluidEditorView.loop);
-    fluidViewTbl.insert("checker_background", fluidEditorView.checkerBackground);
-    fluidViewTbl.insert("show_overlays", fluidEditorView.showOverlays);
-    fluidViewTbl.insert("compare_baked", fluidEditorView.compareBaked);
-    fluidViewTbl.insert("show_volume_center_plane", fluidEditorView.showVolumeCenterPlane);
-    fluidViewTbl.insert("view_mode_chosen", fluidEditorView.viewModeChosen);
-    fluidViewTbl.insert("orbit_initialized", fluidEditorView.orbitInitialized);
-    fluidViewTbl.insert("quality", fluidEditorView.quality);
-    fluidViewTbl.insert("view_mode", fluidEditorView.viewMode);
-    fluidViewTbl.insert("center_plane", fluidEditorView.centerPlane);
-    fluidViewTbl.insert("gizmo", fluidEditorView.gizmo);
-    fluidViewTbl.insert("zoom", fluidEditorView.zoom);
-    fluidViewTbl.insert("pan_x", fluidEditorView.panX);
-    fluidViewTbl.insert("pan_y", fluidEditorView.panY);
-    fluidViewTbl.insert("yaw", fluidEditorView.yaw);
-    fluidViewTbl.insert("pitch", fluidEditorView.pitch);
-    fluidViewTbl.insert("outliner_width", fluidEditorView.outlinerWidth);
-    fluidViewTbl.insert("properties_width", fluidEditorView.propertiesWidth);
-    fluidViewTbl.insert("timeline_height", fluidEditorView.timelineHeight);
-    fluidEditorStateTbl.insert("view", std::move(fluidViewTbl));
-    {
-        toml::array recentArr;
-        for (const auto& p : recentFluids) {
-            recentArr.push_back(toRelProjectPath(p));
-        }
-        fluidEditorStateTbl.insert("recent", std::move(recentArr));
-    }
-
-    // Debug メニュー - レンダリングオーバーレイ
-    toml::table debugTbl;
-    debugTbl.insert("show_colliders",         showColliders);
-    debugTbl.insert("show_ui_rects",          showUIRects);
-    debugTbl.insert("show_terrain_collision", showTerrainCollision);
-    debugTbl.insert("show_decal_bounds",      showDecalBounds);
-    debugTbl.insert("show_navmesh",           showNavMesh);
-    debugTbl.insert("show_nav_sensors",       showNavSensors);
-    debugTbl.insert("navmesh_draw_mode",      static_cast<int64_t>(navMeshDrawMode));
-    debugTbl.insert("navmesh_draw_distance",  static_cast<double>(navMeshDrawDistance));
-    debugTbl.insert("view_mode", static_cast<int64_t>(viewMode));
-
-    // ホットキーオーバーライド
-    toml::array ovArr;
-    for (const auto& ov : hotkeyOverrides) {
-        toml::table t;
-        t.insert("name",  ov.name);
-        t.insert("key",   static_cast<int64_t>(ov.key));
-        t.insert("ctrl",  ov.ctrl);
-        t.insert("shift", ov.shift);
-        t.insert("alt",   ov.alt);
-        ovArr.push_back(std::move(t));
-    }
-    toml::table hkTbl;
-    hkTbl.insert("overrides", std::move(ovArr));
-
-    // デフォルトインポート設定
-    toml::table importTbl;
-    importTbl.insert("source_dcc",                static_cast<int64_t>(defaultImportOptions.sourceDcc));
-    importTbl.insert("up_axis",                   static_cast<int64_t>(defaultImportOptions.upAxis));
-    importTbl.insert("normal_map_convention",    static_cast<int64_t>(defaultImportOptions.normalMapConvention));
-    importTbl.insert("unit_scale_multiplier",    defaultImportOptions.unitScaleMultiplier);
-    importTbl.insert("generate_normals",         defaultImportOptions.generateNormals);
-    importTbl.insert("generate_tangents",        defaultImportOptions.generateTangents);
-    importTbl.insert("generate_tex_descriptors", defaultImportOptions.generateTexDescriptors);
-    importTbl.insert("default_compression",      static_cast<int64_t>(defaultImportOptions.defaultCompression));
-
-    // Build Settings
-    toml::table buildTbl;
-    buildTbl.insert("product_name",        build.productName);
-    buildTbl.insert("version",             build.version);
-    buildTbl.insert("output_dir",          build.outputDirectory);
-    buildTbl.insert("icon",                build.iconPath);
-    buildTbl.insert("development",         build.developmentBuild);
-    buildTbl.insert("strip_editor_assets", build.stripEditorAssets);
-    {
-        toml::array scenesArr;
-        for (const auto& scene : build.scenes) {
-            toml::table entry;
-            entry.insert("path",    scene.path);
-            entry.insert("enabled", scene.enabled);
-            scenesArr.push_back(std::move(entry));
-        }
-        buildTbl.insert("scenes", std::move(scenesArr));
-    }
-
-    // UI スケール
-    toml::table uiTbl;
-    uiTbl.insert("language", language);
-    uiTbl.insert("scale", editorUiScale);
-    uiTbl.insert("multi_viewport", multiViewportEnabled);
-
-    // 個人の作業状態 (Library/EditorLocalState.toml)
-    // 「その人がどこで何を開いて作業していたか」しか入っていないセクション。
-    // 共有しても相手の役に立たず、触るたびに書き換わるので分けて置く。
+    // 個人状態は Library/EditorLocalState.toml (git 管理外)。共有しても相手の役に立たず、触るたびに書き換わるので分けて置く。
+    toml::table sharedRoot;
     toml::table localRoot;
-    toml::table profilerTbl;
-    profilerTbl.insert("performance_recording", performanceProfilerRecording);
-    profilerTbl.insert("script_recording", scriptProfilerRecording);
-    profilerTbl.insert("memory_recording", memoryProfilerRecording);
-    profilerTbl.insert("script_group", static_cast<int64_t>(scriptProfilerGroup));
-    profilerTbl.insert("script_mode", static_cast<int64_t>(scriptProfilerMode));
-    profilerTbl.insert("script_range", static_cast<int64_t>(scriptProfilerRange));
-    profilerTbl.insert("script_name", scriptProfilerNameFilter);
-    profilerTbl.insert("script_type", scriptProfilerTypeFilter);
-    profilerTbl.insert("script_instance", scriptProfilerInstanceFilter);
-    profilerTbl.insert("script_callback", scriptProfilerCallbackFilter);
-    profilerTbl.insert("script_scene", scriptProfilerSceneFilter);
-    localRoot.insert("profiler", std::move(profilerTbl));
-    localRoot.insert("camera",             std::move(camTbl));
-    localRoot.insert("camera_bookmarks",   std::move(camBkArr));
-    localRoot.insert("scene",              std::move(sceneTbl));
-    localRoot.insert("asset_browser",      std::move(assetBrowserTbl));
-    localRoot.insert("panels",             std::move(panelsTbl));
-    localRoot.insert("console",            std::move(consoleTbl));
-    localRoot.insert("animation_preview",  std::move(animPreviewTbl));
-    localRoot.insert("inspector_sections", std::move(inspectorTbl));
-    localRoot.insert("fluid_editor_state", std::move(fluidEditorStateTbl));
-    toml::table sfxEditorTbl;
-    sfxEditorTbl.insert("auto_preview", sfxAutoPreview);
-    localRoot.insert("sfx_editor", std::move(sfxEditorTbl));
+    util::TomlWriteReflector sharedWriter(sharedRoot);
+    util::TomlWriteReflector localWriter(localRoot);
+    ReflectShared(sharedWriter, normalized);
+    ReflectLocal(localWriter, normalized);
 
-    // 個人状態は共有ファイルより先に片付ける。ここが失敗しても共有側の保存は続ける
-    // (作業状態を落とすだけで、ビルド設定やホットキーまで巻き添えにする理由が無い)。
-
-
-    // 共有設定 (Assets/EditorConfig/editor_settings.toml)
-    toml::table root;
-    root.insert("ui",                 std::move(uiTbl));
-    root.insert("view",               std::move(viewTbl));
-    root.insert("snap",               std::move(snapTbl));
-    root.insert("gizmo",              std::move(gizmoTbl));
-    root.insert("game_view",          std::move(gameViewTbl));
-    root.insert("misc",               std::move(miscTbl));
-    root.insert("tools",              std::move(toolsTbl));
-    root.insert("map_mode",           std::move(mapModeTbl));
-    root.insert("hierarchy",          std::move(hierarchyTbl));
-    root.insert("terrain_tool",       std::move(terrainToolTbl));
-    root.insert("hotkeys",            std::move(hkTbl));
-    root.insert("import",             std::move(importTbl));
-    root.insert("autosave",           std::move(autosaveTbl));
-    root.insert("fluid_editor",       std::move(fluidEditorTbl));
-    root.insert("debug",              std::move(debugTbl));
-    root.insert("build",              std::move(buildTbl));
-
-    std::ostringstream ss;
-    ss << root;
-    shared = ss.str();
+    std::ostringstream sharedStream;
+    sharedStream << sharedRoot;
+    shared = sharedStream.str();
     std::ostringstream localStream;
     localStream << localRoot;
     local = localStream.str();

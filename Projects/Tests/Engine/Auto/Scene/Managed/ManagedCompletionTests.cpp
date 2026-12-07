@@ -24,7 +24,7 @@
 #include <Engine/Scene/Components/Animation/SequencePlayerComponent.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Physics/World/World.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Interop/ManagedFieldCodec.hpp"

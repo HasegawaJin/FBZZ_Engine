@@ -7,7 +7,7 @@
 /// @note toml++ の insert 既定 (先勝ち) に合わせて書く。後勝ちに変えると BeginField の戻し忘れがあったときの保存結果が変わるため、移行中は «既存ファイルと同じ結果» を優先する。
 #pragma once
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <toml++/toml.hpp>
 
 namespace fbzz::scene {

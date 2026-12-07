@@ -14,7 +14,7 @@
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Engine/Scene/UI/UITheme.hpp>
 #include <Engine/Scene/Components/UI/UICanvas.hpp>
 #include <Engine/Scene/Components/UI/UIImage.hpp>

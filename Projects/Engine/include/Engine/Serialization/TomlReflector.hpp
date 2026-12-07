@@ -14,6 +14,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <toml++/toml.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,6 +63,8 @@ public:
     FBZZ_ENGINE_API void AssetListField(const char* name, std::vector<scene::ScriptAssetReference>& values, scene::ScriptAssetType type) override;
     FBZZ_ENGINE_API void ReferenceField(const char* name, scene::ScriptSerializedReference& value) override;
 
+    FBZZ_ENGINE_API void UInt32Field(const char* name, uint32_t& v) override;
+    FBZZ_ENGINE_API void UInt32ListField(const char* name, std::vector<uint32_t>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<float>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<int>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<bool>& values) override;
@@ -120,6 +123,8 @@ public:
     FBZZ_ENGINE_API void AssetListField(const char* name, std::vector<scene::ScriptAssetReference>& values, scene::ScriptAssetType type) override;
     FBZZ_ENGINE_API void ReferenceField(const char* name, scene::ScriptSerializedReference& value) override;
 
+    FBZZ_ENGINE_API void UInt32Field(const char* name, uint32_t& v) override;
+    FBZZ_ENGINE_API void UInt32ListField(const char* name, std::vector<uint32_t>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<float>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<int>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<bool>& values) override;

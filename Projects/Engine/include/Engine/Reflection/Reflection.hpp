@@ -24,6 +24,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -178,6 +179,30 @@ struct IReflector {
     virtual void ListField(const char* name, std::vector<math::Vector3>& values) { (void)name; (void)values; }
     virtual void ListField(const char* name, std::vector<math::Vector4>& values) { (void)name; (void)values; }
     virtual void ListField(const char* name, std::vector<EntityRef>& values) { (void)name; (void)values; }
+
+    /// @name 32 ビット符号なし整数
+    /// @note ImGuiID や IM_COL32 のように int の範囲を超える値を保存するための口。既定は int のフィールドへビットをそのまま写す。TOML など符号なしで保存できるリフレクタは override して 0 以上の整数として書く。
+    /// @{
+    virtual void UInt32Field(const char* name, uint32_t& v)
+    {
+        int stored = static_cast<int>(v);
+        Field(name, stored);
+        v = static_cast<uint32_t>(stored);
+    }
+    virtual void UInt32ListField(const char* name, std::vector<uint32_t>& values)
+    {
+        std::vector<int> stored;
+        stored.reserve(values.size());
+        for (const uint32_t value : values) {
+            stored.push_back(static_cast<int>(value));
+        }
+        ListField(name, stored);
+        values.clear();
+        for (const int value : stored) {
+            values.push_back(static_cast<uint32_t>(value));
+        }
+    }
+    /// @}
     /// @brief 型付きオブジェクト参照のリスト (Component の Reflect が使う)。
     /// @note 既定は型情報を落として通常のリストとして扱うため TOML 側は無変更で済む。Inspector だけが typeName でドロップ可否を判定する。
     virtual void RefListField(const char* name, std::vector<EntityRef>& values, const char* typeName)

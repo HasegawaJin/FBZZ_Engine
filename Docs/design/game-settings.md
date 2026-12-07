@@ -94,7 +94,7 @@
 
 ## 4. Layer 1 — TOML リフレクタの共通化
 
-`Engine/Util/TomlReflector.hpp` / `.cpp` を新設し、`DataAssetRegistry.cpp` と
+`Engine/Serialization/TomlReflector.hpp` / `.cpp` (旧 Util → Scene/Serialization → 現在地) を新設し、`DataAssetRegistry.cpp` と
 `SceneSerializer.cpp` の実装をここへ寄せる。
 
 ```cpp
@@ -606,3 +606,9 @@ DX11 / DX12 の両方に乗る。
 
 **セーブデータのバイナリ化**
 `SaveData.hpp` が既に述べている通り、破損調査とテストのために人間が読める形を優先する。
+
+## ProjectSettings.toml の読み書き (2026-12-07)
+
+`ProjectSettings::Reflect(IReflector&)` がキー名とテーブル構造の唯一の定義で、`TomlReadReflector` / `TomlWriteReflector` が読み書きする。例外は `render.hybrid` (`RenderPipelineAssetCodec` と共有) と `physics.ignoreCollisions` (整数ペアの配列) だけ。値の範囲は `Sanitize` に集める。旧キーは読まない。旧形式のプロジェクトは `node Projects/DevTools/SettingsMigrate/SettingsMigrate.mjs <プロジェクトのフォルダー>` で先に書き換える。
+
+`EditorSettings` も同じ方針で、キー名は `ReflectShared` (`Assets/EditorConfig/editor_settings.toml`) と `ReflectLocal` (`Library/EditorLocalState.toml`) の中のパネルごとの関数が唯一の定義。範囲の丸めとプロジェクト相対パスの変換は `Sanitize` / `ToAbsolutePaths` / `ToRelativePaths` が読み込み後・書き出し前に行う。個人状態のセクションが共有ファイルに残っていても読まない (`SettingsMigrate` が個人状態のファイルへ移す)。IM_COL32 や ImGuiID のような 32 ビット符号なし値は `IReflector::UInt32Field` で 0 以上の整数として保存する。

@@ -14,3 +14,4 @@
 | `BenchReport/` | `--measure` の JSON から比較レポート (Markdown・SVG・HTML) と一覧を作る (TypeScript。Node 24 で直接実行) | `Tools/BenchCompare.ps1`、`Docs/design/benchmark-report.md` |
 | `ApiReference/` | Doxygen の XML から AI 向けの API Markdown (`build/docs/api/`) を作る (Python) | `Docs/conventions/comments.md`、CLAUDE.md |
 | `FontAtlasGen/` | TTF から BMFont 形式 (`.fnt` + PNG) のアトラスを作る (Python + Pillow) | `Assets/Fonts/` の `.fnt` の生成 |
+| `SettingsMigrate/` | `ProjectSettings.toml` (`audio.bgmVolume` / `seVolume`、`cursor.lock_mode` / `visible`、`render.pipeline` の旧綴り) と `editor_settings.toml` (共有側に残った個人状態のセクション、`[asset_browser]` 直下のスカラー・`type_filter`、`view.show_flow_fields` の引き継ぎ、旧 `BuildSettings.toml`) の旧形式を現行形式へ一括で書き換える (Node)。読み込み側は旧キーを読まないので、旧プロジェクトは先に `node Projects/DevTools/SettingsMigrate/SettingsMigrate.mjs <プロジェクトのフォルダー>` を実行する | `Docs/design/game-settings.md` |

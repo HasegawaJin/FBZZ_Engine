@@ -2,7 +2,7 @@
 /// @brief   TOML リフレクタの値型変換とスコープ管理。
 /// @author  Hasegawa Jin
 /// @date    2026-08-23
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <sstream>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
@@ -258,6 +258,44 @@ void TomlWriteReflector::Field(const char* name, scene::ParticleCurve& v)
 void TomlWriteReflector::Field(const char* name, scene::ParticleGradient& v)
 {
     Put(name, asset::SerializeParticleGradient(v));
+}
+
+void TomlWriteReflector::UInt32Field(const char* name, uint32_t& v)
+{
+    Put(name, static_cast<int64_t>(v));
+}
+
+void TomlWriteReflector::UInt32ListField(const char* name, std::vector<uint32_t>& values)
+{
+    Put(name, MakeArray(values, [](uint32_t v) { return static_cast<int64_t>(v); }));
+}
+
+/// @note 0 以上 UINT32_MAX 以下の整数だけを受け付ける。範囲外・整数でない値は現在の値を残す。
+void TomlReadReflector::UInt32Field(const char* name, uint32_t& v)
+{
+    const toml::node* node = FindNode(name);
+    if (!node) {
+        return;
+    }
+    const auto value = node->value<int64_t>();
+    if (value && *value >= 0 && *value <= static_cast<int64_t>((std::numeric_limits<uint32_t>::max)())) {
+        v = static_cast<uint32_t>(*value);
+    }
+}
+
+void TomlReadReflector::UInt32ListField(const char* name, std::vector<uint32_t>& values)
+{
+    const toml::array* array = FindArray(name);
+    if (!array) {
+        return;
+    }
+    values.clear();
+    values.reserve(array->size());
+    for (const auto& node : *array) {
+        const auto value = node.value<int64_t>();
+        const bool valid = value && *value >= 0 && *value <= static_cast<int64_t>((std::numeric_limits<uint32_t>::max)());
+        values.push_back(valid ? static_cast<uint32_t>(*value) : 0u);
+    }
 }
 
 void TomlWriteReflector::ListField(const char* name, std::vector<float>& values)

@@ -8,9 +8,12 @@
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
+#include <Engine/Serialization/ReflectorFields.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include "../Asset/RenderSettings/RenderPipelineAssetCodec.hpp"
 #include "../Util/Files/TomlFloatNormalization.hpp"
 #include <toml++/toml.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 #include <string_view>
@@ -35,51 +38,20 @@ std::vector<audio::BusDesc> AudioSettings::BuildBusLayout() const
 
 namespace {
 
-toml::array Vec3ToArr(const math::Vector3& v)
-{
-    toml::array a;
-    a.push_back((double)v.x);
-    a.push_back((double)v.y);
-    a.push_back((double)v.z);
-    return a;
-}
+/// @brief [render] の RT 要求キー。Reflect と「真偽値以外は受け付けない」再検査が同じ綴りを使う。
+constexpr const char* KEY_RAY_SHADOW     = "rayShadow";
+constexpr const char* KEY_RAY_REFLECTION = "rayReflection";
+constexpr const char* KEY_RAY_DIFFUSE_GI = "rayDiffuseGi";
 
-math::Vector3 ArrToVec3(const toml::array* arr, const math::Vector3& def)
+const char* RenderModeToString(renderer::RenderMode mode)
 {
-    if (!arr || arr->size() < 3) {
-        return def;
+    if (mode == renderer::RenderMode::HYBRID) {
+        return "Hybrid";
     }
-    return {
-        (float)(*arr)[0].value_or((double)def.x),
-        (float)(*arr)[1].value_or((double)def.y),
-        (float)(*arr)[2].value_or((double)def.z)
-    };
-}
-
-bool ReadBool(const toml::table& table, const char* key, bool fallback)
-{
-    if (auto value = table[key].value<bool>()) {
-        return *value;
+    if (mode == renderer::RenderMode::PATH_TRACING) {
+        return "PathTracing";
     }
-    return fallback;
-}
-
-bool ReadRayRequest(const toml::table& table, const char* key)
-{
-    // TOML の整数を bool へ変換して RT 要求を有効化しない。旧設定の ReadBool は維持する。
-    const auto* value = table[key].as_boolean();
-    return value && value->get();
-}
-
-float ReadFloat(const toml::table& table, const char* key, float fallback)
-{
-    if (auto value = table[key].value<double>()) {
-        return static_cast<float>(*value);
-    }
-    if (auto value = table[key].value<int64_t>()) {
-        return static_cast<float>(*value);
-    }
-    return fallback;
+    return "Raster";
 }
 
 renderer::RenderMode RenderModeFromString(std::string_view value)
@@ -93,13 +65,350 @@ renderer::RenderMode RenderModeFromString(std::string_view value)
     return renderer::RenderMode::RASTER;
 }
 
-const char* RenderModeToString(renderer::RenderMode mode)
+const char* PathProfileToString(renderer::PathTracingProfile profile)
 {
-    switch (mode) {
-    case renderer::RenderMode::HYBRID: return "Hybrid";
-    case renderer::RenderMode::PATH_TRACING: return "PathTracing";
-    default: return "Raster";
+    if (profile == renderer::PathTracingProfile::GAME) {
+        return "Game";
     }
+    return "Reference";
+}
+
+renderer::PathTracingProfile PathProfileFromString(std::string_view value)
+{
+    if (value == "Game") {
+        return renderer::PathTracingProfile::GAME;
+    }
+    return renderer::PathTracingProfile::REFERENCE;
+}
+
+const char* GeometryModeToString(renderer::GeometryDrawMode mode)
+{
+    if (mode == renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT) {
+        return "instances";
+    }
+    if (mode == renderer::GeometryDrawMode::GPU_INDIRECT) {
+        return "indirect";
+    }
+    if (mode == renderer::GeometryDrawMode::MESH_SHADER) {
+        return "mesh";
+    }
+    return "cpu";
+}
+
+renderer::GeometryDrawMode GeometryModeFromString(std::string_view value)
+{
+    if (value == "instances") {
+        return renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT;
+    }
+    if (value == "indirect") {
+        return renderer::GeometryDrawMode::GPU_INDIRECT;
+    }
+    if (value == "mesh") {
+        return renderer::GeometryDrawMode::MESH_SHADER;
+    }
+    return renderer::GeometryDrawMode::CPU;
+}
+
+const char* SchedulePolicyToString(renderer::RenderGraphSchedulePolicy policy)
+{
+    if (policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes) {
+        return "MinimizeLifetimes";
+    }
+    return "RegistrationOrder";
+}
+
+renderer::RenderGraphSchedulePolicy SchedulePolicyFromString(std::string_view value)
+{
+    if (value == "MinimizeLifetimes") {
+        return renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
+    }
+    return renderer::RenderGraphSchedulePolicy::RegistrationOrder;
+}
+
+float UnitRange(float value)
+{
+    return std::clamp(value, 0.0f, 1.0f);
+}
+
+/// @brief 保存名のある列挙値・範囲外の値を読み込み後・書き出し前に整える。
+/// @note Reflect は型と鍵だけを宣言し、値の範囲はここ 1 か所に集める。IReflector の IntRange / FloatRange は Inspector の表示範囲として他の Component が使っており、TOML 読み込みで丸めると Scene の読み込みまで変わるため使わない。
+void Sanitize(ProjectSettings& settings)
+{
+    settings.physics.hz       = std::clamp(settings.physics.hz, 1, 1000);
+    settings.physics.substeps = std::clamp(settings.physics.substeps, 1, 32);
+
+    settings.render.clustered.manyLightSamples = std::clamp(settings.render.clustered.manyLightSamples, 1, 32);
+
+    // 何も変えていない行と名前の無い行は表に残さない。
+    std::vector<renderer::RenderPassOverride> overrides;
+    for (renderer::RenderPassOverride& entry : settings.render.passOverrides) {
+        std::erase_if(entry.extraReads, [](const std::string& read) { return read.empty(); });
+        if (entry.name.empty() || entry.IsDefault()) {
+            continue;
+        }
+        overrides.push_back(std::move(entry));
+    }
+    settings.render.passOverrides = std::move(overrides);
+
+    settings.audio.masterVolume = UnitRange(settings.audio.masterVolume);
+    settings.audio.voiceLimit   = (std::max)(settings.audio.voiceLimit, 4);
+    std::vector<audio::BusDesc> buses;
+    for (audio::BusDesc& desc : settings.audio.buses) {
+        if (desc.name.empty()) {
+            continue;
+        }
+        desc.volume        = UnitRange(desc.volume);
+        desc.lowPassCutoff = UnitRange(desc.lowPassCutoff);
+        buses.push_back(std::move(desc));
+    }
+    if (buses.empty()) {
+        buses = audio::DefaultBusLayout();
+    }
+    settings.audio.buses = std::move(buses);
+
+    settings.screen.width  = (std::max)(settings.screen.width, 1);
+    settings.screen.height = (std::max)(settings.screen.height, 1);
+    settings.app.targetFps = (std::max)(settings.app.targetFps, 0);
+    settings.window.width  = (std::max)(settings.window.width, 1);
+    settings.window.height = (std::max)(settings.window.height, 1);
+}
+
+void ReflectGame(scene::IReflector& r, GameProjectConfig& game)
+{
+    r.BeginObject("project");
+    r.Field("name", game.project.name);
+    r.Field("default_scene", game.project.defaultScene);
+    r.EndObject();
+
+    r.BeginObject("runtime");
+    r.Field("start_scene", game.runtime.startScene);
+    r.EndObject();
+
+    r.BeginObject("tags");
+    r.ListField("list", game.tags);
+    r.EndObject();
+
+    // 固定長 32 本。ファイルが短くても足りない分は既定名のまま残す。
+    r.BeginObject("layers");
+    std::vector<std::string> names(game.layerNames.begin(), game.layerNames.end());
+    r.ListField("names", names);
+    for (std::size_t i = 0; i < names.size() && i < game.layerNames.size(); ++i) {
+        game.layerNames[i] = names[i];
+    }
+    r.EndObject();
+}
+
+void ReflectPhysics(scene::IReflector& r, PhysicsSettings& physics)
+{
+    r.BeginObject("physics");
+    r.Field("hz", physics.hz);
+    r.Field("substeps", physics.substeps);
+    r.Field("gravity", physics.gravity);
+    // ignoreCollisions (整数ペアの配列) は Reflect で表せないため ReadIgnoreCollisions / WriteIgnoreCollisions が持つ。
+    r.EndObject();
+}
+
+void ReflectClustered(scene::IReflector& r, renderer::RenderSettings& render)
+{
+    r.Field("clusteredEnabled", render.clustered.enabled);
+    r.Field("manyLightsEnabled", render.clustered.manyLights);
+    r.Field("manyLightSamples", render.clustered.manyLightSamples);
+    r.Field("clusteredMaxDistance", render.clustered.maxDistance);
+    r.Field("clusteredDebugHeatmap", render.clustered.debugHeatmap);
+    r.Field("clusteredForceAllLights", render.clustered.forceAllLights);
+}
+
+void ReflectShadow(scene::IReflector& r, renderer::RenderSettings& render)
+{
+    r.Field("shadow", render.shadowEnabled);
+    util::IntegralField(r, "shadowResolution", render.shadow.mapResolution);
+    r.Field("shadowPcfRadius", render.shadow.pcfRadius);
+    r.Field("shadowAutoFitDistance", render.shadow.autoFitDistance);
+    r.Field("shadowCascadeCount", render.shadow.cascadeCount);
+    r.Field("shadowCascadeSplitLambda", render.shadow.cascadeSplitLambda);
+    r.Field("shadowCascadeBlend", render.shadow.cascadeBlend);
+    r.Field("pcssEnabled", render.shadow.pcssEnabled);
+    r.Field("pcssLightRadius", render.shadow.pcssLightRadius);
+}
+
+void ReflectPassOverrides(scene::IReflector& r, std::vector<renderer::RenderPassOverride>& overrides)
+{
+    const std::size_t count = r.BeginObjectList("passOverride", overrides.size());
+    overrides.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        r.BeginObjectElement(i);
+        r.Field("name", overrides[i].name);
+        r.Field("enabled", overrides[i].enabled);
+        r.Field("allowCulling", overrides[i].allowCulling);
+        r.ListField("extraReads", overrides[i].extraReads);
+        r.EndObjectElement();
+    }
+    (void)r.EndObjectList();
+}
+
+/// @note [render] はシーンをまたいでも変わらない構成 (パイプライン・シャドウ品質・デバッグ表示・パーティクル予算) だけを持つ。Bloom/SSR 等の «ルック» は PostProcessVolume + PostProcessProfile (.fzdata) の所有。
+/// @note render.hybrid は RenderPipelineAssetCodec (.fzdata と共有) が読み書きするため、ここには含めない。
+void ReflectRender(scene::IReflector& r, ProjectSettings& settings)
+{
+    renderer::RenderSettings& render = settings.render;
+    r.BeginObject("render");
+
+    util::NamedEnumField(r, "pipeline", render.pipeline,
+        [](renderer::RenderingPipeline value) { return renderer::RENDERING_PIPELINE_TABLE.ToCString(value, "Forward"); },
+        [&render](std::string_view text) { return renderer::RENDERING_PIPELINE_TABLE.FromStringOr(text, render.pipeline); });
+    util::NamedEnumField(r, "mode", render.modeRequest.mode, RenderModeToString, RenderModeFromString);
+    util::NamedEnumField(r, "pathProfile", render.modeRequest.pathProfile, PathProfileToString, PathProfileFromString);
+    r.Field(KEY_RAY_SHADOW, render.modeRequest.rayShadow);
+    r.Field(KEY_RAY_REFLECTION, render.modeRequest.rayReflection);
+    r.Field(KEY_RAY_DIFFUSE_GI, render.modeRequest.rayDiffuseGi);
+
+    // 読み込み側は GUID 参照のまま保持し、AssetManager の初期化後に解決する。
+    const std::string encodedAsset = asset::EncodeGuidRef(settings.renderPipelineAssetPath);
+    std::string pipelineAsset = encodedAsset;
+    r.Field("pipelineAsset", pipelineAsset);
+    if (pipelineAsset != encodedAsset) {
+        settings.renderPipelineAssetPath = std::move(pipelineAsset);
+    }
+
+    util::IntegralField(r, "viewMode", render.viewMode);
+    ReflectShadow(r, render);
+    util::NamedEnumField(r, "geometryMode", render.geometryDrawMode, GeometryModeToString, GeometryModeFromString);
+    ReflectClustered(r, render);
+
+    // デバッグ表示の鍵は [render] のまま。保存先を RenderSettings から DebugViewSettings へ移しただけで形式は変えない。
+    r.Field("showColliders", settings.debugView.showColliders);
+    r.Field("showUIRects", settings.debugView.showUIRects);
+    r.Field("showDecalBounds", settings.debugView.showDecalBounds);
+    r.Field("showSelectionOutline", render.showSelectionOutline);
+    r.Field("passViewerEnabled", render.passViewerEnabled);
+    util::NamedEnumField(r, "schedulePolicy", render.schedulePolicy, SchedulePolicyToString, SchedulePolicyFromString);
+    ReflectPassOverrides(r, render.passOverrides);
+
+    r.Field("particleBudget", render.particleBudget);
+    r.Field("particleBudgetEnabled", render.particleBudgetEnabled);
+
+    r.Field("outlineWidth", render.outlineWidth);
+    math::Vector4 outlineColor{ render.outlineColor[0], render.outlineColor[1], render.outlineColor[2], render.outlineColor[3] };
+    r.Field("outlineColor", outlineColor);
+    render.outlineColor[0] = outlineColor.x;
+    render.outlineColor[1] = outlineColor.y;
+    render.outlineColor[2] = outlineColor.z;
+    render.outlineColor[3] = outlineColor.w;
+
+    r.EndObject();
+}
+
+void ReflectAudio(scene::IReflector& r, AudioSettings& audio)
+{
+    r.BeginObject("audio");
+    r.Field("masterVolume", audio.masterVolume);
+    r.Field("voiceLimit", audio.voiceLimit);
+    const std::size_t count = r.BeginObjectList("bus", audio.buses.size());
+    audio.buses.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        r.BeginObjectElement(i);
+        r.Field("name", audio.buses[i].name);
+        r.Field("parent", audio.buses[i].parent);
+        r.Field("volume", audio.buses[i].volume);
+        r.Field("lowPassCutoff", audio.buses[i].lowPassCutoff);
+        r.Field("reverb", audio.buses[i].reverb);
+        r.EndObjectElement();
+    }
+    (void)r.EndObjectList();
+    r.EndObject();
+}
+
+void ReflectApp(scene::IReflector& r, AppSettings& app)
+{
+    r.BeginObject("app");
+    r.Field("targetFps", app.targetFps);
+    util::NamedEnumField(r, "renderer", app.rendererBackend,
+        [](renderer::RendererBackend backend) { return renderer::ToString(backend); },
+        [](std::string_view text) {
+            // 終了済みトークンを黙って DX12 へ倒すと、利用者は設定が効いていると誤解したまま動いてしまう。
+            if (renderer::IsRetiredBackendToken(text)) {
+                FBZZ_LOG_WARN("ProjectSettings: renderer=\"%s\" は v1.0 でサポートを終了しました。"
+                              "DirectX 12 で起動します (Docs/design/dx11-removal.md)",
+                              std::string(text).c_str());
+            }
+            return renderer::BackendFromString(text);
+        });
+    r.EndObject();
+}
+
+void ReflectWindowAndScreen(scene::IReflector& r, ProjectSettings& settings)
+{
+    r.BeginObject("screen");
+    r.Field("width", settings.screen.width);
+    r.Field("height", settings.screen.height);
+    r.EndObject();
+
+    ReflectApp(r, settings.app);
+
+    r.BeginObject("window");
+    r.Field("title", settings.window.title);
+    r.Field("width", settings.window.width);
+    r.Field("height", settings.window.height);
+    r.Field("fullscreen", settings.window.fullscreen);
+    r.EndObject();
+}
+
+/// @note 旧 [cursor] の lock_mode / visible は持たない。拘束と表示はスクリプトが持つランタイム状態で、設定ファイルは «絵» だけを持つ (CursorAppearance を参照)。
+void ReflectCursor(scene::IReflector& r, CursorAppearance& cursor)
+{
+    r.BeginObject("cursor");
+    r.Field("hardware", cursor.hardwareCursor);
+    r.BeginObject("shapes");
+    for (std::size_t i = 0; i < core::kCursorShapeCount; ++i) {
+        CursorAppearance::ShapeImage& entry = cursor.shapes[i];
+        r.BeginObject(core::ToString(static_cast<core::CursorShape>(i)));
+        r.Field("image", entry.path);
+        math::Vector2 hotspot{ entry.hotspotX, entry.hotspotY };
+        r.Field("hotspot", hotspot);
+        entry.hotspotX = hotspot.x;
+        entry.hotspotY = hotspot.y;
+        r.EndObject();
+    }
+    r.EndObject();
+    r.EndObject();
+}
+
+/// @brief 衝突行列の «ぶつからない組» を読む。
+/// @note 32x32 = 1024 個の true を並べても読めないうえ、レイヤーを 1 つ足すたびに差分が全面になるため、無視する組だけを [a, b] の整数ペアで持つ。整数ペアの配列は Reflect で表せない。
+void ReadIgnoreCollisions(const toml::table& physicsTable, LayerCollisionMatrix& matrix)
+{
+    matrix = LayerCollisionMatrix{};
+    const toml::array* ignoreArray = physicsTable["ignoreCollisions"].as_array();
+    if (!ignoreArray) {
+        return;
+    }
+    for (const auto& entry : *ignoreArray) {
+        const toml::array* pair = entry.as_array();
+        if (!pair || pair->size() < 2) {
+            continue;
+        }
+        const auto a = (*pair)[0].value<int64_t>();
+        const auto b = (*pair)[1].value<int64_t>();
+        if (!a || !b) {
+            continue;
+        }
+        matrix.Set(static_cast<int>(*a), static_cast<int>(*b), false);
+    }
+}
+
+/// @note 対称行列なので下三角 (a <= b) だけ書く。両方書くと、手で片方を消したときに «消したのに効いている» が起きる。
+void WriteIgnoreCollisions(const LayerCollisionMatrix& matrix, toml::table& physicsTable)
+{
+    toml::array ignoreArray;
+    for (int a = 0; a < 32; ++a) {
+        for (int b = a; b < 32; ++b) {
+            if (matrix.CanCollide(a, b)) {
+                continue;
+            }
+            ignoreArray.push_back(toml::array{ static_cast<int64_t>(a), static_cast<int64_t>(b) });
+        }
+    }
+    physicsTable.insert_or_assign("ignoreCollisions", std::move(ignoreArray));
 }
 
 } // namespace
@@ -191,6 +500,20 @@ bool ProjectSettings::Load(const std::string& path)
     return true;
 }
 
+void ProjectSettings::Reflect(scene::IReflector& reflector)
+{
+    ReflectGame(reflector, game);
+    ReflectPhysics(reflector, physics);
+    ReflectRender(reflector, *this);
+    ReflectAudio(reflector, audio);
+    ReflectWindowAndScreen(reflector, *this);
+    ReflectCursor(reflector, cursor);
+
+    reflector.BeginObject("ui");
+    reflector.Field("default_font", ui.defaultFontPath);
+    reflector.EndObject();
+}
+
 bool ProjectSettings::LoadFromToml(std::string_view text)
 {
     const std::string path = "<memory>";
@@ -199,7 +522,9 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
         FBZZ_LOG_WARN("ProjectSettings: parse failed: %s", path.c_str());
         return false;
     }
-    auto& tbl = result.table();
+    const toml::table& tbl = result.table();
+
+    // 型が壊れたファイルは何も適用せず失敗にする。Reflect は失敗を返せないため、適用の前に調べる。
     renderer::HybridQualitySettings hybridQuality;
     if (const auto* node = tbl["render"]["hybrid"].node()) {
         const auto* quality = node->as_table();
@@ -208,311 +533,52 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
             return false;
         }
     }
-    std::string pipelineAsset;
     if (const auto* node = tbl["render"]["pipelineAsset"].node()) {
-        const auto* token = node->as_string();
-        if (!token) {
+        if (!node->as_string()) {
             FBZZ_LOG_WARN("ProjectSettings: render.pipelineAsset must be a string: %s", path.c_str());
             return false;
         }
-        // GUID は後続の AssetManager 初期化後に解決できる。欠落とみなして除外せず、未解決の参照を保持する。
-        pipelineAsset = token->get();
     }
-    renderPipelineAssetPath = std::move(pipelineAsset);
-    // 新しいキーがない旧設定は Raster。別プロジェクトの RT 要求を引き継がない。
-    render.modeRequest = {};
+
+    // キーが無いときに現在値を引き継がない項目。別プロジェクトの RT 要求やパイプライン指定を持ち越さない。
+    renderPipelineAssetPath.clear();
+    render.modeRequest   = {};
     render.hybridQuality = hybridQuality;
-
-    if (auto* projectTbl = tbl["project"].as_table()) {
-        game.project.name         = (*projectTbl)["name"].value_or(game.project.name);
-        game.project.defaultScene = (*projectTbl)["default_scene"].value_or(game.project.defaultScene);
+    const toml::table* renderTable = tbl["render"].as_table();
+    if (renderTable) {
+        render.pipeline         = renderer::RenderingPipeline::Forward;
+        render.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+        render.schedulePolicy   = renderer::RenderGraphSchedulePolicy::RegistrationOrder;
+    }
+    if (const toml::table* physicsTable = tbl["physics"].as_table()) {
+        ReadIgnoreCollisions(*physicsTable, physics.collisionMatrix);
     }
 
-    if (auto* runtimeTbl = tbl["runtime"].as_table()) {
-        game.runtime.startScene = (*runtimeTbl)["start_scene"].value_or(game.runtime.startScene);
+    // 一覧は «セクションごと無い» ときに空へ置き換わる。ファイルに無いセクションは現在値を残す。
+    const std::vector<audio::BusDesc> previousBuses = audio.buses;
+    const std::vector<renderer::RenderPassOverride> previousOverrides = render.passOverrides;
+
+    util::TomlReadReflector reader(tbl);
+    Reflect(reader);
+
+    if (!tbl["audio"].is_table()) {
+        audio.buses = previousBuses;
     }
-
-    if (auto* tagArr = tbl["tags"]["list"].as_array()) {
-        game.tags.clear();
-        for (auto& elem : *tagArr)
-            if (auto v = elem.value<std::string>()) {
-                game.tags.push_back(*v);
-            }
+    if (!renderTable) {
+        render.passOverrides = previousOverrides;
     }
-
-    if (auto* layArr = tbl["layers"]["names"].as_array()) {
-        for (int i = 0; i < 32 && i < (int)layArr->size(); ++i)
-            if (auto v = (*layArr)[i].value<std::string>()) {
-                game.layerNames[i] = *v;
-            }
-    }
-
-    if (auto* physicsTbl = tbl["physics"].as_table()) {
-        physics.hz      = (int)(*physicsTbl)["hz"].value_or((int64_t)physics.hz);
-        physics.substeps = (int)(*physicsTbl)["substeps"].value_or((int64_t)physics.substeps);
-        physics.gravity = ArrToVec3((*physicsTbl)["gravity"].as_array(), physics.gravity);
-
-        // 衝突行列は «ぶつからない組» だけを書く。32x32 = 1024 個の true を並べても
-            // 読めないうえ、レイヤーを 1 つ足すたびに差分が全面になる。
-        physics.collisionMatrix = LayerCollisionMatrix{};
-        if (auto* ignoreArr = (*physicsTbl)["ignoreCollisions"].as_array()) {
-            for (const auto& entry : *ignoreArr) {
-                const auto* pair = entry.as_array();
-                if (!pair || pair->size() < 2) {
-                    continue;
-                }
-                const auto a = (*pair)[0].value<int64_t>();
-                const auto b = (*pair)[1].value<int64_t>();
-                if (!a || !b) {
-                    continue;
-                }
-                physics.collisionMatrix.Set(static_cast<int>(*a), static_cast<int>(*b), false);
-            }
-        }
-    }
-
-    if (physics.hz < 1) {
-        physics.hz = 1;
-    }
-    if (physics.hz > 1000) {
-        physics.hz = 1000;
-    }
-    if (physics.substeps < 1) {
-        physics.substeps = 1;
-    }
-    if (physics.substeps > 32) {
-        physics.substeps = 32;
-    }
-
-    // [render] はシーンをまたいでも変わらない構成 (パイプライン・シャドウ品質・デバッグ表示・
-    // パーティクル予算) だけを持つ。Bloom/SSR 等の «ルック» は場所ごとに変わるため
-    // PostProcessVolume + PostProcessProfile (.fzdata) の所有。旧 bloom = … 等のキーは無視される。
-    if (auto* renderTbl = tbl["render"].as_table()) {
-        render.modeRequest.mode = RenderModeFromString(
-            (*renderTbl)["mode"].value_or(std::string("Raster")));
-        render.modeRequest.pathProfile =
-            (*renderTbl)["pathProfile"].value_or(std::string("Reference")) == "Game"
-                ? renderer::PathTracingProfile::GAME : renderer::PathTracingProfile::REFERENCE;
-        render.modeRequest.rayShadow = ReadRayRequest(*renderTbl, "rayShadow");
-        render.modeRequest.rayReflection = ReadRayRequest(*renderTbl, "rayReflection");
-        render.modeRequest.rayDiffuseGi = ReadRayRequest(*renderTbl, "rayDiffuseGi");
-        {
-            const auto s = (*renderTbl)["pipeline"].value_or(std::string("forward"));
-            render.pipeline = renderer::RENDERING_PIPELINE_TABLE.FromStringOr(s, render.pipeline);
-        }
-        {
-            const int vm = (*renderTbl)["viewMode"].value_or(static_cast<int>(render.viewMode));
-            render.viewMode = static_cast<renderer::ViewMode>(vm);
-        }
-
-        // シャドウ
-        render.shadowEnabled = (*renderTbl)["shadow"].value_or(render.shadowEnabled);
-        render.shadow.mapResolution = static_cast<uint32_t>(
-            (*renderTbl)["shadowResolution"].value_or(static_cast<int64_t>(render.shadow.mapResolution)));
-        render.shadow.pcfRadius = static_cast<int>(
-            (*renderTbl)["shadowPcfRadius"].value_or(static_cast<int64_t>(render.shadow.pcfRadius)));
-        render.shadow.autoFitDistance =
-            ReadFloat(*renderTbl, "shadowAutoFitDistance", render.shadow.autoFitDistance);
-        render.shadow.cascadeCount = static_cast<int>(
-            (*renderTbl)["shadowCascadeCount"].value_or(static_cast<int64_t>(render.shadow.cascadeCount)));
-        render.shadow.cascadeSplitLambda =
-            ReadFloat(*renderTbl, "shadowCascadeSplitLambda", render.shadow.cascadeSplitLambda);
-        render.shadow.cascadeBlend =
-            ReadFloat(*renderTbl, "shadowCascadeBlend", render.shadow.cascadeBlend);
-        render.shadow.pcssEnabled     = ReadBool(*renderTbl,  "pcssEnabled",     render.shadow.pcssEnabled);
-        render.shadow.pcssLightRadius = ReadFloat(*renderTbl, "pcssLightRadius", render.shadow.pcssLightRadius);
-
-        const auto geometry = (*renderTbl)["geometryMode"].value_or(std::string{"cpu"});
-        render.geometryDrawMode = geometry == "instances" ? renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT
-            : geometry == "indirect" ? renderer::GeometryDrawMode::GPU_INDIRECT
-            : geometry == "mesh" ? renderer::GeometryDrawMode::MESH_SHADER : renderer::GeometryDrawMode::CPU;
-
-        render.clustered.enabled = ReadBool(*renderTbl, "clusteredEnabled", render.clustered.enabled);
-        render.clustered.manyLights = ReadBool(*renderTbl, "manyLightsEnabled", render.clustered.manyLights);
-        render.clustered.manyLightSamples = static_cast<int>(std::clamp<int64_t>(
-            (*renderTbl)["manyLightSamples"].value_or(static_cast<int64_t>(render.clustered.manyLightSamples)), 1, 32));
-        render.clustered.maxDistance = ReadFloat(
-            *renderTbl, "clusteredMaxDistance", render.clustered.maxDistance);
-        render.clustered.debugHeatmap = ReadBool(
-            *renderTbl, "clusteredDebugHeatmap", render.clustered.debugHeatmap);
-        render.clustered.forceAllLights = ReadBool(
-            *renderTbl, "clusteredForceAllLights", render.clustered.forceAllLights);
-
-        // デバッグ表示
-        // 鍵は [render] のまま。保存先を RenderSettings から DebugViewSettings へ移しただけで形式は変えない。
-        debugView.showColliders     = (*renderTbl)["showColliders"].value_or(debugView.showColliders);
-        debugView.showUIRects       = (*renderTbl)["showUIRects"].value_or(debugView.showUIRects);
-        debugView.showDecalBounds   = (*renderTbl)["showDecalBounds"].value_or(debugView.showDecalBounds);
-        render.showSelectionOutline = (*renderTbl)["showSelectionOutline"].value_or(render.showSelectionOutline);
-        render.passViewerEnabled    = (*renderTbl)["passViewerEnabled"].value_or(render.passViewerEnabled);
-
-        render.schedulePolicy =
-            (*renderTbl)["schedulePolicy"].value_or(std::string{}) == "MinimizeLifetimes"
-                ? renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
-                : renderer::RenderGraphSchedulePolicy::RegistrationOrder;
-
-        // RenderGraph のパス上書き
-        render.passOverrides.clear();
-        if (auto* overrideArray = (*renderTbl)["passOverride"].as_array()) {
-            for (const auto& node : *overrideArray) {
-                const auto* overrideTbl = node.as_table();
-                if (!overrideTbl) {
-                    continue;
-                }
-                renderer::RenderPassOverride entry;
-                entry.name = (*overrideTbl)["name"].value_or(std::string{});
-                if (entry.name.empty()) {
-                    continue;
-                }
-                entry.enabled      = (*overrideTbl)["enabled"].value_or(true);
-                entry.allowCulling = (*overrideTbl)["allowCulling"].value_or(true);
-                if (auto* readArray = (*overrideTbl)["extraReads"].as_array()) {
-                    for (const auto& read : *readArray) {
-                        if (auto value = read.value<std::string>(); value && !value->empty()) {
-                            entry.extraReads.push_back(*value);
-                        }
-                    }
-                }
-                // 既定に戻された行は読み捨てる。表に «何も変えていない» 行を残さない。
-                if (!entry.IsDefault()) {
-                    render.passOverrides.push_back(std::move(entry));
-                }
-            }
-        }
-
-        // パーティクル予算
-        render.particleBudget        = (int)(*renderTbl)["particleBudget"].value_or((int64_t)render.particleBudget);
-        render.particleBudgetEnabled = (*renderTbl)["particleBudgetEnabled"].value_or(render.particleBudgetEnabled);
-
-        // 選択アウトライン
-        render.outlineWidth = (float)(*renderTbl)["outlineWidth"].value_or((double)render.outlineWidth);
-        if (auto* outlineColorArr = (*renderTbl)["outlineColor"].as_array(); outlineColorArr && outlineColorArr->size() >= 4) {
-            render.outlineColor[0] = (float)(*outlineColorArr)[0].value_or((double)render.outlineColor[0]);
-            render.outlineColor[1] = (float)(*outlineColorArr)[1].value_or((double)render.outlineColor[1]);
-            render.outlineColor[2] = (float)(*outlineColorArr)[2].value_or((double)render.outlineColor[2]);
-            render.outlineColor[3] = (float)(*outlineColorArr)[3].value_or((double)render.outlineColor[3]);
-        }
-    }
-
-    if (auto* audioTbl = tbl["audio"].as_table()) {
-        const auto unitRange = [](double v) {
-            return (float)(v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v));
+    else {
+        // RT 要求は真偽値だけを受け付ける。TOML の整数 1 などを bool へ変換して RT を有効化しない。
+        const auto strictBool = [renderTable](const char* key) {
+            const auto* value = renderTable->get_as<bool>(key);
+            return value && value->get();
         };
-        audio.masterVolume = unitRange((*audioTbl)["masterVolume"]
-                                           .value_or((double)audio.masterVolume));
-        audio.voiceLimit = (int)(*audioTbl)["voiceLimit"]
-                               .value_or((int64_t)audio.voiceLimit);
-        if (audio.voiceLimit < 4) {
-            audio.voiceLimit = 4;
-        }
-
-        std::vector<audio::BusDesc> buses;
-        if (auto* busArray = (*audioTbl)["bus"].as_array()) {
-            for (const auto& node : *busArray) {
-                const auto* busTbl = node.as_table();
-                if (!busTbl) {
-                    continue;
-                }
-                audio::BusDesc desc;
-                desc.name = (*busTbl)["name"].value_or(std::string{});
-                if (desc.name.empty()) {
-                    continue;
-                }
-                desc.parent        = (*busTbl)["parent"].value_or(std::string{});
-                desc.volume        = unitRange((*busTbl)["volume"].value_or(1.0));
-                desc.lowPassCutoff = unitRange((*busTbl)["lowPassCutoff"].value_or(1.0));
-                desc.reverb        = (*busTbl)["reverb"].value_or(false);
-                buses.push_back(std::move(desc));
-            }
-        }
-
-        if (buses.empty()) {
-            // 旧形式 (bgmVolume / seVolume の 2 スライダー) からの移行。既定構成へ写すのは、
-            // 旧設定を捨てると更新しただけで音量が 1.0 へ戻るため。
-            buses = audio::DefaultBusLayout();
-            const float bgm = unitRange((*audioTbl)["bgmVolume"].value_or(1.0));
-            const float se  = unitRange((*audioTbl)["seVolume"].value_or(1.0));
-            for (audio::BusDesc& desc : buses) {
-                if (desc.name == "BGM") {
-                    desc.volume = bgm;
-                }
-                if (desc.name == "SE") {
-                    desc.volume = se;
-                }
-            }
-        }
-        audio.buses = std::move(buses);
+        render.modeRequest.rayShadow     = strictBool(KEY_RAY_SHADOW);
+        render.modeRequest.rayReflection = strictBool(KEY_RAY_REFLECTION);
+        render.modeRequest.rayDiffuseGi  = strictBool(KEY_RAY_DIFFUSE_GI);
     }
 
-    if (auto* screenTbl = tbl["screen"].as_table()) {
-        screen.width  = (int)(*screenTbl)["width"].value_or((int64_t)screen.width);
-        screen.height = (int)(*screenTbl)["height"].value_or((int64_t)screen.height);
-        if (screen.width  < 1) {
-            screen.width  = 1;
-        }
-        if (screen.height < 1) {
-            screen.height = 1;
-        }
-    }
-
-    if (auto* appTbl = tbl["app"].as_table()) {
-        app.targetFps = (int)(*appTbl)["targetFps"].value_or((int64_t)app.targetFps);
-        if (app.targetFps < 0) {
-            app.targetFps = 0;
-        }
-        if (auto backend = (*appTbl)["renderer"].value<std::string>()) {
-            // 終了済みトークンを黙って DX12 へ倒すと、利用者は設定が効いていると
-                // 誤解したまま動いてしまう。倒すこと自体は変えず、名指しで伝える。
-            if (renderer::IsRetiredBackendToken(*backend)) {
-                FBZZ_LOG_WARN("ProjectSettings: renderer=\"%s\" は v1.0 でサポートを終了しました。"
-                              "DirectX 12 で起動します (Docs/design/dx11-removal.md)",
-                              backend->c_str());
-            }
-            app.rendererBackend = renderer::BackendFromString(*backend);
-        }
-    }
-
-    if (auto* windowTbl = tbl["window"].as_table()) {
-        window.title      = (*windowTbl)["title"].value_or(window.title);
-        window.width      = (int)(*windowTbl)["width"].value_or((int64_t)window.width);
-        window.height     = (int)(*windowTbl)["height"].value_or((int64_t)window.height);
-        window.fullscreen = (*windowTbl)["fullscreen"].value_or(window.fullscreen);
-        if (window.width  < 1) {
-            window.width  = 1;
-        }
-        if (window.height < 1) {
-            window.height = 1;
-        }
-    }
-
-    // 旧 [cursor] の lock_mode / visible は読まない。拘束と表示はスクリプトが持つ
-    // ランタイム状態になり、設定ファイルは «絵» だけを持つ (CursorAppearance を参照)。
-    // 古いファイルに残っていてもここで黙って捨てられ、次の Save で消える。
-    if (auto* cursorTbl = tbl["cursor"].as_table()) {
-        cursor.hardwareCursor = (*cursorTbl)["hardware"].value_or(cursor.hardwareCursor);
-        if (auto* shapesTbl = (*cursorTbl)["shapes"].as_table()) {
-            for (std::size_t i = 0; i < core::kCursorShapeCount; ++i) {
-                const auto shape = static_cast<core::CursorShape>(i);
-                auto* shapeTbl = (*shapesTbl)[core::ToString(shape)].as_table();
-                if (!shapeTbl) {
-                    continue;
-                }
-                auto& entry = cursor.shapes[i];
-                entry.path = (*shapeTbl)["image"].value_or(entry.path);
-                if (auto* hotspot = (*shapeTbl)["hotspot"].as_array();
-                    hotspot && hotspot->size() >= 2) {
-                    entry.hotspotX = (float)hotspot->get(0)->value_or(0.0);
-                    entry.hotspotY = (float)hotspot->get(1)->value_or(0.0);
-                }
-            }
-        }
-    }
-
-    if (auto* uiTbl = tbl["ui"].as_table()) {
-        ui.defaultFontPath = (*uiTbl)["default_font"].value_or(ui.defaultFontPath);
-    }
-
-
+    Sanitize(*this);
     return true;
 }
 
@@ -527,222 +593,23 @@ bool ProjectSettings::Save(const std::string& path) const
 
 std::string ProjectSettings::ToToml() const
 {
-    return ToToml(false);
-}
-
-std::string ProjectSettings::ToToml(bool explicitDefaults) const
-{
-    toml::array tagArr;
-    for (const auto& t : game.tags) {
-        tagArr.push_back(t);
-    }
-
-    toml::array layArr;
-    for (const auto& n : game.layerNames) {
-        layArr.push_back(n);
-    }
-
-    toml::table tagTbl;
-    tagTbl.insert("list", std::move(tagArr));
-
-    toml::table layTbl;
-    layTbl.insert("names", std::move(layArr));
-
-    toml::table physicsTbl;
-    physicsTbl.insert("hz",       (int64_t)physics.hz);
-    physicsTbl.insert("substeps", (int64_t)physics.substeps);
-    physicsTbl.insert("gravity",  Vec3ToArr(physics.gravity));
-
-    // 対称行列なので下三角 (a <= b) だけ書く。両方書くと、手で片方を消したときに
-    // «消したのに効いている» が起きる。
-    toml::array ignoreArr;
-    for (int a = 0; a < 32; ++a)
-        for (int b = a; b < 32; ++b) {
-            if (physics.collisionMatrix.CanCollide(a, b)) {
-                continue;
-            }
-            toml::array pair;
-            pair.push_back((int64_t)a);
-            pair.push_back((int64_t)b);
-            ignoreArr.push_back(std::move(pair));
-        }
-    if (explicitDefaults || !ignoreArr.empty()) {
-        physicsTbl.insert("ignoreCollisions", std::move(ignoreArr));
-    }
-
-    toml::array outlineColorArr;
-    outlineColorArr.push_back((double)render.outlineColor[0]);
-    outlineColorArr.push_back((double)render.outlineColor[1]);
-    outlineColorArr.push_back((double)render.outlineColor[2]);
-    outlineColorArr.push_back((double)render.outlineColor[3]);
-
-    // [render] の保存対象は Load と対になる「プロジェクト全体で固定の構成」のみ。
-    // ルック (ポストプロセス / 高度グラフィクス) は PostProcessProfile (.fzdata) が保存する。
-    toml::table renderTbl;
-    renderTbl.insert("pipeline", renderer::RENDERING_PIPELINE_TABLE.ToCString(render.pipeline, "Forward"));
-    renderTbl.insert("mode", RenderModeToString(render.modeRequest.mode));
-    renderTbl.insert("pathProfile", render.modeRequest.pathProfile == renderer::PathTracingProfile::GAME
-        ? "Game" : "Reference");
-    renderTbl.insert("rayShadow", render.modeRequest.rayShadow);
-    renderTbl.insert("rayReflection", render.modeRequest.rayReflection);
-    renderTbl.insert("rayDiffuseGi", render.modeRequest.rayDiffuseGi);
-    toml::table hybridQuality;
-    asset::RenderPipelineAssetCodec::SaveHybridQuality(render.hybridQuality, hybridQuality);
-    renderTbl.insert("hybrid", std::move(hybridQuality));
-    if (explicitDefaults || !renderPipelineAssetPath.empty()) {
-        renderTbl.insert("pipelineAsset", asset::EncodeGuidRef(renderPipelineAssetPath));
-    }
-    renderTbl.insert("viewMode", static_cast<int>(render.viewMode));
-
-    // Shadow 品質
-    renderTbl.insert("shadow",            render.shadowEnabled);
-    renderTbl.insert("shadowResolution",  (int64_t)render.shadow.mapResolution);
-    renderTbl.insert("shadowPcfRadius",   (int64_t)render.shadow.pcfRadius);
-    renderTbl.insert("shadowAutoFitDistance", (double)render.shadow.autoFitDistance);
-    renderTbl.insert("shadowCascadeCount",       (int64_t)render.shadow.cascadeCount);
-    renderTbl.insert("shadowCascadeSplitLambda", (double)render.shadow.cascadeSplitLambda);
-    renderTbl.insert("shadowCascadeBlend",       (double)render.shadow.cascadeBlend);
-    renderTbl.insert("pcssEnabled",       render.shadow.pcssEnabled);
-    renderTbl.insert("pcssLightRadius",   (double)render.shadow.pcssLightRadius);
-
-    renderTbl.insert("geometryMode", render.geometryDrawMode == renderer::GeometryDrawMode::GPU_INSTANCE_INDIRECT ? "instances"
-        : render.geometryDrawMode == renderer::GeometryDrawMode::GPU_INDIRECT
-        ? "indirect" : render.geometryDrawMode == renderer::GeometryDrawMode::MESH_SHADER ? "mesh" : "cpu");
-    renderTbl.insert("clusteredEnabled",        render.clustered.enabled);
-    renderTbl.insert("manyLightsEnabled", render.clustered.manyLights);
-    renderTbl.insert("manyLightSamples", std::clamp(render.clustered.manyLightSamples, 1, 32));
-    renderTbl.insert("clusteredMaxDistance",    (double)render.clustered.maxDistance);
-    renderTbl.insert("clusteredDebugHeatmap",   render.clustered.debugHeatmap);
-    renderTbl.insert("clusteredForceAllLights", render.clustered.forceAllLights);
-
-    // デバッグ表示
-    renderTbl.insert("showColliders",        debugView.showColliders);
-    renderTbl.insert("showUIRects",          debugView.showUIRects);
-    renderTbl.insert("showDecalBounds",      debugView.showDecalBounds);
-    renderTbl.insert("showSelectionOutline", render.showSelectionOutline);
-    renderTbl.insert("passViewerEnabled",    render.passViewerEnabled);
-    if (explicitDefaults || render.schedulePolicy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes) {
-        renderTbl.insert("schedulePolicy", render.schedulePolicy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
-            ? "MinimizeLifetimes" : "RegistrationOrder");
-    }
-    {
-        toml::array overrideArray;
-        for (const renderer::RenderPassOverride& entry : render.passOverrides) {
-            if (entry.IsDefault()) {
-                continue;
-            }
-            toml::table overrideTbl;
-            overrideTbl.insert("name", entry.name);
-            if (explicitDefaults || !entry.enabled) {
-                overrideTbl.insert("enabled", entry.enabled);
-            }
-            if (explicitDefaults || !entry.allowCulling) {
-                overrideTbl.insert("allowCulling", entry.allowCulling);
-            }
-            if (explicitDefaults || !entry.extraReads.empty()) {
-                toml::array readArray;
-                for (const std::string& read : entry.extraReads) {
-                    readArray.push_back(read);
-                }
-                overrideTbl.insert("extraReads", std::move(readArray));
-            }
-            overrideArray.push_back(std::move(overrideTbl));
-        }
-        if (explicitDefaults || !overrideArray.empty()) {
-            renderTbl.insert("passOverride", std::move(overrideArray));
-        }
-    }
-
-    // パーティクル予算
-    renderTbl.insert("particleBudget",        (int64_t)render.particleBudget);
-    renderTbl.insert("particleBudgetEnabled", render.particleBudgetEnabled);
-
-    // 選択アウトライン
-    renderTbl.insert("outlineWidth", (double)render.outlineWidth);
-    renderTbl.insert("outlineColor", std::move(outlineColorArr));
-
-    toml::table audioTbl;
-    audioTbl.insert("masterVolume", (double)audio.masterVolume);
-    audioTbl.insert("voiceLimit", (int64_t)audio.voiceLimit);
-    {
-        toml::array busArray;
-        for (const audio::BusDesc& desc : audio.buses) {
-            toml::table busTbl;
-            busTbl.insert("name", desc.name);
-            if (explicitDefaults || !desc.parent.empty()) {
-                busTbl.insert("parent", desc.parent);
-            }
-            busTbl.insert("volume", (double)desc.volume);
-            if (explicitDefaults || desc.lowPassCutoff < 1.0f) {
-                busTbl.insert("lowPassCutoff", (double)desc.lowPassCutoff);
-            }
-            if (explicitDefaults || desc.reverb) {
-                busTbl.insert("reverb", desc.reverb);
-            }
-            busArray.push_back(std::move(busTbl));
-        }
-        audioTbl.insert("bus", std::move(busArray));
-    }
-
-    toml::table screenTbl;
-    screenTbl.insert("width",  (int64_t)screen.width);
-    screenTbl.insert("height", (int64_t)screen.height);
-
-    toml::table appTbl;
-    appTbl.insert("targetFps", (int64_t)app.targetFps);
-    appTbl.insert("renderer", renderer::ToString(app.rendererBackend));
-
-    toml::table windowTbl;
-    windowTbl.insert("title",      window.title);
-    windowTbl.insert("width",      (int64_t)window.width);
-    windowTbl.insert("height",     (int64_t)window.height);
-    windowTbl.insert("fullscreen", window.fullscreen);
-
-    toml::table projectTbl;
-    projectTbl.insert("name", game.project.name);
-    projectTbl.insert("default_scene", game.project.defaultScene);
-
-    toml::table runtimeTbl;
-    runtimeTbl.insert("start_scene", game.runtime.startScene);
-
-    toml::table cursorTbl;
-    cursorTbl.insert("hardware", cursor.hardwareCursor);
-    {
-        // 画像を割り当てていない種類は書き出さない。全種類を空文字で並べても
-    // «設定してあるのはどれか» が読めなくなるだけで、既定へ倒す判断は Load 側が持つ。
-        toml::table shapesTbl;
-        for (std::size_t i = 0; i < core::kCursorShapeCount; ++i) {
-            const auto& entry = cursor.shapes[i];
-            if (!explicitDefaults && entry.path.empty()) {
-                continue;
-            }
-            toml::table shapeTbl;
-            shapeTbl.insert("image", entry.path);
-            shapeTbl.insert("hotspot", toml::array{ entry.hotspotX, entry.hotspotY });
-            shapesTbl.insert(core::ToString(static_cast<core::CursorShape>(i)),
-                             std::move(shapeTbl));
-        }
-        if (explicitDefaults || !shapesTbl.empty()) {
-            cursorTbl.insert("shapes", std::move(shapesTbl));
-        }
-    }
-
-    toml::table uiTbl;
-    uiTbl.insert("default_font", ui.defaultFontPath);
+    // Reflect は読み込みと共用で非 const。範囲外の値を書き出さないよう、整えた複製を書く。
+    ProjectSettings normalized = *this;
+    Sanitize(normalized);
 
     toml::table root;
-    root.insert("project", std::move(projectTbl));
-    root.insert("runtime", std::move(runtimeTbl));
-    root.insert("tags",    std::move(tagTbl));
-    root.insert("layers",  std::move(layTbl));
-    root.insert("physics", std::move(physicsTbl));
-    root.insert("render",  std::move(renderTbl));
-    root.insert("audio",   std::move(audioTbl));
-    root.insert("screen",  std::move(screenTbl));
-    root.insert("app",     std::move(appTbl));
-    root.insert("window",  std::move(windowTbl));
-    root.insert("cursor",  std::move(cursorTbl));
-    root.insert("ui",      std::move(uiTbl));
+    util::TomlWriteReflector writer(root);
+    normalized.Reflect(writer);
+
+    // Reflect で表せない 2 項目。ignoreCollisions は整数ペア、hybrid は .fzdata と共有の codec。
+    if (toml::table* physicsTable = root["physics"].as_table()) {
+        WriteIgnoreCollisions(normalized.physics.collisionMatrix, *physicsTable);
+    }
+    if (toml::table* renderTable = root["render"].as_table()) {
+        toml::table hybridQuality;
+        asset::RenderPipelineAssetCodec::SaveHybridQuality(normalized.render.hybridQuality, hybridQuality);
+        renderTable->insert_or_assign("hybrid", std::move(hybridQuality));
+    }
 
     util::NormalizeTomlFloats(root);
 

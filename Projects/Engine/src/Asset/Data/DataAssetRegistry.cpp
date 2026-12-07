@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 ///
-/// @note 汎用の値型変換は Engine/Scene/Serialization/TomlReflector.hpp に委譲する。
+/// @note 汎用の値型変換は Engine/Serialization/TomlReflector.hpp に委譲する。
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
@@ -14,7 +14,7 @@
 /// @note scene::IReflector / DataAssetRef を使う。
 #include <Engine/Reflection/Reflection.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Engine/Scene/Serialization/TomlReflector.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
