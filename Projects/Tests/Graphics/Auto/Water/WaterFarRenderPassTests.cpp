@@ -2760,7 +2760,7 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
 
-        auto& rendering = resources.Rendering();
+        auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& view = rendering.View(1);
         const auto output = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
         ASSERT_TRUE(output.IsValid());
@@ -2963,7 +2963,7 @@ TEST_F(WaterFarRenderPassTest, VolumeTexturesFollowExplicitEnableAndRetireAtTheS
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     renderer::RenderSettings settings;
-    auto& rendering = resources.Rendering();
+    auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(73);
     const auto output = resources.RenderTargets().Create(65, 63, renderer::CameraDepthTargetDesc(1));
     ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));

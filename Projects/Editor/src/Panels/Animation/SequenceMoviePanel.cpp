@@ -298,7 +298,7 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
         Finish("cancelled", "The Editor left the capture project or Edit mode.");
         return;
     }
-    auto& view = job.resources->Rendering().View(MOVIE_VIEW);
+    auto& view = job.resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(MOVIE_VIEW);
     // パストレーシングの履歴と診断は、RayTracing 拡張がビューの資源へ預けた状態から読む。
     auto& rayView = renderer::RayTracingView(view);
     if (!job.evaluated) {
@@ -427,7 +427,7 @@ void SequenceMoviePanel::Finish(const char* state, const char* message)
     if (!FileSystem::WriteText(job.directory / "Frames.csv", job.frames)) {
         m_message += " Could not save the frame log.";
     }
-    job.resources->Rendering().ReleaseView(MOVIE_VIEW);
+    job.resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>().ReleaseView(MOVIE_VIEW);
     job.resources->Release(job.target);
     const auto temporary = job.directory / "Encoding.mp4";
     m_job.reset();

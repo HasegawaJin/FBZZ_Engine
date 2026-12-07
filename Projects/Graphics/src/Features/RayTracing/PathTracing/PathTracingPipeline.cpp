@@ -428,7 +428,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, C
 
     RayPathIntegratorSettings integrator;
     integrator.maxDistance = (std::numeric_limits<float>::max)();
-    // device 再生成は RenderResources ごと破棄する。shader hot reload は Manager の版で棄却する。
+    // device 再生成 (Reset) は RenderResources が全ビューを解放する。shader hot reload は Manager の版で棄却する。
     const auto key = MakeRayPathHistoryKey(state.pathScene, context.camera, context.width, context.height,
         integrator, 1, resources.Shaders().Version());
     constants.resetHistory = state.history.Prepare(key) || state.history.GetSampleCount() == 0 ? 1u : 0u;

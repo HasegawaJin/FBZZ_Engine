@@ -119,7 +119,7 @@ TEST_F(SizedTargetAndPoolOwnerTest, StalePoolHandleReleaseKeepsTheNewBuffer)
 TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesReleasesViewTargetsAndFeatureOwnersReleaseSharedOnes)
 {
     renderer::ResourceManager resources(m_device);
-    renderer::RenderResources& rendering = resources.Rendering();
+    renderer::RenderResources& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& shadow = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources);
     auto& particles = fbzz::renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     const size_t targetsBase = m_device.m_targetsAlive;
@@ -153,12 +153,12 @@ TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesStartsEmptyAfterReset)
     renderer::ResourceManager resources(m_device);
     auto& shadow = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources);
     ASSERT_TRUE(shadow.shadowMapRT.Ensure(resources, 8, 8, 1));
-    ASSERT_TRUE(resources.Rendering().View(3).occluderDepth.Ensure(resources, 8, 8, 1));
+    ASSERT_TRUE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).occluderDepth.Ensure(resources, 8, 8, 1));
 
     resources.Lifetime().Reset();
 
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
     EXPECT_FALSE(shadow.shadowMapRT.IsValid());
-    EXPECT_EQ(resources.Rendering().FindView(3), nullptr);
+    EXPECT_EQ(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().FindView(3), nullptr);
 }
 } // namespace fbzz::tests

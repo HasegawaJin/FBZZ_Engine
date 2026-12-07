@@ -7,7 +7,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/Passes/Context/RenderExtensionDemands.hpp>
-#include <Graphics/Frame/Extension/IRenderExtension.hpp>
+#include <Graphics/Features/Pipeline/View/IRenderExtension.hpp>
 #include <memory>
 
 namespace fbzz::renderer {

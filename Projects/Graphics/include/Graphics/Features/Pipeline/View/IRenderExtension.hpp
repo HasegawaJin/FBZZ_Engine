@@ -5,6 +5,8 @@
 /// @note 通常経路 (ViewPipeline) は拡張の一覧を順に呼ぶだけで、どの拡張が登録されているかを知らない。
 /// @note 開発保留中の RayTracing / PathTracing は、この拡張点の向こうに置く (RayTracingRenderExtension)。
 /// @note 拡張を登録しなければ、拡張が足すパス・計画値・準備は一切走らない。
+/// @note フックの引数はすべて Features の型 (RenderPipeline・RenderViewResources・ResolvedRenderPlan など) なので、拡張点は Features の組み立て (ViewPipeline) と同じ階層に置く。
+/// @note       Frame と RHI はこの型を知らない (拡張の状態は RenderExtensionState、入力は RenderExtensionPayloads の箱だけを知る)。
 /// @see Docs/design/graphics-library.md 拡張点 (IRenderExtension)
 /// @see Docs/design/RayTracing.md 拡張点
 #pragma once

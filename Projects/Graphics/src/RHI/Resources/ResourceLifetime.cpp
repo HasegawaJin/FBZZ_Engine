@@ -32,6 +32,16 @@ ResourceLifetime::ResourceLifetime(ResourceManager& manager)
     : m_manager(manager)
 {
     LiveResourceManagers().emplace(manager.GetInstanceId(), &manager);
+    // 登録簿が返却の通知を届けられるよう、この部品を結び付ける。
+    ResourceRegistry& registry = manager;
+    registry.m_lifetime = this;
+}
+
+ResourceLifetime::~ResourceLifetime()
+{
+    // 持ち主 (m_ownedSystems) の破棄より前に外す。以後の返却は通知先が無いので何も起きない。
+    ResourceRegistry& registry = m_manager;
+    registry.m_lifetime = nullptr;
 }
 
 ResourceManager* ResourceLifetime::FindOwner(uint64_t owner)
@@ -80,7 +90,7 @@ void ResourceLifetime::Reset()
     // 持ち主へ先に解放を通知する。ハンドルが有効なうちに返させ、旧い実体を持ち越させない。
     ReleaseAllResourceOwners();
     // 所有リソースを全て手放し、ResourceHandle の gen を進めて旧ハンドルを無効化する。
-    // 描画状態も破棄し、旧デバイスのハンドルやビュー履歴を次の描画へ持ち越さない。
+    // ビューの描画状態は上の ReleaseResources で持ち主が返し済みなので、旧デバイスのハンドルやビュー履歴は残らない。
     ReleaseOwnedResourcesForShutdown();
     ++m_resetVersion;
     FBZZ_LOG_INFO("ResourceManager: reset renderer resources (version=%llu)",
@@ -133,6 +143,14 @@ void ResourceLifetime::ReleaseAllResourceOwners()
     }
 }
 
+void ResourceLifetime::NotifyRenderTargetReleased(ResourceHandle<RenderTargetTag> target)
+{
+    // 通知先が自分の資源を返すと再入するが、登録の増減は無いので添字で走査してよい (コピーを作らない)。
+    for (size_t index = 0; index < m_resourceOwners.size(); ++index) {
+        m_resourceOwners[index]->OnRenderTargetReleased(target);
+    }
+}
+
 void ResourceLifetime::ReleaseOwnedResourcesForShutdown()
 {
     ResourceRegistry& registry = m_manager;
@@ -140,7 +158,7 @@ void ResourceLifetime::ReleaseOwnedResourcesForShutdown()
         registry.m_renderer.ExecuteResourceOperation([&] { ReleaseOwnedResourcesForShutdown(); });
         return;
     }
-    // 付随表 (メッシュレット・描画状態・色と深度の表・シェーダーのキャッシュ) → テクスチャのパスキャッシュ → プールの順。
+    // 付随表 (メッシュレット・色と深度の表・シェーダーのキャッシュ) → テクスチャのパスキャッシュ → プールの順。
     // キャッシュは自分のハンドルをプールから返すので、プールを先に畳むと二重に返す。
     registry.ReleaseSideTablesForShutdown();
     m_manager.Textures().ClearPathCache();

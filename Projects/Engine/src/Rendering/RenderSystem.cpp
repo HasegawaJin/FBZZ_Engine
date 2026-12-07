@@ -151,7 +151,7 @@ void RenderSystem(Scene& scene,
 
     const auto sharedResourcesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::SharedResourceSetup", "Rendering"));
-    auto& renderResources = resources.Rendering();
+    auto& renderResources = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     renderResources.SetExperimentalFeaturesEnabled(experimentalFeaturesEnabled);
     if (renderResources.PrepareFrame(rs)) {
         ReleaseSkinningComputeCaches(resources);

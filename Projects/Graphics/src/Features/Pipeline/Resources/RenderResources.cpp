@@ -289,15 +289,10 @@ void TaaHistoryResources::Bind(RenderPassHandles& handles) const
     handles.taaFlip = flip;
 }
 
-RenderResources::RenderResources(ResourceManager& resources) : m_resources(resources)
+void RenderResources::CreateResources(ResourceManager& resources)
 {
-    m_ownerBinding.Bind(resources, *this);
-}
-
-RenderResources::~RenderResources()
-{
-    // メンバーの破棄より前に登録を外す。外す側の ReleaseResources は何度呼んでも安全。
-    m_ownerBinding.Unbind();
+    // 作る資源は無い。ビューの準備・解放が使う Manager を、登録された時点で覚える。
+    m_resources = &resources;
 }
 
 void RenderResources::ReleaseResources(ResourceManager& resources)
@@ -310,17 +305,20 @@ void RenderResources::ReleaseResources(ResourceManager& resources)
     for (const uint32_t key : keys) {
         ReleaseView(key);
     }
+    // Reset・終了の後は作り直したのと同じ状態へ戻す (以前は Reset で持ち主ごと作り直していた)。
+    m_experimentalFeaturesEnabled = false;
     (void)resources;
 }
 bool RenderResources::PrepareFrame(const RenderSettings& settings)
 {
-    ResourceLifetime& lifetime = m_resources.Lifetime();
+    ResourceManager& resources = Manager();
+    ResourceLifetime& lifetime = resources.Lifetime();
 
     // 機能ごとの持ち主は、最初に引いた時点で資源を作る。計画や描画が空の持ち主を見ないよう、ここで全部引いておく。
-    const bool recreated = lifetime.AcquireOwnedSystem<CommonRenderResources>().PrepareFrame(m_resources);
-    lifetime.AcquireOwnedSystem<ShadowResources>().Prepare(m_resources, settings);
-    lifetime.AcquireOwnedSystem<PostProcessResources>().Prepare(m_resources, settings);
-    lifetime.AcquireOwnedSystem<ParticleResources>().Prepare(m_resources);
+    const bool recreated = lifetime.AcquireOwnedSystem<CommonRenderResources>().PrepareFrame(resources);
+    lifetime.AcquireOwnedSystem<ShadowResources>().Prepare(resources, settings);
+    lifetime.AcquireOwnedSystem<PostProcessResources>().Prepare(resources, settings);
+    lifetime.AcquireOwnedSystem<ParticleResources>().Prepare(resources);
     (void)lifetime.AcquireOwnedSystem<ProbeCaptureResources>();
     (void)lifetime.AcquireOwnedSystem<SkyResources>();
     (void)lifetime.AcquireOwnedSystem<ClusterLightResources>();
@@ -345,10 +343,10 @@ void RenderResources::SetExperimentalFeaturesEnabled(bool enabled)
         return;
     }
     for (auto& entry : m_views) {
-        entry.second.extensionState.ReleaseAll(m_resources);
+        entry.second.extensionState.ReleaseAll(Manager());
     }
-    if (auto* common = m_resources.Lifetime().TryGetOwnedSystem<CommonRenderResources>()) {
-        common->extensionState.ReleaseAll(m_resources);
+    if (auto* common = Manager().Lifetime().TryGetOwnedSystem<CommonRenderResources>()) {
+        common->extensionState.ReleaseAll(Manager());
     }
 }
 RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
@@ -362,7 +360,7 @@ bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer
     if (!settings.autoExposure.enabled || !settings.IsPassEnabled("AutoExposure")) {
         view.exposureResetGeneration = 0;
     }
-    auto& resources = m_resources;
+    auto& resources = Manager();
     if (!resources.Get(view.gbufferMaterialCB)) {
         view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
     }
@@ -603,15 +601,6 @@ bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer
 
     return view.hdr.IsValid() && view.ldr.IsValid();
 }
-RenderResources& ResourceManager::Rendering()
-{
-    // 描画状態の実体は Features が定義するため、Manager への取り付けもここで行う (RHI は IRenderStateOwner しか知らない)。
-    if (!m_renderState) {
-        m_renderState = std::make_unique<RenderResources>(*this);
-    }
-    return static_cast<RenderResources&>(*m_renderState);
-}
-
 void RenderResources::ReleaseView(uint32_t key)
 {
     const auto found = m_views.find(key);
@@ -620,17 +609,18 @@ void RenderResources::ReleaseView(uint32_t key)
     }
     auto& view = found->second;
     view.output = {};
-    ReleaseRenderViewResources(view, m_resources);
-    m_resources.Release(view.advancedGraphicsCB);
-    m_resources.Release(view.gbufferMaterialCB);
-    m_resources.Release(view.exposureHistogram);
-    m_resources.Release(view.exposureResult);
-    m_resources.Release(view.froxelScatter);
-    m_resources.Release(view.froxelScatterHistory);
-    m_resources.Release(view.froxelIntegrated);
+    ResourceManager& resources = Manager();
+    ReleaseRenderViewResources(view, resources);
+    resources.Release(view.advancedGraphicsCB);
+    resources.Release(view.gbufferMaterialCB);
+    resources.Release(view.exposureHistogram);
+    resources.Release(view.exposureResult);
+    resources.Release(view.froxelScatter);
+    resources.Release(view.froxelScatterHistory);
+    resources.Release(view.froxelIntegrated);
     m_views.erase(found);
 }
-void RenderResources::ReleaseOutput(ResourceHandle<RenderTargetTag> output)
+void RenderResources::OnRenderTargetReleased(ResourceHandle<RenderTargetTag> output)
 {
     if (!output.IsValid()) {
         return;
@@ -647,7 +637,7 @@ void RenderResources::ReleaseOutput(ResourceHandle<RenderTargetTag> output)
 }
 void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandles& handles)
 {
-    auto& resources = m_resources;
+    auto& resources = Manager();
     if (!resources.Get(view.gbufferMaterialCB)) {
         view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
     }

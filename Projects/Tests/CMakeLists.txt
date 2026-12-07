@@ -318,6 +318,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/VFX/ParticleCurveTests.cpp
         Engine/Auto/Asset/Fluid/VectorFieldTests.cpp
         Engine/Auto/Asset/Registry/AssetTypeBoundaryTests.cpp
+        Engine/Auto/Asset/Registry/AssetKindTests.cpp
     Engine/Auto/Project/SharedSDKAssetTests.cpp
         Engine/Auto/Project/ProjectSettingsRoundTripTests.cpp
         Engine/Auto/Rendering/Resources/TransientGpuStateTests.cpp
@@ -462,6 +463,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Play/PlayChangesAdoptionTests.cpp
     Editor/Auto/Panels/Animation/SequenceCurveTests.cpp
     Editor/Auto/Asset/Browser/AssetBrowserThumbnailTests.cpp
+    Editor/Auto/Asset/Browser/AssetKindPreviewTests.cpp
     Editor/Auto/Asset/Storage/AssetDirtyRegistryTests.cpp
     Editor/Auto/Op/HotkeyManagerTests.cpp
     Editor/Auto/Op/EditorEnumNameTableTests.cpp
@@ -674,6 +676,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/MeshletGeometryBuilderTests.cpp
         Graphics/Auto/Geometry/OcclusionCullerTests.cpp
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
+        Graphics/Auto/Geometry/ParticleDrawLogicTests.cpp
         Graphics/Auto/Geometry/RenderMeshBvhDebugCaptureTests.cpp
         Graphics/Auto/Geometry/RenderMeshFrustumQueryTests.cpp
         Graphics/Auto/Geometry/RenderMeshSpatialBoundsTests.cpp
@@ -683,6 +686,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Geometry/TerrainChunkSelectionTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
+        Graphics/Auto/Lighting/ShadowCasterKeysTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
         Graphics/Auto/Pipeline/DX12PipelineResolverTests.cpp
         Graphics/Auto/Pipeline/PipelineRequestTests.cpp
@@ -708,6 +712,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceLifetimeTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
+        Graphics/Auto/Resources/RenderResourcesOwnerTests.cpp
         Graphics/Auto/Resources/RenderTargetStoreTests.cpp
         Graphics/Auto/Resources/ResourceRegistryTests.cpp
         Graphics/Auto/Resources/ShaderLibraryTests.cpp

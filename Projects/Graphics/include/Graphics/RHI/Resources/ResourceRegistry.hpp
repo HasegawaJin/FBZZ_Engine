@@ -11,7 +11,6 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <Graphics/RHI/Resources/IAccelerationStructure.hpp>
-#include <Graphics/RHI/Resources/IRenderStateOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourcePool.hpp>
 #include <Graphics/RHI/Shaders/ShaderCapabilities.hpp>
@@ -263,7 +262,7 @@ protected:
     [[nodiscard]] FBZZ_GRAPHICS_API bool CanReleaseHandleOwnedBy(uint64_t owner) const;
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsOnRenderThread() const;
     FBZZ_GRAPHICS_API void RunOnRenderThread(const std::function<void()>& operation);
-    /// @brief 色・深度・メタデータなどの付随表と、描画状態を畳む。プールより先に呼ぶ。終了と Reset の共通部分。
+    /// @brief 色・深度・メタデータなどの付随表を畳む。プールより先に呼ぶ。終了と Reset の共通部分。
     void ReleaseSideTablesForShutdown();
     /// @brief 全プールを空にして世代を進める。付随表を畳んだ後に呼ぶ。
     void ReleasePoolsForShutdown();
@@ -286,7 +285,7 @@ protected:
     mutable std::mutex m_bufferMetadataMutex; ///< 描画要求側と資源管理側がバッファのサイズや版を同時に読み書きする際に使う。
     std::vector<BufferResourceMetadata> m_bufferMetadata = std::vector<BufferResourceMetadata>(1); ///< バッファの id で引くメタデータ。id 0 は無効ハンドル用。
     std::unique_ptr<MeshletGeometryCache> m_meshletGeometryCache; ///< 静的ジオメトリのメッシュレットのキャッシュ。バッファの返却で無効にする。
-    std::unique_ptr<IRenderStateOwner> m_renderState; ///< 描画状態 (実体は Features の RenderResources)。登録簿のプールと同じ Reset・終了で破棄する。
+    ResourceLifetime* m_lifetime = nullptr; ///< 同じ Manager の寿命の部品。レンダーターゲットの返却を持ち主へ知らせる。ResourceLifetime が結び付け、破棄時に外す。非所有。
 
     std::unordered_map<std::string, ResourceHandle<ShaderTag>> m_shaderCache; ///< 正規化したパスからシェーダーのハンドルを引く表。
     std::unordered_map<uint64_t, ShaderCapabilities> m_shaderCapabilities; ///< 世代と番号を組にして能力を保持する。番号が再利用されても旧シェーダーと混同しない。

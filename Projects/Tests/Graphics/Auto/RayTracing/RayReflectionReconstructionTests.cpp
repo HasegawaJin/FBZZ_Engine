@@ -687,7 +687,8 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
 {
     renderer::ResourceManager firstManager(*m_bundle.renderer);
     renderer::ResourceManager secondManager(*m_bundle.renderer);
-    renderer::RenderResources first(firstManager), second(secondManager);
+    auto& first = firstManager.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
+    auto& second = secondManager.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     renderer::RenderPassHandles firstHandles, secondHandles, otherViewHandles;
     auto& firstView = first.View(11);
     auto& secondView = second.View(11);

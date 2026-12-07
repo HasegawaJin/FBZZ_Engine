@@ -8,7 +8,7 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Passes/RenderPassInjectionPoint.hpp>
-#include <Graphics/Frame/Extension/IRenderExtension.hpp>
+#include <Graphics/Features/Pipeline/View/IRenderExtension.hpp>
 #include <functional>
 #include <vector>
 

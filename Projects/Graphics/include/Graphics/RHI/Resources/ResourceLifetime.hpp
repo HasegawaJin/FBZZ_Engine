@@ -30,6 +30,8 @@ public:
     /// @param[in] manager この部品を持つ ResourceManager。構築中でもよい。生存中の台帳へ登録する。
     /// @note 登録簿の構築が済んでいる (GetInstanceId が確定している) ことを前提にする。
     FBZZ_GRAPHICS_API explicit ResourceLifetime(ResourceManager& manager);
+    /// @brief 登録簿が持つこの部品への参照を外す。持ち主 (AcquireOwnedSystem で作ったもの) はこの後で破棄される。
+    FBZZ_GRAPHICS_API ~ResourceLifetime();
     ResourceLifetime(const ResourceLifetime&) = delete;
     ResourceLifetime& operator=(const ResourceLifetime&) = delete;
 
@@ -98,6 +100,11 @@ public:
         static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
         return static_cast<T*>(FindOwnedSystem(std::type_index{typeid(T)}));
     }
+
+    /// @brief レンダーターゲットの返却を、登録済みの全持ち主へ登録順に知らせる (IGpuResourceOwner::OnRenderTargetReleased)。
+    /// @param[in] target 返却されるレンダーターゲット。登録簿が実体を消す直前に呼ぶ。
+    /// @note 描画スレッドで、ResourceManager::Release(target) から呼ばれる。通知の間に持ち主を登録・解除しないこと。
+    FBZZ_GRAPHICS_API void NotifyRenderTargetReleased(ResourceHandle<RenderTargetTag> target);
 
     /// @brief 付随表・テクスチャキャッシュ・全プールを描画スレッドで畳む。持ち主への通知は含まない。
     /// @note Reset と終了で、持ち主へ ReleaseResources を通知した後に呼ぶ。登録簿の世代 (handle の gen) も進む。

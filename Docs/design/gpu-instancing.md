@@ -10,12 +10,12 @@
 
 `DrawCall` はインスタンシングの口を最初から持っている (`DrawCall.hpp:46-50` の `instanceCount` / `instanceBuffer`)。DX12 側も `DrawIndexedInstanced` を発行し (`DX12Renderer.cpp:397-403`)、instanceBuffer を VS の t0 (`VS_SB_INSTANCE_SLOT`) へ束縛する経路まで通っている。
 
-**使っているのは毛 (`FiberRenderPass.cpp:597` の殻) と GPU パーティクル (`ParticlePass.cpp:1776`) だけ**で、`MeshRenderer` は 1 個 = 1 ドローのまま。同じ柵を 200 本置けば 200 ドロー、影が 4 カスケードなら合計 1000 ドローになる。
+**使っているのは毛 (`FiberRenderPass.cpp:597` の殻) と GPU パーティクル (`ParticleGpuEmitter.cpp` の `TickGpuEmitter`) だけ**で、`MeshRenderer` は 1 個 = 1 ドローのまま。同じ柵を 200 本置けば 200 ドロー、影が 4 カスケードなら合計 1000 ドローになる。
 
 | パス | 物体ループ | 使うシェーダー | 1 物体あたりの発行数 |
 |------|-----------|--------------|-------------------|
 | GBuffer (Deferred 不透明) | `DeferredPasses.cpp:192` | `handles.gbufferShader` 1 本 | 1 |
-| Shadow | `EmitShadowCasters` (`ShadowPass.cpp:317`) | `handles.shadowShader` 1 本 | カスケード数 + Spot/Point の面数 |
+| Shadow | `EmitShadowCasters` (`ShadowCasterSubmission.cpp`) | `handles.shadowShader` 1 本 | カスケード数 + Spot/Point の面数 |
 | Velocity | `VelocityPass.cpp` | `Motion/Velocity.hlsl` 1 本 | 1 (TAA / Motion Blur 有効時) |
 | ObjectMask | `ObjectMaskPass.cpp` | `Pipeline/Mask/ObjectMask.hlsl` 1 本 | 要求のある物体だけ |
 | Forward 不透明 | `ForwardPasses.cpp` | **マテリアルごとに違う** (`material->shader`) | 1 |

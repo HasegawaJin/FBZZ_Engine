@@ -13,15 +13,6 @@
 
 namespace fbzz::renderer {
 
-struct SkyLightingBakeLifetime {};
-
-struct SkyLightingBakeResult {
-    ResourceHandle<TextureTag> irradiance; ///< 畳み込みで作った拡散光のキューブ。失敗時は無効。
-    ResourceHandle<TextureTag> prefilter; ///< 畳み込みで作った鏡面反射のキューブ。失敗時は無効。
-    std::atomic<bool> recorded{false}; ///< 両ハンドルを書き終えた描画スレッドが公開する完了フラグ。
-    std::weak_ptr<const SkyLightingBakeLifetime> lifetime; ///< 中断で未提出の命令が消えたことを検出する。
-};
-
 namespace {
 constexpr uint32_t IRRADIANCE_SIZE = 32;
 constexpr uint32_t PREFILTER_SIZE = 128;

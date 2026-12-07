@@ -1007,7 +1007,7 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
         if (!Searching() && ctx.resources) {
             for (const auto target : { scene::UIRenderTargetView::GameViewport,
                                        scene::UIRenderTargetView::SceneViewport }) {
-                const auto* view = ctx.resources->Rendering().FindView(static_cast<uint32_t>(target) + 1u);
+                const auto* view = ctx.resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>().FindView(static_cast<uint32_t>(target) + 1u);
                 if (!view || !view->output.IsValid() || view->nativeWidth == 0 || view->nativeHeight == 0) {
                     continue;
                 }

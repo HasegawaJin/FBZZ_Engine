@@ -17,12 +17,25 @@
 #include <Graphics/Frame/View/Lighting/ProbeCaptureBudget.hpp>
 #include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
 namespace fbzz::renderer {
 class ResourceManager;
-struct SkyLightingBakeResult;
+
+/// @brief 空の畳み込みの結果が記録済みかを、中断で未提出の命令が消えた場合と区別するための目印。
+/// @note SkyLightingBakeResult::lifetime が弱参照で指す。畳み込みを記録する側が shared_ptr を命令の寿命に結び付ける。
+struct SkyLightingBakeLifetime {};
+
+/// @brief 描画スレッドが記録する空の畳み込みの結果 (拡散光と鏡面反射の組)。
+/// @note 記録を依頼する側と公開する側が、完了フラグ越しに受け渡す。EnvironmentResources が shared_ptr で保持する。
+struct SkyLightingBakeResult {
+    ResourceHandle<TextureTag> irradiance; ///< 畳み込みで作った拡散光のキューブ。失敗時は無効。
+    ResourceHandle<TextureTag> prefilter; ///< 畳み込みで作った鏡面反射のキューブ。失敗時は無効。
+    std::atomic<bool> recorded{false}; ///< 両ハンドルを書き終えた描画スレッドが公開する完了フラグ。
+    std::weak_ptr<const SkyLightingBakeLifetime> lifetime; ///< 中断で未提出の命令が消えたことを検出する。
+};
 
 class EnvironmentResources {
 public:

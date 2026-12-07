@@ -11,6 +11,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/RHI/Resources/ResourceLifetime.hpp>
 #include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
@@ -164,7 +165,6 @@ void ResourceRegistry::ReleaseSideTablesForShutdown()
         m_meshletGeometryCache->Release(*this);
         m_meshletGeometryCache.reset();
     }
-    m_renderState.reset();
     // RenderTarget 由来の TextureTag は RT の SRV を参照するラッパーなので、
     // マップを先に消して shutdown 時の重複解放経路を断つ。
     m_renderTargetColors.clear();
@@ -368,8 +368,9 @@ bool ResourceTraits<RenderTargetTag>::IsLive(const ResourceRegistry& registry, R
 void ResourceTraits<RenderTargetTag>::Release(ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle)
 {
     registry.ReleaseOnRenderThread(handle, [&] {
-        if (registry.m_renderState) {
-            registry.m_renderState->ReleaseOutput(handle);
+        // 出力先として指している持ち主 (ビューの描画状態など) に、実体が消える前に手放させる。
+        if (registry.m_lifetime) {
+            registry.m_lifetime->NotifyRenderTargetReleased(handle);
         }
         const uint64_t key = ResourceRegistry::Key(handle);
         if (auto colors = registry.m_renderTargetColors.find(key); colors != registry.m_renderTargetColors.end()) {

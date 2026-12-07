@@ -4,7 +4,6 @@
 /// @date    2026-09-21
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/RHI/Resources/IRenderStateOwner.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <array>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
@@ -14,7 +13,6 @@
 #include <Graphics/Frame/Resources/RenderExtensionState.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
-#include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
 #include <Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
@@ -208,21 +206,23 @@ struct RenderViewResources {
     ResourceHandle<ConstantBufferTag> gbufferMaterialCB; ///< G-buffer に格納する材質の指定に使う定数バッファのハンドル。
 };
 
-/// @note 描画スレッド専用。返したビュー参照は ReleaseView または Manager の Reset まで有効。
-/// @note ResourceManager::Rendering() が最初の呼び出しで作り、IRenderStateOwner として Manager に所有される (RHI は Features の型を include しない)。
-/// @note 構築した Manager の持ち主として自分を登録する。Reset ではビューの描画ターゲット・借用プールを
-/// @note       ReleaseResources で返し、その後 Manager が破棄して作り直す。機能ごとの共有資源は各持ち主が持つ。
+/// @note 描画スレッド専用。返したビュー参照は ReleaseView・出力先の返却・Reset・終了のいずれかまで有効。
+/// @note `resources.Lifetime().AcquireOwnedSystem<RenderResources>()` で引く、Manager ごとに 1 つの持ち主 (機能ごとの持ち主と同じ引き方)。
+/// @note 持ち主の契約として寿命を受け持つ。ビューの解放は ReleaseView、出力先 (レンダーターゲット) の返却は OnRenderTargetReleased、
+/// @note       Reset・終了は ReleaseResources で全ビューの描画ターゲット・借用プールを返す。実体は Manager の破棄まで同じ。
+/// @note 機能ごとの共有資源は各持ち主が持つ。
 /// @see Docs/design/graphics-library.md GPU 資源・終了順
-class RenderResources final : public IGpuResourceOwner, public IRenderStateOwner {
+class RenderResources final : public IGpuResourceOwner {
 public:
-    FBZZ_GRAPHICS_API explicit RenderResources(ResourceManager& resources);
-    FBZZ_GRAPHICS_API ~RenderResources() override;
+    RenderResources() = default;
+    ~RenderResources() override = default;
     RenderResources(const RenderResources&) = delete;
     RenderResources& operator=(const RenderResources&) = delete;
 
-    /// @note 作る資源は無い。ビューは使う時に作る。
-    void CreateResources(ResourceManager&) override {}
-    /// @brief 全ビューの描画ターゲット・借用プールを返す。
+    /// @brief 作る資源は無い (ビューは使う時に作る)。以後のビュー操作に使う Manager を覚える。
+    /// @param[in] resources この持ち主を登録した Manager。Manager の破棄まで有効で、非所有。
+    FBZZ_GRAPHICS_API void CreateResources(ResourceManager& resources) override;
+    /// @brief 全ビューの描画ターゲット・借用プールを返し、ビューの表を空にする。実験機能の許可も初期値へ戻す。
     /// @param[in] resources 返却先の Manager。
     FBZZ_GRAPHICS_API void ReleaseResources(ResourceManager& resources) override;
     /// @pre ビューの準備・記録開始前に呼ぶ。
@@ -244,13 +244,17 @@ public:
     FBZZ_GRAPHICS_API bool PrepareView(RenderViewResources& view, IRenderer& renderer,
                      ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil = false);
     /// @note ビュー所有者の破棄時に呼ぶ。共有シェーダーや他ビューの履歴は解放しない。
-    FBZZ_GRAPHICS_API void ReleaseView(uint32_t key) override;
-    FBZZ_GRAPHICS_API void ReleaseOutput(ResourceHandle<RenderTargetTag> output) override;
+    FBZZ_GRAPHICS_API void ReleaseView(uint32_t key);
+    /// @brief 出力先のレンダーターゲットの返却に合わせて、それを出力先とするビューを解放する。
+    /// @param[in] target 返却されるレンダーターゲットのハンドル。無効なら何もしない。
+    FBZZ_GRAPHICS_API void OnRenderTargetReleased(ResourceHandle<RenderTargetTag> target) override;
     FBZZ_GRAPHICS_API void BindPassHandles(RenderViewResources& view, RenderPassHandles& handles);
 private:
-    ResourceManager& m_resources;
+    /// @return CreateResources で覚えた Manager。持ち主として登録される前には呼ばない。
+    [[nodiscard]] ResourceManager& Manager() const { return *m_resources; }
+
+    ResourceManager* m_resources = nullptr; ///< 登録先の Manager。CreateResources で設定し、Manager の破棄まで有効。非所有。
     std::unordered_map<uint32_t, RenderViewResources> m_views;
     bool m_experimentalFeaturesEnabled = false; ///< ホストが当該セッションで実験機能を許可したか。変わったときに拡張の準備を捨てる。
-    ResourceOwnerBinding m_ownerBinding; ///< 構築した Manager への持ち主の登録。
 };
 }

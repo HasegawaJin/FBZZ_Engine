@@ -496,7 +496,7 @@ TEST_F(TaaHistoryLifetimeTest, PartialAllocationsRetireAndRecoverAtTheExpectedBo
 /// @brief TAA 資源を遅延退役させ、古い履歴なしで再作成する。
 TEST_F(GraphicsQualityShaderTest, TaaResourcesAreLazyRetiredAndRecreatedWithoutOldHistory)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(91);
     r::RenderSettings settings;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
@@ -524,7 +524,7 @@ TEST_F(GraphicsQualityShaderTest, TaaResourcesAreLazyRetiredAndRecreatedWithoutO
 /// @brief サンプリングする HDR 合成資源は遅延作成し、モード切り替え時に以前の履歴を拒否する。
 TEST_F(GraphicsQualityShaderTest, SampledHdrCompositeIsLazyAndSwitchingModesRejectsOldHistory)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(93);
     r::RenderSettings settings;
     settings.pipeline = r::RenderingPipeline::DeferredPlus;
@@ -847,7 +847,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
 /// @brief 速度を無効化してもビューグラフで TAA とモーションブラーが動作する。
 TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVelocityIsDisabled)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(94); auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
     auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
@@ -885,7 +885,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphKeepsTaaAndMotionBlurWorkingWhenVeloc
 /// @brief 確率照明の切替で、LDR の面数と体積光の寸法が実体と同じ値で登録される。
 TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLighting)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     constexpr uint32_t VIEW_ID = 97;
     auto& view = rendering.View(VIEW_ID);
     auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
@@ -970,7 +970,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
 /// @brief 最終効果を無効にしても Composite がビューの出力に描画する。
 TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverriddenOff)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     constexpr uint32_t VIEW_ID = 99;
     auto& view = rendering.View(VIEW_ID);
     auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
@@ -1028,7 +1028,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
 /// @brief SSR の合成や入力が無効なビューでは TAA が前フレームの反射を引き継がない。
 TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(98);
     auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
@@ -1094,7 +1094,7 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
 /// @brief ビューグラフは水面の最初のフレームから必要な資源を宣言する。
 TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWaterFrame)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& view = rendering.View(96);
     auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
@@ -1179,7 +1179,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
 /// @brief 設定またはパスの無効化後、自動露出は現在の明るさから再開する。
 TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSettingsOrPassDisable)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     r::RenderSettings settings; settings.autoExposure.speedUp = settings.autoExposure.speedDown = 0;
     r::RenderPassHandles handles;
     handles.exposureHistogramCS = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureHistogram.cs.hlsl");
@@ -1323,7 +1323,7 @@ public:
 /// @brief 拡張の一覧が空なら何も呼ばれず、登録した拡張は決まった順で呼ばれ、引き受けた拡張は通常経路のパスを止める。
 TEST_F(GraphicsQualityShaderTest, ViewBuildCallsRegisteredRenderExtensionsInOrderAndHonorsTakeOver)
 {
-    auto& rendering = m_resources->Rendering();
+    auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     constexpr uint32_t VIEW_ID = 98;
     auto& view = rendering.View(VIEW_ID);
     auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);

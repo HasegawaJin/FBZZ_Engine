@@ -193,7 +193,7 @@ protected:
         const char* disabledPass = nullptr, bool perturbDepth = false)
     {
         auto& device = *m_bundle.renderer;
-        auto& rendering = m_resources->Rendering();
+        auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& view = rendering.View(viewKey);
         renderer::RenderSettings settings;
         settings.renderScale = 1; settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;

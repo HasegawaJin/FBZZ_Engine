@@ -109,7 +109,7 @@ protected:
         skyRes.atmCB = m_resources->Buffers().CreateConstant(sizeof(r::AtmosphereCB));
         skyRes.skyCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
         clusterLightRes.clusterLinearCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
-        m_resources->Rendering().BindPassHandles(m_resources->Rendering().View(0), m_handles);
+        m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().BindPassHandles(m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0), m_handles);
         const r::Vertex vertices[] = {
             {{-1, -1, 2}, {0, 0, -1}, {1, 0, 0}, {0, 1}},
             {{-1, 1, 2}, {0, 0, -1}, {1, 0, 0}, {0, 0}},
@@ -956,7 +956,7 @@ TEST_F(ReflectionProbeCaptureTest, CaptureBuffersAreManagerOwnedAndRecreatedAfte
 {
     r::ResourceManager other(*m_bundle.renderer);
     r::RenderPassHandles second;
-    auto& secondStorage = other.Rendering();
+    auto& secondStorage = other.Lifetime().AcquireOwnedSystem<r::RenderResources>();
     secondStorage.BindPassHandles(secondStorage.View(0), second);
     ASSERT_NE(other.Get(second.reflectionProbeCaptureShadowCB), nullptr);
     ASSERT_NE(other.Get(second.reflectionProbeCapturePunctualCB), nullptr);
@@ -967,13 +967,13 @@ TEST_F(ReflectionProbeCaptureTest, CaptureBuffersAreManagerOwnedAndRecreatedAfte
     secondStorage.BindPassHandles(secondStorage.View(1), second);
     EXPECT_EQ(second.reflectionProbeCaptureShadowCB, oldShadow);
     EXPECT_EQ(second.reflectionProbeCapturePunctualCB, oldPunctual);
-    other.ReleaseRenderView(0);
+    secondStorage.ReleaseView(0);
     EXPECT_NE(other.Get(oldShadow), nullptr);
     EXPECT_NE(other.Get(oldPunctual), nullptr);
     other.Lifetime().Reset();
     EXPECT_EQ(other.Get(oldShadow), nullptr);
     EXPECT_EQ(other.Get(oldPunctual), nullptr);
-    auto& freshStorage = other.Rendering();
+    auto& freshStorage = other.Lifetime().AcquireOwnedSystem<r::RenderResources>();
     freshStorage.BindPassHandles(freshStorage.View(0), second);
     EXPECT_NE(other.Get(second.reflectionProbeCaptureShadowCB), nullptr);
     EXPECT_NE(other.Get(second.reflectionProbeCapturePunctualCB), nullptr);

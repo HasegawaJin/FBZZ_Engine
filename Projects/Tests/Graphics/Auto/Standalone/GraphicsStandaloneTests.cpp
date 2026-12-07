@@ -819,7 +819,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         }
         const auto outputA = resources.RenderTargets().Create(320, 180);
         const auto outputB = resources.RenderTargets().Create(640, 360);
-        auto& rendering = resources.Rendering();
+        auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& viewA = rendering.View(1);
         auto& viewB = rendering.View(2);
         renderer::RenderSettings settings;
@@ -986,7 +986,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         resources.Release(scaledOutput);
 
         const auto releasedHdr = viewA.hdr;
-        resources.ReleaseRenderView(1);
+        resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().ReleaseView(1);
         EXPECT_EQ(resources.Get(releasedHdr), nullptr);
         EXPECT_EQ(resources.Get(exposureA), nullptr);
         EXPECT_EQ(resources.Get(cbA), nullptr);
@@ -996,11 +996,11 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         EXPECT_FALSE(rendering.View(2).hdr.IsValid());
 
         renderer::ResourceManager otherResources(device);
-        EXPECT_NE(&resources.Rendering(), &otherResources.Rendering());
-        resources.Rendering().View(3).taa.valid = true;
+        EXPECT_NE(&resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>(), &otherResources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>());
+        resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).taa.valid = true;
         resources.Lifetime().Reset();
-        EXPECT_FALSE(resources.Rendering().View(3).taa.valid);
-        EXPECT_FALSE(resources.Rendering().View(3).hdr.IsValid());
+        EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).taa.valid);
+        EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).hdr.IsValid());
     }
     bundle.imguiRenderer.reset();
     device.Shutdown();

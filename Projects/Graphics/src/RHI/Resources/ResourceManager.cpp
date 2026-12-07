@@ -1,5 +1,5 @@
 /// @file    ResourceManager.cpp
-/// @brief   Renderer リソース管理の窓口 (ResourceManager) の生成・破棄と、描画状態の持ち主 (IRenderStateOwner) の保持。
+/// @brief   Renderer リソース管理の窓口 (ResourceManager) の生成・破棄。
 /// @author  Hasegawa Jin
 /// @date    2026-05-22
 /// @note 実装は責務ごとに分かれている: 登録簿 (ResourceRegistry.cpp)、寿命 (ResourceLifetime.cpp)、診断 (ResourceDiagnostics.cpp)、
@@ -29,13 +29,6 @@ ResourceManager::~ResourceManager()
 
     if (s_activeResourceManager == this) {
         s_activeResourceManager = nullptr;
-    }
-}
-
-void ResourceManager::ReleaseRenderView(uint32_t key)
-{
-    if (m_renderState) {
-        m_renderState->ReleaseView(key);
     }
 }
 

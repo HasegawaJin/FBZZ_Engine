@@ -47,7 +47,6 @@
 namespace fbzz::renderer {
 
 class IRenderer;
-class RenderResources;
 
 /// @brief Renderer リソースの組み立て役。登録簿を継承し、寿命・診断・種類ごとの窓口を部品として持つ。
 /// @note `resources.Get(handle)` / `Release(handle)` / `Update(handle, ...)` は継承した ResourceRegistry の関数。
@@ -82,11 +81,6 @@ public:
     [[nodiscard]] PipelineStateStore& Pipelines() { return m_pipelineStateStore; }
     [[nodiscard]] const PipelineStateStore& Pipelines() const { return m_pipelineStateStore; }
     /// @}
-
-    /// @note 描画状態は Manager ごとに独立し、Reset で GPU 実体とともに破棄する。
-    /// @note 定義は Features の RenderResources.cpp にある。RHI は前方宣言と IRenderStateOwner だけを持ち、Features を include しない。
-    FBZZ_GRAPHICS_API RenderResources& Rendering();
-    FBZZ_GRAPHICS_API void ReleaseRenderView(uint32_t key);
 
     /// @note Application が初期化時に登録する唯一のインスタンス。
     /// @note System から ResourceManager& を受け取れない場面で使うフォールバック。

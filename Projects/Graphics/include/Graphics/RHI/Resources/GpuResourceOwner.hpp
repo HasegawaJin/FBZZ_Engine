@@ -6,6 +6,7 @@
 /// @note 持ち主 (パス・システム) は資源を «使う直前» に自分で検査して作らず、この 2 つのフックで寿命を持つ。
 /// @note ResourceManager が登録された持ち主へ、作成・解放・リセットの各時点で通知する。
 #pragma once
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 
 namespace fbzz::renderer {
 
@@ -31,6 +32,13 @@ public:
     /// @param[in] resources 資源の返却先。
     /// @note 何度呼んでも安全 (2 回目以降は何もしない) にすること。
     virtual void ReleaseResources(ResourceManager& resources) = 0;
+
+    /// @brief レンダーターゲットが返却される直前に呼ばれ、それを参照している持ち主の資源を手放させる。
+    /// @param[in] target 返却されるレンダーターゲットのハンドル。まだ有効で、このフックの後に実体が消える。
+    /// @note 既定では何もしない。ビューの出力先のように、他者のレンダーターゲットを指して持つ持ち主だけが上書きする。
+    /// @note 描画スレッドで、ResourceManager::Release(target) の中から呼ばれる。登録済みの全持ち主へ登録順に通知する。
+    /// @note フックの中で持ち主の登録・解除はしない。自分が持つ資源の Release は呼んでよい (再び通知されるので再入に耐えること)。
+    virtual void OnRenderTargetReleased([[maybe_unused]] ResourceHandle<RenderTargetTag> target) {}
 };
 
 } // namespace fbzz::renderer
