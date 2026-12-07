@@ -213,7 +213,7 @@ void ResetWorkingMeshlet(WorkingMeshlet& meshlet)
     return true;
 }
 
-void ReleaseBlobs(ResourceManager& resources,
+void ReleaseBlobs(ResourceRegistry& resources,
                   const std::vector<ResourceHandle<BufferTag>>& handles)
 {
     for (ResourceHandle<BufferTag> handle : handles) {
@@ -651,8 +651,8 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
 
     BufferResourceMetadata vertexMetadata{};
     BufferResourceMetadata indexMetadata{};
-    if (!resources.GetBufferMetadata(vertexBuffer, vertexMetadata)
-        || !resources.GetBufferMetadata(indexBuffer, indexMetadata)) {
+    if (!resources.Buffers().GetMetadata(vertexBuffer, vertexMetadata)
+        || !resources.Buffers().GetMetadata(indexBuffer, indexMetadata)) {
         return false;
     }
 
@@ -758,8 +758,8 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
 
     BufferResourceMetadata verifiedVertexMetadata{};
     BufferResourceMetadata verifiedIndexMetadata{};
-    if (!resources.GetBufferMetadata(vertexBuffer, verifiedVertexMetadata) ||
-        !resources.GetBufferMetadata(indexBuffer, verifiedIndexMetadata) ||
+    if (!resources.Buffers().GetMetadata(vertexBuffer, verifiedVertexMetadata) ||
+        !resources.Buffers().GetMetadata(indexBuffer, verifiedIndexMetadata) ||
         !SameInputVersions(verifiedVertexMetadata, verifiedIndexMetadata,
                            vertexMetadata.contentVersion, indexMetadata.contentVersion)) {
         return false;
@@ -838,7 +838,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     if (blobBytes.size() > kMaximumCacheBytes) {
         return false;
     }
-    ResourceHandle<BufferTag> blob = resources.CreateVertexBuffer(
+    ResourceHandle<BufferTag> blob = resources.Buffers().CreateVertex(
         blobBytes.data(), blobBytes.size(), sizeof(uint32_t));
     if (!blob.IsValid()) {
         FBZZ_LOG_WARN("MeshletGeometryCache: backend failed to create the packed blob buffer");
@@ -853,8 +853,8 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
 
     BufferResourceMetadata finalVertexMetadata{};
     BufferResourceMetadata finalIndexMetadata{};
-    if (!resources.GetBufferMetadata(vertexBuffer, finalVertexMetadata) ||
-        !resources.GetBufferMetadata(indexBuffer, finalIndexMetadata) ||
+    if (!resources.Buffers().GetMetadata(vertexBuffer, finalVertexMetadata) ||
+        !resources.Buffers().GetMetadata(indexBuffer, finalIndexMetadata) ||
         !SameInputVersions(finalVertexMetadata, finalIndexMetadata,
                            vertexMetadata.contentVersion, indexMetadata.contentVersion)) {
         resources.Release(blob);
@@ -926,7 +926,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     return accepted;
 }
 
-void MeshletGeometryCache::Invalidate(ResourceManager& resources,
+void MeshletGeometryCache::Invalidate(ResourceRegistry& resources,
                                       ResourceHandle<BufferTag> buffer)
 {
     std::vector<ResourceHandle<BufferTag>> releaseHandles;
@@ -955,7 +955,7 @@ void MeshletGeometryCache::Invalidate(ResourceManager& resources,
     ReleaseBlobs(resources, releaseHandles);
 }
 
-void MeshletGeometryCache::Release(ResourceManager& resources)
+void MeshletGeometryCache::Release(ResourceRegistry& resources)
 {
     std::vector<ResourceHandle<BufferTag>> releaseHandles;
     {

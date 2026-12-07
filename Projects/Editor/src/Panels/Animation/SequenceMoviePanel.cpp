@@ -271,7 +271,7 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
         std::filesystem::remove(parent / m_name.data() / "Encoding.mp4", error);
         return false;
     }
-    job->target = ctx.resources->CreateRenderTarget(job->width, job->height);
+    job->target = ctx.resources->RenderTargets().Create(job->width, job->height);
     m_output = FileSystem::PathToUtf8(job->directory);
     m_saved = 0;
     m_total = job->clock.frameCount;

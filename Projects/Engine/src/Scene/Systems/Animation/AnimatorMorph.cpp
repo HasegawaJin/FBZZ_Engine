@@ -43,7 +43,7 @@ void UploadMorphedVertices(const renderer::Mesh& mesh, const SkinnedMeshRenderer
     if (buffer.IsValid()) {
         resources.Update(buffer.Get(), vertices.data(), byteSize);
     } else {
-        buffer = resources.CreateVertexBuffer(vertices.data(), byteSize, sizeof(Vertex));
+        buffer = resources.Buffers().CreateVertex(vertices.data(), byteSize, sizeof(Vertex));
     }
 }
 

@@ -177,7 +177,7 @@ StaticShadowCacheView PrepareViewDirectionalShadowCache(ResourceManager& resourc
     if (atlas.Ensure(resources, size, size, 0)) {
         cascades = {};
     }
-    if (!resources.Get(resources.GetDepthTexture(atlas.Handle())) || !resources.Get(shared.depthCopyShader)) {
+    if (!resources.Get(resources.RenderTargets().GetDepthTexture(atlas.Handle())) || !resources.Get(shared.depthCopyShader)) {
         atlas.Release(resources);
         cascades = {};
         shadows = PrepareShadows(camera, settings, bounds, lightDirection, shadowDistance, shadowBias);

@@ -57,16 +57,16 @@ struct DebugDrawGpu final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override
     {
-        shader   = resources.LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
-        cameraCB = resources.CreateConstantBuffer(sizeof(DebugCamCB));
-        pso      = resources.CreatePipelineState({ RasterizerMode::SOLID,
+        shader   = resources.Shaders().Load("Assets/Shaders/Debug/DebugDraw.hlsl");
+        cameraCB = resources.Buffers().CreateConstant(sizeof(DebugCamCB));
+        pso      = resources.Pipelines().Create({ RasterizerMode::SOLID,
                                              BlendMode::OPAQUE_BLEND,
                                              DepthMode::DEPTH_OFF });
         // 深度は読むだけ。書くと後続の半透明パスを乱す。
-        depthPso = resources.CreatePipelineState({ RasterizerMode::SOLID,
+        depthPso = resources.Pipelines().Create({ RasterizerMode::SOLID,
                                              BlendMode::OPAQUE_BLEND,
                                              DepthMode::DEPTH_READ });
-        triPso   = resources.CreatePipelineState({ RasterizerMode::SOLID_NOCULL,
+        triPso   = resources.Pipelines().Create({ RasterizerMode::SOLID_NOCULL,
                                              BlendMode::ALPHA_BLEND,
                                              DepthMode::DEPTH_READ });
 

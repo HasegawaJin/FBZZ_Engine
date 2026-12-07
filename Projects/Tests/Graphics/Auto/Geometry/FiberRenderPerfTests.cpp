@@ -119,13 +119,13 @@ protected:
         r::SetShaderPathResolver(ResolveFiberShader);
         m_resources = std::make_unique<r::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
-        m_color = resources.CreateRenderTarget(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
-        m_shadow = resources.CreateRenderTarget(2048, 2048, {0, r::Format::RGBA16F, true, false});
-        m_handles.frameCB = resources.CreateConstantBuffer(sizeof(r::PerFrameCB));
-        m_handles.objectCB = resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
-        m_handles.lightCB = resources.CreateConstantBuffer(sizeof(r::LightConstantsCB));
-        m_handles.shadowCB = resources.CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-        m_handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
+        m_color = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
+        m_shadow = resources.RenderTargets().Create(2048, 2048, {0, r::Format::RGBA16F, true, false});
+        m_handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        m_handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        m_handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        m_handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        m_handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1.0f, 0.2f};
         light.lightColor = {1, 1, 1}; light.lightIntensity = 1;
@@ -172,7 +172,7 @@ protected:
         if (!r::UpdateFiberPlacement(mesh, paint, options, placement)) { ADD_FAILURE() << "Fiber placement failed"; return prepared; }
         prepared.roots = placement.bladeCount;
         EXPECT_NEAR(prepared.roots, requested, 1000u);
-        const auto white = m_resources->GetWhiteTexture();
+        const auto white = m_resources->Textures().GetWhite();
         const auto* mask = m_resources->Get(white);
         if (!mask) { ADD_FAILURE() << "Fiber white mask missing"; return prepared; }
         for (const auto& chunk : placement.chunks) {
@@ -194,7 +194,7 @@ protected:
                 surface.material.m_gravityBend = 0.005f; surface.material.m_transmission = 0.55f;
                 surface.frame.m_wind = {1.5f, 0, 0.5f}; surface.frame.m_time = 2;
                 surface.blades.m_bladeCount = count;
-                surface.blades.m_blades = m_resources->CreateGpuLocalStructuredBuffer(chunk.roots.data() + first, count, sizeof(r::FiberBladeRoot));
+                surface.blades.m_blades = m_resources->Buffers().CreateGpuLocalStructured(chunk.roots.data() + first, count, sizeof(r::FiberBladeRoot));
                 EXPECT_TRUE(surface.blades.m_blades.IsValid());
                 prepared.scene->EditView().fibers.push_back(std::move(surface));
             }
@@ -238,9 +238,9 @@ protected:
         for (size_t pass = 0; pass < SUFFIXES.size(); ++pass) {
             const auto logicalPath = std::string(shaderStem) + SUFFIXES[pass] + ".hlsl";
             const auto shaderPath = util::StringUtils::PathToUtf8(ResolveFiberShader(logicalPath));
-            const auto shader = m_resources->LoadShader(shaderPath);
+            const auto shader = m_resources->Shaders().Load(shaderPath);
             ASSERT_TRUE(shader);
-            EXPECT_EQ(m_resources->GetShaderCapabilities(shader).SupportsInstancedFiberBlade(), instanced);
+            EXPECT_EQ(m_resources->Shaders().GetCapabilities(shader).SupportsInstancedFiberBlade(), instanced);
             appearance->shaders[pass * 2] = shader;
         }
         const auto* shader = m_resources->Get(appearance->shaders[0]);
@@ -256,7 +256,7 @@ protected:
             if (instanced) {
                 constexpr uint8_t CARD_PIXELS[]{255, 255, 255, 255, 128, 255, 128, 32,
                                                 128, 255, 128, 32, 255, 255, 255, 255};
-                if (!m_cardAlbedo) m_cardAlbedo = m_resources->CreateTexture(CARD_PIXELS, 2, 2);
+                if (!m_cardAlbedo) m_cardAlbedo = m_resources->Textures().Create(CARD_PIXELS, 2, 2);
                 const auto* card = m_resources->Get(m_cardAlbedo);
                 ASSERT_NE(card, nullptr);
                 index = card->GetBindlessIndex();
@@ -278,7 +278,7 @@ protected:
         auto& resources = *m_resources;
         r::ResourceHandle<r::RenderTargetTag> duplicateTarget;
         if (duplicate) {
-            duplicateTarget = resources.CreateRenderTarget(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
+            duplicateTarget = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
             EXPECT_TRUE(duplicateTarget);
         }
         const auto frustum = math::Frustum::FromViewProjection(camera.GetViewProjection());
@@ -436,7 +436,7 @@ protected:
         Begin(); device.SetRenderTarget(target, resources); device.Clear({0, 0, 0, 0});
         r::DrawCall draw;
         draw.shader = shader; draw.pipelineState = state; draw.vertexCount = 3;
-        draw.textures[7] = resources.GetDepthTexture(m_shadow);
+        draw.textures[7] = resources.RenderTargets().GetDepthTexture(m_shadow);
         device.Submit(draw, resources); End();
         std::vector<float> pixels; uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, pixels, width, height));
@@ -622,7 +622,7 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
     const auto unbound = RenderOnce(prepared.scene, camera);
     EXPECT_EQ(ExpectFiniteImage(unbound, false), 0u);
 
-    const auto environment = m_resources->CreateCubemapRenderTarget(8);
+    const auto environment = m_resources->RenderTargets().CreateCubemap(8);
     ASSERT_TRUE(environment);
     Begin();
     for (uint32_t face = 0; face < 6; ++face) {
@@ -630,8 +630,8 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
         m_bundle.renderer->Clear({0.1f, 0.3f, 0.7f, 1});
     }
     End();
-    m_handles.iblIrradiance = m_handles.iblPrefilter = m_resources->GetCubemapTexture(environment);
-    m_handles.iblBrdfLut = m_resources->GetWhiteTexture();
+    m_handles.iblIrradiance = m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(environment);
+    m_handles.iblBrdfLut = m_resources->Textures().GetWhite();
     const auto shaded = RenderOnce(prepared.scene, camera);
     EXPECT_GT(ExpectFiniteImage(shaded, true), 100u);
     double red = 0, green = 0, blue = 0;
@@ -653,7 +653,7 @@ TEST_F(FiberRenderPerfTest, ColliderShapeLayoutCompilesForEveryFiberPassAndSkinn
         for (const char* pass : {"", "GBuffer", "Velocity", "Shadow", "Selection"}) {
             const auto path = std::string("Assets/Shaders/Fiber/") + family + pass + ".hlsl";
             SCOPED_TRACE(path);
-            const auto handle = m_resources->LoadShader(path);
+            const auto handle = m_resources->Shaders().Load(path);
             ASSERT_TRUE(handle.IsValid()); ASSERT_NE(m_resources->Get(handle), nullptr);
         }
 }
@@ -739,10 +739,10 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
     std::filesystem::copy_file(sourceRoot.parent_path().parent_path()
         / "Projects/Tests/Graphics/Fixtures/MeshletDepthRead.hlsl", shaderRoot / "Depth.hlsl", error);
     ASSERT_FALSE(error);
-    const auto shader = m_resources->LoadShader((shaderRoot / "Depth.hlsl").generic_string());
-    const auto state = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+    const auto shader = m_resources->Shaders().Load((shaderRoot / "Depth.hlsl").generic_string());
+    const auto state = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
-    const auto target = m_resources->CreateRenderTarget(2048, 2048, {1, r::Format::RGBA32F, false});
+    const auto target = m_resources->RenderTargets().Create(2048, 2048, {1, r::Format::RGBA32F, false});
     ASSERT_TRUE(shader && state && target);
     constexpr size_t PIXELS = 2048u * 2048u;
     constexpr float HEIGHT = 0.18f, WORLD_TOLERANCE = 0.002f;

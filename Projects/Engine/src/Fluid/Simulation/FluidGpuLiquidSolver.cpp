@@ -687,7 +687,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
                   "kKernelPaths は Kernel の並びと 1:1");
     for (std::size_t i = 0; i < Impl::KernelCount; ++i) {
         if (!s.kernels[i].IsValid()) {
-            s.kernels[i] = resources.LoadShader(AssetManager::ResolveAssetPath(kKernelPaths[i]));
+            s.kernels[i] = resources.Shaders().Load(AssetManager::ResolveAssetPath(kKernelPaths[i]));
         }
         if (!s.kernels[i].IsValid()) {
             outError = std::string("液体の Compute シェーダーを読み込めません: ") + kKernelPaths[i];
@@ -708,17 +708,17 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     s.sortCount = GpuLiquidSortCount(s.particleCount);
     const auto count = static_cast<std::uint32_t>(s.particleCount);
     constexpr auto kFloat4 = static_cast<std::uint32_t>(sizeof(float) * 4u);
-    s.spawn = resources.CreateRWStructuredBuffer(spawns.data(), count * 2u, kFloat4);
+    s.spawn = resources.Buffers().CreateRWStructured(spawns.data(), count * 2u, kFloat4);
     for (auto& buffer : s.state) {
-        buffer = resources.CreateRWStructuredBuffer(nullptr, count * 2u, kFloat4);
+        buffer = resources.Buffers().CreateRWStructured(nullptr, count * 2u, kFloat4);
     }
     for (auto& buffer : s.predicted) {
-        buffer = resources.CreateRWStructuredBuffer(nullptr, count, kFloat4);
+        buffer = resources.Buffers().CreateRWStructured(nullptr, count, kFloat4);
     }
-    s.lambda = resources.CreateRWStructuredBuffer(nullptr, count, static_cast<std::uint32_t>(sizeof(float)));
-    s.sortBuffer = resources.CreateRWStructuredBuffer(nullptr, s.sortCount,
+    s.lambda = resources.Buffers().CreateRWStructured(nullptr, count, static_cast<std::uint32_t>(sizeof(float)));
+    s.sortBuffer = resources.Buffers().CreateRWStructured(nullptr, s.sortCount,
                                                       static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
-    s.rangeBuffer = resources.CreateRWStructuredBuffer(nullptr, count * 9u,
+    s.rangeBuffer = resources.Buffers().CreateRWStructured(nullptr, count * 9u,
                                                        static_cast<std::uint32_t>(sizeof(std::uint32_t) * 2u));
     bool ok = s.spawn.IsValid() && s.lambda.IsValid() && s.sortBuffer.IsValid() && s.rangeBuffer.IsValid();
     for (const auto& buffer : s.state) {
@@ -738,13 +738,13 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     s.stepConstants.resize(constantCount);
     for (auto& constants : s.stepConstants)
         if (!constants.IsValid()) {
-            constants = resources.CreateConstantBuffer(sizeof(LiquidStepConstants));
+            constants = resources.Buffers().CreateConstant(sizeof(LiquidStepConstants));
         }
     if (!s.outputConstants.IsValid()) {
-        s.outputConstants = resources.CreateConstantBuffer(sizeof(LiquidStepConstants));
+        s.outputConstants = resources.Buffers().CreateConstant(sizeof(LiquidStepConstants));
     }
     const auto makePass = [&](const LiquidPassConstants& value) {
-        const Impl::ConstantHandle handle = resources.CreateConstantBuffer(sizeof(LiquidPassConstants));
+        const Impl::ConstantHandle handle = resources.Buffers().CreateConstant(sizeof(LiquidPassConstants));
         if (handle.IsValid()) {
             resources.Update(handle, &value, sizeof(value));
         }

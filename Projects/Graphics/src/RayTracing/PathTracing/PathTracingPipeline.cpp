@@ -91,7 +91,7 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
     auto& resources = context.resources;
     const uint32_t count = context.width * context.height;
     if (!resources.Get(rayShared.gameReconstructionShader)) {
-        rayShared.gameReconstructionShader = resources.LoadShader("Assets/Shaders/RayTracing/RayGameReconstruction.cs.hlsl");
+        rayShared.gameReconstructionShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayGameReconstruction.cs.hlsl");
     }
     if (!resources.Get(rayShared.gameReconstructionShader) || !resources.Get(view.gbuffer)
         || !resources.Get(shared.gbufferShader)) {
@@ -103,24 +103,24 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
         for (const auto history : game.reconstructionHistory) {
             resources.Release(history);
         }
-        game.transport = resources.CreateRWStructuredBuffer(nullptr, count, sizeof(RayGameTransportRecord));
-        game.surface = resources.CreateRWStructuredBuffer(nullptr, count, sizeof(RayReconstructionSurface));
+        game.transport = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayGameTransportRecord));
+        game.surface = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayReconstructionSurface));
         for (auto& history : game.reconstructionHistory) {
-            history = resources.CreateRWStructuredBuffer(nullptr, count, sizeof(RayReconstructionHistoryRecord));
+            history = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayReconstructionHistoryRecord));
         }
         game.historyValid = false;
         game.historyReadIndex = 0;
     }
     if (!resources.Get(game.traceConstants)) {
-        game.traceConstants = resources.CreateConstantBuffer(sizeof(RayGameTraceConstants));
+        game.traceConstants = resources.Buffers().CreateConstant(sizeof(RayGameTraceConstants));
     }
     if (!resources.Get(game.reconstructionConstants)) {
-        game.reconstructionConstants = resources.CreateConstantBuffer(sizeof(RayReconstructionConstants));
+        game.reconstructionConstants = resources.Buffers().CreateConstant(sizeof(RayReconstructionConstants));
     }
     std::vector<RayGameMotionRecord> motion;
     std::vector<uint32_t> content;
     AppendGameWords(content, state.scene.sceneGeneration);
-    AppendGameWords(content, resources.GetShaderVersion());
+    AppendGameWords(content, resources.Shaders().Version());
     AppendGameWords(content, state.pathScene.lighting.environmentContentVersion);
     // カメラ姿勢・サンプル番号・reset は内容版でない。通常の移動は再投影へ渡す。
     AppendGameWords(content, state.constantsData.lightDirection);
@@ -192,7 +192,7 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
     game.motionInstances = {};
     // 毎フレームの変換表は immutable UPLOAD。default buffer 作成時の同期 Flush を避ける。
     if (!motion.empty()) {
-        game.motionInstances = resources.CreateStructuredBuffer(motion.data(),
+        game.motionInstances = resources.Buffers().CreateStructured(motion.data(),
             static_cast<uint32_t>(motion.size()), sizeof(RayGameMotionRecord));
     }
     // 遅延ディスクリプターを確保できたビューだけを Game で利用可能とする。
@@ -245,7 +245,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
             if (!BuildRayEnvironmentDistribution(environment, distribution)) {
                 return false;
             }
-            const auto table = context.resources.CreateStructuredBuffer(distribution.records.data(),
+            const auto table = context.resources.Buffers().CreateStructured(distribution.records.data(),
                 static_cast<uint32_t>(distribution.records.size()), sizeof(RayEnvironmentRecord));
             if (!context.resources.Get(table)) {
                 return false;
@@ -315,13 +315,13 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     }
     auto& resources = context.resources;
     if (!resources.Get(rayShared.pathShader)) {
-        rayShared.pathShader = resources.LoadShader("Assets/Shaders/RayTracing/RayPathTrace.cs.hlsl");
+        rayShared.pathShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayPathTrace.cs.hlsl");
     }
     if (!resources.Get(rayShared.pathResolveShader)) {
-        rayShared.pathResolveShader = resources.LoadShader("Assets/Shaders/RayTracing/RayPathResolve.hlsl");
+        rayShared.pathResolveShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayPathResolve.hlsl");
     }
     if (!resources.Get(rayShared.pathResolvePSO)) {
-        rayShared.pathResolvePSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL,
+        rayShared.pathResolvePSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL,
             BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
     }
     if (!resources.Get(rayShared.pathShader) || !resources.Get(rayShared.pathResolveShader)
@@ -349,19 +349,19 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         resources.Release(state.game.motionInstances); resources.Release(state.game.traceConstants);
         resources.Release(state.game.reconstructionConstants);
         state.game = {};
-        state.output = resources.CreateComputeTexture(context.width, context.height);
-        state.firstSurface = resources.CreateComputeTexture(context.width, context.height);
-        state.firstMaterial = resources.CreateComputeTexture(context.width, context.height);
-        state.firstGeometry = resources.CreateComputeTexture(context.width, context.height);
+        state.output = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
+        state.firstSurface = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
+        state.firstMaterial = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
+        state.firstGeometry = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
         // 初期値は shader が reset 時に全画素へ書く。nullptr によりフレーム内の同期 upload を避ける。
-        state.historyBuffer = resources.CreateRWStructuredBuffer(nullptr, static_cast<uint32_t>(pixelCount), sizeof(RayPathHistoryRecord));
-        state.idsBuffer = resources.CreateRWStructuredBuffer(nullptr, static_cast<uint32_t>(pixelCount), sizeof(RayPathIdRecord));
+        state.historyBuffer = resources.Buffers().CreateRWStructured(nullptr, static_cast<uint32_t>(pixelCount), sizeof(RayPathHistoryRecord));
+        state.idsBuffer = resources.Buffers().CreateRWStructured(nullptr, static_cast<uint32_t>(pixelCount), sizeof(RayPathIdRecord));
         state.width = context.width;
         state.height = context.height;
         state.history.Reset();
     }
     if (!resources.Get(state.constants)) {
-        state.constants = resources.CreateConstantBuffer(sizeof(RayPathTraceConstants));
+        state.constants = resources.Buffers().CreateConstant(sizeof(RayPathTraceConstants));
     }
     if (state.emitterRevision != state.pathScene.contentRevision
         || (!state.pathScene.emitters.empty() && !resources.Get(state.emitters))
@@ -374,15 +374,15 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         state.deltaLights = {};
         state.shapes = {};
         if (!state.pathScene.emitters.empty()) {
-            state.emitters = resources.CreateStructuredBuffer(state.pathScene.emitters.data(),
+            state.emitters = resources.Buffers().CreateStructured(state.pathScene.emitters.data(),
                 static_cast<uint32_t>(state.pathScene.emitters.size()), sizeof(RayPathEmitterRecord));
         }
         if (!state.pathScene.deltaLights.empty()) {
-            state.deltaLights = resources.CreateStructuredBuffer(state.pathScene.deltaLights.data(),
+            state.deltaLights = resources.Buffers().CreateStructured(state.pathScene.deltaLights.data(),
                 static_cast<uint32_t>(state.pathScene.deltaLights.size()), sizeof(RayPathDeltaRecord));
         }
         if (!state.pathScene.shapes.empty()) {
-            state.shapes = resources.CreateStructuredBuffer(state.pathScene.shapes.data(),
+            state.shapes = resources.Buffers().CreateStructured(state.pathScene.shapes.data(),
                 static_cast<uint32_t>(state.pathScene.shapes.size()), sizeof(RayPathShapeRecord));
         }
         state.emitterRevision = state.pathScene.contentRevision;
@@ -427,7 +427,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     integrator.maxDistance = (std::numeric_limits<float>::max)();
     // device 再生成は RenderResources ごと破棄する。shader hot reload は Manager の版で棄却する。
     const auto key = MakeRayPathHistoryKey(state.pathScene, context.camera, context.width, context.height,
-        integrator, 1, resources.GetShaderVersion());
+        integrator, 1, resources.Shaders().Version());
     constants.resetHistory = state.history.Prepare(key) || state.history.GetSampleCount() == 0 ? 1u : 0u;
     constants.width = context.width;
     constants.height = context.height;

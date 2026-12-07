@@ -116,10 +116,10 @@ void RenderPassCapture::CollectImages(RenderPassContext& ctx, const std::string&
             if (name == resname::GBUFFER) {
                 label += slot == 0 ? " (Albedo / Roughness)" : " (Normal / Metallic)";
             }
-            addTexture(std::move(label), ctx.resources.GetColorTexture(target, slot), false, false);
+            addTexture(std::move(label), ctx.resources.RenderTargets().GetColorTexture(target, slot), false, false);
         }
         if (std::find(m_depthTargets.begin(), m_depthTargets.end(), name) != m_depthTargets.end()) {
-            addTexture(name + " / Depth", ctx.resources.GetDepthTexture(target), true,
+            addTexture(name + " / Depth", ctx.resources.RenderTargets().GetDepthTexture(target), true,
                        IsCameraDepthTarget(name));
         }
     } else {
@@ -132,13 +132,13 @@ bool RenderPassCapture::EnsurePreviewPipeline(RenderPassContext& ctx)
     // 寿命は持ち主のフックが持つ。Reset では ReleaseResources が先に呼ばれ、ここへは空の状態で来る。
     m_binding.Bind(ctx.resources, *this);
     if (!ctx.resources.Get(m_shader)) {
-        m_shader = ctx.resources.LoadShader("Assets/Shaders/Debug/RenderPassPreview.hlsl");
+        m_shader = ctx.resources.Shaders().Load("Assets/Shaders/Debug/RenderPassPreview.hlsl");
     }
     if (!ctx.resources.Get(m_pipelineState)) {
         renderer::PipelineStateDesc desc;
         desc.rasterizer = renderer::RasterizerMode::SOLID_NOCULL;
         desc.depth = renderer::DepthMode::DEPTH_OFF;
-        m_pipelineState = ctx.resources.CreatePipelineState(desc);
+        m_pipelineState = ctx.resources.Pipelines().Create(desc);
     }
     return ctx.resources.Get(m_shader) && ctx.resources.Get(m_pipelineState);
 }
@@ -150,7 +150,7 @@ bool RenderPassCapture::BlitPreview(RenderPassContext& ctx, const OutputInfo& ou
 {
     // 定数バッファは画像ごとに持つ。1 本を使い回すと、描画がまとめて走るバックエンドでは全タイルが最後の設定で出る。枚数ぶん持たせても 32 bytes × 数十なので正しさを取る。
     if (!ctx.resources.Get(constants)) {
-        constants = ctx.resources.CreateConstantBuffer(sizeof(PreviewConstants));
+        constants = ctx.resources.Buffers().CreateConstant(sizeof(PreviewConstants));
     }
     if (!ctx.resources.Get(constants) || !ctx.resources.Get(dst.Handle())) {
         return false;
@@ -410,7 +410,7 @@ void RenderPassCapture::ReleaseResources(renderer::ResourceManager& resources)
     m_preview.Release(resources);
     resources.Release(m_pipelineState);
     resources.Release(m_constants);
-    // LoadShader のキャッシュは ResourceManager が所有する。
+    // Shaders().Load のキャッシュは ResourceManager が所有する。
     m_shader = {};
     m_pipelineState = {};
     m_constants = {};

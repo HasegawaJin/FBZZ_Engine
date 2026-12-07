@@ -14,6 +14,7 @@
 
 namespace fbzz::renderer {
 
+class BufferStore;
 class ResourceManager;
 struct AccelerationStructureDesc;
 
@@ -26,11 +27,11 @@ public:
     virtual bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag>, ResourceManager&) { return false; }
 
 private:
-    friend class ResourceManager;
+    friend class BufferStore;
     friend class ThreadedRendererResources;
     friend struct RendererInterfaceProbe; ///< 表の各行がこのインターフェースの宣言であることを確かめるテスト用。
 
-    /// @note 生成の入口は ResourceManager だけが呼べる。入力は生成時に複製する。
+    /// @note 生成の入口は BufferStore だけが呼べる。入力は生成時に複製する。
     virtual std::unique_ptr<IAccelerationStructure> CreateNativeAccelerationStructure(
         const AccelerationStructureDesc&, ResourceManager&) { return nullptr; }
 };

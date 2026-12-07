@@ -50,20 +50,20 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_shader = resources.LoadShader((root / "RayTracing/RayPathTrace.cs.hlsl").generic_string());
-        m_copy = resources.LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_read = resources.LoadShader((root / "../../Projects/Tests/Graphics/Shaders/RayPathHistoryRead.cs.hlsl").generic_string());
+        m_shader = resources.Shaders().Load((root / "RayTracing/RayPathTrace.cs.hlsl").generic_string());
+        m_copy = resources.Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_read = resources.Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/RayPathHistoryRead.cs.hlsl").generic_string());
         ASSERT_TRUE(m_shader.IsValid() && m_copy.IsValid() && m_read.IsValid());
-        m_target = resources.CreateRenderTarget(1, 1, {1, renderer::Format::RGBA16F, false});
-        m_copyState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_target = resources.RenderTargets().Create(1, 1, {1, renderer::Format::RGBA16F, false});
+        m_copyState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_state.output = resources.CreateComputeTexture(1, 1);
-        m_state.firstSurface = resources.CreateComputeTexture(1, 1);
-        m_state.firstMaterial = resources.CreateComputeTexture(1, 1);
-        m_state.firstGeometry = resources.CreateComputeTexture(1, 1);
-        m_state.historyBuffer = resources.CreateRWStructuredBuffer(nullptr, 1, sizeof(renderer::RayPathHistoryRecord));
-        m_state.idsBuffer = resources.CreateRWStructuredBuffer(nullptr, 1, sizeof(renderer::RayPathIdRecord));
-        m_state.constants = resources.CreateConstantBuffer(sizeof(renderer::RayPathTraceConstants));
+        m_state.output = resources.RenderTargets().CreateComputeTexture(1, 1);
+        m_state.firstSurface = resources.RenderTargets().CreateComputeTexture(1, 1);
+        m_state.firstMaterial = resources.RenderTargets().CreateComputeTexture(1, 1);
+        m_state.firstGeometry = resources.RenderTargets().CreateComputeTexture(1, 1);
+        m_state.historyBuffer = resources.Buffers().CreateRWStructured(nullptr, 1, sizeof(renderer::RayPathHistoryRecord));
+        m_state.idsBuffer = resources.Buffers().CreateRWStructured(nullptr, 1, sizeof(renderer::RayPathIdRecord));
+        m_state.constants = resources.Buffers().CreateConstant(sizeof(renderer::RayPathTraceConstants));
         m_state.width = m_state.height = 1;
         m_state.scene.sceneGeneration = 42;
         m_camera.m_position = {};
@@ -98,7 +98,7 @@ protected:
         m_vertices.push_back(vertices);
         renderer::RaySceneGeometry geometry;
         auto& key = geometry.key;
-        key.vertices = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        key.vertices = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
         key.vertexContentVersion = m_resources->Get(key.vertices)->GetContentVersion();
         key.vertexStride = sizeof(renderer::Vertex);
         key.vertexCount = 3;
@@ -126,7 +126,7 @@ protected:
     }
     void BindNormalTexture(uint32_t instance, const std::array<uint8_t, 4>& rgba)
     {
-        const auto texture = m_resources->CreateTexture(rgba.data(), 1, 1);
+        const auto texture = m_resources->Textures().Create(rgba.data(), 1, 1);
         auto& material = m_state.scene.instances[instance].surface;
         material.textureMask |= 2u;
         material.textures[1] = {texture, m_resources->Get(texture)->GetContentVersion()};
@@ -156,13 +156,13 @@ protected:
     {
         renderer::RaySceneGeometry geometry;
         auto& key = geometry.key;
-        key.vertices = m_resources->CreateVertexBuffer(vertices.data(),
+        key.vertices = m_resources->Buffers().CreateVertex(vertices.data(),
             static_cast<uint32_t>(vertices.size() * sizeof(renderer::Vertex)), sizeof(renderer::Vertex));
         key.vertexContentVersion = m_resources->Get(key.vertices)->GetContentVersion();
         key.vertexStride = sizeof(renderer::Vertex);
         key.vertexCount = static_cast<uint32_t>(vertices.size());
         if (!indices.empty()) {
-            key.indices = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+            key.indices = m_resources->Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
             key.indexContentVersion = m_resources->Get(key.indices)->GetContentVersion();
             key.indexCount = static_cast<uint32_t>(indices.size());
         }
@@ -262,11 +262,11 @@ protected:
             resources.Release(m_state.emitters);
             resources.Release(m_state.deltaLights);
             resources.Release(m_state.shapes);
-            m_state.emitters = constants.emitterCount ? resources.CreateStructuredBuffer(m_state.pathScene.emitters.data(),
+            m_state.emitters = constants.emitterCount ? resources.Buffers().CreateStructured(m_state.pathScene.emitters.data(),
                 constants.emitterCount, sizeof(renderer::RayPathEmitterRecord)) : renderer::ResourceHandle<renderer::StructuredBufferTag>{};
-            m_state.deltaLights = constants.deltaLightCount ? resources.CreateStructuredBuffer(m_state.pathScene.deltaLights.data(),
+            m_state.deltaLights = constants.deltaLightCount ? resources.Buffers().CreateStructured(m_state.pathScene.deltaLights.data(),
                 constants.deltaLightCount, sizeof(renderer::RayPathDeltaRecord)) : renderer::ResourceHandle<renderer::StructuredBufferTag>{};
-            m_state.shapes = constants.shapeLightCount ? resources.CreateStructuredBuffer(m_state.pathScene.shapes.data(),
+            m_state.shapes = constants.shapeLightCount ? resources.Buffers().CreateStructured(m_state.pathScene.shapes.data(),
                 constants.shapeLightCount, sizeof(renderer::RayPathShapeRecord)) : renderer::ResourceHandle<renderer::StructuredBufferTag>{};
             m_state.emitterRevision = m_state.pathScene.contentRevision;
         }
@@ -365,9 +365,9 @@ protected:
         EXPECT_TRUE(m_state.dispatchSucceeded && pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_PATH_DISPATCHED));
         auto texture = auxiliary.IsValid() ? auxiliary : m_state.output;
         if (rawScale != 0 || readMode != 0) {
-            texture = resources.CreateComputeTexture(1, 1);
+            texture = resources.RenderTargets().CreateComputeTexture(1, 1);
             struct ReadConstants { float scale; uint32_t mode; float reserved[2]{}; } readConstants{rawScale, readMode};
-            const auto cb = resources.CreateConstantBuffer(sizeof(readConstants));
+            const auto cb = resources.Buffers().CreateConstant(sizeof(readConstants));
             resources.Update(cb, &readConstants, sizeof(readConstants));
             renderer::ComputeCall read;
             read.shader = m_read;

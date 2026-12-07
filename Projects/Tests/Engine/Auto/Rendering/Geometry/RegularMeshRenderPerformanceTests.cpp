@@ -232,13 +232,13 @@ protected:
         ASSERT_FALSE(m_ownedMesh.cpuIndices.empty());
         m_ownedMesh.vertexCount = static_cast<uint32_t>(m_ownedMesh.cpuVertices.size());
         m_ownedMesh.indexCount = static_cast<uint32_t>(m_ownedMesh.cpuIndices.size());
-        m_ownedMesh.vertexBuffer = m_resources->CreateVertexBuffer(m_ownedMesh.cpuVertices.data(),
+        m_ownedMesh.vertexBuffer = m_resources->Buffers().CreateVertex(m_ownedMesh.cpuVertices.data(),
             static_cast<uint32_t>(m_ownedMesh.cpuVertices.size() * sizeof(renderer::Vertex)), sizeof(renderer::Vertex));
-        m_ownedMesh.indexBuffer = m_resources->CreateIndexBuffer(m_ownedMesh.cpuIndices.data(), m_ownedMesh.indexCount);
+        m_ownedMesh.indexBuffer = m_resources->Buffers().CreateIndex(m_ownedMesh.cpuIndices.data(), m_ownedMesh.indexCount);
         m_ownedMesh.ComputeBounds();
         ASSERT_TRUE(m_ownedMesh.vertexBuffer.IsValid() && m_ownedMesh.indexBuffer.IsValid());
         m_mesh = &m_ownedMesh;
-        m_target = m_resources->CreateRenderTarget(kWidth, kHeight);
+        m_target = m_resources->RenderTargets().Create(kWidth, kHeight);
         ASSERT_TRUE(m_target.IsValid());
         m_settings.StripDebugVisualization();
         m_debugView.StripForGameView();
@@ -318,17 +318,17 @@ protected:
         camera.m_aspect = 4.0f / 3.0f; camera.m_orthoHeight = 2.5f;
         camera.m_position = {1.4f, 1.2f, -3}; camera.LookAt({0, 0, 0});
         constexpr uint32_t width = 320, height = 240;
-        const auto color = resources.CreateRenderTarget(width, height, r::CameraDepthTargetDesc(1));
-        const auto selection = resources.CreateRenderTarget(width, height, r::CameraDepthTargetDesc(1));
-        const auto velocity = resources.CreateRenderTarget(width, height, r::CameraDepthTargetDesc(1));
-        const auto shadow = resources.CreateRenderTarget(width, height, {0, r::Format::RGBA16F, true, false});
+        const auto color = resources.RenderTargets().Create(width, height, r::CameraDepthTargetDesc(1));
+        const auto selection = resources.RenderTargets().Create(width, height, r::CameraDepthTargetDesc(1));
+        const auto velocity = resources.RenderTargets().Create(width, height, r::CameraDepthTargetDesc(1));
+        const auto shadow = resources.RenderTargets().Create(width, height, {0, r::Format::RGBA16F, true, false});
         ASSERT_TRUE(color && selection && velocity && shadow);
         r::RenderPassHandles handles;
-        handles.frameCB = resources.CreateConstantBuffer(sizeof(r::PerFrameCB));
-        handles.objectCB = resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
-        handles.lightCB = resources.CreateConstantBuffer(sizeof(r::LightConstantsCB));
-        handles.shadowCB = resources.CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-        handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
+        handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{}; light.lightDir = {0.3f, -1, 0.2f};
         light.lightColor = {1, 1, 1}; light.lightIntensity = 1; light.ambientColor = {0.3f, 0.3f, 0.3f};
         resources.Update(handles.lightCB, &light, sizeof(light));
@@ -472,9 +472,9 @@ protected:
             mesh->cpuIndices = m_mesh->cpuIndices;
             mesh->vertexCount = static_cast<uint32_t>(mesh->cpuSkinnedVertices.size());
             mesh->indexCount = static_cast<uint32_t>(mesh->cpuIndices.size());
-            mesh->vertexBuffer = resources.CreateVertexBuffer(mesh->cpuSkinnedVertices.data(),
+            mesh->vertexBuffer = resources.Buffers().CreateVertex(mesh->cpuSkinnedVertices.data(),
                 mesh->vertexCount * sizeof(r::SkinnedVertex), sizeof(r::SkinnedVertex));
-            mesh->indexBuffer = resources.CreateIndexBuffer(mesh->cpuIndices.data(), mesh->indexCount);
+            mesh->indexBuffer = resources.Buffers().CreateIndex(mesh->cpuIndices.data(), mesh->indexCount);
             mesh->ComputeBounds();
             ASSERT_TRUE(mesh->vertexBuffer && mesh->indexBuffer);
             model->meshes.push_back(std::move(mesh));
@@ -485,8 +485,8 @@ protected:
             animator->boneMatrices = {math::Matrix4::Identity()};
             animator->prevBoneMatrices = animator->boneMatrices;
             animator->prevBoneMatricesValid = true;
-            animator->skinningBuffer = resources.CreateConstantBuffer(sizeof(math::Matrix4) * asset::MAX_SKINNING_BONES);
-            animator->prevSkinningBuffer = resources.CreateConstantBuffer(sizeof(math::Matrix4) * asset::MAX_SKINNING_BONES);
+            animator->skinningBuffer = resources.Buffers().CreateConstant(sizeof(math::Matrix4) * asset::MAX_SKINNING_BONES);
+            animator->prevSkinningBuffer = resources.Buffers().CreateConstant(sizeof(math::Matrix4) * asset::MAX_SKINNING_BONES);
             ASSERT_TRUE(animator->skinningBuffer.IsValid() && animator->prevSkinningBuffer.IsValid());
         } else object.AddComponent<scene::MeshRenderer>().mesh = m_mesh;
         auto& fiber = object.AddComponent<scene::FiberComponent>();
@@ -497,13 +497,13 @@ protected:
         camera.m_aspect = 4.0f / 3.0f; camera.m_orthoHeight = 2.5f; camera.m_near = 0.1f; camera.m_far = 20;
         camera.m_position = {1.4f, 1.2f, -3}; camera.LookAt({0, 0, 0});
         constexpr uint32_t WIDTH = 320, HEIGHT = 240;
-        const auto color = resources.CreateRenderTarget(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
-        const auto selection = resources.CreateRenderTarget(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
-        const auto velocity = resources.CreateRenderTarget(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
-        const auto shadow = resources.CreateRenderTarget(WIDTH, HEIGHT, {0, r::Format::RGBA16F, true, false});
-        const auto gbuffer = resources.CreateRenderTarget(WIDTH, HEIGHT, r::CameraDepthTargetDesc(r::GBUFFER_COLOR_COUNT));
-        const auto shadowRead = resources.CreateRenderTarget(WIDTH, HEIGHT, {1, r::Format::RGBA32F, false});
-        const auto depthRead = resources.CreateRenderTarget(WIDTH, HEIGHT, {1, r::Format::RGBA32F, false});
+        const auto color = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
+        const auto selection = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
+        const auto velocity = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
+        const auto shadow = resources.RenderTargets().Create(WIDTH, HEIGHT, {0, r::Format::RGBA16F, true, false});
+        const auto gbuffer = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(r::GBUFFER_COLOR_COUNT));
+        const auto shadowRead = resources.RenderTargets().Create(WIDTH, HEIGHT, {1, r::Format::RGBA32F, false});
+        const auto depthRead = resources.RenderTargets().Create(WIDTH, HEIGHT, {1, r::Format::RGBA32F, false});
         ASSERT_TRUE(color && selection && velocity && shadow && gbuffer && shadowRead && depthRead);
         const auto depthRoot = m_temp.File("DepthReader");
         std::error_code error;
@@ -514,19 +514,19 @@ protected:
         }
         std::filesystem::copy_file(shaderRoot.parent_path().parent_path() / "Projects/Tests/Graphics/Fixtures/MeshletDepthRead.hlsl",
             depthRoot / "Depth.hlsl", error); ASSERT_FALSE(error);
-        const auto depthReader = resources.LoadShader((depthRoot / "Depth.hlsl").generic_string());
-        const auto readState = resources.CreatePipelineState({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
+        const auto depthReader = resources.Shaders().Load((depthRoot / "Depth.hlsl").generic_string());
+        const auto readState = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
         r::RenderPassHandles handles;
-        handles.frameCB = resources.CreateConstantBuffer(sizeof(r::PerFrameCB));
-        handles.objectCB = resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
-        handles.lightCB = resources.CreateConstantBuffer(sizeof(r::LightConstantsCB));
-        handles.shadowCB = resources.CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-        handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
-        handles.postprocCB = resources.CreateConstantBuffer(sizeof(r::PostProcCB));
-        handles.defaultPSO = resources.CreatePipelineState({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
+        handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        handles.postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
+        handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
         handles.postprocPSO = readState;
-        handles.depthCopyShader = resources.LoadShader((shaderRoot / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
-        handles.deferredLightingShader = resources.LoadShader((shaderRoot / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+        handles.depthCopyShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
+        handles.deferredLightingShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
         ASSERT_TRUE(depthReader && readState && handles.frameCB && handles.objectCB && handles.lightCB && handles.shadowCB
             && handles.advancedGraphicsCB && handles.postprocCB && handles.defaultPSO && handles.depthCopyShader && handles.deferredLightingShader);
         r::LightConstantsCB light{}; light.lightDir = {0.3f, -1, 0.2f}; light.lightColor = {1, 1, 1};
@@ -613,9 +613,9 @@ protected:
             r::ExecuteFiberVelocityPass(context);
             device.SetRenderTarget(shadowRead, resources); device.Clear({0, 0, 0, 0});
             r::DrawCall read; read.shader = depthReader; read.pipelineState = readState;
-            read.vertexCount = 3; read.textures[7] = resources.GetDepthTexture(shadow); device.Submit(read, resources);
+            read.vertexCount = 3; read.textures[7] = resources.RenderTargets().GetDepthTexture(shadow); device.Submit(read, resources);
             device.SetRenderTarget(depthRead, resources); device.Clear({0, 0, 0, 0});
-            read.textures[7] = resources.GetDepthTexture(gbuffer); device.Submit(read, resources);
+            read.textures[7] = resources.RenderTargets().GetDepthTexture(gbuffer); device.Submit(read, resources);
             device.SetRenderTarget({}, resources); device.EndFrame(); m_frameOpen = false;
             out.color = capture(color, prefix + label + "Color"); out.selection = capture(selection, prefix + label + "Selection");
             out.velocity = capture(velocity, prefix + label + "Velocity"); out.shadow = capture(shadowRead, prefix + label + "ShadowDepth");
@@ -713,7 +713,7 @@ protected:
         m_changedPercent = (std::min)(100u, FrameSetting("FBZZ_REGULAR_MESH_MOVE_PERCENT", changedPercent));
         m_shadowCase = shadows;
         if (m_twoViews) {
-            m_secondTarget = m_resources->CreateRenderTarget(kSecondWidth, kSecondHeight);
+            m_secondTarget = m_resources->RenderTargets().Create(kSecondWidth, kSecondHeight);
             ASSERT_TRUE(m_secondTarget.IsValid());
             m_secondCamera = m_camera;
             m_secondCamera.m_position = {10000, 0, -20};

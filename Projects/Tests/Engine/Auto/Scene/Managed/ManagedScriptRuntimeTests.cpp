@@ -724,6 +724,36 @@ TEST_F(ManagedScriptRuntimeTest, RebindsOnlySavedReferencesWhenSceneOwnershipMov
     EXPECT_TRUE(runtime.Shutdown());
 }
 
+/// @brief 新しい欄を知らない旧世代でシーンを開き、その後に新世代へ reload したとき、
+///        増えた設定欄は既定値ではなく保存値に戻り、旧個体が知る欄 (改名を含む) は保存後の編集を含む現在値を保つ。
+TEST_F(ManagedScriptRuntimeTest, ReloadRestoresSettingsAddedByTheCandidateFromSavedValues)
+{
+    auto& runtime = scene::ManagedScriptRuntime::Instance();
+    ASSERT_TRUE(runtime.Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY)) << runtime.LastDiagnostic();
+    ASSERT_TRUE(runtime.Load(FBZZ_MANAGED_FIXTURE_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
+    auto& owner = m_scene.CreateGameObject("AddedSettings");
+    auto* adapter = Attach(owner, "cs-internal:ManagedFixtures.ReloadAddedSettingComponent");
+    ASSERT_NE(adapter, nullptr);
+    const std::string saved = "speed = 5.0\noldLabel = \"saved\"\nnightCourse = true\nlaps = 7\n";
+    ASSERT_TRUE(runtime.RestoreSettingsToml(*adapter, saved)) << runtime.LastDiagnostic();
+    auto& entry = owner.GetComponent<scene::ScriptComponent>()->scripts.front();
+    entry.serialized = std::make_unique<scene::SerializedScriptData>(
+        scene::SerializedScriptData{adapter->GetTypeName(), saved, true, entry.savedScriptId});
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"speed\":9.0,\"oldLabel\":\"current\"}"));
+
+    ASSERT_TRUE(runtime.Reload(m_scene, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
+    ASSERT_EQ(runtime.FindAdapter(entry.script.get()), adapter);
+    auto fields = Fields(*entry.script);
+    EXPECT_TRUE(fields["nightCourse"].value_or(false));
+    EXPECT_EQ(fields["laps"].value_or(int64_t{}), 7);
+    EXPECT_DOUBLE_EQ(fields["speed"].value_or(0.0), 9.0);
+    EXPECT_EQ(fields["label"].value_or(std::string{}), "current");
+    ASSERT_NE(entry.serialized, nullptr);
+    EXPECT_NE(entry.serialized->fieldsToml.find("nightCourse"), std::string::npos);
+    runtime.Unload(&m_scene);
+    EXPECT_TRUE(runtime.Shutdown()) << runtime.LastDiagnostic();
+}
+
 /// @brief Rejects missing required references in RUNTIME validation and keeps unknown and renamed saved fields.
 TEST_F(ManagedScriptRuntimeTest, ValidatesRequiredReferencesAndKeepsUnknownAndRenamedSavedFields)
 {

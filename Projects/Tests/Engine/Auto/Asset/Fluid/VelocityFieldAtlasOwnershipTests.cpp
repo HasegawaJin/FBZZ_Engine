@@ -93,7 +93,7 @@ TEST_F(VelocityFieldAtlasOwnershipTest, ResetAndEarlyOwnerDestructionPreserveThe
     const auto stale = asset::VelocityFieldAtlas::Texture(*first);
 
     first->Lifetime().Reset();
-    const auto unrelated = first->CreateTexture3D(nullptr, 1, 1, 1);
+    const auto unrelated = first->Textures().Create3D(nullptr, 1, 1, 1);
     ASSERT_EQ(asset::VelocityFieldAtlas::Acquire(field, *first), 0);
     EXPECT_EQ(first->Get(stale), nullptr);
     EXPECT_NE(first->Get(unrelated), nullptr);

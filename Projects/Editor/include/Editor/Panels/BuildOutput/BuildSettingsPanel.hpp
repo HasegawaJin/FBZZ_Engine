@@ -72,11 +72,11 @@ private:
     int           m_selectedSceneIdx = -1; ///< 配布設定のシーン一覧で選択した行の添字。未選択なら -1。
 
     /// @note アイコンプレビューの読み込み結果。
-    /// @note ResourceManager::LoadTexture は解決に失敗するとログへ書くため、毎フレーム引くと
+    /// @note TextureStore::Load は解決に失敗するとログへ書くため、毎フレーム引くと
     /// @note 読めないパスを入れている間だけコンソールが埋まる。結果を持ち回して再試行を避ける。
     std::string                                m_iconPreviewPath; ///< 現在のアイコンプレビューに読み込んだ元ファイルのパス。
     renderer::ResourceHandle<renderer::TextureTag> m_iconPreviewTexture{}; ///< アイコンプレビューに表示する画像のテクスチャハンドル。
-    bool                                       m_iconPreviewOwnsTexture = false; ///< .ico は自前でデコードして CreateTexture するため、実体の所有権をこちらが持つ。
+    bool                                       m_iconPreviewOwnsTexture = false; ///< .ico は自前でデコードして Textures().Create するため、実体の所有権をこちらが持つ。
 
     const std::vector<Check>& m_checks; ///< m_build が保持する配布設定の事前確認結果への参照。
     bool               m_checksValid    = false; ///< 事前確認結果が現在表示するビルド設定に対応しているか。

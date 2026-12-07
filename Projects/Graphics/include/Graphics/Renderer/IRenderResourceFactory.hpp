@@ -27,7 +27,12 @@
 
 namespace fbzz::renderer {
 
+class BufferStore;
+class PipelineStateStore;
+class RenderTargetStore;
 class ResourceManager;
+class ShaderLibrary;
+class TextureStore;
 
 /// @note RenderTarget 内部 SRV のどちらを TextureTag 化するかを表す。
 /// @note bool 引数では Color / Depth の意味が呼び出し側から読めず、誤指定に気づきにくいため。
@@ -44,7 +49,7 @@ public:
     /// @note 畳み込み、それぞれを ITexture (TextureCube SRV) として返す。空連動 IBL の runtime 畳み込み経路。
     /// @note 畳み込み Compute は面ごとの Texture2DArray UAV を要求するバックエンド固有処理のため、
     /// @note       抽象 IRenderer は入口だけ提供する。返した ITexture は呼び出し側が
-    /// @note       ResourceManager::RegisterTexture で所有する。未対応なら false。
+    /// @note       TextureStore::Register で所有する。未対応なら false。
     virtual bool BakeSkyLight(ResourceHandle<RenderTargetTag>, ResourceManager&,
                               uint32_t, uint32_t,
                               uint32_t, uint32_t,
@@ -80,7 +85,12 @@ public:
     virtual bool RecordResourceUpdate(std::function<void()>) { return false; }
 
 private:
-    friend class ResourceManager;
+    /// @note 生成の入口は、実体を作って登録簿へ載せる種類ごとの窓口だけが呼べる。ResourceManager 自体は呼ばない。
+    friend class TextureStore;
+    friend class ShaderLibrary;
+    friend class BufferStore;
+    friend class RenderTargetStore;
+    friend class PipelineStateStore;
     friend class ThreadedRendererResources;
     friend struct RendererInterfaceProbe; ///< 表の各行がこのインターフェースの宣言であることを確かめるテスト用。
 

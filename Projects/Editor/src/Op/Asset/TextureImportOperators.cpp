@@ -430,7 +430,7 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
                 if (!ctx.resources) {
                     return OpResult::Err("NO_RESOURCES", "描画リソースがありません。");
                 }
-                const auto texture = ctx.resources->ReloadTexture(path);
+                const auto texture = ctx.resources->Textures().Reload(path);
                 if (!texture.IsValid()) {
                     return OpResult::Err("IMPORT_FAILED", "テクスチャを再読込できません。");
                 }

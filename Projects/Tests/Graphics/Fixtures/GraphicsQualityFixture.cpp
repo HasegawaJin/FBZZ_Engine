@@ -61,9 +61,9 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
             motion[offset + 3u] = ndc;
         }
         if (textureIndex < 8u && !footprintHasForeground) ++emptyFootprintPhases;
-        textures[textureIndex].color = m_resources->CreateTexture(color.data(), 8, 8);
-        textures[textureIndex].depth = m_resources->CreateTexture(depth.data(), 8, 8);
-        textures[textureIndex].motion = m_resources->CreateTexture(motion.data(), 8, 8);
+        textures[textureIndex].color = m_resources->Textures().Create(color.data(), 8, 8);
+        textures[textureIndex].depth = m_resources->Textures().Create(depth.data(), 8, 8);
+        textures[textureIndex].motion = m_resources->Textures().Create(motion.data(), 8, 8);
         if (!textures[textureIndex].color || !textures[textureIndex].depth || !textures[textureIndex].motion) {
             ADD_FAILURE() << "Silhouette texture allocation failed";
             return {};
@@ -74,10 +74,10 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
     m_data.invPrevViewProjection = stableFrame.invViewProjection;
     std::array<r::ResourceHandle<r::RenderTargetTag>, 8> rawPhases{};
     for (auto& raw : rawPhases) {
-        raw = m_resources->CreateRenderTarget(8, 8, {1, r::Format::RGBA16F, false});
+        raw = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
         if (!raw) { ADD_FAILURE() << "Raw phase allocation failed"; return {}; }
     }
-    const auto clusterCB = m_resources->CreateConstantBuffer(sizeof(r::ClusterConstantsCB));
+    const auto clusterCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
     if (!clusterCB) { ADD_FAILURE() << "TAA cluster constants allocation failed"; return {}; }
     bool hdrMode = hdr;
     TaaSilhouetteReadback result;
@@ -115,12 +115,12 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
         draw.constantBuffers[9] = clusterCB;
         for (uint32_t rawPhase = 0u; rawPhase < 8u; ++rawPhase)
             if (rawPhase != phase)
-                draw.textures[RAW_SLOTS[rawPhase]] = m_resources->GetColorTexture(rawPhases[rawPhase], 0);
+                draw.textures[RAW_SLOTS[rawPhase]] = m_resources->RenderTargets().GetColorTexture(rawPhases[rawPhase], 0);
         draw.textures[5] = input == Input::WHITE ? m_white : textures[textureIndex].color;
         if (hdrMode) draw.textures[8] = draw.textures[5];
         draw.textures[7] = textures[textureIndex].depth;
-        draw.textures[21] = m_resources->GetColorTexture(read, 0);
-        draw.textures[6] = m_resources->GetColorTexture(read, 1);
+        draw.textures[21] = m_resources->RenderTargets().GetColorTexture(read, 0);
+        draw.textures[6] = m_resources->RenderTargets().GetColorTexture(read, 1);
         if (velocity || input == Input::MOTION) draw.textures[26] = textures[textureIndex].motion;
         if (input == Input::REACTIVE) draw.textures[9] = m_white;
         m_bundle.renderer->Submit(draw, *m_resources);
@@ -244,9 +244,9 @@ void GraphicsQualityShaderTest::SetUp()
             std::filesystem::copy_file((root / "../../Projects/Tests/Graphics/Shaders" / file).lexically_normal(), testRoot / file, error);
             ASSERT_FALSE(error);
         }
-        m_probe = m_resources->LoadShader((testRoot / "GraphicsQualityProbe.hlsl").generic_string());
-        m_fill = m_resources->LoadShader((testRoot / "GraphicsQualityFill.cs.hlsl").generic_string());
-        m_taa = m_resources->LoadShader((root / "PostProcess/AntiAliasing/TAA.hlsl").generic_string());
+        m_probe = m_resources->Shaders().Load((testRoot / "GraphicsQualityProbe.hlsl").generic_string());
+        m_fill = m_resources->Shaders().Load((testRoot / "GraphicsQualityFill.cs.hlsl").generic_string());
+        m_taa = m_resources->Shaders().Load((root / "PostProcess/AntiAliasing/TAA.hlsl").generic_string());
         auto resolveFile = root / "PostProcess/Reflections/SSRResolve.hlsl";
         // 検出力の確認は一時コピーだけを壊す。本番アセットと他のビルドの入力を変更しない。
         if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
@@ -265,30 +265,30 @@ void GraphicsQualityShaderTest::SetUp()
             output.close();
             ASSERT_TRUE(output);
         }
-        m_resolve = m_resources->LoadShader(resolveFile.generic_string());
-        m_opaque = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
-        m_additive = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::ADDITIVE, r::DepthMode::DEPTH_OFF});
-        m_frame = m_resources->CreateConstantBuffer(sizeof(r::PerFrameCB));
-        m_post = m_resources->CreateConstantBuffer(sizeof(r::PostProcCB));
-        m_advanced = m_resources->CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
-        m_quality = m_resources->CreateConstantBuffer(sizeof(QualityConstants));
-        m_taaCycle = m_resources->CreateConstantBuffer(sizeof(r::TaaCycleCB));
-        m_output = m_resources->CreateRenderTarget(8, 8, r::RenderTargetDesc{2, r::Format::RGBA16F, false});
-        m_history = m_resources->CreateRenderTarget(8, 8, r::RenderTargetDesc{2, r::Format::RGBA16F, false});
-        m_delta = m_resources->CreateRenderTarget(8, 8, r::RenderTargetDesc{2, r::Format::RGBA16F, false});
+        m_resolve = m_resources->Shaders().Load(resolveFile.generic_string());
+        m_opaque = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
+        m_additive = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::ADDITIVE, r::DepthMode::DEPTH_OFF});
+        m_frame = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        m_post = m_resources->Buffers().CreateConstant(sizeof(r::PostProcCB));
+        m_advanced = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        m_quality = m_resources->Buffers().CreateConstant(sizeof(QualityConstants));
+        m_taaCycle = m_resources->Buffers().CreateConstant(sizeof(r::TaaCycleCB));
+        m_output = m_resources->RenderTargets().Create(8, 8, r::RenderTargetDesc{2, r::Format::RGBA16F, false});
+        m_history = m_resources->RenderTargets().Create(8, 8, r::RenderTargetDesc{2, r::Format::RGBA16F, false});
+        m_delta = m_resources->RenderTargets().Create(8, 8, r::RenderTargetDesc{2, r::Format::RGBA16F, false});
         std::array<uint8_t, 8 * 8 * 4> checker{};
         for (uint32_t y = 0; y < 8; ++y) for (uint32_t x = 0; x < 8; ++x) {
             const auto i = (y * 8 + x) * 4;
             const uint8_t value = (x + y) % 2 ? 255 : 0;
             checker[i] = checker[i+1] = checker[i+2] = value; checker[i+3] = 255;
         }
-        m_current = m_resources->CreateTexture(checker.data(), 8, 8);
+        m_current = m_resources->Textures().Create(checker.data(), 8, 8);
         const uint8_t white[]{255,255,255,255}, depth[]{128,128,128,255};
-        m_white = m_resources->CreateTexture(white, 1, 1);
-        m_depth = m_resources->CreateTexture(depth, 1, 1);
-        m_cube = m_resources->CreateCubemapRenderTarget(8, 1);
-        m_sh = m_resources->CreateComputeTexture3D(2, 1, 7);
-        m_visibility = m_resources->CreateComputeTexture3D(16, 8, 1);
+        m_white = m_resources->Textures().Create(white, 1, 1);
+        m_depth = m_resources->Textures().Create(depth, 1, 1);
+        m_cube = m_resources->RenderTargets().CreateCubemap(8, 1);
+        m_sh = m_resources->RenderTargets().CreateComputeTexture3D(2, 1, 7);
+        m_visibility = m_resources->RenderTargets().CreateComputeTexture3D(16, 8, 1);
         ASSERT_TRUE(m_probe && m_fill && m_taa && m_resolve && m_opaque && m_additive);
         ASSERT_TRUE(m_frame && m_post && m_advanced && m_quality && m_taaCycle && m_output && m_history && m_delta);
         ASSERT_TRUE(m_current && m_white && m_depth && m_cube && m_sh && m_visibility);

@@ -70,21 +70,21 @@ protected:
         const auto testShader = staged / "RayTracing/PointGiValidation.cs.hlsl";
         std::filesystem::copy_file(testSource, testShader, std::filesystem::copy_options::overwrite_existing, error);
         ASSERT_FALSE(error) << error.message();
-        m_shader = m_resources->LoadShader(testShader.generic_string());
-        m_copy = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_reconstruction = m_resources->LoadShader((root / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
-        m_constants = m_resources->CreateConstantBuffer(sizeof(renderer::RayReflectionConstants));
-        m_point = m_resources->CreateConstantBuffer(2 * sizeof(math::Vector4));
-        m_handles.advancedGraphicsCB = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        m_cube = m_resources->CreateCubemapRenderTarget(1);
-        m_prefilterCube = m_resources->CreateCubemapRenderTarget(1);
-        m_handles.iblIrradiance = m_resources->GetCubemapTexture(m_cube);
-        m_handles.iblPrefilter = m_resources->GetCubemapTexture(m_prefilterCube);
+        m_shader = m_resources->Shaders().Load(testShader.generic_string());
+        m_copy = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_reconstruction = m_resources->Shaders().Load((root / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
+        m_constants = m_resources->Buffers().CreateConstant(sizeof(renderer::RayReflectionConstants));
+        m_point = m_resources->Buffers().CreateConstant(2 * sizeof(math::Vector4));
+        m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_cube = m_resources->RenderTargets().CreateCubemap(1);
+        m_prefilterCube = m_resources->RenderTargets().CreateCubemap(1);
+        m_handles.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(m_cube);
+        m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(m_prefilterCube);
         const std::array<uint8_t, 4> black{};
-        m_handles.iblBrdfLut = m_resources->CreateTexture(black.data(), 1, 1);
-        m_output = m_resources->CreateComputeTexture(4, 1);
-        m_target = m_resources->CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
-        m_pipeline = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_handles.iblBrdfLut = m_resources->Textures().Create(black.data(), 1, 1);
+        m_output = m_resources->RenderTargets().CreateComputeTexture(4, 1);
+        m_target = m_resources->RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
+        m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_shader && m_copy && m_reconstruction && m_constants && m_point
             && m_handles.advancedGraphicsCB && m_cube && m_prefilterCube && m_handles.iblIrradiance
@@ -140,7 +140,7 @@ protected:
         coefficients[3] = red;
         coefficients[7] = green;
         coefficients[11] = blue;
-        return m_resources->CreateTexture3D(coefficients.data(), 1, 1, 7);
+        return m_resources->Textures().Create3D(coefficients.data(), 1, 1, 7);
     }
     void ActiveVolume(uint32_t slot, renderer::ResourceHandle<renderer::TextureTag> texture)
     {
@@ -420,7 +420,7 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
-    m_handles.lightProbeSH[0] = m_resources->CreateComputeTexture3D(1, 1, 7);
+    m_handles.lightProbeSH[0] = m_resources->RenderTargets().CreateComputeTexture3D(1, 1, 7);
     ASSERT_TRUE(m_handles.lightProbeSH[0]);
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));

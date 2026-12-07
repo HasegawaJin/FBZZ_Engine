@@ -235,18 +235,18 @@ protected:
         const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
         auto& resources = *m_resources;
         const auto readPath = (root / "../../Projects/Tests/Graphics/Shaders/BufferRead.cs.hlsl").generic_string();
-        if (reverseComputeShaderOrder) m_read = resources.LoadShader(readPath);
-        m_handles.skinningComputeCS = resources.LoadShader((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
-        m_handles.skinningCB = resources.CreateConstantBuffer(16);
-        if (!reverseComputeShaderOrder) m_read = resources.LoadShader(readPath);
-        m_copy = resources.LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        if (reverseComputeShaderOrder) m_read = resources.Shaders().Load(readPath);
+        m_handles.skinningComputeCS = resources.Shaders().Load((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
+        m_handles.skinningCB = resources.Buffers().CreateConstant(16);
+        if (!reverseComputeShaderOrder) m_read = resources.Shaders().Load(readPath);
+        m_copy = resources.Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
         ASSERT_TRUE(m_handles.skinningComputeCS.IsValid() && m_handles.skinningCB.IsValid() && m_read.IsValid() && m_copy.IsValid());
-        m_output = resources.CreateComputeTexture(1, 1);
-        m_target = resources.CreateRenderTarget(1, 1, {1, renderer::Format::RGBA16F, false});
-        m_copyState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_output = resources.RenderTargets().CreateComputeTexture(1, 1);
+        m_target = resources.RenderTargets().Create(1, 1, {1, renderer::Format::RGBA16F, false});
+        m_copyState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         const uint32_t index = 0;
-        m_readIndex = resources.CreateIndexBuffer(&index, 1);
+        m_readIndex = resources.Buffers().CreateIndex(&index, 1);
     }
     std::unique_ptr<asset::Model> MakeModel(float z)
     {
@@ -261,7 +261,7 @@ protected:
             vertex.boneWeights[0] = 1;
         }
         mesh->vertexCount = 3;
-        mesh->vertexBuffer = m_resources->CreateVertexBuffer(mesh->cpuSkinnedVertices.data(),
+        mesh->vertexBuffer = m_resources->Buffers().CreateVertex(mesh->cpuSkinnedVertices.data(),
             mesh->cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
         mesh->ComputeBounds();
         model->meshes.push_back(std::move(mesh));
@@ -367,7 +367,7 @@ protected:
         EXPECT_NE(m_resources->Get(vertices), nullptr);
         struct ReadInput { uint32_t vertexDescriptor = 0, indexDescriptor = 0, byteOffset = 0, indirect = 0, outputPixel = 0; } input;
         input.byteOffset = byteOffset;
-        const auto table = m_resources->CreateStructuredBuffer(&input, 1, sizeof(input));
+        const auto table = m_resources->Buffers().CreateStructured(&input, 1, sizeof(input));
         renderer::ComputeCall call;
         call.shader = m_read; call.srvRawBuffers[0] = vertices; call.srvRawBuffers[1] = m_readIndex;
         call.srvBuffers[14] = table; call.uavOutputs[0] = m_output;
@@ -399,7 +399,7 @@ protected:
                 "float4 PSMain(O i):SV_TARGET{return float4(i.z,0,0,1);}";
         }
         renderer::DrawCall call;
-        call.shader = m_resources->LoadShader(path.generic_string());
+        call.shader = m_resources->Shaders().Load(path.generic_string());
         call.pipelineState = m_copyState;
         call.vertexCount = 3;
         EXPECT_TRUE(renderer::BindPreparedSkinningOutput(item, call));
@@ -416,7 +416,7 @@ protected:
     }
     renderer::ResourceHandle<renderer::RenderTargetTag> CopyToCapture(renderer::ResourceHandle<renderer::TextureTag> texture)
     {
-        const auto target = m_resources->CreateRenderTarget(64, 64, {1, renderer::Format::RGBA16F, false});
+        const auto target = m_resources->RenderTargets().Create(64, 64, {1, renderer::Format::RGBA16F, false});
         m_bundle.renderer->SetRenderTarget(target, *m_resources);
         renderer::DrawCall draw;
         draw.shader = m_copy; draw.pipelineState = m_copyState; draw.vertexCount = 3; draw.textures[5] = texture;
@@ -1102,16 +1102,16 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         go.AddComponent<scene::AnimatorComponent>().boneMatrices = {math::Matrix4::Translate({0, static_cast<float>(i) * 0.12f, 0})};
     }
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_handles.objectMaskShader = m_resources->LoadShader((root / "Pipeline/Mask/ObjectMask.hlsl").generic_string());
-    const auto instanced = m_resources->LoadShader((root / "Pipeline/Mask/ObjectMaskInstanced.hlsl").generic_string());
+    m_handles.objectMaskShader = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMask.hlsl").generic_string());
+    const auto instanced = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMaskInstanced.hlsl").generic_string());
     ASSERT_TRUE(m_handles.objectMaskShader.IsValid() && instanced.IsValid());
-    m_handles.frameCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-    m_handles.objectCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-    const auto payloadBuffer = m_resources->CreateConstantBuffer(32);
+    m_handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    const auto payloadBuffer = m_resources->Buffers().CreateConstant(32);
     const float payload[8] = {0.25f,0.5f,0.75f,1,0,0,0,0};
     m_resources->Update(payloadBuffer, payload, sizeof(payload));
-    const auto maskTarget = m_resources->CreateRenderTarget(64, 64, {1, renderer::Format::RGBA16F, false});
-    const auto state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto maskTarget = m_resources->RenderTargets().Create(64, 64, {1, renderer::Format::RGBA16F, false});
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     const auto render = [&](bool enable, bool dither) {
         BeginFrame();
@@ -1167,30 +1167,30 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         go.AddComponent<scene::AnimatorComponent>().boneMatrices = {math::Matrix4::Translate({0, static_cast<float>(i) * 0.12f, 0})};
     }
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_handles.shadowShader = m_resources->LoadShader((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
-    m_handles.gbufferShader = m_resources->LoadShader((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
-    const auto shadowInstanced = m_resources->LoadShader((root / "Pipeline/Shadow/ShadowMapInstanced.hlsl").generic_string());
-    const auto gbufferInstanced = m_resources->LoadShader((root / "Pipeline/Deferred/GBufferInstanced.hlsl").generic_string());
+    m_handles.shadowShader = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
+    m_handles.gbufferShader = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    const auto shadowInstanced = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMapInstanced.hlsl").generic_string());
+    const auto gbufferInstanced = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBufferInstanced.hlsl").generic_string());
     ASSERT_TRUE(m_handles.shadowShader.IsValid() && m_handles.gbufferShader.IsValid()
         && shadowInstanced.IsValid() && gbufferInstanced.IsValid());
-    m_handles.frameCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-    m_handles.objectCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-    const auto materialCB = m_resources->CreateConstantBuffer(96);
+    m_handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    const auto materialCB = m_resources->Buffers().CreateConstant(96);
     const float material[24] = {0.25f,0.5f,0.75f,1,0.2f,0.4f,1,1,0.125f,0.25f,0.5f,1,1,1};
     m_resources->Update(materialCB, material, sizeof(material));
-    const auto advancedCB = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+    const auto advancedCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
     const std::array<char, sizeof(renderer::AdvancedGraphicsCB)> advanced{};
     m_resources->Update(advancedCB, advanced.data(), advanced.size());
     const uint32_t indices[] = {0,0,0,0,1,2};
-    const auto indexBuffer = m_resources->CreateIndexBuffer(indices, 6);
-    const auto state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 6);
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     const auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     const auto render = [&](bool shadow, bool enable) {
         BeginFrame(); ExecuteView();
         m_settings.gpuInstancing = enable;
         m_settings.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
-        const auto target = m_resources->CreateRenderTarget(64, 64,
+        const auto target = m_resources->RenderTargets().Create(64, 64,
             {shadow ? 0u : 3u, renderer::Format::RGBA16F, true, false});
         renderer::PerFrameCB frame{};
         frame.viewProjection = math::Matrix4::Identity();
@@ -1225,8 +1225,8 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         EXPECT_EQ(shadow ? ctx.statsShadowDrawCalls : ctx.statsDrawCalls, enable ? 1u : 3u);
         EXPECT_EQ(shadow ? ctx.statsShadowTriangleCount : ctx.statsTriangleCount, 3u);
         std::vector<renderer::ResourceHandle<renderer::RenderTargetTag>> captures;
-        if (shadow) captures.push_back(CopyToCapture(m_resources->GetDepthTexture(target)));
-        else for (uint32_t i = 0; i < 3; ++i) captures.push_back(CopyToCapture(m_resources->GetColorTexture(target, i)));
+        if (shadow) captures.push_back(CopyToCapture(m_resources->RenderTargets().GetDepthTexture(target)));
+        else for (uint32_t i = 0; i < 3; ++i) captures.push_back(CopyToCapture(m_resources->RenderTargets().GetColorTexture(target, i)));
         m_bundle.renderer->SetRenderTarget({}, *m_resources); EndFrameWithoutRead();
         std::vector<float> result;
         for (const auto capture : captures) {
@@ -1568,7 +1568,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     for (size_t i = 0; i < staticMesh.cpuVertices.size(); ++i)
         staticMesh.cpuVertices[i].position = m_model->meshes[0]->cpuSkinnedVertices[i].position;
     staticMesh.vertexCount = 3;
-    staticMesh.vertexBuffer = m_resources->CreateVertexBuffer(staticMesh.cpuVertices.data(),
+    staticMesh.vertexBuffer = m_resources->Buffers().CreateVertex(staticMesh.cpuVertices.data(),
         staticMesh.cpuVertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     Object().AddComponent<scene::MeshRenderer>().mesh = &staticMesh;
     m_settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
@@ -1580,7 +1580,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     EXPECT_FALSE(m_snapshot->Objects()[0].skinned);
     EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     // 静的メッシュと材質の型が合わない場合は既存の不透明な Unlit ErrorSurface を使う。形状は遮蔽物として残る。
-    const auto* errorMaterial = m_resources->GetErrorMaterial(false);
+    const auto* errorMaterial = m_resources->Shaders().GetErrorMaterial(false);
     ASSERT_NE(errorMaterial, nullptr);
     EXPECT_EQ(errorMaterial->shaderPath, renderer::ERROR_SURFACE_SHADER);
     const auto& staticMaterial = m_snapshot->items[0].material;
@@ -1608,7 +1608,7 @@ TEST_F(RaySkinningTest, MorphSnapshotRatherThanOriginalCpuVerticesIsSkinnedAndIt
 {
     auto morphed = m_model->meshes[0]->cpuSkinnedVertices;
     for (auto& vertex : morphed) vertex.position.z = 4;
-    const auto source = m_resources->CreateVertexBuffer(morphed.data(), morphed.size() * sizeof(renderer::SkinnedVertex),
+    const auto source = m_resources->Buffers().CreateVertex(morphed.data(), morphed.size() * sizeof(renderer::SkinnedVertex),
         sizeof(renderer::SkinnedVertex));
     Skinned().morphVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({source});
     Skinned().morphWeights = {{"Raise", 1.0f}};
@@ -1678,7 +1678,7 @@ TEST_F(RaySkinningTest, SameHandleTopologyGrowthReallocatesOutputAndPublishesAll
 {
     auto& mesh = *m_model->meshes[0];
     const auto oldSource = mesh.vertexBuffer;
-    const auto source = m_resources->CreateVertexBuffer(nullptr, 6 * sizeof(renderer::SkinnedVertex),
+    const auto source = m_resources->Buffers().CreateVertex(nullptr, 6 * sizeof(renderer::SkinnedVertex),
         sizeof(renderer::SkinnedVertex));
     ASSERT_TRUE(source.IsValid());
     m_resources->Update(source, mesh.cpuSkinnedVertices.data(), mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex));
@@ -1733,7 +1733,7 @@ TEST_F(RaySkinningTest, WrongStrideOrNonWritableOutputNeverReusesACachedPose)
     EXPECT_EQ(ExecuteView(), 1u);
     ReadAndEndFrame();
     m_resources->Release(Skinned().skinnedVertexBuffers[0].Get());
-    const auto wrongStride = m_resources->CreateGpuWritableVertexBuffer(3 * sizeof(renderer::SkinnedVertex),
+    const auto wrongStride = m_resources->Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::SkinnedVertex),
         sizeof(renderer::SkinnedVertex));
     ASSERT_TRUE(wrongStride.IsValid());
     Skinned().skinnedVertexBuffers[0] = wrongStride;
@@ -1747,7 +1747,7 @@ TEST_F(RaySkinningTest, WrongStrideOrNonWritableOutputNeverReusesACachedPose)
     ASSERT_EQ(pixels.size(), 4u); EXPECT_NEAR(pixels[2], 1, 0.001f);
 
     m_resources->Release(Skinned().skinnedVertexBuffers[0].Get());
-    const auto nonWritable = m_resources->CreateVertexBuffer(nullptr, 3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+    const auto nonWritable = m_resources->Buffers().CreateVertex(nullptr, 3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     ASSERT_TRUE(nonWritable.IsValid());
     Skinned().skinnedVertexBuffers[0] = nonWritable;
     BeginFrame();
@@ -1780,7 +1780,7 @@ TEST_F(RaySkinningTest, ModelAndSourceHandleGenerationsInvalidatePreviousOutputA
     const auto oldSource = mesh.vertexBuffer;
     m_resources->Release(mesh.vertexBuffer);
     for (auto& vertex : mesh.cpuSkinnedVertices) vertex.position.z = 7;
-    mesh.vertexBuffer = m_resources->CreateVertexBuffer(mesh.cpuSkinnedVertices.data(),
+    mesh.vertexBuffer = m_resources->Buffers().CreateVertex(mesh.cpuSkinnedVertices.data(),
         mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
     EXPECT_NE(mesh.vertexBuffer, oldSource);
     BeginFrame();
@@ -1805,7 +1805,7 @@ TEST_F(RaySkinningTest, ResourceResetRecreatesStaleOutputAndNeverReusesPreviousD
         auto& mesh = *m_model->meshes[0];
         const float expected = 9 + static_cast<float>(iteration);
         for (auto& vertex : mesh.cpuSkinnedVertices) vertex.position.z = expected;
-        mesh.vertexBuffer = m_resources->CreateVertexBuffer(mesh.cpuSkinnedVertices.data(),
+        mesh.vertexBuffer = m_resources->Buffers().CreateVertex(mesh.cpuSkinnedVertices.data(),
             mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
         BeginFrame();
         EXPECT_EQ(ExecuteView(), 1u);
@@ -1832,14 +1832,14 @@ TEST_F(RaySkinningTest, PartialOrWrongStrideSourceNeverPublishesAWholeRendererDe
     ASSERT_EQ(m_snapshot->items.size(), 2u);
     for (const auto& item : m_snapshot->items) EXPECT_FALSE(item.Geometry().deformedVertexBuffer.IsValid());
     EndFrameWithoutRead();
-    broken.vertexBuffer = m_resources->CreateVertexBuffer(broken.cpuSkinnedVertices.data(),
+    broken.vertexBuffer = m_resources->Buffers().CreateVertex(broken.cpuSkinnedVertices.data(),
         broken.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::Vertex));
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 1u);
     EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
     EndFrameWithoutRead();
     m_resources->Release(broken.vertexBuffer);
-    broken.vertexBuffer = m_resources->CreateVertexBuffer(broken.cpuSkinnedVertices.data(),
+    broken.vertexBuffer = m_resources->Buffers().CreateVertex(broken.cpuSkinnedVertices.data(),
         broken.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 2u);
@@ -1876,7 +1876,7 @@ TEST_F(RaySkinningTest, ReleasedSkinningShaderOrConstantsNeverPublishesOldOutput
     EndFrameWithoutRead();
 
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_handles.skinningComputeCS = m_resources->LoadShader((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
+    m_handles.skinningComputeCS = m_resources->Shaders().Load((root / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
     ASSERT_NE(m_resources->Get(m_handles.skinningComputeCS), nullptr);
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 1u);
@@ -1897,7 +1897,7 @@ TEST_F(RaySkinningTest, ReleasedSkinningShaderOrConstantsNeverPublishesOldOutput
     EXPECT_EQ(m_resources->Get(output)->GetContentVersion(), previousVersion);
     EndFrameWithoutRead();
 
-    m_handles.skinningCB = m_resources->CreateConstantBuffer(16);
+    m_handles.skinningCB = m_resources->Buffers().CreateConstant(16);
     ASSERT_NE(m_resources->Get(m_handles.skinningCB), nullptr);
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 1u);
@@ -2096,7 +2096,7 @@ TEST_F(ThreadedRaySkinningTest, NativePreparedSourceSnapshotTracksDirectUpdatesA
 
     m_resources->Release(source);
     for (auto& vertex : changed) vertex.position.z = 8;
-    const auto replacement = m_resources->CreateVertexBuffer(changed.data(),
+    const auto replacement = m_resources->Buffers().CreateVertex(changed.data(),
         changed.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
     ASSERT_TRUE(replacement.IsValid());
     ASSERT_EQ(replacement.id, source.id);
@@ -2862,7 +2862,7 @@ TEST_F(RaySkinningTest, DemandInputClassificationSeparatesEmptySlotsAndZeroWeigh
     // 公開ネイティブバッファの内容は、両方の重みマップがゼロでも異なり得る。マップだけから頂点や境界を推定しない。
     auto actualMorph=m_model->meshes[0]->cpuSkinnedVertices;
     for(auto& vertex:actualMorph)vertex.position.z=4;
-    const auto source=m_resources->CreateVertexBuffer(actualMorph.data(),actualMorph.size()*sizeof(renderer::SkinnedVertex),sizeof(renderer::SkinnedVertex));
+    const auto source=m_resources->Buffers().CreateVertex(actualMorph.data(),actualMorph.size()*sizeof(renderer::SkinnedVertex),sizeof(renderer::SkinnedVertex));
     Skinned().morphVertexBuffers[0]=source;
     ASSERT_TRUE(source.IsValid());
     BeginFrame();EXPECT_EQ(ExecuteObservedView(context),1u);
@@ -2903,7 +2903,7 @@ TEST_F(RaySkinningTest, DemandInputClassificationMapsSelectedTargetsAndBakeFlags
     Skinned().morphWeights={{"UnusedNonzero",2.0f},{"Used",0.0f}};
     Skinned().appliedMorphWeights={{"UnusedNonzero",2.0f},{"Used",0.0f}};
     auto& mesh = *m_model->meshes[0];
-    const auto morphSource = m_resources->CreateVertexBuffer(mesh.cpuSkinnedVertices.data(),
+    const auto morphSource = m_resources->Buffers().CreateVertex(mesh.cpuSkinnedVertices.data(),
         mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
     ASSERT_TRUE(morphSource.IsValid());
     // 診断用バッファをモーフスロットで単独所有し、元メッシュの頂点バッファは保持する。

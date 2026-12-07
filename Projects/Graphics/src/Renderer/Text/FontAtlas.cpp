@@ -435,7 +435,7 @@ bool FontAtlas::ParseBMFont(const std::string& fntText,
             continue;
         }
         const std::string pngPath = directory.empty() ? file : directory + "/" + file;
-        ResourceHandle<TextureTag> texture = resources ? resources->LoadTexture(pngPath) : ResourceHandle<TextureTag>{};
+        ResourceHandle<TextureTag> texture = resources ? resources->Textures().Load(pngPath) : ResourceHandle<TextureTag>{};
         if (resources && !texture.IsValid()) {
             FBZZ_LOG_ERROR("FontAtlas: failed to load page texture: %s", pngPath.c_str());
         }
@@ -459,7 +459,7 @@ bool FontAtlas::ParseLegacy(const std::string& fntText,
 {
     // 旧形式は単一ページ固定で、テクスチャ名は basePath + ".png"。
     const std::string pngPath = basePath + ".png";
-    ResourceHandle<TextureTag> texture = resources ? resources->LoadTexture(pngPath) : ResourceHandle<TextureTag>{};
+    ResourceHandle<TextureTag> texture = resources ? resources->Textures().Load(pngPath) : ResourceHandle<TextureTag>{};
     if (resources && !texture.IsValid()) {
         FBZZ_LOG_ERROR("FontAtlas: failed to load texture: %s", pngPath.c_str());
         return false;

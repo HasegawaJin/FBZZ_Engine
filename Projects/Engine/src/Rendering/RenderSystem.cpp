@@ -143,7 +143,7 @@ void RenderSystem(Scene& scene,
         UpdateUIInteraction(scene, *uiOptions->context,
             {width, height, uiOptions->mouseInCanvasSpace, camera.GetViewProjection(),
              camera.m_position, camera.m_rotation, uiOptions->gameplayInput,
-             !outputRT.IsValid() || resources.GetDepthTexture(outputRT).IsValid(),
+             !outputRT.IsValid() || resources.RenderTargets().GetDepthTexture(outputRT).IsValid(),
              frameCount, frameUnscaledDeltaTime}, uiOptions->mousePressed);
     }
 
@@ -214,7 +214,7 @@ void RenderSystem(Scene& scene,
     renderer::PrepareCustomPostProcessing(resources, rs.postProcess.customEffects, passHandles, pipelineOptions);
 
     PrepareReferencePoseBuffers(scene, resources);
-    // LoadTexture が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。
+    // Textures().Load が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。
     render_view_detail::ResolveViewIblTextures(resources, rs, passHandles);
     const auto passContextProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::PassContextSetup", "Rendering"));

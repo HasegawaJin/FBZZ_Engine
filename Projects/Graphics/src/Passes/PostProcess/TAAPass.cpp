@@ -127,7 +127,7 @@ void TaaPass::Execute(PassResources&, RenderPassContext& context)
     // ExecuteTAAPass が反転したフラグから、今書いた履歴を最新 LDR として公開する。
     auto& handles = context.handles;
     const auto output = handles.taaFlip ? handles.taaHistoryB : handles.taaHistoryA;
-    handles.fxaaInput = context.resources.GetColorTexture(output, 0);
+    handles.fxaaInput = context.resources.RenderTargets().GetColorTexture(output, 0);
     handles.postProcessInput = handles.fxaaInput;
     context.resourceRegistry.BindTarget(resname::LDR, output);
 }
@@ -188,10 +188,10 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
     taaDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     taaDC.constantBuffers[cb::CLUSTER] = h.clusterCB;
     // t5: 現フレーム LDR (Composite 出力)
-    taaDC.textures[srv::POST_COLOR]        = resources.GetColorTexture(ctx.Res().Target(resname::LDR), 0);
+    taaDC.textures[srv::POST_COLOR]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 0);
     const auto* composite = resources.Get(ctx.Res().Target(resname::LDR));
     if (composite && composite->GetColorCount() > 1u) {
-        taaDC.textures[srv::TAA_RADIANCE] = resources.GetColorTexture(ctx.Res().Target(resname::LDR), 1);
+        taaDC.textures[srv::TAA_RADIANCE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LDR), 1);
     }
     if (ctx.settings.lutColorGrading.enabled && h.proceduralColorLut.IsValid()) {
         taaDC.textures[srv::LUT_COLOR_GRADE] = h.proceduralColorLut;
@@ -199,26 +199,26 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
     if (ctx.settings.UsesGBuffer() && !ctx.settings.IsUnlit() && !ctx.settings.IsWireframe()) {
         const auto gbuffer = ctx.Res().Target(resname::GBUFFER);
         if (resources.Get(gbuffer)) {
-            taaDC.textures[srv::TAA_SURFACE_MATERIAL] = resources.GetColorTexture(gbuffer, 0);
-            taaDC.textures[srv::TAA_SURFACE_NORMAL] = resources.GetColorTexture(gbuffer, 1);
-            taaDC.textures[srv::TAA_SURFACE_DEPTH] = resources.GetDepthTexture(gbuffer);
+            taaDC.textures[srv::TAA_SURFACE_MATERIAL] = resources.RenderTargets().GetColorTexture(gbuffer, 0);
+            taaDC.textures[srv::TAA_SURFACE_NORMAL] = resources.RenderTargets().GetColorTexture(gbuffer, 1);
+            taaDC.textures[srv::TAA_SURFACE_DEPTH] = resources.RenderTargets().GetDepthTexture(gbuffer);
         }
     }
     // t21: TEX_TAA_HISTORY (前フレーム)
-    taaDC.textures[srv::TAA_HISTORY]       = resources.GetColorTexture(historyRead, 0);
+    taaDC.textures[srv::TAA_HISTORY]       = resources.RenderTargets().GetColorTexture(historyRead, 0);
     // t6 は同じ履歴世代の対数深度。色だけ過去へ戻して別フレームの深度を使わない。
-    taaDC.textures[srv::TAA_HISTORY_DEPTH]        = resources.GetColorTexture(historyRead, 1);
+    taaDC.textures[srv::TAA_HISTORY_DEPTH]        = resources.RenderTargets().GetColorTexture(historyRead, 1);
     // t7: シーン深度。速度を書かない画素 (空・静止物) はこれでカメラの動きだけ再投影する。
     // 束縛しないと無効な添字のディスクリプタを読む。
-    taaDC.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    taaDC.textures[srv::DEPTH]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダー側は B=0 を読んで従来の深度再投影へフォールバックする。
     if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
-        taaDC.textures[srv::VELOCITY]   = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
+        taaDC.textures[srv::VELOCITY]   = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // t9: 粒子の反応マスク。粒子は速度を書かないので、覆われた画素は履歴を信じる割合を下げる。
     if (h.particleReactiveValid && h.particleReactiveRT != nullptr && h.particleReactiveRT->IsValid()) {
-        taaDC.textures[srv::TAA_REACTIVE]    = resources.GetColorTexture(*h.particleReactiveRT, 0);
+        taaDC.textures[srv::TAA_REACTIVE]    = resources.RenderTargets().GetColorTexture(*h.particleReactiveRT, 0);
     }
     if (cycleReady) {
         constexpr std::array<uint32_t, 8> PHASE_SLOTS{
@@ -226,7 +226,7 @@ bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
         srv::TAA_PHASE4, srv::TAA_PHASE5, srv::TAA_PHASE6, srv::TAA_PHASE7 };
         for (uint32_t phase = 0; phase < PHASE_SLOTS.size(); ++phase) {
             if (phase != cycle.phaseIndex) {
-                taaDC.textures[PHASE_SLOTS[phase]] = resources.GetColorTexture(h.taaRawHistory[phase], 0u);
+                taaDC.textures[PHASE_SLOTS[phase]] = resources.RenderTargets().GetColorTexture(h.taaRawHistory[phase], 0u);
             }
         }
     }

@@ -276,9 +276,9 @@ std::unique_ptr<Model> ImportSkinnedModel(const aiScene* scene,
 
         auto mesh = std::make_unique<renderer::Mesh>();
         mesh->isSkinned    = true;
-        mesh->vertexBuffer = resources.CreateVertexBuffer(
+        mesh->vertexBuffer = resources.Buffers().CreateVertex(
             vertices.data(), vertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
-        mesh->indexBuffer  = resources.CreateIndexBuffer(
+        mesh->indexBuffer  = resources.Buffers().CreateIndex(
             indices.data(), static_cast<uint32_t>(indices.size()));
         mesh->vertexCount        = static_cast<uint32_t>(vertices.size());
         mesh->indexCount         = static_cast<uint32_t>(indices.size());

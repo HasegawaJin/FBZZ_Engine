@@ -47,11 +47,11 @@ protected:
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_shader = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/RayMaterialRead.cs.hlsl").lexically_normal().generic_string());
-        m_copy = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_output = m_resources->CreateComputeTexture(4, 1);
-        m_target = m_resources->CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
-        m_pipeline = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_shader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/RayMaterialRead.cs.hlsl").lexically_normal().generic_string());
+        m_copy = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_output = m_resources->RenderTargets().CreateComputeTexture(4, 1);
+        m_target = m_resources->RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
+        m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_shader && m_copy && m_output && m_target && m_pipeline);
         core::Logger::AddSink(this);
@@ -79,7 +79,7 @@ protected:
     }
     renderer::ResourceHandle<renderer::TextureTag> Texture(const std::array<uint8_t, 4>& rgba)
     {
-        return m_resources->CreateTexture(rgba.data(), 1, 1);
+        return m_resources->Textures().Create(rgba.data(), 1, 1);
     }
     renderer::RaySurfaceRecord Surface(std::array<renderer::ResourceHandle<renderer::TextureTag>, 5> textures = {})
     {
@@ -114,8 +114,8 @@ protected:
         const std::vector<MaterialTestGeometry>& geometries = {},
         const std::vector<renderer::ResourceHandle<renderer::BufferTag>>& buffers = {})
     {
-        const auto table = m_resources->CreateStructuredBuffer(surfaces.data(), static_cast<uint32_t>(surfaces.size()), sizeof(renderer::RaySurfaceRecord));
-        const auto cb = m_resources->CreateConstantBuffer(sizeof(constants));
+        const auto table = m_resources->Buffers().CreateStructured(surfaces.data(), static_cast<uint32_t>(surfaces.size()), sizeof(renderer::RaySurfaceRecord));
+        const auto cb = m_resources->Buffers().CreateConstant(sizeof(constants));
         m_resources->Update(cb, &constants, sizeof(constants));
         renderer::ComputeCall call;
         call.shader = m_shader;
@@ -125,7 +125,7 @@ protected:
         call.indirectReadTextures = std::move(textures);
         call.indirectReadBuffers = buffers;
         call.accelerationStructures[0] = scene;
-        if (!geometries.empty()) call.srvBuffers[15] = m_resources->CreateStructuredBuffer(geometries.data(),
+        if (!geometries.empty()) call.srvBuffers[15] = m_resources->Buffers().CreateStructured(geometries.data(),
             static_cast<uint32_t>(geometries.size()), sizeof(MaterialTestGeometry));
         if (!m_frameOpen) Begin();
         m_bundle.renderer->Dispatch(call, *m_resources);
@@ -158,16 +158,16 @@ protected:
             const float z = i ? 4.0f : 2.0f;
             vertices[0].position = {-4, -4, z}; vertices[1].position = {0, 4, z}; vertices[2].position = {4, -4, z};
             for (auto& vertex : vertices) { vertex.normal = {0, 0, -1}; vertex.tangent = {1, 0, 0}; vertex.uv = {0.25f, 0.5f}; }
-            const auto vb = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+            const auto vb = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
             result.buffers.push_back(vb);
             result.geometries.push_back({m_resources->Get(vb)->GetBindlessSrvIndex(), sizeof(renderer::Vertex), 0, 3});
             renderer::AccelerationStructureDesc bottom;
             bottom.geometries.push_back({vb, {}, 0, 3, 0, 0, 0, i != 0 || opaqueFirst});
-            const auto handle = m_resources->CreateAccelerationStructure(bottom);
+            const auto handle = m_resources->Buffers().CreateAccelerationStructure(bottom);
             bottoms.push_back(handle);
             top.instances.push_back({handle, math::Matrix4::Identity(), i, 1, true});
         }
-        result.top = m_resources->CreateAccelerationStructure(top);
+        result.top = m_resources->Buffers().CreateAccelerationStructure(top);
         Begin();
         for (auto bottom : bottoms) EXPECT_TRUE(m_bundle.renderer->BuildAccelerationStructure(bottom, *m_resources));
         EXPECT_TRUE(m_bundle.renderer->BuildAccelerationStructure(result.top, *m_resources));
@@ -207,7 +207,7 @@ TEST_F(RayTextureTest, SamplesRasterEncodedColorTintAndGlTfMetalRoughReplacement
 TEST_F(RayTextureTest, AppliesUvTransformWrapAndExplicitMipWithoutDerivatives)
 {
     const std::array<uint8_t, 8> pixels{255, 255, 255, 255, 255, 0, 0, 255};
-    const auto texture = m_resources->CreateTexture(pixels.data(), 2, 1);
+    const auto texture = m_resources->Textures().Create(pixels.data(), 2, 1);
     auto surface = Surface({texture});
     surface.uvTiling = {2, 1}; surface.uvOffset = {-0.25f, 0};
     auto white = Read({surface}, {texture}, {{0.25f, 0.5f}});
@@ -219,7 +219,7 @@ TEST_F(RayTextureTest, AppliesUvTransformWrapAndExplicitMipWithoutDerivatives)
     EXPECT_NEAR(wrapped[1], 1, 0.0005f);
     const std::array<uint8_t, 4> mipPixel{0, 255, 0, 255};
     const std::array<renderer::TextureMipData, 2> mips{{{pixels.data(), 2, 1}, {mipPixel.data(), 1, 1}}};
-    const auto mipTexture = m_resources->CreateTextureWithMips(mips.data(), 2);
+    const auto mipTexture = m_resources->Textures().CreateWithMips(mips.data(), 2);
     surface = Surface({mipTexture}); surface.explicitTextureLod = 1;
     auto mip = Read({surface}, {mipTexture});
     EXPECT_NEAR(mip[0], 0, 0.0001f); EXPECT_NEAR(mip[1], 1, 0.0005f);
@@ -246,7 +246,7 @@ TEST_F(RayTextureTest, AppliesNormalStrengthWithoutChangingGeometricNormal)
 /// @brief Falls back to the original normal for exact cancellation and degenerate vertex inputs.
 TEST_F(RayTextureTest, FallsBackToTheOriginalNormalForExactCancellationAndDegenerateVertexInputs)
 {
-    const auto normalTexture = m_resources->CreateComputeTexture(4, 1);
+    const auto normalTexture = m_resources->RenderTargets().CreateComputeTexture(4, 1);
     ASSERT_TRUE(normalTexture);
     const auto output = m_output;
     m_output = normalTexture;
@@ -299,7 +299,7 @@ TEST_F(RayTextureTest, TracksSameHandleReplacementVersionAndPublishesNewDescript
     EXPECT_TRUE(m_resources->Get(initial)->IsRayMaterialTexture());
     EXPECT_EQ(m_resources->Get(initial)->GetContentVersion(), 1u);
     const auto oldSurface = Surface({initial});
-    ASSERT_TRUE(m_resources->ReplaceTextureContents(initial, replacement));
+    ASSERT_TRUE(m_resources->Textures().ReplaceContents(initial, replacement));
     EXPECT_EQ(m_resources->Get(initial)->GetContentVersion(), 2u);
     EXPECT_EQ(m_resources->Get(replacement), nullptr);
     const auto current = Read({Surface({initial})}, {initial});
@@ -327,7 +327,7 @@ TEST_F(RayTextureTest, RejectsMissingDynamicInputsAndSupportsImmutableTexturedEm
     const auto missing = renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources);
     EXPECT_FALSE(missing.standardSurfaceSupported);
     EXPECT_EQ(missing.issue, renderer::SurfaceMaterialIssue::TEXTURE_UNAVAILABLE);
-    const auto dynamic = m_resources->CreateDynamicTexture(1, 1, renderer::DynamicTextureFormat::RGBA8);
+    const auto dynamic = m_resources->RenderTargets().CreateDynamicTexture(1, 1, renderer::DynamicTextureFormat::RGBA8);
     const std::array<uint8_t, 4> pixel{255, 0, 0, 255};
     EXPECT_EQ(m_resources->Get(dynamic)->GetContentVersion(), 1u);
     ASSERT_TRUE(m_resources->Get(dynamic)->UpdateRegion(0, 0, 1, 1, pixel.data(), 4));
@@ -343,7 +343,7 @@ TEST_F(RayTextureTest, RejectsMissingDynamicInputsAndSupportsImmutableTexturedEm
     auto before = renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources);
     EXPECT_TRUE(before.standardSurfaceSupported);
     const auto newContent = Texture({128, 128, 128, 255});
-    ASSERT_TRUE(m_resources->ReplaceTextureContents(material.textures[0], newContent));
+    ASSERT_TRUE(m_resources->Textures().ReplaceContents(material.textures[0], newContent));
     auto after = renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources);
     EXPECT_FALSE(before == after);
 }

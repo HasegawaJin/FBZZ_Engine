@@ -70,7 +70,7 @@ Single かつトークン == ファイル名  → ResolvedAsImplicitSingle
 
 ### どの欄が受けるか
 切り抜きを活かせるのは、矩形を読む経路を持つ欄だけ。それ以外の欄へ入れても
-`ResourceManager::LoadTexture` が `::sprite::` を落として読む (`AssetPathService::normalizeTextureKey`)
+`TextureStore::Load` が `::sprite::` を落として読む (`AssetPathService::normalizeTextureKey`)
 ので、**エラーにならずアトラス全面が出る**。受けられない欄は入り口で断る。
 
 宣言は**欄の拡張子フィルター**で行う。`".sprite"` を含むフィルターだけが Sprite を受け、

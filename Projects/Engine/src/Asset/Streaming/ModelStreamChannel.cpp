@@ -67,18 +67,18 @@ std::uint64_t MeshBytes(const renderer::Mesh& mesh)
 void CreateMeshBuffers(renderer::ResourceManager& resources, renderer::Mesh& mesh)
 {
     if (mesh.isSkinned && !mesh.cpuSkinnedVertices.empty()) {
-        mesh.vertexBuffer = resources.CreateVertexBuffer(
+        mesh.vertexBuffer = resources.Buffers().CreateVertex(
             mesh.cpuSkinnedVertices.data(),
             mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
             sizeof(renderer::SkinnedVertex));
     } else if (!mesh.cpuVertices.empty()) {
-        mesh.vertexBuffer = resources.CreateVertexBuffer(
+        mesh.vertexBuffer = resources.Buffers().CreateVertex(
             mesh.cpuVertices.data(),
             mesh.cpuVertices.size() * sizeof(renderer::Vertex),
             sizeof(renderer::Vertex));
     }
     if (!mesh.cpuIndices.empty()) {
-        mesh.indexBuffer = resources.CreateIndexBuffer(mesh.cpuIndices.data(),
+        mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(),
                                                        static_cast<uint32_t>(mesh.cpuIndices.size()));
     }
 }

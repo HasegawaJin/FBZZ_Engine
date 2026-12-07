@@ -157,11 +157,11 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
         call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE);
     }
     const auto gbuffer = resources.Target(resname::GBUFFER);
-    call.srvInputs[srv::GBUFFER0] = context.resources.GetColorTexture(gbuffer, 0);
-    call.srvInputs[srv::GBUFFER1] = context.resources.GetColorTexture(gbuffer, 1);
-    call.srvInputs[srv::DEPTH] = context.resources.GetDepthTexture(gbuffer);
+    call.srvInputs[srv::GBUFFER0] = context.resources.RenderTargets().GetColorTexture(gbuffer, 0);
+    call.srvInputs[srv::GBUFFER1] = context.resources.RenderTargets().GetColorTexture(gbuffer, 1);
+    call.srvInputs[srv::DEPTH] = context.resources.RenderTargets().GetDepthTexture(gbuffer);
     if (constants.glassEnabled) {
-        call.srvInputs[srv::GBUFFER_EMISSION] = context.resources.GetColorTexture(gbuffer, 2);
+        call.srvInputs[srv::GBUFFER_EMISSION] = context.resources.RenderTargets().GetColorTexture(gbuffer, 2);
     }
     if (constants.reflectionSsrEnabled) {
         call.srvInputs[srv::SCREEN_REFLECTION] = ssrResult;

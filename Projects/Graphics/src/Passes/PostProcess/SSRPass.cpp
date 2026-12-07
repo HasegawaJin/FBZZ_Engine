@@ -77,14 +77,14 @@ void ExecuteSSRPass(RenderPassContext& ctx)
     ssrDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     ssrDC.constantBuffers[cb::CAMERA] = h.frameCB;
     ssrDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    ssrDC.srvInputs[srv::SSR_GBUFFER0]       = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
+    ssrDC.srvInputs[srv::SSR_GBUFFER0]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
     // SSR では TEX_GBUFFER0 スロット (t5) を照明済み HDR 色の入力に使う。
-    ssrDC.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
-    ssrDC.srvInputs[srv::GBUFFER1]       = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
-    ssrDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
-    ssrDC.srvInputs[srv::SCENE_DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    ssrDC.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    ssrDC.srvInputs[srv::GBUFFER1]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+    ssrDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    ssrDC.srvInputs[srv::SCENE_DEPTH]      = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     if (ctx.externalReflectionResolvePlanned) {
-        ssrDC.srvInputs[srv::GBUFFER_EMISSION] = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
+        ssrDC.srvInputs[srv::GBUFFER_EMISSION] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
         if (!resources.Get(ssrDC.srvInputs[srv::GBUFFER_EMISSION])) {
             return;
         }
@@ -103,7 +103,7 @@ void ExecuteSSRPass(RenderPassContext& ctx)
         if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && h.waterMediumAtlasRT
             && h.waterMediumAtlasRT->IsValid()) {
             ssrDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
-            ssrDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.GetColorTexture(*h.waterMediumAtlasRT, 0);
+            ssrDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(*h.waterMediumAtlasRT, 0);
         }
     }
     for (const uint32_t slot : {srv::SSR_GBUFFER0, srv::POST_COLOR, srv::GBUFFER1, srv::DEPTH, srv::SCENE_DEPTH}) {

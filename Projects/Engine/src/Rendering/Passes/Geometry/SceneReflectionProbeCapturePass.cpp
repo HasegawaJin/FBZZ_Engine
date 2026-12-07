@@ -162,6 +162,27 @@ std::vector<uint32_t> CaptureExclusions(Scene& scene, GameObject& owner, bool ex
     return excluded;
 }
 
+/// @brief 面撮影の間だけ、材質用の b8 を文脈へ載せる。途中で戻っても後続のキューブ撮影へ持ち越さない。
+class SurfaceCaptureShadingScope final {
+public:
+    /// @param[in,out] context 撮影するビューの文脈。破棄時に surfaceCaptureAdvancedCB を空へ戻す。
+    /// @param[in] viewShading 主ビューがこのフレームに確定した b8。null なら何も載せない。
+    SurfaceCaptureShadingScope(RenderPassContext& context, const renderer::AdvancedGraphicsCB* viewShading)
+        : m_context(context)
+    {
+        (void)renderer::PrepareSurfaceCaptureShading(context, viewShading);
+    }
+    ~SurfaceCaptureShadingScope()
+    {
+        m_context.surfaceCaptureAdvancedCB = {};
+    }
+    SurfaceCaptureShadingScope(const SurfaceCaptureShadingScope&) = delete;
+    SurfaceCaptureShadingScope& operator=(const SurfaceCaptureShadingScope&) = delete;
+
+private:
+    RenderPassContext& m_context; ///< 撮影するビューの文脈。撮影用の b8 を載せ、破棄時に外す。
+};
+
 renderer::AtmosphereCB ExtractCaptureAtmosphere(const renderer::RenderInputs& scene)
 {
     renderer::AtmosphereCB atmosphere;
@@ -311,7 +332,7 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
                 if (material) {
                     auto& overrides = material->SlotAt(0).runtimeTextureOverrides;
                     const auto current = overrides.find("albedo");
-                    if (current != overrides.end() && current->second.texture == resources.GetColorTexture(probe->surfaceTarget.Get())) {
+                    if (current != overrides.end() && current->second.texture == resources.RenderTargets().GetColorTexture(probe->surfaceTarget.Get())) {
                         overrides.erase(current);
                     }
                 }
@@ -335,11 +356,11 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
         }
         const auto* target = resources.Get(probe->surfaceTarget.Get());
         if (!target || target->GetWidth() != width || target->GetHeight() != height) {
-            probe->surfaceTarget.Reset(resources.CreateRenderTarget(width, height, 1));
+            probe->surfaceTarget.Reset(resources.RenderTargets().Create(width, height, 1));
             probe->lastSurfaceFrame = UINT64_MAX;
             probe->refreshRequested = true;
         }
-        const auto texture = resources.GetColorTexture(probe->surfaceTarget.Get());
+        const auto texture = resources.RenderTargets().GetColorTexture(probe->surfaceTarget.Get());
         if (texture.IsValid()) {
             material->SlotAt(0).runtimeTextureOverrides["albedo"] = {
                 texture, resources.Lifetime().CurrentEpoch(), "texAlbedo"};
@@ -347,11 +368,13 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
     }
 }
 
-void ExecuteSurfaceCapturePass(RenderPassContext& context)
+void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::AdvancedGraphicsCB* viewShading)
 {
     if (!context.renderInputs) {
         return;
     }
+    // 材質が主ビューと同じ IBL と天候で照らされるよう、撮影の間だけ撮影用の b8 を載せる。
+    const SurfaceCaptureShadingScope shading(context, viewShading);
     const auto atmosphere = ExtractCaptureAtmosphere(*context.renderInputs);
     const auto frame = context.resources.Lifetime().FrameStamp();
     std::vector<renderer::AuxiliaryRenderView> auxiliaryViews;
@@ -418,6 +441,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context)
     captureContext.renderInputs = context.renderInputs;
     captureContext.frameStamp = context.frameStamp;
     captureContext.time = context.time;
+    captureContext.surfaceCaptureAdvancedCB = context.surfaceCaptureAdvancedCB;
     capture.SetGpuProfilerHooks(
         [&context](std::string_view name) { context.renderer.GpuProfBeginPass(name.data()); },
         [&context](std::string_view name) { context.renderer.GpuProfEndPass(name.data()); });

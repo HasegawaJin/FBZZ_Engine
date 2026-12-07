@@ -3,11 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-22
 /// @note 実装は責務ごとに分かれている: 登録簿 (ResourceRegistry.cpp)、寿命 (ResourceLifetime.cpp)、診断 (ResourceDiagnostics.cpp)、
-/// @note       生成と読み込み (ResourceManagerCreation.cpp)、種類ごとの照会 (ResourceManagerQueries.cpp)、組み込み資源 (ResourceManagerBuiltins.cpp)。
+/// @note       種類ごとの窓口 (TextureStore.cpp・ShaderLibrary.cpp・BufferStore.cpp・RenderTargetStore.cpp・PipelineStateStore.cpp)。
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 
 namespace fbzz::renderer {
 
@@ -15,20 +13,8 @@ namespace {
 ResourceManager* s_activeResourceManager = nullptr; ///< Application が初期化時に登録する唯一の Manager。
 } // namespace
 
-/// @note テクスチャが占めるバイト数の概算。
-/// @note ITexture が公開するのは寸法だけでフォーマット/ミップ数はバックエンドの内側にあるため、
-/// @note       RGBA8 換算で近似する。Analysis パネルが知りたいのは «どの用途が増え続けているか» で
-/// @note       GPU 実測値ではない。ブロック圧縮 DDS は過大に、HDR/ミップ付きは過小に出る。
-std::size_t ResourceManager::EstimateTextureBytes(const ITexture& texture, std::size_t bytesPerTexel)
-{
-    return static_cast<std::size_t>(texture.GetWidth())
-         * static_cast<std::size_t>(texture.GetHeight())
-         * static_cast<std::size_t>(texture.GetDepth())
-         * bytesPerTexel;
-}
-
 ResourceManager::ResourceManager(IRenderer& renderer)
-    : ResourceRegistry(renderer, *this)
+    : ResourceRegistry(renderer)
 {
     s_activeResourceManager = this;
 }

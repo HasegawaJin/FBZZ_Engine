@@ -492,7 +492,7 @@ private:
         uint64_t ticket = 0; ///< 古い画像の非同期ロード結果を破棄するための要求番号。
         std::filesystem::file_time_type lastWriteTime{}; ///< このテクスチャを読み込んだ時点の原本の更新時刻。
         /// @note .ico のように ResourceManager のパスキャッシュを通らず、このパネルが
-        /// @note CreateTexture で作った実体を持つ場合だけ true。破棄時に解放が要る。
+        /// @note Textures().Create で作った実体を持つ場合だけ true。破棄時に解放が要る。
         bool ownsTexture = false; ///< このパネルが作成し、キャッシュ失効時に自ら解放するテクスチャか。
         PreviewRetry retry; ///< 画像ロードが一時的に失敗した場合の再試行状態。
     };

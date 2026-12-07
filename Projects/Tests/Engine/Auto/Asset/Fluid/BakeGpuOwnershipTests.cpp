@@ -62,7 +62,7 @@ protected:
             Solver solver;
             ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
             resources.Lifetime().Reset();
-            const auto unrelated = resources.CreateConstantBuffer(16);
+            const auto unrelated = resources.Buffers().CreateConstant(16);
             EXPECT_FALSE(solver.StepFrame(device, resources));
             ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
             EXPECT_NE(resources.Get(unrelated), nullptr);
@@ -123,8 +123,8 @@ TEST_F(BakeGpuOwnershipTest, MovingOwnedHandleTransfersExactlyOneReleaseResponsi
 {
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
-    const auto first = resources.CreateConstantBuffer(16);
-    const auto second = resources.CreateConstantBuffer(32);
+    const auto first = resources.Buffers().CreateConstant(16);
+    const auto second = resources.Buffers().CreateConstant(32);
     {
         renderer::OwnedResource<renderer::ConstantBufferTag> owner(first);
         renderer::OwnedResource<renderer::ConstantBufferTag> replacement(second);
@@ -179,7 +179,7 @@ TEST_F(BakeGpuOwnershipTest, PreviewSwitchResetAndDestructorReturnOwnedResources
         EXPECT_EQ(firstDevice.m_pipelinesAlive, 0u);
         ASSERT_NE(second.Get(baker.PreviewTarget()), nullptr);
         second.Lifetime().Reset();
-        const auto unrelated = second.CreateConstantBuffer(16);
+        const auto unrelated = second.Buffers().CreateConstant(16);
         baker.RecordPreview(secondDevice, second, settings, 0.1f);
         EXPECT_NE(second.Get(baker.PreviewTarget()), nullptr);
         EXPECT_NE(second.Get(unrelated), nullptr);

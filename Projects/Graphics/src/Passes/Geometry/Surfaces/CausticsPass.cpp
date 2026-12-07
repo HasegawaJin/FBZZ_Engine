@@ -92,7 +92,7 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
     if (!texture.ToMipData(mips)) {
         return {};
     }
-    return resources.CreateTextureWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
+    return resources.Textures().CreateWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
 }
 
 /// @brief 水の集光模様が ResourceManager ごとに 1 つ持つ GPU 資源。
@@ -105,13 +105,13 @@ struct CausticsResources final : IGpuResourceOwner {
     void CreateResources(ResourceManager& resources) override
     {
         fallbackCaustics = CreateProceduralCaustics(resources);
-        depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+        depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }
 
     void ReleaseResources(ResourceManager& resources) override
     {
         resources.Release(fallbackCaustics);
-        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         fallbackCaustics = {};
         depthCopyShader = {};
     }
@@ -204,7 +204,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+        depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         ctx.renderer.Submit(depthDC, ctx.resources);
     }
 
@@ -222,15 +222,15 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
         && ctx.handles.waterMediumAtlasRT && ctx.handles.waterMediumAtlasRT->IsValid()) {
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
-        dc.textures[srv::WATER_MEDIUM_ATLAS] = ctx.resources.GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0);
+        dc.textures[srv::WATER_MEDIUM_ATLAS] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0);
     }
     if (IsWaterInterfaceActive(ctx) && ctx.handles.waterInterfaceRT
         && ctx.handles.waterInterfaceRT->IsValid()) {
-        dc.textures[srv::WATER_INTERFACE] = ctx.resources.GetColorTexture(*ctx.handles.waterInterfaceRT, 0);
+        dc.textures[srv::WATER_INTERFACE] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterInterfaceRT, 0);
     }
     dc.textures[srv::CAUSTICS] = causticsTex;
-    dc.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(s_causticsDepthRT);
-    dc.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(s_causticsDepthRT);
+    dc.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     ctx.renderer.Submit(dc, ctx.resources);
 }
 

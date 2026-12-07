@@ -85,20 +85,20 @@ protected:
         m_assetManagerInitialized = true;
         core::Logger::AddSink(this);
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_inspector = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/ReflectionProbeCaptureState.hlsl").lexically_normal().generic_string());
-        m_reader = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/CubeDepth.hlsl").lexically_normal().generic_string());
-        m_pbr = m_resources->LoadShader((root / "Material/Surface/PBR.hlsl").generic_string());
+        m_inspector = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/ReflectionProbeCaptureState.hlsl").lexically_normal().generic_string());
+        m_reader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/CubeDepth.hlsl").lexically_normal().generic_string());
+        m_pbr = m_resources->Shaders().Load((root / "Material/Surface/PBR.hlsl").generic_string());
         ASSERT_TRUE(m_inspector && m_reader && m_pbr);
         auto& shared = m_resources->Rendering().Shared();
-        shared.frameCB = m_resources->CreateConstantBuffer(sizeof(r::PerFrameCB));
-        shared.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
-        shared.lightCB = m_resources->CreateConstantBuffer(sizeof(r::LightConstantsCB));
-        shared.shadowCB = m_resources->CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-        shared.punctualShadowCB = m_resources->CreateConstantBuffer(sizeof(r::PunctualShadowConstantsCB));
-        shared.postprocCB = m_resources->CreateConstantBuffer(sizeof(r::PostProcCB));
-        shared.atmCB = m_resources->CreateConstantBuffer(sizeof(r::AtmosphereCB));
-        shared.skyCaptureFrameCB = m_resources->CreateConstantBuffer(sizeof(r::PerFrameCB));
-        shared.clusterLinearCB = m_resources->CreateConstantBuffer(sizeof(r::ClusterConstantsCB));
+        shared.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        shared.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
+        shared.postprocCB = m_resources->Buffers().CreateConstant(sizeof(r::PostProcCB));
+        shared.atmCB = m_resources->Buffers().CreateConstant(sizeof(r::AtmosphereCB));
+        shared.skyCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        shared.clusterLinearCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
         m_resources->Rendering().BindPassHandles(m_resources->Rendering().View(0), m_handles);
         const r::Vertex vertices[] = {
             {{-1, -1, 2}, {0, 0, -1}, {1, 0, 0}, {0, 1}},
@@ -107,28 +107,28 @@ protected:
             {{1, -1, 2}, {0, 0, -1}, {1, 0, 0}, {1, 1}},
         };
         const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
-        m_vertex = m_resources->CreateVertexBuffer(vertices, sizeof(vertices), sizeof(r::Vertex));
-        m_index = m_resources->CreateIndexBuffer(indices, 6);
+        m_vertex = m_resources->Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(r::Vertex));
+        m_index = m_resources->Buffers().CreateIndex(indices, 6);
         m_handles.skyVB = m_vertex;
         m_handles.skyIB = m_index;
         m_handles.skyIndexCount = 3;
         m_handles.skyShader = m_inspector;
-        m_noDepth = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+        m_noDepth = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
-        m_depth = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+        m_depth = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
         m_handles.skyPSO = m_noDepth;
-        m_material = m_resources->CreateConstantBuffer(sizeof(ProbeMaterialConstants));
-        m_readConstants = m_resources->CreateConstantBuffer(sizeof(ReadConstants));
-        m_cubeReadConstants = m_resources->CreateConstantBuffer(sizeof(math::Vector4) * 2);
-        m_cube = m_resources->CreateCubemapRenderTarget(32);
-        m_output = m_resources->CreateRenderTarget(8, 8, {1, r::Format::RGBA16F, false});
-        m_bytes = m_resources->CreateRenderTarget(kConstantWords, 1, {1, r::Format::RGBA8, false});
-        m_shadow = m_resources->CreateRenderTarget(4, 4, {0, r::Format::RGBA16F, true});
-        m_punctual = m_resources->CreateRenderTarget(4, 4, {0, r::Format::RGBA16F, true});
-        m_cookie = m_resources->CreateRenderTarget(4, 4, {1, r::Format::RGBA16F, false});
+        m_material = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
+        m_readConstants = m_resources->Buffers().CreateConstant(sizeof(ReadConstants));
+        m_cubeReadConstants = m_resources->Buffers().CreateConstant(sizeof(math::Vector4) * 2);
+        m_cube = m_resources->RenderTargets().CreateCubemap(32);
+        m_output = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
+        m_bytes = m_resources->RenderTargets().Create(kConstantWords, 1, {1, r::Format::RGBA8, false});
+        m_shadow = m_resources->RenderTargets().Create(4, 4, {0, r::Format::RGBA16F, true});
+        m_punctual = m_resources->RenderTargets().Create(4, 4, {0, r::Format::RGBA16F, true});
+        m_cookie = m_resources->RenderTargets().Create(4, 4, {1, r::Format::RGBA16F, false});
         const uint8_t black[] = {0, 0, 0, 255};
-        m_screen = m_resources->CreateTexture(black, 1, 1);
+        m_screen = m_resources->Textures().Create(black, 1, 1);
         ASSERT_TRUE(m_vertex && m_index && m_noDepth && m_depth && m_material && m_readConstants
             && m_cubeReadConstants && m_cube && m_output && m_bytes && m_shadow && m_punctual && m_cookie && m_screen);
         auto scene = std::make_shared<r::RenderInputs>();
@@ -240,7 +240,7 @@ protected:
         draw.pipelineState = m_noDepth;
         draw.vertexCount = 3;
         draw.constantBuffers[0] = m_cubeReadConstants;
-        draw.textures[0] = m_resources->GetCubemapTexture(m_cube);
+        draw.textures[0] = m_resources->RenderTargets().GetCubemapTexture(m_cube);
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
         std::vector<float> pixels;
@@ -340,10 +340,10 @@ TEST_F(ReflectionProbeCaptureTest, FailedResizePreservesPublishedProbe)
     probe.captureMode = scene::ReflectionProbeCaptureMode::DynamicSky;
     probe.runtimeResolution = INITIAL_PROBE_SIZE;
     probe.captureResolution = RESIZED_PROBE_SIZE;
-    probe.runtimeCubeRT = m_resources->CreateCubemapRenderTarget(probe.runtimeResolution);
+    probe.runtimeCubeRT = m_resources->RenderTargets().CreateCubemap(probe.runtimeResolution);
     const uint8_t pixel[] = {255, 255, 255, 255};
-    probe.runtimeIrradiance = m_resources->CreateTexture(pixel, 1, 1);
-    probe.runtimePrefilter = m_resources->CreateTexture(pixel, 1, 1);
+    probe.runtimeIrradiance = m_resources->Textures().Create(pixel, 1, 1);
+    probe.runtimePrefilter = m_resources->Textures().Create(pixel, 1, 1);
     const auto target = probe.runtimeCubeRT.Get();
     const auto irradiance = probe.runtimeIrradiance.Get();
     const auto prefilter = probe.runtimePrefilter.Get();
@@ -550,7 +550,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewDrawsLiveGeometryWithItsOwnCameraA
     camera.m_aspect = 4.0f;
     camera.m_fovY = 20.0f;
     r::RenderReflectionProbeInput input{};
-    input.target = m_resources->CreateRenderTarget(64, 16, 1);
+    input.target = m_resources->RenderTargets().Create(64, 16, 1);
     input.sourceIndex = 99;
     input.resolution = 16;
     const std::array<uint32_t, 1> ownChassis{7};
@@ -576,6 +576,67 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewDrawsLiveGeometryWithItsOwnCameraA
     }
 }
 
+/// @brief 鏡の面撮影は主ビューの IBL と b8 で材質を照らし、キューブ撮影は従来どおり IBL を使わない。
+/// @note 画面空間 AO は主カメラの画素に対応するため面撮影の b8 では 0 にし、天候などの他の値は主ビューから引き継ぐ。
+TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCaptureDoesNot)
+{
+    // 撮影先と別のキューブを IBL に使い、束縛の誤りが描画先との競合で隠れないようにする。
+    const auto iblCube = m_resources->RenderTargets().CreateCubemap(8);
+    ASSERT_TRUE(iblCube);
+    m_handles.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(iblCube);
+    m_handles.iblPrefilter = m_handles.iblIrradiance;
+    m_handles.iblBrdfLut = m_screen;
+    ASSERT_TRUE(m_handles.surfaceCaptureAdvancedCB.IsValid());
+    auto context = Context();
+    context.Lighting().legacyShapedLightCount = 0;
+    m_scene->items[0].material.shader = m_inspector;
+    m_scene->items[0].material.paramsBuffer = m_readConstants;
+
+    r::AdvancedGraphicsCB mainView{};
+    mainView.iblIntensity = 0.75f;
+    mainView.screenAoStrength = 0.5f;
+    mainView.weatherWetness = 0.25f;
+    r::Camera camera;
+    camera.m_aspect = 4.0f;
+    camera.m_fovY = 20.0f;
+    camera.LookAt({0, 0, 1});
+    r::RenderReflectionProbeInput input{};
+    input.target = m_resources->RenderTargets().Create(64, 16, 1);
+    input.sourceIndex = 99;
+    input.resolution = 16;
+    const auto captureCenter = [&]() -> math::Vector4 {
+        Begin();
+        const ReadConstants surface{5};
+        m_resources->Update(m_readConstants, &surface, sizeof(surface));
+        EXPECT_TRUE(r::PrepareSurfaceCaptureShading(context, &mainView));
+        EXPECT_TRUE(r::CaptureSurfaceView(context, input, camera, {}));
+        End();
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(input.target, *m_resources, pixels, width, height)
+            || width != 64 || height != 16) { ADD_FAILURE() << "Surface readback failed"; return {}; }
+        const size_t center = ((height / 2) * width + width / 2) * 4;
+        return {pixels[center], pixels[center + 1], pixels[center + 2], pixels[center + 3]};
+    };
+
+    // IBL が揃っていれば主ビューの強さで引き、主カメラの AO は受けない。
+    EXPECT_VEC4_NEAR(captureCenter(), (math::Vector4{1.0f, 0.75f, 0.0f, 0.25f}), 0.001f);
+
+    // 撮影時に IBL のキューブが欠けていれば、主ビューが IBL を使っていても面撮影では切る。
+    m_handles.iblPrefilter = {};
+    EXPECT_VEC4_NEAR(captureCenter(), (math::Vector4{0.0f, 0.0f, 0.0f, 0.25f}), 0.001f);
+    m_handles.iblPrefilter = m_handles.iblIrradiance;
+
+    // 面撮影の b8 を外したキューブ撮影は IBL を束縛しない (自分が IBL の元になるため)。
+    context.surfaceCaptureAdvancedCB = {};
+    const ReadConstants cube{6};
+    Begin();
+    m_resources->Update(m_readConstants, &cube, sizeof(cube));
+    ASSERT_TRUE(Capture(context));
+    End();
+    EXPECT_NEAR(CubeColor().x, 0.0f, 0.001f);
+}
+
 /// @brief ひとつのパスへ登録した補助ビューが、別々の視点・サイズ・除外条件で HDR を書く。
 TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTargets)
 {
@@ -583,16 +644,16 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTarg
     context.Lighting().legacyShapedLightCount = 0;
     std::vector<r::AuxiliaryRenderView> views(3);
     views[0].targetName = "LeftEye";
-    views[0].target = m_resources->CreateRenderTarget(64, 16, 1);
+    views[0].target = m_resources->RenderTargets().Create(64, 16, 1);
     views[0].camera.m_aspect = 4.0f;
     views[0].camera.m_fovY = 20.0f;
     views[1].targetName = "RightEye";
-    views[1].target = m_resources->CreateRenderTarget(32, 16, 1);
+    views[1].target = m_resources->RenderTargets().Create(32, 16, 1);
     views[1].camera.m_aspect = 2.0f;
     views[1].camera.m_fovY = 20.0f;
     views[2] = views[1];
     views[2].targetName = "ExcludedRear";
-    views[2].target = m_resources->CreateRenderTarget(32, 16, 1);
+    views[2].target = m_resources->RenderTargets().Create(32, 16, 1);
     views[2].excludedIndices = {7};
 
     r::RenderPipeline pipeline;
@@ -649,7 +710,10 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
     const auto* initial = m_resources->Get(probe.surfaceTarget.Get());
     ASSERT_NE(initial, nullptr);
     const auto initialWidth = initial->GetWidth();
-    scene::ExecuteSurfaceCapturePass(context);
+    // 主ビューの b8 を渡しても、撮影用の b8 は撮影の間だけ載り、後続のキューブ撮影へ残らない。
+    const r::AdvancedGraphicsCB mainView{};
+    scene::ExecuteSurfaceCapturePass(context, &mainView);
+    EXPECT_FALSE(context.surfaceCaptureAdvancedCB.IsValid());
     EXPECT_EQ(probe.lastSurfaceFrame, m_resources->Lifetime().FrameStamp());
     End();
 
@@ -704,7 +768,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
     world.GetGameObject(eyes[1])->transform.worldRotation = math::Quaternion::LookRotation({0,0,-1}, {0,1,0});
     scene::RenderPassContext context(world, *m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles);
     context.renderInputs = m_scene;
-    const std::array outputs{m_output, m_resources->CreateRenderTarget(8,8,1)};
+    const std::array outputs{m_output, m_resources->RenderTargets().Create(8,8,1)};
     for (int tick = 0; tick < 2; ++tick) {
         // カメラ間で対象を移動し、両方のカラー面を同一フレーム内で書き込みから読み取りへ切り替える。
         Begin();
@@ -762,7 +826,7 @@ TEST_F(ReflectionProbeCaptureTest, HiddenMaterialSlotDoesNotOccludeLaterVisibleS
 {
     auto second = m_scene->items[0];
     second.EditGeometry().materialSlot = 1;
-    const auto secondParams = m_resources->CreateConstantBuffer(sizeof(ProbeMaterialConstants));
+    const auto secondParams = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
     ASSERT_TRUE(secondParams.IsValid());
     second.material.paramsBuffer = secondParams;
     m_scene->items.push_back(second);
@@ -787,7 +851,7 @@ TEST_F(ReflectionProbeCaptureTest, HiddenMaterialSlotDoesNotOccludeLaterVisibleS
 TEST_F(ReflectionProbeCaptureTest, OpaqueCapturePrecedesTransparentEvenWhenSceneOrderIsReversed)
 {
     auto opaque = m_scene->items[0];
-    const auto opaqueParams = m_resources->CreateConstantBuffer(sizeof(ProbeMaterialConstants));
+    const auto opaqueParams = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
     ASSERT_TRUE(opaqueParams.IsValid());
     opaque.material.paramsBuffer = opaqueParams;
     m_scene->items[0].material.capabilities.blend = r::BlendMode::ALPHA_BLEND;
@@ -816,7 +880,7 @@ TEST_F(ReflectionProbeCaptureTest, TransparentCaptureUsesFaceDepthInsteadOfScene
     m_scene->items[0].EditGeometry().boundsCenter = {0,0,2};
     auto farItem = m_scene->items[0];
     farItem.EditGeometry().objectIndex = 1; farItem.EditGeometry().boundsCenter = {0,0,3};
-    const auto farParams = m_resources->CreateConstantBuffer(sizeof(ProbeMaterialConstants));
+    const auto farParams = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
     ASSERT_TRUE(farParams.IsValid());
     farItem.material.paramsBuffer = farParams;
     m_scene->items.push_back(farItem);
@@ -841,19 +905,19 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
     // スロットの発光だけを画素値で照合するため、Context の既定の環境光 0 を維持する。
     auto context = Context(); context.Lighting().legacyShapedLightCount = 0;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    m_handles.lightProbeCaptureFrameCB = m_resources->CreateConstantBuffer(sizeof(r::PerFrameCB));
-    m_handles.lightProbeCaptureAdvancedCB = m_resources->CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
-    m_handles.lightProbeProjectCB = m_resources->CreateConstantBuffer(r::kLightProbeProjectCBSize);
-    m_handles.lightProbeProjectCS = m_resources->LoadShader((root / "IBL/LightProbeProject.cs.hlsl").generic_string());
+    m_handles.lightProbeCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    m_handles.lightProbeCaptureAdvancedCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+    m_handles.lightProbeProjectCB = m_resources->Buffers().CreateConstant(r::kLightProbeProjectCBSize);
+    m_handles.lightProbeProjectCS = m_resources->Shaders().Load((root / "IBL/LightProbeProject.cs.hlsl").generic_string());
     ASSERT_TRUE(m_handles.lightProbeProjectCS.IsValid());
     r::RenderLightProbeInput volume;
     volume.sourceIndex = 99; volume.boxMin = {-1,-1,-1}; volume.boxSize = {2,2,2};
     volume.runtimeGrid = {1,1,1}; volume.runtimeFaceSize = 32;
-    for (auto& face : volume.runtimeFaces) face = m_resources->CreateRenderTarget(32,32,1);
-    volume.runtimeRawVolume = m_resources->CreateComputeTexture3D(1,1,7);
-    volume.runtimeVisibility = m_resources->CreateComputeTexture3D(8,8,1);
+    for (auto& face : volume.runtimeFaces) face = m_resources->RenderTargets().Create(32,32,1);
+    volume.runtimeRawVolume = m_resources->RenderTargets().CreateComputeTexture3D(1,1,7);
+    volume.runtimeVisibility = m_resources->RenderTargets().CreateComputeTexture3D(8,8,1);
     auto later = m_scene->items[0]; later.EditGeometry().materialSlot = 1;
-    const auto laterParams = m_resources->CreateConstantBuffer(sizeof(ProbeMaterialConstants));
+    const auto laterParams = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
     later.material.paramsBuffer = laterParams;
     m_scene->items.push_back(later); m_scene->geometry.EditObjects()[0].itemCount = 2;
     for (bool hidden : {false, true}) {

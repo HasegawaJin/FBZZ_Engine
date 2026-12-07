@@ -137,7 +137,7 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> ResolveParticleMaterialPar
         binding.paramsCB.Reset();
     }
     if (!binding.paramsCB.IsValid()) {
-        binding.paramsCB = resources.CreateConstantBuffer(binding.descriptor.cbufferSize);
+        binding.paramsCB = resources.Buffers().CreateConstant(binding.descriptor.cbufferSize);
         binding.paramsCBSize = binding.descriptor.cbufferSize;
     }
     if (!binding.paramsCB.IsValid()) {
@@ -164,8 +164,8 @@ renderer::ResourceHandle<renderer::TextureTag> LoadParticleTextureOrWhite(
     }
 
     // 白テクスチャは共有の 1 枚を返す。エミッターごとに作ると Despawn / Stop で
-    // 返却されないまま漏れる (LoadTexture 由来のハンドルを返すと共有キャッシュを壊すため)。
-    return resources.GetWhiteTexture();
+    // 返却されないまま漏れる (Textures().Load 由来のハンドルを返すと共有キャッシュを壊すため)。
+    return resources.Textures().GetWhite();
 }
 
 /// @brief .mat の [textures] から 1 スロット引く。未設定なら空文字列。
@@ -274,7 +274,7 @@ void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManag
                 emitter.runtime.loadedShaderPath = shaderPath;
                 emitter.runtime.customShader = shaderPath.empty()
                     ? renderer::ResourceHandle<renderer::ShaderTag>{}
-                    : resources.LoadShader(shaderPath);
+                    : resources.Shaders().Load(shaderPath);
                 // 黙って組み込みへ落ちると、テクスチャを持たない .mat では «白い四角» が並ぶ。
                 // 手続きシェーダーほどテクスチャを持たないので、一番起きやすい失敗が
                 // 一番分かりにくい絵になる。

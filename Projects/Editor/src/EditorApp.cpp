@@ -689,8 +689,8 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
 
     if (m_viewportsEnabled) {
         // 初回はパネルのサイズが確定していないため、ウィンドウの寸法で確保する。
-        m_sceneViewportRT = resources.CreateRenderTarget(window.GetWidth(), window.GetHeight());
-        m_gameViewportRT  = resources.CreateRenderTarget(window.GetWidth(), window.GetHeight());
+        m_sceneViewportRT = resources.RenderTargets().Create(window.GetWidth(), window.GetHeight());
+        m_gameViewportRT  = resources.RenderTargets().Create(window.GetWidth(), window.GetHeight());
     }
     if (m_sceneViewportPanel) {
         m_sceneViewportPanel->hdrRT     = m_sceneViewportRT;
@@ -2027,7 +2027,7 @@ void EditorApp::ResizeViewportRTsIfNeeded()
             return false;
         }
 
-        const auto created = m_resources->CreateRenderTarget(vpW, vpH);
+        const auto created = m_resources->RenderTargets().Create(vpW, vpH);
         // 生成に失敗したら今の RT を持ち続ける。捨てた上で作れないと絵が消えたまま戻らない。
         if (!created.IsValid()) {
             return false;

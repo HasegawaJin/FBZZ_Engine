@@ -60,7 +60,7 @@ struct TerrainGpuResources final : IGpuResourceOwner {
     void ReleaseResources(ResourceManager& resources) override
     {
         resources.Release(meshletConstants);
-        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         shaders = {};
         meshletShaders = {};
         meshletConstants = {};
@@ -71,7 +71,7 @@ struct TerrainGpuResources final : IGpuResourceOwner {
 bool HasTerrainBuffer(ResourceManager& resources, ResourceHandle<BufferTag> handle)
 {
     BufferResourceMetadata metadata;
-    return resources.GetBufferMetadata(handle, metadata) && metadata.live;
+    return resources.Buffers().GetMetadata(handle, metadata) && metadata.live;
 }
 
 void BindTerrainStrip(const RenderPassContext& ctx, const RenderTerrainPatch& patch, int lod, DrawCall& call)
@@ -97,17 +97,17 @@ TerrainGpuResources& GetTerrainGpuResources(ResourceManager& resources)
 void PrepareTerrainColorPipelines(ResourceManager& resources, RenderSharedResources& shared)
 {
     if (!resources.Get(shared.terrainShader)) {
-        shared.terrainShader = resources.LoadShader("Assets/Shaders/Terrain/Terrain.hlsl");
+        shared.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
     }
     if (!resources.Get(shared.terrainGBufferShader)) {
-        shared.terrainGBufferShader = resources.LoadShader("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
+        shared.terrainGBufferShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainGBuffer.hlsl");
     }
     if (!resources.Get(shared.terrainPSO)) {
-        shared.terrainPSO = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID,
+        shared.terrainPSO = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
     }
     if (!resources.Get(shared.terrainWireframePSO)) {
-        shared.terrainWireframePSO = resources.CreatePipelineState({ renderer::RasterizerMode::WIREFRAME,
+        shared.terrainWireframePSO = resources.Pipelines().Create({ renderer::RasterizerMode::WIREFRAME,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
     }
 }
@@ -119,7 +119,7 @@ ResourceHandle<ShaderTag> TerrainGpuShader(ResourceManager& resources, size_t mo
         "Assets/Shaders/Terrain/TerrainGpuShadow.hlsl"};
     auto& handle = GetTerrainGpuResources(resources).shaders[mode];
     if (!resources.Get(handle)) {
-        handle = resources.LoadShader(paths[mode]);
+        handle = resources.Shaders().Load(paths[mode]);
     }
     return handle;
 }
@@ -137,7 +137,7 @@ ResourceHandle<ShaderTag> TerrainMeshletShader(ResourceManager& resources, size_
         "Assets/Shaders/Terrain/TerrainShadowMesh.ms.hlsl"};
     auto& handle = GetTerrainGpuResources(resources).meshletShaders[mode];
     if (!resources.Get(handle)) {
-        handle = resources.LoadShader(paths[mode]);
+        handle = resources.Shaders().Load(paths[mode]);
     }
     const auto* shader = resources.Get(handle);
     return shader && shader->IsMeshShader() ? handle : ResourceHandle<ShaderTag>{};
@@ -236,14 +236,14 @@ bool BindTerrainMeshlet(ResourceManager& resources, TerrainMeshletView& view, Dr
         return false;
     }
     MeshletGeometry geometry;
-    if (!resources.Meshlets().PrepareTerrain(resources, call.vertexBuffer, call.indexBuffer,
+    if (!resources.Buffers().Meshlets().PrepareTerrain(resources, call.vertexBuffer, call.indexBuffer,
         call.indexCount, geometry) || geometry.meshletCount == 0 || geometry.meshletCount > kTerrainMeshletMaximumGroups) {
         return false;
     }
     if (!view.constantsHandle.IsValid()) {
         auto& handle = GetTerrainGpuResources(resources).meshletConstants;
         if (!resources.Get(handle)) {
-            handle = resources.CreateConstantBuffer(sizeof(TerrainMeshletConstants));
+            handle = resources.Buffers().CreateConstant(sizeof(TerrainMeshletConstants));
         }
         if (!handle.IsValid()) {
             return false;
@@ -1508,17 +1508,17 @@ bool DrawTerrainOccluderDepth(RenderPassContext& ctx)
     auto& shared = resources.Rendering().Shared();
     auto& colorShader = ctx.isDeferred ? shared.terrainGBufferShader : shared.terrainShader;
     if (!resources.Get(colorShader)) {
-        colorShader = resources.LoadShader(ctx.isDeferred ? "Assets/Shaders/Terrain/TerrainGBuffer.hlsl"
+        colorShader = resources.Shaders().Load(ctx.isDeferred ? "Assets/Shaders/Terrain/TerrainGBuffer.hlsl"
             : "Assets/Shaders/Terrain/Terrain.hlsl");
     }
     if (!resources.Get(shared.terrainDepthShader)) {
-        shared.terrainDepthShader = resources.LoadShader("Assets/Shaders/Terrain/TerrainDepth.hlsl");
+        shared.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
     }
     if (!resources.Get(shared.terrainPSO)) {
-        shared.terrainPSO = resources.CreatePipelineState({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+        shared.terrainPSO = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
     }
     if (!resources.Get(shared.terrainObjectCB)) {
-        shared.terrainObjectCB = resources.CreateConstantBuffer(sizeof(TerrainObjectCB));
+        shared.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
     }
     if (!resources.Get(colorShader) || !resources.Get(shared.terrainDepthShader)
         || !resources.Get(shared.terrainPSO) || !resources.Get(shared.terrainObjectCB)) {
@@ -1644,17 +1644,17 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     renderer::ResourceManager& resources           = ctx.resources;
     const renderer::Camera&    camera              = ctx.camera;
     const renderer::RenderSettings* settings       = &ctx.settings;
-    auto shadowDepthTexture = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    auto shadowDepthTexture = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     auto shadowCB           = ctx.handles.shadowCB;
     auto lightCB            = ctx.handles.lightCB;
 
     auto& shared = resources.Rendering().Shared();
     PrepareTerrainColorPipelines(resources, shared);
     if (!resources.Get(shared.terrainCameraCB)) {
-        shared.terrainCameraCB = resources.CreateConstantBuffer(sizeof(PerFrameCB));
+        shared.terrainCameraCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
     }
     if (!resources.Get(shared.terrainObjectCB)) {
-        shared.terrainObjectCB = resources.CreateConstantBuffer(sizeof(TerrainObjectCB));
+        shared.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
     }
     const auto terrainShader = shared.terrainShader;
     const auto terrainGBufferShader = shared.terrainGBufferShader;
@@ -2094,7 +2094,7 @@ void RequestTerrainOccluderPipelines(PipelineRequestSink& sink, const RenderPass
     auto& shared = resources.Rendering().Shared();
     PrepareTerrainColorPipelines(resources, shared);
     if (!resources.Get(shared.terrainDepthShader)) {
-        shared.terrainDepthShader = resources.LoadShader("Assets/Shaders/Terrain/TerrainDepth.hlsl");
+        shared.terrainDepthShader = resources.Shaders().Load("Assets/Shaders/Terrain/TerrainDepth.hlsl");
     }
     RequestDrawPipeline(sink, shared.terrainDepthShader, shared.terrainPSO, target);
     if (ctx.settings.rasterGeometryMode == RasterGeometryMode::TRIANGLE_STRIP) {

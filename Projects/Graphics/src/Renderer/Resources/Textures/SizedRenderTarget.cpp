@@ -31,7 +31,7 @@ bool SizedRenderTarget::Ensure(ResourceManager& resources,
     if (m_handle.IsValid()) {
         resources.Release(m_handle);
     }
-    m_handle = resources.CreateRenderTarget(width, height, desc, where);
+    m_handle = resources.RenderTargets().Create(width, height, desc, where);
     m_width  = width;
     m_height = height;
     m_desc   = desc;

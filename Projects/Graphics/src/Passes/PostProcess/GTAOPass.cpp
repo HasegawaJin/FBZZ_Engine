@@ -53,9 +53,9 @@ void ExecuteGTAOPass(RenderPassContext& ctx)
     // b8: AdvancedGraphicsConstants
     gtaoDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     // t6: GBuffer1 (normal)
-    gtaoDC.srvInputs[srv::GBUFFER1]      = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+    gtaoDC.srvInputs[srv::GBUFFER1]      = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
     // t7: Depth
-    gtaoDC.srvInputs[srv::DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    gtaoDC.srvInputs[srv::DEPTH]      = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     // u6: UAV_GTAO_RAW
     gtaoDC.uavOutputs[uav::GTAO_RAW]     = h.gtaoRaw;
     gtaoDC.dispatchX         = (ctx.width  / 2 + 7) / 8;
@@ -71,7 +71,7 @@ void ExecuteGTAOPass(RenderPassContext& ctx)
     blurDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     // b0 + t7: 奥行きの差で重みを落とし、輪郭の向こうへ AO がにじまないようにする。
     blurDC.constantBuffers[cb::CAMERA] = h.frameCB;
-    blurDC.srvInputs[srv::DEPTH]      = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    blurDC.srvInputs[srv::DEPTH]      = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     // t23: TEX_GTAO (raw)
     blurDC.srvInputs[srv::GTAO]     = h.gtaoRaw;
     // u7: UAV_GTAO_BLUR

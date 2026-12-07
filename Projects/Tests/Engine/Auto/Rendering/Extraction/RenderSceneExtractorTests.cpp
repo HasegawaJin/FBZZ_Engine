@@ -1393,7 +1393,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
         {"alphaCutoff", offsetof(ShaderLayout, m_alphaCutoff), SCALAR_BYTES, 1, 1, ShaderVarClass::Scalar, ShaderVarType::Float},
     };
     renderer::ResourceManager resources(device);
-    ASSERT_TRUE(resources.LoadShader(shaderPath).IsValid());
+    ASSERT_TRUE(resources.Shaders().Load(shaderPath).IsValid());
     renderer::RenderSettings settings;
     renderer::Camera camera;
     renderer::RenderPassHandles handles;
@@ -1434,7 +1434,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
 
     descriptor.vars.front().offset = offsetof(ShaderLayout, m_reloadedRoughness);
-    ASSERT_TRUE(resources.ReloadShader(shaderPath).IsValid());
+    ASSERT_TRUE(resources.Shaders().Reload(shaderPath).IsValid());
     checkRoughness(*extract(), offsetof(ShaderLayout, m_reloadedRoughness));
     EXPECT_EQ(device.m_shaderDescriptorsShared, 2u);
 
@@ -1456,7 +1456,7 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     EXPECT_TRUE(beforeReload->items.front().material.capabilities.gbufferEquivalentShader);
     EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
 
-    ASSERT_TRUE(resources.ReloadShader(shaderPath).IsValid());
+    ASSERT_TRUE(resources.Shaders().Reload(shaderPath).IsValid());
     const auto afterReload = extract();
     ASSERT_EQ(afterReload->items.size(), 2u);
     EXPECT_FALSE(afterReload->items.front().material.capabilities.gbufferEquivalentShader);
@@ -1697,21 +1697,21 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
-    handles.selectionMaskShader = resources.LoadShader("MeshMask.hlsl");
-    handles.selectionMaskSkinnedShader = resources.LoadShader("SkinnedMask.hlsl");
-    handles.selectionMaskParticleShader = resources.LoadShader("ParticleMask.hlsl");
-    handles.selectionMaskPSO = resources.CreatePipelineState({});
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+    handles.selectionMaskShader = resources.Shaders().Load("MeshMask.hlsl");
+    handles.selectionMaskSkinnedShader = resources.Shaders().Load("SkinnedMask.hlsl");
+    handles.selectionMaskParticleShader = resources.Shaders().Load("ParticleMask.hlsl");
+    handles.selectionMaskPSO = resources.Pipelines().Create({});
+    handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     const uint32_t indices[]{0, 1, 2, 2, 1, 3};
-    handles.particleIB = resources.CreateIndexBuffer(indices, 6);
+    handles.particleIB = resources.Buffers().CreateIndex(indices, 6);
     const uint8_t white[]{255, 255, 255, 255};
-    const auto texture = resources.CreateTexture(white, 1, 1);
+    const auto texture = resources.Textures().Create(white, 1, 1);
     const auto createParticle = [&](const char* name) -> scene::GameObject& {
         auto& object = sourceScene.CreateGameObject(name);
         auto& emitter = object.AddComponent<scene::ParticleEmitter>();
         emitter.runtime.particles.emplace_back();
         emitter.runtime.texture = texture;
-        emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
+        emitter.runtime.renderCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
         return object;
     };
     auto& first = createParticle("First");
@@ -1735,7 +1735,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         filler.push_back({id.index, id.generation});
     }
     const uint32_t vertexData[]{0, 1, 2, 3};
-    const auto meshVertices = resources.CreateVertexBuffer(vertexData, sizeof(vertexData), sizeof(uint32_t));
+    const auto meshVertices = resources.Buffers().CreateVertex(vertexData, sizeof(vertexData), sizeof(uint32_t));
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     snapshot->geometry.EditObjects().resize(2);
     snapshot->items.resize(2);

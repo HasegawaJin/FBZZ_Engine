@@ -152,26 +152,26 @@ protected:
         r::SetShaderPathResolver(ResolveMeshletTestShader);
         m_resources = std::make_unique<r::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
-        m_gbuffer = resources.CreateRenderTarget(EXTENT, EXTENT, r::CameraDepthTargetDesc(3));
-        m_shadow = resources.CreateRenderTarget(EXTENT, EXTENT, {0, r::Format::RGBA16F, true, false});
-        m_readback = resources.CreateRenderTarget(EXTENT, EXTENT, {1, r::Format::RGBA32F, false});
-        m_gbufferDepthOnly = resources.CreateRenderTarget(16, 16, r::CameraDepthTargetDesc(0));
-        m_shadowDepthOnly = resources.CreateRenderTarget(16, 16, {0, r::Format::RGBA16F, true, false});
-        m_geometryState = resources.CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+        m_gbuffer = resources.RenderTargets().Create(EXTENT, EXTENT, r::CameraDepthTargetDesc(3));
+        m_shadow = resources.RenderTargets().Create(EXTENT, EXTENT, {0, r::Format::RGBA16F, true, false});
+        m_readback = resources.RenderTargets().Create(EXTENT, EXTENT, {1, r::Format::RGBA32F, false});
+        m_gbufferDepthOnly = resources.RenderTargets().Create(16, 16, r::CameraDepthTargetDesc(0));
+        m_shadowDepthOnly = resources.RenderTargets().Create(16, 16, {0, r::Format::RGBA16F, true, false});
+        m_geometryState = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
-        m_copyState = resources.CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+        m_copyState = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
-        m_frameCB = resources.CreateConstantBuffer(sizeof(r::PerFrameCB));
-        m_objectCB = resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
-        m_materialCB = resources.CreateConstantBuffer(sizeof(MeshletTestMaterial));
-        m_meshletCB = resources.CreateConstantBuffer(sizeof(MeshletTestConstants));
-        m_advancedCB = resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
-        m_gbufferShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-        m_shadowShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
-        m_copyShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+        m_frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        m_objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        m_materialCB = resources.Buffers().CreateConstant(sizeof(MeshletTestMaterial));
+        m_meshletCB = resources.Buffers().CreateConstant(sizeof(MeshletTestConstants));
+        m_advancedCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        m_gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+        m_shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+        m_copyShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
         if (m_bundle.renderer->SupportsMeshShaders()) {
-            m_gbufferMeshShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBufferMesh.ms.hlsl");
-            m_shadowMeshShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/ShadowMapMesh.ms.hlsl");
+            m_gbufferMeshShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferMesh.ms.hlsl");
+            m_shadowMeshShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMapMesh.ms.hlsl");
             ASSERT_TRUE(m_gbufferMeshShader && m_shadowMeshShader);
         }
         ASSERT_TRUE(m_temp.IsValid());
@@ -190,14 +190,14 @@ protected:
         std::filesystem::copy_file(fixtureRoot / "MeshletDepthRead.hlsl",
             shaderRoot / "MeshletDepthRead.hlsl", error);
         ASSERT_FALSE(error);
-        m_depthReadShader = resources.LoadShader((shaderRoot / "MeshletDepthRead.hlsl").generic_string());
+        m_depthReadShader = resources.Shaders().Load((shaderRoot / "MeshletDepthRead.hlsl").generic_string());
         std::array<uint8_t, 4u * 4u * 4u> checker{};
         for (uint32_t y = 0; y < 4; ++y) for (uint32_t x = 0; x < 4; ++x) {
             const size_t offset = (y * 4u + x) * 4u;
             checker[offset] = 180; checker[offset + 1u] = 220; checker[offset + 2u] = 255;
             checker[offset + 3u] = (x + y) % 2u ? 255 : 0;
         }
-        m_checker = resources.CreateTexture(checker.data(), 4, 4);
+        m_checker = resources.Textures().Create(checker.data(), 4, 4);
         ASSERT_TRUE(m_gbuffer && m_shadow && m_readback && m_gbufferDepthOnly && m_shadowDepthOnly
             && m_geometryState && m_copyState && m_frameCB && m_objectCB && m_materialCB
             && m_meshletCB && m_advancedCB && m_gbufferShader && m_shadowShader && m_copyShader
@@ -239,9 +239,9 @@ protected:
             const uint32_t d = c + 1u;
             grid.indices.insert(grid.indices.end(), {a, c, b, b, c, d});
         }
-        grid.vertexBuffer = m_resources->CreateVertexBuffer(grid.vertices.data(),
+        grid.vertexBuffer = m_resources->Buffers().CreateVertex(grid.vertices.data(),
             grid.vertices.size() * sizeof(r::Vertex), sizeof(r::Vertex));
-        grid.indexBuffer = m_resources->CreateIndexBuffer(grid.indices.data(),
+        grid.indexBuffer = m_resources->Buffers().CreateIndex(grid.indices.data(),
             static_cast<uint32_t>(grid.indices.size()));
         EXPECT_TRUE(grid.vertexBuffer && grid.indexBuffer);
         return grid;
@@ -249,7 +249,7 @@ protected:
 
     bool Prepare(const MeshletTestGrid& grid, r::MeshletGeometry& geometry)
     {
-        return m_resources->Meshlets().Prepare(*m_resources, grid.vertexBuffer, grid.indexBuffer,
+        return m_resources->Buffers().Meshlets().Prepare(*m_resources, grid.vertexBuffer, grid.indexBuffer,
             static_cast<uint32_t>(grid.vertices.size()), sizeof(r::Vertex),
             static_cast<uint32_t>(grid.indices.size()), geometry);
     }
@@ -416,8 +416,8 @@ protected:
         End();
         MeshletImage image;
         if (!shadow) for (uint32_t attachment = 0; attachment < image.colors.size(); ++attachment)
-            image.colors[attachment] = ReadTexture(m_resources->GetColorTexture(target, attachment), false);
-        image.depth = ReadTexture(m_resources->GetDepthTexture(target), true);
+            image.colors[attachment] = ReadTexture(m_resources->RenderTargets().GetColorTexture(target, attachment), false);
+        image.depth = ReadTexture(m_resources->RenderTargets().GetDepthTexture(target), true);
         return image;
     }
 
@@ -451,32 +451,32 @@ protected:
 
         auto& resources = *m_resources;
         const uint8_t white[]{255, 255, 255, 255}, slots[]{0, 0, 0, 0}, weights[]{255, 0, 0, 0};
-        const auto texture = resources.CreateTexture(white, 1, 1);
+        const auto texture = resources.Textures().Create(white, 1, 1);
         r::TerrainLayerGpu layer;
         layer.diffuseIndex = layer.normalIndex = layer.aoRoughnessIndex = layer.heightIndex =
             resources.Get(texture)->GetBindlessIndex();
         layer.normalStrength = 0;
-        const auto layers = resources.CreateStructuredBuffer(&layer, 1, sizeof(layer));
+        const auto layers = resources.Buffers().CreateStructured(&layer, 1, sizeof(layer));
         r::RenderTerrainInput terrain;
         terrain.constants.worldMatrix = world;
         terrain.constants.layerCount = 1;
         terrain.constants.layerBufferIndex = resources.Get(layers)->GetBindlessIndex();
         terrain.constants.terrainParams = {4, 2, 0, 0};
-        terrain.splatIndices = resources.CreateTexture(slots, 1, 1);
-        terrain.splatWeights = resources.CreateTexture(weights, 1, 1);
+        terrain.splatIndices = resources.Textures().Create(slots, 1, 1);
+        terrain.splatWeights = resources.Textures().Create(weights, 1, 1);
         r::RenderTerrainPatch patch;
         patch.aabbMin = {-1.7f, -1.0f, 2.8f};
         patch.aabbMax = {1.7f, 1.0f, 3.2f};
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(),
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),
             vertices.size() * sizeof(TerrainTestVertex), sizeof(TerrainTestVertex));
         const auto indexCount = static_cast<uint32_t>(indices.size());
-        patch.indexBufferLOD.fill(resources.CreateIndexBuffer(indices.data(), indexCount));
+        patch.indexBufferLOD.fill(resources.Buffers().CreateIndex(indices.data(), indexCount));
         patch.indexCountLOD.fill(indexCount);
         if (regularGrid) {
             std::vector<uint32_t> strip;
             EXPECT_TRUE(r::BuildRegularSurfaceStripIndices(cells, cells, strip));
             patch.lod0Strip.count = static_cast<uint32_t>(strip.size());
-            patch.lod0Strip.buffer = resources.CreateIndexBuffer(strip.data(), patch.lod0Strip.count);
+            patch.lod0Strip.buffer = resources.Buffers().CreateIndex(strip.data(), patch.lod0Strip.count);
             terrain.chunkWorldSize = 16;
         }
         terrain.patches.assign(patchCount, patch);
@@ -492,11 +492,11 @@ protected:
         handles.frameCB = m_frameCB;
         handles.objectCB = m_objectCB;
         handles.shadowShader = m_shadowShader;
-        handles.defaultPSO = resources.CreatePipelineState({r::RasterizerMode::SOLID,
+        handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
         handles.advancedGraphicsCB = m_advancedCB;
-        handles.shadowCB = resources.CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-        handles.lightCB = resources.CreateConstantBuffer(sizeof(r::LightConstantsCB));
+        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         return handles;
     }
 
@@ -576,8 +576,8 @@ protected:
         auto& resources = *m_resources;
         MeshletImage image;
         if (!shadow) for (uint32_t attachment = 0; attachment < image.colors.size(); ++attachment)
-            image.colors[attachment] = ReadTexture(resources.GetColorTexture(target, attachment), false);
-        image.depth = ReadTexture(resources.GetDepthTexture(target), true);
+            image.colors[attachment] = ReadTexture(resources.RenderTargets().GetColorTexture(target, attachment), false);
+        image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(target), true);
         return image;
     }
 
@@ -687,7 +687,7 @@ protected:
             collect();
         }
         // 定常フレームに待機を追加せず、既存の読み戻しのタイミングで残りの結果を回収する。
-        const auto depth = ReadTexture(m_resources->GetDepthTexture(target), true);
+        const auto depth = ReadTexture(m_resources->RenderTargets().GetDepthTexture(target), true);
         if (depth.empty()) {
             return false;
         }
@@ -931,7 +931,7 @@ TEST_F(MeshletGeometryShaderTest, ClusteredGBufferRejectsOnlyOccludedMeshlets)
         entryCount += tiles * tiles;
     for (float value : {0.0f, 1.0f}) {
         const std::vector<float> depths(entryCount, value);
-        const auto buffer = m_resources->CreateStructuredBuffer(depths.data(), entryCount, sizeof(float));
+        const auto buffer = m_resources->Buffers().CreateStructured(depths.data(), entryCount, sizeof(float));
         ASSERT_TRUE(buffer.IsValid());
         const r::GpuHiZ hierarchy{buffer, EXTENT, EXTENT, true};
         for (bool compact : {false, true}) {
@@ -1000,7 +1000,7 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     grid.clusterLod = std::make_shared<const r::MeshletClusterData>(std::move(packed));
     auto item = MakeRenderItem(grid, false);
     auto& resources = *m_resources;
-    item.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(r::SkinnedVertex), sizeof(r::SkinnedVertex));
+    item.EditGeometry().vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(r::SkinnedVertex), sizeof(r::SkinnedVertex));
     item.EditGeometry().skinningVertexBuffer = item.Geometry().vertexBuffer;
     item.EditGeometry().vertexStride = sizeof(r::SkinnedVertex);
     ASSERT_TRUE(item.Geometry().vertexBuffer.IsValid());
@@ -1018,7 +1018,7 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     std::array<math::Matrix4, 128> palette;
     palette.fill(math::Matrix4::Identity());
     palette[0] = pose;
-    const auto skinCB = resources.CreateConstantBuffer(sizeof(palette));
+    const auto skinCB = resources.Buffers().CreateConstant(sizeof(palette));
     ASSERT_TRUE(skinCB.IsValid());
     Begin();
     resources.Update(m_frameCB, &frame, sizeof(frame));
@@ -1040,7 +1040,7 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     m_bundle.renderer->Submit(draw, resources);
     End();
     MeshletImage actual;
-    actual.depth = ReadTexture(resources.GetDepthTexture(m_shadow), true);
+    actual.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(m_shadow), true);
     ExpectSame(indexed, actual, true);
 }
 
@@ -1092,14 +1092,14 @@ TEST_F(MeshletGeometryShaderTest, ProductionMeshletCacheRecoversAfterReleaseAndR
     r::MeshletGeometry initial;
     ASSERT_TRUE(Prepare(grid, initial));
     r::BufferResourceMetadata blobMetadata;
-    ASSERT_TRUE(m_resources->GetBufferMetadata(initial.blob, blobMetadata));
+    ASSERT_TRUE(m_resources->Buffers().GetMetadata(initial.blob, blobMetadata));
 
     m_resources->Release(grid.vertexBuffer);
-    EXPECT_FALSE(m_resources->GetBufferMetadata(initial.blob, blobMetadata));
+    EXPECT_FALSE(m_resources->Buffers().GetMetadata(initial.blob, blobMetadata));
     r::MeshletGeometry missingSource;
     EXPECT_FALSE(Prepare(grid, missingSource));
 
-    grid.vertexBuffer = m_resources->CreateVertexBuffer(grid.vertices.data(),
+    grid.vertexBuffer = m_resources->Buffers().CreateVertex(grid.vertices.data(),
         grid.vertices.size() * sizeof(r::Vertex), sizeof(r::Vertex));
     ASSERT_TRUE(grid.vertexBuffer.IsValid());
     r::MeshletGeometry rebuilt;
@@ -1211,7 +1211,7 @@ TEST_F(MeshletGeometryShaderTest, InvalidMeshletRangePreservesTheCallerIndexedFa
     const auto grid = Grid(16, 4);
     r::MeshletGeometry untouched;
     untouched.meshletCount = 0x1234u;
-    EXPECT_FALSE(m_resources->Meshlets().Prepare(*m_resources, grid.vertexBuffer, grid.indexBuffer,
+    EXPECT_FALSE(m_resources->Buffers().Meshlets().Prepare(*m_resources, grid.vertexBuffer, grid.indexBuffer,
         static_cast<uint32_t>(grid.vertices.size()), sizeof(r::Vertex),
         static_cast<uint32_t>(grid.indices.size()) + 3u, untouched));
     EXPECT_EQ(untouched.meshletCount, 0x1234u);
@@ -1335,8 +1335,8 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     auto& device = *m_bundle.renderer;
     ASSERT_TRUE(device.GetCapabilities().depthRegionClear);
     auto handles = MakeTerrainPassHandles();
-    handles.depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-    const auto cacheAtlas = resources.CreateRenderTarget(EXTENT, EXTENT, {0, r::Format::RGBA16F, true, false});
+    handles.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    const auto cacheAtlas = resources.RenderTargets().Create(EXTENT, EXTENT, {0, r::Format::RGBA16F, true, false});
     ASSERT_TRUE(handles.depthCopyShader);
     ASSERT_TRUE(cacheAtlas);
     const auto mesh = Grid(6, 2.0f);
@@ -1397,7 +1397,7 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
             *triangles = ctx.statsShadowTriangleCount;
         }
         MeshletImage image;
-        image.depth = ReadTexture(resources.GetDepthTexture(m_shadow), true);
+        image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(m_shadow), true);
         return image;
     };
 
@@ -1424,12 +1424,12 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     scene->EditView().terrains.front().shadowBakeGeometryHash = 1;
     scene->EditView().terrains.push_back(scene->EditView().terrains.front());
     scene->EditView().terrains.back().shadowBakeStatic = false;
-    const auto target = resources.CreateRenderTarget(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
-    const auto staticAtlas = resources.CreateRenderTarget(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
+    const auto target = resources.RenderTargets().Create(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
+    const auto staticAtlas = resources.RenderTargets().Create(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
     ASSERT_TRUE(target);
     ASSERT_TRUE(staticAtlas);
     auto handles = MakeTerrainPassHandles();
-    handles.depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    handles.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     ASSERT_TRUE(handles.depthCopyShader);
     r::RenderSettings settings;
     settings.geometryDrawMode = r::GeometryDrawMode::CPU;
@@ -1460,7 +1460,7 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
             cache = ctx.staticShadowCache;
         }
         MeshletImage image;
-        image.depth = ReadTexture(resources.GetDepthTexture(target), true);
+        image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(target), true);
         return image;
     };
 
@@ -1553,7 +1553,7 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         combinedScene->EditView().terrains.back().constants.worldMatrix = world;
     };
 
-    const auto target = resources.CreateRenderTarget(EXTENT * 2u, EXTENT * 2u,
+    const auto target = resources.RenderTargets().Create(EXTENT * 2u, EXTENT * 2u,
         {0, r::Format::RGBA16F, true, false});
     ASSERT_TRUE(target);
     const auto camera = Camera(5.0f);
@@ -1568,7 +1568,7 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
     handles.frameCB = m_frameCB;
     handles.objectCB = m_objectCB;
     handles.shadowShader = m_shadowShader;
-    handles.defaultPSO = resources.CreatePipelineState({r::RasterizerMode::SOLID,
+    handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
     ASSERT_TRUE(handles.defaultPSO);
 
@@ -1598,7 +1598,7 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         profiler::Profiler::SetEnabled(wasEnabled);
         profiler::Profiler::RequestCaptureFilter(priorFilter);
         MeshletImage image;
-        image.depth = ReadTexture(resources.GetDepthTexture(target), true);
+        image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(target), true);
         return image;
     };
 
@@ -1723,10 +1723,10 @@ TEST_F(MeshletGeometryShaderTest, TerrainNormalConeOnlyRejectsProvenBackFaces)
     vertices[1].position = {1, -1, 3};
     vertices[2].position = {-1, 1, 3};
     const uint32_t indices[]{0, 2, 1};
-    const auto vb = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(TerrainTestVertex));
-    const auto ib = resources.CreateIndexBuffer(indices, 3);
+    const auto vb = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(TerrainTestVertex));
+    const auto ib = resources.Buffers().CreateIndex(indices, 3);
     r::MeshletGeometry geometry;
-    ASSERT_TRUE(resources.Meshlets().PrepareTerrain(resources, vb, ib, 3, geometry));
+    ASSERT_TRUE(resources.Buffers().Meshlets().PrepareTerrain(resources, vb, ib, 3, geometry));
     ASSERT_EQ(geometry.meshletCount, 1u);
     const auto* blob = resources.Get(geometry.blob);
     ASSERT_NE(blob, nullptr);
@@ -1768,10 +1768,10 @@ TEST_F(MeshletGeometryShaderTest, TerrainNormalConeOnlyRejectsProvenBackFaces)
 
     auto& device = *m_bundle.renderer;
     r::DrawCall draw;
-    draw.shader = resources.LoadShader(shaderPath.generic_string());
+    draw.shader = resources.Shaders().Load(shaderPath.generic_string());
     draw.pipelineState = m_copyState;
     draw.vertexCount = 3;
-    draw.constantBuffers[2] = resources.CreateConstantBuffer(sizeof(probes));
+    draw.constantBuffers[2] = resources.Buffers().CreateConstant(sizeof(probes));
     ASSERT_TRUE(draw.shader && draw.constantBuffers[2]);
     Begin();
     resources.Update(draw.constantBuffers[2], probes.data(), sizeof(probes));

@@ -945,7 +945,7 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
         if (!texture.handle.IsValid() || texture.size != frame.size) {
             ReleaseTexture(*resources);
             const auto size = static_cast<std::uint32_t>(frame.size);
-            texture.handle = resources->CreateDynamicTexture(size, size, renderer::DynamicTextureFormat::RGBA8);
+            texture.handle = resources->RenderTargets().CreateDynamicTexture(size, size, renderer::DynamicTextureFormat::RGBA8);
             if (!texture.handle.IsValid()) {
                 // 未対応バックエンド。以降は作り直そうとせず、呼び手が FrameAt を矩形で描く。
                 texture.unsupported = true;

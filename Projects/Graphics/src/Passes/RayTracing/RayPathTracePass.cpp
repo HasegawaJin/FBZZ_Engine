@@ -99,10 +99,10 @@ void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& cont
         call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_TRANSPORT)] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
         call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_SURFACE)] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
         const auto target = resources.Target(resname::GBUFFER);
-        call.srvInputs[srv::RAY_PATH_ALBEDO] = context.resources.GetColorTexture(target, 0);
-        call.srvInputs[srv::RAY_PATH_NORMAL] = context.resources.GetColorTexture(target, 1);
-        call.srvInputs[srv::RAY_PATH_DEPTH] = context.resources.GetDepthTexture(target);
-        call.srvInputs[srv::RAY_PATH_EMISSION] = context.resources.GetColorTexture(target, 2);
+        call.srvInputs[srv::RAY_PATH_ALBEDO] = context.resources.RenderTargets().GetColorTexture(target, 0);
+        call.srvInputs[srv::RAY_PATH_NORMAL] = context.resources.RenderTargets().GetColorTexture(target, 1);
+        call.srvInputs[srv::RAY_PATH_DEPTH] = context.resources.RenderTargets().GetDepthTexture(target);
+        call.srvInputs[srv::RAY_PATH_EMISSION] = context.resources.RenderTargets().GetColorTexture(target, 2);
         if (constants.instanceCount) {
             call.srvBuffers[srv::RAY_GAME_MOTION] = resources.StructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES);
         }

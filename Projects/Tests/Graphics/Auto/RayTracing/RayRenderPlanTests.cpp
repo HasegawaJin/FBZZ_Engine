@@ -84,15 +84,15 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         auto& rendering = resources.Rendering();
         rendering.SetExperimentalFeaturesEnabled(true);
         auto& shared = rendering.Shared();
-        shared.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        shared.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        shared.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        shared.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-        shared.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        shared.punctualShadowCB = resources.CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
-        shared.defaultPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        shared.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        shared.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        shared.punctualShadowCB = resources.Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
+        shared.defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        shared.postprocPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        shared.postprocPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         shared.shadowMapRT.Ensure(resources, 1, 1, 0);
         shared.punctualShadowRT.Ensure(resources, 1, 1, 0);
@@ -101,12 +101,12 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         ASSERT_TRUE(shared.shadowMapRT.IsValid() && shared.punctualShadowRT.IsValid()
             && shared.lightCookieRT.IsValid());
         const std::string shaderRoot = FBZZ_GRAPHICS_SHADER_ROOT;
-        shared.gbufferShader = resources.LoadShader(shaderRoot + "/Pipeline/Deferred/GBuffer.hlsl");
-        shared.depthCopyShader = resources.LoadShader(shaderRoot + "/Pipeline/Deferred/DepthCopy.hlsl");
-        shared.deferredLightingShader = resources.LoadShader(shaderRoot + "/Pipeline/Deferred/DeferredLighting.hlsl");
-        shared.ssrShader = resources.LoadShader(shaderRoot + "/PostProcess/Reflections/SSR.cs.hlsl");
-        renderer::RayTracingShared(shared).reflectionShader = resources.LoadShader(shaderRoot + "/RayTracing/RayReflection.cs.hlsl");
-        shared.compositeShader = resources.LoadShader(shaderRoot + "/PostProcess/Color/Composite.hlsl");
+        shared.gbufferShader = resources.Shaders().Load(shaderRoot + "/Pipeline/Deferred/GBuffer.hlsl");
+        shared.depthCopyShader = resources.Shaders().Load(shaderRoot + "/Pipeline/Deferred/DepthCopy.hlsl");
+        shared.deferredLightingShader = resources.Shaders().Load(shaderRoot + "/Pipeline/Deferred/DeferredLighting.hlsl");
+        shared.ssrShader = resources.Shaders().Load(shaderRoot + "/PostProcess/Reflections/SSR.cs.hlsl");
+        renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load(shaderRoot + "/RayTracing/RayReflection.cs.hlsl");
+        shared.compositeShader = resources.Shaders().Load(shaderRoot + "/PostProcess/Color/Composite.hlsl");
         ASSERT_TRUE(shared.gbufferShader.IsValid() && shared.depthCopyShader.IsValid()
             && shared.deferredLightingShader.IsValid() && shared.ssrShader.IsValid()
             && renderer::RayTracingShared(shared).reflectionShader.IsValid() && shared.compositeShader.IsValid());
@@ -124,7 +124,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         auto& firstView = rendering.View(60);
         auto& secondView = rendering.View(61);
         const std::array views{&firstView, &secondView};
-        const std::array outputs{resources.CreateRenderTarget(8, 8), resources.CreateRenderTarget(8, 8)};
+        const std::array outputs{resources.RenderTargets().Create(8, 8), resources.RenderTargets().Create(8, 8)};
         ASSERT_TRUE(outputs[0].IsValid() && outputs[1].IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
         scene->sceneGeneration = 812;
@@ -268,10 +268,10 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         rendering.SetExperimentalFeaturesEnabled(true);
         auto& gameView = rendering.View(10);
         auto& sceneView = rendering.View(11);
-        const auto gameOutput = resources.CreateRenderTarget(8, 8);
-        const auto sceneOutput = resources.CreateRenderTarget(8, 8);
-        const auto probeCube = resources.CreateCubemapRenderTarget(1);
-        const auto probeTexture = resources.GetCubemapTexture(probeCube);
+        const auto gameOutput = resources.RenderTargets().Create(8, 8);
+        const auto sceneOutput = resources.RenderTargets().Create(8, 8);
+        const auto probeCube = resources.RenderTargets().CreateCubemap(1);
+        const auto probeTexture = resources.RenderTargets().GetCubemapTexture(probeCube);
         ASSERT_TRUE(gameOutput.IsValid() && sceneOutput.IsValid() && probeTexture.IsValid());
         renderer::RenderSettings settings;
         settings.renderScale = 1;
@@ -288,18 +288,18 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
         ASSERT_TRUE(rendering.PrepareView(sceneView, device, sceneOutput, sceneSettings));
         auto& shared = rendering.Shared();
-        shared.frameCB = resources.CreateConstantBuffer(256);
-        shared.objectCB = resources.CreateConstantBuffer(256);
-        shared.lightCB = resources.CreateConstantBuffer(256);
-        shared.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-        shared.defaultPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        shared.frameCB = resources.Buffers().CreateConstant(256);
+        shared.objectCB = resources.Buffers().CreateConstant(256);
+        shared.lightCB = resources.Buffers().CreateConstant(256);
+        shared.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        shared.defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         shared.postprocPSO = shared.defaultPSO;
         const std::string shaderRoot = FBZZ_GRAPHICS_SHADER_ROOT;
-        renderer::RayTracingShared(shared).pathShader = resources.LoadShader(shaderRoot + "/RayTracing/RayPathTrace.cs.hlsl");
-        renderer::RayTracingShared(shared).pathResolveShader = resources.LoadShader(shaderRoot + "/RayTracing/RayPathResolve.hlsl");
-        renderer::RayTracingShared(shared).reflectionShader = resources.LoadShader(shaderRoot + "/RayTracing/RayReflection.cs.hlsl");
-        shared.copyColorShader = resources.LoadShader(shaderRoot + "/PostProcess/Color/CopyColor.hlsl");
+        renderer::RayTracingShared(shared).pathShader = resources.Shaders().Load(shaderRoot + "/RayTracing/RayPathTrace.cs.hlsl");
+        renderer::RayTracingShared(shared).pathResolveShader = resources.Shaders().Load(shaderRoot + "/RayTracing/RayPathResolve.hlsl");
+        renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load(shaderRoot + "/RayTracing/RayReflection.cs.hlsl");
+        shared.copyColorShader = resources.Shaders().Load(shaderRoot + "/PostProcess/Color/CopyColor.hlsl");
         shared.compositeShader = shared.copyColorShader;
         ASSERT_TRUE(renderer::RayTracingShared(shared).pathShader.IsValid() && renderer::RayTracingShared(shared).pathResolveShader.IsValid()
             && renderer::RayTracingShared(shared).reflectionShader.IsValid() && shared.copyColorShader.IsValid());
@@ -509,12 +509,12 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
     EXPECT_TRUE(!capabilities.inlineRayQuery || capabilities.rayTracingPipeline);
     {
         renderer::ResourceManager resources(device);
-        const auto shader = resources.LoadShader(FBZZ_GRAPHICS_SMOKE_SHADER);
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        const auto shader = resources.Shaders().Load(FBZZ_GRAPHICS_SMOKE_SHADER);
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         EXPECT_TRUE(shader.IsValid());
-        const auto outputA = resources.CreateRenderTarget(320, 180);
-        const auto outputB = resources.CreateRenderTarget(640, 360);
+        const auto outputA = resources.RenderTargets().Create(320, 180);
+        const auto outputB = resources.RenderTargets().Create(640, 360);
         auto& rendering = resources.Rendering();
         auto& viewA = rendering.View(1);
         auto& viewB = rendering.View(2);
@@ -524,16 +524,16 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         ASSERT_TRUE(rendering.PrepareView(viewB, device, outputB, settings));
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
         EXPECT_EQ(resources.Get(viewA.gbuffer)->GetColorCount(), renderer::GBUFFER_COLOR_COUNT);
-        EXPECT_TRUE(resources.GetColorTexture(viewA.gbuffer, 2).IsValid());
+        EXPECT_TRUE(resources.RenderTargets().GetColorTexture(viewA.gbuffer, 2).IsValid());
         EXPECT_NE(viewA.hdr, viewB.hdr);
         EXPECT_NE(viewA.exposureResult, viewB.exposureResult);
         EXPECT_NE(viewA.advancedGraphicsCB, viewB.advancedGraphicsCB);
         EXPECT_EQ(rendering.FindView(99), nullptr);
         auto& shared = rendering.Shared();
-        shared.frameCB = resources.CreateConstantBuffer(256);
-        shared.objectCB = resources.CreateConstantBuffer(256);
-        shared.lightCB = resources.CreateConstantBuffer(256);
-        shared.postprocCB = resources.CreateConstantBuffer(256);
+        shared.frameCB = resources.Buffers().CreateConstant(256);
+        shared.objectCB = resources.Buffers().CreateConstant(256);
+        shared.lightCB = resources.Buffers().CreateConstant(256);
+        shared.postprocCB = resources.Buffers().CreateConstant(256);
         shared.defaultPSO = state;
         shared.postprocPSO = state;
         shared.compositeShader = shader;
@@ -590,19 +590,19 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         {
             const math::Vector3 vertices[] = {{-1, -1, 3}, {0, 1, 3}, {1, -1, 3}};
             const math::Vector4 table[] = {{1, 2, 3, 4}};
-            const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
-            const auto gpuTable = resources.CreateStructuredBuffer(table, 1, sizeof(math::Vector4));
+            const auto vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
+            const auto gpuTable = resources.Buffers().CreateStructured(table, 1, sizeof(math::Vector4));
             ASSERT_TRUE(vertexBuffer.IsValid() && gpuTable.IsValid());
             renderer::ResourceHandle<renderer::AccelerationStructureTag> bottomLevel;
             renderer::ResourceHandle<renderer::AccelerationStructureTag> topLevel;
             if (capabilities.inlineRayQuery) {
                 renderer::AccelerationStructureDesc bottomDescription;
                 bottomDescription.geometries.push_back({vertexBuffer, {}, 0, 3});
-                bottomLevel = resources.CreateAccelerationStructure(bottomDescription);
+                bottomLevel = resources.Buffers().CreateAccelerationStructure(bottomDescription);
                 renderer::AccelerationStructureDesc topDescription;
                 topDescription.kind = renderer::AccelerationStructureKind::TOP_LEVEL;
                 topDescription.instances.push_back({bottomLevel});
-                topLevel = resources.CreateAccelerationStructure(topDescription);
+                topLevel = resources.Buffers().CreateAccelerationStructure(topDescription);
                 ASSERT_TRUE(bottomLevel.IsValid() && topLevel.IsValid());
             }
 
@@ -712,12 +712,12 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             context.Lighting().lightData.lightDir = {0, -1, 0};
             context.Lighting().lightData.lightIntensity = 0;
             camera.m_backgroundColor = {1, 2, 3, 1};
-            renderer::RayTracingShared(shared).pathShader = resources.LoadShader(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/RayTracing/RayPathTrace.cs.hlsl");
-            renderer::RayTracingShared(shared).pathResolveShader = resources.LoadShader(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/RayTracing/RayPathResolve.hlsl");
-            shared.copyColorShader = resources.LoadShader(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/PostProcess/Color/CopyColor.hlsl");
+            renderer::RayTracingShared(shared).pathShader = resources.Shaders().Load(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/RayTracing/RayPathTrace.cs.hlsl");
+            renderer::RayTracingShared(shared).pathResolveShader = resources.Shaders().Load(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/RayTracing/RayPathResolve.hlsl");
+            shared.copyColorShader = resources.Shaders().Load(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/PostProcess/Color/CopyColor.hlsl");
             shared.compositeShader = shared.copyColorShader;
             resources.Release(shared.postprocCB);
-            shared.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
+            shared.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
             ASSERT_TRUE(renderer::RayTracingShared(shared).pathShader.IsValid() && renderer::RayTracingShared(shared).pathResolveShader.IsValid());
             ASSERT_TRUE(shared.copyColorShader.IsValid());
             stages.clear();

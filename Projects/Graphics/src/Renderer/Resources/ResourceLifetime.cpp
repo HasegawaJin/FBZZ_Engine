@@ -55,17 +55,23 @@ bool ResourceEpoch::IsCurrent(const ResourceManager& resources) const
     return *this == resources.Lifetime().CurrentEpoch();
 }
 
+bool ResourceLifetime::IsRendererDetached() const
+{
+    const ResourceRegistry& registry = m_manager;
+    return registry.m_rendererDetached;
+}
+
 void ResourceLifetime::PrepareRendererShutdown()
 {
-    if (m_rendererDetached) {
+    ResourceRegistry& registry = m_manager;
+    if (registry.m_rendererDetached) {
         return;
     }
-    ResourceRegistry& registry = m_manager;
     prepared_skinning_detail::InvalidateResourceOwner(registry.GetInstanceId());
     registry.m_renderer.WaitForCpuFrame();
     ReleaseAllResourceOwners();
     ReleaseOwnedResourcesForShutdown();
-    m_rendererDetached = true;
+    registry.m_rendererDetached = true;
 }
 
 void ResourceLifetime::Reset()
@@ -137,32 +143,15 @@ void ResourceLifetime::ReleaseOwnedResourcesForShutdown()
     // 付随表 (メッシュレット・描画状態・色と深度の表・シェーダーのキャッシュ) → テクスチャのパスキャッシュ → プールの順。
     // キャッシュは自分のハンドルをプールから返すので、プールを先に畳むと二重に返す。
     registry.ReleaseSideTablesForShutdown();
-    m_manager.m_textureCache.Clear();
+    m_manager.Textures().ClearPathCache();
     registry.ReleasePoolsForShutdown();
-}
-
-bool ResourceLifetime::CanReleaseHandleOwnedBy(uint64_t owner) const
-{
-    return owner == m_manager.GetInstanceId() && !m_rendererDetached;
-}
-
-bool ResourceLifetime::IsOnRenderThread() const
-{
-    const ResourceRegistry& registry = m_manager;
-    return registry.m_renderer.IsRenderThread();
-}
-
-void ResourceLifetime::RunOnRenderThread(const std::function<void()>& operation)
-{
-    ResourceRegistry& registry = m_manager;
-    registry.m_renderer.ExecuteResourceOperation(operation);
 }
 
 void ResourceLifetime::BeginDestruction()
 {
     ResourceRegistry& registry = m_manager;
     prepared_skinning_detail::InvalidateResourceOwner(registry.GetInstanceId());
-    if (!m_rendererDetached) {
+    if (!registry.m_rendererDetached) {
         registry.m_renderer.WaitForCpuFrame();
     }
     LiveResourceManagers().erase(registry.GetInstanceId());
@@ -170,7 +159,8 @@ void ResourceLifetime::BeginDestruction()
 
 void ResourceLifetime::FinishDestruction()
 {
-    if (m_rendererDetached) {
+    const ResourceRegistry& registry = m_manager;
+    if (registry.m_rendererDetached) {
         return;
     }
     ReleaseAllResourceOwners();

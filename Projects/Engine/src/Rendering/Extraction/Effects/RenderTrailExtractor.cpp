@@ -36,11 +36,11 @@ void PrepareTrailResources(TrailComponent& trail, RenderPassContext& context)
     }
 
     if (!trail.trailCB.IsValid()) {
-        trail.trailCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
+        trail.trailCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
     }
 
     // materialPath が設定されている場合: .mat の albedo テクスチャを優先する。
-    trail.texture = resources.GetWhiteTexture();
+    trail.texture = resources.Textures().GetWhite();
     if (!trail.materialPath.empty()) {
         const bool matChanged = (trail.loadedMaterialPath != trail.materialPath);
         if (matChanged) {
@@ -54,7 +54,7 @@ void PrepareTrailResources(TrailComponent& trail, RenderPassContext& context)
             const std::string& resolvedTex = (it != material->textures.end()) ? it->second : std::string{};
             {
                 if (resolvedTex.empty()) {
-                    trail.texture = resources.GetWhiteTexture();
+                    trail.texture = resources.Textures().GetWhite();
                 } else {
                     trail.texture = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, resolvedTex);
                 }
@@ -63,7 +63,7 @@ void PrepareTrailResources(TrailComponent& trail, RenderPassContext& context)
         }
     } else {
         // 共有の 1 枚を借りる。実体ごとに作ると、その実体が畳まれたぶんだけ GPU に残る。
-        trail.texture = resources.GetWhiteTexture();
+        trail.texture = resources.Textures().GetWhite();
         trail.loadedTexturePath.clear();
     }
 }

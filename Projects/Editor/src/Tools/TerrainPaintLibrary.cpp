@@ -299,7 +299,7 @@ struct TerrainPaintLibrary::Impl {
             thumbnail.attempted = false;
         }
         if (!thumbnail.target.IsValid()) {
-            thumbnail.target = resources->CreateRenderTarget(detail ? 256 : 128, detail ? 256 : 128, renderer::CameraDepthTargetDesc(1));
+            thumbnail.target = resources->RenderTargets().Create(detail ? 256 : 128, detail ? 256 : 128, renderer::CameraDepthTargetDesc(1));
         }
         if (!thumbnail.rendered && !thumbnail.attempted && renderedThisFrame < 2 && thumbnail.target.IsValid()) {
             ++renderedThisFrame;
@@ -391,7 +391,7 @@ void* TerrainPaintLibrary::GroundThumbnail(EditorContext& context,const std::str
     if(path.empty()) {
         return nullptr;
     }
-    const auto texture=context.resources->LoadTexture(matpreview::TextureLoadPath(path,context.projectRoot));
+    const auto texture=context.resources->Textures().Load(matpreview::TextureLoadPath(path,context.projectRoot));
     return texture.IsValid()?context.imguiRenderer->GetImTextureID(texture,*context.resources):nullptr;
 }
 
@@ -430,7 +430,7 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
         thumb.attempted=false;
     }
     if(!thumb.target.IsValid()) {
-        thumb.target=ctx.resources->CreateRenderTarget(128,128,renderer::CameraDepthTargetDesc(1));
+        thumb.target=ctx.resources->RenderTargets().Create(128,128,renderer::CameraDepthTargetDesc(1));
     }
     if(!thumb.rendered&&!thumb.attempted&&state.renderedThisFrame<2&&thumb.target.IsValid()){
         thumb.attempted=true;

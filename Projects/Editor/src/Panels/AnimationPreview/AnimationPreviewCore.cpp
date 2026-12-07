@@ -522,59 +522,59 @@ bool ResolveAssetTarget(EditorContext& ctx, PreviewTarget& out)
 bool EnsurePreviewGpu(renderer::ResourceManager& resources)
 {
     if (!g_gpu.skinnedShader.IsValid()) {
-        g_gpu.skinnedShader = resources.LoadShader("Assets/Shaders/Material/Skinned/SkinnedLit.hlsl");
+        g_gpu.skinnedShader = resources.Shaders().Load("Assets/Shaders/Material/Skinned/SkinnedLit.hlsl");
     }
     if (!g_gpu.surfaceShader.IsValid()) {
-        g_gpu.surfaceShader = resources.LoadShader("Assets/Shaders/Material/Surface/Lit.hlsl");
+        g_gpu.surfaceShader = resources.Shaders().Load("Assets/Shaders/Material/Surface/Lit.hlsl");
     }
     if (!g_gpu.pso.IsValid()) {
-        g_gpu.pso = resources.CreatePipelineState({
+        g_gpu.pso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON
         });
     }
     if (!g_gpu.wireframePso.IsValid()) {
-        g_gpu.wireframePso = resources.CreatePipelineState({
+        g_gpu.wireframePso = resources.Pipelines().Create({
             renderer::RasterizerMode::WIREFRAME,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON
         });
     }
     if (!g_gpu.frameCB.IsValid()) {
-        g_gpu.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
+        g_gpu.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     }
     if (!g_gpu.objectCB.IsValid()) {
-        g_gpu.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+        g_gpu.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     }
     if (!g_gpu.materialCB.IsValid()) {
-        g_gpu.materialCB = resources.CreateConstantBuffer(sizeof(PreviewMaterialCB));
+        g_gpu.materialCB = resources.Buffers().CreateConstant(sizeof(PreviewMaterialCB));
     }
     if (!g_gpu.lightCB.IsValid()) {
-        g_gpu.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
+        g_gpu.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
     }
     if (!g_gpu.shadowCB.IsValid()) {
-        g_gpu.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
+        g_gpu.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
     }
     if (!g_gpu.punctualShadowCB.IsValid()) {
         g_gpu.punctualShadowCB =
-            resources.CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
+            resources.Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
         const renderer::PunctualShadowConstantsCB emptyPunctual{};
         resources.Update(g_gpu.punctualShadowCB, &emptyPunctual, sizeof(emptyPunctual));
     }
 
     if (!g_gpu.clusterCB.IsValid()) {
-        g_gpu.clusterCB = resources.CreateConstantBuffer(sizeof(renderer::ClusterConstantsCB));
+        g_gpu.clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
         // プレビューではクラスタを作らず、従来の照明経路を使う。
         const renderer::ClusterConstantsCB legacyCluster{};
         resources.Update(g_gpu.clusterCB, &legacyCluster, sizeof(legacyCluster));
     }
 
     if (!g_gpu.skinningCB.IsValid()) {
-        g_gpu.skinningCB = resources.CreateConstantBuffer(sizeof(PreviewSkinningCB));
+        g_gpu.skinningCB = resources.Buffers().CreateConstant(sizeof(PreviewSkinningCB));
     }
     if (!g_gpu.renderTarget.IsValid())
-        g_gpu.renderTarget = resources.CreateRenderTarget(PREVIEW_RT_SIZE, PREVIEW_RT_SIZE,
+        g_gpu.renderTarget = resources.RenderTargets().Create(PREVIEW_RT_SIZE, PREVIEW_RT_SIZE,
                                                           renderer::CameraDepthTargetDesc(1));
 
     return g_gpu.skinnedShader.IsValid() && g_gpu.surfaceShader.IsValid() &&
@@ -594,14 +594,14 @@ bool EnsurePreviewLineGpu(renderer::ResourceManager& resources)
 {
     PreviewLineGpu& lineGpu = LineGpu(resources);
     if (!lineGpu.shader.IsValid()) {
-        lineGpu.shader = resources.LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
+        lineGpu.shader = resources.Shaders().Load("Assets/Shaders/Debug/DebugDraw.hlsl");
     }
     if (!lineGpu.cameraCB.IsValid()) {
-        lineGpu.cameraCB = resources.CreateConstantBuffer(sizeof(PreviewLineCameraCB));
+        lineGpu.cameraCB = resources.Buffers().CreateConstant(sizeof(PreviewLineCameraCB));
     }
     if (!lineGpu.pso.IsValid()) {
         // DEPTH_READ: モデルに遮蔽させつつ、深度は書かない (後続の線が互いを消さない)。
-        lineGpu.pso = resources.CreatePipelineState({
+        lineGpu.pso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID,
             renderer::BlendMode::ALPHA_BLEND,
             renderer::DepthMode::DEPTH_READ
@@ -657,7 +657,7 @@ renderer::Material* ResolveImportedPreviewMaterial(EditorContext& ctx,
 
     auto material = std::make_unique<renderer::Material>();
     material->shaderPath = materialAsset->shaderPath;
-    material->shader = resources.LoadShader(material->shaderPath);
+    material->shader = resources.Shaders().Load(material->shaderPath);
     auto* shader = resources.Get(material->shader);
     if (!shader) {
         return nullptr;
@@ -675,7 +675,7 @@ renderer::Material* ResolveImportedPreviewMaterial(EditorContext& ctx,
         asset::TextureImportSettings settings;
         const bool flipGreen = asset::GetCachedTextureImportSettings(texturePaths[t], settings)
             && settings.flipGreen;
-        material->textures[t] = resources.LoadTexture(texturePaths[t], flipGreen);
+        material->textures[t] = resources.Textures().Load(texturePaths[t], flipGreen);
     }
     material->Upload(resources, desc);
     slot.material = std::move(material);
@@ -2199,7 +2199,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
 
         // シェーダーの頂点入力がメッシュと合わなければ使えない。描画パスと同じくフォールバックする。スキンモデルの .mat はインポーターが一律 Skinned で書くため、同じ FBX 内の剛体メッシュ (武器など) にも Skinned シェーダーが付いてくる。
         const bool materialSupportsSkinning =
-            material && resources.GetShaderCapabilities(material->shader).SupportsSkinning();
+            material && resources.Shaders().GetCapabilities(material->shader).SupportsSkinning();
         const bool useMaterial =
             material && material->shader.IsValid() && material->paramsBuffer.IsValid() &&
             mesh->isSkinned == materialSupportsSkinning;

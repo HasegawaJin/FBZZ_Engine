@@ -49,9 +49,9 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_taaShader = resources.LoadShader((root / "PostProcess/AntiAliasing/TAA.hlsl").generic_string());
-        m_copyShader = resources.LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_taaShader = resources.Shaders().Load((root / "PostProcess/AntiAliasing/TAA.hlsl").generic_string());
+        m_copyShader = resources.Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_taaShader && m_copyShader && m_state);
         std::array<uint8_t, 3 * 3 * 4> current{};
@@ -66,17 +66,17 @@ protected:
                 previous[pixel * 4 + channel] = HISTORY_COLOR[channel];
             }
         }
-        m_current = resources.CreateTexture(current.data(), 3, 3);
-        m_previous = resources.CreateTexture(previous.data(), 3, 3);
-        m_source = resources.CreateRenderTarget(3, 3, {1, renderer::Format::RGBA16F, false});
-        m_before = resources.CreateRenderTarget(3, 3, {1, renderer::Format::RGBA16F, false});
-        m_depth = resources.CreateRenderTarget(3, 3, renderer::CameraDepthTargetDesc(0));
+        m_current = resources.Textures().Create(current.data(), 3, 3);
+        m_previous = resources.Textures().Create(previous.data(), 3, 3);
+        m_source = resources.RenderTargets().Create(3, 3, {1, renderer::Format::RGBA16F, false});
+        m_before = resources.RenderTargets().Create(3, 3, {1, renderer::Format::RGBA16F, false});
+        m_depth = resources.RenderTargets().Create(3, 3, renderer::CameraDepthTargetDesc(0));
         renderer::PerFrameCB frame{};
         frame.invViewProjection = math::Matrix4::Identity();
-        m_frameCB = resources.CreateConstantBuffer(sizeof(frame));
+        m_frameCB = resources.Buffers().CreateConstant(sizeof(frame));
         resources.Update(m_frameCB, &frame, sizeof(frame));
         const auto post = renderer::MakeScreenPostProcCB(3, 3);
-        m_postCB = resources.CreateConstantBuffer(sizeof(post));
+        m_postCB = resources.Buffers().CreateConstant(sizeof(post));
         resources.Update(m_postCB, &post, sizeof(post));
         ASSERT_TRUE(m_current && m_previous && m_source && m_before && m_depth && m_frameCB && m_postCB);
     }
@@ -101,7 +101,7 @@ protected:
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         if (!view.advancedGraphicsCB) {
-            view.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+            view.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
             view.taa.Prepare(resources, 3, 3);
         }
         view.width = view.height = 3;
@@ -153,10 +153,10 @@ protected:
         before.constantBuffers[0] = m_frameCB;
         before.constantBuffers[5] = m_postCB;
         before.constantBuffers[8] = view.advancedGraphicsCB;
-        before.textures[5] = resources.GetColorTexture(m_source, 0);
-        before.textures[6] = resources.GetColorTexture(view.taa.ColorA(), 1);
-        before.textures[21] = resources.GetColorTexture(view.taa.ColorA(), 0);
-        before.textures[7] = resources.GetDepthTexture(m_depth);
+        before.textures[5] = resources.RenderTargets().GetColorTexture(m_source, 0);
+        before.textures[6] = resources.RenderTargets().GetColorTexture(view.taa.ColorA(), 1);
+        before.textures[21] = resources.RenderTargets().GetColorTexture(view.taa.ColorA(), 0);
+        before.textures[7] = resources.RenderTargets().GetDepthTexture(m_depth);
         device.Submit(before, resources);
         // TAA 直前の b8 更新は、先行 Submit の 0.8 feedback snapshot を書き換えてはならない。
         renderer::PrepareTaaProviderHistory(context, view);
@@ -217,7 +217,7 @@ protected:
         settings.ibl.prefilterPath = "Prefilter.dds";
         settings.ibl.intensity = 0.5f;
         renderer::RenderViewResources view;
-        view.advancedGraphicsCB = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+        view.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         ASSERT_TRUE(view.advancedGraphicsCB);
         renderer::Camera camera;
         renderer::RenderPassHandles handles;

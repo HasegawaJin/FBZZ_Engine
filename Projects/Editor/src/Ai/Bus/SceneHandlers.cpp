@@ -1425,13 +1425,13 @@ std::unique_ptr<ICommand> BuildMaterialOverrideCommand([[maybe_unused]] editor::
             err = Outcome::Err("CONFLICT", "Material asset binding changed before shader resolution");
             return nullptr;
         }
-        const auto handle = resources->LoadShader(shaderPath);
+        const auto handle = resources->Shaders().Load(shaderPath);
         material = resolveSource();
         if (!material || material->GetMaterialAsset() != assetHandle) {
             err = Outcome::Err("CONFLICT", "Material source changed during shader creation");
             return nullptr;
         }
-        const uint64_t shaderVersion = resources->GetShaderVersion();
+        const uint64_t shaderVersion = resources->Shaders().Version();
         const auto descriptor = [&]() -> std::optional<renderer::ShaderDescriptor> {
             if (const auto* shader = resources->Get(handle)) {
                 return shader->GetDescriptor();
@@ -1442,7 +1442,7 @@ std::unique_ptr<ICommand> BuildMaterialOverrideCommand([[maybe_unused]] editor::
             const auto currentAsset = asset::ReadMaterialAuthoring(assetHandle);
             auto* current = resolveSource();
             return current && current->GetMaterialAsset() == assetHandle && currentAsset == assetSnapshot
-                && resources->GetShaderVersion() == shaderVersion;
+                && resources->Shaders().Version() == shaderVersion;
         };
         if (!hasCurrentShaderSource()) {
             err = Outcome::Err("CONFLICT", "Material or shader changed while resolving parameter reflection");

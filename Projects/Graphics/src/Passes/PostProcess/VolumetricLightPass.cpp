@@ -30,9 +30,9 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override
     {
-        upsampleShader = resources.LoadShader("Assets/Shaders/PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl");
-        copyShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        additivePSO = resources.CreatePipelineState({
+        upsampleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl");
+        copyShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+        additivePSO = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID,
             renderer::BlendMode::ADDITIVE,
             renderer::DepthMode::DEPTH_OFF
@@ -42,7 +42,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
     void ReleaseResources(ResourceManager& resources) override
     {
         resources.Release(additivePSO);
-        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         upsampleShader = {};
         copyShader = {};
         additivePSO = {};
@@ -113,20 +113,20 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     }
     if (h.punctualShadowCB.IsValid()) {
         volDC.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
-        volDC.srvInputs[srv::LIGHT_COOKIE] = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+        volDC.srvInputs[srv::PUNCTUAL_SHADOW] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        volDC.srvInputs[srv::LIGHT_COOKIE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
     if (IsWaterMediumActive(ctx) && IsWaterInterfaceActive(ctx)) {
         volDC.srvBuffers[srv::WATER_MEDIUM_TABLE] = h.waterMediumTable;
-        volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
-        volDC.srvInputs[srv::WATER_INTERFACE] = resources.GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
+        volDC.srvInputs[srv::WATER_MEDIUM_ATLAS] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        volDC.srvInputs[srv::WATER_INTERFACE] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
     }
     // t7: シーン深度。レイ終端に Terrain を含む完全な不透明深度が要る。Terrain は Deferred でも
     // hdrRT の depth へ描かれ GBuffer depth には無いため、GBuffer を読むとゴッドレイが地形を
     // 貫通して手前に漏れる (雲と同じ不具合)。常に hdrRT を読む。
-    volDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    volDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t8: Shadow map
-    volDC.srvInputs[srv::SHADOW]       = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    volDC.srvInputs[srv::SHADOW]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     if (cloudActive)
         // t26: TEX_CLOUD_SHAPE
         volDC.srvInputs[srv::CLOUD_SHAPE]  = h.cloudShapeTex;
@@ -154,7 +154,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     upsampleDC.shader = upsampleShader;
     upsampleDC.constantBuffers[cb::CAMERA] = h.frameCB;
     upsampleDC.srvInputs[srv::VOLUMETRIC_RAW] = raw;
-    upsampleDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    upsampleDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     upsampleDC.uavOutputs[uav::VOLUMETRIC] = h.volumetricResult;
     upsampleDC.dispatchX = (ctx.width + 7u) / 8u;
     upsampleDC.dispatchY = (ctx.height + 7u) / 8u;

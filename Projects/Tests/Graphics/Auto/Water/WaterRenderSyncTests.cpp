@@ -124,22 +124,22 @@ protected:
             std::filesystem::copy_file(fixtures / name, copiedRoot / name, error);
             ASSERT_FALSE(error);
         }
-        m_probeShader = m_resources->LoadShader((copiedRoot / "WaterSurfaceSyncProbe.hlsl").generic_string());
-        m_rasterShader = m_resources->LoadShader((copiedRoot / "WaterSurfaceSyncRaster.hlsl").generic_string());
-        m_probeTarget = m_resources->CreateRenderTarget(static_cast<uint32_t>(PROBES), 2, {1, renderer::Format::RGBA32F, false});
-        m_rasterTarget = m_resources->CreateRenderTarget(EXTENT, EXTENT, {1, renderer::Format::RGBA32F, true, true});
-        m_shadowTarget = m_resources->CreateRenderTarget(EXTENT, EXTENT, renderer::CameraDepthTargetDesc(0));
-        m_state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_probeShader = m_resources->Shaders().Load((copiedRoot / "WaterSurfaceSyncProbe.hlsl").generic_string());
+        m_rasterShader = m_resources->Shaders().Load((copiedRoot / "WaterSurfaceSyncRaster.hlsl").generic_string());
+        m_probeTarget = m_resources->RenderTargets().Create(static_cast<uint32_t>(PROBES), 2, {1, renderer::Format::RGBA32F, false});
+        m_rasterTarget = m_resources->RenderTargets().Create(EXTENT, EXTENT, {1, renderer::Format::RGBA32F, true, true});
+        m_shadowTarget = m_resources->RenderTargets().Create(EXTENT, EXTENT, renderer::CameraDepthTargetDesc(0));
+        m_state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_frameCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        m_waterCB = m_resources->CreateConstantBuffer(sizeof(renderer::WaterCB));
-        m_lightCB = m_resources->CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        m_shadowCB = m_resources->CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        m_advancedCB = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        m_rasterOptionsCB = m_resources->CreateConstantBuffer(sizeof(math::Vector4));
+        m_frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        m_waterCB = m_resources->Buffers().CreateConstant(sizeof(renderer::WaterCB));
+        m_lightCB = m_resources->Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        m_shadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        m_advancedCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_rasterOptionsCB = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
         ASSERT_TRUE(m_probeShader && m_rasterShader && m_probeTarget && m_rasterTarget && m_shadowTarget
             && m_state && m_frameCB && m_waterCB && m_lightCB && m_shadowCB && m_advancedCB && m_rasterOptionsCB);
-        ASSERT_TRUE(m_resources->GetShaderCapabilities(m_rasterShader).SupportsWaterGeometry());
+        ASSERT_TRUE(m_resources->Shaders().GetCapabilities(m_rasterShader).SupportsWaterGeometry());
     }
 
     void TearDown() override
@@ -226,7 +226,7 @@ protected:
         }
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
-        const auto buffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(vertices.front()), sizeof(vertices.front()));
+        const auto buffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(vertices.front()), sizeof(vertices.front()));
         EXPECT_TRUE(buffer.IsValid());
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();

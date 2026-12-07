@@ -54,7 +54,7 @@ int Measure(int argc, char** argv)
     std::vector<double> recordMs, completeMs;
     {
         renderer::ResourceManager resources(r);
-        const auto output = gpu ? resources.CreateRenderTarget(32, 32) : renderer::ResourceHandle<renderer::RenderTargetTag>{};
+        const auto output = gpu ? resources.RenderTargets().Create(32, 32) : renderer::ResourceHandle<renderer::RenderTargetTag>{};
         if (gpu && !output.IsValid()) {
             return 5;
         }

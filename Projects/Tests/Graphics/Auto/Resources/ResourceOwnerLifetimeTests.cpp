@@ -19,7 +19,7 @@ public:
     void CreateResources(renderer::ResourceManager& resources) override
     {
         m_log.push_back("create:" + m_name + ":" + std::to_string(resources.Lifetime().CurrentEpoch().GetGeneration()));
-        m_buffer = resources.CreateConstantBuffer(16);
+        m_buffer = resources.Buffers().CreateConstant(16);
         ++m_createCount;
     }
 
@@ -45,7 +45,7 @@ class CountingSystem final : public renderer::IGpuResourceOwner {
 public:
     void CreateResources(renderer::ResourceManager& resources) override
     {
-        m_buffer = resources.CreateConstantBuffer(16);
+        m_buffer = resources.Buffers().CreateConstant(16);
         ++m_createCount;
     }
 

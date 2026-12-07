@@ -66,7 +66,6 @@ void PrepareViewEnvironment(RenderPassContext& context, renderer::RenderViewReso
     const auto reflectionProbeProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ReflectionProbeCapture", "Rendering"));
     material_demand_detail::CompleteBindings(context);
-    ExecuteSurfaceCapturePass(context);
     if (auto* localProbe = rs.IsUnlit() ? nullptr : ExecuteReflectionProbeCapturePass(context)) {
         reflectionProbeSelected = true;
         passHandles.iblIrradiance = localProbe->runtimeIrradiance;
@@ -115,6 +114,14 @@ void PrepareViewEnvironment(RenderPassContext& context, renderer::RenderViewReso
             }
         });
     profiler::Profiler::EndScope(advancedConstantsProfile);
+
+    // 鏡などの面撮影は、主ビューの IBL・天候・Light Probe Volume が確定してから撮り、材質の見え方を主ビューにそろえる。
+    // 撮った像は主ビューのグラフより前に記録されるので、主ビューの鏡面は同じフレームの像を参照する。
+    const auto surfaceCaptureProfile = profiler::Profiler::BeginScope(
+        profiler::ProfilerMarker("RenderSystem::SurfaceCapture", "Rendering"));
+    material_demand_detail::CompleteBindings(context);
+    ExecuteSurfaceCapturePass(context, view.advancedGraphicsSnapshotValid ? &view.advancedGraphicsSnapshot : nullptr);
+    profiler::Profiler::EndScope(surfaceCaptureProfile);
     profiler::Profiler::EndScope(environmentProfile);
     profiler::frame_timeline::End(environmentTimeline);
 }

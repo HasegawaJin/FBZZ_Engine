@@ -55,18 +55,18 @@ protected:
         ASSERT_NE(m_bundle.renderer, nullptr);
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
-        m_probe = m_resources->LoadShader("Assets/Shaders/Rendering/ManyLightProbe.hlsl");
-        m_cull = m_resources->LoadShader("Assets/Shaders/Pipeline/Clustered/ClusterLightCull.cs.hlsl");
-        m_state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_probe = m_resources->Shaders().Load("Assets/Shaders/Rendering/ManyLightProbe.hlsl");
+        m_cull = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Clustered/ClusterLightCull.cs.hlsl");
+        m_state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_target = m_resources->CreateRenderTarget(64, 64, {1, renderer::Format::RGBA32F, false});
-        m_frame = m_resources->CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        m_cluster = m_resources->CreateConstantBuffer(sizeof(renderer::ClusterConstantsCB));
-        m_light = m_resources->CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        m_shadow = m_resources->CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
-        m_advanced = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        m_point = m_resources->CreateConstantBuffer(sizeof(math::Vector4) * 2u);
-        m_indices = m_resources->CreateRWStructuredBuffer(nullptr, renderer::kClusterCount * renderer::kClusterStride, sizeof(uint32_t));
+        m_target = m_resources->RenderTargets().Create(64, 64, {1, renderer::Format::RGBA32F, false});
+        m_frame = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        m_cluster = m_resources->Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
+        m_light = m_resources->Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        m_shadow = m_resources->Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
+        m_advanced = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_point = m_resources->Buffers().CreateConstant(sizeof(math::Vector4) * 2u);
+        m_indices = m_resources->Buffers().CreateRWStructured(nullptr, renderer::kClusterCount * renderer::kClusterStride, sizeof(uint32_t));
         ASSERT_TRUE(m_probe.IsValid() && m_cull.IsValid() && m_state.IsValid() && m_target.IsValid() && m_indices.IsValid());
     }
     void TearDown() override
@@ -87,7 +87,7 @@ protected:
         float metallic = 0.0f, float roughness = 0.5f, bool pbrGuiding = true)
     {
         auto& resources = *m_resources;
-        const auto buffer = resources.CreateStructuredBuffer(lights.data(), static_cast<uint32_t>(lights.size()), sizeof(renderer::PunctualLightGPU));
+        const auto buffer = resources.Buffers().CreateStructured(lights.data(), static_cast<uint32_t>(lights.size()), sizeof(renderer::PunctualLightGPU));
         renderer::Camera camera;
         camera.m_position = {0, 1, -3};
         camera.LookAt({0, 0, 2});

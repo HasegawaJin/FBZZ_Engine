@@ -145,7 +145,7 @@ public:
         Bucket& bucket = BucketFor(capacity, stride);
         auto& lane = bucket.lanes[m_lane];
         if (bucket.next >= lane.size()) {
-            const auto handle = resources.CreateRWStructuredBuffer(nullptr, capacity, stride);
+            const auto handle = resources.Buffers().CreateRWStructured(nullptr, capacity, stride);
             const auto* buffer = resources.Get(handle);
             if (!handle.IsValid() || !buffer || buffer->GetElementCount() < capacity
                 || buffer->GetStride() != stride || buffer->GetSize() < static_cast<size_t>(capacity) * stride
@@ -282,7 +282,7 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderer& renderer, ResourceManager&
     m_binding.Bind(resources, *this);
     State& state = *m_state;
     if (!resources.Get(state.computeShader)) {
-        state.computeShader = resources.LoadShader(kSelectionShaderPath);
+        state.computeShader = resources.Shaders().Load(kSelectionShaderPath);
     }
     if (!resources.Get(state.computeShader)) {
         return false;

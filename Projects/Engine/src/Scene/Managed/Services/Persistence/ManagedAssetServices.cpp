@@ -121,7 +121,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         auto* resources = scene.GetResourceManager();
         if (!resources || nextTexture == (std::numeric_limits<int64_t>::max)()) { result = {}; return ManagedBridgeStatus::OK; }
         const auto format = values[2] == 0 ? renderer::DynamicTextureFormat::R8 : renderer::DynamicTextureFormat::RGBA8;
-        const auto texture = resources->CreateDynamicTexture(static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]), format);
+        const auto texture = resources->RenderTargets().CreateDynamicTexture(static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]), format);
         if (texture.IsValid()) {
             const int64_t token = nextTexture++;
             textures.emplace(token, TextureRecord{request.ownerId, request.generation, request.instanceId,

@@ -70,7 +70,7 @@ void ExecuteAutoExposurePass(RenderPassContext& ctx)
     histogram.shader             = h.exposureHistogramCS;
     histogram.constantBuffers[cb::MATERIAL] = h.exposureCB;
     // t5: TEX_GBUFFER0
-    histogram.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    histogram.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     // u2
     histogram.uavBuffers[StructuredUavIndex(uav::EXPOSURE_HISTOGRAM)]      = h.exposureHistogram;
     histogram.dispatchX          = (ctx.width  + 15) / 16;

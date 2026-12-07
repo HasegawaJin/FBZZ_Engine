@@ -2,7 +2,7 @@
 /// @brief   空の照明テクスチャを通常のテクスチャと見分けるハンドル添字の印。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-/// @note ResourceManager の登録簿 (Get / Release) と生成 (RegisterSkyLightingTexture) が同じ値を共有する。
+/// @note ResourceManager の登録簿 (Get / Release) と生成 (Textures().RegisterSkyLighting) が同じ値を共有する。
 #pragma once
 #include <cstdint>
 

@@ -57,8 +57,8 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
     const renderer::FiberMaterialSettings& settings, renderer::ResourceHandle<renderer::TextureTag> mask,
     renderer::ResourceManager& resources)
 {
-    const auto primary = resources.LoadShader(values.shaderPath);
-    const auto capability = resources.GetShaderCapabilities(primary);
+    const auto primary = resources.Shaders().Load(values.shaderPath);
+    const auto capability = resources.Shaders().GetCapabilities(primary);
     if (!IsSharedFiberGeometry(capability.vertex)) {
         state.resolved.reset();
         // プレビュー専用の旧メタデータを含む既存の Fiber 材質には、従来の固定シェーダー群を使う。
@@ -73,10 +73,10 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
     const std::string path = asset::AssetDatabase::IsGuidRef(values.shaderPath)
         ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(values.shaderPath))
         : asset::AssetManager::ResolveAssetPath(values.shaderPath);
-    if (state.path != path || state.shaderVersion != resources.GetShaderVersion()
+    if (state.path != path || state.shaderVersion != resources.Shaders().Version()
         || state.geometry != capability.vertex) {
         state.path = path;
-        state.shaderVersion = resources.GetShaderVersion();
+        state.shaderVersion = resources.Shaders().Version();
         state.geometry = capability.vertex;
         state.valid = false;
         state.shaders = {};
@@ -95,9 +95,9 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
         for (size_t mode = 0; mode < 5; ++mode) {
             const size_t skinCount = capability.vertex == renderer::ShaderVertexContract::FIBER_BLADE ? 1 : 2;
             for (size_t skin = 0; skin < skinCount; ++skin) {
-                const auto shader = resources.LoadShader(stem + (skin ? "Skinned" : "") + suffixes[mode] + ".hlsl");
+                const auto shader = resources.Shaders().Load(stem + (skin ? "Skinned" : "") + suffixes[mode] + ".hlsl");
                 const auto* native = resources.Get(shader);
-                if (!native || resources.GetShaderCapabilities(shader).vertex != capability.vertex
+                if (!native || resources.Shaders().GetCapabilities(shader).vertex != capability.vertex
                     || !renderer::HasFiberMaterialPrefix(native->GetDescriptor())
                     || !reference || !renderer::HaveMatchingFiberMaterialLayouts(reference->GetDescriptor(), native->GetDescriptor())) {
                     valid = false;
@@ -105,7 +105,7 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
                 state.shaders[mode * 2 + skin] = shader;
             }
         }
-        state.shaderVersion = resources.GetShaderVersion();
+        state.shaderVersion = resources.Shaders().Version();
         if (!valid) {
             FiberAppearanceWarning(state, "incomplete family, mismatched capability or incompatible 128-byte material prefix");
             state.resolved.reset();
@@ -118,9 +118,9 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
             state.finValid = true;
             for (size_t mode = 0; mode < 5; ++mode) {
                 for (size_t skin = 0; skin < 2; ++skin) {
-                    const auto shader = resources.LoadShader(stem + "Fin" + (skin ? "Skinned" : "") + suffixes[mode] + ".hlsl");
+                    const auto shader = resources.Shaders().Load(stem + "Fin" + (skin ? "Skinned" : "") + suffixes[mode] + ".hlsl");
                     const auto* native = resources.Get(shader);
-                    if (!native || resources.GetShaderCapabilities(shader).vertex != renderer::ShaderVertexContract::FIBER_FIN
+                    if (!native || resources.Shaders().GetCapabilities(shader).vertex != renderer::ShaderVertexContract::FIBER_FIN
                         || !renderer::HasFiberMaterialPrefix(native->GetDescriptor())
                         || !renderer::HaveMatchingFiberMaterialLayouts(reference->GetDescriptor(), native->GetDescriptor())) {
                         state.finValid = false;
@@ -132,7 +132,7 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
                 state.finShaders = {};
             }
         }
-        state.shaderVersion = resources.GetShaderVersion();
+        state.shaderVersion = resources.Shaders().Version();
         state.valid = true;
     }
     if (!state.valid) {
@@ -156,7 +156,7 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
             : asset::StreamedTextureResolver::Engine().ResolveGpu(resources, textures[slot]);
     }
     // ジオメトリマスクには白テクスチャへのフォールバックを含め、解決済みの tex5 を使う。
-    state.material.textures[renderer::srv::FIBER_MASK] = mask.IsValid() ? mask : resources.GetWhiteTexture();
+    state.material.textures[renderer::srv::FIBER_MASK] = mask.IsValid() ? mask : resources.Textures().GetWhite();
     state.material.Upload(resources, descriptor);
     if (!state.resolved || state.resolved->params != state.material.paramData
         || state.resolved->shaders != state.shaders || state.resolved->finShaders != state.finShaders

@@ -291,10 +291,10 @@ void IblBakePanel::FinishBake(EditorContext& ctx, const BakeResult& result)
 
     // 描画リソースの更新は Editor フレームで行う。
     if (ctx.resources) {
-        ctx.resources->ReloadTexture(result.output.envCubemapPath);
-        ctx.resources->ReloadTexture(result.output.irradiancePath);
-        ctx.resources->ReloadTexture(result.output.prefilteredPath);
-        ctx.resources->ReloadTexture(result.output.brdfLutPath);
+        ctx.resources->Textures().Reload(result.output.envCubemapPath);
+        ctx.resources->Textures().Reload(result.output.irradiancePath);
+        ctx.resources->Textures().Reload(result.output.prefilteredPath);
+        ctx.resources->Textures().Reload(result.output.brdfLutPath);
     }
     m_progress = 100;
     m_status = Status::Done;

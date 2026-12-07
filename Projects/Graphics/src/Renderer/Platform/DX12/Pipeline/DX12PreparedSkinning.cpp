@@ -504,7 +504,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             tracker.Remove(output.resource.Get());
             output = {};
             output.srv = INVALID_BINDLESS_INDEX;
-            output.handle = resources.CreateGpuWritableVertexBuffer(required, sizeof(Vertex));
+            output.handle = resources.Buffers().CreateGpuWritableVertex(required, sizeof(Vertex));
             if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) { valid = false; break; }
             buffer = static_cast<DX12Buffer*>(resources.Get(output.handle));
             if (!buffer || !buffer->IsGpuWritable()) { valid = false; break; }

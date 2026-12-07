@@ -117,10 +117,10 @@ TerrainFallbackTextures CreateTerrainFallbackTextures(renderer::ResourceManager&
     const uint8_t normal[4] = { 128, 128, 255, 255 };
     const uint8_t black[4]  = {   0,   0,   0, 255 };
     const uint8_t gray[4]   = { 128, 128, 128, 255 };
-    fallbackTextures.white      = resources.CreateTexture(white, 1, 1);
-    fallbackTextures.flatNormal = resources.CreateTexture(normal, 1, 1);
-    fallbackTextures.black      = resources.CreateTexture(black, 1, 1);
-    fallbackTextures.gray       = resources.CreateTexture(gray, 1, 1);
+    fallbackTextures.white      = resources.Textures().Create(white, 1, 1);
+    fallbackTextures.flatNormal = resources.Textures().Create(normal, 1, 1);
+    fallbackTextures.black      = resources.Textures().Create(black, 1, 1);
+    fallbackTextures.gray       = resources.Textures().Create(gray, 1, 1);
     return fallbackTextures;
 }
 
@@ -196,7 +196,7 @@ static void UploadLayerBuffer(TerrainGpuState& state, const std::vector<renderer
     const size_t bytes = layers.size() * sizeof(renderer::TerrainLayerGpu);
     if (!state.layerBuffer.IsValid() || state.layerCapacity != count) {
         resources.Release(state.layerBuffer);
-        state.layerBuffer = resources.CreateStructuredBuffer(layers.data(), count,
+        state.layerBuffer = resources.Buffers().CreateStructured(layers.data(), count,
                                                              static_cast<uint32_t>(sizeof(renderer::TerrainLayerGpu)));
         state.layerCapacity = count;
         state.uploadedLayers = layers;
@@ -249,15 +249,15 @@ bool ApplyTerrainSurfaceMaterial(TerrainRenderCache& cache, const TerrainCompone
     layer.triplanar = 1.0f; layer.autoBlendEnabled = 0.0f;
     FillTerrainLayerTextureIndicesImpl(resources, material, {}, cache.fallback, layer);
     if (!gpu.surfaceLayerBuffer.IsValid()) {
-        gpu.surfaceLayerBuffer = resources.CreateStructuredBuffer(&layer, 1, sizeof(layer));
+        gpu.surfaceLayerBuffer = resources.Buffers().CreateStructured(&layer, 1, sizeof(layer));
     }
     else if (!gpu.uploadedSurfaceLayer || std::memcmp(&*gpu.uploadedSurfaceLayer, &layer, sizeof(layer)) != 0)
         resources.Update(gpu.surfaceLayerBuffer, &layer, sizeof(layer));
     gpu.uploadedSurfaceLayer = layer;
     if (!gpu.surfaceSplatIndices.IsValid()) {
         const uint8_t indices[4]{}, weights[4]{255, 0, 0, 0};
-        gpu.surfaceSplatIndices = resources.CreateTexture(indices, 1, 1);
-        gpu.surfaceSplatWeights = resources.CreateTexture(weights, 1, 1);
+        gpu.surfaceSplatIndices = resources.Textures().Create(indices, 1, 1);
+        gpu.surfaceSplatWeights = resources.Textures().Create(weights, 1, 1);
     }
     const auto* buffer = resources.Get(gpu.surfaceLayerBuffer);
     if (!buffer || buffer->GetBindlessIndex() == renderer::INVALID_BINDLESS_INDEX) {

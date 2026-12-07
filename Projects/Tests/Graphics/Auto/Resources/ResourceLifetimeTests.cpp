@@ -18,7 +18,7 @@ class CountingOwner final : public renderer::IGpuResourceOwner {
 public:
     void CreateResources(renderer::ResourceManager& resources) override
     {
-        m_buffer = resources.CreateConstantBuffer(16);
+        m_buffer = resources.Buffers().CreateConstant(16);
         ++m_createCount;
     }
 
@@ -119,7 +119,7 @@ TEST_F(ResourceLifetimeTest, PrepareRendererShutdownReleasesOwnersOnceAndDetache
 TEST_F(ResourceLifetimeTest, ReleaseIsIgnoredAfterTheRendererIsDetached)
 {
     renderer::ResourceManager resources(m_device);
-    const auto buffer = resources.CreateConstantBuffer(16);
+    const auto buffer = resources.Buffers().CreateConstant(16);
     ASSERT_EQ(m_device.m_constantsAlive, 1u);
     resources.Lifetime().PrepareRendererShutdown();
     ASSERT_EQ(m_device.m_constantsAlive, 0u);
@@ -128,23 +128,6 @@ TEST_F(ResourceLifetimeTest, ReleaseIsIgnoredAfterTheRendererIsDetached)
 
     EXPECT_EQ(m_device.m_constantsAlive, 0u);
     EXPECT_FALSE(resources.IsLive(buffer));
-}
-
-/// @brief ReleaseOnRenderThread は自分のハンドルでだけ返却処理を呼び、別の Manager のハンドルでは呼ばない。
-TEST_F(ResourceLifetimeTest, ReleaseOnRenderThreadRunsOnlyForOwnHandles)
-{
-    renderer::ResourceManager resources(m_device);
-    renderer::ResourceManager other(m_device);
-    const auto own = resources.CreateConstantBuffer(16);
-    const auto foreign = other.CreateConstantBuffer(16);
-    int ownCalls = 0;
-    int foreignCalls = 0;
-
-    resources.Lifetime().ReleaseOnRenderThread(own, [&] { ++ownCalls; });
-    resources.Lifetime().ReleaseOnRenderThread(foreign, [&] { ++foreignCalls; });
-
-    EXPECT_EQ(ownCalls, 1);
-    EXPECT_EQ(foreignCalls, 0);
 }
 
 /// @brief Manager を破棄すると、登録済みの持ち主へ ReleaseResources が 1 回だけ通知され、資源が返る。

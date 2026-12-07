@@ -23,9 +23,9 @@ namespace {
 /// @param[in,out] mesh CPU 頂点と添字を保持し、作成結果のハンドルを受け取るメッシュ。
 void UploadPrimitiveMesh(ResourceManager& resources, Mesh& mesh)
 {
-    mesh.vertexBuffer = resources.CreateVertexBuffer(
+    mesh.vertexBuffer = resources.Buffers().CreateVertex(
         mesh.cpuVertices.data(), mesh.cpuVertices.size() * sizeof(Vertex), sizeof(Vertex));
-    mesh.indexBuffer = resources.CreateIndexBuffer(
+    mesh.indexBuffer = resources.Buffers().CreateIndex(
         mesh.cpuIndices.data(), static_cast<uint32_t>(mesh.cpuIndices.size()));
 }
 
@@ -71,7 +71,7 @@ public:
         for (auto& [key, mesh] : m_meshes) {
             static_cast<void>(key);
             if (mesh) {
-                resources.ReleaseMeshBuffers(*mesh);
+                resources.Buffers().ReleaseMeshBuffers(*mesh);
             }
         }
     }

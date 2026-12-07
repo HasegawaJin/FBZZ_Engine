@@ -35,12 +35,12 @@ protected:
         EXPECT_EQ(m_device.m_targetsAlive, 0u);
         EngineFixture::TearDown();
     }
-    renderer::ResourceHandle<renderer::ConstantBufferTag> Constant() { return m_resources->CreateConstantBuffer(16); }
-    renderer::ResourceHandle<renderer::BufferTag> Buffer() { return m_resources->CreateVertexBuffer(nullptr, 48, 16); }
+    renderer::ResourceHandle<renderer::ConstantBufferTag> Constant() { return m_resources->Buffers().CreateConstant(16); }
+    renderer::ResourceHandle<renderer::BufferTag> Buffer() { return m_resources->Buffers().CreateVertex(nullptr, 48, 16); }
     renderer::ResourceHandle<renderer::TextureTag> Texture()
     {
         const uint8_t pixel[]{255, 255, 255, 255};
-        return m_resources->CreateTexture(pixel, 1, 1);
+        return m_resources->Textures().Create(pixel, 1, 1);
     }
     void Populate(scene::DoubleBufferedMesh& mesh)
     {
@@ -48,7 +48,7 @@ protected:
             slot = std::make_unique<renderer::Mesh>();
             slot->vertexBuffer = Buffer();
             const uint32_t indices[]{0, 1, 2};
-            slot->indexBuffer = m_resources->CreateIndexBuffer(indices, 3);
+            slot->indexBuffer = m_resources->Buffers().CreateIndex(indices, 3);
         }
         mesh.geometryValid = true;
     }
@@ -109,7 +109,7 @@ TEST_F(TransientGpuStateTest, ParticleCopiesRestartCpuHistoryAndResetOwnedAndBor
 {
     scene::ParticleEmitter source;
     source.runtime.gpuEmitterCB = Constant(); source.runtime.renderCB = Constant();
-    source.runtime.gpuParticleBuffer = m_resources->CreateStructuredBuffer(nullptr, 8, 16);
+    source.runtime.gpuParticleBuffer = m_resources->Buffers().CreateStructured(nullptr, 8, 16);
     source.runtime.gpuSpawnBuffer = source.runtime.gpuParticleBuffer;
     source.runtime.gpuInitialized = true; source.runtime.gpuCapacity = 8;
     source.runtime.particles.resize(1);
@@ -159,7 +159,7 @@ TEST_F(TransientGpuStateTest, ProbeCopiesResetPublicationAndReturnReplacedTextur
 {
     scene::ReflectionProbeComponent source;
     source.runtimeIrradiance = Texture();
-    source.runtimeCubeRT = m_resources->CreateRenderTarget(4, 4);
+    source.runtimeCubeRT = m_resources->RenderTargets().Create(4, 4);
     source.runtimePublishedIrradiance = source.runtimeIrradiance;
     source.runtimeImmutablePublished = true;
     source.intensity = 3.0f;
@@ -171,7 +171,7 @@ TEST_F(TransientGpuStateTest, ProbeCopiesResetPublicationAndReturnReplacedTextur
     EXPECT_NEAR(copy.intensity, 3.0f, testkit::kTolerance);
     scene::LightProbeVolumeComponent volume;
     volume.runtimeVolume = Texture();
-    volume.runtimeFaces[0] = m_resources->CreateRenderTarget(4, 4);
+    volume.runtimeFaces[0] = m_resources->RenderTargets().Create(4, 4);
     volume.runtimeReady = true; volume.runtimeCursor = 3;
     const auto replaced = volume.runtimeVolume.Get();
     const scene::LightProbeVolumeComponent empty;
@@ -229,7 +229,7 @@ TEST_F(TransientGpuStateTest, ComponentOutlivingItsResourceManagerCannotReleaseA
     component.skinningBuffer = Constant();
     m_resources.reset();
     renderer::ResourceManager next(m_device);
-    const auto live = next.CreateConstantBuffer(16);
+    const auto live = next.Buffers().CreateConstant(16);
     component.ResetGpuRuntime();
     EXPECT_NE(next.Get(live), nullptr);
     next.Release(live);

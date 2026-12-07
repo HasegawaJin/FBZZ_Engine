@@ -113,7 +113,7 @@ std::shared_ptr<PreparedSkinningTicket> TicketFactory::Make(std::unique_ptr<Nati
 }
 bool TicketFactory::MatchesFacade(const ResourceManager& resources, const IRenderer& facade)
 {
-    return &resources.m_renderer == &facade && !resources.Lifetime().IsRendererDetached();
+    return resources.UsesRenderer(facade) && !resources.Lifetime().IsRendererDetached();
 }
 } // namespace prepared_skinning_detail
 

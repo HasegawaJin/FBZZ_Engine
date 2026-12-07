@@ -562,7 +562,7 @@ template<typename T>
 void EnsureThumbnailRT(T& t, EditorContext& ctx) {
     if (!t.thumbnailRT.IsValid()) {
         // matpreview は GPU 用 (Reversed-Z) の射影で描くので、深度もそれに揃える。
-        t.thumbnailRT = ctx.resources->CreateRenderTarget(128, 128, renderer::CameraDepthTargetDesc(1));
+        t.thumbnailRT = ctx.resources->RenderTargets().Create(128, 128, renderer::CameraDepthTargetDesc(1));
         t.thumbnailRendered = false;
     }
 }
@@ -1529,18 +1529,18 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
                     // resources 未初期化時にロードされた場合 GPU バッファが未作成。CPU データから lazily 作成。
                     if (!mesh->vertexBuffer.IsValid()) {
                         if (!mesh->cpuVertices.empty())
-                            mesh->vertexBuffer = ctx.resources->CreateVertexBuffer(
+                            mesh->vertexBuffer = ctx.resources->Buffers().CreateVertex(
                                 mesh->cpuVertices.data(),
                                 mesh->cpuVertices.size() * sizeof(renderer::Vertex),
                                 sizeof(renderer::Vertex));
                         else if (!mesh->cpuSkinnedVertices.empty())
-                            mesh->vertexBuffer = ctx.resources->CreateVertexBuffer(
+                            mesh->vertexBuffer = ctx.resources->Buffers().CreateVertex(
                                 mesh->cpuSkinnedVertices.data(),
                                 mesh->cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
                                 sizeof(renderer::SkinnedVertex));
                     }
                     if (!mesh->indexBuffer.IsValid() && !mesh->cpuIndices.empty())
-                        mesh->indexBuffer = ctx.resources->CreateIndexBuffer(
+                        mesh->indexBuffer = ctx.resources->Buffers().CreateIndex(
                             mesh->cpuIndices.data(), static_cast<uint32_t>(mesh->cpuIndices.size()));
 
                     MaterialPreview* matPrev = nullptr;
@@ -1610,18 +1610,18 @@ void AssetBrowserPanel::DrawAssetPreviewIconAt(ImVec2 origin, float sz, const En
                     auto* mesh = m->lods[0].submeshes[submeshIdx].mesh.get();
                     if (!mesh->vertexBuffer.IsValid()) {
                         if (!mesh->cpuVertices.empty())
-                            mesh->vertexBuffer = ctx.resources->CreateVertexBuffer(
+                            mesh->vertexBuffer = ctx.resources->Buffers().CreateVertex(
                                 mesh->cpuVertices.data(),
                                 mesh->cpuVertices.size() * sizeof(renderer::Vertex),
                                 sizeof(renderer::Vertex));
                         else if (!mesh->cpuSkinnedVertices.empty())
-                            mesh->vertexBuffer = ctx.resources->CreateVertexBuffer(
+                            mesh->vertexBuffer = ctx.resources->Buffers().CreateVertex(
                                 mesh->cpuSkinnedVertices.data(),
                                 mesh->cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
                                 sizeof(renderer::SkinnedVertex));
                     }
                     if (!mesh->indexBuffer.IsValid() && !mesh->cpuIndices.empty())
-                        mesh->indexBuffer = ctx.resources->CreateIndexBuffer(
+                        mesh->indexBuffer = ctx.resources->Buffers().CreateIndex(
                             mesh->cpuIndices.data(), static_cast<uint32_t>(mesh->cpuIndices.size()));
                     preview.thumbnailRendered = RenderMeshThumbnail(
                         *ctx.renderer, *ctx.resources,
@@ -2119,7 +2119,7 @@ void AssetBrowserPanel::DrainTexLoadQueue(EditorContext& ctx)
             if (ReadLastWriteTime(m_thumbnailJobPath) != m_thumbnailJobWriteTime) {
                 preview = {};
             } else if (image.state == assetthumbnail::State::READY) {
-                preview.handle = ctx.resources->CreateTexture(image.rgba.data(), image.width, image.height);
+                preview.handle = ctx.resources->Textures().Create(image.rgba.data(), image.width, image.height);
                 preview.ownsTexture = preview.handle.IsValid();
                 preview.width = image.sourceWidth;
                 preview.height = image.sourceHeight;

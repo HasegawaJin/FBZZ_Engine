@@ -200,10 +200,10 @@ TEST_F(GraphicsQualityShaderTest, AoBlurPreservesDepthEdgesAndPartialThreadGroup
     for (int y = 0; y < DEPTH_HEIGHT; ++y)
         for (int x = 0; x < DEPTH_WIDTH; ++x)
             depthPixels[(y * DEPTH_WIDTH + x) * 4] = x < 16 ? 220 : 70;
-    const auto ao = m_resources->CreateTexture(aoPixels.data(), WIDTH, HEIGHT);
-    const auto depth = m_resources->CreateTexture(depthPixels.data(), DEPTH_WIDTH, DEPTH_HEIGHT);
-    const auto output = m_resources->CreateRenderTarget(WIDTH, HEIGHT, {1, r::Format::RGBA16F, false});
-    const auto copy = m_resources->LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    const auto ao = m_resources->Textures().Create(aoPixels.data(), WIDTH, HEIGHT);
+    const auto depth = m_resources->Textures().Create(depthPixels.data(), DEPTH_WIDTH, DEPTH_HEIGHT);
+    const auto output = m_resources->RenderTargets().Create(WIDTH, HEIGHT, {1, r::Format::RGBA16F, false});
+    const auto copy = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
     ASSERT_TRUE(ao && depth && output && copy);
 
     const auto viewDepth = [&](int x, int y) {
@@ -212,10 +212,10 @@ TEST_F(GraphicsQualityShaderTest, AoBlurPreservesDepthEdgesAndPartialThreadGroup
     };
     for (bool gtao : {false, true}) {
         SCOPED_TRACE(gtao ? "GTAO" : "SSAO");
-        const auto shader = m_resources->LoadShader(gtao
+        const auto shader = m_resources->Shaders().Load(gtao
             ? "Assets/Shaders/PostProcess/AmbientOcclusion/GTAOBlur.cs.hlsl"
             : "Assets/Shaders/PostProcess/AmbientOcclusion/SSAOBlur.cs.hlsl");
-        const auto blurred = m_resources->CreateComputeTexture(WIDTH, HEIGHT);
+        const auto blurred = m_resources->RenderTargets().CreateComputeTexture(WIDTH, HEIGHT);
         ASSERT_TRUE(shader && blurred);
         Begin();
         r::ComputeCall dispatch;
@@ -259,9 +259,9 @@ TEST_F(GraphicsQualityShaderTest, AoBlurPreservesDepthEdgesAndPartialThreadGroup
 TEST_F(GraphicsQualityShaderTest, GtaoSynchronizesStaticNoiseWithTaaJitterPhase)
 {
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    const auto shader = m_resources->LoadShader((root / "PostProcess/AmbientOcclusion/GTAO.cs.hlsl").generic_string());
-    const auto copy = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-    const auto raw = m_resources->CreateComputeTexture(4, 4);
+    const auto shader = m_resources->Shaders().Load((root / "PostProcess/AmbientOcclusion/GTAO.cs.hlsl").generic_string());
+    const auto copy = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto raw = m_resources->RenderTargets().CreateComputeTexture(4, 4);
     ASSERT_TRUE(shader && copy && raw);
     std::array<uint8_t, 8u * 8u * 4u> depthPixels{}, normalPixels{};
     for (uint32_t y = 0; y < 8u; ++y) for (uint32_t x = 0; x < 8u; ++x) {
@@ -272,8 +272,8 @@ TEST_F(GraphicsQualityShaderTest, GtaoSynchronizesStaticNoiseWithTaaJitterPhase)
         normalPixels[offset] = normalPixels[offset + 1u] = 128u;
         normalPixels[offset + 3u] = 255u;
     }
-    const auto depth = m_resources->CreateTexture(depthPixels.data(), 8, 8);
-    const auto normal = m_resources->CreateTexture(normalPixels.data(), 8, 8);
+    const auto depth = m_resources->Textures().Create(depthPixels.data(), 8, 8);
+    const auto normal = m_resources->Textures().Create(normalPixels.data(), 8, 8);
     ASSERT_TRUE(depth && normal);
     constexpr std::array<math::Vector2, 8> JITTER_PIXELS{{
         {0.0f, -1.0f / 6.0f}, {-0.25f, 1.0f / 6.0f},
@@ -347,14 +347,14 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
         {0.125f, 5.0f / 18.0f}, {-0.125f, -5.0f / 18.0f},
         {0.375f, 1.0f / 18.0f}, {-0.4375f, 7.0f / 18.0f}
     }};
-    const auto target = m_resources->CreateRenderTarget(SIZE, SIZE, r::CameraDepthTargetDesc(1));
-    const auto modelShader = m_resources->LoadShader("Assets/Shaders/Debug/DebugDraw.hlsl");
-    const auto modelCamera = m_resources->CreateConstantBuffer(sizeof(math::Matrix4));
-    const auto modelState = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+    const auto target = m_resources->RenderTargets().Create(SIZE, SIZE, r::CameraDepthTargetDesc(1));
+    const auto modelShader = m_resources->Shaders().Load("Assets/Shaders/Debug/DebugDraw.hlsl");
+    const auto modelCamera = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4));
+    const auto modelState = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
     ASSERT_TRUE(target && modelShader && modelCamera && modelState);
     const uint32_t indices[]{0,1,2,0,2,3};
-    const auto indexBuffer = m_resources->CreateIndexBuffer(indices, 6u);
+    const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 6u);
     std::array<r::ResourceHandle<r::BufferTag>, 2> modelVertices{};
     for (size_t model = 0; model < modelVertices.size(); ++model) {
         constexpr std::array<math::Vector2, 4> CORNERS{{{-40,-40}, {-40,40}, {40,40}, {40,-40}}};
@@ -365,7 +365,7 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
             /// @see https://learn.microsoft.com/en-gb/windows/win32/direct3d11/d3d10-graphics-programming-guide-rasterizer-stage-rules Rasterization rules for triangles and lines.
             vertices[corner] = {{xz.x, 0.5f + (model == 0u ? 0.0f : 0.15f * xz.x), xz.y}, {0,0,0,1}};
         }
-        modelVertices[model] = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::DebugDrawVertex));
+        modelVertices[model] = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::DebugDrawVertex));
         ASSERT_TRUE(modelVertices[model]);
     }
     ASSERT_TRUE(indexBuffer);
@@ -499,24 +499,24 @@ TEST_F(GraphicsQualityShaderTest, DeclaredUnlitMatchesOpaqueStandardGeometryWith
     ASSERT_TRUE(std::filesystem::copy_file(source, undeclared, error)); ASSERT_FALSE(error);
     asset::AssetManager::Init(*m_resources, m_temp.Path().generic_string() + "/");
     struct AssetLifetime { ~AssetLifetime() { asset::AssetManager::UnloadAll(); } } lifetime;
-    const auto unlit = m_resources->LoadShader(declared.generic_string());
-    const auto unknown = m_resources->LoadShader(undeclared.generic_string());
-    const auto standard = m_resources->LoadShader((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    const auto unlit = m_resources->Shaders().Load(declared.generic_string());
+    const auto unknown = m_resources->Shaders().Load(undeclared.generic_string());
+    const auto standard = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
     ASSERT_TRUE(unlit && unknown && standard);
-    const auto contract = m_resources->GetShaderCapabilities(unlit);
+    const auto contract = m_resources->Shaders().GetCapabilities(unlit);
     EXPECT_EQ(contract.vertex, r::ShaderVertexContract::STANDARD_SURFACE);
     EXPECT_EQ(contract.surface, r::ShaderSurfaceContract::UNLIT);
     EXPECT_EQ(contract.opacity, r::ShaderOpacityContract::OPAQUE_OUTPUT);
     EXPECT_EQ(contract.variants, r::ShaderVariantSet::NONE);
     EXPECT_TRUE(contract.HasStandardGeometry());
     EXPECT_FALSE(contract.SupportsGBuffer());
-    const auto noDeclaration = m_resources->GetShaderCapabilities(unknown);
+    const auto noDeclaration = m_resources->Shaders().GetCapabilities(unknown);
     EXPECT_EQ(noDeclaration.vertex, r::ShaderVertexContract::UNKNOWN);
     EXPECT_EQ(noDeclaration.opacity, r::ShaderOpacityContract::UNKNOWN);
-    const auto actualTarget = m_resources->CreateRenderTarget(SIZE, SIZE, r::CameraDepthTargetDesc(1));
-    const auto referenceTarget = m_resources->CreateRenderTarget(SIZE, SIZE, r::CameraDepthTargetDesc(3));
-    const auto objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
-    const auto state = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+    const auto actualTarget = m_resources->RenderTargets().Create(SIZE, SIZE, r::CameraDepthTargetDesc(1));
+    const auto referenceTarget = m_resources->RenderTargets().Create(SIZE, SIZE, r::CameraDepthTargetDesc(3));
+    const auto objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    const auto state = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
     ASSERT_TRUE(actualTarget && referenceTarget && objectCB && state);
     std::array<r::Vertex, 4> vertices{};
@@ -527,8 +527,8 @@ TEST_F(GraphicsQualityShaderTest, DeclaredUnlitMatchesOpaqueStandardGeometryWith
         vertices[corner].color = {1,1,1,0};
     }
     const uint32_t indices[]{0,1,2,0,2,3};
-    const auto vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    const auto indexBuffer = m_resources->CreateIndexBuffer(indices, 6u);
+    const auto vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 6u);
     const auto parameters = [&](r::ResourceHandle<r::ShaderTag> shader, math::Vector4 color) {
         const auto& descriptor = m_resources->Get(shader)->GetDescriptor();
         std::vector<uint8_t> bytes(descriptor.cbufferSize);
@@ -539,8 +539,8 @@ TEST_F(GraphicsQualityShaderTest, DeclaredUnlitMatchesOpaqueStandardGeometryWith
     const auto frontUnlit = parameters(unlit, {0.25f,0.5f,0.75f,0});
     const auto frontStandard = parameters(standard, {0.25f,0.5f,0.75f,1});
     const auto behind = parameters(unlit, {1,0,0,0});
-    const auto unlitCB = m_resources->CreateConstantBuffer(frontUnlit.size());
-    const auto standardCB = m_resources->CreateConstantBuffer(frontStandard.size());
+    const auto unlitCB = m_resources->Buffers().CreateConstant(frontUnlit.size());
+    const auto standardCB = m_resources->Buffers().CreateConstant(frontStandard.size());
     ASSERT_TRUE(vertexBuffer && indexBuffer && unlitCB && standardCB);
     r::PerObjectCB front{};
     front.world = math::Matrix4::Identity();
@@ -649,8 +649,8 @@ TEST_F(GraphicsQualityShaderTest, SampledSpatialReconstructionPreservesMaterialN
 /// @brief In frame texture updates preserve draw order and retain released storage.
 TEST_F(GraphicsQualityShaderTest, InFrameTextureUpdatesPreserveDrawOrderAndRetainReleasedStorage)
 {
-    const auto copy = m_resources->LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    const auto dynamic = m_resources->CreateDynamicTexture(1, 1, r::DynamicTextureFormat::RGBA8);
+    const auto copy = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    const auto dynamic = m_resources->RenderTargets().CreateDynamicTexture(1, 1, r::DynamicTextureFormat::RGBA8);
     ASSERT_TRUE(copy && dynamic);
     const std::array<uint8_t,4> red{255,0,0,255}, green{0,255,0,255}, blue{0,0,255,255};
     Begin();
@@ -658,7 +658,7 @@ TEST_F(GraphicsQualityShaderTest, InFrameTextureUpdatesPreserveDrawOrderAndRetai
     m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
     auto draw = Draw(copy); draw.textures[5] = dynamic;
     m_bundle.renderer->Submit(draw, *m_resources);
-    const auto unrelated = m_resources->CreateTexture(blue.data(),1,1);
+    const auto unrelated = m_resources->Textures().Create(blue.data(),1,1);
     ASSERT_TRUE(unrelated);
     ASSERT_TRUE(m_resources->Get(dynamic)->UpdateRegion(0,0,1,1,green.data(),4));
     m_bundle.renderer->SetRenderTarget(m_delta, *m_resources);
@@ -719,7 +719,7 @@ TEST_F(GraphicsQualityShaderTest, ReflectionResolveAddsSignedSpecularDeltaAndKee
     Begin(); Probe(m_delta, {4});
     m_bundle.renderer->SetRenderTarget(m_output, *m_resources); m_bundle.renderer->Clear({0.8f,0.8f,0.8f,1});
     auto draw = Draw(m_resolve); draw.pipelineState = m_additive;
-    draw.textures[19] = m_resources->GetColorTexture(m_delta, 0);
+    draw.textures[19] = m_resources->RenderTargets().GetColorTexture(m_delta, 0);
     m_bundle.renderer->Submit(draw, *m_resources); End();
     const auto color = Read();
     EXPECT_NEAR(color.x, 0.6f, 0.002f); EXPECT_NEAR(color.y, 1.1f, 0.002f);
@@ -734,7 +734,7 @@ TEST_F(GraphicsQualityShaderTest, ReflectionMissPreservesTransparentCameraBackgr
     m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
     m_bundle.renderer->Clear({0.8f,0.8f,0.8f,0.25f});
     auto draw = Draw(m_resolve); draw.pipelineState = m_additive;
-    draw.textures[19] = m_resources->GetColorTexture(m_delta, 0);
+    draw.textures[19] = m_resources->RenderTargets().GetColorTexture(m_delta, 0);
     m_bundle.renderer->Submit(draw, *m_resources); End();
     const auto color = Read();
     EXPECT_NEAR(color.x, 0.8f, 0.002f); EXPECT_FLOAT_EQ(color.w, 0.25f);
@@ -744,18 +744,18 @@ TEST_F(GraphicsQualityShaderTest, ReflectionMissPreservesTransparentCameraBackgr
 TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotIsHidden)
 {
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    const auto shader = m_resources->LoadShader((root / "Motion/Velocity.hlsl").generic_string());
+    const auto shader = m_resources->Shaders().Load((root / "Motion/Velocity.hlsl").generic_string());
     ASSERT_TRUE(shader.IsValid());
     const r::Vertex vertices[] = {
         {{-1,-1,3},{0,0,-1},{1,0,0},{0,1}}, {{-1,1,3},{0,0,-1},{1,0,0},{0,0}},
         {{1,1,3},{0,0,-1},{1,0,0},{1,0}}, {{1,-1,3},{0,0,-1},{1,0,0},{1,1}}
     };
     const uint32_t indices[]{0,1,2,0,2,3};
-    const auto vertex = m_resources->CreateVertexBuffer(vertices, sizeof(vertices), sizeof(r::Vertex));
-    const auto index = m_resources->CreateIndexBuffer(indices, 6);
-    const auto hdr = m_resources->CreateRenderTarget(8, 8, r::CameraDepthTargetDesc(1));
-    const auto velocity = m_resources->CreateRenderTarget(8, 8, r::CameraDepthTargetDesc(1));
-    const auto objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
+    const auto vertex = m_resources->Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(r::Vertex));
+    const auto index = m_resources->Buffers().CreateIndex(indices, 6);
+    const auto hdr = m_resources->RenderTargets().Create(8, 8, r::CameraDepthTargetDesc(1));
+    const auto velocity = m_resources->RenderTargets().Create(8, 8, r::CameraDepthTargetDesc(1));
+    const auto objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     ASSERT_TRUE(vertex && index && hdr && velocity && objectCB);
     auto scene = std::make_shared<r::RenderInputs>();
     r::RenderObject object;
@@ -789,29 +789,29 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
 TEST_F(GraphicsQualityShaderTest, TerrainGbufferRetainsAuthoredRoughnessAndNormalStrength)
 {
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    const auto shader = m_resources->LoadShader((root / "Terrain/TerrainGBuffer.hlsl").generic_string());
-    const auto copy = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto shader = m_resources->Shaders().Load((root / "Terrain/TerrainGBuffer.hlsl").generic_string());
+    const auto copy = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
     ASSERT_TRUE(shader && copy);
     const uint8_t black[]{0,0,0,0}, weights[]{255,0,0,0}, tilted[]{192,128,255,255};
-    const auto indicesTexture = m_resources->CreateTexture(black, 1, 1);
-    const auto weightTexture = m_resources->CreateTexture(weights, 1, 1);
-    const auto normal = m_resources->CreateTexture(tilted, 1, 1);
-    const auto gbuffer = m_resources->CreateRenderTarget(8, 8, {3, r::Format::RGBA16F, false});
-    const auto terrainCB = m_resources->CreateConstantBuffer(sizeof(r::TerrainObjectCB));
+    const auto indicesTexture = m_resources->Textures().Create(black, 1, 1);
+    const auto weightTexture = m_resources->Textures().Create(weights, 1, 1);
+    const auto normal = m_resources->Textures().Create(tilted, 1, 1);
+    const auto gbuffer = m_resources->RenderTargets().Create(8, 8, {3, r::Format::RGBA16F, false});
+    const auto terrainCB = m_resources->Buffers().CreateConstant(sizeof(r::TerrainObjectCB));
     r::TerrainLayerGpu layer;
     layer.diffuseIndex = m_resources->Get(m_white)->GetBindlessIndex();
     layer.normalIndex = m_resources->Get(normal)->GetBindlessIndex();
     layer.aoRoughnessIndex = layer.heightIndex = layer.diffuseIndex;
     layer.roughness = 0.1f; layer.tilingX = layer.tilingZ = 1;
-    const auto layers = m_resources->CreateStructuredBuffer(&layer, 1, sizeof(layer));
+    const auto layers = m_resources->Buffers().CreateStructured(&layer, 1, sizeof(layer));
     ASSERT_TRUE(indicesTexture && weightTexture && normal && gbuffer && terrainCB && layers);
     const r::Vertex vertices[] = {
         {{-1,-1,3},{0,0,1},{1,0,0},{0,1}}, {{-1,1,3},{0,0,1},{1,0,0},{0,0}},
         {{1,1,3},{0,0,1},{1,0,0},{1,0}}, {{1,-1,3},{0,0,1},{1,0,0},{1,1}}
     };
     const uint32_t indices[]{0,1,2,0,2,3};
-    const auto vertex = m_resources->CreateVertexBuffer(vertices, sizeof(vertices), sizeof(r::Vertex));
-    const auto index = m_resources->CreateIndexBuffer(indices, 6);
+    const auto vertex = m_resources->Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(r::Vertex));
+    const auto index = m_resources->Buffers().CreateIndex(indices, 6);
     ASSERT_TRUE(vertex && index);
     r::TerrainObjectCB terrain{};
     terrain.worldMatrix = math::Matrix4::Identity();
@@ -826,11 +826,11 @@ TEST_F(GraphicsQualityShaderTest, TerrainGbufferRetainsAuthoredRoughnessAndNorma
     draw.indirectReadTextures = {m_white, normal};
     m_bundle.renderer->Submit(draw, *m_resources);
     m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-    auto blit = Draw(copy); blit.textures[5] = m_resources->GetColorTexture(gbuffer, 0);
+    auto blit = Draw(copy); blit.textures[5] = m_resources->RenderTargets().GetColorTexture(gbuffer, 0);
     m_bundle.renderer->Submit(blit, *m_resources); End();
     EXPECT_NEAR(Read().w, 0.1f, 0.002f);
     Begin(); m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-    blit.textures[5] = m_resources->GetColorTexture(gbuffer, 1);
+    blit.textures[5] = m_resources->RenderTargets().GetColorTexture(gbuffer, 1);
     m_bundle.renderer->Submit(blit, *m_resources); End();
     EXPECT_NEAR(Read().x, 0.725f, 0.01f);
     for (const auto [scale, expected] : {std::pair{2.0f, 0.623f}, std::pair{-2.0f, 0.377f}}) {
@@ -856,7 +856,7 @@ TEST_F(GraphicsQualityShaderTest, CompilesTerrainReflectionAndProbeProductionSha
          "PostProcess/Reflections/SSR.cs.hlsl", "IBL/LightProbeProject.cs.hlsl",
          "Material/Surface/PBR.hlsl", "Pipeline/Deferred/DeferredLighting.hlsl"}) {
         SCOPED_TRACE(file);
-        EXPECT_TRUE(m_resources->LoadShader((root / file).generic_string()).IsValid());
+        EXPECT_TRUE(m_resources->Shaders().Load((root / file).generic_string()).IsValid());
     }
 }
 } /// @note namespace

@@ -64,7 +64,7 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
         sig.lightColor = ctx.Lighting().lightData.lightColor;
         sig.ambientColor = ctx.Lighting().lightData.ambientColor;
         sig.skyDimmer = ctx.Lighting().lightData.skyDimmer;
-        sig.shaderVersion = resources.GetShaderVersion();
+        sig.shaderVersion = resources.Shaders().Version();
         sig.cloudEnabled = captureClouds;
         sig.cloud = environment.cloud;
         sig.capturePosition = capturePosition;
@@ -136,7 +136,7 @@ void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
 
     // 焼いたキューブを EnvironmentResources へ公開し、後段 SkyLightBake に畳み込みを要求する。
     if (ctx.environmentResources) {
-        ctx.environmentResources->skyEnvCube       = resources.GetCubemapTexture(h.skyEnvCubeRT);
+        ctx.environmentResources->skyEnvCube       = resources.RenderTargets().GetCubemapTexture(h.skyEnvCubeRT);
         ctx.environmentResources->needsConvolution = true;
     }
 }

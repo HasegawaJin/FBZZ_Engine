@@ -64,20 +64,20 @@ protected:
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_fillShader = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/RayReflectionRaw.hlsl").lexically_normal().generic_string());
-        m_copyShader = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_reconstructionShader = m_resources->LoadShader((root / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
-        m_gbufferShader = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/RayReflectionGBuffer.hlsl").lexically_normal().generic_string());
-        m_pipeline = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_fillShader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/RayReflectionRaw.hlsl").lexically_normal().generic_string());
+        m_copyShader = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_reconstructionShader = m_resources->Shaders().Load((root / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
+        m_gbufferShader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/RayReflectionGBuffer.hlsl").lexically_normal().generic_string());
+        m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_fillConstants = m_resources->CreateConstantBuffer(2 * sizeof(math::Vector4));
-        m_raw = m_resources->CreateRenderTarget(kExtent, kExtent, {1, renderer::Format::RGBA16F, false});
-        m_halfRaw = m_resources->CreateRenderTarget(kHalfExtent, kHalfExtent, {1, renderer::Format::RGBA16F, false});
-        m_readback = m_resources->CreateRenderTarget(kExtent, kExtent, {1, renderer::Format::RGBA16F, false});
-        m_gbuffer = m_resources->CreateRenderTarget(kExtent, kExtent,
+        m_fillConstants = m_resources->Buffers().CreateConstant(2 * sizeof(math::Vector4));
+        m_raw = m_resources->RenderTargets().Create(kExtent, kExtent, {1, renderer::Format::RGBA16F, false});
+        m_halfRaw = m_resources->RenderTargets().Create(kHalfExtent, kHalfExtent, {1, renderer::Format::RGBA16F, false});
+        m_readback = m_resources->RenderTargets().Create(kExtent, kExtent, {1, renderer::Format::RGBA16F, false});
+        m_gbuffer = m_resources->RenderTargets().Create(kExtent, kExtent,
             renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
         const std::array<uint8_t, 4> transparent{};
-        m_transparent = m_resources->CreateTexture(transparent.data(), 1, 1);
+        m_transparent = m_resources->Textures().Create(transparent.data(), 1, 1);
         ASSERT_TRUE(m_fillShader && m_copyShader && m_reconstructionShader && m_gbufferShader
             && m_pipeline && m_fillConstants && m_raw && m_halfRaw && m_readback && m_gbuffer && m_transparent);
         m_camera.m_position = {};
@@ -244,16 +244,16 @@ protected:
         auto& reconstruction = view.reconstruction;
         if (!reconstruction.surfaces[0]) {
             for (auto& surface : reconstruction.surfaces)
-                surface = m_resources->CreateRWStructuredBuffer(nullptr, kPixelCount, sizeof(surfaces[0]));
+                surface = m_resources->Buffers().CreateRWStructured(nullptr, kPixelCount, sizeof(surfaces[0]));
             for (auto& history : reconstruction.histories)
-                history = m_resources->CreateRWStructuredBuffer(nullptr, kPixelCount, sizeof(renderer::RayReflectionHistoryRecord));
-            reconstruction.output = m_resources->CreateComputeTexture(kExtent, kExtent);
-            reconstruction.constants = m_resources->CreateConstantBuffer(sizeof(renderer::RayReflectionReconstructionConstants));
+                history = m_resources->Buffers().CreateRWStructured(nullptr, kPixelCount, sizeof(renderer::RayReflectionHistoryRecord));
+            reconstruction.output = m_resources->RenderTargets().CreateComputeTexture(kExtent, kExtent);
+            reconstruction.constants = m_resources->Buffers().CreateConstant(sizeof(renderer::RayReflectionReconstructionConstants));
             EXPECT_TRUE(reconstruction.surfaces[0] && reconstruction.surfaces[1] && reconstruction.histories[0] && reconstruction.histories[1]
                 && reconstruction.output && reconstruction.constants);
             reconstruction.width = reconstruction.height = kExtent;
         }
-        view.output = m_resources->GetColorTexture(m_raw, 0);
+        view.output = m_resources->RenderTargets().GetColorTexture(m_raw, 0);
         view.width = view.height = kExtent;
         reconstruction.prepared = true;
         reconstruction.rawSucceeded = failure != StageFailure::RAW_NOT_RECORDED;
@@ -304,7 +304,7 @@ protected:
         context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = true;
         context.resourceRegistry.BindTexture("RayReflectionRaw", view.output);
         if (halfRawValues)
-            context.resourceRegistry.BindTexture("RayReflectionHalfRaw", m_resources->GetColorTexture(m_halfRaw, 0));
+            context.resourceRegistry.BindTexture("RayReflectionHalfRaw", m_resources->RenderTargets().GetColorTexture(m_halfRaw, 0));
         context.resourceRegistry.BindTarget("GBuffer", m_gbuffer);
         context.resourceRegistry.BindTexture("RayReflectionResult", reconstruction.output);
         context.resourceRegistry.BindStructuredBuffer("RayReflectionSurface", currentSurface);
@@ -588,8 +588,8 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     for (auto& vertex : vertices) { vertex.normal = {0, 0, -1}; vertex.tangent = {1, 0, 0}; }
     const std::array<uint32_t, 3> indices{0, 1, 2};
     renderer::RenderMeshItem item;
-    item.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    item.EditGeometry().indexBuffer = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    item.EditGeometry().vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    item.EditGeometry().indexBuffer = m_resources->Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     ASSERT_NE(m_resources->Get(item.Geometry().vertexBuffer), nullptr);
     ASSERT_NE(m_resources->Get(item.Geometry().indexBuffer), nullptr);
     item.EditGeometry().vertexContentVersion = m_resources->Get(item.Geometry().vertexBuffer)->GetContentVersion();
@@ -604,13 +604,13 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     renderer::EditRayMaterial(item.material).surface.dielectric.transmission = 1;
     scene->items.push_back(item);
-    const auto gbuffer = m_resources->CreateRenderTarget(kExtent, kExtent,
+    const auto gbuffer = m_resources->RenderTargets().Create(kExtent, kExtent,
         renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
     ASSERT_TRUE(gbuffer);
     renderer::RenderViewResources view;
     renderer::RenderSharedResources shared;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    renderer::RayTracingShared(shared).reflectionShader = m_resources->LoadShader((root / "RayTracing/RayReflection.cs.hlsl").generic_string());
+    renderer::RayTracingShared(shared).reflectionShader = m_resources->Shaders().Load((root / "RayTracing/RayReflection.cs.hlsl").generic_string());
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     ASSERT_TRUE(renderer::RayTracingShared(shared).reflectionShader);
     m_settings.modeRequest.mode = renderer::RenderMode::HYBRID;
@@ -1074,7 +1074,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
         m_resources->Release(invalid);
         const bool wrongStride = (malformed & 1u) != 0;
         const uint32_t expectedStride = malformed < 2 ? 96u : 16u;
-        invalid = m_resources->CreateRWStructuredBuffer(nullptr,
+        invalid = m_resources->Buffers().CreateRWStructured(nullptr,
             context.width * context.height - (wrongStride ? 0u : 1u), wrongStride ? expectedStride * 2 : expectedStride);
         ASSERT_TRUE(invalid);
         const auto malformedSurfaces = state.surfaces;
@@ -1171,20 +1171,20 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp++;
-    const auto shaderVersion = m_resources->GetShaderVersion();
+    const auto shaderVersion = m_resources->Shaders().Version();
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    ASSERT_TRUE(m_resources->ReloadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string()));
-    EXPECT_GT(m_resources->GetShaderVersion(), shaderVersion);
+    ASSERT_TRUE(m_resources->Shaders().Reload((root / "PostProcess/Color/CopyColor.hlsl").generic_string()));
+    EXPECT_GT(m_resources->Shaders().Version(), shaderVersion);
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp++;
-    const auto iblCube = m_resources->CreateCubemapRenderTarget(2);
+    const auto iblCube = m_resources->RenderTargets().CreateCubemap(2);
     ASSERT_TRUE(iblCube);
-    m_handles.iblPrefilter = m_resources->GetCubemapTexture(iblCube);
+    m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(iblCube);
     m_handles.iblIrradiance = m_handles.iblPrefilter;
-    m_handles.iblBrdfLut = m_resources->GetColorTexture(m_raw, 0);
-    m_handles.advancedGraphicsCB = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+    m_handles.iblBrdfLut = m_resources->RenderTargets().GetColorTexture(m_raw, 0);
+    m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
     view.advancedGraphicsSnapshotValid = true;
     view.advancedGraphicsSnapshot.iblIntensity = 1;
     renderer::RayTracingView(view).reflection.constantEnvironmentKnown = false;
@@ -1204,7 +1204,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
-    const auto unrelatedCube = m_resources->CreateCubemapRenderTarget(4);
+    const auto unrelatedCube = m_resources->RenderTargets().CreateCubemap(4);
     ASSERT_TRUE(unrelatedCube);
     // Actual known environment lighting does not consume Raster probe radiance, provenance, or ambient fallback.
     for (uint32_t change = 0; change < 4; ++change) {
@@ -1217,7 +1217,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
             view.advancedGraphicsSnapshot.iblMaxMipLevel = 4;
             break;
         case 1: context.Lighting().lightData.ambientColor = {3, 4, 5}; break;
-        case 2: m_handles.iblPrefilter = m_resources->GetCubemapTexture(unrelatedCube); break;
+        case 2: m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(unrelatedCube); break;
         default: view.advancedGraphicsSnapshotValid = false; break;
         }
         SCOPED_TRACE(change);
@@ -1393,10 +1393,10 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     view.advancedGraphicsSnapshotValid = true;
     view.advancedGraphicsSnapshot.iblIntensity = 1;
     view.advancedGraphicsSnapshot.iblDiffuseScale = 1;
-    m_handles.advancedGraphicsCB = m_resources->CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-    const auto cube = m_resources->CreateCubemapRenderTarget(2);
+    m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+    const auto cube = m_resources->RenderTargets().CreateCubemap(2);
     ASSERT_TRUE(cube && m_handles.advancedGraphicsCB);
-    m_handles.iblIrradiance = m_resources->GetCubemapTexture(cube);
+    m_handles.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(cube);
     ASSERT_NE(m_resources->Get(m_handles.iblIrradiance), nullptr);
     EXPECT_EQ(m_resources->Get(m_handles.iblIrradiance)->GetContentVersion(), 0u);
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
@@ -1434,7 +1434,7 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     next();
     const std::array<uint8_t, 4> immutablePixel{255, 255, 255, 255};
-    const auto immutableProbe = m_resources->CreateTexture(immutablePixel.data(), 1, 1);
+    const auto immutableProbe = m_resources->Textures().Create(immutablePixel.data(), 1, 1);
     ASSERT_TRUE(immutableProbe);
     m_handles.lightProbeSH[0] = immutableProbe;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));

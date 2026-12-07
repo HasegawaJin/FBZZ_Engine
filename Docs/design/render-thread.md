@@ -67,9 +67,9 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 `TryDispatch`、加速構造構築、リソース生成、読み戻しは実際の処理結果を返す同期境界とする。CPU shadow/内容版を読む Buffer 解決も保留中の更新を確定する。GPU 成功 receipt を、単なる非同期受付として返さない。
 
-隣接するBufferのnative値は`ResourceManager::GetBufferStates`でまとめて読む。有効な入力がある場合だけ既存のCPU-frame drainを一回実行し、pumpが終了してから各handleの世代を解決する。返すのはsize、stride、native内容版、UAV添字の値だけで、native pointerを保持しない。新しいoperation packetは追加しない。これはGPU fenceの完了確認ではなく、CPU側のnative記録の完了境界である。
+隣接するBufferのnative値は`BufferStore::GetStates`でまとめて読む。有効な入力がある場合だけ既存のCPU-frame drainを一回実行し、pumpが終了してから各handleの世代を解決する。返すのはsize、stride、native内容版、UAV添字の値だけで、native pointerを保持しない。新しいoperation packetは追加しない。これはGPU fenceの完了確認ではなく、CPU側のnative記録の完了境界である。
 
-Skinningのsignatureは当該actorのsource/outputをこの境界で読み、資源の更新・生成を挟まないsignatureと既存出力の再利用判定だけに使う。pump後にScene世代、Component lifetime、ResourceManagerのowner/reset/frameと現在のhandleを照合し、poseの所有者も引き直す。handleが変われば従来の照会へ戻る。入力CopyData、出力確保、native dispatch成功と書込版の最終確認は従来の境界を保ち、非同期受付時に進む`GetBufferMetadata`のCPU内容版で代用しない。
+Skinningのsignatureは当該actorのsource/outputをこの境界で読み、資源の更新・生成を挟まないsignatureと既存出力の再利用判定だけに使う。pump後にScene世代、Component lifetime、ResourceManagerのowner/reset/frameと現在のhandleを照合し、poseの所有者も引き直す。handleが変われば従来の照会へ戻る。入力CopyData、出力確保、native dispatch成功と書込版の最終確認は従来の境界を保ち、非同期受付時に進む`BufferStore::GetMetadata`のCPU内容版で代用しない。
 
 ImGui は共有 DLL 内の TLS で context の選択を分け、Render Thread の backend 用 context は producer の UI 状態を持たない。動的アトラス更新と texture ID 公開は同期済みにしてから、DrawData の頂点・インデックス・描画コマンドと viewport 情報を所有する。描画コマンドの TextureRef は数値 ID に固定し、次の UI フレームの texture/atlas 列を参照しない。
 

@@ -135,7 +135,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
     }
     auto& materialCB = h.gbufferMaterialCB;
     if (!resources.Get(materialCB)) {
-        materialCB = resources.CreateConstantBuffer(96);
+        materialCB = resources.Buffers().CreateConstant(96);
     }
     if (!resources.Get(materialCB)) {
         return;
@@ -306,7 +306,7 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
     dc.shader        = h.depthCopyShader;
     dc.pipelineState = h.defaultPSO;
     dc.vertexCount   = 3;
-    dc.textures[srv::DEPTH]   = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    dc.textures[srv::DEPTH]   = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     renderer.Submit(dc, resources);
 }
 
@@ -369,7 +369,7 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
     dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     const auto mediumAtlas = IsWaterMediumActive(ctx) && h.waterMediumAtlasRT
         && h.waterMediumAtlasRT->IsValid()
-        ? resources.GetColorTexture(*h.waterMediumAtlasRT, 0)
+        ? resources.RenderTargets().GetColorTexture(*h.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
     if (IsWaterMediumActive(ctx) && h.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
         dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = h.waterMediumTable;
@@ -391,15 +391,15 @@ void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
     // 供給経路 (Legacy / Clustered) によらず束縛する。
     if (h.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
-        dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        dc.textures[srv::LIGHT_COOKIE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
-    dc.textures[srv::GBUFFER0]        = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
-    dc.textures[srv::GBUFFER1]        = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+    dc.textures[srv::GBUFFER0]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 0);
+    dc.textures[srv::GBUFFER1]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
     // Deferred の t3 は材質の emissive texture ではなく、GBuffer に保持した線形 HDR emission。
-    dc.textures[srv::EMISSIVE]        = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
-    dc.textures[srv::DEPTH]        = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
-    dc.textures[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    dc.textures[srv::EMISSIVE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 2);
+    dc.textures[srv::DEPTH]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    dc.textures[srv::SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     // TEX_SSAO スロット: GTAO(優先) or SSAO の AO テクスチャ
     dc.textures[srv::SSAO]        = aoTex;
     // TEX_CONTACT_SHADOW: 有効時のみ接触影マスクを供給。無効時は未バインド (シェーダーが
@@ -447,7 +447,7 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderPassContext& ctx
 
     // パーティクルが後段で使用するビュー単位の退避先を再利用する。
     const auto hdrTarget = ctx.Res().Target(resname::HDR);
-    const auto source = ctx.resources.GetColorTexture(hdrTarget, 0);
+    const auto source = ctx.resources.RenderTargets().GetColorTexture(hdrTarget, 0);
     if (!source.IsValid()) {
         return {};
     }
@@ -470,7 +470,7 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderPassContext& ctx
     ctx.renderer.SetRenderTarget(target, ctx.resources);
     ctx.renderer.Submit(copy, ctx.resources);
     ctx.renderer.SetRenderTarget(hdrTarget, ctx.resources);
-    return ctx.resources.GetColorTexture(target, 0);
+    return ctx.resources.RenderTargets().GetColorTexture(target, 0);
 }
 
 /// @brief 一つのビューの透明描画で、屈折元の退避を一度だけ行う。
@@ -495,7 +495,7 @@ public:
             m_captureAttempted = true;
             m_color = CaptureForwardRefractionSource(ctx);
             if (ctx.gbufferDepthReady) {
-                m_depth = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+                m_depth = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
             }
         }
         draw.textures[srv::POST_COLOR] = m_color;

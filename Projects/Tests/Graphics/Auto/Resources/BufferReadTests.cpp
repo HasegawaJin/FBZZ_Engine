@@ -46,14 +46,14 @@ protected:
         m_bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, m_window, 64, 64);
         ASSERT_NE(m_bundle.renderer, nullptr);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
-        m_compute = m_resources->LoadShader((std::filesystem::path(FBZZ_RAY_INTERSECTION_SHADER)
+        m_compute = m_resources->Shaders().Load((std::filesystem::path(FBZZ_RAY_INTERSECTION_SHADER)
             .parent_path() / "BufferRead.cs.hlsl").generic_string());
-        m_copy = m_resources->LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        m_copy = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_output = m_resources->CreateComputeTexture(3, 1);
-        m_target = m_resources->CreateRenderTarget(3, 1,
+        m_output = m_resources->RenderTargets().CreateComputeTexture(3, 1);
+        m_target = m_resources->RenderTargets().Create(3, 1,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        m_state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_compute.IsValid() && m_copy.IsValid() && m_output.IsValid()
             && m_target.IsValid() && m_state.IsValid());
@@ -90,7 +90,7 @@ protected:
         ASSERT_NE(input.indexDescriptor, renderer::INVALID_BINDLESS_INDEX);
         input.indirect = indirect ? 1u : 0u;
         input.outputPixel = outputPixel;
-        const auto table = m_resources->CreateStructuredBuffer(&input, 1, sizeof(input));
+        const auto table = m_resources->Buffers().CreateStructured(&input, 1, sizeof(input));
         ASSERT_TRUE(table.IsValid());
         renderer::ComputeCall dispatch;
         dispatch.shader = m_compute;
@@ -177,7 +177,7 @@ float4 PSMain() : SV_Target0 { return value; }
 )hlsl";
             ASSERT_TRUE(stream.good());
         }
-        m_probe = m_resources->LoadShader(probePath.generic_string());
+        m_probe = m_resources->Shaders().Load(probePath.generic_string());
         ASSERT_TRUE(m_probe);
     }
 
@@ -219,7 +219,7 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
             ADD_FAILURE() << "Could not write compute constant probe: " << computePath;
             return {};
         }
-        return m_resources->LoadShader(computePath.generic_string());
+        return m_resources->Shaders().Load(computePath.generic_string());
     }
 
     testkit::TempDir m_temporary{"graphics_upload_arena"}; ///< 定数検証用シェーダーとそのコンパイル結果を置く。
@@ -236,11 +236,11 @@ TEST_F(DX12UploadArenaTest, OverflowAndSlotReusePreserveSubmittedConstants)
         DRAWS_PER_HEAVY_FRAME, DRAWS_PER_HEAVY_FRAME, DRAWS_PER_LIGHT_FRAME, DRAWS_PER_HEAVY_FRAME};
     static_assert(DRAWS_PER_HEAVY_FRAME * CONSTANT_BUFFER_BYTES > 16u * 1024u * 1024u);
 
-    const auto constants = m_resources->CreateConstantBuffer(CONSTANT_BUFFER_BYTES);
+    const auto constants = m_resources->Buffers().CreateConstant(CONSTANT_BUFFER_BYTES);
     ASSERT_TRUE(constants);
     std::array<renderer::ResourceHandle<renderer::RenderTargetTag>, drawCounts.size()> targets;
     for (size_t frame = 0; frame < targets.size(); ++frame) {
-        targets[frame] = m_resources->CreateRenderTarget(drawCounts[frame], 1,
+        targets[frame] = m_resources->RenderTargets().Create(drawCounts[frame], 1,
             {1, renderer::Format::RGBA16F, false});
         ASSERT_TRUE(targets[frame]);
     }
@@ -288,10 +288,10 @@ TEST_F(DX12UploadArenaTest, RequestedInvalidConstantsRejectDrawAndDispatchWithou
     ASSERT_TRUE(computeShader);
 
     // 初期化前の有効なバッファと解放済みのハンドルを用意し、どちらも明示的に要求する。
-    const auto ready = m_resources->CreateConstantBuffer(sizeof(math::Vector4));
-    const auto uninitialized = m_resources->CreateConstantBuffer(sizeof(math::Vector4));
-    const auto retired = m_resources->CreateConstantBuffer(sizeof(math::Vector4));
-    const auto destination = m_resources->CreateConstantBuffer(sizeof(uint32_t));
+    const auto ready = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    const auto uninitialized = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    const auto retired = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    const auto destination = m_resources->Buffers().CreateConstant(sizeof(uint32_t));
     ASSERT_TRUE(ready && uninitialized && retired && destination);
     m_resources->Release(retired);
     ASSERT_EQ(m_resources->Get(retired), nullptr);
@@ -300,7 +300,7 @@ TEST_F(DX12UploadArenaTest, RequestedInvalidConstantsRejectDrawAndDispatchWithou
     m_resources->Update(ready, &MARKER, sizeof(MARKER));
 
     auto& device = *m_bundle.renderer;
-    const auto drawTarget = m_resources->CreateRenderTarget(5, 1, {1, renderer::Format::RGBA16F, false});
+    const auto drawTarget = m_resources->RenderTargets().Create(5, 1, {1, renderer::Format::RGBA16F, false});
     ASSERT_TRUE(drawTarget);
     BeginFrame();
     device.SetRenderTarget(drawTarget, *m_resources);
@@ -374,12 +374,12 @@ TEST_F(DX12UploadArenaTest, HardCapRejectsRedirtiedConstantsAndKeepsOptionalDraw
     constexpr math::Vector4 UPDATED{1.0f, 0.0f, 0.5f, 1.0f};
 
     const auto compute = LoadComputeConstantProbe();
-    const auto fill = m_resources->CreateConstantBuffer(CONSTANT_BUFFER_BYTES);
-    const auto requested = m_resources->CreateConstantBuffer(CONSTANT_BUFFER_BYTES);
-    const auto computeSeed = m_resources->CreateConstantBuffer(sizeof(ORIGINAL));
-    const auto fillTarget = m_resources->CreateRenderTarget(FILL_DRAWS, 1, {1, renderer::Format::RGBA16F, false});
-    const auto drawProbe = m_resources->CreateRenderTarget(5, 1, {1, renderer::Format::RGBA16F, false});
-    const auto tailOutput = m_resources->CreateComputeTexture(1, 1);
+    const auto fill = m_resources->Buffers().CreateConstant(CONSTANT_BUFFER_BYTES);
+    const auto requested = m_resources->Buffers().CreateConstant(CONSTANT_BUFFER_BYTES);
+    const auto computeSeed = m_resources->Buffers().CreateConstant(sizeof(ORIGINAL));
+    const auto fillTarget = m_resources->RenderTargets().Create(FILL_DRAWS, 1, {1, renderer::Format::RGBA16F, false});
+    const auto drawProbe = m_resources->RenderTargets().Create(5, 1, {1, renderer::Format::RGBA16F, false});
+    const auto tailOutput = m_resources->RenderTargets().CreateComputeTexture(1, 1);
     ASSERT_TRUE(compute && fill && requested && computeSeed && fillTarget && drawProbe && tailOutput);
 
     // 同じハンドルの元の定数が使えることを描画し、Compute の出力にも上限前の目印を残す。
@@ -507,8 +507,8 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
 )hlsl";
         ASSERT_TRUE(stream.good());
     }
-    const auto shader = m_resources->LoadShader(path.generic_string());
-    const auto compute = m_resources->LoadShader(computePath.generic_string());
+    const auto shader = m_resources->Shaders().Load(path.generic_string());
+    const auto compute = m_resources->Shaders().Load(computePath.generic_string());
     ASSERT_TRUE(shader.IsValid() && compute.IsValid());
     struct Vertex { math::Vector4 position; math::Vector4 color; };
     struct PaddedVertex { Vertex value; math::Vector4 padding; };
@@ -523,17 +523,17 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
     }
     const uint32_t triangle[]{0, 1, 2}, degenerate[]{0, 0, 0}, line[]{3, 4, 4};
     const uint32_t arguments[]{3, 1, 0, 0, 0};
-    const auto firstVertices = m_resources->CreateVertexBuffer(red.data(), sizeof(red), sizeof(Vertex));
-    const auto secondVertices = m_resources->CreateVertexBuffer(green.data(), sizeof(green), sizeof(Vertex));
-    const auto paddedVertices = m_resources->CreateVertexBuffer(yellow.data(), sizeof(yellow), sizeof(PaddedVertex));
-    const auto indices = m_resources->CreateIndexBuffer(triangle, 3);
-    const auto lineIndices = m_resources->CreateIndexBuffer(line, 3);
-    const auto indirect = m_resources->CreateRWStructuredBuffer(arguments, 1, sizeof(arguments));
+    const auto firstVertices = m_resources->Buffers().CreateVertex(red.data(), sizeof(red), sizeof(Vertex));
+    const auto secondVertices = m_resources->Buffers().CreateVertex(green.data(), sizeof(green), sizeof(Vertex));
+    const auto paddedVertices = m_resources->Buffers().CreateVertex(yellow.data(), sizeof(yellow), sizeof(PaddedVertex));
+    const auto indices = m_resources->Buffers().CreateIndex(triangle, 3);
+    const auto lineIndices = m_resources->Buffers().CreateIndex(line, 3);
+    const auto indirect = m_resources->Buffers().CreateRWStructured(arguments, 1, sizeof(arguments));
     ASSERT_TRUE(firstVertices.IsValid() && secondVertices.IsValid() && paddedVertices.IsValid()
         && indices.IsValid() && lineIndices.IsValid() && indirect.IsValid());
     std::array<renderer::ResourceHandle<renderer::RenderTargetTag>, 11> targets;
     for (auto& target : targets) {
-        target = m_resources->CreateRenderTarget(8, 8, {1, renderer::Format::RGBA16F, false});
+        target = m_resources->RenderTargets().Create(8, 8, {1, renderer::Format::RGBA16F, false});
         ASSERT_TRUE(target.IsValid());
     }
     m_bundle.renderer->SetRenderWhenOccluded(true);
@@ -619,7 +619,7 @@ float4 PSMain() : SV_Target0 {
 )hlsl";
         ASSERT_TRUE(stream.good());
     }
-    const auto shader = m_resources->LoadShader(path.generic_string());
+    const auto shader = m_resources->Shaders().Load(path.generic_string());
     ASSERT_TRUE(shader.IsValid());
     const auto computePath = temporary.File("Change.cs.hlsl");
     {
@@ -636,15 +636,15 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
 )hlsl";
         ASSERT_TRUE(stream.good());
     }
-    const auto compute = m_resources->LoadShader(computePath.generic_string());
+    const auto compute = m_resources->Shaders().Load(computePath.generic_string());
     ASSERT_TRUE(compute.IsValid());
     const math::Vector4 value{1, 2, 3, 4};
-    const auto structured = m_resources->CreateStructuredBuffer(&value, 1, sizeof(value));
-    const auto raw = m_resources->CreateVertexBuffer(&value, sizeof(value), sizeof(value));
+    const auto structured = m_resources->Buffers().CreateStructured(&value, 1, sizeof(value));
+    const auto raw = m_resources->Buffers().CreateVertex(&value, sizeof(value), sizeof(value));
     ASSERT_TRUE(structured.IsValid() && raw.IsValid());
     std::array<renderer::ResourceHandle<renderer::RenderTargetTag>, 8> targets;
     for (auto& target : targets) {
-        target = m_resources->CreateRenderTarget(1, 1, {1, renderer::Format::RGBA16F, false});
+        target = m_resources->RenderTargets().Create(1, 1, {1, renderer::Format::RGBA16F, false});
         ASSERT_TRUE(target.IsValid());
     }
     const auto fingerprint = [](const auto& indices) {
@@ -805,18 +805,18 @@ TEST_F(SynchronousUploadTest, TextureAndBufferWaitsKeepRecordingFrameRetirementP
     const std::array<uint8_t, 4> red{255, 0, 0, 255};
     const std::array<uint8_t, 4> green{0, 255, 0, 255};
     const std::array<uint8_t, 4> blue{0, 0, 255, 255};
-    const auto oldTexture = m_resources->CreateTexture(red.data(), 1, 1);
-    const auto oldTarget = m_resources->CreateRenderTarget(3, 1,
+    const auto oldTexture = m_resources->Textures().Create(red.data(), 1, 1);
+    const auto oldTarget = m_resources->RenderTargets().Create(3, 1,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-    const auto newTarget = m_resources->CreateRenderTarget(3, 1,
+    const auto newTarget = m_resources->RenderTargets().Create(3, 1,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
     ASSERT_TRUE(oldTexture && oldTarget && newTarget);
     const uint32_t oldDescriptor = m_resources->Get(oldTexture)->GetBindlessIndex();
     ASSERT_NE(oldDescriptor, renderer::INVALID_BINDLESS_INDEX);
     const math::Vector3 value{1, 2, 3};
     const uint32_t index = 17;
-    const auto vertices = m_resources->CreateVertexBuffer(&value, sizeof(value), sizeof(value));
-    const auto indices = m_resources->CreateIndexBuffer(&index, 1);
+    const auto vertices = m_resources->Buffers().CreateVertex(&value, sizeof(value), sizeof(value));
+    const auto indices = m_resources->Buffers().CreateIndex(&index, 1);
     ASSERT_TRUE(vertices && indices);
 
     BeginFrame();
@@ -824,16 +824,16 @@ TEST_F(SynchronousUploadTest, TextureAndBufferWaitsKeepRecordingFrameRetirementP
     m_resources->Release(oldTexture);
     const renderer::TextureMipData mip{green.data(), 1, 1};
     uint64_t pendingToken = 0;
-    const auto pending = m_resources->BeginTextureUpload(&mip, 1, pendingToken);
+    const auto pending = m_resources->Textures().BeginUpload(&mip, 1, pendingToken);
     ASSERT_TRUE(pending);
     ASSERT_NE(pendingToken, 0u);
     // DIRECT fallback tokens share the frame submission boundary, including the retired texture's recorded draw.
-    EXPECT_FALSE(m_resources->IsUploadComplete(pendingToken));
-    const auto newTexture = m_resources->CreateTexture(blue.data(), 1, 1);
+    EXPECT_FALSE(m_resources->Textures().IsUploadComplete(pendingToken));
+    const auto newTexture = m_resources->Textures().Create(blue.data(), 1, 1);
     ASSERT_TRUE(newTexture);
     EXPECT_NE(m_resources->Get(newTexture)->GetBindlessIndex(), oldDescriptor);
     EXPECT_NE(m_resources->Get(pending)->GetBindlessIndex(), oldDescriptor);
-    EXPECT_FALSE(m_resources->IsUploadComplete(pendingToken));
+    EXPECT_FALSE(m_resources->Textures().IsUploadComplete(pendingToken));
     DrawTexture(newTexture, newTarget);
     m_resources->Release(newTexture);
 
@@ -841,9 +841,9 @@ TEST_F(SynchronousUploadTest, TextureAndBufferWaitsKeepRecordingFrameRetirementP
     input.vertexDescriptor = m_resources->Get(vertices)->GetBindlessSrvIndex();
     input.indexDescriptor = m_resources->Get(indices)->GetBindlessSrvIndex();
     input.outputPixel = 2;
-    const auto table = m_resources->CreateGpuLocalStructuredBuffer(&input, 1, sizeof(input));
+    const auto table = m_resources->Buffers().CreateGpuLocalStructured(&input, 1, sizeof(input));
     ASSERT_TRUE(table);
-    EXPECT_FALSE(m_resources->IsUploadComplete(pendingToken));
+    EXPECT_FALSE(m_resources->Textures().IsUploadComplete(pendingToken));
     renderer::ComputeCall dispatch;
     dispatch.shader = m_compute;
     dispatch.srvBuffers[14] = table;
@@ -856,7 +856,7 @@ TEST_F(SynchronousUploadTest, TextureAndBufferWaitsKeepRecordingFrameRetirementP
     ASSERT_EQ(result.size(), 3u);
     EXPECT_VEC3_NEAR((math::Vector3{result[2].x, result[2].y, result[2].z}), value, 0.0f);
     EXPECT_FLOAT_EQ(result[2].w, static_cast<float>(index));
-    EXPECT_TRUE(m_resources->IsUploadComplete(pendingToken));
+    EXPECT_TRUE(m_resources->Textures().IsUploadComplete(pendingToken));
     ExpectColor(oldTarget, {1, 0, 0});
     ExpectColor(newTarget, {0, 0, 1});
 }
@@ -866,8 +866,8 @@ TEST_F(BufferReadTest, CpuUpdatesPublishNewSnapshotsWithoutChangingRecordedReads
 {
     const math::Vector3 initial{1, 2, 3};
     const uint32_t initialIndex = 17;
-    const auto vertices = m_resources->CreateVertexBuffer(&initial, sizeof(initial), sizeof(initial));
-    const auto indices = m_resources->CreateIndexBuffer(&initialIndex, 1);
+    const auto vertices = m_resources->Buffers().CreateVertex(&initial, sizeof(initial), sizeof(initial));
+    const auto indices = m_resources->Buffers().CreateIndex(&initialIndex, 1);
     ASSERT_TRUE(vertices.IsValid() && indices.IsValid());
     auto* vertexBuffer = m_resources->Get(vertices);
     ASSERT_NE(vertexBuffer, nullptr);
@@ -875,7 +875,7 @@ TEST_F(BufferReadTest, CpuUpdatesPublishNewSnapshotsWithoutChangingRecordedReads
     const uint32_t initialSrv = vertexBuffer->GetBindlessSrvIndex();
     ASSERT_NE(initialSrv, renderer::INVALID_BINDLESS_INDEX);
     EXPECT_EQ(vertexBuffer->GetBindlessSrvIndex(), initialSrv);
-    const auto gpuWritable = m_resources->CreateGpuWritableVertexBuffer(sizeof(initial), sizeof(initial));
+    const auto gpuWritable = m_resources->Buffers().CreateGpuWritableVertex(sizeof(initial), sizeof(initial));
     ASSERT_TRUE(gpuWritable.IsValid());
     EXPECT_EQ(m_resources->Get(gpuWritable)->GetContentVersion(), 0u);
     math::Vector3 copied{-1, -1, -1};
@@ -923,15 +923,15 @@ TEST_F(BufferReadTest, StaleIndirectDependenciesRejectTheDispatchBeforeWriting)
 {
     const math::Vector3 initial{1, 2, 3};
     const uint32_t initialIndex = 17;
-    const auto vertices = m_resources->CreateVertexBuffer(&initial, sizeof(initial), sizeof(initial));
-    const auto indices = m_resources->CreateIndexBuffer(&initialIndex, 1);
+    const auto vertices = m_resources->Buffers().CreateVertex(&initial, sizeof(initial), sizeof(initial));
+    const auto indices = m_resources->Buffers().CreateIndex(&initialIndex, 1);
     ASSERT_TRUE(vertices.IsValid() && indices.IsValid());
     BeginFrame();
     Read(vertices, indices, 2, true);
     const auto staleVertices = vertices;
     m_resources->Release(vertices);
     const math::Vector3 replacement{4, 5, 6};
-    const auto currentVertices = m_resources->CreateVertexBuffer(&replacement, sizeof(replacement), sizeof(replacement));
+    const auto currentVertices = m_resources->Buffers().CreateVertex(&replacement, sizeof(replacement), sizeof(replacement));
     ASSERT_TRUE(currentVertices.IsValid());
     // 無効な間接依存の拒否で診断ログが出るのは想定内。以前の pixel 値を保存することを確認する。
     Read(currentVertices, indices, 2, true, staleVertices);

@@ -24,7 +24,7 @@ class ResourceManager;
 
 /// @brief ResourceManager の寿命と世代を管理する部品。
 /// @note 持ち主の一覧・Reset の世代・フレーム番号・描画先を切り離した印をここで持つ。
-/// @note ResourceRegistry のプールを畳む順序 (持ち主へ通知 → 付随表 → テクスチャキャッシュ → プール) もここが決める。
+/// @note ResourceRegistry のプールを畳む順序 (持ち主へ通知 → 付随表 → テクスチャのパスキャッシュ → プール) もここが決める。
 class ResourceLifetime {
 public:
     /// @param[in] manager この部品を持つ ResourceManager。構築中でもよい。生存中の台帳へ登録する。
@@ -50,7 +50,8 @@ public:
     [[nodiscard]] uint64_t FrameStamp() const { return m_frameStamp; }
 
     /// @brief 描画先 (renderer) を切り離したか。切り離した後の GPU 操作は禁止で、資源の返却は何もしない。
-    [[nodiscard]] bool IsRendererDetached() const { return m_rendererDetached; }
+    /// @note 印そのものは ResourceRegistry が持つ (返却の判断に使うため)。ここは立てる側と読む側の窓口。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool IsRendererDetached() const;
     /// @note Application より長く生存する Manager から renderer の参照を切る終了境界。以後の GPU 操作は禁止。
     FBZZ_GRAPHICS_API void PrepareRendererShutdown();
 
@@ -98,24 +99,6 @@ public:
         return static_cast<T*>(FindOwnedSystem(std::type_index{typeid(T)}));
     }
 
-    /// @brief 資源の返却を描画スレッドで実行する。返却先が終了済み・別の Manager のハンドルなら何もしない。
-    /// @param[in] handle 返す資源のハンドル。owner がこの Manager でなければ何もしない。
-    /// @param[in] releaseResource 描画スレッド上で呼ぶ返却処理。呼び出しの間だけ参照する。
-    /// @note 終了後の所有者のデストラクタから、切り離し済みの renderer を参照しない。
-    /// @note ResourceRegistry の Release が使う。テンプレートはヘッダーにあるので、他の DLL からも使える。
-    template<class Tag, class ReleaseResource>
-    void ReleaseOnRenderThread(ResourceHandle<Tag> handle, const ReleaseResource& releaseResource)
-    {
-        if (!CanReleaseHandleOwnedBy(handle.owner)) {
-            return;
-        }
-        if (IsOnRenderThread()) {
-            releaseResource();
-            return;
-        }
-        RunOnRenderThread([&] { ReleaseOnRenderThread(handle, releaseResource); });
-    }
-
     /// @brief 付随表・テクスチャキャッシュ・全プールを描画スレッドで畳む。持ち主への通知は含まない。
     /// @note Reset と終了で、持ち主へ ReleaseResources を通知した後に呼ぶ。登録簿の世代 (handle の gen) も進む。
     FBZZ_GRAPHICS_API void ReleaseOwnedResourcesForShutdown();
@@ -125,10 +108,6 @@ private:
 
     [[nodiscard]] FBZZ_GRAPHICS_API IGpuResourceOwner* FindOwnedSystem(std::type_index key) const;
     FBZZ_GRAPHICS_API void AdoptOwnedSystem(std::type_index key, std::unique_ptr<IGpuResourceOwner> system);
-    /// @brief owner を持つハンドルをこの Manager が返してよいか。別の Manager のハンドルと、切り離し後は false。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool CanReleaseHandleOwnedBy(uint64_t owner) const;
-    [[nodiscard]] FBZZ_GRAPHICS_API bool IsOnRenderThread() const;
-    FBZZ_GRAPHICS_API void RunOnRenderThread(const std::function<void()>& operation);
     /// @brief ResourceManager の破棄の前半。スキニングの結び付きを切り、CPU フレームを待ち、生存台帳から外れる。
     void BeginDestruction();
     /// @brief ResourceManager の破棄の後半。切り離していなければ持ち主と全資源を返す。
@@ -137,7 +116,6 @@ private:
     ResourceManager& m_manager; ///< この部品を持つ Manager。持ち主への通知と、登録簿・テクスチャキャッシュの解放に使う。
     uint64_t m_resetVersion = 1; ///< 同じ Manager の GPU 資源を作り直した世代。Reset 前のキャッシュを使い回さないために照合する。
     uint64_t m_frameStamp = 0; ///< AdvanceFrame を呼んだ回数。
-    bool m_rendererDetached = false; ///< 描画先を切り離した状態。破棄順の都合で Manager だけが残っても GPU を呼び出さない。
     std::vector<IGpuResourceOwner*> m_resourceOwners; ///< 登録順の持ち主。Reset と終了で通知する。非所有。
     std::unordered_map<std::type_index, std::unique_ptr<IGpuResourceOwner>> m_ownedSystems; ///< AcquireOwnedSystem が所有する持ち主。
 };

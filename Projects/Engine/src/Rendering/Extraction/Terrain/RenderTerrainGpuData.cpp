@@ -26,17 +26,17 @@ void RebuildSplatTextures(TerrainGpuState& state, const TerrainComponent& terrai
     state.splatWeights = {};
     state.splatDynamic = false;
     if (terrain.HasValidSplat()) {
-        state.splatIndices = resources.CreateTexture(terrain.splatIndices.data(),
+        state.splatIndices = resources.Textures().Create(terrain.splatIndices.data(),
             static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows));
-        state.splatWeights = resources.CreateTexture(terrain.splatWeights.data(),
+        state.splatWeights = resources.Textures().Create(terrain.splatWeights.data(),
             static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows));
         return;
     }
     // スプラット未初期化の地形は «全頂点が層 0» の 1x1 で描く。
     const uint8_t indices[4] = { 0, 0, 0, 0 };
     const uint8_t weights[4] = { 255, 0, 0, 0 };
-    state.splatIndices = resources.CreateTexture(indices, 1, 1);
-    state.splatWeights = resources.CreateTexture(weights, 1, 1);
+    state.splatIndices = resources.Textures().Create(indices, 1, 1);
+    state.splatWeights = resources.Textures().Create(weights, 1, 1);
 }
 
 bool UploadSplatRectangle(renderer::ResourceManager& resources,
@@ -110,7 +110,7 @@ void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, 
         state.heightsDynamic = false;
         if (hasPartialHeightUpdate && !cache.heightDynamicUnavailable) {
             renderer.ExecuteResourceOperation([&] {
-                const auto writable = resources.CreateRWStructuredBuffer(nullptr, static_cast<uint32_t>(paddedSampleCount), sizeof(float));
+                const auto writable = resources.Buffers().CreateRWStructured(nullptr, static_cast<uint32_t>(paddedSampleCount), sizeof(float));
                 if (resources.UpdateRegion(writable, heights.data(), heights.size() * sizeof(float), 0)) {
                     state.heights = writable;
                     state.heightsDynamic = true;
@@ -124,7 +124,7 @@ void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, 
         }
         // 矩形の一部だけを転送準備した場合も含め、順序を保証できなければ不変の SRV を差し替える。
         if (!state.heightsDynamic) {
-            state.heights = resources.CreateStructuredBuffer(heights.data(), static_cast<uint32_t>(paddedSampleCount), sizeof(float));
+            state.heights = resources.Buffers().CreateStructured(heights.data(), static_cast<uint32_t>(paddedSampleCount), sizeof(float));
         }
     }
     state.heightsDirty = !resources.Get(state.heights);
@@ -168,9 +168,9 @@ void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, Terrai
         if (canCreateDynamicTextures) {
             const auto width = static_cast<uint32_t>(terrain.columns);
             const auto height = static_cast<uint32_t>(terrain.rows);
-            const auto indices = resources.CreateDynamicTexture(width, height, renderer::DynamicTextureFormat::RGBA8);
+            const auto indices = resources.RenderTargets().CreateDynamicTexture(width, height, renderer::DynamicTextureFormat::RGBA8);
             const auto weights = indices.IsValid()
-                ? resources.CreateDynamicTexture(width, height, renderer::DynamicTextureFormat::RGBA8)
+                ? resources.RenderTargets().CreateDynamicTexture(width, height, renderer::DynamicTextureFormat::RGBA8)
                 : renderer::ResourceHandle<renderer::TextureTag>{};
             if (UploadSplatRectangle(resources, indices, weights, terrain, fullRegion)) {
                 resources.Release(gpu.splatIndices);
@@ -231,9 +231,9 @@ void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& t
             state.indexStarts.push_back(lodIndexStarts);
             state.vertexCapacity = std::max(state.vertexCapacity, patch.columns * patch.rows);
         }
-        state.patches = resources.CreateStructuredBuffer(patches.data(), static_cast<uint32_t>(patches.size()), sizeof(renderer::TerrainGpuPatch));
+        state.patches = resources.Buffers().CreateStructured(patches.data(), static_cast<uint32_t>(patches.size()), sizeof(renderer::TerrainGpuPatch));
         state.indexCount = static_cast<uint32_t>(indices.size());
-        state.indices = resources.CreateIndexBuffer(indices.data(), state.indexCount);
+        state.indices = resources.Buffers().CreateIndex(indices.data(), state.indexCount);
         state.geometryDirty = !resources.Get(state.patches) || !resources.Get(state.indices);
     }
     UpdateTerrainGpuHeights(cache, state, terrain, neighbors, renderer, resources);

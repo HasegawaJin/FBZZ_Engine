@@ -18,7 +18,7 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
 {
     const auto mediumAtlas = IsWaterMediumActive(ctx) && ctx.handles.waterMediumAtlasRT
         && ctx.handles.waterMediumAtlasRT->IsValid()
-        ? ctx.resources.GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0)
+        ? ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0)
         : renderer::ResourceHandle<renderer::TextureTag>{};
     if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid() && mediumAtlas.IsValid()) {
         drawCall.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
@@ -50,10 +50,10 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Rend
         drawCall.constantBuffers[cb::PUNCTUAL_SHADOW] = ctx.handles.punctualShadowCB;
         drawCall.textures[srv::PUNCTUAL_SHADOW] =
             // t28
-            ctx.resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+            ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
         drawCall.textures[srv::LIGHT_COOKIE] =
             // t31
-            ctx.resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+            ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
 
     if (ctx.Lighting().clusterLightMode == ClusterLightMode::Legacy) {

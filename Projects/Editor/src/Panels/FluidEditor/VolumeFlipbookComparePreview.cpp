@@ -50,19 +50,19 @@ bool VolumeFlipbookComparePreview::EnsureGpu(renderer::ResourceManager& resource
 {
     m_binding.Bind(resources, *this);
     if (!m_shader.IsValid()) {
-        m_shader = resources.LoadShader(asset::AssetManager::ResolveAssetPath(kCompareShaderPath));
+        m_shader = resources.Shaders().Load(asset::AssetManager::ResolveAssetPath(kCompareShaderPath));
     }
     if (!m_shader.IsValid()) {
         outError = "比較プレビューのシェーダーを読み込めません";
         return false;
     }
     if (!m_pipeline.IsValid()) {
-        m_pipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
+        m_pipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
                                                      renderer::BlendMode::OPAQUE_BLEND,
                                                      renderer::DepthMode::DEPTH_OFF });
     }
     if (!m_constants.IsValid()) {
-        m_constants = resources.CreateConstantBuffer(sizeof(CompareConstants));
+        m_constants = resources.Buffers().CreateConstant(sizeof(CompareConstants));
     }
     return true;
 }
@@ -78,10 +78,10 @@ bool VolumeFlipbookComparePreview::Upload(renderer::ResourceManager& resources, 
     if (!EnsureGpu(resources, outError)) {
         return false;
     }
-    m_colorAtlas = resources.CreateTexture(baked.colorRgba8.data(), baked.atlasWidth, baked.atlasHeight);
-    m_motionAtlas = resources.CreateTexture(baked.motionRgba8.data(), baked.atlasWidth, baked.atlasHeight);
+    m_colorAtlas = resources.Textures().Create(baked.colorRgba8.data(), baked.atlasWidth, baked.atlasHeight);
+    m_motionAtlas = resources.Textures().Create(baked.motionRgba8.data(), baked.atlasWidth, baked.atlasHeight);
     m_displayTile = (std::min)(baked.tileSize, kMaxDisplayTile);
-    m_target = resources.CreateRenderTarget(m_displayTile * 2, m_displayTile,
+    m_target = resources.RenderTargets().Create(m_displayTile * 2, m_displayTile,
                                             renderer::RenderTargetDesc{ 1, renderer::Format::RGBA8, false });
     if (!m_colorAtlas.IsValid() || !m_motionAtlas.IsValid() || !m_target.IsValid()) {
         Release(resources);

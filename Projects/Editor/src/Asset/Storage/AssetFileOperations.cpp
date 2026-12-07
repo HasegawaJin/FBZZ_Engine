@@ -125,7 +125,7 @@ void ForgetDeletedAsset(const std::string& absPath, EditorContext& ctx)
     }
 
     if (auto* resources = ctx.resources) {
-        if (const std::size_t evicted = resources->EvictTexture(relative); evicted > 0) {
+        if (const std::size_t evicted = resources->Textures().Evict(relative); evicted > 0) {
             FBZZ_LOG_INFO("AssetBrowser: evicted %zu cached texture(s) under [%s]",
                           evicted, relative.c_str());
         }

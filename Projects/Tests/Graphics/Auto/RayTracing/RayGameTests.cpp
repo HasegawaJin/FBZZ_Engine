@@ -62,14 +62,14 @@ protected:
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_shader = m_resources->LoadShader((root / "RayTracing/RayGameReconstruction.cs.hlsl").generic_string());
-        m_reader = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/RayGameRead.cs.hlsl").lexically_normal().generic_string());
-        m_copy = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_output = m_resources->CreateComputeTexture(4, 1);
-        m_target = m_resources->CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
-        m_pipeline = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_shader = m_resources->Shaders().Load((root / "RayTracing/RayGameReconstruction.cs.hlsl").generic_string());
+        m_reader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/RayGameRead.cs.hlsl").lexically_normal().generic_string());
+        m_copy = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_output = m_resources->RenderTargets().CreateComputeTexture(4, 1);
+        m_target = m_resources->RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
+        m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_cb = m_resources->CreateConstantBuffer(sizeof(renderer::RayReconstructionConstants));
+        m_cb = m_resources->Buffers().CreateConstant(sizeof(renderer::RayReconstructionConstants));
         ASSERT_TRUE(m_shader && m_reader && m_copy && m_output && m_target && m_pipeline && m_cb);
         core::Logger::AddSink(this);
     }
@@ -117,10 +117,10 @@ protected:
         std::array<renderer::RayReconstructionSurface, 4> surface,
         std::array<renderer::RayReconstructionHistoryRecord, 4> previous, bool reset = false, bool readCount = false)
     {
-        const auto input = m_resources->CreateStructuredBuffer(frame.data(), 4, sizeof(frame[0]));
-        const auto firstSurface = m_resources->CreateStructuredBuffer(surface.data(), 4, sizeof(surface[0]));
-        const auto old = m_resources->CreateStructuredBuffer(previous.data(), 4, sizeof(previous[0]));
-        const auto next = m_resources->CreateRWStructuredBuffer(nullptr, 4, sizeof(previous[0]));
+        const auto input = m_resources->Buffers().CreateStructured(frame.data(), 4, sizeof(frame[0]));
+        const auto firstSurface = m_resources->Buffers().CreateStructured(surface.data(), 4, sizeof(surface[0]));
+        const auto old = m_resources->Buffers().CreateStructured(previous.data(), 4, sizeof(previous[0]));
+        const auto next = m_resources->Buffers().CreateRWStructured(nullptr, 4, sizeof(previous[0]));
         renderer::RayReconstructionConstants constants;
         constants.previousCameraPosition = {0, 0, 0, 1};
         constants.previousCameraRight = {1, 0, 0, 1}; constants.previousCameraUp = {0, 1, 0, 1};
@@ -159,8 +159,8 @@ protected:
         object.boundsCenter = {0, 0, 2}; object.boundsRadius = 20;
         scene->geometry.EditObjects().push_back(object);
         renderer::RenderMeshItem item;
-        item.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-        item.EditGeometry().indexBuffer = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+        item.EditGeometry().vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        item.EditGeometry().indexBuffer = m_resources->Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
         item.EditGeometry().vertexCount = 4; item.EditGeometry().indexCount = 6; item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
         item.EditGeometry().vertexContentVersion = m_resources->Get(item.Geometry().vertexBuffer)->GetContentVersion();
         item.EditGeometry().indexContentVersion = m_resources->Get(item.Geometry().indexBuffer)->GetContentVersion();
@@ -178,7 +178,7 @@ protected:
         put(0, 0.6f); put(4, 0.3f); put(8, 0.1f); put(12, 1); put(20, 1); put(24, 1); put(28, 1);
         put(32, 0.2f); put(36, 0.1f); put(40, 0.05f); put(44, 1); put(48, 1); put(52, 1);
         put(64, alphaCutoff);
-        item.material.paramsBuffer = m_resources->CreateConstantBuffer(96);
+        item.material.paramsBuffer = m_resources->Buffers().CreateConstant(96);
         m_resources->Update(item.material.paramsBuffer, params.data(), params.size());
         scene->items.push_back(item);
         return scene;
@@ -200,22 +200,22 @@ protected:
             return nullptr;
         }
         auto& shared = rendering.Shared();
-        if (!m_resources->Get(shared.frameCB)) shared.frameCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        if (!m_resources->Get(shared.objectCB)) shared.objectCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        if (!m_resources->Get(shared.lightCB)) shared.lightCB = m_resources->CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        if (!m_resources->Get(shared.postprocCB)) shared.postprocCB = m_resources->CreateConstantBuffer(sizeof(renderer::PostProcCB));
-        if (!m_resources->Get(shared.shadowCB)) shared.shadowCB = m_resources->CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
+        if (!m_resources->Get(shared.frameCB)) shared.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        if (!m_resources->Get(shared.objectCB)) shared.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        if (!m_resources->Get(shared.lightCB)) shared.lightCB = m_resources->Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        if (!m_resources->Get(shared.postprocCB)) shared.postprocCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        if (!m_resources->Get(shared.shadowCB)) shared.shadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         if (!m_resources->Get(shared.punctualShadowCB))
-            shared.punctualShadowCB = m_resources->CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
-        if (!m_resources->Get(shared.defaultPSO)) shared.defaultPSO = m_resources->CreatePipelineState({
+            shared.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
+        if (!m_resources->Get(shared.defaultPSO)) shared.defaultPSO = m_resources->Pipelines().Create({
             renderer::RasterizerMode::SOLID, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
         shared.postprocPSO = m_pipeline;
         const std::string root = FBZZ_GRAPHICS_SHADER_ROOT;
-        shared.gbufferShader = m_resources->LoadShader(root + "/Pipeline/Deferred/GBuffer.hlsl");
+        shared.gbufferShader = m_resources->Shaders().Load(root + "/Pipeline/Deferred/GBuffer.hlsl");
         shared.gbufferInstancedShader = {};
         shared.deferredLightingShader = m_copy; shared.depthCopyShader = m_copy;
-        renderer::RayTracingShared(shared).pathShader = m_resources->LoadShader(root + "/RayTracing/RayPathTrace.cs.hlsl");
-        renderer::RayTracingShared(shared).pathResolveShader = m_resources->LoadShader(root + "/RayTracing/RayPathResolve.hlsl");
+        renderer::RayTracingShared(shared).pathShader = m_resources->Shaders().Load(root + "/RayTracing/RayPathTrace.cs.hlsl");
+        renderer::RayTracingShared(shared).pathResolveShader = m_resources->Shaders().Load(root + "/RayTracing/RayPathResolve.hlsl");
         renderer::RayTracingShared(shared).gameReconstructionShader = m_shader; shared.copyColorShader = m_copy; shared.compositeShader = m_copy;
         renderer::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
@@ -246,12 +246,12 @@ protected:
             EXPECT_EQ(std::find(names.begin(), names.end(), "TAA"), names.end());
             EXPECT_TRUE(view.pipeline.Execute(context));
             if (perturbDepth) {
-                const auto shader = m_resources->LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+                const auto shader = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
                     / "../../Projects/Tests/Graphics/Shaders/RayGameDepthPerturb.hlsl").lexically_normal().generic_string());
-                const auto depthCopy = m_resources->CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
-                const auto depthWriter = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+                const auto depthCopy = m_resources->RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
+                const auto depthWriter = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
                     renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-                const auto constants = m_resources->CreateConstantBuffer(16);
+                const auto constants = m_resources->Buffers().CreateConstant(16);
                 const std::array<float, 4> bias{-0.00002f, 0, 0, 0};
                 m_resources->Update(constants, bias.data(), sizeof(bias));
                 if (!shader || !depthCopy || !depthWriter || !constants) {
@@ -260,12 +260,12 @@ protected:
                 device.SetRenderTarget(depthCopy, *m_resources);
                 renderer::DrawCall draw;
                 draw.shader = m_copy; draw.pipelineState = m_pipeline; draw.vertexCount = 3;
-                draw.textures[5] = m_resources->GetDepthTexture(view.gbuffer);
+                draw.textures[5] = m_resources->RenderTargets().GetDepthTexture(view.gbuffer);
                 device.Submit(draw, *m_resources);
                 device.SetRenderTarget(view.gbuffer, *m_resources);
                 device.ClearDepth();
                 draw.shader = shader; draw.pipelineState = depthWriter; draw.constantBuffers[0] = constants;
-                draw.textures[5] = m_resources->GetColorTexture(depthCopy, 0);
+                draw.textures[5] = m_resources->RenderTargets().GetColorTexture(depthCopy, 0);
                 device.Submit(draw, *m_resources);
                 // 深度を許容範囲内で内側にずらし、元の中央サンプルと宣言で本番パスを再実行する。
                 renderer::RayPathTracePass trace(renderer::RayTracingView(view).path, renderer::RayTracingShared(shared).pathShader);
@@ -283,7 +283,7 @@ protected:
     std::vector<float> ReadTable(renderer::ResourceHandle<renderer::StructuredBufferTag> table, uint32_t mode)
     {
         const std::array<uint32_t, 4> constants{mode, 0, 0, 0};
-        const auto cb = m_resources->CreateConstantBuffer(sizeof(constants));
+        const auto cb = m_resources->Buffers().CreateConstant(sizeof(constants));
         m_resources->Update(cb, constants.data(), sizeof(constants));
         Begin();
         renderer::ComputeCall read;

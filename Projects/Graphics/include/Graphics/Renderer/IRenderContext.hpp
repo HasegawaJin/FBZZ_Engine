@@ -91,7 +91,7 @@ public:
 
     /// @note SetRenderTargetFace — キューブマップ RT の 1 面 (+mip) を描画先にバインドする。
     /// @note 空連動 IBL の SkyCapture が空ドームを 6 面それぞれの向きで描くために使う。
-    /// @note       未対応バックエンドは no-op でよい。CreateCubemapRenderTarget 以外の RT を渡した
+    /// @note       未対応バックエンドは no-op でよい。RenderTargets().CreateCubemap 以外の RT を渡した
     /// @note       場合の挙動は実装依存。
     virtual void SetRenderTargetFace(ResourceHandle<RenderTargetTag>, uint32_t,
                                      uint32_t, ResourceManager&) {}

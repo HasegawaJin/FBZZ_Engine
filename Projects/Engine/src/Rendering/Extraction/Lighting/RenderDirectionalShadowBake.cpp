@@ -309,7 +309,7 @@ std::string BufferContent(renderer::ResourceManager& resources, renderer::Resour
     bool allowRead)
 {
     renderer::BufferResourceMetadata metadata;
-    if (!resources.GetBufferMetadata(handle, metadata) || !metadata.live) {
+    if (!resources.Buffers().GetMetadata(handle, metadata) || !metadata.live) {
         return {};
     }
 
@@ -340,7 +340,7 @@ std::string BufferContent(renderer::ResourceManager& resources, renderer::Resour
         return {};
     }
     renderer::BufferResourceMetadata verified;
-    if (!resources.GetBufferMetadata(handle, verified) || !verified.live
+    if (!resources.Buffers().GetMetadata(handle, verified) || !verified.live
         || verified.contentVersion != metadata.contentVersion) {
         return {};
     }

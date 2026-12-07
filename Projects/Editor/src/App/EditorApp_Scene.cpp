@@ -1226,7 +1226,7 @@ void EditorApp::TickHlslCompile()
             FBZZ_LOG_WARN("HLSL: runtime CSO sync failed; renderer may still use stale shader binaries");
         }
         if (auto* resources = m_resources;
-            resources && !resources->ReloadAllShaders()) {
+            resources && !resources->Shaders().ReloadAll()) {
             SetHotReloadState(EditorContext::HotReloadState::Failed,
                               "HLSL: reload failed; previous shaders retained");
             m_ctx.hotReloadDoneTimer = 8.0f;

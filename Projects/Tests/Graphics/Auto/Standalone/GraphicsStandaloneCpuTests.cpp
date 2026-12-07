@@ -172,12 +172,12 @@ protected:
         const std::array<renderer::Vertex,3> vertices{};
         const uint32_t indices[]{0,1,2};
         renderer::RenderMeshItem item;
-        item.EditGeometry().vertexBuffer=m_resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(renderer::Vertex));
-        item.EditGeometry().indexBuffer=m_resources.CreateIndexBuffer(indices,3);
+        item.EditGeometry().vertexBuffer=m_resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(renderer::Vertex));
+        item.EditGeometry().indexBuffer=m_resources.Buffers().CreateIndex(indices,3);
         item.EditGeometry().vertexCount=item.EditGeometry().indexCount=3;
         item.EditGeometry().vertexStride=sizeof(renderer::Vertex); item.EditGeometry().boundsRadius=2; item.EditGeometry().occluderRadius=0.5f;
         item.material.valid=true;
-        item.material.shader=m_resources.LoadShader("TaaDepthWitnessFixture.hlsl");
+        item.material.shader=m_resources.Shaders().Load("TaaDepthWitnessFixture.hlsl");
         item.material.capabilities.gbufferEquivalentShader=true;
         item.material.shaderCapabilities={renderer::ShaderVertexContract::STANDARD_SURFACE,
             renderer::ShaderSurfaceContract::STANDARD_PBR,renderer::ShaderOpacityContract::ALPHA_CLIP,

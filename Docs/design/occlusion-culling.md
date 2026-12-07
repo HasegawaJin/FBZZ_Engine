@@ -65,7 +65,7 @@ InstanceSet の CPU 除外は個体ごとに 1 回集計する。GPU 判定で�
 
 cache hit では保持済みの形状所有者と入力を照合し、共有参照の取得・解放を繰り返さない。新しい形状の強参照は証明を更新する時に取得する。地形を含まないビューのために、別ビューが使う証明を破棄しない。
 
-CPU 地形の遮蔽証明に native buffer pointer は不要。VB/IB の生存確認は世代付きの `GetBufferMetadata` 台帳を使い、全パッチで `Get` による CPU 描画待機を繰り返さない。InstanceSet の CPU 選別ループも資源更新・callback を呼ばない範囲で、ビューの完全な照合を source ごとの入口にまとめる。
+CPU 地形の遮蔽証明に native buffer pointer は不要。VB/IB の生存確認は世代付きの `BufferStore::GetMetadata` 台帳を使い、全パッチで `Get` による CPU 描画待機を繰り返さない。InstanceSet の CPU 選別ループも資源更新・callback を呼ばない範囲で、ビューの完全な照合を source ごとの入口にまとめる。
 
 通常メッシュも、色パス・不透明被覆・内接球・視錐台と距離の条件を満たす候補だけ native VB/IB と shader を解決する。これらの条件で除外される物体には、`Get` に伴う CPU 描画待機を発生させない。実際に遮蔽物として登録する直前の資源生存確認は維持する。native 資源の解決中に callback が遮蔽器を交換・再初期化した場合は、準備の入口で捕捉した遮蔽器と Reset 世代を照合して登録を止める。
 

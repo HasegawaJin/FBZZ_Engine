@@ -8,7 +8,7 @@
 /// @note 地形、Animator Controller、シーケンスのアセットもこの経路を使う。
 /// @note RegisterImporter<T>() で IAssetImporter<T> を登録してから使う (Init で実施)
 
-/// @note テクスチャの GPU 実体は ResourceManager::LoadTexture() が持つ。
+/// @note テクスチャの GPU 実体は TextureStore::Load() が持つ。
 /// @see Docs/design/ — Model は .fzasset (ModelAsset) から組み立てる旧表現で、
 /// @note メッシュ・マテリアル・クリップを一括保持する。新規コードは ModelAsset を使う。
 #pragma once

@@ -17,7 +17,7 @@ class ResourceManager;
 /// @note 登録解除・PrepareRendererShutdown・ResourceManager の破棄では ReleaseResources だけが呼ばれる。
 /// @note どれも ResourceManager を操作するスレッド (描画フレームの外) で呼ばれる。Execute 中には呼ばれない。
 /// @note 実体の確保・解放は ResourceManager の API が描画スレッドへ同期するので、フック内で
-/// @note CreateConstantBuffer / Release などを直接呼んでよい。
+/// @note Buffers().CreateConstant / Release などを直接呼んでよい。
 class IGpuResourceOwner {
 public:
     virtual ~IGpuResourceOwner() = default;

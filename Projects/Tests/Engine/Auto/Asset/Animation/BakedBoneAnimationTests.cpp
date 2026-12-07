@@ -681,15 +681,15 @@ struct BoneBakeLodTestWorld {
 TEST_F(BakedBoneAnimationTest, BatchedCompatibilityBytesKeepFullIdentityTailAndDeferredOwnership)
 {
     BoneBatchTestRenderer renderer;renderer::ResourceManager resources(renderer);
-    const auto first=resources.CreateConstantBuffer(8192);
-    const auto second=resources.CreateConstantBuffer(8192);
+    const auto first=resources.Buffers().CreateConstant(8192);
+    const auto second=resources.Buffers().CreateConstant(8192);
     ASSERT_TRUE(first.IsValid());ASSERT_TRUE(second.IsValid());
     auto batch=std::make_shared<renderer::ConstantBufferUpdateBatch>();batch->bytes.resize(16384);
     std::array<math::Matrix4,128> identity{};for(auto& matrix:identity)matrix=math::Matrix4::Identity();
     std::memcpy(batch->bytes.data(),identity.data(),8192);std::memcpy(batch->bytes.data()+8192,identity.data(),8192);
     const auto expected=batch->bytes;
     batch->entries={{first,0,8192},{second,8192,8192}};
-    resources.UpdateConstantBuffers(batch);batch.reset();
+    resources.Buffers().UpdateConstantBuffers(batch);batch.reset();
     EXPECT_TRUE(renderer.writes.empty());ASSERT_EQ(renderer.operations.size(),1u);
     renderer.Drain();ASSERT_EQ(renderer.writes.size(),2u);
     EXPECT_EQ(renderer.writes[0].buffer,0u);EXPECT_EQ(renderer.writes[1].buffer,1u);
@@ -700,10 +700,10 @@ TEST_F(BakedBoneAnimationTest, BatchedCompatibilityBytesKeepFullIdentityTailAndD
 TEST_F(BakedBoneAnimationTest, InvalidBatchByteRangePublishesNoPartialUpdate)
 {
     BoneBatchTestRenderer renderer;renderer::ResourceManager resources(renderer);
-    const auto handle=resources.CreateConstantBuffer(8192);ASSERT_TRUE(handle.IsValid());
+    const auto handle=resources.Buffers().CreateConstant(8192);ASSERT_TRUE(handle.IsValid());
     auto batch=std::make_shared<renderer::ConstantBufferUpdateBatch>();batch->bytes.resize(8192);
     batch->entries={{handle,0,8192},{handle,8191,8}};
-    resources.UpdateConstantBuffers(batch);renderer.Drain();EXPECT_TRUE(renderer.writes.empty());
+    resources.Buffers().UpdateConstantBuffers(batch);renderer.Drain();EXPECT_TRUE(renderer.writes.empty());
 }
 
 
@@ -974,8 +974,8 @@ TEST_F(BakedBoneAnimationTest, PauseKeepsTheFirstResumedRootMotionDeltaWithoutRe
 TEST_F(BakedBoneAnimationTest, CpuBoneFallbackFlushesAnOwnedPacketBeforeIndividualUpdates)
 {
     BoneBatchTestRenderer renderer;renderer::ResourceManager resources(renderer);
-    const auto first=resources.CreateConstantBuffer(8192);
-    const auto second=resources.CreateConstantBuffer(8192);
+    const auto first=resources.Buffers().CreateConstant(8192);
+    const auto second=resources.Buffers().CreateConstant(8192);
     std::vector<math::Matrix4> palette{math::Matrix4::Identity()};
     {
         scene::BoneCbBatch batch(resources,true,2);batch.SetActorEligible(true);
@@ -995,7 +995,7 @@ TEST_F(BakedBoneAnimationTest, CpuBoneFallbackFlushesAnOwnedPacketBeforeIndividu
 TEST_F(BakedBoneAnimationTest, ImmediateCompatibilityTemplatePreservesActualPaletteAndIdentityTail)
 {
     BoneBatchTestRenderer renderer;renderer.rendering=true;renderer::ResourceManager resources(renderer);
-    const auto handle=resources.CreateConstantBuffer(8192);
+    const auto handle=resources.Buffers().CreateConstant(8192);
     const std::vector<math::Matrix4> palette{math::Matrix4::TRS({2,3,4},math::Quaternion::Identity(),{2,1,0.5f})};
     scene::BoneCbBatch::UpdatePalette(resources,handle,palette);
     ASSERT_EQ(renderer.writes.size(),1u);ASSERT_EQ(renderer.writes[0].bytes.size(),8192u);

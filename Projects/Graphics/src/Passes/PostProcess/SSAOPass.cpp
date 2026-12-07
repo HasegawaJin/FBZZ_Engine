@@ -42,8 +42,8 @@ void ExecuteSSAOPass(RenderPassContext& ctx)
     ssaoDC.shader = h.ssaoShader;
     ssaoDC.constantBuffers[cb::CAMERA] = h.frameCB;
     ssaoDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    ssaoDC.srvInputs[srv::GBUFFER1] = resources.GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
-    ssaoDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    ssaoDC.srvInputs[srv::GBUFFER1] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::GBUFFER), 1);
+    ssaoDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     ssaoDC.uavOutputs[uav::OUTPUT] = h.ssaoRaw;
     ssaoDC.dispatchX = (ctx.width / 2 + 7) / 8;
     ssaoDC.dispatchY = (ctx.height / 2 + 7) / 8;
@@ -55,7 +55,7 @@ void ExecuteSSAOPass(RenderPassContext& ctx)
     blurDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
     // b0 + t7: 奥行きの差で重みを落とし、輪郭の向こうへ AO がにじまないようにする。
     blurDC.constantBuffers[cb::CAMERA] = h.frameCB;
-    blurDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
+    blurDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     blurDC.srvInputs[srv::SSAO] = h.ssaoRaw;
     blurDC.uavOutputs[uav::OUTPUT] = ctx.Res().Texture(resname::SSAO);
     blurDC.dispatchX = (ctx.width / 2 + 7) / 8;

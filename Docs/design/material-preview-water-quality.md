@@ -16,7 +16,7 @@ Water材質は本番のResolveWaterWavesを使い、材質の波長・振幅・�
 
 参照は[UE Single Layer Water](https://dev.epicgames.com/documentation/en-us/unreal-engine/single-layer-water-shading-model-in-unreal-engine)、[GPU Gemsの水中集光](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics)。画素の比較と実GPUの出力で確認する。
 
-GUIDで指定したshaderの参照を、LoadShader・ReloadShader・ReloadAllShadersの共通経路で実ファイルへ解決してからバックエンドへ渡す。GUIDを残したままキャッシュ名へ書き換えると、パス解決が再び元のHLSLを指すことがある。DX12の保存側も.cso以外を拒否し、ソースへの誤保存を防ぐ。GPU回帰では、明示GUIDと既定のParticleが同じ画像になり、読込・コンパイルで元のHLSLが変わらないことを検査する。
+GUIDで指定したshaderの参照を、`ShaderLibrary` の Load・Reload・ReloadAllの共通経路で実ファイルへ解決してからバックエンドへ渡す。GUIDを残したままキャッシュ名へ書き換えると、パス解決が再び元のHLSLを指すことがある。DX12の保存側も.cso以外を拒否し、ソースへの誤保存を防ぐ。GPU回帰では、明示GUIDと既定のParticleが同じ画像になり、読込・コンパイルで元のHLSLが変わらないことを検査する。
 
 ## 検証
 

@@ -106,7 +106,7 @@ void RebuildTexture(AtlasState& state, renderer::ResourceManager& resources)
     }
 
     const uint32_t depth = (std::max)(state.tileCount, 1u) * kTile;
-    state.texture = resources.CreateTexture3D(state.staging.data(), kTile, kTile, depth);
+    state.texture = resources.Textures().Create3D(state.staging.data(), kTile, kTile, depth);
     if (!state.texture.IsValid()) {
         state.unsupported = true;
         FBZZ_LOG_WARN("VelocityFieldAtlas: 3D テクスチャを作れません。"
@@ -188,7 +188,7 @@ VelocityFieldAtlas::Texture(renderer::ResourceManager& resources)
     if (!state.unsupported && state.tileCount == 0) {
         // 復元すると 0 になる値
         const uint8_t empty[4] = { 128, 128, 128, 255 };
-        state.texture = resources.CreateTexture3D(empty, 1, 1, 1);
+        state.texture = resources.Textures().Create3D(empty, 1, 1, 1);
         if (!state.texture.IsValid()) {
             state.unsupported = true;
         }

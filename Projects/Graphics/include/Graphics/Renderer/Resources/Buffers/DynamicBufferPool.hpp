@@ -24,7 +24,7 @@ template <> struct DynamicBufferFactory<BufferTag> {
     static ResourceHandle<BufferTag> Create(ResourceManager& resources, std::size_t capacity,
                                             std::uint32_t stride, Where where)
     {
-        return resources.CreateVertexBuffer(nullptr, capacity * stride, stride, where);
+        return resources.Buffers().CreateVertex(nullptr, capacity * stride, stride, where);
     }
 };
 
@@ -34,7 +34,7 @@ template <> struct DynamicBufferFactory<StructuredBufferTag> {
     static ResourceHandle<StructuredBufferTag> Create(ResourceManager& resources, std::size_t capacity,
                                                       std::uint32_t stride, Where where)
     {
-        return resources.CreateStructuredBuffer(nullptr, static_cast<std::uint32_t>(capacity), stride, where);
+        return resources.Buffers().CreateStructured(nullptr, static_cast<std::uint32_t>(capacity), stride, where);
     }
 };
 
@@ -43,7 +43,7 @@ struct WritableStructuredBufferFactory {
     static ResourceHandle<StructuredBufferTag> Create(ResourceManager& resources, std::size_t capacity,
         std::uint32_t stride, Where where)
     {
-        return resources.CreateRWStructuredBuffer(nullptr, static_cast<uint32_t>(capacity), stride, where);
+        return resources.Buffers().CreateRWStructured(nullptr, static_cast<uint32_t>(capacity), stride, where);
     }
 };
 

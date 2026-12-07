@@ -64,6 +64,8 @@ struct LightingPassHandles {
     /// @note ReflectionProbe 捕捉専用。主ビューの b4/b12 を変更せず、camera-dependent shadow/cookie は unavailable。
     renderer::ResourceHandle<renderer::ConstantBufferTag> reflectionProbeCaptureShadowCB; ///< 反射プローブの撮影時の影の設定に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> reflectionProbeCapturePunctualCB; ///< 反射プローブの撮影時の局所光源の設定に使う定数バッファのハンドル。
+    /// @note 鏡などの面撮影専用の b8。主ビューの b8 を変更せずに、画面空間の項を切った写しを置く。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> surfaceCaptureAdvancedCB; ///< 面撮影の材質が読む描画効果の設定に使う定数バッファのハンドル。
 };
 
 }

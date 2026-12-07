@@ -337,7 +337,7 @@ TEST_F(TextureMipmapTest, UploadsFullMipChainForEnabledPngAndJpeg)
         SCOPED_TRACE(path);
         SaveSettings(path, true);
 
-        ASSERT_TRUE(m_resources.LoadTexture(path).IsValid());
+        ASSERT_TRUE(m_resources.Textures().Load(path).IsValid());
 
         ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
         EXPECT_EQ(m_renderer.m_uploaded[0].width, 8u);
@@ -356,16 +356,16 @@ TEST_F(TextureMipmapTest, ReloadsMipToggleWithoutChangingHandle)
 {
     const auto path = WriteImage("toggle.png", PNG_BYTES);
     SaveSettings(path, false);
-    const auto handle = m_resources.LoadTexture(path);
+    const auto handle = m_resources.Textures().Load(path);
     ASSERT_TRUE(handle.IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 1u);
 
     SaveSettings(path, true);
-    EXPECT_EQ(m_resources.ReloadTexture(path), handle);
+    EXPECT_EQ(m_resources.Textures().Reload(path), handle);
     EXPECT_EQ(m_renderer.m_uploaded.size(), 4u);
 
     SaveSettings(path, false);
-    EXPECT_EQ(m_resources.ReloadTexture(path), handle);
+    EXPECT_EQ(m_resources.Textures().Reload(path), handle);
     EXPECT_EQ(m_renderer.m_uploaded.size(), 1u);
 }
 
@@ -374,9 +374,9 @@ TEST_F(TextureMipmapTest, UsesTextureTypeDefaultsWhenMetadataIsMissing)
 {
     const auto color = WriteImage("default.png", PNG_BYTES);
     const auto ui = WriteImage("default_ui.png", PNG_BYTES);
-    ASSERT_TRUE(m_resources.LoadTexture(color).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Load(color).IsValid());
     EXPECT_EQ(m_renderer.m_uploaded.size(), 4u);
-    ASSERT_TRUE(m_resources.LoadTexture(ui).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Load(ui).IsValid());
     EXPECT_EQ(m_renderer.m_uploaded.size(), 1u);
 }
 
@@ -384,18 +384,18 @@ TEST_F(TextureMipmapTest, UsesTextureTypeDefaultsWhenMetadataIsMissing)
 TEST_F(TextureMipmapTest, HandlesOddThinAndSinglePixelImages)
 {
     const auto odd = WriteImage("odd.png", ODD_PNG_BYTES);
-    ASSERT_TRUE(m_resources.LoadTexture(odd).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Load(odd).IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 3u);
     EXPECT_EQ(m_renderer.m_uploaded[1].width, 3u);
     EXPECT_EQ(m_renderer.m_uploaded[1].height, 1u);
     EXPECT_EQ(m_renderer.m_uploaded.back().width, 1u);
     const auto thin = WriteImage("thin.png", THIN_PNG_BYTES);
-    ASSERT_TRUE(m_resources.LoadTexture(thin).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Load(thin).IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
     EXPECT_EQ(m_renderer.m_uploaded.back().width, 1u);
     EXPECT_EQ(m_renderer.m_uploaded.back().height, 1u);
     const auto single = WriteImage("single.png", SINGLE_PNG_BYTES);
-    ASSERT_TRUE(m_resources.LoadTexture(single).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Load(single).IsValid());
     EXPECT_EQ(m_renderer.m_uploaded.size(), 1u);
 }
 
@@ -406,14 +406,14 @@ TEST_F(TextureMipmapTest, FiltersSrgbInLinearSpaceAndPreservesBasePixels)
     renderer::DecodedTextureRGBA8 original;
     ASSERT_TRUE(renderer::DecodeTextureFileRGBA8(path, original));
     SaveSettings(path, true, true);
-    ASSERT_TRUE(m_resources.LoadTexture(path).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Load(path).IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
     EXPECT_EQ(m_renderer.m_uploaded[0].rgba, original.mips[0].rgba);
     EXPECT_GE(m_renderer.m_uploaded[1].rgba[0], 187u);
     EXPECT_LE(m_renderer.m_uploaded[1].rgba[0], 189u);
 
     SaveSettings(path, true, false);
-    ASSERT_TRUE(m_resources.ReloadTexture(path).IsValid());
+    ASSERT_TRUE(m_resources.Textures().Reload(path).IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
     EXPECT_GE(m_renderer.m_uploaded[1].rgba[0], 127u);
     EXPECT_LE(m_renderer.m_uploaded[1].rgba[0], 128u);

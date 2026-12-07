@@ -60,8 +60,8 @@ protected:
         m_bundle.renderer->SetRenderWhenOccluded(true);
         r::SetShaderPathResolver(ResolveTerrainInstanceShader);
         m_resources = std::make_unique<r::ResourceManager>(*m_bundle.renderer);
-        m_target = m_resources->CreateRenderTarget(EXTENT, EXTENT, {1, r::Format::RGBA32F, false});
-        m_pipeline = m_resources->CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,
+        m_target = m_resources->RenderTargets().Create(EXTENT, EXTENT, {1, r::Format::RGBA32F, false});
+        m_pipeline = m_resources->Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         const auto shaderRoot = m_temp.File("Shaders");
@@ -83,11 +83,11 @@ protected:
         std::ofstream direct(shaderRoot / "GpuInstanceProbeDirect.hlsl");
         direct << "#define FBZZ_INSTANCE_DIRECT 1\n#include \"GpuInstanceProbe.hlsl\"\n";
         direct.close();
-        m_cpuTerrain = m_resources->LoadShader((shaderRoot / "TerrainGeometryProbe.hlsl").generic_string());
-        m_gpuTerrain = m_resources->LoadShader((shaderRoot / "TerrainGeometryProbeGpu.hlsl").generic_string());
-        m_instance = m_resources->LoadShader((shaderRoot / "GpuInstanceProbe.hlsl").generic_string());
-        m_directInstance = m_resources->LoadShader((shaderRoot / "GpuInstanceProbeDirect.hlsl").generic_string());
-        m_deformedInstance = m_resources->LoadShader((shaderRoot / "GpuDeformedInstanceProbe.hlsl").generic_string());
+        m_cpuTerrain = m_resources->Shaders().Load((shaderRoot / "TerrainGeometryProbe.hlsl").generic_string());
+        m_gpuTerrain = m_resources->Shaders().Load((shaderRoot / "TerrainGeometryProbeGpu.hlsl").generic_string());
+        m_instance = m_resources->Shaders().Load((shaderRoot / "GpuInstanceProbe.hlsl").generic_string());
+        m_directInstance = m_resources->Shaders().Load((shaderRoot / "GpuInstanceProbeDirect.hlsl").generic_string());
+        m_deformedInstance = m_resources->Shaders().Load((shaderRoot / "GpuDeformedInstanceProbe.hlsl").generic_string());
         ASSERT_TRUE(m_deformedInstance);
         ASSERT_TRUE(m_target && m_pipeline && m_cpuTerrain && m_gpuTerrain && m_instance && m_directInstance);
     }
@@ -107,13 +107,13 @@ protected:
     const std::array<math::Vector3,3> triangle{{{-0.1f,-0.1f,0.5f},{0,0.1f,0.5f},{0.1f,-0.1f,0.5f}}};
     const std::array<uint32_t,3> indices{0,1,2};
     r::DrawCall prototype;
-    prototype.vertexBuffer=resources.CreateVertexBuffer(triangle.data(),sizeof(triangle),sizeof(math::Vector3));
-    prototype.indexBuffer=resources.CreateIndexBuffer(indices.data(),3); prototype.indexCount=3;
+    prototype.vertexBuffer=resources.Buffers().CreateVertex(triangle.data(),sizeof(triangle),sizeof(math::Vector3));
+    prototype.indexBuffer=resources.Buffers().CreateIndex(indices.data(),3); prototype.indexCount=3;
     prototype.shader=m_directInstance;
     // 加算描画を使い、同じ色や深度で上書きされる場合も不透明物の二重送信を検出できるようにする。
-    prototype.pipelineState=resources.CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::ADDITIVE,r::DepthMode::DEPTH_OFF});
+    prototype.pipelineState=resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::ADDITIVE,r::DepthMode::DEPTH_OFF});
     r::RenderPassHandles handles;
-    handles.objectCB=resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
+    handles.objectCB=resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
     r::RenderSettings settings; settings.geometryDrawMode=r::GeometryDrawMode::GPU_INDIRECT;
     r::Camera camera;
     const auto frustum=math::Frustum::FromViewProjection(math::Matrix4::Identity());
@@ -160,12 +160,12 @@ protected:
     vertices[0]=-0.2f; vertices[1]=-0.2f; vertices[2]=0.5f;
     vertices[15]=0; vertices[16]=0.2f; vertices[17]=0.5f;
     vertices[30]=0.2f; vertices[31]=-0.2f; vertices[32]=0.5f;
-    const auto first=resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),60);
+    const auto first=resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),60);
     vertices[1]+=0.05f; vertices[16]+=0.05f; vertices[31]+=0.05f;
-    const auto last=resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),60);
+    const auto last=resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),60);
     const std::array<uint32_t,3> indices{0,1,2};
     r::DrawCall prototype;
-    prototype.indexBuffer=resources.CreateIndexBuffer(indices.data(),3);
+    prototype.indexBuffer=resources.Buffers().CreateIndex(indices.data(),3);
     prototype.indexCount=prototype.vertexCount=3;
     prototype.shader=m_deformedInstance; prototype.pipelineState=m_pipeline;
     prototype.indirectReadBuffers={first,last};
@@ -187,7 +187,7 @@ protected:
         }
         Begin();
         auto direct=prototype;
-        direct.instanceBuffer=resources.CreateStructuredBuffer(instances.data(),131,sizeof(r::GpuDeformedInstance));
+        direct.instanceBuffer=resources.Buffers().CreateStructured(instances.data(),131,sizeof(r::GpuDeformedInstance));
         direct.instanceCount=131;
         device.Submit(direct,resources);
         const auto reference=Finish();
@@ -268,8 +268,8 @@ TEST_F(TerrainInstanceShaderTest, GpuTerrainMatchesCpuAttributesForTwoPatchOffse
     std::vector<float> heights;
     for (int z = -1; z <= 9; ++z) for (int x = -1; x <= 17; ++x) heights.push_back(height(x, z));
     const std::array<r::TerrainGpuPatch, 2> patches{{{0, 0, 9, 9, 17, 9, 1, 0}, {8, 0, 9, 9, 17, 9, 1, 0}}};
-    const auto heightBuffer = resources.CreateStructuredBuffer(heights.data(), static_cast<uint32_t>(heights.size()), sizeof(float));
-    const auto patchBuffer = resources.CreateStructuredBuffer(patches.data(), 2, sizeof(r::TerrainGpuPatch));
+    const auto heightBuffer = resources.Buffers().CreateStructured(heights.data(), static_cast<uint32_t>(heights.size()), sizeof(float));
+    const auto patchBuffer = resources.Buffers().CreateStructured(patches.data(), 2, sizeof(r::TerrainGpuPatch));
     std::array<r::ResourceHandle<r::BufferTag>, 2> vertices;
     for (size_t patch = 0; patch < 2; ++patch) {
         std::vector<TerrainTestVertex> data;
@@ -281,7 +281,7 @@ TEST_F(TerrainInstanceShaderTest, GpuTerrainMatchesCpuAttributesForTwoPatchOffse
                 math::Vector3{-dx,1,-dz}.Normalized(), math::Vector3{1,dx,0}.Normalized(),
                 {static_cast<float>(x)/16, static_cast<float>(z)/8}});
         }
-        vertices[patch] = resources.CreateVertexBuffer(data.data(), data.size()*sizeof(TerrainTestVertex), sizeof(TerrainTestVertex));
+        vertices[patch] = resources.Buffers().CreateVertex(data.data(), data.size()*sizeof(TerrainTestVertex), sizeof(TerrainTestVertex));
     }
     for (uint32_t step : {1u, 2u, 4u}) {
         std::vector<uint32_t> indices;
@@ -289,7 +289,7 @@ TEST_F(TerrainInstanceShaderTest, GpuTerrainMatchesCpuAttributesForTwoPatchOffse
             const uint32_t a=z*9+x, b=a+step, c=(z+step)*9+x, d=c+step;
             indices.insert(indices.end(), {a,c,b,b,c,d});
         }
-        const auto ib = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+        const auto ib = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
         r::DrawCall draw;
         draw.indexBuffer=ib; draw.indexCount=static_cast<uint32_t>(indices.size()); draw.pipelineState=m_pipeline;
         Begin();
@@ -333,8 +333,8 @@ TEST_F(TerrainInstanceShaderTest, GpuInstancesCullCompactAndResetAcrossViewsAndF
     const std::array<math::Vector3,3> triangle{{{-0.1f,-0.1f,0.5f},{0,0.1f,0.5f},{0.1f,-0.1f,0.5f}}};
     const std::array<uint32_t,3> indices{0,1,2};
     r::DrawCall prototype;
-    prototype.vertexBuffer=resources.CreateVertexBuffer(triangle.data(),sizeof(triangle),sizeof(math::Vector3));
-    prototype.indexBuffer=resources.CreateIndexBuffer(indices.data(),3); prototype.indexCount=3;
+    prototype.vertexBuffer=resources.Buffers().CreateVertex(triangle.data(),sizeof(triangle),sizeof(math::Vector3));
+    prototype.indexBuffer=resources.Buffers().CreateIndex(indices.data(),3); prototype.indexCount=3;
     prototype.shader=m_instance; prototype.pipelineState=m_pipeline;
     std::array<r::GpuCullInstance,130> instances;
     for (size_t i=0; i<instances.size(); ++i) {
@@ -371,7 +371,7 @@ TEST_F(TerrainInstanceShaderTest, InvalidBoundsAndClosedFrameLeaveInstanceFallba
     auto& resources=*m_resources; auto& device=*m_bundle.renderer;
     const std::array<uint32_t,3> indices{0,1,2};
     r::DrawCall draw;
-    draw.indexBuffer=resources.CreateIndexBuffer(indices.data(),3); draw.indexCount=3; draw.instanceCount=42;
+    draw.indexBuffer=resources.Buffers().CreateIndex(indices.data(),3); draw.indexCount=3; draw.instanceCount=42;
     r::GpuCullInstance instance{math::Matrix4::Identity(),math::Matrix4::Identity(),{0,0,0.5f,0.2f}};
     const auto frustum=math::Frustum::FromViewProjection(math::Matrix4::Identity());
     r::GpuInstanceCulling culling;

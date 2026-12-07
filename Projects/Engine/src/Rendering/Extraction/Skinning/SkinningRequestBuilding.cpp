@@ -175,7 +175,7 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
             if(trace) {
                 ++trace->outputCreateAttempts;
             }
-            outBuffer = resources.CreateGpuWritableVertexBuffer(
+            outBuffer = resources.Buffers().CreateGpuWritableVertex(
                 outputBytes,
                 static_cast<uint32_t>(sizeof(renderer::Vertex)));
             // バックエンド未対応ならここで無効ハンドルが返る。VS 経路へ落とす。
@@ -194,7 +194,7 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
 
         if (ownedBatchRequested) {
             renderer::BufferResourceMetadata metadata;
-            const bool live = resources.GetBufferMetadata(source, metadata);
+            const bool live = resources.Buffers().GetMetadata(source, metadata);
             publication.slots.push_back({slot, mi, meshPtr.get(), source, outBuffer, vertexCount,
                 live ? metadata.contentVersion : 0, inputs.requests.size()});
         }

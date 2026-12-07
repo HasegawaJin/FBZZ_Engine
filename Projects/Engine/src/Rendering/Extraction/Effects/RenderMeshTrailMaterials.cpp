@@ -143,7 +143,7 @@ const TrailMaterialBinding* ResolveTrailMaterialBinding(
         binding.loadedShaderPath = shaderPath;
         binding.shader = shaderPath.empty()
             ? renderer::ResourceHandle<renderer::ShaderTag>{}
-            : resources.LoadShader(shaderPath);
+            : resources.Shaders().Load(shaderPath);
         // 黙って組み込みへ落ちると «前と同じ絵» が出るだけで、材質を書いた側からは
         // 「効いていない」としか見えない。コンパイル漏れが一番起きやすい。
         if (!shaderPath.empty() && !binding.shader.IsValid()
@@ -185,7 +185,7 @@ const TrailMaterialBinding* ResolveTrailMaterialBinding(
         binding.paramsCB = {};
     }
     if (!binding.paramsCB.IsValid()) {
-        binding.paramsCB = resources.CreateConstantBuffer(binding.descriptor.cbufferSize);
+        binding.paramsCB = resources.Buffers().CreateConstant(binding.descriptor.cbufferSize);
         binding.paramsCBSize = binding.descriptor.cbufferSize;
     }
     if (binding.paramsCB.IsValid()) {
@@ -209,11 +209,11 @@ void PrepareMeshTrailAppearance(MeshTrailComponent& trail, renderer::ResourceMan
 {
     if (!resources.Get(trail.meshTrailCB.Get())) {
         trail.meshTrailCB.Reset();
-        trail.meshTrailCB = resources.CreateConstantBuffer(sizeof(MeshTrailCB));
+        trail.meshTrailCB = resources.Buffers().CreateConstant(sizeof(MeshTrailCB));
     }
 
     // materialPath が設定されている場合: .mat の albedo テクスチャと doubleSided を優先する。
-    trail.texture = resources.GetWhiteTexture();
+    trail.texture = resources.Textures().GetWhite();
     if (!trail.materialPath.empty()) {
         const bool materialChanged = (trail.loadedMaterialPath != trail.materialPath);
         if (materialChanged) {
@@ -227,7 +227,7 @@ void PrepareMeshTrailAppearance(MeshTrailComponent& trail, renderer::ResourceMan
             const std::string& albedoPath = (it != authoring->textures.end()) ? it->second : std::string{};
             {
                 if (albedoPath.empty()) {
-                    trail.texture = resources.GetWhiteTexture();
+                    trail.texture = resources.Textures().GetWhite();
                 } else {
                     trail.texture = asset::StreamedTextureResolver::Engine().ResolveGpu(resources, albedoPath);
                 }
@@ -237,7 +237,7 @@ void PrepareMeshTrailAppearance(MeshTrailComponent& trail, renderer::ResourceMan
         }
     } else {
         // 共有の 1 枚を借りる。実体ごとに作ると、その実体が畳まれたぶんだけ GPU に残る。
-        trail.texture = resources.GetWhiteTexture();
+        trail.texture = resources.Textures().GetWhite();
         trail.loadedTexturePath.clear();
     }
 }

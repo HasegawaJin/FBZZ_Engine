@@ -99,49 +99,49 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_composite = resources.LoadShader((root / "PostProcess/Color/Composite.hlsl").generic_string());
-        m_volume = resources.LoadShader((root / "PostProcess/Lighting/VolumetricLight.cs.hlsl").generic_string());
-        m_upsample = resources.LoadShader((root / "PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl").generic_string());
-        m_caustics = resources.LoadShader((root / "PostProcess/Water/Caustics.hlsl").generic_string());
-        m_depthShader = resources.LoadShader((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
-        m_copy = resources.LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_debug = resources.LoadShader((root / "Debug/DebugDraw.hlsl").generic_string());
-        m_mediumProbe = resources.LoadShader((root / "Rendering/WaterMediumProbe.hlsl").generic_string());
-        m_colorState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_composite = resources.Shaders().Load((root / "PostProcess/Color/Composite.hlsl").generic_string());
+        m_volume = resources.Shaders().Load((root / "PostProcess/Lighting/VolumetricLight.cs.hlsl").generic_string());
+        m_upsample = resources.Shaders().Load((root / "PostProcess/Lighting/VolumetricLightUpsample.cs.hlsl").generic_string());
+        m_caustics = resources.Shaders().Load((root / "PostProcess/Water/Caustics.hlsl").generic_string());
+        m_depthShader = resources.Shaders().Load((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
+        m_copy = resources.Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_debug = resources.Shaders().Load((root / "Debug/DebugDraw.hlsl").generic_string());
+        m_mediumProbe = resources.Shaders().Load((root / "Rendering/WaterMediumProbe.hlsl").generic_string());
+        m_colorState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_depthState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_depthState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        m_frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        m_shadowFrameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        m_objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        m_shadowObjectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        m_postCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-        m_lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        m_shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        m_advancedCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        m_cloudCB = resources.CreateConstantBuffer(sizeof(renderer::RenderCloudConstants));
-        m_froxelCB = resources.CreateConstantBuffer(sizeof(renderer::FroxelFogCB));
-        m_debugFrameCB = resources.CreateConstantBuffer(sizeof(math::Matrix4));
-        m_clusterCB = resources.CreateConstantBuffer(sizeof(renderer::ClusterConstantsCB));
-        m_punctualShadowCB = resources.CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
-        m_mediumAtlas = resources.CreateRenderTarget(1, 1,
+        m_frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        m_shadowFrameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        m_objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        m_shadowObjectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        m_postCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        m_lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        m_shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        m_advancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_cloudCB = resources.Buffers().CreateConstant(sizeof(renderer::RenderCloudConstants));
+        m_froxelCB = resources.Buffers().CreateConstant(sizeof(renderer::FroxelFogCB));
+        m_debugFrameCB = resources.Buffers().CreateConstant(sizeof(math::Matrix4));
+        m_clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
+        m_punctualShadowCB = resources.Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
+        m_mediumAtlas = resources.RenderTargets().Create(1, 1,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
-        m_interface = resources.CreateRenderTarget(EXTENT, EXTENT,
+        m_interface = resources.RenderTargets().Create(EXTENT, EXTENT,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
-        m_shadowTarget = resources.CreateRenderTarget(EXTENT, EXTENT,
+        m_shadowTarget = resources.RenderTargets().Create(EXTENT, EXTENT,
             renderer::RenderTargetDesc{0, renderer::Format::RGBA16F, true, false});
         const uint8_t black[] = {0, 0, 0, 255};
         const uint8_t white[] = {255, 255, 255, 255};
-        m_black = resources.CreateTexture(black, 1, 1);
-        m_white = resources.CreateTexture(white, 1, 1);
-        m_zero3d = resources.CreateTexture3D(black, 1, 1, 1);
+        m_black = resources.Textures().Create(black, 1, 1);
+        m_white = resources.Textures().Create(white, 1, 1);
+        m_zero3d = resources.Textures().Create3D(black, 1, 1, 1);
         const uint8_t fog[] = {16, 32, 64, 128};
-        m_testFog = resources.CreateTexture3D(fog, 1, 1, 1);
+        m_testFog = resources.Textures().Create3D(fog, 1, 1, 1);
         ASSERT_TRUE(m_composite && m_volume && m_upsample && m_caustics && m_depthShader && m_copy);
         ASSERT_TRUE(m_colorState && m_depthState && m_frameCB && m_shadowFrameCB && m_objectCB && m_shadowObjectCB);
         ASSERT_TRUE(m_postCB && m_lightCB && m_shadowCB && m_advancedCB && m_cloudCB && m_froxelCB);
         ASSERT_TRUE(m_shadowTarget && m_black && m_white && m_zero3d && m_testFog);
-        ASSERT_TRUE(resources.GetDepthTexture(m_shadowTarget));
+        ASSERT_TRUE(resources.RenderTargets().GetDepthTexture(m_shadowTarget));
         ASSERT_TRUE(m_debug && m_debugFrameCB);
         ASSERT_TRUE(m_mediumProbe);
         ASSERT_TRUE(m_clusterCB && m_punctualShadowCB && m_mediumAtlas && m_interface);
@@ -237,13 +237,13 @@ protected:
         auto& resources = *m_resources;
         m_width = width;
         m_height = height;
-        m_hdr = resources.CreateRenderTarget(width, height, renderer::CameraDepthTargetDesc(1));
-        m_output = resources.CreateRenderTarget(width, height, renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        m_sceneDepth = resources.CreateRenderTarget(width, height, renderer::CameraDepthTargetDesc(0));
-        m_raw = resources.CreateComputeTexture((width + volumeDivisor - 1u) / volumeDivisor,
+        m_hdr = resources.RenderTargets().Create(width, height, renderer::CameraDepthTargetDesc(1));
+        m_output = resources.RenderTargets().Create(width, height, renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
+        m_sceneDepth = resources.RenderTargets().Create(width, height, renderer::CameraDepthTargetDesc(0));
+        m_raw = resources.RenderTargets().CreateComputeTexture((width + volumeDivisor - 1u) / volumeDivisor,
             (height + volumeDivisor - 1u) / volumeDivisor);
-        m_shafts = resources.CreateComputeTexture(width, height);
-        m_interface = resources.CreateRenderTarget(width, height,
+        m_shafts = resources.RenderTargets().CreateComputeTexture(width, height);
+        m_interface = resources.RenderTargets().Create(width, height,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
         m_bundle.renderer->Resize(width, height);
         return m_hdr && m_output && m_sceneDepth && m_raw && m_shafts;
@@ -303,7 +303,7 @@ protected:
                 {a, {}, {}, {}}, {b, {}, {}, {}}, {c, {}, {}, {}},
                 {c, {}, {}, {}}, {b, {}, {}, {}}, {d, {}, {}, {}}};
             renderer::DrawCall depth;
-            depth.vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+            depth.vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::Vertex));
             depth.vertexCount = 6;
             depth.shader = m_depthShader;
             depth.pipelineState = m_depthState;
@@ -382,9 +382,9 @@ protected:
         if (m_mediumTable.IsValid()) resources.Release(m_mediumTable);
         if (m_punctualLights.IsValid()) resources.Release(m_punctualLights);
         if (m_clusterIndices.IsValid()) resources.Release(m_clusterIndices);
-        m_mediumTable = resources.CreateStructuredBuffer(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(math::Vector4));
+        m_mediumTable = resources.Buffers().CreateStructured(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(math::Vector4));
         resources.Release(m_mediumAtlas);
-        m_mediumAtlas = resources.CreateRenderTarget(atlasWidth, 1,
+        m_mediumAtlas = resources.RenderTargets().Create(atlasWidth, 1,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
         m_bundle.renderer->SetRenderTarget(m_mediumAtlas, resources);
         m_bundle.renderer->Clear({medium.relativeSurfaceY, medium.depth, medium.jacobian, 1});
@@ -398,7 +398,7 @@ protected:
                     + 0.5f * medium.surfaceCurvatureX * worldX * worldX;
                 const math::Vector4 probe[] = {{0, 0, 0, 3},
                     {height, medium.depth, medium.patternedJacobian ? jacobians[pixel % 4u] : medium.jacobian, 1}};
-                const auto constants = resources.CreateConstantBuffer(sizeof(probe));
+                const auto constants = resources.Buffers().CreateConstant(sizeof(probe));
                 resources.Update(constants, probe, sizeof(probe));
                 renderer::DrawCall draw;
                 draw.shader = m_mediumProbe;
@@ -425,7 +425,7 @@ protected:
         cluster.clusterSliceBias = -std::log(0.1f) * cluster.clusterSliceScale;
         resources.Update(m_clusterCB, &cluster, sizeof(cluster));
         const renderer::PunctualLightGPU empty{};
-        m_punctualLights = resources.CreateStructuredBuffer(lights.empty() ? &empty : lights.data(),
+        m_punctualLights = resources.Buffers().CreateStructured(lights.empty() ? &empty : lights.data(),
             static_cast<uint32_t>((std::max)(lights.size(), size_t{1})), sizeof(renderer::PunctualLightGPU));
         std::vector<uint32_t> indices(renderer::kClusterCount * renderer::kClusterStride);
         for (uint32_t cell = 0; cell < renderer::kClusterCount; ++cell) {
@@ -440,7 +440,7 @@ protected:
                     indices[offset + 1u + renderer::MANY_LIGHT_POOL_SIZE + index] = std::bit_cast<uint32_t>(1.0f);
             }
         }
-        m_clusterIndices = resources.CreateStructuredBuffer(indices.data(), static_cast<uint32_t>(indices.size()), sizeof(uint32_t));
+        m_clusterIndices = resources.Buffers().CreateStructured(indices.data(), static_cast<uint32_t>(indices.size()), sizeof(uint32_t));
         renderer::PunctualShadowConstantsCB shadow{};
         shadow.punctualShadowCount = 6;
         shadow.punctualShadowTexel[0] = shadow.punctualShadowTexel[1] = 1.0f / EXTENT;
@@ -488,18 +488,18 @@ protected:
         integrate.constantBuffers[4] = m_shadowCB;
         integrate.constantBuffers[5] = m_postCB;
         integrate.constantBuffers[8] = m_advancedCB;
-        integrate.srvInputs[7] = resources.GetDepthTexture(m_sceneDepth);
-        if (bindDirectionalShadow) integrate.srvInputs[8] = resources.GetDepthTexture(m_shadowTarget);
+        integrate.srvInputs[7] = resources.RenderTargets().GetDepthTexture(m_sceneDepth);
+        if (bindDirectionalShadow) integrate.srvInputs[8] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
         integrate.srvInputs[26] = m_zero3d;
         if (m_localLightingReady) {
             integrate.constantBuffers[9] = m_clusterCB;
             integrate.constantBuffers[12] = m_punctualShadowCB;
             integrate.srvBuffers[14] = m_mediumTable;
-            integrate.srvInputs[15] = resources.GetColorTexture(m_mediumAtlas);
-            integrate.srvInputs[13] = resources.GetColorTexture(m_interface);
+            integrate.srvInputs[15] = resources.RenderTargets().GetColorTexture(m_mediumAtlas);
+            integrate.srvInputs[13] = resources.RenderTargets().GetColorTexture(m_interface);
             integrate.srvBuffers[29] = m_punctualLights;
             integrate.srvBuffers[30] = m_clusterIndices;
-            if (bindLocalShadow) integrate.srvInputs[28] = resources.GetDepthTexture(m_shadowTarget);
+            if (bindLocalShadow) integrate.srvInputs[28] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
             integrate.srvInputs[31] = m_localCookie;
         }
         integrate.uavOutputs[4] = m_raw;
@@ -510,7 +510,7 @@ protected:
         upsample.shader = m_upsample;
         upsample.constantBuffers[0] = m_frameCB;
         upsample.srvInputs[5] = m_raw;
-        upsample.srvInputs[7] = resources.GetDepthTexture(m_sceneDepth);
+        upsample.srvInputs[7] = resources.RenderTargets().GetDepthTexture(m_sceneDepth);
         upsample.uavOutputs[4] = m_shafts;
         upsample.dispatchX = (m_width + 7u) / 8u;
         upsample.dispatchY = (m_height + 7u) / 8u;
@@ -537,7 +537,7 @@ protected:
         renderer::DrawCall draw;
         draw.shader = m_composite;
         if (rectangleVariant) {
-            draw.shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+            draw.shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
                 / "PostProcess/Color/CompositeWaterRectangle.hlsl").generic_string());
             EXPECT_TRUE(draw.shader.IsValid());
         }
@@ -548,8 +548,8 @@ protected:
         draw.constantBuffers[5] = m_postCB;
         draw.constantBuffers[8] = m_advancedCB;
         draw.constantBuffers[13] = m_froxelCB;
-        draw.textures[5] = resources.GetColorTexture(m_hdr, 0);
-        draw.textures[7] = resources.GetDepthTexture(m_sceneDepth);
+        draw.textures[5] = resources.RenderTargets().GetColorTexture(m_hdr, 0);
+        draw.textures[7] = resources.RenderTargets().GetDepthTexture(m_sceneDepth);
         draw.textures[10] = m_black;
         draw.textures[19] = m_black;
         draw.textures[20] = m_black;
@@ -558,8 +558,8 @@ protected:
         draw.textures[23] = m_fogEnabled ? m_testFog : m_zero3d;
         if (sharedReady && m_localLightingReady) {
             draw.auxiliaryPsBuffers[0] = m_mediumTable;
-            draw.textures[15] = resources.GetColorTexture(m_mediumAtlas);
-            draw.textures[13] = resources.GetColorTexture(m_interface);
+            draw.textures[15] = resources.RenderTargets().GetColorTexture(m_mediumAtlas);
+            draw.textures[13] = resources.RenderTargets().GetColorTexture(m_interface);
         }
         device.Submit(draw, resources);
         if (rectangleVariant) {
@@ -580,7 +580,7 @@ protected:
     std::vector<float> ShadowDepth(ShadowMask mask)
     {
         Begin(Camera(), Water(), Dark(), 0, {}, mask);
-        return FinishTexture(m_resources->GetDepthTexture(m_shadowTarget));
+        return FinishTexture(m_resources->RenderTargets().GetDepthTexture(m_shadowTarget));
     }
 
     std::vector<float> FinishTexture(renderer::ResourceHandle<renderer::TextureTag> source)
@@ -640,12 +640,12 @@ protected:
         draw.constantBuffers[5] = m_postCB;
         draw.constantBuffers[8] = m_advancedCB;
         draw.textures[0] = m_white;
-        draw.textures[7] = resources.GetDepthTexture(m_sceneDepth);
-        draw.textures[8] = resources.GetDepthTexture(m_shadowTarget);
+        draw.textures[7] = resources.RenderTargets().GetDepthTexture(m_sceneDepth);
+        draw.textures[8] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
         if (shared && sharedReady) {
             draw.auxiliaryPsBuffers[0] = m_mediumTable;
-            draw.textures[15] = resources.GetColorTexture(m_mediumAtlas);
-            draw.textures[13] = resources.GetColorTexture(m_interface);
+            draw.textures[15] = resources.RenderTargets().GetColorTexture(m_mediumAtlas);
+            draw.textures[13] = resources.RenderTargets().GetColorTexture(m_interface);
         }
         m_bundle.renderer->Submit(draw, resources);
         return FinishReadback();
@@ -747,7 +747,7 @@ private:
         const auto matrix = camera.GetGpuViewProjection();
         resources.Update(m_debugFrameCB, &matrix, sizeof(matrix));
         renderer::DrawCall draw;
-        draw.vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(ColorVertex));
+        draw.vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(ColorVertex));
         draw.vertexCount = 6;
         draw.shader = m_debug;
         draw.pipelineState = m_depthState;
@@ -784,7 +784,7 @@ private:
         resources.Update(m_shadowFrameCB, &frame, sizeof(frame));
         resources.Update(m_shadowObjectCB, &object, sizeof(object));
         renderer::DrawCall draw;
-        draw.vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+        draw.vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::Vertex));
         draw.vertexCount = 6;
         draw.shader = m_depthShader;
         draw.pipelineState = m_depthState;

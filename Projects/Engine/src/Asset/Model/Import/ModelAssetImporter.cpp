@@ -327,7 +327,7 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
                     return nullptr;
                 }
                 if (resources) {
-                    mesh->vertexBuffer = resources->CreateVertexBuffer(
+                    mesh->vertexBuffer = resources->Buffers().CreateVertex(
                         mesh->cpuVertices.data(),
                         smHdr.vertexCount * sizeof(renderer::Vertex),
                         sizeof(renderer::Vertex));
@@ -341,7 +341,7 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
                     return nullptr;
                 }
                 if (resources) {
-                    mesh->vertexBuffer = resources->CreateVertexBuffer(
+                    mesh->vertexBuffer = resources->Buffers().CreateVertex(
                         mesh->cpuSkinnedVertices.data(),
                         smHdr.vertexCount * sizeof(renderer::SkinnedVertex),
                         sizeof(renderer::SkinnedVertex));
@@ -365,7 +365,7 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
             // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
             mesh->ComputeBoundsExtents();
             if (resources) {
-                mesh->indexBuffer = resources->CreateIndexBuffer(
+                mesh->indexBuffer = resources->Buffers().CreateIndex(
                     mesh->cpuIndices.data(), smHdr.indexCount);
             }
 

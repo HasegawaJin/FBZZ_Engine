@@ -33,7 +33,7 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
         return false;
     }
 
-    const auto depthTex = resources.GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
+    const auto depthTex = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
     if (!depthTex.IsValid()) {
         return false;
     }
@@ -103,7 +103,7 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
     if (!ctx.renderInputs || !h.decalShader.IsValid() || !h.decalPSO.IsValid() || !h.decalCB.IsValid() || !h.decalMaterialCB.IsValid()) {
         return;
     }
-    const auto depthTex = resources.GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
+    const auto depthTex = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
     if (!depthTex.IsValid()) {
         return;
     }
@@ -137,7 +137,7 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
         drawCall.constantBuffers[cb::DECAL] = h.decalCB;
         drawCall.textures[srv::DEPTH] = depthTex;
         if (filtered) {
-            drawCall.textures[srv::DECAL_MASK] = resources.GetColorTexture(h.decalMaskRT, 0);
+            drawCall.textures[srv::DECAL_MASK] = resources.RenderTargets().GetColorTexture(h.decalMaskRT, 0);
         }
         if (!input->customMaterial) {
             resources.Update(h.decalMaterialCB, &input->material, sizeof(input->material));
@@ -164,8 +164,8 @@ void ExecuteDecalDepthCopyPass(RenderPassContext& ctx)
     dc.shader        = h.depthCopyShader;
     dc.pipelineState = h.defaultPSO;
     dc.vertexCount   = 3;
-    dc.textures[srv::DEPTH]   = ctx.isDeferred ? resources.GetDepthTexture(ctx.Res().Target(resname::GBUFFER))
-                                      : resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    dc.textures[srv::DEPTH]   = ctx.isDeferred ? resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER))
+                                      : resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     r.Submit(dc, resources);
 }
 

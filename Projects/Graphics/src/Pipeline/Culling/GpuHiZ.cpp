@@ -100,7 +100,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     }
 
     // 登録済みの通常 2D RT 深度だけを読む。DX12 の SRV は単一サンプルの R32_FLOAT。
-    const auto depth = resources.GetDepthTexture(source);
+    const auto depth = resources.RenderTargets().GetDepthTexture(source);
     const auto* depthTexture = resources.Get(depth);
     if (!depthTexture || depthTexture->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || depthTexture->GetWidth() != targetWidth || depthTexture->GetHeight() != targetHeight
@@ -132,7 +132,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     // 同じ CPU フレームの別ビュー・別光源には別のバッファを貸し出す。
     HiZResources& cache = resources.Lifetime().AcquireOwnedSystem<HiZResources>();
     if (!resources.Get(cache.shader)) {
-        cache.shader = resources.LoadShader("Assets/Shaders/Pipeline/GpuHiZ.cs.hlsl");
+        cache.shader = resources.Shaders().Load("Assets/Shaders/Pipeline/GpuHiZ.cs.hlsl");
     }
     if (!resources.Get(cache.shader)) {
         return {};
@@ -141,7 +141,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     const auto* buffer = resources.Get(output);
     if (!buffer || buffer->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || buffer->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX
-        || resources.Lifetime().FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
+        || resources.Lifetime().FrameStamp() != frame || resources.RenderTargets().GetDepthTexture(source) != depth) {
         return {};
     }
 
@@ -151,7 +151,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     for (uint32_t index = 0; index < dispatchCount; ++index) {
         auto& bufferHandle = cache.constants[index];
         if (!resources.Get(bufferHandle)) {
-            bufferHandle = resources.CreateConstantBuffer(sizeof(HiZBuildConstants));
+            bufferHandle = resources.Buffers().CreateConstant(sizeof(HiZBuildConstants));
         }
         if (!resources.Get(bufferHandle)) {
             return {};
@@ -180,7 +180,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
         compute.dispatchX = RoundUpDivide(levels[first].width, THREAD_GROUP_SIDE);
         compute.dispatchY = RoundUpDivide(levels[first].height, THREAD_GROUP_SIDE);
     }
-    if (resources.Lifetime().FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
+    if (resources.Lifetime().FrameStamp() != frame || resources.RenderTargets().GetDepthTexture(source) != depth) {
         return {};
     }
 

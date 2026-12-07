@@ -131,7 +131,7 @@ void CompositePass::RequestPipelines(PipelineRequestSink& sink, const RenderPass
         && context.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && context.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics && CanUseWaterRectangleComposite(context)) {
-        RequestFullscreenPipeline(sink, context, context.resources.LoadShader(WATER_RECTANGLE_COMPOSITE_SHADER), target);
+        RequestFullscreenPipeline(sink, context, context.resources.Shaders().Load(WATER_RECTANGLE_COMPOSITE_SHADER), target);
     }
 }
 
@@ -230,8 +230,8 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics) {
-        mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
-        waterInterfaceTexture = resources.GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
+        mediumAtlasTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        waterInterfaceTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_INTERFACE), 0);
         sharedWaterOptics = mediumAtlasTexture.IsValid() && waterInterfaceTexture.IsValid();
     }
     if (!ctx.rayPathViewActive && !sceneHasOpticalWater) {
@@ -277,7 +277,7 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     renderer::DrawCall compositeDC;
     compositeDC.shader = h.compositeShader;
     if (sharedWaterOptics && CanUseWaterRectangleComposite(ctx)) {
-        const auto specialized = resources.LoadShader(WATER_RECTANGLE_COMPOSITE_SHADER);
+        const auto specialized = resources.Shaders().Load(WATER_RECTANGLE_COMPOSITE_SHADER);
         if (specialized.IsValid()) {
             compositeDC.shader = specialized;
         }
@@ -334,8 +334,8 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
         && h.motionBlurShader.IsValid() && h.motionBlurResult.IsValid();
     compositeDC.textures[srv::POST_COLOR] = motionBlurWritten
         ? h.motionBlurResult
-        : resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
-    compositeDC.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+        : resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    compositeDC.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t10 / t19 / t20 は RenderGraph の外にある永続テクスチャなので、書き手のパスが
     // 走らなかったフレームは前の中身が残る。«設定が有効» ではなく «今フレーム書かれた» で
     // 束縛を決める。未束縛の SRV は 0 を返すので、シェーダー側は分岐なしで素通しになる。
@@ -365,7 +365,7 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     }
 
     // 後段へ渡すのは今回の出力。終端へ直書きする構成では LDR を申告も更新もしない。
-    h.postProcessInput = resources.GetColorTexture(output, 0);
+    h.postProcessInput = resources.RenderTargets().GetColorTexture(output, 0);
     h.fxaaInput = h.postProcessInput;
 }
 

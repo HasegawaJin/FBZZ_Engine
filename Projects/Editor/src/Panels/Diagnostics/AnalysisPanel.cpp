@@ -1930,7 +1930,7 @@ void DrawLeakDiff(EditorContext& ctx)
                     static_cast<long long>(diff.GetLastCycleCountDelta()));
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("last cycle が 0 に落ち着けばリークではありません。\n"
-                              "初回の Play で 1 度だけ増えるもの (LoadTexture / LoadShader /\n"
+                              "初回の Play で 1 度だけ増えるもの (Textures().Load / Shaders().Load /\n"
                               ".mat 解決のキャッシュ) は、2 往復目以降は増えません。\n"
                               "バイト数は RT の張り直し (ビューポートの寸法) で上下するため、\n"
                               "リークの判定には本数を見てください。");
@@ -2053,7 +2053,7 @@ void DrawPerformanceCpu(EditorContext& ctx)
         ImGui::TextDisabled("Other external workers: %d", taskStats.externalOtherWorkerCount);
     }
     if (ctx.resources) {
-        const auto& textureLoads = ctx.resources->GetSynchronousTextureLoadStats();
+        const auto& textureLoads = ctx.resources->Textures().GetSynchronousLoadStats();
         ImGui::Text("Sync texture loads: %llu (%llu failed), total %.3f ms, last %.3f ms, max %.3f ms",
             static_cast<unsigned long long>(textureLoads.attempts),
             static_cast<unsigned long long>(textureLoads.failures), textureLoads.totalMilliseconds,

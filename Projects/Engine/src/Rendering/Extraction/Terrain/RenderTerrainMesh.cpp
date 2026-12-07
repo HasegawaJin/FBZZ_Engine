@@ -163,7 +163,7 @@ void UploadTerrainChunks(TerrainChunkScratch& scratch, size_t lodCount,
             if (chunk.verticesDirty) {
                 const size_t vertexCount = static_cast<size_t>(chunk.gpuPatch.columns) * chunk.gpuPatch.rows;
                 resources.Release(chunk.vertexBuffer);
-                chunk.vertexBuffer = resources.CreateVertexBuffer(scratch.vertices.data() + upload.firstVertex,
+                chunk.vertexBuffer = resources.Buffers().CreateVertex(scratch.vertices.data() + upload.firstVertex,
                     vertexCount * sizeof(TerrainVertex), static_cast<uint32_t>(sizeof(TerrainVertex)));
                 chunk.verticesDirty = !chunk.vertexBuffer.IsValid();
             }
@@ -181,7 +181,7 @@ void UploadTerrainChunks(TerrainChunkScratch& scratch, size_t lodCount,
                 if (indexCount == 0) {
                     continue;
                 }
-                buffer = resources.CreateIndexBuffer(scratch.indices.data() + firstIndex, indexCount);
+                buffer = resources.Buffers().CreateIndex(scratch.indices.data() + firstIndex, indexCount);
                 chunk.topologyDirty |= !buffer.IsValid();
                 firstIndex += indexCount;
             }
@@ -214,7 +214,7 @@ renderer::TerrainStripIndices EnsureTerrainStripIndices(TerrainGpuState& gpu, co
             return {};
         }
         strip.indices.count = static_cast<uint32_t>(indices.size());
-        strip.indices.buffer = resources.CreateIndexBuffer(indices.data(), strip.indices.count);
+        strip.indices.buffer = resources.Buffers().CreateIndex(indices.data(), strip.indices.count);
     }
     return strip.indices;
 }
@@ -231,10 +231,10 @@ TerrainChunk& EnsureSurfaceChunk(TerrainGpuState& gpu, const TerrainComponent& t
     const auto surfacePatch = BuildTerrainSurfacePatch(terrain, firstIndex);
     TerrainChunk chunk;
     chunk.aabbMin = surfacePatch.aabbMin; chunk.aabbMax = surfacePatch.aabbMax;
-    chunk.vertexBuffer = resources.CreateVertexBuffer(surfacePatch.vertices.data(), surfacePatch.vertices.size() * sizeof(TerrainVertex), sizeof(TerrainVertex));
+    chunk.vertexBuffer = resources.Buffers().CreateVertex(surfacePatch.vertices.data(), surfacePatch.vertices.size() * sizeof(TerrainVertex), sizeof(TerrainVertex));
     for (size_t lodIndex = 0; lodIndex < renderer::TERRAIN_FAR_LOD_INDEX; ++lodIndex) {
         chunk.indexCountLOD[lodIndex] = static_cast<uint32_t>(surfacePatch.indices.size());
-        chunk.indexBufferLOD[lodIndex] = resources.CreateIndexBuffer(surfacePatch.indices.data(), chunk.indexCountLOD[lodIndex]);
+        chunk.indexBufferLOD[lodIndex] = resources.Buffers().CreateIndex(surfacePatch.indices.data(), chunk.indexCountLOD[lodIndex]);
     }
     return gpu.chunks.emplace(key, std::move(chunk)).first->second;
 }

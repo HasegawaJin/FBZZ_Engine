@@ -47,7 +47,7 @@ struct PostProcessPassHandles {
     renderer::ResourceHandle<renderer::ConstantBufferTag> postprocCB; ///< ポストプロセスによる画面効果の合成に使う定数バッファのハンドル。
     /// @note モーションベクター
     /// @note RG = 現 UV - 前フレーム UV、B = 書き込み済みフラグ。TAA / MotionBlur が t26 で読む。
-    /// @note RGBA16F を使うのは CreateRenderTarget にフォーマット引数が無く RG16F を作れないため。
+    /// @note RGBA16F を使うのは RenderTargets().Create にフォーマット引数が無く RG16F を作れないため。
     renderer::ResourceHandle<renderer::ShaderTag>         velocityShader; ///< 画面上の移動量の記録に使うシェーダーのハンドル。
     /// @note velocityShader のインスタンシング変種。b1 の 2 枠目 (prevWorld) も per-instance で運ぶ。
     /// @note 無効なら束ねずに 1 件ずつ出す (絵は変わらない)。

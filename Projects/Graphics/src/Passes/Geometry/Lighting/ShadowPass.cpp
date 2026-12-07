@@ -69,15 +69,15 @@ struct MaskedShadowResources final : IGpuResourceOwner {
         constexpr std::array<const char*,3> paths{"Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl",
             "Assets/Shaders/Pipeline/Shadow/AlphaShadowInstanced.hlsl","Assets/Shaders/Pipeline/Shadow/AlphaShadowSkinned.hlsl"};
         for (size_t i=0; i<3; ++i) {
-            shaders[i]=resources.LoadShader(paths[i]);
+            shaders[i]=resources.Shaders().Load(paths[i]);
         }
-        material=resources.CreateConstantBuffer(96);
+        material=resources.Buffers().CreateConstant(96);
     }
 
     void ReleaseResources(ResourceManager& resources) override
     {
         resources.Release(material);
-        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         shaders={};
         material={};
         lastMaterial={};
@@ -584,7 +584,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
     const auto atlas = ctx.Res().Target(resname::STATIC_PUNCTUAL_SHADOW_MAP);
     auto& resources = ctx.resources;
     const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
-    const auto depth = dedicatedAtlas ? resources.GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
+    const auto depth = dedicatedAtlas ? resources.RenderTargets().GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
     if (!resources.Get(depth) || !resources.Get(ctx.handles.depthCopyShader) || !resources.Get(ctx.handles.defaultPSO)
         || !resources.Get(ctx.handles.shadowShader) || !resources.Get(ctx.handles.frameCB)
         || !resources.Get(ctx.handles.objectCB) || !ctx.renderer.GetCapabilities().depthRegionClear) {
@@ -619,7 +619,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         }
     }
     std::vector<BufferResourceState> states(buffers.size());
-    resources.GetBufferStates(buffers, states);
+    resources.Buffers().GetStates(buffers, states);
 
     std::array<uint64_t, kMaxPunctualShadows> meshKeys{};
     std::array<uint32_t, kMaxPunctualShadows> meshCounts{};
@@ -668,7 +668,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         const uint32_t tileBit = 1u << physicalTile;
         uint64_t key = HASH_OFFSET;
         append(key, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0);
-        append(key, resources.GetShaderVersion());
+        append(key, resources.Shaders().Version());
         append(key, view.viewportX);
         append(key, view.viewportY);
         append(key, view.viewportSize);
@@ -724,7 +724,7 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(RenderPassConte
     const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * 1099511628211ull; };
     auto keys = TerrainShadowCacheContentKeys(ctx, mask);
     for (auto& key : keys) {
-        append(key, ctx.resources.GetShaderVersion());
+        append(key, ctx.resources.Shaders().Version());
         append(key, static_cast<uint64_t>(ctx.settings.rasterGeometryMode));
         append(key, static_cast<uint64_t>(ctx.settings.geometryDrawMode));
     }
@@ -815,7 +815,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     auto& cache = ctx.staticShadowCache;
     const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
     const auto staticDepth = cacheAtlas.IsValid() && cacheAtlas == cache.atlas && cacheAtlas != shadowAtlas
-        ? resources.GetDepthTexture(cacheAtlas) : ResourceHandle<TextureTag>{};
+        ? resources.RenderTargets().GetDepthTexture(cacheAtlas) : ResourceHandle<TextureTag>{};
     const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(staticDepth)
         && resources.Get(h.depthCopyShader) && resources.Get(h.shadowShader) && resources.Get(h.defaultPSO)
         && resources.Get(h.frameCB) && resources.Get(h.objectCB) && renderer.GetCapabilities().depthRegionClear;

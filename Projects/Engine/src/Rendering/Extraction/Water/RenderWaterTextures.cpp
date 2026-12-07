@@ -106,7 +106,7 @@ void UpdateWaterDepthTexture(WaterTextures& textures, WaterDepthTextureSource de
                     }
                     return;
                 }
-                const auto replacement = resources.CreateDynamicTexture(depthSource.width, depthSource.height,
+                const auto replacement = resources.RenderTargets().CreateDynamicTexture(depthSource.width, depthSource.height,
                     renderer::DynamicTextureFormat::RGBA8);
                 if (auto* texture = resources.Get(replacement)) {
                     depthUploadSucceeded = texture->UpdateRegion(0, 0, depthSource.width, depthSource.height, pixels, rowPitch);
@@ -131,7 +131,7 @@ void UpdateWaterDepthTexture(WaterTextures& textures, WaterDepthTextureSource de
     if (textures.terrainInfoTexture.IsValid()) {
         resources.Release(textures.terrainInfoTexture);
     }
-    textures.terrainInfoTexture = resources.CreateTexture(pixels, depthSource.width, depthSource.height);
+    textures.terrainInfoTexture = resources.Textures().Create(pixels, depthSource.width, depthSource.height);
     textures.dynamicDepth = false;
     textures.uploadedDepth = textures.terrainInfoTexture.IsValid() ? std::move(depthSource) : WaterDepthTextureSource{};
 }
@@ -210,7 +210,7 @@ void UpdateWaterTextures(
         textures.uploadedDepth = {};
         textures.dynamicDepth = false;
         const std::array<uint8_t, 4> empty{};
-        textures.terrainInfoTexture = resources.CreateTexture(empty.data(), 1, 1);
+        textures.terrainInfoTexture = resources.Textures().Create(empty.data(), 1, 1);
     }
 }
 

@@ -89,7 +89,7 @@ bool AssetBrowserPanel::DrawOriginalTypeIcon(ImVec2 origin, float size, const En
             }
             const auto image = assetthumbnail::Decode(candidate / name);
             if (image.state == assetthumbnail::State::READY) {
-                handle = m_resources->CreateTexture(image.rgba.data(), image.width, image.height);
+                handle = m_resources->Textures().Create(image.rgba.data(), image.width, image.height);
             }
             if (handle.IsValid()) {
                 break;

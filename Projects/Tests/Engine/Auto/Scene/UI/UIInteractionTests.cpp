@@ -152,8 +152,8 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
 
     const auto verifyDraws = [&] {
         const std::array<uint8_t, 4> glyphPixel{ 255, 255, 255, 255 };
-        const auto glyphTexture = resources.PublishTexture(temp.File("Glyphs.png").generic_string(),
-            resources.CreateTexture(glyphPixel.data(), 1, 1));
+        const auto glyphTexture = resources.Textures().Publish(temp.File("Glyphs.png").generic_string(),
+            resources.Textures().Create(glyphPixel.data(), 1, 1));
         ASSERT_TRUE(glyphTexture.IsValid());
 
         drawCalls.clear();
@@ -164,7 +164,7 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
         const auto& imageDraw = drawCalls[0];
         const auto& textDraw = drawCalls[1];
         EXPECT_EQ(imageDraw.shader, context.shader);
-        EXPECT_EQ(imageDraw.textures[0], resources.GetWhiteTexture());
+        EXPECT_EQ(imageDraw.textures[0], resources.Textures().GetWhite());
         EXPECT_EQ(imageDraw.vertexCount, 6u);
         EXPECT_EQ(textDraw.shader, context.textShader);
         EXPECT_EQ(textDraw.textures[0], glyphTexture);

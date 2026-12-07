@@ -249,7 +249,7 @@ void FontPreviewView::Draw(EditorContext& ctx, std::string_view path, float prev
         m_attempted = true;
         FontPreviewImage image;
         if (RasterizeFontPreview(m_path, true, image)) {
-            m_texture = ctx.resources->CreateTexture(image.rgba.data(), image.width, image.height);
+            m_texture = ctx.resources->Textures().Create(image.rgba.data(), image.width, image.height);
         }
     }
     if (!m_texture.IsValid() || !ctx.resources->Get(m_texture)) {

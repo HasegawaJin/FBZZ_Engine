@@ -151,7 +151,7 @@ const AtlasPreview& ResolveAtlasPreview(const std::string& reference,
 
     s_atlasPreview           = {};
     s_atlasPreview.reference = reference;
-    const auto handle = resources->LoadTexture(asset::AssetManager::ResolveAssetPath(reference));
+    const auto handle = resources->Textures().Load(asset::AssetManager::ResolveAssetPath(reference));
     if (!handle.IsValid()) {
         return s_atlasPreview;
     }

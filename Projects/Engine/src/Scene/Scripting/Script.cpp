@@ -339,7 +339,7 @@ const renderer::ShaderDescriptor* Script::GetShaderDescriptor(std::string_view s
 
     // Script は ResourceManager を直接所有しないためここで解決だけを代行し、
     // MaterialComponent は渡された Descriptor に従って純粋にバイト列を書き換える。
-    const auto handle = resources->LoadShader(std::string(shaderPath));
+    const auto handle = resources->Shaders().Load(std::string(shaderPath));
     if (const auto* shader = resources->Get(handle)) {
         return &shader->GetDescriptor();
     }

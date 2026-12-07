@@ -110,9 +110,9 @@ void TexturePreviewView::Draw(EditorContext& ctx,
             m_texture = {};
         } else if (changed) {
             // 同じパスを参照する材質とサムネイルのハンドルも最新画像へ差し替える。
-            m_texture = ctx.resources->ReloadTexture(m_sourcePath);
+            m_texture = ctx.resources->Textures().Reload(m_sourcePath);
         } else if (firstCheck || (m_texture.IsValid() && !ctx.resources->Get(m_texture))) {
-            m_texture = ctx.resources->LoadTexture(m_sourcePath);
+            m_texture = ctx.resources->Textures().Load(m_sourcePath);
         }
     }
 

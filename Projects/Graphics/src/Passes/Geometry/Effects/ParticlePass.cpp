@@ -82,8 +82,8 @@ void BindParticleLighting(renderer::DrawCall& dc, const RenderParticleInput& emi
     }
     if (h.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = h.punctualShadowCB;
-        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
-        dc.textures[srv::LIGHT_COOKIE]        = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        dc.textures[srv::LIGHT_COOKIE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
 }
 
@@ -170,8 +170,8 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     draw.textures[srv::NORMAL] = runtime.distortionTexture;
     draw.textures[srv::PARTICLE_SCENE_COLOR] = sceneColor;
     draw.textures[srv::PARTICLE_MOTION] = runtime.motionVectorTexture;
-    draw.textures[srv::DEPTH] = resources.GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
-    draw.textures[srv::SHADOW] = resources.GetDepthTexture(context.Res().Target(resname::SHADOW_MAP));
+    draw.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
+    draw.textures[srv::SHADOW] = resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::SHADOW_MAP));
     BindParticleLighting(draw, emitter, context);
 }
 
@@ -191,7 +191,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
     }
     const auto& handles = context.handles;
     const auto instanceShader = context.resources.Rendering().Shared().particleCpuInstanceReactiveShader;
-    const auto sceneDepth = context.resources.GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
+    const auto sceneDepth = context.resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
         draw.textures[srv::DEPTH] = sceneDepth;
@@ -281,7 +281,7 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
         static_cast<std::uint32_t>(ribbonParticles) * static_cast<std::uint32_t>(segmentsPerParticle) * 6u;
     auto ribbonCB = emitter.runtime.trailRibbonCB;
     if (!ribbonCB.IsValid()) {
-        ribbonCB = resources.CreateConstantBuffer(sizeof(TrailCB));
+        ribbonCB = resources.Buffers().CreateConstant(sizeof(TrailCB));
     }
     if (!ribbonCB.IsValid()) {
         return;
@@ -418,7 +418,7 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     call.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
     call.srvBuffers[srv::GPU_SPAWN] = emitter.runtime.gpuSpawnBuffer;
     call.srvBuffers[srv::PARTICLE_FORCES] = emitter.runtime.gpuForceBuffer;
-    call.srvInputs[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
+    call.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
     // 速度場の Texture3D を束縛し、Texture2D の null ディスクリプタが入るのを防ぐ。
     call.srvInputs[srv::VELOCITY_FIELD] = emitter.velocityField;
     call.uavBuffers[StructuredUavIndex(uav::GPU_PARTICLES)] = emitter.runtime.gpuParticleBuffer;
@@ -577,7 +577,7 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
     auto& target = *handles.particleSceneColorRT;
     auto& shader = resources.Rendering().Shared().copyColorShader;
     if (!resources.Get(shader)) {
-        shader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+        shader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
     }
     (void)target.Ensure(resources, context.width, context.height, 1);
     if (!target.IsValid() || !shader.IsValid()) {
@@ -591,10 +591,10 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
     copy.pipelineState = handles.postprocPSO;
     constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
     copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
-    copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.GetColorTexture(hdrTarget, 0);
+    copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(hdrTarget, 0);
     context.renderer.Submit(copy, resources);
     context.renderer.SetRenderTarget(hdrTarget, resources);
-    return resources.GetColorTexture(target, 0);
+    return resources.RenderTargets().GetColorTexture(target, 0);
 }
 
 void RecaptureDistortionSource(const RenderParticleInput& emitter, RenderPassContext& context, ParticlePassScratch& scratch)
@@ -706,7 +706,7 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, RenderPassContex
     auto draw = MakeParticleBillboardDraw(record, handles, shader, pipelineState);
     BindParticleColorInputs(draw, emitter, scratch.sceneColor, context);
     if (selfShadowReady) {
-        draw.textures[srv::PARTICLE_DENSITY] = context.resources.GetColorTexture(handles.particleSelfShadowRT, 0);
+        draw.textures[srv::PARTICLE_DENSITY] = context.resources.RenderTargets().GetColorTexture(handles.particleSelfShadowRT, 0);
     }
     SubmitCounted(context, draw);
     context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards.push_back(record);
@@ -868,10 +868,10 @@ void ExecuteParticleReactivePass(RenderPassContext& ctx)
     auto& cpuShader = shared.particleReactiveShader;
     auto& gpuShader = shared.particleReactiveGpuShader;
     if (!resources.Get(cpuShader)) {
-        cpuShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
+        cpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
     }
     if (!resources.Get(gpuShader)) {
-        gpuShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
+        gpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
     }
     if (!cpuShader.IsValid()) {
         return;
@@ -914,10 +914,10 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     auto& countShader = shared.particleOverdrawShader;
     auto& heatmapShader = shared.particleHeatmapShader;
     if (!resources.Get(countShader)) {
-        countShader = resources.LoadShader("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
+        countShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
     }
     if (!resources.Get(heatmapShader)) {
-        heatmapShader = resources.LoadShader("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
+        heatmapShader = resources.Shaders().Load("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
     }
     if (!countShader.IsValid() || !heatmapShader.IsValid()) {
         return;
@@ -962,7 +962,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     heatmap.pipelineState = ctx.settings.particleOverdrawIncludeModels
         ? h.volumetricCloudPSO : h.postprocPSO;
     heatmap.vertexCount = 3;
-    heatmap.textures[srv::OVERDRAW] = resources.GetColorTexture(overdrawRT, 0);
+    heatmap.textures[srv::OVERDRAW] = resources.RenderTargets().GetColorTexture(overdrawRT, 0);
     renderer.Submit(heatmap, resources);
 }
 
@@ -1025,7 +1025,7 @@ void ParticlePass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         // 屈折元の退避 (CaptureParticleSceneColor)。退避先は Execute の中で初めて作られる。
         auto& copyShader = shared.copyColorShader;
         if (!ctx.resources.Get(copyShader)) {
-            copyShader = ctx.resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+            copyShader = ctx.resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
         }
         RequestDrawPipelineWithLayout(sink, copyShader, h.postprocPSO, DefaultColorTargetLayout());
     }
@@ -1054,10 +1054,10 @@ void ParticleOverdrawPass::RequestPipelines(PipelineRequestSink& sink, const Ren
     auto& resources = ctx.resources;
     auto& shared = resources.Rendering().Shared();
     if (!resources.Get(shared.particleOverdrawShader)) {
-        shared.particleOverdrawShader = resources.LoadShader("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
+        shared.particleOverdrawShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdraw.hlsl");
     }
     if (!resources.Get(shared.particleHeatmapShader)) {
-        shared.particleHeatmapShader = resources.LoadShader("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
+        shared.particleHeatmapShader = resources.Shaders().Load("Assets/Shaders/Debug/OverdrawHeatmap.hlsl");
     }
     // 計数先は Execute の中で初めて作られるので、構成を値で渡す。
     const auto layout = DefaultColorTargetLayout();
@@ -1094,10 +1094,10 @@ void ParticleReactivePass::RequestPipelines(PipelineRequestSink& sink, const Ren
     auto& resources = ctx.resources;
     auto& shared = resources.Rendering().Shared();
     if (!resources.Get(shared.particleReactiveShader)) {
-        shared.particleReactiveShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
+        shared.particleReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactive.hlsl");
     }
     if (!resources.Get(shared.particleReactiveGpuShader)) {
-        shared.particleReactiveGpuShader = resources.LoadShader("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
+        shared.particleReactiveGpuShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveGPU.hlsl");
     }
     // 反応マスクは本番描画と同じ形を数え直す。描画先は Execute の中で初めて作られるので、構成を値で渡す。
     const auto layout = DefaultColorTargetLayout();

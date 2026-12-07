@@ -10,6 +10,20 @@
 
 namespace fbzz::scene::managed_detail {
 
+namespace {
+
+/// @brief 欄の定義が、既知の欄のどれかと同じ欄を指すか。改名 (previousKeys) は新旧どちら側の宣言でも照合する。
+bool IsKnownField(const std::vector<ManagedFieldDescriptor>& known, const ManagedFieldDescriptor& descriptor)
+{
+    return std::any_of(known.begin(), known.end(), [&](const ManagedFieldDescriptor& field) {
+        return field.name == descriptor.name
+            || std::find(descriptor.previousKeys.begin(), descriptor.previousKeys.end(), field.name) != descriptor.previousKeys.end()
+            || std::find(field.previousKeys.begin(), field.previousKeys.end(), descriptor.name) != field.previousKeys.end();
+    });
+}
+
+}
+
 bool RestoreFields(ManagedScriptRuntime& runtime, ManagedScriptAdapter& adapter, const std::vector<ManagedFieldDescriptor>& descriptors,
                    const std::vector<ManagedFieldValue>& fields)
 {
@@ -105,6 +119,21 @@ bool ReadSavedFields(const SerializedScriptData& saved, const std::vector<Manage
         fields.push_back(std::move(field));
     }
     return true;
+}
+
+bool ReadSavedFieldsUnknownTo(const ManagedScriptAdapter& existing, const SerializedScriptData& saved,
+                              const std::vector<ManagedFieldDescriptor>& descriptors, std::vector<ManagedFieldValue>& fields)
+{
+    std::vector<ManagedFieldDescriptor> unknown;
+    for (const auto& descriptor : descriptors) {
+        if (!IsKnownField(existing.Fields(), descriptor)) {
+            unknown.push_back(descriptor);
+        }
+    }
+    if (unknown.empty()) {
+        return true;
+    }
+    return ReadSavedFields(saved, unknown, fields);
 }
 
 }

@@ -49,7 +49,7 @@ FBZZ_GRAPHICS_API RendererBundle EnableRenderThread(RendererBundle native);
 /// @brief Classifies one owned CPU-shadow Buffer/CB transfer for the exact renderer facade.
 /// @pre Construct the owned closure before this scope; its only call is RecordResourceUpdate with a moved closure.
 /// @pre The transfer touches no Scene data, frame-bound resource, mapped StructuredBuffer, or producer-read mutable native state.
-/// @note Only ResourceManager (through its ResourceRegistry base) can classify its known transfer paths; public closures cannot create this scope.
+/// @note Only ResourceRegistry can classify its known transfer paths; public closures cannot create this scope.
 /// @note The first RecordResourceUpdate entry consumes the token before locks/allocations; nested calls are opaque.
 class CpuShadowTransferScope final {
 public:
@@ -57,7 +57,6 @@ public:
     CpuShadowTransferScope(const CpuShadowTransferScope&) = delete;
     CpuShadowTransferScope& operator=(const CpuShadowTransferScope&) = delete;
 private:
-    friend class ResourceManager;
     friend class ResourceRegistry;
     FBZZ_GRAPHICS_API explicit CpuShadowTransferScope(IRenderer& renderer) noexcept;
     IRenderer* m_previous;

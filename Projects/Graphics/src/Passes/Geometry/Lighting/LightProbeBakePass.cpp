@@ -257,10 +257,10 @@ void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int 
     call.shader = h.lightProbeProjectCS;
     call.constantBuffers[cb::LIGHT_PROBE_PROJECT] = h.lightProbeProjectCB;
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
-        call.srvInputs[kFaceColorSlot + face] = resources.GetColorTexture(volume.runtimeFaces[face], 0);
-        call.srvInputs[kFaceDepthSlot + face] = resources.GetDepthTexture(volume.runtimeFaces[face]);
+        call.srvInputs[kFaceColorSlot + face] = resources.RenderTargets().GetColorTexture(volume.runtimeFaces[face], 0);
+        call.srvInputs[kFaceDepthSlot + face] = resources.RenderTargets().GetDepthTexture(volume.runtimeFaces[face]);
         if (useFacing) {
-            call.srvInputs[kFaceFacingSlot + face] = resources.GetColorTexture(volume.runtimeFacing[face], 0);
+            call.srvInputs[kFaceFacingSlot + face] = resources.RenderTargets().GetColorTexture(volume.runtimeFacing[face], 0);
         }
     }
     if (h.iblPrefilter.IsValid()) {

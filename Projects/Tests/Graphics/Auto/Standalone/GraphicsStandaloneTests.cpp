@@ -433,15 +433,15 @@ TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRe
     } rejectExternalShaders;
     {
         renderer::ResourceManager resources(device);
-        const auto output = resources.CreateRenderTarget(16, 16);
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto output = resources.RenderTargets().Create(16, 16);
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         const std::array<math::Matrix4, 3> camera{
             math::Matrix4::Identity(), math::Matrix4::Identity(), math::Matrix4::Identity()};
-        const auto cameraBuffer = resources.CreateConstantBuffer(sizeof(camera));
+        const auto cameraBuffer = resources.Buffers().CreateConstant(sizeof(camera));
         const auto world = math::Matrix4::Identity();
-        const auto objectBuffer = resources.CreateConstantBuffer(sizeof(world));
-        const auto paletteBuffer = resources.CreateConstantBuffer(sizeof(math::Matrix4) * 128);
+        const auto objectBuffer = resources.Buffers().CreateConstant(sizeof(world));
+        const auto paletteBuffer = resources.Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
         const std::array<math::Vector3, 3> positions{{{-1, -1, 0.5f}, {-1, 3, 0.5f}, {3, -1, 0.5f}}};
         std::array<renderer::Vertex, 3> vertices{};
         std::array<renderer::SkinnedVertex, 3> skinned{};
@@ -450,17 +450,17 @@ TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRe
             skinned[i].position = positions[i];
             skinned[i].boneWeights[0] = 1;
         }
-        const auto staticBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-        const auto skinnedBuffer = resources.CreateVertexBuffer(skinned.data(), sizeof(skinned), sizeof(renderer::SkinnedVertex));
+        const auto staticBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        const auto skinnedBuffer = resources.Buffers().CreateVertex(skinned.data(), sizeof(skinned), sizeof(renderer::SkinnedVertex));
         const uint32_t indices[] = {0, 1, 2};
-        const auto indexBuffer = resources.CreateIndexBuffer(indices, 3);
+        const auto indexBuffer = resources.Buffers().CreateIndex(indices, 3);
         ASSERT_TRUE(output.IsValid() && state.IsValid() && cameraBuffer.IsValid() && objectBuffer.IsValid()
             && paletteBuffer.IsValid() && staticBuffer.IsValid() && skinnedBuffer.IsValid() && indexBuffer.IsValid());
         for (uint32_t variant = 0; variant < 3; ++variant) {
             SCOPED_TRACE(variant);
-            const auto* material = resources.GetErrorMaterial(variant != 0);
+            const auto* material = resources.Shaders().GetErrorMaterial(variant != 0);
             ASSERT_NE(material, nullptr);
-            EXPECT_FALSE(resources.GetShaderCapabilities(material->shader).SupportsGBuffer());
+            EXPECT_FALSE(resources.Shaders().GetCapabilities(material->shader).SupportsGBuffer());
             std::array<math::Matrix4, 128> palette;
             palette.fill(math::Matrix4::Identity());
             // 変形後の全頂点を画面外へ送り、スキニングを無視した診断 shader を検出する。
@@ -520,7 +520,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto output = resources.CreateRenderTarget(16, 16);
+        const auto output = resources.RenderTargets().Create(16, 16);
         ASSERT_TRUE(output.IsValid());
         renderer::Camera camera;
         renderer::RenderSettings settings;
@@ -652,18 +652,18 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto cube = resources.CreateCubemapRenderTarget(16, 2);
-        const auto cubeTexture = resources.GetCubemapTexture(cube);
-        const auto output = resources.CreateRenderTarget(16, 16);
+        const auto cube = resources.RenderTargets().CreateCubemap(16, 2);
+        const auto cubeTexture = resources.RenderTargets().GetCubemapTexture(cube);
+        const auto output = resources.RenderTargets().Create(16, 16);
         const std::filesystem::path shaderRoot = FBZZ_GRAPHICS_SHADER_ROOT;
-        const auto shader = resources.LoadShader(
+        const auto shader = resources.Shaders().Load(
             (shaderRoot / "../../Projects/Tests/Graphics/Shaders/CubeDepth.hlsl").generic_string());
         const uint32_t indices[] = {0, 1, 2};
-        const auto indexBuffer = resources.CreateIndexBuffer(indices, 3);
-        const auto constants = resources.CreateConstantBuffer(sizeof(math::Vector4) * 2);
-        const auto depthOn = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto indexBuffer = resources.Buffers().CreateIndex(indices, 3);
+        const auto constants = resources.Buffers().CreateConstant(sizeof(math::Vector4) * 2);
+        const auto depthOn = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        const auto depthOff = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto depthOff = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(cube.IsValid() && cubeTexture.IsValid() && output.IsValid() && shader.IsValid()
             && indexBuffer.IsValid() && constants.IsValid() && depthOn.IsValid() && depthOff.IsValid());
@@ -779,9 +779,9 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
     {
         renderer::ResourceManager resources(device);
         // 頂点シェーダーが SV_VertexID から三角形の位置を作るので、メッシュや頂点バッファの準備は不要。
-        const auto shader = resources.LoadShader(FBZZ_GRAPHICS_SMOKE_SHADER);
-        const auto target = resources.CreateRenderTarget(64, 64);
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        const auto shader = resources.Shaders().Load(FBZZ_GRAPHICS_SMOKE_SHADER);
+        const auto target = resources.RenderTargets().Create(64, 64);
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         EXPECT_TRUE(shader.IsValid());
         EXPECT_TRUE(target.IsValid());
@@ -814,8 +814,8 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
                 ADD_FAILURE() << "Unexpected readback dimensions: " << width << "x" << height;
             }
         }
-        const auto outputA = resources.CreateRenderTarget(320, 180);
-        const auto outputB = resources.CreateRenderTarget(640, 360);
+        const auto outputA = resources.RenderTargets().Create(320, 180);
+        const auto outputB = resources.RenderTargets().Create(640, 360);
         auto& rendering = resources.Rendering();
         auto& viewA = rendering.View(1);
         auto& viewB = rendering.View(2);
@@ -825,17 +825,17 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         ASSERT_TRUE(rendering.PrepareView(viewB, device, outputB, settings));
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
         EXPECT_EQ(resources.Get(viewA.gbuffer)->GetColorCount(), renderer::GBUFFER_COLOR_COUNT);
-        EXPECT_TRUE(resources.GetColorTexture(viewA.gbuffer, 2).IsValid());
+        EXPECT_TRUE(resources.RenderTargets().GetColorTexture(viewA.gbuffer, 2).IsValid());
         EXPECT_NE(viewA.hdr, viewB.hdr);
         EXPECT_NE(viewA.exposureResult, viewB.exposureResult);
         EXPECT_NE(viewA.advancedGraphicsCB, viewB.advancedGraphicsCB);
         EXPECT_EQ(rendering.FindView(99), nullptr);
         // 構成の準備に必要な実 GPU 資源。ここではパス登録を検証し、シーンの描画は実行しない。
         auto& shared = rendering.Shared();
-        shared.frameCB = resources.CreateConstantBuffer(256);
-        shared.objectCB = resources.CreateConstantBuffer(256);
-        shared.lightCB = resources.CreateConstantBuffer(256);
-        shared.postprocCB = resources.CreateConstantBuffer(256);
+        shared.frameCB = resources.Buffers().CreateConstant(256);
+        shared.objectCB = resources.Buffers().CreateConstant(256);
+        shared.lightCB = resources.Buffers().CreateConstant(256);
+        shared.postprocCB = resources.Buffers().CreateConstant(256);
         shared.defaultPSO = state;
         shared.postprocPSO = state;
         shared.compositeShader = shader;
@@ -884,8 +884,8 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         {
             const math::Vector3 vertices[] = {{-1, -1, 3}, {0, 1, 3}, {1, -1, 3}};
             const math::Vector4 table[] = {{1, 2, 3, 4}};
-            const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
-            const auto gpuTable = resources.CreateStructuredBuffer(table, 1, sizeof(math::Vector4));
+            const auto vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
+            const auto gpuTable = resources.Buffers().CreateStructured(table, 1, sizeof(math::Vector4));
             ASSERT_TRUE(vertexBuffer.IsValid() && gpuTable.IsValid());
             renderer::RenderPipeline typedPipeline;
             renderer::RenderGraphResourceDesc bufferDescription;
@@ -961,7 +961,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
 
         // 倍率を下げたとき、拡大元や filter が欠けた経路を有効な復帰先とみなさない。
         settings.renderScale = 0.5f;
-        const auto scaledOutput = resources.CreateRenderTarget(1280, 720);
+        const auto scaledOutput = resources.RenderTargets().Create(1280, 720);
         ASSERT_TRUE(rendering.PrepareView(viewA, device, scaledOutput, settings));
         EXPECT_TRUE(viewA.needsUpscale);
         EXPECT_EQ(viewA.nativeWidth, 1280u);

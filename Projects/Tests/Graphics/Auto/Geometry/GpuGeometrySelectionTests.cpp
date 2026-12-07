@@ -82,12 +82,12 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
 
         auto& resources = *m_resources;
-        m_target = resources.CreateRenderTarget(kExtent, kExtent);
-        m_pipelineState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_target = resources.RenderTargets().Create(kExtent, kExtent);
+        m_pipelineState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_vertexShader = resources.LoadShader(FBZZ_GPU_GEOMETRY_SELECTION_VS_SHADER);
+        m_vertexShader = resources.Shaders().Load(FBZZ_GPU_GEOMETRY_SELECTION_VS_SHADER);
         m_meshShader = m_bundle.renderer->SupportsMeshShaders()
-            ? resources.LoadShader(FBZZ_GPU_GEOMETRY_SELECTION_MS_SHADER)
+            ? resources.Shaders().Load(FBZZ_GPU_GEOMETRY_SELECTION_MS_SHADER)
             : renderer::ResourceHandle<renderer::ShaderTag>{};
 
         const std::array<ProbePosition, 6> positions{{
@@ -100,9 +100,9 @@ protected:
             {{0.45f, 0.0f}, {}, {0.0f, 1.0f, 0.0f, 1.0f}},
             {{-0.45f, 0.0f}, {}, {0.0f, 0.0f, 1.0f, 1.0f}}
         }};
-        m_vertexBuffer = resources.CreateVertexBuffer(positions.data(), sizeof(positions), sizeof(ProbePosition));
-        m_indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
-        m_instanceBuffer = resources.CreateStructuredBuffer(instances.data(),
+        m_vertexBuffer = resources.Buffers().CreateVertex(positions.data(), sizeof(positions), sizeof(ProbePosition));
+        m_indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
+        m_instanceBuffer = resources.Buffers().CreateStructured(instances.data(),
             static_cast<uint32_t>(instances.size()), sizeof(ProbeInstance));
 
         ASSERT_TRUE(m_target.IsValid() && m_pipelineState.IsValid() && m_vertexShader.IsValid()
@@ -260,9 +260,9 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
         uint32_t readPyramid;
         uint32_t padding;
     };
-    const auto shader = resources.LoadShader(FBZZ_GPU_HI_Z_PROBE_SHADER);
-    const auto constants = resources.CreateConstantBuffer(sizeof(ProbeConstants));
-    const auto depthPipeline = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto shader = resources.Shaders().Load(FBZZ_GPU_HI_Z_PROBE_SHADER);
+    const auto constants = resources.Buffers().CreateConstant(sizeof(ProbeConstants));
+    const auto depthPipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     ASSERT_TRUE(resources.Get(shader) && constants.IsValid() && depthPipeline.IsValid());
 
@@ -295,7 +295,7 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
     for (const bool reversedZ : {false, true}) {
         renderer::RenderTargetDesc desc;
         desc.reversedZ = reversedZ;
-        const auto source = resources.CreateRenderTarget(43, 13, desc);
+        const auto source = resources.RenderTargets().Create(43, 13, desc);
         ASSERT_TRUE(source.IsValid());
         device.SetRenderTarget(source, resources);
         device.ClearDepth();
@@ -365,13 +365,13 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     auto& resources = *m_resources;
     if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
 
-    const auto seed = resources.CreateRenderTarget(kExtent, kExtent, r::CameraDepthTargetDesc(0));
-    const auto gbuffer = resources.CreateRenderTarget(kExtent, kExtent, r::CameraDepthTargetDesc(3));
+    const auto seed = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(0));
+    const auto gbuffer = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(3));
     r::RenderPassHandles handles;
-    handles.gbufferShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    handles.frameCB = resources.CreateConstantBuffer(sizeof(r::PerFrameCB));
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
-    handles.lightCB = resources.CreateConstantBuffer(sizeof(r::LightConstantsCB));
+    handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
     ASSERT_TRUE(seed.IsValid() && gbuffer.IsValid() && handles.gbufferShader.IsValid());
 
     const std::array<r::Vertex, 4> vertices{{
@@ -382,8 +382,8 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     }};
     const std::array<uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
     r::RenderMeshItem mesh;
-    mesh.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    mesh.EditGeometry().indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    mesh.EditGeometry().vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    mesh.EditGeometry().indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     mesh.EditGeometry().indexCount = static_cast<uint32_t>(indices.size());
     mesh.EditGeometry().vertexCount = static_cast<uint32_t>(vertices.size());
     mesh.material.valid = true;

@@ -67,14 +67,14 @@ protected:
         renderer::Camera camera;
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        handles.particleShader = resources.LoadShader("Particle.hlsl");
-        handles.particleGpuShader = resources.LoadShader("ParticleGpu.hlsl");
-        handles.particleGpuSimCS = resources.LoadShader("ParticleSim.hlsl");
-        handles.particleGpuSortKeysCS = resources.LoadShader("ParticleKeys.hlsl");
-        handles.particleGpuSortStepCS = resources.LoadShader("ParticleSort.hlsl");
-        handles.particleGpuSortLocalCS = resources.LoadShader("ParticleLocal.hlsl");
+        handles.particleShader = resources.Shaders().Load("Particle.hlsl");
+        handles.particleGpuShader = resources.Shaders().Load("ParticleGpu.hlsl");
+        handles.particleGpuSimCS = resources.Shaders().Load("ParticleSim.hlsl");
+        handles.particleGpuSortKeysCS = resources.Shaders().Load("ParticleKeys.hlsl");
+        handles.particleGpuSortStepCS = resources.Shaders().Load("ParticleSort.hlsl");
+        handles.particleGpuSortLocalCS = resources.Shaders().Load("ParticleLocal.hlsl");
         const uint32_t indices[]{0, 1, 2};
-        handles.particleIB = resources.CreateIndexBuffer(indices, 3);
+        handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
         scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.deltaTime = m_delta;
         renderer::EffectRenderInputs output;
         scene::CollectParticleInputs(context, output);
@@ -156,7 +156,7 @@ TEST_F(ParticleGpuOwnershipTest, ResetRecreatesEmitterAndMaterialResourcesWithou
 {
     const auto initial = Extract(m_device, *m_resources);
     m_resources->Lifetime().Reset();
-    const auto unrelated = m_resources->CreateConstantBuffer(16);
+    const auto unrelated = m_resources->Buffers().CreateConstant(16);
     const auto recreated = Extract(m_device, *m_resources);
     EXPECT_TRUE(recreated.simulate);
     EXPECT_NE(recreated.runtime.gpuParticleBuffer, initial.runtime.gpuParticleBuffer);
@@ -175,7 +175,7 @@ TEST_F(ParticleGpuOwnershipTest, ShaderReloadWithoutParametersReturnsOldMaterial
     const auto initial = Extract(m_device, *m_resources);
     ASSERT_NE(m_resources->Get(initial.runtime.materialParamsCB), nullptr);
     m_device.m_shaderDescriptor = {};
-    ASSERT_TRUE(m_resources->ReloadShader("ParticleOwnership.hlsl").IsValid());
+    ASSERT_TRUE(m_resources->Shaders().Reload("ParticleOwnership.hlsl").IsValid());
     const auto reloaded = Extract(m_device, *m_resources);
     EXPECT_FALSE(reloaded.runtime.materialParamsCB.IsValid());
     EXPECT_EQ(m_resources->Get(initial.runtime.materialParamsCB), nullptr);
@@ -202,13 +202,13 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
 
     renderer::Camera camera;
     renderer::RenderPassHandles handles;
-    handles.particleShader = resources.LoadShader("Particle.hlsl");
-    handles.particleGpuShader = resources.LoadShader("ParticleGpu.hlsl");
-    handles.particleGpuSimCS = resources.LoadShader("ParticleSim.hlsl");
+    handles.particleShader = resources.Shaders().Load("Particle.hlsl");
+    handles.particleGpuShader = resources.Shaders().Load("ParticleGpu.hlsl");
+    handles.particleGpuSimCS = resources.Shaders().Load("ParticleSim.hlsl");
     handles.particleGpuPSO = handles.particleGpuAlphaPSO = handles.particleGpuPremultipliedPSO
-        = resources.CreatePipelineState({});
+        = resources.Pipelines().Create({});
     const uint32_t indices[]{0, 1, 2};
-    handles.particleIB = resources.CreateIndexBuffer(indices, 3);
+    handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
     ASSERT_TRUE(handles.particleShader && handles.particleGpuShader && handles.particleGpuSimCS && handles.particleIB);
 
     struct BudgetCase {
@@ -315,11 +315,11 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
     settings.particleBudgetEnabled = false;
     settings.selectedObjects.push_back({object.GetID().index, object.GetID().generation});
     renderer::RenderPassHandles handles;
-    handles.particleShader = resources.LoadShader("Particle.hlsl");
-    handles.selectionMaskParticleShader = resources.LoadShader("ParticleSelection.hlsl");
-    const auto pso = resources.CreatePipelineState({});
+    handles.particleShader = resources.Shaders().Load("Particle.hlsl");
+    handles.selectionMaskParticleShader = resources.Shaders().Load("ParticleSelection.hlsl");
+    const auto pso = resources.Pipelines().Create({});
     handles.particlePSO = handles.particleAlphaPSO = handles.particlePremultipliedPSO = handles.selectionMaskPSO = pso;
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+    handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     std::vector<uint32_t> indices;
     constexpr auto QUAD_LIMIT = static_cast<uint32_t>(renderer::kMaxParticleDraw);
     indices.reserve(QUAD_LIMIT * 6);
@@ -327,7 +327,7 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         const uint32_t first = quad * 4;
         indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
     }
-    handles.particleIB = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    handles.particleIB = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.deltaTime = m_delta;
     context.selectionOutlineEnabled = true;
     const std::array<math::Vector2, 4> expectedUv{{{0, 0}, {1, 0}, {0, 1}, {1, 1}}};
@@ -396,11 +396,11 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
 {
     auto& resources = *m_resources;
     renderer::RenderPassHandles handles;
-    handles.particleShader = resources.LoadShader("Particle.hlsl");
-    handles.trailShader = resources.LoadShader("ParticleTrail.hlsl");
-    handles.particlePSO = handles.trailPSO = resources.CreatePipelineState({});
+    handles.particleShader = resources.Shaders().Load("Particle.hlsl");
+    handles.trailShader = resources.Shaders().Load("ParticleTrail.hlsl");
+    handles.particlePSO = handles.trailPSO = resources.Pipelines().Create({});
     constexpr uint32_t QUAD_INDICES[]{0, 1, 2, 2, 1, 3};
-    handles.particleIB = resources.CreateIndexBuffer(QUAD_INDICES, 6);
+    handles.particleIB = resources.Buffers().CreateIndex(QUAD_INDICES, 6);
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     auto& emitter = snapshot->EditView().particles.emplace_back();
     emitter.settings.sortMode = renderer::ParticleSortMode::BackToFront;
@@ -408,9 +408,9 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     emitter.settings.trail.trailRibbon = true;
     emitter.drawCount = 1;
     constexpr uint8_t WHITE[]{255, 255, 255, 255};
-    emitter.runtime.texture = resources.CreateTexture(WHITE, 1, 1);
-    emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
-    emitter.runtime.trailRibbonCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
+    emitter.runtime.texture = resources.Textures().Create(WHITE, 1, 1);
+    emitter.runtime.renderCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
+    emitter.runtime.trailRibbonCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
     ASSERT_TRUE(emitter.runtime.texture.IsValid());
     for (float x : {-8.0f, 9.0f}) {
         auto& particle = emitter.runtime.particles.emplace_back();

@@ -93,10 +93,10 @@ void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, r
         for (auto& particle : initialParticles) {
             particle.age = particle.lifetime = 1.0f;
         }
-        emitter.runtime.gpuParticleBuffer = resources.CreateRWStructuredBuffer(
+        emitter.runtime.gpuParticleBuffer = resources.Buffers().CreateRWStructured(
             initialParticles.data(), static_cast<uint32_t>(particleCapacity), sizeof(GpuParticle));
 
-        emitter.runtime.gpuEmitterCB = resources.CreateConstantBuffer(sizeof(renderer::GpuParticleEmitterCB));
+        emitter.runtime.gpuEmitterCB = resources.Buffers().CreateConstant(sizeof(renderer::GpuParticleEmitterCB));
         emitter.runtime.gpuWriteHead     = 0;
         emitter.runtime.gpuSpawnCount    = 0;
         emitter.runtime.gpuEpoch         = resources.Lifetime().CurrentEpoch();
@@ -372,12 +372,12 @@ void PrepareGpuParticleSort(ParticleEmitter& emitter, uint32_t sortCapacity, ren
         if (runtime.gpuSortBuffer.IsValid()) {
             resources.Release(runtime.gpuSortBuffer.Get());
         }
-        runtime.gpuSortBuffer = resources.CreateRWStructuredBuffer(
+        runtime.gpuSortBuffer = resources.Buffers().CreateRWStructured(
             nullptr, sortCapacity, static_cast<uint32_t>(sizeof(uint32_t) * 2u));
         runtime.gpuSortCapacity = sortCapacity;
     }
     if (!runtime.gpuSortCB.IsValid()) {
-        runtime.gpuSortCB = resources.CreateConstantBuffer(sizeof(renderer::GpuParticleSortCB));
+        runtime.gpuSortCB = resources.Buffers().CreateConstant(sizeof(renderer::GpuParticleSortCB));
     }
 }
 

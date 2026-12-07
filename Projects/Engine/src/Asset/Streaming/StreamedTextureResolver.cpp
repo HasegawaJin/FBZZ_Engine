@@ -97,12 +97,12 @@ renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveG
     Entry* entry = Acquire(reference);
     if (!entry) {
         if (m_missPolicy == MissPolicy::Placeholder) {
-            return resources.GetWhiteTexture();
+            return resources.Textures().GetWhite();
         }
         TextureImportSettings settings;
         const bool flipGreen = GetCachedTextureImportSettings(reference, settings)
             && settings.flipGreen;
-        return resources.LoadTexture(reference, flipGreen);
+        return resources.Textures().Load(reference, flipGreen);
     }
     // 同じテクスチャを貼った物体のうち最も大きく映るものに合わせる。1 つでも大きさ不明なら最高品質。
     if (!(screenPixels > 0.0f) || !std::isfinite(screenPixels)) {
@@ -112,7 +112,7 @@ renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveG
         entry->maxScreenPixels = (std::max)(entry->maxScreenPixels, screenPixels);
     }
     const TextureAsset* asset = Complete(*entry);
-    return asset ? asset->gpuHandle : resources.GetWhiteTexture();
+    return asset ? asset->gpuHandle : resources.Textures().GetWhite();
 }
 
 const TextureAsset* StreamedTextureResolver::ResolveAsset(renderer::ResourceManager& /*resources*/,

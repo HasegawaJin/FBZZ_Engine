@@ -157,11 +157,11 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
             inject.srvBuffers[srv::CLUSTER_INDICES] = h.clusterIndexBuffer;
     }
     // t8
-    inject.srvInputs[srv::SHADOW]        = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    inject.srvInputs[srv::SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     // t28
-    inject.srvInputs[srv::PUNCTUAL_SHADOW]       = resources.GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+    inject.srvInputs[srv::PUNCTUAL_SHADOW]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
     // t31
-    inject.srvInputs[srv::LIGHT_COOKIE]       = resources.GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+    inject.srvInputs[srv::LIGHT_COOKIE]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     if (data.historyValid != 0u)
         // t20: 前フレームの散乱
         inject.srvInputs[srv::FROXEL_HISTORY]   = h.froxelScatterHistory;

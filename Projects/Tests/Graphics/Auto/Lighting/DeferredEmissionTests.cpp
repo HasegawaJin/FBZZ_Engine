@@ -121,24 +121,24 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     // 深度と三つの GBuffer 面を用意し、実際の DepthCopy と DeferredLighting を通す。
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     r::RenderPassHandles handles;
-    handles.depthCopyShader = resources.LoadShader((root / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
-    handles.deferredLightingShader = resources.LoadShader((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
-    resources.Rendering().Shared().stencilVolumeShader = resources.LoadShader((root / "Pipeline/Shadow/StencilVolume.hlsl").generic_string());
-    const auto geometryShader = resources.LoadShader((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
-    handles.defaultPSO = resources.CreatePipelineState({.rasterizer = r::RasterizerMode::SOLID_NOCULL});
-    handles.postprocPSO = resources.CreatePipelineState({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});
+    handles.depthCopyShader = resources.Shaders().Load((root / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
+    handles.deferredLightingShader = resources.Shaders().Load((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+    resources.Rendering().Shared().stencilVolumeShader = resources.Shaders().Load((root / "Pipeline/Shadow/StencilVolume.hlsl").generic_string());
+    const auto geometryShader = resources.Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    handles.defaultPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL});
+    handles.postprocPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});
     auto hdrDesc = r::CameraDepthTargetDesc(1);
     hdrDesc.withStencil = true;
-    const auto hdr = resources.CreateRenderTarget(EXTENT, EXTENT, hdrDesc);
-    const auto gbuffer = resources.CreateRenderTarget(EXTENT, EXTENT, r::CameraDepthTargetDesc(r::GBUFFER_COLOR_COUNT));
+    const auto hdr = resources.RenderTargets().Create(EXTENT, EXTENT, hdrDesc);
+    const auto gbuffer = resources.RenderTargets().Create(EXTENT, EXTENT, r::CameraDepthTargetDesc(r::GBUFFER_COLOR_COUNT));
     const r::Vertex panel[] = {
         {{-1,-1,4}, {0,0,-1}, {1,0,0}, {0,1}}, {{-1,1,4}, {0,0,-1}, {1,0,0}, {0,0}},
         {{1,1,4}, {0,0,-1}, {1,0,0}, {1,0}}, {{1,-1,4}, {0,0,-1}, {1,0,0}, {1,1}}};
     const uint32_t indices[]{0,1,2,0,2,3};
     const math::Vector3 plate[]{{-.13f,-.4f,2}, {-.13f,.4f,2}, {.13f,.4f,2}, {.13f,-.4f,2}};
-    const auto receiver = resources.CreateVertexBuffer(panel, sizeof(panel), sizeof(r::Vertex));
-    const auto occluder = resources.CreateVertexBuffer(plate, sizeof(plate), sizeof(math::Vector3));
-    const auto indexBuffer = resources.CreateIndexBuffer(indices, static_cast<uint32_t>(std::size(indices)));
+    const auto receiver = resources.Buffers().CreateVertex(panel, sizeof(panel), sizeof(r::Vertex));
+    const auto occluder = resources.Buffers().CreateVertex(plate, sizeof(plate), sizeof(math::Vector3));
+    const auto indexBuffer = resources.Buffers().CreateIndex(indices, static_cast<uint32_t>(std::size(indices)));
     ASSERT_TRUE(hdr && gbuffer && geometryShader && receiver && occluder && indexBuffer);
 
     r::Camera camera;
@@ -167,14 +167,14 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     lights.pointLightCount = 1;
     r::PunctualShadowConstantsCB slots{};
     slots.legacyPunctualSlots[0] = {static_cast<float>(r::STENCIL_SHADOW_INDEX), -1, 0, 0};
-    handles.frameCB = resources.CreateConstantBuffer(sizeof(frame));
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(object));
-    handles.lightCB = resources.CreateConstantBuffer(sizeof(lights));
-    handles.shadowCB = resources.CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-    handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
-    handles.punctualShadowCB = resources.CreateConstantBuffer(sizeof(slots));
-    handles.postprocCB = resources.CreateConstantBuffer(sizeof(r::PostProcCB));
-    const auto surface = resources.CreateConstantBuffer(sizeof(material));
+    handles.frameCB = resources.Buffers().CreateConstant(sizeof(frame));
+    handles.objectCB = resources.Buffers().CreateConstant(sizeof(object));
+    handles.lightCB = resources.Buffers().CreateConstant(sizeof(lights));
+    handles.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+    handles.punctualShadowCB = resources.Buffers().CreateConstant(sizeof(slots));
+    handles.postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
+    const auto surface = resources.Buffers().CreateConstant(sizeof(material));
     auto scene = std::make_shared<r::RenderInputs>();
     scene->geometry.EditObjects().emplace_back().colorEligible = true;
     auto& item = scene->items.emplace_back();
@@ -255,9 +255,9 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "Material/Surface/Unlit.hlsl").generic_string());
-        const auto hdr = resources.CreateRenderTarget(extent, extent, renderer::CameraDepthTargetDesc(1));
+        const auto hdr = resources.RenderTargets().Create(extent, extent, renderer::CameraDepthTargetDesc(1));
         std::array<renderer::Vertex, 3> vertices{};
         const std::array<math::Vector3, 3> positions{{{-4, -4, 0}, {-4, 12, 0}, {12, -4, 0}}};
         for (size_t i = 0; i < vertices.size(); ++i) {
@@ -265,22 +265,22 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
             vertices[i].normal = {0, 0, -1};
         }
         const uint32_t indices[]{0, 1, 2};
-        const auto vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-        const auto indexBuffer = resources.CreateIndexBuffer(indices, 3);
+        const auto vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        const auto indexBuffer = resources.Buffers().CreateIndex(indices, 3);
         struct alignas(16) UnlitConstants {
             math::Vector4 albedo;
             uint32_t textureMask = 0, albedoIndex = 0, receiveLighting = 0, padding = 0;
         };
         static_assert(sizeof(UnlitConstants) == 32);
-        const auto opaqueCB = resources.CreateConstantBuffer(sizeof(UnlitConstants));
-        const auto transparentCB = resources.CreateConstantBuffer(sizeof(UnlitConstants));
-        const auto farTransparentCB = resources.CreateConstantBuffer(sizeof(UnlitConstants));
+        const auto opaqueCB = resources.Buffers().CreateConstant(sizeof(UnlitConstants));
+        const auto transparentCB = resources.Buffers().CreateConstant(sizeof(UnlitConstants));
+        const auto farTransparentCB = resources.Buffers().CreateConstant(sizeof(UnlitConstants));
         renderer::RenderPassHandles handles;
-        handles.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        handles.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        handles.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        handles.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+        handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        handles.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         ASSERT_TRUE(shader && hdr && vertexBuffer && indexBuffer && opaqueCB && transparentCB && farTransparentCB
             && handles.frameCB && handles.objectCB && handles.lightCB && handles.shadowCB && handles.advancedGraphicsCB);
         renderer::Camera camera;
@@ -395,24 +395,24 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
     {
         renderer::ResourceManager resources(device);
         renderer::RenderPassHandles handles;
-        handles.particleShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        handles.particleShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "Material/Effects/Particle.hlsl").generic_string());
         const uint32_t quadIndices[]{0, 1, 2, 2, 1, 3};
-        handles.particleIB = resources.CreateIndexBuffer(quadIndices, 6);
-        handles.particlePSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        handles.particleIB = resources.Buffers().CreateIndex(quadIndices, 6);
+        handles.particlePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_READ});
-        handles.particleAlphaPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        handles.particleAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
-        handles.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        handles.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        handles.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        const auto particleCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
-        const auto hdr = resources.CreateRenderTarget(extent, extent,
+        handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        handles.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        handles.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        const auto particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
+        const auto hdr = resources.RenderTargets().Create(extent, extent,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, true, true});
-        const auto depth = resources.CreateRenderTarget(extent, extent, renderer::CameraDepthTargetDesc(0));
+        const auto depth = resources.RenderTargets().Create(extent, extent, renderer::CameraDepthTargetDesc(0));
         const uint8_t whiteRgba[]{255, 255, 255, 255};
-        const auto white = resources.CreateTexture(whiteRgba, 1, 1);
+        const auto white = resources.Textures().Create(whiteRgba, 1, 1);
         ASSERT_TRUE(handles.particleShader && handles.particleIB && handles.particlePSO && handles.particleAlphaPSO
             && handles.frameCB && handles.lightCB && handles.shadowCB && handles.advancedGraphicsCB
             && particleCB && hdr && depth && white);
@@ -532,19 +532,19 @@ TEST_F(DeferredEmissionTest, SlopedReceiverAvoidsPcfSelfShadowAndPreservesBlocke
         renderer::ResourceManager resources(device);
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         const auto loadShader = [&](const char* relative) {
-            return resources.LoadShader((shaderRoot / relative).generic_string());
+            return resources.Shaders().Load((shaderRoot / relative).generic_string());
         };
         const auto shadowShader = loadShader("Pipeline/Shadow/ShadowMap.hlsl");
         const auto geometryShader = loadShader("Pipeline/Deferred/GBuffer.hlsl");
         const auto lightingShader = loadShader("Pipeline/Deferred/DeferredLighting.hlsl");
-        const auto shadowTarget = resources.CreateRenderTarget(shadowExtent, shadowExtent, 0);
-        const auto gbuffer = resources.CreateRenderTarget(extent, extent,
+        const auto shadowTarget = resources.RenderTargets().Create(shadowExtent, shadowExtent, 0);
+        const auto gbuffer = resources.RenderTargets().Create(extent, extent,
             renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
-        const auto hdr = resources.CreateRenderTarget(extent, extent,
+        const auto hdr = resources.RenderTargets().Create(extent, extent,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        const auto geometryState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto geometryState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        const auto lightingState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto lightingState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(shadowShader && geometryShader && lightingShader && shadowTarget && gbuffer && hdr
             && geometryState && lightingState);
@@ -569,8 +569,8 @@ TEST_F(DeferredEmissionTest, SlopedReceiverAvoidsPcfSelfShadowAndPreservesBlocke
             {{-0.7f,  0.7f, 1}, {0, 0, -1}, {1, 0, 0}, {0, 0}},
             {{ 0.7f,  0.7f, 1}, {0, 0, -1}, {1, 0, 0}, {1, 0}},
         };
-        const auto receiverBuffer = resources.CreateVertexBuffer(receiver, sizeof(receiver), sizeof(renderer::Vertex));
-        const auto blockerBuffer = resources.CreateVertexBuffer(blocker, sizeof(blocker), sizeof(renderer::Vertex));
+        const auto receiverBuffer = resources.Buffers().CreateVertex(receiver, sizeof(receiver), sizeof(renderer::Vertex));
+        const auto blockerBuffer = resources.Buffers().CreateVertex(blocker, sizeof(blocker), sizeof(renderer::Vertex));
         ASSERT_TRUE(receiverBuffer && blockerBuffer);
 
         renderer::Camera camera;
@@ -603,14 +603,14 @@ TEST_F(DeferredEmissionTest, SlopedReceiverAvoidsPcfSelfShadowAndPreservesBlocke
         shadow.cascadeCount = 1;
         renderer::PostProcCB post{};
         renderer::AdvancedGraphicsCB advanced{};
-        const auto frameCB = resources.CreateConstantBuffer(sizeof(frame));
-        const auto lightFrameCB = resources.CreateConstantBuffer(sizeof(lightFrame));
-        const auto objectCB = resources.CreateConstantBuffer(sizeof(object));
-        const auto materialCB = resources.CreateConstantBuffer(sizeof(material));
-        const auto lightCB = resources.CreateConstantBuffer(sizeof(light));
-        const auto shadowCB = resources.CreateConstantBuffer(sizeof(shadow));
-        const auto postCB = resources.CreateConstantBuffer(sizeof(post));
-        const auto advancedCB = resources.CreateConstantBuffer(sizeof(advanced));
+        const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
+        const auto lightFrameCB = resources.Buffers().CreateConstant(sizeof(lightFrame));
+        const auto objectCB = resources.Buffers().CreateConstant(sizeof(object));
+        const auto materialCB = resources.Buffers().CreateConstant(sizeof(material));
+        const auto lightCB = resources.Buffers().CreateConstant(sizeof(light));
+        const auto shadowCB = resources.Buffers().CreateConstant(sizeof(shadow));
+        const auto postCB = resources.Buffers().CreateConstant(sizeof(post));
+        const auto advancedCB = resources.Buffers().CreateConstant(sizeof(advanced));
         ASSERT_TRUE(frameCB && lightFrameCB && objectCB && materialCB && lightCB && shadowCB && postCB && advancedCB);
 
         const auto render = [&](int pcfRadius, float strength, bool hasBlocker) {
@@ -666,12 +666,12 @@ TEST_F(DeferredEmissionTest, SlopedReceiverAvoidsPcfSelfShadowAndPreservesBlocke
             lighting.constantBuffers[4] = shadowCB;
             lighting.constantBuffers[5] = postCB;
             lighting.constantBuffers[8] = advancedCB;
-            lighting.textures[3] = resources.GetColorTexture(gbuffer, 2);
-            lighting.textures[5] = resources.GetColorTexture(gbuffer, 0);
-            lighting.textures[6] = resources.GetColorTexture(gbuffer, 1);
-            lighting.textures[7] = resources.GetDepthTexture(gbuffer);
+            lighting.textures[3] = resources.RenderTargets().GetColorTexture(gbuffer, 2);
+            lighting.textures[5] = resources.RenderTargets().GetColorTexture(gbuffer, 0);
+            lighting.textures[6] = resources.RenderTargets().GetColorTexture(gbuffer, 1);
+            lighting.textures[7] = resources.RenderTargets().GetDepthTexture(gbuffer);
             // DeferredLighting.hlsl は平行光の深度を TEX_SHADOW_SLOT (t8) にバインドする。
-            lighting.textures[8] = resources.GetDepthTexture(shadowTarget);
+            lighting.textures[8] = resources.RenderTargets().GetDepthTexture(shadowTarget);
             device.Submit(lighting, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -732,7 +732,7 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
         renderer::ResourceManager resources(device);
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         const auto loadShader = [&](const char* relative) {
-            return resources.LoadShader((shaderRoot / relative).generic_string());
+            return resources.Shaders().Load((shaderRoot / relative).generic_string());
         };
         const auto geometryShader = loadShader("Pipeline/Deferred/GBuffer.hlsl");
         const auto lightingShader = loadShader("Pipeline/Deferred/DeferredLighting.hlsl");
@@ -746,16 +746,16 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
                 "Fiber/FiberBladeGBuffer.hlsl"}) {
             EXPECT_TRUE(loadShader(variant).IsValid()) << variant;
         }
-        const auto gbuffer = resources.CreateRenderTarget(64, 64,
+        const auto gbuffer = resources.RenderTargets().Create(64, 64,
             renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
-        const auto hdr = resources.CreateRenderTarget(64, 64,
+        const auto hdr = resources.RenderTargets().Create(64, 64,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        const auto rayResult = resources.CreateRenderTarget(64, 64,
+        const auto rayResult = resources.RenderTargets().Create(64, 64,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        const auto environment = resources.CreateCubemapRenderTarget(1);
-        const auto geometryState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto environment = resources.RenderTargets().CreateCubemap(1);
+        const auto geometryState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        const auto lightingState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto lightingState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(gbuffer.IsValid());
         ASSERT_TRUE(hdr.IsValid());
@@ -768,14 +768,14 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
             {{0, 0.8f, 0.5f}, {0, 0, 1}, {1, 0, 0}, {0.5f, 0}},
             {{0.8f, -0.8f, 0.5f}, {0, 0, 1}, {1, 0, 0}, {1, 1}},
         };
-        const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+        const auto vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::Vertex));
         ASSERT_TRUE(vertexBuffer.IsValid());
         const uint8_t gray[] = {128, 64, 255, 255};
         const uint8_t black[] = {0, 0, 0, 255};
-        const auto emissionTexture = resources.CreateTexture(gray, 1, 1);
-        const auto blackTexture = resources.CreateTexture(black, 1, 1);
+        const auto emissionTexture = resources.Textures().Create(gray, 1, 1);
+        const auto blackTexture = resources.Textures().Create(black, 1, 1);
         const uint8_t brdfScale[] = {255, 0, 0, 255};
-        const auto brdfTexture = resources.CreateTexture(brdfScale, 1, 1);
+        const auto brdfTexture = resources.Textures().Create(brdfScale, 1, 1);
         ASSERT_TRUE(emissionTexture.IsValid());
         ASSERT_TRUE(blackTexture.IsValid());
         ASSERT_TRUE(brdfTexture.IsValid());
@@ -797,7 +797,7 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
         renderer::AdvancedGraphicsCB advanced{};
         advanced.contactShadowStrength = 1;
         const auto createConstants = [&](const auto& value) {
-            return resources.CreateConstantBuffer(sizeof(value));
+            return resources.Buffers().CreateConstant(sizeof(value));
         };
         const auto frameCB = createConstants(frame);
         const auto objectCB = createConstants(object);
@@ -805,7 +805,7 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
         const auto shadowCB = createConstants(shadow);
         const auto postCB = createConstants(post);
         const auto advancedCB = createConstants(advanced);
-        const auto materialCB = resources.CreateConstantBuffer(sizeof(GBufferMaterialCB));
+        const auto materialCB = resources.Buffers().CreateConstant(sizeof(GBufferMaterialCB));
 
         const auto drawAndRead = [&](GBufferMaterialCB material, bool occlude,
                                      math::Vector4 reflected = {}, bool rayEnabled = false) {
@@ -860,15 +860,15 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
             lighting.constantBuffers[5] = postCB;
             lighting.constantBuffers[8] = advancedCB;
             // 未指定 b12 の末尾にある legacyShapedLightCount もゼロとして読めることを検証する。
-            lighting.textures[3] = resources.GetColorTexture(gbuffer, 2);
-            lighting.textures[5] = resources.GetColorTexture(gbuffer, 0);
-            lighting.textures[6] = resources.GetColorTexture(gbuffer, 1);
-            lighting.textures[7] = resources.GetDepthTexture(gbuffer);
+            lighting.textures[3] = resources.RenderTargets().GetColorTexture(gbuffer, 2);
+            lighting.textures[5] = resources.RenderTargets().GetColorTexture(gbuffer, 0);
+            lighting.textures[6] = resources.RenderTargets().GetColorTexture(gbuffer, 1);
+            lighting.textures[7] = resources.RenderTargets().GetDepthTexture(gbuffer);
             lighting.textures[9] = blackTexture;
-            lighting.textures[16] = resources.GetCubemapTexture(environment);
-            lighting.textures[17] = resources.GetCubemapTexture(environment);
+            lighting.textures[16] = resources.RenderTargets().GetCubemapTexture(environment);
+            lighting.textures[17] = resources.RenderTargets().GetCubemapTexture(environment);
             lighting.textures[18] = brdfTexture;
-            if (rayEnabled) lighting.textures[20] = resources.GetColorTexture(rayResult, 0);
+            if (rayEnabled) lighting.textures[20] = resources.RenderTargets().GetColorTexture(rayResult, 0);
             lighting.textures[24] = blackTexture;
             device.Submit(lighting, resources);
             device.SetRenderTarget({}, resources);
@@ -940,11 +940,11 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
-        const auto hdr = resources.CreateRenderTarget(extent, extent,
+        const auto hdr = resources.RenderTargets().Create(extent, extent,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(shader.IsValid() && hdr.IsValid() && state.IsValid());
         std::array<uint8_t, extent * extent * 4> uniformPixels{}, varyingPixels{};
@@ -960,12 +960,12 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
                 varyingPixels[offset + 3] = 255;
             }
         }
-        const auto uniformNormals = resources.CreateTexture(uniformPixels.data(), extent, extent);
-        const auto varyingNormals = resources.CreateTexture(varyingPixels.data(), extent, extent);
+        const auto uniformNormals = resources.Textures().Create(uniformPixels.data(), extent, extent);
+        const auto varyingNormals = resources.Textures().Create(varyingPixels.data(), extent, extent);
         const uint8_t depthPixels[] = {128, 128, 128, 255};
         const uint8_t blackPixels[] = {0, 0, 0, 255};
-        const auto depth = resources.CreateTexture(depthPixels, 1, 1);
-        const auto black = resources.CreateTexture(blackPixels, 1, 1);
+        const auto depth = resources.Textures().Create(depthPixels, 1, 1);
+        const auto black = resources.Textures().Create(blackPixels, 1, 1);
         ASSERT_TRUE(uniformNormals.IsValid() && varyingNormals.IsValid() && depth.IsValid() && black.IsValid());
         renderer::PerFrameCB frame{};
         frame.view = frame.projection = frame.viewProjection = frame.invViewProjection = math::Matrix4::Identity();
@@ -975,11 +975,11 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
         renderer::ShadowConstantsCB shadow{};
         renderer::PostProcCB post{};
         renderer::AdvancedGraphicsCB advanced{};
-        const auto frameCB = resources.CreateConstantBuffer(sizeof(frame));
-        const auto lightCB = resources.CreateConstantBuffer(sizeof(light));
-        const auto shadowCB = resources.CreateConstantBuffer(sizeof(shadow));
-        const auto postCB = resources.CreateConstantBuffer(sizeof(post));
-        const auto advancedCB = resources.CreateConstantBuffer(sizeof(advanced));
+        const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
+        const auto lightCB = resources.Buffers().CreateConstant(sizeof(light));
+        const auto shadowCB = resources.Buffers().CreateConstant(sizeof(shadow));
+        const auto postCB = resources.Buffers().CreateConstant(sizeof(post));
+        const auto advancedCB = resources.Buffers().CreateConstant(sizeof(advanced));
         ASSERT_TRUE(frameCB.IsValid() && lightCB.IsValid() && shadowCB.IsValid()
             && postCB.IsValid() && advancedCB.IsValid());
         const auto render = [&](renderer::ResourceHandle<renderer::TextureTag> normals,
@@ -1014,7 +1014,7 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
         // 2×2 の各クアッドで隣接法線だけを変え、評価点の法線、材質、深度を固定する。ddx で再フィルターすると実際の BRDF 出力が変わる。
         for (uint8_t roughness : {uint8_t{64}, uint8_t{0}, uint8_t{255}}) {
             const uint8_t materialPixels[] = {128, 128, 128, roughness};
-            const auto material = resources.CreateTexture(materialPixels, 1, 1);
+            const auto material = resources.Textures().Create(materialPixels, 1, 1);
             ASSERT_TRUE(material.IsValid());
             const auto uniform = render(uniformNormals, material);
             const auto varying = render(varyingNormals, material);
@@ -1053,14 +1053,14 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Color/Composite.hlsl").generic_string());
         const renderer::RenderTargetDesc desc{1, renderer::Format::RGBA16F, false};
-        const auto hdr = resources.CreateRenderTarget(1, 1, desc);
-        const auto ssr = resources.CreateRenderTarget(1, 1, desc);
-        const auto ray = resources.CreateRenderTarget(1, 1, desc);
-        const auto output = resources.CreateRenderTarget(1, 1, desc);
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto hdr = resources.RenderTargets().Create(1, 1, desc);
+        const auto ssr = resources.RenderTargets().Create(1, 1, desc);
+        const auto ray = resources.RenderTargets().Create(1, 1, desc);
+        const auto output = resources.RenderTargets().Create(1, 1, desc);
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(shader.IsValid());
         ASSERT_TRUE(hdr.IsValid() && ssr.IsValid() && ray.IsValid() && output.IsValid());
@@ -1071,9 +1071,9 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
         post.saturation = 1;
         post.userBrightness = 1;
         renderer::AdvancedGraphicsCB advanced{};
-        const auto frameCB = resources.CreateConstantBuffer(sizeof(frame));
-        const auto postCB = resources.CreateConstantBuffer(sizeof(post));
-        const auto advancedCB = resources.CreateConstantBuffer(sizeof(advanced));
+        const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
+        const auto postCB = resources.Buffers().CreateConstant(sizeof(post));
+        const auto advancedCB = resources.Buffers().CreateConstant(sizeof(advanced));
         const auto render = [&](bool enabled, float validity, float ssrIntensity,
             math::Vector3 resolvedHdr = math::Vector3{0.125f, 0.25f, 0.5f}) {
             resources.Lifetime().AdvanceFrame();
@@ -1099,9 +1099,9 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
             draw.constantBuffers[0] = frameCB;
             draw.constantBuffers[5] = postCB;
             draw.constantBuffers[8] = advancedCB;
-            draw.textures[5] = resources.GetColorTexture(hdr, 0);
-            draw.textures[19] = resources.GetColorTexture(ssr, 0);
-            if (enabled) draw.textures[20] = resources.GetColorTexture(ray, 0);
+            draw.textures[5] = resources.RenderTargets().GetColorTexture(hdr, 0);
+            draw.textures[19] = resources.RenderTargets().GetColorTexture(ssr, 0);
+            if (enabled) draw.textures[20] = resources.RenderTargets().GetColorTexture(ray, 0);
             device.Submit(draw, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -1143,22 +1143,22 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
         const renderer::RenderTargetDesc description{1, renderer::Format::RGBA16F, false};
-        const auto hdr = resources.CreateRenderTarget(extent, extent, description);
-        const auto material = resources.CreateRenderTarget(extent, extent, description);
-        const auto normals = resources.CreateRenderTarget(extent, extent, description);
-        const auto emission = resources.CreateRenderTarget(extent, extent, description);
-        const auto ray = resources.CreateRenderTarget(extent, extent, description);
-        const auto ssr = resources.CreateRenderTarget(extent, extent, description);
-        const auto environment = resources.CreateCubemapRenderTarget(1);
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto hdr = resources.RenderTargets().Create(extent, extent, description);
+        const auto material = resources.RenderTargets().Create(extent, extent, description);
+        const auto normals = resources.RenderTargets().Create(extent, extent, description);
+        const auto emission = resources.RenderTargets().Create(extent, extent, description);
+        const auto ray = resources.RenderTargets().Create(extent, extent, description);
+        const auto ssr = resources.RenderTargets().Create(extent, extent, description);
+        const auto environment = resources.RenderTargets().CreateCubemap(1);
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         const uint8_t depthPixels[] = {128, 128, 128, 255};
         const uint8_t brdfPixels[] = {255, 0, 0, 255};
-        const auto depth = resources.CreateTexture(depthPixels, 1, 1);
-        const auto brdf = resources.CreateTexture(brdfPixels, 1, 1);
+        const auto depth = resources.Textures().Create(depthPixels, 1, 1);
+        const auto brdf = resources.Textures().Create(brdfPixels, 1, 1);
         ASSERT_TRUE(shader && hdr && material && normals && emission && ray && ssr
             && environment && state && depth && brdf);
         renderer::PerFrameCB frame{};
@@ -1170,11 +1170,11 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
         renderer::PostProcCB post = renderer::MakeScreenPostProcCB(extent, extent);
         renderer::AdvancedGraphicsCB advanced{};
         advanced.iblIntensity = 1; advanced.iblDiffuseScale = 0.5f; advanced.iblSpecularScale = 1;
-        const auto frameCB = resources.CreateConstantBuffer(sizeof(frame));
-        const auto lightCB = resources.CreateConstantBuffer(sizeof(light));
-        const auto shadowCB = resources.CreateConstantBuffer(sizeof(shadow));
-        const auto postCB = resources.CreateConstantBuffer(sizeof(post));
-        const auto advancedCB = resources.CreateConstantBuffer(sizeof(advanced));
+        const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
+        const auto lightCB = resources.Buffers().CreateConstant(sizeof(light));
+        const auto shadowCB = resources.Buffers().CreateConstant(sizeof(shadow));
+        const auto postCB = resources.Buffers().CreateConstant(sizeof(post));
+        const auto advancedCB = resources.Buffers().CreateConstant(sizeof(advanced));
         ASSERT_TRUE(frameCB && lightCB && shadowCB && postCB && advancedCB);
         const math::Vector3 baseEmission{0.5f, 1, 2};
         const auto render = [&](math::Vector4 screen, math::Vector4 traced, float intensity = 1,
@@ -1206,13 +1206,13 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
             draw.constantBuffers[0] = frameCB; draw.constantBuffers[3] = lightCB;
             draw.constantBuffers[4] = shadowCB; draw.constantBuffers[5] = postCB;
             draw.constantBuffers[8] = advancedCB;
-            draw.textures[3] = resources.GetColorTexture(emission, 0);
-            draw.textures[5] = resources.GetColorTexture(material, 0);
-            draw.textures[6] = resources.GetColorTexture(normals, 0); draw.textures[7] = depth;
-            draw.textures[16] = draw.textures[17] = resources.GetCubemapTexture(environment);
+            draw.textures[3] = resources.RenderTargets().GetColorTexture(emission, 0);
+            draw.textures[5] = resources.RenderTargets().GetColorTexture(material, 0);
+            draw.textures[6] = resources.RenderTargets().GetColorTexture(normals, 0); draw.textures[7] = depth;
+            draw.textures[16] = draw.textures[17] = resources.RenderTargets().GetCubemapTexture(environment);
             draw.textures[18] = brdf;
-            if (tracedEnabled) draw.textures[20] = resources.GetColorTexture(ray, 0);
-            if (screenEnabled) draw.textures[23] = resources.GetColorTexture(ssr, 0);
+            if (tracedEnabled) draw.textures[20] = resources.RenderTargets().GetColorTexture(ray, 0);
+            if (screenEnabled) draw.textures[23] = resources.RenderTargets().GetColorTexture(ssr, 0);
             device.Submit(draw, resources); device.SetRenderTarget({}, resources); device.EndFrame();
             m_allowHdrCubeClearMetadataWarning = false;
             std::vector<float> pixels;
@@ -1341,14 +1341,14 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
     {
         renderer::ResourceManager resources(device);
         renderer::RenderPassHandles handles;
-        handles.ssrShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        handles.ssrShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
-        handles.ssrResult = resources.CreateComputeTexture(1, 1);
-        handles.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        handles.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-        const auto gbuffer = resources.CreateRenderTarget(1, 1, renderer::CameraDepthTargetDesc(2));
-        const auto hdr = resources.CreateRenderTarget(1, 1, renderer::CameraDepthTargetDesc(1));
+        handles.ssrResult = resources.RenderTargets().CreateComputeTexture(1, 1);
+        handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        handles.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+        const auto gbuffer = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(2));
+        const auto hdr = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(1));
         ASSERT_TRUE(handles.ssrShader && handles.ssrResult && handles.frameCB
             && handles.advancedGraphicsCB && handles.postprocCB && gbuffer && hdr);
         renderer::Camera camera;
@@ -1395,17 +1395,17 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
     {
         renderer::ResourceManager resources(device);
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        const auto shader = resources.LoadShader((shaderRoot / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
-        const auto copy = resources.LoadShader((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        const auto shader = resources.Shaders().Load((shaderRoot / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
+        const auto copy = resources.Shaders().Load((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
         const renderer::RenderTargetDesc description{1, renderer::Format::RGBA16F, false};
-        const auto hdr = resources.CreateRenderTarget(extent, extent, description);
-        const auto material = resources.CreateRenderTarget(extent, extent, description);
-        const auto normals = resources.CreateRenderTarget(extent, extent, description);
-        const auto target = resources.CreateRenderTarget(extent, extent, description);
-        const auto output = resources.CreateComputeTexture(extent, extent);
-        const auto glassMarkers = resources.CreateRenderTarget(extent, extent, description);
-        const auto glassMarkerSource = resources.CreateRenderTarget(1, 1, description);
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto hdr = resources.RenderTargets().Create(extent, extent, description);
+        const auto material = resources.RenderTargets().Create(extent, extent, description);
+        const auto normals = resources.RenderTargets().Create(extent, extent, description);
+        const auto target = resources.RenderTargets().Create(extent, extent, description);
+        const auto output = resources.RenderTargets().CreateComputeTexture(extent, extent);
+        const auto glassMarkers = resources.RenderTargets().Create(extent, extent, description);
+        const auto glassMarkerSource = resources.RenderTargets().Create(1, 1, description);
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(shader && copy && hdr && material && normals && target && output && glassMarkers && glassMarkerSource && state);
         renderer::Camera camera;
@@ -1415,9 +1415,9 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
         const auto frame = renderer::MakeCameraFrameCB(camera, 0, 0);
         renderer::AdvancedGraphicsCB advanced{};
         advanced.ssrMaxDistance = 3; advanced.ssrThickness = 0.15f; advanced.ssrSteps = 64; advanced.ssrIntensity = 1;
-        const auto frameCB = resources.CreateConstantBuffer(sizeof(frame));
-        const auto advancedCB = resources.CreateConstantBuffer(sizeof(advanced));
-        const auto postCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
+        const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
+        const auto advancedCB = resources.Buffers().CreateConstant(sizeof(advanced));
+        const auto postCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
         ASSERT_TRUE(frameCB && advancedCB && postCB);
         const auto depthByte = [&](float z) {
             return static_cast<uint8_t>(std::lround((camera.m_far - z) / (camera.m_far - camera.m_near) * 255.0f));
@@ -1442,12 +1442,12 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
                     sceneDepthPixels[offset + 3] = 255;
                 }
             }
-            const auto sceneDepth = resources.CreateTexture(sceneDepthPixels.data(), extent, extent);
+            const auto sceneDepth = resources.Textures().Create(sceneDepthPixels.data(), extent, extent);
             EXPECT_TRUE(sceneDepth);
             const uint8_t targetNormalPixels[] = {
                 static_cast<uint8_t>(targetCase == TargetCase::BACK_FACE ? 230 : 26), 128,
                 static_cast<uint8_t>(targetCase == TargetCase::BACK_FACE ? 204 : 51), 255};
-            const auto targetNormal = resources.CreateTexture(targetNormalPixels, 1, 1);
+            const auto targetNormal = resources.Textures().Create(targetNormalPixels, 1, 1);
             EXPECT_TRUE(targetNormal);
             renderer::PostProcCB post{};
             post.reflectionResolveEnabled = post.reflectionSsrEnabled = unified ? 1.0f : 0.0f;
@@ -1462,7 +1462,7 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             device.SetViewport(targetBoundary, 0, extent - targetBoundary, extent);
             renderer::DrawCall fillMarker;
             fillMarker.shader = copy; fillMarker.pipelineState = state; fillMarker.vertexCount = 3;
-            fillMarker.textures[5] = resources.GetColorTexture(glassMarkerSource, 0);
+            fillMarker.textures[5] = resources.RenderTargets().GetColorTexture(glassMarkerSource, 0);
             device.Submit(fillMarker, resources);
             device.SetViewport(0, 0, extent, extent);
             device.SetRenderTarget(material, resources); device.Clear({0.2f, 0.4f, 0.8f, roughness});
@@ -1485,11 +1485,11 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             renderer::ComputeCall dispatch;
             dispatch.shader = shader; dispatch.constantBuffers[0] = frameCB;
             dispatch.constantBuffers[5] = postCB; dispatch.constantBuffers[8] = advancedCB;
-            dispatch.srvInputs[0] = resources.GetColorTexture(material, 0);
-            dispatch.srvInputs[5] = resources.GetColorTexture(hdr, 0);
-            dispatch.srvInputs[6] = resources.GetColorTexture(normals, 0);
+            dispatch.srvInputs[0] = resources.RenderTargets().GetColorTexture(material, 0);
+            dispatch.srvInputs[5] = resources.RenderTargets().GetColorTexture(hdr, 0);
+            dispatch.srvInputs[6] = resources.RenderTargets().GetColorTexture(normals, 0);
             dispatch.srvInputs[7] = dispatch.srvInputs[25] = sceneDepth;
-            dispatch.srvInputs[22] = resources.GetColorTexture(glassMarkers, 0);
+            dispatch.srvInputs[22] = resources.RenderTargets().GetColorTexture(glassMarkers, 0);
             dispatch.uavOutputs[3] = output; dispatch.dispatchX = dispatch.dispatchY = extent / 8;
             EXPECT_TRUE(device.TryDispatch(dispatch, resources));
             device.SetRenderTarget(target, resources);

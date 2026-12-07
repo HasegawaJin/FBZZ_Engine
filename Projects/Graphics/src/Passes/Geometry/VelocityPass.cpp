@@ -77,7 +77,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
 
     const auto opaquePSO =
         GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, false);
-    const auto sceneDepth = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    const auto sceneDepth = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
 
     // 本描画パスと同じ物体をもう一度判定するので、カリング統計はパスを抜けるときに打ち消す。
     const CullStatsRollback rollback(ctx);
@@ -125,10 +125,10 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
                 batcher.Flush();
                 auto& shared = resources.Rendering().Shared();
                 if (!resources.Get(shared.velocityAlphaShader)) {
-                    shared.velocityAlphaShader = resources.LoadShader("Assets/Shaders/Motion/VelocityAlpha.hlsl");
+                    shared.velocityAlphaShader = resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
                 }
                 if (!resources.Get(shared.velocityMaterialCB)) {
-                    shared.velocityMaterialCB = resources.CreateConstantBuffer(item.material.gbufferParams.size());
+                    shared.velocityMaterialCB = resources.Buffers().CreateConstant(item.material.gbufferParams.size());
                 }
                 if (!resources.Get(shared.velocityAlphaShader) || !resources.Get(shared.velocityMaterialCB)) {
                     continue;
@@ -238,7 +238,7 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
                 continue;
             }
             if (!ctx.resources.Get(shared.velocityAlphaShader)) {
-                shared.velocityAlphaShader = ctx.resources.LoadShader("Assets/Shaders/Motion/VelocityAlpha.hlsl");
+                shared.velocityAlphaShader = ctx.resources.Shaders().Load("Assets/Shaders/Motion/VelocityAlpha.hlsl");
             }
             const auto alphaPSO = GetOrCreateMaterialPSO(ctx.resources, renderer::BlendMode::OPAQUE_BLEND,
                 material.doubleSided, material.depthBias, material.depthBiasSlope);

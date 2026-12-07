@@ -49,7 +49,7 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> EnsureSampleSkinningCB(
 
     if (!resources.Get(sample.skinningCB.Get())) {
         sample.skinningCB.Reset();
-        sample.skinningCB = resources.CreateConstantBuffer(sizeof(SkinningCB));
+        sample.skinningCB = resources.Buffers().CreateConstant(sizeof(SkinningCB));
         sample.skinningCBDirty = true;
     }
 

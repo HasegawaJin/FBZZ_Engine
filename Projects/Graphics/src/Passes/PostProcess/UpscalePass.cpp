@@ -41,7 +41,7 @@ void ExecuteUpscalePass(RenderPassContext& ctx)
         return;
     }
 
-    const auto src = ctx.resources.GetColorTexture(ctx.chainOutputRT, 0);
+    const auto src = ctx.resources.RenderTargets().GetColorTexture(ctx.chainOutputRT, 0);
     if (!src.IsValid()) {
         return;
     }

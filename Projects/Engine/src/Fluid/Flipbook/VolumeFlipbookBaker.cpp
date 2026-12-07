@@ -419,25 +419,25 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
     BindGpuOwner(resources);
 
     if (!m_fillShader.IsValid()) {
-        m_fillShader = resources.LoadShader(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kFillShaderPath)));
+        m_fillShader = resources.Shaders().Load(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kFillShaderPath)));
     }
     if (!m_raymarchShader.IsValid()) {
-        m_raymarchShader = resources.LoadShader(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kRaymarchShaderPath)));
+        m_raymarchShader = resources.Shaders().Load(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kRaymarchShaderPath)));
     }
     if (!m_fillShader.IsValid() || !m_raymarchShader.IsValid()) {
         outError = "ベイク用シェーダーを読み込めません (Assets/Shaders/Bake/VolumeFlipbook)";
         return false;
     }
     if (!m_pipeline.IsValid()) {
-        m_pipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
+        m_pipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
                                                      renderer::BlendMode::OPAQUE_BLEND,
                                                      renderer::DepthMode::DEPTH_OFF });
     }
     if (!m_fillConstants.IsValid()) {
-        m_fillConstants = resources.CreateConstantBuffer(sizeof(VolumeFillHeader));
+        m_fillConstants = resources.Buffers().CreateConstant(sizeof(VolumeFillHeader));
     }
     if (!m_raymarchConstants.IsValid()) {
-        m_raymarchConstants = resources.CreateConstantBuffer(sizeof(RaymarchConstants));
+        m_raymarchConstants = resources.Buffers().CreateConstant(sizeof(RaymarchConstants));
     }
     if (!m_pipeline.IsValid() || !m_fillConstants.IsValid() || !m_raymarchConstants.IsValid()) {
         outError = "ベイク用のパイプラインまたは定数バッファを作れません";
@@ -445,7 +445,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
     }
     for (auto& buffer : m_puffBuffers) {
         if (!buffer.IsValid()) {
-            buffer = resources.CreateStructuredBuffer(nullptr, kVolumeFillMaxPuffs, sizeof(VolumeFillPuffGpu));
+            buffer = resources.Buffers().CreateStructured(nullptr, kVolumeFillMaxPuffs, sizeof(VolumeFillPuffGpu));
         }
         if (!buffer.IsValid()) {
             outError = "puff 用の StructuredBuffer を作れません";
@@ -456,8 +456,8 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
     if (m_volumeResolution != volumeResolution) {
         m_medium.Reset();
         m_velocity.Reset();
-        m_medium = resources.CreateComputeTexture3D(volumeResolution, volumeResolution, volumeResolution);
-        m_velocity = resources.CreateComputeTexture3D(volumeResolution, volumeResolution, volumeResolution);
+        m_medium = resources.RenderTargets().CreateComputeTexture3D(volumeResolution, volumeResolution, volumeResolution);
+        m_velocity = resources.RenderTargets().CreateComputeTexture3D(volumeResolution, volumeResolution, volumeResolution);
         m_volumeResolution = volumeResolution;
     }
     if (!m_medium.IsValid() || !m_velocity.IsValid()) {
@@ -468,7 +468,7 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
 
     if (m_tileSize != tileSize) {
         m_target.Reset();
-        m_target = resources.CreateRenderTarget(tileSize * kRaymarchTiles, tileSize,
+        m_target = resources.RenderTargets().Create(tileSize * kRaymarchTiles, tileSize,
                                                 renderer::RenderTargetDesc{ 1, renderer::Format::RGBA16F, false });
         m_tileSize = tileSize;
         m_previewTile = 0;
@@ -696,10 +696,10 @@ bool VolumeFlipbookBaker::EnsureFluidGpu(renderer::ResourceManager& resources, s
                                          std::string& outError)
 {
     if (!m_uploadShader.IsValid()) {
-        m_uploadShader = resources.LoadShader(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kUploadShaderPath)));
+        m_uploadShader = resources.Shaders().Load(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kUploadShaderPath)));
     }
     if (!m_uploadConstants.IsValid()) {
-        m_uploadConstants = resources.CreateConstantBuffer(sizeof(UploadConstants));
+        m_uploadConstants = resources.Buffers().CreateConstant(sizeof(UploadConstants));
     }
     if (!m_uploadShader.IsValid() || !m_uploadConstants.IsValid()) {
         outError = "流体の転送シェーダーを読み込めません (Assets/Shaders/Bake/VolumeFlipbook/VolumeUpload.cs.hlsl)";
@@ -717,10 +717,10 @@ bool VolumeFlipbookBaker::EnsureFluidGpu(renderer::ResourceManager& resources, s
     const std::uint32_t cells = resolution * resolution * resolution;
     for (std::size_t i = 0; i < kPuffBufferRing; ++i) {
         if (!m_fluidMediumBuffers[i].IsValid()) {
-            m_fluidMediumBuffers[i] = resources.CreateStructuredBuffer(nullptr, cells, sizeof(math::Vector4));
+            m_fluidMediumBuffers[i] = resources.Buffers().CreateStructured(nullptr, cells, sizeof(math::Vector4));
         }
         if (!m_fluidVelocityBuffers[i].IsValid()) {
-            m_fluidVelocityBuffers[i] = resources.CreateStructuredBuffer(nullptr, cells, sizeof(math::Vector4));
+            m_fluidVelocityBuffers[i] = resources.Buffers().CreateStructured(nullptr, cells, sizeof(math::Vector4));
         }
         if (!m_fluidMediumBuffers[i].IsValid() || !m_fluidVelocityBuffers[i].IsValid()) {
             outError = "流体用の StructuredBuffer を作れません";

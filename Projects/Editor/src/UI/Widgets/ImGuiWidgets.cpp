@@ -163,7 +163,7 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
     PickerThumb t;
     if (res && imgui) {
         if (IsImageExt(ext)) {
-            const auto h = res->LoadTexture(absPath);
+            const auto h = res->Textures().Load(absPath);
             if (h.IsValid()) {
                 t.texId = imgui->GetImTextureID(h, *res);
                 if (const renderer::ITexture* texture = res->Get(h)) {
@@ -178,7 +178,7 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
                 // アルベドテクスチャがあればそれを、無ければアルベド色をスウォッチにする。
                 if (auto tx = m->textures.find("albedo");
                     tx != m->textures.end() && !tx->second.empty()) {
-                    const auto h = res->LoadTexture(
+                    const auto h = res->Textures().Load(
                         asset::AssetManager::ResolveAssetPath(tx->second));
                     if (h.IsValid()) {
                         t.texId = imgui->GetImTextureID(h, *res);
@@ -258,7 +258,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     cached.metaWriteTime = metaWriteTime;
     cached.resolved = true;
 
-    const auto handle = s_thumbnailResources->LoadTexture(absPath);
+    const auto handle = s_thumbnailResources->Textures().Load(absPath);
     const renderer::ITexture* texture = handle.IsValid()
         ? s_thumbnailResources->Get(handle) : nullptr;
     if (texture == nullptr) {
@@ -359,7 +359,7 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
 
     entry = {};
     entry.resolved     = true;
-    const auto handle = s_thumbnailResources->LoadTexture(
+    const auto handle = s_thumbnailResources->Textures().Load(
         asset::AssetManager::ResolveAssetPath(texturePath));
     const renderer::ITexture* texture = handle.IsValid()
         ? s_thumbnailResources->Get(handle) : nullptr;

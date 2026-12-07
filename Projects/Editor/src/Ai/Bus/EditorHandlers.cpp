@@ -189,7 +189,7 @@ Outcome DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
 
     // `guid:` 参照も含めて AssetManager に解決させる (.mat の shader フィールドは guid 形式)。
     const std::string resolved = asset::AssetManager::ResolveAssetPath(path);
-    const auto handle = ctx.resources->LoadShader(resolved.empty() ? path : resolved);
+    const auto handle = ctx.resources->Shaders().Load(resolved.empty() ? path : resolved);
     const renderer::IShader* shader = handle.IsValid() ? ctx.resources->Get(handle) : nullptr;
     if (shader == nullptr) {
         return Outcome::Err("SHADER_NOT_FOUND", "シェーダーを読み込めません: " + path);

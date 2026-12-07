@@ -18,6 +18,7 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
+class ResourceRegistry;
 struct Vertex;
 struct SkinnedVertex;
 
@@ -119,10 +120,10 @@ public:
                                uint32_t indexCount, MeshletGeometry& outGeometry);
 
     /// @brief Invalidates entries that use a released source or blob handle.
-    FBZZ_GRAPHICS_API void Invalidate(ResourceManager& resources, ResourceHandle<BufferTag> buffer);
+    FBZZ_GRAPHICS_API void Invalidate(ResourceRegistry& resources, ResourceHandle<BufferTag> buffer);
 
-    /// @brief Releases every cached blob through its owning ResourceManager.
-    FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
+    /// @brief Releases every cached blob through its owning ResourceRegistry.
+    FBZZ_GRAPHICS_API void Release(ResourceRegistry& resources);
 
 private:
     [[nodiscard]] bool PrepareImpl(ResourceManager& resources, ResourceHandle<BufferTag> vertexBuffer,

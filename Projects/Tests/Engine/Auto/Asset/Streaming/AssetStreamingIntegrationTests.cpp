@@ -666,7 +666,7 @@ TEST_F(MaterialPathScratchTest, ShaderReleaseAndResourceResetDoNotReuseRetiredBi
     ASSERT_NE(material,nullptr);
     EXPECT_NE(material->shader,shader);
     EXPECT_EQ(material->paramsBuffer,buffer);
-    EXPECT_TRUE(m_resources.ReloadShader("MaterialPathScratchFixture.hlsl").IsValid());
+    EXPECT_TRUE(m_resources.Shaders().Reload("MaterialPathScratchFixture.hlsl").IsValid());
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
@@ -769,7 +769,7 @@ TEST_F(AssetStreamingIntegrationTest, ConsumerLeasePreventsEvictionAndReloadsAft
         ~MissPolicyRestore() { resolver.SetMissPolicy(saved); }
     } restore{resolver, resolver.GetMissPolicy()};
     resolver.SetMissPolicy(asset::StreamedTextureResolver::MissPolicy::Placeholder);
-    const auto white = m_resources.GetWhiteTexture();
+    const auto white = m_resources.Textures().GetWhite();
     ASSERT_TRUE(white.IsValid());
     uint32_t width = 0, height = 0;
     const auto pending = resolver.ResolveGpuWithSourceSize(m_resources, path, width, height);
@@ -826,19 +826,19 @@ TEST_F(AssetStreamingIntegrationTest, PendingTextureUsesPlaceholderWithoutSynchr
     auto& resolver = asset::StreamedTextureResolver::Engine();
     const auto savedPolicy = resolver.GetMissPolicy();
     resolver.SetMissPolicy(asset::StreamedTextureResolver::MissPolicy::Placeholder);
-    const auto white = m_resources.GetWhiteTexture();
+    const auto white = m_resources.Textures().GetWhite();
     EXPECT_TRUE(white.IsValid());
     if (!white.IsValid()) {
         resolver.SetMissPolicy(savedPolicy);
         return;
     }
 
-    const uint64_t syncAttemptsBefore = m_resources.GetSynchronousTextureLoadStats().attempts;
+    const uint64_t syncAttemptsBefore = m_resources.Textures().GetSynchronousLoadStats().attempts;
     const auto missingPath = m_temp.File("missing-texture.tga").generic_string();
     const auto resolved = resolver.ResolveGpu(m_resources, missingPath);
     EXPECT_EQ(resolved, white);
     EXPECT_EQ(m_renderer.fileLoads, 0);
-    EXPECT_EQ(m_resources.GetSynchronousTextureLoadStats().attempts, syncAttemptsBefore);
+    EXPECT_EQ(m_resources.Textures().GetSynchronousLoadStats().attempts, syncAttemptsBefore);
     resolver.SetMissPolicy(savedPolicy);
 }
 
@@ -976,7 +976,7 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
     };
     const auto* outer = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 200, nullptr);
     ASSERT_NE(outer, nullptr); ASSERT_TRUE(nestedRan);
-    EXPECT_EQ(m_resources.GetShaderCapabilities(outer->shader).vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
+    EXPECT_EQ(m_resources.Shaders().GetCapabilities(outer->shader).vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
     EXPECT_EQ(TextureMask(*outer), 5u);
     float color = 0; std::memcpy(&color, outer->paramData.data(), sizeof(color)); EXPECT_FLOAT_EQ(color, 0.2f);
     EXPECT_EQ(outerSnapshot->Data().textureOverrides.at("albedo"), first);

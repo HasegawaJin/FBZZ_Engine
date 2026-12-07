@@ -51,7 +51,7 @@ protected:
         m_bundle.renderer->SetRenderWaitPump(&PumpGpuWaitMessages);
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
-        m_output = m_resources->CreateRenderTarget(16, 16, {1, renderer::Format::RGBA8, false});
+        m_output = m_resources->RenderTargets().Create(16, 16, {1, renderer::Format::RGBA8, false});
         ASSERT_TRUE(m_output.IsValid());
     }
     void TearDown() override
@@ -101,18 +101,18 @@ protected:
 /// @brief Records real draw and keeps submitted constant bytes.
 TEST_F(ThreadedRenderingTest, RecordsRealDrawAndKeepsSubmittedConstantBytes)
 {
-    const auto* material = m_resources->GetErrorMaterial(false);
+    const auto* material = m_resources->Shaders().GetErrorMaterial(false);
     ASSERT_NE(material, nullptr);
-    const auto state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     const std::array<math::Vector3, 3> positions{{{-1, -1, 0.5f}, {-1, 3, 0.5f}, {3, -1, 0.5f}}};
     std::array<renderer::Vertex, 3> vertices{};
     for (size_t index = 0; index < vertices.size(); ++index) vertices[index].position = positions[index];
     const uint32_t indices[] = {0, 1, 2};
-    const auto vertex = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    const auto index = m_resources->CreateIndexBuffer(indices, 3);
-    const auto cameraBuffer = m_resources->CreateConstantBuffer(sizeof(math::Matrix4) * 3);
-    const auto objectBuffer = m_resources->CreateConstantBuffer(sizeof(math::Matrix4));
+    const auto vertex = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    const auto index = m_resources->Buffers().CreateIndex(indices, 3);
+    const auto cameraBuffer = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 3);
+    const auto objectBuffer = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4));
     const std::array<math::Matrix4, 3> camera{math::Matrix4::Identity(), math::Matrix4::Identity(), math::Matrix4::Identity()};
     auto world = math::Matrix4::Identity();
     renderer::DrawCall call;
@@ -161,12 +161,12 @@ cbuffer Input : register(b5) { float4 tint; };
 )hlsl";
         ASSERT_TRUE(shader.good());
     }
-    const auto computeShader = m_resources->LoadShader(path.generic_string());
-    const auto copyShader = m_resources->LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    const auto computeShader = m_resources->Shaders().Load(path.generic_string());
+    const auto copyShader = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "PostProcess/Color/CopyColor.hlsl").generic_string());
-    const auto texture = m_resources->CreateComputeTexture(16, 16);
-    const auto constants = m_resources->CreateConstantBuffer(sizeof(math::Vector4));
-    const auto state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto texture = m_resources->RenderTargets().CreateComputeTexture(16, 16);
+    const auto constants = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(computeShader && copyShader && texture && constants && state);
     renderer::ComputeCall compute;
@@ -197,11 +197,11 @@ TEST_F(ThreadedRenderingTest, ColorAttachmentsPreserveSelectionAfterRejectionAnd
 {
     auto& r = *m_bundle.renderer;
     auto& resources = *m_resources;
-    const auto other = resources.CreateRenderTarget(16, 16, {2, renderer::Format::RGBA8, false});
-    const auto smallerTarget = resources.CreateRenderTarget(8, 8, {1, renderer::Format::RGBA8, false});
-    const auto hdr = resources.CreateRenderTarget(16, 16, {1, renderer::Format::RGBA16F, false});
-    const auto depth = resources.CreateRenderTarget(16, 16, {1, renderer::Format::RGBA8, true});
-    const auto retired = resources.CreateRenderTarget(16, 16, {1, renderer::Format::RGBA8, false});
+    const auto other = resources.RenderTargets().Create(16, 16, {2, renderer::Format::RGBA8, false});
+    const auto smallerTarget = resources.RenderTargets().Create(8, 8, {1, renderer::Format::RGBA8, false});
+    const auto hdr = resources.RenderTargets().Create(16, 16, {1, renderer::Format::RGBA16F, false});
+    const auto depth = resources.RenderTargets().Create(16, 16, {1, renderer::Format::RGBA8, true});
+    const auto retired = resources.RenderTargets().Create(16, 16, {1, renderer::Format::RGBA8, false});
     ASSERT_TRUE(other && smallerTarget && hdr && depth && retired);
     resources.Release(retired);
     using Attachment = renderer::RenderTargetColorAttachment;
@@ -237,13 +237,13 @@ TEST_F(ThreadedRenderingTest, ColorAttachmentsPreserveSelectionAfterRejectionAnd
     ASSERT_EQ(width, 16u); ASSERT_EQ(height, 16u);
     const auto center = (8u * width + 8u) * 4u;
     EXPECT_NEAR(untouched[center + 1], 0, 0.002f); EXPECT_NEAR(untouched[center + 2], 1, 0.002f);
-    const auto copy = resources.LoadShader(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/PostProcess/Color/CopyColor.hlsl");
-    const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto copy = resources.Shaders().Load(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/PostProcess/Color/CopyColor.hlsl");
+    const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(copy && state);
     renderer::DrawCall draw;
     draw.shader = copy; draw.pipelineState = state; draw.vertexCount = 3;
-    draw.textures[5] = resources.GetColorTexture(other, 1);
+    draw.textures[5] = resources.RenderTargets().GetColorTexture(other, 1);
     Begin(2);
     r.Submit(draw, resources);
     End();

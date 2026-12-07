@@ -34,7 +34,7 @@ void ExecuteContactShadowsPass(RenderPassContext& ctx)
     csDC.constantBuffers[cb::CAMERA] = h.frameCB;
     csDC.constantBuffers[cb::LIGHT] = h.lightCB;
     csDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
-    csDC.srvInputs[srv::DEPTH] = resources.GetDepthTexture(depthTarget);
+    csDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(depthTarget);
     csDC.uavOutputs[uav::CONTACT_SHADOW] = ctx.Res().Texture(resname::CONTACT_SHADOW_RESULT);
     csDC.dispatchX          = (ctx.width  / 2 + 7) / 8;
     csDC.dispatchY          = (ctx.height / 2 + 7) / 8;

@@ -515,7 +515,7 @@ TEST_F(TextureCachePathTest, CacheIdentityPreservesCaseSensitiveSourceResolverIn
         TexturePathTestRhi backend(result);
         renderer::ResourceManager resources(backend);
         const std::string reference = "CaseSensitiveAlias\\FirstRaw.dds";
-        const auto texture = resources.LoadTexture(reference);
+        const auto texture = resources.Textures().Load(reference);
         ASSERT_NE(resources.Get(texture), nullptr);
         const auto version = resources.Get(texture)->GetContentVersion();
         ASSERT_EQ(inputs.assetPaths.size(), 1u);
@@ -525,11 +525,11 @@ TEST_F(TextureCachePathTest, CacheIdentityPreservesCaseSensitiveSourceResolverIn
         EXPECT_EQ(inputs.texturePaths[0], "CaseSensitiveSource/FirstRaw.dds");
         EXPECT_EQ(backend.sourcePaths[0], "CaseSensitiveSource/FirstRaw.dds");
 #if defined(_WIN32)
-        EXPECT_EQ(resources.FindCachedTexture("casesensitivealias/firstrAw.dds"), texture);
+        EXPECT_EQ(resources.Textures().FindCached("casesensitivealias/firstrAw.dds"), texture);
 #else
-        EXPECT_FALSE(resources.FindCachedTexture("casesensitivealias/firstrAw.dds").IsValid());
+        EXPECT_FALSE(resources.Textures().FindCached("casesensitivealias/firstrAw.dds").IsValid());
 #endif
-        EXPECT_EQ(resources.ReloadTexture(reference), texture);
+        EXPECT_EQ(resources.Textures().Reload(reference), texture);
         ASSERT_NE(resources.Get(texture), nullptr);
         EXPECT_GT(resources.Get(texture)->GetContentVersion(), version);
         ASSERT_EQ(inputs.assetPaths.size(), 2u);
@@ -539,9 +539,9 @@ TEST_F(TextureCachePathTest, CacheIdentityPreservesCaseSensitiveSourceResolverIn
         EXPECT_EQ(inputs.texturePaths[1], inputs.texturePaths[0]);
         EXPECT_EQ(backend.sourcePaths[1], backend.sourcePaths[0]);
 #if defined(_WIN32)
-        EXPECT_EQ(resources.LoadTexture("casesensitivealias/firstrAw.dds"), texture);
+        EXPECT_EQ(resources.Textures().Load("casesensitivealias/firstrAw.dds"), texture);
 #else
-        EXPECT_EQ(resources.LoadTexture(reference), texture);
+        EXPECT_EQ(resources.Textures().Load(reference), texture);
 #endif
         EXPECT_EQ(inputs.assetPaths.size(), 2u);
         EXPECT_EQ(inputs.texturePaths.size(), 2u);
@@ -635,7 +635,7 @@ protected:
         renderer::RendererBundle native{std::make_unique<TestRhi>(m_result), std::make_unique<TestGui>(m_result)};
         m_bundle = renderer::EnableRenderThread(std::move(native));
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
-        m_constants = m_resources->CreateConstantBuffer(sizeof(int));
+        m_constants = m_resources->Buffers().CreateConstant(sizeof(int));
     }
     void TearDown() override
     {
@@ -1002,8 +1002,8 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_rhi);
         const auto shaderPath = m_temp.File("OwnedSkinning.hlsl");
         std::ofstream(shaderPath) << "float4 main() : SV_Target { return 0; }";
-        m_handles.skinningComputeCS = m_resources->LoadShader(shaderPath.generic_string());
-        m_handles.skinningCB = m_resources->CreateConstantBuffer(16);
+        m_handles.skinningComputeCS = m_resources->Shaders().Load(shaderPath.generic_string());
+        m_handles.skinningCB = m_resources->Buffers().CreateConstant(16);
         ASSERT_TRUE(m_handles.skinningComputeCS.IsValid());
     }
     void TearDown() override
@@ -1017,8 +1017,8 @@ protected:
     {
         std::array<renderer::SkinnedVertex, 3> vertices{};
         vertices[0].position.x = 2;
-        auto source = m_resources->CreateStructuredBuffer(vertices.data(), 3, sizeof(renderer::SkinnedVertex));
-        auto output = m_resources->CreateGpuWritableVertexBuffer(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        auto source = m_resources->Buffers().CreateStructured(vertices.data(), 3, sizeof(renderer::SkinnedVertex));
+        auto output = m_resources->Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         return {source, {}, output, 3, 0, 1};
     }
     testkit::TempDir m_temp;
@@ -1040,7 +1040,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     m_probe.bindless = true;
     m_settings.gpuInstancing = true;
     m_handles.gbufferShader = m_handles.skinningComputeCS;
-    m_handles.objectCB = m_resources->CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+    m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     renderer::RenderPassContext skinning{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     skinning.skinningRequests = {Request(), Request()};
     skinning.skinningMatrices = {math::Matrix4::Identity()};
@@ -1063,7 +1063,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     renderer::DrawCall call;
     call.shader = m_handles.gbufferShader;
     call.vertexCount = 3;
-    call.deformationSource = m_resources->CreateVertexBuffer(&source, sizeof(source), sizeof(source));
+    call.deformationSource = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     const renderer::PerObjectCB object{};
     const auto submit = [&](renderer::ResourceHandle<renderer::BufferTag> output) {
         renderer::InstanceBatcher batch(context, call.shader, call.shader, false);
@@ -1105,7 +1105,7 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
     context.skinningMatrices = {math::Matrix4::Identity()};
     auto& legacy = context.skinningRequests.back();
     legacy.boneCount = 0;
-    legacy.bonePalette = m_resources->CreateStructuredBuffer(context.skinningMatrices.data(), 1, sizeof(math::Matrix4));
+    legacy.bonePalette = m_resources->Buffers().CreateStructured(context.skinningMatrices.data(), 1, sizeof(math::Matrix4));
     m_probe.operations = 0;
     renderer::ExecuteSkinningRequests(context);
     EXPECT_EQ(m_probe.operations, 1u);
@@ -1260,7 +1260,7 @@ TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirm
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     const auto first = Request();
     auto second = first;
-    second.outputVertices = m_resources->CreateGpuWritableVertexBuffer(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+    second.outputVertices = m_resources->Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     context.skinningRequests = {first, second}; context.skinningMatrices = {math::Matrix4::Identity()};
     renderer::ExecuteSkinningRequests(context);
     EXPECT_EQ(m_probe.attempts, 3u); EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u);
@@ -1449,7 +1449,7 @@ TEST_F(ThreadedRhiTest, ArcAndCapsuleKeepTheirExistingSegmentCounts)
 /// @brief Resource summary matches detailed ledger after release.
 TEST_F(ThreadedRhiTest, ResourceSummaryMatchesDetailedLedgerAfterRelease)
 {
-    const auto second = m_resources->CreateConstantBuffer(sizeof(int));
+    const auto second = m_resources->Buffers().CreateConstant(sizeof(int));
     std::vector<core::AllocationInfo> live;
     m_resources->Diagnostics().CollectLiveDebugResources(live);
     EXPECT_EQ(m_resources->Diagnostics().GetLiveDebugResourceCount(), live.size());
@@ -1761,9 +1761,9 @@ TEST_F(ThreadedRhiTest, ResourceReleaseDrainsRecordedReferencesBeforeDestroyingH
 TEST_F(ThreadedRhiTest, GroupedBufferStatesObserveQueuedBytesAndRejectReleasedGenerations)
 {
     const std::array<uint32_t, 4> original{3, 5, 7, 11};
-    const auto released = m_resources->CreateVertexBuffer(original.data(), sizeof(original), sizeof(uint32_t));
+    const auto released = m_resources->Buffers().CreateVertex(original.data(), sizeof(original), sizeof(uint32_t));
     m_resources->Release(released);
-    const auto current = m_resources->CreateVertexBuffer(original.data(), sizeof(original), sizeof(uint32_t));
+    const auto current = m_resources->Buffers().CreateVertex(original.data(), sizeof(original), sizeof(uint32_t));
     ASSERT_TRUE(current.IsValid());
     ASSERT_EQ(current.id, released.id);
     ASSERT_NE(current.gen, released.gen);
@@ -1773,7 +1773,7 @@ TEST_F(ThreadedRhiTest, GroupedBufferStatesObserveQueuedBytesAndRejectReleasedGe
     m_bundle.renderer->BeginCpuFrame(1);
     const std::array<uint32_t, 4> updated{13, 17, 19, 23};
     m_resources->Update(current, updated.data(), sizeof(updated));
-    m_resources->GetBufferStates(handles, states);
+    m_resources->Buffers().GetStates(handles, states);
     EXPECT_TRUE(states[0].live);
     EXPECT_EQ(states[0].sizeBytes, sizeof(updated));
     EXPECT_EQ(states[0].stride, sizeof(uint32_t));
@@ -1783,7 +1783,7 @@ TEST_F(ThreadedRhiTest, GroupedBufferStatesObserveQueuedBytesAndRejectReleasedGe
     EXPECT_TRUE(states[3].live);
     EXPECT_EQ(states[3].contentVersion, states[0].contentVersion);
     renderer::BufferResourceMetadata accepted;
-    ASSERT_TRUE(m_resources->GetBufferMetadata(current, accepted));
+    ASSERT_TRUE(m_resources->Buffers().GetMetadata(current, accepted));
     EXPECT_GT(accepted.contentVersion, states[0].contentVersion);
     std::array<uint32_t, 4> copied{};
     const auto* native = m_resources->Get(current);
@@ -1798,13 +1798,13 @@ TEST_F(ThreadedRhiTest, GroupedBufferStatesObserveQueuedBytesAndRejectReleasedGe
 TEST_F(ThreadedRhiTest, GroupedBufferStatesResolveOnTheWorkerInsideAnExistingOperation)
 {
     const std::array<uint32_t, 2> bytes{31, 47};
-    const auto buffer = m_resources->CreateVertexBuffer(bytes.data(), sizeof(bytes), sizeof(uint32_t));
+    const auto buffer = m_resources->Buffers().CreateVertex(bytes.data(), sizeof(bytes), sizeof(uint32_t));
     const std::array<renderer::ResourceHandle<renderer::BufferTag>, 2> handles{buffer, buffer};
     std::array<renderer::BufferResourceState, 2> states;
     bool ranOnWorker = false;
     m_bundle.renderer->ExecuteResourceOperation([&] {
         ranOnWorker = m_bundle.renderer->IsRenderThread();
-        m_resources->GetBufferStates(handles, states);
+        m_resources->Buffers().GetStates(handles, states);
     });
     EXPECT_TRUE(ranOnWorker);
     EXPECT_TRUE(states[0].live);
@@ -1842,7 +1842,7 @@ TEST_F(ThreadedRhiTest, BufferReadScopeFallsBackOnceWhenANativeGetterQueuesAWrit
 {
     m_result.bufferTracksWrites = true;
     const uint32_t original = 7, updated = 41;
-    const auto buffer = m_resources->CreateVertexBuffer(&original, sizeof(original), sizeof(original));
+    const auto buffer = m_resources->Buffers().CreateVertex(&original, sizeof(original), sizeof(original));
     const std::array handles{buffer};
     std::array<renderer::BufferResourceState, 1> states;
     renderer::buffer_state_detail::BufferStateReadScope reads(*m_resources, *m_bundle.renderer);
@@ -1863,7 +1863,7 @@ TEST_F(ThreadedRhiTest, BufferReadScopeFallsBackOnceWhenANativeGetterQueuesAWrit
 TEST_F(ThreadedRhiTest, BufferReadScopeRejectsAResetOrReplacedGenerationDuringNativeGetters)
 {
     const uint32_t source = 7;
-    const auto old = m_resources->CreateVertexBuffer(&source, sizeof(source), sizeof(source));
+    const auto old = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     std::array handles{old};
     std::array<renderer::BufferResourceState, 1> states;
     renderer::buffer_state_detail::BufferStateReadScope reads(*m_resources, *m_bundle.renderer);
@@ -1871,7 +1871,7 @@ TEST_F(ThreadedRhiTest, BufferReadScopeRejectsAResetOrReplacedGenerationDuringNa
     renderer::ResourceHandle<renderer::BufferTag> replacement;
     m_result.bufferSizeProbe = [&] {
         m_resources->Release(old);
-        replacement = m_resources->CreateVertexBuffer(&source, sizeof(source), sizeof(source));
+        replacement = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     };
     EXPECT_FALSE(reads.Read(handles, states));
     EXPECT_FALSE(states[0].live);
@@ -1892,9 +1892,9 @@ TEST_F(ThreadedRhiTest, BufferReadScopeRereadsSourceAndOutputAtTheirOriginalPosi
 {
     m_result.bufferTracksWrites = true;
     const uint32_t originalBoneIndex = 0, invalidBoneIndex = 9;
-    const auto source = m_resources->CreateVertexBuffer(&originalBoneIndex, sizeof(originalBoneIndex), sizeof(originalBoneIndex));
-    const auto output = m_resources->CreateVertexBuffer(&originalBoneIndex, sizeof(originalBoneIndex), sizeof(originalBoneIndex));
-    const auto structured = m_resources->CreateStructuredBuffer(&originalBoneIndex, 1, sizeof(originalBoneIndex));
+    const auto source = m_resources->Buffers().CreateVertex(&originalBoneIndex, sizeof(originalBoneIndex), sizeof(originalBoneIndex));
+    const auto output = m_resources->Buffers().CreateVertex(&originalBoneIndex, sizeof(originalBoneIndex), sizeof(originalBoneIndex));
+    const auto structured = m_resources->Buffers().CreateStructured(&originalBoneIndex, 1, sizeof(originalBoneIndex));
     auto* borrowedSource = m_resources->Get(source);
     auto* borrowedOutput = m_resources->Get(output);
     ASSERT_NE(borrowedSource, nullptr);
@@ -1929,7 +1929,7 @@ TEST_F(ThreadedRhiTest, BufferReadScopeRereadsSourceAndOutputAtTheirOriginalPosi
 TEST_F(ThreadedRhiTest, BufferReadScopeRetainsFullReadsForWorkerAndUnregisteredFacades)
 {
     const uint32_t source = 7;
-    const auto buffer = m_resources->CreateVertexBuffer(&source, sizeof(source), sizeof(source));
+    const auto buffer = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     const std::array handles{buffer};
     std::array<renderer::BufferResourceState, 1> states;
     m_bundle.renderer->ExecuteResourceOperation([&] {
@@ -1939,7 +1939,7 @@ TEST_F(ThreadedRhiTest, BufferReadScopeRetainsFullReadsForWorkerAndUnregisteredF
     });
     TestRhi unregistered(m_result);
     renderer::ResourceManager other(unregistered);
-    const auto otherBuffer = other.CreateVertexBuffer(&source, sizeof(source), sizeof(source));
+    const auto otherBuffer = other.Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     const std::array otherHandles{otherBuffer};
     renderer::buffer_state_detail::BufferStateReadScope unknown(other, unregistered);
     EXPECT_FALSE(unknown.Read(otherHandles, states));
@@ -2009,7 +2009,7 @@ TEST_F(RenderThreadTest, NonblockingReservationRejectsBusyAndPreservesUnpublishe
 TEST_F(ThreadedRhiTest, EarlyTransfersOwnInputsPreserveAllLateWritersAndKeepFrameOpen)
 {
     const std::array<int, 4> initial{1, 2, 3, 4};
-    const auto buffer = m_resources->CreateVertexBuffer(initial.data(), sizeof(initial), sizeof(int));
+    const auto buffer = m_resources->Buffers().CreateVertex(initial.data(), sizeof(initial), sizeof(int));
     ASSERT_TRUE(buffer.IsValid());
     m_bundle.renderer->BeginCpuFrame(1);
     for (int value : {11, 23, 37, 53}) {
@@ -2021,7 +2021,7 @@ TEST_F(ThreadedRhiTest, EarlyTransfersOwnInputsPreserveAllLateWritersAndKeepFram
     batch->bytes.resize(sizeof(lastWriter));
     std::memcpy(batch->bytes.data(), &lastWriter, sizeof(lastWriter));
     batch->entries.push_back({m_constants, 0, sizeof(lastWriter)});
-    m_resources->UpdateConstantBuffers(batch);
+    m_resources->Buffers().UpdateConstantBuffers(batch);
     batch.reset();
     std::array<int, 4> vertices{7, 11, 13, 17};
     m_resources->Update(buffer, vertices.data(), sizeof(vertices));
@@ -2046,7 +2046,7 @@ TEST_F(ThreadedRhiTest, EarlyTransfersOwnInputsPreserveAllLateWritersAndKeepFram
 /// @brief Structured opaque and begin frame queues stay in original fallback order.
 TEST_F(ThreadedRhiTest, StructuredOpaqueAndBeginFrameQueuesStayInOriginalFallbackOrder)
 {
-    const auto structured = m_resources->CreateStructuredBuffer(nullptr, 1, sizeof(int));
+    const auto structured = m_resources->Buffers().CreateStructured(nullptr, 1, sizeof(int));
     ASSERT_TRUE(structured.IsValid());
     TestRhi unknown(m_result);
     EXPECT_FALSE(renderer::TrySubmitPendingResourceUpdates(unknown));
@@ -2090,7 +2090,7 @@ TEST_F(ThreadedRhiTest, ResourceClassificationCannotLeakToAnotherFacadeOrNativeR
     RhiResult probeResult;
     TransferProbeRhi probe(probeResult);
     renderer::ResourceManager probeResources(probe);
-    const auto probeCb = probeResources.CreateConstantBuffer(sizeof(int));
+    const auto probeCb = probeResources.Buffers().CreateConstant(sizeof(int));
     ASSERT_TRUE(probeCb.IsValid());
     m_bundle.renderer->BeginCpuFrame(1);
     bool publicAccepted = false;
@@ -2116,7 +2116,7 @@ TEST_F(ThreadedRhiTest, ResourceClassificationCannotLeakToAnotherFacadeOrNativeR
     renderer::RendererBundle native{std::make_unique<TestRhi>(secondResult), std::make_unique<TestGui>(secondResult)};
     auto second = renderer::EnableRenderThread(std::move(native));
     renderer::ResourceManager secondResources(*second.renderer);
-    const auto secondCb = secondResources.CreateConstantBuffer(sizeof(int));
+    const auto secondCb = secondResources.Buffers().CreateConstant(sizeof(int));
     second.renderer->BeginCpuFrame(1);
     bool workerAccepted = true, opaqueRan = false;
     m_result.transferProbe = [this, &secondResources, secondCb, &workerAccepted, &opaqueRan] {
@@ -2174,7 +2174,7 @@ TEST_F(ThreadedRhiTest, SkinningReadAheadSynchronizesAtFirstNativeBufferRead)
     m_result.bufferTracksWrites = true;
     const int original = 7;
     const int early = 11;
-    const auto buffer = m_resources->CreateVertexBuffer(&original, sizeof(original), sizeof(int));
+    const auto buffer = m_resources->Buffers().CreateVertex(&original, sizeof(original), sizeof(int));
     ASSERT_TRUE(buffer.IsValid());
     m_result.blockTransferNumber = 1;
     m_bundle.renderer->BeginCpuFrame(1);
@@ -2199,7 +2199,7 @@ TEST_F(ThreadedRhiTest, SkinningReadAheadSynchronizesAtFirstNativeBufferRead)
     EarlySubmitPumpState state{.resume = &m_result.resume, .resumed = &m_resumed};
     s_earlySubmitPump = &state;
     m_bundle.renderer->SetRenderWaitPump(&EarlySubmitWaitPump);
-    m_resources->GetBufferStates(handles, states);
+    m_resources->Buffers().GetStates(handles, states);
     m_bundle.renderer->SetRenderWaitPump(nullptr);
     s_earlySubmitPump = nullptr;
 
@@ -2216,7 +2216,7 @@ TEST_F(ThreadedRhiTest, SkinningReuseReadsStableVerticesDuringConstantTransfer)
     m_result.bufferTracksWrites = true;
     const int initial = 7;
     const int updated = 11;
-    const auto buffer = m_resources->CreateVertexBuffer(&initial, sizeof(initial), sizeof(int));
+    const auto buffer = m_resources->Buffers().CreateVertex(&initial, sizeof(initial), sizeof(int));
     m_result.blockTransferNumber = 1;
     m_bundle.renderer->BeginCpuFrame(1);
     m_bundle.renderer->BeginFrame();
@@ -2242,7 +2242,7 @@ TEST_F(ThreadedRhiTest, SkinningReuseReadsStableVerticesDuringConstantTransfer)
 
     m_resumed = true;
     m_result.resume.release();
-    m_resources->GetBufferStates(handles, states);
+    m_resources->Buffers().GetStates(handles, states);
     EXPECT_EQ(states[0].contentVersion, 2u);
     m_bundle.renderer->EndFrame();
     m_bundle.renderer->WaitForCpuFrame();
@@ -2307,7 +2307,7 @@ TEST_F(ThreadedRhiTest, CancelDiscardsPendingUpdatesAndNextFrameReusesCommittedV
 TEST_F(ThreadedRhiTest, ReleaseResetAndShutdownDrainCommittedTransfersBeforeResourceDestruction)
 {
     for (int iteration = 0; iteration < 3; ++iteration) {
-        if (iteration != 0) m_constants = m_resources->CreateConstantBuffer(sizeof(int));
+        if (iteration != 0) m_constants = m_resources->Buffers().CreateConstant(sizeof(int));
         m_result.blockTransferNumber = static_cast<size_t>(iteration) + 1;
         m_resumed = false;
         m_bundle.renderer->BeginCpuFrame(static_cast<uint64_t>(iteration) + 1);
@@ -2344,7 +2344,7 @@ TEST_F(ThreadedRhiTest, RegistryCapacityFallsBackAndReleasedSlotCanBeRegisteredA
         renderer::RendererBundle native{std::make_unique<TestRhi>(results[i]), std::make_unique<TestGui>(results[i])};
         bundles.push_back(renderer::EnableRenderThread(std::move(native)));
         resources.push_back(std::make_unique<renderer::ResourceManager>(*bundles.back().renderer));
-        const auto cb = resources.back()->CreateConstantBuffer(sizeof(int));
+        const auto cb = resources.back()->Buffers().CreateConstant(sizeof(int));
         bundles.back().renderer->BeginCpuFrame(1);
         const int value = static_cast<int>(i) + 1;
         resources.back()->Update(cb, &value, sizeof(value));
@@ -2362,7 +2362,7 @@ TEST_F(ThreadedRhiTest, RegistryCapacityFallsBackAndReleasedSlotCanBeRegisteredA
     renderer::RendererBundle native{std::make_unique<TestRhi>(replacementResult), std::make_unique<TestGui>(replacementResult)};
     auto replacement = renderer::EnableRenderThread(std::move(native));
     renderer::ResourceManager replacementResources(*replacement.renderer);
-    const auto cb = replacementResources.CreateConstantBuffer(sizeof(int));
+    const auto cb = replacementResources.Buffers().CreateConstant(sizeof(int));
     replacement.renderer->BeginCpuFrame(1);
     const int value = 73;
     replacementResources.Update(cb, &value, sizeof(value));
@@ -2572,7 +2572,7 @@ TEST_F(MaterialTransferPayloadTest, RebuildsExactPublicBitsTextureMaskAndCurrent
     Initialize(first, 0);
     Initialize(second, 0);
     const uint8_t pixel[4]{255, 255, 255, 255};
-    const auto texture = m_resources->CreateTexture(pixel, 1, 1);
+    const auto texture = m_resources->Textures().Create(pixel, 1, 1);
     ASSERT_TRUE(texture.IsValid());
     first.textures = {texture};
     second.textures = {texture};

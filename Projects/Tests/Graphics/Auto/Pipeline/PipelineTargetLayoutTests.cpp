@@ -101,8 +101,8 @@ TEST_F(PipelineTargetLayoutTest, EqualityAndHashIgnoreUnusedColorSlots)
 /// @brief 同じ要求でも layout が違えば別の要求で、layout なしの要求とも区別される。同じ layout は 1 つにまとまる。
 TEST_F(PipelineTargetLayoutTest, SinkSeparatesRequestsByLayout)
 {
-    const auto shader = m_resources.LoadShader("LayoutSinkA.hlsl");
-    const auto state = m_resources.CreatePipelineState({});
+    const auto shader = m_resources.Shaders().Load("LayoutSinkA.hlsl");
+    const auto state = m_resources.Pipelines().Create({});
     ASSERT_TRUE(shader.IsValid() && state.IsValid());
 
     r::PipelineRequest request;
@@ -197,8 +197,8 @@ TEST_F(PipelineTargetLayoutTest, TaaPassRequestsTheCycleReadyMrt)
     m_settings.taa.enabled = true;
     m_settings.postProcess.fxaaEnabled = false;
     ASSERT_TRUE(m_settings.IsTaaActive());
-    m_handles.taaShader = m_resources.LoadShader("LayoutTaa.hlsl");
-    m_handles.taaPSO = m_resources.CreatePipelineState({});
+    m_handles.taaShader = m_resources.Shaders().Load("LayoutTaa.hlsl");
+    m_handles.taaPSO = m_resources.Pipelines().Create({});
     ASSERT_TRUE(m_handles.taaShader.IsValid() && m_handles.taaPSO.IsValid());
     r::RenderViewResources view;
     r::TaaPass pass(view, false, false);
@@ -209,7 +209,7 @@ TEST_F(PipelineTargetLayoutTest, TaaPassRequestsTheCycleReadyMrt)
     EXPECT_EQ(CountWithLayout(requests, history), 1u);
     EXPECT_EQ(CountWithLayout(requests, cycle), 0u);
 
-    m_handles.taaCycleCB = m_resources.CreateConstantBuffer(sizeof(r::TaaCycleCB));
+    m_handles.taaCycleCB = m_resources.Buffers().CreateConstant(sizeof(r::TaaCycleCB));
     ASSERT_TRUE(m_handles.taaCycleCB.IsValid());
     requests = Collect(pass);
     EXPECT_EQ(CountWithLayout(requests, history), 1u);
@@ -219,11 +219,11 @@ TEST_F(PipelineTargetLayoutTest, TaaPassRequestsTheCycleReadyMrt)
 /// @brief 雲の作業用 RT が未作成の初回フレームでも、layout を明示して要求する。
 TEST_F(PipelineTargetLayoutTest, VolumetricCloudRequestsBeforeTheTargetsExist)
 {
-    m_handles.cloudUpscaleShader = m_resources.LoadShader("LayoutCloudUp.hlsl");
-    m_handles.volumetricCloudShader = m_resources.LoadShader("LayoutCloud.hlsl");
-    m_handles.volumetricCloudPremultipliedPSO = m_resources.CreatePipelineState({});
-    m_handles.postprocPSO = m_resources.CreatePipelineState({});
-    m_handles.defaultPSO = m_resources.CreatePipelineState({});
+    m_handles.cloudUpscaleShader = m_resources.Shaders().Load("LayoutCloudUp.hlsl");
+    m_handles.volumetricCloudShader = m_resources.Shaders().Load("LayoutCloud.hlsl");
+    m_handles.volumetricCloudPremultipliedPSO = m_resources.Pipelines().Create({});
+    m_handles.postprocPSO = m_resources.Pipelines().Create({});
+    m_handles.defaultPSO = m_resources.Pipelines().Create({});
     ASSERT_TRUE(m_handles.volumetricCloudShader.IsValid() && m_handles.postprocPSO.IsValid());
     ASSERT_TRUE(m_handles.cloudRT == nullptr && m_handles.cloudDepthRT == nullptr);
 
@@ -236,12 +236,12 @@ TEST_F(PipelineTargetLayoutTest, VolumetricCloudRequestsBeforeTheTargetsExist)
 /// @brief カスタムポストプロセスの HDR 段は、置き換えと縮小で必要な描画の組を準備段階で要求する。
 TEST_F(PipelineTargetLayoutTest, CustomPostProcessRequestsTheHdrAndLdrDraws)
 {
-    const auto hdr = m_resources.CreateRenderTarget(16, 16, r::CameraDepthTargetDesc(1));
-    const auto scratch = m_resources.CreateRenderTarget(16, 16, r::CameraDepthTargetDesc(1));
-    m_handles.copyColorShader = m_resources.LoadShader("LayoutCopy.hlsl");
-    m_handles.customComposeShader = m_resources.LoadShader("LayoutCompose.hlsl");
-    m_handles.postprocPSO = m_resources.CreatePipelineState({});
-    const auto scratchB = m_resources.CreateRenderTarget(16, 16, r::CameraDepthTargetDesc(1));
+    const auto hdr = m_resources.RenderTargets().Create(16, 16, r::CameraDepthTargetDesc(1));
+    const auto scratch = m_resources.RenderTargets().Create(16, 16, r::CameraDepthTargetDesc(1));
+    m_handles.copyColorShader = m_resources.Shaders().Load("LayoutCopy.hlsl");
+    m_handles.customComposeShader = m_resources.Shaders().Load("LayoutCompose.hlsl");
+    m_handles.postprocPSO = m_resources.Pipelines().Create({});
+    const auto scratchB = m_resources.RenderTargets().Create(16, 16, r::CameraDepthTargetDesc(1));
     m_handles.customPostProcessRT[0] = scratch;
     m_handles.customPostProcessRT[1] = scratchB;
 
@@ -254,9 +254,9 @@ TEST_F(PipelineTargetLayoutTest, CustomPostProcessRequestsTheHdrAndLdrDraws)
     auto inputs = std::make_shared<r::RenderInputs>();
     auto& custom = inputs->EditView().customPost;
     custom.resize(3);
-    custom[0].shader = m_resources.LoadShader("LayoutCustom0.hlsl");
-    custom[1].shader = m_resources.LoadShader("LayoutCustom1.hlsl");
-    custom[2].shader = m_resources.LoadShader("LayoutCustom2.hlsl");
+    custom[0].shader = m_resources.Shaders().Load("LayoutCustom0.hlsl");
+    custom[1].shader = m_resources.Shaders().Load("LayoutCustom1.hlsl");
+    custom[2].shader = m_resources.Shaders().Load("LayoutCustom2.hlsl");
     m_context.renderInputs = inputs;
 
     const std::vector<uint32_t> hdrEffects{0, 1};

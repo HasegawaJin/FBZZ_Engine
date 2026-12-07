@@ -109,7 +109,7 @@ protected:
         ASSERT_TRUE(std::filesystem::equivalent(m_project / "Assets/Textures/Particles/light_02.png",
             util::FileSystem::PathFromUtf8(texture), error));
         ASSERT_FALSE(error);
-        ASSERT_TRUE(m_resources->LoadTexture(texture).IsValid());
+        ASSERT_TRUE(m_resources->Textures().Load(texture).IsValid());
         const auto particleShader = asset::AssetManager::ResolveAssetPath("guid:3d413c28f00c4f6e95937aabdbf71ee5");
         ASSERT_TRUE(std::filesystem::equivalent(m_root / "Assets/Shaders/Material/Effects/Particle.hlsl",
             util::FileSystem::PathFromUtf8(particleShader), error));
@@ -118,7 +118,7 @@ protected:
         ASSERT_TRUE(std::filesystem::equivalent(m_root / "Assets/Shaders/Water/Water.hlsl",
             util::FileSystem::PathFromUtf8(waterShader), error));
         ASSERT_FALSE(error);
-        m_target = m_resources->CreateRenderTarget(256, 256, renderer::CameraDepthTargetDesc(1));
+        m_target = m_resources->RenderTargets().Create(256, 256, renderer::CameraDepthTargetDesc(1));
         ASSERT_TRUE(m_target.IsValid());
     }
     void TearDown() override
@@ -343,9 +343,9 @@ float4 PSMain(float4 pixel:SV_POSITION):SV_Target0
 }
 )HLSL";
     ASSERT_TRUE(util::FileSystem::WriteText(path,source));
-    const auto shader=m_resources->LoadShader(path);
-    const auto state=m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});
-    const auto settings=m_resources->CreateConstantBuffer(sizeof(math::Vector4));ASSERT_TRUE(shader.IsValid()&&state.IsValid()&&settings.IsValid());
+    const auto shader=m_resources->Shaders().Load(path);
+    const auto state=m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});
+    const auto settings=m_resources->Buffers().CreateConstant(sizeof(math::Vector4));ASSERT_TRUE(shader.IsValid()&&state.IsValid()&&settings.IsValid());
     const auto render=[&](float altitude,float height){
         const math::Vector4 config{math::ToRad(altitude),height,math::ToRad(altitude),0};m_resources->Update(settings,&config,sizeof(config));
         m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});
@@ -383,8 +383,8 @@ float4 VSMain(uint id:SV_VertexID):SV_POSITION { float2 p=float2((id<<1)&2,id&2)
 float4 PSMain(float4 pixel:SV_POSITION):SV_Target0 { float value=saturate((pixel.x-0.5)/255.0);return float4(ApplyShadowHighlight(value.xxx,0.015,strength.x),1); }
 )HLSL";
     ASSERT_TRUE(util::FileSystem::WriteText(path,prefix+production.substr(begin,end-begin)+suffix));
-    const auto shader=m_resources->LoadShader(path);const auto settings=m_resources->CreateConstantBuffer(sizeof(math::Vector4));
-    const auto state=m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});ASSERT_TRUE(shader.IsValid()&&settings.IsValid()&&state.IsValid());
+    const auto shader=m_resources->Shaders().Load(path);const auto settings=m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    const auto state=m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});ASSERT_TRUE(shader.IsValid()&&settings.IsValid()&&state.IsValid());
     for(float amount:{0.0f,0.3f,1.0f}){
         const math::Vector4 value{amount,0,0,0};m_resources->Update(settings,&value,sizeof(value));m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;
         m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});renderer::DrawCall draw;draw.shader=shader;draw.pipelineState=state;draw.vertexCount=3;draw.constantBuffers[13]=settings;m_bundle.renderer->Submit(draw,*m_resources);
@@ -531,7 +531,7 @@ float4 PSMain(Pixel p) : SV_Target0 { return unsafeColor; }
         EXPECT_EQ(reloaded.params.at("unsafeColor"), water.params.at("unsafeColor"));
         editor::matpreview::GpuData gpu;
         ASSERT_TRUE(editor::matpreview::BuildGpuData(gpu, reloaded, *m_resources, m_project.generic_string()));
-        EXPECT_TRUE(m_resources->GetShaderCapabilities(gpu.shader).SupportsWaterGeometry());
+        EXPECT_TRUE(m_resources->Shaders().GetCapabilities(gpu.shader).SupportsWaterGeometry());
         EXPECT_EQ(gpu.paramData.size(), 48u);
         ASSERT_GT(gpu.textures.size(), 0u);
         EXPECT_FALSE(gpu.textures[0].IsValid());
@@ -559,10 +559,10 @@ TEST_F(MaterialPreviewShaderTest, ProjectFiberFamiliesCompileSharedGeometryAcros
             for (const char* suffix : {"", "GBuffer", "Velocity", "Shadow", "Selection"}) {
                 const auto path = m_root / "Assets/Shaders/Examples/Fiber"
                     / (std::string(family) + (skin ? "Skinned" : "") + suffix + ".hlsl");
-                const auto handle = m_resources->LoadShader(path.generic_string());
+                const auto handle = m_resources->Shaders().Load(path.generic_string());
                 const auto* shader = m_resources->Get(handle);
                 ASSERT_NE(shader, nullptr) << path;
-                const auto capability = m_resources->GetShaderCapabilities(handle);
+                const auto capability = m_resources->Shaders().GetCapabilities(handle);
                 EXPECT_EQ(capability.vertex, blade ? renderer::ShaderVertexContract::FIBER_BLADE
                     : fin ? renderer::ShaderVertexContract::FIBER_FIN : renderer::ShaderVertexContract::FIBER_SHELL);
                 const auto& descriptor = shader->GetDescriptor();
@@ -765,7 +765,7 @@ TEST_F(MaterialPreviewShaderTest, HybridPreviewUsesTheIndependentProjectFinAppea
     const auto shellBefore = Capture(material, "IndependentFinShellBefore", preview::FiberMode::Shell);
     const auto hybridRed = Capture(material, "IndependentFinHybridRed", preview::FiberMode::Hybrid);
     ASSERT_TRUE(util::FileSystem::WriteText(appearancePath, finCode("0.02f,0.02f,1.0f")));
-    ASSERT_TRUE(m_resources->ReloadAllShaders());
+    ASSERT_TRUE(m_resources->Shaders().ReloadAll());
     const auto hybridBlue = Capture(material, "IndependentFinHybridBlue", preview::FiberMode::Hybrid);
     const auto shellAfter = Capture(material, "IndependentFinShellAfter", preview::FiberMode::Shell);
     ASSERT_FALSE(hybridRed.empty());
@@ -790,9 +790,9 @@ TEST_F(MaterialPreviewShaderTest, HybridPreviewUsesTheIndependentProjectFinAppea
 TEST_F(MaterialPreviewShaderTest, SurfaceExampleFamiliesCompileWithSharedCapabilitiesAndTypedFields)
 {
     const auto root = m_root / "Assets/Shaders/Samples/SurfaceExamples";
-    const auto water = m_resources->LoadShader((root / "CustomWater.hlsl").generic_string());
+    const auto water = m_resources->Shaders().Load((root / "CustomWater.hlsl").generic_string());
     ASSERT_TRUE(water.IsValid());
-    EXPECT_EQ(m_resources->GetShaderCapabilities(water).vertex, renderer::ShaderVertexContract::WATER_SURFACE);
+    EXPECT_EQ(m_resources->Shaders().GetCapabilities(water).vertex, renderer::ShaderVertexContract::WATER_SURFACE);
     ASSERT_NE(m_resources->Get(water), nullptr);
     const auto waterDesc = m_resources->Get(water)->GetDescriptor();
     ASSERT_NE(waterDesc.FindVar("lightBands"), nullptr);
@@ -806,10 +806,10 @@ TEST_F(MaterialPreviewShaderTest, SurfaceExampleFamiliesCompileWithSharedCapabil
             for (const char* pass : {"", "GBuffer", "Velocity", "Shadow", "Selection"}) {
                 const auto path = root / "Fiber" / (std::string(family) + (skin ? "Skinned" : "") + pass + ".hlsl");
                 SCOPED_TRACE(path.generic_string());
-                const auto handle = m_resources->LoadShader(path.generic_string());
+                const auto handle = m_resources->Shaders().Load(path.generic_string());
                 ASSERT_TRUE(handle.IsValid());
                 ASSERT_NE(m_resources->Get(handle), nullptr);
-                EXPECT_EQ(m_resources->GetShaderCapabilities(handle).vertex, blade
+                EXPECT_EQ(m_resources->Shaders().GetCapabilities(handle).vertex, blade
                     ? renderer::ShaderVertexContract::FIBER_BLADE : fin
                     ? renderer::ShaderVertexContract::FIBER_FIN : renderer::ShaderVertexContract::FIBER_SHELL);
                 const auto desc = m_resources->Get(handle)->GetDescriptor();

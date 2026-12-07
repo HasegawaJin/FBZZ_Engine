@@ -186,7 +186,7 @@ bool BindReceiver(renderer::ResourceManager& resources, GameObject& owner,
     }
     if (!resources.Get(runtime.m_uv2.Get())) {
         const auto& uvs = component.mesh->cpuLightmapUvs;
-        runtime.m_uv2.Reset(resources.CreateGpuLocalStructuredBuffer(
+        runtime.m_uv2.Reset(resources.Buffers().CreateGpuLocalStructured(
             uvs.data(), static_cast<uint32_t>(uvs.size()), sizeof(uvs.front())));
     }
     return runtime.m_uv2.IsValid();
@@ -263,7 +263,7 @@ void CollectDirectLightmapInputs(RenderPassContext& context, const renderer::Mes
             ReportBinding(*runtime, *owner, "atlas missing");
             continue;
         }
-        const auto atlas = context.resources.LoadTexture(atlasPath);
+        const auto atlas = context.resources.Textures().Load(atlasPath);
         const auto* texture = context.resources.Get(atlas);
         if (!texture || texture->GetWidth() != manifest.resolution * manifest.columns
             || texture->GetHeight() != manifest.resolution * manifest.rows) {

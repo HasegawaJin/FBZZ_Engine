@@ -67,7 +67,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
                   "kKernelPaths は Kernel の並びと 1:1");
     for (std::size_t i = 0; i < KernelCount; ++i) {
         if (!m_kernels[i].IsValid()) {
-            m_kernels[i] = resources.LoadShader(
+            m_kernels[i] = resources.Shaders().Load(
                 util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kKernelPaths[i])));
         }
         if (!m_kernels[i].IsValid()) {
@@ -82,7 +82,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
         ReleaseTextures();
         const auto n = static_cast<std::uint32_t>(clampedResolution);
         const auto create = [&](auto& texture) {
-            texture = resources.CreateComputeTexture3D(n, n, n);
+            texture = resources.RenderTargets().CreateComputeTexture3D(n, n, n);
             return texture.IsValid();
         };
         bool ok = true;
@@ -115,20 +115,20 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
     m_stepConstants.resize(constantCount);
     for (auto& constants : m_stepConstants)
         if (!constants.IsValid()) {
-            constants = resources.CreateConstantBuffer(sizeof(fluid::FluidGpuStepConstants));
+            constants = resources.Buffers().CreateConstant(sizeof(fluid::FluidGpuStepConstants));
         }
     if (!m_forwardConstants.IsValid()) {
-        m_forwardConstants = resources.CreateConstantBuffer(sizeof(PassConstants));
+        m_forwardConstants = resources.Buffers().CreateConstant(sizeof(PassConstants));
         const PassConstants forward{ 1.0f, { 0.0f, 0.0f, 0.0f } };
         resources.Update(m_forwardConstants.Get(), &forward, sizeof(forward));
     }
     if (!m_backwardConstants.IsValid()) {
-        m_backwardConstants = resources.CreateConstantBuffer(sizeof(PassConstants));
+        m_backwardConstants = resources.Buffers().CreateConstant(sizeof(PassConstants));
         const PassConstants backward{ -1.0f, { 0.0f, 0.0f, 0.0f } };
         resources.Update(m_backwardConstants.Get(), &backward, sizeof(backward));
     }
     if (!m_outputConstants.IsValid()) {
-        m_outputConstants = resources.CreateConstantBuffer(sizeof(fluid::FluidGpuStepConstants));
+        m_outputConstants = resources.Buffers().CreateConstant(sizeof(fluid::FluidGpuStepConstants));
     }
 
     // 確保に失敗しても size() は増えるので、ここで確かめないと «半端に成功» のまま
@@ -209,7 +209,7 @@ void FluidGpuSolver::BuildMaskAtlas(renderer::ResourceManager& resources, const 
             }
         }
     }
-    m_maskAtlas = resources.CreateTexture(rgba.data(), kAtlasSize, kAtlasSize);
+    m_maskAtlas = resources.Textures().Create(rgba.data(), kAtlasSize, kAtlasSize);
     if (!m_maskAtlas.IsValid())
         FBZZ_LOG_WARN("FluidGpuSolver: マスクのアトラスを作れないので、Texture 発生源は板の形で湧かせます");
 }
@@ -387,7 +387,7 @@ void FluidGpuSolver::Step(renderer::IRenderer& renderer, renderer::ResourceManag
             { renderer::uav::FLUID_SOLID_SOLID_OUT, m_solid }
         });
     // Inject の t3 を空のまま Dispatch させない。白ならどのタイルを引いてもマスク 1 = 板の形。
-    const TextureHandle masks = m_maskAtlas.IsValid() ? m_maskAtlas.Get() : resources.GetWhiteTexture();
+    const TextureHandle masks = m_maskAtlas.IsValid() ? m_maskAtlas.Get() : resources.Textures().GetWhite();
 
     // 注入 + 燃焼: 今の場 (scalars[0]) → 注入後 (scalars[1])。速度も発生源の流速へ寄せる。
     Run(renderer, resources, m_kernels[Inject], constants,

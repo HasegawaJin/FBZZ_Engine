@@ -223,11 +223,11 @@ fluid::FluidShading FluidViewportEffectiveShading(const fluid::FluidRecipe& reci
 /// @brief .fluid の隣に焼かれた Atlas の居場所と、焼いたときのコマ割り。
 /// @note GPU 資源は持たない。ビューポートに終了の口が無く (OnShutdown は Baked タブとプレビュー
 /// @note       キャッシュだけを畳む) 自前で作ると返す先が無いため、ResourceManager のパスキャッシュ
-/// @note       (LoadTexture) に借りるだけにする。
+/// @note       (Textures().Load) に借りるだけにする。
 struct FluidViewportBakedAtlas {
     std::string fluidPath;
     std::string atlasPath;       ///< 実パス (更新時刻を見る)
-    std::string atlasAssetPath;  ///< Assets 起点 (LoadTexture のキー)
+    std::string atlasAssetPath;  ///< Assets 起点 (Textures().Load のキー)
     bool found = false;
     bool volume = false;
     /// @note 3D と Fire / Glow の Atlas は事前乗算。ImGui はストレートアルファで重ねるので縁が濃く出る。
@@ -246,7 +246,7 @@ struct FluidViewportBakedAtlas {
 };
 
 /// @brief 焼き上がり Atlas のテクスチャ参照を ResourceManager ごとに 1 つ持つ持ち主。
-/// @note ハンドルは LoadTexture が配るパスキャッシュの借り物で、ここでは Release しない。
+/// @note ハンドルは Textures().Load が配るパスキャッシュの借り物で、ここでは Release しない。
 ///       Reset でハンドルが無効になるので ReleaseResources が空に戻し、次に使うとき 1 回だけ引き直す。
 struct FluidBakedAtlasTextureOwner final : renderer::IGpuResourceOwner {
     renderer::ResourceHandle<renderer::TextureTag> texture; ///< Atlas のテクスチャ。未取得なら無効。
@@ -371,7 +371,7 @@ FluidViewportBakedAtlas& FluidViewportRefreshBakedAtlas(EditorContext& ctx, Stat
     atlasTexture.ReleaseResources(*ctx.resources);
     // 同じ名前へ焼き直したときは、パスキャッシュが前の絵を返し続ける。
     if (baked.found && !previous.empty() && baked.atlasAssetPath == previous) {
-        atlasTexture.texture = ctx.resources->ReloadTexture(baked.atlasAssetPath);
+        atlasTexture.texture = ctx.resources->Textures().Reload(baked.atlasAssetPath);
     }
     return baked;
 }
@@ -398,7 +398,7 @@ ImTextureID FluidViewportBakedTexture(EditorContext& ctx, FluidViewportBakedAtla
             return ImTextureID{};
         }
         atlasTexture.textureTried = true;
-        atlasTexture.texture = ctx.resources->LoadTexture(baked.atlasAssetPath);
+        atlasTexture.texture = ctx.resources->Textures().Load(baked.atlasAssetPath);
     }
     renderer::ITexture* gpu = ctx.resources->Get(atlasTexture.texture);
     if (gpu == nullptr) {

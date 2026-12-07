@@ -149,12 +149,12 @@ struct SkinningBatchShaderOwner final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override
     {
-        shader = resources.LoadShader("Assets/Shaders/Pipeline/Skinning/SkinningBatch.cs.hlsl");
+        shader = resources.Shaders().Load("Assets/Shaders/Pipeline/Skinning/SkinningBatch.cs.hlsl");
     }
 
     void ReleaseResources(ResourceManager& /*resources*/) override
     {
-        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         shader = {};
     }
 };

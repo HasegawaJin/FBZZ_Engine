@@ -39,9 +39,9 @@ protected:
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-        m_replay = m_resources->LoadShader((root / "Pipeline/Skinning/BakedBoneReplay.cs.hlsl").generic_string());
-        m_copy = m_resources->LoadShader((root / "../../Projects/Tests/Graphics/Shaders/BoneReplayCopy.hlsl").generic_string());
-        m_state = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_replay = m_resources->Shaders().Load((root / "Pipeline/Skinning/BakedBoneReplay.cs.hlsl").generic_string());
+        m_copy = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/BoneReplayCopy.hlsl").generic_string());
+        m_state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_replay.IsValid() && m_copy.IsValid() && m_state.IsValid());
         asset::Skeleton skeleton;
@@ -97,7 +97,7 @@ protected:
     }
     std::vector<float> Read(renderer::ResourceHandle<renderer::StructuredBufferTag> palette, uint32_t count)
     {
-        const auto target = m_resources->CreateRenderTarget(4, count, {1, renderer::Format::RGBA32F, false});
+        const auto target = m_resources->RenderTargets().Create(4, count, {1, renderer::Format::RGBA32F, false});
         m_bundle.renderer->SetRenderTarget(target, *m_resources);
         renderer::DrawCall copy; copy.shader = m_copy; copy.pipelineState = m_state; copy.vertexCount = 3; copy.psBuffers[0] = palette;
         m_bundle.renderer->Submit(copy, *m_resources); m_bundle.renderer->SetRenderTarget({}, *m_resources);

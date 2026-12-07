@@ -95,7 +95,7 @@ void ExecuteBloomPass(RenderPassContext& ctx)
     // 1. ダウンサンプル
     // 1 段目だけ HDR から読み、輝度閾値で「何を光らせるか」を選別する。
     BloomStep(ctx, h.bloomDownShader,
-              ctx.resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0), ctx.width, ctx.height,
+              ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0), ctx.width, ctx.height,
               h.bloomChain[0], h.bloomChainWidth[0], h.bloomChainHeight[0],
               /*applyThreshold=*/true);
 

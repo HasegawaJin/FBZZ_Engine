@@ -25,7 +25,7 @@ enum class Format {
 struct RenderTargetDesc {
     uint32_t colorCount = 1; ///< 同時に出力できるカラー面の数。0 は深度専用。
     Format   format = Format::RGBA16F; ///< 各カラー面の画素形式。colorCount が 0 の場合は参照しない。
-    /// @note 既定を true にするのは、CreateRenderTarget の呼び出し側の多くが «必ず深度が付く»
+    /// @note 既定を true にするのは、RenderTargets().Create の呼び出し側の多くが «必ず深度が付く»
     /// @note       前提で書かれているため。不要と分かった RT から明示的に false へ倒していく。
     bool     withDepth = true; ///< このターゲットに深度面を割り当てるかどうか。
     /// @note 深度の向きは深度バッファの属性。クリア値 (0 / 1) と PSO の深度比較 (GREATER / LESS) は

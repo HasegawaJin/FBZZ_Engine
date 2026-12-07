@@ -586,15 +586,15 @@ TEST_F(ShaderCapabilityReloadTest, FailedReloadsFreezeCapabilitiesTogetherWithEv
     r::ResourceManager resources(backend);
     const std::string firstPath = ShaderPath("First.hlsl");
     const std::string secondPath = ShaderPath("Second.hlsl");
-    const auto first = resources.LoadShader(firstPath);
-    const auto second = resources.LoadShader(secondPath);
+    const auto first = resources.Shaders().Load(firstPath);
+    const auto second = resources.Shaders().Load(secondPath);
     ASSERT_NE(resources.Get(first), nullptr);
     ASSERT_NE(resources.Get(second), nullptr);
     const auto* firstShader = resources.Get(first);
     const auto* secondShader = resources.Get(second);
-    const auto version = resources.GetShaderVersion();
-    ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(first), false);
-    ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(second), false);
+    const auto version = resources.Shaders().Version();
+    ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(first), false);
+    ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(second), false);
     ASSERT_TRUE(WriteShader("First.hlsl", kSkinnedShaderDeclaration));
     ASSERT_TRUE(WriteShader("Second.hlsl", kSkinnedShaderDeclaration));
     ExpectStandardShaderCapabilities(asset::ResolveShaderCapabilities(firstPath), true);
@@ -604,25 +604,25 @@ TEST_F(ShaderCapabilityReloadTest, FailedReloadsFreezeCapabilitiesTogetherWithEv
     const auto expectFrozen = [&] {
         EXPECT_EQ(resources.Get(first), firstShader);
         EXPECT_EQ(resources.Get(second), secondShader);
-        EXPECT_EQ(resources.GetShaderVersion(), version);
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(first), false);
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(second), false);
+        EXPECT_EQ(resources.Shaders().Version(), version);
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(first), false);
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(second), false);
     };
     backend.failAt = backend.shaderCreates + 1;
-    EXPECT_EQ(resources.ReloadShader(firstPath), first);
+    EXPECT_EQ(resources.Shaders().Reload(firstPath), first);
     expectFrozen();
     EXPECT_EQ(backend.prepareCalls, 0);
 
     backend.failAt = backend.shaderCreates + 2;
-    EXPECT_FALSE(resources.ReloadAllShaders());
+    EXPECT_FALSE(resources.Shaders().ReloadAll());
     expectFrozen();
     EXPECT_EQ(backend.prepareCalls, 0);
 
     backend.failAt = -1;
     backend.allowReload = false;
-    EXPECT_FALSE(resources.ReloadAllShaders());
+    EXPECT_FALSE(resources.Shaders().ReloadAll());
     expectFrozen();
-    EXPECT_EQ(resources.ReloadShader(firstPath), first);
+    EXPECT_EQ(resources.Shaders().Reload(firstPath), first);
     expectFrozen();
     EXPECT_EQ(backend.prepareCalls, 2);
 }
@@ -638,63 +638,63 @@ TEST_F(ShaderCapabilityReloadTest, SuccessfulReloadsCommitCapabilitiesAndRelease
     r::ResourceManager resources(backend);
     const std::string firstPath = ShaderPath("First.hlsl");
     const std::string secondPath = ShaderPath("Second.hlsl");
-    const auto first = resources.LoadShader(firstPath);
-    const auto second = resources.LoadShader(secondPath);
+    const auto first = resources.Shaders().Load(firstPath);
+    const auto second = resources.Shaders().Load(secondPath);
     ASSERT_NE(resources.Get(first), nullptr);
     ASSERT_NE(resources.Get(second), nullptr);
     const auto* firstShader = resources.Get(first);
     const auto* secondShader = resources.Get(second);
-    const auto version = resources.GetShaderVersion();
+    const auto version = resources.Shaders().Version();
     ASSERT_TRUE(WriteShader("First.hlsl", kSkinnedShaderDeclaration));
     ASSERT_TRUE(WriteShader("Second.hlsl", kSkinnedShaderDeclaration));
     backend.shaderSize = 112;
     backend.beforeReplace = [&] {
         EXPECT_EQ(resources.Get(first), firstShader);
         EXPECT_EQ(resources.Get(second), secondShader);
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(first), false);
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(second), false);
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(first), false);
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(second), false);
     };
 
-    ASSERT_TRUE(resources.ReloadAllShaders());
-    EXPECT_EQ(resources.GetShaderVersion(), version + 1);
+    ASSERT_TRUE(resources.Shaders().ReloadAll());
+    EXPECT_EQ(resources.Shaders().Version(), version + 1);
     EXPECT_EQ(backend.prepareCalls, 1);
-    EXPECT_EQ(resources.LoadShader(firstPath), first);
-    EXPECT_EQ(resources.LoadShader(secondPath), second);
+    EXPECT_EQ(resources.Shaders().Load(firstPath), first);
+    EXPECT_EQ(resources.Shaders().Load(secondPath), second);
     ASSERT_NE(resources.Get(first), nullptr);
     ASSERT_NE(resources.Get(second), nullptr);
     EXPECT_EQ(resources.Get(first)->GetDescriptor().cbufferSize, 112u);
     EXPECT_EQ(resources.Get(second)->GetDescriptor().cbufferSize, 112u);
-    ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(first), true);
-    ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(second), true);
+    ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(first), true);
+    ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(second), true);
 
     ASSERT_TRUE(WriteShader("First.hlsl", kLambertShaderDeclaration));
     backend.shaderSize = 16;
     backend.shaderVars.clear();
     backend.beforeReplace = [&] {
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(first), true);
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(second), true);
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(first), true);
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(second), true);
     };
-    ASSERT_EQ(resources.ReloadShader(firstPath), first);
-    const auto current = resources.GetShaderCapabilities(first);
+    ASSERT_EQ(resources.Shaders().Reload(firstPath), first);
+    const auto current = resources.Shaders().GetCapabilities(first);
     EXPECT_EQ(current.surface, r::ShaderSurfaceContract::LAMBERT);
     EXPECT_TRUE(current.HasOpaqueOutput());
     EXPECT_FALSE(current.SupportsGBuffer());
-    ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(second), true);
-    EXPECT_EQ(resources.GetShaderVersion(), version + 2);
+    ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(second), true);
+    EXPECT_EQ(resources.Shaders().Version(), version + 2);
     EXPECT_EQ(backend.prepareCalls, 2);
 
     resources.Release(first);
     EXPECT_EQ(resources.Get(first), nullptr);
-    ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(first));
-    const auto replacement = resources.LoadShader(firstPath);
+    ExpectUnknownShaderCapabilities(resources.Shaders().GetCapabilities(first));
+    const auto replacement = resources.Shaders().Load(firstPath);
     ASSERT_NE(resources.Get(replacement), nullptr);
     EXPECT_EQ(replacement.id, first.id);
     EXPECT_NE(replacement.gen, first.gen);
-    EXPECT_EQ(resources.GetShaderCapabilities(replacement).surface, r::ShaderSurfaceContract::LAMBERT);
-    ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(first));
+    EXPECT_EQ(resources.Shaders().GetCapabilities(replacement).surface, r::ShaderSurfaceContract::LAMBERT);
+    ExpectUnknownShaderCapabilities(resources.Shaders().GetCapabilities(first));
     resources.Lifetime().Reset();
-    ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(replacement));
-    ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(second));
+    ExpectUnknownShaderCapabilities(resources.Shaders().GetCapabilities(replacement));
+    ExpectUnknownShaderCapabilities(resources.Shaders().GetCapabilities(second));
 }
 
 /// @brief Standard PBR declaration requires compatible writable loaded constants.
@@ -705,9 +705,9 @@ TEST_F(ShaderCapabilityReloadTest, StandardPbrDeclarationRequiresCompatibleWrita
     backend.shaderVars = StandardPbrVariables();
     r::ResourceManager resources(backend);
     ASSERT_TRUE(WriteShader("Valid.hlsl", kSurfaceShaderDeclaration));
-    const auto valid = resources.LoadShader(ShaderPath("Valid.hlsl"));
+    const auto valid = resources.Shaders().Load(ShaderPath("Valid.hlsl"));
     ASSERT_NE(resources.Get(valid), nullptr);
-    ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(valid), false);
+    ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(valid), false);
 
     const std::vector<std::pair<const char*, std::function<void()>>> invalidLayouts = {
         {"missing_alpha", [&] { backend.shaderVars.pop_back(); }},
@@ -728,17 +728,17 @@ TEST_F(ShaderCapabilityReloadTest, StandardPbrDeclarationRequiresCompatibleWrita
         const std::string file = std::string(name) + ".hlsl";
         ASSERT_TRUE(WriteShader(file, kSurfaceShaderDeclaration));
         ExpectStandardShaderCapabilities(asset::ResolveShaderCapabilities(ShaderPath(file)), false);
-        const auto shader = resources.LoadShader(ShaderPath(file));
+        const auto shader = resources.Shaders().Load(ShaderPath(file));
         ASSERT_NE(resources.Get(shader), nullptr);
-        ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(shader));
-        ExpectStandardShaderCapabilities(resources.GetShaderCapabilities(valid), false);
+        ExpectUnknownShaderCapabilities(resources.Shaders().GetCapabilities(shader));
+        ExpectStandardShaderCapabilities(resources.Shaders().GetCapabilities(valid), false);
     }
 
     backend.shaderVars = StandardPbrVariables();
     backend.shaderVars.pop_back();
-    EXPECT_EQ(resources.ReloadShader(ShaderPath("Valid.hlsl")), valid);
+    EXPECT_EQ(resources.Shaders().Reload(ShaderPath("Valid.hlsl")), valid);
     ASSERT_NE(resources.Get(valid), nullptr);
-    ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(valid));
+    ExpectUnknownShaderCapabilities(resources.Shaders().GetCapabilities(valid));
 }
 
 /// @brief Wireframe preserves material sidedness blend and depth bias.
@@ -787,19 +787,19 @@ TEST_F(ShaderReloadTest, FailedBatchKeepsEveryOldShaderAndVersion)
 {
     ReloadRenderer backend;
     r::ResourceManager resources(backend);
-    const auto first = resources.LoadShader("first.hlsl");
-    const auto second = resources.LoadShader("second.hlsl");
-    const auto version = resources.GetShaderVersion();
+    const auto first = resources.Shaders().Load("first.hlsl");
+    const auto second = resources.Shaders().Load("second.hlsl");
+    const auto version = resources.Shaders().Version();
     backend.shaderSize = 32;
     backend.failAt = backend.shaderCreates + 2;
 
-    EXPECT_FALSE(resources.ReloadAllShaders());
+    EXPECT_FALSE(resources.Shaders().ReloadAll());
 
     ASSERT_NE(resources.Get(first), nullptr);
     ASSERT_NE(resources.Get(second), nullptr);
     EXPECT_EQ(resources.Get(first)->GetDescriptor().cbufferSize, 16u);
     EXPECT_EQ(resources.Get(second)->GetDescriptor().cbufferSize, 16u);
-    EXPECT_EQ(resources.GetShaderVersion(), version);
+    EXPECT_EQ(resources.Shaders().Version(), version);
     EXPECT_EQ(backend.prepareCalls, 0);
 }
 
@@ -808,22 +808,22 @@ TEST_F(ShaderReloadTest, SuccessfulBatchSynchronizesBeforeReplacingAndKeepsHandl
 {
     ReloadRenderer backend;
     r::ResourceManager resources(backend);
-    const auto first = resources.LoadShader("first.hlsl");
-    const auto second = resources.LoadShader("second.hlsl");
-    const auto version = resources.GetShaderVersion();
+    const auto first = resources.Shaders().Load("first.hlsl");
+    const auto second = resources.Shaders().Load("second.hlsl");
+    const auto version = resources.Shaders().Version();
     backend.shaderSize = 32;
     backend.beforeReplace = [&] {
         EXPECT_EQ(resources.Get(first)->GetDescriptor().cbufferSize, 16u);
         EXPECT_EQ(resources.Get(second)->GetDescriptor().cbufferSize, 16u);
     };
 
-    ASSERT_TRUE(resources.ReloadAllShaders());
+    ASSERT_TRUE(resources.Shaders().ReloadAll());
 
     EXPECT_EQ(backend.prepareCalls, 1);
-    EXPECT_EQ(resources.LoadShader("first.hlsl"), first);
+    EXPECT_EQ(resources.Shaders().Load("first.hlsl"), first);
     EXPECT_EQ(resources.Get(first)->GetDescriptor().cbufferSize, 32u);
     EXPECT_EQ(resources.Get(second)->GetDescriptor().cbufferSize, 32u);
-    EXPECT_EQ(resources.GetShaderVersion(), version + 1);
+    EXPECT_EQ(resources.Shaders().Version(), version + 1);
 }
 
 /// @brief Renderer rejection keeps previous state.
@@ -831,16 +831,16 @@ TEST_F(ShaderReloadTest, RendererRejectionKeepsPreviousState)
 {
     ReloadRenderer backend;
     r::ResourceManager resources(backend);
-    const auto shader = resources.LoadShader("first.hlsl");
-    const auto version = resources.GetShaderVersion();
+    const auto shader = resources.Shaders().Load("first.hlsl");
+    const auto version = resources.Shaders().Version();
     backend.shaderSize = 32;
     backend.allowReload = false;
 
-    EXPECT_FALSE(resources.ReloadAllShaders());
-    EXPECT_EQ(resources.ReloadShader("first.hlsl"), shader);
+    EXPECT_FALSE(resources.Shaders().ReloadAll());
+    EXPECT_EQ(resources.Shaders().Reload("first.hlsl"), shader);
 
     EXPECT_EQ(resources.Get(shader)->GetDescriptor().cbufferSize, 16u);
-    EXPECT_EQ(resources.GetShaderVersion(), version);
+    EXPECT_EQ(resources.Shaders().Version(), version);
 }
 
 /// @brief Single reload normalizes path separators.
@@ -848,10 +848,10 @@ TEST_F(ShaderReloadTest, SingleReloadNormalizesPathSeparators)
 {
     ReloadRenderer backend;
     r::ResourceManager resources(backend);
-    const auto shader = resources.LoadShader("UI/Text.hlsl");
+    const auto shader = resources.Shaders().Load("UI/Text.hlsl");
     backend.shaderSize = 32;
 
-    EXPECT_EQ(resources.ReloadShader("UI\\Text.hlsl"), shader);
+    EXPECT_EQ(resources.Shaders().Reload("UI\\Text.hlsl"), shader);
 
     EXPECT_EQ(backend.prepareCalls, 1);
     EXPECT_EQ(resources.Get(shader)->GetDescriptor().cbufferSize, 32u);
@@ -862,26 +862,26 @@ TEST_F(ShaderReloadTest, ReleasedShaderIsLoadedWithANewGenerationAndStaleRelease
 {
     ReloadRenderer backend;
     r::ResourceManager resources(backend);
-    const auto released = resources.LoadShader("UI/Text.hlsl");
-    const auto other = resources.LoadShader("other.hlsl");
+    const auto released = resources.Shaders().Load("UI/Text.hlsl");
+    const auto other = resources.Shaders().Load("other.hlsl");
     resources.Release(released);
     EXPECT_EQ(resources.Get(released), nullptr);
 
-    const auto reusedSlot = resources.LoadShader("reused.hlsl");
+    const auto reusedSlot = resources.Shaders().Load("reused.hlsl");
     ASSERT_NE(resources.Get(reusedSlot), nullptr);
     EXPECT_EQ(reusedSlot.id, released.id);
     EXPECT_NE(reusedSlot.gen, released.gen);
-    const auto current = resources.LoadShader("UI\\Text.hlsl");
+    const auto current = resources.Shaders().Load("UI\\Text.hlsl");
     ASSERT_NE(resources.Get(current), nullptr);
     EXPECT_NE(current, released);
     EXPECT_NE(current, reusedSlot);
-    EXPECT_EQ(resources.LoadShader("UI/Text.hlsl"), current);
+    EXPECT_EQ(resources.Shaders().Load("UI/Text.hlsl"), current);
     EXPECT_EQ(backend.shaderCreates, 4);
 
     resources.Release(released);
-    EXPECT_EQ(resources.LoadShader("UI\\Text.hlsl"), current);
-    EXPECT_EQ(resources.LoadShader("reused.hlsl"), reusedSlot);
-    EXPECT_EQ(resources.LoadShader("other.hlsl"), other);
+    EXPECT_EQ(resources.Shaders().Load("UI\\Text.hlsl"), current);
+    EXPECT_EQ(resources.Shaders().Load("reused.hlsl"), reusedSlot);
+    EXPECT_EQ(resources.Shaders().Load("other.hlsl"), other);
     EXPECT_EQ(backend.shaderCreates, 4);
     EXPECT_EQ(backend.prepareCalls, 0);
 }
@@ -891,29 +891,29 @@ TEST_F(ShaderReloadTest, ReleasedShaderIsExcludedFromBatchReloadAndSingleReloadC
 {
     ReloadRenderer backend;
     r::ResourceManager resources(backend);
-    const auto released = resources.LoadShader("UI/Text.hlsl");
-    const auto other = resources.LoadShader("other.hlsl");
-    const auto version = resources.GetShaderVersion();
+    const auto released = resources.Shaders().Load("UI/Text.hlsl");
+    const auto other = resources.Shaders().Load("other.hlsl");
+    const auto version = resources.Shaders().Version();
     resources.Release(released);
     backend.shaderSize = 32;
 
-    ASSERT_TRUE(resources.ReloadAllShaders());
+    ASSERT_TRUE(resources.Shaders().ReloadAll());
     EXPECT_EQ(backend.shaderCreates, 3);
     EXPECT_EQ(backend.prepareCalls, 1);
     EXPECT_EQ(resources.Get(released), nullptr);
     ASSERT_NE(resources.Get(other), nullptr);
     EXPECT_EQ(resources.Get(other)->GetDescriptor().cbufferSize, 32u);
-    EXPECT_EQ(resources.LoadShader("other.hlsl"), other);
-    EXPECT_EQ(resources.GetShaderVersion(), version + 1);
+    EXPECT_EQ(resources.Shaders().Load("other.hlsl"), other);
+    EXPECT_EQ(resources.Shaders().Version(), version + 1);
 
-    const auto current = resources.ReloadShader("UI\\Text.hlsl");
+    const auto current = resources.Shaders().Reload("UI\\Text.hlsl");
     ASSERT_NE(resources.Get(current), nullptr);
     EXPECT_NE(current, released);
     EXPECT_EQ(resources.Get(current)->GetDescriptor().cbufferSize, 32u);
-    EXPECT_EQ(resources.LoadShader("UI/Text.hlsl"), current);
+    EXPECT_EQ(resources.Shaders().Load("UI/Text.hlsl"), current);
     EXPECT_EQ(backend.shaderCreates, 4);
     EXPECT_EQ(backend.prepareCalls, 1);
-    EXPECT_EQ(resources.GetShaderVersion(), version + 1);
+    EXPECT_EQ(resources.Shaders().Version(), version + 1);
 }
 
 /// @brief Material grows GPU buffer after CPU layout has already changed.
@@ -987,7 +987,7 @@ protected:
 /// @brief Missing and unassigned materials use embedded fallback without changing references.
 TEST_F(MaterialScriptIntegrationTest, MissingAndUnassignedMaterialsUseEmbeddedFallbackWithoutChangingReferences)
 {
-    const auto fallback = m_resources->GetErrorMaterial(false);
+    const auto fallback = m_resources->Shaders().GetErrorMaterial(false);
     ASSERT_NE(fallback, nullptr);
     EXPECT_EQ(fallback->shaderPath, r::ERROR_SURFACE_SHADER);
     EXPECT_TRUE(fallback->textures.empty());
@@ -1013,7 +1013,7 @@ TEST_F(MaterialScriptIntegrationTest, MalformedMaterialRecoversAfterReimportAndE
     const auto path = m_temp.File("broken.mat").generic_string();
     ASSERT_TRUE(util::FileSystem::WriteText(path, "[params\n"));
     m_material->SetMaterialPath(path);
-    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->Shaders().GetErrorMaterial(false));
     asset::MaterialAssetAuthoring authored;
     authored.shaderPath = "repaired.hlsl";
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, authored));
@@ -1025,7 +1025,7 @@ TEST_F(MaterialScriptIntegrationTest, MalformedMaterialRecoversAfterReimportAndE
     const auto emptyPath = m_temp.File("empty.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(emptyPath, authored));
     m_material->SetMaterialPath(emptyPath);
-    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->Shaders().GetErrorMaterial(false));
 }
 
 /// @brief Missing component is visible without adding it to the scene.
@@ -1056,12 +1056,12 @@ TEST_F(MaterialScriptIntegrationTest, WrongMeshTypeOrRenderPathUsesErrorMaterial
     auto* authored = asset::AssetManager::Get<asset::MaterialAsset>(m_material->GetMaterialAsset());
     ASSERT_NE(authored, nullptr);
     EditMaterialAuthoring(*authored, [&](auto& values) { values.meshType = asset::MeshType::Skinned; });
-    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->Shaders().GetErrorMaterial(false));
     EditMaterialAuthoring(*authored, [&](auto& values) { values.meshType = asset::MeshType::Any; });
     for (const auto path : {asset::RenderPath::UI, asset::RenderPath::Decal, asset::RenderPath::Particle,
                            asset::RenderPath::PostProcess, asset::RenderPath::Trail}) {
         EditMaterialAuthoring(*authored, [&](auto& values) { values.renderPath = path; });
-        EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+        EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->Shaders().GetErrorMaterial(false));
     }
 }
 
@@ -1084,7 +1084,7 @@ TEST_F(MaterialScriptIntegrationTest, FailedShaderRecoversWithTheSameMaterialRef
 {
     m_backend.failedShaderPath = "typed.hlsl";
     const auto reference = m_material->GetMaterialPath();
-    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->GetErrorMaterial(false));
+    EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->Shaders().GetErrorMaterial(false));
     EXPECT_EQ(m_material->GetMaterialPath(), reference);
     m_backend.failedShaderPath.clear();
     const auto* repaired = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr);
@@ -1157,25 +1157,25 @@ TEST_F(MaterialScriptIntegrationTest, SurfaceMaterialOnSkinnedMeshUsesEmbeddedSk
     const auto* material = SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, true, 0.0f, nullptr);
     ASSERT_NE(material, nullptr);
     EXPECT_EQ(material->shaderPath, r::ERROR_SKINNED_SHADER);
-    EXPECT_TRUE(m_resources->GetShaderCapabilities(material->shader).SupportsSkinning());
-    EXPECT_FALSE(m_resources->GetShaderCapabilities(material->shader).SupportsGBuffer());
+    EXPECT_TRUE(m_resources->Shaders().GetCapabilities(material->shader).SupportsSkinning());
+    EXPECT_FALSE(m_resources->Shaders().GetCapabilities(material->shader).SupportsGBuffer());
 }
 
 /// @brief Embedded materials are independent per manager and recreated after reset.
 TEST_F(MaterialScriptIntegrationTest, EmbeddedMaterialsAreIndependentPerManagerAndRecreatedAfterReset)
 {
-    auto* first = m_resources->GetErrorMaterial(false);
+    auto* first = m_resources->Shaders().GetErrorMaterial(false);
     const auto previous = first->shader;
-    EXPECT_EQ(m_resources->GetErrorMaterial(false), first);
-    EXPECT_NE(m_resources->GetErrorMaterial(true), first);
+    EXPECT_EQ(m_resources->Shaders().GetErrorMaterial(false), first);
+    EXPECT_NE(m_resources->Shaders().GetErrorMaterial(true), first);
     m_resources->Lifetime().Reset();
     EXPECT_EQ(m_resources->Get(previous), nullptr);
-    auto* restored = m_resources->GetErrorMaterial(false);
+    auto* restored = m_resources->Shaders().GetErrorMaterial(false);
     ASSERT_NE(restored, nullptr);
     EXPECT_NE(m_resources->Get(restored->shader), nullptr);
     ReloadRenderer otherBackend;
     r::ResourceManager other(otherBackend);
-    EXPECT_NE(other.GetErrorMaterial(false), restored);
+    EXPECT_NE(other.Shaders().GetErrorMaterial(false), restored);
 }
 
 /// @brief Missing particle material clears previous shader tint and auxiliary textures.
@@ -1185,9 +1185,9 @@ TEST_F(MaterialScriptIntegrationTest, MissingParticleMaterialClearsPreviousShade
     emitter.settings.materialPath = m_temp.File("missing-particle.mat").generic_string();
     emitter.settings.emitRate = 0;
     emitter.settings.culling.cullingEnabled = false;
-    emitter.runtime.customShader = m_resources->LoadShader("old-particle.hlsl");
+    emitter.runtime.customShader = m_resources->Shaders().Load("old-particle.hlsl");
     emitter.runtime.loadedShaderPath = "old-particle.hlsl";
-    emitter.runtime.materialParamsCB = m_resources->CreateConstantBuffer(16);
+    emitter.runtime.materialParamsCB = m_resources->Buffers().CreateConstant(16);
     emitter.runtime.materialTint = {0, 0, 0, 0};
     emitter.runtime.sixWayAlbedoColorTexture = {4, 1};
     emitter.runtime.sixWayEmissionColorTexture = {5, 1};
@@ -1196,7 +1196,7 @@ TEST_F(MaterialScriptIntegrationTest, MissingParticleMaterialClearsPreviousShade
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    handles.particleShader = m_resources->LoadShader("Particle.hlsl");
+    handles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
     handles.particleIB = {1, 1};
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     r::EffectRenderInputs output;
@@ -1228,7 +1228,7 @@ TEST_F(MaterialScriptIntegrationTest, ParticleShaderRetriesFailedLoadWithAnUncha
     r::Camera camera;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
-    handles.particleShader = m_resources->LoadShader("Particle.hlsl");
+    handles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
     handles.particleIB = {1, 1};
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     r::EffectRenderInputs output;
@@ -1291,7 +1291,7 @@ TEST_F(MaterialScriptIntegrationTest, LegacyFiberPropertyNamesReadWriteAndClearT
         SCOPED_TRACE(shaderName);
         m_backend.shaderVars = {{shaderName, 0, 4, 1, 1, r::ShaderVarClass::Scalar, r::ShaderVarType::Float}};
         m_backend.shaderSize = 4;
-        if (reload) ASSERT_TRUE(m_resources->ReloadShader("typed.hlsl"));
+        if (reload) ASSERT_TRUE(m_resources->Shaders().Reload("typed.hlsl"));
         const auto instance = m_proxy.Instance();
         const scene::MaterialPropertyId legacy("grassShading"), canonical("planarShading");
         EXPECT_TRUE(instance.HasProperty(legacy));
@@ -1325,7 +1325,7 @@ TEST_F(MaterialScriptIntegrationTest, ShaderReloadInvalidatesPreviouslyValidProp
     const scene::MaterialPropertyId mode("mode");
     ASSERT_TRUE(instance.SetInt(mode, 1));
     m_backend.shaderVars[0].varType = r::ShaderVarType::Float;
-    ASSERT_TRUE(m_resources->ReloadShader("typed.hlsl"));
+    ASSERT_TRUE(m_resources->Shaders().Reload("typed.hlsl"));
     EXPECT_FALSE(instance.SetInt(mode, 2));
     EXPECT_TRUE(instance.SetFloat(mode, 2));
     EXPECT_FALSE(m_material->Authoring().integerParamOverrides.contains("mode"));
@@ -1751,18 +1751,18 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
     settings.geometryDrawMode = r::GeometryDrawMode::CPU;
     r::Camera camera;
     r::RenderPassHandles handles;
-    handles.frameCB = m_resources->CreateConstantBuffer(sizeof(r::PerFrameCB));
-    handles.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
-    handles.shadowShader = m_resources->LoadShader(ShaderPath("Shared.hlsl"));
+    handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    handles.shadowShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     handles.shadowSkinnedShader = handles.shadowShader;
-    const auto palette = m_resources->CreateConstantBuffer(sizeof(math::Matrix4) * 128);
-    const auto atlas = m_resources->CreateRenderTarget(16, 16);
+    const auto palette = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
+    const auto atlas = m_resources->RenderTargets().Create(16, 16);
     const std::array<r::SkinnedVertex, 3> vertices{};
     const std::array<r::Vertex, 3> deformedVertices{};
     const uint32_t indices[]{0, 1, 2};
-    const auto source = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::SkinnedVertex));
-    const auto deformed = m_resources->CreateVertexBuffer(deformedVertices.data(), sizeof(deformedVertices), sizeof(r::Vertex));
-    const auto indexBuffer = m_resources->CreateIndexBuffer(indices, 3);
+    const auto source = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::SkinnedVertex));
+    const auto deformed = m_resources->Buffers().CreateVertex(deformedVertices.data(), sizeof(deformedVertices), sizeof(r::Vertex));
+    const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 3);
     ASSERT_TRUE(handles.frameCB && handles.objectCB && handles.shadowShader && palette && atlas && source && deformed && indexBuffer);
     const auto lightFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
 
@@ -1818,18 +1818,18 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
 {
     m_backend.allowRenderTargets = true;
     r::RenderPassHandles handles;
-    handles.frameCB = m_resources->CreateConstantBuffer(sizeof(r::PerFrameCB));
-    handles.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
-    handles.lightCB = m_resources->CreateConstantBuffer(sizeof(r::LightConstantsCB));
-    handles.shadowCB = m_resources->CreateConstantBuffer(sizeof(r::ShadowConstantsCB));
-    handles.punctualShadowCB = m_resources->CreateConstantBuffer(sizeof(r::PunctualShadowConstantsCB));
-    handles.advancedGraphicsCB = m_resources->CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
-    handles.gbufferShader = m_resources->LoadShader(ShaderPath("Shared.hlsl"));
+    handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    handles.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+    handles.shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    handles.punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
+    handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+    handles.gbufferShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     handles.gbufferSkinnedShader = handles.gbufferShader;
-    const auto palette = m_resources->CreateConstantBuffer(sizeof(math::Matrix4) * 128);
-    const auto target = m_resources->CreateRenderTarget(16, 16);
+    const auto palette = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
+    const auto target = m_resources->RenderTargets().Create(16, 16);
     const uint8_t albedoPixel[]{255, 255, 255, 255};
-    const auto albedoTexture = m_resources->CreateTexture(albedoPixel, 1, 1);
+    const auto albedoTexture = m_resources->Textures().Create(albedoPixel, 1, 1);
     std::array<r::Vertex, 8> vertices{};
     const std::array<math::Vector3, 8> positions{{
         {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
@@ -1838,8 +1838,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
     for (size_t i = 0; i < vertices.size(); ++i) vertices[i].position = positions[i];
     const uint32_t indices[]{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
         0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2};
-    const auto vertexBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    const auto indexBuffer = m_resources->CreateIndexBuffer(indices, 36);
+    const auto vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 36);
     ASSERT_TRUE(handles.frameCB && handles.objectCB && handles.lightCB && handles.shadowCB && handles.punctualShadowCB
         && handles.advancedGraphicsCB && handles.gbufferShader && palette && target && albedoTexture && vertexBuffer && indexBuffer);
     r::Camera camera;
@@ -1882,7 +1882,7 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
                 item.EditGeometry().occluderRadius = i == 0 ? 1.0f : 0.0f;
                 item.material.valid = true;
                 item.material.shader = handles.gbufferShader;
-                item.material.paramsBuffer = m_resources->CreateConstantBuffer(96);
+                item.material.paramsBuffer = m_resources->Buffers().CreateConstant(96);
                 ASSERT_TRUE(item.material.paramsBuffer);
                 item.material.capabilities.gbufferEquivalentShader = true;
                 item.material.shaderCapabilities.vertex = r::ShaderVertexContract::STANDARD_SURFACE;
@@ -1967,18 +1967,18 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
 TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqueMeshes)
 {
     m_backend.allowRenderTargets = true;
-    const auto target = m_resources->CreateRenderTarget(256, 144);
+    const auto target = m_resources->RenderTargets().Create(256, 144);
     r::RenderPassHandles handles;
-    handles.objectCB = m_resources->CreateConstantBuffer(sizeof(r::PerObjectCB));
-    const auto shader = m_resources->LoadShader(ShaderPath("Shared.hlsl"));
-    const auto params = m_resources->CreateConstantBuffer(96);
+    handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    const auto shader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
+    const auto params = m_resources->Buffers().CreateConstant(96);
     ASSERT_TRUE(target && handles.objectCB && shader && params);
 
     // 両面 Unlit の丘を模した、内接球を持たない四角形。連続する 2 面の境界上も覆う。
     const r::Vertex vertices[]{ {{-2, 2, 0}}, {{2, 2, 0}}, {{2, -2, 0}}, {{-2, -2, 0}} };
     const uint32_t backFacingIndices[]{0, 2, 1, 0, 3, 2};
-    const auto vertexBuffer = m_resources->CreateVertexBuffer(vertices, sizeof(vertices), sizeof(r::Vertex));
-    const auto indexBuffer = m_resources->CreateIndexBuffer(backFacingIndices, std::size(backFacingIndices));
+    const auto vertexBuffer = m_resources->Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(r::Vertex));
+    const auto indexBuffer = m_resources->Buffers().CreateIndex(backFacingIndices, std::size(backFacingIndices));
     ASSERT_TRUE(vertexBuffer && indexBuffer);
 
     r::Camera camera;
@@ -2053,7 +2053,7 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
 TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterViewOrSnapshotChanges)
 {
     r::RenderPassHandles handles;
-    const auto shader = m_resources->LoadShader(ShaderPath("Shared.hlsl"));
+    const auto shader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     std::array<r::Vertex, 8> vertices{};
     const std::array<math::Vector3, 8> positions{{
         {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
@@ -2062,8 +2062,8 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
     for (size_t index = 0; index < vertices.size(); ++index) vertices[index].position = positions[index];
     const uint32_t indices[]{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
         0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2};
-    const auto vb = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    const auto ib = m_resources->CreateIndexBuffer(indices, 36);
+    const auto vb = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    const auto ib = m_resources->Buffers().CreateIndex(indices, 36);
     ASSERT_TRUE(shader && vb && ib);
     const std::array<const char*, 23> cases{{"snapshot", "serial", "camera-position", "camera-rotation", "aspect",
         "near", "projection", "jitter", "layer", "distance", "layer-distance", "small-object", "frustum-values",
@@ -2178,10 +2178,10 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
     for (size_t index = 0; index < vertices.size(); ++index) vertices[index].position = positions[index];
     const uint32_t indices[]{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
         0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2};
-    const auto vb = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    const auto ib = m_resources->CreateIndexBuffer(indices, 36);
-    const auto shader = m_resources->LoadShader(ShaderPath("Shared.hlsl"));
-    const auto params = m_resources->CreateConstantBuffer(96);
+    const auto vb = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    const auto ib = m_resources->Buffers().CreateIndex(indices, 36);
+    const auto shader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
+    const auto params = m_resources->Buffers().CreateConstant(96);
     ASSERT_TRUE(vb && ib && shader && params);
     auto snapshot = std::make_shared<r::RenderInputs>();
     for (uint32_t index = 0; index < 2; ++index) {
@@ -2393,8 +2393,8 @@ TEST_F(ManagedFrameGeometryTest, SharesManagedGeometryAndKeepsViewBindingsIndepe
     EXPECT_FALSE(skinnedObject->lodVisible);
     EXPECT_FLOAT_EQ(skinnedObject->lodDither, 0.25f);
     const std::array<r::Vertex, 3> vertices{};
-    const auto firstBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
-    const auto secondBuffer = m_resources->CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    const auto firstBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    const auto secondBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
     ASSERT_TRUE(firstBuffer.IsValid());
     ASSERT_TRUE(secondBuffer.IsValid());
     skinned.gpuSkinnedThisFrame = true;
@@ -2745,7 +2745,7 @@ TEST_F(MaterialExtractionSharingTest, PackingPlanKeepsDistinctOverridesBeyondThe
         if (variable.name == "metallic") variable.offset = 96;
         if (variable.name == "roughness") variable.offset = 100;
     }
-    ASSERT_TRUE(m_resources->ReloadShader(ShaderPath("Shared.hlsl")));
+    ASSERT_TRUE(m_resources->Shaders().Reload(ShaderPath("Shared.hlsl")));
     auto* firstMaterial = m_scene.GetComponent<scene::MaterialComponent>(owners[0]);
     ASSERT_NE(firstMaterial, nullptr);
     EditMaterialAuthoring(*firstMaterial, [&](auto& values) { values.paramOverrides["roughness"] = {0.875f}; });
@@ -2771,12 +2771,12 @@ TEST_F(MaterialExtractionSharingTest, PackingPlanRechecksInPlaceNativeTypeChange
     ASSERT_TRUE(authoring);
     // Material import can change reference spelling; mutate the exact shader resource key used by extraction.
     const std::string shaderReference = authoring->Data().shaderPath;
-    const auto shader = m_resources->LoadShader(shaderReference);
+    const auto shader = m_resources->Shaders().Load(shaderReference);
     ASSERT_TRUE(shader.IsValid());
     ASSERT_NE(m_backend.lastCreatedShader, nullptr);
     auto* native = m_backend.lastCreatedShader;
     const auto* descriptor = &native->GetDescriptor();
-    const auto shaderVersion = m_resources->GetShaderVersion();
+    const auto shaderVersion = m_resources->Shaders().Version();
     bool changed = false;
     m_backend.beforeConstantBufferCreate = [&] {
         auto variables = m_backend.shaderVars;
@@ -2787,7 +2787,7 @@ TEST_F(MaterialExtractionSharingTest, PackingPlanRechecksInPlaceNativeTypeChange
     const auto output = Extract();
     ASSERT_TRUE(changed);
     EXPECT_EQ(&native->GetDescriptor(), descriptor);
-    EXPECT_EQ(m_resources->GetShaderVersion(), shaderVersion);
+    EXPECT_EQ(m_resources->Shaders().Version(), shaderVersion);
     ASSERT_EQ(output->items.size(), 1u);
     ASSERT_TRUE(output->items[0].material.valid);
     // The bounded synchronization retry derives current bytes; packing must reject its earlier UInt copy plan.
@@ -2798,8 +2798,8 @@ TEST_F(MaterialExtractionSharingTest, PackingPlanRechecksInPlaceNativeTypeChange
     EXPECT_FLOAT_EQ(strength, 0.75f);
 
     m_backend.shaderVars.back().varType = r::ShaderVarType::Float;
-    ASSERT_TRUE(m_resources->ReloadShader(shaderReference));
-    EXPECT_GT(m_resources->GetShaderVersion(), shaderVersion);
+    ASSERT_TRUE(m_resources->Shaders().Reload(shaderReference));
+    EXPECT_GT(m_resources->Shaders().Version(), shaderVersion);
     const auto recovered = Extract();
     ASSERT_EQ(recovered->items.size(), 1u);
     ASSERT_TRUE(recovered->items[0].material.valid);
@@ -2949,7 +2949,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialStateRechecksShaderCapabilitiesAft
     bool reloaded = false;
     m_backend.beforeConstantBufferCreate = [&] {
         ASSERT_TRUE(WriteShader("Shared.hlsl", kLambertShaderDeclaration));
-        ASSERT_TRUE(m_resources->ReloadAllShaders());
+        ASSERT_TRUE(m_resources->Shaders().ReloadAll());
         reloaded = true;
     };
 
@@ -3009,7 +3009,7 @@ TEST_F(MaterialExtractionSharingTest, ShaderReloadAndResourceResetCannotReusePre
     const auto first = Extract();
     m_backend.shaderSize = 112;
     m_backend.shaderVars[2].offset = 100;
-    ASSERT_TRUE(m_resources->ReloadAllShaders());
+    ASSERT_TRUE(m_resources->Shaders().ReloadAll());
 
     const auto reloaded = Extract();
 

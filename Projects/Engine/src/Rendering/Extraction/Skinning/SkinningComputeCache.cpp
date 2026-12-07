@@ -197,7 +197,7 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer
     if(trace) {
         ++trace->sourceCreateAttempts;
     }
-    const auto handle = resources.CreateGpuLocalStructuredBuffer(
+    const auto handle = resources.Buffers().CreateGpuLocalStructured(
         currentVertices.data(),
         static_cast<uint32_t>(mesh.cpuSkinnedVertices.size()),
         static_cast<uint32_t>(sizeof(renderer::SkinnedVertex)));

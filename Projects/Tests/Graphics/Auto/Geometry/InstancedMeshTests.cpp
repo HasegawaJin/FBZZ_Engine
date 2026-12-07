@@ -79,26 +79,26 @@ protected:
         r::SetShaderPathResolver(ResolveInstanceShader);
         m_resources=std::make_unique<r::ResourceManager>(*m_bundle.renderer);
         auto& resources=*m_resources;
-        m_handles.frameCB=resources.CreateConstantBuffer(sizeof(r::PerFrameCB));
-        m_handles.objectCB=resources.CreateConstantBuffer(sizeof(r::PerObjectCB));
-        m_handles.advancedGraphicsCB=resources.CreateConstantBuffer(sizeof(r::AdvancedGraphicsCB));
+        m_handles.frameCB=resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        m_handles.objectCB=resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        m_handles.advancedGraphicsCB=resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::AdvancedGraphicsCB advanced{}; resources.Update(m_handles.advancedGraphicsCB,&advanced,sizeof(advanced));
-        m_handles.gbufferShader=resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-        m_handles.shadowShader=resources.LoadShader("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
-        m_copy=resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-        m_copyState=resources.CreatePipelineState({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::OPAQUE_BLEND,r::DepthMode::DEPTH_OFF});
+        m_handles.gbufferShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+        m_handles.shadowShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+        m_copy=resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+        m_copyState=resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::OPAQUE_BLEND,r::DepthMode::DEPTH_OFF});
         const auto root=std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT), shaderRoot=m_temp.File("Shaders");
         std::error_code error; std::filesystem::create_directories(shaderRoot,error); ASSERT_FALSE(error);
         for (const auto* name : {"Common","Platform"}) {
             std::filesystem::copy(root/name,shaderRoot/name,std::filesystem::copy_options::recursive,error); ASSERT_FALSE(error);
         }
         std::filesystem::copy_file(root.parent_path().parent_path()/"Projects/Tests/Graphics/Fixtures/MeshletDepthRead.hlsl",shaderRoot/"Depth.hlsl",error); ASSERT_FALSE(error);
-        m_readDepth=resources.LoadShader((shaderRoot/"Depth.hlsl").generic_string());
+        m_readDepth=resources.Shaders().Load((shaderRoot/"Depth.hlsl").generic_string());
         std::array<uint8_t,64> checker{};
         for (uint32_t y=0;y<4;++y) for (uint32_t x=0;x<4;++x) {
             const size_t i=(y*4+x)*4; checker[i]=checker[i+1]=checker[i+2]=255; checker[i+3]=(x+y)%2 ? 255 : 0;
         }
-        m_checker=resources.CreateTexture(checker.data(),4,4);
+        m_checker=resources.Textures().Create(checker.data(),4,4);
         Resize(128,128);
         ASSERT_TRUE(m_target && m_shadow && m_readback && m_handles.gbufferShader && m_handles.shadowShader && m_copy && m_readDepth && m_checker);
         m_camera.m_projection=r::ProjectionMode::Orthographic; m_camera.m_orthoHeight=10; m_camera.m_aspect=1;
@@ -116,9 +116,9 @@ protected:
     {
         auto& resources=*m_resources; resources.Release(m_target); resources.Release(m_shadow); resources.Release(m_readback);
         m_width=width; m_height=height;
-        m_target=resources.CreateRenderTarget(width,height,r::CameraDepthTargetDesc(3));
-        m_shadow=resources.CreateRenderTarget(width,height,{0,r::Format::RGBA16F,true,false});
-        m_readback=resources.CreateRenderTarget(width,height,{1,r::Format::RGBA32F,false});
+        m_target=resources.RenderTargets().Create(width,height,r::CameraDepthTargetDesc(3));
+        m_shadow=resources.RenderTargets().Create(width,height,{0,r::Format::RGBA16F,true,false});
+        m_readback=resources.RenderTargets().Create(width,height,{1,r::Format::RGBA32F,false});
     }
     std::shared_ptr<r::RenderInputs> Scene(uint32_t count,float vertexAlpha=1)
     {
@@ -133,8 +133,8 @@ protected:
         std::array<r::Vertex,4> vertices{{{{-0.35f,-0.35f,0},{0,0,-1},{1,0,0},{0,0}},{{-0.35f,0.35f,0},{0,0,-1},{1,0,0},{0,1}},{{0.35f,0.35f,0},{0,0,-1},{1,0,0},{1,1}},{{0.35f,-0.35f,0},{0,0,-1},{1,0,0},{1,0}}}};
         for (auto& value : vertices) value.color.w=vertexAlpha;
         const std::array<uint32_t,6> indices{0,1,2,0,2,3};
-        r::RenderMeshItem mesh; mesh.EditGeometry().vertexBuffer=m_resources->CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
-        mesh.EditGeometry().indexBuffer=m_resources->CreateIndexBuffer(indices.data(),6); mesh.EditGeometry().vertexCount=4; mesh.EditGeometry().indexCount=6;
+        r::RenderMeshItem mesh; mesh.EditGeometry().vertexBuffer=m_resources->Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
+        mesh.EditGeometry().indexBuffer=m_resources->Buffers().CreateIndex(indices.data(),6); mesh.EditGeometry().vertexCount=4; mesh.EditGeometry().indexCount=6;
         mesh.material.valid=true; mesh.material.doubleSided=true; mesh.material.alphaCutoff=0.5f;
         mesh.material.shaderCapabilities={r::ShaderVertexContract::STANDARD_SURFACE,r::ShaderSurfaceContract::STANDARD_PBR,r::ShaderOpacityContract::ALPHA_CLIP,r::ShaderVariantSet::STANDARD_SURFACE};
         mesh.material.textures[0]=m_checker;
@@ -186,7 +186,7 @@ protected:
     {
         Begin(); auto& renderer=*m_bundle.renderer; renderer.SetRenderTarget(m_readback,*m_resources); renderer.Clear({0,0,0,0});
         r::DrawCall call; call.shader=depth ? m_readDepth : m_copy; call.pipelineState=m_copyState; call.vertexCount=3;
-        call.textures[depth ? 7u : 5u]=depth ? m_resources->GetDepthTexture(shadow ? m_shadow : m_target) : m_resources->GetColorTexture(m_target,0);
+        call.textures[depth ? 7u : 5u]=depth ? m_resources->RenderTargets().GetDepthTexture(shadow ? m_shadow : m_target) : m_resources->RenderTargets().GetColorTexture(m_target,0);
         renderer.Submit(call,*m_resources); End();
         std::vector<float> pixels; uint32_t width=0,height=0;
         EXPECT_TRUE(renderer.CaptureRenderTargetToLinearRGBA(m_readback,*m_resources,pixels,width,height));
@@ -251,8 +251,8 @@ TEST_F(InstancedMeshTest, ClusteredWindUsesCpuAndGpuSelectedPlacementIds)
     r::MeshletClusterData packed;
     ASSERT_TRUE(r::MeshletGeometryBuilder::BuildClusters(vertices, indices, packed));
     const auto cluster = std::make_shared<const r::MeshletClusterData>(std::move(packed));
-    const auto vb = m_resources->CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(r::Vertex), sizeof(r::Vertex));
-    const auto ib = m_resources->CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    const auto vb = m_resources->Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(r::Vertex), sizeof(r::Vertex));
+    const auto ib = m_resources->Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     ASSERT_TRUE(vb && ib);
     input.localBoundsRadius = 1.5f;
     input.lodHeights = {0.2f, 0, 0, 0};
@@ -306,7 +306,7 @@ TEST_F(InstancedMeshTest, VegetationCellBudgetsLowerDetailWithoutDroppingPlaceme
         {{0.35f, 0.35f, 1}, {0, 0, -1}, {1, 0, 0}, {1, 1}},
         {{0.35f, -0.35f, 1}, {0, 0, -1}, {1, 0, 0}, {1, 0}},
     }};
-    input.parts.back().mesh.EditGeometry().vertexBuffer = m_resources->CreateVertexBuffer(coarseVertices.data(), sizeof(coarseVertices), sizeof(r::Vertex));
+    input.parts.back().mesh.EditGeometry().vertexBuffer = m_resources->Buffers().CreateVertex(coarseVertices.data(), sizeof(coarseVertices), sizeof(r::Vertex));
     ASSERT_TRUE(input.parts.back().mesh.Geometry().vertexBuffer);
     // LOD3 uses the original depth. If the budget forces it, the caster is counted as a detailed shadow.
     input.parts.push_back({input.parts.front().mesh, 3});
@@ -1007,8 +1007,8 @@ TEST_F(InstancedMeshTest, SubToleranceShearKeepsAnActuallyVisibleVertexSubmitted
         {{ROOT_HALF-0.05f,ROOT_HALF,0},{0,0,-1},{1,0,0},{0,1}},
         {{ROOT_HALF,ROOT_HALF-0.05f,0},{0,0,-1},{1,0,0},{1,0}}}};
     const uint32_t indices[]{0,1,2};
-    const auto vertex=m_resources->CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
-    const auto index=m_resources->CreateIndexBuffer(indices,3);
+    const auto vertex=m_resources->Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(r::Vertex));
+    const auto index=m_resources->Buffers().CreateIndex(indices,3);
     ASSERT_TRUE(vertex && index);
     for (auto& part : input.parts) {
         part.mesh.EditGeometry().vertexBuffer=vertex; part.mesh.EditGeometry().indexBuffer=index;

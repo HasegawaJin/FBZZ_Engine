@@ -33,7 +33,7 @@ manager identity, reset version and resource handle generation. Disposed or
 reset resources therefore cannot become dangling SRVs. Explicit texture,
 shared-material and override-clearing operations replace the runtime binding.
 
-The native path reuses `ResourceManager::CreateDynamicTexture` and dynamic
+The native path reuses `RenderTargetStore::CreateDynamicTexture` and dynamic
 R8/RGBA8 texture updates already used by the font atlas. This exposes resource
 creation, byte upload and binding; brush painting and UV rasterization remain
 ordinary game C# logic.

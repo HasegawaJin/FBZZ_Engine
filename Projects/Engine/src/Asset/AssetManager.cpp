@@ -206,7 +206,7 @@ std::unique_ptr<Model> LoadFzMeshModel(
             FBZZ_LOG_ERROR("AssetManager: truncated .mesh skinned vertices [%s]", absPath.c_str());
             return nullptr;
         }
-        mesh->vertexBuffer = resources.CreateVertexBuffer(
+        mesh->vertexBuffer = resources.Buffers().CreateVertex(
             mesh->cpuSkinnedVertices.data(),
             mesh->cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
             sizeof(renderer::SkinnedVertex));
@@ -215,7 +215,7 @@ std::unique_ptr<Model> LoadFzMeshModel(
             FBZZ_LOG_ERROR("AssetManager: truncated .mesh vertices [%s]", absPath.c_str());
             return nullptr;
         }
-        mesh->vertexBuffer = resources.CreateVertexBuffer(
+        mesh->vertexBuffer = resources.Buffers().CreateVertex(
             mesh->cpuVertices.data(),
             mesh->cpuVertices.size() * sizeof(renderer::Vertex),
             sizeof(renderer::Vertex));
@@ -234,7 +234,7 @@ std::unique_ptr<Model> LoadFzMeshModel(
             mesh->cpuLightmapUvs.clear();
         }
     }
-    mesh->indexBuffer = resources.CreateIndexBuffer(mesh->cpuIndices.data(), hdr.indexCount);
+    mesh->indexBuffer = resources.Buffers().CreateIndex(mesh->cpuIndices.data(), hdr.indexCount);
     // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
     mesh->ComputeBoundsExtents();
     mesh->PublishCpuGeometry();
@@ -257,7 +257,7 @@ std::unique_ptr<Model> LoadFzMeshModel(
     return model;
 }
 
-/// @brief ResourceManager::LoadTexture は AssetManager::Init より前にも呼ばれうるため、
+/// @brief TextureStore::Load は AssetManager::Init より前にも呼ばれうるため、
 /// @brief Init ではなく DLL ロード時に差し込む。Init に置くとその間だけ解決規則が変わる。
 [[maybe_unused]] const bool g_assetPathServiceInstalled = [] {
     renderer::AssetPathService service{};

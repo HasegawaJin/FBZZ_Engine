@@ -57,13 +57,13 @@ struct FiberResources final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override
     {
-        m_material = resources.CreateConstantBuffer(sizeof(FiberMaterialSettings));
-        m_frame = resources.CreateConstantBuffer(sizeof(FiberFrameCB));
-        m_contacts = resources.CreateConstantBuffer(sizeof(FiberContactCB));
-        m_motion = resources.CreateConstantBuffer(sizeof(FiberMotionCB));
-        m_deferredPipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
+        m_material = resources.Buffers().CreateConstant(sizeof(FiberMaterialSettings));
+        m_frame = resources.Buffers().CreateConstant(sizeof(FiberFrameCB));
+        m_contacts = resources.Buffers().CreateConstant(sizeof(FiberContactCB));
+        m_motion = resources.Buffers().CreateConstant(sizeof(FiberMotionCB));
+        m_deferredPipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_SKY });
-        m_pipeline = resources.CreatePipelineState({ renderer::RasterizerMode::SOLID_NOCULL,
+        m_pipeline = resources.Pipelines().Create({ renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON });
         for (uint32_t segments = 1; segments <= m_bladeIndices.size(); ++segments) {
             m_bladeIndices[segments - 1u] = CreateBladeIndexBuffer(resources, segments);
@@ -107,7 +107,7 @@ private:
             const std::array corners{left, left + 1u, left + 2u, left + 2u, left + 1u, left + 3u};
             std::copy(corners.begin(), corners.end(), indices.begin() + segment * 6u);
         }
-        return resources.CreateIndexBuffer(indices.data(), segments * 6u);
+        return resources.Buffers().CreateIndex(indices.data(), segments * 6u);
     }
 };
 
@@ -158,7 +158,7 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
         return {};
     }
     slot.m_attempt = resources.Lifetime().FrameStamp();
-    slot.m_handle = resources.LoadShader(std::string("Assets/Shaders/Fiber/Fiber") + SHAPES[static_cast<int>(shape)]
+    slot.m_handle = resources.Shaders().Load(std::string("Assets/Shaders/Fiber/Fiber") + SHAPES[static_cast<int>(shape)]
         + (skinned ? "Skinned" : "") + SUFFIXES[static_cast<int>(mode)] + ".hlsl");
     return slot.m_handle;
 }
@@ -329,7 +329,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             if (geometryMode != RasterGeometryMode::TRIANGLE_LIST) {
                 const bool customBladeShader = surface.appearance
                     && surface.appearance->shaders[static_cast<size_t>(mode) * 2] == bladeShader;
-                if (!customBladeShader || resources.GetShaderCapabilities(bladeShader).SupportsInstancedFiberBlade()) {
+                if (!customBladeShader || resources.Shaders().GetCapabilities(bladeShader).SupportsInstancedFiberBlade()) {
                     bladeStrip = geometryMode == RasterGeometryMode::TRIANGLE_STRIP;
                     if (geometryMode == RasterGeometryMode::INDEXED_FIBER_LIST) {
                         bladeIndices = GetFiberBladeIndexBuffer(cache, static_cast<uint32_t>(frame.m_lod.z));
@@ -365,7 +365,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
                     if (cache.m_appearanceMaterial.IsValid()) {
                         resources.Release(cache.m_appearanceMaterial);
                     }
-                    cache.m_appearanceMaterial = resources.CreateConstantBuffer(static_cast<uint32_t>(bytes.size()));
+                    cache.m_appearanceMaterial = resources.Buffers().CreateConstant(static_cast<uint32_t>(bytes.size()));
                     cache.m_appearanceBytes.clear();
                 }
                 if (cache.m_appearanceBytes != bytes) {
@@ -392,7 +392,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             call.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
             call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
             BindForwardShadingResources(call, ctx);
-            call.textures[srv::SHADOW] = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+            call.textures[srv::SHADOW] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
             call.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
             call.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
             call.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
@@ -413,7 +413,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
             UploadIfChanged(resources, cache.m_motion, cache.m_uploadedMotion, motion);
             call.constantBuffers[cb::FIBER_MOTION] = cache.m_motion;
             call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-            call.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+            call.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         }
         if (finShader.IsValid()) {
             const auto& fins = surface.fins;

@@ -45,13 +45,13 @@ protected:
     /// @brief 描画先として使う小さな RT を作る。
     r::ResourceHandle<r::RenderTargetTag> MakeTarget()
     {
-        return m_resources.CreateRenderTarget(16, 16, r::CameraDepthTargetDesc(1));
+        return m_resources.RenderTargets().Create(16, 16, r::CameraDepthTargetDesc(1));
     }
 
     /// @brief 名前を付けたシェーダーを読み込む。fake backend は名前ごとに別のハンドルを返す。
-    r::ResourceHandle<r::ShaderTag> MakeShader(const char* name) { return m_resources.LoadShader(name); }
+    r::ResourceHandle<r::ShaderTag> MakeShader(const char* name) { return m_resources.Shaders().Load(name); }
 
-    r::ResourceHandle<r::PipelineStateTag> MakeState() { return m_resources.CreatePipelineState({}); }
+    r::ResourceHandle<r::PipelineStateTag> MakeState() { return m_resources.Pipelines().Create({}); }
 
     /// @brief パスの要求を集める。
     std::vector<r::PipelineRequest> Collect(const r::IRenderPass& pass)

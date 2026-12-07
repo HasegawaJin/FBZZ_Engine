@@ -44,6 +44,16 @@ void PreserveUnknownFields(const ManagedScriptAdapter& adapter, std::string_view
 bool ReadSavedFields(const SerializedScriptData& saved, const std::vector<ManagedFieldDescriptor>& descriptors,
                      std::vector<ManagedFieldValue>& fields);
 
+/// @brief 旧個体が知らない設定欄だけを、保存された TOML から読み出す。
+/// @note 新世代で増えた欄は旧個体から値を取れず既定値に戻るため保存値を使う。旧個体が (旧名でも) 知る欄は未保存の編集を含む現在値を優先し、読まない。
+/// @param[in] existing 置き換え前の個体。欄名と旧名 (previousKeys) を照合に使う。
+/// @param[in] saved 保存済みの Script データ。
+/// @param[in] descriptors 候補個体のフィールド定義。
+/// @param[in,out] fields 読み出した値を末尾へ追加する先。
+/// @return TOML が壊れている、または値が型に合わなければ false。
+bool ReadSavedFieldsUnknownTo(const ManagedScriptAdapter& existing, const SerializedScriptData& saved,
+                              const std::vector<ManagedFieldDescriptor>& descriptors, std::vector<ManagedFieldValue>& fields);
+
 }
 
 }

@@ -105,12 +105,12 @@ void CopyResolvedMaterial(renderer::RenderMaterial& output, const renderer::Mate
 {
     output.valid = material != nullptr;
     if (!material) {
-        output.capabilities.gbufferEquivalentShader = resources.GetShaderCapabilities(output.shader).SupportsGBuffer();
+        output.capabilities.gbufferEquivalentShader = resources.Shaders().GetCapabilities(output.shader).SupportsGBuffer();
         return;
     }
     output.shader = material->shader;
     // 失敗したリロードの宣言を混ぜないよう、実行中のシェーダーが公開した能力を使う。
-    output.shaderCapabilities = resources.GetShaderCapabilities(material->shader);
+    output.shaderCapabilities = resources.Shaders().GetCapabilities(material->shader);
     output.paramsBuffer = material->paramsBuffer;
     for (size_t textureSlot = 0; textureSlot < output.textures.size() && textureSlot < material->textures.size();
          ++textureSlot) {
@@ -166,7 +166,7 @@ void CopyResolvedMaterial(renderer::RenderMaterial& output, const renderer::Mate
     // 同じ 96 bytes でも変数の位置は異なり得る。正規化した値が一致するときだけ元 CB を共有する。
     output.directGBufferParams = material->paramData.size() == output.gbufferParams.size()
         && std::memcmp(material->paramData.data(), output.gbufferParams.data(), output.gbufferParams.size()) == 0;
-    materialResolver.RememberPacked(slot, *material, output, resources.GetShaderVersion());
+    materialResolver.RememberPacked(slot, *material, output, resources.Shaders().Version());
 }
 
 }

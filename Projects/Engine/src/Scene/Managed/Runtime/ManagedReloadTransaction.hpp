@@ -63,6 +63,7 @@ private:
     /// @brief 新世代で候補の個体を作り、型情報を設定して Scene の文脈へ接続する。作った候補は m_prepared へ移す。
     bool CreateCandidate(PreparedEntry& item, ScriptEntry& entry, GameObject& object, const std::string& type);
     /// @brief 候補の初期化、保存値の読み出し、設定値の復元を行う。
+    /// @note 旧個体がある欄は旧個体の現在値を使い、旧個体が知らない (新世代で増えた) 設定欄だけを保存値から読む。
     bool RestoreCandidateFields(const PreparedEntry& item, const ScriptEntry& entry, std::vector<ManagedFieldValue>& fields);
     /// @brief 全候補が出そろった後に、reload 状態の復元・参照の解決・AfterDeserialize を行う。
     bool RestoreCandidateState();

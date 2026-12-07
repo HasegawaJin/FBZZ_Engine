@@ -14,8 +14,6 @@
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
-#include <Graphics/Renderer/Resources/ResourceLifetime.hpp>
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
@@ -31,9 +29,8 @@ namespace {
 std::atomic<uint64_t> s_resourceRegistryInstanceId{0}; ///< 登録簿のインスタンス ID を割り当てる単調増加の番号。
 } // namespace
 
-ResourceRegistry::ResourceRegistry(IRenderer& renderer, ResourceManager& manager)
+ResourceRegistry::ResourceRegistry(IRenderer& renderer)
     : m_renderer(renderer)
-    , m_manager(manager)
 {
     m_instanceId = s_resourceRegistryInstanceId.fetch_add(1, std::memory_order_relaxed) + 1;
     assert(m_instanceId != 0 && "Resource manager identity exhausted");
@@ -57,7 +54,7 @@ uint64_t ResourceRegistry::Key(ResourceHandle<RenderTargetTag> handle)
 
 void ResourceRegistry::SynchronizeBufferAccess(bool nativeRead)
 {
-    const bool rendererDetached = m_manager.Lifetime().IsRendererDetached();
+    const bool rendererDetached = m_rendererDetached;
     // CPU shadow と内容版は転送要求の完了後に読む。Render Thread の再入では待たない。
     if (!rendererDetached && !m_renderer.IsRenderThread()) {
         if (nativeRead) {
@@ -75,21 +72,19 @@ bool ResourceRegistry::RecordCpuShadowTransfer(std::function<void()>&& transfer)
     return m_renderer.RecordResourceUpdate(std::move(transfer));
 }
 
-bool ResourceRegistry::GetBufferMetadata(ResourceHandle<BufferTag> handle, BufferResourceMetadata& out) const
+bool ResourceRegistry::CanReleaseHandleOwnedBy(uint64_t owner) const
 {
-    if (!handle.IsValid() || !OwnsHandle(handle)) {
-        return false;
-    }
-    std::lock_guard lock(m_bufferMetadataMutex);
-    if (handle.id >= m_bufferMetadata.size()) {
-        return false;
-    }
-    const BufferResourceMetadata& metadata = m_bufferMetadata[handle.id];
-    if (!metadata.live || metadata.generation != handle.gen) {
-        return false;
-    }
-    out = metadata;
-    return true;
+    return owner == m_instanceId && !m_rendererDetached;
+}
+
+bool ResourceRegistry::IsOnRenderThread() const
+{
+    return m_renderer.IsRenderThread();
+}
+
+void ResourceRegistry::RunOnRenderThread(const std::function<void()>& operation)
+{
+    m_renderer.ExecuteResourceOperation(operation);
 }
 
 void ResourceRegistry::RegisterBufferMetadata(ResourceHandle<BufferTag> handle,
@@ -167,7 +162,7 @@ bool ResourceRegistry::UpdateRegion(ResourceHandle<StructuredBufferTag> handle, 
 void ResourceRegistry::ReleaseSideTablesForShutdown()
 {
     if (m_meshletGeometryCache) {
-        m_meshletGeometryCache->Release(m_manager);
+        m_meshletGeometryCache->Release(*this);
         m_meshletGeometryCache.reset();
     }
     m_renderResources.reset();
@@ -212,7 +207,7 @@ bool ResourceTraits<ShaderTag>::IsLive(const ResourceRegistry& registry, Resourc
 
 void ResourceTraits<ShaderTag>::Release(ResourceRegistry& registry, ResourceHandle<ShaderTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] {
+    registry.ReleaseOnRenderThread(handle, [&] {
         // Released generations must not survive in the path cache; a later Load/Reload creates a new live handle.
         std::erase_if(registry.m_shaderCache, [handle](const auto& entry) { return entry.second == handle; });
         registry.m_shaders.Remove(handle);
@@ -246,7 +241,7 @@ void ResourceTraits<TextureTag>::Release(ResourceRegistry& registry, ResourceHan
 {
     if ((handle.id & SKY_LIGHTING_TEXTURE_BIT) != 0) {
         handle.id &= ~SKY_LIGHTING_TEXTURE_BIT;
-        registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] {
+        registry.ReleaseOnRenderThread(handle, [&] {
             // ハンドルだけをロック内で退役させ、native の破棄はロック外で行う。
             std::unique_ptr<ITexture> retired;
             {
@@ -256,7 +251,7 @@ void ResourceTraits<TextureTag>::Release(ResourceRegistry& registry, ResourceHan
         });
         return;
     }
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] { registry.m_textures.Remove(handle); });
+    registry.ReleaseOnRenderThread(handle, [&] { registry.m_textures.Remove(handle); });
 }
 
 IBuffer* ResourceTraits<BufferTag>::Get(ResourceRegistry& registry, ResourceHandle<BufferTag> handle)
@@ -278,9 +273,9 @@ bool ResourceTraits<BufferTag>::IsLive(const ResourceRegistry& registry, Resourc
 
 void ResourceTraits<BufferTag>::Release(ResourceRegistry& registry, ResourceHandle<BufferTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] {
+    registry.ReleaseOnRenderThread(handle, [&] {
         if (registry.m_meshletGeometryCache) {
-            registry.m_meshletGeometryCache->Invalidate(registry.m_manager, handle);
+            registry.m_meshletGeometryCache->Invalidate(registry, handle);
         }
         registry.RemoveBufferMetadata(handle);
         registry.m_buffers.Remove(handle);
@@ -323,7 +318,7 @@ bool ResourceTraits<ConstantBufferTag>::IsLive(const ResourceRegistry& registry,
 
 void ResourceTraits<ConstantBufferTag>::Release(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] { registry.m_constantBuffers.Remove(handle); });
+    registry.ReleaseOnRenderThread(handle, [&] { registry.m_constantBuffers.Remove(handle); });
 }
 
 void ResourceTraits<ConstantBufferTag>::Update(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle,
@@ -358,7 +353,7 @@ bool ResourceTraits<PipelineStateTag>::IsLive(const ResourceRegistry& registry, 
 
 void ResourceTraits<PipelineStateTag>::Release(ResourceRegistry& registry, ResourceHandle<PipelineStateTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] { registry.m_pipelineStates.Remove(handle); });
+    registry.ReleaseOnRenderThread(handle, [&] { registry.m_pipelineStates.Remove(handle); });
 }
 
 IRenderTarget* ResourceTraits<RenderTargetTag>::Get(ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle)
@@ -373,7 +368,7 @@ bool ResourceTraits<RenderTargetTag>::IsLive(const ResourceRegistry& registry, R
 
 void ResourceTraits<RenderTargetTag>::Release(ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] {
+    registry.ReleaseOnRenderThread(handle, [&] {
         if (registry.m_renderResources) {
             registry.m_renderResources->ReleaseOutput(handle);
         }
@@ -404,7 +399,7 @@ bool ResourceTraits<StructuredBufferTag>::IsLive(const ResourceRegistry& registr
 
 void ResourceTraits<StructuredBufferTag>::Release(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] { registry.m_structuredBuffers.Remove(handle); });
+    registry.ReleaseOnRenderThread(handle, [&] { registry.m_structuredBuffers.Remove(handle); });
 }
 
 void ResourceTraits<StructuredBufferTag>::Update(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle,
@@ -441,7 +436,7 @@ bool ResourceTraits<AccelerationStructureTag>::IsLive(const ResourceRegistry& re
 void ResourceTraits<AccelerationStructureTag>::Release(ResourceRegistry& registry,
                                                        ResourceHandle<AccelerationStructureTag> handle)
 {
-    registry.m_manager.Lifetime().ReleaseOnRenderThread(handle, [&] { registry.m_accelerationStructures.Remove(handle); });
+    registry.ReleaseOnRenderThread(handle, [&] { registry.m_accelerationStructures.Remove(handle); });
 }
 
 } // namespace fbzz::renderer

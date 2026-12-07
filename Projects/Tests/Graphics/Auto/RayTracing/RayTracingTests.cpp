@@ -101,7 +101,7 @@ protected:
     {
         renderer::AccelerationStructureDesc description;
         description.geometries.push_back(geometry);
-        return m_resources->CreateAccelerationStructure(description);
+        return m_resources->Buffers().CreateAccelerationStructure(description);
     }
 
     renderer::ResourceHandle<renderer::AccelerationStructureTag> CreateTopLevel(
@@ -111,7 +111,7 @@ protected:
         description.kind = renderer::AccelerationStructureKind::TOP_LEVEL;
         description.instances.push_back({bottomLevel});
         description.instances.back().doubleSided = true;
-        return m_resources->CreateAccelerationStructure(description);
+        return m_resources->Buffers().CreateAccelerationStructure(description);
     }
 
     renderer::RayScene MakeCacheScene(renderer::ResourceHandle<renderer::BufferTag> vertices)
@@ -143,14 +143,14 @@ protected:
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         const auto width = static_cast<uint32_t>(rays.size());
-        const auto compute = resources.LoadShader(FBZZ_RAY_INTERSECTION_SHADER);
-        const auto copy = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        const auto compute = resources.Shaders().Load(FBZZ_RAY_INTERSECTION_SHADER);
+        const auto copy = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        const auto input = resources.CreateStructuredBuffer(rays.data(), width, sizeof(RayInput));
-        const auto output = resources.CreateComputeTexture(width, 1);
-        const auto target = resources.CreateRenderTarget(width, 1,
+        const auto input = resources.Buffers().CreateStructured(rays.data(), width, sizeof(RayInput));
+        const auto output = resources.RenderTargets().CreateComputeTexture(width, 1);
+        const auto target = resources.RenderTargets().Create(width, 1,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         EXPECT_TRUE(compute.IsValid() && copy.IsValid() && input.IsValid() && output.IsValid()
             && target.IsValid() && state.IsValid());
@@ -218,14 +218,14 @@ TEST_F(RayTracingTest, TracesSubmeshesTransformedInstancesAndPurposeMasksAfterRe
     const uint32_t indices[] = {99, 0, 1, 2};
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
-    const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(TestVertex));
-    const auto indexBuffer = resources.CreateIndexBuffer(indices, 4);
+    const auto vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(TestVertex));
+    const auto indexBuffer = resources.Buffers().CreateIndex(indices, 4);
     renderer::AccelerationStructureDesc bottomDescription;
     bottomDescription.geometries.push_back({vertexBuffer, indexBuffer, 1, 3,
         offsetof(TestVertex, position), 1, 3, true});
     bottomDescription.geometries.push_back({vertexBuffer, {}, 4, 3,
         offsetof(TestVertex, position), 0, 0, false});
-    const auto bottomLevel = resources.CreateAccelerationStructure(bottomDescription);
+    const auto bottomLevel = resources.Buffers().CreateAccelerationStructure(bottomDescription);
     renderer::AccelerationStructureDesc topDescription;
     topDescription.kind = renderer::AccelerationStructureKind::TOP_LEVEL;
     topDescription.instances.push_back({bottomLevel, math::Matrix4::Identity(), 11, 1, true});
@@ -233,7 +233,7 @@ TEST_F(RayTracingTest, TracesSubmeshesTransformedInstancesAndPurposeMasksAfterRe
         * math::Matrix4::Scale({2, 0.5f, 1.5f}), 12, 2, true});
     topDescription.instances.push_back({bottomLevel, math::Matrix4::Translate({-10, 0, 1})
         * math::Matrix4::Scale({-1, 2, 0.5f}), 13, 4, true});
-    const auto topLevel = resources.CreateAccelerationStructure(topDescription);
+    const auto topLevel = resources.Buffers().CreateAccelerationStructure(topDescription);
     ASSERT_TRUE(bottomLevel.IsValid() && topLevel.IsValid());
     EXPECT_EQ(resources.Get(topLevel)->GetBindlessIndex(), UINT32_MAX);
     BeginFrame();
@@ -264,7 +264,7 @@ TEST_F(RayTracingTest, BuildsFromTheLatestUpdatedVertexDataAndRejectsRepeatedBui
     const math::Vector3 updated[] = {{-0.75f, -0.75f, 7}, {0, 0.75f, 7}, {0.75f, -0.75f, 7}};
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
-    const auto vertices = resources.CreateVertexBuffer(original, sizeof(original), sizeof(math::Vector3));
+    const auto vertices = resources.Buffers().CreateVertex(original, sizeof(original), sizeof(math::Vector3));
     const auto originalBottom = CreateBottomLevel({vertices, {}, 0, 3});
     const auto originalTop = CreateTopLevel(originalBottom);
     BeginFrame();
@@ -293,7 +293,7 @@ TEST_F(RayTracingTest, RejectsBuildsOutsideDirectFrameAndWithStaleInputs)
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 triangle[] = {{-0.75f, -0.75f, 3}, {0, 0.75f, 3}, {0.75f, -0.75f, 3}};
-    const auto vertices = resources.CreateVertexBuffer(triangle, sizeof(triangle), sizeof(math::Vector3));
+    const auto vertices = resources.Buffers().CreateVertex(triangle, sizeof(triangle), sizeof(math::Vector3));
     const auto bottomLevel = CreateBottomLevel({vertices, {}, 0, 3});
     const auto topLevel = CreateTopLevel(bottomLevel);
     ASSERT_TRUE(bottomLevel.IsValid() && topLevel.IsValid());
@@ -323,18 +323,18 @@ TEST_F(RayTracingTest, RejectsInvalidGeometryRangesAndInstanceTransforms)
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 triangle[] = {{-0.75f, -0.75f, 3}, {0, 0.75f, 3}, {0.75f, -0.75f, 3}};
-    const auto vertices = resources.CreateVertexBuffer(triangle, sizeof(triangle), sizeof(math::Vector3));
+    const auto vertices = resources.Buffers().CreateVertex(triangle, sizeof(triangle), sizeof(math::Vector3));
     const auto bottomLevel = CreateBottomLevel({vertices, {}, 0, 3});
     BeginFrame();
     ASSERT_TRUE(device.BuildAccelerationStructure(bottomLevel, resources));
-    const auto partialVertices = resources.CreateVertexBuffer(nullptr, 524288, sizeof(math::Vector3));
+    const auto partialVertices = resources.Buffers().CreateVertex(nullptr, 524288, sizeof(math::Vector3));
     resources.Update(partialVertices, triangle, sizeof(triangle));
     const std::vector<uint8_t> overflowData(524288, 0);
-    const auto overflowVertices = resources.CreateVertexBuffer(overflowData.data(), overflowData.size(), 4294836228u);
+    const auto overflowVertices = resources.Buffers().CreateVertex(overflowData.data(), overflowData.size(), 4294836228u);
     const uint32_t invalidIndices[] = {0, 1, 3};
     const uint32_t validIndices[] = {0, 1, 2};
-    const auto invalidIndexBuffer = resources.CreateIndexBuffer(invalidIndices, 3);
-    const auto updatedIndexBuffer = resources.CreateIndexBuffer(validIndices, 3);
+    const auto invalidIndexBuffer = resources.Buffers().CreateIndex(invalidIndices, 3);
+    const auto updatedIndexBuffer = resources.Buffers().CreateIndex(validIndices, 3);
     const auto staleIndexStructure = CreateBottomLevel({vertices, updatedIndexBuffer, 0, 3, 0, 0, 3});
     ASSERT_TRUE(staleIndexStructure.IsValid());
     resources.Update(updatedIndexBuffer, invalidIndices, sizeof(invalidIndices));
@@ -361,14 +361,14 @@ TEST_F(RayTracingTest, RejectsInvalidGeometryRangesAndInstanceTransforms)
         renderer::AccelerationStructureDesc description;
         description.kind = renderer::AccelerationStructureKind::TOP_LEVEL;
         description.instances.push_back({bottomLevel, transform});
-        const auto handle = resources.CreateAccelerationStructure(description);
+        const auto handle = resources.Buffers().CreateAccelerationStructure(description);
         EXPECT_FALSE(handle.IsValid());
         EXPECT_FALSE(device.BuildAccelerationStructure(handle, resources));
     }
     renderer::AccelerationStructureDesc invalidId;
     invalidId.kind = renderer::AccelerationStructureKind::TOP_LEVEL;
     invalidId.instances.push_back({bottomLevel, math::Matrix4::Identity(), 0x01000000});
-    EXPECT_FALSE(device.BuildAccelerationStructure(resources.CreateAccelerationStructure(invalidId), resources));
+    EXPECT_FALSE(device.BuildAccelerationStructure(resources.Buffers().CreateAccelerationStructure(invalidId), resources));
     const auto topLevel = CreateTopLevel(bottomLevel);
     ASSERT_TRUE(topLevel.IsValid());
     EXPECT_FALSE(CreateTopLevel(topLevel).IsValid());
@@ -381,7 +381,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 vertices[] = {{-2, -2, 3}, {0, 2, 3}, {2, -2, 3}};
-    const auto buffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    const auto buffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     renderer::RayScene scene;
     scene.sceneGeneration = 42;
     scene.frameStamp = 1;
@@ -467,7 +467,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 vertices[] = {{-2, -2, 3}, {0, 2, 3}, {2, -2, 3}};
-    const auto buffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    const auto buffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(buffer);
     auto scene = MakeCacheScene(buffer);
     renderer::Camera camera;
@@ -524,7 +524,7 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 vertices[] = {{-2, -2, 3}, {0, 2, 3}, {2, -2, 3}};
-    const auto buffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    const auto buffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(buffer);
     auto scene = MakeCacheScene(buffer);
     renderer::Camera camera;
@@ -571,7 +571,7 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     const auto resetVersion = resources.Lifetime().CurrentEpoch().GetGeneration();
     resources.Lifetime().Reset();
     EXPECT_GT(resources.Lifetime().CurrentEpoch().GetGeneration(), resetVersion);
-    const auto replacement = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    const auto replacement = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(replacement);
     BeginFrame();
     const auto stale = cache.Prepare(scene, context);
@@ -594,7 +594,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 vertices[] = {{-2, -2, 3}, {0, 2, 3}, {2, -2, 3}};
-    const auto buffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    const auto buffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(buffer);
     auto scene = MakeCacheScene(buffer);
     renderer::Camera camera;
@@ -651,10 +651,10 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     const math::Vector3 vertices[] = {{-1, -1, 3}, {0, 1, 3}, {1, -1, 3}};
-    const auto buffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
+    const auto buffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     const std::array<uint8_t, 4> red{255, 0, 0, 255}, green{0, 255, 0, 255};
-    const auto texture = resources.CreateTexture(red.data(), 1, 1);
-    const auto replacement = resources.CreateTexture(green.data(), 1, 1);
+    const auto texture = resources.Textures().Create(red.data(), 1, 1);
+    const auto replacement = resources.Textures().Create(green.data(), 1, 1);
     renderer::RayScene scene;
     scene.sceneGeneration = 42;
     scene.geometries.resize(1);
@@ -680,15 +680,15 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     // DXC の共有 include を解決できるよう、テストシェーダーのパスに Assets/Shaders からの相対移動を残さない。
     const auto shaderPath = (root / "../../Projects/Tests/Graphics/Shaders/RayMaterialRead.cs.hlsl").lexically_normal();
-    const auto shader = resources.LoadShader(shaderPath.generic_string());
+    const auto shader = resources.Shaders().Load(shaderPath.generic_string());
     ASSERT_TRUE(shader) << shaderPath.generic_string();
-    const auto copy = resources.LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-    const auto output = resources.CreateComputeTexture(4, 1);
-    const auto target = resources.CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
-    const auto pipeline = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto copy = resources.Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto output = resources.RenderTargets().CreateComputeTexture(4, 1);
+    const auto target = resources.RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
+    const auto pipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     struct MaterialConstants { float uv[2]{0.5f, 0.5f}; uint32_t mode = 0, reserved = 0; } constants;
-    const auto cb = resources.CreateConstantBuffer(sizeof(constants));
+    const auto cb = resources.Buffers().CreateConstant(sizeof(constants));
     resources.Update(cb, &constants, sizeof(constants));
     ASSERT_TRUE(copy && output && target && pipeline && cb && texture && replacement);
     const auto readSurface = [&](const renderer::RaySceneGpu& gpu) {
@@ -717,7 +717,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     EXPECT_NEAR(before[0], 1, 0.0005f); EXPECT_NEAR(before[1], 0, 0.0001f);
     const auto firstVersion = material.textures[0].contentVersion;
     const auto firstDescriptor = resources.Get(texture)->GetBindlessIndex();
-    ASSERT_TRUE(resources.ReplaceTextureContents(texture, replacement));
+    ASSERT_TRUE(resources.Textures().ReplaceContents(texture, replacement));
     EXPECT_EQ(resources.Get(replacement), nullptr);
     EXPECT_GT(resources.Get(texture)->GetContentVersion(), firstVersion);
     BeginFrame();
@@ -758,8 +758,8 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     source->items.resize(1);
     auto& item = source->items[0];
     item.visible = false;
-    item.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
-    item.EditGeometry().indexBuffer = resources.CreateIndexBuffer(indices, 3);
+    item.EditGeometry().vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
+    item.EditGeometry().indexBuffer = resources.Buffers().CreateIndex(indices, 3);
     item.EditGeometry().vertexContentVersion = resources.Get(item.Geometry().vertexBuffer)->GetContentVersion();
     item.EditGeometry().indexContentVersion = resources.Get(item.Geometry().indexBuffer)->GetContentVersion();
     item.EditGeometry().vertexCount = 3;
@@ -768,14 +768,14 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     item.material.valid = true;
     item.material.doubleSided = true;
     renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
-    const auto target = resources.CreateRenderTarget(1, 1,
+    const auto target = resources.RenderTargets().Create(1, 1,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
     renderer::RenderSharedResources shared;
-    renderer::RayTracingShared(shared).debugShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    renderer::RayTracingShared(shared).debugShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayDebug.cs.hlsl").generic_string());
-    shared.copyColorShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    shared.copyColorShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "PostProcess/Color/CopyColor.hlsl").generic_string());
-    shared.postprocPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    shared.postprocPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(renderer::RayTracingShared(shared).debugShader.IsValid());
     renderer::Camera camera;
@@ -862,11 +862,11 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
         vertex.tangent = {1, 0, 0};
         vertex.boneWeights[0] = 1;
     }
-    const auto input = resources.CreateStructuredBuffer(vertices.data(), 3, sizeof(renderer::SkinnedVertex));
-    const auto output = resources.CreateGpuWritableVertexBuffer(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
-    const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    const auto input = resources.Buffers().CreateStructured(vertices.data(), 3, sizeof(renderer::SkinnedVertex));
+    const auto output = resources.Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+    const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "Pipeline/Skinning/SkinningCompute.cs.hlsl").generic_string());
-    const auto constants = resources.CreateConstantBuffer(16);
+    const auto constants = resources.Buffers().CreateConstant(16);
     const std::array<uint32_t, 4> parameters{3, 0, 0, 0};
     resources.Update(constants, parameters.data(), sizeof(parameters));
     ASSERT_TRUE(input && output && shader && constants);
@@ -890,7 +890,7 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     const auto deform = [&](const math::Matrix4& matrix) {
-        const auto palette = resources.CreateStructuredBuffer(&matrix, 1, sizeof(matrix));
+        const auto palette = resources.Buffers().CreateStructured(&matrix, 1, sizeof(matrix));
         renderer::ComputeCall call;
         call.shader = shader;
         call.constantBuffers[0] = constants;
@@ -945,7 +945,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     source->geometry.EditObjects()[0].itemCount = 1;
     source->items.resize(1);
     auto& item = source->items[0];
-    item.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    item.EditGeometry().vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
     item.EditGeometry().vertexContentVersion = resources.Get(item.Geometry().vertexBuffer)->GetContentVersion();
     item.EditGeometry().vertexCount = 3;
     item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
@@ -954,7 +954,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     renderer::RenderSharedResources shared;
-    renderer::RayTracingShared(shared).reflectionShader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayReflection.cs.hlsl").generic_string());
     ASSERT_TRUE(renderer::RayTracingShared(shared).reflectionShader.IsValid());
     renderer::RenderViewResources view;
@@ -1096,7 +1096,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
         {{-1, -1, 0}, {0, 0, -1}, {1, 0, 0}, {0, 1}},
         {{0, 1, 0}, {0, 0, -1}, {1, 0, 0}, {0.5f, 0}},
         {{1, -1, 0}, {0, 0, -1}, {1, 0, 0}, {1, 1}}};
-    const auto vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+    const auto vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::Vertex));
     ASSERT_TRUE(vertexBuffer.IsValid());
     auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
@@ -1132,12 +1132,12 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     renderer::SetShaderPathResolver([](const std::filesystem::path& requested) {
         return testkit::ResolveShaderPath(requested, FBZZ_GRAPHICS_SHADER_ROOT);
     });
-    const auto shader = resources.LoadShader((shaderRoot / "../../Projects/Tests/Graphics/Shaders/ProjectRayQuery.cs.hlsl")
+    const auto shader = resources.Shaders().Load((shaderRoot / "../../Projects/Tests/Graphics/Shaders/ProjectRayQuery.cs.hlsl")
         .lexically_normal().generic_string());
-    const auto copy = resources.LoadShader((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
-    const auto output = resources.CreateComputeTexture(4, 1);
-    const auto target = resources.CreateRenderTarget(4, 1, {1, renderer::Format::RGBA16F, false});
-    const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    const auto copy = resources.Shaders().Load((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto output = resources.RenderTargets().CreateComputeTexture(4, 1);
+    const auto target = resources.RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
+    const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(shader && copy && output && target && state);
 

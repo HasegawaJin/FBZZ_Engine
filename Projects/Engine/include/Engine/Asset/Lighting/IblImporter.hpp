@@ -4,7 +4,7 @@
 /// @date    2026-06-23
 
 /// @note .ibl ファイルは Editor 側の IblBaker が生成する FzIblHeader を持つバイナリ。
-/// @note ヘッダー内の 4 つの DDS パス (相対) を ResourceManager::LoadTexture() で GPU にロードし、
+/// @note ヘッダー内の 4 つの DDS パス (相対) を TextureStore::Load() で GPU にロードし、
 /// @note IblAsset::ResourceHandle として返す。
 
 /// @note バックエンドの ITexture::Init() が DDS cubemap を DirectXTex で正しく処理するため、

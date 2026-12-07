@@ -107,7 +107,7 @@ void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::Resource
 {
     if (emitter.settings.trail.trailRibbon && !resources.Get(emitter.runtime.trailRibbonCB.Get())) {
         renderer::ReleaseOwnedResource(emitter.runtime.trailRibbonCB);
-        emitter.runtime.trailRibbonCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
+        emitter.runtime.trailRibbonCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
     }
     input.runtime.texture = emitter.runtime.texture;
     input.runtime.distortionTexture = emitter.runtime.distortionTexture;

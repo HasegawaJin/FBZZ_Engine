@@ -119,9 +119,9 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     asset->epoch = resources.Lifetime().CurrentEpoch();
     asset->nodeCount = source.nodeCount; asset->boneCount = source.boneCount;
     asset->sampleCount = static_cast<uint32_t>(sampleCount); asset->rootInverse = source.rootInverse;
-    asset->samples = resources.CreateGpuLocalStructuredBuffer(source.samples.data(), asset->sampleCount, 48);
-    asset->nodes = resources.CreateGpuLocalStructuredBuffer(source.nodes.data(), asset->nodeCount, 16);
-    asset->bindings = resources.CreateGpuLocalStructuredBuffer(source.bindings.data(), asset->boneCount, 80);
+    asset->samples = resources.Buffers().CreateGpuLocalStructured(source.samples.data(), asset->sampleCount, 48);
+    asset->nodes = resources.Buffers().CreateGpuLocalStructured(source.nodes.data(), asset->nodeCount, 16);
+    asset->bindings = resources.Buffers().CreateGpuLocalStructured(source.bindings.data(), asset->boneCount, 80);
     const auto matchesResourceEpoch = [&] {
         return asset->owner == resources.GetInstanceId() && asset->epoch.IsCurrent(resources);
     };
@@ -187,11 +187,11 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
     }
     ReplayProgram& program = system.program;
     if (!shaderOverride.IsValid() && !ctx.resources.Get(program.shader)) {
-        program.shader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Skinning/BakedBoneReplay.cs.hlsl");
+        program.shader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Skinning/BakedBoneReplay.cs.hlsl");
     }
     const auto shader = shaderOverride.IsValid() ? shaderOverride : program.shader;
     if (!ctx.resources.Get(program.constants)) {
-        program.constants = ctx.resources.CreateConstantBuffer(sizeof(ReplayConstants));
+        program.constants = ctx.resources.Buffers().CreateConstant(sizeof(ReplayConstants));
     }
     const auto palette = system.palettePool.Acquire(ctx.resources, rows.size() * asset.boneCount, sizeof(math::Matrix4));
     const auto rowBuffer = system.rowPool.Acquire(ctx.resources, rows.size(), sizeof(BoneReplayRow));

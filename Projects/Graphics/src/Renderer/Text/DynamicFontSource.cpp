@@ -331,7 +331,7 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         Impl::Page& page = *m_impl->pages[i];
         if (!page.texture.IsValid()) {
             const auto side = static_cast<std::uint32_t>(m_impl->atlasSize);
-            page.texture = resources.CreateDynamicTexture(side, side, DynamicTextureFormat::R8);
+            page.texture = resources.RenderTargets().CreateDynamicTexture(side, side, DynamicTextureFormat::R8);
             if (!page.texture.IsValid()) {
                 FBZZ_LOG_ERROR("DynamicFontSource: 動的テクスチャを生成できません "
                                "(バックエンドが未対応の可能性)");

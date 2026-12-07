@@ -343,17 +343,17 @@ protected:
     {
         WaterFarRenderPassTest::SetUp();
         m_settings.shadowEnabled = m_settings.gpuInstancing = false;
-        m_handles.frameCB = m_resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        m_handles.objectCB = m_resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        m_handles.lightCB = m_resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        m_handles.shadowCB = m_resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        m_handles.advancedGraphicsCB = m_resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        m_output = m_resources.CreateRenderTarget(8, 8, renderer::CameraDepthTargetDesc(1));
+        m_handles.frameCB = m_resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        m_handles.objectCB = m_resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        m_handles.lightCB = m_resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        m_handles.shadowCB = m_resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        m_handles.advancedGraphicsCB = m_resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_output = m_resources.RenderTargets().Create(8, 8, renderer::CameraDepthTargetDesc(1));
         const renderer::Vertex vertices[3]{};
         const uint32_t indices[]{0, 1, 2};
-        m_vertex = m_resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
-        m_index = m_resources.CreateIndexBuffer(indices, 3);
-        m_shader = m_resources.LoadShader("ForwardScratchFixture.hlsl");
+        m_vertex = m_resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+        m_index = m_resources.Buffers().CreateIndex(indices, 3);
+        m_shader = m_resources.Shaders().Load("ForwardScratchFixture.hlsl");
     }
 
     std::shared_ptr<renderer::RenderInputs> Scene(std::initializer_list<MeshSpec> specs)
@@ -372,7 +372,7 @@ protected:
             item.material.capabilities.blend = spec.transparent
                 ? renderer::BlendMode::ALPHA_BLEND : renderer::BlendMode::OPAQUE_BLEND;
             item.material.valid = true; item.material.shader = m_shader;
-            item.material.paramsBuffer = m_resources.CreateConstantBuffer(64);
+            item.material.paramsBuffer = m_resources.Buffers().CreateConstant(64);
             result->geometry.EditObjects().push_back(object); result->items.push_back(item);
         }
         return result;
@@ -538,11 +538,11 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
     for (size_t i = 0; i < vertices.size(); ++i) vertices[i].position = positions[i];
     const uint32_t indices[]{0,2,1,0,3,2,4,5,6,4,6,7,
         0,4,7,0,7,3,1,2,6,1,6,5,0,1,5,0,5,4,3,7,6,3,6,2};
-    const auto vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    const auto indexBuffer = resources.CreateIndexBuffer(indices, uint32_t(std::size(indices)));
+    const auto vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    const auto indexBuffer = resources.Buffers().CreateIndex(indices, uint32_t(std::size(indices)));
     renderer::RenderPassHandles handles;
-    handles.gbufferShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    const auto materialBuffer = resources.CreateConstantBuffer(96);
+    handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    const auto materialBuffer = resources.Buffers().CreateConstant(96);
     ASSERT_TRUE(vertexBuffer && indexBuffer && handles.gbufferShader && materialBuffer);
     renderer::Camera camera;
     camera.m_position = {}; camera.LookAt({0,0,1});
@@ -644,11 +644,11 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
     for (size_t i = 0; i < vertices.size(); ++i) vertices[i].position = positions[i];
     const uint32_t indices[]{0,2,1,0,3,2,4,5,6,4,6,7,
         0,4,7,0,7,3,1,2,6,1,6,5,0,1,5,0,5,4,3,7,6,3,6,2};
-    const auto vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    const auto indexBuffer = resources.CreateIndexBuffer(indices, uint32_t(std::size(indices)));
-    const auto materialBuffer = resources.CreateConstantBuffer(96);
+    const auto vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    const auto indexBuffer = resources.Buffers().CreateIndex(indices, uint32_t(std::size(indices)));
+    const auto materialBuffer = resources.Buffers().CreateConstant(96);
     renderer::RenderPassHandles handles;
-    handles.gbufferShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
+    handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
     ASSERT_TRUE(vertexBuffer && indexBuffer && materialBuffer && handles.gbufferShader);
     renderer::Camera camera;
     camera.m_position = {}; camera.LookAt({0,0,1}); camera.m_projection = renderer::ProjectionMode::Orthographic;
@@ -715,12 +715,12 @@ TEST_F(WaterFarRenderPassTest, LateReleaseAfterRendererDetachNeverCallsTheExpire
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     const uint8_t pixel[] = {0, 0, 0, 255};
-    const auto texture = resources.CreateTexture(pixel, 1, 1);
-    const auto vertices = resources.CreateVertexBuffer(pixel, sizeof(pixel), sizeof(pixel));
-    const auto constants = resources.CreateConstantBuffer(16);
-    const auto structured = resources.CreateStructuredBuffer(pixel, 1, sizeof(pixel));
-    const auto target = resources.CreateRenderTarget(1, 1, renderer::CameraDepthTargetDesc(1));
-    const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+    const auto texture = resources.Textures().Create(pixel, 1, 1);
+    const auto vertices = resources.Buffers().CreateVertex(pixel, sizeof(pixel), sizeof(pixel));
+    const auto constants = resources.Buffers().CreateConstant(16);
+    const auto structured = resources.Buffers().CreateStructured(pixel, 1, sizeof(pixel));
+    const auto target = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(1));
+    const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(texture && vertices && constants && structured && target && state);
     resources.Lifetime().PrepareRendererShutdown();
@@ -742,34 +742,34 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
                                     bool optical, float lightStrength)
 {
     auto& handles = context.handles;
-    handles.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-    handles.lightCB = resources.CreateConstantBuffer(256);
-    handles.shadowCB = resources.CreateConstantBuffer(256);
-    handles.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-    handles.advancedGraphicsCB = resources.CreateConstantBuffer(256);
-    handles.volumetricCloudCB = resources.CreateConstantBuffer(sizeof(renderer::RenderCloudConstants));
-    handles.volumetricShader = resources.LoadShader("Assets/Shaders/PostProcess/Lighting/VolumetricLight.cs.hlsl");
-    handles.volumetricResult = resources.CreateComputeTexture(64, 64);
-    handles.compositeShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/Composite.hlsl");
-    handles.postprocPSO = resources.CreatePipelineState({
+    handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    handles.lightCB = resources.Buffers().CreateConstant(256);
+    handles.shadowCB = resources.Buffers().CreateConstant(256);
+    handles.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+    handles.advancedGraphicsCB = resources.Buffers().CreateConstant(256);
+    handles.volumetricCloudCB = resources.Buffers().CreateConstant(sizeof(renderer::RenderCloudConstants));
+    handles.volumetricShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLight.cs.hlsl");
+    handles.volumetricResult = resources.RenderTargets().CreateComputeTexture(64, 64);
+    handles.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+    handles.postprocPSO = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID,
         renderer::BlendMode::OPAQUE_BLEND,
         renderer::DepthMode::DEPTH_OFF
     });
 
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
-    const auto shadow = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
-    const auto raw = resources.CreateComputeTexture(32, 32);
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto shadow = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto raw = resources.RenderTargets().CreateComputeTexture(32, 32);
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", shadow);
     context.resourceRegistry.BindTexture("VolumetricRaw", raw);
     context.resourceRegistry.BindTexture("VolumetricResult", handles.volumetricResult);
-    const auto atlas = resources.CreateRenderTarget(64, 64,
+    const auto atlas = resources.RenderTargets().Create(64, 64,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
-    const auto interfaceMask = resources.CreateRenderTarget(64, 64,
+    const auto interfaceMask = resources.RenderTargets().Create(64, 64,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
     const math::Vector4 mediumRows[] = {{22349, 1, 0, 5}, {}, {}, {}, {64, 64, 1024, 0}};
-    handles.waterMediumTable = resources.CreateStructuredBuffer(mediumRows, 5, sizeof(math::Vector4));
+    handles.waterMediumTable = resources.Buffers().CreateStructured(mediumRows, 5, sizeof(math::Vector4));
     context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas);
     context.resourceRegistry.BindTarget("WaterInterface", interfaceMask);
     context.waterMediumPlanned = context.waterInterfacePlanned = true;
@@ -800,7 +800,7 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Composite", &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     // 合成の出力先は呼び出し側が渡す (以前は ctx.compositeOutputRT に置いていた)。
-    const auto compositeOutput = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto compositeOutput = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     renderer::ExecuteCompositePass(context, compositeOutput);
     context.passResources = nullptr;
 }
@@ -846,18 +846,18 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
             const math::Vector2 uv{static_cast<float>(x) / 4, static_cast<float>(z) / 4};
             vertices[z * 5 + x] = {{uv.x, 0, uv.y}, uv};
         }
-    water.patchVertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+    water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
     for (uint32_t mask = 0; mask < water.patchIndexBuffers.size(); ++mask) {
         std::vector<uint32_t> indices;
         ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, mask, indices));
-        water.patchIndexBuffers[mask] = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+        water.patchIndexBuffers[mask] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
         water.patchIndexCounts[mask] = static_cast<uint32_t>(indices.size());
     }
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     context.renderInputs = scene; context.width = context.height = 64; context.frustumCullingEnabled = false;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
@@ -970,8 +970,8 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         handles.waterMediumTileResolution = 32;
         handles.waterMediumBodyCount = 2;
         const std::array<math::Vector4, 5> rows{};
-        handles.waterMediumTable = resources.CreateStructuredBuffer(rows.data(), rows.size(), sizeof(math::Vector4));
-        handles.selectionMaskPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        handles.waterMediumTable = resources.Buffers().CreateStructured(rows.data(), rows.size(), sizeof(math::Vector4));
+        handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(handles.waterMediumTable.IsValid() && handles.selectionMaskPSO.IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
@@ -982,18 +982,18 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         water.selected = water.adaptivePatchLod = true;
         water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 0; water.patchLod.maxPatches = 1;
         std::array<renderer::WaterVertex, 25> vertices{};
-        water.patchVertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+        water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
         backend.watchedVertices = water.patchVertexBuffer;
         std::vector<uint32_t> indices;
         ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, 0, indices));
-        water.patchIndexBuffers[0] = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+        water.patchIndexBuffers[0] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
         water.patchIndexCounts[0] = static_cast<uint32_t>(indices.size());
         scene->EditView().water = {water, water};
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
         context.renderInputs = scene; context.width = context.height = 64;
         context.frustumCullingEnabled = false;
         context.waterMediumPlanned = context.waterInterfacePlanned = context.selectionOutlineEnabled = true;
-        const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+        const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
         context.resourceRegistry.BindTarget("HDR", hdr);
         context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas.Handle());
         context.resourceRegistry.BindTarget("WaterInterface", interfaceMask.Handle());
@@ -1050,10 +1050,10 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
         geometry->columns.push_back({{0,mountain ? 4.0f : 0.0f,8,8},mountain ? 4.0f : 0.0f});
         renderer::RenderTerrainPatch patch;
         patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMax = {8,mountain ? 8.0f : 0.0f,8}; patch.occlusion = geometry;
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(),vertices.size() * sizeof(renderer::Vertex),sizeof(renderer::Vertex));
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),vertices.size() * sizeof(renderer::Vertex),sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < 3; ++lod) {
             const std::vector<uint32_t> indices(geometry->indices[lod].begin(),geometry->indices[lod].end());
-            patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(),uint32_t(indices.size()));
+            patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(),uint32_t(indices.size()));
             patch.indexCountLOD[lod] = uint32_t(indices.size());
         }
         terrain.chunkWorldSize = 8; terrain.constants.worldMatrix = math::Matrix4::Identity();
@@ -1082,7 +1082,7 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
         auto& indices = mountain.second->indices[lod]; indices.erase(indices.begin() + 30,indices.begin() + 36);
         auto& patch = scene->EditView().terrains[1].patches[0]; patch.indexCountLOD[lod] = uint32_t(indices.size());
         const std::vector<uint32_t> gpu(indices.begin(),indices.end());
-        patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(gpu.data(),uint32_t(gpu.size()));
+        patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(gpu.data(),uint32_t(gpu.size()));
     }
     culler.Reset(camera); renderer::RasterTerrainOccluders(context);
     EXPECT_TRUE(culler.TestAndRaster({-1,3,20},0.05f));
@@ -1144,10 +1144,10 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
         renderer::RenderTerrainPatch patch;
         patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
         patch.occlusion = geometry;
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < 3; ++lod) {
             const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-            patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+            patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
             patch.indexCountLOD[lod] = uint32_t(indices.size());
         }
         terrain.chunkWorldSize = 8; terrain.constants.worldMatrix = math::Matrix4::Identity();
@@ -1231,7 +1231,7 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     auto& shared = resources.Rendering().Shared();
-    shared.terrainShader = resources.LoadShader("Assets/Shaders/Terrain/Terrain.hlsl");
+    shared.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
     ASSERT_TRUE(shared.terrainShader);
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
@@ -1270,10 +1270,10 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
             patch.gpuPatch = {0,0,5,5,5,5,2,0};
             patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
             patch.occlusion = geometry;
-            patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+            patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
             for (size_t lod = 0; lod < 3; ++lod) {
                 const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-                patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+                patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
                 patch.indexCountLOD[lod] = uint32_t(indices.size());
             }
             terrain.chunkWorldSize = 8;
@@ -1339,7 +1339,7 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     auto& shared = resources.Rendering().Shared();
-    shared.terrainShader = resources.LoadShader("Assets/Shaders/Terrain/Terrain.hlsl");
+    shared.terrainShader = resources.Shaders().Load("Assets/Shaders/Terrain/Terrain.hlsl");
     ASSERT_TRUE(shared.terrainShader);
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
@@ -1377,10 +1377,10 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
             renderer::RenderTerrainPatch patch;
             patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMax = {8,mountain ? 8.0f : 0.0f,8};
             patch.occlusion = geometry;
-            patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(),vertices.size() * sizeof(renderer::Vertex),sizeof(renderer::Vertex));
+            patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),vertices.size() * sizeof(renderer::Vertex),sizeof(renderer::Vertex));
             for (size_t lod = 0; lod < 3; ++lod) {
                 const std::vector<uint32_t> indices(geometry->indices[lod].begin(),geometry->indices[lod].end());
-                patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(),uint32_t(indices.size()));
+                patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(),uint32_t(indices.size()));
                 patch.indexCountLOD[lod] = uint32_t(indices.size());
             }
             terrain.chunkWorldSize = 8; terrain.constants.worldMatrix = math::Matrix4::Identity();
@@ -1465,10 +1465,10 @@ TEST_F(WaterFarRenderPassTest, HeightFieldCacheRejectsInternalChunkCracksAndReco
         patch.gpuPatch = {chunk * 4,0,5,5,9,5,1,0};
         patch.aabbMin = {float(chunk * 4),0,0};
         patch.aabbMax = {float(chunk * 4 + 4),chunk ? 8.0f : 0.0f,4};
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices[chunk].data(), vertices[chunk].size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices[chunk].data(), vertices[chunk].size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < 3; ++lod) {
             const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-            patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+            patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
             patch.indexCountLOD[lod] = uint32_t(indices.size());
         }
         patch.occlusion = geometry;
@@ -1534,10 +1534,10 @@ TEST_F(WaterFarRenderPassTest, HeightFieldColumnsRespectSelectedLodDrawCountsAnd
         patch.gpuPatch = {0,0,5,5,5,5,2,0};
         patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
         patch.occlusion = geometry;
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < 3; ++lod) {
             const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-            patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+            patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
             patch.indexCountLOD[lod] = uint32_t(indices.size());
         }
         terrain.chunkWorldSize = 8;
@@ -1581,9 +1581,9 @@ TEST_F(WaterFarRenderPassTest, HeightFieldColumnsRespectSelectedLodDrawCountsAnd
             vertex.position = {float(x * 2), geometry->heights[z * 5 + x], float(z * 2)};
             vertices.push_back(vertex);
         }
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         const std::vector<uint32_t> indices(geometry->indices[2].begin(), geometry->indices[2].end());
-        patch.indexBufferLOD[2] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+        patch.indexBufferLOD[2] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
         patch.indexCountLOD[2] = uint32_t(indices.size());
     };
     auto duplicate = std::make_shared<renderer::TerrainOcclusionGeometry>(*mountain.second);
@@ -1610,7 +1610,7 @@ TEST_F(WaterFarRenderPassTest, HeightFieldColumnsRespectSelectedLodDrawCountsAnd
     terrain.chunkWorldSize = 8;
     EXPECT_FALSE(visible());
     const std::vector<uint32_t> replacementIndices(originalIndices.begin(),originalIndices.end());
-    patch.indexBufferLOD[2] = resources.CreateIndexBuffer(replacementIndices.data(),uint32_t(replacementIndices.size()));
+    patch.indexBufferLOD[2] = resources.Buffers().CreateIndex(replacementIndices.data(),uint32_t(replacementIndices.size()));
     ASSERT_TRUE(patch.indexBufferLOD[2]);
     EXPECT_EQ(patch.indexBufferLOD[2].id,retiredLod.id);
     EXPECT_NE(patch.indexBufferLOD[2].gen,retiredLod.gen);
@@ -1649,10 +1649,10 @@ TEST_F(WaterFarRenderPassTest, OrthographicParallelRaysDoNotUsePerspectiveHeight
     renderer::RenderTerrainPatch patch;
     patch.gpuPatch = {0,0,COLUMNS,ROWS,COLUMNS,ROWS,1,0};
     patch.aabbMin = {}; patch.aabbMax = {4,1,48}; patch.occlusion = geometry;
-    patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+    patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     for (size_t lod = 0; lod < 3; ++lod) {
         const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-        patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+        patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
         patch.indexCountLOD[lod] = uint32_t(indices.size());
     }
     terrain.patches.push_back(patch);
@@ -1711,10 +1711,10 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
             vertices.push_back(vertex);
         }
     }
-    patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+    patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     for (size_t lod = 0; lod < 3; ++lod) {
         const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-        patch.indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+        patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
     }
     renderer::RenderTerrainInput terrain; terrain.constants.worldMatrix = math::Matrix4::Identity();
     terrain.constants.worldMatrix.m[0][3] = -4; terrain.chunkWorldSize = 8;
@@ -1744,7 +1744,7 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
     scene->EditView().terrains[0].patches[0].indexCountLOD.fill(uint32_t(geometry->indices[0].size()));
     for (size_t lod = 0; lod < 3; ++lod) {
         const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
-        scene->EditView().terrains[0].patches[0].indexBufferLOD[lod] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+        scene->EditView().terrains[0].patches[0].indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
     }
     culler.Reset(camera); renderer::RasterTerrainOccluders(context);
     EXPECT_TRUE(culler.TestAndRaster({-1,3,40},0.05f));
@@ -1764,8 +1764,8 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     const std::array<renderer::WaterVertex, 4> vertices{};
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderWaterPatch patch;
-    patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
-    patch.indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+    patch.indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     patch.indexCount = static_cast<uint32_t>(indices.size());
     patch.aabbMin = {-2.0f, 0.0f, 2.0f}; patch.aabbMax = {2.0f, 0.0f, 6.0f};
     backend.watchedVertices = patch.vertexBuffer;
@@ -1785,7 +1785,7 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     context.renderInputs = scene; context.width = context.height = 64;
     context.frustumCullingEnabled = false;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
@@ -1826,15 +1826,15 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     const std::array<renderer::WaterVertex, 4> vertices{};
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderWaterPatch patch;
-    patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
-    patch.indexBuffer = resources.CreateIndexBuffer(indices.data(), 6); patch.indexCount = 6;
+    patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+    patch.indexBuffer = resources.Buffers().CreateIndex(indices.data(), 6); patch.indexCount = 6;
     patch.aabbMin = water.aabbMin; patch.aabbMax = water.aabbMax;
     backend.watchedVertices = patch.vertexBuffer;
     water.patches.push_back(patch); scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     context.renderInputs = scene; context.width = context.height = 64;
     context.frustumCullingEnabled = false;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder; pass.Setup(builder, context);
@@ -1873,18 +1873,18 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     water.adaptivePatchLod = true;
     water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 4; water.patchLod.maxPatches = 64;
     const std::array<renderer::WaterVertex,25> vertices{};
-    water.patchVertexBuffer = resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(renderer::WaterVertex));
+    water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
     for (uint32_t mask = 0; mask < water.patchIndexBuffers.size(); ++mask) {
         std::vector<uint32_t> indices;
         ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, mask, indices));
-        water.patchIndexBuffers[mask] = resources.CreateIndexBuffer(indices.data(), uint32_t(indices.size()));
+        water.patchIndexBuffers[mask] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
         water.patchIndexCounts[mask] = uint32_t(indices.size());
     }
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{},{backend,resources,camera,settings,{},UINT32_MAX,handles}};
     context.renderInputs = scene; context.width = context.height = 64; context.frustumCullingEnabled = false;
-    const auto hdr = resources.CreateRenderTarget(64,64,renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR",hdr); context.resourceRegistry.BindTarget("ShadowMap",hdr);
     renderer::WaterRenderPass pass; renderer::PassBuilder builder; pass.Setup(builder,context);
     renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
@@ -1934,15 +1934,15 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     water.adaptivePatchLod=true;
     water.patchLod.cellsPerPatch=4; water.patchLod.maxDepth=0; water.patchLod.maxPatches=1;
     std::array<renderer::WaterVertex,25> vertices{};
-    water.patchVertexBuffer=resources.CreateVertexBuffer(vertices.data(),sizeof(vertices),sizeof(renderer::WaterVertex));
+    water.patchVertexBuffer=resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(renderer::WaterVertex));
     backend.watchedVertices=water.patchVertexBuffer;
     std::vector<uint32_t> indices; ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4,0,indices));
-    water.patchIndexBuffers[0]=resources.CreateIndexBuffer(indices.data(),static_cast<uint32_t>(indices.size()));
+    water.patchIndexBuffers[0]=resources.Buffers().CreateIndex(indices.data(),static_cast<uint32_t>(indices.size()));
     water.patchIndexCounts[0]=static_cast<uint32_t>(indices.size());
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{},{backend,resources,camera,settings,{},~0u,handles}};
     context.renderInputs=scene; context.width=context.height=64;
-    const auto hdr=resources.CreateRenderTarget(64,64,renderer::CameraDepthTargetDesc(1));
+    const auto hdr=resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR",hdr); context.resourceRegistry.BindTarget("ShadowMap",hdr);
     renderer::OcclusionCuller culler;
     context.occlusionCuller=&culler; context.occlusionCullingEnabled=true;
@@ -1983,11 +1983,11 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     water.adaptivePatchLod = true;
     water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 0; water.patchLod.maxPatches = 1;
     std::array<renderer::WaterVertex, 25> vertices{};
-    water.patchVertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+    water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
     std::vector<uint32_t> indices;
     ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, 0, indices));
-    water.patchIndexBuffers[0] = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    water.patchIndexBuffers[0] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     water.patchIndexCounts[0] = static_cast<uint32_t>(indices.size());
     for (float time : {1.0f, 2.0f}) {
         water.constants.timeParams.w = time;
@@ -1995,7 +1995,7 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     }
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, ~0u, handles}};
     context.renderInputs = scene; context.width = context.height = 64;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder; pass.Setup(builder, context);
@@ -2047,25 +2047,25 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     water.patchLod.maxDepth = 0;
     water.patchLod.maxPatches = 1;
     const std::array<renderer::WaterVertex, 25> vertices{};
-    water.patchVertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+    water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
     std::vector<uint32_t> indices;
     ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, 0, indices));
-    water.patchIndexBuffers[0] = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    water.patchIndexBuffers[0] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     water.patchIndexCounts[0] = static_cast<uint32_t>(indices.size());
     const uint8_t depthTexel[4]{};
-    water.foam = resources.CreateTexture(depthTexel, 1, 1);
+    water.foam = resources.Textures().Create(depthTexel, 1, 1);
 
     auto scene = std::make_shared<renderer::RenderInputs>();
     scene->EditView().water = {water, water};
-    scene->EditView().water[1].shader = resources.LoadShader("guid:c496f8e37c024b17aac1fce28730e300|Assets/Shaders/Water/Water.hlsl");
+    scene->EditView().water[1].shader = resources.Shaders().Load("guid:c496f8e37c024b17aac1fce28730e300|Assets/Shaders/Water/Water.hlsl");
     ASSERT_TRUE(scene->EditView().water[1].shader.IsValid());
-    ASSERT_NE(scene->EditView().water[1].shader, resources.LoadShader("Assets/Shaders/Water/Water.hlsl"));
+    ASSERT_NE(scene->EditView().water[1].shader, resources.Shaders().Load("Assets/Shaders/Water/Water.hlsl"));
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     context.renderInputs = scene;
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
@@ -2109,7 +2109,7 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     scene->EditView().water[1].constants.crestFoamParams.z = 0.0f;
     EXPECT_EQ(render(), 0);
     scene->EditView().water[1].constants.crestFoamParams.z = 1.0f;
-    scene->EditView().water[1].shader = resources.LoadShader("Assets/Shaders/Arbitrary/ProjectAppearance.hlsl");
+    scene->EditView().water[1].shader = resources.Shaders().Load("Assets/Shaders/Arbitrary/ProjectAppearance.hlsl");
     EXPECT_EQ(render(), 0);
     colorCopy.Release(resources);
     depthCopy.Release(resources);
@@ -2147,20 +2147,20 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
             vertices[z * 5u + x] = {{uv.x, 0.0f, uv.y}, uv};
         }
     }
-    water.patchVertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
+    water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
     std::vector<uint32_t> indices;
     ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, 0, indices));
-    water.patchIndexBuffers[0] = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    water.patchIndexBuffers[0] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     water.patchIndexCounts[0] = static_cast<uint32_t>(indices.size());
     const std::filesystem::path shaderRoot = FBZZ_GRAPHICS_SHADER_ROOT;
-    water.shader = resources.LoadShader((shaderRoot / "Water/Water.hlsl").generic_string());
+    water.shader = resources.Shaders().Load((shaderRoot / "Water/Water.hlsl").generic_string());
     ASSERT_TRUE(water.shader.IsValid());
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     context.renderInputs = scene;
     context.width = context.height = 64;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
@@ -2219,11 +2219,11 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     }
     EXPECT_EQ(secondViewBatches, firstViewBuffers.size());
     // A project appearance retains its own shader/b2/texture in every mode; geometry eligibility comes from the host declaration.
-    const auto projectShader = resources.LoadShader("Assets/Shaders/Arbitrary/ProjectAppearance.hlsl");
-    ASSERT_TRUE(resources.GetShaderCapabilities(projectShader).SupportsWaterGeometry());
-    const auto projectParameters = resources.CreateConstantBuffer(128);
+    const auto projectShader = resources.Shaders().Load("Assets/Shaders/Arbitrary/ProjectAppearance.hlsl");
+    ASSERT_TRUE(resources.Shaders().GetCapabilities(projectShader).SupportsWaterGeometry());
+    const auto projectParameters = resources.Buffers().CreateConstant(128);
     const uint8_t white[] = {255, 255, 255, 255};
-    const auto projectTexture = resources.CreateTexture(white, 1, 1);
+    const auto projectTexture = resources.Textures().Create(white, 1, 1);
     scene->EditView().water.front().shader = projectShader;
     scene->EditView().water.front().appearanceParameters = projectParameters;
     scene->EditView().water.front().appearanceTextures[0] = projectTexture;
@@ -2259,8 +2259,8 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
                             "Assets/Shaders/Arbitrary/WrongVertexWater.hlsl",
                             "Assets/Shaders/Arbitrary/WrongSurfaceWater.hlsl"}) {
         SCOPED_TRACE(path);
-        const auto unsupported = resources.LoadShader(path);
-        ASSERT_FALSE(resources.GetShaderCapabilities(unsupported).SupportsWaterGeometry());
+        const auto unsupported = resources.Shaders().Load(path);
+        ASSERT_FALSE(resources.Shaders().GetCapabilities(unsupported).SupportsWaterGeometry());
         scene->EditView().water.front().shader = unsupported;
         backend.draws.clear();
         backend.drawSnapshots.clear();
@@ -2299,7 +2299,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     renderer::SizedRenderTarget colorCopy, depthCopy;
     handles.waterSceneColorRT = &colorCopy;
     handles.waterSceneDepthRT = &depthCopy;
-    handles.selectionMaskPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+    handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     auto scene = std::make_shared<renderer::RenderInputs>();
     auto& water = scene->EditView().water.emplace_back();
@@ -2307,8 +2307,8 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     water.aabbMax = {16.0f, 0.0f, 16.0f};
     water.constants.worldMatrix = math::Matrix4::Identity();
     water.margin = {0.5f, 0.5f};
-    water.shader = resources.LoadShader("Assets/Shaders/Arbitrary/ProjectAppearance.hlsl");
-    ASSERT_TRUE(resources.GetShaderCapabilities(water.shader).SupportsWaterGeometry());
+    water.shader = resources.Shaders().Load("Assets/Shaders/Arbitrary/ProjectAppearance.hlsl");
+    ASSERT_TRUE(resources.Shaders().GetCapabilities(water.shader).SupportsWaterGeometry());
 
     constexpr uint32_t cells = 16;
     std::vector<renderer::WaterVertex> vertices;
@@ -2322,12 +2322,12 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     std::vector<uint32_t> clusterIndices;
     ASSERT_TRUE(renderer::BuildWaterSurfaceClusters(vertices, indices, {}, *clusters, clusterIndices));
     ASSERT_GT(clusters->back().error, 0.0f);
-    const auto vb = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
+    const auto vb = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
         sizeof(renderer::WaterVertex));
-    const auto ib = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    const auto ib = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     water.patches.push_back({vb, ib, static_cast<uint32_t>(indices.size()), {}, water.aabbMax});
     water.surfaceClusters = clusters;
-    water.surfaceClusterIndices = resources.CreateIndexBuffer(clusterIndices.data(),
+    water.surfaceClusterIndices = resources.Buffers().CreateIndex(clusterIndices.data(),
         static_cast<uint32_t>(clusterIndices.size()));
     ASSERT_TRUE(water.surfaceClusterIndices.IsValid());
 
@@ -2336,7 +2336,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     context.selectionOutlineEnabled = true;
-    const auto hdr = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+    const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
@@ -2384,12 +2384,12 @@ TEST_F(WaterFarRenderPassTest, CompositeInitializesAtmosphereOnlyForAtmosphericF
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    handles.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-    handles.atmosphereCB = resources.CreateConstantBuffer(sizeof(renderer::AtmosphereCB));
-    handles.compositeShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+    handles.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+    handles.atmosphereCB = resources.Buffers().CreateConstant(sizeof(renderer::AtmosphereCB));
+    handles.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
     context.width = context.height = 64;
     context.resourceRegistry.BindTarget("HDR",
-        resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1)));
+        resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1)));
 
     // 固定色の霧では、用意された定数バッファを更新せず、描画にも渡さない。
     settings.postProcess.fog.enabled = true;
@@ -2756,24 +2756,24 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
 
         auto& rendering = resources.Rendering();
         auto& view = rendering.View(1);
-        const auto output = resources.CreateRenderTarget(64, 64, renderer::CameraDepthTargetDesc(1));
+        const auto output = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
         ASSERT_TRUE(output.IsValid());
         ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
 
         auto& shared = rendering.Shared();
-        const auto baseState = resources.CreatePipelineState({
+        const auto baseState = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_OFF
         });
         ASSERT_TRUE(baseState.IsValid());
-        shared.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        shared.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
-        shared.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        shared.postprocCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
+        shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+        shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        shared.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
         shared.defaultPSO = baseState;
         shared.postprocPSO = baseState;
-        shared.compositeShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+        shared.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
         ASSERT_TRUE(shared.frameCB.IsValid() && shared.objectCB.IsValid()
             && shared.lightCB.IsValid() && shared.postprocCB.IsValid() && shared.compositeShader.IsValid());
 
@@ -2958,7 +2958,7 @@ TEST_F(WaterFarRenderPassTest, VolumeTexturesFollowExplicitEnableAndRetireAtTheS
     renderer::RenderSettings settings;
     auto& rendering = resources.Rendering();
     auto& view = rendering.View(73);
-    const auto output = resources.CreateRenderTarget(65, 63, renderer::CameraDepthTargetDesc(1));
+    const auto output = resources.RenderTargets().Create(65, 63, renderer::CameraDepthTargetDesc(1));
     ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
     EXPECT_FALSE(view.volumetricRaw.IsValid());
     EXPECT_FALSE(view.volumetricResult.IsValid());

@@ -103,17 +103,17 @@ protected:
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        m_waterShader = resources.LoadShader((shaderRoot / "Water/Water.hlsl").generic_string());
-        m_selectionShader = resources.LoadShader((shaderRoot / "Water/WaterSelection.hlsl").generic_string());
-        m_depthShader = resources.LoadShader((shaderRoot / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
-        m_colorTarget = resources.CreateRenderTarget(EXTENT, EXTENT,
+        m_waterShader = resources.Shaders().Load((shaderRoot / "Water/Water.hlsl").generic_string());
+        m_selectionShader = resources.Shaders().Load((shaderRoot / "Water/WaterSelection.hlsl").generic_string());
+        m_depthShader = resources.Shaders().Load((shaderRoot / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
+        m_colorTarget = resources.RenderTargets().Create(EXTENT, EXTENT,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        m_selectionTarget = resources.CreateRenderTarget(EXTENT, EXTENT, renderer::CameraDepthTargetDesc(1));
-        m_depthTarget = resources.CreateRenderTarget(EXTENT, EXTENT, renderer::CameraDepthTargetDesc(0));
-        m_environment = resources.CreateCubemapRenderTarget(1);
-        m_colorState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_selectionTarget = resources.RenderTargets().Create(EXTENT, EXTENT, renderer::CameraDepthTargetDesc(1));
+        m_depthTarget = resources.RenderTargets().Create(EXTENT, EXTENT, renderer::CameraDepthTargetDesc(0));
+        m_environment = resources.RenderTargets().CreateCubemap(1);
+        m_colorState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_depthState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_depthState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
         ASSERT_TRUE(m_waterShader && m_selectionShader && m_depthShader && m_colorTarget && m_selectionTarget && m_depthTarget
             && m_environment && m_colorState && m_depthState);
@@ -121,10 +121,10 @@ protected:
         const uint8_t black[] = {0, 0, 0, 255};
         const uint8_t white[] = {255, 255, 255, 255};
         const uint8_t neutral[] = {128, 128, 128, 255};
-        m_black = resources.CreateTexture(black, 1, 1);
-        m_white = resources.CreateTexture(white, 1, 1);
-        m_neutral = resources.CreateTexture(neutral, 1, 1);
-        m_velocityField = resources.CreateTexture3D(black, 1, 1, 1);
+        m_black = resources.Textures().Create(black, 1, 1);
+        m_white = resources.Textures().Create(white, 1, 1);
+        m_neutral = resources.Textures().Create(neutral, 1, 1);
+        m_velocityField = resources.Textures().Create3D(black, 1, 1, 1);
         ASSERT_TRUE(m_black && m_white && m_neutral && m_velocityField);
 
         std::vector<renderer::WaterVertex> vertices;
@@ -145,12 +145,12 @@ protected:
                     i + 1, i + CELLS_X + 1, i + CELLS_X + 2});
             }
         }
-        m_vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
+        m_vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
             sizeof(renderer::WaterVertex));
         for (auto& vertex : vertices) vertex.position = {vertex.uv.x, 0, vertex.uv.y};
-        m_normalizedVertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
+        m_normalizedVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
             sizeof(renderer::WaterVertex));
-        m_indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+        m_indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
         m_indexCount = static_cast<uint32_t>(indices.size());
         const renderer::Vertex bottom[] = {
             {{-16, -2, -16}, {0, 1, 0}, {1, 0, 0}, {0, 0}},
@@ -160,14 +160,14 @@ protected:
             {{-16, -2,  16}, {0, 1, 0}, {1, 0, 0}, {0, 1}},
             {{ 16, -2,  16}, {0, 1, 0}, {1, 0, 0}, {1, 1}},
         };
-        m_bottomBuffer = resources.CreateVertexBuffer(bottom, sizeof(bottom), sizeof(renderer::Vertex));
-        m_cameraCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-        m_waterCB = resources.CreateConstantBuffer(sizeof(renderer::WaterCB));
-        m_effectCB = resources.CreateConstantBuffer(sizeof(renderer::WaterEffectParams));
-        m_lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
-        m_shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
-        m_advancedCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-        m_objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+        m_bottomBuffer = resources.Buffers().CreateVertex(bottom, sizeof(bottom), sizeof(renderer::Vertex));
+        m_cameraCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        m_waterCB = resources.Buffers().CreateConstant(sizeof(renderer::WaterCB));
+        m_effectCB = resources.Buffers().CreateConstant(sizeof(renderer::WaterEffectParams));
+        m_lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        m_shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        m_advancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
         ASSERT_TRUE(m_vertexBuffer && m_normalizedVertexBuffer && m_indexBuffer && m_bottomBuffer && m_cameraCB && m_waterCB
             && m_effectCB && m_lightCB && m_shadowCB && m_advancedCB && m_objectCB);
     }
@@ -246,9 +246,9 @@ protected:
         if (extent < EXTENT || extent > 1024) {
             return false;
         }
-        m_colorTarget = m_resources->CreateRenderTarget(extent, extent,
+        m_colorTarget = m_resources->RenderTargets().Create(extent, extent,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
-        m_depthTarget = m_resources->CreateRenderTarget(extent, extent, renderer::CameraDepthTargetDesc(0));
+        m_depthTarget = m_resources->RenderTargets().Create(extent, extent, renderer::CameraDepthTargetDesc(0));
         m_bundle.renderer->Resize(extent, extent);
         m_captureExtent = extent;
         return m_colorTarget.IsValid() && m_depthTarget.IsValid();
@@ -272,7 +272,7 @@ protected:
                 vertices.push_back({{u, 0, v}, {u, v}});
             }
         }
-        m_sharedVertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
+        m_sharedVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
             sizeof(renderer::WaterVertex));
         if (!m_sharedVertexBuffer) {
             return false;
@@ -282,7 +282,7 @@ protected:
             if (!renderer::BuildSurfacePatchIndices(cells, mask, indices)) {
                 return false;
             }
-            m_sharedIndexBuffers[mask] = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+            m_sharedIndexBuffers[mask] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
             m_sharedIndexCounts[mask] = static_cast<uint32_t>(indices.size());
             if (!m_sharedIndexBuffers[mask]) {
                 return false;
@@ -300,7 +300,7 @@ protected:
             return false;
         }
         m_regularStrip.count = static_cast<uint32_t>(strip.size());
-        m_regularStrip.buffer = resources.CreateIndexBuffer(strip.data(), m_regularStrip.count);
+        m_regularStrip.buffer = resources.Buffers().CreateIndex(strip.data(), m_regularStrip.count);
         if (!m_regularStrip.buffer || !PrepareSharedGrid(cells)) {
             return false;
         }
@@ -310,7 +310,7 @@ protected:
             }
             auto& buffer = m_sharedStrips[mask];
             buffer.count = static_cast<uint32_t>(strip.size());
-            buffer.buffer = resources.CreateIndexBuffer(strip.data(), buffer.count);
+            buffer.buffer = resources.Buffers().CreateIndex(strip.data(), buffer.count);
             if (!buffer.buffer) {
                 return false;
             }
@@ -407,11 +407,11 @@ protected:
         draw.constantBuffers[8] = m_advancedCB;
         draw.textures[3] = foamMaskOverride.IsValid() ? foamMaskOverride : m_black;
         draw.textures[4] = detailNoiseOverride.IsValid() ? detailNoiseOverride : m_neutral;
-        draw.textures[5] = resources.GetDepthTexture(m_depthTarget);
+        draw.textures[5] = resources.RenderTargets().GetDepthTexture(m_depthTarget);
         draw.textures[6] = sceneColorOverride.IsValid() ? sceneColorOverride : m_white;
         draw.textures[8] = rippleOverride.IsValid() ? rippleOverride : m_neutral;
-        draw.textures[9] = resources.GetDepthTexture(m_depthTarget);
-        draw.textures[17] = resources.GetCubemapTexture(m_environment);
+        draw.textures[9] = resources.RenderTargets().GetDepthTexture(m_depthTarget);
+        draw.textures[17] = resources.RenderTargets().GetCubemapTexture(m_environment);
         draw.textures[26] = m_velocityField;
         if (visual && visual->mediumTable.IsValid()) {
             draw.auxiliaryPsBuffers[0] = visual->mediumTable;
@@ -429,7 +429,7 @@ protected:
                 }
                 base.patchCellSize.z = 2.0f;
                 resources.Update(m_waterCB, &base, sizeof(base));
-                draw.instanceBuffer = resources.CreateStructuredBuffer(instances.data(),
+                draw.instanceBuffer = resources.Buffers().CreateStructured(instances.data(),
                     static_cast<uint32_t>(instances.size()), sizeof(instances.front()));
                 EXPECT_TRUE(draw.instanceBuffer.IsValid());
                 patchBuffers.push_back(draw.instanceBuffer);
@@ -438,7 +438,7 @@ protected:
                 draw.indexCount = m_sharedIndexCounts[batchMask];
                 if (meshDispatch) {
                     if (!m_waterMeshMetadataCB.IsValid())
-                        m_waterMeshMetadataCB = resources.CreateConstantBuffer(sizeof(WaterMeshTestMetadata));
+                        m_waterMeshMetadataCB = resources.Buffers().CreateConstant(sizeof(WaterMeshTestMetadata));
                     const WaterMeshTestMetadata metadata{draw.indexCount, sizeof(renderer::WaterVertex),
                         draw.instanceCount, 0};
                     EXPECT_TRUE(m_waterMeshMetadataCB.IsValid());
@@ -452,7 +452,7 @@ protected:
                     if (meshIndirect) {
                         const MeshDispatchTestArguments arguments{
                             (metadata.indexCount + 95u) / 96u, metadata.patchCount, 1u};
-                        const auto indirect = resources.CreateRWStructuredBuffer(&arguments, 1,
+                        const auto indirect = resources.Buffers().CreateRWStructured(&arguments, 1,
                             sizeof(arguments));
                         EXPECT_TRUE(indirect.IsValid());
                         meshArgumentBuffers.push_back(indirect);
@@ -766,12 +766,12 @@ protected:
         auto& device = *m_bundle.renderer;
         if (!m_displayTarget.IsValid()) {
             const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-            m_displayShader = resources.LoadShader((shaderRoot / "PostProcess/Color/Composite.hlsl").generic_string());
-            m_displayTarget = resources.CreateRenderTarget(m_captureExtent, m_captureExtent,
+            m_displayShader = resources.Shaders().Load((shaderRoot / "PostProcess/Color/Composite.hlsl").generic_string());
+            m_displayTarget = resources.RenderTargets().Create(m_captureExtent, m_captureExtent,
                 renderer::RenderTargetDesc{1, renderer::Format::RGBA8, false});
-            m_displayPostCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
-            m_displayAdvancedCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
-            m_displayFroxelCB = resources.CreateConstantBuffer(sizeof(renderer::FroxelFogCB));
+            m_displayPostCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+            m_displayAdvancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+            m_displayFroxelCB = resources.Buffers().CreateConstant(sizeof(renderer::FroxelFogCB));
         }
         if (!m_displayShader || !m_displayTarget || !m_displayPostCB || !m_displayAdvancedCB || !m_displayFroxelCB)
             return false;
@@ -797,8 +797,8 @@ protected:
         display.constantBuffers[5] = m_displayPostCB;
         display.constantBuffers[8] = m_displayAdvancedCB;
         display.constantBuffers[13] = m_displayFroxelCB;
-        display.textures[5] = resources.GetColorTexture(m_colorTarget, 0);
-        display.textures[7] = resources.GetDepthTexture(m_depthTarget);
+        display.textures[5] = resources.RenderTargets().GetColorTexture(m_colorTarget, 0);
+        display.textures[7] = resources.RenderTargets().GetDepthTexture(m_depthTarget);
         display.textures[10] = m_black;
         display.textures[19] = m_black;
         display.textures[20] = m_black;
@@ -831,12 +831,12 @@ protected:
     {
         uint8_t raised[] = {128, 128, 255, 255};
         if (withRing) raised[0] = 255;
-        return m_resources->CreateTexture(raised, 1, 1);
+        return m_resources->Textures().Create(raised, 1, 1);
     }
 
     renderer::ResourceHandle<renderer::TextureTag> TerrainInfoTexture(const std::array<uint8_t, 8>& pixels)
     {
-        return m_resources->CreateTexture(pixels.data(), 2, 1);
+        return m_resources->Textures().Create(pixels.data(), 2, 1);
     }
 
     std::pair<renderer::ResourceHandle<renderer::BufferTag>, renderer::ResourceHandle<renderer::BufferTag>>
@@ -851,8 +851,8 @@ protected:
         const uint32_t indices[] = {0, 1, 2};
         auto& resources = *m_resources;
         return {
-            resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::WaterVertex)),
-            resources.CreateIndexBuffer(indices, 3u)
+            resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::WaterVertex)),
+            resources.Buffers().CreateIndex(indices, 3u)
         };
     }
 
@@ -871,7 +871,7 @@ protected:
                 pixels[offset + 3] = 255;
             }
         }
-        return m_resources->CreateTexture(pixels.data(), size, size);
+        return m_resources->Textures().Create(pixels.data(), size, size);
     }
 
     struct VisualWaterGrid {
@@ -903,9 +903,9 @@ protected:
                     i + 1u, i + cells + 1u, i + cells + 2u});
             }
         }
-        return {Resources().CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
+        return {Resources().Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
                     sizeof(renderer::WaterVertex)),
-                Resources().CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size())),
+                Resources().Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size())),
                 static_cast<uint32_t>(indices.size())};
     }
 
@@ -916,7 +916,7 @@ protected:
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles{};
         // 共通の背面カリング状態を渡し、Water が自身の両面 PSO を選ぶ統合契約を検証する。
-        handles.selectionMaskPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
         EXPECT_TRUE(handles.selectionMaskPSO.IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
@@ -1150,7 +1150,7 @@ protected:
                 device.ClearDepth();
                 renderer::WaterInterfacePass interfacePass;
                 interfacePass.Execute(passResources, context);
-                handles.selectionMaskPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+                handles.selectionMaskPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
                     renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
                 EXPECT_TRUE(handles.selectionMaskPSO.IsValid());
                 device.SetRenderTarget(m_selectionTarget, resources);
@@ -1515,7 +1515,7 @@ TEST_F(WaterShaderTest, SelectionMaskSharesFocusedGridWavesAndEdgeDiscard)
 TEST_F(WaterShaderTest, ProjectAppearanceUsesItsOwnReflectedBufferAndMatchesIndexedAndInstancedGeometry)
 {
     auto& resources = Resources();
-    const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "Water/Examples/WaterToonExample.hlsl").generic_string());
     ASSERT_TRUE(shader.IsValid());
     const auto* loaded = resources.Get(shader);
@@ -1608,7 +1608,7 @@ TEST_F(WaterShaderTest, ProjectAppearanceUsesItsOwnReflectedBufferAndMatchesInde
 TEST_F(ProductionWaterShaderTest, ProductionRejectsUnknownWaterDeformationAndIsolatesItsMaterialBindings)
 {
     auto& resources = Resources();
-    ASSERT_TRUE(resources.GetShaderCapabilities(m_waterShader).SupportsWaterGeometry());
+    ASSERT_TRUE(resources.Shaders().GetCapabilities(m_waterShader).SupportsWaterGeometry());
     renderer::Camera camera;
     camera.m_position = {0, 7, -2};
     camera.LookAt({0, 0, 0});
@@ -1640,7 +1640,7 @@ TEST_F(ProductionWaterShaderTest, ProductionRejectsUnknownWaterDeformationAndIso
     poison.fill(37.0f);
     poison[0] = 0.95f; poison[1] = 0.02f; poison[2] = 0.8f; poison[3] = 1;
     poison[4] = 0.6f; poison[5] = poison[6] = poison[7] = 0;
-    const auto poisonBuffer = resources.CreateConstantBuffer(sizeof(poison));
+    const auto poisonBuffer = resources.Buffers().CreateConstant(sizeof(poison));
     ASSERT_TRUE(poisonBuffer.IsValid());
     resources.Update(poisonBuffer, poison.data(), sizeof(poison));
     const char* shaderSource = R"HLSL(
@@ -1669,9 +1669,9 @@ float4 PSMain(Pixel p) : SV_Target0 { return rogueTint; }
                  << "'\nsurface = '" << declaration.surface
                  << "'\nopacity = 'custom'\nvariants = 'none'\npreview = 'water'\n";
         }
-        const auto shader = resources.LoadShader(source.generic_string());
+        const auto shader = resources.Shaders().Load(source.generic_string());
         ASSERT_TRUE(shader.IsValid());
-        const auto capabilities = resources.GetShaderCapabilities(shader);
+        const auto capabilities = resources.Shaders().GetCapabilities(shader);
         ASSERT_FALSE(capabilities.SupportsWaterGeometry());
         if (index == 1) EXPECT_EQ(capabilities.vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
         if (index == 2) EXPECT_EQ(capabilities.surface, renderer::ShaderSurfaceContract::UNLIT);
@@ -1701,10 +1701,10 @@ float4 PSMain(Pixel p) : SV_Target0 { return rogueTint; }
 TEST_F(ProductionWaterShaderTest, ProductionDeclaredAppearancePreservesItsReflectedParameters)
 {
     auto& resources = Resources();
-    const auto shader = resources.LoadShader((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+    const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "Water/Examples/WaterToonExample.hlsl").generic_string());
     ASSERT_TRUE(shader.IsValid());
-    ASSERT_TRUE(resources.GetShaderCapabilities(shader).SupportsWaterGeometry());
+    ASSERT_TRUE(resources.Shaders().GetCapabilities(shader).SupportsWaterGeometry());
     const auto* loaded = resources.Get(shader);
     ASSERT_NE(loaded, nullptr);
     const renderer::ShaderDescriptor descriptor = loaded->GetDescriptor();
@@ -1969,7 +1969,7 @@ TEST_F(WaterShaderTest, MeshShaderMatchesIndexedWaterForStitchedMorphPatchesAndD
     if (!device.SupportsMeshShaders()) GTEST_SKIP();
     const bool supportsIndirect = device.SupportsIndirectDraw();
     const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    m_waterMeshShader = m_resources->LoadShader((shaderRoot / "Water/WaterMesh.ms.hlsl").generic_string());
+    m_waterMeshShader = m_resources->Shaders().Load((shaderRoot / "Water/WaterMesh.ms.hlsl").generic_string());
     ASSERT_TRUE(m_waterMeshShader.IsValid());
     ASSERT_TRUE(PrepareSharedGrid(4));
 
@@ -2693,7 +2693,7 @@ TEST_F(WaterShaderTest, HorizonRefractionRejectsForegroundColorFromAdjacentTexel
         {bottom + right, {}, {}, {}}
     };
     VisualOverrides visual;
-    visual.depthVertices = Resources().CreateVertexBuffer(depthGeometry, sizeof(depthGeometry), sizeof(renderer::Vertex));
+    visual.depthVertices = Resources().Buffers().CreateVertex(depthGeometry, sizeof(depthGeometry), sizeof(renderer::Vertex));
     visual.depthVertexCount = static_cast<uint32_t>(std::size(depthGeometry));
     ASSERT_TRUE(visual.depthVertices);
 
@@ -2706,7 +2706,7 @@ TEST_F(WaterShaderTest, HorizonRefractionRejectsForegroundColorFromAdjacentTexel
             color[offset + 3] = 255;
         }
     }
-    const auto sceneColor = Resources().CreateTexture(color.data(), EXTENT, EXTENT);
+    const auto sceneColor = Resources().Textures().Create(color.data(), EXTENT, EXTENT);
     ASSERT_TRUE(sceneColor);
 
     const size_t center = (EXTENT / 2 * EXTENT + EXTENT / 2) * 4u;
@@ -2826,7 +2826,7 @@ TEST_F(WaterShaderTest, HorizonDeepBottomAndOpenWaterHaveMatchingScatteringAtGra
     };
     VisualOverrides visual;
     visual.effects.specularStrength = 0;
-    visual.depthVertices = Resources().CreateVertexBuffer(deepBottom, sizeof(deepBottom), sizeof(renderer::Vertex));
+    visual.depthVertices = Resources().Buffers().CreateVertex(deepBottom, sizeof(deepBottom), sizeof(renderer::Vertex));
     visual.depthVertexCount = static_cast<uint32_t>(std::size(deepBottom));
     ASSERT_TRUE(visual.depthVertices);
     const auto pixels = RenderWater(camera, water, false, true, false, nullptr, nullptr, {}, 0, {},
@@ -3109,8 +3109,8 @@ TEST_F(WaterShaderTest, RectangleWithoutBottomRejectsBackgroundTransmissionAndKe
     water.wvpMatrix = camera.GetGpuViewProjection();
     const uint8_t red[] = {255, 0, 0, 255};
     const uint8_t blue[] = {0, 0, 255, 255};
-    const auto redBackground = Resources().CreateTexture(red, 1, 1);
-    const auto blueBackground = Resources().CreateTexture(blue, 1, 1);
+    const auto redBackground = Resources().Textures().Create(red, 1, 1);
+    const auto blueBackground = Resources().Textures().Create(blue, 1, 1);
     ASSERT_TRUE(redBackground && blueBackground);
     auto ambient = MakeDarkLight();
     ambient.ambientColor = {0.2f, 0.3f, 0.4f};
@@ -3183,7 +3183,7 @@ TEST_F(WaterShaderTest, UnderwaterNormalViewTransmitsAirThroughTheSnellWindowWit
     water.surfaceParams = {1, 1, 0.02f, 5};
     water.wvpMatrix = camera.GetGpuViewProjection();
     const uint8_t air[] = {200, 150, 80, 255};
-    const auto airColor = Resources().CreateTexture(air, 1, 1);
+    const auto airColor = Resources().Textures().Create(air, 1, 1);
     ASSERT_TRUE(airColor);
     const auto dark = MakeDarkLight();
     const auto window = RenderOpticalWater(camera, water, dark, false, airColor);
@@ -3194,7 +3194,7 @@ TEST_F(WaterShaderTest, UnderwaterNormalViewTransmitsAirThroughTheSnellWindowWit
         EXPECT_NEAR(window[center + channel], static_cast<float>(air[channel]) / 255.0f * 0.98f, 0.02f);
     }
     const uint8_t white[] = {255, 255, 255, 255};
-    const auto whiteAir = Resources().CreateTexture(white, 1, 1);
+    const auto whiteAir = Resources().Textures().Create(white, 1, 1);
     ASSERT_TRUE(whiteAir);
     std::array<float, 3> transmission{};
     const std::array<float, 3> cosines = {0.75f, 0.70f, 0.66f};
@@ -3246,8 +3246,8 @@ TEST_F(WaterShaderTest, UnderwaterGrazingViewTotallyReflectsAndRejectsAirColorTr
     water.wvpMatrix = camera.GetGpuViewProjection();
     const uint8_t red[] = {255, 0, 0, 255};
     const uint8_t blue[] = {0, 0, 255, 255};
-    const auto redAir = Resources().CreateTexture(red, 1, 1);
-    const auto blueAir = Resources().CreateTexture(blue, 1, 1);
+    const auto redAir = Resources().Textures().Create(red, 1, 1);
+    const auto blueAir = Resources().Textures().Create(blue, 1, 1);
     ASSERT_TRUE(redAir && blueAir);
     VisualOverrides visual;
     visual.effects.rimGlowStrength = 0;
@@ -3490,7 +3490,7 @@ TEST_F(WaterShaderTest, SharpSsrHitFadesMonotonicallyToEnvironmentWithRoughness)
         {{8, 5, 2}, {0, 0, -1}, {1, 0, 0}, {1, 1}}
     };
     const uint8_t red[] = {255, 0, 0, 255};
-    const auto sceneColor = Resources().CreateTexture(red, 1, 1);
+    const auto sceneColor = Resources().Textures().Create(red, 1, 1);
     ASSERT_TRUE(sceneColor);
     VisualOverrides visual;
     visual.effects.rimGlowStrength = 0;
@@ -3505,7 +3505,7 @@ TEST_F(WaterShaderTest, SharpSsrHitFadesMonotonicallyToEnvironmentWithRoughness)
     visual.advanced.ssrSteps = 32;
     visual.advanced.ssrIntensity = 1;
     visual.ssrEnabled = true;
-    visual.depthVertices = Resources().CreateVertexBuffer(depthGeometry, sizeof(depthGeometry), sizeof(renderer::Vertex));
+    visual.depthVertices = Resources().Buffers().CreateVertex(depthGeometry, sizeof(depthGeometry), sizeof(renderer::Vertex));
     visual.depthVertexCount = 12;
     ASSERT_TRUE(visual.depthVertices);
     auto light = MakeDarkLight();
@@ -3578,7 +3578,7 @@ TEST_F(WaterShaderTest, DetailNyquistCutoffIsContinuousAndFilteredSlopesStillBro
     sunlight.lightColor = {1, 1, 1};
     sunlight.lightIntensity = 1;
     const uint8_t gradient[] = {255, 128, 128, 255};
-    const auto detailNoise = Resources().CreateTexture(gradient, 1, 1);
+    const auto detailNoise = Resources().Textures().Create(gradient, 1, 1);
     ASSERT_TRUE(detailNoise);
     std::array<double, 3> means{};
     const auto centerMean = [](const std::vector<float>& pixels) {
@@ -3660,7 +3660,7 @@ TEST_F(WaterShaderTest, WaveSlopeRemainsContinuousAcrossFineAndCoarsePatchBounda
     std::filesystem::copy_file(sourceRoot.parent_path().parent_path()
         / "Projects/Tests/Graphics/Fixtures/WaterWaveLodSlope.hlsl", probe, error);
     ASSERT_FALSE(error);
-    const auto shader = Resources().LoadShader(probe.generic_string());
+    const auto shader = Resources().Shaders().Load(probe.generic_string());
     ASSERT_TRUE(shader);
 
     // Check ungrouped and obliquely grouped waves across the coarse Z edge.
@@ -4228,8 +4228,8 @@ TEST_F(WaterShaderTest, SplineDetailTravelsAtTheAuthoredWorldVelocityBeforeOctav
         / "Projects/Tests/Graphics/Fixtures/WaterSurfaceSyncRaster.hlsl", probe, error);
     ASSERT_FALSE(error) << error.message();
     auto& resources = Resources();
-    const auto shader = resources.LoadShader(probe.generic_string());
-    const auto optionsBuffer = resources.CreateConstantBuffer(sizeof(math::Vector4));
+    const auto shader = resources.Shaders().Load(probe.generic_string());
+    const auto optionsBuffer = resources.Buffers().CreateConstant(sizeof(math::Vector4));
     const auto noise = MakeWaterDetailTexture();
     ASSERT_TRUE(shader && optionsBuffer && noise);
 
@@ -4552,7 +4552,7 @@ TEST_F(WaterShaderTest, SplineCurrentCarriesFoamDownstreamFromAShoal)
         depthPixels[x * 4u + 2u] = static_cast<uint8_t>(word);
         depthPixels[x * 4u + 3u] = 1;
     }
-    const auto wetBed = Resources().CreateTexture(depthPixels.data(), DEPTH_TEXELS, 1);
+    const auto wetBed = Resources().Textures().Create(depthPixels.data(), DEPTH_TEXELS, 1);
     const auto downstream = CreateSplineTriangle(5.0f, {2.5f, 0});
     const auto upstream = CreateSplineTriangle(5.0f, {-2.5f, 0});
     const auto noise = MakeWaterDetailTexture();
@@ -4658,7 +4658,7 @@ TEST_F(WaterShaderTest, SplineObstacleWakeFollowsTheCurrentBehindAGeometryContac
             {{-0.42f, rockHeight,  0.68f}, {0, 1, 0}, {1, 0, 0}, {0, 1}},
             {{ 0.42f, rockHeight,  0.68f}, {0, 1, 0}, {1, 0, 0}, {1, 1}},
         };
-        return Resources().CreateVertexBuffer(vertices, sizeof(vertices), sizeof(renderer::Vertex));
+        return Resources().Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(renderer::Vertex));
     };
     const auto exposedRock = makeDepth(0.40f);
     const auto submergedRock = makeDepth(-0.70f);
@@ -4738,7 +4738,7 @@ TEST_F(WaterShaderTest, SplineExclusionBendsTheCurrentAndAnchorsTheWakeInWorldSp
         rows[18] = {0, 1, 0, inverseHeight};
         rows[19] = {0, 0, 1, 0};
         rows[20] = {0.65f, 0.9f, 0.65f, 0};
-        return Resources().CreateStructuredBuffer(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(rows.front()));
+        return Resources().Buffers().CreateStructured(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(rows.front()));
     };
     const auto surfaced = makeTable(0.0f);
     const auto submerged = makeTable(1.5f);
@@ -4837,7 +4837,7 @@ TEST_F(WaterShaderTest, SplineExclusionWakeAlternatesAtTheObstacleSheddingPeriod
             rows[row + 2] = {0, 0, 1, 0};
             rows[row + 3] = {HALF_SIZE, 0.9f, HALF_SIZE, 0};
         }
-        return Resources().CreateStructuredBuffer(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(rows.front()));
+        return Resources().Buffers().CreateStructured(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(rows.front()));
     };
     const auto single = makeTable(1);
     const auto crowded = makeTable(64);

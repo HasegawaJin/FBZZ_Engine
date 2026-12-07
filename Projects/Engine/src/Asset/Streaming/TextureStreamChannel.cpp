@@ -52,7 +52,7 @@ struct DecodedTexture final : IDecodedAsset {
 };
 
 struct TextureCandidate final : AssetCandidate<TextureAsset> {
-    bool         ownsGpuHandle = false; ///< BeginTextureUpload で作った実体か。パスキャッシュの既存を借りただけなら返さない。
+    bool         ownsGpuHandle = false; ///< Textures().BeginUpload で作った実体か。パスキャッシュの既存を借りただけなら返さない。
     bool         nativeUpload = false;
     AssetQuality quality = 0;
 };
@@ -84,7 +84,7 @@ public:
         if (!pixels.ToMipData(mips)) {
             return false;
         }
-        const auto uploaded = m_resources.CreateTextureWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
+        const auto uploaded = m_resources.Textures().CreateWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
         if (!uploaded.IsValid()) {
             return false;
         }
@@ -93,7 +93,7 @@ public:
         texture->settings = context.settings;
         texture->sourceWidth = pixels.sourceWidth;
         texture->sourceHeight = pixels.sourceHeight;
-        texture->gpuHandle = m_resources.PublishTexture(input.resolvedPath, uploaded,
+        texture->gpuHandle = m_resources.Textures().Publish(input.resolvedPath, uploaded,
                                                         context.settings.flipGreen);
         return AssetStore<TextureAsset>::Get().Replace(Typed(handle), std::move(texture));
     }
@@ -215,9 +215,9 @@ public:
             return candidate;
         }
 
-        // ワーカーが動いている間に同期 LoadTexture が同じ品質で読んでいれば、その実体を使う。
+        // ワーカーが動いている間に同期 Textures().Load が同じ品質で読んでいれば、その実体を使う。
         if (IsResidentAtQuality(texture.sourcePath, texture.quality, texture.settings.flipGreen)) {
-            candidate->asset->gpuHandle = m_resources.FindCachedTexture(
+            candidate->asset->gpuHandle = m_resources.Textures().FindCached(
                 texture.sourcePath, texture.settings.flipGreen);
             if (candidate->asset->sourceWidth == 0) {
                 if (const renderer::ITexture* resident = m_resources.Get(candidate->asset->gpuHandle)) {
@@ -233,7 +233,7 @@ public:
             outError = "展開済みの画素がありません: " + texture.sourcePath;
             return nullptr;
         }
-        candidate->asset->gpuHandle = m_resources.BeginTextureUpload(
+        candidate->asset->gpuHandle = m_resources.Textures().BeginUpload(
             mips.data(), static_cast<uint32_t>(mips.size()), outToken);
         if (!candidate->asset->gpuHandle.IsValid()) {
             outError = "GPU 転送の投入に失敗しました: " + texture.sourcePath;
@@ -246,12 +246,12 @@ public:
 
     [[nodiscard]] bool IsUploadComplete(std::uint64_t token) const override
     {
-        return m_resources.IsUploadComplete(token);
+        return m_resources.Textures().IsUploadComplete(token);
     }
 
     [[nodiscard]] renderer::UploadStatus GetUploadStatus(std::uint64_t token) const override
     {
-        return m_resources.GetUploadStatus(token);
+        return m_resources.Textures().GetUploadStatus(token);
     }
 
     [[nodiscard]] bool Publish(RawAssetHandle handle, IAssetCandidate& candidate) override
@@ -262,7 +262,7 @@ public:
         }
         if (texture.nativeUpload) {
             // キューブと HDR は RGBA8 に潰さず既存形式で転送する。利用権が寿命を守るため固定しない。
-            texture.asset->gpuHandle = m_resources.LoadTextureUnpinned(
+            texture.asset->gpuHandle = m_resources.Textures().LoadUnpinned(
                 texture.asset->sourcePath, texture.asset->settings.flipGreen);
             const auto* native = m_resources.Get(texture.asset->gpuHandle);
             if (!native) {
@@ -277,14 +277,14 @@ public:
             bool adopted = false;
             if (current && current->settings.flipGreen == texture.asset->settings.flipGreen
                 && m_resources.Get(current->gpuHandle) != nullptr
-                && m_resources.ReplaceTextureContents(current->gpuHandle, uploaded)) {
+                && m_resources.Textures().ReplaceContents(current->gpuHandle, uploaded)) {
                 // 品質変更・再読み込み: 配ってあるハンドルはそのまま、中身だけ新しい実体へ移る。
                 texture.asset->gpuHandle = current->gpuHandle;
                 adopted = true;
             } else {
                 // パスキャッシュへ載せた時点で所有は ResourceManager へ移る (同期経路と同じ)。
                 // 既に同期経路の実体が載っていればそちらが正で、こちらの転送物は返される。
-                texture.asset->gpuHandle = m_resources.PublishTexture(
+                texture.asset->gpuHandle = m_resources.Textures().Publish(
                     texture.asset->sourcePath, uploaded, texture.asset->settings.flipGreen);
                 adopted = texture.asset->gpuHandle == uploaded;
             }
@@ -315,11 +315,11 @@ public:
     [[nodiscard]] std::uint64_t EstimateResidentBytes(RawAssetHandle handle) const override
     {
         const TextureAsset* asset = TypedGet(handle);
-        return asset ? m_resources.GetTextureBytes(asset->gpuHandle) : 0;
+        return asset ? m_resources.Textures().GetBytes(asset->gpuHandle) : 0;
     }
 
 protected:
-    /// @note LoadTexture で外へ配られたことのある GPU 実体は外さない。その場合は TextureAsset のスロットも残す。
+    /// @note Textures().Load で外へ配られたことのある GPU 実体は外さない。その場合は TextureAsset のスロットも残す。
     [[nodiscard]] bool ReleaseResident(RawAssetHandle handle) override
     {
         const TextureAsset* asset = TypedGet(handle);
@@ -334,7 +334,7 @@ protected:
                 return false;
             }
         }
-        if (!m_resources.EvictStreamedTexture(asset->sourcePath, asset->settings.flipGreen)) {
+        if (!m_resources.Textures().EvictStreamed(asset->sourcePath, asset->settings.flipGreen)) {
             return false;
         }
         m_residentQuality.erase(TextureVariantKey(asset->sourcePath, asset->settings.flipGreen));
@@ -346,7 +346,7 @@ private:
     [[nodiscard]] bool IsResidentAtQuality(const std::string& sourcePath, AssetQuality quality,
                                            bool flipGreen) const
     {
-        if (!m_resources.FindCachedTexture(sourcePath, flipGreen).IsValid()) {
+        if (!m_resources.Textures().FindCached(sourcePath, flipGreen).IsValid()) {
             return false;
         }
         const auto it = m_residentQuality.find(TextureVariantKey(sourcePath, flipGreen));

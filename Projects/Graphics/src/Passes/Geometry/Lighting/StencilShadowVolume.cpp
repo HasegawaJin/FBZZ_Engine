@@ -29,15 +29,15 @@ static_assert(sizeof(VolumeConstants) <= sizeof(PerObjectCB));
 bool PrepareVolumeResources(ResourceManager& resources, RenderSharedResources& shared)
 {
     if (!resources.Get(shared.stencilVolumeShader)) {
-        shared.stencilVolumeShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/StencilVolume.hlsl");
+        shared.stencilVolumeShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/StencilVolume.hlsl");
     }
     if (!resources.Get(shared.stencilCountPso)) {
-        shared.stencilCountPso = resources.CreatePipelineState({
+        shared.stencilCountPso = resources.Pipelines().Create({
             .rasterizer = RasterizerMode::SOLID_NOCULL, .depth = DepthMode::DEPTH_READ,
             .stencil = StencilMode::COUNT_DEPTH_FAIL});
     }
     if (!resources.Get(shared.stencilShadePso)) {
-        shared.stencilShadePso = resources.CreatePipelineState({
+        shared.stencilShadePso = resources.Pipelines().Create({
             .rasterizer = RasterizerMode::SOLID_NOCULL, .depth = DepthMode::DEPTH_OFF,
             .stencil = StencilMode::SHADE_NONZERO});
     }

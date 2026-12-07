@@ -51,7 +51,7 @@ void SyncResourceGenerations(UISystemContext& context, renderer::ResourceManager
     // 登録先の Manager が変わると、前の Manager 側で ReleaseResources が呼ばれて GPU 資源が返る。
     // デバイスのリセットも持ち主のフックが扱うので、世代の比較は要らない。
     context.gpuBinding.Bind(resources, context);
-    const std::uint64_t shaderVersion   = resources.GetShaderVersion();
+    const std::uint64_t shaderVersion   = resources.Shaders().Version();
     const int           assetGeneration = asset::AssetManager::GetAssetGeneration();
 
     if (context.cachedAssetGeneration != assetGeneration || context.cachedShaderVersion != shaderVersion) {
@@ -73,22 +73,22 @@ void InitializeUIResources(UISystemContext& context, renderer::ResourceManager& 
     }
     context.initialized = true;
 
-    context.shader     = resources.LoadShader("Assets/shaders/UI/UISprite.hlsl");
-    context.textShader = resources.LoadShader("Assets/shaders/UI/UIText.hlsl");
-    context.constants  = resources.CreateConstantBuffer(sizeof(UIConstantsCB));
-    context.pso = resources.CreatePipelineState({
+    context.shader     = resources.Shaders().Load("Assets/shaders/UI/UISprite.hlsl");
+    context.textShader = resources.Shaders().Load("Assets/shaders/UI/UIText.hlsl");
+    context.constants  = resources.Buffers().CreateConstant(sizeof(UIConstantsCB));
+    context.pso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::ALPHA_BLEND,
         renderer::DepthMode::DEPTH_OFF
     });
     // WorldSpace / ScreenSpaceCamera UI: 深度テストあり・深度書き込みなし
-    context.worldPso = resources.CreatePipelineState({
+    context.worldPso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::ALPHA_BLEND,
         renderer::DepthMode::DEPTH_READ
     });
     // 選択マスク: 塗るのは被覆だけなので不透明。深度は書き込む (理由は UISystem.hpp を参照)。
-    context.selectionMaskPso = resources.CreatePipelineState({
+    context.selectionMaskPso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND,
         renderer::DepthMode::DEPTH_ON
@@ -96,7 +96,7 @@ void InitializeUIResources(UISystemContext& context, renderer::ResourceManager& 
 
     // 共有の 1x1 白を借りる。ここで作ると、コンテキストの数だけ・デバイスリセットの
     // 数だけ «誰も返さない 1 枚» が増える。
-    context.whiteTexture = resources.GetWhiteTexture();
+    context.whiteTexture = resources.Textures().GetWhite();
 
     if (!context.shader.IsValid() || !context.textShader.IsValid() || !context.constants.IsValid() ||
         !context.pso.IsValid() || !context.worldPso.IsValid() || !context.whiteTexture.IsValid()) {
@@ -175,7 +175,7 @@ UIMaterialBinding* ResolveUIMaterial(UISystemContext& context,
 
     renderer::Material& material = binding.material;
     material.shaderPath = materialAsset->shaderPath;
-    material.shader     = resources.LoadShader(materialAsset->shaderPath);
+    material.shader     = resources.Shaders().Load(materialAsset->shaderPath);
     if (!material.shader.IsValid()) {
         FBZZ_LOG_WARN("UI material '%s' shader '%s' failed to load -> falling back.",
                       materialPath.c_str(), materialAsset->shaderPath.c_str());
@@ -210,14 +210,14 @@ UIMaterialBinding* ResolveUIMaterial(UISystemContext& context,
         // 上書きを持つ要素だけが使う。持たない要素は共有の paramsBuffer を直接読む。
         // 作業領域は解決時に確保しきる。描画中に伸ばすことは無い。
         binding.overrideScratch.resize(binding.descriptor.cbufferSize);
-        binding.overrideConstants = resources.CreateConstantBuffer(binding.descriptor.cbufferSize);
+        binding.overrideConstants = resources.Buffers().CreateConstant(binding.descriptor.cbufferSize);
     }
 
     // UI は常に深度を書かない。ScreenSpace は深度テストもしない、
     // WorldSpace は 3D の手前後関係に従う ─ 既定 PSO と同じ使い分けを blend だけ差し替える。
-    binding.screenPso = resources.CreatePipelineState({
+    binding.screenPso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL, materialAsset->blendMode, renderer::DepthMode::DEPTH_OFF });
-    binding.worldPso = resources.CreatePipelineState({
+    binding.worldPso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL, materialAsset->blendMode, renderer::DepthMode::DEPTH_READ });
     binding.valid    = true;
     return &binding;
@@ -368,12 +368,12 @@ bool UICopySceneDepth(renderer::IRenderer& renderer, renderer::ResourceManager& 
     }
     ui_render_detail::SyncResourceGenerations(context, resources);
     if (!context.depthCopyShader.IsValid()) {
-        context.depthCopyShader = resources.LoadShader("Assets/Shaders/UI/UIDepthCopy.hlsl");
+        context.depthCopyShader = resources.Shaders().Load("Assets/Shaders/UI/UIDepthCopy.hlsl");
     }
     if (!context.depthCopyConstants.IsValid()) {
-        context.depthCopyConstants = resources.CreateConstantBuffer(sizeof(math::Vector4));
+        context.depthCopyConstants = resources.Buffers().CreateConstant(sizeof(math::Vector4));
     }
-    if (!context.depthCopyPso.IsValid()) context.depthCopyPso = resources.CreatePipelineState({
+    if (!context.depthCopyPso.IsValid()) context.depthCopyPso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     if (!context.depthCopyShader.IsValid() || !context.depthCopyConstants.IsValid() || !context.depthCopyPso.IsValid()) {
         return false;

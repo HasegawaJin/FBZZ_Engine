@@ -540,7 +540,7 @@ void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
         }
         if (!entry.texture.IsValid()) {
             const auto side = static_cast<std::uint32_t>(size);
-            entry.texture = ctx.resources->CreateDynamicTexture(side, side,
+            entry.texture = ctx.resources->RenderTargets().CreateDynamicTexture(side, side,
                                                                 renderer::DynamicTextureFormat::RGBA8);
             if (!entry.texture.IsValid()) {
                 // 未対応バックエンド。以降は作り直さず、呼び手が色の四角を描く。

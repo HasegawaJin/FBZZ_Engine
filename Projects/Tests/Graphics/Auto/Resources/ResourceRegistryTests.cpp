@@ -50,12 +50,12 @@ TEST_F(ResourceRegistryTest, GetAndIsLiveResolveEveryKindOfLiveHandle)
     renderer::ResourceRegistry& registry = resources;
     const std::uint8_t rgba[4] = { 1, 2, 3, 4 };
 
-    const auto texture = resources.CreateTexture(rgba, 1, 1);
-    const auto vertexBuffer = resources.CreateVertexBuffer(rgba, sizeof(rgba), 4);
-    const auto constantBuffer = resources.CreateConstantBuffer(16);
-    const auto structuredBuffer = resources.CreateStructuredBuffer(nullptr, 4, 16);
-    const auto pipelineState = resources.CreatePipelineState(renderer::PipelineStateDesc{});
-    const auto renderTarget = resources.CreateRenderTarget(8, 8);
+    const auto texture = resources.Textures().Create(rgba, 1, 1);
+    const auto vertexBuffer = resources.Buffers().CreateVertex(rgba, sizeof(rgba), 4);
+    const auto constantBuffer = resources.Buffers().CreateConstant(16);
+    const auto structuredBuffer = resources.Buffers().CreateStructured(nullptr, 4, 16);
+    const auto pipelineState = resources.Pipelines().Create(renderer::PipelineStateDesc{});
+    const auto renderTarget = resources.RenderTargets().Create(8, 8);
 
     EXPECT_NE(registry.Get(texture), nullptr);
     EXPECT_NE(registry.Get(vertexBuffer), nullptr);
@@ -76,7 +76,7 @@ TEST_F(ResourceRegistryTest, GetAndIsLiveResolveEveryKindOfLiveHandle)
 TEST_F(ResourceRegistryTest, ReleaseMakesTheHandleStaleAndFreesTheObject)
 {
     renderer::ResourceManager resources(m_device);
-    const auto constantBuffer = resources.CreateConstantBuffer(16);
+    const auto constantBuffer = resources.Buffers().CreateConstant(16);
     ASSERT_EQ(m_device.m_constantsAlive, 1u);
 
     resources.Release(constantBuffer);
@@ -93,9 +93,9 @@ TEST_F(ResourceRegistryTest, ReleaseMakesTheHandleStaleAndFreesTheObject)
 TEST_F(ResourceRegistryTest, ReusedSlotDoesNotReviveTheStaleHandle)
 {
     renderer::ResourceManager resources(m_device);
-    const auto first = resources.CreateConstantBuffer(16);
+    const auto first = resources.Buffers().CreateConstant(16);
     resources.Release(first);
-    const auto second = resources.CreateConstantBuffer(16);
+    const auto second = resources.Buffers().CreateConstant(16);
 
     ASSERT_EQ(first.id, second.id);
     EXPECT_NE(first.gen, second.gen);
@@ -110,7 +110,7 @@ TEST_F(ResourceRegistryTest, HandleFromAnotherManagerIsRejectedAndLeftAlone)
 {
     renderer::ResourceManager owner(m_device);
     renderer::ResourceManager stranger(m_device);
-    const auto handle = owner.CreateConstantBuffer(16);
+    const auto handle = owner.Buffers().CreateConstant(16);
     ASSERT_NE(owner.GetInstanceId(), stranger.GetInstanceId());
 
     EXPECT_TRUE(owner.OwnsHandle(handle));
@@ -143,8 +143,8 @@ TEST_F(ResourceRegistryTest, NullHandleIsNeverLive)
 TEST_F(ResourceRegistryTest, ResetInvalidatesHandlesAndTheEarlierEpoch)
 {
     renderer::ResourceManager resources(m_device);
-    const auto constantBuffer = resources.CreateConstantBuffer(16);
-    const auto renderTarget = resources.CreateRenderTarget(8, 8);
+    const auto constantBuffer = resources.Buffers().CreateConstant(16);
+    const auto renderTarget = resources.RenderTargets().Create(8, 8);
     const renderer::ResourceEpoch before = resources.Lifetime().CurrentEpoch();
 
     resources.Lifetime().Reset();
@@ -162,7 +162,7 @@ TEST_F(ResourceRegistryTest, ResetInvalidatesHandlesAndTheEarlierEpoch)
 TEST_F(ResourceRegistryTest, UpdateWritesThroughTheConstantBufferTraits)
 {
     renderer::ResourceManager resources(m_device);
-    const auto constantBuffer = resources.CreateConstantBuffer(8);
+    const auto constantBuffer = resources.Buffers().CreateConstant(8);
     const std::uint32_t value = 0xA5A5A5A5u;
 
     resources.Update(constantBuffer, &value, sizeof(value));
@@ -180,9 +180,9 @@ TEST_F(ResourceRegistryTest, BufferUpdateWritesAndAdvancesTheContentVersion)
 {
     renderer::ResourceManager resources(m_device);
     const std::uint32_t initial = 1;
-    const auto buffer = resources.CreateVertexBuffer(&initial, sizeof(initial), sizeof(initial));
+    const auto buffer = resources.Buffers().CreateVertex(&initial, sizeof(initial), sizeof(initial));
     renderer::BufferResourceMetadata metadata;
-    ASSERT_TRUE(resources.GetBufferMetadata(buffer, metadata));
+    ASSERT_TRUE(resources.Buffers().GetMetadata(buffer, metadata));
     const std::uint64_t versionBefore = metadata.contentVersion;
 
     const std::uint32_t updated = 2;
@@ -192,12 +192,12 @@ TEST_F(ResourceRegistryTest, BufferUpdateWritesAndAdvancesTheContentVersion)
     ASSERT_NE(resources.Get(buffer), nullptr);
     ASSERT_TRUE(resources.Get(buffer)->CopyData(0, sizeof(readBack), &readBack));
     EXPECT_EQ(readBack, updated);
-    ASSERT_TRUE(resources.GetBufferMetadata(buffer, metadata));
+    ASSERT_TRUE(resources.Buffers().GetMetadata(buffer, metadata));
     EXPECT_GT(metadata.contentVersion, versionBefore);
 
     resources.Release(buffer);
     resources.Update(buffer, &initial, sizeof(initial));
-    EXPECT_FALSE(resources.GetBufferMetadata(buffer, metadata));
+    EXPECT_FALSE(resources.Buffers().GetMetadata(buffer, metadata));
 }
 
 /// @brief バッファのメタデータは、バッファの Release と同時に失効する (付随表の掃除が返却の一部である)。
@@ -205,15 +205,15 @@ TEST_F(ResourceRegistryTest, ReleasingABufferAlsoDropsItsMetadata)
 {
     renderer::ResourceManager resources(m_device);
     const std::uint32_t bufferInit[4] = { 1, 2, 3, 4 };
-    const auto buffer = resources.CreateVertexBuffer(bufferInit, sizeof(bufferInit), 4);
+    const auto buffer = resources.Buffers().CreateVertex(bufferInit, sizeof(bufferInit), 4);
     renderer::BufferResourceMetadata metadata;
-    ASSERT_TRUE(resources.GetBufferMetadata(buffer, metadata));
+    ASSERT_TRUE(resources.Buffers().GetMetadata(buffer, metadata));
     EXPECT_EQ(metadata.sizeBytes, sizeof(bufferInit));
     EXPECT_EQ(metadata.generation, buffer.gen);
 
     resources.Release(buffer);
 
-    EXPECT_FALSE(resources.GetBufferMetadata(buffer, metadata));
+    EXPECT_FALSE(resources.Buffers().GetMetadata(buffer, metadata));
     EXPECT_FALSE(resources.IsLive(buffer));
 }
 
@@ -223,7 +223,7 @@ TEST_F(ResourceRegistryTest, StructuredBufferUpdateAndUpdateRegion)
     m_device.m_captureStructuredBytes = true;
     m_device.m_supportStructuredRegions = true;
     renderer::ResourceManager resources(m_device);
-    const auto buffer = resources.CreateStructuredBuffer(nullptr, 4, 4);
+    const auto buffer = resources.Buffers().CreateStructured(nullptr, 4, 4);
     const renderer::IStructuredBuffer* native = resources.Get(buffer);
     ASSERT_NE(native, nullptr);
 
@@ -247,7 +247,7 @@ TEST_F(ResourceRegistryTest, StructuredBufferUpdateAndUpdateRegion)
 TEST_F(ResourceRegistryTest, ReleasingARenderTargetFreesItsObject)
 {
     renderer::ResourceManager resources(m_device);
-    const auto renderTarget = resources.CreateRenderTarget(8, 8);
+    const auto renderTarget = resources.RenderTargets().Create(8, 8);
     ASSERT_EQ(m_device.m_targetsAlive, 1u);
 
     resources.Release(renderTarget);
@@ -255,5 +255,22 @@ TEST_F(ResourceRegistryTest, ReleasingARenderTargetFreesItsObject)
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
     EXPECT_FALSE(resources.IsLive(renderTarget));
     EXPECT_EQ(resources.Get(renderTarget), nullptr);
+}
+
+/// @brief ResourceRegistry::ReleaseOnRenderThread は自分のハンドルでだけ返却処理を呼び、別の Manager のハンドルでは呼ばない。
+TEST_F(ResourceRegistryTest, ReleaseOnRenderThreadRunsOnlyForOwnHandles)
+{
+    renderer::ResourceManager resources(m_device);
+    renderer::ResourceManager other(m_device);
+    const auto own = resources.Buffers().CreateConstant(16);
+    const auto foreign = other.Buffers().CreateConstant(16);
+    int ownCalls = 0;
+    int foreignCalls = 0;
+
+    resources.ReleaseOnRenderThread(own, [&] { ++ownCalls; });
+    resources.ReleaseOnRenderThread(foreign, [&] { ++foreignCalls; });
+
+    EXPECT_EQ(ownCalls, 1);
+    EXPECT_EQ(foreignCalls, 0);
 }
 } // namespace fbzz::tests

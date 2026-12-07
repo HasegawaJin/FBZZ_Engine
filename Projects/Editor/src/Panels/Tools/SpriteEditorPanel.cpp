@@ -263,7 +263,7 @@ bool SpriteEditorPanel::LoadTextureDimensions(EditorContext& ctx)
         m_resourceBinding.Bind(*ctx.resources, *this);
     }
     if (!m_texture.IsValid()) {
-        m_texture = ctx.resources->LoadTexture(m_texturePath);
+        m_texture = ctx.resources->Textures().Load(m_texturePath);
     }
     const auto* texture = ctx.resources->Get(m_texture);
     if (!texture) {

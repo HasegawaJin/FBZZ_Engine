@@ -68,14 +68,14 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
             if (texture->IsValid()) {
                 resources.Release(texture->Get());
             }
-            *texture = resources.CreateComputeTexture3D(
+            *texture = resources.RenderTargets().CreateComputeTexture3D(
                 static_cast<uint32_t>(grid[0]), static_cast<uint32_t>(grid[1]),
                 static_cast<uint32_t>(grid[2] * SH_SLICES));
         }
         if (volume.runtimeVisibility.IsValid()) {
             resources.Release(volume.runtimeVisibility.Get());
         }
-        volume.runtimeVisibility = resources.CreateComputeTexture3D(
+        volume.runtimeVisibility = resources.RenderTargets().CreateComputeTexture3D(
             static_cast<uint32_t>(grid[0] * 8), static_cast<uint32_t>(grid[1] * 8),
             static_cast<uint32_t>(grid[2]));
         volume.runtimeGrid  = grid;
@@ -93,7 +93,7 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
                 if (face.IsValid()) {
                     resources.Release(face.Get());
                 }
-                face = resources.CreateRenderTarget(static_cast<uint32_t>(faceSize), static_cast<uint32_t>(faceSize), 1);
+                face = resources.RenderTargets().Create(static_cast<uint32_t>(faceSize), static_cast<uint32_t>(faceSize), 1);
             }
         }
         volume.runtimeFaceSize = faceSize;

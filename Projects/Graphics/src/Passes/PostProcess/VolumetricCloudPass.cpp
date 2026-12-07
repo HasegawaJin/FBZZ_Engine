@@ -53,7 +53,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     // GBuffer depth には地形が含まれないため使わず、常に hdrRT の depth (全不透明込み) を使う。
     auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
     if (!ctx.resources.Get(depthCopyShader)) {
-        depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+        depthCopyShader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }
     // 作業 RT はビューが持つ (理由は AtmospherePassHandles::cloudRT を参照)。
     if (!ctx.handles.cloudRT || !ctx.handles.cloudDepthRT) {
@@ -69,7 +69,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+        depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         ctx.renderer.Submit(depthDC, ctx.resources);
     }
 
@@ -94,7 +94,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     dc.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
     dc.constantBuffers[cb::VOLUMETRIC_CLOUD] = ctx.handles.volumetricCloudCB;
     dc.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
-    dc.textures[srv::DEPTH]  = ctx.resources.GetDepthTexture(cloudDepthRT);
+    dc.textures[srv::DEPTH]  = ctx.resources.RenderTargets().GetDepthTexture(cloudDepthRT);
     // TEX_CLOUD_SHAPE
     dc.textures[srv::CLOUD_SHAPE] = ctx.handles.cloudShapeTex;
     // TEX_CLOUD_DETAIL
@@ -110,7 +110,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     // PREMULTIPLIED / DEPTH_OFF
     up.pipelineState = ctx.handles.volumetricCloudPremultipliedPSO;
     up.vertexCount = 3;
-    up.textures[srv::CLOUD_HALF] = ctx.resources.GetColorTexture(cloudRT);
+    up.textures[srv::CLOUD_HALF] = ctx.resources.RenderTargets().GetColorTexture(cloudRT);
     ctx.renderer.Submit(up, ctx.resources);
 }
 
@@ -132,7 +132,7 @@ void VolumetricCloudPass::RequestPipelines(PipelineRequestSink& sink, const Rend
     // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
     auto& depthCopyShader = ctx.resources.Rendering().Shared().depthCopyShader;
     if (!ctx.resources.Get(depthCopyShader)) {
-        depthCopyShader = ctx.resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+        depthCopyShader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     }
     PipelineRequest depthCopy;
     depthCopy.shader = depthCopyShader;

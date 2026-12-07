@@ -27,7 +27,7 @@ public:
     BufferStateReadScope(const BufferStateReadScope&) = delete;
     BufferStateReadScope& operator=(const BufferStateReadScope&) = delete;
 private:
-    friend class fbzz::renderer::ResourceManager;
+    friend class fbzz::renderer::BufferStore;
     FBZZ_GRAPHICS_API void CaptureReadBoundary();
     ResourceManager& m_resources;
     IRenderer& m_facade;

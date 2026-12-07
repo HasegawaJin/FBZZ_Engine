@@ -182,8 +182,8 @@ inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainCompone
     mesh.ComputeBounds();
     mesh.vertexCount = static_cast<uint32_t>(mesh.cpuVertices.size());
     mesh.indexCount = static_cast<uint32_t>(mesh.cpuIndices.size());
-    mesh.vertexBuffer = resources.CreateVertexBuffer(mesh.cpuVertices.data(), mesh.cpuVertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
-    mesh.indexBuffer = resources.CreateIndexBuffer(mesh.cpuIndices.data(), mesh.indexCount);
+    mesh.vertexBuffer = resources.Buffers().CreateVertex(mesh.cpuVertices.data(), mesh.cpuVertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+    mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), mesh.indexCount);
 }
 
 /// @brief 閲覧カメラの距離 LOD に入る地形パッチだけを生成し、別ビューの要求を同じ常駐キャッシュへ追加する。

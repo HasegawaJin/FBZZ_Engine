@@ -83,7 +83,7 @@ protected:
         m_resources->Update(m_quality, &constants, sizeof(constants));
         m_bundle.renderer->SetRenderTarget(target, *m_resources);
         auto draw = Draw(m_probe);
-        draw.textures[17] = m_resources->GetCubemapTexture(m_cube);
+        draw.textures[17] = m_resources->RenderTargets().GetCubemapTexture(m_cube);
         draw.textures[18] = m_white; draw.textures[22] = m_sh;
         draw.indirectReadTextures[0] = m_visibility;
         m_bundle.renderer->Submit(draw, *m_resources);
@@ -104,7 +104,7 @@ protected:
         Begin(); Probe(m_history, {0, historyDepth});
         r::ResourceHandle<r::RenderTargetTag> motion;
         if (previousNdcDepth >= 0.0f) {
-            motion = m_resources->CreateRenderTarget(8, 8, {1, r::Format::RGBA16F, false});
+            motion = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
             m_bundle.renderer->SetRenderTarget(motion, *m_resources);
             m_bundle.renderer->Clear({0,0,1,previousNdcDepth});
         }
@@ -112,17 +112,17 @@ protected:
         auto draw = Draw(m_taa); draw.textures[5] = m_current; draw.textures[7] = m_depth;
         if (sampled) {
             const std::array<uint8_t, 4> black{0, 0, 0, 255};
-            draw.textures[5] = m_resources->CreateTexture(black.data(), 1, 1);
+            draw.textures[5] = m_resources->Textures().Create(black.data(), 1, 1);
             r::ClusterConstantsCB cluster{};
             cluster.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::SAMPLED);
-            const auto constants = m_resources->CreateConstantBuffer(sizeof(cluster));
+            const auto constants = m_resources->Buffers().CreateConstant(sizeof(cluster));
             m_resources->Update(constants, &cluster, sizeof(cluster));
             draw.constantBuffers[9] = constants;
         }
-        draw.textures[21] = m_resources->GetColorTexture(m_history, 0);
-        draw.textures[6] = m_resources->GetColorTexture(m_history, 1);
+        draw.textures[21] = m_resources->RenderTargets().GetColorTexture(m_history, 0);
+        draw.textures[6] = m_resources->RenderTargets().GetColorTexture(m_history, 1);
         if (reactive) draw.textures[9] = m_white;
-        if (motion.IsValid()) draw.textures[26] = m_resources->GetColorTexture(motion, 0);
+        if (motion.IsValid()) draw.textures[26] = m_resources->RenderTargets().GetColorTexture(motion, 0);
         m_bundle.renderer->Submit(draw, *m_resources); End();
         return Read();
     }
@@ -135,7 +135,7 @@ protected:
                 (static_cast<float>(x) + 0.5f - jitterPixels) / 8.0f, 0.0f, 1.0f) * 255.0f));
             pixels[offset + 3u] = 255u;
         }
-        const auto current = m_resources->CreateTexture(pixels.data(), 8, 8);
+        const auto current = m_resources->Textures().Create(pixels.data(), 8, 8);
         m_data.taaFeedback = 0.0f;
         m_data.taaJitterX = jitterPixels * 2.0f / 8.0f;
         m_data.taaJitterY = 0.0f;
@@ -169,7 +169,7 @@ protected:
     {
         const auto camera = r::MakeCameraFrameCB(m_camera, 0, 0);
         m_data.taaFeedback = 0.9f; m_data.prevViewProjection = camera.viewProjection;
-        const auto radiance = m_resources->CreateRenderTarget(8, 8, {1, r::Format::RGBA16F, false});
+        const auto radiance = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
         Begin();
         auto post = r::MakeScreenPostProcCB(8, 8);
         post.exposure = 1.0f; post.saturation = 1.0f;
@@ -181,23 +181,23 @@ protected:
         m_bundle.renderer->Clear({encodedHistoryDepth, history.x, history.y, history.z});
         r::ClusterConstantsCB cluster{};
         cluster.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::SAMPLED);
-        const auto constants = m_resources->CreateConstantBuffer(sizeof(cluster));
+        const auto constants = m_resources->Buffers().CreateConstant(sizeof(cluster));
         m_resources->Update(constants, &cluster, sizeof(cluster));
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
         auto draw = Draw(m_taa);
         draw.constantBuffers[9] = constants;
         draw.textures[5] = m_current; draw.textures[7] = m_depth;
-        draw.textures[8] = m_resources->GetColorTexture(radiance, 0);
-        draw.textures[21] = m_resources->GetColorTexture(m_history, 0);
-        draw.textures[6] = m_resources->GetColorTexture(m_history, 1);
+        draw.textures[8] = m_resources->RenderTargets().GetColorTexture(radiance, 0);
+        draw.textures[21] = m_resources->RenderTargets().GetColorTexture(m_history, 0);
+        draw.textures[6] = m_resources->RenderTargets().GetColorTexture(m_history, 1);
         if (reactive) draw.textures[9] = m_white;
         m_bundle.renderer->Submit(draw, *m_resources); End();
         return Read();
     }
     math::Vector4 CompositeRadiance(math::Vector3 radiance, float brightness = 1.0f, float fade = 0.0f)
     {
-        const auto shader = m_resources->LoadShader("Assets/Shaders/PostProcess/Color/Composite.hlsl");
-        const auto source = m_resources->CreateRenderTarget(8, 8, {1, r::Format::RGBA16F, false});
+        const auto shader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+        const auto source = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
         Begin();
         auto post = r::MakeScreenPostProcCB(8, 8);
         post.exposure = 1.0f; post.saturation = 1.0f;
@@ -207,7 +207,7 @@ protected:
         m_bundle.renderer->Clear({radiance.x, radiance.y, radiance.z, 1});
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
         auto draw = Draw(shader);
-        draw.textures[5] = m_resources->GetColorTexture(source, 0); draw.textures[7] = m_depth;
+        draw.textures[5] = m_resources->RenderTargets().GetColorTexture(source, 0); draw.textures[7] = m_depth;
         m_bundle.renderer->Submit(draw, *m_resources); End();
         return Read();
     }
@@ -230,10 +230,10 @@ protected:
             depth[offset] = depth[offset + 1u] = depth[offset + 2u] = ndc;
             depth[offset + 3u] = 255u;
         }
-        const auto current = m_resources->CreateTexture(radiance.data(), 8, 8);
-        const auto surfaceMaterial = m_resources->CreateTexture(material.data(), 8, 8);
-        const auto surfaceNormal = m_resources->CreateTexture(normal.data(), 8, 8);
-        const auto surfaceDepth = m_resources->CreateTexture(depth.data(), 8, 8);
+        const auto current = m_resources->Textures().Create(radiance.data(), 8, 8);
+        const auto surfaceMaterial = m_resources->Textures().Create(material.data(), 8, 8);
+        const auto surfaceNormal = m_resources->Textures().Create(normal.data(), 8, 8);
+        const auto surfaceDepth = m_resources->Textures().Create(depth.data(), 8, 8);
         m_data.taaFeedback = 0.0f;
         Begin();
         auto post = r::MakeScreenPostProcCB(8, 8);
@@ -241,7 +241,7 @@ protected:
         m_resources->Update(m_post, &post, sizeof(post));
         r::ClusterConstantsCB cluster{};
         cluster.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::SAMPLED);
-        const auto constants = m_resources->CreateConstantBuffer(sizeof(cluster));
+        const auto constants = m_resources->Buffers().CreateConstant(sizeof(cluster));
         m_resources->Update(constants, &cluster, sizeof(cluster));
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
         auto draw = Draw(m_taa);

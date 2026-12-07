@@ -151,6 +151,15 @@ inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderPassCo
     for (const uint32_t slot : {srv::SHADOW, srv::SCREEN_AO, srv::CONTACT_SHADOW, srv::PUNCTUAL_SHADOW, srv::LIGHT_COOKIE}) {
         draw.textures[slot] = {};
     }
+
+    // 鏡などの面撮影は主ビューと同じ IBL と b8 で照らし、映り込みの環境光と天候を主ビューにそろえる。
+    // キューブ撮影は自分が IBL の元になるため、面撮影の b8 が無いときは従来どおり IBL を使わない。
+    if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
+        draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.surfaceCaptureAdvancedCB;
+        draw.textures[srv::IBL_IRRADIANCE] = ctx.handles.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER] = ctx.handles.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT] = ctx.handles.iblBrdfLut;
+    }
 }
 
 inline bool HasColorGeometry(const renderer::RenderMeshItem& item)
@@ -171,7 +180,7 @@ inline DrawCall ForwardPassBindings(RenderPassContext& ctx, bool bindIbl = true)
     draw.constantBuffers[cb::SHADOW] = h.shadowCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     BindForwardShadingResources(draw, ctx);
-    draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     if (bindIbl) {
         draw.textures[srv::IBL_IRRADIANCE] = h.iblIrradiance;
         draw.textures[srv::IBL_PREFILTER] = h.iblPrefilter;

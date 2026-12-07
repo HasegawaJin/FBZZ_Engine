@@ -77,13 +77,13 @@ protected:
                 std::filesystem::copy_options::overwrite_existing, error);
             ASSERT_FALSE(error) << error.message();
         }
-        m_shader = m_resources->LoadShader((staged / "RayTracing/RayHybridGlassTraversal.cs.hlsl").generic_string());
-        m_copy = m_resources->LoadShader((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        m_constants = m_resources->CreateConstantBuffer(sizeof(TraversalConstants));
-        m_events = m_resources->CreateRWStructuredBuffer(nullptr, 16448, 4 * sizeof(uint32_t));
-        m_output = m_resources->CreateComputeTexture(6, 1);
-        m_target = m_resources->CreateRenderTarget(6, 1, {1, renderer::Format::RGBA16F, false});
-        m_pipeline = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_shader = m_resources->Shaders().Load((staged / "RayTracing/RayHybridGlassTraversal.cs.hlsl").generic_string());
+        m_copy = m_resources->Shaders().Load((root / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        m_constants = m_resources->Buffers().CreateConstant(sizeof(TraversalConstants));
+        m_events = m_resources->Buffers().CreateRWStructured(nullptr, 16448, 4 * sizeof(uint32_t));
+        m_output = m_resources->RenderTargets().CreateComputeTexture(6, 1);
+        m_target = m_resources->RenderTargets().Create(6, 1, {1, renderer::Format::RGBA16F, false});
+        m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_shader && m_copy && m_constants && m_events && m_output && m_target && m_pipeline);
         core::Logger::AddSink(this);
@@ -130,8 +130,8 @@ protected:
         if (constants.scenario == 1 && ior != 1) surfaces[1].ior = 1.2f;
         m_resources->Release(m_records);
         m_resources->Release(m_surfaces);
-        m_records = m_resources->CreateStructuredBuffer(records.data(), constants.instanceCount, sizeof(renderer::RayHitRecord));
-        m_surfaces = m_resources->CreateStructuredBuffer(surfaces.data(), constants.instanceCount, sizeof(renderer::RaySurfaceRecord));
+        m_records = m_resources->Buffers().CreateStructured(records.data(), constants.instanceCount, sizeof(renderer::RayHitRecord));
+        m_surfaces = m_resources->Buffers().CreateStructured(surfaces.data(), constants.instanceCount, sizeof(renderer::RaySurfaceRecord));
         EXPECT_TRUE(m_records && m_surfaces);
         m_resources->Lifetime().AdvanceFrame();
         auto& device = *m_bundle.renderer;

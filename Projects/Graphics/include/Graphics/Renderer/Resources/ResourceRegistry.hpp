@@ -5,6 +5,7 @@
 /// @note 実体は ResourcePool が unique_ptr で単独所有し、上位システムは ResourceHandle だけを持つ。
 /// @note 型ごとの違い (実体の型・プール・返却時の後始末) は `ResourceTraits<Tag>` の特殊化に置く。
 /// @note       Get / Release / Update / IsLive はタグで引くテンプレート 1 組で、ResourceManager はこのクラスを public 継承する。
+/// @note 実体を作ってプールへ入れる側 (Create / Load) は種類ごとの窓口 (TextureStore など 5 つ) が持ち、プールへは friend で触れる。
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 #pragma once
 #include <Graphics/Api.hpp>
@@ -32,9 +33,15 @@ class IRenderer;
 class IShader;
 class IStructuredBuffer;
 class ITexture;
+class BufferStore;
+class PipelineStateStore;
 class RenderResources;
-class ResourceManager;
+class RenderTargetStore;
+class ResourceDiagnostics;
+class ResourceLifetime;
 class ResourceRegistry;
+class ShaderLibrary;
+class TextureStore;
 
 /// @brief GPU や描画スレッドを待たずに読めるバッファメタデータのスナップショット。
 struct BufferResourceMetadata {
@@ -141,14 +148,13 @@ struct ResourceTraits<AccelerationStructureTag> {
 
 /// @brief 全種類の GPU 資源のプールと、ハンドルに付随するメタデータを持つ登録簿。
 /// @note ResourceManager が public 継承するので、`resources.Get(handle)` はそのまま書ける。転送の窓口ではなく、継承した本体。
-/// @note 実体を作る関数 (Create* / Load*) はここに無い。作った実体はプールへ Insert して登録簿に載せる。
+/// @note 実体を作る関数 (Create* / Load*) はここに無い。種類ごとの窓口 (TextureStore など) が作ってプールへ Insert する。
 /// @note 寿命 (持ち主・Reset・世代) は ResourceLifetime、診断は ResourceDiagnostics が担う。
+/// @note ResourceManager への参照は持たない。描画スレッドでの返却に要る判断 (描画先の切り離し・スレッド) はこのクラスが持つ。
 class ResourceRegistry {
 public:
     /// @param[in] renderer GPU 操作を委ねる非所有の描画先。終了通知 (PrepareRendererShutdown) 以降は使わない。
-    /// @param[in] manager この登録簿を継承する ResourceManager。返却時の後始末が Rendering()・Lifetime() を呼ぶために持つ。
-    /// @note manager は構築中でもよい (参照を保持するだけ)。種類ごとの窓口 (RM2) が後始末を持った時点で外す。
-    FBZZ_GRAPHICS_API ResourceRegistry(IRenderer& renderer, ResourceManager& manager);
+    FBZZ_GRAPHICS_API explicit ResourceRegistry(IRenderer& renderer);
     FBZZ_GRAPHICS_API ~ResourceRegistry();
     ResourceRegistry(const ResourceRegistry&) = delete;
     ResourceRegistry& operator=(const ResourceRegistry&) = delete;
@@ -203,21 +209,43 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API bool UpdateRegion(ResourceHandle<StructuredBufferTag> handle, const void* data,
                                                       size_t sizeBytes, size_t offsetBytes);
 
-    /// @brief GPU や描画スレッドを待たずにバッファのメタデータを読む。
-    /// @param[in] handle 世代を照合するバッファハンドル。
-    /// @param[out] out ハンドルの有効性を確認できたときだけ、バッファのメタデータを書き込む。
-    /// @return 失効または未知のハンドルは false で、out は変わらない。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool GetBufferMetadata(ResourceHandle<BufferTag> handle,
-                                                           BufferResourceMetadata& out) const;
+    /// @brief 資源の返却を描画スレッドで実行する。返却先が終了済み・別の登録簿のハンドルなら何もしない。
+    /// @param[in] handle 返す資源のハンドル。owner がこの登録簿でなければ何もしない。
+    /// @param[in] releaseResource 描画スレッド上で呼ぶ返却処理。呼び出しの間だけ参照する。
+    /// @note 終了後の所有者のデストラクタから、切り離し済みの renderer を参照しない。
+    /// @note ResourceTraits の Release が使う。テンプレートはヘッダーにあるので、他の DLL からも使える。
+    template<class Tag, class ReleaseResource>
+    void ReleaseOnRenderThread(ResourceHandle<Tag> handle, const ReleaseResource& releaseResource)
+    {
+        if (!CanReleaseHandleOwnedBy(handle.owner)) {
+            return;
+        }
+        if (IsOnRenderThread()) {
+            releaseResource();
+            return;
+        }
+        RunOnRenderThread([&] { ReleaseOnRenderThread(handle, releaseResource); });
+    }
+
+    /// @brief 描画先 (renderer) がこの登録簿のものか。facade との同一性の照合に使う (切り離しの有無は見ない)。
+    /// @param[in] renderer 照合する描画先。
+    [[nodiscard]] bool UsesRenderer(const IRenderer& renderer) const { return &m_renderer == &renderer; }
 
     /// @note プロセス内で単調に割り当てる所有者 ID。アドレス再利用と Reset 世代を区別する。
     [[nodiscard]] uint64_t GetInstanceId() const { return m_instanceId; }
 
 protected:
+    /// @note 登録簿のプールと付随表は、型ごとの手順 (ResourceTraits)・寿命 (ResourceLifetime)・診断 (ResourceDiagnostics)、
+    /// @note       それに種類ごとの窓口だけが書く。窓口は同じ集合体の部品で、公開の Insert / Remove を作ると誰でも資源を消せるため friend にする。
     template<class Tag>
     friend struct ResourceTraits;
     friend class ResourceLifetime;
     friend class ResourceDiagnostics;
+    friend class TextureStore;
+    friend class ShaderLibrary;
+    friend class BufferStore;
+    friend class RenderTargetStore;
+    friend class PipelineStateStore;
 
     /// @brief 描画先ハンドルを色・深度の SRV 表の添字へ畳む。
     FBZZ_GRAPHICS_API static uint64_t Key(ResourceHandle<RenderTargetTag> handle);
@@ -231,13 +259,17 @@ protected:
     [[nodiscard]] FBZZ_GRAPHICS_API bool AdvanceBufferContentVersion(ResourceHandle<BufferTag> handle,
                                                                      size_t updateSizeBytes);
     FBZZ_GRAPHICS_API void RemoveBufferMetadata(ResourceHandle<BufferTag> handle);
+    /// @brief owner を持つハンドルをこの登録簿が返してよいか。別の登録簿のハンドルと、切り離し後は false。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool CanReleaseHandleOwnedBy(uint64_t owner) const;
+    [[nodiscard]] FBZZ_GRAPHICS_API bool IsOnRenderThread() const;
+    FBZZ_GRAPHICS_API void RunOnRenderThread(const std::function<void()>& operation);
     /// @brief 色・深度・メタデータなどの付随表と、描画状態を畳む。プールより先に呼ぶ。終了と Reset の共通部分。
     void ReleaseSideTablesForShutdown();
     /// @brief 全プールを空にして世代を進める。付随表を畳んだ後に呼ぶ。
     void ReleasePoolsForShutdown();
 
     IRenderer& m_renderer; ///< GPU 操作を委ねる非所有の描画先。終了通知以降はこの参照を使ってはならない。
-    ResourceManager& m_manager; ///< この登録簿を継承する ResourceManager。返却時の後始末が Lifetime() を引くための非所有参照。
+    bool m_rendererDetached = false; ///< 描画先を切り離した状態。破棄順の都合で Manager だけが残っても GPU を呼び出さない。ResourceLifetime が立てる。
     uint64_t m_instanceId = 0; ///< この登録簿の寿命を特定する ID。同じメモリアドレスに別の Manager が作られても区別できる。
 
     ResourcePool<IShader, ShaderTag> m_shaders; ///< シェーダーの実体。以下の型別プールが GPU 資源を単独所有し、呼び出し側はハンドルで参照する。

@@ -202,12 +202,12 @@ protected:
                 if (glass) vertex.position.z += testCase.glassSlopeX * vertex.position.x;
                 vertex.normal = surfaceNormal; vertex.tangent = {1, 0, 0};
             }
-            const auto buffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+            const auto buffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
             EXPECT_TRUE(buffer.IsValid());
             renderer::AccelerationStructureDesc bottom;
             bottom.geometries.push_back({buffer, {}, 0, 3, 0, 0, 0,
                 !(testCase.alphaBlocker && mask == 2) && !(testCase.hybridCandidatePolicy && glass)});
-            const auto structure = resources.CreateAccelerationStructure(bottom);
+            const auto structure = resources.Buffers().CreateAccelerationStructure(bottom);
             EXPECT_TRUE(structure.IsValid());
             bottomLevels.push_back(structure);
             const auto instanceId = static_cast<uint32_t>(records.size());
@@ -238,7 +238,7 @@ protected:
             }
             if (testCase.alphaBlocker && mask == 2) {
                 const uint8_t alphaPixels[] = {255, 255, 255, 0};
-                const auto texture = resources.CreateTexture(alphaPixels, 1, 1);
+                const auto texture = resources.Textures().Create(alphaPixels, 1, 1);
                 surface.textureMask = 1;
                 surface.textureSrv[0] = resources.Get(texture)->GetBindlessIndex();
                 surface.alphaCutoff = 0.5f;
@@ -247,7 +247,7 @@ protected:
             if (!glass && ((testCase.secondaryNormalMap && mask == 6) || (testCase.primaryNormalMap && mask == 5))) {
                 const std::array<uint8_t, 4> normalPixels = mask == 5
                     ? std::array<uint8_t, 4>{238, 128, 191, 255} : std::array<uint8_t, 4>{255, 128, 255, 255};
-                const auto texture = resources.CreateTexture(normalPixels.data(), 1, 1);
+                const auto texture = resources.Textures().Create(normalPixels.data(), 1, 1);
                 surface.textureMask |= 2;
                 surface.textureSrv[1] = resources.Get(texture)->GetBindlessIndex();
                 surface.normalStrength = 1;
@@ -255,7 +255,7 @@ protected:
             }
             if (!glass && ((testCase.secondaryEmissionTexture && mask == 6) || (testCase.meshNeeTexture && mask == 7))) {
                 const uint8_t emissionPixels[] = {128, 255, 0, 255};
-                const auto texture = resources.CreateTexture(emissionPixels, 1, 1);
+                const auto texture = resources.Textures().Create(emissionPixels, 1, 1);
                 surface.textureMask |= 8;
                 surface.textureSrv[3] = resources.Get(texture)->GetBindlessIndex();
                 gpu.readTextures.push_back(texture);
@@ -309,27 +309,27 @@ protected:
         if (testCase.meshNee) addTriangle(0, true, 7, true, {0, 0, -1}, {18, 18, 18});
         gpu.instanceCount = static_cast<uint32_t>(records.size());
         gpu.hybridCandidatePolicy = testCase.hybridCandidatePolicy;
-        gpu.topLevel = resources.CreateAccelerationStructure(topDescription);
-        gpu.hitRecords = resources.CreateStructuredBuffer(records.data(), gpu.instanceCount, sizeof(renderer::RayHitRecord));
-        gpu.surfaceMaterials = resources.CreateStructuredBuffer(surfaces.data(), gpu.instanceCount, sizeof(renderer::RaySurfaceRecord));
+        gpu.topLevel = resources.Buffers().CreateAccelerationStructure(topDescription);
+        gpu.hitRecords = resources.Buffers().CreateStructured(records.data(), gpu.instanceCount, sizeof(renderer::RayHitRecord));
+        gpu.surfaceMaterials = resources.Buffers().CreateStructured(surfaces.data(), gpu.instanceCount, sizeof(renderer::RaySurfaceRecord));
         gpu.ready = true;
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         renderer::RenderSharedResources shared;
-        renderer::RayTracingShared(shared).reflectionShader = resources.LoadShader((shaderRoot / "RayTracing/RayReflection.cs.hlsl").generic_string());
+        renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load((shaderRoot / "RayTracing/RayReflection.cs.hlsl").generic_string());
         if (testCase.reconstructionEnabled)
-            renderer::RayTracingShared(shared).reflectionReconstructionShader = resources.LoadShader((shaderRoot / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
-        const auto fill = resources.LoadShader((shaderRoot / (testCase.rasterPrimary
+            renderer::RayTracingShared(shared).reflectionReconstructionShader = resources.Shaders().Load((shaderRoot / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
+        const auto fill = resources.Shaders().Load((shaderRoot / (testCase.rasterPrimary
             ? "Pipeline/Deferred/GBuffer.hlsl" : "../../Projects/Tests/Graphics/Shaders/RayReflectionGBuffer.hlsl")).generic_string());
-        const auto copy = resources.LoadShader((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
-        const auto gbuffer = resources.CreateRenderTarget(renderSize, renderSize,
+        const auto copy = resources.Shaders().Load((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
+        const auto gbuffer = resources.RenderTargets().Create(renderSize, renderSize,
             renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
-        const auto target = resources.CreateRenderTarget(renderSize, renderSize, {1, renderer::Format::RGBA16F, false});
+        const auto target = resources.RenderTargets().Create(renderSize, renderSize, {1, renderer::Format::RGBA16F, false});
         const auto screenReflection = testCase.reflectionResolveEnabled
-            ? resources.CreateRenderTarget(renderSize, renderSize, {1, renderer::Format::RGBA16F, false})
+            ? resources.RenderTargets().Create(renderSize, renderSize, {1, renderer::Format::RGBA16F, false})
             : renderer::ResourceHandle<renderer::RenderTargetTag>{};
-        const auto geometryState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto geometryState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
-        const auto copyState = resources.CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        const auto copyState = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         renderer::Camera camera;
         camera.m_position = {};
@@ -346,7 +346,7 @@ protected:
             : testCase.primaryNormal.Normalized();
         const std::array<float, 8> gbufferConstants = {depth, testCase.roughness, testCase.metallic, testCase.primaryGlass ? 1.0f : 0.0f,
             primaryNormal.x, primaryNormal.y, primaryNormal.z, 0};
-        const auto fillConstants = resources.CreateConstantBuffer(sizeof(gbufferConstants));
+        const auto fillConstants = resources.Buffers().CreateConstant(sizeof(gbufferConstants));
         resources.Update(fillConstants, gbufferConstants.data(), sizeof(gbufferConstants));
         renderer::ResourceHandle<renderer::ConstantBufferTag> rasterFrame, rasterObject, rasterMaterial, rasterAdvanced;
         if (testCase.rasterPrimary) {
@@ -360,10 +360,10 @@ protected:
             material[6] = material[7] = material[12] = material[13] = 1;
             material[21] = testCase.primaryGlass ? 1.0f : 0.0f;
             renderer::AdvancedGraphicsCB advanced{};
-            rasterFrame = resources.CreateConstantBuffer(sizeof(frame));
-            rasterObject = resources.CreateConstantBuffer(sizeof(object));
-            rasterMaterial = resources.CreateConstantBuffer(sizeof(material));
-            rasterAdvanced = resources.CreateConstantBuffer(sizeof(advanced));
+            rasterFrame = resources.Buffers().CreateConstant(sizeof(frame));
+            rasterObject = resources.Buffers().CreateConstant(sizeof(object));
+            rasterMaterial = resources.Buffers().CreateConstant(sizeof(material));
+            rasterAdvanced = resources.Buffers().CreateConstant(sizeof(advanced));
             resources.Update(rasterFrame, &frame, sizeof(frame));
             resources.Update(rasterObject, &object, sizeof(object));
             resources.Update(rasterMaterial, material.data(), sizeof(material));
@@ -372,14 +372,14 @@ protected:
         renderer::RenderViewResources view;
         renderer::RayTracingView(view).reflection.gpu = gpu;
         renderer::RayTracingView(view).reflection.width = renderer::RayTracingView(view).reflection.height = renderSize;
-        renderer::RayTracingView(view).reflection.output = resources.CreateComputeTexture(renderSize, renderSize);
-        renderer::RayTracingView(view).reflection.constants = resources.CreateConstantBuffer(sizeof(renderer::RayReflectionConstants));
+        renderer::RayTracingView(view).reflection.output = resources.RenderTargets().CreateComputeTexture(renderSize, renderSize);
+        renderer::RayTracingView(view).reflection.constants = resources.Buffers().CreateConstant(sizeof(renderer::RayReflectionConstants));
         view.gbuffer = gbuffer;
         renderer::RayTracingView(view).reflection.traceWidth = renderer::RayTracingView(view).reflection.traceHeight = renderSize;
         if (testCase.reconstructionEnabled && testCase.quality.reflectionResolutionDivisor == 2 && renderSize > 1) {
             renderer::RayTracingView(view).reflection.resolutionDivisor = 2;
             renderer::RayTracingView(view).reflection.traceWidth = renderer::RayTracingView(view).reflection.traceHeight = renderSize / 2 + renderSize % 2;
-            renderer::RayTracingView(view).reflection.halfRaw = resources.CreateComputeTexture(renderer::RayTracingView(view).reflection.traceWidth, renderer::RayTracingView(view).reflection.traceHeight);
+            renderer::RayTracingView(view).reflection.halfRaw = resources.RenderTargets().CreateComputeTexture(renderer::RayTracingView(view).reflection.traceWidth, renderer::RayTracingView(view).reflection.traceHeight);
         }
         renderer::RayTracingView(view).reflection.sceneLighting = testCase.sceneLighting;
         renderer::RayTracingView(view).reflection.cameraOriginProvenAir = testCase.cameraOriginProvenAir;
@@ -399,11 +399,11 @@ protected:
         renderer::RayTracingView(view).reflection.pathScene.deltaLights = testCase.deltaLights;
         renderer::RayTracingView(view).reflection.pathScene.emitters = testCase.emitters;
         renderer::RayTracingView(view).reflection.pathScene.shapes = testCase.shapes;
-        if (!testCase.deltaLights.empty()) renderer::RayTracingView(view).reflection.deltaLights = resources.CreateStructuredBuffer(testCase.deltaLights.data(),
+        if (!testCase.deltaLights.empty()) renderer::RayTracingView(view).reflection.deltaLights = resources.Buffers().CreateStructured(testCase.deltaLights.data(),
             static_cast<uint32_t>(testCase.deltaLights.size()), sizeof(renderer::RayPathDeltaRecord));
-        if (!testCase.emitters.empty()) renderer::RayTracingView(view).reflection.emitters = resources.CreateStructuredBuffer(testCase.emitters.data(),
+        if (!testCase.emitters.empty()) renderer::RayTracingView(view).reflection.emitters = resources.Buffers().CreateStructured(testCase.emitters.data(),
             static_cast<uint32_t>(testCase.emitters.size()), sizeof(renderer::RayPathEmitterRecord));
-        if (!testCase.shapes.empty()) renderer::RayTracingView(view).reflection.shapes = resources.CreateStructuredBuffer(testCase.shapes.data(),
+        if (!testCase.shapes.empty()) renderer::RayTracingView(view).reflection.shapes = resources.Buffers().CreateStructured(testCase.shapes.data(),
             static_cast<uint32_t>(testCase.shapes.size()), sizeof(renderer::RayPathShapeRecord));
         EXPECT_TRUE(renderer::RayTracingShared(shared).reflectionShader.IsValid() && fill.IsValid() && copy.IsValid()
             && gbuffer.IsValid() && target.IsValid() && gpu.topLevel.IsValid());
@@ -415,17 +415,17 @@ protected:
         settings.postProcess.exposure = testCase.exposure;
         renderer::RenderPassHandles handles;
         const auto environment = testCase.bindIbl || (testCase.rawEnvironment && !testCase.rawEnvironmentTexture)
-            ? resources.CreateCubemapRenderTarget(1)
+            ? resources.RenderTargets().CreateCubemap(1)
             : renderer::ResourceHandle<renderer::RenderTargetTag>{};
         renderer::AdvancedGraphicsCB advanced{};
         advanced.ssrIntensity = testCase.ssrIntensity;
         if (testCase.bindIbl || testCase.reflectionResolveEnabled)
-            handles.advancedGraphicsCB = resources.CreateConstantBuffer(sizeof(advanced));
+            handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(advanced));
         if (testCase.bindIbl) {
             const uint8_t brdfScale[] = {255, 0, 0, 255};
-            handles.iblIrradiance = resources.GetCubemapTexture(environment);
+            handles.iblIrradiance = resources.RenderTargets().GetCubemapTexture(environment);
             handles.iblPrefilter = handles.iblIrradiance;
-            handles.iblBrdfLut = resources.CreateTexture(brdfScale, 1, 1);
+            handles.iblBrdfLut = resources.Textures().Create(brdfScale, 1, 1);
             advanced.iblIntensity = testCase.iblIntensity;
             advanced.iblDiffuseScale = testCase.iblDiffuseScale;
             advanced.iblSpecularScale = testCase.iblSpecularScale;
@@ -450,13 +450,13 @@ protected:
             for (const auto& face : testCase.environmentFaces) pixels->radiance.push_back({face.x, face.y, face.z});
             auto inputs = std::make_shared<renderer::RenderInputs>();
             auto& raw = renderer::EditRayEnvironment(inputs->EditView().environment);
-            raw.rawTexture = testCase.rawEnvironmentTexture ? testCase.rawEnvironmentTexture : resources.GetCubemapTexture(environment);
+            raw.rawTexture = testCase.rawEnvironmentTexture ? testCase.rawEnvironmentTexture : resources.RenderTargets().GetCubemapTexture(environment);
             raw.requested = raw.ready = true; raw.pixels = pixels;
             raw.rotationRadians = testCase.environmentRotation; raw.intensity = testCase.environmentIntensity;
             EXPECT_TRUE(renderer::BuildRayEnvironmentDistribution(raw, renderer::RayTracingView(view).reflection.environmentDistribution));
             renderer::RayTracingView(view).reflection.environment = raw.rawTexture;
             const auto& table = renderer::RayTracingView(view).reflection.environmentDistribution.records;
-            renderer::RayTracingView(view).reflection.environmentTable = resources.CreateStructuredBuffer(table.data(),
+            renderer::RayTracingView(view).reflection.environmentTable = resources.Buffers().CreateStructured(table.data(),
                 static_cast<uint32_t>(table.size()), sizeof(renderer::RayEnvironmentRecord));
             context.renderInputs = std::move(inputs);
         }
@@ -480,7 +480,7 @@ protected:
         renderer::ResourceHandle<renderer::TextureTag> coveredTexture;
         if (testCase.coarseSsrRepresentativesCovered) {
             const uint8_t coveredPixel[] = {64, 128, 192, 255};
-            coveredTexture = resources.CreateTexture(coveredPixel, 1, 1);
+            coveredTexture = resources.Textures().Create(coveredPixel, 1, 1);
         }
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
@@ -540,7 +540,7 @@ protected:
             auto screenDescription = imported;
             screenDescription.format = renderer::Format::RGBA16F;
             screenDescription.transient = screenDescription.allowAliasing = false;
-            pipeline.DeclareTexture("SSRResult", resources.GetColorTexture(screenReflection, 0), screenDescription);
+            pipeline.DeclareTexture("SSRResult", resources.RenderTargets().GetColorTexture(screenReflection, 0), screenDescription);
         }
         renderer::BuildRayReflectionPipeline(pipeline, view, shared, context);
         pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, testCase.reflectionSsrEnabled);
@@ -579,9 +579,9 @@ protected:
             renderer::RayReflectionSurface poison;
             poison.positionDepth = poison.normalRoughness = poison.geometricNormalOffset = {1, 2, 3, 4};
             poison.objectMaterialValid = {7, 9, 1, 1};
-            const auto surface = resources.CreateRWStructuredBuffer(&poison, 1, sizeof(poison));
-            const auto metadataOutput = resources.CreateComputeTexture(1, 1);
-            const auto metadataTarget = resources.CreateRenderTarget(1, 1, {1, renderer::Format::RGBA16F, false});
+            const auto surface = resources.Buffers().CreateRWStructured(&poison, 1, sizeof(poison));
+            const auto metadataOutput = resources.RenderTargets().CreateComputeTexture(1, 1);
+            const auto metadataTarget = resources.RenderTargets().Create(1, 1, {1, renderer::Format::RGBA16F, false});
             testkit::TempDir temporary("reflection_metadata_read");
             if (!temporary.IsValid()) { ADD_FAILURE() << "Metadata fixture directory failed"; return {}; }
             const auto metadataPath = temporary.File("Read.cs.hlsl");
@@ -613,7 +613,7 @@ struct Surface {
 }
 )hlsl";
             }
-            const auto metadataShader = resources.LoadShader(metadataPath.generic_string());
+            const auto metadataShader = resources.Shaders().Load(metadataPath.generic_string());
             if (!surface || !metadataOutput || !metadataTarget || !metadataShader) {
                 ADD_FAILURE() << "Metadata readback resources failed"; return {};
             }
@@ -759,7 +759,7 @@ struct Surface {
         };
         write(1);
         auto& resources = *m_resources;
-        auto texture = resources.LoadTexture(path.generic_string());
+        auto texture = resources.Textures().Load(path.generic_string());
         ASSERT_TRUE(texture);
         ASSERT_TRUE(resources.Get(texture)->IsRayEnvironmentTexture());
         EXPECT_FALSE(resources.Get(texture)->IsRayMaterialTexture());
@@ -789,7 +789,7 @@ struct Surface {
         EXPECT_NEAR(rotated[0], 1, 0.04f); EXPECT_NEAR(rotated[1], 2, 0.04f);
         EXPECT_NEAR(rotated[2], 4, 0.04f); EXPECT_NEAR(rotated[3], 1, 0.001f);
         const uint8_t white[] = {255, 255, 255, 255};
-        const auto materialTexture = resources.CreateTexture(white, 1, 1);
+        const auto materialTexture = resources.Textures().Create(white, 1, 1);
         EXPECT_EQ(cache.Load(path.generic_string(), materialTexture, 1, resources), nullptr);
         const auto missing = temp.File("Missing.dds").generic_string();
         EXPECT_EQ(cache.Load(missing, texture, 1, resources), nullptr);
@@ -799,7 +799,7 @@ struct Surface {
         EXPECT_EQ(cache.Load(missing, texture, 1, resources), nullptr);
         EXPECT_NE(cache.Load(missing, texture, 2, resources), nullptr);
         write(2);
-        const auto reloaded = resources.ReloadTexture(path.generic_string());
+        const auto reloaded = resources.Textures().Reload(path.generic_string());
         ASSERT_EQ(reloaded, texture);
         EXPECT_GT(resources.Get(reloaded)->GetContentVersion(), textureVersion);
         const auto second = cache.Load(path.generic_string(), texture, 1, resources);
@@ -809,15 +809,15 @@ struct Surface {
         const auto afterReset = cache.Load(path.generic_string(), texture, 2, resources);
         ASSERT_NE(afterReset, nullptr); EXPECT_GT(afterReset->contentVersion, second->contentVersion);
         resources.Lifetime().Reset();
-        texture = resources.LoadTexture(path.generic_string());
+        texture = resources.Textures().Load(path.generic_string());
         ASSERT_TRUE(texture);
         const auto deviceReset = cache.Load(path.generic_string(), texture, 2, resources);
         ASSERT_NE(deviceReset, nullptr); EXPECT_GT(deviceReset->contentVersion, afterReset->contentVersion);
         write(2, 256, true);
-        ASSERT_EQ(resources.ReloadTexture(path.generic_string()), texture);
+        ASSERT_EQ(resources.Textures().Reload(path.generic_string()), texture);
         EXPECT_EQ(cache.Load(path.generic_string(), texture, 2, resources), nullptr);
         write(2, 256);
-        ASSERT_EQ(resources.ReloadTexture(path.generic_string()), texture);
+        ASSERT_EQ(resources.Textures().Reload(path.generic_string()), texture);
         const auto reduced = cache.Load(path.generic_string(), texture, 2, resources);
         ASSERT_NE(reduced, nullptr); EXPECT_EQ(reduced->faceSize, 128u);
         EXPECT_GT(reduced->contentVersion, deviceReset->contentVersion);

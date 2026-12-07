@@ -249,7 +249,7 @@ bool ResolveUIImageNativeSize(const scene::UIImage& image, EditorContext& ctx,
     std::string spriteId;
     (void)asset::ParseSpriteReference(source, texturePath, spriteId);
     const auto handle =
-        ctx.resources->LoadTexture(asset::AssetManager::ResolveAssetPath(texturePath));
+        ctx.resources->Textures().Load(asset::AssetManager::ResolveAssetPath(texturePath));
     const renderer::ITexture* texture = handle.IsValid() ? ctx.resources->Get(handle) : nullptr;
     if (texture == nullptr) {
         return false;

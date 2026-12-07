@@ -150,7 +150,7 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
     auto& resources = context.resources;
     const auto owner = resources.GetInstanceId();
     const ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
-    const auto shaders = resources.GetShaderVersion();
+    const auto shaders = resources.Shaders().Version();
     witness.push_back(owner);
     witness.push_back(epoch.GetGeneration());
     witness.push_back(shaders);
@@ -237,7 +237,7 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
         std::array<BufferResourceState, 2> states{};
         for (const auto handle : handles) {
             BufferResourceMetadata metadata;
-            if (!resources.GetBufferMetadata(handle, metadata) || metadata.gpuWritable) {
+            if (!resources.Buffers().GetMetadata(handle, metadata) || metadata.gpuWritable) {
                 return false;
             }
         }
@@ -256,7 +256,7 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
         }
     }
     return input == context.renderInputs && owner == resources.GetInstanceId()
-        && epoch.IsCurrent(resources) && shaders == resources.GetShaderVersion();
+        && epoch.IsCurrent(resources) && shaders == resources.Shaders().Version();
 }
 
 }
@@ -279,7 +279,7 @@ void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, std
         desc.width = target->GetWidth();
         desc.height = target->GetHeight();
         desc.colorCount = target->GetColorCount();
-        desc.withDepth = resources.GetDepthTexture(handle).IsValid();
+        desc.withDepth = resources.RenderTargets().GetDepthTexture(handle).IsValid();
     } else {
         desc.allowAliasing = false;
     }
@@ -725,7 +725,7 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
         }
         // 材質経由のシェーダーとテクスチャは、パスの実行時に解決する。
         if (!custom.shaderPath.empty()) {
-            passHandles.customPostProcessShaders[i] = resources.LoadShader(custom.shaderPath);
+            passHandles.customPostProcessShaders[i] = resources.Shaders().Load(custom.shaderPath);
         }
         if (!passHandles.customPostProcessShaders[i].IsValid() && custom.materialPath.empty()) {
             continue;

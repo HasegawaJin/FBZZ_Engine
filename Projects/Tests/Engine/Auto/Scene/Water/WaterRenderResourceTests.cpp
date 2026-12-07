@@ -603,11 +603,11 @@ TEST_F(WaterRenderResourceTest, ComponentRemovalReturnsBuffersToTheirCreatingMan
     scene::Scene source;
     auto& object = source.CreateGameObject("OwnedBuffers");
     auto& skin = object.AddComponent<scene::SkinnedMeshRenderer>();
-    const auto owned = m_resources->CreateVertexBuffer(nullptr, 32, 4);
+    const auto owned = m_resources->Buffers().CreateVertex(nullptr, 32, 4);
     skin.morphVertexBuffers.push_back(owned);
     WaterCpuRenderer otherRenderer;
     renderer::ResourceManager other(otherRenderer);
-    const auto unrelated = other.CreateVertexBuffer(nullptr, 32, 4);
+    const auto unrelated = other.Buffers().CreateVertex(nullptr, 32, 4);
     ASSERT_EQ(owned.id, unrelated.id);
     ASSERT_EQ(owned.gen, unrelated.gen);
     ASSERT_NE(owned, unrelated);
@@ -626,7 +626,7 @@ TEST_F(WaterRenderResourceTest, SceneClearReturnsBuffersAfterAnotherManagerHasEn
 {
     scene::Scene source;
     auto& skin = source.CreateGameObject("OwnedBuffers").AddComponent<scene::SkinnedMeshRenderer>();
-    const auto owned = m_resources->CreateVertexBuffer(nullptr, 32, 4);
+    const auto owned = m_resources->Buffers().CreateVertex(nullptr, 32, 4);
     skin.morphVertexBuffers.push_back(owned);
     {
         WaterCpuRenderer otherRenderer;
@@ -859,7 +859,7 @@ TEST_F(WaterRenderResourceTest, ReleasesSharedAdaptiveBuffersAcrossGridRebuildsW
     for (const auto buffer : adaptive.patchIndexBuffers) EXPECT_EQ(m_resources->Get(buffer), nullptr);
     EXPECT_EQ(m_renderer.buffersAlive, 8u);
     const uint32_t canaryData = 0;
-    const auto canary = m_resources->CreateVertexBuffer(&canaryData, sizeof(canaryData), sizeof(canaryData));
+    const auto canary = m_resources->Buffers().CreateVertex(&canaryData, sizeof(canaryData), sizeof(canaryData));
     ASSERT_NE(m_resources->Get(canary), nullptr);
     water->adaptivePatchLod = true;
     water->meshDirty = true;

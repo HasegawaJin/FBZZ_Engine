@@ -388,6 +388,7 @@ struct RenderSharedResources {
     /// @note DynamicScene 捕捉は主カメラの前フレーム atlas を読まず、現在の光源だけを独立して束縛する。
     ResourceHandle<ConstantBufferTag> reflectionProbeCaptureShadowCB{}; ///< 反射プローブの撮影時の影の設定に使う定数バッファのハンドル。
     ResourceHandle<ConstantBufferTag> reflectionProbeCapturePunctualCB{}; ///< 反射プローブの撮影時の局所光源の設定に使う定数バッファのハンドル。
+    ResourceHandle<ConstantBufferTag> surfaceCaptureAdvancedCB{}; ///< 鏡などの面撮影の材質が読む描画効果の設定に使う定数バッファのハンドル。
     /// @note 地形の描画資源は Manager ごとに所有し、Reset で他の共有資源と共に失効させる。
     ResourceHandle<ShaderTag> terrainShader{}, terrainGBufferShader{}, terrainDepthShader{}; ///< 地形パッチの描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> opaqueOccluderDepthShader; ///< 遮蔽物になる不透明面を深度へ描くシェーダー。

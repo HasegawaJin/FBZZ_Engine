@@ -534,8 +534,8 @@ protected:
         const uint32_t indices[]{0, 2, 1, 1, 2, 3};
         std::array<renderer::Vertex, 4> vertices{};
         for (size_t i = 0; i < vertices.size(); ++i) vertices[i].position = {float(i % 2), 0, float(i / 2)};
-        patch.vertexBuffer = m_resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-        const auto indexBuffer = m_resources.CreateIndexBuffer(indices, 6);
+        patch.vertexBuffer = m_resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        const auto indexBuffer = m_resources.Buffers().CreateIndex(indices, 6);
         for (size_t lod = 0; lod < 3; ++lod) {
             geometry->indices[lod] = {0, 2, 1, 1, 2, 3};
             patch.indexBufferLOD[lod] = indexBuffer;

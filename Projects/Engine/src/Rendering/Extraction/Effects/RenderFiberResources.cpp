@@ -168,7 +168,7 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
         if (roots.empty()) {
             return meshBuffers;
         }
-        meshBuffers.m_blades = resources.CreateGpuLocalStructuredBuffer(roots.data(), static_cast<uint32_t>(roots.size()),
+        meshBuffers.m_blades = resources.Buffers().CreateGpuLocalStructured(roots.data(), static_cast<uint32_t>(roots.size()),
             sizeof(renderer::FiberBladeRoot));
         meshBuffers.m_bladeCount = meshBuffers.m_blades.IsValid() ? static_cast<uint32_t>(roots.size()) : 0;
         return meshBuffers;
@@ -182,9 +182,9 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
         core::Logger::Warn("Fiber: Fin requires CPU triangle data; this mesh has no usable triangles");
         return meshBuffers;
     }
-    meshBuffers.m_vertices = resources.CreateVertexBuffer(fins.m_vertices.data(),
+    meshBuffers.m_vertices = resources.Buffers().CreateVertex(fins.m_vertices.data(),
         fins.m_vertices.size() * sizeof(renderer::FiberFinVertex), sizeof(renderer::FiberFinVertex));
-    meshBuffers.m_indices = resources.CreateIndexBuffer(fins.m_indices.data(), static_cast<uint32_t>(fins.m_indices.size()));
+    meshBuffers.m_indices = resources.Buffers().CreateIndex(fins.m_indices.data(), static_cast<uint32_t>(fins.m_indices.size()));
     meshBuffers.m_indexCount = static_cast<uint32_t>(fins.m_indices.size());
     return meshBuffers;
 }

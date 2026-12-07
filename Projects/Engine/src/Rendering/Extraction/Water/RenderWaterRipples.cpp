@@ -203,7 +203,7 @@ void UploadRippleTexture(WaterRippleState& state, renderer::ResourceManager& res
 {
     FBZZ_PROFILE_SCOPE("WaterRipple::Upload");
     if (!resources.Get(state.texture)) {
-        state.texture = resources.CreateDynamicTexture(state.width, state.height, renderer::DynamicTextureFormat::RGBA8);
+        state.texture = resources.RenderTargets().CreateDynamicTexture(state.width, state.height, renderer::DynamicTextureFormat::RGBA8);
     }
     auto* currentTexture = resources.Get(state.texture);
     const bool updated = currentTexture && currentTexture->UpdateRegion(0, 0, state.width, state.height,
@@ -212,7 +212,7 @@ void UploadRippleTexture(WaterRippleState& state, renderer::ResourceManager& res
         if (state.texture.IsValid()) {
             resources.Release(state.texture);
         }
-        state.texture = resources.CreateTexture(state.bakedPixels.data(), state.width, state.height);
+        state.texture = resources.Textures().Create(state.bakedPixels.data(), state.width, state.height);
     }
     state.signatureValid = resources.Get(state.texture) != nullptr;
 }

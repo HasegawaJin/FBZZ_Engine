@@ -50,7 +50,7 @@ std::shared_ptr<WaterPatchGrid> AcquireWaterPatchGrid(uint32_t cellsPerPatch, Wa
             vertices.push_back({{uv.x, 0.0f, uv.y}, uv});
         }
     }
-    grid->vertexBuffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
+    grid->vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::WaterVertex),
         static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
     if (!grid->vertexBuffer.IsValid()) {
         return grid;
@@ -61,7 +61,7 @@ std::shared_ptr<WaterPatchGrid> AcquireWaterPatchGrid(uint32_t cellsPerPatch, Wa
             continue;
         }
         grid->indexCounts[coarseEdgeMask] = static_cast<uint32_t>(indices.size());
-        grid->indexBuffers[coarseEdgeMask] = resources.CreateIndexBuffer(indices.data(), grid->indexCounts[coarseEdgeMask]);
+        grid->indexBuffers[coarseEdgeMask] = resources.Buffers().CreateIndex(indices.data(), grid->indexCounts[coarseEdgeMask]);
     }
     // 生成に失敗したグリッドは、他の水面の生成や後続の再構築で再試行できる。
     if (std::all_of(grid->indexBuffers.begin(), grid->indexBuffers.end(),
@@ -139,9 +139,9 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
     }
 
     renderer::RenderWaterPatch chunk;
-    chunk.vertexBuffer = resources.CreateVertexBuffer(vertices.data(),
+    chunk.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),
         vertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
-    chunk.indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    chunk.indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     chunk.indexCount = static_cast<uint32_t>(indices.size());
     chunk.aabbMin = splineData.localBoundsMin;
     chunk.aabbMax = splineData.localBoundsMax;
@@ -201,13 +201,13 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
                 triangle[corner] = static_cast<uint32_t>(triangleOffset) + corner;
             }
         }
-        mesh.surfaceClusterVertices = resources.CreateVertexBuffer(clusterVertices.data(),
+        mesh.surfaceClusterVertices = resources.Buffers().CreateVertex(clusterVertices.data(),
             clusterVertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
         if (!mesh.surfaceClusterVertices.IsValid()) {
             return;
         }
     }
-    mesh.surfaceClusterIndices = resources.CreateIndexBuffer(clusterIndices.data(),
+    mesh.surfaceClusterIndices = resources.Buffers().CreateIndex(clusterIndices.data(),
         static_cast<uint32_t>(clusterIndices.size()));
     if (mesh.surfaceClusterIndices.IsValid()) {
         mesh.surfaceClusters = std::move(surfaceClusters);
@@ -275,9 +275,9 @@ void BuildRectangularWaterMesh(const WaterComponent& water, WaterMesh& mesh,
             }
 
             renderer::RenderWaterPatch chunk;
-            chunk.vertexBuffer = resources.CreateVertexBuffer(
+            chunk.vertexBuffer = resources.Buffers().CreateVertex(
                 vertices.data(), vertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
-            chunk.indexBuffer = resources.CreateIndexBuffer(
+            chunk.indexBuffer = resources.Buffers().CreateIndex(
                 indices.data(), static_cast<uint32_t>(indices.size()));
             chunk.indexCount = static_cast<uint32_t>(indices.size());
             chunk.aabbMin = { localOriginX + static_cast<float>(firstCellX) * cellWidth,
@@ -428,7 +428,7 @@ void PrepareWaterStripBuffers(const WaterComponent& water, WaterMesh& mesh, rend
     std::vector<uint32_t> indices;
     const auto uploadStripIndices = [&](renderer::WaterStripIndices& strip) {
         strip.count = static_cast<uint32_t>(indices.size());
-        strip.buffer = resources.CreateIndexBuffer(indices.data(), strip.count);
+        strip.buffer = resources.Buffers().CreateIndex(indices.data(), strip.count);
         stripsReady &= strip.buffer.IsValid();
     };
     if (mesh.patchGrid) {

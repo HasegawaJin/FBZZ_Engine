@@ -56,7 +56,7 @@ namespace fbzz::renderer
         /// @note       全実装に強制する意味がない。
         virtual std::uint32_t GetDepth() const { return 1u; }
 
-        /// @note テクスチャ内の矩形領域を CPU 側のピクセルで差し替える。ResourceManager::CreateDynamicTexture()
+        /// @note テクスチャ内の矩形領域を CPU 側のピクセルで差し替える。RenderTargetStore::CreateDynamicTexture()
         /// @note で作ったテクスチャのみ対応し、それ以外 (ファイル由来 / Immutable / RenderTarget 由来) は false。
         /// @note pixels は更新矩形左上に対応する画素へのポインタ、srcRowPitch は更新元 1 行の
         /// @note       バイト数で width * 画素サイズより大きい値を許す (部分矩形コピー用)。

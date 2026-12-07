@@ -73,7 +73,7 @@ public:
     [[nodiscard]] const MemoryLeakReport& GetPinnedReport() const { return m_pinned; }
 
     /// @name セッション基準 (最初の Play からの累計)
-    /// @note キャッシュ (LoadTexture / LoadShader / .mat 解決) は初回の Play で 1 度だけ増える。
+    /// @note キャッシュ (Textures().Load / Shaders().Load / .mat 解決) は初回の Play で 1 度だけ増える。
     ///       1 往復ぶんの差分ではリークと同じ «+N» に見えるため、最初の Play を基準に
     ///       累計を並べ、往復のたびに比例して伸びるものだけを見る。
     ///@{

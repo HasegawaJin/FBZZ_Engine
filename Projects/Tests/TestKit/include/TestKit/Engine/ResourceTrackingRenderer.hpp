@@ -27,6 +27,7 @@ public:
     int m_failVertexAfter = -1; ///< 失敗させるまでに許す頂点バッファ生成回数。負値なら無制限。
     int m_failIndexAfter = -1; ///< 失敗させるまでに許す添字バッファ生成回数。負値なら無制限。
     bool m_supportTexture3D = true; ///< 3D テクスチャの生成を許可する場合に true。
+    bool m_supportRenderTargetTextures = false; ///< 描画先の色・深度の SRV ラッパー (テクスチャ) を作る場合に true。既定では作らず、テクスチャの数え方を変えない。
     bool m_captureStructuredBytes = false; ///< 内容を検証するテストでだけ構造化バッファの転送バイトをコピーする。
     bool m_supportStructuredRegions = false; ///< 構造化バッファの部分転送をこのバックエンドが処理する場合に true。
     renderer::ShaderDescriptor m_shaderDescriptor; ///< 新しいシェーダーへ返す記述子のひな型。
@@ -274,7 +275,14 @@ private:
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData*, uint32_t) override { return {}; }
-    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromRenderTarget(renderer::IRenderTarget&, uint32_t, renderer::RenderTargetTextureKind) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromRenderTarget(renderer::IRenderTarget& target, uint32_t, renderer::RenderTargetTextureKind) override
+    {
+        if (!m_supportRenderTargetTextures) {
+            return {};
+        }
+        ++m_texturesCreated;
+        return std::make_unique<Texture>(target.GetWidth(), target.GetHeight(), 1, m_texturesAlive);
+    }
     std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc& desc) override
     { return std::make_unique<Pipeline>(desc, m_pipelinesAlive); }
     std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const renderer::RenderTargetDesc&) override

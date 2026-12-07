@@ -66,8 +66,8 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
     call.srvBuffers[surfaceSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_HISTORY : resname::RAY_REFLECTION_SURFACE);
     call.srvBuffers[previousSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_SURFACE : resname::RAY_REFLECTION_SURFACE_PREVIOUS);
     if (constants.hasGBuffer) {
-        call.srvInputs[srv::REFLECTION_RECON_ALBEDO] = context.resources.GetColorTexture(resources.Target(resname::GBUFFER), 0);
-        call.srvInputs[srv::REFLECTION_RECON_NORMAL] = context.resources.GetColorTexture(resources.Target(resname::GBUFFER), 1);
+        call.srvInputs[srv::REFLECTION_RECON_ALBEDO] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 0);
+        call.srvInputs[srv::REFLECTION_RECON_NORMAL] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 1);
         if (!context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_ALBEDO]) || !context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_NORMAL])) { reject(); return; }
     }
     if (m_spatial) {

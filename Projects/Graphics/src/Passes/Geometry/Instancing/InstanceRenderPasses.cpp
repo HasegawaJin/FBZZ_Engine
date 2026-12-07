@@ -147,10 +147,10 @@ struct InstanceResources final : IGpuResourceOwner {
             "Assets/Shaders/Motion/VelocityResident.hlsl","Assets/Shaders/Pipeline/InstanceLodCull.cs.hlsl",
             "Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl","Assets/Shaders/Pipeline/AlphaSelection.hlsl","Assets/Shaders/Motion/VelocityAlpha.hlsl"};
         for (size_t i=0;i<paths.size();++i) {
-            shaders[i]=resources.LoadShader(paths[i]);
+            shaders[i]=resources.Shaders().Load(paths[i]);
         }
-        material=resources.CreateConstantBuffer(96);
-        windFrame=resources.CreateConstantBuffer(sizeof(PostProcCB));
+        material=resources.Buffers().CreateConstant(96);
+        windFrame=resources.Buffers().CreateConstant(sizeof(PostProcCB));
     }
 
     void ReleaseResources(ResourceManager& resources) override
@@ -167,7 +167,7 @@ struct InstanceResources final : IGpuResourceOwner {
         occlusion.ReleaseAll(resources);
         ids.ReleaseAll(resources);
         arguments.ReleaseAll(resources);
-        // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+        // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
         sources.clear();
         residentGpuBytes=0;
         lastSweepFrame=UINT64_MAX;
@@ -480,7 +480,7 @@ InstanceSource* Source(RenderPassContext& ctx,InstanceResources& cache,const Ren
         }
         const uint64_t required=static_cast<uint64_t>(capacity)*sizeof(ResidentInstanceRecord);
         if (MakeResidentGpuRoom(ctx.resources,cache,required,frame)) {
-            source.gpu=ctx.resources.CreateRWStructuredBuffer(nullptr,capacity,sizeof(ResidentInstanceRecord));
+            source.gpu=ctx.resources.Buffers().CreateRWStructured(nullptr,capacity,sizeof(ResidentInstanceRecord));
             if (const auto* created=ctx.resources.Get(source.gpu)) {
                 source.gpuBytes=created->GetSize();
                 cache.residentGpuBytes+=source.gpuBytes;
@@ -887,7 +887,7 @@ std::optional<ComputeCall> PrepareGpuBuffers(RenderPassContext& ctx,InstanceReso
             return {};
         }
         if (!ctx.resources.Get(source.vegetationGpu)) {
-            source.vegetationGpu=ctx.resources.CreateGpuLocalStructuredBuffer(source.vegetationSlots.data(),
+            source.vegetationGpu=ctx.resources.Buffers().CreateGpuLocalStructured(source.vegetationSlots.data(),
                 static_cast<uint32_t>(source.vegetationSlots.size()),sizeof(uint32_t));
         }
         if (!ctx.resources.Get(source.vegetationGpu)) {
@@ -1058,7 +1058,7 @@ ResourceHandle<ShaderTag> ForwardInstanceShader(ResourceManager& resources, Inst
     if (inserted) {
         std::string path = source->GetPath();
         path.insert(path.find_last_of('.'), ".Resident");
-        entry->second = resources.LoadShader(path);
+        entry->second = resources.Shaders().Load(path);
     }
     return entry->second;
 }
@@ -1263,7 +1263,7 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
             draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer; draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB; draw.constantBuffers[cb::SHADOW]=ctx.handles.shadowCB;
             if (pass != InstancePass::CAPTURE) {
                 BindForwardShadingResources(draw, ctx);
-                draw.textures[srv::SHADOW] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+                draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
             }
             draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance; draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter; draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
             if (pass==InstancePass::CAPTURE) {
@@ -1272,10 +1272,17 @@ void SubmitSet(const InstanceSubmission& submission,const RenderInstanceInput& i
                 for (uint32_t slot : {8u,16u,17u,18u,23u,24u,28u,31u}) {
                     draw.textures[slot]={};
                 }
+                // 鏡などの面撮影は、通常のメッシュと同じく主ビューの IBL と画面空間の項を切った b8 で照らす。
+                if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
+                    draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.surfaceCaptureAdvancedCB;
+                    draw.textures[srv::IBL_IRRADIANCE]=ctx.handles.iblIrradiance;
+                    draw.textures[srv::IBL_PREFILTER]=ctx.handles.iblPrefilter;
+                    draw.textures[srv::IBL_BRDF_LUT]=ctx.handles.iblBrdfLut;
+                }
             }
         }
         if (pass==InstancePass::VELOCITY) {
-            draw.textures[srv::DEPTH]=ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+            draw.textures[srv::DEPTH]=ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         }
         const bool instanced=ctx.resources.Get(source.gpu) && ctx.resources.Get(draw.shader)
             && (gpu || ctx.resources.Get(cpuIds[part.lod]));
@@ -1773,7 +1780,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
 
         if (cascadeCount>1) {
             if (!ctx.resources.Get(cache.cascadeCullShader)) {
-                cache.cascadeCullShader=ctx.resources.LoadShader("Assets/Shaders/Pipeline/InstanceCascadeLodCull.cs.hlsl");
+                cache.cascadeCullShader=ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/InstanceCascadeLodCull.cs.hlsl");
             }
             if (ctx.resources.Get(cache.cascadeCullShader)) {
                 std::array<math::Frustum,kMaxShadowCascades> frusta;

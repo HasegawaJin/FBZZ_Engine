@@ -25,9 +25,9 @@ void UIPass::Execute(renderer::PassResources&, RenderPassContext& context)
     // Output と HDR の解像度は renderScale によって異なるため、画素番号ではなく UV で写す。
     auto* output = context.resources.Get(context.outputRT);
     ui->context->reversedDepth = output && output->IsReversedZ();
-    const bool outputHasDepth = !context.outputRT.IsValid() || context.resources.GetDepthTexture(context.outputRT).IsValid();
+    const bool outputHasDepth = !context.outputRT.IsValid() || context.resources.RenderTargets().GetDepthTexture(context.outputRT).IsValid();
     ui->context->sceneDepthAvailable = outputHasDepth && UICopySceneDepth(context.renderer, context.resources, *ui->context,
-        context.resources.GetDepthTexture(context.Res().Target(renderer::resname::HDR)), ui->context->reversedDepth);
+        context.resources.RenderTargets().GetDepthTexture(context.Res().Target(renderer::resname::HDR)), ui->context->reversedDepth);
 
     // UI はポストプロセス後に outputRT へ直接描くので描画スケールの影響を受けない。
     // 内部解像度を使うと renderScale < 1 でレイアウトだけ縮み、UI が左上に寄る。

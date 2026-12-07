@@ -29,7 +29,7 @@ static_assert(CapacityFor(UINT32_MAX) == UINT32_MAX);
 bool IsLive(renderer::ResourceManager& resources, renderer::ResourceHandle<renderer::BufferTag> handle)
 {
     renderer::BufferResourceMetadata metadata;
-    return resources.GetBufferMetadata(handle, metadata);
+    return resources.Buffers().GetMetadata(handle, metadata);
 }
 } // namespace
 
@@ -80,13 +80,13 @@ bool UploadRuntimeMesh(DoubleBufferedMesh& target, renderer::ResourceManager& re
     const uint32_t vertexCapacity = vertexLive && mesh.vertexCapacity >= vertexCount ? mesh.vertexCapacity : CapacityFor(vertexCount);
     const uint32_t indexCapacity = indexLive && mesh.indexCapacity >= indexCount ? mesh.indexCapacity : CapacityFor(indexCount);
     if (!vertexLive || mesh.vertexCapacity < vertexCount) {
-        vertexReplacement = resources.CreateVertexBuffer(nullptr, static_cast<size_t>(vertexCapacity) * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        vertexReplacement = resources.Buffers().CreateVertex(nullptr, static_cast<size_t>(vertexCapacity) * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         if (!vertexReplacement.IsValid()) {
             return false;
         }
     }
     if (!indexLive || mesh.indexCapacity < indexCount) {
-        indexReplacement = resources.CreateIndexBuffer(nullptr, indexCapacity);
+        indexReplacement = resources.Buffers().CreateIndex(nullptr, indexCapacity);
         if (!indexReplacement.IsValid()) {
             return false;
         }

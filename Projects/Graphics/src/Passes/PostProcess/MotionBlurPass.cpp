@@ -39,15 +39,15 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     // b8: motionBlurStrength, motionBlurSamples, prevViewProjection
     mbDC.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
     // t5: 現フレーム HDR カラー
-    mbDC.srvInputs[srv::POST_COLOR]       = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    mbDC.srvInputs[srv::POST_COLOR]       = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     // t7: シーン深度からワールド位置を復元して再投影する。Terrain を含む完全な
     // 不透明深度（hdrRT）を読む。GBuffer depth には地形が無く、地形ピクセルの速度が誤って
     // 算出されてモーションブラーが破綻するため、Deferred でも hdrRT を使う。
-    mbDC.srvInputs[srv::DEPTH]       = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    mbDC.srvInputs[srv::DEPTH]       = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     // t26: モーションベクター。VelocityPass が動かなかったフレームは無効ハンドルのままで、
     // シェーダーは B=0 を読んで深度再投影へフォールバックする。
     if (ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) && ctx.Res().Target(resname::VELOCITY).IsValid()) {
-        mbDC.srvInputs[srv::VELOCITY]  = resources.GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
+        mbDC.srvInputs[srv::VELOCITY]  = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::VELOCITY), 0);
     }
     // u5: UAV_MOTION_BLUR
     mbDC.uavOutputs[uav::MOTION_BLUR]      = h.motionBlurResult;

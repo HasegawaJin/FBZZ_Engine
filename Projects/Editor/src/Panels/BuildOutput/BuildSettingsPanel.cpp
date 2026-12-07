@@ -452,7 +452,7 @@ void BuildSettingsPanel::CreateResources(renderer::ResourceManager&)
 
 void BuildSettingsPanel::ReleaseResources(renderer::ResourceManager& resources)
 {
-    // .ico の実体だけは自前で作ったので返す。LoadTexture で借りたものは返さず、次の描画で取り直す。
+    // .ico の実体だけは自前で作ったので返す。Textures().Load で借りたものは返さず、次の描画で取り直す。
     if (m_iconPreviewOwnsTexture && m_iconPreviewTexture.IsValid()) {
         resources.Release(m_iconPreviewTexture);
     }
@@ -504,19 +504,19 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
         m_iconPreviewOwnsTexture  = false;
         if (!previewPath.empty() && ctx.resources) {
             if (isIco) {
-                // LoadTexture を通さない: 下地の WIC は `.ico` の先頭フレームしか返さない。
+                // Textures().Load を通さない: 下地の WIC は `.ico` の先頭フレームしか返さない。
                 // exe に焼かれるのは «中の全サイズ» なので、代表として面積最大のフレームを自前で展開する。
                 IcoImage image;
                 std::string error;
                 if (DecodeIcoFile(util::FileSystem::PathFromUtf8(previewPath), image, error) &&
                     image.IsValid()) {
-                    m_iconPreviewTexture = ctx.resources->CreateTexture(
+                    m_iconPreviewTexture = ctx.resources->Textures().Create(
                         image.rgba.data(), static_cast<std::uint32_t>(image.width),
                         static_cast<std::uint32_t>(image.height));
                     m_iconPreviewOwnsTexture = m_iconPreviewTexture.IsValid();
                 }
             } else {
-                m_iconPreviewTexture = ctx.resources->LoadTexture(previewPath);
+                m_iconPreviewTexture = ctx.resources->Textures().Load(previewPath);
             }
         }
     }

@@ -210,10 +210,17 @@ bool ManagedScriptRuntime::ReloadTransaction::RestoreCandidateFields(const Prepa
     if (!candidate.InitializeFields()) {
         return false;
     }
-    // 旧個体が無い欄は、保存済みの設定値を候補のスキーマに照らして読み出す。
-    if (!item.existing && entry.serialized && !managed_detail::ReadSavedFields(*entry.serialized, candidate.m_fields, fields)) {
-        m_impl.diagnostic = "Managed saved primitive fields do not match the candidate schema.";
-        return false;
+    if (entry.serialized) {
+        // 旧個体が無い欄は、保存済みの設定値を候補のスキーマに照らして読み出す。
+        // 旧個体がある欄でも、新世代で増えた設定欄は旧個体から値を取り出せない。その欄だけ保存値から読み、既定値へ戻るのを防ぐ。
+        // (旧世代の DLL でシーンを開いてから新世代へ reload すると、保存値は PreserveUnknownFields で entry.serialized に残っている。)
+        const bool read = item.existing
+            ? managed_detail::ReadSavedFieldsUnknownTo(*item.existing, *entry.serialized, candidate.m_fields, fields)
+            : managed_detail::ReadSavedFields(*entry.serialized, candidate.m_fields, fields);
+        if (!read) {
+            m_impl.diagnostic = "Managed saved primitive fields do not match the candidate schema.";
+            return false;
+        }
     }
     if (!managed_detail::RestoreFields(m_runtime, candidate, candidate.m_fields, fields)) {
         if (m_impl.diagnostic.empty()) {

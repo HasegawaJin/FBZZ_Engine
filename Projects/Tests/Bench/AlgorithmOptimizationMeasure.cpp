@@ -708,8 +708,8 @@ renderer::RenderMeshItem LandscapeQuad(renderer::ResourceManager& resources)
         vertices[i].position = {float(i % 2), 0.0f, float(i / 2)};
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderMeshItem mesh;
-    mesh.EditGeometry().vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
-    mesh.EditGeometry().indexBuffer = resources.CreateIndexBuffer(indices.data(), static_cast<uint32_t>(indices.size()));
+    mesh.EditGeometry().vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    mesh.EditGeometry().indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     mesh.EditGeometry().indexCount = static_cast<uint32_t>(indices.size());
     mesh.material.valid = true;
     mesh.material.doubleSided = true;
@@ -791,12 +791,12 @@ void AddLandscapeTerrain(renderer::RenderInputs& scene, renderer::ResourceManage
         for (size_t vertex = 0; vertex < vertices.size(); ++vertex)
             vertices[vertex].position = {float(x + vertex % (STEP + 1)), patch.occlusion->heights[vertex],
                 float(z + vertex / (STEP + 1))};
-        patch.vertexBuffer = resources.CreateVertexBuffer(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+        patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < indexBuffers.size(); ++lod) {
             const auto& indices = patch.occlusion->indices[lod];
             if (!indexBuffers[lod].IsValid()) {
                 const std::vector<uint32_t> indices32(indices.begin(), indices.end());
-                indexBuffers[lod] = resources.CreateIndexBuffer(indices32.data(), static_cast<uint32_t>(indices32.size()));
+                indexBuffers[lod] = resources.Buffers().CreateIndex(indices32.data(), static_cast<uint32_t>(indices32.size()));
             }
             patch.indexBufferLOD[lod] = indexBuffers[lod];
             patch.indexCountLOD[lod] = static_cast<uint32_t>(indices.size());
@@ -811,7 +811,7 @@ constexpr uint32_t GRASS_ROOTS_PER_PAGE = 1024;
 void AddLandscapeGrass(renderer::RenderInputs& scene, renderer::ResourceManager& resources, uint32_t pageCount)
 {
     const std::vector<renderer::FiberBladeRoot> roots(GRASS_ROOTS_PER_PAGE);
-    const auto buffer = resources.CreateStructuredBuffer(roots.data(), GRASS_ROOTS_PER_PAGE, sizeof(roots[0]));
+    const auto buffer = resources.Buffers().CreateStructured(roots.data(), GRASS_ROOTS_PER_PAGE, sizeof(roots[0]));
     scene.EditView().fibers.reserve(pageCount);
     for (uint32_t i = 0; i < pageCount; ++i) {
         renderer::RenderFiberInput surface;
@@ -895,14 +895,14 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     settings.shadowEnabled = true;
     settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
-    handles.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
-    handles.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+    handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     if (pass == LandscapePass::TERRAIN_SHADOW) {
-        handles.shadowShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
-        handles.defaultPSO = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
+        handles.shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+        handles.defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     }
-    const auto target = (shadow || grass) ? resources.CreateRenderTarget(2048, 2048,
+    const auto target = (shadow || grass) ? resources.RenderTargets().Create(2048, 2048,
         {0, renderer::Format::RGBA16F, true, false}) : renderer::ResourceHandle<renderer::RenderTargetTag>{};
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     if (vegetation || instanceShadow) {

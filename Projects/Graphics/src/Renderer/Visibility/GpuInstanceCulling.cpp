@@ -166,7 +166,7 @@ struct GpuInstanceCulling::State {
         }
         auto& cullShader = *shaderHandle;
         if (!resources.Get(cullShader)) {
-            cullShader = resources.LoadShader(shaderPath);
+            cullShader = resources.Shaders().Load(shaderPath);
         }
 
         if (!resources.Get(cullShader)) {

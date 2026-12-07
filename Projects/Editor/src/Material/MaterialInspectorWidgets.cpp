@@ -517,7 +517,7 @@ void DrawMaterialAuthoringFields(asset::MaterialAssetAuthoring& material,
     } else {
         std::optional<renderer::ShaderDescriptor> descriptor;
         if (resources) {
-            const auto shader = resources->LoadShader(material.shaderPath.empty()
+            const auto shader = resources->Shaders().Load(material.shaderPath.empty()
                 ? "Assets/Shaders/Material/Surface/Fallback.hlsl" : material.shaderPath);
             if (const auto* loadedShader = resources->Get(shader)) {
                 descriptor = loadedShader->GetDescriptor();

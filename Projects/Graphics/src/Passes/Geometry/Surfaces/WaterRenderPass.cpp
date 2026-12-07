@@ -236,7 +236,7 @@ void WaterDrawResources::ReleaseResources(ResourceManager& resources)
     resources.Release(neutralRipple);
     patchInstances.ReleaseAll(resources);
     geometrySelection.reset();
-    // シェーダーは LoadShader の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
+    // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     waterShader = {};
     selectionShader = {};
     copyColorShader = {};
@@ -265,30 +265,30 @@ void WaterDrawResources::ReleaseResources(ResourceManager& resources)
 
 void WaterDrawResources::CreateResources(ResourceManager& resources)
 {
-    waterShader = resources.LoadShader("Assets/Shaders/Water/Water.hlsl");
-    selectionShader = resources.LoadShader("Assets/Shaders/Water/WaterSelection.hlsl");
-    copyColorShader = resources.LoadShader("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
-    depthCopyShader = resources.LoadShader("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-    mediumAtlasShader = resources.LoadShader("Assets/Shaders/Water/WaterMediumAtlas.hlsl");
-    interfaceShader = resources.LoadShader("Assets/Shaders/Water/WaterInterface.hlsl");
-    crestSprayShader = resources.LoadShader("Assets/Shaders/Water/WaterCrestSpray.hlsl");
+    waterShader = resources.Shaders().Load("Assets/Shaders/Water/Water.hlsl");
+    selectionShader = resources.Shaders().Load("Assets/Shaders/Water/WaterSelection.hlsl");
+    copyColorShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
+    depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    mediumAtlasShader = resources.Shaders().Load("Assets/Shaders/Water/WaterMediumAtlas.hlsl");
+    interfaceShader = resources.Shaders().Load("Assets/Shaders/Water/WaterInterface.hlsl");
+    crestSprayShader = resources.Shaders().Load("Assets/Shaders/Water/WaterCrestSpray.hlsl");
     // 波の裏側とチャンク順で水面を上塗りしないよう、本描画は深度を書く。
-    waterPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_ON});
-    wireframePSO = resources.CreatePipelineState({RasterizerMode::WIREFRAME_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    selectionPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    mediumAtlasPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    interfacePSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
-    crestSprayPSO = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
-    cameraCB = resources.CreateConstantBuffer(sizeof(WaterCameraCB));
-    waterCB = resources.CreateConstantBuffer(sizeof(WaterCB));
-    effectCB = resources.CreateConstantBuffer(sizeof(WaterEffectParams));
-    mediumCaptureCB = resources.CreateConstantBuffer(sizeof(math::Vector4));
-    zoneAppearanceCB = resources.CreateConstantBuffer(sizeof(WaterMaterialBlendTarget) * 32);
+    waterPSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_ON});
+    wireframePSO = resources.Pipelines().Create({RasterizerMode::WIREFRAME_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    selectionPSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    mediumAtlasPSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    interfacePSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_ON});
+    crestSprayPSO = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
+    cameraCB = resources.Buffers().CreateConstant(sizeof(WaterCameraCB));
+    waterCB = resources.Buffers().CreateConstant(sizeof(WaterCB));
+    effectCB = resources.Buffers().CreateConstant(sizeof(WaterEffectParams));
+    mediumCaptureCB = resources.Buffers().CreateConstant(sizeof(math::Vector4));
+    zoneAppearanceCB = resources.Buffers().CreateConstant(sizeof(WaterMaterialBlendTarget) * 32);
     geometrySelection = std::make_unique<GpuGeometrySelection>();
     const uint8_t blackPixel[4] = {0, 0, 0, 255};
     const uint8_t ripplePixel[4] = {128, 128, 128, 255};
-    black = resources.CreateTexture(blackPixel, 1, 1);
-    neutralRipple = resources.CreateTexture(ripplePixel, 1, 1);
+    black = resources.Textures().Create(blackPixel, 1, 1);
+    neutralRipple = resources.Textures().Create(ripplePixel, 1, 1);
 }
 
 WaterDrawResources& GetWaterDrawResources(ResourceManager& resources)
@@ -303,7 +303,7 @@ bool IsDefaultWaterAppearance(ResourceManager& resources, WaterDrawResources& ha
     if (appearance == handles.waterShader) {
         return true;
     }
-    const uint64_t shaderVersion = resources.GetShaderVersion();
+    const uint64_t shaderVersion = resources.Shaders().Version();
     if (handles.appearanceShaderVersion != shaderVersion) {
         handles.appearanceShaderVersion = shaderVersion;
         handles.defaultWaterAppearances.clear();
@@ -949,7 +949,7 @@ void WaterDetailNoiseOwner::CreateResources(ResourceManager& resources)
         mips.push_back({ tile.mips[level].data(), tile.sizes[level], tile.sizes[level] });
     }
 
-    noise.texture = resources.CreateTextureWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
+    noise.texture = resources.Textures().CreateWithMips(mips.data(), static_cast<uint32_t>(mips.size()));
     noise.derivativeScale = tile.derivativeScale;
     noise.invTileCells = 1.0f / static_cast<float>(waternoise::kTileCells);
 }
@@ -1152,8 +1152,8 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
     const auto& atlasTarget = ctx.Res().Target(resname::WATER_MEDIUM_ATLAS);
-    const auto atlasTexture = ctx.resources.GetColorTexture(atlasTarget, 0);
-    const auto sceneDepth = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+    const auto atlasTexture = ctx.resources.RenderTargets().GetColorTexture(atlasTarget, 0);
+    const auto sceneDepth = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
     if (!ctx.handles.waterMediumTable.IsValid() || !atlasTexture.IsValid() || !sceneDepth.IsValid()) {
         ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
         return;
@@ -1226,7 +1226,7 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && ctx.resources.Get(h.waterMediumTable);
     if (mediumBindingsReady) {
-        mediumAtlasTexture = ctx.resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        mediumAtlasTexture = ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         mediumBindingsReady = mediumAtlasTexture.IsValid();
     }
     UpdateWaterCamera(ctx, handles);
@@ -1305,7 +1305,7 @@ void WaterRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
             continue;
         }
         // 外観のシェーダーは、水面の頂点契約を満たすものだけが使われる。満たさなければ標準の水面シェーダーへ戻る。
-        if (resources.GetShaderCapabilities(input.shader).SupportsWaterGeometry()) {
+        if (resources.Shaders().GetCapabilities(input.shader).SupportsWaterGeometry()) {
             RequestWaterSurfacePipeline(sink, ctx, input.shader, surfaceState, hdr);
         }
     }
@@ -1328,7 +1328,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     const renderer::Camera& camera = ctx.camera;
     const renderer::RenderSettings* settings = &ctx.settings;
     const auto lightCB = ctx.handles.lightCB;
-    const auto shadowDepthTexture = resources.GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    const auto shadowDepthTexture = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     const auto shadowCB = ctx.handles.shadowCB;
     auto& handles = GetWaterDrawResources(resources);
     const auto copyColorShader = handles.copyColorShader;
@@ -1379,10 +1379,10 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         copyDC.shader = copyColorShader;
         copyDC.pipelineState = ctx.handles.postprocPSO;
         copyDC.vertexCount = 3;
-        copyDC.textures[srv::POST_COLOR] = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+        copyDC.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
         renderer.Submit(copyDC, resources);
     }
-    const auto sceneColor = resources.GetColorTexture(sceneColorRT, 0);
+    const auto sceneColor = resources.RenderTargets().GetColorTexture(sceneColorRT, 0);
 
     // HDR の depth を Water 専用の深度 RT へコピーし、PS ではその SRV (t5) を読む。
     // hdrRT を RTV/DSV として使いながら同じ depth を SRV(t5) で読むと DX11 の
@@ -1394,16 +1394,16 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+        depthDC.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         renderer.Submit(depthDC, resources);
     }
-    const auto sceneDepth = resources.GetDepthTexture(sceneDepthRT);
+    const auto sceneDepth = resources.RenderTargets().GetDepthTexture(sceneDepthRT);
     renderer::ResourceHandle<renderer::TextureTag> mediumAtlasTexture;
     bool mediumBindingsReady = IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
         && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && resources.Get(ctx.handles.waterMediumTable);
     if (mediumBindingsReady) {
-        mediumAtlasTexture = resources.GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        mediumAtlasTexture = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         mediumBindingsReady = mediumAtlasTexture.IsValid();
     }
     std::vector<uint32_t> mediumBodyByWater(sceneOwner->View().water.size(), 0xFFFFFFFFu);
@@ -1482,7 +1482,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         const auto colorTex = sceneColor.IsValid() ? sceneColor : handles.black;
         const auto rippleTex = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
         const auto requestedShader = input.shader.IsValid() ? input.shader : handles.waterShader;
-        const bool acceptsAppearance = resources.GetShaderCapabilities(requestedShader).SupportsWaterGeometry();
+        const bool acceptsAppearance = resources.Shaders().GetCapabilities(requestedShader).SupportsWaterGeometry();
         // CPU surface queries, selection and medium geometry cannot follow arbitrary project vertex code.
         const auto activeShader = acceptsAppearance ? requestedShader : handles.waterShader;
         if (!acceptsAppearance && input.shader.IsValid()) {
@@ -1494,7 +1494,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             }
         }
         const bool standardWaterShader = acceptsAppearance
-            || resources.GetShaderCapabilities(handles.waterShader).SupportsWaterGeometry();
+            || resources.Shaders().GetCapabilities(handles.waterShader).SupportsWaterGeometry();
         const uint32_t bodyIndex = mediumBodyByWater[inputIndex];
         const bool hasExclusions = !input.medium.exclusions.empty();
         const auto linkedRivers = mediumBindingsReady ? ResolveHorizonRiverMedia(input, *sceneOwner, ctx) : math::Vector4{};

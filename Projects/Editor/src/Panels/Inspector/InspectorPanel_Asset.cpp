@@ -1295,7 +1295,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
                 uint32_t textureWidth = 0;
                 uint32_t textureHeight = 0;
                 if (ctx.resources != nullptr) {
-                    const auto textureHandle = ctx.resources->LoadTexture(imagePath);
+                    const auto textureHandle = ctx.resources->Textures().Load(imagePath);
                     if (const renderer::ITexture* texture = ctx.resources->Get(textureHandle)) {
                         textureWidth = texture->GetWidth();
                         textureHeight = texture->GetHeight();

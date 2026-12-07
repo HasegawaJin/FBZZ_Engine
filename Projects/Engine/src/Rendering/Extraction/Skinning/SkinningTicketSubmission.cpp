@@ -266,13 +266,13 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
                     && mesh->cpuSkinnedVertices.size() == slot.vertices
                     && component->ResolveSlotVertexBuffer(slot.slot, mesh->vertexBuffer) == slot.source
                     && slot.submesh < component->skinnedVertexBuffers.size() && component->skinnedVertexBuffers[slot.submesh] == slot.output
-                    && resources.GetBufferMetadata(slot.source, metadata) && metadata.contentVersion == slot.acceptedSourceVersion
+                    && resources.Buffers().GetMetadata(slot.source, metadata) && metadata.contentVersion == slot.acceptedSourceVersion
                     && slot.acceptedSourceVersion != 0 && slot.requestIndex < receipt.writes.size();
                 if (current) {
                     const auto& write = receipt.writes[slot.requestIndex];
                     renderer::BufferResourceMetadata outputMetadata;
                     current = write.output == slot.output && write.recorded && write.resultingVersion > write.previousVersion
-                        && resources.GetBufferMetadata(slot.output, outputMetadata) && outputMetadata.gpuWritable
+                        && resources.Buffers().GetMetadata(slot.output, outputMetadata) && outputMetadata.gpuWritable
                         && outputMetadata.stride == sizeof(renderer::Vertex) && outputMetadata.sizeBytes / sizeof(renderer::Vertex) >= slot.vertices;
                 }
             }

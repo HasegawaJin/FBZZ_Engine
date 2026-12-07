@@ -82,7 +82,7 @@ bool PreviewPanel::DrawIconPreview(EditorContext& ctx, std::string_view assetPat
             m_iconPreview.width      = image.width;
             m_iconPreview.height     = image.height;
             m_iconPreview.frameCount = image.frameCount;
-            m_iconPreview.texture    = ctx.resources->CreateTexture(
+            m_iconPreview.texture    = ctx.resources->Textures().Create(
                 image.rgba.data(), static_cast<uint32_t>(image.width),
                 static_cast<uint32_t>(image.height));
         }

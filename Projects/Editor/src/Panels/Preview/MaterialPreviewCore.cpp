@@ -362,11 +362,11 @@ bool UploadPreviewMesh(renderer::ResourceManager& resources, renderer::Mesh& mes
     const std::uint32_t stride = mesh.isSkinned
         ? static_cast<std::uint32_t>(sizeof(renderer::SkinnedVertex))
         : static_cast<std::uint32_t>(sizeof(renderer::Vertex));
-    mesh.vertexBuffer = resources.CreateVertexBuffer(vertices, vertexCount * stride, stride);
-    mesh.indexBuffer = resources.CreateIndexBuffer(mesh.cpuIndices.data(),
+    mesh.vertexBuffer = resources.Buffers().CreateVertex(vertices, vertexCount * stride, stride);
+    mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(),
                                                     static_cast<std::uint32_t>(mesh.cpuIndices.size()));
     if (!mesh.vertexBuffer.IsValid() || !mesh.indexBuffer.IsValid()) {
-        resources.ReleaseMeshBuffers(mesh);
+        resources.Buffers().ReleaseMeshBuffers(mesh);
         return false;
     }
     mesh.vertexCount = static_cast<std::uint32_t>(vertexCount);
@@ -451,9 +451,9 @@ renderer::Mesh* GridMesh(renderer::ResourceManager& resources, int segments)
     if (!mesh) {
         return nullptr;
     }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
+    mesh->vertexBuffer = resources.Buffers().CreateVertex(
         vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
-    mesh->indexBuffer = resources.CreateIndexBuffer(
+    mesh->indexBuffer = resources.Buffers().CreateIndex(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
     mesh->vertexCount = static_cast<std::uint32_t>(vertices.size());
     mesh->indexCount  = static_cast<std::uint32_t>(indices.size());
@@ -524,9 +524,9 @@ renderer::Mesh* WaterGrid(renderer::ResourceManager& resources, int segments)
     if (!mesh) {
         return nullptr;
     }
-    mesh->vertexBuffer = resources.CreateVertexBuffer(
+    mesh->vertexBuffer = resources.Buffers().CreateVertex(
         vertices.data(), vertices.size() * sizeof(renderer::WaterVertex), sizeof(renderer::WaterVertex));
-    mesh->indexBuffer = resources.CreateIndexBuffer(
+    mesh->indexBuffer = resources.Buffers().CreateIndex(
         surface->cpuIndices.data(), static_cast<std::uint32_t>(surface->cpuIndices.size()));
     mesh->vertexCount = static_cast<std::uint32_t>(vertices.size());
     mesh->indexCount  = static_cast<std::uint32_t>(surface->cpuIndices.size());
@@ -628,19 +628,19 @@ bool EnsureDefaultTextures(renderer::ResourceManager& resources)
 {
     if (!g_shared.whiteTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 255, 255, 255, 255 };
-        g_shared.whiteTexture = resources.CreateTexture(rgba, 1, 1);
+        g_shared.whiteTexture = resources.Textures().Create(rgba, 1, 1);
     }
     if (!g_shared.blackTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 0, 0, 0, 255 };
-        g_shared.blackTexture = resources.CreateTexture(rgba, 1, 1);
+        g_shared.blackTexture = resources.Textures().Create(rgba, 1, 1);
     }
     if (!g_shared.flatNormalTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 128, 128, 255, 255 };
-        g_shared.flatNormalTexture = resources.CreateTexture(rgba, 1, 1);
+        g_shared.flatNormalTexture = resources.Textures().Create(rgba, 1, 1);
     }
     if (!g_shared.neutralRippleTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 128, 128, 128, 255 };
-        g_shared.neutralRippleTexture = resources.CreateTexture(rgba, 1, 1);
+        g_shared.neutralRippleTexture = resources.Textures().Create(rgba, 1, 1);
     }
     return g_shared.whiteTexture.IsValid() && g_shared.blackTexture.IsValid() &&
            g_shared.flatNormalTexture.IsValid() && g_shared.neutralRippleTexture.IsValid();
@@ -684,7 +684,7 @@ bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
         lifetime = current;
     }
     if (needFallbackShader && !g_shared.fallbackShader.IsValid()) {
-        g_shared.fallbackShader = resources.LoadShader(kMeshFallbackShader);
+        g_shared.fallbackShader = resources.Shaders().Load(kMeshFallbackShader);
     }
     if (needFallbackShader && !g_shared.fallbackShader.IsValid()) {
         return false;
@@ -693,39 +693,39 @@ bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
     if (!g_shared.solidPso.IsValid()) {
         // 材質自身の blend / depth を使わない: そうすると同じ .mat でも表示場所によって
         // 輪郭・透過・陰影が変わってしまう。
-        g_shared.solidPso = resources.CreatePipelineState({
+        g_shared.solidPso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON });
     }
     if (!g_shared.frameCB.IsValid()) {
-        g_shared.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
+        g_shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     }
     if (!g_shared.objectCB.IsValid()) {
-        g_shared.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
+        g_shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     }
     if (!g_shared.lightCB.IsValid()) {
-        g_shared.lightCB = resources.CreateConstantBuffer(sizeof(renderer::LightConstantsCB));
+        g_shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
     }
     if (!g_shared.advancedCB.IsValid()) {
-        g_shared.advancedCB = resources.CreateConstantBuffer(sizeof(renderer::AdvancedGraphicsCB));
+        g_shared.advancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         const renderer::AdvancedGraphicsCB isolated{};
         resources.Update(g_shared.advancedCB, &isolated, sizeof(isolated));
     }
     if (!g_shared.shadowCB.IsValid()) {
-        g_shared.shadowCB = resources.CreateConstantBuffer(sizeof(renderer::ShadowConstantsCB));
+        g_shared.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
     }
     if (needFallbackShader && !g_shared.fallbackMaterialCB.IsValid()) {
-        g_shared.fallbackMaterialCB = resources.CreateConstantBuffer(sizeof(FallbackMaterialCB));
+        g_shared.fallbackMaterialCB = resources.Buffers().CreateConstant(sizeof(FallbackMaterialCB));
     }
     if (!g_shared.punctualShadowCB.IsValid()) {
         g_shared.punctualShadowCB =
-            resources.CreateConstantBuffer(sizeof(renderer::PunctualShadowConstantsCB));
+            resources.Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
         const renderer::PunctualShadowConstantsCB empty{};
         resources.Update(g_shared.punctualShadowCB, &empty, sizeof(empty));
     }
     if (!g_shared.clusterCB.IsValid()) {
-        g_shared.clusterCB = resources.CreateConstantBuffer(sizeof(renderer::ClusterConstantsCB));
+        g_shared.clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
         // プレビューではクラスタを作らず、従来の照明経路を使う。
         const renderer::ClusterConstantsCB legacy{};
         resources.Update(g_shared.clusterCB, &legacy, sizeof(legacy));
@@ -751,11 +751,11 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
     }
     if (!g_shared.terrainSplatIndices.IsValid()) {
         const std::uint8_t indices[4] = { 0, 0, 0, 0 };
-        g_shared.terrainSplatIndices = resources.CreateTexture(indices, 1, 1);
+        g_shared.terrainSplatIndices = resources.Textures().Create(indices, 1, 1);
     }
     if (!g_shared.terrainSplatWeights.IsValid()) {
         const std::uint8_t weights[4] = { 255, 0, 0, 0 };
-        g_shared.terrainSplatWeights = resources.CreateTexture(weights, 1, 1);
+        g_shared.terrainSplatWeights = resources.Textures().Create(weights, 1, 1);
     }
 
     const auto hasPrefix = [material](const std::string& prefix) {
@@ -794,7 +794,7 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
     const std::size_t bytes = layers.size() * sizeof(renderer::TerrainLayerGpu);
     if (!g_shared.terrainLayerBuffer.IsValid() || g_shared.terrainLayerCount != count) {
         resources.Release(g_shared.terrainLayerBuffer);
-        g_shared.terrainLayerBuffer = resources.CreateStructuredBuffer(
+        g_shared.terrainLayerBuffer = resources.Buffers().CreateStructured(
             layers.data(), count, static_cast<std::uint32_t>(sizeof(renderer::TerrainLayerGpu)));
         g_shared.terrainLayerCount = count;
     } else {
@@ -1097,7 +1097,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> BlendPso(
         if (!slot.IsValid()) {
             // DEPTH_OFF: プレビューには遮蔽物が無く、粒子どうしの前後も «重なって見える»
             // ほうが素材を読み取りやすい。
-            slot = resources.CreatePipelineState({
+            slot = resources.Pipelines().Create({
                 renderer::RasterizerMode::SOLID_NOCULL, mode, renderer::DepthMode::DEPTH_OFF });
         }
         return slot;
@@ -1124,13 +1124,13 @@ constexpr float kUiMargin     = 18.0f;
 bool EnsureUiResources(renderer::ResourceManager& resources)
 {
     if (!g_shared.uiPso.IsValid()) {
-        g_shared.uiPso = resources.CreatePipelineState({
+        g_shared.uiPso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::ALPHA_BLEND,
             renderer::DepthMode::DEPTH_OFF });
     }
     if (!g_shared.uiCB.IsValid()) {
-        g_shared.uiCB = resources.CreateConstantBuffer(sizeof(UIConstantsCB));
+        g_shared.uiCB = resources.Buffers().CreateConstant(sizeof(UIConstantsCB));
     }
     if (!g_shared.uiVertexBuffer.IsValid()) {
         const float lo = kUiMargin;
@@ -1141,12 +1141,12 @@ bool EnsureUiResources(renderer::ResourceManager& resources)
             { { hi, hi }, { 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f } },
             { { lo, hi }, { 0.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f } },
         };
-        g_shared.uiVertexBuffer = resources.CreateVertexBuffer(
+        g_shared.uiVertexBuffer = resources.Buffers().CreateVertex(
             vertices, sizeof(vertices), sizeof(scene::UIVertex2D));
     }
     if (!g_shared.uiIndexBuffer.IsValid()) {
         const std::uint32_t indices[6] = { 0, 1, 2, 0, 2, 3 };
-        g_shared.uiIndexBuffer = resources.CreateIndexBuffer(indices, 6);
+        g_shared.uiIndexBuffer = resources.Buffers().CreateIndex(indices, 6);
     }
     return g_shared.uiPso.IsValid() && g_shared.uiCB.IsValid() &&
            g_shared.uiVertexBuffer.IsValid() && g_shared.uiIndexBuffer.IsValid();
@@ -1248,9 +1248,9 @@ bool EnsureParticleGeometry(renderer::ResourceManager& resources)
                        { base, base + 1, base + 2, base, base + 2, base + 3 });
     }
 
-    g_shared.particleVertexBuffer = resources.CreateVertexBuffer(
+    g_shared.particleVertexBuffer = resources.Buffers().CreateVertex(
         vertices.data(), vertices.size() * sizeof(renderer::ParticleVertex), sizeof(renderer::ParticleVertex));
-    g_shared.particleIndexBuffer = resources.CreateIndexBuffer(
+    g_shared.particleIndexBuffer = resources.Buffers().CreateIndex(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
     return g_shared.particleVertexBuffer.IsValid() && g_shared.particleIndexBuffer.IsValid();
 }
@@ -1266,7 +1266,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.particleCB.IsValid()) {
-        g_shared.particleCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
+        g_shared.particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
     }
     if (!g_shared.particleCB.IsValid()) {
         return false;
@@ -1389,9 +1389,9 @@ bool EnsureTrailGeometry(renderer::ResourceManager& resources)
                        { base, base + 1, base + 2, base + 1, base + 3, base + 2 });
     }
 
-    g_shared.trailVertexBuffer = resources.CreateVertexBuffer(
+    g_shared.trailVertexBuffer = resources.Buffers().CreateVertex(
         vertices.data(), vertices.size() * sizeof(renderer::TrailVertex), sizeof(renderer::TrailVertex));
-    g_shared.trailIndexBuffer = resources.CreateIndexBuffer(
+    g_shared.trailIndexBuffer = resources.Buffers().CreateIndex(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
     return g_shared.trailVertexBuffer.IsValid() && g_shared.trailIndexBuffer.IsValid();
 }
@@ -1422,7 +1422,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.trailCB.IsValid()) {
-        g_shared.trailCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
+        g_shared.trailCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
     }
     if (!g_shared.trailCB.IsValid()) {
         return false;
@@ -1487,7 +1487,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
 bool EnsureSceneRT(renderer::ResourceManager& resources)
 {
     if (!g_shared.sceneRT.IsValid())
-        g_shared.sceneRT = resources.CreateRenderTarget(kEffectRtSize, kEffectRtSize,
+        g_shared.sceneRT = resources.RenderTargets().Create(kEffectRtSize, kEffectRtSize,
                                                         renderer::CameraDepthTargetDesc(1));
     return g_shared.sceneRT.IsValid();
 }
@@ -1503,7 +1503,7 @@ bool RenderDecal(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.decalCB.IsValid()) {
-        g_shared.decalCB = resources.CreateConstantBuffer(sizeof(renderer::DecalCB));
+        g_shared.decalCB = resources.Buffers().CreateConstant(sizeof(renderer::DecalCB));
     }
     if (!g_shared.decalCB.IsValid()) {
         return false;
@@ -1567,7 +1567,7 @@ bool RenderDecal(renderer::IRenderer& renderer,
         drawCall.textures[i] = desc.gpu->textures[i];
     }
     // TEX_DEPTH
-    drawCall.textures[renderer::srv::DEPTH] = resources.GetDepthTexture(g_shared.sceneRT);
+    drawCall.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(g_shared.sceneRT);
 
     renderer.Submit(drawCall, resources);
     renderer.SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>{}, resources);
@@ -1589,7 +1589,7 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
         return false;
     }
     if (!g_shared.postProcCB.IsValid()) {
-        g_shared.postProcCB = resources.CreateConstantBuffer(sizeof(renderer::PostProcCB));
+        g_shared.postProcCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
     }
     if (!g_shared.postProcCB.IsValid()) {
         return false;
@@ -1643,9 +1643,9 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
     drawCall.constantBuffers[renderer::cb::MATERIAL] = desc.gpu->materialCB;
     drawCall.constantBuffers[renderer::cb::POSTPROC] = g_shared.postProcCB;
     // TEX_GBUFFER0
-    drawCall.textures[renderer::srv::POST_COLOR] = resources.GetColorTexture(g_shared.sceneRT);
+    drawCall.textures[renderer::srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(g_shared.sceneRT);
     // 深度を読むフィルタ (被写界深度・フォグ) も «この絵» の深度で通せるようにする。
-    drawCall.textures[renderer::srv::DEPTH] = resources.GetDepthTexture(g_shared.sceneRT);
+    drawCall.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(g_shared.sceneRT);
 
     renderer.Submit(drawCall, resources);
     renderer.SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>{}, resources);
@@ -1703,13 +1703,13 @@ bool EnsureFiberShared(renderer::ResourceManager& resources)
         g_fiber.lifetime = lifetime;
     }
     if (!g_fiber.materialCB.IsValid()) {
-        g_fiber.materialCB = resources.CreateConstantBuffer(sizeof(asset::FiberMaterialSettings));
+        g_fiber.materialCB = resources.Buffers().CreateConstant(sizeof(asset::FiberMaterialSettings));
     }
     if (!g_fiber.frameCB.IsValid()) {
-        g_fiber.frameCB = resources.CreateConstantBuffer(sizeof(renderer::FiberFrameCB));
+        g_fiber.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberFrameCB));
     }
     if (!g_fiber.contactCB.IsValid()) {
-        g_fiber.contactCB = resources.CreateConstantBuffer(sizeof(renderer::FiberContactCB));
+        g_fiber.contactCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberContactCB));
         const renderer::FiberContactCB none{};
         if (g_fiber.contactCB.IsValid()) {
             resources.Update(g_fiber.contactCB, &none, sizeof(none));
@@ -1717,7 +1717,7 @@ bool EnsureFiberShared(renderer::ResourceManager& resources)
     }
     if (!g_fiber.emptyFlow.IsValid()) {
         const renderer::GpuFlowField none{};
-        g_fiber.emptyFlow = resources.CreateGpuLocalStructuredBuffer(&none, 1, sizeof(none));
+        g_fiber.emptyFlow = resources.Buffers().CreateGpuLocalStructured(&none, 1, sizeof(none));
     }
     return g_fiber.materialCB.IsValid() && g_fiber.frameCB.IsValid()
         && g_fiber.contactCB.IsValid() && g_fiber.emptyFlow.IsValid();
@@ -1733,9 +1733,9 @@ FiberPreviewGeometry& FiberGeometryFor(renderer::ResourceManager& resources, con
         geometry.finBuilt = true;
         renderer::FiberFinMesh fins;
         if (renderer::BuildFiberFins(mesh, fins) && !fins.m_indices.empty()) {
-            geometry.finVertices = resources.CreateVertexBuffer(fins.m_vertices.data(),
+            geometry.finVertices = resources.Buffers().CreateVertex(fins.m_vertices.data(),
                 fins.m_vertices.size() * sizeof(renderer::FiberFinVertex), sizeof(renderer::FiberFinVertex));
-            geometry.finIndices = resources.CreateIndexBuffer(fins.m_indices.data(),
+            geometry.finIndices = resources.Buffers().CreateIndex(fins.m_indices.data(),
                 static_cast<std::uint32_t>(fins.m_indices.size()));
             geometry.finIndexCount = static_cast<std::uint32_t>(fins.m_indices.size());
         }
@@ -1758,7 +1758,7 @@ FiberPreviewGeometry& FiberGeometryFor(renderer::ResourceManager& resources, con
             roots.clear();
         }
         if (!roots.empty()) {
-            geometry.blades = resources.CreateGpuLocalStructuredBuffer(roots.data(),
+            geometry.blades = resources.Buffers().CreateGpuLocalStructured(roots.data(),
                 static_cast<std::uint32_t>(roots.size()), sizeof(renderer::FiberBladeRoot));
             geometry.bladeCount = geometry.blades.IsValid() ? static_cast<std::uint32_t>(roots.size()) : 0;
         }
@@ -1783,7 +1783,7 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
         FiberPreviewWarning("material data has not been rebuilt for the shader layout");
         return false;
     }
-    const auto capability = resources.GetShaderCapabilities(gpu.shader);
+    const auto capability = resources.Shaders().GetCapabilities(gpu.shader);
     const bool compatible = (capability.vertex == renderer::ShaderVertexContract::FIBER_SHELL
             && (mode == FiberMode::Shell || mode == FiberMode::Hybrid))
         || (capability.vertex == renderer::ShaderVertexContract::FIBER_FIN && mode == FiberMode::Fin)
@@ -1802,7 +1802,7 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
         ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(gpu.shaderPath))
         : asset::AssetManager::ResolveAssetPath(gpu.shaderPath);
     if (g_fiber.familyPath != path || g_fiber.familyPrimary != gpu.shader
-        || g_fiber.familyVersion != resources.GetShaderVersion()) {
+        || g_fiber.familyVersion != resources.Shaders().Version()) {
         g_fiber.familyPath = path;
         g_fiber.familyPrimary = gpu.shader;
         g_fiber.familyShaders = {};
@@ -1811,7 +1811,7 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
         g_fiber.familyFinValid = false;
         g_fiber.familyWarning.clear();
         if (!path.ends_with(".hlsl")) {
-            g_fiber.familyVersion = resources.GetShaderVersion();
+            g_fiber.familyVersion = resources.Shaders().Version();
             FiberPreviewWarning("project family requires a .hlsl primary shader");
             return false;
         }
@@ -1822,9 +1822,9 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
         const size_t skinCount = capability.vertex == renderer::ShaderVertexContract::FIBER_BLADE ? 1 : 2;
         for (size_t pass = 0; pass < 5; ++pass) {
             for (size_t skin = 0; skin < skinCount; ++skin) {
-                const auto handle = resources.LoadShader(stem + (skin ? "Skinned" : "") + suffixes[pass] + ".hlsl");
+                const auto handle = resources.Shaders().Load(stem + (skin ? "Skinned" : "") + suffixes[pass] + ".hlsl");
                 const auto* native = resources.Get(handle);
-                if (!native || resources.GetShaderCapabilities(handle).vertex != capability.vertex
+                if (!native || resources.Shaders().GetCapabilities(handle).vertex != capability.vertex
                     || !renderer::HasFiberMaterialPrefix(native->GetDescriptor()) || !reference
                     || !renderer::HaveMatchingFiberMaterialLayouts(reference->GetDescriptor(), native->GetDescriptor())) {
                     valid = false;
@@ -1839,9 +1839,9 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
             bool validFins = true;
             for (size_t pass = 0; pass < 5; ++pass) {
                 for (size_t skin = 0; skin < 2; ++skin) {
-                    const auto handle = resources.LoadShader(stem + "Fin" + (skin ? "Skinned" : "") + suffixes[pass] + ".hlsl");
+                    const auto handle = resources.Shaders().Load(stem + "Fin" + (skin ? "Skinned" : "") + suffixes[pass] + ".hlsl");
                     const auto* native = resources.Get(handle);
-                    if (!native || resources.GetShaderCapabilities(handle).vertex != renderer::ShaderVertexContract::FIBER_FIN
+                    if (!native || resources.Shaders().GetCapabilities(handle).vertex != renderer::ShaderVertexContract::FIBER_FIN
                         || !renderer::HasFiberMaterialPrefix(native->GetDescriptor())
                         || !renderer::HaveMatchingFiberMaterialLayouts(reference->GetDescriptor(), native->GetDescriptor())) {
                         validFins = false;
@@ -1854,7 +1854,7 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
                 g_fiber.familyFinShaders = {};
             }
         }
-        g_fiber.familyVersion = resources.GetShaderVersion();
+        g_fiber.familyVersion = resources.Shaders().Version();
     }
     if (!g_fiber.familyValid) {
         FiberPreviewWarning("incomplete family, mismatched capability or material layout");
@@ -1899,7 +1899,7 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
                 if (g_fiber.appearanceCB.IsValid()) {
                     resources.Release(g_fiber.appearanceCB);
                 }
-                g_fiber.appearanceCB = resources.CreateConstantBuffer(static_cast<uint32_t>(bytes.size()));
+                g_fiber.appearanceCB = resources.Buffers().CreateConstant(static_cast<uint32_t>(bytes.size()));
                 g_fiber.appearanceBytes.clear();
             }
             if (g_fiber.appearanceBytes != bytes) {
@@ -1962,7 +1962,7 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
 
     bool drew = false;
     if (drawFins && geometry.finIndexCount > 0) {
-        call.shader = appearanceFinShader.IsValid() ? appearanceFinShader : resources.LoadShader(kFiberFinShader);
+        call.shader = appearanceFinShader.IsValid() ? appearanceFinShader : resources.Shaders().Load(kFiberFinShader);
         call.vertexBuffer = geometry.finVertices;
         call.indexBuffer = geometry.finIndices;
         call.indexCount = geometry.finIndexCount;
@@ -1972,7 +1972,7 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
         }
     }
     if (drawShells) {
-        call.shader = appearanceShader.IsValid() ? appearanceShader : resources.LoadShader(kFiberShellShader);
+        call.shader = appearanceShader.IsValid() ? appearanceShader : resources.Shaders().Load(kFiberShellShader);
         call.vertexBuffer = mesh.vertexBuffer;
         call.indexBuffer = mesh.indexBuffer;
         call.indexCount = mesh.indexCount;
@@ -1983,7 +1983,7 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
         }
     }
     if (drawBlades && geometry.bladeCount > 0) {
-        call.shader = appearanceShader.IsValid() ? appearanceShader : resources.LoadShader(kFiberBladeShader);
+        call.shader = appearanceShader.IsValid() ? appearanceShader : resources.Shaders().Load(kFiberBladeShader);
         call.vertexBuffer = {};
         call.indexBuffer = {};
         call.indexCount = 0;
@@ -2312,7 +2312,7 @@ bool BuildGpuData(GpuData& gpu,
     }
 
     if (!gpu.shader.IsValid()) {
-        gpu.shader = resources.LoadShader(gpu.shaderPath);
+        gpu.shader = resources.Shaders().Load(gpu.shaderPath);
     }
     auto* shader = resources.Get(gpu.shader);
     if (!shader) {
@@ -2347,7 +2347,7 @@ bool BuildGpuData(GpuData& gpu,
         asset::TextureImportSettings settings;
         const bool flipGreen = asset::GetCachedTextureImportSettings(loadPath, settings)
             && settings.flipGreen;
-        gpu.textures[binding.slot] = resources.LoadTexture(loadPath, flipGreen);
+        gpu.textures[binding.slot] = resources.Textures().Load(loadPath, flipGreen);
     }
     gpu.parallaxDepthOffset = UINT32_MAX;
     if (!descriptor.IsValid()) {
@@ -2363,7 +2363,7 @@ bool BuildGpuData(GpuData& gpu,
                 asset::TextureImportSettings settings;
                 const bool flipGreen = asset::GetCachedTextureImportSettings(loadPath, settings)
                     && settings.flipGreen;
-                gpu.textures[slot] = resources.LoadTexture(loadPath, flipGreen);
+                gpu.textures[slot] = resources.Textures().Load(loadPath, flipGreen);
             }
         }
     }
@@ -2410,7 +2410,7 @@ bool BuildGpuData(GpuData& gpu,
     }
 
     if (!gpu.materialCB.IsValid()) {
-        gpu.materialCB = resources.CreateConstantBuffer(descriptor.cbufferSize);
+        gpu.materialCB = resources.Buffers().CreateConstant(descriptor.cbufferSize);
     }
     if (!gpu.materialCB.IsValid()) {
         return false;
@@ -2465,14 +2465,14 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                             desc.channel != Channel::Wireframe &&
                             ChannelSupported(desc.flavor, desc.channel);
     if (useChannel && !g_shared.channelShader.IsValid()) {
-        g_shared.channelShader = resources.LoadShader(kChannelShader);
+        g_shared.channelShader = resources.Shaders().Load(kChannelShader);
     }
     const bool channelReady = useChannel && g_shared.channelShader.IsValid();
 
     const bool wireframe = desc.channel == Channel::Wireframe &&
                            ChannelSupported(desc.flavor, Channel::Wireframe);
     if (wireframe && !g_shared.wireframePso.IsValid()) {
-        g_shared.wireframePso = resources.CreatePipelineState({
+        g_shared.wireframePso = resources.Pipelines().Create({
             renderer::RasterizerMode::WIREFRAME,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON });
@@ -2492,7 +2492,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     renderer::ResourceHandle<renderer::ConstantBufferTag> objectCBForDraw = g_shared.objectCB;
     if (desc.flavor == Flavor::Terrain && !channelReady) {
         if (!g_shared.terrainCB.IsValid()) {
-            g_shared.terrainCB = resources.CreateConstantBuffer(sizeof(renderer::TerrainObjectCB));
+            g_shared.terrainCB = resources.Buffers().CreateConstant(sizeof(renderer::TerrainObjectCB));
         }
         if (!g_shared.terrainCB.IsValid()) {
             return false;
@@ -2505,7 +2505,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         objectCBForDraw = g_shared.terrainCB;
     } else if (desc.flavor == Flavor::Water && !channelReady) {
         if (!g_shared.waterCB.IsValid()) {
-            g_shared.waterCB = resources.CreateConstantBuffer(sizeof(renderer::WaterCB));
+            g_shared.waterCB = resources.Buffers().CreateConstant(sizeof(renderer::WaterCB));
         }
         if (!g_shared.waterCB.IsValid()) {
             return false;
@@ -2520,7 +2520,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
 
     if (desc.flavor == Flavor::Skinned) {
         if (!g_shared.skinningCB.IsValid()) {
-            g_shared.skinningCB = resources.CreateConstantBuffer(sizeof(SkinningCB));
+            g_shared.skinningCB = resources.Buffers().CreateConstant(sizeof(SkinningCB));
         }
         if (!g_shared.skinningCB.IsValid()) {
             return false;
@@ -2536,7 +2536,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     renderer::ResourceHandle<renderer::ConstantBufferTag> materialCBForDraw;
     if (channelReady) {
         if (!g_shared.channelCB.IsValid()) {
-            g_shared.channelCB = resources.CreateConstantBuffer(sizeof(ChannelCB));
+            g_shared.channelCB = resources.Buffers().CreateConstant(sizeof(ChannelCB));
         }
         if (!g_shared.channelCB.IsValid()) {
             return false;
@@ -2556,7 +2556,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                 if (buffer) {
                     resources.Release(g_shared.parallaxOffCB);
                 }
-                g_shared.parallaxOffCB = resources.CreateConstantBuffer(static_cast<std::uint32_t>(bytes.size()));
+                g_shared.parallaxOffCB = resources.Buffers().CreateConstant(static_cast<std::uint32_t>(bytes.size()));
             }
             if (!g_shared.parallaxOffCB.IsValid()) {
                 return false;
@@ -2639,8 +2639,8 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         // t4 は Water ではさざ波タイル。白や黒で埋めると勾配が一様な傾きへ復号され、
         // プレビューの水面だけ «斜めに倒れた鏡» になるため上書きする。
         if (desc.flavor == Flavor::Water && !channelReady) {
-            drawCall.textures[renderer::srv::WATER_SCENE_DEPTH] = resources.GetDepthTexture(g_shared.sceneRT);
-            drawCall.textures[renderer::srv::WATER_SCENE_COLOR] = resources.GetColorTexture(g_shared.sceneRT);
+            drawCall.textures[renderer::srv::WATER_SCENE_DEPTH] = resources.RenderTargets().GetDepthTexture(g_shared.sceneRT);
+            drawCall.textures[renderer::srv::WATER_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(g_shared.sceneRT);
             const auto& detailNoise = renderer::GetWaterDetailNoise(resources);
             if (detailNoise.texture.IsValid()) {
                 drawCall.textures[renderer::srv::WATER_DETAIL_NOISE] = detailNoise.texture;

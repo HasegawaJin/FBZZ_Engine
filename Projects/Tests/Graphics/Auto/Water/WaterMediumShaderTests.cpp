@@ -108,19 +108,19 @@ protected:
         m_bundle.renderer->SetRenderWhenOccluded(true);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT).parent_path().parent_path();
-        m_probeShader = m_resources->LoadShader((root / "Assets/Shaders/Rendering/WaterMediumProbe.hlsl").generic_string());
-        m_probeState = m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,
+        m_probeShader = m_resources->Shaders().Load((root / "Assets/Shaders/Rendering/WaterMediumProbe.hlsl").generic_string());
+        m_probeState = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        m_probeConstants = m_resources->CreateConstantBuffer(sizeof(WaterMediumProbeConstants));
-        m_lightConstants = m_resources->CreateConstantBuffer(sizeof(WaterMediumProbeLightConstants));
+        m_probeConstants = m_resources->Buffers().CreateConstant(sizeof(WaterMediumProbeConstants));
+        m_lightConstants = m_resources->Buffers().CreateConstant(sizeof(WaterMediumProbeLightConstants));
         m_lightData.rows[1] = {1.0f, 1.0f, 1.0f, 1.0f};
         m_lightData.rows[35] = {0.2f, 0.3f, 0.4f, 0.0f};
-        m_atlasTarget = m_resources->CreateRenderTarget(ATLAS_WIDTH, 1,
+        m_atlasTarget = m_resources->RenderTargets().Create(ATLAS_WIDTH, 1,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
-        m_probeTarget = m_resources->CreateRenderTarget(1, 1,
+        m_probeTarget = m_resources->RenderTargets().Create(1, 1,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
         const uint8_t white[] = {255, 255, 255, 255};
-        m_placeholderAtlas = m_resources->CreateTexture(white, 1, 1);
+        m_placeholderAtlas = m_resources->Textures().Create(white, 1, 1);
         ASSERT_TRUE(m_probeShader.IsValid() && m_probeState.IsValid() && m_probeConstants.IsValid());
         ASSERT_TRUE(m_lightConstants.IsValid());
         ASSERT_TRUE(m_atlasTarget.IsValid() && m_probeTarget.IsValid() && m_placeholderAtlas.IsValid());
@@ -231,7 +231,7 @@ protected:
 
         if (m_mediumTable.IsValid())
             m_resources->Release(m_mediumTable);
-        m_mediumTable = m_resources->CreateStructuredBuffer(rows.data(), totalRows, sizeof(math::Vector4));
+        m_mediumTable = m_resources->Buffers().CreateStructured(rows.data(), totalRows, sizeof(math::Vector4));
         ASSERT_TRUE(m_mediumTable.IsValid());
     }
 
@@ -246,7 +246,7 @@ protected:
         device.SetRenderTarget({}, *m_resources);
         device.EndFrame();
         m_frameOpen = false;
-        m_atlasTexture = m_resources->GetColorTexture(m_atlasTarget);
+        m_atlasTexture = m_resources->RenderTargets().GetColorTexture(m_atlasTarget);
         ASSERT_TRUE(m_atlasTexture.IsValid());
     }
 
@@ -269,7 +269,7 @@ protected:
         device.SetRenderTarget({}, *m_resources);
         device.EndFrame();
         m_frameOpen = false;
-        m_atlasTexture = m_resources->GetColorTexture(m_atlasTarget);
+        m_atlasTexture = m_resources->RenderTargets().GetColorTexture(m_atlasTarget);
         ASSERT_TRUE(m_atlasTexture.IsValid());
     }
 
@@ -508,7 +508,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
 
     m_mediumTable = mediumHandles.waterMediumTable;
     m_bodyCount = mediumHandles.waterMediumBodyCount;
-    m_atlasTexture = m_resources->GetColorTexture(viewTargets.waterMediumAtlasRT);
+    m_atlasTexture = m_resources->RenderTargets().GetColorTexture(viewTargets.waterMediumAtlasRT);
     EXPECT_TRUE(m_atlasTexture.IsValid());
     if (!m_atlasTexture.IsValid()) {
         viewTargets.waterMediumAtlasRT.Release(*m_resources);

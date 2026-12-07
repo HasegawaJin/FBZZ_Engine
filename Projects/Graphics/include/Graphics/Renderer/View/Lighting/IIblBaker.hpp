@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-23
 /// @note HDRI float ピクセルデータを受け取り、4 枚の DDS ファイルを outputDir に GPU Compute
-/// @note       Shader で生成する。Runtime は生成済み DDS を LoadTexture で読むだけ。
+/// @note       Shader で生成する。Runtime は生成済み DDS を Textures().Load で読むだけ。
 /// @note IRenderer::CreateIblBaker(compiledShadersDir) でバックエンド実装を得る。
 /// @note       compiledShadersDir は選択したバックエンドのコンパイル済みシェーダーディレクトリ。
 #pragma once

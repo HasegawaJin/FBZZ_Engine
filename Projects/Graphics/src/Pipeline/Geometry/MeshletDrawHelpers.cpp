@@ -55,7 +55,7 @@ MeshletDrawResources& StateFor(ResourceManager& resources)
     MeshletDrawResources& state = resources.Rendering().Shared().meshletDraw;
 
     // 状態は RenderResources が持つ。Reset では ResourceManager が RenderResources ごと作り直すので、世代は比べない。
-    const uint64_t shaderVersion = resources.GetShaderVersion();
+    const uint64_t shaderVersion = resources.Shaders().Version();
     if (state.shaderVersion != shaderVersion) {
         state.shaderVersion = shaderVersion;
         state.gbufferShader = {};
@@ -76,7 +76,7 @@ ResourceHandle<ShaderTag> MeshletShader(ResourceManager& resources, MeshletDrawR
     if (pass == MeshletDrawPass::SHADOW_MASKED) {
         if (!state.maskedShadowShaderAttempted) {
             state.maskedShadowShaderAttempted = true;
-            state.maskedShadowShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/AlphaShadowMesh.ms.hlsl");
+            state.maskedShadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/AlphaShadowMesh.ms.hlsl");
         }
         const auto* shader = resources.Get(state.maskedShadowShader);
         return shader && shader->IsMeshShader() ? state.maskedShadowShader : ResourceHandle<ShaderTag>{};
@@ -87,7 +87,7 @@ ResourceHandle<ShaderTag> MeshletShader(ResourceManager& resources, MeshletDrawR
         ? state.gbufferShader : state.shadowShader;
     if (!attempted) {
         attempted = true;
-        shader = resources.LoadShader(pass == MeshletDrawPass::GBUFFER
+        shader = resources.Shaders().Load(pass == MeshletDrawPass::GBUFFER
             ? "Assets/Shaders/Pipeline/Deferred/GBufferMesh.ms.hlsl"
             : "Assets/Shaders/Pipeline/Shadow/ShadowMapMesh.ms.hlsl");
     }
@@ -188,7 +188,7 @@ bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, Meshle
         if (bytes > STREAM_BUDGET - state.streamBytes || bytes > UPLOAD_BUDGET - state.uploadedBytes) {
             break;
         }
-        const auto handle = resources.CreateGpuLocalStructuredBuffer(page.words.data(),
+        const auto handle = resources.Buffers().CreateGpuLocalStructured(page.words.data(),
             static_cast<uint32_t>(page.words.size()), sizeof(uint32_t));
         if (!handle.IsValid()) {
             break;
@@ -230,7 +230,7 @@ bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, Meshle
             rows[i] = page < stream.descriptors.size() && source.streamPages[page].depth <= residentDepth
                 ? stream.descriptors[page] : INVALID_BINDLESS_INDEX;
         }
-        const auto table = resources.CreateGpuLocalStructuredBuffer(rows.data(),
+        const auto table = resources.Buffers().CreateGpuLocalStructured(rows.data(),
             static_cast<uint32_t>(rows.size()), sizeof(uint32_t));
         if (!table.IsValid()) {
             return false;
@@ -432,7 +432,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
         }
     }
     MeshletGeometry geometry;
-    const bool clustered = tryClusters && resources.Meshlets().Prepare(resources, item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
+    const bool clustered = tryClusters && resources.Buffers().Meshlets().Prepare(resources, item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
         item.Geometry().vertexCount, item.Geometry().vertexStride, item.Geometry().indexCount, geometry, item.Geometry().clusterLod.get(), paged);
     if (paged && !clustered) {
         return false;
@@ -444,7 +444,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
     if (!clustered && item.Geometry().indexCount < kMeshletMinimumTriangleCount * 3u) {
         return false;
     }
-    if (!clustered && !resources.Meshlets().Prepare(resources, item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
+    if (!clustered && !resources.Buffers().Meshlets().Prepare(resources, item.Geometry().vertexBuffer, item.Geometry().indexBuffer,
         item.Geometry().vertexCount, item.Geometry().vertexStride, item.Geometry().indexCount, geometry)) {
         return false;
     }
@@ -457,8 +457,8 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
 
     BufferResourceMetadata vertexMetadata;
     BufferResourceMetadata blobMetadata;
-    if (!resources.GetBufferMetadata(item.Geometry().vertexBuffer, vertexMetadata)
-        || !resources.GetBufferMetadata(geometry.blob, blobMetadata)
+    if (!resources.Buffers().GetMetadata(item.Geometry().vertexBuffer, vertexMetadata)
+        || !resources.Buffers().GetMetadata(geometry.blob, blobMetadata)
         || vertexMetadata.stride != item.Geometry().vertexStride
         || blobMetadata.sizeBytes < static_cast<uint64_t>(geometry.meshletCount) * sizeof(MeshletDescriptor)) {
         return false;
@@ -518,7 +518,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
         return false;
     }
     if (!state.geometryConstants.IsValid()) {
-        state.geometryConstants = resources.CreateConstantBuffer(sizeof(MeshletGeometryConstants));
+        state.geometryConstants = resources.Buffers().CreateConstant(sizeof(MeshletGeometryConstants));
     }
     if (!state.geometryConstants.IsValid()) {
         return false;
@@ -564,10 +564,10 @@ bool QueueCompactedMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, Mes
     }
     const uint32_t candidates = draw.meshGroupCountX * (instances ? instances->capacity : 1u);
     if (!state.compactShader.IsValid()) {
-        state.compactShader = resources.LoadShader("Assets/Shaders/Pipeline/ClusterMeshletCompact.cs.hlsl");
+        state.compactShader = resources.Shaders().Load("Assets/Shaders/Pipeline/ClusterMeshletCompact.cs.hlsl");
     }
     if (!state.resetShader.IsValid()) {
-        state.resetShader = resources.LoadShader("Assets/Shaders/Pipeline/ClusterMeshletReset.cs.hlsl");
+        state.resetShader = resources.Shaders().Load("Assets/Shaders/Pipeline/ClusterMeshletReset.cs.hlsl");
     }
     const auto ids = state.compactIds.Acquire(resources, instances ? 1u + candidates * 2u : candidates, sizeof(uint32_t));
     const auto args = state.compactArguments.Acquire(resources, 1, 3 * sizeof(uint32_t));
@@ -633,7 +633,7 @@ ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& state = StateFor(resources);
     if (!state.windFrame.IsValid()) {
-        state.windFrame = resources.CreateConstantBuffer(sizeof(PostProcCB));
+        state.windFrame = resources.Buffers().CreateConstant(sizeof(PostProcCB));
     }
     if (state.windFrame.IsValid() && state.windFrameStamp != resources.Lifetime().FrameStamp()) {
         PostProcCB wind{};

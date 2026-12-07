@@ -89,7 +89,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
         return reject();
     }
     if (!resources.Get(rayShared.reflectionReconstructionShader)) {
-        rayShared.reflectionReconstructionShader = resources.LoadShader("Assets/Shaders/RayTracing/RayReflectionReconstruction.cs.hlsl");
+        rayShared.reflectionReconstructionShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayReflectionReconstruction.cs.hlsl");
     }
     if (!resources.Get(rayShared.reflectionReconstructionShader)) {
         return reject();
@@ -115,18 +115,18 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
         const auto count = static_cast<uint32_t>(pixelCount);
         // Null initial data avoids an in-frame upload/Flush; resetHistory writes every output record before reading it.
         for (auto& surface : state.surfaces) {
-            surface = resources.CreateRWStructuredBuffer(nullptr, count, sizeof(RayReflectionSurface));
+            surface = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayReflectionSurface));
         }
         for (auto& history : state.histories) {
-            history = resources.CreateRWStructuredBuffer(nullptr, count, sizeof(RayReflectionHistoryRecord));
+            history = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayReflectionHistoryRecord));
         }
-        state.output = resources.CreateComputeTexture(context.width, context.height);
+        state.output = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
         state.width = context.width; state.height = context.height;
     }
     const auto* currentConstants = resources.Get(state.constants);
     if (!currentConstants || currentConstants->GetSize() < sizeof(RayReflectionReconstructionConstants)) {
         resources.Release(state.constants);
-        state.constants = resources.CreateConstantBuffer(sizeof(RayReflectionReconstructionConstants));
+        state.constants = resources.Buffers().CreateConstant(sizeof(RayReflectionReconstructionConstants));
     }
     const auto bufferReady = [&](ResourceHandle<StructuredBufferTag> handle, uint32_t stride) {
         const auto* buffer = resources.Get(handle);
@@ -150,7 +150,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     std::vector<uint32_t> key;
     AppendVersion(key, rayView.reflection.scene.sceneGeneration);
     AppendVersion(key, rayView.reflection.pathScene.contentRevision);
-    AppendVersion(key, resources.GetShaderVersion());
+    AppendVersion(key, resources.Shaders().Version());
     AppendEpoch(key, resources.Lifetime().CurrentEpoch());
     key.push_back(context.width); key.push_back(context.height); key.push_back(context.cullingMask);
     const auto& camera = context.camera;

@@ -19,6 +19,7 @@
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Passes/Geometry/Lighting/ShadowConstants.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Math/Scalar/MathUtils.hpp>
@@ -206,7 +207,7 @@ DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawI
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
     auto& cache = context.resources.Lifetime().AcquireOwnedSystem<CaptureDrawCache>();
-    const std::array revisions{context.resources.GetShaderVersion(), SceneInput(context).sceneGeneration};
+    const std::array revisions{context.resources.Shaders().Version(), SceneInput(context).sceneGeneration};
     if (cache.revisions != revisions) {
         cache.draws.clear();
         cache.revisions = revisions;
@@ -386,8 +387,8 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
         || !irradiance || !prefilter) {
         return false;
     }
-    OwnedResource<TextureTag> diffuse(resources.RegisterTexture(std::move(irradiance)));
-    OwnedResource<TextureTag> specular(resources.RegisterTexture(std::move(prefilter)));
+    OwnedResource<TextureTag> diffuse(resources.Textures().Register(std::move(irradiance)));
+    OwnedResource<TextureTag> specular(resources.Textures().Register(std::move(prefilter)));
     if (!resources.Get(diffuse.Get()) || !resources.Get(specular.Get())) {
         return false;
     }
@@ -532,6 +533,34 @@ bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeI
     return true;
 }
 
+bool PrepareSurfaceCaptureShading(RenderPassContext& context, const AdvancedGraphicsCB* viewShading)
+{
+    context.surfaceCaptureAdvancedCB = {};
+    if (!viewShading) {
+        return false;
+    }
+    const auto& handles = context.handles;
+    auto& resources = context.resources;
+    const auto* buffer = resources.Get(handles.surfaceCaptureAdvancedCB);
+    if (!buffer || buffer->GetSize() < sizeof(AdvancedGraphicsCB)) {
+        return false;
+    }
+
+    // IBL・天候・Light Probe Volume は主ビューの値を引き継ぐ。AO と接触影は主カメラの画素の値なので、撮影では受けない。
+    AdvancedGraphicsCB shading = *viewShading;
+    shading.screenAoStrength = 0.0f;
+    shading.screenContactShadowStrength = 0.0f;
+    // 撮影の時点でキューブが揃っていなければ、未束縛の SRV を引かせず環境光の代替へ戻す。
+    const bool iblBound = handles.iblIrradiance.IsValid() && handles.iblPrefilter.IsValid() && handles.iblBrdfLut.IsValid();
+    if (!iblBound) {
+        shading.iblIntensity = 0.0f;
+    }
+
+    resources.Update(handles.surfaceCaptureAdvancedCB, &shading, sizeof(shading));
+    context.surfaceCaptureAdvancedCB = handles.surfaceCaptureAdvancedCB;
+    return true;
+}
+
 bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, std::string passName,
     std::vector<AuxiliaryRenderView> views, const AtmosphereCB& atmosphere, bool allowCulling)
 {
@@ -547,7 +576,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
     for (auto& view : views) {
         const auto* target = resources.Get(view.target);
         if (!target || target->IsReversedZ() || target->GetColorCount() != 1
-            || !resources.GetDepthTexture(view.target).IsValid()) {
+            || !resources.RenderTargets().GetDepthTexture(view.target).IsValid()) {
             return false;
         }
         if (view.targetName.empty() || !names.insert(view.targetName).second || !targets.insert(view.target.id).second) {
@@ -591,7 +620,7 @@ bool ReflectionProbeResources::Update(RenderPassContext& context, RenderReflecti
     OwnedResource<RenderTargetTag> replacement;
     input.target = runtimeCubeRT.Get();
     if (runtimeResolution != input.resolution || !context.resources.Get(input.target)) {
-        replacement.Reset(context.resources.CreateCubemapRenderTarget(input.resolution, 1));
+        replacement.Reset(context.resources.RenderTargets().CreateCubemap(input.resolution, 1));
         input.target = replacement.Get();
     }
     if (!input.target.IsValid()) {

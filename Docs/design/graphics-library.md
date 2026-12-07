@@ -243,17 +243,17 @@ Graphics の ResourceManager は GPU 作成・ハンドル解決・アップロ�
 
 外部アセットは Engine がデコード済みデータまたは解決済みソースを渡す。組み込みシェーダーと include は、Graphics の `ShaderSourceProvider` 契約でバイト列・論理名・依存情報を受ける。Engine 実装は現在のプロジェクト / SDK 探索順を維持し、単独利用側は通常のディレクトリ実装を使える。DXC・GPU テクスチャ形式の処理は Graphics の非公開実装に置く。
 
-既存の LoadShader / LoadTexture 等は移行中 Engine 側の互換窓口として残せるが、Graphics 内部から Engine のロード関数や `ResourceManager::Active()` を呼ばない。GraphicsContext と ResourceManager の参照を明示的に渡す。既存 `AssetPathService` の登録式の入口もこの境界へ統合する。
+既存の `Shaders().Load` / `Textures().Load` 等は移行中 Engine 側の互換窓口として残せるが、Graphics 内部から Engine のロード関数や `ResourceManager::Active()` を呼ばない。GraphicsContext と ResourceManager の参照を明示的に渡す。既存 `AssetPathService` の登録式の入口もこの境界へ統合する。
 
 シェーダーの正本・複製・`.meta` の GUID はこの分離で移動しない。SDK へのシェーダー同梱は維持する。HLSL を変更する段ではエンジン・GreenWare・GameHub テンプレートの全コピーを検索して更新する。
 
-`ResourceManager` は 3 つの部品と作成・読み込みの関数でできている。`ResourceRegistry`（`ResourceRegistry.hpp` / `.cpp`）は 9 つの型別プールと、ハンドルから実体の解決・内容の更新・個別の返却・生死の照合・バッファのメタデータを持つ。型ごとの違いは `ResourceTraits<Tag>` の特殊化 1 組に集め、`Get` / `Release` / `Update` / `IsLive` はタグで引くテンプレートである。`ResourceManager` はこのクラスを public 継承するので、呼び出し側は `resources.Get(handle)` のまま使える。`ResourceLifetime`（`resources.Lifetime()`）は寿命で、持ち主の登録・`AcquireOwnedSystem<T>`・`Reset`・`CurrentEpoch`・`AdvanceFrame`・描画先の切り離し・終了時の解放・生存 Manager の台帳を持つ。`ResourceDiagnostics`（`resources.Diagnostics()`）は生存資源の集計とリーク見張りを持つ。`ResourceManager.cpp` は構築と破棄の順序、`ResourceManagerCreation.cpp` は生成と読み込み（`Create*`・`Load*`・`Reload*`・`Register*`）、`ResourceManagerBuiltins.cpp` は組み込み資源（白テクスチャ・エラー材質）、`ResourceManagerQueries.cpp` は問い合わせと更新の窓口である。型別の保管庫への分割は後続の段階（RM2）で行い、このときに部品の間の `m_manager` 参照も外す。実体の型ごとの関数は DLL をまたぐため、非テンプレートの静的関数を export し、ヘッダーのテンプレートはそれへ転送するだけにしている。
+`ResourceManager` は登録簿と 5 つの種類別の窓口、寿命、診断でできている。`ResourceRegistry`（`ResourceRegistry.hpp` / `.cpp`）は 9 つの型別プールと、ハンドルから実体の解決・内容の更新・個別の返却・生死の照合・付随表（シェーダーのキャッシュと能力、バッファのメタデータ、メッシュレットのキャッシュ、描画先の色・深度の SRV 表、空の照明）を持つ。型ごとの違いは `ResourceTraits<Tag>` の特殊化 1 組に集め、`Get` / `Release` / `Update` / `IsLive` はタグで引くテンプレートである。`ResourceManager` はこのクラスを public 継承するので、呼び出し側は `resources.Get(handle)` のまま使える。登録簿は ResourceManager への参照を持たない。描画スレッドでの返却に要る判断（描画先の切り離しとスレッドの確認）は登録簿の `ReleaseOnRenderThread` が持つ。実体を作る窓口は種類ごとに別のクラスで、いずれも登録簿へ書ける唯一の friend である。`TextureStore`（`resources.Textures()`）はファイル読み込みのキャッシュ・公開・退避・ストリーミング・生成・アップロード・白テクスチャを、`ShaderLibrary`（`resources.Shaders()`）はシェーダーの読み込み・再読み込み・能力・エラー材質を、`BufferStore`（`resources.Buffers()`）は頂点・添字・定数・構造化・加速構造のバッファの生成と状態・メタデータ・メッシュレット・定数バッファの一括更新を、`RenderTargetStore`（`resources.RenderTargets()`）は描画先と計算・動的テクスチャの生成と SRV の問い合わせを、`PipelineStateStore`（`resources.Pipelines()`）はパイプライン状態の生成を持つ。加速構造は専用の窓口を作らず BufferStore に置く。プールは登録簿の `m_accelerationStructures`、構築は IRayTracingDevice の非公開の入口で、バッファの状態・メタデータ・同期の契約（`BufferStateReadScope`）と同じ CPU 記録キューを共有し、種類ごとのまとまりとして独立した状態を持たないためである。`ResourceLifetime`（`resources.Lifetime()`）は寿命で、持ち主の登録・`AcquireOwnedSystem<T>`・`Reset`・`CurrentEpoch`・`AdvanceFrame`・描画先の切り離し・終了時の解放・生存 Manager の台帳を持つ。`ResourceDiagnostics`（`resources.Diagnostics()`）は生存資源の集計とリーク見張りを持つ。`ResourceManager` 自身に残るのは構築と破棄の順序、7 つの窓口、`Rendering()`・`ReleaseRenderView`・`Active()` だけで、種類別の関数は持たない。以前の friend（InstanceBatcher・Material・TicketFactory・BufferStateReadScope・TextureCache・CpuShadowTransferScope・RendererFactory）は公開の窓口へ置き換えた。BufferStateReadScope だけは読みの証明を発行する権限のため `BufferStore` の friend として残している。実体の型ごとの関数は DLL をまたぐため、非テンプレートの静的関数を export し、ヘッダーのテンプレートはそれへ転送するだけにしている。
 
 ### 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 
 GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/Renderer/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が世代の値を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
 
-ResourceManager は持ち主の登録簿を持ち、次の順で通知する。どれも資源管理スレッド（描画フレームの外）で呼び、`Execute` 中には呼ばない。実体の確保・解放は ResourceManager の API が描画スレッドへ同期するので、フック内で `CreateConstantBuffer` / `Release` を直接呼んでよい。
+ResourceManager は持ち主の登録簿を持ち、次の順で通知する。どれも資源管理スレッド（描画フレームの外）で呼び、`Execute` 中には呼ばない。実体の確保・解放は ResourceManager の API が描画スレッドへ同期するので、フック内で `Buffers().CreateConstant` / `Release` を直接呼んでよい。
 
 | 時点 | 呼ばれるフック |
 |---|---|

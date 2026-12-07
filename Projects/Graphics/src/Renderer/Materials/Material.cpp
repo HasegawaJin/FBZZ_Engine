@@ -53,7 +53,7 @@ private:
 } // namespace
 
 MaterialTransferPayloadScope::MaterialTransferPayloadScope(ResourceManager& resources) noexcept
-    : m_previous(s_currentMaterialTransfer), m_resources(&resources), m_facade(&resources.m_renderer)
+    : m_previous(s_currentMaterialTransfer), m_resources(&resources), m_facade(&resources.Buffers().MaterialTransferRenderer())
     , m_resourceInstance(resources.GetInstanceId())
 {
     if (m_previous) {
@@ -75,7 +75,7 @@ std::shared_ptr<const OwnedConstantBufferData> MaterialTransferPayloadScope::Cop
     auto* scope = s_currentMaterialTransfer;
     if (!scope || !scope->m_eligible || scope->m_busy || scope->m_resources != &resources
         || scope->m_resourceInstance != resources.GetInstanceId()
-        || !resources.IsMaterialTransferProducer(scope->m_facade)
+        || !resources.Buffers().IsMaterialTransferProducer(scope->m_facade)
         || bytes.empty() || bytes.size() > MAX_PAYLOAD_BYTES) {
         return {};
     }
@@ -163,7 +163,7 @@ void Material::Init(ResourceManager& resources, uint32_t cbufferSize, Where wher
         paramsBuffer = {};
     }
     if (cbufferSize > 0) {
-        paramsBuffer = resources.CreateConstantBuffer(cbufferSize, where);
+        paramsBuffer = resources.Buffers().CreateConstant(cbufferSize, where);
     }
 }
 
@@ -210,7 +210,7 @@ void Material::Upload(ResourceManager& resources, const ShaderDescriptor& desc, 
     }
 
     if (auto payload = material_transfer_detail::MaterialTransferPayloadScope::CopyOrReuse(resources, paramData)) {
-        resources.UpdateOwnedMaterialBytes(paramsBuffer, std::move(payload));
+        resources.Buffers().UpdateOwnedMaterialBytes(paramsBuffer, std::move(payload));
     }
     else {
         resources.Update(paramsBuffer, paramData.data(),

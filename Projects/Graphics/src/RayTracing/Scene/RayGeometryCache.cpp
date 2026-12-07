@@ -155,7 +155,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         if (found == m_geometry.end()) {
             AccelerationStructureDesc desc;
             desc.geometries.push_back(geometry.triangles);
-            const auto handle = resources.CreateAccelerationStructure(desc);
+            const auto handle = resources.Buffers().CreateAccelerationStructure(desc);
             if (!handle.IsValid()) {
                 return fail();
             }
@@ -256,7 +256,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         result.hitRecords = existing->gpu.hitRecords;
     }
     else {
-        result.hitRecords = resources.CreateStructuredBuffer(records.data(),
+        result.hitRecords = resources.Buffers().CreateStructured(records.data(),
             static_cast<uint32_t>(records.size()), sizeof(RayHitRecord));
         createdHitRecords = true;
     }
@@ -264,7 +264,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         result.surfaceMaterials = existing->gpu.surfaceMaterials;
     }
     else {
-        result.surfaceMaterials = resources.CreateStructuredBuffer(surfaces.data(),
+        result.surfaceMaterials = resources.Buffers().CreateStructured(surfaces.data(),
             static_cast<uint32_t>(surfaces.size()), sizeof(RaySurfaceRecord));
         createdSurfaceMaterials = true;
     }
@@ -278,7 +278,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         AccelerationStructureDesc topDesc;
         topDesc.kind = AccelerationStructureKind::TOP_LEVEL;
         topDesc.instances = instances;
-        result.topLevel = resources.CreateAccelerationStructure(topDesc);
+        result.topLevel = resources.Buffers().CreateAccelerationStructure(topDesc);
         createdTopLevel = true;
         if (!resources.Get(result.topLevel)) {
             return fail();

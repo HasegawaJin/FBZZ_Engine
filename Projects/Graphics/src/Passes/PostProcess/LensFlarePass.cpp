@@ -56,7 +56,7 @@ void ExecuteLensFlarePass(RenderPassContext& ctx)
     renderer::ComputeCall brightDC;
     brightDC.shader             = h.bloomDownShader;
     brightDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    brightDC.srvInputs[srv::BLOOM]      = resources.GetColorTexture(ctx.Res().Target(resname::HDR), 0);
+    brightDC.srvInputs[srv::BLOOM]      = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0);
     brightDC.uavOutputs[uav::OUTPUT]      = h.bloomHalf;
     brightDC.dispatchX = (std::max(1u, ctx.width  / 2) + 7) / 8;
     brightDC.dispatchY = (std::max(1u, ctx.height / 2) + 7) / 8;

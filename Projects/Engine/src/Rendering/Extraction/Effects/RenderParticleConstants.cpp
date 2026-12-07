@@ -18,7 +18,7 @@ renderer::ParticleRenderCB BuildParticleRenderConstants(ParticleEmitter& emitter
 {
     if (!resources.Get(emitter.runtime.renderCB.Get())) {
         renderer::ReleaseOwnedResource(emitter.runtime.renderCB);
-        emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
+        emitter.runtime.renderCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
     }
     renderer::ParticleRenderCB constants{};
     constants.renderMode = static_cast<uint32_t>(emitter.settings.renderMode);

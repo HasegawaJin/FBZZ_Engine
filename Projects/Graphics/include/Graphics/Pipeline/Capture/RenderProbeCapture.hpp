@@ -11,6 +11,7 @@ namespace fbzz::renderer {
 
 class Camera;
 struct RenderPassContext;
+struct AdvancedGraphicsCB;
 
 /// @note 値入力と結果の型は RenderData/RenderProbeInput.hpp が持つ。ここは RenderPassContext へ記録する実行側だけを宣言する。
 /// @see Docs/design/graphics-library.md
@@ -26,6 +27,13 @@ FBZZ_GRAPHICS_API bool CaptureReflectionProbe(RenderPassContext&, const RenderRe
 /// @return 必須の描画資源が無い場合は false。
 FBZZ_GRAPHICS_API bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeInput& input,
     const Camera& camera, std::span<const uint32_t> excludedIndices);
+/// @brief 鏡などの面撮影で、材質が主ビューと同じ IBL・天候・Light Probe Volume で照らされるよう b8 を用意する。
+/// @param[in,out] context 撮影するビューの文脈。成功時は surfaceCaptureAdvancedCB に撮影用の定数バッファを設定する。
+///                        呼出側は撮影を終えたら surfaceCaptureAdvancedCB を空に戻す (キューブ撮影へ持ち越さない)。
+/// @param[in] viewShading 主ビューがこのフレームに確定した b8。null なら何もせず、材質は IBL なしの環境光で照らされる。
+/// @return 撮影用の b8 を設定した場合は true。共有の定数バッファが無いときも false。
+/// @note 画面空間 AO と接触影は主カメラの画素に対応するため 0 にする。撮影時に IBL のキューブが揃っていなければ IBL も切る。
+FBZZ_GRAPHICS_API bool PrepareSurfaceCaptureShading(RenderPassContext& context, const AdvancedGraphicsCB* viewShading);
 
 FBZZ_GRAPHICS_API void BakeLightProbe(RenderPassContext&, const RenderLightProbeInput&, int, ResourceHandle<TextureTag>);
 FBZZ_GRAPHICS_API void DilateLightProbeVolume(RenderPassContext&, const RenderLightProbeInput&);

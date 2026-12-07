@@ -65,7 +65,7 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
         dc.pipelineState = h.selectionMaskPSO;
         dc.constantBuffers[cb::CAMERA] = h.frameCB;
         dc.constantBuffers[cb::MATERIAL] = h.objectMaskCB;
-        dc.textures[srv::DEPTH] = ctx.resources.GetDepthTexture(ctx.Res().Target(resname::HDR));
+        dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         if (object.skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid()) {
             batcher.Flush();
             ctx.resources.Update(h.objectCB, &constants, sizeof(constants));

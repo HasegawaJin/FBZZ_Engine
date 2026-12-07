@@ -62,7 +62,11 @@ FBZZ_ENGINE_API ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(Rend
 /// @brief 有効な鏡面ごとの 2D ターゲットをシーン材質の同期前に slot 0 の albedo へ設定する。
 FBZZ_ENGINE_API void PrepareSurfaceCaptureMaterials(RenderPassContext& context);
 /// @brief 有効な鏡面のみ所有者のワールド姿勢から描画する。主シーンの IBL は変更しない。
-FBZZ_ENGINE_API void ExecuteSurfaceCapturePass(RenderPassContext& context);
+/// @param[in,out] context 撮影するビューの文脈。撮影の間だけ surfaceCaptureAdvancedCB を載せ、戻る前に空へ戻す。
+/// @param[in] viewShading 主ビューがこのフレームに確定した b8。材質は主ビューと同じ IBL・天候・Light Probe Volume で
+///                        照らされる。null なら従来どおり IBL を使わずに照らす。
+FBZZ_ENGINE_API void ExecuteSurfaceCapturePass(RenderPassContext& context,
+    const renderer::AdvancedGraphicsCB* viewShading = nullptr);
 
 /// @brief このフレームのライティングが引く Light Probe Volume (最大 2 つ)。
 struct LightProbeVolumeSelection {

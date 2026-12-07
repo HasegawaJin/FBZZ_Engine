@@ -135,7 +135,7 @@ struct UIImage {
     std::string   overrideTexturePath = {}; ///< 状態や実行時入力によって使用する、テクスチャ参照の上書きパス。
     bool          hasTextureOverride = false; ///< 割り当て済みテクスチャに対して実行時の上書きがあるかどうか。
 
-    std::string   loadedTexturePath = {}; ///< ランタイム専用: 最後にロードしたパスをキャッシュし、毎フレームの LoadTexture を回避する。
+    std::string   loadedTexturePath = {}; ///< ランタイム専用: 最後にロードしたパスをキャッシュし、毎フレームの Textures().Load を回避する。
     math::Vector2 resolvedSpriteUvMin = { 0.0f, 0.0f }; ///< Spriteサブアセット参照時に.metaから解決したUV。通常TextureではuvMin/uvMaxを使う。
     math::Vector2 resolvedSpriteUvMax = { 1.0f, 1.0f }; ///< 解決済みスプライトのアトラス上の UV 矩形の最大端。
     math::Vector4 resolvedSpriteBorder = { 0.0f, 0.0f, 0.0f, 0.0f }; ///< 左・上・右・下の順 [px]。

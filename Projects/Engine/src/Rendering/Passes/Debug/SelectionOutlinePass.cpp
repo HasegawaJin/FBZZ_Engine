@@ -57,13 +57,13 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
     outlineDC.constantBuffers[renderer::cb::POSTPROC] = h.postprocCB;
     outlineDC.textures[renderer::srv::POST_COLOR] = h.postProcessInput.IsValid()
         ? h.postProcessInput
-        : resources.GetColorTexture(ctx.Res().Target(renderer::resname::LDR), 0);
-    outlineDC.textures[renderer::srv::MASK_COLOR] = resources.GetColorTexture(res.Target(renderer::resname::SELECTION_MASK), 0);
-    outlineDC.textures[renderer::srv::DEPTH] = resources.GetDepthTexture(ctx.Res().Target(renderer::resname::HDR));
-    outlineDC.textures[renderer::srv::MASK_DEPTH] = resources.GetDepthTexture(res.Target(renderer::resname::SELECTION_MASK));
+        : resources.RenderTargets().GetColorTexture(ctx.Res().Target(renderer::resname::LDR), 0);
+    outlineDC.textures[renderer::srv::MASK_COLOR] = resources.RenderTargets().GetColorTexture(res.Target(renderer::resname::SELECTION_MASK), 0);
+    outlineDC.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(renderer::resname::HDR));
+    outlineDC.textures[renderer::srv::MASK_DEPTH] = resources.RenderTargets().GetDepthTexture(res.Target(renderer::resname::SELECTION_MASK));
     r.Submit(outlineDC, resources);
 
-    h.fxaaInput = resources.GetColorTexture(output, 0);
+    h.fxaaInput = resources.RenderTargets().GetColorTexture(output, 0);
 }
 
 } // namespace fbzz::scene

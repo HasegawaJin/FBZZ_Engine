@@ -81,7 +81,7 @@ void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resour
 
         const auto assetGeneration = asset::AssetManager::GetAssetGeneration();
         const auto resourceEpoch = resources.Lifetime().CurrentEpoch();
-        const auto buffer = resources.CreateConstantBuffer(sizeof(palette));
+        const auto buffer = resources.Buffers().CreateConstant(sizeof(palette));
         if (!buffer.IsValid() || !resourceEpoch.IsCurrent(resources)) {
             continue;
         }

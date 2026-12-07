@@ -26,9 +26,9 @@ std::unique_ptr<Model> ImportStaticModel(const aiScene* scene,
         auto indices = ImportIndices(src);
 
         auto mesh = std::make_unique<renderer::Mesh>();
-        mesh->vertexBuffer = resources.CreateVertexBuffer(
+        mesh->vertexBuffer = resources.Buffers().CreateVertex(
             vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
-        mesh->indexBuffer = resources.CreateIndexBuffer(
+        mesh->indexBuffer = resources.Buffers().CreateIndex(
             indices.data(), static_cast<uint32_t>(indices.size()));
         mesh->vertexCount = static_cast<uint32_t>(vertices.size());
         mesh->indexCount  = static_cast<uint32_t>(indices.size());

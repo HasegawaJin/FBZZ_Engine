@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-14
 ///
-/// 受けられない欄がドロップだけ受理すると、LoadTexture が "::sprite::" を落として読むので
+/// 受けられない欄がドロップだけ受理すると、Textures().Load が "::sprite::" を落として読むので
 /// エラーにならずアトラス全面が出る。宣言はフィルター文字列の ".sprite" 1 か所きり
 /// (規約は Docs/design/sprite-reference.md)。
 #include <TestKit/TestKit.hpp>

@@ -23,7 +23,7 @@ public:
 
     void CreateResources(renderer::ResourceManager& resources) override
     {
-        m_buffer = resources.CreateConstantBuffer(16);
+        m_buffer = resources.Buffers().CreateConstant(16);
         ++m_createCount;
     }
 

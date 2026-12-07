@@ -131,8 +131,8 @@ bool HasInitialOccluderBuffers(ResourceManager& resources, const RenderMeshItem&
 {
     BufferResourceMetadata vertexMetadata{};
     BufferResourceMetadata indexMetadata{};
-    if (!resources.GetBufferMetadata(item.Geometry().vertexBuffer, vertexMetadata)
-        || !resources.GetBufferMetadata(item.Geometry().indexBuffer, indexMetadata)) {
+    if (!resources.Buffers().GetMetadata(item.Geometry().vertexBuffer, vertexMetadata)
+        || !resources.Buffers().GetMetadata(item.Geometry().indexBuffer, indexMetadata)) {
         return false;
     }
     const bool readableVertices = vertexMetadata.live && vertexMetadata.cpuReadable && !vertexMetadata.gpuWritable
@@ -305,10 +305,10 @@ bool DrawOpaqueOccluderDepth(RenderPassContext& ctx)
     auto& resources = ctx.resources;
     auto& shared = resources.Rendering().Shared();
     if (!resources.Get(shared.opaqueOccluderDepthShader)) {
-        shared.opaqueOccluderDepthShader = resources.LoadShader("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
+        shared.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
     }
     if (ctx.isDeferred && !resources.Get(shared.opaqueOccluderMaterialCB)) {
-        shared.opaqueOccluderMaterialCB = resources.CreateConstantBuffer(96);
+        shared.opaqueOccluderMaterialCB = resources.Buffers().CreateConstant(96);
     }
     if (!resources.Get(shared.opaqueOccluderDepthShader) || !resources.Get(ctx.handles.frameCB)
         || !resources.Get(ctx.handles.objectCB)
@@ -408,7 +408,7 @@ void RequestOpaqueOccluderPipelines(PipelineRequestSink& sink, const RenderPassC
     auto& resources = ctx.resources;
     auto& shared = resources.Rendering().Shared();
     if (!resources.Get(shared.opaqueOccluderDepthShader)) {
-        shared.opaqueOccluderDepthShader = resources.LoadShader("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
+        shared.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
     }
     for (const auto& object : scene->Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx, object)
@@ -483,10 +483,10 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
     auto& resources = ctx.resources;
     auto& shared = resources.Rendering().Shared();
     if (!resources.Get(shared.meshOcclusionShader)) {
-        shared.meshOcclusionShader = resources.LoadShader("Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl");
+        shared.meshOcclusionShader = resources.Shaders().Load("Assets/Shaders/Pipeline/MeshOcclusionCull.cs.hlsl");
     }
     if (!resources.Get(shared.meshOcclusionViewCB)) {
-        shared.meshOcclusionViewCB = resources.CreateConstantBuffer(sizeof(MeshOcclusionView));
+        shared.meshOcclusionViewCB = resources.Buffers().CreateConstant(sizeof(MeshOcclusionView));
     }
     if (!resources.Get(shared.meshOcclusionShader) || !resources.Get(shared.meshOcclusionViewCB)) {
         return;
@@ -686,7 +686,7 @@ ResourceHandle<PipelineStateTag> GetOrCreateCachedMaterialPSO(
             }
         }
     }
-    auto handle = resources.CreatePipelineState(desc);
+    auto handle = resources.Pipelines().Create(desc);
     s_cache[desc] = handle;
     return handle;
 }

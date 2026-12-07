@@ -127,7 +127,7 @@ void ApplyAlbedoSpriteUv(std::string_view albedoReference,
         }
     } else if (resolver.GetMissPolicy() == asset::StreamedTextureResolver::MissPolicy::Synchronous) {
         const std::string absoluteTexturePath = asset::AssetManager::ResolveAssetPath(texturePath);
-        if (const renderer::ITexture* texture = resources.Get(resources.LoadTexture(absoluteTexturePath))) {
+        if (const renderer::ITexture* texture = resources.Get(resources.Textures().Load(absoluteTexturePath))) {
             sourceWidth = texture->GetWidth();
             sourceHeight = texture->GetHeight();
         }
@@ -318,7 +318,7 @@ bool EffectiveMaterialWitnessMatches(const material_detail::EffectiveMaterialTem
 {
     return value.slot == slot && value.asset == material && value.assetHandle == handle
         && value.resourceOwner == resources.GetInstanceId() && value.resourceEpoch.IsCurrent(resources)
-        && value.shaderVersion == resources.GetShaderVersion() && value.shader == shader && value.skinned == skinned
+        && value.shaderVersion == resources.Shaders().Version() && value.shader == shader && value.skinned == skinned
         && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, descriptor);
 }
 
@@ -330,7 +330,7 @@ bool EffectiveMaterialInputsCurrent(const MaterialComponent& component, size_t s
     // 同じ所有者が編集されても今回のスナップショットは変わらず、公開時にだけ現在の版との一致を求める。
     return current && current->OwnerToken() == value.slot->OwnerToken()
         && resources.GetInstanceId() == value.resourceOwner && value.resourceEpoch.IsCurrent(resources)
-        && resources.GetShaderVersion() == value.shaderVersion && resources.GetShaderCapabilities(value.shader).vertex == value.vertex;
+        && resources.Shaders().Version() == value.shaderVersion && resources.Shaders().GetCapabilities(value.shader).vertex == value.vertex;
 }
 
 bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemplate& value,
@@ -339,7 +339,7 @@ bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemp
     const auto* shader = resources.Get(value.shader);
     const bool matches = shader && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, shader->GetDescriptor());
     return matches && resources.GetInstanceId() == value.resourceOwner && value.resourceEpoch.IsCurrent(resources)
-        && resources.GetShaderVersion() == value.shaderVersion;
+        && resources.Shaders().Version() == value.shaderVersion;
 }
 
 } // namespace
@@ -356,7 +356,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (warned.insert(reference + "|" + reason).second)
             FBZZ_LOG_WARN("Material '%s': %s -> using %s.", reference.c_str(), reason,
                 GetFallbackMaterialPath(preferSkinnedFallback));
-        return resources.GetErrorMaterial(preferSkinnedFallback);
+        return resources.Shaders().GetErrorMaterial(preferSkinnedFallback);
     };
     // 再入による編集後は再計算し、再試行の上限まで編集が続けば公開を見送る。
     for (size_t attempt = 0; attempt < 2; ++attempt) {
@@ -387,16 +387,16 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             return useErrorMaterial("skinned material assigned to a static mesh");
         }
         if (preferSkinnedFallback && assetData.meshType == asset::MeshType::Surface) {
-            LogSkinnedSurfaceFallbackWarningOnce(assetData.shaderPath); return resources.GetErrorMaterial(true);
+            LogSkinnedSurfaceFallbackWarningOnce(assetData.shaderPath); return resources.Shaders().GetErrorMaterial(true);
         }
 
         const uint64_t owner = resources.GetInstanceId();
         const renderer::ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
-        const uint64_t shaderVersion = resources.GetShaderVersion();
+        const uint64_t shaderVersion = resources.Shaders().Version();
         const bool preparationCandidate = prepared && prepared->source == assetSnapshot
             && prepared->resourceOwner == owner && prepared->resourceEpoch == epoch && prepared->shaderVersion == shaderVersion
             && prepared->shaderPath == assetData.shaderPath && prepared->shader.IsValid() && prepared->descriptor;
-        const auto preparedVertex = preparationCandidate ? resources.GetShaderCapabilities(prepared->shader).vertex
+        const auto preparedVertex = preparationCandidate ? resources.Shaders().GetCapabilities(prepared->shader).vertex
             : renderer::ShaderVertexContract{};
         const auto* preparedNative = preparationCandidate ? resources.Get(prepared->shader) : nullptr;
         const bool preparationLayoutMatches = preparedNative && MaterialShaderLayoutEqual(*prepared->descriptor, preparedNative->GetDescriptor());
@@ -404,12 +404,12 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             && (preparedVertex == renderer::ShaderVertexContract::STANDARD_SURFACE || preparedVertex == renderer::ShaderVertexContract::STANDARD_SKINNED)
             && prepared->bytes.size() == prepared->descriptor->cbufferSize;
         const bool preparationMatches = preparationCandidate && preparationLayoutMatches && (preparedReady || preparedNative);
-        const auto shaderHandle = preparationMatches ? prepared->shader : resources.LoadShader(assetData.shaderPath);
+        const auto shaderHandle = preparationMatches ? prepared->shader : resources.Shaders().Load(assetData.shaderPath);
         const auto* shader = preparedReady ? nullptr : resources.Get(shaderHandle);
         if (!preparedReady && !shader) {
             return useErrorMaterial("shader load failed");
         }
-        const auto vertex = preparedReady ? preparedVertex : resources.GetShaderCapabilities(shaderHandle).vertex;
+        const auto vertex = preparedReady ? preparedVertex : resources.Shaders().GetCapabilities(shaderHandle).vertex;
         if ((preferSkinnedFallback && vertex == renderer::ShaderVertexContract::STANDARD_SURFACE)
             || (!preferSkinnedFallback && vertex == renderer::ShaderVertexContract::STANDARD_SKINNED)) {
             return useErrorMaterial("shader vertex contract does not match mesh");
@@ -419,7 +419,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (!descriptor) {
             descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
         }
-        if (resources.GetInstanceId() != owner || !epoch.IsCurrent(resources) || resources.GetShaderVersion() != shaderVersion
+        if (resources.GetInstanceId() != owner || !epoch.IsCurrent(resources) || resources.Shaders().Version() != shaderVersion
             || component.SlotAt(slotIndex).ReadAuthoring() != slotSnapshot || component.SlotAt(slotIndex).GetMaterialAsset() != handle
             || asset::ReadMaterialAuthoring(handle) != assetSnapshot) {
             continue;

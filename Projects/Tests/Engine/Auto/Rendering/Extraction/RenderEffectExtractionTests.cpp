@@ -117,8 +117,8 @@ TEST_F(RenderEffectExtractionTest, BeamSamplesWorldPositionsOncePerFrame)
 /// @brief カスタム効果を無効にしても、後続のシェーダーと合成設定は同じスロットに残る。
 TEST_F(RenderEffectExtractionTest, CustomPostKeepsEnabledEffectsAtTheirConfiguredSlots)
 {
-    const auto skipped = m_resources.LoadShader("SkippedPost.hlsl");
-    const auto fallback = m_resources.LoadShader("FallbackPost.hlsl");
+    const auto skipped = m_resources.Shaders().Load("SkippedPost.hlsl");
+    const auto fallback = m_resources.Shaders().Load("FallbackPost.hlsl");
     ASSERT_TRUE(skipped.IsValid());
     ASSERT_TRUE(fallback.IsValid());
     m_handles.customPostProcessShaders = {skipped, fallback};

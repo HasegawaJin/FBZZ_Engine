@@ -222,7 +222,7 @@ public:
             m_displayed = false;
         }
         if (!resources.Get(m_texture.Get())) {
-            m_texture.Reset(resources.CreateDynamicTexture(current.width, current.height, renderer::DynamicTextureFormat::RGBA8));
+            m_texture.Reset(resources.RenderTargets().CreateDynamicTexture(current.width, current.height, renderer::DynamicTextureFormat::RGBA8));
         }
         if (auto* texture = resources.Get(m_texture.Get())) {
             const bool uploaded = texture->UpdateRegion(0, 0, current.width, current.height,

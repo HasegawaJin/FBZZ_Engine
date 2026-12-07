@@ -23,7 +23,7 @@ namespace fbzz::scene {
     renderer::ShaderDescriptor& descriptor)
 {
     material.shaderPath = authoring.shaderPath;
-    material.shader = resources.LoadShader(authoring.shaderPath);
+    material.shader = resources.Shaders().Load(authoring.shaderPath);
     if (!material.shader.IsValid()) {
         return false;
     }

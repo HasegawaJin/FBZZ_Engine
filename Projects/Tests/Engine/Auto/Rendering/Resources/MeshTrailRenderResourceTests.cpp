@@ -62,8 +62,8 @@ protected:
         auto mesh = std::make_unique<renderer::Mesh>();
         const float vertices[9]{};
         const uint32_t indices[3]{0, 1, 2};
-        mesh->vertexBuffer = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(float) * 3);
-        mesh->indexBuffer = resources.CreateIndexBuffer(indices, 3);
+        mesh->vertexBuffer = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(float) * 3);
+        mesh->indexBuffer = resources.Buffers().CreateIndex(indices, 3);
         mesh->vertexCount = mesh->indexCount = 3;
         mesh->isSkinned = skinned;
         m_model->meshes.push_back(std::move(mesh));
@@ -166,7 +166,7 @@ TEST_F(MeshTrailRenderResourceTest, ShaderReloadWithoutParametersReturnsTheOldMa
     const auto initial = Extract(m_device, *m_resources);
     ASSERT_NE(m_resources->Get(initial.material), nullptr);
     m_device.m_shaderDescriptor = {};
-    ASSERT_TRUE(m_resources->ReloadShader("TrailOwnership.hlsl").IsValid());
+    ASSERT_TRUE(m_resources->Shaders().Reload("TrailOwnership.hlsl").IsValid());
 
     const auto reloaded = Extract(m_device, *m_resources);
 

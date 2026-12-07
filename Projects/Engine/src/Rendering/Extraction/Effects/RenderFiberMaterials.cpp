@@ -38,7 +38,7 @@ void ResolveFiberMaskTexture(asset::FiberMaterialSettings& settings, const std::
     }
     const renderer::ITexture* texture = resources.Get(slot.m_texture);
     if (!texture) {
-        texture = resources.Get(resources.GetWhiteTexture());
+        texture = resources.Get(resources.Textures().GetWhite());
     }
     settings.m_maskIndex = texture ? texture->GetBindlessIndex() : renderer::INVALID_BINDLESS_INDEX;
 }
@@ -64,10 +64,10 @@ const FiberMaterialEntry& GetFiberMaterial(FiberResources& cache, renderer::Reso
         const std::string maskPath = maskParameter != material->textures.end() ? maskParameter->second : std::string{};
         ResolveFiberMaskTexture(materialEntry.m_settings, maskPath, resources, materialEntry.m_mask);
         if (materialEntry.m_snapshot != authoringSnapshot || materialEntry.m_appearance.resolved
-            || materialEntry.m_shaderVersion != resources.GetShaderVersion()) {
+            || materialEntry.m_shaderVersion != resources.Shaders().Version()) {
             ResolveFiberAppearance(materialEntry.m_appearance, *material, materialEntry.m_settings, materialEntry.m_mask.m_texture, resources);
             materialEntry.m_snapshot = authoringSnapshot;
-            materialEntry.m_shaderVersion = resources.GetShaderVersion();
+            materialEntry.m_shaderVersion = resources.Shaders().Version();
         }
     }
     return materialEntry;

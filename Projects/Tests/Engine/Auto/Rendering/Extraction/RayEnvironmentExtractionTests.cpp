@@ -262,7 +262,7 @@ TEST_F(RayEnvironmentExtractionTest, SameHandleNativeReloadUpdatesExtractionWith
     ASSERT_NE(previousTexture, nullptr);
     const uint64_t textureVersion = previousTexture->GetContentVersion();
     ASSERT_TRUE(WriteCube(m_firstPath, 8));
-    EXPECT_EQ(m_resources->ReloadTexture(m_firstPath.generic_string()), previous.rawTexture);
+    EXPECT_EQ(m_resources->Textures().Reload(m_firstPath.generic_string()), previous.rawTexture);
 
     const auto current = Extract();
     ExpectHdr(current, 8);
@@ -285,28 +285,28 @@ TEST_F(RayEnvironmentExtractionTest, CaseAliasesShareTexturePublicationPinsAndFl
     const std::array<uint8_t, 4> pixel{255, 128, 64, 255};
     const std::string originalPath = m_firstPath.generic_string();
     const std::string aliasPath = m_temp.File("firstraw.dds").generic_string();
-    const auto original = m_resources->CreateTexture(pixel.data(), 1, 1);
-    const auto duplicate = m_resources->CreateTexture(pixel.data(), 1, 1);
-    const auto flipped = m_resources->CreateTexture(pixel.data(), 1, 1);
+    const auto original = m_resources->Textures().Create(pixel.data(), 1, 1);
+    const auto duplicate = m_resources->Textures().Create(pixel.data(), 1, 1);
+    const auto flipped = m_resources->Textures().Create(pixel.data(), 1, 1);
     ASSERT_NE(m_resources->Get(original), nullptr);
     ASSERT_NE(m_resources->Get(duplicate), nullptr);
     ASSERT_NE(m_resources->Get(flipped), nullptr);
-    EXPECT_EQ(m_resources->PublishTexture(originalPath, original), original);
-    EXPECT_EQ(m_resources->FindCachedTexture(aliasPath), original);
-    EXPECT_EQ(m_resources->PublishTexture(aliasPath, duplicate), original);
+    EXPECT_EQ(m_resources->Textures().Publish(originalPath, original), original);
+    EXPECT_EQ(m_resources->Textures().FindCached(aliasPath), original);
+    EXPECT_EQ(m_resources->Textures().Publish(aliasPath, duplicate), original);
     EXPECT_EQ(m_resources->Get(duplicate), nullptr);
-    EXPECT_EQ(m_resources->PublishTexture(aliasPath, flipped, true), flipped);
-    EXPECT_EQ(m_resources->FindCachedTexture(originalPath, true), flipped);
-    EXPECT_EQ(m_resources->FindCachedTexture(originalPath), original);
-    EXPECT_EQ(m_resources->LoadTexture(originalPath), original);
-    EXPECT_FALSE(m_resources->EvictStreamedTexture(aliasPath));
+    EXPECT_EQ(m_resources->Textures().Publish(aliasPath, flipped, true), flipped);
+    EXPECT_EQ(m_resources->Textures().FindCached(originalPath, true), flipped);
+    EXPECT_EQ(m_resources->Textures().FindCached(originalPath), original);
+    EXPECT_EQ(m_resources->Textures().Load(originalPath), original);
+    EXPECT_FALSE(m_resources->Textures().EvictStreamed(aliasPath));
     EXPECT_NE(m_resources->Get(original), nullptr);
-    EXPECT_TRUE(m_resources->EvictStreamedTexture(originalPath, true));
+    EXPECT_TRUE(m_resources->Textures().EvictStreamed(originalPath, true));
     EXPECT_EQ(m_resources->Get(flipped), nullptr);
-    EXPECT_EQ(m_resources->EvictTexture(aliasPath), 1u);
+    EXPECT_EQ(m_resources->Textures().Evict(aliasPath), 1u);
     EXPECT_EQ(m_resources->Get(original), nullptr);
-    EXPECT_FALSE(m_resources->FindCachedTexture(originalPath).IsValid());
-    EXPECT_FALSE(m_resources->FindCachedTexture(aliasPath, true).IsValid());
+    EXPECT_FALSE(m_resources->Textures().FindCached(originalPath).IsValid());
+    EXPECT_FALSE(m_resources->Textures().FindCached(aliasPath, true).IsValid());
 }
 
 /// @brief Case alias folder eviction preserves sibling and removes both variants.
@@ -317,19 +317,19 @@ TEST_F(RayEnvironmentExtractionTest, CaseAliasFolderEvictionPreservesSiblingAndR
     const std::string folder = m_temp.File("CaseFolder").generic_string();
     const std::string alias = m_temp.File("casefolder").generic_string();
     const std::string sibling = m_temp.File("CaseFolderOld/Leaf.dds").generic_string();
-    const auto original = m_resources->CreateTexture(pixel.data(), 1, 1);
-    const auto flipped = m_resources->CreateTexture(pixel.data(), 1, 1);
-    const auto other = m_resources->CreateTexture(pixel.data(), 1, 1);
+    const auto original = m_resources->Textures().Create(pixel.data(), 1, 1);
+    const auto flipped = m_resources->Textures().Create(pixel.data(), 1, 1);
+    const auto other = m_resources->Textures().Create(pixel.data(), 1, 1);
     ASSERT_NE(m_resources->Get(original), nullptr);
     ASSERT_NE(m_resources->Get(flipped), nullptr);
     ASSERT_NE(m_resources->Get(other), nullptr);
-    ASSERT_EQ(m_resources->PublishTexture(folder + "/Leaf.dds", original), original);
-    ASSERT_EQ(m_resources->PublishTexture(folder + "/Leaf.dds", flipped, true), flipped);
-    ASSERT_EQ(m_resources->PublishTexture(sibling, other), other);
-    EXPECT_EQ(m_resources->EvictTexture(alias), 2u);
+    ASSERT_EQ(m_resources->Textures().Publish(folder + "/Leaf.dds", original), original);
+    ASSERT_EQ(m_resources->Textures().Publish(folder + "/Leaf.dds", flipped, true), flipped);
+    ASSERT_EQ(m_resources->Textures().Publish(sibling, other), other);
+    EXPECT_EQ(m_resources->Textures().Evict(alias), 2u);
     EXPECT_EQ(m_resources->Get(original), nullptr);
     EXPECT_EQ(m_resources->Get(flipped), nullptr);
-    EXPECT_EQ(m_resources->FindCachedTexture(sibling), other);
+    EXPECT_EQ(m_resources->Textures().FindCached(sibling), other);
     EXPECT_NE(m_resources->Get(other), nullptr);
 }
 

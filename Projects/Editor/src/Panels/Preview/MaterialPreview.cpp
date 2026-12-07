@@ -70,7 +70,7 @@ mp::PreviewResourceKey ReadPreviewResourceKey(const EditorContext& ctx)
     if (ctx.resources) {
         const auto lifetime = mp::PreviewResourceLifetime::Read(*ctx.resources);
         key.epoch = lifetime.epoch;
-        key.shaderVersion = ctx.resources->GetShaderVersion();
+        key.shaderVersion = ctx.resources->Shaders().Version();
     }
     key.assetGeneration = asset::AssetManager::GetAssetGeneration();
     key.projectRoot = ctx.projectRoot;
@@ -92,7 +92,7 @@ mp::PreviewGpuKey ReadPreviewGpuKey(const asset::MaterialAssetAuthoring& materia
         const std::string loadPath = mp::TextureLoadPath(path, resourceKey.projectRoot);
         // 法線の raw RGB と G 反転版は独立した GPU キャッシュを持つ。
         for (bool flipGreen : { false, true }) {
-            const auto handle = resources.FindCachedTexture(loadPath, flipGreen);
+            const auto handle = resources.Textures().FindCached(loadPath, flipGreen);
             const auto* texture = resources.Get(handle);
             key.textures.push_back({ handle, texture, texture ? texture->GetContentVersion() : 0 });
         }
@@ -367,7 +367,7 @@ void MaterialPreviewView::DrawNormalMap(EditorContext& ctx,
     }
     if (!m_normalMapTextureResolved) {
         const TextureFileRevision revision = ReadTextureFileRevision(loadPath);
-        m_normalMapTexture = ctx.resources->LoadTexture(loadPath);
+        m_normalMapTexture = ctx.resources->Textures().Load(loadPath);
         m_normalMapFileExists = revision.exists;
         m_normalMapFileRevision = revision.writeTime;
         m_normalMapTextureResolved = true;
@@ -414,7 +414,7 @@ void MaterialPreviewView::DrawUnsupported(EditorContext& ctx,
         m_fallbackTextureResolved = false;
     }
     if (!m_fallbackTextureResolved && !texturePath.empty() && ctx.resources) {
-        m_fallbackTexture = ctx.resources->LoadTexture(
+        m_fallbackTexture = ctx.resources->Textures().Load(
             mp::TextureLoadPath(texturePath, ctx.projectRoot));
         m_fallbackTextureResolved = true;
     }
@@ -483,7 +483,7 @@ bool MaterialPreviewView::EnsurePreviewFrame(EditorContext& ctx,
         m_frameCache.Invalidate();
     }
     if (!m_renderTarget.IsValid())
-        m_renderTarget = resources.CreateRenderTarget(kPreviewRtSize, kPreviewRtSize,
+        m_renderTarget = resources.RenderTargets().Create(kPreviewRtSize, kPreviewRtSize,
                                                       renderer::CameraDepthTargetDesc(1));
     if (!m_renderTarget.IsValid()) {
         return false;

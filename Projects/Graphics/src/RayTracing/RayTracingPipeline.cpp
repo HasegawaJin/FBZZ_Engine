@@ -239,7 +239,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
         return false;
     }
     if (!context.resources.Get(rayShared.debugShader)) {
-        rayShared.debugShader = context.resources.LoadShader("Assets/Shaders/RayTracing/RayDebug.cs.hlsl");
+        rayShared.debugShader = context.resources.Shaders().Load("Assets/Shaders/RayTracing/RayDebug.cs.hlsl");
     }
     if (!context.resources.Get(rayShared.debugShader) || !context.resources.Get(shared.copyColorShader)
         || !context.resources.Get(shared.postprocPSO)) {
@@ -247,12 +247,12 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
     }
     if (!context.resources.Get(state.output) || state.width != context.width || state.height != context.height) {
         context.resources.Release(state.output);
-        state.output = context.resources.CreateComputeTexture(context.width, context.height);
+        state.output = context.resources.RenderTargets().CreateComputeTexture(context.width, context.height);
         state.width = context.width;
         state.height = context.height;
     }
     if (!context.resources.Get(state.constants)) {
-        state.constants = context.resources.CreateConstantBuffer(sizeof(RayDebugConstants));
+        state.constants = context.resources.Buffers().CreateConstant(sizeof(RayDebugConstants));
     }
     if (!context.resources.Get(state.output) || !context.resources.Get(state.constants)
         || context.resources.Get(state.output)->GetBindlessIndex() == INVALID_BINDLESS_INDEX
@@ -382,15 +382,15 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         resources.Release(state.emitters); resources.Release(state.deltaLights); resources.Release(state.shapes);
         state.emitters = {}; state.deltaLights = {}; state.shapes = {};
         if (!state.pathScene.emitters.empty()) {
-            state.emitters = resources.CreateStructuredBuffer(state.pathScene.emitters.data(),
+            state.emitters = resources.Buffers().CreateStructured(state.pathScene.emitters.data(),
                 static_cast<uint32_t>(state.pathScene.emitters.size()), sizeof(RayPathEmitterRecord));
         }
         if (!state.pathScene.deltaLights.empty()) {
-            state.deltaLights = resources.CreateStructuredBuffer(state.pathScene.deltaLights.data(),
+            state.deltaLights = resources.Buffers().CreateStructured(state.pathScene.deltaLights.data(),
                 static_cast<uint32_t>(state.pathScene.deltaLights.size()), sizeof(RayPathDeltaRecord));
         }
         if (!state.pathScene.shapes.empty()) {
-            state.shapes = resources.CreateStructuredBuffer(state.pathScene.shapes.data(),
+            state.shapes = resources.Buffers().CreateStructured(state.pathScene.shapes.data(),
                 static_cast<uint32_t>(state.pathScene.shapes.size()), sizeof(RayPathShapeRecord));
         }
         state.emitterRevision = state.pathScene.contentRevision;
@@ -402,7 +402,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
             if (!BuildRayEnvironmentDistribution(environment, distribution)) {
                 return reject();
             }
-            const auto table = resources.CreateStructuredBuffer(distribution.records.data(),
+            const auto table = resources.Buffers().CreateStructured(distribution.records.data(),
                 static_cast<uint32_t>(distribution.records.size()), sizeof(RayEnvironmentRecord));
             if (!resources.Get(table)) {
                 return reject();
@@ -429,16 +429,16 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     state.sceneLighting = true;
     state.diffuseIndirectEnabled = IsRayDiffuseIndirectReady(context, view);
     if (!context.resources.Get(rayShared.reflectionShader)) {
-        rayShared.reflectionShader = context.resources.LoadShader("Assets/Shaders/RayTracing/RayReflection.cs.hlsl");
+        rayShared.reflectionShader = context.resources.Shaders().Load("Assets/Shaders/RayTracing/RayReflection.cs.hlsl");
     }
     if (!context.resources.Get(state.output) || state.width != context.width || state.height != context.height) {
         context.resources.Release(state.output);
-        state.output = context.resources.CreateComputeTexture(context.width, context.height);
+        state.output = context.resources.RenderTargets().CreateComputeTexture(context.width, context.height);
         state.width = context.width;
         state.height = context.height;
     }
     if (!context.resources.Get(state.constants)) {
-        state.constants = context.resources.CreateConstantBuffer(sizeof(RayReflectionConstants));
+        state.constants = context.resources.Buffers().CreateConstant(sizeof(RayReflectionConstants));
     }
     const auto* output = context.resources.Get(state.output);
     if (!context.resources.Get(rayShared.reflectionShader) || !context.resources.Get(state.constants)
@@ -474,7 +474,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         const auto* current = resources.Get(state.halfRaw);
         if (!current || current->GetWidth() != state.traceWidth || current->GetHeight() != state.traceHeight) {
             resources.Release(state.halfRaw);
-            state.halfRaw = resources.CreateComputeTexture(state.traceWidth, state.traceHeight);
+            state.halfRaw = resources.RenderTargets().CreateComputeTexture(state.traceWidth, state.traceHeight);
         }
         const auto* halfRaw = resources.Get(state.halfRaw);
         if (!halfRaw || halfRaw->GetWidth() != state.traceWidth || halfRaw->GetHeight() != state.traceHeight

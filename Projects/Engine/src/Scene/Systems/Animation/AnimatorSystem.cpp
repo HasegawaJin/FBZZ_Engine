@@ -739,7 +739,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         actorFrame.SetPopulation(animatorEntities.size());
     }
     const bool requestedBatch = AnimationCompatibilityBatchRequested();
-    const bool automaticBatch = ctx.simulating && !phaseEnabled && !actorFrame.Active() && resources.DefersResourceUpdates();
+    const bool automaticBatch = ctx.simulating && !phaseEnabled && !actorFrame.Active() && resources.Buffers().DefersResourceUpdates();
     BoneCbBatch compatibilityBatch(resources,ctx.simulating && (requestedBatch || automaticBatch),animatorEntities.size());
     for (EntityID id : animatorEntities) {
         GameObject* gameObject = scene.GetGameObject(id);
@@ -813,10 +813,10 @@ void AnimatorSystem::Update(SystemContext& ctx)
         RefreshAnimatorAssets(*animator);
 
         if (!animator->skinningBuffer.IsValid()) {
-            animator->skinningBuffer = resources.CreateConstantBuffer(sizeof(SkinningCB));
+            animator->skinningBuffer = resources.Buffers().CreateConstant(sizeof(SkinningCB));
         }
         if (!animator->prevSkinningBuffer.IsValid()) {
-            animator->prevSkinningBuffer = resources.CreateConstantBuffer(sizeof(SkinningCB));
+            animator->prevSkinningBuffer = resources.Buffers().CreateConstant(sizeof(SkinningCB));
         }
 
         // 上書き直前の boneMatrices が、IKSystem / SpringBoneSystem の補正込みの前フレーム確定ポーズ。

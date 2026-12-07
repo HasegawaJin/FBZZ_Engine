@@ -91,7 +91,7 @@ inline void UpdateFiberPlacementResources(FiberPlacementResources& state, const 
             }
             const auto count = static_cast<uint32_t>(std::min(chunk.roots.size()-first,static_cast<size_t>(renderer::FIBER_MAX_BLADES)));
             if (page.revision != chunk.revision || page.layout != state.cpu.layoutSignature || !page.buffer.IsValid()) {
-                auto fresh = resources.CreateGpuLocalStructuredBuffer(chunk.roots.data()+first,count,sizeof(renderer::FiberBladeRoot));
+                auto fresh = resources.Buffers().CreateGpuLocalStructured(chunk.roots.data()+first,count,sizeof(renderer::FiberBladeRoot));
                 if (!fresh.IsValid()) {
                     return;
                 }

@@ -32,7 +32,7 @@ struct DecalMaterialBinding {
     renderer::Material                                    material;
     renderer::ShaderDescriptor                            descriptor; ///< 上書きを名前でバイトオフセットへ写像するのに要る。
     renderer::ResourceHandle<renderer::PipelineStateTag>  pso;
-    /// @note PSO を作り直す判断に使う。CreatePipelineState は重複を畳まないため、
+    /// @note PSO を作り直す判断に使う。Pipelines().Create は重複を畳まないため、
     /// @note 毎フレーム呼ぶとステートオブジェクトが際限なく増える。
     renderer::BlendMode                                   psoBlend = renderer::BlendMode::ALPHA_BLEND;
     bool                                                  psoValid = false;
@@ -160,12 +160,12 @@ DecalMaterialBinding* ResolveDecalMaterial(renderer::ResourceManager& resources,
         }
     }
     if (!binding.overrideConstants.IsValid() && binding.descriptor.cbufferSize > 0) {
-        binding.overrideConstants = resources.CreateConstantBuffer(binding.descriptor.cbufferSize);
+        binding.overrideConstants = resources.Buffers().CreateConstant(binding.descriptor.cbufferSize);
     }
 
     // デカールは深度を書かない。ブレンドだけ .mat に従わせる。
     if (!binding.psoValid || binding.psoBlend != authoring->blendMode) {
-        binding.pso = resources.CreatePipelineState({
+        binding.pso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID, authoring->blendMode, renderer::DepthMode::DEPTH_OFF });
         binding.psoBlend = authoring->blendMode;
         binding.psoValid = binding.pso.IsValid();

@@ -93,6 +93,20 @@ class SettingsComponent : Script
     public float GetterTrap => throw new InvalidOperationException("Catalog must not evaluate property getters.");
 }
 
+/// @note 世代交換で設定欄が増え、1 つが改名される。旧世代で開いたシーンを reload しても、増えた欄は保存値に、旧個体が知る欄は現在値に戻る。
+public sealed class ReloadAddedSettingComponent : Script
+{
+    public float speed = 1f;
+#if FIXTURE_VERSION_TWO
+    [PreviousFieldKey("oldLabel")]
+    public string label = "default";
+    public bool nightCourse;
+    public int laps = 3;
+#else
+    public string oldLabel = "v1";
+#endif
+}
+
 abstract class BaseCallbackComponent : Script
 {
     [NonSerialized]

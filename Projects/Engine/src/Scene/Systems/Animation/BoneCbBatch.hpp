@@ -17,7 +17,7 @@ namespace fbzz::scene {
 class BoneCbBatch {
 public:
     BoneCbBatch(renderer::ResourceManager& resources, bool enabled, size_t actorHint)
-        : m_resources(resources), m_enabled(enabled && resources.DefersResourceUpdates()), m_actorHint(actorHint)
+        : m_resources(resources), m_enabled(enabled && resources.Buffers().DefersResourceUpdates()), m_actorHint(actorHint)
     { m_previous = s_current; s_current = this; }
     ~BoneCbBatch() { Flush(); s_current = m_previous; }
     void SetActorEligible(bool eligible)
@@ -133,7 +133,7 @@ private:
     {
         if (!m_packet || m_packet->entries.empty()) { m_packet.reset(); return; }
         AnimationWorkScope scope(AnimationWorkPart::BATCH_SUBMIT);
-        m_resources.UpdateConstantBuffers(m_packet);
+        m_resources.Buffers().UpdateConstantBuffers(m_packet);
         if (auto* row = CurrentAnimationWorkRow()) {
             ++row->cbBulkPackets;
         }

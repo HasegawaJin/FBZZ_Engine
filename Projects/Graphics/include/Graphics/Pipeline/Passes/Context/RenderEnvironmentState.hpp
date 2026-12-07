@@ -40,6 +40,8 @@ struct RenderEnvironmentState {
     FroxelFogViewState*           froxelFogState = nullptr; ///< ビューが所有する体積霧の履歴状態。未使用時は null。
     /// @note 空連動 IBL の永続状態 (フレームをまたぐ。RenderSystem が static 実体を指す)。
     EnvironmentResources* environmentResources = nullptr; ///< 空に連動する IBL のビュー間・フレーム間状態への借用参照。
+    /// @note 鏡などの面撮影 (SURFACE_CAMERA) を記録する間だけ有効。空ならキューブ撮影と同じく、材質は IBL を使わずに照らされる。
+    ResourceHandle<ConstantBufferTag> surfaceCaptureAdvancedCB; ///< 面撮影の材質が読む b8。主ビューの写しから画面空間の項を切ったもの。
 };
 
 }

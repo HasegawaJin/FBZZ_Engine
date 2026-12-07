@@ -175,8 +175,8 @@ bool CollectBakeDraws(ResourceManager& resources, const RenderInputs& scene, uin
                             ResourceHandle<BufferTag> ib, ResourceHandle<PipelineStateTag> pipeline, uint32_t count) {
         BufferResourceMetadata vertices;
         BufferResourceMetadata indices;
-        if (!pipeline.IsValid() || !resources.GetBufferMetadata(vb, vertices) || !vertices.live || vertices.gpuWritable
-            || !resources.GetBufferMetadata(ib, indices) || !indices.live || !indices.indexBuffer
+        if (!pipeline.IsValid() || !resources.Buffers().GetMetadata(vb, vertices) || !vertices.live || vertices.gpuWritable
+            || !resources.Buffers().GetMetadata(ib, indices) || !indices.live || !indices.indexBuffer
             || static_cast<uint64_t>(count) * sizeof(uint32_t) > indices.sizeBytes) {
             return false;
         }
@@ -286,18 +286,18 @@ bool BakeDirectionalStaticShadow(IRenderer& renderer, ResourceManager& resources
         return false;
     }
 
-    const auto shadowShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
-    const auto extractShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/BakedDepthExtract.hlsl");
+    const auto shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
+    const auto extractShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/BakedDepthExtract.hlsl");
     if (!shadowShader.IsValid() || !extractShader.IsValid()) {
         return false;
     }
-    const auto depth = resources.CreateRenderTarget(resolution, resolution, {0, Format::RGBA16F, true, false});
-    const auto extract = resources.CreateRenderTarget(resolution, resolution, {1, Format::RGBA32F, false, false});
-    const auto frameCB = resources.CreateConstantBuffer(sizeof(PerFrameCB));
-    const auto objectCB = resources.CreateConstantBuffer(sizeof(PerObjectCB));
-    const auto extractPipeline = resources.CreatePipelineState({RasterizerMode::SOLID_NOCULL,
+    const auto depth = resources.RenderTargets().Create(resolution, resolution, {0, Format::RGBA16F, true, false});
+    const auto extract = resources.RenderTargets().Create(resolution, resolution, {1, Format::RGBA32F, false, false});
+    const auto frameCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
+    const auto objectCB = resources.Buffers().CreateConstant(sizeof(PerObjectCB));
+    const auto extractPipeline = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL,
         BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_OFF});
-    const auto depthTexture = depth.IsValid() ? resources.GetDepthTexture(depth) : ResourceHandle<TextureTag>{};
+    const auto depthTexture = depth.IsValid() ? resources.RenderTargets().GetDepthTexture(depth) : ResourceHandle<TextureTag>{};
 
     std::vector<float> rgba;
     uint32_t width = 0, height = 0;
@@ -403,7 +403,7 @@ ResourceHandle<TextureTag> UploadDirectionalShadowBake(ResourceManager& resource
     if (!covered) {
         return {};
     }
-    return resources.CreateTexture(data.depthRgba.data(), data.resolution, data.resolution);
+    return resources.Textures().Create(data.depthRgba.data(), data.resolution, data.resolution);
 }
 
 bool PrepareDirectionalShadowBakeView(ResourceManager& resources, const DirectionalShadowBakeData& data,
@@ -433,7 +433,7 @@ bool PrepareDirectionalShadowBakeView(ResourceManager& resources, const Directio
         || depth->GetHeight() != data.resolution) {
         return false;
     }
-    const auto restoreShader = resources.LoadShader("Assets/Shaders/Pipeline/Shadow/BakedDepthRestore.hlsl");
+    const auto restoreShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/BakedDepthRestore.hlsl");
     const auto restorePipeline = GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, false);
     if (!resources.Get(restoreShader) || !resources.Get(restorePipeline)) {
         return false;

@@ -79,7 +79,7 @@ ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<
             "Assets/Shaders/Pipeline/Shadow/ShadowMapDeformedInstanced.hlsl",
             "Assets/Shaders/Pipeline/Mask/ObjectMaskDeformedInstanced.hlsl"};
         for (size_t i = 0; i < 3; ++i) {
-            cache.deformedShaders[i] = ctx.resources.LoadShader(paths[i]);
+            cache.deformedShaders[i] = ctx.resources.Shaders().Load(paths[i]);
         }
         cache.deformedShadersLoaded = true;
     }
@@ -216,12 +216,12 @@ bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
 {
     const auto liveGpuOutput = [&] {
         BufferResourceMetadata metadata;
-        return m_ctx.resources.GetBufferMetadata(output, metadata) && metadata.gpuWritable;
+        return m_ctx.resources.Buffers().GetMetadata(output, metadata) && metadata.gpuWritable;
     };
     if (const auto* write = m_reuseDeformedReadiness ? FindDeformedWrite(m_ctx, output) : nullptr; write && write->deformedInstancingReady) {
         const cpu_trace::SourceScope retainedWait(cpu_trace::Source::BATCH_DEFORMED,
             "InstanceBatcher::DeformedReadinessRetainedWait", true);
-        m_ctx.resources.SynchronizeBufferAccess(false);
+        m_ctx.resources.Buffers().SynchronizeAccess(false);
         // The wait may pump scene or resource changes. A live GPU-writable output keeps its SRV and nonzero version across writes.
         const auto* current = FindDeformedWrite(m_ctx, output);
         if (current && current->deformedInstancingReady && liveGpuOutput()) {
