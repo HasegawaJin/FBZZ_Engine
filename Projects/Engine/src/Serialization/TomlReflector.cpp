@@ -265,12 +265,29 @@ void TomlWriteReflector::UInt32Field(const char* name, uint32_t& v)
     Put(name, static_cast<int64_t>(v));
 }
 
+void TomlWriteReflector::DoubleField(const char* name, double& v)
+{
+    Put(name, v);
+}
+
 void TomlWriteReflector::UInt32ListField(const char* name, std::vector<uint32_t>& values)
 {
     Put(name, MakeArray(values, [](uint32_t v) { return static_cast<int64_t>(v); }));
 }
 
 /// @note 0 以上 UINT32_MAX 以下の整数だけを受け付ける。範囲外・整数でない値は現在の値を残す。
+void TomlReadReflector::DoubleField(const char* name, double& v)
+{
+    const toml::node* node = FindNode(name);
+    double value = 0.0;
+    if (node && ReadNumber(*node, value)) {
+        v = value;
+    }
+    else if (node) {
+        NoteMismatch(name, "number");
+    }
+}
+
 void TomlReadReflector::UInt32Field(const char* name, uint32_t& v)
 {
     const toml::node* node = FindNode(name);
@@ -280,6 +297,9 @@ void TomlReadReflector::UInt32Field(const char* name, uint32_t& v)
     const auto value = node->value<int64_t>();
     if (value && *value >= 0 && *value <= static_cast<int64_t>((std::numeric_limits<uint32_t>::max)())) {
         v = static_cast<uint32_t>(*value);
+    }
+    else {
+        NoteMismatch(name, "integer in uint32 range");
     }
 }
 
@@ -409,7 +429,11 @@ const toml::node* TomlReadReflector::FindNode(const char* fallback) const
 const toml::array* TomlReadReflector::FindArray(const char* fallback) const
 {
     const toml::node* node = FindNode(fallback);
-    return node ? node->as_array() : nullptr;
+    const toml::array* array = node ? node->as_array() : nullptr;
+    if (node && !array) {
+        NoteMismatch(fallback, "array");
+    }
+    return array;
 }
 
 void TomlReadReflector::Field(const char* name, float& v)
@@ -419,19 +443,30 @@ void TomlReadReflector::Field(const char* name, float& v)
     if (node && ReadNumber(*node, value)) {
         v = static_cast<float>(value);
     }
+    else if (node) {
+        NoteMismatch(name, "number");
+    }
 }
 
 void TomlReadReflector::Field(const char* name, int& v)
 {
     if (const toml::node* node = FindNode(name)) {
-        if (ReadInt32(*node, v) == Int32ReadResult::OUT_OF_RANGE)
+        const Int32ReadResult result = ReadInt32(*node, v);
+        if (result == Int32ReadResult::OUT_OF_RANGE) {
             FBZZ_LOG_WARN("TOML integer field '%s' is outside signed 32-bit range", name);
+        }
+        if (result != Int32ReadResult::VALID) {
+            NoteMismatch(name, "integer in int32 range");
+        }
     }
 }
 
 void TomlReadReflector::Field(const char* name, bool& v)
 {
     if (const toml::node* node = FindNode(name)) {
+        if (!node->is_boolean()) {
+            NoteMismatch(name, "boolean");
+        }
         v = node->value_or(v);
     }
 }
@@ -454,6 +489,9 @@ void TomlReadReflector::Field(const char* name, scene::ParticleGradient& v)
 void TomlReadReflector::Field(const char* name, std::string& v)
 {
     if (const toml::node* node = FindNode(name)) {
+        if (!node->is_string()) {
+            NoteMismatch(name, "string");
+        }
         v = node->value_or(v);
     }
 }
@@ -560,7 +598,12 @@ void TomlReadReflector::BeginObject(const char* name)
     // 見つからなければ nullptr を積む。以降の Field は読み込み元が無いため何もせず、
     // 呼び出し側の既定値がそのまま残る (欠損スコープ)。スコープ対は必ず EndObject と
     // 釣り合う必要があるため、積まずに抜けると EndObject でスタックが破綻する。
-    m_stack.push_back(node ? node->as_table() : nullptr);
+    const toml::table* table = node ? node->as_table() : nullptr;
+    if (node && table == nullptr) {
+        NoteMismatch(name, "table");
+    }
+    m_stack.push_back(table);
+    m_path.push_back(PersistentKey(name));
 }
 
 void TomlReadReflector::EndObject()
@@ -568,6 +611,30 @@ void TomlReadReflector::EndObject()
     if (m_stack.size() > 1) {
         m_stack.pop_back();
     }
+    if (!m_path.empty()) {
+        m_path.pop_back();
+    }
+}
+
+void TomlReadReflector::NoteMismatch(const char* name, const char* expected) const
+{
+    if (!m_recordMismatches) {
+        return;
+    }
+    std::string path;
+    for (const std::string& scope : m_path) {
+        if (!path.empty()) {
+            path += '.';
+        }
+        path += scope;
+    }
+    if (name[0] != '\0') {
+        if (!path.empty()) {
+            path += '.';
+        }
+        path += PersistentKey(name);
+    }
+    m_mismatches.push_back(path + ": expected " + expected);
 }
 
 std::size_t TomlReadReflector::BeginObjectList(const char* name, std::size_t count)
@@ -575,6 +642,7 @@ std::size_t TomlReadReflector::BeginObjectList(const char* name, std::size_t cou
     (void)count;
     const toml::array* array = FindArray(name);
     m_listStack.push_back(array);
+    m_listNames.push_back(PersistentKey(name));
     // 保存されていた要素数を返す。呼び出し側はこの値で vector を resize する。
     // 配列が無い場合は 0 を返し、既存要素を消す (ファイルの内容を正とする)。
     return array ? array->size() : 0u;
@@ -583,14 +651,24 @@ std::size_t TomlReadReflector::BeginObjectList(const char* name, std::size_t cou
 void TomlReadReflector::BeginObjectElement(std::size_t index)
 {
     const toml::array* array = m_listStack.empty() ? nullptr : m_listStack.back();
+    const std::string element = (m_listNames.empty() ? std::string{} : m_listNames.back())
+        + "[" + std::to_string(index) + "]";
+    m_path.push_back(element);
     if (!array || index >= array->size()) { m_stack.push_back(nullptr); return; }
-    m_stack.push_back(array->at(index).as_table());
+    const toml::table* table = array->at(index).as_table();
+    if (table == nullptr) {
+        NoteMismatch("", "table");
+    }
+    m_stack.push_back(table);
 }
 
 std::size_t TomlReadReflector::EndObjectList()
 {
     if (!m_listStack.empty()) {
         m_listStack.pop_back();
+    }
+    if (!m_listNames.empty()) {
+        m_listNames.pop_back();
     }
     return NO_REMOVE;
 }

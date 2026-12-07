@@ -203,6 +203,17 @@ struct IReflector {
         }
     }
     /// @}
+
+    /// @name 倍精度浮動小数点
+    /// @note 秒・tick の時刻のように float では桁が足りない値を保存するための口。既定は float のフィールドへ丸めて写すため、倍精度を保てるのは override したリフレクタ (TOML) だけ。
+    /// @{
+    virtual void DoubleField(const char* name, double& v)
+    {
+        float stored = static_cast<float>(v);
+        Field(name, stored);
+        v = static_cast<double>(stored);
+    }
+    /// @}
     /// @brief 型付きオブジェクト参照のリスト (Component の Reflect が使う)。
     /// @note 既定は型情報を落として通常のリストとして扱うため TOML 側は無変更で済む。Inspector だけが typeName でドロップ可否を判定する。
     virtual void RefListField(const char* name, std::vector<EntityRef>& values, const char* typeName)

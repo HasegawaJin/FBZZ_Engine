@@ -64,6 +64,7 @@ public:
     FBZZ_ENGINE_API void ReferenceField(const char* name, scene::ScriptSerializedReference& value) override;
 
     FBZZ_ENGINE_API void UInt32Field(const char* name, uint32_t& v) override;
+    FBZZ_ENGINE_API void DoubleField(const char* name, double& v) override;
     FBZZ_ENGINE_API void UInt32ListField(const char* name, std::vector<uint32_t>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<float>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<int>& values) override;
@@ -108,6 +109,14 @@ class TomlReadReflector : public scene::IReflector {
 public:
     explicit TomlReadReflector(const toml::table& table) { m_stack.push_back(&table); }
 
+    /// @brief 型違いのキーを TypeMismatches() に記録するかを切り替える。
+    /// @param[in] enabled true で記録する。値の読み込み結果 (型違いは無視して既定値を残す) は変わらない。
+    /// @note 型違いを失敗として扱いたい読み込み (描画設定アセットなど) が、読み込みの後に一覧を見て拒否するための口。対象はスカラー・配列・入れ子のキー。配列の要素数と要素の型は検査しない。
+    void SetRecordTypeMismatches(bool enabled) { m_recordMismatches = enabled; }
+
+    /// @brief 記録した型違いの一覧。各要素は `scene.shadow.mapResolution: expected integer` の形式。
+    [[nodiscard]] const std::vector<std::string>& TypeMismatches() const { return m_mismatches; }
+
     FBZZ_ENGINE_API void Field(const char* name, float& v) override;
     FBZZ_ENGINE_API void Field(const char* name, int& v) override;
     FBZZ_ENGINE_API void Field(const char* name, bool& v) override;
@@ -124,6 +133,7 @@ public:
     FBZZ_ENGINE_API void ReferenceField(const char* name, scene::ScriptSerializedReference& value) override;
 
     FBZZ_ENGINE_API void UInt32Field(const char* name, uint32_t& v) override;
+    FBZZ_ENGINE_API void DoubleField(const char* name, double& v) override;
     FBZZ_ENGINE_API void UInt32ListField(const char* name, std::vector<uint32_t>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<float>& values) override;
     FBZZ_ENGINE_API void ListField(const char* name, std::vector<int>& values) override;
@@ -147,8 +157,15 @@ protected:
     [[nodiscard]] FBZZ_ENGINE_API const toml::array* FindArray(const char* fallback) const;
 
 private:
+    /// @brief 記録が有効なら、現在のスコープ内の name が expected 型でないことを一覧へ足す。
+    void NoteMismatch(const char* name, const char* expected) const;
+
     std::vector<const toml::table*> m_stack;
     std::vector<const toml::array*> m_listStack;
+    std::vector<std::string> m_path; ///< 入れ子スコープの名前。m_stack の 2 段目以降と対応する。
+    std::vector<std::string> m_listNames; ///< 開いている配列の名前。m_listStack と対応する。
+    mutable std::vector<std::string> m_mismatches; ///< 型違いのキー。FindArray (const) からも足すため mutable。
+    bool m_recordMismatches = false; ///< true の間だけ m_mismatches へ記録する。
 };
 
 } // namespace fbzz::util

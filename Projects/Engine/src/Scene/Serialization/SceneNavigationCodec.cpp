@@ -65,17 +65,7 @@ void ReadNavigationComponents(GameObject& go, const toml::table& object)
         }
     }
 
-    {
-        const toml::table* modTbl = object["NavMeshModifierComponent"].as_table();
-        if (modTbl) {
-            NavMeshModifierComponent modifier{};
-            modifier.enabled = (*modTbl)["enabled"].value_or(true);
-            modifier.mode    = static_cast<NavMeshModifierMode>(
-                static_cast<uint8_t>((*modTbl)["mode"].value_or(int64_t{0})));
-            modifier.areaType = static_cast<int>((*modTbl)["areaType"].value_or(int64_t{0}));
-            go.AddComponent<NavMeshModifierComponent>(std::move(modifier));
-        }
-    }
+    ReadComponentReflected<NavMeshModifierComponent>(go, object, "NavMeshModifierComponent");
 
     ReadComponentReflected<NavMeshAgentComponent>(go, object, "NavMeshAgentComponent");
 

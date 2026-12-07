@@ -216,6 +216,9 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedScriptAssetPersistenceTests.cpp
         Engine/Auto/Asset/Registry/AssetPartialIoTests.cpp
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
+        Engine/Auto/Asset/Texture/TexDescSerializerRoundTripTests.cpp
+        Engine/Auto/Asset/Animation/SequenceAssetRoundTripTests.cpp
+        Engine/Auto/Serialization/TomlReflectorTypeMismatchTests.cpp
         Engine/Auto/Asset/Naming/EnumNameTableTests.cpp
         Engine/Auto/Asset/Streaming/AssetStreamingIntegrationTests.cpp
         Engine/Auto/Core/Events/EventBusTests.cpp

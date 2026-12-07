@@ -7,6 +7,8 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Engine/Serialization/ReflectorFields.hpp>
+#include <Engine/Serialization/TomlReflector.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cctype>
@@ -85,12 +87,161 @@ AlphaMode StrToAlphaMode(std::string_view s) {
     return AlphaMode::Straight;
 }
 
+const char* SpriteModeToStr(SpriteMode mode)
+{
+    return mode == SpriteMode::Multiple ? "Multiple" : "Single";
+}
+
+SpriteMode StrToSpriteMode(std::string_view text)
+{
+    return text == "Multiple" ? SpriteMode::Multiple : SpriteMode::Single;
+}
+
+/// @brief [texture].sprites の 1 要素のキーを宣言する。読み込みと書き出しで共用する。
+/// @param[in]     reflector 読み書きに使うリフレクタ。
+/// @param[in,out] sprite    読み書きする Sprite 矩形。
+/// @note 値の範囲の整理と ID の補完は含めない。読み込み後は FinishSprites が行う。
+void ReflectSpriteRect(scene::IReflector& reflector, SpriteRect& sprite)
+{
+    reflector.Field("id", sprite.id);
+    reflector.Field("name", sprite.name);
+    reflector.UInt32Field("x", sprite.x);
+    reflector.UInt32Field("y", sprite.y);
+    reflector.UInt32Field("width", sprite.width);
+    reflector.UInt32Field("height", sprite.height);
+    reflector.Field("pivot_x", sprite.pivotX);
+    reflector.Field("pivot_y", sprite.pivotY);
+    reflector.Field("border_left", sprite.borderLeft);
+    reflector.Field("border_top", sprite.borderTop);
+    reflector.Field("border_right", sprite.borderRight);
+    reflector.Field("border_bottom", sprite.borderBottom);
+}
+
+/// @brief [texture] テーブルのキーを宣言する。キー名・型の定義はここだけ。
+/// @param[in]     reflector 読み書きに使うリフレクタ。
+/// @param[in,out] s         読み書きするインポート設定。
+/// @note sprite_mode / pixels_per_unit / sprites は常に宣言する。Sprite でない型の保存では SaveSettingsTable が書かない。
+void ReflectTextureImportSettings(scene::IReflector& reflector, TextureImportSettings& s)
+{
+    util::NamedEnumField(reflector, "type", s.type,
+        [](TextureType v) { return TEXTURE_TYPE_TABLE.ToString(v, "color"); },
+        [](std::string_view v) { return TEXTURE_TYPE_TABLE.FromStringOr(v, TextureType::Color); });
+    reflector.Field("srgb", s.srgb);
+    util::NamedEnumField(reflector, "compression", s.compression,
+        [](TextureCompression v) { return TEXTURE_COMPRESSION_TABLE.ToString(v, "Auto"); },
+        [](std::string_view v) { return TEXTURE_COMPRESSION_TABLE.FromStringOr(v, TextureCompression::Auto); });
+    util::IntegralField(reflector, "compression_quality", s.compressionQuality);
+    reflector.Field("mipmaps", s.mipmaps);
+    util::NamedEnumField(reflector, "mip_filter", s.mipFilter, MipFilterToStr, StrToMipFilter);
+    reflector.Field("mip_sharpen", s.mipSharpen);
+    reflector.Field("mip_bias", s.mipBias);
+    reflector.Field("normalize_mipmaps", s.normalizeMipmaps);
+    reflector.Field("flip_green", s.flipGreen);
+    reflector.UInt32Field("max_size", s.maxSize);
+    util::NamedEnumField(reflector, "wrap_u", s.wrapU,
+        [](TextureWrap v) { return TEXTURE_WRAP_TABLE.ToString(v, "Repeat"); },
+        [](std::string_view v) { return TEXTURE_WRAP_TABLE.FromStringOr(v, TextureWrap::Repeat); });
+    util::NamedEnumField(reflector, "wrap_v", s.wrapV,
+        [](TextureWrap v) { return TEXTURE_WRAP_TABLE.ToString(v, "Repeat"); },
+        [](std::string_view v) { return TEXTURE_WRAP_TABLE.FromStringOr(v, TextureWrap::Repeat); });
+    util::NamedEnumField(reflector, "filter", s.filter,
+        [](TextureFilter v) { return TEXTURE_FILTER_TABLE.ToString(v, "Trilinear"); },
+        [](std::string_view v) { return TEXTURE_FILTER_TABLE.FromStringOr(v, TextureFilter::Trilinear); });
+    reflector.UInt32Field("aniso", s.anisoLevel);
+    util::NamedEnumField(reflector, "alpha_mode", s.alphaMode, AlphaModeToStr, StrToAlphaMode);
+    reflector.Field("alpha_dither", s.alphaDither);
+    util::NamedEnumField(reflector, "sprite_mode", s.spriteMode, SpriteModeToStr, StrToSpriteMode);
+    reflector.Field("pixels_per_unit", s.pixelsPerUnit);
+    util::ObjectListField(reflector, "sprites", s.sprites, ReflectSpriteRect);
+}
+
+/// @brief 読み込み後の段階。Sprite 矩形の範囲を整え、名前の無い要素を捨て、ID の無い要素へ再現可能な ID を振る。
+/// @param[in,out] s              読み込んだインポート設定。
+/// @param[in]     spriteIdentity ID 補完の種 ([meta] guid、無ければファイルパス)。
+void FinishLoadedSettings(TextureImportSettings& s, std::string_view spriteIdentity)
+{
+    s.pixelsPerUnit = std::max(0.001f, s.pixelsPerUnit);
+    std::vector<SpriteRect> kept;
+    for (SpriteRect& sprite : s.sprites) {
+        if (sprite.name.empty()) {
+            continue;
+        }
+        sprite.pivotX = std::clamp(sprite.pivotX, 0.0f, 1.0f);
+        sprite.pivotY = std::clamp(sprite.pivotY, 0.0f, 1.0f);
+        sprite.borderLeft = std::max(0.0f, sprite.borderLeft);
+        sprite.borderTop = std::max(0.0f, sprite.borderTop);
+        sprite.borderRight = std::max(0.0f, sprite.borderRight);
+        sprite.borderBottom = std::max(0.0f, sprite.borderBottom);
+        if (sprite.id.empty()) {
+            sprite.id = MakeSpriteId(spriteIdentity, sprite.name, kept.size());
+        }
+        kept.push_back(std::move(sprite));
+    }
+    s.sprites = std::move(kept);
+}
+
+/// @brief 書き出し前の段階。Sprite 型で矩形が空なら元画像名の 1 枚を足し、ID の無い矩形へ ID を振る。
+/// @param[in,out] s              書き出すインポート設定の複製。
+/// @param[in]     sourcePath     元画像パス (既定の Sprite 名に使う)。
+/// @param[in]     spriteIdentity ID 補完の種。
+/// @param[in]     absPath        警告表示用の .meta パス。
+void PrepareSettingsForSave(TextureImportSettings& s, const std::string& sourcePath,
+                            std::string_view spriteIdentity, const std::string& absPath)
+{
+    if (s.type != TextureType::Sprite && s.sprites.empty()) {
+        return;
+    }
+    if (s.sprites.empty()) {
+        SpriteRect sprite;
+        sprite.name = util::FileSystem::PathToUtf8(
+            util::FileSystem::PathFromUtf8(sourcePath).stem());
+        if (sprite.name.empty()) {
+            sprite.name = "Sprite";
+        }
+        s.sprites.push_back(std::move(sprite));
+    }
+
+    // 名前は「別名キー」なので、テクスチャ内で一意でなければ参照が曖昧になる。
+    // 直すのは編集側 (Sprite Editor) の仕事なので、ここでは黙って書き換えず報告だけする。
+    for (std::size_t i = 0; i < s.sprites.size(); ++i) {
+        for (std::size_t j = i + 1; j < s.sprites.size(); ++j) {
+            if (s.sprites[i].name.empty() || s.sprites[i].name != s.sprites[j].name) {
+                continue;
+            }
+            FBZZ_LOG_WARN("TexDescSerializer: duplicated sprite name '%s' in [%s]. "
+                          "名前で書いた参照はどちらを指すか決まりません。",
+                          s.sprites[i].name.c_str(), absPath.c_str());
+            break;
+        }
+    }
+
+    for (std::size_t index = 0; index < s.sprites.size(); ++index) {
+        SpriteRect& sprite = s.sprites[index];
+        if (sprite.id.empty()) {
+            sprite.id = MakeSpriteId(spriteIdentity, sprite.name, index);
+        }
+    }
+}
+
+/// @brief 整えたインポート設定を [texture] テーブルへ書き出す。
+/// @note 型を一時的に変えても切り抜いた矩形と永続 ID は著作データとして残すため、Sprite 型でなく矩形も空のときだけ Sprite 用のキーを書かない。
+toml::table SaveSettingsTable(TextureImportSettings settings)
+{
+    toml::table tex;
+    util::TomlWriteReflector writer(tex);
+    ReflectTextureImportSettings(writer, settings);
+    if (settings.type != TextureType::Sprite && settings.sprites.empty()) {
+        tex.erase("sprite_mode");
+        tex.erase("pixels_per_unit");
+        tex.erase("sprites");
+    }
+    return tex;
+}
+
 } // namespace
 
 bool TexDescSerializer::Save(const TextureAsset& asset, const std::string& absPath) const
 {
-    const TextureImportSettings& s = asset.settings;
-
     // 既存 .meta の [meta] セクション (guid 等) を先に読む。guid は Sprite ID を
     // 補完する種でもあり、Load 側も [meta] guid を種にしているため、ここで absPath を
     // 種にすると同じ Sprite に別の ID が付き、書いた瞬間に全参照が切れる。
@@ -112,80 +263,10 @@ bool TexDescSerializer::Save(const TextureAsset& asset, const std::string& absPa
         }
     }
 
-    toml::table tex;
     // source= は持たない。元画像は `<name>.<ext>.meta` から末尾 `.meta` を除いて導出する。
-    tex.insert("type",                std::string(TEXTURE_TYPE_TABLE.ToString(s.type, "color")));
-    tex.insert("srgb",                s.srgb);
-    tex.insert("compression",         std::string(TEXTURE_COMPRESSION_TABLE.ToString(s.compression, "Auto")));
-    tex.insert("compression_quality", static_cast<int64_t>(static_cast<int>(s.compressionQuality)));
-    tex.insert("mipmaps",             s.mipmaps);
-    tex.insert("mip_filter",          std::string(MipFilterToStr(s.mipFilter)));
-    tex.insert("mip_sharpen",         static_cast<double>(s.mipSharpen));
-    tex.insert("mip_bias",            static_cast<double>(s.mipBias));
-    tex.insert("normalize_mipmaps",   s.normalizeMipmaps);
-    tex.insert("flip_green",          s.flipGreen);
-    tex.insert("max_size",            static_cast<int64_t>(s.maxSize));
-    tex.insert("wrap_u",              std::string(TEXTURE_WRAP_TABLE.ToString(s.wrapU, "Repeat")));
-    tex.insert("wrap_v",              std::string(TEXTURE_WRAP_TABLE.ToString(s.wrapV, "Repeat")));
-    tex.insert("filter",              std::string(TEXTURE_FILTER_TABLE.ToString(s.filter, "Trilinear")));
-    tex.insert("aniso",               static_cast<int64_t>(s.anisoLevel));
-    tex.insert("alpha_mode",          std::string(AlphaModeToStr(s.alphaMode)));
-    tex.insert("alpha_dither",        s.alphaDither);
-    // 型を一時的に変えても、切り抜いた矩形と永続IDは著作データとして保持する。
-    if (s.type == TextureType::Sprite || !s.sprites.empty()) {
-        tex.insert("sprite_mode",
-                   s.spriteMode == SpriteMode::Multiple ? "Multiple" : "Single");
-        tex.insert("pixels_per_unit", static_cast<double>(s.pixelsPerUnit));
-
-        std::vector<SpriteRect> spriteSources = s.sprites;
-        if (spriteSources.empty()) {
-            SpriteRect sprite;
-            sprite.name = util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(asset.sourcePath).stem());
-            if (sprite.name.empty()) {
-                sprite.name = "Sprite";
-            }
-            spriteSources.push_back(std::move(sprite));
-        }
-
-        // 名前は「別名キー」なので、テクスチャ内で一意でなければ参照が曖昧になる。
-        // 直すのは編集側 (Sprite Editor) の仕事なので、ここでは黙って書き換えず報告だけする。
-        for (std::size_t i = 0; i < spriteSources.size(); ++i) {
-            for (std::size_t j = i + 1; j < spriteSources.size(); ++j) {
-                if (spriteSources[i].name.empty()
-                    || spriteSources[i].name != spriteSources[j].name) {
-                    continue;
-                }
-                FBZZ_LOG_WARN("TexDescSerializer: duplicated sprite name '%s' in [%s]. "
-                              "名前で書いた参照はどちらを指すか決まりません。",
-                              spriteSources[i].name.c_str(), absPath.c_str());
-                break;
-            }
-        }
-
-        toml::array sprites;
-        for (std::size_t index = 0; index < spriteSources.size(); ++index) {
-            const SpriteRect& source = spriteSources[index];
-            toml::table sprite;
-            sprite.insert("id", source.id.empty()
-                ? MakeSpriteId(spriteIdentity, source.name, index) : source.id);
-            sprite.insert("name", source.name);
-            sprite.insert("x", static_cast<int64_t>(source.x));
-            sprite.insert("y", static_cast<int64_t>(source.y));
-            sprite.insert("width", static_cast<int64_t>(source.width));
-            sprite.insert("height", static_cast<int64_t>(source.height));
-            sprite.insert("pivot_x", static_cast<double>(source.pivotX));
-            sprite.insert("pivot_y", static_cast<double>(source.pivotY));
-            sprite.insert("border_left", static_cast<double>(source.borderLeft));
-            sprite.insert("border_top", static_cast<double>(source.borderTop));
-            sprite.insert("border_right", static_cast<double>(source.borderRight));
-            sprite.insert("border_bottom", static_cast<double>(source.borderBottom));
-            sprites.push_back(std::move(sprite));
-        }
-        tex.insert("sprites", std::move(sprites));
-    }
-
-    root.insert_or_assign("texture", std::move(tex));
+    TextureImportSettings settings = asset.settings;
+    PrepareSettingsForSave(settings, asset.sourcePath, spriteIdentity, absPath);
+    root.insert_or_assign("texture", SaveSettingsTable(std::move(settings)));
 
     std::ostringstream ss;
     ss << root;
@@ -224,121 +305,18 @@ bool TexDescSerializer::Load(const std::string& absPath, TextureAsset& outAsset)
     TextureImportSettings& s = outAsset.settings;
     const std::string spriteIdentity = tbl["meta"]["guid"].value<std::string>()
         .value_or(absPath);
-    if (auto v = (*tex)["type"].value<std::string>()) {
-        s.type = TEXTURE_TYPE_TABLE.FromStringOr(*v, TextureType::Color);
-    }
-    // type が決まったらデフォルトを入れる (明示フィールドで上書き)
-    s = DefaultSettingsForType(s.type);
 
-    if (auto v = (*tex)["srgb"].value<bool>()) {
-        s.srgb              = *v;
-    }
-    if (auto v = (*tex)["compression"].value<std::string>()) {
-        s.compression       = TEXTURE_COMPRESSION_TABLE.FromStringOr(*v, TextureCompression::Auto);
-    }
-    if (auto v = (*tex)["compression_quality"].value<int64_t>()) {
-        s.compressionQuality= static_cast<CompQuality>(*v);
-    }
-    if (auto v = (*tex)["mipmaps"].value<bool>()) {
-        s.mipmaps           = *v;
-    }
-    if (auto v = (*tex)["mip_filter"].value<std::string>()) {
-        s.mipFilter         = StrToMipFilter(*v);
-    }
-    if (auto v = (*tex)["mip_sharpen"].value<double>()) {
-        s.mipSharpen        = static_cast<float>(*v);
-    }
-    if (auto v = (*tex)["mip_bias"].value<double>()) {
-        s.mipBias           = static_cast<float>(*v);
-    }
-    if (auto v = (*tex)["normalize_mipmaps"].value<bool>()) {
-        s.normalizeMipmaps  = *v;
-    }
-    if (auto v = (*tex)["flip_green"].value<bool>()) {
-        s.flipGreen         = *v;
-    }
-    if (auto v = (*tex)["max_size"].value<int64_t>()) {
-        s.maxSize           = static_cast<uint32_t>(*v);
-    }
-    if (auto v = (*tex)["wrap_u"].value<std::string>()) {
-        s.wrapU             = TEXTURE_WRAP_TABLE.FromStringOr(*v, TextureWrap::Repeat);
-    }
-    if (auto v = (*tex)["wrap_v"].value<std::string>()) {
-        s.wrapV             = TEXTURE_WRAP_TABLE.FromStringOr(*v, TextureWrap::Repeat);
-    }
-    if (auto v = (*tex)["filter"].value<std::string>()) {
-        s.filter            = TEXTURE_FILTER_TABLE.FromStringOr(*v, TextureFilter::Trilinear);
-    }
-    if (auto v = (*tex)["aniso"].value<int64_t>()) {
-        s.anisoLevel        = static_cast<uint32_t>(*v);
-    }
-    if (auto v = (*tex)["alpha_mode"].value<std::string>()) {
-        s.alphaMode         = StrToAlphaMode(*v);
-    }
-    if (auto v = (*tex)["alpha_dither"].value<bool>()) {
-        s.alphaDither       = *v;
-    }
-    if (auto v = (*tex)["sprite_mode"].value<std::string>()) {
-        s.spriteMode = *v == "Multiple" ? SpriteMode::Multiple : SpriteMode::Single;
-    }
-    if (auto v = (*tex)["pixels_per_unit"].value<double>()) {
-        s.pixelsPerUnit = std::max(0.001f, static_cast<float>(*v));
-    }
-    if (const auto* sprites = (*tex)["sprites"].as_array()) {
-        s.sprites.clear();
-        std::size_t spriteIndex = 0;
-        for (const auto& node : *sprites) {
-            const auto* spriteTable = node.as_table();
-            if (spriteTable == nullptr) {
-                continue;
-            }
-            SpriteRect sprite;
-            if (auto v = (*spriteTable)["id"].value<std::string>()) {
-                sprite.id = *v;
-            }
-            if (auto v = (*spriteTable)["name"].value<std::string>()) {
-                sprite.name = *v;
-            }
-            if (auto v = (*spriteTable)["x"].value<int64_t>()) {
-                sprite.x = static_cast<uint32_t>(std::max<int64_t>(0, *v));
-            }
-            if (auto v = (*spriteTable)["y"].value<int64_t>()) {
-                sprite.y = static_cast<uint32_t>(std::max<int64_t>(0, *v));
-            }
-            if (auto v = (*spriteTable)["width"].value<int64_t>()) {
-                sprite.width = static_cast<uint32_t>(std::max<int64_t>(0, *v));
-            }
-            if (auto v = (*spriteTable)["height"].value<int64_t>()) {
-                sprite.height = static_cast<uint32_t>(std::max<int64_t>(0, *v));
-            }
-            if (auto v = (*spriteTable)["pivot_x"].value<double>()) {
-                sprite.pivotX = std::clamp(static_cast<float>(*v), 0.0f, 1.0f);
-            }
-            if (auto v = (*spriteTable)["pivot_y"].value<double>()) {
-                sprite.pivotY = std::clamp(static_cast<float>(*v), 0.0f, 1.0f);
-            }
-            if (auto v = (*spriteTable)["border_left"].value<double>()) {
-                sprite.borderLeft = std::max(0.0f, static_cast<float>(*v));
-            }
-            if (auto v = (*spriteTable)["border_top"].value<double>()) {
-                sprite.borderTop = std::max(0.0f, static_cast<float>(*v));
-            }
-            if (auto v = (*spriteTable)["border_right"].value<double>()) {
-                sprite.borderRight = std::max(0.0f, static_cast<float>(*v));
-            }
-            if (auto v = (*spriteTable)["border_bottom"].value<double>()) {
-                sprite.borderBottom = std::max(0.0f, static_cast<float>(*v));
-            }
-            if (!sprite.name.empty()) {
-                if (sprite.id.empty())
-                sprite.id = MakeSpriteId(
-                        spriteIdentity, sprite.name, spriteIndex);
-                s.sprites.push_back(std::move(sprite));
-                ++spriteIndex;
-            }
-        }
-    }
+    // 既定値は型ごとに違うため、type だけ先に読んで既定値を入れてから全キーを読む。
+    util::TomlReadReflector typeReader(*tex);
+    TextureType type = s.type;
+    util::NamedEnumField(typeReader, "type", type,
+        [](TextureType v) { return TEXTURE_TYPE_TABLE.ToString(v, "color"); },
+        [](std::string_view v) { return TEXTURE_TYPE_TABLE.FromStringOr(v, TextureType::Color); });
+    s = DefaultSettingsForType(type);
 
+    util::TomlReadReflector reader(*tex);
+    ReflectTextureImportSettings(reader, s);
+    FinishLoadedSettings(s, spriteIdentity);
     return true;
 }
 
