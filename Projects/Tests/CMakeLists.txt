@@ -659,6 +659,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Diagnostics/GpuProfilerTests.cpp
         Graphics/Auto/Diagnostics/PixEventStackTests.cpp
         Graphics/Auto/Diagnostics/RecordedGpuProfilerViewTests.cpp
+        Graphics/Auto/Geometry/InstanceLodRulesTests.cpp
         Graphics/Auto/Geometry/MeshletGeometryBuilderTests.cpp
         Graphics/Auto/Geometry/OcclusionCullerTests.cpp
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
@@ -669,6 +670,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/RenderSceneSpatialQueriesTests.cpp
         Graphics/Auto/Geometry/SurfacePatchLodTests.cpp
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
+        Graphics/Auto/Geometry/TerrainChunkSelectionTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
         Graphics/Auto/Pipeline/DX12PipelineResolverTests.cpp
