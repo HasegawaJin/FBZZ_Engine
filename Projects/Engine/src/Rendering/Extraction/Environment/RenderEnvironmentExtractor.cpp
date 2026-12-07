@@ -73,7 +73,7 @@ renderer::RenderEnvironmentInput ExtractRenderEnvironment(RenderPassContext& con
     renderer::RenderEnvironmentInput output;
     phases.Begin("RenderSceneExtractor::Environment::Extensions");
     const ExtractionExtensionContext extension{context.scene, &context.resources, &context.settings,
-        context.experimentalRayTracingEnabled, context.frameCount};
+        context.experimentalFeaturesEnabled, context.frameCount};
     RenderExtensionRegistry::Instance().ExtractEnvironment(extension, output.extensionPayloads);
     phases.Begin("RenderSceneExtractor::Environment::SkySunCollect");
     ExtractSkyAndSunMoon(context, output);

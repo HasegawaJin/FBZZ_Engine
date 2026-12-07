@@ -10,7 +10,7 @@
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Graphics/Renderer/Visibility/RenderLayer.hpp>
 #include <Graphics/Renderer/State/RenderState.hpp>
-#include <Graphics/RayTracing/Scene/SurfaceMaterialData.hpp>
+#include <Graphics/Renderer/Materials/SolidDielectricSettings.hpp>
 #include <cstdint>
 #include <string>
 #include <string_view>

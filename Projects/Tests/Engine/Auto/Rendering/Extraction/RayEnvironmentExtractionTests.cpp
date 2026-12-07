@@ -107,11 +107,11 @@ protected:
     {
         return *m_scene.GetComponent<scene::EnvironmentLightComponent>(owner);
     }
-    renderer::RayEnvironmentInput Extract(bool experimentalRayTracingEnabled = true)
+    renderer::RayEnvironmentInput Extract(bool experimentalFeaturesEnabled = true)
     {
         scene::RenderPassContext context{m_scene, *m_bundle.renderer, *m_resources, m_camera,
             m_settings, {}, ~0u, m_handles};
-        context.experimentalRayTracingEnabled = experimentalRayTracingEnabled;
+        context.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
         const auto environment = scene::ExtractRenderEnvironment(context);
         return renderer::RayEnvironmentOf(environment);
     }

@@ -6,6 +6,7 @@
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/View/Camera.hpp>
@@ -328,7 +329,7 @@ protected:
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
         scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, layerMask, handles);
-        context.experimentalRayTracingEnabled = experimentalRayTracing;
+        context.experimentalFeaturesEnabled = experimentalRayTracing;
         context.cullingBoundsPadding = boundsPadding;
         context.frameCount = m_frame;
         scene::PrepareViewRenderInputs(context, &cache);
@@ -605,11 +606,11 @@ TEST_F(RenderSceneExtractorTest, SelectsCanonicalLodZeroWithoutFilteringRasterHi
     ASSERT_EQ(snapshot.Objects().size(), 3u);
     for (const auto& object : snapshot.Objects()) {
         const scene::EntityID source{ object.sourceIndex, object.sourceGeneration };
-        EXPECT_FALSE(object.rayLodSelectionRequired);
-        EXPECT_EQ(object.rayVisible, source != hiddenId);
+        EXPECT_FALSE(object.lodSelectionCameraIndependent);
+        EXPECT_EQ(object.lodZeroVisible, source != hiddenId);
         if (source == selectedId) EXPECT_TRUE(object.lodVisible);
         if (source == hiddenId) EXPECT_FALSE(object.lodVisible);
-        if (source == unrelatedId) EXPECT_FALSE(object.rayLodSelectionRequired);
+        if (source == unrelatedId) EXPECT_FALSE(object.lodSelectionCameraIndependent);
         EXPECT_FLOAT_EQ(object.lodDither, 0.0f);
     }
 }
@@ -631,8 +632,8 @@ TEST_F(RenderSceneExtractorTest, ResolvesLodGuidForMembershipWithoutChangingRefe
     ASSERT_EQ(snapshot.Objects().size(), 2u);
     for (const auto& object : snapshot.Objects()) {
         const scene::EntityID source{ object.sourceIndex, object.sourceGeneration };
-        EXPECT_FALSE(object.rayLodSelectionRequired);
-        EXPECT_TRUE(object.rayVisible);
+        EXPECT_FALSE(object.lodSelectionCameraIndependent);
+        EXPECT_TRUE(object.lodZeroVisible);
     }
     const auto* unchanged = owner.GetComponent<scene::LODGroupComponent>();
     ASSERT_NE(unchanged, nullptr);
@@ -1118,7 +1119,7 @@ TEST_F(RenderSceneExtractorTest, RejectsRendererMembershipInMultipleLodGroups)
     m_scene.CreateGameObject("Second LOD").AddComponent<scene::LODGroupComponent>(group);
     const auto snapshot = CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
-    EXPECT_TRUE(snapshot.Objects()[0].rayLodSelectionRequired);
+    EXPECT_TRUE(snapshot.Objects()[0].lodSelectionCameraIndependent);
 }
 
 /// @brief Diagnoses unresolved canonical LOD instead of publishing an empty shape.
@@ -1134,11 +1135,11 @@ TEST_F(RenderSceneExtractorTest, DiagnosesUnresolvedCanonicalLodInsteadOfPublish
     m_scene.GetGameObject(ownerId)->AddComponent<scene::LODGroupComponent>(group);
     const auto snapshot = CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(snapshot.Objects().size(), 1u);
-    EXPECT_FALSE(snapshot.Objects()[0].rayVisible);
-    ASSERT_EQ(snapshot.View().rayLodDiagnostics.size(), 1u);
-    EXPECT_EQ(snapshot.View().rayLodDiagnostics[0].sourceIndex, ownerId.index);
-    EXPECT_EQ(snapshot.View().rayLodDiagnostics[0].sourceGeneration, ownerId.generation);
-    EXPECT_EQ(snapshot.View().rayLodDiagnostics[0].layerMask, UINT32_MAX);
+    EXPECT_FALSE(snapshot.Objects()[0].lodZeroVisible);
+    ASSERT_EQ(renderer::RayLodDiagnosticsOf(snapshot.View()).size(), 1u);
+    EXPECT_EQ(renderer::RayLodDiagnosticsOf(snapshot.View())[0].sourceIndex, ownerId.index);
+    EXPECT_EQ(renderer::RayLodDiagnosticsOf(snapshot.View())[0].sourceGeneration, ownerId.generation);
+    EXPECT_EQ(renderer::RayLodDiagnosticsOf(snapshot.View())[0].layerMask, UINT32_MAX);
 }
 
 /// @brief Normal extraction skips unresolved ray LOD diagnostics and keeps raster geometry.
@@ -1154,13 +1155,13 @@ TEST_F(RenderSceneExtractorTest, NormalExtractionSkipsUnresolvedRayLodDiagnostic
     const auto normal = CollectSceneMeshInputs(m_scene, 10);
     ASSERT_EQ(normal.Objects().size(), 1u);
     EXPECT_TRUE(normal.Objects()[0].lodVisible);
-    EXPECT_FALSE(normal.Objects()[0].rayLodSelectionRequired);
-    EXPECT_TRUE(normal.View().rayLodDiagnostics.empty());
+    EXPECT_FALSE(normal.Objects()[0].lodSelectionCameraIndependent);
+    EXPECT_TRUE(renderer::RayLodDiagnosticsOf(normal.View()).empty());
     const auto experimental = CollectSceneMeshInputs(m_scene, 10, {}, true);
     ASSERT_EQ(experimental.Objects().size(), 1u);
     EXPECT_TRUE(experimental.Objects()[0].lodVisible);
-    EXPECT_FALSE(experimental.Objects()[0].rayVisible);
-    EXPECT_EQ(experimental.View().rayLodDiagnostics.size(), 1u);
+    EXPECT_FALSE(experimental.Objects()[0].lodZeroVisible);
+    EXPECT_EQ(renderer::RayLodDiagnosticsOf(experimental.View()).size(), 1u);
 }
 
 /// @brief Parent animator wins over reference pose and preserves previous palette.
@@ -2580,11 +2581,11 @@ TEST_F(MaterialDemandContractTest, RayAndUncertifiedConsumerScopeNeverAuthorizeC
 {
     m_view.rayPotential = true;
     m_view.mask = 0;
-    m_object.rayVisible = true;
+    m_object.lodZeroVisible = true;
     auto result = scene::material_demand_detail::Evaluate(m_view, m_object, m_item);
     EXPECT_NE(result.reasons & scene::material_demand_detail::RAY_POTENTIAL, 0u);
-    m_object.rayVisible = false;
-    m_object.rayLodSelectionRequired = true;
+    m_object.lodZeroVisible = false;
+    m_object.lodSelectionCameraIndependent = true;
     EXPECT_NE(scene::material_demand_detail::Evaluate(m_view, m_object, m_item).reasons
         & scene::material_demand_detail::RAY_POTENTIAL, 0u);
     m_view.rayPotential = false;
@@ -2624,8 +2625,8 @@ TEST_F(MaterialDemandContractTest, SharedObjectVisibilityMatchesLegacyForMixedSl
     m_view.reflectionProbePotential = true;
     m_view.lightProbePotential = true;
     m_view.rayPotential = true;
-    m_object.rayVisible = false;
-    m_object.rayLodSelectionRequired = true;
+    m_object.lodZeroVisible = false;
+    m_object.lodSelectionCameraIndependent = true;
     std::array<renderer::RenderMeshItem, 9> slots;
     slots.fill(m_item);
     slots[0].visible = false;

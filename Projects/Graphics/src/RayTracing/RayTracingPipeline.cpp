@@ -31,7 +31,7 @@ constexpr auto PROJECT_TEXTURE_PREFIX = "ProjectRayTexture";
 
 bool NeedsRaySceneInputs(const RenderPassContext& context)
 {
-    if (!context.experimentalRayTracingEnabled) {
+    if (!context.experimentalFeaturesEnabled) {
         return false;
     }
     if (context.settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(context.settings.viewMode)) {
@@ -55,7 +55,7 @@ ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, Ren
         result.status = ProjectRayQueryStatus::UNSUPPORTED;
         return result;
     }
-    if (!context.experimentalRayTracingEnabled) {
+    if (!context.experimentalFeaturesEnabled) {
         result.status = ProjectRayQueryStatus::DISABLED;
         return result;
     }
@@ -226,7 +226,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
     auto& state = rayView.debug;
     state.gpu = {};
     state.scene = {};
-    if (!context.experimentalRayTracingEnabled) {
+    if (!context.experimentalFeaturesEnabled) {
         return false;
     }
     rayShared.geometry.Trim(context.resources, context.frameStamp);
@@ -290,7 +290,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
     };
     const auto& request = context.settings.modeRequest;
     const auto capabilities = context.renderer.GetCapabilities();
-    if (!context.experimentalRayTracingEnabled || request.mode != RenderMode::HYBRID || !request.rayReflection
+    if (!context.experimentalFeaturesEnabled || request.mode != RenderMode::HYBRID || !request.rayReflection
         || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderInputs
         || !context.width || !context.height) {
         return reject();
@@ -324,7 +324,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         const auto& key = state.scene.geometries[instance.geometryIndex].key;
         const auto& item = context.renderInputs->items[instance.sourceItem];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
-            || context.renderInputs->Objects()[item.Geometry().objectIndex].rayLodSelectionRequired) {
+            || context.renderInputs->Objects()[item.Geometry().objectIndex].lodSelectionCameraIndependent) {
             rayView.reflectionCovered = false;
         }
     }
@@ -502,9 +502,9 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     texture.transient = false;
     texture.allowAliasing = false;
     auto& reconstruction = state.reconstruction;
-    pipeline.DeclareTexture(resname::RAY_REFLECTION_RESULT, reconstruction.prepared ? reconstruction.output : state.output, texture);
+    pipeline.DeclareTexture(resname::EXTERNAL_REFLECTION_RESULT, reconstruction.prepared ? reconstruction.output : state.output, texture);
     if (reconstruction.prepared) {
-        pipeline.DeclareTexture(resname::RAY_REFLECTION_RAW, state.output, texture);
+        pipeline.DeclareTexture(resname::EXTERNAL_REFLECTION_RAW, state.output, texture);
         if (state.resolutionDivisor == 2) {
             auto halfTexture = texture;
             halfTexture.width = state.traceWidth;

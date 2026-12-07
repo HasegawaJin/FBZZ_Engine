@@ -247,7 +247,7 @@ bool EncodeBakeDepth(const std::vector<float>& rgba, size_t pixelCount, std::vec
 bool IsDirectionalShadowBakeMesh(const RenderObject& object, const RenderMeshItem& item)
 {
     return object.shadowBakeStatic && object.castShadows && object.colorEligible && object.lodVisible
-        && !object.skinned && !object.rayLodSelectionRequired && object.lodDither == 0.0f
+        && !object.skinned && !object.lodSelectionCameraIndependent && object.lodDither == 0.0f
         && object.leafWindBoundsPadding == 0.0f && item.visible && item.Geometry().indexCount > 0
         && item.Geometry().vertexBuffer.IsValid() && item.Geometry().indexBuffer.IsValid() && !item.Geometry().deformedVertexBuffer.IsValid()
         && item.Geometry().vertexPositionOffset == 0 && !item.Geometry().preparedSkinning && item.material.valid

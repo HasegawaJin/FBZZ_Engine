@@ -109,8 +109,8 @@ struct RenderObject {
     ResourceHandle<ConstantBufferTag> skinningPalette; ///< 現在姿勢のボーン行列定数バッファ。
     ResourceHandle<ConstantBufferTag> previousSkinningPalette; ///< 前回姿勢のボーン行列定数バッファ。
     bool previousSkinningValid = false; ///< 速度計算に使える前回姿勢があるかどうか。
-    bool rayLodSelectionRequired = false; ///< レイ用に LODGroup の形状をカメラから独立して選ぶ必要があるかどうか。
-    bool rayVisible = true; ///< ラスターの LOD 選択・遷移・カリングに依存しない、レイ用 LOD0 の可視性。
+    bool lodSelectionCameraIndependent = false; ///< 画面外から読む拡張 (レイトレーシングなど) のために、LODGroup の形状をカメラから独立して選ぶ必要があるかどうか。拡張の抽出が設定する。
+    bool lodZeroVisible = true; ///< ラスターの LOD 選択・遷移・カリングに依存しない、LOD0 の可視性。画面外から読む拡張 (レイトレーシングなど) が使う。
     bool shadowBakeStatic = false; ///< ホストが不変の内容版と変換を検証でき、静的影を焼く候補にできるかどうか。
 };
 

@@ -8,11 +8,42 @@
 #include <Core/Profiler/ProfileScope.hpp>
 
 namespace fbzz::renderer {
+namespace {
+
+/// @brief 登録された拡張を順に呼び、最初に描画方式を引き受けた拡張の結果を採用する。
+class ExtensionModeResolver final : public IRenderModeResolver {
+public:
+    /// @param[in] extensions 登録された描画拡張の一覧。呼び出しの間だけ有効であること。
+    /// @param[in] inputs 拡張へ渡す計画の入力。呼び出しの間だけ有効であること。
+    /// @param[in] available 通常経路が埋めた準備状況。呼び出しの間だけ有効であること。
+    ExtensionModeResolver(const RenderExtensionList& extensions, const RenderPlanInputs& inputs,
+        const RenderAvailability& available)
+        : m_extensions(extensions), m_inputs(inputs), m_available(available)
+    {
+    }
+
+    [[nodiscard]] bool Resolve(const RenderModeRequest& request, ResolvedRenderPlan& plan) const override
+    {
+        for (const auto& extension : m_extensions) {
+            if (extension->ResolveRenderMode(m_inputs, request, m_available, plan)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    const RenderExtensionList& m_extensions; ///< 登録された描画拡張の一覧への借用。
+    const RenderPlanInputs& m_inputs; ///< 拡張へ渡す計画の入力への借用。
+    const RenderAvailability& m_available; ///< 通常経路が埋めた準備状況への借用。
+};
+
+} // namespace
 
 const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRenderer& renderer,
     const RenderSettings& settings, RenderViewResources& view,
     const RenderSharedResources& shared, const RenderPassHandles& handles,
-    bool experimentalRayTracingEnabled, const RenderExtensionList& extensions)
+    bool experimentalFeaturesEnabled, const RenderExtensionList& extensions)
 {
     FBZZ_PROFILE_SCOPE("Graphics::PrepareViewRenderPlan");
     const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
@@ -21,8 +52,7 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRen
     };
     const auto* output = resources.Get(view.output);
     RenderAvailability available;
-    available.experimentalRayTracingEnabled = experimentalRayTracingEnabled;
-    available.outputsReady = view.nativeWidth > 0 && view.nativeHeight > 0
+        available.outputsReady = view.nativeWidth > 0 && view.nativeHeight > 0
         && (view.output.IsValid()
             ? output && output->GetWidth() == view.nativeWidth && output->GetHeight() == view.nativeHeight
             : renderer.GetWidth() == view.nativeWidth && renderer.GetHeight() == view.nativeHeight);
@@ -48,14 +78,11 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRen
         && resources.Get(handles.punctualLightBuffer) && resources.Get(shared.clusterCB)
         && resources.Get(shared.clusterIndexBuffer) && resources.Get(shared.clusterCullCS);
 
-    // レイ追跡など拡張が担う項目は、拡張が自分の状態から準備状況と被覆を足す。
-    SceneRayCoverage coverage;
-    const RenderPlanInputs planInputs{resources, settings, view, shared, handles};
-    for (const auto& extension : extensions) {
-        extension->ContributeAvailability(planInputs, available, coverage);
-    }
-
-    view.renderPlan = ResolveRenderPlan(settings, settings.modeRequest, renderer.GetCapabilities(), coverage, available);
+    // RASTER 以外の方式 (レイトレーシングなど) は、拡張が自分の状態から準備状況と被覆を決めて解決する。
+    const RenderPlanInputs planInputs{resources, settings, view, shared, handles, renderer.GetCapabilities(),
+        experimentalFeaturesEnabled};
+    const ExtensionModeResolver resolver(extensions, planInputs, available);
+    view.renderPlan = ResolveRenderPlan(settings, settings.modeRequest, available, &resolver);
     return view.renderPlan;
 }
 

@@ -52,7 +52,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     state.prepared = state.rawSucceeded = state.temporalSucceeded = false;
     context.rayReflectionReconstructionPrepared = false;
     const auto reject = [&]() { state.historyValid = false; return false; };
-    if (!context.experimentalRayTracingEnabled) {
+    if (!context.experimentalFeaturesEnabled) {
         return reject();
     }
     for (const auto& override : context.settings.passOverrides) {

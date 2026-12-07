@@ -326,7 +326,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
         for (int view = 0; view < views; ++view) {
             const auto viewBegin = Clock::now();
             scene::RenderPassContext context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
-            context.experimentalRayTracingEnabled = ray;
+            context.experimentalFeaturesEnabled = ray;
             context.frameCount = Time::frameCount;
             scene::PrepareViewRenderInputs(context, &cache); held[view] = std::move(context.renderInputs);
             if (retireFirst && view == 0) held[view].reset();

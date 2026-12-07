@@ -12,7 +12,7 @@
 #include <Graphics/Api.hpp>
 #include "Graphics/Renderer/Resources/ResourceHandle.hpp"
 #include "Graphics/Renderer/Shaders/ShaderDescriptor.hpp"
-#include <Graphics/RayTracing/Scene/SurfaceMaterialData.hpp>
+#include <Graphics/Renderer/Materials/SolidDielectricSettings.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -57,10 +57,6 @@ public:
     /// @note textureMask を textures の有効性から計算して paramData に書き込み、GPU へ転送する。
     FBZZ_GRAPHICS_API void Upload(ResourceManager& resources, const ShaderDescriptor& desc,
                 Where where = Where::current());
-    /// @note Declared but missing textures fail closed; immutable typed versions are part of the returned surface identity.
-    [[nodiscard]] FBZZ_GRAPHICS_API SurfaceMaterialData ResolveRaySurface(const std::array<uint8_t, 96>& canonicalParams,
-        bool standardPbr, uint32_t declaredTextureMask, bool unresolvedTexture, bool advancedLobes,
-        ResourceManager& resources) const;
 };
 
 } // namespace fbzz::renderer

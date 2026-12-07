@@ -326,7 +326,8 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 通常パスが拡張の結果を読むときは、結果をブラックボードのキーで受け取る。計画時に通常経路が読む値は、拡張の名前を持たない汎用の計画値にする (反射の解決を画面空間以外の経路が担う `externalReflectionResolvePlanned`)。
 - 拡張が Engine の資産データから作る入力は、Engine 側の `IRenderExtractionExtension` が抽出し、描画入力 (`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs`) の `RenderExtensionPayloads` (拡張 ID をキーにした型消去の箱) に載せる。Engine の抽出は `RenderExtensionRegistry` の `ExtractMaterial`・`ExtractLights`・`ExtractEnvironment`・`ExtractEffects` を呼ぶだけで、拡張固有の型を持たない。
 - 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `RenderSharedResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
-- 描画計画の利用可否は `IRenderExtension::ContributeAvailability` で拡張が寄与する。
+- RASTER 以外の描画方式の解決は `IRenderExtension::ResolveRenderMode` が引き受ける (`IRenderModeResolver` 越し)。拡張が無ければ `ResolveRenderPlan` は RASTER へ戻し、理由 `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。
+- 拡張が通常経路へ求める値 (スキニング出力の保持・プローブ捕捉の予算) は `ContributeDemands` が `RenderExtensionDemands` へ書き、通常パスは `RenderPassContext::extensionDemands` だけを読む。
 - 加速構造の生成・構築は `IRayTracingDevice` に切り出した。`IRenderer` の束ねには含めるので、呼び出し側は変わらない。
 
 ### 6.2.3 RenderGraph の構成 (宣言・計画・実行・ブラックボード)

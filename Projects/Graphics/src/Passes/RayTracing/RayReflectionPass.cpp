@@ -51,7 +51,7 @@ void RayReflectionPass::Setup(PassBuilder& builder, const RenderPassContext& con
         builder.Read(resname::RAY_REFLECTION_ENVIRONMENT, Purpose::SHADER_READ);
         builder.Read(resname::RAY_REFLECTION_ENVIRONMENT_TABLE, Purpose::SHADER_READ);
     }
-    builder.Write(m_reconstruction ? resname::RAY_REFLECTION_RAW : resname::RAY_REFLECTION_RESULT, Purpose::UAV);
+    builder.Write(m_reconstruction ? resname::EXTERNAL_REFLECTION_RAW : resname::EXTERNAL_REFLECTION_RESULT, Purpose::UAV);
     if (m_reconstruction && m_halfRaw.IsValid()) {
         builder.Write(resname::RAY_REFLECTION_HALF_RAW, Purpose::UAV);
     }
@@ -139,7 +139,7 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_REFLECTION] = m_constants;
     call.constantBuffers[cb::ADVANCED_GRAPHICS] = context.handles.advancedGraphicsCB;
-    call.uavOutputs[uav::RAY_RESULT] = resources.Texture(m_reconstruction ? resname::RAY_REFLECTION_RAW : resname::RAY_REFLECTION_RESULT);
+    call.uavOutputs[uav::RAY_RESULT] = resources.Texture(m_reconstruction ? resname::EXTERNAL_REFLECTION_RAW : resname::EXTERNAL_REFLECTION_RESULT);
     if (m_reconstruction && m_halfRaw.IsValid()) {
         const auto halfRawHandle = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
         const auto* halfRaw = context.resources.Get(halfRawHandle);

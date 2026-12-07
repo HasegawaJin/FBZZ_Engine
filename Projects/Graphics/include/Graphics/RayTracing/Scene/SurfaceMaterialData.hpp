@@ -6,6 +6,7 @@
 #include <Graphics/Api.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
+#include <Graphics/Renderer/Materials/SolidDielectricSettings.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <array>
 #include <cstdint>
@@ -28,19 +29,6 @@ struct RayTextureBinding {
     ResourceHandle<TextureTag> texture; ///< レイ材質評価で読むテクスチャ資源の非所有ハンドル。
     uint64_t contentVersion = 0; ///< 同じハンドル上の更新を区別する内容版。0 は証明不能。
     bool operator==(const RayTextureBinding&) const = default;
-};
-
-/// @note alpha は被覆だけを表し、transmission と乗算しない。古い材質は transmission=0。
-/// @note attenuationColor は線形 RGB の距離 attenuationDistance [m] に対する透過率。
-/// @note Solid interfaces switch media using geometric normals; thin sheets do not invent a solid interior.
-/// @see https://pbr-book.org/4ed/Volume_Scattering/Transmittance Beer の吸収。
-struct SolidDielectricSettings {
-    float transmission = 0; ///< アルファ被覆とは独立した誘電体の透過量。
-    float ior = 1.5f; ///< 入射境界の Fresnel と屈折方向の計算に使う屈折率。
-    math::Vector3 attenuationColor{1, 1, 1}; ///< 基準距離を通過した光のシーン線形 RGB 透過率。
-    float attenuationDistance = 1; ///< `attenuationColor` の透過率になる媒質内の距離 [m]。
-    bool thinWalled = false; ///< 内側の体積を持たない薄板として境界を評価するか。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool operator==(const SolidDielectricSettings& other) const;
 };
 
 /// @note 色・emission は線形 RGB。emission は emissiveColor と emissiveScale の積。

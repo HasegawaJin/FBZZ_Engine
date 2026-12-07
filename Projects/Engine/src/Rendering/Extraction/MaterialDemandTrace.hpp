@@ -152,7 +152,7 @@ inline Result Evaluate(const View& view, const renderer::RenderObject& object, c
     const bool hasVertices = item.Geometry().vertexBuffer.IsValid() || (object.skinned
         && (item.Geometry().skinningVertexBuffer.IsValid() || item.Geometry().deformedVertexBuffer.IsValid()));
     const bool hasGeometry = hasVertices && item.Geometry().indexBuffer.IsValid();
-    if (view.rayPotential && (object.rayVisible || object.rayLodSelectionRequired)) {
+    if (view.rayPotential && (object.lodZeroVisible || object.lodSelectionCameraIndependent)) {
         result.reasons |= RAY_POTENTIAL;
     }
     if (!result.matchesView || !hasGeometry) {
@@ -261,7 +261,7 @@ public:
         }
         m_base.matchesView = object.lodVisible && object.layer < 32
             && (view.mask & (uint32_t{1} << object.layer)) != 0;
-        if (view.rayPotential && (object.rayVisible || object.rayLodSelectionRequired)) {
+        if (view.rayPotential && (object.lodZeroVisible || object.lodSelectionCameraIndependent)) {
             m_base.reasons |= RAY_POTENTIAL;
         }
     }

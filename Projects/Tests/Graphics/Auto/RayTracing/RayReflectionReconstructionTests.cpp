@@ -296,7 +296,7 @@ protected:
         m_handles.rayReflectionResult = view.output;
         renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
             m_camera, m_settings, {}, ~0u, m_handles}};
-        context.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
         context.width = context.height = kExtent;
         context.frameStamp = ++m_frameStamp;
         context.taaJitterNdcX = data.currentJitterX;
@@ -617,7 +617,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     m_settings.modeRequest.rayReflection = true;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.renderInputs = scene;
     renderer::EditRayLighting(context.Lighting()).complete = true;
@@ -995,7 +995,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -1124,7 +1124,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -1350,7 +1350,7 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -1401,7 +1401,7 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     EXPECT_EQ(m_resources->Get(m_handles.iblIrradiance)->GetContentVersion(), 0u);
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources,
         m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
     context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};

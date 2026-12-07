@@ -434,7 +434,7 @@ protected:
                 && handles.iblBrdfLut.IsValid() && handles.advancedGraphicsCB.IsValid());
         }
         renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
-        context.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
         context.width = context.height = renderSize;
         context.externalReflectionResolvePlanned = testCase.reflectionResolveEnabled;
         context.ssrPassPlanned = testCase.reflectionResolveEnabled;

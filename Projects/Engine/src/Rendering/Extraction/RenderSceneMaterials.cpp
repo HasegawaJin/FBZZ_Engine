@@ -43,31 +43,6 @@ MaterialSlot& LoadMaterialSlot(MaterialComponent& component, renderer::RenderMes
     return slot;
 }
 
-/// @note 復元時は形状を抽出した後の更新も取り込む。
-bool RefreshRayGeometryVersions(renderer::RenderMeshItem& item, renderer::ResourceManager& resources, bool skinned)
-{
-    auto& geometry = item.EditGeometry();
-    const auto* vertices = resources.Get(geometry.vertexBuffer);
-    const auto* indices = resources.Get(geometry.indexBuffer);
-    const auto* deformed = resources.Get(geometry.deformedVertexBuffer);
-    geometry.vertexContentVersion = vertices ? vertices->GetContentVersion() : 0;
-    geometry.indexContentVersion = indices ? indices->GetContentVersion() : 0;
-    geometry.deformedContentVersion = deformed ? deformed->GetContentVersion() : 0;
-    if (vertices) {
-        geometry.vertexStride = vertices->GetStride();
-    }
-    return skinned && deformed && geometry.deformedContentVersion != 0
-        && deformed->GetStride() == sizeof(renderer::Vertex);
-}
-
-bool VerifyRayDeformation(const renderer::RenderMeshItem& item, renderer::ResourceManager& resources, bool skinned)
-{
-    const auto* deformed = skinned && item.Geometry().deformedContentVersion != 0
-        ? resources.Get(item.Geometry().deformedVertexBuffer) : nullptr;
-    return deformed && deformed->GetStride() == sizeof(renderer::Vertex)
-        && deformed->GetContentVersion() == item.Geometry().deformedContentVersion;
-}
-
 template<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED, bool RESTORING_BINDINGS = false>
 void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderObject& object,
     renderer::RenderMeshItem& item, MaterialComponent& component, const MaterialSlot& slot,
@@ -134,16 +109,10 @@ void SynchronizeItemMaterial(RenderPassContext& context, const renderer::RenderO
     }
     detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> rayInputsTimer(phases.rayInputsNs, rayTracingInputs);
     if (rayTracingInputs) {
-        bool verified;
-        if constexpr (RESTORING_BINDINGS) {
-            verified = RefreshRayGeometryVersions(item, context.resources, object.skinned);
-        }
-        else {
-            verified = VerifyRayDeformation(item, context.resources, object.skinned);
-        }
-        // 拡張 (レイトレーシングなど) が自分の材質入力を材質のペイロードへ載せる。
+        // 拡張 (レイトレーシングなど) が、変形の検証と自分の材質入力のペイロードへの搭載を行う。
         RenderExtensionRegistry::Instance().ExtractMaterial(
-            {synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, verified}, material);
+            {synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, item,
+             object.skinned, RESTORING_BINDINGS}, material);
     } else {
         materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material);
     }

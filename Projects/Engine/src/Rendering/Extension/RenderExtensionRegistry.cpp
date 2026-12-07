@@ -84,6 +84,15 @@ void RenderExtensionRegistry::ExtractMaterial(const MaterialExtractionSource& so
     }
 }
 
+void RenderExtensionRegistry::ExtractMeshView(const ExtractionExtensionContext& context,
+    std::span<const UnresolvedLodSource> unresolvedLodSources, renderer::RenderExtensionPayloads& payloads) const
+{
+    const auto snapshot = Acquire();
+    for (const auto& extension : snapshot->extraction) {
+        extension->ExtractMeshView(context, unresolvedLodSources, payloads);
+    }
+}
+
 void RenderExtensionRegistry::ExtractLights(const ExtractionExtensionContext& context,
     renderer::RenderExtensionPayloads& payloads) const
 {

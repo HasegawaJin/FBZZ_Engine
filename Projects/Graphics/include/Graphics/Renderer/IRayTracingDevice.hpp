@@ -5,15 +5,17 @@
 /// @note 開発保留中の RayTracing の入口を、描画・資源生成のインターフェースから切り離した 1 つ。
 /// @note IRenderer の束ねには含める (呼び出し側の `renderer.BuildAccelerationStructure(...)` を変えないため)。
 /// @note 未対応のバックエンドは既定の実装 (構築しない・作らない) のままでよい。
+/// @note 構築の入力 (AccelerationStructureDesc) は前方宣言だけにし、中身を使う側が RayTracing ディレクトリの AccelerationStructure.hpp を include する。
 /// @see Docs/design/RayTracing.md 拡張点
 #pragma once
-#include "Graphics/RayTracing/AccelerationStructure.hpp"
+#include "Graphics/Renderer/Resources/IAccelerationStructure.hpp"
 #include "Graphics/Renderer/Resources/ResourceHandle.hpp"
 #include <memory>
 
 namespace fbzz::renderer {
 
 class ResourceManager;
+struct AccelerationStructureDesc;
 
 class IRayTracingDevice {
 public:

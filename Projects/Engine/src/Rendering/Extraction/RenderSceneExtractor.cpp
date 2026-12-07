@@ -155,7 +155,7 @@ void CollectViewEffectInputs(RenderPassContext& context, renderer::EffectRenderI
         // 繊維・粒子を抽出した後に、拡張 (レイトレーシングなど) が自分のエフェクト入力を抽出する。
         FBZZ_PROFILE_SCOPE("RenderSceneExtractor::EffectExtensions");
         const ExtractionExtensionContext extension{context.scene, &context.resources, &context.settings,
-            context.experimentalRayTracingEnabled, context.frameCount};
+            context.experimentalFeaturesEnabled, context.frameCount};
         RenderExtensionRegistry::Instance().ExtractEffects(extension, effects, effects.extensionPayloads);
     }
     {

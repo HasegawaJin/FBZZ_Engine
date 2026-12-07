@@ -10,7 +10,7 @@
 #include <Core/Memory/Diagnostics/AllocationInfo.hpp>
 #include <Graphics/Renderer/Resources/Format.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
-#include <Graphics/RayTracing/AccelerationStructure.hpp>
+#include <Graphics/Renderer/Resources/IAccelerationStructure.hpp>
 #include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCapabilities.hpp>
@@ -47,6 +47,7 @@ class IStructuredBuffer;
 class ITexture;
 struct Mesh;
 class Material;
+struct AccelerationStructureDesc;
 namespace material_transfer_detail { class OwnedConstantBufferData; class MaterialTransferPayloadScope; }
 namespace buffer_state_detail { class BufferStateReadScope; }
 namespace prepared_skinning_detail { struct TicketFactory; }

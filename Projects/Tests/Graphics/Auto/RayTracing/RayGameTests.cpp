@@ -220,13 +220,13 @@ protected:
         renderer::RenderPassHandles handles;
         rendering.BindPassHandles(view, handles);
         renderer::RenderPassContext context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};
-        context.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
         context.renderInputs = std::move(scene); context.frameStamp = frame;
         context.width = context.outputWidth = 4; context.height = context.outputHeight = 1;
         context.Lighting().lightData.lightDir = {0, 0, 1}; context.Lighting().lightData.lightColor = {1, 1, 1}; context.Lighting().lightData.lightIntensity = 1;
         renderer::PrepareAdvancedConstants(context, view, {});
         const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, shared, handles,
-            context.experimentalRayTracingEnabled, RayTracingRenderExtensions());
+            context.experimentalFeaturesEnabled, RayTracingRenderExtensions());
         if (!plan.IsValid()) {
             return nullptr;
         }

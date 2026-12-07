@@ -676,12 +676,15 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
+        Graphics/Auto/RayTracing/RayExtensionDemandsTests.cpp
         Graphics/Auto/RayTracing/RayGameContractTests.cpp
         Graphics/Auto/RayTracing/RayPathHistoryTests.cpp
         Graphics/Auto/RayTracing/RayPathSceneTests.cpp
         Graphics/Auto/RayTracing/RayReflectionMediumCacheTests.cpp
         Graphics/Auto/RayTracing/RayRenderPlanCpuTests.cpp
+        Graphics/Auto/RayTracing/RayRenderPlanResolverTests.cpp
         Graphics/Auto/RayTracing/RaySceneBuilderTests.cpp
+        Graphics/Auto/RayTracing/SolidDielectricSettingsTests.cpp
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp

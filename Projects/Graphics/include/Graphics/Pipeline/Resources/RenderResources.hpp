@@ -439,7 +439,7 @@ public:
     /// @pre ビューの準備・記録開始前に呼ぶ。
     /// @note 許可を解除したら全ビューの実験 RT 専用資源を退役する。描画設定・Raster 資源は変更しない。
     /// @see Docs/design/developer-mode.md
-    FBZZ_GRAPHICS_API void SetExperimentalRayTracingEnabled(bool enabled);
+    FBZZ_GRAPHICS_API void SetExperimentalFeaturesEnabled(bool enabled);
     RenderSharedResources& Shared() { return m_shared; }
     FBZZ_GRAPHICS_API RenderViewResources& View(uint32_t key);
     /// @return 未登録なら nullptr。診断の照会でビューや GPU 資源を生成しない。
@@ -458,7 +458,7 @@ private:
     ResourceManager& m_resources;
     RenderSharedResources m_shared;
     std::unordered_map<uint32_t, RenderViewResources> m_views;
-    bool m_experimentalRayTracingEnabled = false;
+    bool m_experimentalFeaturesEnabled = false; ///< ホストが当該セッションで実験機能を許可したか。変わったときに拡張の準備を捨てる。
     ResourceOwnerBinding m_ownerBinding; ///< 構築した Manager への持ち主の登録。
 };
 }

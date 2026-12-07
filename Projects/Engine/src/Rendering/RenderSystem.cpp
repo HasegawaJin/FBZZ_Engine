@@ -128,7 +128,7 @@ void RenderSystem(Scene& scene,
     const auto activeIblSource = viewSettings.iblSource;
     profiler::Profiler::EndScope(viewSettingsProfile);
 
-    const bool experimentalRayTracingEnabled = core::DeveloperMode::IsEnabled();
+    const bool experimentalFeaturesEnabled = core::DeveloperMode::IsEnabled();
     // 計画の解決と構築が同じ拡張の一覧を見るよう、呼び出しの先頭で 1 度だけ写しを借りる。
     const auto extensionSnapshot = RenderExtensionRegistry::Instance().Acquire();
 
@@ -150,7 +150,7 @@ void RenderSystem(Scene& scene,
     const auto sharedResourcesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::SharedResourceSetup", "Rendering"));
     auto& renderResources = resources.Rendering();
-    renderResources.SetExperimentalRayTracingEnabled(experimentalRayTracingEnabled);
+    renderResources.SetExperimentalFeaturesEnabled(experimentalFeaturesEnabled);
     auto& shared = renderResources.Shared();
     if (shared.Prepare(resources, rs)) {
         ReleaseSkinningComputeCaches(resources);
@@ -167,13 +167,13 @@ void RenderSystem(Scene& scene,
     const auto viewResourcesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ViewResourceSetup", "Rendering"));
     const uint32_t punctualShadowRes = (std::max)(rs.shadow.punctualMapResolution, 64u);
-    auto lighting = ExtractRenderLights(scene, camera, rs, punctualShadowRes, experimentalRayTracingEnabled,
+    auto lighting = ExtractRenderLights(scene, camera, rs, punctualShadowRes, experimentalFeaturesEnabled,
         renderer.GetCapabilities().bindless, renderer::ViewPunctualShadowHistory(viewTargets));
     const bool viewResourcesReady = renderResources.PrepareView(viewTargets, renderer, outputRT, rs, lighting.stencilLight.w > 0.0f);
     profiler::Profiler::EndScope(viewResourcesProfile);
     if (!viewResourcesReady) {
         const auto failedPlan = renderer::PrepareViewRenderPlan(resources, renderer, rs,
-            viewTargets, shared, {}, experimentalRayTracingEnabled, extensionSnapshot->graphics);
+            viewTargets, shared, {}, experimentalFeaturesEnabled, extensionSnapshot->graphics);
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(failedPlan.failureReason));
         return;
     }
@@ -189,7 +189,7 @@ void RenderSystem(Scene& scene,
     }
     renderer::ViewPipelineOptions pipelineOptions;
     const auto& renderPlan = renderer::PrepareViewRenderPlan(
-        resources, renderer, rs, viewTargets, shared, passHandles, experimentalRayTracingEnabled, extensionSnapshot->graphics);
+        resources, renderer, rs, viewTargets, shared, passHandles, experimentalFeaturesEnabled, extensionSnapshot->graphics);
     if (!renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(renderPlan.failureReason));
         return;
@@ -238,7 +238,9 @@ void RenderSystem(Scene& scene,
         {resources.GetInstanceId(), resources.CurrentEpoch(), scene.GetRenderSceneGeneration(),
          viewKey, outputRT.id, outputRT.gen}, passCtx.surfacePatchSelectionCache);
     passCtx.frustumCullingEnabled   = resolvedCulling.frustumCulling;
-    passCtx.experimentalRayTracingEnabled = experimentalRayTracingEnabled;
+    passCtx.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
+    // 拡張が通常経路 (スキニングの省略・プローブ捕捉の予算) へ求める値は、設定と許可がそろったこの時点で決める。
+    passCtx.extensionDemands = renderer::CollectExtensionDemands(extensionSnapshot->graphics, passCtx);
     passCtx.occlusionCullingEnabled = resolvedCulling.occlusionCulling;
     passCtx.cullingBoundsPadding    = resolvedCulling.cullingBoundsPadding;
     passCtx.cullMaxDistance         = resolvedCulling.maxDrawDistance;

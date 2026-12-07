@@ -6,7 +6,11 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/Scene/MaterialRaySurface.hpp>
+#include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Renderer/Geometry/RenderGeometryInput.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
+#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDescriptor.hpp>
@@ -14,13 +18,53 @@
 #include <cstring>
 
 namespace fbzz::scene::ray_tracing_extraction_detail {
+namespace {
+
+/// @brief 省略したバインディングの復元時に、形状抽出の後で更新された頂点・インデックス・変形後頂点の版と頂点の幅を取り込む。
+/// @param[in,out] item 版を書き直す描画項目。
+/// @param[in,out] resources 頂点・インデックス・変形後頂点のバッファを引く資源の管理器。
+/// @param[in] skinned 項目の物体がスキニングされているか。
+/// @return スキニングされた項目の変形後頂点が、標準の頂点の幅で版を持っているか。
+bool RefreshRayGeometryVersions(renderer::RenderMeshItem& item, renderer::ResourceManager& resources, bool skinned)
+{
+    auto& geometry = item.EditGeometry();
+    const auto* vertices = resources.Get(geometry.vertexBuffer);
+    const auto* indices = resources.Get(geometry.indexBuffer);
+    const auto* deformed = resources.Get(geometry.deformedVertexBuffer);
+    geometry.vertexContentVersion = vertices ? vertices->GetContentVersion() : 0;
+    geometry.indexContentVersion = indices ? indices->GetContentVersion() : 0;
+    geometry.deformedContentVersion = deformed ? deformed->GetContentVersion() : 0;
+    if (vertices) {
+        geometry.vertexStride = vertices->GetStride();
+    }
+    return skinned && deformed && geometry.deformedContentVersion != 0
+        && deformed->GetStride() == sizeof(renderer::Vertex);
+}
+
+/// @brief 抽出済みの変形後頂点が、現在のバッファの版と一致するかを確かめる。
+/// @param[in] item 抽出済みの変形後頂点の版を持つ描画項目。
+/// @param[in,out] resources 変形後頂点のバッファを引く資源の管理器。
+/// @param[in] skinned 項目の物体がスキニングされているか。
+/// @return 変形後頂点が標準の頂点の幅で、版が抽出時と同じなら true。
+bool VerifyRayDeformation(const renderer::RenderMeshItem& item, renderer::ResourceManager& resources, bool skinned)
+{
+    const auto* deformed = skinned && item.Geometry().deformedContentVersion != 0
+        ? resources.Get(item.Geometry().deformedVertexBuffer) : nullptr;
+    return deformed && deformed->GetStride() == sizeof(renderer::Vertex)
+        && deformed->GetContentVersion() == item.Geometry().deformedContentVersion;
+}
+
+} // namespace
 
 void ExtractRayMaterial(const MaterialExtractionSource& input, renderer::RenderMaterial& material)
 {
     const renderer::Material* source = input.source;
     const MaterialSlot& slot = input.slot;
     renderer::ResourceManager& resources = input.resources;
-    const bool currentDeformationVerified = input.currentDeformationVerified;
+    // 復元時は形状の版を取り込み直し、通常時は抽出済みの版が現在のバッファと一致するかを確かめる。
+    const bool currentDeformationVerified = input.restoringBindings
+        ? RefreshRayGeometryVersions(input.item, resources, input.skinned)
+        : VerifyRayDeformation(input.item, resources, input.skinned);
     const auto contract = material.shaderCapabilities;
     if (!source) {
         material.capabilities.gbufferEquivalentShader = contract.SupportsGBuffer();
@@ -78,7 +122,7 @@ void ExtractRayMaterial(const MaterialExtractionSource& input, renderer::RenderM
         }
     }
     auto& payload = renderer::EditRayMaterial(material);
-    payload.surface = source ? source->ResolveRaySurface(material.gbufferParams, standardGeometry && pbr,
+    payload.surface = source ? renderer::ResolveRaySurface(*source, material.gbufferParams, standardGeometry && pbr,
         declaredTextureMask, unresolvedTexture, advancedLobes, resources)
         : renderer::ResolveConstantSurfaceMaterial(material.gbufferParams, false);
     // 表面解決では GPU 未転送のテクスチャ指定も残るため、被覆判定にはそのマスクを使う。

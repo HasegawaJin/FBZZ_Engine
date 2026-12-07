@@ -824,12 +824,12 @@ void RenderResources::ReleaseResources(ResourceManager& resources)
     }
     m_shared.ReleaseTargetsAndPools(resources);
 }
-void RenderResources::SetExperimentalRayTracingEnabled(bool enabled)
+void RenderResources::SetExperimentalFeaturesEnabled(bool enabled)
 {
-    if (m_experimentalRayTracingEnabled == enabled) {
+    if (m_experimentalFeaturesEnabled == enabled) {
         return;
     }
-    m_experimentalRayTracingEnabled = enabled;
+    m_experimentalFeaturesEnabled = enabled;
     if (enabled) {
         return;
     }

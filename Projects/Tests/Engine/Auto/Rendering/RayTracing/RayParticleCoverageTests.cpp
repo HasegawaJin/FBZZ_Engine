@@ -56,12 +56,12 @@ protected:
         } else emitter.runtime.particles.resize(1);
         return go.GetID();
     }
-    renderer::RenderInputs Snapshot(bool experimentalRayTracingEnabled = true)
+    renderer::RenderInputs Snapshot(bool experimentalFeaturesEnabled = true)
     {
         renderer::RenderInputs snapshot;
         snapshot.sceneGeneration = m_scene.GetRenderSceneGeneration();
         auto& view = snapshot.EditView();
-        const scene::ExtractionExtensionContext context{m_scene, nullptr, nullptr, experimentalRayTracingEnabled,
+        const scene::ExtractionExtensionContext context{m_scene, nullptr, nullptr, experimentalFeaturesEnabled,
             Time::frameCount};
         scene::RenderExtensionRegistry::Instance().ExtractEffects(context, view, view.extensionPayloads);
         return snapshot;
@@ -472,11 +472,11 @@ protected:
         fiber.m_materialPath = m_materialPath;
         return go.GetID();
     }
-    renderer::RenderInputs Snapshot(renderer::RenderInputs output = {}, bool experimentalRayTracingEnabled = true)
+    renderer::RenderInputs Snapshot(renderer::RenderInputs output = {}, bool experimentalFeaturesEnabled = true)
     {
         output.sceneGeneration = m_scene.GetRenderSceneGeneration();
         auto& view = output.EditView();
-        const scene::ExtractionExtensionContext context{m_scene, &m_resources, nullptr, experimentalRayTracingEnabled,
+        const scene::ExtractionExtensionContext context{m_scene, &m_resources, nullptr, experimentalFeaturesEnabled,
             Time::frameCount};
         scene::RenderExtensionRegistry::Instance().ExtractEffects(context, view, view.extensionPayloads);
         return output;

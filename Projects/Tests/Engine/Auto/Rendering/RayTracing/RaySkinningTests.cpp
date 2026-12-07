@@ -33,6 +33,7 @@
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Math/Scalar/MathContract.hpp>
 #include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
@@ -283,11 +284,12 @@ protected:
         m_frameOpen = true;
     }
     size_t ExecuteView(scene::RenderFrameGeometryCache* cache = nullptr,
-                       bool experimentalRayTracingEnabled = true)
+                       bool experimentalFeaturesEnabled = true)
     {
         scene::RenderPassContext context{m_scene, *m_bundle.renderer, *m_resources, m_camera, m_settings,
             m_target, ~0u, m_handles}; context.frameCount = m_frame;
-        context.experimentalRayTracingEnabled = experimentalRayTracingEnabled;
+        context.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
+        context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
         context.width = context.height = 1;
         scene::ExecuteSkinningComputePass(context);
         m_lastDispatches = context.statsSkinningDispatchCount;
@@ -636,7 +638,8 @@ TEST_F(RaySkinningTest, OwnedBatchReacquiresReplacedComponentBeforePublishingNat
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
     scene::RenderPassContext context{m_scene, facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}; context.frameCount = m_frame;
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
+    context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     context.width = context.height = 1;
     const uint64_t lifetime = m_scene.GetComponentLifetime<scene::SkinnedMeshRenderer>(m_object);
     bool replaced = false;
@@ -674,7 +677,8 @@ TEST_F(RaySkinningTest, OwnedBatchRejectsClearedSceneWithoutDereferencingThePrev
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
     scene::RenderPassContext context{m_scene, facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}; context.frameCount = m_frame;
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
+    context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     context.width = context.height = 1;
     const uint64_t generation = m_scene.GetRenderSceneGeneration();
     bool cleared = false;
@@ -721,7 +725,9 @@ TEST_F(RaySkinningTest, OwnedBatchNeverPublishesOldOutputWhenResourceFrameReject
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
     scene::RenderPassContext context{m_scene, facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}; context.frameCount = m_frame;
-    context.experimentalRayTracingEnabled = true; context.width = context.height = 1;
+    context.experimentalFeaturesEnabled = true;
+    context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
+    context.width = context.height = 1;
     bool changedFrame = false;
     if (OwnedSkinningComparisonRequested()) facade.beforeOperation = [&] { m_resources->AdvanceFrame(); changedFrame = true; };
     scene::ExecuteSkinningComputePass(context);
@@ -759,7 +765,9 @@ TEST_F(RaySkinningTest, OwnedBatchRejectsPoseChangedDuringTheOperationAndRecover
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
     scene::RenderPassContext context{m_scene, facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}; context.frameCount = m_frame;
-    context.experimentalRayTracingEnabled = true; context.width = context.height = 1;
+    context.experimentalFeaturesEnabled = true;
+    context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
+    context.width = context.height = 1;
     bool changedPose = false;
     if (OwnedSkinningComparisonRequested()) facade.beforeOperation = [&] {
         Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 4}); changedPose = true;
@@ -1339,7 +1347,7 @@ TEST_F(RaySkinningTest, RayInputsAreExtractedOnlyWhileTheRayTracingExtensionIsRe
         EXPECT_FALSE(cache.rayTracingInputs);
         EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
         ASSERT_NE(m_snapshot, nullptr);
-        EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
+        EXPECT_TRUE(renderer::RayLodDiagnosticsOf(m_snapshot->View()).empty());
         (void)ReadAndEndFrame();
     }
     const scene::ScopedRenderExtensions rayTracing{std::vector<scene::RenderExtensionSet>{scene::MakeRayTracingExtensionSet()}};
@@ -1367,13 +1375,13 @@ TEST_F(RaySkinningTest, DisabledExperimentalPermissionDoesNotDeformHiddenGeometr
     ASSERT_EQ(m_snapshot->items.size(), 1u);
     EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
-    EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
+    EXPECT_TRUE(renderer::RayLodDiagnosticsOf(m_snapshot->View()).empty());
     EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(m_snapshot->View()).empty());
     EXPECT_FALSE(cache.rayTracingInputs);
     EXPECT_EQ(m_settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EXPECT_EQ(ExecuteView(&cache, true), 1u);
     EXPECT_TRUE(cache.rayTracingInputs);
-    EXPECT_EQ(m_snapshot->View().rayLodDiagnostics.size(), 1u);
+    EXPECT_EQ(renderer::RayLodDiagnosticsOf(m_snapshot->View()).size(), 1u);
     EXPECT_GT(OutputVersion(), 0u);
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
@@ -1384,7 +1392,7 @@ TEST_F(RaySkinningTest, DisabledExperimentalPermissionDoesNotDeformHiddenGeometr
     ASSERT_NE(m_snapshot, nullptr);
     EXPECT_FALSE(m_snapshot->items[0].Geometry().deformedVertexBuffer.IsValid());
     EXPECT_EQ(m_snapshot->items[0].Geometry().deformedContentVersion, 0u);
-    EXPECT_TRUE(m_snapshot->View().rayLodDiagnostics.empty());
+    EXPECT_TRUE(renderer::RayLodDiagnosticsOf(m_snapshot->View()).empty());
     EXPECT_EQ(m_settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
     EndFrameWithoutRead();
 }
@@ -2704,10 +2712,10 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
     m_settings.shadowEnabled=true;m_settings.volumetricLight.enabled=true;
     executeNewPose(demand::Reason::SHADOW,1);
     m_settings.shadowEnabled=false;m_settings.volumetricLight.enabled=false;
-    m_settings.modeRequest.mode=renderer::RenderMode::PATH_TRACING;context.experimentalRayTracingEnabled=true;
+    m_settings.modeRequest.mode=renderer::RenderMode::PATH_TRACING;context.experimentalFeaturesEnabled=true;context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     Skinned().lodVisible=false;
     executeNewPose(demand::Reason::RAY,2);
-    Skinned().lodVisible=true;context.experimentalRayTracingEnabled=false;m_settings.modeRequest.mode=renderer::RenderMode::RASTER;
+    Skinned().lodVisible=true;context.experimentalFeaturesEnabled=false;m_settings.modeRequest.mode=renderer::RenderMode::RASTER;context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     context.objectMaskEnabled=true;executeNewPose(demand::Reason::OBJECT_MASK,3);context.objectMaskEnabled=false;
     auto& probeObject=m_scene.CreateGameObject("DemandProbe");
     const auto probeId=probeObject.GetID();

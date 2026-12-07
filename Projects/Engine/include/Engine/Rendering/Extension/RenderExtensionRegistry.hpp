@@ -64,6 +64,13 @@ public:
     /// @param[in,out] payloads 環境入力の、拡張ごとのペイロードの箱。
     void ExtractEnvironment(const ExtractionExtensionContext& context, renderer::RenderExtensionPayloads& payloads) const;
 
+    /// @brief 登録された抽出側の拡張の ExtractMeshView を、登録順に呼ぶ。拡張が無ければ何もしない。
+    /// @param[in] context 抽出の入力。
+    /// @param[in] unresolvedLodSources LOD0 の描画物を解決できなかった LODGroup の発生元。
+    /// @param[in,out] payloads メッシュのビュー入力の、拡張ごとのペイロードの箱。
+    void ExtractMeshView(const ExtractionExtensionContext& context, std::span<const UnresolvedLodSource> unresolvedLodSources,
+        renderer::RenderExtensionPayloads& payloads) const;
+
     /// @brief 登録された抽出側の拡張の ExtractEffects を、登録順に呼ぶ。拡張が無ければ何もしない。
     /// @param[in] context 抽出の入力。
     /// @param[in] extracted 通常経路が抽出済みのエフェクト入力。

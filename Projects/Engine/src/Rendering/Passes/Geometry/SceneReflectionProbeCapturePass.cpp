@@ -438,8 +438,7 @@ ReflectionProbeComponent* ExecuteReflectionProbeCapturePass(RenderPassContext& c
     if (owners.empty()) {
         return nullptr;
     }
-    const bool bounded = context.experimentalRayTracingEnabled
-        && context.settings.modeRequest.mode == renderer::RenderMode::HYBRID;
+    const bool bounded = context.extensionDemands.boundsProbeCapture;
 
     // 無制限時はその場で捕捉し、予算がある場合だけ候補を一時保持する。
     std::vector<CaptureCandidate> candidates;

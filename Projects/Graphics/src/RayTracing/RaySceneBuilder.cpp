@@ -146,7 +146,7 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
         return output;
     }
     std::unordered_map<RayGeometryKey, uint32_t, RayGeometryKeyHash> geometryIndices;
-    for (const auto& diagnostic : scene.View().rayLodDiagnostics) {
+    for (const auto& diagnostic : RayLodDiagnosticsOf(scene.View())) {
         if ((diagnostic.layerMask & options.layerMask) != 0) {
             output.diagnostics.push_back({{scene.sceneGeneration, diagnostic.sourceIndex,
                 diagnostic.sourceGeneration}, UINT32_MAX, RaySceneIssue::LOD_SELECTION_UNRESOLVED});
@@ -158,11 +158,11 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
             continue;
         }
         const RayObjectId objectId{scene.sceneGeneration, object.sourceIndex, object.sourceGeneration};
-        if (object.rayLodSelectionRequired) {
+        if (object.lodSelectionCameraIndependent) {
             output.diagnostics.push_back({objectId, UINT32_MAX, RaySceneIssue::LOD_SELECTION_UNRESOLVED});
             continue;
         }
-        if (!object.rayVisible) {
+        if (!object.lodZeroVisible) {
             continue;
         }
         if (object.firstItem > scene.items.size() || object.itemCount > scene.items.size() - object.firstItem) {

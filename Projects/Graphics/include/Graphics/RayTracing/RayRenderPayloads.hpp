@@ -13,6 +13,7 @@
 #include <Graphics/RayTracing/Scene/RayMaterialCapabilities.hpp>
 #include <Graphics/RayTracing/Scene/SurfaceMaterialData.hpp>
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
+#include <Graphics/RenderData/MeshRenderInputs.hpp>
 #include <Graphics/Renderer/Materials/RenderMaterial.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
@@ -34,6 +35,18 @@ struct RenderRayEffectSource {
     RenderRayUnsupportedEffect kind = RenderRayUnsupportedEffect::PARTICLE; ///< 診断に表示するエフェクトの種別。
 };
 
+/// @brief レイ用の LOD0 を解決できなかった LODGroup の発生元と対象レイヤー。
+struct RenderRayLodDiagnostic {
+    uint32_t sourceIndex = 0; ///< 抽出元 Entity の添字。
+    uint32_t sourceGeneration = 0; ///< Entity の添字を再利用した別個体と区別する世代。
+    uint32_t layerMask = UINT32_MAX; ///< 発生元を含む描画レイヤーのビット集合。
+};
+
+/// @brief メッシュのビュー入力の RT 入力。MeshViewInputs のペイロードの箱に載る。
+struct RayMeshViewPayload {
+    std::vector<RenderRayLodDiagnostic> lodDiagnostics; ///< レイ用 LOD0 を取得できなかった候補の一覧。
+};
+
 /// @brief 材質 1 つの RT 入力。RenderMaterial のペイロードの箱に載る。
 struct RayMaterialPayload {
     RayMaterialCapabilities capabilities; ///< 静的形状・被覆の追跡対応能力。
@@ -51,6 +64,15 @@ struct RayLightingPayload {
 struct RayEffectPayload {
     std::vector<RenderRayEffectSource> unsupportedEffects; ///< レイで描けないエフェクトの発生元。
 };
+
+/// @param[in] view 読み出すメッシュのビュー入力。
+/// @return レイ用 LOD0 を取得できなかった候補の一覧。抽出されていなければ空。
+[[nodiscard]] inline const std::vector<RenderRayLodDiagnostic>& RayLodDiagnosticsOf(const MeshViewInputs& view)
+{
+    static const std::vector<RenderRayLodDiagnostic> EMPTY;
+    const auto* payload = view.meshExtensionPayloads.Find<RayMeshViewPayload>(RAY_TRACING_EXTENSION_ID);
+    return payload ? payload->lodDiagnostics : EMPTY;
+}
 
 /// @param[in] material 読み出す材質。
 /// @return 材質の RT 入力。抽出されていなければ既定値 (形状未対応・表面未対応)。

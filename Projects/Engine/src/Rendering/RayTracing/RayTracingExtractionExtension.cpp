@@ -31,6 +31,20 @@ public:
         ray_tracing_extraction_detail::ExtractRayMaterial(source, material);
     }
 
+    void ExtractMeshView(const ExtractionExtensionContext& context, std::span<const UnresolvedLodSource> unresolvedLodSources,
+        renderer::RenderExtensionPayloads& payloads) const override
+    {
+        // 未解決が無いビューは箱を空のままにし、レイ用の診断が無いことを空の一覧で表す。
+        if (!context.experimentalFeaturesEnabled || unresolvedLodSources.empty()) {
+            return;
+        }
+        renderer::RayMeshViewPayload payload;
+        for (const auto& source : unresolvedLodSources) {
+            payload.lodDiagnostics.push_back({source.sourceIndex, source.sourceGeneration, source.layerMask});
+        }
+        payloads.Set(renderer::RAY_TRACING_EXTENSION_ID, std::move(payload));
+    }
+
     void ExtractLights(const ExtractionExtensionContext& context, renderer::RenderExtensionPayloads& payloads) const override
     {
         if (!context.experimentalFeaturesEnabled) {

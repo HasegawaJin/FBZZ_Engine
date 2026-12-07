@@ -9,6 +9,7 @@
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/RayTracing/RayRenderPlanResolver.hpp>
 #include <Graphics/RayTracing/RayTracingExtensionId.hpp>
 #include <Graphics/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RayTracing/RayTracingPipeline.hpp>
@@ -30,6 +31,13 @@ public:
         m_build = {};
     }
 
+    void ContributeDemands(const RenderPassContext& context, RenderExtensionDemands& demands) const override
+    {
+        const auto rayDemands = RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
+        demands.keepsAllSkinningOutputs = demands.keepsAllSkinningOutputs || rayDemands.keepsAllSkinningOutputs;
+        demands.boundsProbeCapture = demands.boundsProbeCapture || rayDemands.boundsProbeCapture;
+    }
+
     void PrepareView(RenderPassContext& context, RenderViewResources& view, RenderSharedResources& shared) override
     {
         m_build.debugReady = PrepareRayDebugView(context, view, shared);
@@ -37,43 +45,16 @@ public:
         m_build.pathReady = PrepareRayPathView(context, view, shared);
     }
 
-    void ContributeAvailability(const RenderPlanInputs& inputs, RenderAvailability& available,
-        SceneRayCoverage& coverage) const override
+    [[nodiscard]] bool ResolveRenderMode(const RenderPlanInputs& inputs, const RenderModeRequest& request,
+        const RenderAvailability& available, ResolvedRenderPlan& plan) const override
     {
-        // 一度も準備していないビューは、レイ追跡の資源が無いので既定の「未準備」のままにする。
-        const auto* rayView = FindRayTracingView(inputs.view);
-        const auto* rayShared = FindRayTracingShared(inputs.shared);
-        if (!rayView || !rayShared) {
-            return;
-        }
-        auto& resources = inputs.resources;
-        const auto& view = inputs.view;
-        const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
-            const auto* target = resources.Get(handle);
-            return target && target->GetWidth() == view.width && target->GetHeight() == view.height;
-        };
-        const auto& reflection = rayView->reflection;
-        const auto& path = rayView->path;
-
-        coverage.reflection = rayView->reflectionCovered;
-        coverage.path = rayView->pathCovered;
-        available.raySceneReady = reflection.gpu.ready || path.gpu.ready;
-        available.reflectionPipelineReady = reflection.gpu.ready
-            && resources.Get(reflection.output) && resources.Get(reflection.constants)
-            && resources.Get(rayShared->reflectionShader) && inputs.handles.rayReflectionResult == reflection.output;
-        available.pathPipelineReady = rayView->pathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
-            && resources.Get(path.output) && resources.Get(path.firstSurface)
-            && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
-            && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)
-            && resources.Get(rayShared->pathShader) && resources.Get(rayShared->pathResolveShader)
-            && resources.Get(rayShared->pathResolvePSO) && resources.Get(inputs.shared.copyColorShader)
-            && available.rasterPipelineReady;
-        const bool gameSurfaceReady = path.game.prepared && available.opaque.depthNormal;
-        if (inputs.settings.modeRequest.pathProfile == PathTracingProfile::GAME) {
-            available.pathPipelineReady = available.pathPipelineReady && gameSurfaceReady
-                && resources.Get(rayShared->gameReconstructionShader);
-        }
-        available.rasterSurfaceReady = rayView->pathPrepared && gameSurfaceReady;
+        // レイ追跡の準備状況と被覆は、自分がビュー・共有へ預けた状態から決める。
+        RayTracingAvailability rayAvailability;
+        SceneRayCoverage coverage;
+        rayAvailability.experimentalFeaturesEnabled = inputs.experimentalFeaturesEnabled;
+        FillRayTracingAvailability(inputs, available, rayAvailability, coverage);
+        ResolveRayTracingRenderPlan({request, inputs.capabilities, coverage, rayAvailability, available}, plan);
+        return true;
     }
 
     void PlanView(RenderPassContext& context, RenderViewResources& view, const ResolvedRenderPlan& plan) override
@@ -82,7 +63,7 @@ public:
 
         // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
         context.rayReflectionPlanned = m_build.reflectionReady && plan.reflection.enabled;
-        context.externalReflectionResolvePlanned = context.experimentalRayTracingEnabled
+        context.externalReflectionResolvePlanned = context.experimentalFeaturesEnabled
             && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
             && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.viewMode);
         if (!context.rayReflectionPlanned) {
@@ -123,6 +104,50 @@ public:
     }
 
 private:
+    /// @brief 自分の状態 (ビュー・共有の拡張状態) から、レイ追跡の準備状況と被覆を埋める。
+    /// @param[in] inputs 資源・設定・ビュー・共有資源・パスのハンドル。
+    /// @param[in] base 通常経路が埋めた準備状況。ラスタ経路・深度法線の準備を読む。
+    /// @param[out] available レイ追跡の準備状況。一度も準備していないビューは未準備のまま。
+    /// @param[out] coverage シーンの被覆。一度も準備していないビューは空のまま。
+    static void FillRayTracingAvailability(const RenderPlanInputs& inputs, const RenderAvailability& base,
+        RayTracingAvailability& available, SceneRayCoverage& coverage)
+    {
+        // 一度も準備していないビューは、レイ追跡の資源が無いので既定の「未準備」のままにする。
+        const auto* rayView = FindRayTracingView(inputs.view);
+        const auto* rayShared = FindRayTracingShared(inputs.shared);
+        if (!rayView || !rayShared) {
+            return;
+        }
+        auto& resources = inputs.resources;
+        const auto& view = inputs.view;
+        const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
+            const auto* target = resources.Get(handle);
+            return target && target->GetWidth() == view.width && target->GetHeight() == view.height;
+        };
+        const auto& reflection = rayView->reflection;
+        const auto& path = rayView->path;
+
+        coverage.reflection = rayView->reflectionCovered;
+        coverage.path = rayView->pathCovered;
+        available.raySceneReady = reflection.gpu.ready || path.gpu.ready;
+        available.reflectionPipelineReady = reflection.gpu.ready
+            && resources.Get(reflection.output) && resources.Get(reflection.constants)
+            && resources.Get(rayShared->reflectionShader) && inputs.handles.rayReflectionResult == reflection.output;
+        available.pathPipelineReady = rayView->pathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
+            && resources.Get(path.output) && resources.Get(path.firstSurface)
+            && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
+            && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)
+            && resources.Get(rayShared->pathShader) && resources.Get(rayShared->pathResolveShader)
+            && resources.Get(rayShared->pathResolvePSO) && resources.Get(inputs.shared.copyColorShader)
+            && base.rasterPipelineReady;
+        const bool gameSurfaceReady = path.game.prepared && base.opaque.depthNormal;
+        if (inputs.settings.modeRequest.pathProfile == PathTracingProfile::GAME) {
+            available.pathPipelineReady = available.pathPipelineReady && gameSurfaceReady
+                && resources.Get(rayShared->gameReconstructionShader);
+        }
+        available.rasterSurfaceReady = rayView->pathPrepared && gameSurfaceReady;
+    }
+
     /// @brief 1 回のビュー構築の間だけ有効な、準備の結果。
     struct BuildState {
         bool debugReady = false; ///< 診断表示のパスを登録できる状態か。
@@ -134,6 +159,20 @@ private:
 };
 
 } // namespace
+
+RenderExtensionDemands RayTracingExtensionDemands(bool experimentalFeaturesEnabled, const RenderSettings& settings)
+{
+    RenderExtensionDemands demands;
+    if (!experimentalFeaturesEnabled) {
+        return demands;
+    }
+
+    // RASTER 以外の方式と診断表示は、画面外のスキニング結果もレイが読むので出力を省かない。
+    demands.keepsAllSkinningOutputs = settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(settings.viewMode);
+    // HYBRID は反射プローブの捕捉に加えてレイの描画も走るので、捕捉を予算で絞る。
+    demands.boundsProbeCapture = settings.modeRequest.mode == RenderMode::HYBRID;
+    return demands;
+}
 
 std::shared_ptr<IRenderExtension> MakeRayTracingRenderExtension()
 {

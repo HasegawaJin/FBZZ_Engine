@@ -11,6 +11,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace fbzz::renderer {
@@ -18,6 +19,7 @@ class Material;
 class ResourceManager;
 class RenderExtensionPayloads;
 struct EffectRenderInputs;
+struct RenderMeshItem;
 struct RenderMaterial;
 struct RenderPassContext;
 struct RenderSettings;
@@ -34,7 +36,9 @@ struct MaterialExtractionSource {
     const renderer::Material* source; ///< 材質の実体。無ければ nullptr。
     const MaterialSlot& slot; ///< 材質のスロット (材質アセットと上書きを読む)。
     renderer::ResourceManager& resources; ///< 材質・シェーダーの GPU 資源の管理器。
-    bool currentDeformationVerified; ///< 現在の変形 (スキニングなど) が検証済みか。
+    renderer::RenderMeshItem& item; ///< 材質を抽出している描画項目。拡張が変形の版の検証・更新に使う (形状の版は拡張が更新してよい)。
+    bool skinned; ///< 項目の物体がスキニングされているか。
+    bool restoringBindings; ///< 省略したバインディングの復元中か。復元時は形状を抽出した後の更新も取り込む。
 };
 
 /// @brief 光源・環境・エフェクトの抽出で、拡張が読む入力。借用は呼び出しの間だけ有効。
@@ -45,6 +49,13 @@ struct ExtractionExtensionContext {
     const renderer::RenderSettings* settings; ///< 描画設定。無ければ null (環境・エフェクトの抽出)。
     bool experimentalFeaturesEnabled; ///< ホストが実験機能 (開発保留中の機能) を許可しているか。false なら拡張は何も抽出しない。
     uint64_t frameCount; ///< 起動からのフレーム数。材質キャッシュの最終使用フレームに使う。光源の抽出では 0。
+};
+
+/// @brief LODGroup の最上位 LOD (LOD0) の描画物を解決できなかった発生元。メッシュ抽出が見つけ、拡張が診断に使う。
+struct UnresolvedLodSource {
+    uint32_t sourceIndex = 0; ///< 抽出元 Entity の添字。
+    uint32_t sourceGeneration = 0; ///< Entity の添字を再利用した別個体と区別する世代。
+    uint32_t layerMask = UINT32_MAX; ///< 発生元を含む描画レイヤーのビット集合。
 };
 
 class IRenderExtractionExtension {
@@ -60,6 +71,17 @@ public:
     [[nodiscard]] virtual bool NeedsSceneInputs([[maybe_unused]] const renderer::RenderPassContext& context) const
     {
         return false;
+    }
+
+    /// @brief メッシュ抽出が見つけた、拡張固有の診断の入力を、ビューのペイロードの箱へ載せる。
+    /// @note 拡張固有の入力を作るビュー (NeedsSceneInputs が true) のメッシュ抽出でだけ呼ばれる。
+    /// @param[in] context 抽出の入力。experimentalFeaturesEnabled は true で渡る。
+    /// @param[in] unresolvedLodSources LOD0 の描画物を解決できなかった LODGroup の発生元。
+    /// @param[in,out] payloads メッシュのビュー入力が持つ、拡張ごとのペイロードの箱。
+    virtual void ExtractMeshView([[maybe_unused]] const ExtractionExtensionContext& context,
+        [[maybe_unused]] std::span<const UnresolvedLodSource> unresolvedLodSources,
+        [[maybe_unused]] renderer::RenderExtensionPayloads& payloads) const
+    {
     }
 
     /// @brief 材質の拡張固有の入力を抽出する。

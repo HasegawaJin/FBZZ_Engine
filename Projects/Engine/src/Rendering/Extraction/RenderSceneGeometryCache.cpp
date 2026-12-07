@@ -229,10 +229,10 @@ FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, 
     auto snapshot = MakeRenderSnapshot(SnapshotBuffers::ITEMS);
     ShareFrameGeometry(*snapshot, cache.geometry);
     const auto& cachedView = cache.geometry->View();
-    if (!cachedView.shadowBakeMeshObjects.empty() || !cachedView.rayLodDiagnostics.empty()) {
+    if (!cachedView.shadowBakeMeshObjects.empty() || !cachedView.meshExtensionPayloads.Empty()) {
         auto& view = snapshot->EditView();
         view.shadowBakeMeshObjects = cachedView.shadowBakeMeshObjects;
-        view.rayLodDiagnostics = cachedView.rayLodDiagnostics;
+        view.meshExtensionPayloads = cachedView.meshExtensionPayloads;
     }
     snapshot->items.reserve(cache.itemGeometry.size());
     for (const auto& geometry : cache.itemGeometry) {
@@ -264,10 +264,10 @@ void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderP
     cache.identityPalette = context.handles.bindPoseSkinningCB;
     auto geometry = PublishObjectGeometry(*snapshot);
     const auto& snapshotView = snapshot->View();
-    if (!snapshotView.shadowBakeMeshObjects.empty() || !snapshotView.rayLodDiagnostics.empty()) {
+    if (!snapshotView.shadowBakeMeshObjects.empty() || !snapshotView.meshExtensionPayloads.Empty()) {
         auto& geometryView = geometry->EditView();
         geometryView.shadowBakeMeshObjects = snapshotView.shadowBakeMeshObjects;
-        geometryView.rayLodDiagnostics = snapshotView.rayLodDiagnostics;
+        geometryView.meshExtensionPayloads = snapshotView.meshExtensionPayloads;
     }
     cache.itemGeometry.clear();
     cache.itemGeometry.reserve(snapshot->items.size());

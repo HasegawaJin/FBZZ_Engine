@@ -8,6 +8,7 @@
 #include <string_view>
 
 /// @note レイ追跡の実験経路が RenderGraph へ申告する資源名。ビュー共通の名前は ResourceNames.hpp。
+/// @note 反射の寄与の資源名 (EXTERNAL_REFLECTION_RESULT / EXTERNAL_REFLECTION_RAW) は通常のパスも読むので ResourceNames.hpp に置く。
 /// @note 添字付きの名前 (*_PREFIX) は IndexedResourceName で作る。
 namespace fbzz::renderer::resname {
 
@@ -17,8 +18,6 @@ inline constexpr std::string_view RAY_PATH_RESULT = "RayPathResult"; ///< パス
 inline constexpr std::string_view RAY_GAME_TRANSPORT = "RayGameTransport"; ///< ゲーム向けレイ追跡の輸送バッファ。
 inline constexpr std::string_view RAY_GAME_SURFACE = "RayGameSurface"; ///< ゲーム向けレイ追跡のヒット面バッファ。
 inline constexpr std::string_view RAY_SURFACE_MATERIALS = "RaySurfaceMaterials"; ///< ヒット面の材質表。
-inline constexpr std::string_view RAY_REFLECTION_RESULT = "RayReflectionResult"; ///< レイ反射の最終結果。
-inline constexpr std::string_view RAY_REFLECTION_RAW = "RayReflectionRaw"; ///< レイ反射の再構成前の結果。
 inline constexpr std::string_view RAY_REFLECTION_HALF_RAW = "RayReflectionHalfRaw"; ///< レイ反射の半解像度の再構成前の結果。
 inline constexpr std::string_view RAY_GAME_HISTORY_NEXT = "RayGameHistoryNext"; ///< ゲーム向けレイ追跡の次フレームへ渡す再構成履歴。
 inline constexpr std::string_view RAY_DEBUG_RESULT = "RayDebugResult"; ///< レイ追跡デバッグの出力。

@@ -13,7 +13,6 @@
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
-#include <Graphics/RayTracing/RayResourceNames.hpp>
 #include "../SkyAtmosphereConstants.hpp"
 #include "UnderwaterPassHelpers.hpp"
 #include "PostProcessGraphPasses.hpp"
@@ -112,10 +111,10 @@ void CompositePass::Setup(PassBuilder& builder, const RenderPassContext& context
         builder.Read(resname::VOLUMETRIC_RESULT);
     }
     if (context.rayReflectionPlanned) {
-        builder.Read(resname::RAY_REFLECTION_RESULT);
+        builder.Read(resname::EXTERNAL_REFLECTION_RESULT);
     }
     if (context.rayReflectionReconstructionPrepared) {
-        builder.Read(resname::RAY_REFLECTION_RAW);
+        builder.Read(resname::EXTERNAL_REFLECTION_RAW);
     }
 }
 

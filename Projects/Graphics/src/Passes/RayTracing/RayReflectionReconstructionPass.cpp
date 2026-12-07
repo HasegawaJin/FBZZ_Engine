@@ -15,7 +15,7 @@ namespace fbzz::renderer {
 void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     using Purpose = RenderResourceAccessPurpose;
-    builder.Read(resname::RAY_REFLECTION_RAW, Purpose::SHADER_READ);
+    builder.Read(resname::EXTERNAL_REFLECTION_RAW, Purpose::SHADER_READ);
     builder.ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     builder.Read(resname::RAY_REFLECTION_SURFACE, Purpose::SHADER_READ);
     if (m_state.reconstruction.constantsData.resolutionDivisor == 2) {
@@ -26,7 +26,7 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder, const RenderPa
     }
     if (m_spatial) {
         builder.Read(resname::RAY_REFLECTION_HISTORY, Purpose::SHADER_READ);
-        builder.Write(resname::RAY_REFLECTION_RESULT, Purpose::UAV);
+        builder.Write(resname::EXTERNAL_REFLECTION_RESULT, Purpose::UAV);
     } else {
         builder.Read(resname::RAY_REFLECTION_SURFACE_PREVIOUS, Purpose::SHADER_READ);
         builder.Read(resname::RAY_REFLECTION_HISTORY_PREVIOUS, Purpose::SHADER_READ);
@@ -51,7 +51,7 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
     ComputeCall call;
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_REFLECTION_RECONSTRUCTION] = state.constants;
-    call.srvInputs[srv::REFLECTION_RAW] = resources.Texture(resname::RAY_REFLECTION_RAW);
+    call.srvInputs[srv::REFLECTION_RAW] = resources.Texture(resname::EXTERNAL_REFLECTION_RAW);
     if (constants.resolutionDivisor == 2) {
         call.srvInputs[srv::REFLECTION_RAW_HALF] = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
         const auto* halfRaw = context.resources.Get(call.srvInputs[srv::REFLECTION_RAW_HALF]);
@@ -71,7 +71,7 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
         if (!context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_ALBEDO]) || !context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_NORMAL])) { reject(); return; }
     }
     if (m_spatial) {
-        call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::RAY_REFLECTION_RESULT);
+        call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::EXTERNAL_REFLECTION_RESULT);
     } else {
         call.srvBuffers[srv::REFLECTION_RECON_HISTORY] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY_PREVIOUS);
         call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY);

@@ -293,10 +293,10 @@ TEST_F(RaySceneBuilderTest, UsesOnlyVersionedCurrentDeformationAndCanonicalLod)
     EXPECT_EQ(current.geometries[0].key.vertices, item.Geometry().deformedVertexBuffer);
     EXPECT_EQ(current.geometries[0].key.vertexContentVersion, 7u);
     EXPECT_EQ(current.geometries[0].key.vertexStride, 60u);
-    object.rayVisible = false;
+    object.lodZeroVisible = false;
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).instances.empty());
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).diagnostics.empty());
-    object.rayLodSelectionRequired = true;
+    object.lodSelectionCameraIndependent = true;
     const auto ambiguous = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(ambiguous.diagnostics.size(), 1u);
     EXPECT_EQ(ambiguous.diagnostics[0].issue, renderer::RaySceneIssue::LOD_SELECTION_UNRESOLVED);

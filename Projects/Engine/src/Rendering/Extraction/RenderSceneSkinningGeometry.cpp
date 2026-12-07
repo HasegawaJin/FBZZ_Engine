@@ -124,7 +124,10 @@ void ExtractSkinnedPose(GameObject& owner, const SkinnedMeshRenderer& skin,
             object.gpuBones = {bake.gpuPalette, bake.gpuPreviousPalette, bake.gpuOffset, bake.gpuPreviousOffset};
         }
         // リソースのコールバックで退役した入力では、保留中の CPU 姿勢を描画に渡さない。
-        if (bake.cpuDeferred && !object.gpuBones.current.IsValid()) { object.lodVisible = false; object.rayVisible = false; }
+        if (bake.cpuDeferred && !object.gpuBones.current.IsValid()) {
+            object.lodVisible = false;
+            object.lodZeroVisible = false;
+        }
     }
     if (object.gpuBones.current.IsValid()) {
         object.skinClusterDisplacement = BakedSkinClusterDisplacement(skin, animator->boneBake.radius, object.world);

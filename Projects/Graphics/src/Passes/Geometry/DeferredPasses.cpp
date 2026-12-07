@@ -17,7 +17,6 @@
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include <Graphics/Passes/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
-#include <Graphics/RayTracing/RayResourceNames.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
 #include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Passes/Geometry/CameraClear.hpp>
@@ -762,11 +761,11 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const RenderPassContext& 
     }
     DeclareScreenSpaceOcclusionReads(builder, ctx);
     if (!m_reflectionSource && ctx.rayReflectionPlanned) {
-        builder.Read(resname::RAY_REFLECTION_RESULT, RenderResourceAccessPurpose::SHADER_READ)
+        builder.Read(resname::EXTERNAL_REFLECTION_RESULT, RenderResourceAccessPurpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED);
     }
     if (!m_reflectionSource && ctx.rayReflectionReconstructionPrepared) {
-        builder.Read(resname::RAY_REFLECTION_RAW, RenderResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::EXTERNAL_REFLECTION_RAW, RenderResourceAccessPurpose::SHADER_READ);
     }
     if (!m_reflectionSource && ctx.IsScreenFirstReflectionPlanned()) {
         builder.Read(resname::SSR_RESULT, RenderResourceAccessPurpose::SHADER_READ)

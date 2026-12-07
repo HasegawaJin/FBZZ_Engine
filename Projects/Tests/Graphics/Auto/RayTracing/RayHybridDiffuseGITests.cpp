@@ -324,7 +324,7 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
     renderer::RenderViewResources view;
     View(view);
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
     ActiveVolume(0, {});
     View(view);
@@ -358,7 +358,7 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2; context.frameStamp = 1;
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -403,7 +403,7 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2; context.frameStamp = 1;
     context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;

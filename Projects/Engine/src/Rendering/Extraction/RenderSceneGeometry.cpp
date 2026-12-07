@@ -9,6 +9,7 @@
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
 #include <Engine/Scene/Components/Geometry/LODGroupComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -147,7 +148,7 @@ struct RayLodSelection {
 
 /// @note LOD0 は全ビュー共通の正本。GUID fallback は Raster と同じで、カメラ・crossfade は参照しない。
 std::unordered_map<uint64_t, RayLodSelection> CollectRayLodRenderers(Scene& scene,
-    std::vector<renderer::RenderRayLodDiagnostic>& diagnostics)
+    std::vector<UnresolvedLodSource>& diagnostics)
 {
     std::unordered_map<uint64_t, RayLodSelection> result;
     for (EntityID id : scene.GetEntities<LODGroupComponent>()) {
@@ -459,8 +460,14 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     output.snapshotSerial = NextRenderSnapshotSerial();
     output.sceneGeneration = scene.GetRenderSceneGeneration();
     output.frameStamp = frameStamp;
-    const auto rayLodRenderers = rayTracingInputs ? CollectRayLodRenderers(scene, output.EditView().rayLodDiagnostics)
+    std::vector<UnresolvedLodSource> unresolvedLodSources;
+    const auto rayLodRenderers = rayTracingInputs ? CollectRayLodRenderers(scene, unresolvedLodSources)
         : std::unordered_map<uint64_t, RayLodSelection>{};
+    if (rayTracingInputs) {
+        // 拡張固有の入力を作るビューだけが LOD0 の未解決を診断する。診断はビューのペイロードの箱に載せる。
+        const ExtractionExtensionContext extension{scene, nullptr, nullptr, true, frameStamp};
+        RenderExtensionRegistry::Instance().ExtractMeshView(extension, unresolvedLodSources, output.EditView().meshExtensionPayloads);
+    }
     std::optional<std::unordered_map<uint64_t, RayLodSelection>> rasterShadowBakeLodRenderers;
     const auto objectsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryObjects", "Rendering"));
@@ -519,12 +526,12 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
                 : ExtractUncachedStaticObject(owner, *meshRenderer, frameStamp, output, denseGeometry);
             ++staticObjectCount;
             if (const auto lod = rayLodRenderers.find(EntityKey(owner.GetID())); lod != rayLodRenderers.end()) {
-                object.rayVisible = lod->second.visible;
-                object.rayLodSelectionRequired = lod->second.ambiguous;
+                object.lodZeroVisible = lod->second.visible;
+                object.lodSelectionCameraIndependent = lod->second.ambiguous;
             }
             if (meshRenderer->bakeStaticShadow) {
                 if (!rayTracingInputs && !rasterShadowBakeLodRenderers) {
-                    std::vector<renderer::RenderRayLodDiagnostic> unusedDiagnostics;
+                    std::vector<UnresolvedLodSource> unusedDiagnostics;
                     rasterShadowBakeLodRenderers = CollectRayLodRenderers(scene, unusedDiagnostics);
                 }
                 const auto& shadowBakeLodRenderers = rayTracingInputs ? rayLodRenderers : *rasterShadowBakeLodRenderers;
@@ -551,8 +558,8 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
         }
         auto object = ExtractObject(owner, *skinnedRenderer, frameStamp);
         if (const auto lod = rayLodRenderers.find(EntityKey(owner.GetID())); lod != rayLodRenderers.end()) {
-            object.rayVisible = lod->second.visible;
-            object.rayLodSelectionRequired = lod->second.ambiguous;
+            object.lodZeroVisible = lod->second.visible;
+            object.lodSelectionCameraIndependent = lod->second.ambiguous;
         }
         object.skinned = true;
         object.leafWindBoundsPadding = ComputeLeafWindBoundsPadding(owner, skinnedRenderer->SubmeshCount());

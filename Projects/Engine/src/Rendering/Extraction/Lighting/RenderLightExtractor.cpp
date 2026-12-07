@@ -245,13 +245,13 @@ void CollectComponentLights(Scene& scene, const renderer::Camera& camera,
 }
 
 RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,
-    const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalRayTracingEnabled, bool stencilSupported)
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalFeaturesEnabled, bool stencilSupported)
 {
-    return ExtractRenderLights(scene, camera, settings, atlasResolution, experimentalRayTracingEnabled, stencilSupported, nullptr);
+    return ExtractRenderLights(scene, camera, settings, atlasResolution, experimentalFeaturesEnabled, stencilSupported, nullptr);
 }
 
 RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& camera,
-    const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalRayTracingEnabled,
+    const renderer::RenderSettings& settings, uint32_t atlasResolution, bool experimentalFeaturesEnabled,
     bool stencilSupported, renderer::PunctualShadowTileHistory* tileHistory)
 {
     using namespace light_extraction_detail;
@@ -275,7 +275,7 @@ RenderLightExtraction ExtractRenderLights(Scene& scene, const renderer::Camera& 
     ApplySkyLighting(scene, output);
 
     // 拡張 (レイトレーシングなど) が、ラスタの上限に依存しない自分の光源入力を載せる。
-    const ExtractionExtensionContext extension{scene, nullptr, &settings, experimentalRayTracingEnabled, 0};
+    const ExtractionExtensionContext extension{scene, nullptr, &settings, experimentalFeaturesEnabled, 0};
     RenderExtensionRegistry::Instance().ExtractLights(extension, output.extensionPayloads);
 
     // ambientColor: Lit モードでは AMBIENT_SCALE 相当値、Unlit 系では白に上書き

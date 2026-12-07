@@ -408,7 +408,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     EXPECT_FALSE(disabled.hitRecords.IsValid());
     EXPECT_FALSE(disabled.surfaceMaterials.IsValid());
     EXPECT_EQ(cache.BottomLevelCount(), 0u);
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     const auto first = cache.Prepare(scene, context);
     ASSERT_TRUE(first.ready);
     EXPECT_EQ(first.builtBottomLevels, 1u);
@@ -474,7 +474,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
     const auto first = cache.Prepare(scene, context);
@@ -531,7 +531,7 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
     const auto viewA = cache.Prepare(scene, context);
@@ -601,7 +601,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
     const auto first = cache.Prepare(scene, context);
@@ -675,7 +675,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     // DXC の共有 include を解決できるよう、テストシェーダーのパスに Assets/Shaders からの相対移動を残さない。
@@ -788,7 +788,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     renderer::RenderPassHandles handles;
     renderer::RenderViewResources view;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.renderInputs = source;
     context.width = context.height = context.outputWidth = context.outputHeight = 1;
     context.frameStamp = 1;
@@ -887,7 +887,7 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     const auto deform = [&](const math::Matrix4& matrix) {
         const auto palette = resources.CreateStructuredBuffer(&matrix, 1, sizeof(matrix));
@@ -964,7 +964,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     settings.modeRequest.rayReflection = true;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.renderInputs = source;
     context.width = context.height = 1;
     renderer::EditRayLighting(context.Lighting()).complete = true;
@@ -1002,9 +1002,9 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     source->geometry.EditObjects()[0].lodDither = 0.5f;
     EXPECT_TRUE(prepare());
     source->geometry.EditObjects()[0].lodDither = 0;
-    source->geometry.EditObjects()[0].rayLodSelectionRequired = true;
+    source->geometry.EditObjects()[0].lodSelectionCameraIndependent = true;
     EXPECT_FALSE(prepare());
-    source->geometry.EditObjects()[0].rayLodSelectionRequired = false;
+    source->geometry.EditObjects()[0].lodSelectionCameraIndependent = false;
     settings.froxelFog.enabled = true;
     EXPECT_FALSE(prepare());
     settings.froxelFog.enabled = false;
@@ -1038,7 +1038,7 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
     context.renderInputs = source;
@@ -1074,7 +1074,7 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     EXPECT_EQ(renderer::PrepareProjectRayQueryScene(context, shared, false).status, Status::NOT_REQUESTED);
     EXPECT_EQ(renderer::PrepareProjectRayQueryScene(context, shared, true).status, Status::DISABLED);
 
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     EXPECT_FALSE(renderer::NeedsRaySceneInputs(context));
     settings.projectRayQueryInputs = true;
     EXPECT_TRUE(renderer::NeedsRaySceneInputs(context));
@@ -1148,7 +1148,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {device, resources, camera, settings, target, ~0u, handles}};
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     context.renderInputs = source;
     BeginFrame();
 

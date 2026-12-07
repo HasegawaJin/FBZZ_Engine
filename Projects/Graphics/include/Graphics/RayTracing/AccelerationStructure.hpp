@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #pragma once
+#include <Graphics/Renderer/Resources/IAccelerationStructure.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstddef>
@@ -12,11 +13,6 @@
 
 namespace fbzz::renderer {
 class PreparedSkinningTicket;
-
-enum class AccelerationStructureKind : uint8_t {
-    BOTTOM_LEVEL,
-    TOP_LEVEL,
-};
 
 /// @note Positions are float3 in object space; indices are uint32 relative to firstVertex.
 /// @pre Position components must be finite; indices must be less than vertexCount.
@@ -53,17 +49,6 @@ struct AccelerationStructureDesc {
     AccelerationStructureKind kind = AccelerationStructureKind::BOTTOM_LEVEL; ///< 三角形の BLAS とインスタンスの TLAS のどちらを構築するか。
     std::vector<RayTriangleGeometry> geometries; ///< BLAS の構築に入力する三角形ジオメトリの列。
     std::vector<RayInstance> instances; ///< TLAS の構築に入力する BLAS インスタンスの列。
-};
-
-class IAccelerationStructure {
-public:
-    virtual ~IAccelerationStructure() = default;
-    [[nodiscard]] virtual AccelerationStructureKind GetKind() const = 0;
-    [[nodiscard]] virtual size_t GetSize() const = 0;
-    /// @note True after a successful build recording; completion follows the renderer's queue order.
-    [[nodiscard]] virtual bool IsBuilt() const = 0;
-    /// @return Only a built TLAS exposes a shader-readable descriptor; otherwise UINT32_MAX.
-    [[nodiscard]] virtual uint32_t GetBindlessIndex() const = 0;
 };
 
 }

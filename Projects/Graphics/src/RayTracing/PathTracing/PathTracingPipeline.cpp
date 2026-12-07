@@ -224,7 +224,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
     context.rayPathPlanned = false;
     const auto& request = context.settings.modeRequest;
     const auto capabilities = context.renderer.GetCapabilities();
-    if (!context.experimentalRayTracingEnabled || request.mode != RenderMode::PATH_TRACING
+    if (!context.experimentalFeaturesEnabled || request.mode != RenderMode::PATH_TRACING
         || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderInputs
         || !context.width || !context.height) {
         return false;
@@ -275,7 +275,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, R
         const auto& item = context.renderInputs->items[instance.sourceItem];
         const auto& object = context.renderInputs->Objects()[item.Geometry().objectIndex];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
-            || instance.doubleSided || object.rayLodSelectionRequired) {
+            || instance.doubleSided || object.lodSelectionCameraIndependent) {
             rayView.pathCovered = false;
         }
         // テクスチャなしの定数 alpha=1 は cutoff 未満でなければ全被覆。無作用の clip 閾値も Raster primary と一致する。

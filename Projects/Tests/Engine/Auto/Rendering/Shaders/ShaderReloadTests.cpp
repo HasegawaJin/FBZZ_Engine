@@ -9,6 +9,7 @@
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
 #include <Graphics/RayTracing/RayRenderPayloads.hpp>
+#include <Graphics/RayTracing/RayTracingRenderExtension.hpp>
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderDependencyTracker.hpp>
 #include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
@@ -1424,7 +1425,7 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
     EXPECT_FLOAT_EQ(renderer::RayMaterialOf(context.renderInputs->items[0].material).surface.dielectric.transmission, 0);
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     PrepareViewInputsInRenderOrder(context);
     ASSERT_NE(context.renderInputs, nullptr);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
@@ -1525,7 +1526,7 @@ protected:
         context.isDeferred = true;
         context.cullProjScaleY = 1;
         context.height = 600;
-        context.experimentalRayTracingEnabled = ray;
+        context.experimentalFeaturesEnabled = ray;
         PrepareViewInputsInRenderOrder(context);
         return context.renderInputs;
     }
@@ -3380,7 +3381,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsRayInputsOutsideTheRast
     settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
     const auto ray = ExtractDemand(settings, [](auto& context) {
         context.cullingMask = 0;
-        context.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
     });
     ASSERT_EQ(ray->items.size(), 1u);
     EXPECT_TRUE(ray->items[0].material.valid);
@@ -3689,10 +3690,12 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandPreservesUnknownCons
     object.selected = true;
     EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
     object.selected = false;
-    context.experimentalRayTracingEnabled = true;
+    context.experimentalFeaturesEnabled = true;
     settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
+    context.extensionDemands = r::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
-    context.experimentalRayTracingEnabled = false;
+    context.experimentalFeaturesEnabled = false;
+    context.extensionDemands = r::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     object.boundsRadius = std::numeric_limits<float>::quiet_NaN();
     EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
 }

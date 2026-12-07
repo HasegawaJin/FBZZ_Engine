@@ -82,7 +82,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
     {
         renderer::ResourceManager resources(device);
         auto& rendering = resources.Rendering();
-        rendering.SetExperimentalRayTracingEnabled(true);
+        rendering.SetExperimentalFeaturesEnabled(true);
         auto& shared = rendering.Shared();
         shared.frameCB = resources.CreateConstantBuffer(sizeof(renderer::PerFrameCB));
         shared.objectCB = resources.CreateConstantBuffer(sizeof(renderer::PerObjectCB));
@@ -149,7 +149,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 rendering.BindPassHandles(view, handles);
                 renderer::RenderPassContext context{{}, {device, resources, camera, currentSettings,
                     outputs[viewIndex], ~0u, handles}};
-                context.experimentalRayTracingEnabled = true;
+                context.experimentalFeaturesEnabled = true;
                 context.renderInputs = scene;
                 const bool gbufferDisabled = viewIndex == 0 && frame == 4;
                 const bool expectedLights = viewIndex == 1 || frame != 5;
@@ -265,7 +265,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
     {
         renderer::ResourceManager resources(device);
         auto& rendering = resources.Rendering();
-        rendering.SetExperimentalRayTracingEnabled(true);
+        rendering.SetExperimentalFeaturesEnabled(true);
         auto& gameView = rendering.View(10);
         auto& sceneView = rendering.View(11);
         const auto gameOutput = resources.CreateRenderTarget(8, 8);
@@ -313,8 +313,8 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         renderer::RenderPassContext context{{}, {device, resources, camera, settings, gameOutput, ~0u, handles}};
         renderer::RenderPassContext sceneContext{{}, {device, resources, sceneCamera, sceneSettings,
             sceneOutput, ~0u, sceneHandles}};
-        context.experimentalRayTracingEnabled = true;
-        sceneContext.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
+        sceneContext.experimentalFeaturesEnabled = true;
         context.renderInputs = scene;
         sceneContext.renderInputs = scene;
         renderer::EditRayLighting(context.Lighting()).complete = true;
@@ -665,7 +665,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             auto pathScene = std::make_shared<renderer::RenderInputs>();
             pathScene->sceneGeneration = 123;
             context.renderInputs = pathScene;
-            context.experimentalRayTracingEnabled = false;
+            context.experimentalFeaturesEnabled = false;
             context.width = viewA.width;
             context.height = viewA.height;
             renderer::EditRayLighting(context.Lighting()).complete = true;
@@ -696,8 +696,8 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_FALSE(renderer::RayTracingShared(shared).reflectionShader.IsValid());
             EXPECT_FALSE(renderer::RayTracingShared(shared).reflectionReconstructionShader.IsValid());
             EXPECT_FALSE(renderer::RayTracingShared(shared).pathShader.IsValid());
-            rendering.SetExperimentalRayTracingEnabled(true);
-            context.experimentalRayTracingEnabled = true;
+            rendering.SetExperimentalFeaturesEnabled(true);
+            context.experimentalFeaturesEnabled = true;
             settings.renderScale = 1.0f;
             settings.postProcess.bloom.enabled = false;
             settings.autoExposure.enabled = false;
@@ -781,8 +781,8 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             const auto pathShader = renderer::RayTracingShared(shared).pathShader;
             const auto pathResolveShader = renderer::RayTracingShared(shared).pathResolveShader;
             ASSERT_TRUE(pathAccumulation.IsValid() && pathConstants.IsValid());
-            rendering.SetExperimentalRayTracingEnabled(false);
-            context.experimentalRayTracingEnabled = false;
+            rendering.SetExperimentalFeaturesEnabled(false);
+            context.experimentalFeaturesEnabled = false;
             EXPECT_EQ(resources.Get(pathAccumulation), nullptr);
             EXPECT_EQ(resources.Get(pathConstants), nullptr);
             EXPECT_EQ(resources.Get(pathShader), nullptr);

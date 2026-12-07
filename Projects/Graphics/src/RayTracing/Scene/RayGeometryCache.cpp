@@ -70,7 +70,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
     RaySceneGpu result;
     auto& resources = context.resources;
     auto& renderer = context.renderer;
-    if (!context.experimentalRayTracingEnabled
+    if (!context.experimentalFeaturesEnabled
         || !renderer.GetCapabilities().inlineRayQuery || !scene.sceneGeneration) {
         return result;
     }

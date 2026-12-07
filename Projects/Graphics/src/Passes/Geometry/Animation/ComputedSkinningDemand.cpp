@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-16
 #include <Graphics/Passes/Geometry/Animation/ComputedSkinningDemand.hpp>
-#include <Graphics/RayTracing/RayTracingPipeline.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "../Lighting/ShadowCasterVisibility.hpp"
 #include <algorithm>
@@ -15,10 +15,9 @@ namespace fbzz::renderer {
 bool RequiresComputedSkinning(const RenderPassContext& context,
     const RenderObject& object, bool unknownConsumers)
 {
-    const bool ray = context.experimentalRayTracingEnabled
-        && (context.settings.modeRequest.mode != RenderMode::RASTER
-            || IsRayDebugView(context.settings.viewMode));
-    if (unknownConsumers || ray || context.objectMaskEnabled
+    // 画面外から出力を読む拡張 (レイトレーシングなど) が求めたときは、可視判定で省かない。
+    const bool extensionReadsOffscreen = context.extensionDemands.keepsAllSkinningOutputs;
+    if (unknownConsumers || extensionReadsOffscreen || context.objectMaskEnabled
         || (context.selectionOutlineEnabled && object.selected)) {
         return true;
     }

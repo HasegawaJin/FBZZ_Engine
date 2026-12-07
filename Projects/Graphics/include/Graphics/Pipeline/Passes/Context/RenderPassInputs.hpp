@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #pragma once
+#include <Graphics/Pipeline/Passes/Context/RenderExtensionDemands.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/Api.hpp>
@@ -35,9 +36,11 @@ struct RenderPassInputs {
         static const RenderLightingInput empty{};
         return lighting ? *lighting : empty;
     }
-    /// @note ホストが実験 RT のセッション許可を渡す。保存された描画要求や実機能力とは独立する。
+    /// @note ホストが実験機能 (開発保留中の機能) のセッション許可を渡す。保存された描画要求や実機能力とは独立する。
     /// @see Docs/design/developer-mode.md
-    bool experimentalRayTracingEnabled = false; ///< ホストが当該セッションで実験機能のレイトレーシングを許可したかどうか。
+    bool experimentalFeaturesEnabled = false; ///< ホストが当該セッションで実験機能を許可したかどうか。
+    /// @note 描画拡張が ContributeDemands で決めた値。パスは拡張の名前を知らず、この値だけを読む。
+    RenderExtensionDemands extensionDemands; ///< 描画拡張が通常経路の処理へ求める要求。拡張が無ければ何も求めない。
     /// @note スキニング完了後に抽出し、派生ビューを含む記録終了まで共有する不変入力。
     std::shared_ptr<const renderer::RenderInputs> renderInputs; ///< 派生ビューのコマンド記録完了まで保持する、このフレームの不変シーン入力。
     /// @return 現在の公開入力の環境。入力がなければ既定値。参照は公開入力の差し替えをまたいで保持しない。

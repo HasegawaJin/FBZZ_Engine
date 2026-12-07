@@ -11,6 +11,7 @@
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
 #include <Graphics/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/RayTracing/Scene/MaterialRaySurface.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -323,7 +324,7 @@ TEST_F(RayTextureTest, RejectsMissingDynamicInputsAndSupportsImmutableTexturedEm
 {
     auto params = Params();
     renderer::Material material;
-    const auto missing = material.ResolveRaySurface(params, true, 1, false, false, *m_resources);
+    const auto missing = renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources);
     EXPECT_FALSE(missing.standardSurfaceSupported);
     EXPECT_EQ(missing.issue, renderer::SurfaceMaterialIssue::TEXTURE_UNAVAILABLE);
     const auto dynamic = m_resources->CreateDynamicTexture(1, 1, renderer::DynamicTextureFormat::RGBA8);
@@ -333,17 +334,17 @@ TEST_F(RayTextureTest, RejectsMissingDynamicInputsAndSupportsImmutableTexturedEm
     EXPECT_EQ(m_resources->Get(dynamic)->GetContentVersion(), 2u);
     EXPECT_FALSE(m_resources->Get(dynamic)->IsRayMaterialTexture());
     material.textures = {dynamic};
-    EXPECT_FALSE(material.ResolveRaySurface(params, true, 1, false, false, *m_resources).standardSurfaceSupported);
+    EXPECT_FALSE(renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources).standardSurfaceSupported);
     material.textures = {{}, {}, {}, Texture({255, 255, 255, 255})};
-    const auto emissive = material.ResolveRaySurface(params, true, 8, false, false, *m_resources);
+    const auto emissive = renderer::ResolveRaySurface(material, params, true, 8, false, false, *m_resources);
     EXPECT_TRUE(emissive.standardSurfaceSupported);
     EXPECT_EQ(emissive.issue, renderer::SurfaceMaterialIssue::NONE);
     material.textures = {Texture({255, 255, 255, 255})};
-    auto before = material.ResolveRaySurface(params, true, 1, false, false, *m_resources);
+    auto before = renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources);
     EXPECT_TRUE(before.standardSurfaceSupported);
     const auto newContent = Texture({128, 128, 128, 255});
     ASSERT_TRUE(m_resources->ReplaceTextureContents(material.textures[0], newContent));
-    auto after = material.ResolveRaySurface(params, true, 1, false, false, *m_resources);
+    auto after = renderer::ResolveRaySurface(material, params, true, 1, false, false, *m_resources);
     EXPECT_FALSE(before == after);
 }
 /// @brief Samples the same linear textured emission for hit and nee evaluation.

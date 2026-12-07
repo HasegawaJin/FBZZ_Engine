@@ -591,7 +591,7 @@ void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, Rend
     }
     const auto& settings = context.settings;
     const auto& plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
-        context.experimentalRayTracingEnabled, renderExtensions);
+        context.experimentalFeaturesEnabled, renderExtensions);
     profiler::Profiler::EndScope(scope);
     for (const auto& extension : renderExtensions) {
         extension->PlanView(context, view, plan);

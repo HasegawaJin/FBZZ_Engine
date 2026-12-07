@@ -10,7 +10,7 @@
 /// @note RenderGraph の資源は文字列名で申告し、名前で引く。綴りを誤るとグラフの計画を立てる段階まで
 /// @note 気付けないため、名前はここへ 1 つずつ定数にして使う側はリテラルを書かない。
 /// @note 資源を宣言する側 (ViewPipeline) と引く側 (各パスの Setup / Execute) は同じ定数を使う。
-/// @note レイ追跡の資源名は RayTracing/RayResourceNames.hpp に置く。
+/// @note レイ追跡だけが使う資源名は、RayTracing ディレクトリの RayResourceNames.hpp に置く。
 namespace fbzz::renderer::resname {
 
 inline constexpr std::string_view OUTPUT = "Output"; ///< ビューの最終出力 (LDR チェーンの終端)。
@@ -24,6 +24,8 @@ inline constexpr std::string_view SSAO = "SSAO"; ///< SSAO のぼかし後の遮
 inline constexpr std::string_view GTAO_RESULT = "GTAOResult"; ///< GTAO のぼかし後の遮蔽率。
 inline constexpr std::string_view CONTACT_SHADOW_RESULT = "ContactShadowResult"; ///< コンタクトシャドウの結果。
 inline constexpr std::string_view SSR_RESULT = "SSRResult"; ///< SSR の結果。
+inline constexpr std::string_view EXTERNAL_REFLECTION_RESULT = "RayReflectionResult"; ///< 画面空間以外の経路 (拡張) が書く反射の最終結果。合成が読む。
+inline constexpr std::string_view EXTERNAL_REFLECTION_RAW = "RayReflectionRaw"; ///< 画面空間以外の経路 (拡張) が書く反射の再構成前の結果。照明合成が読む。
 inline constexpr std::string_view MOTION_BLUR_RESULT = "MotionBlurResult"; ///< モーションブラーの結果。
 inline constexpr std::string_view VOLUMETRIC_RESULT = "VolumetricResult"; ///< ボリュメトリックライトの合成用の結果。
 inline constexpr std::string_view VOLUMETRIC_RAW = "VolumetricRaw"; ///< ボリュメトリックライトのぼかし前の結果。

@@ -56,15 +56,6 @@ bool EqualFloat(float left, float right)
 
 } // namespace
 
-bool SolidDielectricSettings::operator==(const SolidDielectricSettings& other) const
-{
-    return EqualFloat(transmission, other.transmission) && EqualFloat(ior, other.ior)
-        && EqualFloat(attenuationColor.x, other.attenuationColor.x)
-        && EqualFloat(attenuationColor.y, other.attenuationColor.y)
-        && EqualFloat(attenuationColor.z, other.attenuationColor.z)
-        && EqualFloat(attenuationDistance, other.attenuationDistance) && thinWalled == other.thinWalled;
-}
-
 bool SurfaceMaterialData::operator==(const SurfaceMaterialData& other) const
 {
     return EqualFloat(baseColor.x, other.baseColor.x) && EqualFloat(baseColor.y, other.baseColor.y)

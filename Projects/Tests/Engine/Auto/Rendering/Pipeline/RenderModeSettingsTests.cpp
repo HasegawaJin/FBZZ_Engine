@@ -8,6 +8,7 @@
 #include <Engine/Input/InputActionMap.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Graphics/Pipeline/View/ResolvedRenderPlan.hpp>
+#include <Graphics/RayTracing/RayRenderPlanResolver.hpp>
 #include <fstream>
 
 namespace fbzz::tests {
@@ -101,10 +102,10 @@ TEST_F(RenderModeSettingsTest, RasterFallbackDoesNotChangeTheSavedRequest)
     renderer::RenderAvailability available;
     available.outputsReady = true;
     available.rasterPipelineReady = true;
-    const auto plan = renderer::ResolveRenderPlan(source.render, source.render.modeRequest,
-        {}, {}, available);
+    const auto plan = renderer::ResolveRenderPlan(source.render, source.render.modeRequest, available);
     ASSERT_TRUE(plan.IsValid());
     EXPECT_EQ(plan.effectiveMode, renderer::RenderMode::RASTER);
+    EXPECT_EQ(plan.fallbackReason, renderer::RenderPlanReason::RENDER_MODE_EXTENSION_UNAVAILABLE);
     ASSERT_TRUE(source.Save(File()));
     ProjectSettings restored;
     ASSERT_TRUE(restored.Load(File()));
@@ -127,14 +128,17 @@ TEST_F(RenderModeSettingsTest, DeveloperGateKeepsEverySavedRayModeAndDormantEffe
             available.rasterPipelineReady = true;
             available.opaque = { true, true, true };
             available.clusteredLightingReady = true;
-            available.raySceneReady = true;
-            available.shadowPipelineReady = true;
-            available.reflectionPipelineReady = true;
-            available.diffuseGiPipelineReady = true;
-            available.pathPipelineReady = true;
-            available.rasterSurfaceReady = true;
-            const auto plan = renderer::ResolveRenderPlan(source.render, source.render.modeRequest,
-                { true, true, true }, { true, true, true, true }, available);
+            renderer::RayTracingAvailability rayAvailability;
+            rayAvailability.raySceneReady = true;
+            rayAvailability.shadowPipelineReady = true;
+            rayAvailability.reflectionPipelineReady = true;
+            rayAvailability.diffuseGiPipelineReady = true;
+            rayAvailability.pathPipelineReady = true;
+            rayAvailability.rasterSurfaceReady = true;
+            const renderer::GraphicsCapabilities capabilities{ true, true, true };
+            const renderer::SceneRayCoverage coverage{ true, true, true, true };
+            const renderer::RayTracingModeResolver resolver(capabilities, coverage, rayAvailability, available);
+            const auto plan = renderer::ResolveRenderPlan(source.render, source.render.modeRequest, available, &resolver);
             ASSERT_TRUE(plan.IsValid());
             EXPECT_EQ(plan.requestedMode, mode);
             EXPECT_EQ(plan.pathProfile, profile);

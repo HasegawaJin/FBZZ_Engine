@@ -125,7 +125,7 @@ protected:
         handles.taaHistoryA = view.taa.ColorA();
         handles.taaHistoryB = view.taa.ColorB();
         renderer::RenderPassContext context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
-        context.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
         context.rayReflectionPlanned = reflectionActive;
@@ -186,7 +186,7 @@ protected:
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
         renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
-        context.experimentalRayTracingEnabled = true;
+        context.experimentalFeaturesEnabled = true;
         renderer::RenderSharedResources shared;
         view.renderPlan = {};
         view.renderPlan.failureReason = renderer::RenderPlanReason::NONE;
