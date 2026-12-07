@@ -58,7 +58,7 @@ struct SwitchCameraProjection {};
 /// @brief Behavior Tree の自動整列 (Undo 履歴を作る) を頼む。
 struct AutoLayoutBehaviorTree {};
 /// @brief 現在のシーンを保存するよう頼む。
-/// @note 現状は StatusBar の未保存マークが Post するだけで、処理側がいない。
+/// @note StatusBar の未保存マークが Post し、EditorApp::RenderPanels が Ctrl+S と同じ Operator (scene.save) で処理する。
 struct SaveScene {};
 
 /// @brief Prefab 編集モードで .prefab を開くよう頼む。

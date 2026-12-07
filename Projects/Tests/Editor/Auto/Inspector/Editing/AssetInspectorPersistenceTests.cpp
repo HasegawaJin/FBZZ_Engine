@@ -625,7 +625,7 @@ TEST_F(AssetInspectorPersistenceTest, AcceptedSamePathElementRetiresRuntimeAndPr
     auto& object = AttachedScene()->CreateGameObject("SamePathElement");
     auto& slot = object.AddComponent<scene::MaterialComponent>();
     slot.SetMaterialPath(path);
-    ASSERT_TRUE(slot.EnsureMaterialAsset());
+    ASSERT_TRUE(slot.SyncMaterialAsset());
     slot.material = std::make_unique<renderer::Material>();
     renderer::ShaderDescriptor descriptor;
     slot.propertyValidationDescriptor = &descriptor;

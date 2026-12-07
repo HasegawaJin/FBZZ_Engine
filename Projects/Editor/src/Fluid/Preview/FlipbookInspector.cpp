@@ -17,7 +17,9 @@
 #include <Engine/Asset/Texture/TextureAnalysis.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
@@ -85,7 +87,6 @@ std::string FileNameOf(const std::string& path)
 
 struct AtlasPreview {
     std::string   reference;
-    std::uint64_t resetVersion = 0;
     void*         textureId    = nullptr;
     int           width        = 0;
     int           height       = 0;
@@ -94,6 +95,39 @@ struct AtlasPreview {
 /// @note Inspector が同時に開く .mat は 1 つなので、直近の 1 枚だけ覚えれば足りる。
 /// @note パス解決とハンドル引きを毎フレームやり直すと Inspector を開いているだけでファイル探索が走り続けるため、読めなかったことも覚え失敗の再試行を繰り返さない。
 AtlasPreview s_atlasPreview;
+
+/// @brief s_atlasPreview の持ち主。覚えた内容は ResourceManager のキャッシュを借りた ID なので、リセットでは忘れて読み直す。
+/// @note s_atlasPreview より後に宣言し、先に破棄して登録を外す。
+class AtlasPreviewOwner final : private renderer::IGpuResourceOwner {
+public:
+    ~AtlasPreviewOwner() { m_binding.Unbind(); }
+
+    /// @brief この Manager の持ち主として登録する。別の Manager から移ったときは覚えた内容を捨てる。
+    /// @param[in] resources 登録先の Manager。
+    void Bind(renderer::ResourceManager& resources)
+    {
+        if (m_binding.IsBoundTo(resources.GetInstanceId())) {
+            return;
+        }
+        s_atlasPreview = {};
+        m_binding.Bind(resources, *this);
+    }
+
+private:
+    void CreateResources(renderer::ResourceManager&) override
+    {
+        // 画像は ResolveAtlasPreview が使う時に引く。
+    }
+
+    void ReleaseResources(renderer::ResourceManager&) override
+    {
+        s_atlasPreview = {};
+    }
+
+    renderer::ResourceOwnerBinding m_binding; ///< 登録先の Manager との結び付き。
+};
+
+AtlasPreviewOwner s_atlasPreviewOwner;
 
 /// @note 生成ツールは同じパスへ上書きすることがある。寸法が変わるので覚えた値を捨てる。
 void InvalidateAtlasPreview()
@@ -109,15 +143,14 @@ const AtlasPreview& ResolveAtlasPreview(const std::string& reference,
     if (reference.empty() || resources == nullptr || imguiRenderer == nullptr) {
         return kNone;
     }
-    // デバイスリセット後は過去のテクスチャ ID が全て無効になる。
-    const std::uint64_t version = resources->GetResetVersion();
-    if (s_atlasPreview.reference == reference && s_atlasPreview.resetVersion == version) {
+    // デバイスリセット後は過去のテクスチャ ID が全て無効になる。持ち主の ReleaseResources が覚えた内容を捨てる。
+    s_atlasPreviewOwner.Bind(*resources);
+    if (s_atlasPreview.reference == reference) {
         return s_atlasPreview;
     }
 
-    s_atlasPreview              = {};
-    s_atlasPreview.reference    = reference;
-    s_atlasPreview.resetVersion = version;
+    s_atlasPreview           = {};
+    s_atlasPreview.reference = reference;
     const auto handle = resources->LoadTexture(asset::AssetManager::ResolveAssetPath(reference));
     if (!handle.IsValid()) {
         return s_atlasPreview;

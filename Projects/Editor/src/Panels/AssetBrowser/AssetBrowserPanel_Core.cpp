@@ -253,6 +253,12 @@ AssetBrowserPanel::AssetBrowserPanel(const std::string& rootPath, std::size_t in
         : "Asset Browser " + std::to_string(instanceIndex + 1);
 }
 
+AssetBrowserPanel::~AssetBrowserPanel()
+{
+    // メンバーの破棄前に登録を外し、ReleaseResources が破棄済みのプレビューに触れないようにする。
+    m_resourceBinding.Unbind();
+}
+
 void AssetBrowserPanel::OnInit(EditorContext& ctx)
 {
     m_resources = ctx.resources;

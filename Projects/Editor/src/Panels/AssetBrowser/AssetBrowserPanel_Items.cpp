@@ -2088,17 +2088,17 @@ void AssetBrowserPanel::DrainTexLoadQueue(EditorContext& ctx)
     if (!ctx.resources) {
         return;
     }
-    if (m_resources != ctx.resources || m_thumbnailResourceInstance != ctx.resources->GetInstanceId() ||
-        m_thumbnailResourceReset != ctx.resources->GetResetVersion()) {
-        // Handles from a retired pool must not release a newly allocated resource with the same numeric id.
+    if (!m_resourceBinding.IsBoundTo(ctx.resources->GetInstanceId())) {
+        // 前の Manager がまだ生きていれば、外す時に ReleaseResources がプレビューを返す。
+        m_resourceBinding.Unbind();
+        // 前の Manager が既に無い場合に残る古いハンドルは、返さずに捨てる (同じ番号の新しい資源を消さないため)。
         m_resources = nullptr;
         ClearAllAssetPreviews();
         m_typeIcons = {};
         m_typeIconAttempted = {};
-        m_resources = ctx.resources;
-        m_thumbnailResourceInstance = ctx.resources->GetInstanceId();
-        m_thumbnailResourceReset = ctx.resources->GetResetVersion();
+        m_resourceBinding.Bind(*ctx.resources, *this);
     }
+    m_resources = ctx.resources;
     m_thumbnailGui = ctx.imguiRenderer;
     if (m_typeIconRoot != ctx.engineRoot) {
         if (m_resources) for (auto handle : m_typeIcons) if (handle.IsValid()) m_resources->Release(handle);

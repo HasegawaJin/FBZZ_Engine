@@ -10,7 +10,9 @@
 #include <Editor/BuildPipeline/BuildPipeline.hpp>
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Diagnostics/Logging/LogListView.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 
 #include <cstdint>
 #include <string>
@@ -18,11 +20,13 @@
 
 namespace fbzz::editor {
 
-class BuildSettingsPanel final : public IPanel {
+/// @note アイコンプレビューのテクスチャを持つので、パネル自身が ResourceManager の持ち主になる (DrawIconSetting で登録)。
+class BuildSettingsPanel final : public IPanel, private renderer::IGpuResourceOwner {
 public:
     explicit BuildSettingsPanel(PackageBuildService& build)
         : m_build(build), m_settings(build.Settings()), m_pipeline(build.Pipeline()),
           m_checks(build.Checks()), m_lastOutputDir(build.LastOutputDir()) {}
+    ~BuildSettingsPanel() override;
     const char* GetWindowName()        const override { return "Build Settings"; }
     bool        ShowInViewMenu()       const override { return false; }
     bool        GetDefaultVisibility() const override { return false; }
@@ -33,6 +37,10 @@ public:
     void OnSaveSettings(EditorSettings& settings) const override;
 
 private:
+    void CreateResources(renderer::ResourceManager& resources) override;
+    void ReleaseResources(renderer::ResourceManager& resources) override;
+
+    renderer::ResourceOwnerBinding m_resourceBinding; ///< 持ち主としての登録先 Manager との結び付き。
     using Check = PackageBuildService::Check;
 
     /// @note シーンリスト (追加・削除・並び替え)
@@ -68,7 +76,6 @@ private:
     /// @note 読めないパスを入れている間だけコンソールが埋まる。結果を持ち回して再試行を避ける。
     std::string                                m_iconPreviewPath; ///< 現在のアイコンプレビューに読み込んだ元ファイルのパス。
     renderer::ResourceHandle<renderer::TextureTag> m_iconPreviewTexture{}; ///< アイコンプレビューに表示する画像のテクスチャハンドル。
-    std::uint64_t                              m_iconPreviewResetVersion = 0; ///< アイコンプレビューの画像を取得した ResourceManager のリセット世代。
     bool                                       m_iconPreviewOwnsTexture = false; ///< .ico は自前でデコードして CreateTexture するため、実体の所有権をこちらが持つ。
 
     const std::vector<Check>& m_checks; ///< m_build が保持する配布設定の事前確認結果への参照。

@@ -14,7 +14,9 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Platform/RendererBackend.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 
@@ -437,6 +439,28 @@ void BuildSettingsPanel::DrawOutputSettings(EditorContext& ctx)
                         m_settings.developmentBuild ? "Development" : "Release");
 }
 
+BuildSettingsPanel::~BuildSettingsPanel()
+{
+    // メンバーの破棄前に登録を外す (Manager が残っていれば .ico のテクスチャも返る)。
+    m_resourceBinding.Unbind();
+}
+
+void BuildSettingsPanel::CreateResources(renderer::ResourceManager&)
+{
+    // アイコンは DrawIconSetting が使う時に読む。
+}
+
+void BuildSettingsPanel::ReleaseResources(renderer::ResourceManager& resources)
+{
+    // .ico の実体だけは自前で作ったので返す。LoadTexture で借りたものは返さず、次の描画で取り直す。
+    if (m_iconPreviewOwnsTexture && m_iconPreviewTexture.IsValid()) {
+        resources.Release(m_iconPreviewTexture);
+    }
+    m_iconPreviewTexture     = renderer::ResourceHandle<renderer::TextureTag>::Null();
+    m_iconPreviewOwnsTexture = false;
+    m_iconPreviewPath.clear();
+}
+
 void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
 {
     ImGui::Spacing();
@@ -460,16 +484,22 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
     const std::string previewPath = m_settings.iconPath.empty()
         ? std::string{}
         : util::FileSystem::PathToUtf8(m_settings.ResolveIconPath(ctx.projectRoot));
-    const std::uint64_t resetVersion = ctx.resources ? ctx.resources->GetResetVersion() : 0;
+    if (ctx.resources && !m_resourceBinding.IsBoundTo(ctx.resources->GetInstanceId())) {
+        // 別の Manager へ移った。前の Manager が残っていれば外す時に ReleaseResources が返し、無ければ古いハンドルを捨てる。
+        m_resourceBinding.Unbind();
+        m_iconPreviewTexture     = renderer::ResourceHandle<renderer::TextureTag>::Null();
+        m_iconPreviewOwnsTexture = false;
+        m_iconPreviewPath.clear();
+        m_resourceBinding.Bind(*ctx.resources, *this);
+    }
 
-    // 読み込みはパスが変わったときだけ。デバイスを作り直した後は取り直す。
-    if (previewPath != m_iconPreviewPath || resetVersion != m_iconPreviewResetVersion) {
+    // 読み込みはパスが変わったときだけ。デバイスを作り直した後は ReleaseResources がパスを空に戻すので取り直す。
+    if (previewPath != m_iconPreviewPath) {
         // .ico の実体はここが自前で作るので、捨てる前に解放する。
         if (m_iconPreviewOwnsTexture && m_iconPreviewTexture.IsValid() && ctx.resources) {
             ctx.resources->Release(m_iconPreviewTexture);
         }
         m_iconPreviewPath         = previewPath;
-        m_iconPreviewResetVersion = resetVersion;
         m_iconPreviewTexture      = renderer::ResourceHandle<renderer::TextureTag>::Null();
         m_iconPreviewOwnsTexture  = false;
         if (!previewPath.empty() && ctx.resources) {

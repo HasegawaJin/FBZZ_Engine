@@ -44,18 +44,42 @@ void DrawTextureChecker(ImDrawList* drawList, ImVec2 origin, float side)
 
 } // namespace
 
+TexturePreviewView::~TexturePreviewView()
+{
+    // メンバーの破棄前に登録を外す。
+    m_binding.Unbind();
+}
+
+void TexturePreviewView::CreateResources(renderer::ResourceManager&)
+{
+    // 画像は Draw が ResourceManager のキャッシュから借りる。
+}
+
+void TexturePreviewView::ReleaseResources(renderer::ResourceManager&)
+{
+    // 借りているだけなので返さない。忘れて、次の Draw で読み直す。
+    m_texture = {};
+    m_checkedFile = false;
+    m_nextFileCheck = 0.0;
+}
+
 void TexturePreviewView::Draw(EditorContext& ctx,
                               std::string_view sourcePath,
                               float previewHeight)
 {
-    const std::uint64_t resetVersion = ctx.resources ? ctx.resources->GetResetVersion() : 0;
-    if (sourcePath != m_sourcePath || ctx.resources != m_resourceOwner ||
-        resetVersion != m_resetVersion) {
+    if (ctx.resources) {
+        if (!m_binding.IsBoundTo(ctx.resources->GetInstanceId())) {
+            // 別の Manager へ移った。前の Manager のハンドルは使えないので忘れる。
+            m_texture = {};
+            m_checkedFile = false;
+            m_nextFileCheck = 0.0;
+            m_binding.Bind(*ctx.resources, *this);
+        }
+    }
+    if (sourcePath != m_sourcePath) {
         m_sourcePath = sourcePath;
-        m_resourceOwner = ctx.resources;
         m_texture = {};
         m_writeTime = 0;
-        m_resetVersion = resetVersion;
         m_nextFileCheck = 0.0;
         m_fileExists = false;
         m_checkedFile = false;

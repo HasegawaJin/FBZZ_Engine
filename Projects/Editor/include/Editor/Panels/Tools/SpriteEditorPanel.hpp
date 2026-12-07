@@ -6,7 +6,9 @@
 #include <Editor/Panels/IPanel.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <cstdint>
 #include <string>
@@ -15,8 +17,11 @@
 
 namespace fbzz::editor {
 
-class SpriteEditorPanel final : public IPanel {
+/// @note 原本画像のハンドルは ResourceManager のキャッシュを借りたもの。パネル自身が持ち主になり、リセットでは忘れて読み直す。
+class SpriteEditorPanel final : public IPanel, private renderer::IGpuResourceOwner {
 public:
+    SpriteEditorPanel() = default;
+    ~SpriteEditorPanel() override;
     const char* GetWindowName() const override { return "Sprite Editor"; }
     const char* GetViewMenuName() const override { return "Sprite Editor"; }
     const char* GetMenuCategory() const override { return "Assets"; }
@@ -32,6 +37,10 @@ protected:
     void OnRenderContent(EditorContext& ctx) override;
 
 private:
+    void CreateResources(renderer::ResourceManager& resources) override;
+    void ReleaseResources(renderer::ResourceManager& resources) override;
+
+    renderer::ResourceOwnerBinding m_resourceBinding; ///< 持ち主としての登録先 Manager との結び付き。
     enum class SliceType { Automatic, CellSize, CellCount };
     /// 矩形の生成と畳み込みは AI バス (sprite.slice) と共有する (SpriteSlicer.hpp)。
     using SliceExistingMode = spriteslice::ExistingMode;
@@ -80,7 +89,6 @@ private:
     std::string m_loadedMeta; ///< 最後に読み込んだか保存した .meta の本文。外部編集を検知するために保持する。
     asset::TextureAsset m_working; ///< 切り出しや名前を編集中のテクスチャアセットの作業コピー。
     renderer::ResourceHandle<renderer::TextureTag> m_texture; ///< テクスチャキャンバスで原本画像を表示するためのハンドル。
-    std::uint64_t m_textureResetVersion = 0; ///< 画像を取得した ResourceManager のリセット世代。
     int m_selected = -1; ///< m_working にあるスプライト定義の選択添字。未選択なら -1。
     int m_gridColumns = 1; ///< 行列でテクスチャを切り分けるときの列数。
     int m_gridRows = 1; ///< 行列でテクスチャを切り分けるときの行数。

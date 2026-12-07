@@ -1534,6 +1534,12 @@ void EditorApp::RenderPanels(EditorContext& ctx)
     if (ctx.requests.Take<request::SaveEditorSettings>()) {
         PersistEditorSettings();
     }
+    // StatusBar の未保存マークのクリック。Ctrl+S と同じ Operator を通すので、Play 中の拒否・保存先未定のダイアログ・Prefab 編集中の読み替えも同じになる。
+    if (ctx.requests.Take<request::SaveScene>()) {
+        if (CanInvokeOperator("scene.save")) {
+            InvokeOperator("scene.save");
+        }
+    }
     TickProjectSettingsAutoSave(ImGui::GetIO().DeltaTime);
     TickAutoSave(ImGui::GetIO().DeltaTime);
     DrawAutoSaveNotice();

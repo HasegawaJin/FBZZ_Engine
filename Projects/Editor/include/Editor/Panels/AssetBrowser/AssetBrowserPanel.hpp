@@ -17,7 +17,9 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -40,7 +42,9 @@ namespace fbzz::editor::assetrefs { class Scan; }
 
 namespace fbzz::editor {
 
-class AssetBrowserPanel : public IPanel {
+/// @note サムネイルと種別アイコンのテクスチャを持つので、パネル自身が ResourceManager の持ち主になる (DrainTexLoadQueue で登録)。
+/// @note デバイスのリセットでは ReleaseResources が全プレビューを返し、表示のたびに作り直される。
+class AssetBrowserPanel : public IPanel, private renderer::IGpuResourceOwner {
 public:
     /// @note 同時に開ける Asset Browser の枚数。2 枚目以降は既定で非表示。
     /// @note パネルは起動時に全数を作って常駐させるため、数だけ ImGui ウィンドウとファイル監視の器が増える。
@@ -50,6 +54,7 @@ public:
     /// @note instanceIndex は同時に開ける Asset Browser の何枚目か (0 が既定の 1 枚目)。
     /// @note ウィンドウ名と、EditorSettings 側のパネル状態の添字を決める。
     explicit AssetBrowserPanel(const std::string& rootPath, std::size_t instanceIndex = 0);
+    ~AssetBrowserPanel() override;
     const char* GetWindowName() const override { return m_windowName.c_str(); }
     HotkeyScope GetHotkeyScope() const override { return HotkeyScope::AssetBrowser; }
     /// @note 2 枚目以降は既定で非表示。View > Panels から出す (Unity の Project ウィンドウと同じ)。
@@ -154,6 +159,8 @@ private:
     void               ResetAssetPreviewCache(const std::string& path);
     /// @note 全プレビューの GPU リソースを解放して捨てる (次の描画で作り直される)。
     void               ClearAllAssetPreviews();
+    void               CreateResources(renderer::ResourceManager& resources) override;
+    void               ReleaseResources(renderer::ResourceManager& resources) override;
     void               ResetSingleAssetPreviewCache(const std::string& path);
     void               TouchAssetPreview(const std::string& path);
     bool               DrawOriginalTypeIcon(ImVec2 origin, float size, const Entry& entry, const ImVec4* folderTint = nullptr);
@@ -162,8 +169,7 @@ private:
     std::unordered_map<std::string, uint64_t> m_previewAccess; ///< アセットパスごとの最後のプレビュー使用順。上限に達したら古い項目の解放に使う。
     uint64_t m_previewAccessSerial = 0; ///< プレビューを使用するたびに進める通し番号。
     uint64_t m_thumbnailTicket = 0; ///< 新規サムネイル要求を古い非同期結果と区別する連番。
-    uint64_t m_thumbnailResourceInstance = 0; ///< サムネイルを作成した ResourceManager のインスタンス ID。
-    uint64_t m_thumbnailResourceReset = 0; ///< サムネイルを作成した ResourceManager のリセット世代。
+    renderer::ResourceOwnerBinding m_resourceBinding; ///< サムネイルの持ち主としての登録先 Manager との結び付き。
     int m_thumbnailWorkFrame = -1; ///< 一フレームのサムネイル描画回数を制限するために控えた ImGui フレーム番号。
     renderer::IImGuiRenderer* m_thumbnailGui = nullptr; ///< サムネイルの ImGui テクスチャ ID を解決する借用インターフェース。
     std::string m_typeIconRoot; ///< 種別アイコンを探索したベースディレクトリ。

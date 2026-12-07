@@ -312,6 +312,8 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Resources/TransientGpuStateTests.cpp
         Engine/Auto/Rendering/Resources/RuntimeMeshOwnershipTests.cpp
         Engine/Auto/Rendering/Resources/HostResourceBindingTests.cpp
+        Engine/Auto/Rendering/Extraction/SceneReleaseNotifierTests.cpp
+        Engine/Auto/Rendering/Extraction/DirectionalShadowBakeOwnerTests.cpp
         Engine/Auto/Scene/UI/UIInteractionTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorEncodingTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorsTests.cpp
@@ -371,6 +373,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Fluid/VelocityFieldAtlasOwnershipTests.cpp
         Engine/Auto/Rendering/Resources/MeshTrailRenderResourceTests.cpp
         Engine/Auto/Scene/VFX/ParticlePlaybackTests.cpp
+        Engine/Auto/Scene/VFX/ParticleMeshShapeSyncTests.cpp
         Engine/Auto/Scene/VFX/ParticleGpuOwnershipTests.cpp
         Engine/Auto/Asset/Fluid/BakeGpuOwnershipTests.cpp
         Engine/Auto/Asset/Animation/AnimatorControllerDefinitionTests.cpp
@@ -660,6 +663,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
         Graphics/Auto/Pipeline/PipelineRequestTests.cpp
+        Graphics/Auto/Pipeline/PipelineTargetLayoutTests.cpp
         Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp

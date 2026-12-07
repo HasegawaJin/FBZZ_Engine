@@ -48,15 +48,7 @@ void StoreTileRect(float (&out)[4], int frame, const asset::FlipbookGrid& grid)
 
 bool VolumeFlipbookComparePreview::EnsureGpu(renderer::ResourceManager& resources, std::string& outError)
 {
-    if (m_resetVersion != resources.GetResetVersion()) {
-        m_shader = {};
-        m_pipeline = {};
-        m_constants = {};
-        m_target = {};
-        m_colorAtlas = {};
-        m_motionAtlas = {};
-        m_resetVersion = resources.GetResetVersion();
-    }
+    m_binding.Bind(resources, *this);
     if (!m_shader.IsValid()) {
         m_shader = resources.LoadShader(asset::AssetManager::ResolveAssetPath(kCompareShaderPath));
     }
@@ -150,18 +142,44 @@ void VolumeFlipbookComparePreview::Render(renderer::IRenderer& renderer, rendere
     renderer.SetRenderTarget({}, resources);
 }
 
+VolumeFlipbookComparePreview::~VolumeFlipbookComparePreview()
+{
+    // メンバーの破棄前に登録を外し、ReleaseResources が破棄済みのハンドルに触れないようにする。
+    m_binding.Unbind();
+}
+
+void VolumeFlipbookComparePreview::CreateResources(renderer::ResourceManager&)
+{
+    // シェーダー・定数バッファー・Atlas は使う時に作る。リセット後は EnsureGpu と Upload が作り直す。
+}
+
+void VolumeFlipbookComparePreview::ReleaseResources(renderer::ResourceManager& resources)
+{
+    Release(resources);
+    if (m_constants.IsValid()) {
+        resources.Release(m_constants);
+    }
+    if (m_pipeline.IsValid()) {
+        resources.Release(m_pipeline);
+    }
+    if (m_shader.IsValid()) {
+        resources.Release(m_shader);
+    }
+    m_constants = {};
+    m_pipeline = {};
+    m_shader = {};
+}
+
 void VolumeFlipbookComparePreview::Release(renderer::ResourceManager& resources)
 {
-    if (m_resetVersion == resources.GetResetVersion()) {
-        if (m_colorAtlas.IsValid()) {
-            resources.Release(m_colorAtlas);
-        }
-        if (m_motionAtlas.IsValid()) {
-            resources.Release(m_motionAtlas);
-        }
-        if (m_target.IsValid()) {
-            resources.Release(m_target);
-        }
+    if (m_colorAtlas.IsValid()) {
+        resources.Release(m_colorAtlas);
+    }
+    if (m_motionAtlas.IsValid()) {
+        resources.Release(m_motionAtlas);
+    }
+    if (m_target.IsValid()) {
+        resources.Release(m_target);
     }
     m_colorAtlas = {};
     m_motionAtlas = {};

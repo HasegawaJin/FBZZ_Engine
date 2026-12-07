@@ -4,7 +4,9 @@
 /// @date    2026-09-25
 #pragma once
 
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -27,21 +29,30 @@ struct FontPreviewImage {
 /// @note large は Inspector 用、false は AssetBrowser 用の解像度を選ぶ。
 [[nodiscard]] bool RasterizeFontPreview(std::string_view path, bool large, FontPreviewImage& out);
 
-class FontPreviewView {
+/// @note 見本のテクスチャを持つので、ビュー自身が ResourceManager の持ち主になる (Draw で登録)。
+/// @note 登録中にアドレスが変わらないよう、コピー・移動は禁止する。
+class FontPreviewView : private renderer::IGpuResourceOwner {
 public:
+    FontPreviewView() = default;
+    ~FontPreviewView();
+    FontPreviewView(const FontPreviewView&) = delete;
+    FontPreviewView& operator=(const FontPreviewView&) = delete;
+
     /// @brief Inspector 内に見本画像を表示する。
     void Draw(EditorContext& ctx, std::string_view path, float previewHeight);
     /// @brief このプレビューが所有する GPU テクスチャを解放する。
     void Release();
 
 private:
+    void CreateResources(renderer::ResourceManager& resources) override;
+    void ReleaseResources(renderer::ResourceManager& resources) override;
     void ReleaseTexture();
 
+    renderer::ResourceOwnerBinding m_binding; ///< 持ち主としての登録先 Manager との結び付き。
+
     std::string m_path; ///< 現在ラスタライズしているフォントのパス。
-    renderer::ResourceManager* m_resourceOwner = nullptr; ///< プレビューの GPU 画像を作った ResourceManager を識別する借用ポインター。
     renderer::ResourceHandle<renderer::TextureTag> m_texture; ///< ラスタライズした見本を表示する GPU テクスチャのハンドル。
     std::int64_t m_writeTime = 0; ///< 見本を更新したときのフォントファイルの更新時刻。
-    std::uint64_t m_resetVersion = 0; ///< プレビュー画像を確保した ResourceManager のリセット世代。
     double m_nextFileCheck = 0.0; ///< フォントの更新時刻を次に確かめる ImGui の時刻 [s]。
     bool m_checkedFile = false; ///< 現在のパスのファイル情報を確認したか。
     bool m_fileExists = false; ///< 前回の確認でフォントファイルを見つけたか。

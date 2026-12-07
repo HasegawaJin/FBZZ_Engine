@@ -162,7 +162,6 @@ bool SpriteEditorPanel::LoadWorkingCopy()
     }
     m_selected = m_working.settings.sprites.empty() ? -1 : 0;
     m_texture = {};
-    m_textureResetVersion = 0;
     m_textureWidth = 0;
     m_textureHeight = 0;
     FrameAll();
@@ -236,15 +235,35 @@ bool SpriteEditorPanel::Revert()
     return true;
 }
 
+SpriteEditorPanel::~SpriteEditorPanel()
+{
+    // メンバーの破棄前に登録を外す。
+    m_resourceBinding.Unbind();
+}
+
+void SpriteEditorPanel::CreateResources(renderer::ResourceManager&)
+{
+    // 画像は LoadTextureDimensions が ResourceManager のキャッシュから借りる。
+}
+
+void SpriteEditorPanel::ReleaseResources(renderer::ResourceManager&)
+{
+    // 借りているだけなので返さない。忘れて、次の LoadTextureDimensions で読み直す。
+    m_texture = {};
+}
+
 bool SpriteEditorPanel::LoadTextureDimensions(EditorContext& ctx)
 {
     if (!ctx.resources) {
         return false;
     }
-    const auto resetVersion = ctx.resources->GetResetVersion();
-    if (!m_texture.IsValid() || m_textureResetVersion != resetVersion) {
+    if (!m_resourceBinding.IsBoundTo(ctx.resources->GetInstanceId())) {
+        // 別の Manager へ移った。前の Manager のハンドルは使えないので忘れる。
+        m_texture = {};
+        m_resourceBinding.Bind(*ctx.resources, *this);
+    }
+    if (!m_texture.IsValid()) {
         m_texture = ctx.resources->LoadTexture(m_texturePath);
-        m_textureResetVersion = resetVersion;
     }
     const auto* texture = ctx.resources->Get(m_texture);
     if (!texture) {

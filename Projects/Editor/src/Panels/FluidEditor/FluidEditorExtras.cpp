@@ -33,7 +33,9 @@
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Physics/World/World.hpp>
@@ -304,11 +306,13 @@ struct FluidGalleryEntry {
     bool hasImage = false;
     bool uploaded = false;
     renderer::ResourceHandle<renderer::TextureTag> texture;
-    std::uint64_t resetVersion = 0;
     void* textureId = nullptr;
 };
 
-struct FluidGalleryState {
+/// @brief テンプレート一覧の状態。サムネイルのテクスチャを持つので、この状態自身が GPU 資源の持ち主になる。
+/// @note entries の要素は移動されるため、要素ではなく状態を登録する。デバイスのリセットでは全サムネイルを返し、
+/// @note FluidExtrasTickThumbnails が絵 (hasImage) から載せ直す。
+struct FluidGalleryState : private renderer::IGpuResourceOwner {
     bool openRequest = false;
     std::vector<FluidGalleryEntry> entries;
     int selected = -1;
@@ -317,19 +321,43 @@ struct FluidGalleryState {
     std::string error;
     std::thread worker;
     std::shared_ptr<FluidThumbChannel> channel;
+    renderer::ResourceOwnerBinding binding; ///< 登録先の Manager との結び付き。
 
     FluidGalleryState() = default;
     FluidGalleryState(const FluidGalleryState&) = delete;
     FluidGalleryState& operator=(const FluidGalleryState&) = delete;
 
-    /// @note GPU 資源には触らない (Shutdown を呼ばずに壊されても、裏のスレッドを畳むだけで済むように)。
+    /// @note 先に登録を外す。Manager が既に無ければ GPU 資源には触らず、裏のスレッドを畳むだけで済む。
     ~FluidGalleryState()
     {
+        binding.Unbind();
         if (channel != nullptr) {
             channel->cancel.store(true, std::memory_order_relaxed);
         }
         if (worker.joinable()) {
             worker.join();
+        }
+    }
+
+    /// @brief 使う入口で呼ぶ。この Manager の持ち主として自分を登録する。
+    /// @param[in] resources 登録先の Manager。
+    void BindResources(renderer::ResourceManager& resources) { binding.Bind(resources, *this); }
+
+private:
+    void CreateResources(renderer::ResourceManager&) override
+    {
+        // サムネイルは FluidExtrasTickThumbnails が絵から載せ直す。
+    }
+
+    void ReleaseResources(renderer::ResourceManager& resources) override
+    {
+        for (FluidGalleryEntry& entry : entries) {
+            if (entry.texture.IsValid()) {
+                resources.Release(entry.texture);
+            }
+            entry.texture = {};
+            entry.textureId = nullptr;
+            entry.uploaded = false;
         }
     }
 };
@@ -396,9 +424,7 @@ void FluidExtrasStopThumbnailWorker(FluidGalleryState& gallery)
 void FluidExtrasReleaseThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
 {
     for (FluidGalleryEntry& entry : gallery.entries) {
-        // デバイスリセット後の古いハンドルは既に無効。返すと別の資源を消しかねない。
-        if (entry.texture.IsValid() && ctx.resources != nullptr
-            && entry.resetVersion == ctx.resources->GetResetVersion()) {
+        if (entry.texture.IsValid() && ctx.resources != nullptr) {
             ctx.resources->Release(entry.texture);
         }
         entry.texture = {};
@@ -501,15 +527,9 @@ void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
         return;
     }
 
-    const std::uint64_t resetVersion = ctx.resources->GetResetVersion();
+    gallery.BindResources(*ctx.resources);
     std::vector<std::uint8_t> pixels;
     for (FluidGalleryEntry& entry : gallery.entries) {
-        if (entry.resetVersion != resetVersion) {
-            // デバイスリセットで古いハンドルは無効。載せ直せないなら色の四角へ戻す。
-            entry.texture = {};
-            entry.textureId = nullptr;
-            entry.uploaded = false;
-        }
         if (!entry.hasImage || entry.uploaded) {
             continue;
         }
@@ -518,11 +538,10 @@ void FluidExtrasTickThumbnails(EditorContext& ctx, FluidGalleryState& gallery)
         if (size <= 0 || entry.image.rgba.size() < pixelCount * 4) {
             continue;
         }
-        if (!entry.texture.IsValid() || entry.resetVersion != resetVersion) {
+        if (!entry.texture.IsValid()) {
             const auto side = static_cast<std::uint32_t>(size);
             entry.texture = ctx.resources->CreateDynamicTexture(side, side,
                                                                 renderer::DynamicTextureFormat::RGBA8);
-            entry.resetVersion = resetVersion;
             if (!entry.texture.IsValid()) {
                 // 未対応バックエンド。以降は作り直さず、呼び手が色の四角を描く。
                 entry.hasImage = false;

@@ -146,8 +146,30 @@ void AssetBrowserPanel::DrawAssetPreviewState(ImVec2 origin, float size, const E
     }
 }
 
+void AssetBrowserPanel::CreateResources(renderer::ResourceManager&)
+{
+    // サムネイルと種別アイコンは表示のたびに作る。リセット後も DrainTexLoadQueue と各描画が作り直す。
+}
+
+void AssetBrowserPanel::ReleaseResources(renderer::ResourceManager& resources)
+{
+    // 返却先は引数の Manager。呼び出し中だけ m_resources をそれに向ける。
+    renderer::ResourceManager* const previous = m_resources;
+    m_resources = &resources;
+    ClearAllAssetPreviews();
+    for (auto handle : m_typeIcons) {
+        if (handle.IsValid()) {
+            resources.Release(handle);
+        }
+    }
+    m_typeIcons = {};
+    m_typeIconAttempted = {};
+    m_resources = previous;
+}
+
 void AssetBrowserPanel::OnShutdown()
 {
+    m_resourceBinding.Unbind();
     ClearAllAssetPreviews();
     if (m_resources) for (auto handle : m_typeIcons) if (handle.IsValid()) m_resources->Release(handle);
     m_typeIcons = {};

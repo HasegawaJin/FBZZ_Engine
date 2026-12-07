@@ -15,7 +15,9 @@
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Graphics/Renderer/UI/IImGuiRenderer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -541,7 +543,6 @@ void RunJob(const Job& job, Channel& channel)
 /// @note 矩形を並べて描かない: 128px で 16384 個の矩形になり、しかも 1 画素が拡大表示の 1 マスになるので «焼いたものより粗く» 見える。
 struct PreviewTexture {
     renderer::ResourceHandle<renderer::TextureTag> handle;
-    std::uint64_t resetVersion = 0;
     int   size = 0;
     void* textureId = nullptr;
     bool  unsupported = false;
@@ -636,7 +637,9 @@ float FluidInvalidationTime(const fluid::FluidRecipe& before, const fluid::Fluid
     return (std::max)(first - warmup, 0.0f);
 }
 
-struct FluidPreviewCache::Impl {
+/// @note 表示用のテクスチャを持つので、この実体自身が ResourceManager の持ち主になる (Upload で登録)。
+/// @note 実体は unique_ptr の先にあるので、FluidPreviewCache を動かしても登録先のアドレスは変わらない。
+struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
     /// @note 最後に受け取ったレシピ (次の変更と比べる基準) と、焼きと同じ丸めをしたもの (解きに渡す)。
     fluid::FluidRecipe recipe;
     fluid::FluidRecipe preview;
@@ -669,14 +672,16 @@ struct FluidPreviewCache::Impl {
     std::vector<std::uint8_t> pixels;
     int uploadedIndex = -1;
     std::uint64_t uploadedVersion = 0;
+    renderer::ResourceOwnerBinding binding; ///< 登録先の Manager との結び付き。
 
     Impl() = default;
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
 
-    /// @note GPU 資源には触らない (Shutdown を呼ばずに壊されても、止めて待つだけで済むように)。
+    /// @note 先に登録を外す (Manager が残っていればテクスチャも返る)。
     ~Impl()
     {
+        binding.Unbind();
         CancelJob();
         if (worker.joinable()) {
             worker.join();
@@ -904,10 +909,19 @@ struct FluidPreviewCache::Impl {
         return -1;
     }
 
+    void CreateResources(renderer::ResourceManager&) override
+    {
+        // テクスチャは Upload が使う時に作る。リセット後も次の Upload が作り直す。
+    }
+
+    void ReleaseResources(renderer::ResourceManager& manager) override
+    {
+        ReleaseTexture(manager);
+    }
+
     void ReleaseTexture(renderer::ResourceManager& manager)
     {
-        // デバイスリセット後の古いハンドルは既に無効。解放すると別の資源を消しかねない。
-        if (texture.handle.IsValid() && texture.resetVersion == manager.GetResetVersion()) {
+        if (texture.handle.IsValid()) {
             manager.Release(texture.handle);
         }
         texture = PreviewTexture{};
@@ -927,8 +941,8 @@ struct FluidPreviewCache::Impl {
             return ImTextureID{};
         }
 
-        const std::uint64_t resetVersion = resources->GetResetVersion();
-        if (!texture.handle.IsValid() || texture.size != frame.size || texture.resetVersion != resetVersion) {
+        binding.Bind(*resources, *this);
+        if (!texture.handle.IsValid() || texture.size != frame.size) {
             ReleaseTexture(*resources);
             const auto size = static_cast<std::uint32_t>(frame.size);
             texture.handle = resources->CreateDynamicTexture(size, size, renderer::DynamicTextureFormat::RGBA8);
@@ -938,7 +952,6 @@ struct FluidPreviewCache::Impl {
                 return ImTextureID{};
             }
             texture.size = frame.size;
-            texture.resetVersion = resetVersion;
             texture.textureId = imguiRenderer->GetImTextureID(texture.handle, *resources);
         }
         if (texture.textureId == nullptr) {

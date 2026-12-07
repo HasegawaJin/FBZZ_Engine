@@ -166,6 +166,26 @@ bool RasterizeFontPreview(std::string_view path, bool large, FontPreviewImage& o
     return painted;
 }
 
+FontPreviewView::~FontPreviewView()
+{
+    // 先に登録を外す (Manager が残っていれば ReleaseResources がテクスチャを返す)。
+    m_binding.Unbind();
+}
+
+void FontPreviewView::CreateResources(renderer::ResourceManager&)
+{
+    // 見本は Draw が使う時に作る。
+}
+
+void FontPreviewView::ReleaseResources(renderer::ResourceManager& resources)
+{
+    if (m_texture.IsValid()) {
+        resources.Release(m_texture);
+    }
+    m_texture = {};
+    m_attempted = false;
+}
+
 void FontPreviewView::ReleaseTexture()
 {
     if (auto* resources = renderer::ResourceManager::FindOwner(m_texture.owner)) {
@@ -178,9 +198,7 @@ void FontPreviewView::Release()
 {
     ReleaseTexture();
     m_path.clear();
-    m_resourceOwner = nullptr;
     m_writeTime = 0;
-    m_resetVersion = 0;
     m_nextFileCheck = 0.0;
     m_checkedFile = false;
     m_fileExists = false;
@@ -194,12 +212,15 @@ void FontPreviewView::Draw(EditorContext& ctx, std::string_view path, float prev
         return;
     }
 
-    const std::uint64_t resetVersion = ctx.resources->GetResetVersion();
-    if (path != m_path || ctx.resources != m_resourceOwner || resetVersion != m_resetVersion) {
+    if (path != m_path) {
         Release();
         m_path = path;
-        m_resourceOwner = ctx.resources;
-        m_resetVersion = resetVersion;
+    }
+    if (!m_binding.IsBoundTo(ctx.resources->GetInstanceId())) {
+        // 別の Manager へ移った。前の Manager のテクスチャを返してから作り直す。
+        ReleaseTexture();
+        m_attempted = false;
+        m_binding.Bind(*ctx.resources, *this);
     }
 
     const double now = ImGui::GetTime();
