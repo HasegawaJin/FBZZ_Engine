@@ -391,7 +391,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         }
 
         const uint64_t owner = resources.GetInstanceId();
-        const renderer::ResourceEpoch epoch = resources.CurrentEpoch();
+        const renderer::ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
         const uint64_t shaderVersion = resources.GetShaderVersion();
         const bool preparationCandidate = prepared && prepared->source == assetSnapshot
             && prepared->resourceOwner == owner && prepared->resourceEpoch == epoch && prepared->shaderVersion == shaderVersion

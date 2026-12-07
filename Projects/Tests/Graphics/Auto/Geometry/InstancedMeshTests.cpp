@@ -144,7 +144,7 @@ protected:
         mesh.material.alphaCutoff=material.cutoff; std::memcpy(mesh.material.gbufferParams.data(),&material,sizeof(material));
         input.parts.push_back({mesh,1}); scene->EditView().instances.push_back(std::move(input)); return scene;
     }
-    void Begin() { m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen=true; }
+    void Begin() { m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen=true; }
     void End() { m_bundle.renderer->SetRenderTarget({},*m_resources); m_bundle.renderer->EndFrame(); m_frameOpen=false; }
     void Draw(const std::shared_ptr<r::RenderInputs>& scene,int mode,bool shadow=false,bool forward=false,const r::GpuHiZ* hierarchy=nullptr)
     {
@@ -894,7 +894,7 @@ TEST_F(InstancedMeshTest, ResidentRowsSurviveCacheSweepThroughLastLiveFrameAndRe
     EXPECT_EQ(m_uploadBytes,0u);
     End();
 
-    for (int i=0;i<119;++i) m_resources->AdvanceFrame();
+    for (int i=0;i<119;++i) m_resources->Lifetime().AdvanceFrame();
     Begin();
     Draw(second,1);
     EXPECT_EQ(m_uploadBytes,0u);
@@ -1191,12 +1191,12 @@ TEST_F(InstancedMeshTest, DISABLED_MeasureTenThousandInstancesWithNativeProfiler
             Begin(); collect(); const bool measurement=i>=warmup && i<warmup+measured;
             if (measurement) {
                 if (firstMeasuredSerial == 0) {
-                    firstMeasuredSerial = m_resources->FrameStamp();
+                    firstMeasuredSerial = m_resources->Lifetime().FrameStamp();
                 }
-                lastMeasuredSerial = m_resources->FrameStamp();
+                lastMeasuredSerial = m_resources->Lifetime().FrameStamp();
             }
-            r::GpuProfilerViewMetadata metadata; metadata.applicationFrameSerial=m_resources->FrameStamp(); metadata.viewId=viewId;
-            metadata.sceneGeneration=1; metadata.planGeneration=1; metadata.resourceEpoch=m_resources->CurrentEpoch().GetGeneration(); metadata.width=m_width; metadata.height=m_height;
+            r::GpuProfilerViewMetadata metadata; metadata.applicationFrameSerial=m_resources->Lifetime().FrameStamp(); metadata.viewId=viewId;
+            metadata.sceneGeneration=1; metadata.planGeneration=1; metadata.resourceEpoch=m_resources->Lifetime().CurrentEpoch().GetGeneration(); metadata.width=m_width; metadata.height=m_height;
             ASSERT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
             const auto start=std::chrono::steady_clock::now(); m_bundle.renderer->GpuProfBeginPass("InstanceFrame");
             Draw(scene,mode); const uint32_t draws=m_draws; const uint64_t uploads=m_uploadBytes;

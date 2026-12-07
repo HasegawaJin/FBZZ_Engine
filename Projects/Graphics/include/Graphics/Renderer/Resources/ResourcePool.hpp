@@ -151,8 +151,27 @@ public:
         }
     }
 
+    /// @brief このプールが発行するハンドルの所有元を決める。ResourceRegistry が構築時に一度だけ呼ぶ。
+    /// @param[in] owner ResourceManager のインスタンス ID。ハンドルの owner と照合する。
+    void SetOwner(uint64_t owner)
+    {
+        m_owner = owner;
+    }
+
+    /// @brief ハンドルが今このプールで生きているかを返す。所有元・添字・世代がすべて一致したときだけ真。
+    [[nodiscard]] bool IsLive(ResourceHandle<Tag> handle) const
+    {
+        if (!handle.IsValid() || handle.owner != m_owner) {
+            return false;
+        }
+        if (handle.id >= m_slots.size()) {
+            return false;
+        }
+        const Slot& slot = m_slots[handle.id];
+        return slot.occupied && slot.gen == handle.gen;
+    }
+
 private:
-    friend class ResourceManager;
     uint64_t m_owner = 0; ///< ハンドルをこのプールの所有元と照合する識別番号。
 
     static core::AllocationInfo MakeAllocationInfo(const T* pointer,
@@ -177,18 +196,6 @@ private:
         uint32_t gen = 1; ///< スロットを再利用した際に以前のハンドルを拒否する世代。0 は未設定ハンドルに予約する。
         bool occupied = false; ///< スロットが現在有効なハンドルに割り当てられているかどうか。
     };
-
-    [[nodiscard]] bool IsLive(ResourceHandle<Tag> handle) const
-    {
-        if (!handle.IsValid() || handle.owner != m_owner) {
-            return false;
-        }
-        if (handle.id >= m_slots.size()) {
-            return false;
-        }
-        const Slot& slot = m_slots[handle.id];
-        return slot.occupied && slot.gen == handle.gen;
-    }
 
     /// @note id = 0 は «無効ハンドル» 用の番兵。中身は常に空のまま。
     /// @note Slot は unique_ptr を持つのでコピーできない (初期化子リストは要素をコピーする)。

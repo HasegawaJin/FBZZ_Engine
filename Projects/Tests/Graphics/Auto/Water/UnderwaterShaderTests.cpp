@@ -258,7 +258,7 @@ protected:
         m_cameraFar = camera.m_far;
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         const auto frame = renderer::MakeCameraFrameCB(camera, 0, 0);
         renderer::PerObjectCB object{};

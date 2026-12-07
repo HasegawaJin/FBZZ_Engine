@@ -86,7 +86,7 @@ struct MaskedShadowResources final : IGpuResourceOwner {
 };
 MaskedShadowResources& MaskedShadows(ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<MaskedShadowResources>();
+    return resources.Lifetime().AcquireOwnedSystem<MaskedShadowResources>();
 }
 
 /// @brief ShadowCaster — 深度専用パスへ流す 1 描画分の最小情報。
@@ -810,8 +810,8 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     const size_t bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
     const uint32_t bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << bakedCascadeIndex) : 0u;
     const auto shadowScene = ctx.renderInputs;
-    const auto shadowResourceEpoch = resources.CurrentEpoch();
-    const auto shadowResourceFrame = resources.FrameStamp();
+    const auto shadowResourceEpoch = resources.Lifetime().CurrentEpoch();
+    const auto shadowResourceFrame = resources.Lifetime().FrameStamp();
     auto& cache = ctx.staticShadowCache;
     const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
     const auto staticDepth = cacheAtlas.IsValid() && cacheAtlas == cache.atlas && cacheAtlas != shadowAtlas
@@ -928,7 +928,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     };
     const auto depthCurrent = [&] {
         return ctx.occlusionCullingEnabled && ctx.renderInputs == shadowScene
-            && shadowResourceEpoch.IsCurrent(resources) && resources.FrameStamp() == shadowResourceFrame;
+            && shadowResourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == shadowResourceFrame;
     };
     const uint32_t hiZViewMask = depthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
     const uint32_t directionalHiZMask = hiZViewMask & ((1u << directionalViewCount) - 1u);

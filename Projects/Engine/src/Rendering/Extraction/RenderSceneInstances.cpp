@@ -40,7 +40,7 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
     static std::unordered_map<std::string,MaterialComponent> instanceMaterials;
     if (!instanceResourceEpoch.IsCurrent(context.resources)) {
         instanceMaterials.clear();
-        instanceResourceEpoch = context.resources.CurrentEpoch();
+        instanceResourceEpoch = context.resources.Lifetime().CurrentEpoch();
     }
     struct InstanceSourceView {
         const asset::InstanceSetAsset* definition;

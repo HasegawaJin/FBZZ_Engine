@@ -128,7 +128,7 @@ TEST_F(TransientGpuStateTest, ParticleCopiesRestartCpuHistoryAndResetOwnedAndBor
     EXPECT_FALSE(copy.runtime.gpuSpawnBuffer.IsValid());
     EXPECT_FALSE(copy.runtime.gpuInitialized);
     EXPECT_EQ(copy.runtime.gpuCapacity, 0);
-    EXPECT_NE(m_resources->Get(source.runtime.gpuParticleBuffer), nullptr);
+    EXPECT_NE(m_resources->Get(source.runtime.gpuParticleBuffer.Get()), nullptr);
 }
 
 /// @brief Trail and sample copies recreate buffers without an external cleanup list.

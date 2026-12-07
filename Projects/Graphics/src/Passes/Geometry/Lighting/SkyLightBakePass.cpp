@@ -60,7 +60,7 @@ bool PublishCompletedBake(EnvironmentResources& env, ResourceManager& resources)
         env.skyPrefilter = pending->prefilter;
         env.prefilteredMipCount = PREFILTER_MIPS;
         env.immutableIblOwner = &resources;
-        env.immutableIblEpoch = resources.CurrentEpoch();
+        env.immutableIblEpoch = resources.Lifetime().CurrentEpoch();
         env.immutableIrradiance = env.skyIrradiance;
         env.immutablePrefilter = env.skyPrefilter;
     } else if (!env.HasBakedTextures()) {
@@ -93,7 +93,7 @@ void ExecuteSkyLightBakePass(RenderPassContext& ctx)
     env->pendingSkyLighting = pending;
     env->needsConvolution = false;
     auto bake = [&renderer = ctx.renderer, &resources = ctx.resources, target, lifetime,
-        pendingResult = std::weak_ptr(pending), epoch = ctx.resources.CurrentEpoch(),
+        pendingResult = std::weak_ptr(pending), epoch = ctx.resources.Lifetime().CurrentEpoch(),
         retiredIrradiance = env->retiredSkyIrradiance, retiredPrefilter = env->retiredSkyPrefilter] {
         FBZZ_PROFILE_SCOPE("SkyLightBake::Convolution");
         (void)lifetime;

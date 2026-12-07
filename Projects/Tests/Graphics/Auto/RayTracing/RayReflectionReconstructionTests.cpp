@@ -112,7 +112,7 @@ protected:
 
     void Begin(const FramePixels& pixels)
     {
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         auto& device = *m_bundle.renderer;
         device.BeginFrame();
         m_frameOpen = true;
@@ -623,7 +623,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     renderer::EditRayLighting(context.Lighting()).complete = true;
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     Begin(Uniform({0, 0, 0, 0}));
-    context.frameStamp = m_resources->FrameStamp();
+    context.frameStamp = m_resources->Lifetime().FrameStamp();
     ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_TRUE(context.rayReflectionPlanned);
@@ -1404,7 +1404,7 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};
+    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     const auto next = [&]() {
         state.historyValid = true;

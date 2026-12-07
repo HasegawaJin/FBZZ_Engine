@@ -397,7 +397,7 @@ protected:
     {
         // 各テストの Scene は先に破棄し、共有 Noise / Atlas を含む manager 自身は最後に畳む。
         if (m_assetsInitialized) asset::AssetManager::UnloadAll();
-        if (m_resources) m_resources->Reset();
+        if (m_resources) m_resources->Lifetime().Reset();
         EXPECT_EQ(m_renderer.buffersAlive, 0u);
         m_resources.reset();
         EXPECT_EQ(renderer::ResourceManager::Active(), nullptr);
@@ -588,7 +588,7 @@ TEST_F(WaterRenderResourceTest, ResetAndEarlyOwnerDestructionPreservesOtherWater
     WaterCpuRenderer device; auto other = std::make_unique<renderer::ResourceManager>(device);
     const auto first = ExtractWithOwner(source, m_renderer, *m_resources);
     ExtractWithOwner(source, device, *other);
-    other->Reset(); ExtractWithOwner(source, device, *other); other.reset();
+    other->Lifetime().Reset(); ExtractWithOwner(source, device, *other); other.reset();
 
     const auto repeated = ExtractWithOwner(source, m_renderer, *m_resources);
 

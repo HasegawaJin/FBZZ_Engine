@@ -233,7 +233,7 @@ void DebugDraw::BeginFrame(IRenderer& r, ResourceManager& resources, const math:
 {
     s_renderer  = &r;
     s_resources = &resources;
-    s_gpu = &resources.AcquireOwnedSystem<DebugDrawGpu>();
+    s_gpu = &resources.Lifetime().AcquireOwnedSystem<DebugDrawGpu>();
 
     DebugCamCB cb{ viewProjection };
     resources.Update(s_gpu->cameraCB, &cb, sizeof(cb));

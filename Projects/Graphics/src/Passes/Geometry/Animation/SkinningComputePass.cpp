@@ -43,7 +43,7 @@ struct SkinningRowBufferFactory {
 };
 
 /// @brief コンピュートスキニングの実行が ResourceManager ごとに 1 つ持つ、パレットと行の貸出プールの持ち主。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、Reset では ReleaseResources でプールを返す。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、Reset では ReleaseResources でプールを返す。
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 struct SkinningPassPools final : IGpuResourceOwner {
     DynamicStructuredBufferPool palettePool; ///< ボーンパレットの貸出元。
@@ -106,7 +106,7 @@ void DispatchOne(const RenderSkinningInput& input, RenderPassContext& ctx)
     auto* trace=s_skinningWorkTrace;
     auto palette = input.bonePalette;
     if (input.boneCount && !input.gpuBonePalette) {
-        palette = ctx.resources.AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, input.boneCount, sizeof(math::Matrix4));
+        palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, input.boneCount, sizeof(math::Matrix4));
         if (!palette.IsValid()) {
             return;
         }
@@ -143,7 +143,7 @@ skinning_trace_detail::RequestCounters* skinning_trace_detail::ExchangeRequestCo
 
 namespace {
 /// @brief バッチ化したスキニングの Compute シェーダーを ResourceManager ごとに 1 つ持つ持ち主。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
 struct SkinningBatchShaderOwner final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> shader; ///< バッチ化スキニングの Compute シェーダー。
 
@@ -165,7 +165,7 @@ ResourceHandle<ShaderTag> ResolveSkinningBatchShader(RenderPassContext& ctx)
     if (!ctx.renderer.GetCapabilities().bindless) {
         return {};
     }
-    const auto shader = ctx.resources.AcquireOwnedSystem<SkinningBatchShaderOwner>().shader;
+    const auto shader = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningBatchShaderOwner>().shader;
     return ctx.resources.Get(shader) ? shader : ResourceHandle<ShaderTag>{};
 }
 
@@ -183,7 +183,7 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
     const auto shader = ResolveSkinningBatchShader(ctx);
     ResourceHandle<StructuredBufferTag> palette;
     if (shader.IsValid() && !ctx.skinningMatrices.empty()) {
-        palette = ctx.resources.AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
+        palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
         if (palette.IsValid()) {
             ctx.resources.Update(palette, ctx.skinningMatrices.data(), ctx.skinningMatrices.size() * sizeof(math::Matrix4));
             if(trace){++trace->bonePaletteUploadCalls;trace->bonePaletteUploadBytes+=ctx.skinningMatrices.size()*sizeof(math::Matrix4);}
@@ -221,7 +221,7 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
                 call.indirectWriteVertexBuffers.push_back(input.outputVertices);
             }
             const uint64_t rowCreatesBefore=trace?trace->backendRowPoolCreateAttempts:0;
-            call.srvBuffers[srv::SKIN_ROWS] = ctx.resources.AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
+            call.srvBuffers[srv::SKIN_ROWS] = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().rowPool.Acquire(ctx.resources, rows.size(), sizeof(SkinningRow));
             if(trace && call.srvBuffers[srv::SKIN_ROWS].IsValid() && trace->backendRowPoolCreateAttempts==rowCreatesBefore) {
                 ++trace->backendRowPoolReuses;
             }
@@ -290,7 +290,7 @@ std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderer& facade,
     auto cache = std::make_shared<OwnedSkinningCache>();
     cache->facade = &facade;
     cache->owner = resources.GetInstanceId();
-    cache->epoch = resources.CurrentEpoch();
+    cache->epoch = resources.Lifetime().CurrentEpoch();
     cache->transient = differentFacade || empty == nullptr;
     if (!cache->transient) {
         *empty = cache;
@@ -391,7 +391,7 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderer& 
 void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderer& facade, ResourceManager& resources)
 {
     if (work.receipt.resourceInstance != resources.GetInstanceId() || !work.receipt.resourceEpoch.IsCurrent(resources)
-        || work.receipt.resourceFrame != resources.FrameStamp() || !resources.Get(work.computeShader) || !resources.Get(work.constants)) {
+        || work.receipt.resourceFrame != resources.Lifetime().FrameStamp() || !resources.Get(work.computeShader) || !resources.Get(work.constants)) {
         return;
     }
     // A full bounded registry uses uncached native work, retiring its pools after the batch closes instead of changing geometry/fallback behavior.
@@ -520,7 +520,7 @@ void ExecuteSkinningRequests(RenderPassContext& ctx)
     if (!owned && std::getenv("FBZZ_OWNED_SKINNING_BATCH")) {
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true, std::memory_order_relaxed)) {
-            FBZZ_LOG_INFO("OwnedSkinningBatch path=control selected=0 work=0 resourceFrame=%llu", static_cast<unsigned long long>(ctx.resources.FrameStamp()));
+            FBZZ_LOG_INFO("OwnedSkinningBatch path=control selected=0 work=0 resourceFrame=%llu", static_cast<unsigned long long>(ctx.resources.Lifetime().FrameStamp()));
         }
     }
     if (!owned) { ExecuteSkinningRequestsControl(ctx); return; }
@@ -531,8 +531,8 @@ void ExecuteSkinningRequests(RenderPassContext& ctx)
     ctx.skinningBatchReceipt = {};
     ctx.skinningBatchReceipt.ownedPath = true;
     ctx.skinningBatchReceipt.resourceInstance = ctx.resources.GetInstanceId();
-    ctx.skinningBatchReceipt.resourceEpoch = ctx.resources.CurrentEpoch();
-    ctx.skinningBatchReceipt.resourceFrame = ctx.resources.FrameStamp();
+    ctx.skinningBatchReceipt.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
+    ctx.skinningBatchReceipt.resourceFrame = ctx.resources.Lifetime().FrameStamp();
     if (!ctx.resources.Get(ctx.handles.skinningComputeCS) || !ctx.resources.Get(ctx.handles.skinningCB) || ctx.skinningRequests.empty()) {
         return;
     }
@@ -571,7 +571,7 @@ void SkinningComputePass::Execute(PassResources&, RenderPassContext& ctx)
 void ReleaseSkinningRequestCaches(ResourceManager& resources)
 {
     ReleaseBakedBoneReplayCaches(resources);
-    if (auto* pools = resources.TryGetOwnedSystem<SkinningPassPools>()) {
+    if (auto* pools = resources.Lifetime().TryGetOwnedSystem<SkinningPassPools>()) {
         pools->ReleaseResources(resources);
     }
     ReleaseOwnedSkinningCache(resources);

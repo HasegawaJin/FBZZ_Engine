@@ -47,7 +47,7 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> EnsureSampleSkinningCB(
         return bindPoseCB;
     }
 
-    if (!resources.Get(sample.skinningCB)) {
+    if (!resources.Get(sample.skinningCB.Get())) {
         sample.skinningCB.Reset();
         sample.skinningCB = resources.CreateConstantBuffer(sizeof(SkinningCB));
         sample.skinningCBDirty = true;
@@ -64,7 +64,7 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> EnsureSampleSkinningCB(
     for (size_t sampleIndex = 0; sampleIndex < sample.boneMatrices.size() && sampleIndex < asset::MAX_SKINNING_BONES; ++sampleIndex) {
         constants.boneMatrices[sampleIndex] = sample.boneMatrices[sampleIndex];
     }
-    resources.Update(sample.skinningCB, &constants, sizeof(constants));
+    resources.Update(sample.skinningCB.Get(), &constants, sizeof(constants));
     sample.skinningCBDirty = false;
     return sample.skinningCB;
 }

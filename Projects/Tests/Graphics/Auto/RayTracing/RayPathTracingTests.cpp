@@ -270,7 +270,7 @@ protected:
                 constants.shapeLightCount, sizeof(renderer::RayPathShapeRecord)) : renderer::ResourceHandle<renderer::StructuredBufferTag>{};
             m_state.emitterRevision = m_state.pathScene.contentRevision;
         }
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         m_frameOpen = true;
         m_state.gpu = m_cache.Prepare(m_state.scene, context);

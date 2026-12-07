@@ -101,7 +101,7 @@ void UploadBoneMatrices(AnimatorComponent& animator, renderer::ResourceManager& 
     for (std::size_t i = 0; i < animator.boneMatrices.size(); ++i) {
         cb.boneMatrices[i] = animator.boneMatrices[i];
     }
-    resources.Update(animator.skinningBuffer, &cb, sizeof(SkinningCB));
+    resources.Update(animator.skinningBuffer.Get(), &cb, sizeof(SkinningCB));
 }
 
 /// @note 積分中に Transform を読み直さないため、このフレームの FK/IK ワールド姿勢を凍結する。

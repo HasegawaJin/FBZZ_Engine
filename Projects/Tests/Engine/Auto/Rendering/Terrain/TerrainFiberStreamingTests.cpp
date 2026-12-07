@@ -80,7 +80,7 @@ uint64_t PayloadHash(const std::vector<uint8_t>& bytes)
 std::set<std::pair<std::string, uint64_t>> LiveAllocationKeys(renderer::ResourceManager& resources)
 {
     std::vector<core::AllocationInfo> allocations;
-    resources.CollectLiveDebugResources(allocations);
+    resources.Diagnostics().CollectLiveDebugResources(allocations);
     std::set<std::pair<std::string, uint64_t>> result;
     for (const auto& allocation : allocations) result.emplace(allocation.allocatorName, allocation.allocationId);
     return result;
@@ -160,7 +160,7 @@ protected:
         auto& resources = otherResources ? *otherResources : *m_resources;
         auto& device = otherRenderer ? *otherRenderer : m_renderer;
         if (advance) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             if (advanceSimulationTime) ++m_frame;
         }
         renderer::Camera camera;
@@ -227,7 +227,7 @@ protected:
     TerrainFiberMeasurement Extract(float cameraX, float cameraZ, bool nextFrame = true)
     {
         if (nextFrame) {
-            m_resources->AdvanceFrame();
+            m_resources->Lifetime().AdvanceFrame();
             ++m_frame;
             m_time += m_deltaTime;
         }
@@ -244,7 +244,7 @@ protected:
         scene::CollectTerrainInputs(context, m_output);
         const auto terrainEnd = std::chrono::steady_clock::now();
         std::vector<core::AllocationInfo> before;
-        m_resources->CollectLiveDebugResources(before);
+        m_resources->Diagnostics().CollectLiveDebugResources(before);
         std::set<std::pair<std::string, uint64_t>> previous;
         for (const auto& allocation : before)
             previous.emplace(allocation.allocatorName, allocation.allocationId);
@@ -260,10 +260,10 @@ protected:
         }
         result.liveBuffers = m_renderer.m_buffersAlive;
         result.liveStructured = m_renderer.m_structuredAlive;
-        result.liveResources = m_resources->GetLiveDebugResourceCount();
-        result.liveResourceBytes = m_resources->GetLiveDebugResourceBytes();
+        result.liveResources = m_resources->Diagnostics().GetLiveDebugResourceCount();
+        result.liveResourceBytes = m_resources->Diagnostics().GetLiveDebugResourceBytes();
         std::vector<core::AllocationInfo> after;
-        m_resources->CollectLiveDebugResources(after);
+        m_resources->Diagnostics().CollectLiveDebugResources(after);
         for (const auto& allocation : after) {
             if (previous.contains({allocation.allocatorName, allocation.allocationId})) {
                 continue;
@@ -869,7 +869,7 @@ TEST_F(TerrainFiberStreamingTest, InterleavedResourceOwnersAndResetKeepOtherOwne
     ExpectSamePatchHandles(first, Snapshot());
     ExpectPatchResourcesLive(other, true, &otherResources);
 
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     ExpectPatchResourcesLive(first, false);
     ExtractContractFrame(128, 128);
     const auto restored = Snapshot();
@@ -1169,7 +1169,7 @@ TEST_F(TerrainFiberStreamingTest, TerrainRuntimeMaterialHandlesKeepCurrentAuthor
     authored.params["roughness"] = {0.4f}; ASSERT_TRUE(asset::SaveMaterialAssetToFile(disk, authored));
     ASSERT_GT(asset::AssetManager::ReloadPath(disk), 0); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
     asset::AssetManager::Unload<asset::MaterialAsset>("Assets/Ground.mat"); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
-    m_resources->Reset(); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
+    m_resources->Lifetime().Reset(); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
     authored.params["roughness"] = {0.9f};
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(m_temp.File("Second/Assets/Ground.mat").generic_string(), authored));
     asset::AssetManager::UnloadAll();

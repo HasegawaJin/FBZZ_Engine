@@ -104,7 +104,7 @@ protected:
     }
     void Begin()
     {
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_frameOpen = true;
     }

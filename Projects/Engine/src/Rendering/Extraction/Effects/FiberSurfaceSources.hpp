@@ -193,7 +193,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
     int terrainLayer, float layerThreshold, const Transform& transform, const math::Vector3& camera,
     bool distanceLod, float nearDistance, float farDistance, renderer::ResourceManager& resources)
 {
-    const uint64_t frame = resources.FrameStamp();
+    const uint64_t frame = resources.Lifetime().FrameStamp();
     cache.m_seen = frame;
     cache.m_visible.clear();
     const bool validGridSize = terrain.columns >= 2 && terrain.rows >= 2

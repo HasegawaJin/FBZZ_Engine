@@ -642,7 +642,7 @@ void VolumeFlipbookBaker::RecordFrame(renderer::IRenderer& renderer, renderer::R
                                        const VolumeFlipbookCamera* cameraOverride)
 {
     PackVolumeFill(puffs, settings.noise, m_volumeResolution, time, settings.source.frameDt, m_fill);
-    resources.Update(m_fillConstants, &m_fill.header, sizeof(m_fill.header));
+    resources.Update(m_fillConstants.Get(), &m_fill.header, sizeof(m_fill.header));
     const auto puffBuffer = m_puffBuffers[m_puffRing].Get();
     m_puffRing = (m_puffRing + 1) % kPuffBufferRing;
     if (!m_fill.puffs.empty()) {
@@ -675,7 +675,7 @@ void VolumeFlipbookBaker::RecordRaymarch(renderer::IRenderer& renderer, renderer
     const RaymarchConstants raymarch = BuildRaymarchConstants(settings, m_tileSize, m_volumeResolution, displayMode,
                                                               background, time, m_jitterFrame++, cameraOverride,
                                                               m_fireColorLut);
-    resources.Update(m_raymarchConstants, &raymarch, sizeof(raymarch));
+    resources.Update(m_raymarchConstants.Get(), &raymarch, sizeof(raymarch));
 
     renderer.SetRenderTarget(m_target, resources);
     renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
@@ -755,7 +755,7 @@ void VolumeFlipbookBaker::RecordFluidFrame(renderer::IRenderer& renderer, render
     }
 
     const UploadConstants constants{ resolution, { 0u, 0u, 0u } };
-    resources.Update(m_uploadConstants, &constants, sizeof(constants));
+    resources.Update(m_uploadConstants.Get(), &constants, sizeof(constants));
     const auto medium = m_fluidMediumBuffers[m_fluidRing].Get();
     const auto velocity = m_fluidVelocityBuffers[m_fluidRing].Get();
     m_fluidRing = (m_fluidRing + 1) % kPuffBufferRing;
@@ -1780,7 +1780,7 @@ void VolumeFlipbookBaker::BindGpuOwner(renderer::ResourceManager& resources)
     }
     Release(resources);
     m_resourceOwner = resources.GetInstanceId();
-    m_epoch = resources.CurrentEpoch();
+    m_epoch = resources.Lifetime().CurrentEpoch();
 }
 
 void VolumeFlipbookBaker::Release(renderer::ResourceManager& resources)

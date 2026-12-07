@@ -289,7 +289,7 @@ protected:
 
     void Begin()
     {
-        m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
+        m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
     }
 
     void End()
@@ -656,14 +656,14 @@ protected:
             const auto frameStart = Clock::now();
             Begin();
             if (measured) {
-                if (firstMeasuredSerial == 0) firstMeasuredSerial = m_resources->FrameStamp();
-                lastMeasuredSerial = m_resources->FrameStamp();
+                if (firstMeasuredSerial == 0) firstMeasuredSerial = m_resources->Lifetime().FrameStamp();
+                lastMeasuredSerial = m_resources->Lifetime().FrameStamp();
             }
             collect();
             r::GpuProfilerViewMetadata metadata;
-            metadata.applicationFrameSerial = m_resources->FrameStamp();
+            metadata.applicationFrameSerial = m_resources->Lifetime().FrameStamp();
             metadata.viewId = runId; metadata.sceneGeneration = 1; metadata.planGeneration = 1;
-            metadata.resourceEpoch = m_resources->CurrentEpoch().GetGeneration();
+            metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
             metadata.outputId = target.id; metadata.outputGeneration = target.gen;
             metadata.width = metadata.height = extent;
             if (!m_bundle.renderer->GpuProfBeginView(metadata)) {
@@ -1106,7 +1106,7 @@ TEST_F(MeshletGeometryShaderTest, ProductionMeshletCacheRecoversAfterReleaseAndR
     ASSERT_TRUE(Prepare(grid, rebuilt));
     EXPECT_NE(initial.blob, rebuilt.blob);
 
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     auto resetGrid = Grid(16, 4);
     r::MeshletGeometry afterReset;
     ASSERT_TRUE(Prepare(resetGrid, afterReset));

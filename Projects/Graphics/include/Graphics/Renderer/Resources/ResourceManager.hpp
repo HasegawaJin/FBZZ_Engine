@@ -1,9 +1,11 @@
 /// @file    ResourceManager.hpp
-/// @brief   Renderer リソースの所有とハンドル解決。
+/// @brief   Renderer リソースの窓口: 登録簿 (ResourceRegistry) を継承し、寿命・診断の部品と、種類ごとの生成・読み込みを持つ。
 /// @author  Hasegawa Jin
 /// @date    2026-05-22
 /// @note IRenderer の非公開生成 API を呼べる唯一の窓口。
 /// @note 実体は ResourcePool が unique_ptr で単独所有し、上位システムは ResourceHandle だけを持つ。
+/// @note ハンドルの解決・返却・更新 (Get / Release / Update) は ResourceRegistry、持ち主・世代・フレームは Lifetime()、
+/// @note       生存資源の集計は Diagnostics() にある。ここには生成と読み込み (種類ごと) だけが残る。
 #pragma once
 #include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include <Graphics/Api.hpp>
@@ -11,7 +13,10 @@
 #include <Graphics/Renderer/Resources/Format.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/IAccelerationStructure.hpp>
+#include <Graphics/Renderer/Resources/ResourceDiagnostics.hpp>
 #include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
+#include <Graphics/Renderer/Resources/ResourceLifetime.hpp>
+#include <Graphics/Renderer/Resources/ResourceRegistry.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCapabilities.hpp>
 #include <Graphics/Renderer/Resources/ResourcePool.hpp>
@@ -54,18 +59,6 @@ namespace prepared_skinning_detail { struct TicketFactory; }
 
 class RenderResources;
 
-/// @brief GPU や描画スレッドを待たずに読めるバッファメタデータのスナップショット。
-struct BufferResourceMetadata {
-    uint32_t generation = 0; ///< 取得対象ハンドルと一致するスロット世代。
-    size_t sizeBytes = 0; ///< バッファのデータ容量 [byte]。
-    uint32_t stride = 0; ///< 頂点または要素間のバイト間隔。
-    uint64_t contentVersion = 0; ///< ResourceManager の CPU 更新で進む内容版。GPU 書き込み用の出力バッファは対象外。
-    bool cpuReadable = false; ///< CPU 側の保持データを読み取れるかどうか。
-    bool gpuWritable = false; ///< GPU が書き込み先として使用できるかどうか。
-    bool indexBuffer = false; ///< インデックスバッファとして登録された資源かどうか。
-    bool live = false; ///< 世代を含めて有効なバッファスロットかどうか。
-};
-
 /// @brief CPU 側の記録キューが処理された後に読み取るバッファ状態。資源へのポインターは保持しない。
 struct BufferResourceState {
     size_t sizeBytes = 0; ///< ネイティブバッファのデータ容量 [byte]。
@@ -98,24 +91,34 @@ struct ConstantBufferUpdateBatch {
     std::vector<ConstantBufferUpdateEntry> entries; ///< 更新先と bytes 内の読み取り区間を対応付ける一覧。
 };
 
-class ResourceManager {
+/// @brief Renderer リソースの組み立て役。登録簿を継承し、寿命と診断の部品を持つ。
+/// @note `resources.Get(handle)` / `Release(handle)` / `Update(handle, ...)` は継承した ResourceRegistry の関数。
+/// @note 寿命 (持ち主・Reset・CurrentEpoch・FrameStamp) は `Lifetime()`、診断 (一覧・バイト数・リーク見張り) は `Diagnostics()`。
+/// @note 生成と読み込みは種類ごとに並べてある。種類ごとの窓口 (D15-RM の RM2) への移行はこの並びのまま移す。
+class ResourceManager : public ResourceRegistry {
 public:
     FBZZ_GRAPHICS_API explicit ResourceManager(IRenderer& renderer);
     FBZZ_GRAPHICS_API ~ResourceManager();
-    /// @note Application より長く生存する Manager から renderer の参照を切る終了境界。以後の GPU 操作は禁止。
-    FBZZ_GRAPHICS_API void PrepareRendererShutdown();
+
+    /// @name 部品の窓口
+    /// @{
+    /// @brief 持ち主・Reset・世代・フレーム番号を扱う寿命の部品。
+    [[nodiscard]] ResourceLifetime& Lifetime() { return m_lifetime; }
+    [[nodiscard]] const ResourceLifetime& Lifetime() const { return m_lifetime; }
+    /// @brief 生存資源の集計とリーク見張りを行う診断の部品。
+    [[nodiscard]] ResourceDiagnostics& Diagnostics() { return m_diagnostics; }
+    [[nodiscard]] const ResourceDiagnostics& Diagnostics() const { return m_diagnostics; }
     /// @note 描画状態は Manager ごとに独立し、Reset で GPU 実体とともに破棄する。
     FBZZ_GRAPHICS_API RenderResources& Rendering();
     FBZZ_GRAPHICS_API void ReleaseRenderView(uint32_t key);
-    /// @note ホストの描画フレーム開始時に一度呼ぶ。Play のリセットでは巻き戻さない。
-    void AdvanceFrame() { ++m_frameStamp; }
-    [[nodiscard]] uint64_t FrameStamp() const { return m_frameStamp; }
+    /// @}
+
     /// @note Application が初期化時に登録する唯一のインスタンス。
     /// @note System から ResourceManager& を受け取れない場面で使うフォールバック。
     FBZZ_GRAPHICS_API static ResourceManager* Active();
-    /// @return 作成元が終了済みなら nullptr。呼出しは資源管理スレッドに限る。
-    [[nodiscard]] FBZZ_GRAPHICS_API static ResourceManager* FindOwner(uint64_t owner);
 
+    /// @name シェーダー (RM2: ShaderLibrary へ移す)
+    /// @{
     FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> LoadShader(std::string_view path);
     /// @return Manager が所有するマゼンタ材質。バックエンドが診断シェーダーを生成できなければ nullptr。
     /// @note 外部アセットを読まない。Reset 後も次回取得で再生成する。呼び手は内容を変更しない。
@@ -130,51 +133,10 @@ public:
     /// @note レンダースレッドのフレーム外で呼ぶ。
     FBZZ_GRAPHICS_API bool ReloadAllShaders();
     [[nodiscard]] uint64_t GetShaderVersion() const { return m_shaderVersion; }
-    /// @note デバイスロスト復帰用に全 GPU リソースを破棄し、次フレームの遅延再生成を促す。
-    /// @note 旧 D3D デバイスに紐づく COM リソースは新デバイスで再利用できないため。
-    /// @note 登録済みの持ち主へ ReleaseResources (逆順) → 全資源の破棄と世代の更新 → CreateResources (登録順) の順で通知する。
-    /// @note 新しいデバイスで資源を作れる状態で呼ぶ。描画フレームの外から呼ぶ。
-    FBZZ_GRAPHICS_API void Reset();
-    /// @brief 今の GPU 資源の世代を表す印を返す。結果やチケットへ添え、後で IsCurrent で照合する。
-    /// @note 作り直しには使わない。持ち主は IGpuResourceOwner のフックで寿命を持つ。
-    [[nodiscard]] ResourceEpoch CurrentEpoch() const { return ResourceEpoch(m_instanceId, m_resetVersion); }
+    /// @}
 
-    /// @brief 持ち主を登録し、すぐ CreateResources を呼ぶ。以後の Reset で通知される。
-    /// @param[in] owner 登録する持ち主。登録解除まで、または Manager の破棄まで生存させる。非所有。
-    /// @note 資源管理スレッド (描画フレームの外) から呼ぶ。同じ持ち主の二重登録は無視する。
-    FBZZ_GRAPHICS_API void RegisterResourceOwner(IGpuResourceOwner& owner);
-    /// @brief 持ち主の ReleaseResources を呼んで登録を外す。未登録なら何もしない。
-    /// @param[in] owner 登録を外す持ち主。
-    FBZZ_GRAPHICS_API void UnregisterResourceOwner(IGpuResourceOwner& owner);
-    /// @brief この Manager に 1 つだけ持つ T を返す。無ければ作って登録し、CreateResources を呼ぶ。
-    /// @tparam T IGpuResourceOwner を実装し、引数なしで構築できる型。
-    /// @return Manager が所有する T。Manager の破棄まで有効で、Reset をまたいで同じ実体を返す。
-    /// @note パスは毎フレーム作り直されるため、フレームをまたぐ GPU 資源は T (持ち主) に持たせ、
-    /// @note パスはここで引いた T を使うだけにする。関数内 static のキャッシュの置き換え先。
-    template<class T>
-    [[nodiscard]] T& AcquireOwnedSystem()
-    {
-        static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
-        const std::type_index key{typeid(T)};
-        if (auto* found = FindOwnedSystem(key)) {
-            return static_cast<T&>(*found);
-        }
-        auto created = std::make_unique<T>();
-        T& system = *created;
-        AdoptOwnedSystem(key, std::move(created));
-        return system;
-    }
-    /// @brief AcquireOwnedSystem で作った T が既にあれば返す。無ければ作らず null を返す。
-    /// @tparam T AcquireOwnedSystem に渡した型。
-    /// @return Manager が所有する T、または null。解放だけを頼む呼び出し側 (終了処理) が、無駄に作らないために使う。
-    template<class T>
-    [[nodiscard]] T* TryGetOwnedSystem() const
-    {
-        static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
-        return static_cast<T*>(FindOwnedSystem(std::type_index{typeid(T)}));
-    }
-    /// @note プロセス内で単調に割り当てる所有者 ID。アドレス再利用と Reset 世代を区別する。
-    [[nodiscard]] uint64_t GetInstanceId() const { return m_instanceId; }
+    /// @name テクスチャ (RM2: TextureStore へ移す)
+    /// @{
     /// @brief flipGreen は法線画像の G を GPU 転送前に反転し、生画像とは別にキャッシュする。
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> LoadTexture(std::string_view path, bool flipGreen = false);
     /// @note 同名ファイルを上書きした際、既存ハンドルを維持したまま GPU テクスチャを差し替える。
@@ -248,7 +210,25 @@ public:
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreateTexture3D(
         const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t depth,
         Where where = Where::current());
+    /// @note CPU から矩形単位で書き換えられるテクスチャ (ゼロクリア済み) を作る。
+    /// @note 更新は Get(handle)->UpdateRegion(...) で行う。フォントの動的アトラスが使う。
+    /// @note 未対応バックエンドでは Null ハンドルが返る。
+    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreateDynamicTexture(
+        uint32_t width, uint32_t height, DynamicTextureFormat format,
+        Where where = Where::current());
+    /// @note 外部 (IRenderer) が生成済みの ITexture を ResourcePool に引き取り TextureTag を返す。
+    /// @note 空連動 IBL の BakeSkyLight が畳み込んだキューブ SRV ラッパーを Lit パスへ束縛可能にする。
+    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> RegisterTexture(std::unique_ptr<ITexture> texture,
+                                               Where where = Where::current());
+    /// @brief 描画スレッドが完成させた空の照明を、描画中の通常テクスチャ表に触れず登録する。
+    /// @param[in] texture 畳み込み済みの不変テクスチャ。管理器が所有権を引き取る。
+    /// @return 照明テクスチャの世代付きハンドル。空の入力は無効ハンドル。
+    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> RegisterSkyLightingTexture(std::unique_ptr<ITexture> texture,
+        Where where = Where::current());
+    /// @}
 
+    /// @name バッファ・加速構造 (RM2: BufferStore へ移す)
+    /// @{
     FBZZ_GRAPHICS_API ResourceHandle<BufferTag> CreateVertexBuffer(const void* data, size_t bytes, uint32_t stride,
                                                  Where where = Where::current());
     /// @note CS が書き込み、IA が頂点として読むバッファ (コンピュートスキニングの出力先)。
@@ -259,8 +239,52 @@ public:
                                                 Where where = Where::current());
     FBZZ_GRAPHICS_API ResourceHandle<ConstantBufferTag> CreateConstantBuffer(size_t sizeBytes,
                                                            Where where = Where::current());
+    /// @note GPU Instancing 用 StructuredBuffer。elementCount 個・stride バイトの DYNAMIC バッファを作成する。
+    FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateStructuredBuffer(const void* data, uint32_t elementCount, uint32_t stride,
+                                                               Where where = Where::current());
+    /// @note 初期データを一度だけ転送し、GPU ローカルな読み取り専用 SRV として保持する。
+    /// @note 毎フレーム不変なスキニング入力を UPLOAD Heap から読むと PCIe/UMA 経路が律速になるため。
+    FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateGpuLocalStructuredBuffer(
+        const void* data, uint32_t elementCount, uint32_t stride,
+        Where where = Where::current());
+    /// @note CS が RWStructuredBuffer として書き込む DEFAULT バッファ (SRV + UAV)。GPU パーティクルプール等に使う。
+    FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateRWStructuredBuffer(const void* data, uint32_t elementCount, uint32_t stride,
+                                                                 Where where = Where::current());
+
+    /// @brief Resolves adjacent native buffer reads after a single CPU-frame drain.
+    /// @pre Both spans have the same size and remain valid during wait-pump callbacks.
+    /// @note Invalid/stale handles receive empty states; an entirely invalid input does not wait.
+    /// @note Values belong to this read only; resource mutation or creation requires another read before reuse.
+    FBZZ_GRAPHICS_API void GetBufferStates(std::span<const ResourceHandle<BufferTag>> handles,
+                         std::span<BufferResourceState> out);
+
+    /// @brief Returns the manager-owned static meshlet geometry cache.
+    [[nodiscard]] FBZZ_GRAPHICS_API MeshletGeometryCache& Meshlets();
+
+    /// @return Null on unsupported hardware or invalid geometry; creation does not record GPU work.
+    FBZZ_GRAPHICS_API ResourceHandle<AccelerationStructureTag> CreateAccelerationStructure(
+        const AccelerationStructureDesc& desc, Where where = Where::current());
+
+    /// @note The existing executor owns immutable bytes; no byte copy or new RHI operation is introduced.
+    FBZZ_GRAPHICS_API void UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpdateBatch> batch);
+    FBZZ_GRAPHICS_API bool DefersResourceUpdates() const;
+
+    /// @note Mesh の頂点 / インデックスバッファを返し、ハンドルを空にする。
+    /// @return 返した本数。
+    /// @note Mesh は «形» を持つだけの構造体で ResourceManager を知らない。持たせると、
+    /// @note       マネージャーより長生きする静的キャッシュ上の Mesh が終了後に返しにいく。
+    /// @note       所有者 (Model / ProceduralMesh などの Component) が畳まれる場所で明示的に呼ぶ。
+    FBZZ_GRAPHICS_API std::size_t ReleaseMeshBuffers(Mesh& mesh);
+    /// @}
+
+    /// @name パイプライン状態 (RM2: PipelineStateStore へ移す)
+    /// @{
     FBZZ_GRAPHICS_API ResourceHandle<PipelineStateTag> CreatePipelineState(const PipelineStateDesc& desc,
                                                           Where where = Where::current());
+    /// @}
+
+    /// @name 描画先・計算テクスチャ (RM2: RenderTargetStore へ移す)
+    /// @{
     /// @note 形式と深度の有無を明示して生成する。
     /// @note colorCount = 0 は深度専用。withDepth = false かつ colorCount = 0 は作れない。
     FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> CreateRenderTarget(uint32_t width, uint32_t height,
@@ -281,118 +305,20 @@ public:
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreateComputeTexture3D(
         uint32_t width, uint32_t height, uint32_t depth,
         Where where = Where::current());
-    /// @note CPU から矩形単位で書き換えられるテクスチャ (ゼロクリア済み) を作る。
-    /// @note 更新は Get(handle)->UpdateRegion(...) で行う。フォントの動的アトラスが使う。
-    /// @note 未対応バックエンドでは Null ハンドルが返る。
-    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreateDynamicTexture(
-        uint32_t width, uint32_t height, DynamicTextureFormat format,
-        Where where = Where::current());
-    /// @note 外部 (IRenderer) が生成済みの ITexture を ResourcePool に引き取り TextureTag を返す。
-    /// @note 空連動 IBL の BakeSkyLight が畳み込んだキューブ SRV ラッパーを Lit パスへ束縛可能にする。
-    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> RegisterTexture(std::unique_ptr<ITexture> texture,
-                                               Where where = Where::current());
-    /// @brief 描画スレッドが完成させた空の照明を、描画中の通常テクスチャ表に触れず登録する。
-    /// @param[in] texture 畳み込み済みの不変テクスチャ。管理器が所有権を引き取る。
-    /// @return 照明テクスチャの世代付きハンドル。空の入力は無効ハンドル。
-    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> RegisterSkyLightingTexture(std::unique_ptr<ITexture> texture,
-        Where where = Where::current());
-    /// @note GPU Instancing 用 StructuredBuffer。elementCount 個・stride バイトの DYNAMIC バッファを作成する。
-    FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateStructuredBuffer(const void* data, uint32_t elementCount, uint32_t stride,
-                                                               Where where = Where::current());
-    /// @note 初期データを一度だけ転送し、GPU ローカルな読み取り専用 SRV として保持する。
-    /// @note 毎フレーム不変なスキニング入力を UPLOAD Heap から読むと PCIe/UMA 経路が律速になるため。
-    FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateGpuLocalStructuredBuffer(
-        const void* data, uint32_t elementCount, uint32_t stride,
-        Where where = Where::current());
-    /// @note CS が RWStructuredBuffer として書き込む DEFAULT バッファ (SRV + UAV)。GPU パーティクルプール等に使う。
-    FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateRWStructuredBuffer(const void* data, uint32_t elementCount, uint32_t stride,
-                                                                 Where where = Where::current());
-
-    FBZZ_GRAPHICS_API IShader* Get(ResourceHandle<ShaderTag> h);
-    FBZZ_GRAPHICS_API ITexture* Get(ResourceHandle<TextureTag> h);
-    FBZZ_GRAPHICS_API IBuffer* Get(ResourceHandle<BufferTag> h);
-    FBZZ_GRAPHICS_API IConstantBuffer* Get(ResourceHandle<ConstantBufferTag> h);
-    FBZZ_GRAPHICS_API IPipelineState* Get(ResourceHandle<PipelineStateTag> h);
-    FBZZ_GRAPHICS_API IRenderTarget* Get(ResourceHandle<RenderTargetTag> h);
-    FBZZ_GRAPHICS_API IStructuredBuffer* Get(ResourceHandle<StructuredBufferTag> h);
-    FBZZ_GRAPHICS_API IAccelerationStructure* Get(ResourceHandle<AccelerationStructureTag> h);
-
-    /// @brief Resolves adjacent native buffer reads after a single CPU-frame drain.
-    /// @pre Both spans have the same size and remain valid during wait-pump callbacks.
-    /// @note Invalid/stale handles receive empty states; an entirely invalid input does not wait.
-    /// @note Values belong to this read only; resource mutation or creation requires another read before reuse.
-    FBZZ_GRAPHICS_API void GetBufferStates(std::span<const ResourceHandle<BufferTag>> handles,
-                         std::span<BufferResourceState> out);
-
-    /// @brief Reads mirrored buffer metadata without resolving a native resource or waiting for the CPU frame.
-    /// @param[in] handle 世代を照合するバッファハンドル。
-    /// @param[out] out ハンドルの有効性を確認できたときだけ、バッファのメタデータを書き込む。
-    /// @return False for stale or unknown handles; out remains unchanged.
-    [[nodiscard]] FBZZ_GRAPHICS_API bool GetBufferMetadata(ResourceHandle<BufferTag> handle,
-                                         BufferResourceMetadata& out) const;
-
-    /// @brief Returns the manager-owned static meshlet geometry cache.
-    [[nodiscard]] FBZZ_GRAPHICS_API MeshletGeometryCache& Meshlets();
-
-    /// @return Null on unsupported hardware or invalid geometry; creation does not record GPU work.
-    FBZZ_GRAPHICS_API ResourceHandle<AccelerationStructureTag> CreateAccelerationStructure(
-        const AccelerationStructureDesc& desc, Where where = Where::current());
 
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> GetColorTexture(ResourceHandle<RenderTargetTag> rt, uint32_t index = 0);
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> GetDepthTexture(ResourceHandle<RenderTargetTag> rt);
     /// @note キューブマップ RT の TextureCube SRV ハンドル (CreateCubemapRenderTarget で作った RT 用)。
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> GetCubemapTexture(ResourceHandle<RenderTargetTag> rt);
-
-    FBZZ_GRAPHICS_API void Update(ResourceHandle<BufferTag> h, const void* data, size_t sizeBytes);
-    FBZZ_GRAPHICS_API void Update(ResourceHandle<ConstantBufferTag> h, const void* data, size_t sizeBytes);
-    /// @note The existing executor owns immutable bytes; no byte copy or new RHI operation is introduced.
-    FBZZ_GRAPHICS_API void UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpdateBatch> batch);
-    FBZZ_GRAPHICS_API bool DefersResourceUpdates() const;
-    FBZZ_GRAPHICS_API void Update(ResourceHandle<StructuredBufferTag> h, const void* data, size_t sizeBytes);
-    [[nodiscard]] FBZZ_GRAPHICS_API bool UpdateRegion(ResourceHandle<StructuredBufferTag> handle, const void* data, size_t sizeBytes, size_t offsetBytes);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<ShaderTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<TextureTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<BufferTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<ConstantBufferTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<PipelineStateTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<RenderTargetTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<StructuredBufferTag> h);
-    FBZZ_GRAPHICS_API void Release(ResourceHandle<AccelerationStructureTag> h);
-
-    /// @note 生存中のリソース追跡情報を全プールぶん out へ追記する。
-    /// @note 台帳は疎な固定長配列なので、索引で 1 件ずつ取る API は先頭から数え直すことになる。
-    /// @note       全件を舐める用途 (一覧・差分・終了時の集計) しか無いので、それを許すと必ず
-    /// @note       本数の 2 乗のループが書かれる。
-    FBZZ_GRAPHICS_API void CollectLiveDebugResources(std::vector<core::AllocationInfo>& out) const;
-    /// @note 生存中リソースの申告バイト合計 (O(1))。
-    [[nodiscard]] FBZZ_GRAPHICS_API std::size_t GetLiveDebugResourceBytes() const;
-    /// @note 詳細台帳を列挙せず、生存中の追跡件数を全プールから集計する (O(1))。
-    [[nodiscard]] FBZZ_GRAPHICS_API std::size_t GetLiveDebugResourceCount() const;
-
-    /// @note フレームごとの増加を見張り、増え続けたら発生位置つきで警告する。フレームに 1 回呼ぶ。
-    /// @note 「毎フレーム少しずつ増える」類はパネルを開いて見比べない限り気付けないため、
-    /// @note       自動で見張る (1 分遊べば数百 MB になるものを «気付いた人だけが直す» 形にしない)。
-    /// @note 検証構成 (FBZZ_GPU_VALIDATION) でだけ動く。Release では何もしない。
-    FBZZ_GRAPHICS_API void TickLeakWatchdog();
-
-    /// @note Mesh の頂点 / インデックスバッファを返し、ハンドルを空にする。
-    /// @return 返した本数。
-    /// @note Mesh は «形» を持つだけの構造体で ResourceManager を知らない。持たせると、
-    /// @note       マネージャーより長生きする静的キャッシュ上の Mesh が終了後に返しにいく。
-    /// @note       所有者 (Model / ProceduralMesh などの Component) が畳まれる場所で明示的に呼ぶ。
-    FBZZ_GRAPHICS_API std::size_t ReleaseMeshBuffers(Mesh& mesh);
+    /// @}
 
 private:
-    [[nodiscard]] FBZZ_GRAPHICS_API IGpuResourceOwner* FindOwnedSystem(std::type_index key) const;
-    FBZZ_GRAPHICS_API void AdoptOwnedSystem(std::type_index key, std::unique_ptr<IGpuResourceOwner> system);
-    void ReleaseAllResourceOwners();
+    friend class ResourceLifetime; ///< 破棄と Reset でテクスチャのパスキャッシュを畳む。
     friend struct prepared_skinning_detail::TicketFactory;
     friend class InstanceBatcher;
     friend class Material;
     friend class material_transfer_detail::MaterialTransferPayloadScope;
     friend class buffer_state_detail::BufferStateReadScope;
-    /// @note Wait on the attached facade before using native data or a proof that replaces its read.
-    void SynchronizeBufferAccess(bool nativeRead);
     FBZZ_GRAPHICS_API void ReadBufferStates(std::span<const ResourceHandle<BufferTag>> handles,
                           std::span<BufferResourceState> out,
                           buffer_state_detail::BufferStateReadScope* scope);
@@ -404,46 +330,8 @@ private:
     /// @note Each destination keeps its ordered update; the shared owner contains no GPU or manager reference.
     FBZZ_GRAPHICS_API void UpdateOwnedMaterialBytes(ResourceHandle<ConstantBufferTag> handle,
         std::shared_ptr<const material_transfer_detail::OwnedConstantBufferData> payload);
-    std::unique_ptr<RenderResources> m_renderResources;
-    uint64_t m_frameStamp = 0;
-    FBZZ_GRAPHICS_API static uint64_t Key(ResourceHandle<RenderTargetTag> h);
     static std::size_t EstimateTextureBytes(const ITexture& texture, std::size_t bytesPerTexel = 4);
-    template<class Tag, class ReleaseResource>
-    void ReleaseOnRenderThread(ResourceHandle<Tag> handle, const ReleaseResource& releaseResource);
-    FBZZ_GRAPHICS_API void ReleaseOwnedResourcesForShutdown();
-    FBZZ_GRAPHICS_API void LogLiveDebugResources() const;
-    [[nodiscard]] auto DebugResourcePools() const;
-    [[nodiscard]] bool RecordCpuShadowTransfer(std::function<void()>&& transfer);
-    FBZZ_GRAPHICS_API void RegisterBufferMetadata(ResourceHandle<BufferTag> handle, size_t sizeBytes,
-                                uint32_t stride, bool cpuReadable,
-                                bool gpuWritable, bool indexBuffer);
-    [[nodiscard]] FBZZ_GRAPHICS_API bool AdvanceBufferContentVersion(ResourceHandle<BufferTag> handle,
-                                                   size_t updateSizeBytes);
-    FBZZ_GRAPHICS_API void RemoveBufferMetadata(ResourceHandle<BufferTag> handle);
 
-    /// @note GPU 操作を委ねる非所有の描画先。終了通知以降はこの参照を使ってはならない。
-    IRenderer& m_renderer;
-
-    /// @note 以下の型別プールが GPU 資源の実体を所有する。呼び出し側は型と世代を持つハンドルで参照する。
-    ResourcePool<IShader, ShaderTag> m_shaders;
-    ResourcePool<ITexture, TextureTag> m_textures;
-    ResourcePool<ITexture, TextureTag> m_skyLightingTextures; ///< 描画スレッドで登録・退役する空の不変照明。
-    mutable std::mutex m_skyLightingMutex; ///< 空の照明の索引を producer の照会と描画スレッドの更新から守る。
-    ResourcePool<IBuffer, BufferTag> m_buffers;
-    ResourcePool<IConstantBuffer, ConstantBufferTag> m_constantBuffers;
-    ResourcePool<IPipelineState, PipelineStateTag> m_pipelineStates;
-    ResourcePool<IRenderTarget, RenderTargetTag> m_renderTargets;
-    ResourcePool<IStructuredBuffer, StructuredBufferTag> m_structuredBuffers;
-    ResourcePool<IAccelerationStructure, AccelerationStructureTag> m_accelerationStructures;
-
-    /// @note 描画要求側と資源管理側がバッファのサイズや版を同時に読み書きする際に使う。
-    mutable std::mutex m_bufferMetadataMutex;
-    std::vector<BufferResourceMetadata> m_bufferMetadata = std::vector<BufferResourceMetadata>(1);
-    std::unique_ptr<MeshletGeometryCache> m_meshletGeometryCache;
-
-    std::unordered_map<std::string, ResourceHandle<ShaderTag>> m_shaderCache;
-    /// @note 世代と番号を組にして能力を保持する。番号が再利用されても旧シェーダーと混同しない。
-    std::unordered_map<uint64_t, ShaderCapabilities> m_shaderCapabilities;
     class TextureCache {
     public:
         explicit TextureCache(ResourceManager& owner) : m_owner(owner) {}
@@ -465,27 +353,13 @@ private:
         SynchronousTextureLoadStats m_loadStats;
     };
     TextureCache m_textureCache{*this};
-    std::unordered_map<uint64_t, std::vector<ResourceHandle<TextureTag>>> m_renderTargetColors;
-    std::unordered_map<uint64_t, ResourceHandle<TextureTag>> m_renderTargetDepths;
-    ResourceHandle<TextureTag> m_whiteTexture;
-    std::unique_ptr<Material> m_surfaceErrorMaterial;
-    std::unique_ptr<Material> m_skinnedErrorMaterial;
-    /// @note 同じ Manager の GPU 資源を作り直した世代。Reset 前のキャッシュを使い回さないために照合する。
-    uint64_t m_resetVersion = 1;
-    std::vector<IGpuResourceOwner*> m_resourceOwners; ///< 登録順の持ち主。Reset と終了で通知する。非所有。
-    std::unordered_map<std::type_index, std::unique_ptr<IGpuResourceOwner>> m_ownedSystems; ///< AcquireOwnedSystem が所有する持ち主。
-    /// @note この Manager の寿命を特定する ID。同じメモリアドレスに別の Manager が作られても区別できる。
-    uint64_t m_instanceId = 0;
-    /// @note 描画先を切り離した状態。破棄順の都合で Manager だけが残っても GPU を呼び出さない。
-    bool m_rendererDetached = false;
+    ResourceHandle<TextureTag> m_whiteTexture; ///< 1x1 白テクスチャ。Reset で世代が進むので、生死を見て作り直す。
+    std::unique_ptr<Material> m_surfaceErrorMaterial; ///< 通常メッシュ用のエラー材質。必要になったとき作る。
+    std::unique_ptr<Material> m_skinnedErrorMaterial; ///< スキニングメッシュ用のエラー材質。必要になったとき作る。
     /// @note 再読み込みの成功を利用側へ伝える版。シェーダーに依存する描画状態を更新する判断に使う。
     uint64_t m_shaderVersion = 1;
-
-    /// @note リーク見張りの状態。前フレームの合計と «増え続けた連続フレーム数»。
-    std::size_t m_watchdogLastBytes = 0;
-    uint64_t    m_watchdogFrame = UINT64_MAX;
-    uint32_t    m_watchdogGrowthFrames = 0;
-    uint32_t    m_watchdogReportCount = 0;
+    ResourceLifetime m_lifetime{*this}; ///< 持ち主・Reset・世代・フレーム番号。生成物より先に破棄する (宣言順の最後)。
+    ResourceDiagnostics m_diagnostics{*this}; ///< 生存資源の集計とリーク見張り。
 };
 
 } // namespace fbzz::renderer

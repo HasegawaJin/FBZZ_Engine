@@ -22,7 +22,7 @@
 #include <Graphics/Renderer/Resources/BindlessIndices.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include "../../Resources/ResourceManagerLifetime.hpp"
+#include <Graphics/Renderer/Resources/ResourceLifetime.hpp>
 /// @note RT → PNG エンコードは AI 連携用の共通処理。
 #include "../RenderTargetCapture.hpp"
 #include <cstring>
@@ -604,8 +604,8 @@ bool DX12Renderer::BindDrawResources(ID3D12GraphicsCommandList& commands, const 
         diagnosticBegin = std::chrono::steady_clock::now();
         if (m_bindingDraws == 0) {
             m_bindingResourceOwner = resources.GetInstanceId();
-            m_bindingResourceFrame = resources.FrameStamp();
-        } else if (m_bindingResourceOwner != resources.GetInstanceId() || m_bindingResourceFrame != resources.FrameStamp()) {
+            m_bindingResourceFrame = resources.Lifetime().FrameStamp();
+        } else if (m_bindingResourceOwner != resources.GetInstanceId() || m_bindingResourceFrame != resources.Lifetime().FrameStamp()) {
             m_bindingResourceCoherent = false;
         }
         ++m_bindingDraws;
@@ -877,7 +877,7 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
     SetRenderTarget(target, resources);
     const bool submitted = TrySubmitDraw(call, resources);
     // キューブ RT は通常添付の RTV を持たない。プレビューを外してから面として戻す。
-    auto* previousResources = FindLiveResourceManager(previousOwner);
+    auto* previousResources = ResourceLifetime::FindOwner(previousOwner);
     if (!previousResources) {
         SetRenderTarget({}, resources);
     } else if (previousColorCount != 0) {

@@ -124,8 +124,8 @@ void CollectDecalInputs(RenderPassContext& context, renderer::EffectRenderInputs
         if (!decal.enabled) {
             continue;
         }
-        if (decal.lastExtractionFrame != resources.FrameStamp()) {
-            decal.lastExtractionFrame = resources.FrameStamp();
+        if (decal.lastExtractionFrame != resources.Lifetime().FrameStamp()) {
+            decal.lastExtractionFrame = resources.Lifetime().FrameStamp();
             if (DecalNeedsAge(decal)) {
                 decal.age += deltaTime;
             }

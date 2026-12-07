@@ -76,7 +76,7 @@ MemoryLeakDiff::Buckets MemoryLeakDiff::Collect(const renderer::ResourceManager&
 {
     std::vector<core::AllocationInfo> live;
     live.reserve(512);
-    resources.CollectLiveDebugResources(live);
+    resources.Diagnostics().CollectLiveDebugResources(live);
 
     Buckets buckets;
     for (const core::AllocationInfo& info : live) {
@@ -297,7 +297,7 @@ std::vector<MemoryLeakGroup> SummarizeLiveResources(const renderer::ResourceMana
 {
     std::vector<core::AllocationInfo> live;
     live.reserve(512);
-    resources.CollectLiveDebugResources(live);
+    resources.Diagnostics().CollectLiveDebugResources(live);
 
     std::vector<MemoryLeakGroup> groups;
     for (const core::AllocationInfo& info : live) {

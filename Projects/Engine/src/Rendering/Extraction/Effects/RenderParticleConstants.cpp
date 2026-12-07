@@ -16,7 +16,7 @@ namespace fbzz::scene::particle_extraction_detail {
 renderer::ParticleRenderCB BuildParticleRenderConstants(ParticleEmitter& emitter, renderer::ResourceManager& resources,
     int maxParticles, uint32_t screenWidth, uint32_t screenHeight, bool gpuSortEnabled)
 {
-    if (!resources.Get(emitter.runtime.renderCB)) {
+    if (!resources.Get(emitter.runtime.renderCB.Get())) {
         renderer::ReleaseOwnedResource(emitter.runtime.renderCB);
         emitter.runtime.renderCB = resources.CreateConstantBuffer(sizeof(renderer::ParticleRenderCB));
     }

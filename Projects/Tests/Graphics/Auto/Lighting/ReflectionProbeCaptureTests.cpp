@@ -205,7 +205,7 @@ protected:
     }
     void Begin()
     {
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_frameOpen = true;
     }
@@ -650,7 +650,7 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
     ASSERT_NE(initial, nullptr);
     const auto initialWidth = initial->GetWidth();
     scene::ExecuteSurfaceCapturePass(context);
-    EXPECT_EQ(probe.lastSurfaceFrame, m_resources->FrameStamp());
+    EXPECT_EQ(probe.lastSurfaceFrame, m_resources->Lifetime().FrameStamp());
     End();
 
     Begin();
@@ -661,13 +661,13 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
     ASSERT_NE(larger, nullptr);
     EXPECT_GT(larger->GetWidth(), initialWidth);
     scene::ExecuteSurfaceCapturePass(context);
-    EXPECT_EQ(probe.lastSurfaceFrame, m_resources->FrameStamp());
+    EXPECT_EQ(probe.lastSurfaceFrame, m_resources->Lifetime().FrameStamp());
     End();
 
     Begin();
     scene::PrepareSurfaceCaptureMaterials(context);
     scene::ExecuteSurfaceCapturePass(context);
-    const auto lastCaptureFrame = m_resources->FrameStamp();
+    const auto lastCaptureFrame = m_resources->Lifetime().FrameStamp();
     EXPECT_EQ(probe.lastSurfaceFrame, lastCaptureFrame);
     End();
 
@@ -896,7 +896,7 @@ TEST_F(ReflectionProbeCaptureTest, CaptureBuffersAreManagerOwnedAndRecreatedAfte
     other.ReleaseRenderView(0);
     EXPECT_NE(other.Get(oldShadow), nullptr);
     EXPECT_NE(other.Get(oldPunctual), nullptr);
-    other.Reset();
+    other.Lifetime().Reset();
     EXPECT_EQ(other.Get(oldShadow), nullptr);
     EXPECT_EQ(other.Get(oldPunctual), nullptr);
     auto& freshStorage = other.Rendering();

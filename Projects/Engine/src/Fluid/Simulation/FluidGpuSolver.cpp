@@ -60,7 +60,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
     if (m_resourceOwner != resources.GetInstanceId()) {
         DetachFromOwner();
         m_resourceOwner = resources.GetInstanceId();
-        resources.RegisterResourceOwner(*this);
+        resources.Lifetime().RegisterResourceOwner(*this);
     }
 
     static_assert(sizeof(kKernelPaths) / sizeof(kKernelPaths[0]) == KernelCount,
@@ -120,12 +120,12 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
     if (!m_forwardConstants.IsValid()) {
         m_forwardConstants = resources.CreateConstantBuffer(sizeof(PassConstants));
         const PassConstants forward{ 1.0f, { 0.0f, 0.0f, 0.0f } };
-        resources.Update(m_forwardConstants, &forward, sizeof(forward));
+        resources.Update(m_forwardConstants.Get(), &forward, sizeof(forward));
     }
     if (!m_backwardConstants.IsValid()) {
         m_backwardConstants = resources.CreateConstantBuffer(sizeof(PassConstants));
         const PassConstants backward{ -1.0f, { 0.0f, 0.0f, 0.0f } };
-        resources.Update(m_backwardConstants, &backward, sizeof(backward));
+        resources.Update(m_backwardConstants.Get(), &backward, sizeof(backward));
     }
     if (!m_outputConstants.IsValid()) {
         m_outputConstants = resources.CreateConstantBuffer(sizeof(fluid::FluidGpuStepConstants));
@@ -231,8 +231,8 @@ void FluidGpuSolver::DetachFromOwner()
         return;
     }
     // 持ち主が先に破棄されていれば FindOwner は null を返し、資源は破棄側で返却済みである。
-    if (auto* owner = renderer::ResourceManager::FindOwner(m_resourceOwner)) {
-        owner->UnregisterResourceOwner(*this);
+    if (auto* owner = renderer::ResourceLifetime::FindOwner(m_resourceOwner)) {
+        owner->Lifetime().UnregisterResourceOwner(*this);
     }
     ReleaseAllHandles();
     m_resourceOwner = 0;
@@ -542,7 +542,7 @@ void FluidGpuSolver::WriteVolumes(renderer::IRenderer& renderer, renderer::Resou
     }
     const fluid::FluidGpuStepConstants packed =
         fluid::PackFluidGpuStep(m_recipe, m_resolution, m_time, 0.0f, m_densityScale, m_temperatureScale);
-    resources.Update(m_outputConstants, &packed, sizeof(packed));
+    resources.Update(m_outputConstants.Get(), &packed, sizeof(packed));
     Run(renderer, resources, m_kernels[Output], m_outputConstants,
         {
             { renderer::srv::FLUID_OUTPUT_SCALARS_IN, m_scalars[0] },

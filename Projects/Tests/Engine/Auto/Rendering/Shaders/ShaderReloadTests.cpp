@@ -692,7 +692,7 @@ TEST_F(ShaderCapabilityReloadTest, SuccessfulReloadsCommitCapabilitiesAndRelease
     EXPECT_NE(replacement.gen, first.gen);
     EXPECT_EQ(resources.GetShaderCapabilities(replacement).surface, r::ShaderSurfaceContract::LAMBERT);
     ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(first));
-    resources.Reset();
+    resources.Lifetime().Reset();
     ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(replacement));
     ExpectUnknownShaderCapabilities(resources.GetShaderCapabilities(second));
 }
@@ -776,7 +776,7 @@ TEST_F(ShaderReloadTest, WireframePreservesMaterialSidednessBlendAndDepthBias)
     wire = slotWirePso();
     ASSERT_NE(resources.Get(wire), nullptr);
     EXPECT_EQ(resources.Get(wire)->GetDesc().rasterizer, r::RasterizerMode::WIREFRAME);
-    resources.Reset();
+    resources.Lifetime().Reset();
     wire = slotWirePso();
     ASSERT_NE(resources.Get(wire), nullptr);
     EXPECT_EQ(resources.Get(wire)->GetDesc().rasterizer, r::RasterizerMode::WIREFRAME);
@@ -1168,7 +1168,7 @@ TEST_F(MaterialScriptIntegrationTest, EmbeddedMaterialsAreIndependentPerManagerA
     const auto previous = first->shader;
     EXPECT_EQ(m_resources->GetErrorMaterial(false), first);
     EXPECT_NE(m_resources->GetErrorMaterial(true), first);
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     EXPECT_EQ(m_resources->Get(previous), nullptr);
     auto* restored = m_resources->GetErrorMaterial(false);
     ASSERT_NE(restored, nullptr);
@@ -1497,7 +1497,7 @@ protected:
     void TearDown() override
     {
         m_scene.Clear();
-        m_resources->Reset();
+        m_resources->Lifetime().Reset();
         Extract();
         asset::DataAssetRegistry::ClearCache();
         asset::AssetManager::UnloadAll();
@@ -2142,7 +2142,7 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         case 19: context.cullingBoundsPadding = 1; break;
         case 20: context.renderInputs.reset(); break;
         case 21: culler.Reset(camera); break;
-        case 22: m_resources->Reset(); break;
+        case 22: m_resources->Lifetime().Reset(); break;
         default: break;
         }
         EXPECT_FALSE(r::IsViewOcclusionCurrent(context));
@@ -2754,7 +2754,7 @@ TEST_F(MaterialExtractionSharingTest, PackingPlanKeepsDistinctOverridesBeyondThe
     EXPECT_EQ(reloaded->items[0].material.shader, shader);
     EXPECT_FALSE(reloaded->items[0].material.directGBufferParams);
     EXPECT_FLOAT_EQ(Roughness(first->items[0].material), 0);
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     ASSERT_NO_FATAL_FAILURE(verify(Extract(), true));
 }
 
@@ -3015,7 +3015,7 @@ TEST_F(MaterialExtractionSharingTest, ShaderReloadAndResourceResetCannotReusePre
 
     EXPECT_EQ(m_backend.constantBufferUpdates, 2u);
     EXPECT_FLOAT_EQ(Roughness(reloaded->items[0].material), 0.65f);
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
 
     const auto reset = Extract();
 
@@ -3230,7 +3230,7 @@ TEST_F(MaterialExtractionSharingTest, LiveFallbackAndSlotRelocationUseTheCurrent
 TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestoresThemForTheNextView)
 {
     // Scene publication and resource retirement use independent frame clocks.
-    const auto resourceFrame = m_resources->FrameStamp();
+    const auto resourceFrame = m_resources->Lifetime().FrameStamp();
     m_frame = resourceFrame + 17;
     ASSERT_NE(m_frame, resourceFrame);
     auto& object = AddObject(10);
@@ -3242,7 +3242,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandSkipsMaskedBindingsAndRestor
     ASSERT_EQ(skipped->Objects().size(), 1u);
     ASSERT_EQ(skipped->items.size(), 1u);
     EXPECT_EQ(skipped->frameStamp, m_frame);
-    EXPECT_EQ(m_resources->FrameStamp(), resourceFrame);
+    EXPECT_EQ(m_resources->Lifetime().FrameStamp(), resourceFrame);
     EXPECT_TRUE(skipped->items[0].visible);
     EXPECT_FALSE(skipped->items[0].material.valid);
     EXPECT_EQ(m_backend.shaderCreates, 0);
@@ -3263,19 +3263,19 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresOmissionsWhenTheReso
     AddObject(10);
     r::RenderSettings settings;
     settings.shadowEnabled = false;
-    const auto resourceFrame = m_resources->FrameStamp();
+    const auto resourceFrame = m_resources->Lifetime().FrameStamp();
     const auto sceneFrame = m_frame;
     bool advanced = false;
     const auto output = ExtractDemand(settings, [&](auto& context) {
         context.cullingMask = 1;
         m_backend.beforeConstantBufferCreate = [&] {
-            m_resources->AdvanceFrame();
+            m_resources->Lifetime().AdvanceFrame();
             advanced = true;
         };
     });
     ASSERT_TRUE(advanced);
     ASSERT_EQ(output->items.size(), 2u);
-    EXPECT_EQ(m_resources->FrameStamp(), resourceFrame + 1);
+    EXPECT_EQ(m_resources->Lifetime().FrameStamp(), resourceFrame + 1);
     EXPECT_EQ(m_frame, sceneFrame);
     EXPECT_EQ(output->frameStamp, sceneFrame);
     EXPECT_TRUE(output->items[0].material.valid);
@@ -3611,7 +3611,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
 
     scene::material_demand_detail::CompleteBindings(context);
     scene::material_demand_detail::CompleteBindings(context);
-    m_resources->AdvanceFrame();
+    m_resources->Lifetime().AdvanceFrame();
     scene::material_demand_detail::CompleteBindings(context);
 
     ASSERT_NE(context.renderInputs, original);

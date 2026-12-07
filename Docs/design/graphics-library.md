@@ -247,7 +247,7 @@ Graphics の ResourceManager は GPU 作成・ハンドル解決・アップロ�
 
 シェーダーの正本・複製・`.meta` の GUID はこの分離で移動しない。SDK へのシェーダー同梱は維持する。HLSL を変更する段ではエンジン・GreenWare・GameHub テンプレートの全コピーを検索して更新する。
 
-`ResourceManager` の実装 (`Graphics/src/Renderer/Resources/`) は責務ごとのファイルに分かれる。クラスは 1 つのまま、公開 API は変えない。`ResourceManager.cpp` は生成・破棄と生存 Manager の台帳、`ResourceManagerRegistry.cpp` は登録簿（ハンドルから実体の解決・内容の更新・個別の返却・バッファのメタデータ）、`ResourceManagerCreation.cpp` は生成と読み込み（`Create*`・`Load*`・`Reload*`・`Register*`）、`ResourceManagerLifetime.cpp` は寿命（持ち主の登録・Reset・描画先の切り離し・終了時の解放）、`ResourceManagerBuiltins.cpp` は組み込み資源（白テクスチャ・エラー材質）、`ResourceManagerDiagnostics.cpp` は生存資源の集計とリーク見張り。全責務が同じ `ResourcePool` 群と `m_` 状態を読み書きするため、クラスは分けず実装ファイルで分けている。
+`ResourceManager` は 3 つの部品と作成・読み込みの関数でできている。`ResourceRegistry`（`ResourceRegistry.hpp` / `.cpp`）は 9 つの型別プールと、ハンドルから実体の解決・内容の更新・個別の返却・生死の照合・バッファのメタデータを持つ。型ごとの違いは `ResourceTraits<Tag>` の特殊化 1 組に集め、`Get` / `Release` / `Update` / `IsLive` はタグで引くテンプレートである。`ResourceManager` はこのクラスを public 継承するので、呼び出し側は `resources.Get(handle)` のまま使える。`ResourceLifetime`（`resources.Lifetime()`）は寿命で、持ち主の登録・`AcquireOwnedSystem<T>`・`Reset`・`CurrentEpoch`・`AdvanceFrame`・描画先の切り離し・終了時の解放・生存 Manager の台帳を持つ。`ResourceDiagnostics`（`resources.Diagnostics()`）は生存資源の集計とリーク見張りを持つ。`ResourceManager.cpp` は構築と破棄の順序、`ResourceManagerCreation.cpp` は生成と読み込み（`Create*`・`Load*`・`Reload*`・`Register*`）、`ResourceManagerBuiltins.cpp` は組み込み資源（白テクスチャ・エラー材質）、`ResourceManagerQueries.cpp` は問い合わせと更新の窓口である。型別の保管庫への分割は後続の段階（RM2）で行い、このときに部品の間の `m_manager` 参照も外す。実体の型ごとの関数は DLL をまたぐため、非テンプレートの静的関数を export し、ヘッダーのテンプレートはそれへ転送するだけにしている。
 
 ### 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 
@@ -261,7 +261,7 @@ ResourceManager は持ち主の登録簿を持ち、次の順で通知する。�
 | `Reset`（デバイス再生成・解像度変更など） | `ReleaseResources`（登録の逆順、ハンドルが有効なうち）→ 全資源の破棄と世代の更新 → `CreateResources`（登録順） |
 | `UnregisterResourceOwner` / `PrepareRendererShutdown` / Manager の破棄 | `ReleaseResources` だけ |
 
-`ReleaseResources` は何度呼んでも安全にする。パスは毎フレーム `AddPass` で作り直されるため、フレームをまたぐ資源はパスのメンバーではなく `ResourceManager::AcquireOwnedSystem<T>()` で得る持ち主 `T` に置き、パスは `T` を使うだけにする。`T` は Manager ごとに 1 つで、初回の取得時に作られて登録され、Reset をまたいで同じ実体を返す。複数 Manager があっても持ち主は別々になる。
+`ReleaseResources` は何度呼んでも安全にする。パスは毎フレーム `AddPass` で作り直されるため、フレームをまたぐ資源はパスのメンバーではなく `ResourceManager::Lifetime().AcquireOwnedSystem<T>()` で得る持ち主 `T` に置き、パスは `T` を使うだけにする。`T` は Manager ごとに 1 つで、初回の取得時に作られて登録され、Reset をまたいで同じ実体を返す。複数 Manager があっても持ち主は別々になる。
 
 PSO のキャッシュはこの仕組みの対象外で、要求を集めてまとめて作る別の仕組みに従う。
 
@@ -272,7 +272,7 @@ PSO のキャッシュはこの仕組みの対象外で、要求を集めてま�
 | Reset で GPU 資源を作り直す（返す・作る） | 持ち主の `CreateResources` / `ReleaseResources`。世代の値を比べて作り直さない |
 | 「この結果（チケット・publication・読み戻し・レシート・履歴キーなど）は今の Manager の今の世代で作られたか」の確認 | `ResourceEpoch`（`Graphics/Renderer/Resources/ResourceEpoch.hpp`） |
 
-`ResourceEpoch` は ResourceManager のインスタンス ID と世代の組の値型で、結果を作った時点で `ResourceManager::CurrentEpoch()` を取って結果に添え、使う時点で `epoch.IsCurrent(resources)` で確かめる。等価比較もできる（同じ Manager の同じ世代でだけ等しい。Reset を挟むか別の Manager なら等しくない）。既定値は無印で、どの Manager にも一致しない。`ResourceManager::GetResetVersion()` は廃止した。診断の表示用に世代の数値が要るときだけ `GetGeneration()` を使い、照合には使わない。
+`ResourceEpoch` は ResourceManager のインスタンス ID と世代の組の値型で、結果を作った時点で `resources.Lifetime().CurrentEpoch()` を取って結果に添え、使う時点で `epoch.IsCurrent(resources)` で確かめる。等価比較もできる（同じ Manager の同じ世代でだけ等しい。Reset を挟むか別の Manager なら等しくない）。既定値は無印で、どの Manager にも一致しない。`ResourceManager::GetResetVersion()` は廃止した。診断の表示用に世代の数値が要るときだけ `GetGeneration()` を使い、照合には使わない。
 
 共通部品の `DynamicBufferPool` と `SizedRenderTarget` は世代を見ない。使い手は持ち主（`IGpuResourceOwner`・`AcquireOwnedSystem<T>()`・`ResourceOwnerBinding`）になり、`ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼ぶ。`RenderResources`（ビューと共有資源の描画ターゲット・借用プール）、DebugDraw、軌跡・粒子・スキニング・骨姿勢の再生・Editor のアニメーションプレビューの線分描画はこの形で、関数内・ファイルの `static` のプールは無い。`SizedRenderTarget` は `Graphics/Renderer/Resources/Textures/SizedRenderTarget.hpp` にある。
 

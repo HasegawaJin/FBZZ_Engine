@@ -321,7 +321,7 @@ std::string BufferContent(renderer::ResourceManager& resources, renderer::Resour
         return {};
     }
 
-    auto& fingerprints = resources.AcquireOwnedSystem<DirectionalShadowBakeOwner>().bufferFingerprints;
+    auto& fingerprints = resources.Lifetime().AcquireOwnedSystem<DirectionalShadowBakeOwner>().bufferFingerprints;
     const auto found = fingerprints.find(handle.id);
     if (found != fingerprints.end() && found->second.handle == handle
         && found->second.version == metadata.contentVersion) {
@@ -602,7 +602,7 @@ void ProcessDirectionalShadowBake(Scene& scene, renderer::IRenderer& renderer,
     if (GetDirectionalShadowBakeStatus(scene) != Status::PENDING) {
         return;
     }
-    auto& owner = resources.AcquireOwnedSystem<DirectionalShadowBakeOwner>();
+    auto& owner = resources.Lifetime().AcquireOwnedSystem<DirectionalShadowBakeOwner>();
     if (!settings.shadowEnabled || settings.shadow.cascadeCount < 2 || SelectBakeLight(scene) != s_pending.light) {
         s_pending.status = Status::UNAVAILABLE;
         owner.snapshot.reset();
@@ -653,7 +653,7 @@ void PrepareDirectionalShadowBakeForRender(RenderPassContext& context, EntityID 
     const auto direction = BakeDirection(lightDirection);
     const bool stationary = SunStationary(sceneGeneration, light, direction, context.frameCount);
     const bool gameView = !context.uiOptions || context.uiOptions->targetView == UIRenderTargetView::GameViewport;
-    auto& owner = context.resources.AcquireOwnedSystem<DirectionalShadowBakeOwner>();
+    auto& owner = context.resources.Lifetime().AcquireOwnedSystem<DirectionalShadowBakeOwner>();
     if (owner.snapshot && !HasCurrentSnapshot(owner)) {
         // 取り消し・再要求された要求の古い snapshot は使わない。
         owner.snapshot.reset();

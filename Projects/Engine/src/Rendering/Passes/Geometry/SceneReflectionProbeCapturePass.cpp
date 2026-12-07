@@ -237,8 +237,8 @@ void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidat
     const auto& settings = context.settings.hybridQuality;
     const auto quality = renderer::IsHybridQualityValid(settings) ? settings : renderer::HybridQualitySettings{};
     auto& budget = context.environmentResources->probeCaptureBudget;
-    const uint64_t frame = context.resources.FrameStamp();
-    const renderer::ResourceEpoch epoch = context.resources.CurrentEpoch();
+    const uint64_t frame = context.resources.Lifetime().FrameStamp();
+    const renderer::ResourceEpoch epoch = context.resources.Lifetime().CurrentEpoch();
     budget.BeginFrame(frame, epoch);
     if (!budget.CanAttempt(quality.maxProbeCapturesPerFrame)) {
         return;
@@ -331,7 +331,7 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
             }
             width = projected->width;
             height = projected->height;
-            probe->surfaceDemandFrame = resources.FrameStamp();
+            probe->surfaceDemandFrame = resources.Lifetime().FrameStamp();
         }
         const auto* target = resources.Get(probe->surfaceTarget.Get());
         if (!target || target->GetWidth() != width || target->GetHeight() != height) {
@@ -342,7 +342,7 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
         const auto texture = resources.GetColorTexture(probe->surfaceTarget.Get());
         if (texture.IsValid()) {
             material->SlotAt(0).runtimeTextureOverrides["albedo"] = {
-                texture, resources.CurrentEpoch(), "texAlbedo"};
+                texture, resources.Lifetime().CurrentEpoch(), "texAlbedo"};
         }
     }
 }
@@ -353,7 +353,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context)
         return;
     }
     const auto atmosphere = ExtractCaptureAtmosphere(*context.renderInputs);
-    const auto frame = context.resources.FrameStamp();
+    const auto frame = context.resources.Lifetime().FrameStamp();
     std::vector<renderer::AuxiliaryRenderView> auxiliaryViews;
     std::vector<EntityID> batchedProbes;
     for (const auto id : context.scene.GetEntities<ReflectionProbeComponent>()) {

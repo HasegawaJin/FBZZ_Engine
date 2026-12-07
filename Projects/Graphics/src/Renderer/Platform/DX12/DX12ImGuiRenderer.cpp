@@ -205,7 +205,7 @@ void DX12ImGuiRenderer::SweepReleasedDescriptors()
     {
         for (auto it = m_textureCache.begin(); it != m_textureCache.end();) {
             const CacheKey& key = it->first;
-            ResourceManager* resources = ResourceManager::FindOwner(key.owner);
+            ResourceManager* resources = ResourceLifetime::FindOwner(key.owner);
             const bool alive = resources && (key.kind == CACHE_KIND_RENDER_TARGET
                 ? resources->Get(ResourceHandle<RenderTargetTag>{ key.id, key.generation, key.owner }) != nullptr
                 : resources->Get(ResourceHandle<TextureTag>{ key.id, key.generation, key.owner }) != nullptr);

@@ -234,7 +234,7 @@ protected:
 
     void Begin()
     {
-        m_resources->AdvanceFrame(); m_bundle.renderer->BeginCpuFrame(++m_testSerial); m_bundle.renderer->BeginFrame();
+        m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginCpuFrame(++m_testSerial); m_bundle.renderer->BeginFrame();
         m_bundle.renderer->SetRenderTarget(m_target, *m_resources);
         m_bundle.renderer->Clear({0, 0, 0, 0});
     }

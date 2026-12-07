@@ -187,8 +187,8 @@ private:
 
     void ResetForResources(ResourceManager& resources)
     {
-        if (m_frame != resources.FrameStamp()) {
-            m_frame = resources.FrameStamp();
+        if (m_frame != resources.Lifetime().FrameStamp()) {
+            m_frame = resources.Lifetime().FrameStamp();
             m_lane = static_cast<size_t>(m_frame % kFramesInFlight);
             for (Bucket& bucket : m_buckets) {
                 bucket.next = 0;

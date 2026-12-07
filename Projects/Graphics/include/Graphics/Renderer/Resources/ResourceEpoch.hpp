@@ -21,8 +21,8 @@ class ResourceEpoch {
 public:
     constexpr ResourceEpoch() = default;
 
-    /// @brief 印を作る。通常は ResourceManager::CurrentEpoch を使う。
-    /// @param[in] instanceId ResourceManager::GetInstanceId の値。
+    /// @brief 印を作る。通常は ResourceLifetime::CurrentEpoch (`resources.Lifetime().CurrentEpoch()`) を使う。
+    /// @param[in] instanceId ResourceRegistry::GetInstanceId (ResourceManager::GetInstanceId) の値。
     /// @param[in] generation Reset のたびに進む世代。
     constexpr ResourceEpoch(uint64_t instanceId, uint64_t generation) : m_instanceId(instanceId), m_generation(generation) {}
 

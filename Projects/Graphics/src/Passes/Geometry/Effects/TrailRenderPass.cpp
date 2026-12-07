@@ -28,7 +28,7 @@ struct TrailDrawItem {
 /// @brief 軌跡の描画が ResourceManager ごとに 1 つ持つ帯の頂点バッファプールの持ち主。
 /// @note Component に 1 本持たせず、描くたびに借りる。ビュー依存で形が変わるため 1 本共有だと DX12 で他 View の形を読み、
 /// @note       GPU 使用中の実体も上書きする (`DynamicBufferPool.hpp`)。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、Reset では ReleaseResources でプールを返す。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、Reset では ReleaseResources でプールを返す。
 struct TrailDrawResources final : renderer::IGpuResourceOwner {
     renderer::DynamicVertexBufferPool vertexPool; ///< 帯の頂点バッファの貸出元。
 
@@ -281,7 +281,7 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             static_cast<size_t>(trail->points.size() - 1) *
             static_cast<size_t>(trail->smoothSubdivisions + 1) * 6u;
         const size_t uploadVertices = (std::min)(vertices.size(), maxVertices);
-        const auto vertexBuffer = resources.AcquireOwnedSystem<TrailDrawResources>().vertexPool.Acquire(
+        const auto vertexBuffer = resources.Lifetime().AcquireOwnedSystem<TrailDrawResources>().vertexPool.Acquire(
             resources, uploadVertices, static_cast<uint32_t>(sizeof(TrailVertex)));
         if (!vertexBuffer.IsValid()) {
             continue;

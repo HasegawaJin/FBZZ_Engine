@@ -183,7 +183,7 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
     ASSERT_NO_FATAL_FAILURE(verifyDraws());
     const auto previousImageShader = drawCalls[0].shader;
     const auto previousFontPage = drawCalls[1].textures[0];
-    resources.Reset();
+    resources.Lifetime().Reset();
     ASSERT_NO_FATAL_FAILURE(verifyDraws());
     EXPECT_NE(drawCalls[0].shader, previousImageShader);
     EXPECT_NE(drawCalls[1].textures[0], previousFontPage);
@@ -207,7 +207,7 @@ TEST_F(UIInteractionTest, ResourceResetReleasesContextThroughOwnerHookAndRecreat
     ASSERT_TRUE(context.shader.IsValid());
     EXPECT_TRUE(context.gpuBinding.IsBoundTo(resources.GetInstanceId()));
 
-    resources.Reset();
+    resources.Lifetime().Reset();
     EXPECT_FALSE(context.initialized);
     EXPECT_FALSE(context.shader.IsValid());
 

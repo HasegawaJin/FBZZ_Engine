@@ -723,7 +723,7 @@ TEST_F(WaterFarRenderPassTest, LateReleaseAfterRendererDetachNeverCallsTheExpire
     const auto state = resources.CreatePipelineState({renderer::RasterizerMode::SOLID,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(texture && vertices && constants && structured && target && state);
-    resources.PrepareRendererShutdown();
+    resources.Lifetime().PrepareRendererShutdown();
     const uint32_t checksBeforeLateDestructors = backend.threadChecks;
     resources.Release(texture);
     resources.Release(vertices);
@@ -733,7 +733,7 @@ TEST_F(WaterFarRenderPassTest, LateReleaseAfterRendererDetachNeverCallsTheExpire
     resources.Release(state);
     resources.Release(renderer::ResourceHandle<renderer::ShaderTag>{});
     resources.Release(renderer::ResourceHandle<renderer::AccelerationStructureTag>{});
-    resources.PrepareRendererShutdown();
+    resources.Lifetime().PrepareRendererShutdown();
     EXPECT_EQ(backend.threadChecks, checksBeforeLateDestructors);
 }
 
@@ -875,7 +875,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     view.includeCulledPatches = true;
     renderer::SurfacePatchSelectionCacheOwner owner;
     renderer::SurfacePatchSelectionCacheOwner::ViewKey key{
-        resources.GetInstanceId(), resources.CurrentEpoch(), scene->sceneGeneration, 1, hdr.id, hdr.gen};
+        resources.GetInstanceId(), resources.Lifetime().CurrentEpoch(), scene->sceneGeneration, 1, hdr.id, hdr.gen};
     std::weak_ptr<const renderer::SurfacePatchSelection> nearPlan;
     {
         const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
@@ -942,7 +942,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
         EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
     colorCopy.Release(resources); depthCopy.Release(resources);
-    resources.Reset(); key.resourceEpoch = resources.CurrentEpoch();
+    resources.Lifetime().Reset(); key.resourceEpoch = resources.Lifetime().CurrentEpoch();
     {
         const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
         EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
@@ -1165,7 +1165,7 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
     const auto capture = [&](uint32_t mask, float chunkSize) {
         context.cullingMask = mask;
         for (auto& terrain : snapshot->EditView().terrains) terrain.chunkWorldSize = chunkSize;
-        resources.AdvanceFrame(); culler.Reset(camera);
+        resources.Lifetime().AdvanceFrame(); culler.Reset(camera);
         profiler::Profiler::BeginFrame();
         renderer::RasterTerrainOccluders(context);
         profiler::Profiler::EndFrame();

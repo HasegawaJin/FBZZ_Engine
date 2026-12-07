@@ -70,7 +70,7 @@ Engine に残る簡易 `ProfilerViewer::Draw` は Performance snapshot の簡易
 
 ## フレームと収集状態
 
-Application の両 Run 経路で、両収集器へ同じ `applicationFrameSerial` と単調時計の基準時刻を渡す。Graphics がある場合は既存 `ResourceManager::AdvanceFrame` 後の FrameStamp と一致させる。Graphics がないホストは単調増加するホストの serial を供給する。Core 自体は serial の生成元を知らない。
+Application の両 Run 経路で、両収集器へ同じ `applicationFrameSerial` と単調時計の基準時刻を渡す。Graphics がある場合は既存 `ResourceLifetime::AdvanceFrame` 後の FrameStamp と一致させる。Graphics がないホストは単調増加するホストの serial を供給する。Core 自体は serial の生成元を知らない。
 
 既存 `Profiler::GetLastFrameIndex()` は有効時にだけ進む内部番号として互換維持する。application serial と同一と仮定しない。新 snapshot は両番号を明示して対応を保持する。Graphics 単独ホストも Core のみで Performance 計測を使える。
 

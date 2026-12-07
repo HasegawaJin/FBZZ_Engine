@@ -188,7 +188,7 @@ DrawCall PrepareCaptureDrawBindings(RenderPassContext& context, const CaptureDra
 }
 
 /// @brief 撮影コマンドの記録済み入力を ResourceManager ごとに 1 つ持つ持ち主。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理する。コマンドは PSO などのハンドルを含むため、Reset の解放通知で捨てる。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理する。コマンドは PSO などのハンドルを含むため、Reset の解放通知で捨てる。
 struct CaptureDrawCache final : IGpuResourceOwner {
     std::array<uint64_t, 2> revisions{}; ///< シェーダー、シーンの版。変わったら記録済み入力を捨てる。
     std::unordered_map<uint64_t, CachedCaptureDraw> draws; ///< 個体とサブメッシュごとの記録済み入力。
@@ -205,7 +205,7 @@ struct CaptureDrawCache final : IGpuResourceOwner {
 DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawInputs& input,
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
-    auto& cache = context.resources.AcquireOwnedSystem<CaptureDrawCache>();
+    auto& cache = context.resources.Lifetime().AcquireOwnedSystem<CaptureDrawCache>();
     const std::array revisions{context.resources.GetShaderVersion(), SceneInput(context).sceneGeneration};
     if (cache.revisions != revisions) {
         cache.draws.clear();
@@ -612,7 +612,7 @@ bool ReflectionProbeResources::Update(RenderPassContext& context, RenderReflecti
     runtimePrefilter.Reset(result.prefilter);
     runtimePrefilterMipCount = result.prefilterMipCount;
     runtimePublicationOwner = &context.resources;
-    runtimePublicationEpoch = context.resources.CurrentEpoch();
+    runtimePublicationEpoch = context.resources.Lifetime().CurrentEpoch();
     runtimePublishedIrradiance = result.irradiance;
     runtimePublishedPrefilter = result.prefilter;
     runtimeImmutablePublished = result.immutablePublished;

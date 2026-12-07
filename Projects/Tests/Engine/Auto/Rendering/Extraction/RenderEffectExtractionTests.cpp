@@ -83,7 +83,7 @@ TEST_F(RenderEffectExtractionTest, DecalAgeAndAtlasFrameAdvanceOncePerFrame)
     EXPECT_FLOAT_EQ(secondView.decals[0].projection.alpha, firstView.decals[0].projection.alpha);
     EXPECT_FLOAT_EQ(secondView.decals[0].projection.frameIndex, firstView.decals[0].projection.frameIndex);
 
-    m_resources.AdvanceFrame();
+    m_resources.Lifetime().AdvanceFrame();
     EXPECT_TRUE(Extract(scene::CollectDecalInputs).decals.empty());
 }
 
@@ -100,7 +100,7 @@ TEST_F(RenderEffectExtractionTest, BeamSamplesWorldPositionsOncePerFrame)
     const auto firstView = Extract(scene::CollectTrailInputs);
     trail.beamPoints[1].x = 3.0f;
     const auto secondView = Extract(scene::CollectTrailInputs);
-    m_resources.AdvanceFrame();
+    m_resources.Lifetime().AdvanceFrame();
     const auto nextFrame = Extract(scene::CollectTrailInputs);
 
     ASSERT_EQ(firstView.trails.size(), 1u);

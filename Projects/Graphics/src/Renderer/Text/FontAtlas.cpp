@@ -159,7 +159,7 @@ namespace {
 void ReleaseAtlasPages(std::vector<ResourceHandle<TextureTag>>& pages)
 {
     for (const auto page : pages) {
-        if (auto* owner = ResourceManager::FindOwner(page.owner)) {
+        if (auto* owner = ResourceLifetime::FindOwner(page.owner)) {
             owner->Release(page);
         }
     }

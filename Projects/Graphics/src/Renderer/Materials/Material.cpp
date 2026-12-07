@@ -21,7 +21,7 @@ void ReleaseParamsBuffer(ResourceHandle<ConstantBufferTag>& buffer)
     if (!buffer.IsValid()) {
         return;
     }
-    if (ResourceManager* resources = ResourceManager::FindOwner(buffer.owner)) {
+    if (ResourceManager* resources = ResourceLifetime::FindOwner(buffer.owner)) {
         resources->Release(buffer);
     }
     buffer = {};

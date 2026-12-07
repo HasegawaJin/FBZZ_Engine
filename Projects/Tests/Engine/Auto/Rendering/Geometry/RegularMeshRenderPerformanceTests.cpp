@@ -338,7 +338,7 @@ protected:
             const auto path = m_temp.File(label + ".mat").generic_string();
             EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, values));
             fiber.m_materialPath = path;
-            resources.AdvanceFrame(); ++m_serial;
+            resources.Lifetime().AdvanceFrame(); ++m_serial;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
             context.frameCount = m_serial; context.time = 2;
             auto result = std::make_shared<r::RenderInputs>();
@@ -347,12 +347,12 @@ protected:
             return result;
         };
         const auto draw = [&](const std::shared_ptr<r::RenderInputs>& inputs, const std::string& label, bool otherPasses) {
-            resources.AdvanceFrame(); ++m_serial;
-            device.WaitForCpuFrame(); device.BeginCpuFrame(resources.FrameStamp()); device.BeginFrame(); m_frameOpen = true;
+            resources.Lifetime().AdvanceFrame(); ++m_serial;
+            device.WaitForCpuFrame(); device.BeginCpuFrame(resources.Lifetime().FrameStamp()); device.BeginFrame(); m_frameOpen = true;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
             context.frameCount = m_serial;
             context.renderInputs = inputs; context.width = width; context.height = height;
-            context.frameStamp = resources.FrameStamp();
+            context.frameStamp = resources.Lifetime().FrameStamp();
             context.resourceRegistry.BindTarget("HDR", color);
             context.resourceRegistry.BindTarget("ShadowMap", shadow);
             context.resourceRegistry.BindTarget("Velocity", velocity);
@@ -560,18 +560,18 @@ protected:
         const std::string prefix = animated ? "AnimatedFur" : deferred ? "DeferredHybrid" : "Hybrid";
         const auto render = [&](const std::string& label, float currentX, float previousX, bool builtinFinal, bool finOnly = false) {
             Outputs out;
-            resources.AdvanceFrame(); ++m_serial;
+            resources.Lifetime().AdvanceFrame(); ++m_serial;
             if (animator) {
                 std::array<math::Matrix4, asset::MAX_SKINNING_BONES> current, previous;
                 current.fill(math::Matrix4::Identity()); previous.fill(math::Matrix4::Identity());
                 current[0] = math::Matrix4::Translate({currentX, 0, 0}); previous[0] = math::Matrix4::Translate({previousX, 0, 0});
                 animator->boneMatrices[0] = current[0]; animator->prevBoneMatrices[0] = previous[0];
-                resources.Update(animator->skinningBuffer, current.data(), sizeof(current));
-                resources.Update(animator->prevSkinningBuffer, previous.data(), sizeof(previous));
+                resources.Update(animator->skinningBuffer.Get(), current.data(), sizeof(current));
+                resources.Update(animator->prevSkinningBuffer.Get(), previous.data(), sizeof(previous));
             }
             const auto path = m_temp.File(label + ".mat").generic_string();
             EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, authored)); fiber.m_materialPath = path;
-            device.WaitForCpuFrame(); device.BeginCpuFrame(resources.FrameStamp()); device.BeginFrame(); m_frameOpen = true;
+            device.WaitForCpuFrame(); device.BeginCpuFrame(resources.Lifetime().FrameStamp()); device.BeginFrame(); m_frameOpen = true;
             scene::RenderPassContext context(m_scene, device, resources, camera, m_settings, color, Layer::Everything, handles);
             context.frameCount = m_serial; context.time = 2;
             auto inputs = std::make_shared<r::RenderInputs>();
@@ -587,7 +587,7 @@ protected:
                 EXPECT_TRUE(input.skin && input.previousSkin); EXPECT_TRUE(input.validPreviousSkin);
                 EXPECT_FALSE(input.preparedSkinning); EXPECT_FALSE(input.skinnedVertices);
             }
-            context.renderInputs = inputs; context.width = WIDTH; context.height = HEIGHT; context.frameStamp = resources.FrameStamp();
+            context.renderInputs = inputs; context.width = WIDTH; context.height = HEIGHT; context.frameStamp = resources.Lifetime().FrameStamp();
             context.isDeferred = deferred;
             context.resourceRegistry.BindTarget("HDR", color); context.resourceRegistry.BindTarget("GBuffer", gbuffer);
             context.resourceRegistry.BindTarget("ShadowMap", shadow); context.resourceRegistry.BindTarget("Velocity", velocity);
@@ -777,7 +777,7 @@ protected:
         }
         m_captureTimeline = profiler::frame_timeline::ArmFromEnvironment(m_serial + 1, warmup, measured);
         for (uint32_t index = 0; index < warmup; ++index) RenderFrame(false);
-        m_firstMeasured = m_resources->FrameStamp() + 1;
+        m_firstMeasured = m_resources->Lifetime().FrameStamp() + 1;
         m_lastMeasured = m_firstMeasured + measured - 1;
         for (uint32_t index = 0; index < measured; ++index) m_frames.push_back(RenderFrame(true));
         // 通常フレームの進行に合わせてクエリを回収し、計時のための同期読み戻しを避ける。
@@ -859,7 +859,7 @@ protected:
         const double frameStart = profiler::ProfileRecorder::NowMs();
         profiler::Profiler::BeginFrame(++m_serial, frameStart);
         if (m_captureTimeline)
-            profiler::frame_timeline::BeginApplicationFrame(m_serial, resources.FrameStamp() + 1, frameStart);
+            profiler::frame_timeline::BeginApplicationFrame(m_serial, resources.Lifetime().FrameStamp() + 1, frameStart);
         const double updateStart = profiler::ProfileRecorder::NowMs();
         for (size_t index = 0; index < m_entities.size() * m_churnPercent / 100; ++index) {
             const auto* previous = m_scene.GetGameObject(m_entities[index]);
@@ -887,13 +887,13 @@ protected:
             object->transform.SetWorldPosition({object->transform.worldPosition.x, object->transform.worldPosition.y, object->transform.position.z});
         }
         result.updateMs = profiler::ProfileRecorder::NowMs() - updateStart;
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         Time::frameCount = m_serial;
         Time::deltaTime = Time::unscaledDeltaTime = 1.0f / 60;
         Time::time = Time::unscaledTime = static_cast<float>(m_serial) / 60;
         const double waitStart = profiler::ProfileRecorder::NowMs();
         device.WaitForCpuFrame();
-        device.BeginCpuFrame(resources.FrameStamp());
+        device.BeginCpuFrame(resources.Lifetime().FrameStamp());
         const double beginStart = profiler::ProfileRecorder::NowMs();
         device.BeginFrame();
         m_frameOpen = true;
@@ -909,7 +909,7 @@ protected:
                 .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
         const double firstViewEnd = profiler::ProfileRecorder::NowMs();
         if (measured && m_churnPercent != 0)
-            m_measuredViews[resources.FrameStamp()].push_back(renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView);
+            m_measuredViews[resources.Lifetime().FrameStamp()].push_back(renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView);
         if (m_twoViews) {
             const auto& firstDebug = renderer::RenderDebugOverlay::GetLastSnapshot();
             result.firstViewStats = firstDebug.renderStats;
@@ -920,7 +920,7 @@ protected:
                 Layer::Everything, { .ui = &secondUi, .culling = &m_culling,
                     .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
             m_secondView = renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView;
-            if (measured && m_churnPercent != 0) m_measuredViews[resources.FrameStamp()].push_back(m_secondView);
+            if (measured && m_churnPercent != 0) m_measuredViews[resources.Lifetime().FrameStamp()].push_back(m_secondView);
         }
         if (m_backBufferPeriod != 0 && m_serial % m_backBufferPeriod == 0) {
             device.SetRenderTarget({}, resources);
@@ -946,7 +946,7 @@ protected:
         profiler::Profiler::EndFrame();
         const double frameWithProfilerEnd = profiler::ProfileRecorder::NowMs();
         if (measured && m_measureMemory) result.memoryAfter = ReadProcessMemory();
-        result.serial = resources.FrameStamp();
+        result.serial = resources.Lifetime().FrameStamp();
         if (measured) {
             result.frameBeginMs = frameStart;
             result.frameEndMs = frameEnd;
@@ -1005,7 +1005,7 @@ protected:
                     || pass.metadata.applicationFrameSerial < m_firstMeasured
                     || pass.metadata.applicationFrameSerial > m_lastMeasured
                     || pass.metadata.sceneGeneration != m_scene.GetRenderSceneGeneration()
-                    || pass.metadata.resourceEpoch != resources.CurrentEpoch().GetGeneration() || pass.metadata.planGeneration == 0
+                    || pass.metadata.resourceEpoch != resources.Lifetime().CurrentEpoch().GetGeneration() || pass.metadata.planGeneration == 0
                     || pass.metadata.viewId != currentView.viewId || pass.metadata.planGeneration != currentView.planGeneration
                     || pass.metadata.outputId != m_target.id || pass.metadata.outputGeneration != m_target.gen
                     || pass.metadata.width != kWidth || pass.metadata.height != kHeight;

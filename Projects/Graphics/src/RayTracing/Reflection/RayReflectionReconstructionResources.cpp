@@ -151,7 +151,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     AppendVersion(key, rayView.reflection.scene.sceneGeneration);
     AppendVersion(key, rayView.reflection.pathScene.contentRevision);
     AppendVersion(key, resources.GetShaderVersion());
-    AppendEpoch(key, resources.CurrentEpoch());
+    AppendEpoch(key, resources.Lifetime().CurrentEpoch());
     key.push_back(context.width); key.push_back(context.height); key.push_back(context.cullingMask);
     const auto& camera = context.camera;
     for (float value : {camera.m_fovY, camera.m_aspect, camera.m_near, camera.m_far, camera.m_orthoHeight}) {

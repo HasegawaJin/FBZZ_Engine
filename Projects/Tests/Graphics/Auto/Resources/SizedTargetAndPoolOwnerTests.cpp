@@ -38,13 +38,13 @@ TEST_F(SizedTargetAndPoolOwnerTest, TargetIsRebuiltAfterResetAndStaleReleaseKeep
 {
     renderer::ResourceManager resources(m_device);
     TargetAndPoolOwner owner;
-    resources.RegisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
     ASSERT_TRUE(owner.m_target.Ensure(resources, 8, 8, 1));
     const auto oldHandle = owner.m_target.Handle();
     ASSERT_NE(resources.Get(oldHandle), nullptr);
     ASSERT_EQ(m_device.m_targetsAlive, 1u);
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_FALSE(owner.m_target.IsValid());
     EXPECT_EQ(resources.Get(oldHandle), nullptr);
@@ -58,7 +58,7 @@ TEST_F(SizedTargetAndPoolOwnerTest, TargetIsRebuiltAfterResetAndStaleReleaseKeep
     EXPECT_NE(resources.Get(newHandle), nullptr);
     EXPECT_EQ(m_device.m_targetsAlive, 1u);
     EXPECT_FALSE(owner.m_target.Ensure(resources, 8, 8, 1));
-    resources.UnregisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
 }
 
@@ -89,7 +89,7 @@ TEST_F(SizedTargetAndPoolOwnerTest, TargetFromAnotherManagerIsRebuilt)
 
     EXPECT_NE(second.Get(target.Handle()), nullptr);
     target.Release(second);
-    first.Reset();
+    first.Lifetime().Reset();
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
 }
 
@@ -98,18 +98,18 @@ TEST_F(SizedTargetAndPoolOwnerTest, StalePoolHandleReleaseKeepsTheNewBuffer)
 {
     renderer::ResourceManager resources(m_device);
     TargetAndPoolOwner owner;
-    resources.RegisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
     const auto oldHandle = owner.m_pool.Acquire(resources, 4, 16);
     ASSERT_TRUE(oldHandle.IsValid());
 
-    resources.Reset();
+    resources.Lifetime().Reset();
     const auto newHandle = owner.m_pool.Acquire(resources, 4, 16);
     ASSERT_NE(resources.Get(newHandle), nullptr);
     resources.Release(oldHandle);
 
     EXPECT_NE(resources.Get(newHandle), nullptr);
     EXPECT_EQ(m_device.m_structuredAlive, 1u);
-    resources.UnregisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
 }
 
 /// @brief RenderResources は持ち主として登録され、登録を外すとビューと共有資源の描画ターゲット・プールを返す。
@@ -125,7 +125,7 @@ TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesReleasesViewAndSharedTargetsA
     ASSERT_EQ(m_device.m_targetsAlive, 2u);
     ASSERT_EQ(m_device.m_buffersAlive, 1u);
 
-    resources.UnregisterResourceOwner(rendering);
+    resources.Lifetime().UnregisterResourceOwner(rendering);
 
     EXPECT_FALSE(shared.shadowMapRT.IsValid());
     EXPECT_EQ(rendering.FindView(1), nullptr);
@@ -140,7 +140,7 @@ TEST_F(SizedTargetAndPoolOwnerTest, RenderResourcesStartsEmptyAfterReset)
     ASSERT_TRUE(resources.Rendering().Shared().shadowMapRT.Ensure(resources, 8, 8, 1));
     ASSERT_TRUE(resources.Rendering().View(3).occluderDepth.Ensure(resources, 8, 8, 1));
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(m_device.m_targetsAlive, 0u);
     EXPECT_FALSE(resources.Rendering().Shared().shadowMapRT.IsValid());

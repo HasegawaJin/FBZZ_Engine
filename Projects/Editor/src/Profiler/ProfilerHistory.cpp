@@ -621,7 +621,7 @@ void TickProfilerHistory(EditorContext& ctx)
         memory.recording = true;
         memory.available = true;
         memory.captureSessionId = s_memorySession;
-        memory.applicationFrameSerial = ctx.resources != nullptr ? ctx.resources->FrameStamp() : (std::max)(performance.applicationFrameSerial, script.applicationFrameSerial);
+        memory.applicationFrameSerial = ctx.resources != nullptr ? ctx.resources->Lifetime().FrameStamp() : (std::max)(performance.applicationFrameSerial, script.applicationFrameSerial);
         const auto& tracker = ctx.memorySystem->GetTracker();
         memory.frameAllocator = ctx.memorySystem->GetFrameAllocator().GetStats();
         for (size_t i = 0; i < static_cast<size_t>(core::MemoryTag::COUNT); ++i) {
@@ -631,8 +631,8 @@ void TickProfilerHistory(EditorContext& ctx)
         if (ctx.resources != nullptr) {
             // ResourcePool の追跡は RENDERER タグのみ。詳細一覧を複製せず、従来と同じ各フレームの合計を残す。
             auto& stats = memory.tags[static_cast<size_t>(core::MemoryTag::RENDERER)].stats;
-            const size_t bytes = ctx.resources->GetLiveDebugResourceBytes();
-            const size_t count = ctx.resources->GetLiveDebugResourceCount();
+            const size_t bytes = ctx.resources->Diagnostics().GetLiveDebugResourceBytes();
+            const size_t count = ctx.resources->Diagnostics().GetLiveDebugResourceCount();
             stats.used += bytes;
             stats.peakUsed += bytes;
             stats.activeCount += count;

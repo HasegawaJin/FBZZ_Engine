@@ -36,7 +36,7 @@ public:
         Unbind();
         m_owner = &owner;
         m_instanceId = resources.GetInstanceId();
-        resources.RegisterResourceOwner(owner);
+        resources.Lifetime().RegisterResourceOwner(owner);
     }
 
     /// @brief 登録を外し、持ち主の ReleaseResources を呼ぶ。未登録、または Manager が既に無ければ何もしない。
@@ -49,8 +49,8 @@ public:
         const uint64_t instanceId = m_instanceId;
         m_owner = nullptr;
         m_instanceId = 0;
-        if (ResourceManager* resources = ResourceManager::FindOwner(instanceId)) {
-            resources->UnregisterResourceOwner(*owner);
+        if (ResourceManager* resources = ResourceLifetime::FindOwner(instanceId)) {
+            resources->Lifetime().UnregisterResourceOwner(*owner);
         }
     }
 

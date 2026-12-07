@@ -95,7 +95,7 @@ TEST_F(DirectionalShadowBakeOwnerTest, ResourceResetDropsSnapshotUntilItIsCaptur
 {
     ASSERT_EQ(scene::RequestDirectionalShadowBake(m_scene, "cache", m_frame), Status::PENDING);
     CaptureSnapshot();
-    m_resources.Reset();
+    m_resources.Lifetime().Reset();
     Process();
     EXPECT_EQ(scene::GetDirectionalShadowBakeStatus(m_scene), Status::PENDING);
 

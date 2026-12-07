@@ -482,7 +482,7 @@ protected:
             const uint8_t coveredPixel[] = {64, 128, 192, 255};
             coveredTexture = resources.CreateTexture(coveredPixel, 1, 1);
         }
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         m_frameOpen = true;
         for (const auto bottom : bottomLevels) EXPECT_TRUE(device.BuildAccelerationStructure(bottom, resources));
@@ -617,7 +617,7 @@ struct Surface {
             if (!surface || !metadataOutput || !metadataTarget || !metadataShader) {
                 ADD_FAILURE() << "Metadata readback resources failed"; return {};
             }
-            resources.AdvanceFrame(); device.BeginFrame(); m_frameOpen = true;
+            resources.Lifetime().AdvanceFrame(); device.BeginFrame(); m_frameOpen = true;
             if (screenReflection) {
                 device.SetRenderTarget(screenReflection, resources);
                 device.Clear({0, 0, 0, 1});
@@ -703,7 +703,7 @@ struct Surface {
                 if (testCase.rejectedDispatch == RejectedDispatch::STALE_SURFACE_TABLE)
                     resources.Release(renderer::RayTracingView(view).reflection.gpu.surfaceMaterials);
             }
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             m_frameOpen = true;
             if (testCase.rejectedDispatch != RejectedDispatch::CLOSED_FRAME) {
@@ -808,7 +808,7 @@ struct Surface {
         cache.Reset();
         const auto afterReset = cache.Load(path.generic_string(), texture, 2, resources);
         ASSERT_NE(afterReset, nullptr); EXPECT_GT(afterReset->contentVersion, second->contentVersion);
-        resources.Reset();
+        resources.Lifetime().Reset();
         texture = resources.LoadTexture(path.generic_string());
         ASSERT_TRUE(texture);
         const auto deviceReset = cache.Load(path.generic_string(), texture, 2, resources);

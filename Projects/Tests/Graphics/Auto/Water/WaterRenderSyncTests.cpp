@@ -228,7 +228,7 @@ protected:
         auto& device = *m_bundle.renderer;
         const auto buffer = resources.CreateVertexBuffer(vertices.data(), vertices.size() * sizeof(vertices.front()), sizeof(vertices.front()));
         EXPECT_TRUE(buffer.IsValid());
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         renderer::PerFrameCB frame{};
         frame.viewProjection = math::Matrix4::Identity();
@@ -291,7 +291,7 @@ protected:
         const renderer::ShadowConstantsCB shadow{};
         const renderer::AdvancedGraphicsCB advanced{};
         const math::Vector4 rasterOptions{captureLod ? 1.0f : 0.0f, 0, 0, 0};
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         resources.Update(m_lightCB, &light, sizeof(light));
         resources.Update(m_shadowCB, &shadow, sizeof(shadow));

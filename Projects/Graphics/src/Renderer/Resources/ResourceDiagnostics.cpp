@@ -1,36 +1,13 @@
-/// @file    ResourceManagerDiagnostics.cpp
-/// @brief   ResourceManager の診断: 生存資源の集計とリーク見張り。
+/// @file    ResourceDiagnostics.cpp
+/// @brief   ResourceDiagnostics の実装: 生存資源の集計とリーク見張り。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 /// @note 終了時の取り残しと、フレームをまたいで増え続ける資源を発生位置ごとに数えてログへ出す。
-#include <Graphics/Renderer/Resources/ResourceManager.hpp>
-#include "../Geometry/PreparedSkinningBackend.hpp"
-#include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
-#include "ResourceManagerLifetime.hpp"
-#include "../Materials/MaterialTransferPayload.hpp"
-#include "Buffers/BufferStateReadScope.hpp"
-#include <Graphics/Renderer/Shaders/BuiltinShader.hpp>
-#include <Graphics/Renderer/Materials/Material.hpp>
-#include <Graphics/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Renderer/Resources/AssetPathService.hpp>
-#include <cstdint>
-#include <functional>
-#include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IConstantBuffer.hpp>
-#include <Graphics/Renderer/State/IPipelineState.hpp>
-#include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
-#include <Graphics/Renderer/IRenderer.hpp>
-#include <Graphics/Renderer/RendererFactory.hpp>
-#include <Graphics/Renderer/Shaders/IShader.hpp>
-#include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
-#include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/ResourceDiagnostics.hpp>
 #include <Core/Logger/Logger.hpp>
-
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
-#include <atomic>
-#include <cassert>
-#include <cstring>
+#include <mutex>
 #include <tuple>
 #include <utility>
 
@@ -84,7 +61,12 @@ void LogOriginTotals(const std::vector<OriginTotal>& totals, std::size_t maxRows
 
 } // namespace
 
-void ResourceManager::LogLiveDebugResources() const
+ResourceDiagnostics::ResourceDiagnostics(const ResourceManager& manager)
+    : m_manager(manager)
+{
+}
+
+void ResourceDiagnostics::LogLiveDebugResources() const
 {
     std::vector<core::AllocationInfo> live;
     CollectLiveDebugResources(live);
@@ -98,27 +80,31 @@ void ResourceManager::LogLiveDebugResources() const
     LogOriginTotals(SummarizeByOrigin(live), 16);
 }
 
-auto ResourceManager::DebugResourcePools() const
+auto ResourceDiagnostics::DebugResourcePools() const
 {
-    return std::tie(m_shaders, m_textures, m_buffers, m_constantBuffers,
-                    m_pipelineStates, m_renderTargets, m_structuredBuffers, m_accelerationStructures);
+    const ResourceRegistry& registry = m_manager;
+    return std::tie(registry.m_shaders, registry.m_textures, registry.m_buffers, registry.m_constantBuffers,
+                    registry.m_pipelineStates, registry.m_renderTargets, registry.m_structuredBuffers,
+                    registry.m_accelerationStructures);
 }
 
-std::size_t ResourceManager::GetLiveDebugResourceBytes() const
+std::size_t ResourceDiagnostics::GetLiveDebugResourceBytes() const
 {
+    const ResourceRegistry& registry = m_manager;
     const auto bytes = std::apply([](const auto&... pools) { return (pools.GetLiveDebugBytes() + ...); }, DebugResourcePools());
-    std::lock_guard lock(m_skyLightingMutex);
-    return bytes + m_skyLightingTextures.GetLiveDebugBytes();
+    std::lock_guard lock(registry.m_skyLightingMutex);
+    return bytes + registry.m_skyLightingTextures.GetLiveDebugBytes();
 }
 
-std::size_t ResourceManager::GetLiveDebugResourceCount() const
+std::size_t ResourceDiagnostics::GetLiveDebugResourceCount() const
 {
+    const ResourceRegistry& registry = m_manager;
     const auto count = std::apply([](const auto&... pools) { return (pools.GetLiveDebugCount() + ...); }, DebugResourcePools());
-    std::lock_guard lock(m_skyLightingMutex);
-    return count + m_skyLightingTextures.GetLiveDebugCount();
+    std::lock_guard lock(registry.m_skyLightingMutex);
+    return count + registry.m_skyLightingTextures.GetLiveDebugCount();
 }
 
-void ResourceManager::TickLeakWatchdog()
+void ResourceDiagnostics::TickLeakWatchdog()
 {
 #if defined(FBZZ_GPU_VALIDATION)
     // 連続で増え続けた «フレーム数» のしきい値。まばらな生成 (シーン読み込み・
@@ -128,10 +114,11 @@ void ResourceManager::TickLeakWatchdog()
     constexpr uint32_t kMaxReports = 3;
 
     // エディタは 1 フレームで Scene / Game の 2 面を描く。フレームが変わったときだけ数える。
-    if (m_watchdogFrame == FrameStamp()) {
+    const uint64_t frameStamp = m_manager.Lifetime().FrameStamp();
+    if (m_watchdogFrame == frameStamp) {
         return;
     }
-    m_watchdogFrame = FrameStamp();
+    m_watchdogFrame = frameStamp;
 
     const std::size_t bytes = GetLiveDebugResourceBytes();
     if (bytes > m_watchdogLastBytes) {
@@ -156,11 +143,12 @@ void ResourceManager::TickLeakWatchdog()
 #endif
 }
 
-void ResourceManager::CollectLiveDebugResources(std::vector<core::AllocationInfo>& out) const
+void ResourceDiagnostics::CollectLiveDebugResources(std::vector<core::AllocationInfo>& out) const
 {
+    const ResourceRegistry& registry = m_manager;
     std::apply([&out](const auto&... pools) { (pools.CollectLiveDebugInfo(out), ...); }, DebugResourcePools());
-    std::lock_guard lock(m_skyLightingMutex);
-    m_skyLightingTextures.CollectLiveDebugInfo(out);
+    std::lock_guard lock(registry.m_skyLightingMutex);
+    registry.m_skyLightingTextures.CollectLiveDebugInfo(out);
 }
 
 } // namespace fbzz::renderer

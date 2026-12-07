@@ -63,7 +63,7 @@ void Scene::SetResourceManager(renderer::ResourceManager* resources)
 
 renderer::ResourceManager* Scene::GetResourceManager() const
 {
-    return renderer::ResourceManager::FindOwner(m_resourceOwner);
+    return renderer::ResourceLifetime::FindOwner(m_resourceOwner);
 }
 
 Scene::Scene(Scene&& other) noexcept : Scene()

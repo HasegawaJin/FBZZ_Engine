@@ -40,7 +40,7 @@ struct FiberUpload {
     bool m_valid = false;
 };
 /// @brief 繊維パスが ResourceManager ごとに 1 つ持つ GPU 資源と描画履歴。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理する。作成・解放は IGpuResourceOwner のフックで行い、
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理する。作成・解放は IGpuResourceOwner のフックで行い、
 /// @note Execute はここで作られた資源を使うだけである。Reset では全ハンドルと履歴を捨てて作り直す。
 struct FiberResources final : IGpuResourceOwner {
     ResourceHandle<ConstantBufferTag> m_material, m_frame, m_motion, m_contacts;
@@ -113,8 +113,8 @@ private:
 
 FiberResources& GetFiberResources(ResourceManager& resources)
 {
-    auto& cache = resources.AcquireOwnedSystem<FiberResources>();
-    std::erase_if(cache.histories, [&](const auto& item) { return resources.FrameStamp() > item.second.m_frame && resources.FrameStamp() - item.second.m_frame > 120; });
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResources>();
+    std::erase_if(cache.histories, [&](const auto& item) { return resources.Lifetime().FrameStamp() > item.second.m_frame && resources.Lifetime().FrameStamp() - item.second.m_frame > 120; });
     return cache;
 }
 
@@ -154,10 +154,10 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
     if (slot.m_handle.IsValid() && resources.Get(slot.m_handle)) {
         return slot.m_handle;
     }
-    if (slot.m_attempt == resources.FrameStamp()) {
+    if (slot.m_attempt == resources.Lifetime().FrameStamp()) {
         return {};
     }
-    slot.m_attempt = resources.FrameStamp();
+    slot.m_attempt = resources.Lifetime().FrameStamp();
     slot.m_handle = resources.LoadShader(std::string("Assets/Shaders/Fiber/Fiber") + SHAPES[static_cast<int>(shape)]
         + (skinned ? "Skinned" : "") + SUFFIXES[static_cast<int>(mode)] + ".hlsl");
     return slot.m_handle;
@@ -494,7 +494,7 @@ void RequestFiberGeometry(PipelineRequestSink& sink, const RenderPassContext& ct
         return;
     }
     auto& resources = ctx.resources;
-    auto& cache = resources.AcquireOwnedSystem<FiberResources>();
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResources>();
     const bool wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
     const auto pipeline = wireframe ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, true)
         : mode == FiberPassMode::COLOR && ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline;

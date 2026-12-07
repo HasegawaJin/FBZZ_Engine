@@ -107,7 +107,7 @@ void Application::SetResourceManager(renderer::ResourceManager* resources)
 
 renderer::ResourceManager* Application::GetResourceManager() const
 {
-    return renderer::ResourceManager::FindOwner(m_resourceOwner);
+    return renderer::ResourceLifetime::FindOwner(m_resourceOwner);
 }
 
 bool Application::Init() {
@@ -241,7 +241,7 @@ void Application::Shutdown() {
     // ResourceManager は呼び出し側のローカル変数として Application より長く生存するため、
     // 先に renderer を破棄すると Shader 等が D3D の Live Object として報告される。
     if (renderer::ResourceManager* resources = GetResourceManager()) {
-        resources->PrepareRendererShutdown();
+        resources->Lifetime().PrepareRendererShutdown();
     }
     m_resourceOwner = 0;
     if (m_renderer) {
@@ -266,7 +266,7 @@ bool Application::BeginInputFrame(IModule* module)
         const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::FRAME_TAIL, timelineContext);
         m_renderer->BeginCpuFrame(Time::frameCount);
         if (auto* resources = GetResourceManager()) {
-            resources->AdvanceFrame();
+            resources->Lifetime().AdvanceFrame();
         }
         m_memorySystem.BeginFrame();
     }

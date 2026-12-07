@@ -30,7 +30,7 @@ void MarkApplicationFrameElapsedAborted() { s_frameElapsedObserver.MarkAborted()
 void BeginApplicationProfileFrame(const renderer::ResourceManager* resources)
 {
     static uint64_t hostSerial = 0;
-    const uint64_t serial = resources ? resources->FrameStamp() : ++hostSerial;
+    const uint64_t serial = resources ? resources->Lifetime().FrameStamp() : ++hostSerial;
     const double startMs = ProfileRecorder::NowMs();
     frame_timeline::BeginApplicationFrame(Time::frameCount, serial, startMs);
     Profiler::BeginFrame(serial, startMs);

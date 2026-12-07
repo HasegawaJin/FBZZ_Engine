@@ -47,7 +47,7 @@ constexpr uint32_t kTerrainMeshletMaximumGroups = 65535;
 constexpr uint32_t kTerrainMeshletMinimumIndices = 126 * 3;
 
 /// @brief 地形の GPU 駆動描画が ResourceManager ごとに 1 つ持つ資源。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、解放は IGpuResourceOwner のフックで行う。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、解放は IGpuResourceOwner のフックで行う。
 /// @note シェーダーは使う直前に読み込む (メッシュシェーダー非対応の環境で無駄にコンパイルしないため)。Reset ではハンドルを捨てて読み直す。
 struct TerrainGpuResources final : IGpuResourceOwner {
     GpuGeometrySelection selection; ///< 地形の LOD と視錐台による GPU 選択。自身が持ち主として登録され、Reset の通知で資源を返す。
@@ -89,7 +89,7 @@ void BindTerrainStrip(const RenderPassContext& ctx, const RenderTerrainPatch& pa
 
 TerrainGpuResources& GetTerrainGpuResources(ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<TerrainGpuResources>();
+    return resources.Lifetime().AcquireOwnedSystem<TerrainGpuResources>();
 }
 /// @brief 地形の色・GBuffer 描画が引くシェーダーと PSO 記述を Shared 資源へ揃える。Execute と PSO の要求が同じ資源を使う。
 /// @param[in,out] resources 資源の作成先。
@@ -740,7 +740,7 @@ bool BuildHeightFieldProof(RenderPassContext& ctx, HeightFieldProof& proof)
     // The filtered terrain inputs and all LOD geometry define this proof; view-only choices must not rebuild it.
     key.clear();
     {
-        const ResourceEpoch epoch = ctx.resources.CurrentEpoch();
+        const ResourceEpoch epoch = ctx.resources.Lifetime().CurrentEpoch();
         key.push_back(epoch.GetInstanceId());
         key.push_back(epoch.GetGeneration());
     }
@@ -1838,7 +1838,7 @@ void SubmitTerrainShadowCastersImpl(
                 gpuShader = TerrainGpuShader(resources, 2u);
                 gpu = resources.Get(gpuShader) && PrepareTerrainGpu(ctx, input, lightFrustum, gpuDispatch);
             } else if (batch->scene == scene && batch->resourceEpoch.IsCurrent(resources)
-                && batch->resourceFrame == resources.FrameStamp()) {
+                && batch->resourceFrame == resources.Lifetime().FrameStamp()) {
                 const size_t entry = viewIndex * scene->View().terrains.size() + index;
                 if (entry < batch->sets.size()) {
                     const auto& prepared = batch->sets[entry];
@@ -1957,8 +1957,8 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
 {
     PreparedTerrainShadowBatch batch;
     batch.scene = ctx.renderInputs;
-    batch.resourceEpoch = ctx.resources.CurrentEpoch();
-    batch.resourceFrame = ctx.resources.FrameStamp();
+    batch.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
+    batch.resourceFrame = ctx.resources.Lifetime().FrameStamp();
     if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuShadowTerrain(ctx)
         || UsesTerrainMeshlets(ctx)
         || !ctx.handles.shadowShader.IsValid() || !ctx.handles.defaultPSO.IsValid()) {

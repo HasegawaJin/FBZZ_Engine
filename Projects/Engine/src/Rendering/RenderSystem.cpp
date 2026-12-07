@@ -107,12 +107,12 @@ void RenderSystem(Scene& scene,
     }
     auto timelineContext = profiler::frame_timeline::CurrentContext();
     timelineContext.viewId = viewKey;
-    timelineContext.resourceFrameSerial = resources.FrameStamp();
+    timelineContext.resourceFrameSerial = resources.Lifetime().FrameStamp();
     profiler::frame_timeline::ContextScope timelineViewContext(timelineContext);
     profiler::frame_timeline::Scope timelineView(profiler::frame_timeline::Event::VIEW);
     std::optional<profiler::frame_timeline::Scope> postTimeline;
     // 後続のローカル変数の破棄まで計測するため、実行時の計測と Cleanup を先に宣言する。
-    cpu_trace::ViewScope cpuTrace(resources.GetInstanceId(), resources.CurrentEpoch().GetGeneration(), resources.FrameStamp(),
+    cpu_trace::ViewScope cpuTrace(resources.GetInstanceId(), resources.Lifetime().CurrentEpoch().GetGeneration(), resources.Lifetime().FrameStamp(),
         scene.GetRenderSceneGeneration(), outputRT.id, outputRT.gen);
 
     std::optional<profiler::ProfileScope> cleanupProfile;
@@ -235,7 +235,7 @@ void RenderSystem(Scene& scene,
     // パッチ選択の借用期間中は値渡しの所有者が生存し、所有者がなければビュー内で選択する。
     renderer::SurfacePatchSelectionCacheOwner localSurfacePatchPlans;
     const auto surfacePatchLease = (surfacePatchPlans ? *surfacePatchPlans : localSurfacePatchPlans).Borrow(
-        {resources.GetInstanceId(), resources.CurrentEpoch(), scene.GetRenderSceneGeneration(),
+        {resources.GetInstanceId(), resources.Lifetime().CurrentEpoch(), scene.GetRenderSceneGeneration(),
          viewKey, outputRT.id, outputRT.gen}, passCtx.surfacePatchSelectionCache);
     passCtx.frustumCullingEnabled   = resolvedCulling.frustumCulling;
     passCtx.experimentalFeaturesEnabled = experimentalFeaturesEnabled;

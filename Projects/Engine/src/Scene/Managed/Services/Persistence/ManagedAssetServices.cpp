@@ -47,7 +47,7 @@ bool OwnedTexture(const TextureRecord& record, Scene& scene, Script& caller, con
 }
 renderer::ResourceManager* TextureResources(const TextureRecord& record)
 {
-    auto* resources = renderer::ResourceManager::FindOwner(record.resourceEpoch.GetInstanceId());
+    auto* resources = renderer::ResourceLifetime::FindOwner(record.resourceEpoch.GetInstanceId());
     return resources && record.resourceEpoch.IsCurrent(*resources) ? resources : nullptr;
 }
 bool TextureAvailable(const TextureRecord& record)
@@ -125,7 +125,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         if (texture.IsValid()) {
             const int64_t token = nextTexture++;
             textures.emplace(token, TextureRecord{request.ownerId, request.generation, request.instanceId,
-                scene.GetRenderSceneGeneration(), resources->CurrentEpoch(), target.GetID(), texture,
+                scene.GetRenderSceneGeneration(), resources->Lifetime().CurrentEpoch(), target.GetID(), texture,
                 static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]), values[2] == 0 ? 1u : 4u});
             output.integer = token;
         }

@@ -66,14 +66,14 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
         || !volume.runtimeVisibility.IsValid() || volume.runtimeGrid != grid) {
         for (auto* texture : { &volume.runtimeVolume, &volume.runtimeRawVolume }) {
             if (texture->IsValid()) {
-                resources.Release(*texture);
+                resources.Release(texture->Get());
             }
             *texture = resources.CreateComputeTexture3D(
                 static_cast<uint32_t>(grid[0]), static_cast<uint32_t>(grid[1]),
                 static_cast<uint32_t>(grid[2] * SH_SLICES));
         }
         if (volume.runtimeVisibility.IsValid()) {
-            resources.Release(volume.runtimeVisibility);
+            resources.Release(volume.runtimeVisibility.Get());
         }
         volume.runtimeVisibility = resources.CreateComputeTexture3D(
             static_cast<uint32_t>(grid[0] * 8), static_cast<uint32_t>(grid[1] * 8),
@@ -91,7 +91,7 @@ bool EnsureRuntime(renderer::ResourceManager& resources, LightProbeVolumeCompone
         for (auto* faces : { &volume.runtimeFaces, &volume.runtimeFacing }) {
             for (auto& face : *faces) {
                 if (face.IsValid()) {
-                    resources.Release(face);
+                    resources.Release(face.Get());
                 }
                 face = resources.CreateRenderTarget(static_cast<uint32_t>(faceSize), static_cast<uint32_t>(faceSize), 1);
             }
@@ -181,7 +181,7 @@ void BakeVolumeProbes(RenderPassContext& context, const GameObject& owner, Light
     renderer::ResourceHandle<renderer::TextureTag> previousVolume;
     if (volume.bounces > 1 && volume.runtimeReady && volume.runtimePass > 0) {
         FillLightProbeVolumeConstants(owner, volume, capture.probeVolumes[0]);
-        capture.probeVisibilityIndices[0] = resources.Get(volume.runtimeVisibility)->GetBindlessIndex();
+        capture.probeVisibilityIndices[0] = resources.Get(volume.runtimeVisibility.Get())->GetBindlessIndex();
         previousVolume = volume.runtimeVolume.Get();
     }
     resources.Update(handles.lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
@@ -225,7 +225,7 @@ bool PrepareVolumeForLighting(RenderPassContext& context, const GameObject& owne
     auto& resources = context.resources;
     if (!canCapture) {
         return volume.runtimeReady && !boxChanged && volume.runtimeGrid == volume.ClampedGrid()
-            && resources.Get(volume.runtimeVolume) && resources.Get(volume.runtimeVisibility);
+            && resources.Get(volume.runtimeVolume.Get()) && resources.Get(volume.runtimeVisibility.Get());
     }
     if (!EnsureRuntime(resources, volume)) {
         return false;

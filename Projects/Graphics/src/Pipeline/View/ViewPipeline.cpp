@@ -149,7 +149,7 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
     // 描画結果に影響する管理世代とビュー設定を履歴の照合キーへ記録する。
     auto& resources = context.resources;
     const auto owner = resources.GetInstanceId();
-    const ResourceEpoch epoch = resources.CurrentEpoch();
+    const ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
     const auto shaders = resources.GetShaderVersion();
     witness.push_back(owner);
     witness.push_back(epoch.GetGeneration());
@@ -770,10 +770,10 @@ GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context, Rend
         [&renderer](std::string_view name) { renderer.GpuProfEndPass(name.data()); });
 
     GpuProfilerViewMetadata metadata;
-    metadata.applicationFrameSerial = context.resources.FrameStamp();
+    metadata.applicationFrameSerial = context.resources.Lifetime().FrameStamp();
     metadata.viewId = viewKey;
     metadata.sceneGeneration = sceneGeneration;
-    metadata.resourceEpoch = context.resources.CurrentEpoch().GetGeneration(); // 診断表示用の値。照合には使わない。
+    metadata.resourceEpoch = context.resources.Lifetime().CurrentEpoch().GetGeneration(); // 診断表示用の値。照合には使わない。
     metadata.outputId = context.outputRT.id;
     metadata.outputGeneration = context.outputRT.gen;
     metadata.width = view.width;

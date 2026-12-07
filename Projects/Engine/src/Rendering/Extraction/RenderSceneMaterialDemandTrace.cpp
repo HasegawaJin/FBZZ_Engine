@@ -161,7 +161,7 @@ MaterialDemandTraceScope::MaterialDemandTraceScope(const RenderPassContext& cont
     }
     auto& capture = MaterialDemandCapture();
     const auto owner = context.resources.GetInstanceId();
-    const auto epoch = context.resources.CurrentEpoch().GetGeneration(); // 診断行へ書く値。照合には使わない。
+    const auto epoch = context.resources.Lifetime().CurrentEpoch().GetGeneration(); // 診断行へ書く値。照合には使わない。
     const auto frame = context.frameStamp;
     {
         std::lock_guard lock(capture.mutex);
@@ -258,8 +258,8 @@ void MaterialDemandTraceScope::Complete(const RenderPassContext& context)
     if (!m_row) {
         return;
     }
-    m_row->identityChangedDuringInvocation = m_row->resourceEpoch != context.resources.CurrentEpoch().GetGeneration()
-        || m_row->sceneGeneration != context.scene.GetRenderSceneGeneration() || m_row->resourceFrame != context.resources.FrameStamp();
+    m_row->identityChangedDuringInvocation = m_row->resourceEpoch != context.resources.Lifetime().CurrentEpoch().GetGeneration()
+        || m_row->sceneGeneration != context.scene.GetRenderSceneGeneration() || m_row->resourceFrame != context.resources.Lifetime().FrameStamp();
     m_row->complete = 1;
 }
 

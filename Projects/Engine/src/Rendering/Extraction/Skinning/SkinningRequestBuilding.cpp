@@ -112,8 +112,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
     publication.componentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner);
     publication.sceneGeneration = inputs.scene.GetRenderSceneGeneration();
     publication.resourceOwner = resources.GetInstanceId();
-    publication.resourceEpoch = resources.CurrentEpoch();
-    publication.resourceFrame = resources.FrameStamp();
+    publication.resourceEpoch = resources.Lifetime().CurrentEpoch();
+    publication.resourceFrame = resources.Lifetime().FrameStamp();
     publication.frame = frameStamp; publication.model = smr->model;
     publication.demandCandidate = gpuDemand && !gpuDemand->cancelled && !ownedBatchRequested && packed
         && !demandRequired;
@@ -163,12 +163,12 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
         // ポーズが異なるため出力は renderer 別に所有し、現在の頂点数を収める容量だけを再利用する。
         auto& outBuffer = smr->skinnedVertexBuffers[mi];
         const size_t outputBytes = static_cast<size_t>(vertexCount) * sizeof(renderer::Vertex);
-        const auto* output = useBufferStates ? bufferReads.Get(outBuffer) : resources.Get(outBuffer);
+        const auto* output = useBufferStates ? bufferReads.Get(outBuffer) : resources.Get(outBuffer.Get());
         // 同じ model/source handle の topology growth でも旧容量へ書かない。解放は ResourceManager の GPU fence へ委ねる。
         if (output && (output->GetStride() != sizeof(renderer::Vertex) || output->GetSize() < outputBytes
             || output->GetBindlessUavIndex() == renderer::INVALID_BINDLESS_INDEX)) {
             if(trace){++trace->outputReleaseCalls;if(output->GetSize()<outputBytes)++trace->outputCapacityRejects;}
-            resources.Release(outBuffer);
+            resources.Release(outBuffer.Get());
             outBuffer = {};
         } else if (!output) outBuffer = {};
         if (!outBuffer.IsValid()) {
@@ -184,7 +184,7 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
                 ++trace->outputCreateSuccesses;
             }
         }
-        output = useBufferStates ? bufferReads.Get(outBuffer) : resources.Get(outBuffer);
+        output = useBufferStates ? bufferReads.Get(outBuffer) : resources.Get(outBuffer.Get());
         if (!output || output->GetStride() != sizeof(renderer::Vertex)
             || output->GetSize() / sizeof(renderer::Vertex) < vertexCount
             || output->GetBindlessUavIndex() == renderer::INVALID_BINDLESS_INDEX) {
@@ -293,7 +293,7 @@ void PublishComputedOutputs(SkinningPassState& pass)
             continue;
         }
         allWritten &= publication.resourceOwner == resources.GetInstanceId() && publication.resourceEpoch.IsCurrent(resources)
-            && publication.resourceFrame == resources.FrameStamp() && publication.frame == inputs.frameCount;
+            && publication.resourceFrame == resources.Lifetime().FrameStamp() && publication.frame == inputs.frameCount;
         if (!allWritten) {
             InvalidatePublication(*component);
         }

@@ -100,8 +100,8 @@ public:
         }
         // フレーム単位で巻き戻すのは、エディタが 1 フレームで Scene View と Game View を
         // 続けて描くため。パス単位で戻すと 2 つのビューが同じバッファを共有してしまう。
-        if (m_frame != resources.FrameStamp()) {
-            m_frame = resources.FrameStamp();
+        if (m_frame != resources.Lifetime().FrameStamp()) {
+            m_frame = resources.Lifetime().FrameStamp();
             m_lane  = static_cast<std::size_t>(m_frame % kFramesInFlight);
             for (Bucket& bucket : m_buckets) {
                 bucket.next = 0;
@@ -131,7 +131,7 @@ public:
     ///       返す先に古い世代のハンドルが残っていても、世代の違うハンドルの Release は何もしない。
     void ReleaseAll()
     {
-        if (auto* resources = ResourceManager::FindOwner(m_ownerId)) {
+        if (auto* resources = ResourceLifetime::FindOwner(m_ownerId)) {
             for (Bucket& bucket : m_buckets) {
                 for (auto& lane : bucket.lanes) {
                     for (ResourceHandle<Tag> handle : lane) {
@@ -169,7 +169,7 @@ public:
     }
 
     /// @brief 貸出列の本数。GPU が追いかけているフレーム数より 1 本多く持つ。
-    /// @note 2 本でなく 3 本なのは、resources.FrameStamp() がレンダラーの GPU フレームと 1:1 ではない
+    /// @note 2 本でなく 3 本なのは、resources.Lifetime().FrameStamp() がレンダラーの GPU フレームと 1:1 ではない
     /// @note       ため (ウィンドウが隠れている間は BeginFrame が開かず frameCount だけ進む)。1 本余分に
     /// @note       持てば、列の周期と GPU フレームがずれても書く列は読み終わっている。
     static constexpr std::size_t kFramesInFlight = 3;

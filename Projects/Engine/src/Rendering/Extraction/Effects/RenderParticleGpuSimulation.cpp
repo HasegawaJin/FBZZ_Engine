@@ -61,7 +61,7 @@ void AcquireGpuForceBuffer(ParticleEmitter& emitter,
     // 0 本でも 1 要素は借りる。要素数 0 の StructuredBuffer は作れず、
     // 未束縛の SRV は DX12 で null ディスクリプタの次元不一致になる。
     const size_t required = (std::max)(forces.size(), size_t{ 1 });
-    ParticleSimulationBuffers& buffers = resources.AcquireOwnedSystem<ParticleSimulationBuffers>();
+    ParticleSimulationBuffers& buffers = resources.Lifetime().AcquireOwnedSystem<ParticleSimulationBuffers>();
     emitter.runtime.gpuForceBuffer =
         buffers.forceBuffers.Acquire(resources, required, static_cast<uint32_t>(sizeof(renderer::GpuFlowField)));
     if (!forces.empty() && emitter.runtime.gpuForceBuffer.IsValid()) {
@@ -74,7 +74,7 @@ void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, r
 {
     const bool invalidResources = emitter.runtime.gpuInitialized
         && (!emitter.runtime.gpuEpoch.IsCurrent(resources)
-            || !resources.Get(emitter.runtime.gpuParticleBuffer) || !resources.Get(emitter.runtime.gpuEmitterCB));
+            || !resources.Get(emitter.runtime.gpuParticleBuffer.Get()) || !resources.Get(emitter.runtime.gpuEmitterCB.Get()));
     if (emitter.runtime.gpuClearPending || invalidResources
         || (emitter.runtime.gpuInitialized && emitter.runtime.gpuCapacity != static_cast<uint32_t>(particleCapacity))) {
         ReleaseParticleSimulationGpuResources(emitter);
@@ -99,7 +99,7 @@ void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, r
         emitter.runtime.gpuEmitterCB = resources.CreateConstantBuffer(sizeof(renderer::GpuParticleEmitterCB));
         emitter.runtime.gpuWriteHead     = 0;
         emitter.runtime.gpuSpawnCount    = 0;
-        emitter.runtime.gpuEpoch         = resources.CurrentEpoch();
+        emitter.runtime.gpuEpoch         = resources.Lifetime().CurrentEpoch();
         emitter.runtime.gpuCapacity      = static_cast<uint32_t>(particleCapacity);
         emitter.runtime.gpuInitialized   = true;
     }
@@ -165,7 +165,7 @@ void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform
     emitter.runtime.gpuSpawnCount = static_cast<uint32_t>(spawns.size());
 
     // スポーンバッファを借りて CPU → GPU 転送する。0 件でも 1 要素は借りる (t15 を空にしない)。
-    ParticleSimulationBuffers& buffers = resources.AcquireOwnedSystem<ParticleSimulationBuffers>();
+    ParticleSimulationBuffers& buffers = resources.Lifetime().AcquireOwnedSystem<ParticleSimulationBuffers>();
     emitter.runtime.gpuSpawnBuffer = buffers.spawnBuffers.Acquire(
         resources, (std::max)(spawns.size(), size_t{ 1 }), static_cast<uint32_t>(sizeof(GpuSpawnEntry)));
     if (!emitter.runtime.gpuSpawnBuffer.IsValid()) {
@@ -360,7 +360,7 @@ void PrepareGpuParticleSort(ParticleEmitter& emitter, uint32_t sortCapacity, ren
     auto& runtime = emitter.runtime;
     if (sortCapacity == 0) {
         if (runtime.gpuSortBuffer.IsValid()) {
-            resources.Release(runtime.gpuSortBuffer);
+            resources.Release(runtime.gpuSortBuffer.Get());
             runtime.gpuSortBuffer = {};
             runtime.gpuSortCapacity = 0;
         }
@@ -370,7 +370,7 @@ void PrepareGpuParticleSort(ParticleEmitter& emitter, uint32_t sortCapacity, ren
     // 容量が変わったら既存のバッファを返し、新しい容量でソートキーと粒子添字を確保する。
     if (!runtime.gpuSortBuffer.IsValid() || runtime.gpuSortCapacity != sortCapacity) {
         if (runtime.gpuSortBuffer.IsValid()) {
-            resources.Release(runtime.gpuSortBuffer);
+            resources.Release(runtime.gpuSortBuffer.Get());
         }
         runtime.gpuSortBuffer = resources.CreateRWStructuredBuffer(
             nullptr, sortCapacity, static_cast<uint32_t>(sizeof(uint32_t) * 2u));

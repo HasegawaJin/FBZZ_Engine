@@ -94,8 +94,8 @@ TEST_F(SceneReleaseNotifierTest, SceneNoticeRemovesOnlyThatGenerationFromEveryMa
 {
     testkit::ResourceTrackingRenderer device, otherDevice;
     renderer::ResourceManager first(device), second(otherDevice);
-    auto& firstOwner = first.AcquireOwnedSystem<RecordingOwner>();
-    auto& secondOwner = second.AcquireOwnedSystem<RecordingOwner>();
+    auto& firstOwner = first.Lifetime().AcquireOwnedSystem<RecordingOwner>();
+    auto& secondOwner = second.Lifetime().AcquireOwnedSystem<RecordingOwner>();
     firstOwner.Acquire(1);
     firstOwner.Acquire(2);
     secondOwner.Acquire(1);
@@ -116,7 +116,7 @@ TEST_F(SceneReleaseNotifierTest, ReleasedSceneGenerationsReturnTheirGpuResources
 {
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
-    auto& owner = resources.AcquireOwnedSystem<CountingOwner>();
+    auto& owner = resources.Lifetime().AcquireOwnedSystem<CountingOwner>();
     owner.Acquire(5);
     owner.Acquire(6);
     scene::SceneReleaseNotifier::NotifySceneReleased(5);
@@ -131,7 +131,7 @@ TEST_F(SceneReleaseNotifierTest, EntityNoticesReachOnlyTheGenerationThatOwnsTheE
 {
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
-    auto& owner = resources.AcquireOwnedSystem<RecordingOwner>();
+    auto& owner = resources.Lifetime().AcquireOwnedSystem<RecordingOwner>();
     auto& target = owner.Acquire(1);
     auto& other = owner.Acquire(2);
     scene::SceneReleaseNotifier::NotifyEntityReleased(1, scene::EntityID{4, 1}, scene::SceneGpuEntityKind::TERRAIN);
@@ -147,10 +147,10 @@ TEST_F(SceneReleaseNotifierTest, ResetReturnsEveryEntryAndTheOwnerBuildsFreshEnt
 {
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
-    auto& owner = resources.AcquireOwnedSystem<CountingOwner>();
+    auto& owner = resources.Lifetime().AcquireOwnedSystem<CountingOwner>();
     owner.Acquire(1);
     owner.Acquire(2);
-    resources.Reset();
+    resources.Lifetime().Reset();
     EXPECT_EQ(g_totalReleases, 2);
     EXPECT_EQ(owner.EntryCount(), 0u);
     owner.Acquire(1);
@@ -167,7 +167,7 @@ TEST_F(SceneReleaseNotifierTest, DestroyingAManagerUnsubscribesItsOwnersAndRetur
     const auto baseline = scene::SceneReleaseNotifier::SubscriberCount();
     {
         renderer::ResourceManager resources(device);
-        auto& owner = resources.AcquireOwnedSystem<CountingOwner>();
+        auto& owner = resources.Lifetime().AcquireOwnedSystem<CountingOwner>();
         owner.Acquire(1);
         EXPECT_EQ(scene::SceneReleaseNotifier::SubscriberCount(), baseline + 1);
     }

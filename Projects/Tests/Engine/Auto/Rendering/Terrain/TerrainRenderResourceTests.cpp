@@ -790,7 +790,7 @@ TEST_F(TerrainRenderResourceTest, ResetAndEarlyOwnerDestructionDoNotReleaseIntoA
     auto first = std::make_unique<renderer::ResourceManager>(firstDevice);
     scene::Scene scene; AddTerrain(scene, 2);
     Extract(scene, firstDevice, *first);
-    first->Reset();
+    first->Lifetime().Reset();
     EXPECT_EQ(firstDevice.buffersAlive, 0u); EXPECT_EQ(firstDevice.texturesAlive, 0u);
     Extract(scene, firstDevice, *first);
     renderer::ResourceManager second(secondDevice);

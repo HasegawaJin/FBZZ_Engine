@@ -134,7 +134,7 @@ protected:
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_CONTRIBUTION_SUBMITTED) = screenReflectionActive;
         renderer::PrepareAdvancedConstants(context, view, {});
         EXPECT_FLOAT_EQ(view.advancedGraphicsSnapshot.taaFeedback, 0.8f);
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         m_frameOpen = true;
         resources.Update(m_frameCB, &cameraFrame, sizeof(cameraFrame));

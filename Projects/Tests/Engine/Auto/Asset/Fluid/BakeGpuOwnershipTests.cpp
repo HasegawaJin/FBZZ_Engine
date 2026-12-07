@@ -48,7 +48,7 @@ protected:
         EXPECT_EQ(secondDevice.m_constantsAlive, 0u);
         EXPECT_EQ(secondDevice.m_structuredAlive, 0u);
         // Step が借りる白テクスチャは Manager の共有キャッシュに残る。
-        second.Reset();
+        second.Lifetime().Reset();
         EXPECT_EQ(secondDevice.m_texturesAlive, 0u);
     }
     template<class Solver> void ResetAndFailure(fluid::FluidKind kind)
@@ -61,7 +61,7 @@ protected:
         {
             Solver solver;
             ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
-            resources.Reset();
+            resources.Lifetime().Reset();
             const auto unrelated = resources.CreateConstantBuffer(16);
             EXPECT_FALSE(solver.StepFrame(device, resources));
             ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
@@ -107,7 +107,7 @@ TEST_F(BakeGpuOwnershipTest, GasSolverIsReleasedByResetHookAndRebuilt)
     EXPECT_TRUE(solver.IsReady());
     EXPECT_EQ(solver.Resolution(), 16);
     // 世代の比較ではなく、Reset の通知で持ち主が自分の状態を返す。
-    resources.Reset();
+    resources.Lifetime().Reset();
     EXPECT_FALSE(solver.IsReady());
     EXPECT_EQ(solver.Resolution(), 0);
     ASSERT_TRUE(solver.Initialize(resources, recipe, 16, 1.0f / 24.0f, 1.0f, error)) << error;
@@ -178,7 +178,7 @@ TEST_F(BakeGpuOwnershipTest, PreviewSwitchResetAndDestructorReturnOwnedResources
         EXPECT_EQ(firstDevice.m_structuredAlive, 0u);
         EXPECT_EQ(firstDevice.m_pipelinesAlive, 0u);
         ASSERT_NE(second.Get(baker.PreviewTarget()), nullptr);
-        second.Reset();
+        second.Lifetime().Reset();
         const auto unrelated = second.CreateConstantBuffer(16);
         baker.RecordPreview(secondDevice, second, settings, 0.1f);
         EXPECT_NE(second.Get(baker.PreviewTarget()), nullptr);

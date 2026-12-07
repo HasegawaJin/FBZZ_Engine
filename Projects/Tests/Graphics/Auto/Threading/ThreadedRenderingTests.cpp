@@ -72,7 +72,7 @@ protected:
     }
     void Begin(uint64_t serial)
     {
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginCpuFrame(serial);
         m_bundle.renderer->BeginFrame();
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
@@ -272,7 +272,7 @@ TEST_F(ThreadedRenderingTest, RecordedProfilerViewsKeepPixelsAndRejectedViewOutO
         metadata.applicationFrameSerial = frame;
         metadata.sceneGeneration = 9;
         metadata.planGeneration = 3;
-        metadata.resourceEpoch = m_resources->CurrentEpoch().GetGeneration();
+        metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
         metadata.outputId = m_output.id; metadata.outputGeneration = m_output.gen;
         metadata.viewId = 101; metadata.width = metadata.height = 16;
 

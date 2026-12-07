@@ -25,7 +25,7 @@ namespace {
 template<typename Tag>
 void ReleaseUIHandle(renderer::ResourceHandle<Tag>& handle)
 {
-    if (auto* owner = renderer::ResourceManager::FindOwner(handle.owner)) {
+    if (auto* owner = renderer::ResourceLifetime::FindOwner(handle.owner)) {
         owner->Release(handle);
     }
     handle = {};

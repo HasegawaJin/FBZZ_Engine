@@ -355,7 +355,7 @@ int Run()
         // `app::Shutdown()` より先に走る。事前に `Reset()` しないとデストラクタの
         // `LogLiveDebugResources` が GPU リソースを「外部保持」と誤判定して報告する。
         assets.reset();
-        resources.Reset();
+        resources.Lifetime().Reset();
         if (args.editorPlay && !started) {
             FBZZ_LOG_ERROR("Standalone Play runtime initialization failed.");
             app.Shutdown();
@@ -423,7 +423,7 @@ int Run()
         const int exitCode = editorApp.BatchExitCode();
         // standalone 側と同様、`~ResourceManager()` に先んじて GPU リソースを解放する。
         assets.reset();
-        resources.Reset();
+        resources.Lifetime().Reset();
         app.Shutdown();
         return exitCode;
     }

@@ -670,7 +670,7 @@ struct BoneBakeLodTestWorld {
     scene::SkinnedMeshRenderer& SkinnedRenderer() { return *actor->GetComponent<scene::SkinnedMeshRenderer>(); }
     void Step(float dt=0.0625f)
     {
-        resources.AdvanceFrame();++frame;
+        resources.Lifetime().AdvanceFrame();++frame;
         SystemContext context{scene,physics,&resources,nullptr,dt,dt,true,true};
         context.frameCount = frame;
         system.Update(context);renderer.Drain();
@@ -856,7 +856,7 @@ TEST_F(BakedBoneAnimationTest, PausePreservesTheFinalIkSpringAndRagdollPoseUntil
     scheduler.AddSystem<scene::RagdollSystem>();
     ASSERT_TRUE(scheduler.Build());
     const auto tick = [&](float dt, bool simulating) {
-        world.resources.AdvanceFrame();
+        world.resources.Lifetime().AdvanceFrame();
         ++world.frame;
         SystemContext context{world.scene, world.physics, &world.resources, nullptr,
                               dt, dt, simulating, true};
@@ -940,7 +940,7 @@ TEST_F(BakedBoneAnimationTest, PauseKeepsTheFirstResumedRootMotionDeltaWithoutRe
         BoneBakeLodTestWorld world(scene::BoneBakeMode::LEGACY, clip);
         world.Animator().rootMotion.mode = scene::RootMotionMode::ExtractOnly;
         const auto tick = [&](float dt, bool simulating) {
-            world.resources.AdvanceFrame();
+            world.resources.Lifetime().AdvanceFrame();
             ++world.frame;
             SystemContext context{world.scene, world.physics, &world.resources, nullptr,
                                   dt, dt, simulating, true};
@@ -1547,7 +1547,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseDefersCpuPalettesOnlyAfterSuccessfulGpuPre
     const auto original = animator.boneMatrices;
     animator.boneBake.gpuReady = true;
     animator.boneBake.gpuOwner = world.resources.GetInstanceId();
-    animator.boneBake.gpuEpoch = world.resources.CurrentEpoch();
+    animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.renderer.writes.clear();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
@@ -1581,7 +1581,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseHoldSnapshotsDisplayedClockWithoutCpuUploa
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
     animator.boneBake.gpuOwner = world.resources.GetInstanceId();
-    animator.boneBake.gpuEpoch = world.resources.CurrentEpoch();
+    animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
     const auto displayed = animator.boneBake.frame;
@@ -1604,7 +1604,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseCpuReaderRestoresPreviousPaletteBeforeLega
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
     animator.boneBake.gpuOwner = world.resources.GetInstanceId();
-    animator.boneBake.gpuEpoch = world.resources.CurrentEpoch();
+    animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
     std::vector<math::Matrix4> previous, globals;
@@ -1629,7 +1629,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseReimportKeepsPreviousHistoryInvalid)
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
     animator.boneBake.gpuOwner = world.resources.GetInstanceId();
-    animator.boneBake.gpuEpoch = world.resources.CurrentEpoch();
+    animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
     ASSERT_EQ(asset::AssetManager::ReloadPath(world.path), 1);
@@ -1662,7 +1662,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseCpuReturnSurvivesActorRetirementInTheResou
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
     animator.boneBake.gpuOwner = world.resources.GetInstanceId();
-    animator.boneBake.gpuEpoch = world.resources.CurrentEpoch();
+    animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
     animator.boneBakeRequireCpuBones = true;

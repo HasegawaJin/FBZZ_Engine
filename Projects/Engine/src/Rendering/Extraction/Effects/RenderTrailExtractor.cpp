@@ -110,7 +110,7 @@ void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs
 
         PrepareTrailResources(trail, context);
 
-        trail_extraction_detail::AdvanceTrailSamples(context.scene, owner, trail, currentTime, context.resources.FrameStamp());
+        trail_extraction_detail::AdvanceTrailSamples(context.scene, owner, trail, currentTime, context.resources.Lifetime().FrameStamp());
         if (trail.ringCount < 2) {
             continue;
         }

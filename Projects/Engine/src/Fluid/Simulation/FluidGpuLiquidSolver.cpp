@@ -679,7 +679,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     s.ready = false;
     if (!s.Owned(resources)) {
         s.ReleaseOwnedHandles();
-        s.epoch = resources.CurrentEpoch();
+        s.epoch = resources.Lifetime().CurrentEpoch();
         s.resourceOwner = resources.GetInstanceId();
     }
 
@@ -849,7 +849,7 @@ void FluidGpuLiquidSolver::WriteVolumes(renderer::IRenderer& renderer, renderer:
         return;
     }
     const LiquidStepConstants packed = s.Pack(s.time, 0.0f);
-    resources.Update(s.outputConstants, &packed, sizeof(packed));
+    resources.Update(s.outputConstants.Get(), &packed, sizeof(packed));
     if (s.needsClear) {
         s.ClearState(renderer, resources, s.outputConstants);
     }

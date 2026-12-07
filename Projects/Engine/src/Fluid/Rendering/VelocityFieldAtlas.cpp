@@ -27,7 +27,7 @@ struct AtlasState {
     AtlasState& operator=(const AtlasState&) = delete;
     ~AtlasState()
     {
-        auto* owner = renderer::ResourceManager::FindOwner(ownerInstanceId);
+        auto* owner = renderer::ResourceLifetime::FindOwner(ownerInstanceId);
         if (!owner || !epoch.IsCurrent(*owner)) {
             return;
         }
@@ -68,7 +68,7 @@ AtlasState& State(renderer::ResourceManager& resources)
 {
     auto& states = States();
     std::erase_if(states, [](const auto& state) {
-        auto* owner = renderer::ResourceManager::FindOwner(state->ownerInstanceId);
+        auto* owner = renderer::ResourceLifetime::FindOwner(state->ownerInstanceId);
         return !owner || !state->epoch.IsCurrent(*owner);
     });
     for (auto& state : states)
@@ -77,7 +77,7 @@ AtlasState& State(renderer::ResourceManager& resources)
         }
     auto state = std::make_unique<AtlasState>();
     state->ownerInstanceId = resources.GetInstanceId();
-    state->epoch = resources.CurrentEpoch();
+    state->epoch = resources.Lifetime().CurrentEpoch();
     states.push_back(std::move(state));
     return *states.back();
 }
@@ -202,7 +202,7 @@ void VelocityFieldAtlas::Invalidate(renderer::ResourceManager& resources)
     // アセットの置換は全ビューに共通なので、生存中の全所有者へ無効化を伝える。
     for (auto& owned : States()) {
         AtlasState& state = *owned;
-        auto& owner = *renderer::ResourceManager::FindOwner(state.ownerInstanceId);
+        auto& owner = *renderer::ResourceLifetime::FindOwner(state.ownerInstanceId);
         if (state.tiles.empty() && !state.texture.IsValid()) {
             continue;
         }

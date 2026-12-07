@@ -762,7 +762,7 @@ bool RenderSharedResources::Prepare(ResourceManager& resources, const RenderSett
     }
     // GPU リソースが «増え続けていないか» をフレーム単位で見張る。
     // 描画は 1 フレームに 1 度だけ通り、resources を持っているのでここに置く。
-    resources.TickLeakWatchdog();
+    resources.Diagnostics().TickLeakWatchdog();
 
     // シャドウアトラス。解像度は «動く» ─ 画質プリセットの適用 (GameSettings が各シーンの
     // OnStart で行う) と、エディタの Play / Stop による RenderSettings の差し替えで、

@@ -86,12 +86,12 @@ private:
 /// @return 初めての識別子なら true。
 bool WarnParticleMaterialOnce(renderer::ResourceManager& resources, const std::string& key)
 {
-    return resources.AcquireOwnedSystem<ParticleMaterialOwner>().WarnOnce(key);
+    return resources.Lifetime().AcquireOwnedSystem<ParticleMaterialOwner>().WarnOnce(key);
 }
 
 ParticleMaterialCache& AcquireParticleCache(Scene& scene, renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<ParticleMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
+    return resources.Lifetime().AcquireOwnedSystem<ParticleMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
 }
 
 /// @brief .mat の [params] をカスタムシェーダーの MaterialConstants へ束縛し、b2 へ流す定数バッファを返す。
@@ -130,7 +130,7 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> ResolveParticleMaterialPar
 
     // IsValid() だけでは判定できない: このキャッシュはシーンの寿命もデバイスリセットも跨ぎ、
     // ハンドルの体裁は残るため、実体が居るかどうかで作り直しを判断する。
-    const bool cbLive = resources.Get(binding.paramsCB) != nullptr;
+    const bool cbLive = resources.Get(binding.paramsCB.Get()) != nullptr;
     if (!cbLive) {
         binding.paramsCB = {};
     } else if (binding.paramsCBSize != binding.descriptor.cbufferSize) {
@@ -143,7 +143,7 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> ResolveParticleMaterialPar
     if (!binding.paramsCB.IsValid()) {
         return {};
     }
-    resources.Update(binding.paramsCB, binding.paramData.data(),
+    resources.Update(binding.paramsCB.Get(), binding.paramData.data(),
                      static_cast<uint32_t>(binding.paramData.size()));
 
     binding.resolvedOk = true;

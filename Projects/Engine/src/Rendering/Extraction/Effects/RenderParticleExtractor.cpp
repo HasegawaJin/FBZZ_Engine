@@ -105,7 +105,7 @@ bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transfo
 void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::ResourceManager& resources,
     renderer::RenderParticleInput& input)
 {
-    if (emitter.settings.trail.trailRibbon && !resources.Get(emitter.runtime.trailRibbonCB)) {
+    if (emitter.settings.trail.trailRibbon && !resources.Get(emitter.runtime.trailRibbonCB.Get())) {
         renderer::ReleaseOwnedResource(emitter.runtime.trailRibbonCB);
         emitter.runtime.trailRibbonCB = resources.CreateConstantBuffer(sizeof(renderer::TrailCB));
     }

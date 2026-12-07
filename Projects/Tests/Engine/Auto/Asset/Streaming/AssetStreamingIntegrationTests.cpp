@@ -670,7 +670,7 @@ TEST_F(MaterialPathScratchTest, ShaderReleaseAndResourceResetDoNotReuseRetiredBi
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
-    m_resources.Reset();
+    m_resources.Lifetime().Reset();
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_NE(material->paramsBuffer,buffer);

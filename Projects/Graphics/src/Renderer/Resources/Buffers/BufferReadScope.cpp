@@ -29,7 +29,7 @@ bool BufferStateReadScope::TryReadStable(std::span<const ResourceHandle<BufferTa
 {
     assert(handles.size() == out.size());
     if (handles.size() != out.size() || m_previous || s_bufferReadScope != this
-        || m_resources.m_rendererDetached || &m_resources.m_renderer != &m_facade) {
+        || m_resources.Lifetime().IsRendererDetached() || &m_resources.m_renderer != &m_facade) {
         return false;
     }
     struct ReadRequest {
@@ -48,11 +48,11 @@ bool BufferStateReadScope::HasCurrentReadBoundary() const
     if (!m_armed || m_previous || s_bufferReadScope != this) {
         return false;
     }
-    if (m_resources.m_rendererDetached || &m_resources.m_renderer != &m_facade) {
+    if (m_resources.Lifetime().IsRendererDetached() || &m_resources.m_renderer != &m_facade) {
         return false;
     }
     if (!m_epoch.IsCurrent(m_resources)
-        || m_resources.FrameStamp() != m_frame) {
+        || m_resources.Lifetime().FrameStamp() != m_frame) {
         return false;
     }
 
@@ -112,11 +112,11 @@ IBuffer* BufferStateReadScope::Get(ResourceHandle<BufferTag> handle)
 
 void BufferStateReadScope::CaptureReadBoundary()
 {
-    if (!m_previous && s_bufferReadScope == this && !m_resources.m_rendererDetached
+    if (!m_previous && s_bufferReadScope == this && !m_resources.Lifetime().IsRendererDetached()
         && &m_resources.m_renderer == &m_facade
         && TryObserveIdleReadBoundary(m_facade, m_submission, m_revision)) {
-        m_epoch = m_resources.CurrentEpoch();
-        m_frame = m_resources.FrameStamp();
+        m_epoch = m_resources.Lifetime().CurrentEpoch();
+        m_frame = m_resources.Lifetime().FrameStamp();
         m_armed = true;
     }
 }

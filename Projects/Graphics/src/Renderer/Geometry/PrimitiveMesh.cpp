@@ -109,7 +109,7 @@ Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& res
 
 Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CUBE, 0);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CUBE, 0);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -170,7 +170,7 @@ Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
 
 Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::SPHERE, segments);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::SPHERE, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -221,7 +221,7 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::PLANE, 0);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::PLANE, 0);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -239,7 +239,7 @@ Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
 
 Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::QUAD, 0);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::QUAD, 0);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -257,7 +257,7 @@ Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
 
 Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CYLINDER, segments);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CYLINDER, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -328,7 +328,7 @@ Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CONE, segments);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CONE, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -385,7 +385,7 @@ Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::TORUS, segments);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::TORUS, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -437,7 +437,7 @@ Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
 {
-    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CAPSULE, segments);
+    auto& cachedMesh = resources.Lifetime().AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CAPSULE, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }

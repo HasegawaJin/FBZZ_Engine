@@ -28,7 +28,7 @@ struct ReplayConstants {
 static_assert(sizeof(ReplayConstants) == 80);
 
 /// @brief 骨姿勢の再生が ResourceManager ごとに 1 つ持つパレット・行の貸出プールと再生プログラムの持ち主。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、Reset では ReleaseResources で返して次の再生で作り直す。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、Reset では ReleaseResources で返して次の再生で作り直す。
 /// @note 再生と解放の直列化に mutex を持つ。解放は描画スレッドへの同期待ちに入り得るため、
 /// @note       mutex を持ったまま資源を返してはならない (ReleaseResources は状態を退避してから mutex の外で返す)。
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
@@ -79,7 +79,7 @@ bool BoneReplayValidOffset(uint32_t offset, uint32_t nodes, uint32_t samples)
 
 BoneReplayGpuAsset::~BoneReplayGpuAsset()
 {
-    auto* resources = ResourceManager::FindOwner(owner);
+    auto* resources = ResourceLifetime::FindOwner(owner);
     if (!resources || !epoch.IsCurrent(*resources)) {
         return;
     }
@@ -116,7 +116,7 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     // 三つの表を受け渡す所有元と世代を記録し、すべてのアップロード後に照合する。
     auto asset = std::make_unique<BoneReplayGpuAsset>();
     asset->owner = resources.GetInstanceId();
-    asset->epoch = resources.CurrentEpoch();
+    asset->epoch = resources.Lifetime().CurrentEpoch();
     asset->nodeCount = source.nodeCount; asset->boneCount = source.boneCount;
     asset->sampleCount = static_cast<uint32_t>(sampleCount); asset->rootInverse = source.rootInverse;
     asset->samples = resources.CreateGpuLocalStructuredBuffer(source.samples.data(), asset->sampleCount, 48);
@@ -143,7 +143,7 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
 BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride)
 {
-    BoneReplaySystem& system = ctx.resources.AcquireOwnedSystem<BoneReplaySystem>();
+    BoneReplaySystem& system = ctx.resources.Lifetime().AcquireOwnedSystem<BoneReplaySystem>();
     std::lock_guard lock(system.mutex);
     BoneReplayResult result;
     if (!ctx.renderer.GetCapabilities().bindless) {
@@ -223,7 +223,7 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
 void ReleaseBakedBoneReplayCaches(ResourceManager& resources)
 {
     // 持ち主が無ければ何も借りていない。解放のために作らない。
-    if (auto* system = resources.TryGetOwnedSystem<BoneReplaySystem>()) {
+    if (auto* system = resources.Lifetime().TryGetOwnedSystem<BoneReplaySystem>()) {
         system->ReleaseResources(resources);
     }
 }

@@ -71,7 +71,7 @@ void RayReflectionMediumCache::BindResources(ResourceManager& resources)
     if (m_resources != &resources || !m_epoch.IsCurrent(resources)) {
         Reset();
         m_resources = &resources;
-        m_epoch = resources.CurrentEpoch();
+        m_epoch = resources.Lifetime().CurrentEpoch();
     }
 }
 

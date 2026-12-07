@@ -97,10 +97,10 @@ CustomMaterialBinding* CustomPostMaterialCache::Resolve(renderer::ResourceManage
     }
 
     CustomMaterialBinding& binding = m_materials[path];
-    if (binding.resolvedFrame == resources.FrameStamp()) {
+    if (binding.resolvedFrame == resources.Lifetime().FrameStamp()) {
         return binding.resolved ? &binding : nullptr;
     }
-    binding.resolvedFrame = resources.FrameStamp();
+    binding.resolvedFrame = resources.Lifetime().FrameStamp();
     binding.resolved            = false;
 
     if (!BindEffectMaterial(resources, *authoring, binding.material, binding.descriptor)) {

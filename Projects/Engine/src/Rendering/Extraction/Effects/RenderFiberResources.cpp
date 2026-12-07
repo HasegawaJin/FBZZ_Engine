@@ -69,9 +69,9 @@ public:
 FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t frameCount)
 {
     // 持ち主は ResourceManager ごとに 1 つ。複数の Renderer を交互に抽出しても、既に返した別所有者の非所有ハンドルを失効させない。
-    auto& cache = resources.AcquireOwnedSystem<FiberResourceOwner>().cache;
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<FiberResourceOwner>().cache;
     // 世代切れの掃除は 1 フレーム 1 回。影のカスケード・面ごとに繰り返さない。
-    const uint64_t frame = resources.FrameStamp();
+    const uint64_t frame = resources.Lifetime().FrameStamp();
     if (cache.m_sweptFrame == frame) {
         return cache;
     }
@@ -151,7 +151,7 @@ const FiberFinBuffers& GetFiberFinBuffers(FiberResources& cache, renderer::Resou
         blades ? std::bit_cast<uint32_t>(fiber.m_bladeWidth) : 0u, blades ? static_cast<uint32_t>(fiber.m_seed) : 0u};
     const auto [it, inserted] = cache.m_fins.try_emplace(key);
     auto& meshBuffers = it->second;
-    meshBuffers.m_seen=resources.FrameStamp();
+    meshBuffers.m_seen=resources.Lifetime().FrameStamp();
     meshBuffers.m_terrain = terrain;
     if (!inserted) {
         return meshBuffers;

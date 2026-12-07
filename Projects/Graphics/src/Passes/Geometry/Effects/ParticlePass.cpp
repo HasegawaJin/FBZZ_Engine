@@ -179,7 +179,7 @@ bool HasCurrentParticleDraws(const RenderPassContext& ctx)
 {
     const auto& draws = ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     return ctx.renderInputs && draws.snapshot.lock() == ctx.renderInputs
-        && draws.frame == ctx.resources.FrameStamp()
+        && draws.frame == ctx.resources.Lifetime().FrameStamp()
         && draws.resourceEpoch.IsCurrent(ctx.resources);
 }
 
@@ -811,8 +811,8 @@ void ExecuteParticlePass(RenderPassContext& context)
     draws.gpu.clear();
     const auto snapshot = context.renderInputs;
     draws.snapshot = snapshot;
-    draws.frame = context.resources.FrameStamp();
-    draws.resourceEpoch = context.resources.CurrentEpoch();
+    draws.frame = context.resources.Lifetime().FrameStamp();
+    draws.resourceEpoch = context.resources.Lifetime().CurrentEpoch();
     if (!snapshot || !context.handles.particleShader.IsValid() || !context.handles.particleIB.IsValid()) {
         return;
     }

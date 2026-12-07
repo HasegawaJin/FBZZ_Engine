@@ -62,7 +62,7 @@ struct FrameSkinningStats {
 };
 
 /// @brief コンピュートスキニングの GPU 入力キャッシュを ResourceManager ごとに 1 つ持つ持ち主。
-/// @note ResourceManager::AcquireOwnedSystem で得る。Reset ではフックで返してから作り直されるため、
+/// @note ResourceLifetime::AcquireOwnedSystem で得る。Reset ではフックで返してから作り直されるため、
 /// @note 世代や Manager の ID を比べて作り直す必要がない。
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 class SkinningComputeSystem final : public renderer::IGpuResourceOwner {
@@ -105,7 +105,7 @@ private:
 
 SkinningComputeSystem& System(renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<SkinningComputeSystem>();
+    return resources.Lifetime().AcquireOwnedSystem<SkinningComputeSystem>();
 }
 
 }

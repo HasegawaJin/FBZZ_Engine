@@ -91,7 +91,7 @@ TEST_F(RuntimeMeshOwnershipTest, RebuildsAllMeshKindsAfterResetWithoutAuthoringC
 {
     Tick(*m_resources); ChangeGeometry(); Tick(*m_resources);
     ASSERT_EQ(m_device.m_buffersAlive, 16u);
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     EXPECT_EQ(m_device.m_buffersAlive, 0u);
     Tick(*m_resources);
     ExpectPublishedMeshes(*m_resources);
@@ -139,7 +139,7 @@ TEST_F(RuntimeMeshOwnershipTest, RebuildsReleasedBuffersEvenWithoutAManagerReset
 TEST_F(RuntimeMeshOwnershipTest, RetriesFailedAllocationWithoutPublishingPartialMeshes)
 {
     Tick(*m_resources);
-    m_resources->Reset(); m_device.m_failIndexAfter = 0;
+    m_resources->Lifetime().Reset(); m_device.m_failIndexAfter = 0;
     Tick(*m_resources);
     EXPECT_EQ(m_device.m_buffersAlive, 0u);
     for (const auto id : m_ids) EXPECT_EQ(m_scene.GetComponent<scene::MeshRenderer>(id)->mesh, nullptr);
@@ -171,7 +171,7 @@ TEST_F(RuntimeMeshOwnershipTest, KeepsClothSimulationStateWhenOnlyGpuOwnershipCh
     auto* cloth = m_scene.GetComponent<scene::ClothComponent>(m_ids[3]);
     const auto before = cloth->runtime.solver.Positions();
     ASSERT_TRUE(cloth->runtime.initialized);
-    m_resources->Reset(); Tick(*m_resources);
+    m_resources->Lifetime().Reset(); Tick(*m_resources);
     ASSERT_TRUE(cloth->runtime.initialized); EXPECT_FALSE(cloth->runtime.failed);
     const auto& after = cloth->runtime.solver.Positions();
     ASSERT_EQ(after.size(), before.size());

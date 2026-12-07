@@ -253,7 +253,7 @@ protected:
     void SetAtlasDepthRamp(float leftDepth, float rightDepth)
     {
         auto& device = *m_bundle.renderer;
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         device.BeginFrame();
         m_frameOpen = true;
         device.SetRenderTarget(m_atlasTarget, *m_resources);
@@ -317,7 +317,7 @@ protected:
               renderer::ResourceHandle<renderer::TextureTag> atlas)
     {
         auto& device = *m_bundle.renderer;
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         device.BeginFrame();
         m_frameOpen = true;
         device.SetRenderTarget(target, *m_resources);
@@ -457,7 +457,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     mediumContext.height = mediumContext.outputHeight = WINDOW_EXTENT;
     mediumContext.frustumCullingEnabled = false;
     mediumContext.occlusionCullingEnabled = false;
-    m_resources->AdvanceFrame();
+    m_resources->Lifetime().AdvanceFrame();
     m_bundle.renderer->BeginFrame();
     m_frameOpen = true;
     const bool prepared = renderer::PrepareWaterMediumResources(mediumContext, viewTargets);

@@ -395,7 +395,7 @@ TEST_F(AnimationSamplingTest, ActorCollectorIntegrationPreservesFirstAndSecondHe
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_SAMPLES"),"3");
     }
     for(uint32_t frame=0;frame<3;++frame) {
-        resources.AdvanceFrame(); context.frameCount=restore.saved+frame+1; system.Update(context);
+        resources.Lifetime().AdvanceFrame(); context.frameCount=restore.saved+frame+1; system.Update(context);
         EXPECT_EQ(animator.poseEvaluatedThisFrame,frame==0);
         ASSERT_EQ(animator.boneMatrices.size(),1u);
         EXPECT_EQ(std::memcmp(&animator.boneMatrices[0],&b,sizeof(b)),0);
@@ -445,18 +445,18 @@ TEST_F(AnimationSamplingTest, ActorCollectorIntegrationRejectsNestedFrameAndRemo
     if(scene::AnimationActorTraceRequested()) {
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_WARMUP"),"0");
         ASSERT_EQ(ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_SAMPLES"),"1");
-        scene::AnimationActorFrame frame(true,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
+        scene::AnimationActorFrame frame(true,resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
         ASSERT_TRUE(frame.Active()); frame.SetPopulation(1);
         auto* row=frame.BeginActor(entity.index,entity.generation,lifetime,0.01f,1.0f); ASSERT_NE(row,nullptr);
         scene::AnimationActorScope outer(row);
         {
-            scene::AnimationActorFrame nested(true,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
+            scene::AnimationActorFrame nested(true,resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId(),Time::frameCount,Time::deltaTime,Time::unscaledDeltaTime);
             EXPECT_FALSE(nested.Active()); scene::AnimationActorScope inactive(nullptr); EXPECT_EQ(scene::CurrentAnimationActorRow(),nullptr);
         }
         EXPECT_EQ(scene::CurrentAnimationActorRow(),row);
         worldScene.RemoveComponent<scene::AnimatorComponent>(entity);
-        frame.FinishActor(row,worldScene,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId());
-        frame.FinalizeSource(worldScene,resources.FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId());
+        frame.FinishActor(row,worldScene,resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId());
+        frame.FinalizeSource(worldScene,resources.Lifetime().FrameStamp(),worldScene.GetRenderSceneGeneration(),resources.Lifetime().CurrentEpoch().GetGeneration(),resources.GetInstanceId());
         EXPECT_TRUE(row->afterRunObserved); EXPECT_FALSE(row->afterRunIdentityValid);
         EXPECT_FALSE(row->frameEndIdentityValid); EXPECT_FALSE(row->sourceComplete); EXPECT_FALSE(row->Complete());
     } else worldScene.RemoveComponent<scene::AnimatorComponent>(entity);
@@ -795,7 +795,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationPreservesInitialPoseAndFullP
     uint32_t firstNext=0,last=0;
     for(uint32_t frame=0;frame<24;++frame) {
         elapsed+=.05f;const bool normal=elapsed+math::EPSILON>=.25f;const bool expected=normal||CreditDue(normal,elapsed,.25f,pending);
-        resources.AdvanceFrame();context.frameCount=restore.saved+frame+1;system.Update(context);
+        resources.Lifetime().AdvanceFrame();context.frameCount=restore.saved+frame+1;system.Update(context);
         EXPECT_EQ(animator->poseEvaluatedThisFrame,expected);
         if(expected){++expectedCount;elapsed=0;if(frame==0)pending=enabled?InitialCredit(key,.25f):0;else pending=0;
             if(frame && !firstNext)firstNext=frame;if(last)EXPECT_EQ(frame-last,5u);last=frame;}
@@ -844,7 +844,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationRigRendererAndSameValueLodIn
     animator->poseUpdateElapsed=.25f;animator->poseSkeleton=&skeleton;animator->boneMatrices={math::Matrix4::Identity()};
 
         scene::AnimatorSystem system;SystemContext context{worldScene,physicsWorld,&resources,nullptr,.05f,.05f,true,true};
-        resources.AdvanceFrame();context.frameCount=restore.saved+1;system.Update(context);
+        resources.Lifetime().AdvanceFrame();context.frameCount=restore.saved+1;system.Update(context);
         ASSERT_TRUE(animator->poseEvaluatedThisFrame);ASSERT_EQ(animator->poseEvaluationCount,1u);ASSERT_FLOAT_EQ(animator->poseUpdateElapsed,0);
         if(reason==0)ASSERT_TRUE(animator->SetUpdateLod(true,1,2,animator->poseLodMidInterval,.25f));
         else if(reason==1)bone.AddComponent<scene::IKSolverComponent>();
@@ -854,7 +854,7 @@ TEST_F(AnimationSamplingTest, PhaseCreditIntegrationRigRendererAndSameValueLodIn
         }
         uint64_t expectedCount=1;
         for(uint32_t frame=1;frame<12;++frame) {
-            resources.AdvanceFrame();context.frameCount=restore.saved+frame+1;system.Update(context);
+            resources.Lifetime().AdvanceFrame();context.frameCount=restore.saved+frame+1;system.Update(context);
             const bool expected=reason==0?(frame==1 || (frame-1)%5==0):frame%5==0;
             EXPECT_EQ(animator->poseEvaluatedThisFrame,expected);if(expected)++expectedCount;
             EXPECT_EQ(animator->poseEvaluationCount,expectedCount);

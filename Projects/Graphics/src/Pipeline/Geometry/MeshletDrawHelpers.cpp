@@ -122,7 +122,7 @@ bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, Meshle
     FBZZ_PROFILE_SCOPE("Meshlet::PreparePages");
     constexpr size_t STREAM_BUDGET = 64u * 1024u * 1024u;
     constexpr size_t UPLOAD_BUDGET = 512u * 1024u;
-    const auto frame = resources.FrameStamp();
+    const auto frame = resources.Lifetime().FrameStamp();
     if (state.streamFrame != frame) {
         state.streamFrame = frame;
         state.uploadedBytes = 0;
@@ -635,11 +635,11 @@ ResourceHandle<ConstantBufferTag> MeshletWindFrame(RenderPassContext& ctx)
     if (!state.windFrame.IsValid()) {
         state.windFrame = resources.CreateConstantBuffer(sizeof(PostProcCB));
     }
-    if (state.windFrame.IsValid() && state.windFrameStamp != resources.FrameStamp()) {
+    if (state.windFrame.IsValid() && state.windFrameStamp != resources.Lifetime().FrameStamp()) {
         PostProcCB wind{};
         wind.time = ctx.time;
         resources.Update(state.windFrame, &wind, sizeof(wind));
-        state.windFrameStamp = resources.FrameStamp();
+        state.windFrameStamp = resources.Lifetime().FrameStamp();
     }
     return state.windFrame;
 }

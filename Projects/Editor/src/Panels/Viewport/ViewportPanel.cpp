@@ -1016,7 +1016,7 @@ void ViewportPanel::CaptureStats()
     const auto& snapshot = renderer::RenderDebugOverlay::GetLastSnapshot();
     const auto& view = snapshot.gpuCurrentView;
     if (!resources || !hdrRT.IsValid() || view.outputId != hdrRT.id || view.outputGeneration != hdrRT.gen
-        || view.applicationFrameSerial != resources->FrameStamp()) {
+        || view.applicationFrameSerial != resources->Lifetime().FrameStamp()) {
         m_statsFrame.reset();
         return;
     }
@@ -1526,7 +1526,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
     }
 
     if ((isSceneView || isGameView) && ctx.showStats && rawTexID && resources
-        && m_statsFrame == resources->FrameStamp()) {
+        && m_statsFrame == resources->Lifetime().FrameStamp()) {
         DrawStatsOverlay(ctx, isSceneView ? "##scene_vp_stats" : "##game_vp_stats",
                          m_renderStats, m_gpuStats, *m_statsFrame);
     }

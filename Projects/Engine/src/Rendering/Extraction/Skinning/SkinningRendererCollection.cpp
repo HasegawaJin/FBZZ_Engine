@@ -80,7 +80,7 @@ void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resour
         std::copy_n(refPose.begin(), (std::min)(refPose.size(), std::size(palette.bones)), palette.bones);
 
         const auto assetGeneration = asset::AssetManager::GetAssetGeneration();
-        const auto resourceEpoch = resources.CurrentEpoch();
+        const auto resourceEpoch = resources.Lifetime().CurrentEpoch();
         const auto buffer = resources.CreateConstantBuffer(sizeof(palette));
         if (!buffer.IsValid() || !resourceEpoch.IsCurrent(resources)) {
             continue;
@@ -246,7 +246,7 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
                 if(trace) {
                     ++trace->outputReleaseCalls;
                 }
-                resources.Release(handle);
+                resources.Release(handle.Get());
             }
         smr->skinnedVertexBuffers.clear();
         smr->skinnedBufferModel = smr->model;
@@ -266,8 +266,8 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     readSceneGeneration = inputs.scene.GetRenderSceneGeneration();
     readComponentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(entity);
     readResourceOwner = resources.GetInstanceId();
-    readResourceEpoch = resources.CurrentEpoch();
-    readResourceFrame = resources.FrameStamp();
+    readResourceEpoch = resources.Lifetime().CurrentEpoch();
+    readResourceFrame = resources.Lifetime().FrameStamp();
     readModel = smr->model;
     readSlotCount = smr->SubmeshCount();
     bufferHandles.clear();
@@ -324,7 +324,7 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
 
     // 同じコンポーネントでも、資源管理元・世代・フレームが変われば待機前の読み取り結果を使わない。
     const bool sameResourceFrame = resources.GetInstanceId() == readResourceOwner
-        && readResourceEpoch.IsCurrent(resources) && resources.FrameStamp() == readResourceFrame;
+        && readResourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == readResourceFrame;
     if (!sameResourceFrame) {
         return StageResult::DONE;
     }

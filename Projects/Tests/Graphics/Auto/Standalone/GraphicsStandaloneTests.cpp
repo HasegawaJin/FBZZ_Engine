@@ -465,7 +465,7 @@ TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRe
             palette.fill(math::Matrix4::Identity());
             // 変形後の全頂点を画面外へ送り、スキニングを無視した診断 shader を検出する。
             if (variant == 2) palette[0].m[0][3] = 4;
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             device.SetRenderTarget(output, resources);
             device.Clear({0, 0, 0, 1});
@@ -495,7 +495,7 @@ TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRe
             EXPECT_NEAR(pixels[center + 1], 0.0f, 0.001f);
             EXPECT_NEAR(pixels[center + 2], variant == 2 ? 0.0f : 1.0f, 0.001f);
         }
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -534,7 +534,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         uint64_t firstGeneration = 0;
         for (uint32_t frame = 0; frame < 4; ++frame) {
             SCOPED_TRACE(frame);
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             first.BeginBuild();
             second.BeginBuild();
@@ -553,9 +553,9 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             if (frame >= 2)
                 plan.reflection.fallbackReason = renderer::RenderPlanReason::RAY_COVERAGE_INCOMPLETE;
             renderer::GpuProfilerViewMetadata view;
-            view.applicationFrameSerial = resources.FrameStamp();
+            view.applicationFrameSerial = resources.Lifetime().FrameStamp();
             view.sceneGeneration = 3;
-            view.resourceEpoch = resources.CurrentEpoch().GetGeneration();
+            view.resourceEpoch = resources.Lifetime().CurrentEpoch().GetGeneration();
             view.outputId = output.id;
             view.outputGeneration = output.gen;
             view.width = 16;
@@ -572,7 +572,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             device.GpuProfCollect();
             device.GpuProfBeginFrame();
             for (const auto& pass : device.GpuProfGetSnapshot().passes)
-                EXPECT_LT(pass.metadata.applicationFrameSerial, resources.FrameStamp());
+                EXPECT_LT(pass.metadata.applicationFrameSerial, resources.Lifetime().FrameStamp());
             view.viewId = 2;
             ASSERT_TRUE(second.Execute(context, nullptr, &view, &plan));
             const auto secondSource = second.LastGpuProfilerView();
@@ -611,7 +611,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         EXPECT_EQ(first.LastGpuProfilerView().planGeneration, 0u);
         EXPECT_TRUE(capture.Passes().empty());
         resources.Release(output);
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -677,7 +677,7 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
             resources.Update(constants, data.data(), sizeof(data));
             device.Submit(draw, resources);
         };
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         draw.pipelineState = depthOn;
         for (uint32_t mip = 0; mip < 2; ++mip) {
@@ -720,7 +720,7 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
                 const auto& direction = directions[face];
                 const std::array<math::Vector4, 2> data{{{},
                     {direction.x, direction.y, direction.z, static_cast<float>(mip)}}};
-                resources.AdvanceFrame();
+                resources.Lifetime().AdvanceFrame();
                 device.BeginFrame();
                 device.SetRenderTarget(output, resources);
                 device.Clear({});
@@ -786,7 +786,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         EXPECT_TRUE(shader.IsValid());
         EXPECT_TRUE(target.IsValid());
         if (shader.IsValid() && target.IsValid() && state.IsValid()) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             device.SetRenderTarget(target, resources);
             // 三角形が覆わない画素を黒で初期化し、描画後に背景が残っているかも調べる。
@@ -908,7 +908,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             }, false);
 
             // このパスは GPU work を記録せず buffer と structured buffer の登録経路を確認する。
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             const bool typedPassSucceeded = typedPipeline.Execute(context);
             device.SetRenderTarget({}, resources);
@@ -994,7 +994,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         renderer::ResourceManager otherResources(device);
         EXPECT_NE(&resources.Rendering(), &otherResources.Rendering());
         resources.Rendering().View(3).taa.valid = true;
-        resources.Reset();
+        resources.Lifetime().Reset();
         EXPECT_FALSE(resources.Rendering().View(3).taa.valid);
         EXPECT_FALSE(resources.Rendering().View(3).hdr.IsValid());
     }

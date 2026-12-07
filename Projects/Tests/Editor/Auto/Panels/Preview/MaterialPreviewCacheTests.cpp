@@ -261,7 +261,7 @@ TEST_F(MaterialPreviewCacheTest, SkinnedShapeRecreatesLiveBuffersAfterResourceRe
     ASSERT_NE(resources.Get(initial->vertexBuffer), nullptr);
     const auto previousVertex = initial->vertexBuffer;
 
-    resources.Reset();
+    resources.Lifetime().Reset();
     const auto* rebuilt = mp::ShapeMesh(resources, mp::Shape::Cube, mp::Flavor::Skinned);
 
     ASSERT_NE(rebuilt, nullptr);
@@ -279,7 +279,7 @@ TEST_F(MaterialPreviewCacheTest, SkinnedShapeDoesNotReuseAnotherManagersNumericH
     ASSERT_NE(initial, nullptr);
     const auto previousVertex = initial->vertexBuffer;
     renderer::ResourceManager second(renderer);
-    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
+    ASSERT_EQ(first.Lifetime().CurrentEpoch().GetGeneration(), second.Lifetime().CurrentEpoch().GetGeneration());
 
     const auto* rebuilt = mp::ShapeMesh(second, mp::Shape::Cube, mp::Flavor::Skinned);
 
@@ -299,7 +299,7 @@ TEST_F(MaterialPreviewCacheTest, SurfaceShapeRecreatesLiveBuffersAfterResourceRe
     ASSERT_NE(resources.Get(initial->vertexBuffer), nullptr);
     const auto previousVertex = initial->vertexBuffer;
 
-    resources.Reset();
+    resources.Lifetime().Reset();
     const auto* rebuilt = mp::ShapeMesh(resources, mp::Shape::Cube, mp::Flavor::Surface);
 
     ASSERT_NE(rebuilt, nullptr);
@@ -317,7 +317,7 @@ TEST_F(MaterialPreviewCacheTest, SurfaceShapeDoesNotReuseAnotherManagersNumericH
     ASSERT_NE(initial, nullptr);
     const auto previousVertex = initial->vertexBuffer;
     renderer::ResourceManager second(renderer);
-    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
+    ASSERT_EQ(first.Lifetime().CurrentEpoch().GetGeneration(), second.Lifetime().CurrentEpoch().GetGeneration());
 
     const auto* rebuilt = mp::ShapeMesh(second, mp::Shape::Cube, mp::Flavor::Surface);
 
@@ -341,7 +341,7 @@ TEST_F(MaterialPreviewCacheTest, TerrainAndWaterMeshCachesReuseThenRebuildAfterR
         const auto indexCount = initial->indexCount;
         const auto previousVertex = initial->vertexBuffer;
         EXPECT_EQ(mp::ShapeMesh(resources, mp::Shape::Sphere, flavor), initial);
-        resources.Reset();
+        resources.Lifetime().Reset();
         const auto* rebuilt = mp::ShapeMesh(resources, mp::Shape::Cube, flavor);
         ASSERT_NE(rebuilt, nullptr);
         EXPECT_NE(resources.Get(rebuilt->vertexBuffer), nullptr);
@@ -358,7 +358,7 @@ TEST_F(MaterialPreviewCacheTest, TerrainAndWaterMeshCachesKeepEachManagersResour
     PreviewLifetimeRenderer renderer;
     renderer::ResourceManager first(renderer);
     renderer::ResourceManager second(renderer);
-    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
+    ASSERT_EQ(first.Lifetime().CurrentEpoch().GetGeneration(), second.Lifetime().CurrentEpoch().GetGeneration());
     EXPECT_NE(mp::PreviewResourceLifetime::Read(first), mp::PreviewResourceLifetime::Read(second));
     const std::array<mp::Flavor, 2> flavors{mp::Flavor::Terrain, mp::Flavor::Water};
     for (const auto flavor : flavors) {

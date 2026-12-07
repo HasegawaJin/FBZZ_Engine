@@ -220,7 +220,7 @@ void UploadBindPose(AnimatorComponent& animator,
     // 既存 API の呼び出し回数と引数のバイト数だけを数え、GPU 転送量は推定しない。
     if (auto* row = CurrentAnimationWorkRow()) { ++row->bindPaletteUpdateCalls; row->bindPaletteApiBytes += sizeof(SkinningCB); }
     BoneCbBatch::BeforeBoneHierarchy(resources);
-    resources.Update(animator.skinningBuffer, &cb, sizeof(SkinningCB));
+    resources.Update(animator.skinningBuffer.Get(), &cb, sizeof(SkinningCB));
 }
 
 /// @brief 現在の boneMatrices を前フレームのパレットとして確定させる。

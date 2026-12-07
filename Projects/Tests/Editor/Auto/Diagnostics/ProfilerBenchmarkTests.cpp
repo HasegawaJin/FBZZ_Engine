@@ -958,7 +958,7 @@ TEST_F(ProfilerBenchmarkTest, PassiveCancelAndOverlapNeverForceOrRestoreCollecto
 namespace {
 void PassiveReviewEditorBeginCommonFrame()
 {
-    if (auto* resources = renderer::ResourceManager::Active()) resources->AdvanceFrame();
+    if (auto* resources = renderer::ResourceManager::Active()) resources->Lifetime().AdvanceFrame();
     profiler::BeginApplicationProfileFrame();
 }
 struct PassiveReviewBoundaryGuard {

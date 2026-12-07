@@ -42,7 +42,7 @@ struct MeshResolutionCache {
         }
         entries.clear();
         resourceOwner = resources.GetInstanceId();
-        resourceEpoch = resources.CurrentEpoch();
+        resourceEpoch = resources.Lifetime().CurrentEpoch();
         assetGeneration = asset::AssetManager::GetAssetGeneration();
         indexRevision = asset::AssetDatabase::Revision();
     }

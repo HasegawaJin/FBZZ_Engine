@@ -250,7 +250,7 @@ bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
         return false;
     }
     const bool sameResourceFrame = ctx.occlusionPreparedResourceEpoch.IsCurrent(ctx.resources)
-        && ctx.resources.FrameStamp() == ctx.occlusionPreparedResourceFrame;
+        && ctx.resources.Lifetime().FrameStamp() == ctx.occlusionPreparedResourceFrame;
     if (!sameResourceFrame || CaptureOcclusionView(ctx) != ctx.occlusionPreparedView) {
         return false;
     }
@@ -560,8 +560,8 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     ctx.occlusionPreparedFrame = input->frameStamp;
     ctx.occlusionPreparedView = CaptureOcclusionView(ctx);
     ctx.occlusionPreparedPassOverrides = ctx.settings.passOverrides;
-    ctx.occlusionPreparedResourceEpoch = ctx.resources.CurrentEpoch();
-    ctx.occlusionPreparedResourceFrame = ctx.resources.FrameStamp();
+    ctx.occlusionPreparedResourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
+    ctx.occlusionPreparedResourceFrame = ctx.resources.Lifetime().FrameStamp();
     auto& shared = ctx.resources.Rendering().Shared();
     if (!sameCuller()) {
         return;

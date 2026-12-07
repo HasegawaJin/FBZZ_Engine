@@ -688,7 +688,9 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
+        Graphics/Auto/Resources/ResourceLifetimeTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
+        Graphics/Auto/Resources/ResourceRegistryTests.cpp
         Graphics/Auto/Resources/SharedPartsLifetimeTests.cpp
         Graphics/Auto/Resources/SizedTargetAndPoolOwnerTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp

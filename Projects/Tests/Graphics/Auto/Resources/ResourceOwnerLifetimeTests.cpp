@@ -18,14 +18,14 @@ public:
 
     void CreateResources(renderer::ResourceManager& resources) override
     {
-        m_log.push_back("create:" + m_name + ":" + std::to_string(resources.CurrentEpoch().GetGeneration()));
+        m_log.push_back("create:" + m_name + ":" + std::to_string(resources.Lifetime().CurrentEpoch().GetGeneration()));
         m_buffer = resources.CreateConstantBuffer(16);
         ++m_createCount;
     }
 
     void ReleaseResources(renderer::ResourceManager& resources) override
     {
-        m_log.push_back("release:" + m_name + ":" + std::to_string(resources.CurrentEpoch().GetGeneration()));
+        m_log.push_back("release:" + m_name + ":" + std::to_string(resources.Lifetime().CurrentEpoch().GetGeneration()));
         resources.Release(m_buffer);
         m_buffer = {};
         ++m_releaseCount;
@@ -71,13 +71,13 @@ TEST_F(ResourceOwnerLifetimeTest, RegisterCreatesOnceAndIgnoresDuplicateRegistra
 {
     renderer::ResourceManager resources(m_device);
     RecordingOwner owner("a", m_log);
-    resources.RegisterResourceOwner(owner);
-    resources.RegisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
 
     EXPECT_EQ(owner.m_createCount, 1);
     EXPECT_NE(resources.Get(owner.m_buffer), nullptr);
     EXPECT_EQ(m_device.m_constantsAlive, 1u);
-    resources.UnregisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
 }
 
 /// @brief Reset は解放 (登録の逆順、旧世代) → 作成 (登録順、新世代) の順で通知する。
@@ -86,21 +86,21 @@ TEST_F(ResourceOwnerLifetimeTest, ResetReleasesInReverseOrderThenCreatesInRegist
     renderer::ResourceManager resources(m_device);
     RecordingOwner first("a", m_log);
     RecordingOwner second("b", m_log);
-    resources.RegisterResourceOwner(first);
-    resources.RegisterResourceOwner(second);
-    const uint64_t before = resources.CurrentEpoch().GetGeneration();
+    resources.Lifetime().RegisterResourceOwner(first);
+    resources.Lifetime().RegisterResourceOwner(second);
+    const uint64_t before = resources.Lifetime().CurrentEpoch().GetGeneration();
     m_log.clear();
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
-    const uint64_t after = resources.CurrentEpoch().GetGeneration();
+    const uint64_t after = resources.Lifetime().CurrentEpoch().GetGeneration();
     ASSERT_EQ(after, before + 1);
     const std::vector<std::string> expected{
         "release:b:" + std::to_string(before), "release:a:" + std::to_string(before),
         "create:a:" + std::to_string(after), "create:b:" + std::to_string(after)};
     EXPECT_EQ(m_log, expected);
-    resources.UnregisterResourceOwner(second);
-    resources.UnregisterResourceOwner(first);
+    resources.Lifetime().UnregisterResourceOwner(second);
+    resources.Lifetime().UnregisterResourceOwner(first);
 }
 
 /// @brief Reset の後に持ち主の資源が作り直され、旧ハンドルは無効で、生存数は増えない。
@@ -108,17 +108,17 @@ TEST_F(ResourceOwnerLifetimeTest, ResetRecreatesOwnerResourcesAndInvalidatesOldH
 {
     renderer::ResourceManager resources(m_device);
     RecordingOwner owner("a", m_log);
-    resources.RegisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
     const auto oldHandle = owner.m_buffer;
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(owner.m_createCount, 2);
     EXPECT_EQ(owner.m_releaseCount, 1);
     EXPECT_EQ(resources.Get(oldHandle), nullptr);
     EXPECT_NE(resources.Get(owner.m_buffer), nullptr);
     EXPECT_EQ(m_device.m_constantsAlive, 1u);
-    resources.UnregisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
     EXPECT_EQ(m_device.m_constantsAlive, 0u);
 }
 
@@ -127,11 +127,11 @@ TEST_F(ResourceOwnerLifetimeTest, UnregisteredOwnerIsReleasedAndNoLongerNotified
 {
     renderer::ResourceManager resources(m_device);
     RecordingOwner owner("a", m_log);
-    resources.RegisterResourceOwner(owner);
-    resources.UnregisterResourceOwner(owner);
-    resources.UnregisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(owner.m_createCount, 1);
     EXPECT_EQ(owner.m_releaseCount, 1);
@@ -143,13 +143,13 @@ TEST_F(ResourceOwnerLifetimeTest, AcquireOwnedSystemReusesInstanceRebuildsOnRese
 {
     {
         renderer::ResourceManager resources(m_device);
-        auto& system = resources.AcquireOwnedSystem<CountingSystem>();
-        EXPECT_EQ(&resources.AcquireOwnedSystem<CountingSystem>(), &system);
+        auto& system = resources.Lifetime().AcquireOwnedSystem<CountingSystem>();
+        EXPECT_EQ(&resources.Lifetime().AcquireOwnedSystem<CountingSystem>(), &system);
         EXPECT_EQ(system.m_createCount, 1);
 
-        resources.Reset();
+        resources.Lifetime().Reset();
 
-        EXPECT_EQ(&resources.AcquireOwnedSystem<CountingSystem>(), &system);
+        EXPECT_EQ(&resources.Lifetime().AcquireOwnedSystem<CountingSystem>(), &system);
         EXPECT_EQ(system.m_createCount, 2);
         EXPECT_NE(resources.Get(system.m_buffer), nullptr);
         EXPECT_EQ(m_device.m_constantsAlive, 1u);
@@ -163,11 +163,11 @@ TEST_F(ResourceOwnerLifetimeTest, OwnedSystemsAreSeparatePerManager)
     testkit::ResourceTrackingRenderer otherDevice;
     renderer::ResourceManager first(m_device);
     renderer::ResourceManager second(otherDevice);
-    auto& firstSystem = first.AcquireOwnedSystem<CountingSystem>();
-    auto& secondSystem = second.AcquireOwnedSystem<CountingSystem>();
+    auto& firstSystem = first.Lifetime().AcquireOwnedSystem<CountingSystem>();
+    auto& secondSystem = second.Lifetime().AcquireOwnedSystem<CountingSystem>();
     ASSERT_NE(&firstSystem, &secondSystem);
 
-    first.Reset();
+    first.Lifetime().Reset();
 
     EXPECT_EQ(firstSystem.m_createCount, 2);
     EXPECT_EQ(secondSystem.m_createCount, 1);

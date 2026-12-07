@@ -10,7 +10,7 @@ template<class Tag>
 void ReleaseOwner(ResourceHandle<Tag> handle)
 {
     if (handle.IsValid()) {
-        if (auto* owner = ResourceManager::FindOwner(handle.owner)) {
+        if (auto* owner = ResourceLifetime::FindOwner(handle.owner)) {
             owner->Release(handle);
         }
     }

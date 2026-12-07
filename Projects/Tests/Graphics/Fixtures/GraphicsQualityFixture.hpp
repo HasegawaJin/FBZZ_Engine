@@ -51,7 +51,7 @@ protected:
     void TearDown() override;
     void Begin()
     {
-        m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
+        m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
         const auto camera = r::MakeCameraFrameCB(m_camera, 0, 0);
         m_resources->Update(m_frame, &camera, sizeof(camera));
         const auto post = r::MakeScreenPostProcCB(8, 8);

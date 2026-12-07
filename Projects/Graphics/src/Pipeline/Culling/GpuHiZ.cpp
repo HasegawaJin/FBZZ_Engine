@@ -83,7 +83,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     if (!renderer.SupportsIndirectDraw() || !source.IsValid()) {
         return {};
     }
-    const auto frame = resources.FrameStamp();
+    const auto frame = resources.Lifetime().FrameStamp();
     const auto* target = resources.Get(source);
     if (!target) {
         return {};
@@ -130,7 +130,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     }
 
     // 同じ CPU フレームの別ビュー・別光源には別のバッファを貸し出す。
-    HiZResources& cache = resources.AcquireOwnedSystem<HiZResources>();
+    HiZResources& cache = resources.Lifetime().AcquireOwnedSystem<HiZResources>();
     if (!resources.Get(cache.shader)) {
         cache.shader = resources.LoadShader("Assets/Shaders/Pipeline/GpuHiZ.cs.hlsl");
     }
@@ -141,7 +141,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     const auto* buffer = resources.Get(output);
     if (!buffer || buffer->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || buffer->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX
-        || resources.FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
+        || resources.Lifetime().FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
         return {};
     }
 
@@ -180,7 +180,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
         compute.dispatchX = RoundUpDivide(levels[first].width, THREAD_GROUP_SIDE);
         compute.dispatchY = RoundUpDivide(levels[first].height, THREAD_GROUP_SIDE);
     }
-    if (resources.FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
+    if (resources.Lifetime().FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
         return {};
     }
 
@@ -194,7 +194,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
         renderer.SetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
     }
     if (std::find(recorded.begin(), recorded.end(), uint8_t{0}) != recorded.end()
-        || resources.FrameStamp() != frame) {
+        || resources.Lifetime().FrameStamp() != frame) {
         return {};
     }
     return {output, viewportWidth, viewportHeight, reversedZ};

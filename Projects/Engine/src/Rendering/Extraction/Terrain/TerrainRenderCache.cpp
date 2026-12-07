@@ -76,7 +76,7 @@ void TerrainRenderCache::OnEntityReleased(uint64_t, EntityID entity, SceneGpuEnt
 
 TerrainRenderCache& AcquireTerrainRenderCache(Scene& scene, renderer::ResourceManager& resources)
 {
-    auto& cache = resources.AcquireOwnedSystem<TerrainRenderOwner>().Acquire(scene.GetRenderSceneGeneration());
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<TerrainRenderOwner>().Acquire(scene.GetRenderSceneGeneration());
     if (!cache.fallbackCreated) {
         cache.fallback = CreateTerrainFallbackTextures(resources);
         cache.fallbackCreated = true;

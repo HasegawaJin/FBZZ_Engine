@@ -125,7 +125,7 @@ protected:
     {
         if (m_frameOpen) m_bundle.renderer->EndFrame();
         asset::AssetManager::UnloadAll();
-        if (m_resources) m_resources->Reset();
+        if (m_resources) m_resources->Lifetime().Reset();
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
         if (m_bundle.renderer) m_bundle.renderer->Shutdown();
@@ -144,7 +144,7 @@ protected:
             ADD_FAILURE() << "Cannot build preview for " << name;
             return {};
         }
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_frameOpen = true;
         preview::RenderDesc desc;
@@ -229,7 +229,7 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
     editor::TerrainPaintLibrary library;
     const auto capture = [&](const char* name) {
         for (int frame = 0; frame < 3; ++frame) {
-            m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
+            m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
             ImGui::NewFrame(); ImGui::SetNextWindowSize({900, 700});
             ImGui::Begin("Terrain Paint GPU Test", nullptr, ImGuiWindowFlags_NoSavedSettings);
             std::vector<std::string> selected;
@@ -285,7 +285,7 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
     editor::EditorContext context;context.projectRoot=m_project.generic_string();context.renderer=m_bundle.renderer.get();context.resources=m_resources.get();context.imguiRenderer=&ids;
     editor::TerrainPaintLibrary library;
     const auto capture=[&](std::array<float,2> weights,const char* name){
-        for(int frame=0;frame<3;++frame){m_resources->AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGui::Begin("Mix thumbnails");
+        for(int frame=0;frame<3;++frame){m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGui::Begin("Mix thumbnails");
             static_cast<void>(library.MixThumbnail(context,"#testMix",references,weights));ImGui::End();ImGui::Render();m_bundle.renderer->EndFrame();m_frameOpen=false;}
         std::vector<float> pixels;uint32_t width=0,height=0;
         EXPECT_TRUE(ids.target.IsValid());EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(ids.target,*m_resources,pixels,width,height));
@@ -296,7 +296,7 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
     const auto red=capture({100,0},"MixRed"),blue=capture({0,100},"MixBlue");ASSERT_EQ(red.size(),blue.size());ASSERT_FALSE(red.empty());
     EXPECT_GT(RgbEnergy(red),1.0f);EXPECT_GT(RgbEnergy(blue),1.0f);
     double difference=0;for(size_t i=0;i<red.size();++i)difference+=std::abs(red[i]-blue[i]);EXPECT_GT(difference,1.0);
-    m_resources->Reset();const auto afterReset=capture({0,100},"MixBlueAfterReset");ASSERT_EQ(afterReset.size(),blue.size());EXPECT_GT(RgbEnergy(afterReset),1.0f);
+    m_resources->Lifetime().Reset();const auto afterReset=capture({0,100},"MixBlueAfterReset");ASSERT_EQ(afterReset.size(),blue.size());EXPECT_GT(RgbEnergy(afterReset),1.0f);
     double resetDifference=0;for(size_t i=0;i<blue.size();++i)resetDifference+=std::abs(blue[i]-afterReset[i]);EXPECT_LT(resetDifference,0.01);
     scene::Scene world;context.activeScene=&world;auto& ground=world.CreateGameObject("Ground");auto& terrain=ground.AddComponent<scene::TerrainComponent>();terrain.Resize(9,9);terrain.cellSize=2;terrain.InitFlat();
     asset::MeshInstancesAsset placements;placements.terrainPaintRef=references[0];
@@ -307,7 +307,7 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
     renderer::Camera camera;camera.m_position={0,2,-8};camera.m_aspect=1;camera.LookAt({0,0,4});
     for(int frame=0;frame<3;++frame){
         io.AddMousePosEvent(128,128);io.AddMouseButtonEvent(ImGuiMouseButton_Left,frame==1);
-        m_resources->AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGuizmo::BeginFrame();ImGui::Begin("Scene");
+        m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGuizmo::BeginFrame();ImGui::Begin("Scene");
         tool.Update(context,camera,1.0f/60,true,{0,0},{256,256});ImGui::End();ImGui::Render();m_bundle.renderer->EndFrame();m_frameOpen=false;
     }
     const auto preview=tool.PaintPreviewInputs(world);ASSERT_EQ(preview.size(),1u);ASSERT_EQ(preview[0].data->placements.size(),1u);EXPECT_EQ(preview[0].data->placements[0].id,93u);
@@ -348,7 +348,7 @@ float4 PSMain(float4 pixel:SV_POSITION):SV_Target0
     const auto settings=m_resources->CreateConstantBuffer(sizeof(math::Vector4));ASSERT_TRUE(shader.IsValid()&&state.IsValid()&&settings.IsValid());
     const auto render=[&](float altitude,float height){
         const math::Vector4 config{math::ToRad(altitude),height,math::ToRad(altitude),0};m_resources->Update(settings,&config,sizeof(config));
-        m_resources->AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});
+        m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});
         renderer::DrawCall draw;draw.shader=shader;draw.pipelineState=state;draw.vertexCount=3;draw.constantBuffers[13]=settings;m_bundle.renderer->Submit(draw,*m_resources);
         m_bundle.renderer->EndFrame();m_frameOpen=false;std::vector<float> pixels;uint32_t width=0,heightPixels=0;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target,*m_resources,pixels,width,heightPixels));EXPECT_EQ(width,256u);EXPECT_EQ(heightPixels,256u);return pixels;
@@ -386,7 +386,7 @@ float4 PSMain(float4 pixel:SV_POSITION):SV_Target0 { float value=saturate((pixel
     const auto shader=m_resources->LoadShader(path);const auto settings=m_resources->CreateConstantBuffer(sizeof(math::Vector4));
     const auto state=m_resources->CreatePipelineState({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});ASSERT_TRUE(shader.IsValid()&&settings.IsValid()&&state.IsValid());
     for(float amount:{0.0f,0.3f,1.0f}){
-        const math::Vector4 value{amount,0,0,0};m_resources->Update(settings,&value,sizeof(value));m_resources->AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;
+        const math::Vector4 value{amount,0,0,0};m_resources->Update(settings,&value,sizeof(value));m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;
         m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});renderer::DrawCall draw;draw.shader=shader;draw.pipelineState=state;draw.vertexCount=3;draw.constantBuffers[13]=settings;m_bundle.renderer->Submit(draw,*m_resources);
         m_bundle.renderer->EndFrame();m_frameOpen=false;std::vector<float> pixels;uint32_t width=0,height=0;ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target,*m_resources,pixels,width,height));ASSERT_EQ(width,256u);
         EXPECT_NEAR(pixels[255*4],1,0.0001f);for(size_t x=1;x<256;++x){EXPECT_TRUE(std::isfinite(pixels[x*4]));EXPECT_GE(pixels[x*4]+0.00001f,pixels[(x-1)*4])<<"amount="<<amount<<" x="<<x;}

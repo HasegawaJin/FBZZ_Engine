@@ -2639,7 +2639,7 @@ RenderCaptureFrame BeginCaptureFrame(const EditorContext& ctx, scene::Scene& sce
     capture.target = target;
     capture.frame = Time::frameCount;
     capture.revision = ctx.captureRevision;
-    capture.resourceEpoch = ctx.resources->CurrentEpoch();
+    capture.resourceEpoch = ctx.resources->Lifetime().CurrentEpoch();
     capture.sceneGeneration = scene.GetRenderSceneGeneration();
     capture.sceneName = runtimeSceneName;
     if (runtimeSceneName.empty())
@@ -2663,7 +2663,7 @@ void PublishCaptureFrame(EditorContext& ctx, RenderCaptureFrame capture)
     const auto& snapshot = renderer::RenderDebugOverlay::GetLastSnapshot();
     const auto& source = snapshot.gpuCurrentView;
     auto& destination = ctx.viewportCaptureFrames[capture.gameView ? 1 : 0];
-    if (source.applicationFrameSerial != ctx.resources->FrameStamp() ||
+    if (source.applicationFrameSerial != ctx.resources->Lifetime().FrameStamp() ||
         source.sceneGeneration != capture.sceneGeneration || source.resourceEpoch != capture.resourceEpoch.GetGeneration() ||
         source.outputId != capture.target.id || source.outputGeneration != capture.target.gen) {
         destination = {};
@@ -2758,7 +2758,7 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         }
         std::vector<scene::ScriptDebugDrawCommand> spatialDebugCommands;
         BuildSpatialDebugOverlay(m_ctx, *sceneViewScene, sceneRT.id, sceneRT.gen,
-            m_resources->FrameStamp(), spatialDebugCommands, sceneRenderSettings.shadowEnabled);
+            m_resources->Lifetime().FrameStamp(), spatialDebugCommands, sceneRenderSettings.shadowEnabled);
         uiOptions.spatialDebugCommands = spatialDebugCommands;
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
             m_playMode.IsInEditor() ? std::string{} : ActiveRuntime().ActiveSceneName());

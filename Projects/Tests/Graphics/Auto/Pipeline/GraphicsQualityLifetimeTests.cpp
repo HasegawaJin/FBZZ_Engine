@@ -215,28 +215,28 @@ protected:
                 EXPECT_EQ(trace.draws[offset + n].shader, n < 3 ? first.gbufferShader : first.gbufferSkinnedShader);
             }
         };
-        resources.AdvanceFrame(); renderer.BeginCpuFrame(1); renderer.BeginFrame();
+        resources.Lifetime().AdvanceFrame(); renderer.BeginCpuFrame(1); renderer.BeginFrame();
         const auto attempted = trace.attempted, created = trace.created, released = trace.released;
         draw(first, makeScene(1)); draw(second, makeScene(4));
         renderer.WaitForCpuFrame();
         ASSERT_EQ(trace.draws.size(), 12u); verify(1, 0, first.gbufferMaterialCB); verify(4, 6, second.gbufferMaterialCB);
         EXPECT_EQ(trace.attempted, attempted); EXPECT_EQ(trace.created, created); EXPECT_EQ(trace.released, released);
         renderer.EndFrame(); renderer.WaitForCpuFrame();
-        resources.AdvanceFrame(); renderer.BeginCpuFrame(2); renderer.BeginFrame();
+        resources.Lifetime().AdvanceFrame(); renderer.BeginCpuFrame(2); renderer.BeginFrame();
         draw(first, makeScene(7)); renderer.WaitForCpuFrame();
         ASSERT_EQ(trace.draws.size(), 18u); verify(7, 12, first.gbufferMaterialCB);
         EXPECT_EQ(trace.attempted, attempted); EXPECT_EQ(trace.created, created); EXPECT_EQ(trace.released, released);
         renderer.EndFrame(); renderer.WaitForCpuFrame();
         const auto old = first.gbufferMaterialCB;
-        resources.Reset(); prepare();
+        resources.Lifetime().Reset(); prepare();
         ASSERT_NE(first.gbufferMaterialCB, old);
-        resources.AdvanceFrame(); renderer.BeginCpuFrame(3); renderer.BeginFrame();
+        resources.Lifetime().AdvanceFrame(); renderer.BeginCpuFrame(3); renderer.BeginFrame();
         const auto resetAttempted = trace.attempted, resetCreated = trace.created, resetReleased = trace.released;
         draw(first, makeScene(10)); renderer.WaitForCpuFrame();
         ASSERT_EQ(trace.draws.size(), 24u); verify(10, 18, first.gbufferMaterialCB);
         EXPECT_EQ(trace.attempted, resetAttempted); EXPECT_EQ(trace.created, resetCreated); EXPECT_EQ(trace.released, resetReleased);
         renderer.EndFrame(); renderer.WaitForCpuFrame();
-        resources.PrepareRendererShutdown(); renderer.Shutdown();
+        resources.Lifetime().PrepareRendererShutdown(); renderer.Shutdown();
     }
 };
 
@@ -299,7 +299,7 @@ TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRe
     ASSERT_NE(source, nullptr);
     scene::PreparedMaterialParams prepared;
     prepared.source = source->ReadAuthoring(); prepared.shaderPath = prepared.source->Data().shaderPath;
-    prepared.resourceOwner = m_resources->GetInstanceId(); prepared.resourceEpoch = m_resources->CurrentEpoch();
+    prepared.resourceOwner = m_resources->GetInstanceId(); prepared.resourceEpoch = m_resources->Lifetime().CurrentEpoch();
     prepared.shader = m_resources->LoadShader(source->Authoring().shaderPath);
     prepared.shaderVersion = m_resources->GetShaderVersion();
     prepared.standardDescriptorVerified = true;
@@ -346,7 +346,7 @@ TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRe
     prepared.resourceOwner ^= 1u;
     verify(red, 0, 0.75f); verify(green, 1, 0.75f);
     prepared.resourceOwner = m_resources->GetInstanceId();
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     verify(red, 0, 0.75f); verify(green, 1, 0.75f);
 }
 
@@ -549,7 +549,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
     for (uint32_t step = 0; step < 4; ++step) {
         SCOPED_TRACE(step);
         auto& resources = (step % 2 == 0) ? *m_resources : second;
-        if (step == 3) resources.Reset();
+        if (step == 3) resources.Lifetime().Reset();
         const uint8_t white[]{255,255,255,255}, indicesPixels[]{0,0,0,0}, weights[]{255,0,0,0};
         const auto color = resources.CreateTexture(white, 1, 1);
         const auto splat = resources.CreateTexture(indicesPixels, 1, 1);
@@ -587,7 +587,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
         r::PassBuilder builder; pass.Setup(builder, context);
         r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
-        resources.AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
+        resources.Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
         const r::AdvancedGraphicsCB advanced{}; const r::ShadowConstantsCB shadow{}; const r::LightConstantsCB light{};
         resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
         resources.Update(handles.shadowCB, &shadow, sizeof(shadow)); resources.Update(handles.lightCB, &light, sizeof(light));
@@ -1057,7 +1057,7 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
         context.renderInputs = renderInputs;
 
         Begin();
-        context.frameStamp = m_resources->FrameStamp();
+        context.frameStamp = m_resources->Lifetime().FrameStamp();
         r::PrepareAdvancedConstants(context, view, {});
         const auto plan = r::PrepareViewRenderPlan(*m_resources, *m_bundle.renderer, settings, view, shared, handles);
         ASSERT_TRUE(plan.IsValid() && plan.rasterPlan.HasScreenSpaceInputs());
@@ -1203,7 +1203,7 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
     for (uint32_t step = 0; step < 4; ++step) {
         SCOPED_TRACE(step);
         auto& resources = step % 2 == 0 ? first : second;
-        if (step == 3) resources.Reset();
+        if (step == 3) resources.Lifetime().Reset();
         const auto target = resources.CreateRenderTarget(8,8,{1,r::Format::RGBA16F,false});
         r::RenderPassHandles handles;
         handles.postprocCB = resources.CreateConstantBuffer(sizeof(r::PostProcCB));
@@ -1220,7 +1220,7 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         r::RenderSettings settings; settings.postProcess.customEffects.push_back({});
         r::RenderPassContext context{{}, {*m_bundle.renderer, resources, m_camera, settings, target, ~0u, handles}};
         context.width = context.height = 8; context.renderInputs = scene; context.resourceRegistry.BindTarget("HDR", target);
-        resources.AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
+        resources.Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
         // 未記録のベイクは必ず黒として検出し、未初期化 GPU メモリの値へ依存しない。
         const r::PostProcCB clearConstants{};
         resources.Update(handles.postprocCB, &clearConstants, sizeof(clearConstants));
@@ -1236,7 +1236,7 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(target, resources, pixels, width, height));
         EXPECT_GT(pixels[(4*8+4)*4], 0.1f);
         scene->EditView().customPost[0].textures[0] = texture;
-        resources.AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
+        resources.Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
         m_bundle.renderer->SetRenderTarget(target, resources); m_bundle.renderer->Clear({0.1f,0.1f,0.1f,1});
         // CopyColor の入力 t5 は材質 t0 と別枠なので、HDR 合成用シェーダーへ渡す。
         scene->EditView().customPost[0].shader = resources.LoadShader((m_temp.File("Shaders") / "GraphicsQualityProbe.hlsl").generic_string());

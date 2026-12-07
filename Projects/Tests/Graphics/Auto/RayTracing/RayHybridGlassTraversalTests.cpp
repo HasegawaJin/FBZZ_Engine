@@ -133,7 +133,7 @@ protected:
         m_records = m_resources->CreateStructuredBuffer(records.data(), constants.instanceCount, sizeof(renderer::RayHitRecord));
         m_surfaces = m_resources->CreateStructuredBuffer(surfaces.data(), constants.instanceCount, sizeof(renderer::RaySurfaceRecord));
         EXPECT_TRUE(m_records && m_surfaces);
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         auto& device = *m_bundle.renderer;
         device.BeginFrame(); m_frameOpen = true;
         m_resources->Update(m_constants, &constants, sizeof(constants));

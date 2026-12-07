@@ -197,7 +197,7 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
         const float lightX = positionAndStrength.x;
         context.Lighting().stencilLight = {lightX,0,0,positionAndStrength.y};
         lights.pointLights[0] = {{lightX,0,0},10,{1,1,1},18};
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         resources.Update(handles.frameCB, &frame, sizeof(frame));
         resources.Update(handles.objectCB, &object, sizeof(object));
@@ -242,7 +242,7 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
         EXPECT_GT(clearAtShadow, shaded + .08f);
         EXPECT_NEAR(lit, clearAtLit, .005f);
     }
-    resources.Reset();
+    resources.Lifetime().Reset();
 }
 
 /// @brief Forward 専用の背景を半透明の前景より先に合成する。
@@ -346,7 +346,7 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                     scene->items.push_back(item);
                 }
                 context.renderInputs = scene;
-                resources.AdvanceFrame();
+                resources.Lifetime().AdvanceFrame();
                 device.BeginFrame();
                 resources.Update(handles.frameCB, &frame, sizeof(frame));
                 resources.Update(handles.lightCB, &light, sizeof(light));
@@ -379,7 +379,7 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
         }
         }
         }
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -467,7 +467,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             light.ambientColor = {};
             const renderer::ShadowConstantsCB shadow{};
             const renderer::AdvancedGraphicsCB advanced{};
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             resources.Update(handles.frameCB, &frame, sizeof(frame));
             resources.Update(handles.lightCB, &light, sizeof(light));
@@ -514,7 +514,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         EXPECT_VEC3_NEAR(emissionOnly, (math::Vector3{selfEmission.x, selfEmission.y, selfEmission.z}), 0.002f);
         EXPECT_VEC3_NEAR(render(0, 2, true, renderer::ParticleBlendMode::Alpha, selfEmission),
             emissionOnly * 2.0f, 0.004f);
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -614,7 +614,7 @@ TEST_F(DeferredEmissionTest, SlopedReceiverAvoidsPcfSelfShadowAndPreservesBlocke
         ASSERT_TRUE(frameCB && lightFrameCB && objectCB && materialCB && lightCB && shadowCB && postCB && advancedCB);
 
         const auto render = [&](int pcfRadius, float strength, bool hasBlocker) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             shadow.shadowPcfRadius = pcfRadius;
             shadow.shadowStrength = strength;
@@ -715,7 +715,7 @@ TEST_F(DeferredEmissionTest, SlopedReceiverAvoidsPcfSelfShadowAndPreservesBlocke
                 }
             }
         }
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -809,7 +809,7 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
 
         const auto drawAndRead = [&](GBufferMaterialCB material, bool occlude,
                                      math::Vector4 reflected = {}, bool rayEnabled = false) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             device.SetRenderTarget(rayResult, resources);
             device.Clear(reflected);
@@ -925,7 +925,7 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
         EXPECT_VEC3_NEAR(fallback, (withoutEnvironmentSpecular + math::Vector3{2, 2, 2}), 0.02f);
         EXPECT_VEC3_NEAR(drawAndRead(material, false, {reflected.x, reflected.y, reflected.z, 1}, true),
             (withoutEnvironmentSpecular + reflected), 0.02f);
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -984,7 +984,7 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
             && postCB.IsValid() && advancedCB.IsValid());
         const auto render = [&](renderer::ResourceHandle<renderer::TextureTag> normals,
             renderer::ResourceHandle<renderer::TextureTag> material) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             resources.Update(frameCB, &frame, sizeof(frame));
             resources.Update(lightCB, &light, sizeof(light));
@@ -1039,7 +1039,7 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
                 EXPECT_GT(uniform[4], varying[4] + 0.1f);
             }
         }
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -1076,7 +1076,7 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
         const auto advancedCB = resources.CreateConstantBuffer(sizeof(advanced));
         const auto render = [&](bool enabled, float validity, float ssrIntensity,
             math::Vector3 resolvedHdr = math::Vector3{0.125f, 0.25f, 0.5f}) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             device.SetRenderTarget(hdr, resources);
             device.Clear({resolvedHdr.x, resolvedHdr.y, resolvedHdr.z, 1});
@@ -1128,7 +1128,7 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
         EXPECT_GT(resolved.y, original.y);
         EXPECT_GT(resolved.z, original.z);
         EXPECT_VEC3_NEAR(render(true, 1, 1, resolvedReflection), resolved, 0.002f);
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -1181,7 +1181,7 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
             bool screenEnabled = true, bool tracedEnabled = true, bool resolveEnabled = true,
             math::Vector3 emissive = math::Vector3{0.5f, 1, 2}, float roughness = 0.25f, float metallic = 0,
             float glassMarker = 0, float resolveModeOverride = -1) {
-            resources.AdvanceFrame(); device.BeginFrame();
+            resources.Lifetime().AdvanceFrame(); device.BeginFrame();
             const auto clear = [&](auto target, math::Vector4 value) {
                 device.SetRenderTarget(target, resources); device.Clear(value);
             };
@@ -1326,7 +1326,7 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
         EXPECT_VEC3_NEAR(glassRender(glassSample, 2), glassRender({}, 2), 0.01f);
         EXPECT_VEC3_NEAR(glassRender(glassSample, 1, true, {8, 4, 2}, 2), math::Vector3{}, 0.001f);
         EXPECT_VEC3_NEAR(glassRender({}, 2, false, {8, 4, 2}, 2), math::Vector3{}, 0.001f);
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -1379,7 +1379,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::ExecuteSSRPass(context);
         EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
         context.passResources = nullptr;
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }
@@ -1454,7 +1454,7 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             advanced.ssrSteps = targetCase == TargetCase::THICKNESS_GAP ? 1 : 64;
             advanced.ssrThickness = thickness; advanced.ssrIntensity = intensity;
             advanced.ssrMaxDistance = maxDistance;
-            resources.AdvanceFrame(); device.BeginFrame();
+            resources.Lifetime().AdvanceFrame(); device.BeginFrame();
             device.SetViewport(0, 0, extent, extent);
             device.SetRenderTarget(hdr, resources); device.Clear({source.x, source.y, source.z, 1});
             device.SetRenderTarget(glassMarkerSource, resources); device.Clear({0, 0, 0, targetGlassMarker});
@@ -1607,7 +1607,7 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
                 EXPECT_FLOAT_EQ(value.z, 0); EXPECT_FLOAT_EQ(value.w, 0);
             }
         }
-        resources.Reset();
+        resources.Lifetime().Reset();
     }
     device.Shutdown();
 }

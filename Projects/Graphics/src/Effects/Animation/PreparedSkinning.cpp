@@ -42,7 +42,7 @@ std::shared_ptr<ResourceOwner> AcquireResourceOwner(const ResourceManager& resou
     }
     auto owner = std::make_shared<ResourceOwner>();
     owner->instance = resources.GetInstanceId();
-    owner->epoch = resources.CurrentEpoch();
+    owner->epoch = resources.Lifetime().CurrentEpoch();
     *empty = owner;
     return owner;
 }
@@ -113,7 +113,7 @@ std::shared_ptr<PreparedSkinningTicket> TicketFactory::Make(std::unique_ptr<Nati
 }
 bool TicketFactory::MatchesFacade(const ResourceManager& resources, const IRenderer& facade)
 {
-    return &resources.m_renderer == &facade && !resources.m_rendererDetached;
+    return &resources.m_renderer == &facade && !resources.Lifetime().IsRendererDetached();
 }
 } // namespace prepared_skinning_detail
 

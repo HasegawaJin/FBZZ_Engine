@@ -188,7 +188,7 @@ void FontPreviewView::ReleaseResources(renderer::ResourceManager& resources)
 
 void FontPreviewView::ReleaseTexture()
 {
-    if (auto* resources = renderer::ResourceManager::FindOwner(m_texture.owner)) {
+    if (auto* resources = renderer::ResourceLifetime::FindOwner(m_texture.owner)) {
         resources->Release(m_texture);
     }
     m_texture = {};

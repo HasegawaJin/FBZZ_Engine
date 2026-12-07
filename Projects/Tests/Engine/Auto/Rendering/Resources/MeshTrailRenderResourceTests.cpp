@@ -143,7 +143,7 @@ TEST_F(MeshTrailRenderResourceTest, ResetRecreatesColorMaterialAndCleanSkinningB
     ASSERT_GE(expected.size(), sizeof(pose));
     EXPECT_EQ(std::memcmp(expected.data(), &pose, sizeof(pose)), 0);
 
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     SetMesh(*m_resources, true);
     const auto recreated = Extract(m_device, *m_resources);
 

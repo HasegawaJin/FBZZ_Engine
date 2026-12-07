@@ -22,7 +22,7 @@
 #include <Graphics/Renderer/Resources/BindlessIndices.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include "../../Resources/ResourceManagerLifetime.hpp"
+#include <Graphics/Renderer/Resources/ResourceLifetime.hpp>
 /// @note RT → PNG エンコードは AI 連携用の共通処理。
 #include "../RenderTargetCapture.hpp"
 #include <DirectXTex.h>

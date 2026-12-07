@@ -124,7 +124,7 @@ struct PreviewLineGpu final : renderer::IGpuResourceOwner {
 /// @param[in,out] resources 持ち主の登録先。
 [[nodiscard]] inline PreviewLineGpu& LineGpu(renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<PreviewLineGpu>();
+    return resources.Lifetime().AcquireOwnedSystem<PreviewLineGpu>();
 }
 
 /// @note DebugDraw.hlsl の頂点入力と同じ並び。

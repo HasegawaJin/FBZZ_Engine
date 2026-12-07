@@ -145,7 +145,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     }
     renderer::SizedRenderTarget& s_causticsDepthRT = *ctx.handles.causticsDepthRT;
 
-    const auto& owned = ctx.resources.AcquireOwnedSystem<CausticsResources>();
+    const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
     const auto fallbackCaustics = owned.fallbackCaustics;
     const auto depthCopyShader = owned.depthCopyShader;
     if (!depthCopyShader.IsValid() || (!source.texture.IsValid() && !fallbackCaustics.IsValid())) {
@@ -253,7 +253,7 @@ void WaterCausticsPass::RequestPipelines(PipelineRequestSink& sink, const Render
 
     // 深度のコピー先はビューが持つ描画ターゲットで、最初の Execute の Ensure まで存在しない。
     // 資源を引かず、Ensure と同じ記述子から描画先の構成を明示して、初回フレームから要求する。
-    const auto& owned = ctx.resources.AcquireOwnedSystem<CausticsResources>();
+    const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<CausticsResources>();
     PipelineRequest depthCopy;
     depthCopy.shader = owned.depthCopyShader;
     depthCopy.pipelineState = h.defaultPSO;

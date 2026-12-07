@@ -60,16 +60,16 @@ int Measure(int argc, char** argv)
         }
         constexpr int WARMUP = 120;
         for (int frame = 0; frame < samples + WARMUP; ++frame) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             const auto start = std::chrono::steady_clock::now();
             r.BeginCpuFrame(frame + 1); r.BeginFrame();
             if (gpu) r.SetRenderTarget(output, resources);
             for (int view = 0; view < views; ++view) {
                 renderer::GpuProfilerViewMetadata metadata;
                 metadata.viewId = view + 1; metadata.width = metadata.height = 32;
-                metadata.applicationFrameSerial = resources.FrameStamp();
+                metadata.applicationFrameSerial = resources.Lifetime().FrameStamp();
                 metadata.sceneGeneration = 1; metadata.planGeneration = 1;
-                metadata.resourceEpoch = resources.CurrentEpoch().GetGeneration();
+                metadata.resourceEpoch = resources.Lifetime().CurrentEpoch().GetGeneration();
                 metadata.outputId = output.id; metadata.outputGeneration = output.gen;
                 const bool opened = queued ? r.GpuProfRecordView(metadata) : r.GpuProfBeginView(metadata);
                 for (int pass = 0; pass < 16; ++pass) {

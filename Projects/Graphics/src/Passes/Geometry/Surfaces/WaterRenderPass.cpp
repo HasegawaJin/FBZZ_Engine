@@ -204,7 +204,7 @@ struct WaterCameraCB {
 static_assert(sizeof(WaterCameraCB) == 288);
 
 /// @brief 水面描画が ResourceManager ごとに 1 つ持つ GPU 資源。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
 /// @note 描画関数は作られた資源を使うだけで、リセット世代は見ない。
 struct WaterDrawResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> waterShader, selectionShader, copyColorShader, depthCopyShader;
@@ -293,7 +293,7 @@ void WaterDrawResources::CreateResources(ResourceManager& resources)
 
 WaterDrawResources& GetWaterDrawResources(ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<WaterDrawResources>();
+    return resources.Lifetime().AcquireOwnedSystem<WaterDrawResources>();
 }
 
 /// @note GUID and path loads can have different handles for the same standard water shader.
@@ -957,7 +957,7 @@ void WaterDetailNoiseOwner::CreateResources(ResourceManager& resources)
 
 const WaterDetailNoise& GetWaterDetailNoise(renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<WaterDetailNoiseOwner>().noise;
+    return resources.Lifetime().AcquireOwnedSystem<WaterDetailNoiseOwner>().noise;
 }
 
 bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources)

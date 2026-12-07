@@ -22,7 +22,7 @@
 #include <Graphics/Renderer/Resources/BindlessIndices.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
-#include "../../Resources/ResourceManagerLifetime.hpp"
+#include <Graphics/Renderer/Resources/ResourceLifetime.hpp>
 /// @note RT → PNG エンコードは AI 連携用の共通処理。
 #include "../RenderTargetCapture.hpp"
 #include <cstring>
@@ -138,7 +138,7 @@ DX12RenderTarget* DX12Renderer::ResolveCurrentRenderTarget(ResourceManager* reso
     if (!m_currentRenderTargetHandle.IsValid()) {
         return nullptr;
     }
-    auto* owner = resources ? resources : FindLiveResourceManager(m_currentRenderTargetOwner);
+    auto* owner = resources ? resources : ResourceLifetime::FindOwner(m_currentRenderTargetOwner);
     if (!owner || owner->GetInstanceId() != m_currentRenderTargetOwner) {
         return nullptr;
     }
@@ -151,7 +151,7 @@ DX12RenderTarget* DX12Renderer::ResolveCurrentColorAttachment(uint32_t index, Re
     if (index >= m_currentColorAttachmentCount) {
         return nullptr;
     }
-    auto* owner = resources ? resources : FindLiveResourceManager(m_currentRenderTargetOwner);
+    auto* owner = resources ? resources : ResourceLifetime::FindOwner(m_currentRenderTargetOwner);
     if (!owner || owner->GetInstanceId() != m_currentRenderTargetOwner) {
         return nullptr;
     }

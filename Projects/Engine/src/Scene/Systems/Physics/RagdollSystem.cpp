@@ -72,7 +72,7 @@ void UploadBoneMatrices(AnimatorComponent& animator, renderer::ResourceManager& 
                                        static_cast<std::size_t>(asset::MAX_SKINNING_BONES)); ++i) {
         cb.boneMatrices[i] = animator.boneMatrices[i];
     }
-    resources.Update(animator.skinningBuffer, &cb, sizeof(SkinningCB));
+    resources.Update(animator.skinningBuffer.Get(), &cb, sizeof(SkinningCB));
 }
 
 /// @note 行優先、平行移動は 4 列目。

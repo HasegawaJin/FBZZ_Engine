@@ -242,7 +242,7 @@ void SceneManager::SetResourceManager(renderer::ResourceManager* resources)
 
 renderer::ResourceManager* SceneManager::GetResourceManager() const
 {
-    return renderer::ResourceManager::FindOwner(m_resourceOwner);
+    return renderer::ResourceLifetime::FindOwner(m_resourceOwner);
 }
 
 void SceneManager::ReleaseOwnedScene()

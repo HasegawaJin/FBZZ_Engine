@@ -119,7 +119,7 @@ struct InstanceSource {
     bool vegetationPrepared=false;
 };
 /// @brief 配置物の描画が ResourceManager ごとに 1 つ持つ GPU 資源と常駐データ。
-/// @note 寿命は ResourceManager::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
+/// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
 /// @note generation は Reset のたびに進む。1 フレームの途中で資源が作り直されたかを、提出待ちの状態が見分けるために使う。
 struct InstanceResources final : IGpuResourceOwner {
     uint64_t generation=0; ///< 解放のたびに進む世代。Reset をまたいだ提出待ちの状態を無効にする。
@@ -235,8 +235,8 @@ bool MakeResidentGpuRoom(ResourceManager& resources,InstanceResources& cache,uin
 
 InstanceResources& Resources(ResourceManager& manager)
 {
-    auto& cache=manager.AcquireOwnedSystem<InstanceResources>();
-    const uint64_t frame=manager.FrameStamp();
+    auto& cache=manager.Lifetime().AcquireOwnedSystem<InstanceResources>();
+    const uint64_t frame=manager.Lifetime().FrameStamp();
     if (cache.lastSweepFrame!=frame) {
         cache.lastSweepFrame=frame;
         cache.evictionFrame=UINT64_MAX;
@@ -260,9 +260,9 @@ bool MatchesSource(const InstanceSource& source,const RenderInstanceInput& input
 }
 void UpdateWindFrame(RenderPassContext& ctx,InstanceResources& cache)
 {
-    if (cache.windStamp != ctx.resources.FrameStamp()) {
+    if (cache.windStamp != ctx.resources.Lifetime().FrameStamp()) {
         cache.previousWindTime = cache.windStamp == UINT64_MAX ? ctx.time : cache.windTime;
-        cache.windTime = ctx.time; cache.windStamp = ctx.resources.FrameStamp();
+        cache.windTime = ctx.time; cache.windStamp = ctx.resources.Lifetime().FrameStamp();
     }
     PostProcCB windFrame{}; windFrame.time = cache.windTime; windFrame.customParameters[0] = cache.previousWindTime;
     ctx.resources.Update(cache.windFrame,&windFrame,sizeof(windFrame));
@@ -390,7 +390,7 @@ void PrepareVegetationCells(InstanceSource& source)
 template<typename SubmitPending>
 InstanceSource* Source(RenderPassContext& ctx,InstanceResources& cache,const RenderInstanceInput& input,SubmitPending&& submitPending)
 {
-    const uint64_t frame=ctx.resources.FrameStamp();
+    const uint64_t frame=ctx.resources.Lifetime().FrameStamp();
     auto& source=cache.sources[input.identity]; source.lastSeen=frame;
     const bool unchanged=MatchesSource(source,input);
     if (source.preparedFrame==frame) {
@@ -1382,9 +1382,9 @@ void Execute(RenderPassContext& ctx, const InstancePassPlan& plan)
     }
     auto& cache=Resources(ctx.resources);
     const auto resourceGeneration=cache.generation;
-    const auto resourceFrame=ctx.resources.FrameStamp();
+    const auto resourceFrame=ctx.resources.Lifetime().FrameStamp();
     const auto resourcesCurrent=[&] {
-        return cache.generation==resourceGeneration && ctx.resources.FrameStamp()==resourceFrame;
+        return cache.generation==resourceGeneration && ctx.resources.Lifetime().FrameStamp()==resourceFrame;
     };
     UpdateWindFrame(ctx,cache);
     auto frame=MakeCameraFrameCB(ctx.camera,ctx.taaJitterNdcX,ctx.taaJitterNdcY);
@@ -1615,7 +1615,7 @@ struct PreparedInstanceShadowBatch::State {
 
     bool ResourcesCurrent(const ResourceManager& resources) const
     {
-        return cache->generation==generation && resources.FrameStamp()==frame;
+        return cache->generation==generation && resources.Lifetime().FrameStamp()==frame;
     }
 };
 
@@ -1643,9 +1643,9 @@ uint32_t InstanceShadowOcclusionViewMask(RenderPassContext& context,std::span<co
 
     // 持ち主は Manager ごとに 1 つで、Reset のたびに常駐データを空にする。まだ作られていなければ空の表を引く。
     static const InstanceResources::SourceMap NO_SOURCES;
-    const auto* ownedCache=context.resources.TryGetOwnedSystem<InstanceResources>();
+    const auto* ownedCache=context.resources.Lifetime().TryGetOwnedSystem<InstanceResources>();
     const auto& sources=ownedCache ? ownedCache->sources : NO_SOURCES;
-    const uint64_t frame=context.resources.FrameStamp();
+    const uint64_t frame=context.resources.Lifetime().FrameStamp();
     uint32_t mask=0;
     for (const auto& input : scene->View().instances) {
         if (!input.castShadows || input.selectionOnly || !HasValidInput(context,input)
@@ -1693,7 +1693,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
     state.scene=scene;
     state.cache=&cache;
     state.generation=cache.generation;
-    state.frame=ctx.resources.FrameStamp();
+    state.frame=ctx.resources.Lifetime().FrameStamp();
     state.policy=PreparedInstanceShadowBatch::State::CapturePolicy(ctx);
     state.views.reserve(views.size());
     for (const auto& view : views) {
@@ -1885,7 +1885,7 @@ void RequestInstancePipelines(PipelineRequestSink& sink, const RenderPassContext
     if (!ctx.renderInputs || ctx.renderInputs->View().instances.empty()) {
         return;
     }
-    auto& cache = ctx.resources.AcquireOwnedSystem<InstanceResources>();
+    auto& cache = ctx.resources.Lifetime().AcquireOwnedSystem<InstanceResources>();
     const bool forwardPass = pass == InstancePass::FORWARD;
     const bool shadowPass = pass == InstancePass::SHADOW;
     const bool capturePass = pass == InstancePass::CAPTURE;

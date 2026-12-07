@@ -244,13 +244,13 @@ struct TerrainPaintLibrary::Impl {
     /// @brief resources の持ち主 (サムネイル) を返す。Begin で resources を設定した後だけ呼ぶ。
     std::unordered_map<std::string, PaintThumbnail>& Thumbnails()
     {
-        return resources->AcquireOwnedSystem<PaintThumbnailOwner>().thumbnails;
+        return resources->Lifetime().AcquireOwnedSystem<PaintThumbnailOwner>().thumbnails;
     }
 
     void Release()
     {
         if (resources && resources->GetInstanceId() == resourceId) {
-            if (auto* owner = resources->TryGetOwnedSystem<PaintThumbnailOwner>()) {
+            if (auto* owner = resources->Lifetime().TryGetOwnedSystem<PaintThumbnailOwner>()) {
                 owner->ReleaseResources(*resources);
             }
         }

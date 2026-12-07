@@ -73,7 +73,7 @@ ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<
     if (index == 3) {
         return {};
     }
-    InstanceBatchGpu& cache = ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>();
+    InstanceBatchGpu& cache = ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>();
     if (!cache.deformedShadersLoaded) {
         const char* paths[] = {"Assets/Shaders/Pipeline/Deferred/GBufferDeformedInstanced.hlsl",
             "Assets/Shaders/Pipeline/Shadow/ShadowMapDeformedInstanced.hlsl",
@@ -99,7 +99,7 @@ RenderSkinningWriteReceipt* FindDeformedWrite(RenderPassContext& ctx, ResourceHa
     if (!receipt.ownedPath || receipt.writes.size() > MAX_MEMOIZED_OUTPUTS
         || receipt.resourceInstance != ctx.resources.GetInstanceId()
         || !receipt.resourceEpoch.IsCurrent(ctx.resources)
-        || receipt.resourceFrame != ctx.resources.FrameStamp()) {
+        || receipt.resourceFrame != ctx.resources.Lifetime().FrameStamp()) {
         return nullptr;
     }
     for (auto& write : receipt.writes) {
@@ -305,7 +305,7 @@ void InstanceBatcher::Flush()
         renderer::DrawCall gpuCall = m_prototype;
         gpuCall.shader = m_instancedShader;
         BindObjectConstants(gpuCall, PerObjectCB{});
-        if (m_ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
+        if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
             // SubmitStatic already enqueued the draw; only publish candidate statistics here.
             if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall); }
             else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(gpuCall); m_ctx.statsTriangleCount += DrawCallTriangleCount(gpuCall); }
@@ -326,7 +326,7 @@ void InstanceBatcher::Flush()
         call.indirectReadBuffers = vertices;
         if (ready) {
             BindObjectConstants(call, PerObjectCB{});
-            if (m_ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
+            if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
                 if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call); }
                 else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(call); m_ctx.statsTriangleCount += DrawCallTriangleCount(call); }
                 return;
@@ -358,7 +358,7 @@ void InstanceBatcher::Flush()
             return buffer && buffer->GetContentVersion() && buffer->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
         }));
     if (canUploadBatch) {
-        instanceBuffer = m_ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>().instancePool.Acquire(
+        instanceBuffer = m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instancePool.Acquire(
             m_ctx.resources, pending.size(), static_cast<std::uint32_t>(deformedBatch ? sizeof(DeformedInstanceData) : sizeof(PerInstanceData)));
     }
 
@@ -439,7 +439,7 @@ void InstanceBatcher::BindObjectConstants(renderer::DrawCall& call, const PerObj
 void ReleaseInstanceBatchCaches(renderer::ResourceManager& resources)
 {
     // 終了処理など、持ち主を新しく作らずに返したい呼び出し側のための入口。Reset では持ち主のフックが返す。
-    if (auto* gpu = resources.TryGetOwnedSystem<InstanceBatchGpu>()) {
+    if (auto* gpu = resources.Lifetime().TryGetOwnedSystem<InstanceBatchGpu>()) {
         gpu->ReleaseResources(resources);
     }
 }

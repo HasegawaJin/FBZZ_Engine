@@ -367,7 +367,7 @@ FluidViewportBakedAtlas& FluidViewportRefreshBakedAtlas(EditorContext& ctx, Stat
         return baked;
     }
     // 走査し直したら前の参照は捨てる。
-    auto& atlasTexture = ctx.resources->AcquireOwnedSystem<FluidBakedAtlasTextureOwner>();
+    auto& atlasTexture = ctx.resources->Lifetime().AcquireOwnedSystem<FluidBakedAtlasTextureOwner>();
     atlasTexture.ReleaseResources(*ctx.resources);
     // 同じ名前へ焼き直したときは、パスキャッシュが前の絵を返し続ける。
     if (baked.found && !previous.empty() && baked.atlasAssetPath == previous) {
@@ -387,7 +387,7 @@ ImTextureID FluidViewportBakedTexture(EditorContext& ctx, FluidViewportBakedAtla
     }
 
     // デバイスリセットで前のハンドルが無効になる扱いは、持ち主の ReleaseResources が受け持つ。
-    auto& atlasTexture = ctx.resources->AcquireOwnedSystem<FluidBakedAtlasTextureOwner>();
+    auto& atlasTexture = ctx.resources->Lifetime().AcquireOwnedSystem<FluidBakedAtlasTextureOwner>();
     if (atlasTexture.texture.IsValid() && ctx.resources->Get(atlasTexture.texture) == nullptr) {
         // 誰かがキャッシュから外した (ホットリロード・削除)。引き直しは 1 回だけ許す。
         atlasTexture.texture = {};

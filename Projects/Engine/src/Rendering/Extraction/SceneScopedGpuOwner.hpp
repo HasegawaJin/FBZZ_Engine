@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 
 /// @note 使い方: Entry を定義して SceneScopedGpuOwner<Entry> を継承した型を作り、
-/// @note ResourceManager::AcquireOwnedSystem<T>() で得る。Entry は ReleaseGpu(ResourceManager&) を持つこと。
+/// @note ResourceLifetime::AcquireOwnedSystem<T>() で得る。Entry は ReleaseGpu(ResourceManager&) を持つこと。
 /// @note Entity 単位の解放が要る Entry は OnEntityReleased(uint64_t sceneGeneration, EntityID, SceneGpuEntityKind, ResourceManager&) も持つ。
 /// @note Scene の解放は SceneReleaseNotifier の通知で受け、Reset では ReleaseResources が全 Entry を返す。
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）

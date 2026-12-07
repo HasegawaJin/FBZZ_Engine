@@ -181,12 +181,12 @@ void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCach
     material_demand_detail::ExtractionDepthScope extractionDepth;
     renderer::material_transfer_detail::MaterialTransferPayloadScope materialTransferPayloads(context.resources);
     // 抽出開始時の資源フレームとリセット版を基準に、材質 callback 後の資源状態を照合する。
-    const uint64_t resourceFrame = context.resources.FrameStamp();
+    const uint64_t resourceFrame = context.resources.Lifetime().FrameStamp();
     context.frameStamp = resourceFrame;
     MaterialDemandTraceScope materialDemandTrace(context);
     const RenderSelectionLookup selection(context.settings.selectedObjects);
 
-    const renderer::ResourceEpoch resourceEpoch = context.resources.CurrentEpoch();
+    const renderer::ResourceEpoch resourceEpoch = context.resources.Lifetime().CurrentEpoch();
     const bool rayTracingInputs = CurrentRayMaterialInputs(context);
     PrepareSurfaceCaptureMaterials(context);
     // 同一フレームの姿勢はビュー間で共有できる。ビュー固有の材質・選択・変形入力は別に持つ。

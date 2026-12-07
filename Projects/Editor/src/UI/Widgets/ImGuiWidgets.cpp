@@ -249,7 +249,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
         util::FileSystem::PathFromUtf8(metaPath), ec);
 
     AssignedSpriteThumb& cached =
-        s_thumbnailResources->AcquireOwnedSystem<AssignedSpriteThumbOwner>().cache[reference];
+        s_thumbnailResources->Lifetime().AcquireOwnedSystem<AssignedSpriteThumbOwner>().cache[reference];
     if (cached.resolved && cached.metaWriteTime == metaWriteTime) {
         return cached;
     }
@@ -352,7 +352,7 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
     }
 
     TexturePreviewCacheEntry& entry =
-        s_thumbnailResources->AcquireOwnedSystem<TexturePreviewCacheOwner>().cache[reference];
+        s_thumbnailResources->Lifetime().AcquireOwnedSystem<TexturePreviewCacheOwner>().cache[reference];
     if (entry.resolved) {
         return entry.preview;
     }

@@ -155,7 +155,7 @@ TEST_F(ParticleGpuOwnershipTest, AlternatingManagersRecreateEmitterBuffersAndRet
 TEST_F(ParticleGpuOwnershipTest, ResetRecreatesEmitterAndMaterialResourcesWithoutReleasingUnrelatedBuffers)
 {
     const auto initial = Extract(m_device, *m_resources);
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     const auto unrelated = m_resources->CreateConstantBuffer(16);
     const auto recreated = Extract(m_device, *m_resources);
     EXPECT_TRUE(recreated.simulate);

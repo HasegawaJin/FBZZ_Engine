@@ -7,7 +7,6 @@
 #include "SkyLightingTextureBit.hpp"
 #include "../Geometry/PreparedSkinningBackend.hpp"
 #include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
-#include "ResourceManagerLifetime.hpp"
 #include "../Materials/MaterialTransferPayload.hpp"
 #include "Buffers/BufferStateReadScope.hpp"
 #include <Graphics/Renderer/Shaders/BuiltinShader.hpp>

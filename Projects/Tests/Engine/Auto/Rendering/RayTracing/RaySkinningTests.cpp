@@ -279,7 +279,7 @@ protected:
     {
         ASSERT_FALSE(m_frameOpen);
         ++m_frame;
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_frameOpen = true;
     }
@@ -480,7 +480,7 @@ TEST_F(ThreadedRaySkinningTest, GroupedBufferReadRejectsAComponentReplacedByTheW
     BeginFrame();
     const auto lifetime = m_scene.GetComponentLifetime<scene::SkinnedMeshRenderer>(m_object);
     {
-        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->FrameStamp(), [&] {
+        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->Lifetime().FrameStamp(), [&] {
             m_scene.RemoveComponent<scene::SkinnedMeshRenderer>(m_object);
             Object().AddComponent<scene::SkinnedMeshRenderer>().model = m_model.get();
         });
@@ -505,7 +505,7 @@ TEST_F(ThreadedRaySkinningTest, GroupedBufferReadRejectsAClearedSceneAndUsesTheR
     BeginFrame();
     const auto generation = m_scene.GetRenderSceneGeneration();
     {
-        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->FrameStamp(), [&] {
+        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->Lifetime().FrameStamp(), [&] {
             m_scene.Clear();
             auto& replacement = m_scene.CreateGameObject("GroupedReadReplacement");
             m_object = replacement.GetID();
@@ -534,7 +534,7 @@ TEST_F(ThreadedRaySkinningTest, GroupedBufferReadRestoresOutputSlotsClearedOnThe
     BeginFrame();
     const auto lifetime = m_scene.GetComponentLifetime<scene::SkinnedMeshRenderer>(m_object);
     {
-        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->FrameStamp(), [&] {
+        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->Lifetime().FrameStamp(), [&] {
             Skinned().skinnedVertexBuffers.clear();
             Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 2});
         });
@@ -729,7 +729,7 @@ TEST_F(RaySkinningTest, OwnedBatchNeverPublishesOldOutputWhenResourceFrameReject
     context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     context.width = context.height = 1;
     bool changedFrame = false;
-    if (OwnedSkinningComparisonRequested()) facade.beforeOperation = [&] { m_resources->AdvanceFrame(); changedFrame = true; };
+    if (OwnedSkinningComparisonRequested()) facade.beforeOperation = [&] { m_resources->Lifetime().AdvanceFrame(); changedFrame = true; };
     scene::ExecuteSkinningComputePass(context);
     scene::PrepareViewRenderInputs(context); m_snapshot = context.renderInputs;
     EXPECT_EQ(changedFrame, OwnedSkinningComparisonRequested());
@@ -846,7 +846,7 @@ TEST_F(RaySkinningTest, SameFramePoseAndExactBitChangesInvalidateAReusedSignatur
     for (size_t index = 0; index < tailBits.size(); ++index)
         Animator().boneMatrices.back().m[index / 4][index % 4] = std::bit_cast<float>(tailBits[index]);
     BeginFrame();
-    const uint64_t resourceFrame=m_resources->FrameStamp();
+    const uint64_t resourceFrame=m_resources->Lifetime().FrameStamp();
     EXPECT_EQ(ExecuteView(),1u);
     const size_t tailOffset = 1 + 2 * tailBits.size();
     const size_t suffixOffset = tailOffset + tailBits.size();
@@ -881,7 +881,7 @@ TEST_F(RaySkinningTest, SameFramePoseAndExactBitChangesInvalidateAReusedSignatur
         EXPECT_TRUE(std::equal(suffix.begin(), suffix.end(), Skinned().gpuSkinningContent.begin() + suffixOffset));
         EXPECT_EQ(ExecuteView(), 0u);
     }
-    EXPECT_EQ(m_resources->FrameStamp(),resourceFrame);
+    EXPECT_EQ(m_resources->Lifetime().FrameStamp(),resourceFrame);
     const auto pixels=ReadAndEndFrame();
     ASSERT_EQ(pixels.size(),4u);
     EXPECT_NEAR(pixels[2],3.0f,0.001f);
@@ -1732,7 +1732,7 @@ TEST_F(RaySkinningTest, WrongStrideOrNonWritableOutputNeverReusesACachedPose)
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 1u);
     ReadAndEndFrame();
-    m_resources->Release(Skinned().skinnedVertexBuffers[0]);
+    m_resources->Release(Skinned().skinnedVertexBuffers[0].Get());
     const auto wrongStride = m_resources->CreateGpuWritableVertexBuffer(3 * sizeof(renderer::SkinnedVertex),
         sizeof(renderer::SkinnedVertex));
     ASSERT_TRUE(wrongStride.IsValid());
@@ -1746,7 +1746,7 @@ TEST_F(RaySkinningTest, WrongStrideOrNonWritableOutputNeverReusesACachedPose)
     auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u); EXPECT_NEAR(pixels[2], 1, 0.001f);
 
-    m_resources->Release(Skinned().skinnedVertexBuffers[0]);
+    m_resources->Release(Skinned().skinnedVertexBuffers[0].Get());
     const auto nonWritable = m_resources->CreateVertexBuffer(nullptr, 3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     ASSERT_TRUE(nonWritable.IsValid());
     Skinned().skinnedVertexBuffers[0] = nonWritable;
@@ -1800,7 +1800,7 @@ TEST_F(RaySkinningTest, ResourceResetRecreatesStaleOutputAndNeverReusesPreviousD
     EXPECT_NEAR(first[2], 1, 0.001f);
     // シェーダーの作成順を逆にしてアドレスの再利用を検証する。PSO は新しいバイトコードに対応したものを使う。
     for (uint32_t iteration = 0; iteration < 6; ++iteration) {
-        m_resources->Reset();
+        m_resources->Lifetime().Reset();
         CreateReadResources((iteration & 1u) == 0);
         auto& mesh = *m_model->meshes[0];
         const float expected = 9 + static_cast<float>(iteration);
@@ -2431,7 +2431,7 @@ TEST_F(RaySkinningTest, NativePreparedTicketRejectsResetWithoutPublishingReceipt
     ASSERT_TRUE(completed->IsWriteCurrent(0));
     const auto previous = ticket->Writes()[0].previousVersion;
     EndFrameWithoutRead();
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     EXPECT_FALSE(renderer::SubmitPreparedSkinning(ticket));
     EXPECT_FALSE(ticket->Writes()[0].recorded);
     EXPECT_EQ(ticket->Writes()[0].resultingVersion, previous);
@@ -2572,7 +2572,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandWaitPumpCancelsPreparationBeforeSceneMu
     context.frustumCullingEnabled = false;
     {
         scene::skinning_demand_detail::GpuOutputDemandScope demand(context);
-        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->FrameStamp(), [&] {
+        SkinningBufferReadPumpScope pump(*m_bundle.renderer, m_resources->Lifetime().FrameStamp(), [&] {
             Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 2});
         });
         scene::ExecuteSkinningComputePass(context);

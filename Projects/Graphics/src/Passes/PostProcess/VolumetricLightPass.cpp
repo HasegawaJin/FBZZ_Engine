@@ -75,7 +75,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         return;
     }
 
-    const auto& owned = resources.AcquireOwnedSystem<VolumetricLightResources>();
+    const auto& owned = resources.Lifetime().AcquireOwnedSystem<VolumetricLightResources>();
     const auto upsampleShader = owned.upsampleShader;
     const auto copyShader = owned.copyShader;
     const auto additivePSO = owned.additivePSO;
@@ -274,7 +274,7 @@ bool VolumetricLightPass::IsEnabled(const RenderPassContext& ctx) const
 void VolumetricLightPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassContext& ctx) const
 {
     // 空気の体積光は積分結果を HDR へ加算する全画面コピーで書き足す。
-    const auto& owned = ctx.resources.AcquireOwnedSystem<VolumetricLightResources>();
+    const auto& owned = ctx.resources.Lifetime().AcquireOwnedSystem<VolumetricLightResources>();
     RequestDrawPipeline(sink, owned.copyShader, owned.additivePSO, ctx.resourceRegistry.Target(resname::HDR));
 }
 

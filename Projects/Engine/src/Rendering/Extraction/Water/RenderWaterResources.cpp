@@ -133,7 +133,7 @@ void WaterRenderCache::ReleaseGpu(renderer::ResourceManager& resources)
 
 WaterRenderCache& WaterRenderCache::Acquire(Scene& scene, renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<WaterRenderOwner>().Acquire(scene.GetRenderSceneGeneration());
+    return resources.Lifetime().AcquireOwnedSystem<WaterRenderOwner>().Acquire(scene.GetRenderSceneGeneration());
 }
 
 /// @note フラグを消す前にシーンを描く全リソース管理元へ変更を伝える。

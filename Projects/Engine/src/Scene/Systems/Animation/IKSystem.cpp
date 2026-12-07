@@ -148,7 +148,7 @@ void UploadBoneMatrices(AnimatorComponent& animator, renderer::ResourceManager& 
         cb.boneMatrices[i] = animator.boneMatrices[i];
     }
 
-    resources.Update(animator.skinningBuffer, &cb, sizeof(SkinningCB));
+    resources.Update(animator.skinningBuffer.Get(), &cb, sizeof(SkinningCB));
 }
 
 /// @note TipBone 以下の子孫を、TipBone の移動量だけ平行移動して FK ワールド回転を維持する。

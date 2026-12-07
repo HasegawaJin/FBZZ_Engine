@@ -20,7 +20,7 @@ namespace fbzz::scene::render_extraction_detail {
 
 RenderMaterialResolver::RenderMaterialResolver(renderer::ResourceManager* resources)
     : m_resources(resources), m_resourceOwner(resources ? resources->GetInstanceId() : 0),
-      m_epoch(resources ? resources->CurrentEpoch() : renderer::ResourceEpoch{}),
+      m_epoch(resources ? resources->Lifetime().CurrentEpoch() : renderer::ResourceEpoch{}),
       m_shaderVersion(resources ? resources->GetShaderVersion() : 0),
       m_assetGeneration(asset::AssetManager::GetAssetGeneration()) {}
 
@@ -97,7 +97,7 @@ renderer::GeometryMaterialInput RenderMaterialResolver::ExtractCapabilities(cons
 void RenderMaterialResolver::RefreshCapabilitiesEpoch()
 {
     const auto owner = m_resources ? m_resources->GetInstanceId() : 0;
-    const auto epoch = m_resources ? m_resources->CurrentEpoch() : renderer::ResourceEpoch{};
+    const auto epoch = m_resources ? m_resources->Lifetime().CurrentEpoch() : renderer::ResourceEpoch{};
     const auto shader = m_resources ? m_resources->GetShaderVersion() : 0;
     const auto assets = asset::AssetManager::GetAssetGeneration();
     if (m_resourceOwner == owner && m_epoch == epoch && m_shaderVersion == shader && m_assetGeneration == assets) {
@@ -129,7 +129,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
     auto [found, inserted] = m_prepared.try_emplace(snapshot);
     auto& cached = found->second;
     const auto resourceOwner = resources.GetInstanceId();
-    const auto epoch = resources.CurrentEpoch();
+    const auto epoch = resources.Lifetime().CurrentEpoch();
     const auto shaderVersion = resources.GetShaderVersion();
     const auto current = [&](const std::shared_ptr<const MaterialDefaults>& defaults) {
         return defaults && defaults->prepared.source == snapshot && defaults->prepared.resourceOwner == resourceOwner
@@ -240,7 +240,7 @@ void RenderMaterialResolver::RememberSynchronized(const MaterialSlot& slot, rend
     if (cached.synchronized.size() >= MAXIMUM_SYNCHRONIZED_VARIANTS) {
         return;
     }
-    cached.synchronized.push_back({material, resources.GetShaderVersion(), resources.CurrentEpoch(),
+    cached.synchronized.push_back({material, resources.GetShaderVersion(), resources.Lifetime().CurrentEpoch(),
         cached.defaults->hasTextureRequests ? std::bit_cast<uint32_t>(screenPixels) : 0, skinned});
 }
 

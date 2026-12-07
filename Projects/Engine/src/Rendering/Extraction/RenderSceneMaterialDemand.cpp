@@ -126,8 +126,8 @@ void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<con
     pending->snapshot = std::move(snapshot);
     pending->items = std::move(omittedItemIndices);
     pending->resourceOwner = context.resources.GetInstanceId();
-    pending->resourceEpoch = context.resources.CurrentEpoch();
-    pending->resourceFrame = context.resources.FrameStamp();
+    pending->resourceEpoch = context.resources.Lifetime().CurrentEpoch();
+    pending->resourceFrame = context.resources.Lifetime().FrameStamp();
     pending->assetGeneration = asset::AssetManager::GetAssetGeneration();
     s_bindingDemandScope->m_pending = std::move(pending);
 }
@@ -243,7 +243,7 @@ void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInpu
     if (!omittedItemIndices.empty()) {
         const auto finalView = CurrentMaterialDemandView(context, CurrentRayMaterialInputs(context));
         const bool viewInputsChanged = !resourceEpoch.IsCurrent(context.resources)
-            || snapshot.sceneGeneration != context.scene.GetRenderSceneGeneration() || resourceFrame != context.resources.FrameStamp();
+            || snapshot.sceneGeneration != context.scene.GetRenderSceneGeneration() || resourceFrame != context.resources.Lifetime().FrameStamp();
         if (viewInputsChanged || NeedsMaterialBindings(finalView, snapshot, omittedItemIndices, context.scene)) {
             FBZZ_PROFILE_SCOPE("RenderSceneExtractor::RestoreMaterialBindings");
             RestoreMaterialBindings(context, snapshot, omittedItemIndices, trace.Active() ? &trace : nullptr);
@@ -270,7 +270,7 @@ void CompleteBindings(RenderPassContext& context)
     }
     const auto view = CurrentMaterialDemandView(context, CurrentRayMaterialInputs(context), true);
     const bool changed = pending.resourceOwner != context.resources.GetInstanceId()
-        || !pending.resourceEpoch.IsCurrent(context.resources) || pending.resourceFrame != context.resources.FrameStamp()
+        || !pending.resourceEpoch.IsCurrent(context.resources) || pending.resourceFrame != context.resources.Lifetime().FrameStamp()
         || pending.snapshot->sceneGeneration != context.scene.GetRenderSceneGeneration()
         || pending.assetGeneration != asset::AssetManager::GetAssetGeneration()
         || std::any_of(pending.items.begin(), pending.items.end(), [&](uint32_t index) {

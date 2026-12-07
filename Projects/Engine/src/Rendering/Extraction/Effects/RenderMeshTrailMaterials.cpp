@@ -82,7 +82,7 @@ class TrailMaterialOwner final : public SceneScopedGpuOwner<TrailMaterialCache> 
 
 TrailMaterialCache& AcquireTrailCache(Scene& scene, renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<TrailMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
+    return resources.Lifetime().AcquireOwnedSystem<TrailMaterialOwner>().Acquire(scene.GetRenderSceneGeneration());
 }
 
 bool WarnTrailMaterialOnce(TrailMaterialCache& cache, const std::string& path)
@@ -207,7 +207,7 @@ TrailMaterialCache& BeginMeshTrailMaterialPass(Scene& scene, renderer::ResourceM
 
 void PrepareMeshTrailAppearance(MeshTrailComponent& trail, renderer::ResourceManager& resources)
 {
-    if (!resources.Get(trail.meshTrailCB)) {
+    if (!resources.Get(trail.meshTrailCB.Get())) {
         trail.meshTrailCB.Reset();
         trail.meshTrailCB = resources.CreateConstantBuffer(sizeof(MeshTrailCB));
     }

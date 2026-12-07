@@ -72,7 +72,7 @@ protected:
     void TearDown() override
     {
         if (m_open) m_bundle.renderer->EndFrame();
-        if (m_resources) m_resources->Reset();
+        if (m_resources) m_resources->Lifetime().Reset();
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
         if (m_bundle.renderer) m_bundle.renderer->Shutdown();
@@ -116,7 +116,7 @@ protected:
         resources.Update(m_shadow, &shadow, sizeof(shadow));
         resources.Update(m_advanced, &advanced, sizeof(advanced));
         resources.Update(m_point, &point, sizeof(point));
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame(); m_open = true;
         if (renderer::UsesClusterLightIndices(mode)) {
             renderer::ComputeCall call;

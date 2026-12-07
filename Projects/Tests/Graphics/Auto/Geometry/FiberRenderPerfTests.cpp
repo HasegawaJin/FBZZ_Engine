@@ -201,7 +201,7 @@ protected:
         }
         return prepared;
     }
-    void Begin() { m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true; }
+    void Begin() { m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true; }
     void End() { m_bundle.renderer->SetRenderTarget({}, *m_resources); m_bundle.renderer->EndFrame(); m_frameOpen = false; }
     r::Camera CorrectnessCamera() const
     {
@@ -296,7 +296,7 @@ protected:
         Begin();
         r::RenderPassContext context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
         context.renderInputs = scene; context.width = WIDTH; context.height = HEIGHT;
-        context.frameStamp = resources.FrameStamp(); context.isDeferred = false;
+        context.frameStamp = resources.Lifetime().FrameStamp(); context.isDeferred = false;
         context.cameraFrustum = &frustum; context.frustumCullingEnabled = true;
         context.occlusionCuller = m_occlusion; context.occlusionCullingEnabled = m_occlusion != nullptr;
         if (m_occlusion) {
@@ -504,10 +504,10 @@ protected:
         for (uint32_t frame = 0; frame < warmup + samples + 8; ++frame) {
             const auto wallStart = Clock::now(); Begin(); collect();
             const bool measured = frame >= warmup && frame < warmup + samples;
-            if (measured) { if (firstFrame == 0) firstFrame = m_resources->FrameStamp(); lastFrame = m_resources->FrameStamp(); }
+            if (measured) { if (firstFrame == 0) firstFrame = m_resources->Lifetime().FrameStamp(); lastFrame = m_resources->Lifetime().FrameStamp(); }
             r::GpuProfilerViewMetadata metadata;
-            metadata.applicationFrameSerial = m_resources->FrameStamp(); metadata.viewId = viewId;
-            metadata.sceneGeneration = 1; metadata.planGeneration = 1; metadata.resourceEpoch = m_resources->CurrentEpoch().GetGeneration();
+            metadata.applicationFrameSerial = m_resources->Lifetime().FrameStamp(); metadata.viewId = viewId;
+            metadata.sceneGeneration = 1; metadata.planGeneration = 1; metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
             metadata.width = WIDTH; metadata.height = HEIGHT; metadata.outputId = m_color.id; metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
             r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};

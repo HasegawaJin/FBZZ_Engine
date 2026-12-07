@@ -930,7 +930,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     result.checksum = 14695981039346656037ULL;
     const auto hash = [&](uint32_t item) { result.checksum = (result.checksum ^ item) * 1099511628211ULL; };
     for (int sample = -warmup; sample < samples; ++sample) {
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         const int phase = (sample % 24 + 24) % 24;
         const float offset = moving ? static_cast<float>(12 - std::abs(phase - 12)) * 6 : 0;
         camera.m_position = {offset, 100, -115};
@@ -1034,7 +1034,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
     result.operationsPerSample = count;
     result.checksum = 14695981039346656037ULL;
     for (int sample = -warmup; sample < samples; ++sample) {
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         const int phase = (sample % 24 + 24) % 24;
         const float offset = moving ? static_cast<float>(12 - std::abs(phase - 12)) : 0;
         camera.m_position = {offset, 30, -30};

@@ -138,7 +138,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
             for (size_t viewIndex = 0; viewIndex < views.size(); ++viewIndex)
                 ASSERT_TRUE(rendering.PrepareView(*views[viewIndex], device, outputs[viewIndex],
                     viewIndex == 0 ? settings : secondSettings));
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             for (size_t viewIndex = 0; viewIndex < views.size(); ++viewIndex) {
                 SCOPED_TRACE(frame);
@@ -157,7 +157,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 renderer::EditRayLighting(context.Lighting()).complete = expectedLights;
                 context.width = context.height = context.outputWidth = context.outputHeight = 8;
                 context.chainOutputRT = outputs[viewIndex];
-                context.frameStamp = resources.FrameStamp();
+                context.frameStamp = resources.Lifetime().FrameStamp();
                 context.Lighting().punctualShadowResolution = 1;
                 // SSR パスが省略された場合、Engine が先に設定した有効フラグを引き継がない。
                 view.pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, true);
@@ -327,7 +327,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         input.dynamicIblMipCount = 1;
         // SceneView は共有ラスタプローブを完成し、その後 GameView は独立した次の Path 履歴を準備する。
         for (uint32_t frame = 0; frame < 4; ++frame) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             ASSERT_TRUE(rendering.PrepareView(sceneView, device, sceneOutput, sceneSettings));
             ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
@@ -436,7 +436,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         renderer::EditRayLighting(context.Lighting()).lights = {area, point};
         for (uint32_t frame = 0; frame < 3; ++frame) {
             if (frame == 2) renderer::EditRayLighting(context.Lighting()).lights[1].intensity = 4;
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
             rendering.BindPassHandles(gameView, handles);
@@ -632,7 +632,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             }, false);
 
             // このパスは GPU work を記録せず登録の経路だけを確認する。AS build / trace は RayTracingTests が担う。
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             const bool typedPassSucceeded = typedPipeline.Execute(context);
             device.SetRenderTarget({}, resources);
@@ -732,7 +732,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             for (const char* name : {"DeferredLighting", "ForwardOpaque", "Shadow", "Sky", "SSR", "TAA", "GTAO"})
                 EXPECT_EQ(std::find(pathNames.begin(), pathNames.end(), name), pathNames.end());
             // 深度 0 の背景でも Color が cull されず、前フレームの HDR を全画素で置換することを実行で確認する。
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             device.SetRenderTarget(viewA.hdr, resources);
             device.Clear({9, 0, 0, 1});
@@ -813,7 +813,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         renderer::ResourceManager otherResources(device);
         EXPECT_NE(&resources.Rendering(), &otherResources.Rendering());
         resources.Rendering().View(3).taa.valid = true;
-        resources.Reset();
+        resources.Lifetime().Reset();
         EXPECT_FALSE(resources.Rendering().View(3).taa.valid);
         EXPECT_FALSE(resources.Rendering().View(3).hdr.IsValid());
     }

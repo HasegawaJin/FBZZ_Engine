@@ -468,7 +468,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
                     }
                 }
                 captured->resourceInstance = resources.GetInstanceId();
-                captured->resourceEpoch = resources.CurrentEpoch();
+                captured->resourceEpoch = resources.Lifetime().CurrentEpoch();
                 captured->contentVersion = request.sourceVersion;
                 captured->vertexCount = request.vertexCount;
                 captured->largestBone = largestBone;
@@ -577,8 +577,8 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
     }
     work->writes = slot.writes;
     work->instance = resources.GetInstanceId();
-    work->epoch = resources.CurrentEpoch();
-    work->frame = resources.FrameStamp();
+    work->epoch = resources.Lifetime().CurrentEpoch();
+    work->frame = resources.Lifetime().FrameStamp();
     return work;
 }
 } // namespace fbzz::renderer

@@ -575,7 +575,7 @@ TEST_F(ProfilerTest, PassiveCommonBoundaryPublishesFreshOffFramesWithoutUpdating
 namespace {
 void PassiveReviewBeginCommonFrame()
 {
-    if (auto* resources = renderer::ResourceManager::Active()) resources->AdvanceFrame();
+    if (auto* resources = renderer::ResourceManager::Active()) resources->Lifetime().AdvanceFrame();
     profiler::BeginApplicationProfileFrame();
 }
 struct PassiveReviewBoundaryGuard {

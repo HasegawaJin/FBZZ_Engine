@@ -124,7 +124,7 @@ protected:
 
     void Begin()
     {
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_frameOpen = true;
     }
@@ -364,7 +364,7 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     // Arrange the same explicit immutable publication that a successful fresh bake supplies; this cube is not written again.
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};
+    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -383,11 +383,11 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     context.iblIrradiancePublication.owner = m_resources.get();
     context.iblIrradiancePublication.resourceEpoch = renderer::ResourceEpoch(
-        m_resources->GetInstanceId(), m_resources->CurrentEpoch().GetGeneration() + 1);
+        m_resources->GetInstanceId(), m_resources->Lifetime().CurrentEpoch().GetGeneration() + 1);
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
-    context.iblIrradiancePublication.resourceEpoch = m_resources->CurrentEpoch();
+    context.iblIrradiancePublication.resourceEpoch = m_resources->Lifetime().CurrentEpoch();
     ++context.iblIrradiancePublication.texture.gen;
     next();
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -405,7 +405,7 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2; context.frameStamp = 1;
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};
+    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };

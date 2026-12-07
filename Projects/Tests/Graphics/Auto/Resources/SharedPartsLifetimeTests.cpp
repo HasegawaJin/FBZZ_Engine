@@ -66,7 +66,7 @@ TEST_F(SharedPartsLifetimeTest, BoundOwnerIsRecreatedOnReset)
     const auto oldHandle = owner.m_buffer;
     ASSERT_EQ(owner.m_createCount, 1);
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(owner.m_createCount, 2);
     EXPECT_EQ(owner.m_releaseCount, 1);
@@ -86,7 +86,7 @@ TEST_F(SharedPartsLifetimeTest, RebindingToAnotherManagerLeavesTheOldOne)
     ASSERT_EQ(owner.m_releaseCount, 1);
     ASSERT_EQ(owner.m_createCount, 2);
 
-    first.Reset();
+    first.Lifetime().Reset();
 
     EXPECT_EQ(owner.m_releaseCount, 1);
     EXPECT_TRUE(owner.m_binding.IsBoundTo(second.GetInstanceId()));
@@ -111,12 +111,12 @@ TEST_F(SharedPartsLifetimeTest, PoolReleasedByOwnerIsRebuiltAfterReset)
 {
     renderer::ResourceManager resources(m_device);
     PoolOwner owner;
-    resources.RegisterResourceOwner(owner);
+    resources.Lifetime().RegisterResourceOwner(owner);
     const auto oldHandle = owner.m_pool.Acquire(resources, 4, 16);
     ASSERT_TRUE(oldHandle.IsValid());
     ASSERT_EQ(m_device.m_structuredAlive, 1u);
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(resources.Get(oldHandle), nullptr);
     EXPECT_EQ(m_device.m_structuredAlive, 0u);
@@ -124,7 +124,7 @@ TEST_F(SharedPartsLifetimeTest, PoolReleasedByOwnerIsRebuiltAfterReset)
     EXPECT_TRUE(newHandle.IsValid());
     EXPECT_NE(resources.Get(newHandle), nullptr);
     EXPECT_EQ(m_device.m_structuredAlive, 1u);
-    resources.UnregisterResourceOwner(owner);
+    resources.Lifetime().UnregisterResourceOwner(owner);
     EXPECT_EQ(m_device.m_structuredAlive, 0u);
 }
 
@@ -139,7 +139,7 @@ TEST_F(SharedPartsLifetimeTest, PrimitiveMeshKeepsAddressAndRebuildsBuffersAfter
     ASSERT_NE(resources.Get(oldVertexBuffer), nullptr);
     const size_t aliveBefore = m_device.m_buffersAlive;
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(renderer::PrimitiveMesh::Cube(resources), mesh);
     EXPECT_EQ(resources.Get(oldVertexBuffer), nullptr);
@@ -155,7 +155,7 @@ TEST_F(SharedPartsLifetimeTest, ReleaseInstanceBatchCachesWithoutOwnerIsSafe)
     renderer::ResourceManager resources(m_device);
 
     renderer::ReleaseInstanceBatchCaches(resources);
-    resources.Reset();
+    resources.Lifetime().Reset();
 
     EXPECT_EQ(m_device.m_structuredAlive, 0u);
 }

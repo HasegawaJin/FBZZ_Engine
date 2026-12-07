@@ -1088,7 +1088,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     m_probe.beforeOperation = [&] { ++receipt.resourceFrame; };
     submit(first);
     EXPECT_EQ(m_probe.srvReads, 3u);
-    receipt.resourceFrame = m_resources->FrameStamp();
+    receipt.resourceFrame = m_resources->Lifetime().FrameStamp();
     const SkinningBatchEnvironment disabled("1", "0", "0");
     submit(first);
     EXPECT_EQ(m_probe.srvReads, 4u);
@@ -1172,8 +1172,8 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
     const SkinningBatchEnvironment environment("1");
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
-    const auto epoch = m_resources->CurrentEpoch();
-    m_probe.beforeOperation = [&] { m_resources->Reset(); };
+    const auto epoch = m_resources->Lifetime().CurrentEpoch();
+    m_probe.beforeOperation = [&] { m_resources->Lifetime().Reset(); };
     renderer::ExecuteSkinningRequests(context);
     EXPECT_FALSE(epoch.IsCurrent(*m_resources));
     EXPECT_EQ(m_probe.attempts, 0u); EXPECT_EQ(m_probe.begin, 0u); EXPECT_EQ(m_probe.end, 0u);
@@ -1451,14 +1451,14 @@ TEST_F(ThreadedRhiTest, ResourceSummaryMatchesDetailedLedgerAfterRelease)
 {
     const auto second = m_resources->CreateConstantBuffer(sizeof(int));
     std::vector<core::AllocationInfo> live;
-    m_resources->CollectLiveDebugResources(live);
-    EXPECT_EQ(m_resources->GetLiveDebugResourceCount(), live.size());
+    m_resources->Diagnostics().CollectLiveDebugResources(live);
+    EXPECT_EQ(m_resources->Diagnostics().GetLiveDebugResourceCount(), live.size());
     size_t bytes = 0;
     for (const auto& allocation : live) bytes += allocation.size;
-    EXPECT_EQ(m_resources->GetLiveDebugResourceBytes(), bytes);
+    EXPECT_EQ(m_resources->Diagnostics().GetLiveDebugResourceBytes(), bytes);
     m_resources->Release(second);
-    EXPECT_EQ(m_resources->GetLiveDebugResourceCount(), live.size() - 1);
-    EXPECT_EQ(m_resources->GetLiveDebugResourceBytes(), bytes - sizeof(int));
+    EXPECT_EQ(m_resources->Diagnostics().GetLiveDebugResourceCount(), live.size() - 1);
+    EXPECT_EQ(m_resources->Diagnostics().GetLiveDebugResourceBytes(), bytes - sizeof(int));
 }
 
 /// @brief Reuses completed gui buffers without changing captured pixels.
@@ -1881,7 +1881,7 @@ TEST_F(ThreadedRhiTest, BufferReadScopeRejectsAResetOrReplacedGenerationDuringNa
     handles[0] = replacement;
     ASSERT_TRUE(reads.Read(handles, states));
     EXPECT_TRUE(states[0].live);
-    m_result.bufferSizeProbe = [&] { m_resources->Reset(); };
+    m_result.bufferSizeProbe = [&] { m_resources->Lifetime().Reset(); };
     EXPECT_FALSE(reads.Read(handles, states));
     EXPECT_FALSE(states[0].live);
     EXPECT_FALSE(reads.HasCurrentReadBoundary());
@@ -2319,8 +2319,8 @@ TEST_F(ThreadedRhiTest, ReleaseResetAndShutdownDrainCommittedTransfersBeforeReso
         s_earlySubmitPump = &state;
         m_bundle.renderer->SetRenderWaitPump(&EarlySubmitWaitPump);
         if (iteration == 0) m_resources->Release(m_constants);
-        else if (iteration == 1) m_resources->Reset();
-        else m_resources->PrepareRendererShutdown();
+        else if (iteration == 1) m_resources->Lifetime().Reset();
+        else m_resources->Lifetime().PrepareRendererShutdown();
         m_bundle.renderer->SetRenderWaitPump(nullptr);
         s_earlySubmitPump = nullptr;
         EXPECT_TRUE(state.invoked);
@@ -2501,7 +2501,7 @@ protected:
         m_bundle.renderer->SetRenderWaitPump(nullptr);
         m_bundle.renderer->CancelCpuFrame();
         m_bundle.renderer->WaitForCpuFrame();
-        m_resources->Reset();
+        m_resources->Lifetime().Reset();
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
         m_bundle.renderer.reset();
@@ -2642,7 +2642,7 @@ TEST_F(MaterialTransferPayloadTest, CancellationResetAndStaleHandleKeepDestinati
     m_bundle.renderer->CancelCpuFrame();
     EXPECT_TRUE(m_result.updates.empty());
     EXPECT_TRUE(m_result.draws.empty());
-    m_resources->Reset();
+    m_resources->Lifetime().Reset();
     Initialize(material);
     ASSERT_NE(material.paramsBuffer, oldHandle);
     m_bundle.renderer->BeginCpuFrame(2);

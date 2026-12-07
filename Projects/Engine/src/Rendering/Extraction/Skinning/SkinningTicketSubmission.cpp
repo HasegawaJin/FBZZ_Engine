@@ -154,7 +154,7 @@ void SubmitDemandCapturedTicket(SkinningPassState& pass)
                 current = current && component && inputs.scene.GetRenderSceneGeneration() == publication.sceneGeneration
                     && inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner) == publication.componentLifetime
                     && component->model == publication.model && resources.GetInstanceId() == publication.resourceOwner
-                    && publication.resourceEpoch.IsCurrent(resources) && resources.FrameStamp() == publication.resourceFrame;
+                    && publication.resourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == publication.resourceFrame;
             }
             if (current) {
                 inputs.statsDemandPrepared += captured.size();
@@ -213,7 +213,7 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
         for (const auto& publication : pendingPublications) {
             if (publication.sceneGeneration != inputs.scene.GetRenderSceneGeneration() || publication.frame != inputs.frameCount
                 || publication.resourceOwner != resources.GetInstanceId() || !publication.resourceEpoch.IsCurrent(resources)
-                || publication.resourceFrame != resources.FrameStamp()) {
+                || publication.resourceFrame != resources.Lifetime().FrameStamp()) {
                 continue;
             }
             auto* component = inputs.scene.GetComponent<SkinnedMeshRenderer>(publication.owner);

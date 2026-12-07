@@ -19,8 +19,8 @@ protected:
 TEST_F(ResourceEpochTest, SameManagerAndGenerationMatches)
 {
     renderer::ResourceManager resources(m_device);
-    const renderer::ResourceEpoch first = resources.CurrentEpoch();
-    const renderer::ResourceEpoch second = resources.CurrentEpoch();
+    const renderer::ResourceEpoch first = resources.Lifetime().CurrentEpoch();
+    const renderer::ResourceEpoch second = resources.Lifetime().CurrentEpoch();
 
     EXPECT_TRUE(first.IsValid());
     EXPECT_TRUE(first == second);
@@ -32,11 +32,11 @@ TEST_F(ResourceEpochTest, SameManagerAndGenerationMatches)
 TEST_F(ResourceEpochTest, ResetInvalidatesEarlierEpoch)
 {
     renderer::ResourceManager resources(m_device);
-    const renderer::ResourceEpoch before = resources.CurrentEpoch();
+    const renderer::ResourceEpoch before = resources.Lifetime().CurrentEpoch();
 
-    resources.Reset();
+    resources.Lifetime().Reset();
 
-    const renderer::ResourceEpoch after = resources.CurrentEpoch();
+    const renderer::ResourceEpoch after = resources.Lifetime().CurrentEpoch();
     EXPECT_FALSE(before.IsCurrent(resources));
     EXPECT_TRUE(before != after);
     EXPECT_TRUE(after.IsCurrent(resources));
@@ -49,12 +49,12 @@ TEST_F(ResourceEpochTest, DifferentManagerDoesNotMatchEvenAtTheSameGeneration)
 {
     renderer::ResourceManager first(m_device);
     renderer::ResourceManager second(m_device);
-    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
+    ASSERT_EQ(first.Lifetime().CurrentEpoch().GetGeneration(), second.Lifetime().CurrentEpoch().GetGeneration());
 
-    const renderer::ResourceEpoch firstEpoch = first.CurrentEpoch();
+    const renderer::ResourceEpoch firstEpoch = first.Lifetime().CurrentEpoch();
 
     EXPECT_FALSE(firstEpoch.IsCurrent(second));
-    EXPECT_TRUE(firstEpoch != second.CurrentEpoch());
+    EXPECT_TRUE(firstEpoch != second.Lifetime().CurrentEpoch());
 }
 
 /// @brief 既定の印は無印で、どの Manager にも一致しない。

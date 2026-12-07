@@ -88,7 +88,7 @@ protected:
     }
     void Begin()
     {
-        m_resources->AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
+        m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
     }
     renderer::BoneReplayResult Replay(std::span<const renderer::BoneReplayRow> rows)
     {

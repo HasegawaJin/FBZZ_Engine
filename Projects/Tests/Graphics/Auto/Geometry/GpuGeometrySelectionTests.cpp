@@ -199,7 +199,7 @@ TEST_F(GpuGeometrySelectionTest, DispatchesOrderedIndexedArgumentsAndCullsOutsid
     EXPECT_EQ(untouched.candidateCount, 0x1234u);
     EXPECT_EQ(untouched.indirectArgumentOffset, 0x5678u);
 
-    resources.AdvanceFrame();
+    resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch dispatch;
     ASSERT_TRUE(m_selection.Prepare(device, resources, m_view, m_candidates, 6, 6, dispatch));
@@ -287,7 +287,7 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
         device.Submit(draw, resources);
     };
 
-    resources.AdvanceFrame();
+    resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     device.SetRenderTarget(m_target, resources);
     device.Clear({0.0f, 0.0f, 0.0f, 0.0f});
@@ -447,7 +447,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     pipeline.SetOutputs({"GBuffer"});
     pipeline.SetPassOverrides({{"TerrainGBuffer", false}});
 
-    resources.AdvanceFrame();
+    resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     ASSERT_TRUE(pipeline.Execute(ctx));
     const auto arguments = ctx.resourceRegistry.StructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS);
@@ -483,7 +483,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     EXPECT_GT(visiblePixels[3], 0u);
 
     pipeline.SetPassOverrides({{"TerrainGBuffer", false}, {std::string(r::DEPTH_PREPASS), false}});
-    resources.AdvanceFrame();
+    resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     EXPECT_TRUE(pipeline.Execute(ctx));
     EXPECT_FALSE(ctx.resourceRegistry.StructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS).IsValid());
@@ -498,7 +498,7 @@ TEST_F(GpuGeometrySelectionTest, MeshShaderMatchesGpuSelectedIndexedLodAndInstan
     if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
     if (!device.SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders are unavailable";
 
-    resources.AdvanceFrame();
+    resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch dispatch;
     ASSERT_TRUE(m_selection.Prepare(device, resources, m_view, m_candidates, 6, 6, dispatch));
@@ -520,7 +520,7 @@ TEST_F(GpuGeometrySelectionTest, MeshShaderMatchesGpuSelectedIndexedLodAndInstan
     std::vector<float> indexedPixels;
     ASSERT_TRUE(Capture(indexedPixels));
 
-    resources.AdvanceFrame();
+    resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     device.SetRenderTarget(m_target, resources);
     device.Clear({0.0f, 0.0f, 0.0f, 1.0f});
@@ -548,7 +548,7 @@ TEST_F(GpuGeometrySelectionTest, ResourceManagerSwitchAndResourceFailurePreserve
     auto& originalResources = *m_resources;
     if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
 
-    originalResources.AdvanceFrame();
+    originalResources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch originalDispatch;
     ASSERT_TRUE(m_selection.Prepare(device, originalResources, m_view, m_candidates, 6, 6, originalDispatch));
@@ -565,7 +565,7 @@ TEST_F(GpuGeometrySelectionTest, ResourceManagerSwitchAndResourceFailurePreserve
     EXPECT_EQ(untouched.indirectArgumentOffset, 0x8765u);
     g_rejectGeometrySelectionShader = false;
 
-    alternateResources.AdvanceFrame();
+    alternateResources.Lifetime().AdvanceFrame();
     device.BeginFrame();
     renderer::GpuGeometryDispatch alternateDispatch;
     ASSERT_TRUE(m_selection.Prepare(device, alternateResources, m_view, m_candidates, 6, 6, alternateDispatch));

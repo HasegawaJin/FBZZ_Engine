@@ -84,7 +84,7 @@ protected:
 
     void BeginFrame()
     {
-        m_resources->AdvanceFrame();
+        m_resources->Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_frameOpen = true;
     }
@@ -568,9 +568,9 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     EXPECT_EQ(otherView.hitRecords, viewB.hitRecords);
     EXPECT_EQ(otherView.surfaceMaterials, viewB.surfaceMaterials);
     EndFrame();
-    const auto resetVersion = resources.CurrentEpoch().GetGeneration();
-    resources.Reset();
-    EXPECT_GT(resources.CurrentEpoch().GetGeneration(), resetVersion);
+    const auto resetVersion = resources.Lifetime().CurrentEpoch().GetGeneration();
+    resources.Lifetime().Reset();
+    EXPECT_GT(resources.Lifetime().CurrentEpoch().GetGeneration(), resetVersion);
     const auto replacement = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(replacement);
     BeginFrame();
@@ -609,7 +609,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     scene.instances[0].world.m[0][3] = 1;
     const auto collectLiveResources = [&]() {
         std::vector<core::AllocationInfo> live;
-        resources.CollectLiveDebugResources(live);
+        resources.Diagnostics().CollectLiveDebugResources(live);
         std::unordered_map<const void*, std::pair<std::string, std::uint64_t>> identities;
         for (const auto& allocation : live)
             identities.emplace(allocation.pointer,

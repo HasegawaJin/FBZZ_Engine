@@ -196,7 +196,7 @@ std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std:
     if (m_owner != &resources || !m_epoch.IsCurrent(resources)) {
         Reset();
         m_owner = &resources;
-        m_epoch = resources.CurrentEpoch();
+        m_epoch = resources.Lifetime().CurrentEpoch();
     }
     const auto* gpu = resources.Get(texture);
     if (!publishedRevision || !gpu || !gpu->IsRayEnvironmentTexture()) {

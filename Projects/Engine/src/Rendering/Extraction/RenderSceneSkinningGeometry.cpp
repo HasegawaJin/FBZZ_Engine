@@ -119,7 +119,7 @@ void ExtractSkinnedPose(GameObject& owner, const SkinnedMeshRenderer& skin,
         ? animator->prevSkinningBuffer.Get() : object.skinningPalette;
     if (animator) {
         const auto& bake = animator->boneBake;
-        if (resources && bake.active && bake.gpuFrame == resources->FrameStamp()
+        if (resources && bake.active && bake.gpuFrame == resources->Lifetime().FrameStamp()
             && bake.gpuOwner == resources->GetInstanceId() && bake.gpuEpoch.IsCurrent(*resources)) {
             object.gpuBones = {bake.gpuPalette, bake.gpuPreviousPalette, bake.gpuOffset, bake.gpuPreviousOffset};
         }

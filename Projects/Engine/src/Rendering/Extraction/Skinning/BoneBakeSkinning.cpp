@@ -70,7 +70,7 @@ private:
 
 BoneBakeSkinOwner& SkinOwner(renderer::ResourceManager& resources)
 {
-    return resources.AcquireOwnedSystem<BoneBakeSkinOwner>();
+    return resources.Lifetime().AcquireOwnedSystem<BoneBakeSkinOwner>();
 }
 
 bool BoneBakeLodCompatible(BoneBakeSkinOwner& owner, const BoneBakeSkinRequest& request)
@@ -185,8 +185,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     std::map<BoneBakeRuntime*, RuntimeWitness> witnesses;
     const auto sceneGeneration = context.scene.GetRenderSceneGeneration();
     const auto owner = context.resources.GetInstanceId();
-    const auto epoch = context.resources.CurrentEpoch();
-    const auto frame = context.resources.FrameStamp();
+    const auto epoch = context.resources.Lifetime().CurrentEpoch();
+    const auto frame = context.resources.Lifetime().FrameStamp();
     const auto sameFrame = [](const auto& a, const auto& b) {
         return a.first == b.first && a.second == b.second && std::bit_cast<uint32_t>(a.alpha) == std::bit_cast<uint32_t>(b.alpha);
     };
@@ -194,7 +194,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     const auto resolve = [&](BoneBakeRuntime* identity) -> BoneBakeRuntime* {
         const auto found = witnesses.find(identity);
         if (found == witnesses.end() || context.scene.GetRenderSceneGeneration() != sceneGeneration
-            || context.resources.GetInstanceId() != owner || !epoch.IsCurrent(context.resources) || context.resources.FrameStamp() != frame
+            || context.resources.GetInstanceId() != owner || !epoch.IsCurrent(context.resources) || context.resources.Lifetime().FrameStamp() != frame
             || asset::AssetManager::GetAssetGeneration() != generation) {
             return nullptr;
         }
@@ -238,8 +238,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     for (const auto& [runtime, compatible] : eligible) {
         runtime->gpuPalette = {}; runtime->gpuPreviousPalette = {};
         runtime->gpuOwner = context.resources.GetInstanceId();
-        runtime->gpuEpoch = context.resources.CurrentEpoch();
-        runtime->gpuFrame = context.resources.FrameStamp();
+        runtime->gpuEpoch = context.resources.Lifetime().CurrentEpoch();
+        runtime->gpuFrame = context.resources.Lifetime().FrameStamp();
         if (!compatible) {
             runtime->fallback = BoneBakeFallback::INCOMPATIBLE_LOD;
             continue;
@@ -398,7 +398,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
 
 void ReleaseBoneBakeSkinningCaches(renderer::ResourceManager& resources)
 {
-    if (auto* owner = resources.TryGetOwnedSystem<BoneBakeSkinOwner>()) {
+    if (auto* owner = resources.Lifetime().TryGetOwnedSystem<BoneBakeSkinOwner>()) {
         owner->ReleaseResources(resources);
     }
 }

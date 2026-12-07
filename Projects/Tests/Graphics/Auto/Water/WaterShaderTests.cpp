@@ -337,7 +337,7 @@ protected:
     {
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         auto frame = renderer::MakeCameraFrameCB(camera, 0, 0);
         frame.waterSsrEnabled = visual && visual->ssrEnabled ? 1.0f : 0.0f;
@@ -647,7 +647,7 @@ protected:
             }
         };
         for (uint32_t frame = 0; frame < frames; ++frame) {
-            resources.AdvanceFrame();
+            resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             collect();
             device.SetRenderTarget(m_depthTarget, resources);
@@ -659,10 +659,10 @@ protected:
             bool recording = false;
             if (profiling && frame >= WARMUP_FRAMES && frame < WARMUP_FRAMES + MEASURED_FRAMES) {
                 renderer::GpuProfilerViewMetadata metadata;
-                metadata.applicationFrameSerial = resources.FrameStamp();
+                metadata.applicationFrameSerial = resources.Lifetime().FrameStamp();
                 metadata.viewId = 1;
                 metadata.sceneGeneration = metadata.planGeneration = 1;
-                metadata.resourceEpoch = resources.CurrentEpoch().GetGeneration();
+                metadata.resourceEpoch = resources.Lifetime().CurrentEpoch().GetGeneration();
                 metadata.outputId = m_selectionTarget.id;
                 metadata.outputGeneration = m_selectionTarget.gen;
                 metadata.width = metadata.height = EXTENT;
@@ -781,7 +781,7 @@ protected:
         post.userBrightness = 1;
         const renderer::AdvancedGraphicsCB advanced{};
         const renderer::FroxelFogCB froxel{};
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         resources.Update(m_displayPostCB, &post, sizeof(post));
         resources.Update(m_displayAdvancedCB, &advanced, sizeof(advanced));
@@ -943,7 +943,7 @@ protected:
         context.selectionOutlineEnabled = true;
         context.frustumCullingEnabled = false;
         context.occlusionCullingEnabled = false;
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
@@ -1015,7 +1015,7 @@ protected:
         context.selectionOutlineEnabled = true;
         context.frustumCullingEnabled = true;
         renderer::RenderViewResources viewTargets;
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         if (exclusions && renderer::PrepareWaterMediumResources(context, viewTargets)) {
             context.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
@@ -1131,7 +1131,7 @@ protected:
         context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = false;
         context.occlusionCullingEnabled = false;
-        resources.AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         const bool prepared = renderer::PrepareWaterMediumResources(context, viewTargets);
         EXPECT_TRUE(prepared);
