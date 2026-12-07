@@ -1,83 +1,59 @@
 /// @file    RenderMeshSpatialIndex.hpp
-/// @brief   不変snapshotの球を照合し、静的・動的の独立BVHから候補順を返す。
+/// @brief   不変snapshotの球を照合し、静的・動的の独立BVHを所有して構築・更新する (問い合わせは別クラス)。
 /// @author  Hasegawa Jin
-/// @date    2026-10-23
+/// @date    2026-12-07
 #pragma once
 
 #include "../Resources/DeferredDirtySet.hpp"
+#include "RenderMeshSpatialBounds.hpp"
+#include "RenderMeshSpatialTypes.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Renderer/Diagnostics/RenderBvhDebug.hpp>
-#include <Math/Geometry/Frustum.hpp>
-#include <Math/Simd/Simd.hpp>
-#include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <cassert>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <span>
 #include <vector>
 
 namespace fbzz::renderer::spatial_detail {
 
-enum class QueryMode { LINEAR, BVH, AUTO };
-enum class DenseUpdate { REFIT, REBUILD, LINEAR };
-enum class UpdateMode { LEGACY, STABLE };
-
-struct MeshIdentity {
-    uint32_t index = 0, generation = 0;
-    uint64_t lifetime = 0;
-    bool skinned = false;
-    bool operator==(const MeshIdentity&) const = default;
-};
-
-struct MeshSource {
-    MeshIdentity identity;
-    math::Vector3 center{};
-    float radius = 0.0f;
-    bool dynamic = false;
-};
-
-struct IndexOptions {
-    QueryMode mode = QueryMode::LINEAR;
-    DenseUpdate denseUpdate = DenseUpdate::REBUILD;
-    UpdateMode updateMode = UpdateMode::LEGACY;
-    uint32_t minimumTreeItems = 16;
-    float denseChangeRatio = 0.5f;
-};
-
-[[nodiscard]] inline bool SameOptions(const IndexOptions& a, const IndexOptions& b)
-{
-    return a.mode == b.mode && a.denseUpdate == b.denseUpdate && a.updateMode == b.updateMode
-        && a.minimumTreeItems == b.minimumTreeItems
-        && std::bit_cast<uint32_t>(a.denseChangeRatio) == std::bit_cast<uint32_t>(b.denseChangeRatio);
-}
-
-struct UpdateDiagnostics {
-    size_t sources = 0, staticSources = 0, dynamicSources = 0, unboundedSources = 0;
-    size_t witnessedSources = 0;
-    size_t changedBounds = 0, changedMembership = 0;
-    size_t rebuiltTrees = 0, refittedTrees = 0, refittedLeaves = 0;
-    size_t refitSortedAncestors = 0, refitScannedNodes = 0;
-    size_t nodes = 0, retainedBytes = 0;
-    bool denseLinearFallback = false;
-};
-
-struct QueryDiagnostics {
-    size_t visitedNodes = 0, testedLeaves = 0, candidates = 0;
-    bool linear = false, numericFallback = false;
-};
-
 /// @note Caller supplies all current sources in snapshot order; Refresh keeps the O(R) witness scan required by public direct-field writes.
 /// @note Values only; no Scene/Component/resource pointer is retained. Callers serialize Refresh and Query on their owning thread.
 /// @note A query returns owning ordinal values, never node references; a later Refresh cannot change an already returned candidate batch.
 /// @note STABLE retains ordinal leaves across replacement/reorder only while count, boundedness and explicit dynamic class agree; every sphere is still witnessed.
 /// @pre sources.size() <= UINT32_MAX / 2; snapshot object ordinals and flattened node offsets use uint32_t.
+/// @note 問い合わせは RenderMeshFrustumQuery (視錐台の和集合) と RenderMeshBvhDebugCapture (診断) が const 参照で行う。この型は構築・更新と保持だけを持つ。
 class RenderMeshSpatialIndex {
 public:
+    static constexpr uint32_t NO_INDEX = std::numeric_limits<uint32_t>::max(); ///< 無効な添字。
+
+    /// @brief 入力 1 件ごとの保持値。
+    struct Entry {
+        MeshSource source;           ///< 現在の球。
+        uint32_t leaf = NO_INDEX;    ///< 属する木の葉節点の添字。境界なしは NO_INDEX。
+        bool bounded = false;        ///< 安全な有限球か。
+    };
+
+    /// @brief 前順で平坦化した BVH の節点。
+    struct Node {
+        MeshBounds bounds;           ///< 部分木を覆う境界箱。
+        uint32_t escape = NO_INDEX;  ///< 部分木の次の節点の添字。
+        uint32_t parent = NO_INDEX;  ///< 親節点の添字。
+        uint32_t source = NO_INDEX;  ///< 葉の場合の入力序数。
+        bool IsLeaf() const { return source != NO_INDEX; }
+    };
+
+    /// @brief 静的または動的 1 区画の BVH。
+    struct Tree {
+        std::vector<Node> nodes;            ///< 前順の節点列。
+        std::vector<uint32_t> order;        ///< 構築時の入力序数の並び。
+        std::vector<uint32_t> dirty;        ///< refit 対象の祖先節点。
+        std::vector<uint64_t> dirtyStamps;  ///< 節点ごとの refit 印。
+        uint64_t stamp = 0;                 ///< 現在の refit 印。
+    };
+
     [[nodiscard]] UpdateDiagnostics Refresh(uint64_t sceneGeneration, std::span<const MeshSource> sources,
         const IndexOptions& options)
     {
@@ -102,8 +78,8 @@ public:
             auto& entry = m_entries[index];
             const auto& source = sources[index];
             const bool sameOwner = index < oldCount && entry.source.identity == source.identity;
-            const bool bounded = SafeSphere(source);
-            const bool sameSphere = index < oldCount && SameSphere(entry.source, source);
+            const bool bounded = MeshBoundsMath::SafeSphere(source);
+            const bool sameSphere = index < oldCount && MeshBoundsMath::SameSphere(entry.source, source);
             const bool boundsChanged = !sameSphere || (!stable && !sameOwner);
             const bool dynamic = source.dynamic || (!stable && sameOwner && (entry.source.dynamic || boundsChanged));
             if (!sameOwner) {
@@ -174,7 +150,7 @@ public:
             }
             const auto& entry = m_entries[ordinal];
             const auto& source = sources[ordinal];
-            if (entry.bounded != SafeSphere(source) || entry.source.dynamic != source.dynamic
+            if (entry.bounded != MeshBoundsMath::SafeSphere(source) || entry.source.dynamic != source.dynamic
                 || (entry.bounded && entry.leaf == NO_INDEX)) {
                 return false;
             }
@@ -193,7 +169,7 @@ public:
             const auto& entry = m_entries[change.key];
             const auto& source = sources[change.key];
             update.changedMembership += entry.source.identity != source.identity;
-            change.reasons = SameSphere(entry.source, source) ? 0 : 1;
+            change.reasons = MeshBoundsMath::SameSphere(entry.source, source) ? 0 : 1;
             update.changedBounds += change.reasons != 0;
         }
         const double ratio = sources.empty() ? 0.0 : static_cast<double>(update.changedBounds) / sources.size();
@@ -217,62 +193,6 @@ public:
         return true;
     }
 
-    /// @note Each pointer names an independent query volume; nullptr means an unbounded volume and an empty span means no consumers.
-    /// @note Unproven spheres and frusta remain candidates. The owning consumer applies its original exact leaf predicate afterwards.
-    void QueryUnion(std::span<const math::Frustum* const> frusta, std::vector<uint32_t>& output,
-        QueryDiagnostics& diagnostics, QueryMode mode = QueryMode::BVH,
-        const RenderBvhDebugRequest* debugRequest = nullptr, RenderBvhDebugSnapshot* debugSnapshot = nullptr) const
-    {
-        output.clear();
-        diagnostics = {};
-        auto* capture = debugRequest && debugRequest->enabled && debugSnapshot
-            && debugRequest->sceneGeneration == m_sceneGeneration ? debugSnapshot : nullptr;
-        if (capture) {
-            CaptureDebug(*debugRequest, *capture, mode);
-        }
-        if (frusta.empty()) {
-            if (capture) {
-                capture->availability = RenderBvhDebugAvailability::NO_SHADOW_VOLUMES;
-            }
-            return;
-        }
-        for (const auto* frustum : frusta) {
-            if (!frustum || !SafeFrustum(*frustum)) {
-                diagnostics.numericFallback = frustum != nullptr;
-                AppendAll(output);
-                diagnostics.candidates = output.size();
-                if (capture) {
-                    capture->availability = RenderBvhDebugAvailability::NUMERIC_FALLBACK;
-                    capture->candidates = diagnostics.candidates;
-                }
-                return;
-            }
-        }
-        diagnostics.linear = mode == QueryMode::LINEAR || !m_current;
-        if (diagnostics.linear) {
-            for (size_t index = 0; index < m_entries.size(); ++index) {
-                ++diagnostics.testedLeaves;
-                const auto& entry = m_entries[index];
-                if (!entry.bounded || SphereMatches(entry.source, frusta)) {
-                    output.push_back(static_cast<uint32_t>(index));
-                }
-            }
-        } else {
-            QueryTree(m_static, frusta, output, diagnostics, capture, RenderBvhDebugPartition::STATIC);
-            QueryTree(m_dynamic, frusta, output, diagnostics, capture, RenderBvhDebugPartition::DYNAMIC);
-            for (uint32_t index : m_unbounded) {
-                output.push_back(index);
-            }
-            std::sort(output.begin(), output.end());
-        }
-        diagnostics.candidates = output.size();
-        if (capture) {
-            capture->visitedNodes = diagnostics.visitedNodes;
-            capture->testedLeaves = diagnostics.testedLeaves;
-            capture->candidates = diagnostics.candidates;
-        }
-    }
-
     [[nodiscard]] size_t RetainedBytes() const
     {
         return m_entries.capacity() * sizeof(Entry) + m_unbounded.capacity() * sizeof(uint32_t)
@@ -280,164 +200,19 @@ public:
             + m_changes.capacity() * sizeof(DirtySet::Entry);
     }
 
+    /// @name 問い合わせ側が読む値 (読み取り専用)
+    /// @{
+    [[nodiscard]] uint64_t SceneGeneration() const { return m_sceneGeneration; }
+    [[nodiscard]] bool IsCurrent() const { return m_current; }
+    [[nodiscard]] const UpdateDiagnostics& Population() const { return m_population; }
+    [[nodiscard]] std::span<const Entry> Entries() const { return m_entries; }
+    [[nodiscard]] std::span<const uint32_t> Unbounded() const { return m_unbounded; }
+    [[nodiscard]] const Tree& StaticTree() const { return m_static; }
+    [[nodiscard]] const Tree& DynamicTree() const { return m_dynamic; }
+    /// @}
+
 private:
-    static constexpr uint32_t NO_INDEX = std::numeric_limits<uint32_t>::max();
     using DirtySet = DeferredDirtySet<size_t>;
-    struct Bounds { math::Vector3 low{}, high{}; };
-    struct Entry {
-        MeshSource source;
-        uint32_t leaf = NO_INDEX;
-        bool bounded = false;
-    };
-    struct Node {
-        Bounds bounds;
-        uint32_t escape = NO_INDEX, parent = NO_INDEX, source = NO_INDEX;
-        bool IsLeaf() const { return source != NO_INDEX; }
-    };
-    struct Tree {
-        std::vector<Node> nodes;
-        std::vector<uint32_t> order, dirty;
-        std::vector<uint64_t> dirtyStamps;
-        uint64_t stamp = 0;
-    };
-
-    static bool SafeScalar(float value) { return std::isfinite(value) && std::abs(value) <= 1.0e10f; }
-    static bool SafeVector(const math::Vector3& value)
-    {
-        return SafeScalar(value.x) && SafeScalar(value.y) && SafeScalar(value.z);
-    }
-    static bool SafeSphere(const MeshSource& source)
-    {
-        return source.radius > 0.0f && SafeScalar(source.radius) && SafeVector(source.center);
-    }
-    static bool SafeFrustum(const math::Frustum& frustum)
-    {
-        for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
-            const auto plane = frustum.GetPlane(index);
-            if (!SafeVector(plane.normal) || !SafeScalar(plane.distance)) {
-                return false;
-            }
-            const double lengthSquared = static_cast<double>(plane.normal.x) * plane.normal.x
-                + static_cast<double>(plane.normal.y) * plane.normal.y + static_cast<double>(plane.normal.z) * plane.normal.z;
-            if (lengthSquared < 0.999999) {
-                return false;
-            }
-        }
-        return true;
-    }
-    static bool SameSphere(const MeshSource& a, const MeshSource& b)
-    {
-        return std::bit_cast<uint32_t>(a.center.x) == std::bit_cast<uint32_t>(b.center.x)
-            && std::bit_cast<uint32_t>(a.center.y) == std::bit_cast<uint32_t>(b.center.y)
-            && std::bit_cast<uint32_t>(a.center.z) == std::bit_cast<uint32_t>(b.center.z)
-            && std::bit_cast<uint32_t>(a.radius) == std::bit_cast<uint32_t>(b.radius);
-    }
-    static Bounds SphereBounds(const MeshSource& source)
-    {
-        const float infinity = std::numeric_limits<float>::infinity();
-        const auto lower = [infinity, &source](float center) {
-            return std::nextafter(static_cast<float>(static_cast<double>(center) - source.radius), -infinity);
-        };
-        const auto upper = [infinity, &source](float center) {
-            return std::nextafter(static_cast<float>(static_cast<double>(center) + source.radius), infinity);
-        };
-        return {{lower(source.center.x), lower(source.center.y), lower(source.center.z)},
-            {upper(source.center.x), upper(source.center.y), upper(source.center.z)}};
-    }
-    static Bounds Merge(const Bounds& a, const Bounds& b)
-    {
-        return {{(std::min)(a.low.x, b.low.x), (std::min)(a.low.y, b.low.y), (std::min)(a.low.z, b.low.z)},
-            {(std::max)(a.high.x, b.high.x), (std::max)(a.high.y, b.high.y), (std::max)(a.high.z, b.high.z)}};
-    }
-    static bool SphereMatches(const MeshSource& source, std::span<const math::Frustum* const> frusta)
-    {
-        for (const auto* frustum : frusta) {
-            if (frustum->IntersectsSphere(source.center, source.radius)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    static bool SphereMatches(const MeshSource& source, std::span<const math::Frustum* const> frusta, uint64_t mask)
-    {
-        while (mask != 0) {
-            const auto index = std::countr_zero(mask);
-            if (frusta[index]->IntersectsSphere(source.center, source.radius)) {
-                return true;
-            }
-            mask &= mask - 1;
-        }
-        return false;
-    }
-
-    /// @note Half the narrowest enclosing span bounds every descendant radius; outward rounding also covers cancellation in the span calculation.
-    /// @note The support corner bounds every descendant center. Match Frustum::SignedDistances' separate float operations so the proof remains monotone at numeric boundaries.
-    static bool BoundsExcludeDescendantSpheres(const Bounds& bounds, const math::Plane& plane)
-    {
-        const double diameter = (std::min)({static_cast<double>(bounds.high.x) - bounds.low.x,
-            static_cast<double>(bounds.high.y) - bounds.low.y, static_cast<double>(bounds.high.z) - bounds.low.z});
-        if (!std::isfinite(diameter) || diameter <= 0.0) {
-            return false;
-        }
-        const float radius = std::nextafter(static_cast<float>(diameter * 0.5), std::numeric_limits<float>::infinity());
-        const auto x = _mm_set1_ps(plane.normal.x >= 0 ? bounds.high.x : bounds.low.x);
-        const auto y = _mm_set1_ps(plane.normal.y >= 0 ? bounds.high.y : bounds.low.y);
-        const auto z = _mm_set1_ps(plane.normal.z >= 0 ? bounds.high.z : bounds.low.z);
-        auto distance = _mm_mul_ps(_mm_set1_ps(plane.normal.x), x);
-        distance = math::simd::MulAdd(_mm_set1_ps(plane.normal.y), y, distance);
-        distance = math::simd::MulAdd(_mm_set1_ps(plane.normal.z), z, distance);
-        distance = _mm_add_ps(distance, _mm_set1_ps(plane.distance));
-        return (_mm_movemask_ps(_mm_cmplt_ps(distance, _mm_set1_ps(-radius))) & 1) != 0;
-    }
-
-    /// @note Coordinate magnitudes include both bounds endpoints; a center/radius cancellation can hide float leaf error at the support point.
-    static bool BoundsMatch(const Bounds& bounds, const math::Frustum& frustum, bool* excludesDescendants = nullptr)
-    {
-        if (excludesDescendants) {
-            *excludesDescendants = false;
-        }
-        constexpr double ROUNDING = 16.0 * std::numeric_limits<float>::epsilon();
-        for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
-            const auto plane = frustum.GetPlane(index);
-            const double x = static_cast<double>(plane.normal.x) * (plane.normal.x >= 0 ? bounds.high.x : bounds.low.x);
-            const double y = static_cast<double>(plane.normal.y) * (plane.normal.y >= 0 ? bounds.high.y : bounds.low.y);
-            const double z = static_cast<double>(plane.normal.z) * (plane.normal.z >= 0 ? bounds.high.z : bounds.low.z);
-            const double distance = x + y + z + plane.distance;
-            const double magnitude = std::abs(static_cast<double>(plane.normal.x))
-                    * (std::max)(std::abs(static_cast<double>(bounds.low.x)), std::abs(static_cast<double>(bounds.high.x)))
-                + std::abs(static_cast<double>(plane.normal.y))
-                    * (std::max)(std::abs(static_cast<double>(bounds.low.y)), std::abs(static_cast<double>(bounds.high.y)))
-                + std::abs(static_cast<double>(plane.normal.z))
-                    * (std::max)(std::abs(static_cast<double>(bounds.low.z)), std::abs(static_cast<double>(bounds.high.z)))
-                + std::abs(plane.distance);
-            const double margin = ROUNDING * magnitude + 16.0 * std::numeric_limits<float>::denorm_min();
-            if (distance < -margin) {
-                if (excludesDescendants) {
-                    *excludesDescendants = BoundsExcludeDescendantSpheres(bounds, plane);
-                }
-                return false;
-            }
-        }
-        return true;
-    }
-    static bool BoundsMatchAny(const Bounds& bounds, std::span<const math::Frustum* const> frusta)
-    {
-        for (const auto* frustum : frusta) {
-            if (BoundsMatch(bounds, *frustum)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    void AppendAll(std::vector<uint32_t>& output) const
-    {
-        output.reserve(m_entries.size());
-        for (size_t index = 0; index < m_entries.size(); ++index) {
-            output.push_back(static_cast<uint32_t>(index));
-        }
-    }
 
     void Rebuild(Tree& tree, bool dynamic)
     {
@@ -475,15 +250,15 @@ private:
         if (end - begin == 1) {
             const uint32_t source = tree.order[begin];
             tree.nodes[nodeIndex].source = source;
-            tree.nodes[nodeIndex].bounds = SphereBounds(m_entries[source].source);
+            tree.nodes[nodeIndex].bounds = MeshBoundsMath::SphereBounds(m_entries[source].source);
             m_entries[source].leaf = nodeIndex;
         } else {
             const bool stable = m_updateMode == UpdateMode::STABLE;
             const auto& first = m_entries[tree.order[begin]].source;
-            Bounds bounds = stable ? Bounds{first.center, first.center} : SphereBounds(first);
+            MeshBounds bounds = stable ? MeshBounds{first.center, first.center} : MeshBoundsMath::SphereBounds(first);
             for (size_t index = begin + 1; index < end; ++index) {
                 const auto& source = m_entries[tree.order[index]].source;
-                bounds = Merge(bounds, stable ? Bounds{source.center, source.center} : SphereBounds(source));
+                bounds = MeshBoundsMath::Merge(bounds, stable ? MeshBounds{source.center, source.center} : MeshBoundsMath::SphereBounds(source));
             }
             const auto extent = bounds.high - bounds.low;
             const int axis = extent.x >= extent.y && extent.x >= extent.z ? 0 : (extent.y >= extent.z ? 1 : 2);
@@ -500,7 +275,7 @@ private:
             const uint32_t left = BuildNode(tree, begin, middle, nodeIndex);
             const uint32_t right = BuildNode(tree, middle, end, nodeIndex);
             // Stable splitting uses centroid extent; leaf AABBs are rounded once and merged bottom-up without extra retained scratch.
-            tree.nodes[nodeIndex].bounds = stable ? Merge(tree.nodes[left].bounds, tree.nodes[right].bounds) : bounds;
+            tree.nodes[nodeIndex].bounds = stable ? MeshBoundsMath::Merge(tree.nodes[left].bounds, tree.nodes[right].bounds) : bounds;
         }
         tree.nodes[nodeIndex].escape = static_cast<uint32_t>(tree.nodes.size());
         return nodeIndex;
@@ -524,7 +299,7 @@ private:
                 continue;
             }
             auto& leaf = tree.nodes[entry.leaf];
-            leaf.bounds = SphereBounds(entry.source);
+            leaf.bounds = MeshBoundsMath::SphereBounds(entry.source);
             ++leafCount;
             for (uint32_t parent = leaf.parent; parent != NO_INDEX; parent = tree.nodes[parent].parent) {
                 if (tree.dirtyStamps[parent] == tree.stamp) {
@@ -540,7 +315,7 @@ private:
         const auto refitNode = [&tree](uint32_t index) {
             auto& node = tree.nodes[index];
             const auto& left = tree.nodes[index + 1];
-            node.bounds = Merge(left.bounds, tree.nodes[left.escape].bounds);
+            node.bounds = MeshBoundsMath::Merge(left.bounds, tree.nodes[left.escape].bounds);
         };
         if (m_updateMode == UpdateMode::STABLE && tree.dirty.size() > tree.nodes.size() / 4) {
             // Preorder storage puts every child after its parent; reverse scanning preserves refit order and bounds dense work by the node count.
@@ -561,259 +336,23 @@ private:
         diagnostics.refittedLeaves += leafCount;
     }
 
-    void QueryTree(const Tree& tree, std::span<const math::Frustum* const> frusta,
-        std::vector<uint32_t>& output, QueryDiagnostics& diagnostics, RenderBvhDebugSnapshot* capture,
-        RenderBvhDebugPartition partition) const
-    {
-        if (frusta.size() > 1 && frusta.size() <= std::numeric_limits<uint64_t>::digits) {
-            QueryTreeVolumes<true>(tree, frusta, output, diagnostics, capture, partition);
-        }
-        else {
-            QueryTreeVolumes<false>(tree, frusta, output, diagnostics, capture, partition);
-        }
-    }
-
-    template<bool MASKED>
-    void QueryTreeVolumes(const Tree& tree, std::span<const math::Frustum* const> frusta,
-        std::vector<uint32_t>& output, QueryDiagnostics& diagnostics, RenderBvhDebugSnapshot* capture,
-        RenderBvhDebugPartition partition) const
-    {
-        constexpr size_t MASK_BITS = std::numeric_limits<uint64_t>::digits;
-        uint64_t surviving = 0;
-        if constexpr (MASKED) {
-            surviving = frusta.size() < MASK_BITS ? (uint64_t{1} << frusta.size()) - 1
-                : std::numeric_limits<uint64_t>::max();
-        }
-        struct VolumeScope { uint64_t mask; uint32_t escape; };
-        // Each nested scope removes at least one of at most 64 bits; scopes restore sibling volumes without node-sized scratch or heap allocation.
-        std::array<VolumeScope, MASKED ? MASK_BITS : 0> scopes;
-        size_t scopeCount = 0;
-        size_t capturePosition = 0;
-        auto* captured = capture && !capture->nodes.empty() ? &capture->nodes : nullptr;
-        for (uint32_t index = 0; index < tree.nodes.size();) {
-            if constexpr (MASKED) {
-                while (scopeCount != 0 && index >= scopes[scopeCount - 1].escape) {
-                    surviving = scopes[--scopeCount].mask;
-                }
-            }
-            const auto& node = tree.nodes[index];
-            ++diagnostics.visitedNodes;
-            RenderBvhDebugNode* observed = nullptr;
-            if (captured) {
-                // Flattened preorder queries only advance (index+1 or escape); every sampled node is passed at most once and skipped descendants stay UNOBSERVED.
-                while (capturePosition < captured->size() && ((*captured)[capturePosition].partition < partition
-                    || ((*captured)[capturePosition].partition == partition && (*captured)[capturePosition].nodeIndex < index))) {
-                    ++capturePosition;
-                }
-                if (capturePosition == captured->size() || (*captured)[capturePosition].partition != partition) {
-                    captured = nullptr;
-                }
-                else if ((*captured)[capturePosition].nodeIndex == index) {
-                    observed = &(*captured)[capturePosition++];
-                    if (capturePosition == captured->size() || (*captured)[capturePosition].partition != partition) {
-                        captured = nullptr;
-                    }
-                }
-            }
-            if (observed) {
-                observed->state = RenderBvhDebugState::VISITED;
-            }
-            bool matches = false;
-            uint64_t descendants = surviving;
-            if constexpr (MASKED) {
-                for (uint64_t remaining = surviving; remaining != 0; remaining &= remaining - 1) {
-                    const auto volume = std::countr_zero(remaining);
-                    bool excludesDescendants = false;
-                    if (BoundsMatch(node.bounds, *frusta[volume], &excludesDescendants)) {
-                        // Untested volumes remain active; preserve union short-circuiting when the first volume already accepts this node.
-                        matches = true;
-                        break;
-                    }
-                    if (excludesDescendants) {
-                        descendants &= ~(uint64_t{1} << volume);
-                    }
-                }
-            } else {
-                // Single volumes and larger unions keep the stackless full-volume method without mask work or fixed-width shifts.
-                matches = BoundsMatchAny(node.bounds, frusta);
-            }
-            if (!matches) {
-                if (observed) {
-                    observed->state = RenderBvhDebugState::REJECTED;
-                }
-                index = node.escape;
-                continue;
-            }
-            if (node.IsLeaf()) {
-                ++diagnostics.testedLeaves;
-                bool candidate;
-                if constexpr (MASKED) {
-                    candidate = SphereMatches(m_entries[node.source].source, frusta, descendants);
-                }
-                else {
-                    candidate = SphereMatches(m_entries[node.source].source, frusta);
-                }
-                if (candidate) {
-                    output.push_back(node.source);
-                }
-                if (observed) {
-                    observed->state = candidate ? RenderBvhDebugState::CANDIDATE : RenderBvhDebugState::REJECTED;
-                }
-            } else if constexpr (MASKED) {
-                if (descendants != surviving) {
-                    assert(scopeCount < scopes.size());
-                    scopes[scopeCount++] = {surviving, node.escape};
-                    surviving = descendants;
-                }
-            }
-            ++index;
-        }
-    }
-
-    static bool DebugNodeLess(const RenderBvhDebugNode& a, const RenderBvhDebugNode& b)
-    {
-        return a.partition != b.partition ? a.partition < b.partition : a.nodeIndex < b.nodeIndex;
-    }
-
-    static RenderBvhDebugNode* CapturedNode(RenderBvhDebugSnapshot& capture,
-        RenderBvhDebugPartition partition, uint32_t index)
-    {
-        RenderBvhDebugNode key;
-        key.partition = partition;
-        key.nodeIndex = index;
-        const auto found = std::lower_bound(capture.nodes.begin(), capture.nodes.end(), key, DebugNodeLess);
-        return found != capture.nodes.end() && found->partition == partition && found->nodeIndex == index ? &*found : nullptr;
-    }
-
-    static uint32_t NodeDepth(const Tree& tree, uint32_t index)
-    {
-        uint32_t depth = 0;
-        for (uint32_t parent = tree.nodes[index].parent; parent != NO_INDEX; parent = tree.nodes[parent].parent) {
-            ++depth;
-        }
-        return depth;
-    }
-
-    RenderBvhDebugNode DebugNode(const Tree& tree, RenderBvhDebugPartition partition, uint32_t index) const
-    {
-        const auto& node = tree.nodes[index];
-        RenderBvhDebugNode value;
-        value.low = node.bounds.low;
-        value.high = node.bounds.high;
-        value.nodeIndex = index;
-        value.parentIndex = node.parent;
-        value.depth = NodeDepth(tree, index);
-        value.partition = partition;
-        value.leaf = node.IsLeaf();
-        if (value.leaf) {
-            const auto& identity = m_entries[node.source].source.identity;
-            value.sourceIndex = identity.index;
-            value.sourceGeneration = identity.generation;
-            value.skinned = identity.skinned;
-        }
-        return value;
-    }
-
-    /// @note Hierarchy inspection is capped independently of filtered output; selected lookup has a separate fixed ordinal budget and never maintains an OFF identity map.
-    /// @note The diagnostic vector alone is allocated, at the requested hard cap; neither tree nor per-node states are copied when capture is disabled.
-    void CaptureDebug(const RenderBvhDebugRequest& request, RenderBvhDebugSnapshot& capture, QueryMode mode) const
-    {
-        capture.nodes.clear();
-        capture.truncated = capture.selectedFound = capture.selectedLookupTruncated = false;
-        capture.examinedNodes = capture.selectionSourcesExamined = 0;
-        capture.visitedNodes = capture.testedLeaves = capture.candidates = 0;
-        capture.totalNodes = 0;
-        capture.unboundedSources = m_population.unboundedSources;
-        capture.availability = mode == QueryMode::LINEAR ? RenderBvhDebugAvailability::LINEAR_MODE
-            : RenderBvhDebugAvailability::NO_CURRENT_TREE;
-        if (mode == QueryMode::LINEAR || !m_current) {
-            return;
-        }
-        capture.availability = RenderBvhDebugAvailability::READY;
-        capture.totalNodes = m_static.nodes.size() + m_dynamic.nodes.size();
-        const uint32_t limit = (std::min)(request.maxNodes, RENDER_BVH_DEBUG_MAX_NODES);
-        if (request.minDepth > request.maxDepth) {
-            return;
-        }
-        if (limit == 0) {
-            capture.selectedLookupTruncated = request.sourceIndex != NO_INDEX && !m_entries.empty();
-            capture.truncated = capture.totalNodes != 0 || capture.selectedLookupTruncated;
-            return;
-        }
-        capture.nodes.reserve((std::min)(static_cast<size_t>(limit), static_cast<size_t>(capture.totalNodes)));
-        const auto inRange = [&request](uint32_t depth) { return depth >= request.minDepth && depth <= request.maxDepth; };
-        if (!request.selectedOnly) {
-            const auto appendTree = [&](const Tree& tree, RenderBvhDebugPartition partition) {
-                for (uint32_t index = 0; index < tree.nodes.size();) {
-                    if (capture.examinedNodes == limit) { capture.truncated = true; return; }
-                    ++capture.examinedNodes;
-                    const uint32_t depth = NodeDepth(tree, index);
-                    if (inRange(depth)) {
-                        if (capture.nodes.size() == limit) { capture.truncated = true; return; }
-                        capture.nodes.push_back(DebugNode(tree, partition, index));
-                    }
-                    index = depth >= request.maxDepth ? tree.nodes[index].escape : index + 1;
-                }
-            };
-            appendTree(m_static, RenderBvhDebugPartition::STATIC);
-            appendTree(m_dynamic, RenderBvhDebugPartition::DYNAMIC);
-        }
-        if (request.sourceIndex == NO_INDEX) {
-            return;
-        }
-        const size_t selectionLimit = (std::min)(m_entries.size(), static_cast<size_t>(RENDER_BVH_DEBUG_MAX_SELECTION_SOURCES));
-        for (size_t ordinal = 0; ordinal < selectionLimit; ++ordinal) {
-            ++capture.selectionSourcesExamined;
-            const auto& entry = m_entries[ordinal];
-            if (entry.source.identity.index != request.sourceIndex || entry.source.identity.generation != request.sourceGeneration) {
-                continue;
-            }
-            capture.selectedFound = true;
-            if (!entry.bounded || entry.leaf == NO_INDEX) {
-                continue;
-            }
-            const auto partition = entry.source.dynamic ? RenderBvhDebugPartition::DYNAMIC : RenderBvhDebugPartition::STATIC;
-            const auto& tree = entry.source.dynamic ? m_dynamic : m_static;
-            if (request.selectedOnly) {
-                for (uint32_t index = entry.leaf; index != NO_INDEX; index = tree.nodes[index].parent) {
-                    if (capture.examinedNodes == limit) { capture.truncated = true; break; }
-                    ++capture.examinedNodes;
-                    if (!inRange(NodeDepth(tree, index)) || CapturedNode(capture, partition, index)) {
-                        continue;
-                    }
-                    if (capture.nodes.size() == limit) { capture.truncated = true; continue; }
-                    auto node = DebugNode(tree, partition, index);
-                    node.selectedPath = true;
-                    capture.nodes.insert(std::lower_bound(capture.nodes.begin(), capture.nodes.end(), node, DebugNodeLess), node);
-                }
-            } else {
-                for (auto& node : capture.nodes) {
-                    if (node.partition == partition && entry.leaf >= node.nodeIndex && entry.leaf < tree.nodes[node.nodeIndex].escape) {
-                        node.selectedPath = true;
-                    }
-                }
-            }
-        }
-        capture.selectedLookupTruncated = selectionLimit < m_entries.size();
-        capture.truncated = capture.truncated || capture.selectedLookupTruncated;
-    }
-
     static size_t TreeBytes(const Tree& tree)
     {
         return tree.nodes.capacity() * sizeof(Node) + (tree.order.capacity() + tree.dirty.capacity()) * sizeof(uint32_t)
             + tree.dirtyStamps.capacity() * sizeof(uint64_t);
     }
 
-    uint64_t m_sceneGeneration = 0;
-    UpdateMode m_updateMode = UpdateMode::LEGACY;
-    IndexOptions m_options;
-    UpdateDiagnostics m_population;
-    bool m_current = false;
-    std::vector<Entry> m_entries;
-    std::vector<uint32_t> m_unbounded;
-    Tree m_static, m_dynamic;
-    DirtySet m_dirty;
-    std::vector<DirtySet::Entry> m_changes;
+    uint64_t m_sceneGeneration = 0;                  ///< 現在のシーン世代。
+    UpdateMode m_updateMode = UpdateMode::LEGACY;    ///< 直前の更新方式。
+    IndexOptions m_options;                          ///< 直前の設定。
+    UpdateDiagnostics m_population;                  ///< 直前の更新の診断値。
+    bool m_current = false;                          ///< 木が現在値に一致しているか。
+    std::vector<Entry> m_entries;                    ///< 入力順の保持値。
+    std::vector<uint32_t> m_unbounded;               ///< 境界なしの入力序数。
+    Tree m_static;                                   ///< 静的区画の木。
+    Tree m_dynamic;                                  ///< 動的区画の木。
+    DirtySet m_dirty;                                ///< 差分の集約。
+    std::vector<DirtySet::Entry> m_changes;          ///< 今回の更新で処理する差分。
 };
 
 } // namespace fbzz::renderer::spatial_detail

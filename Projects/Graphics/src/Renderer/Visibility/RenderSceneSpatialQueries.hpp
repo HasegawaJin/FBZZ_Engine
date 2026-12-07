@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 
+#include "RenderMeshFrustumQuery.hpp"
 #include "RenderMeshSpatialIndex.hpp"
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -220,7 +221,7 @@ public:
         }
         {
             FBZZ_PROFILE_SCOPE("RenderMeshSpatial::QueryUnion");
-            slot.index.QueryUnion(frusta, batch.ordinals, batch.query, options.mode, debugRequest, capture);
+            RenderMeshFrustumQuery(slot.index).QueryUnion(frusta, batch.ordinals, batch.query, options.mode, debugRequest, capture);
         }
         batch.fullScan = false;
         if (validate) {
@@ -236,7 +237,7 @@ public:
             auto referenceOptions = options;
             referenceOptions.mode = QueryMode::LINEAR;
             (void)referenceIndex.Refresh(batch.snapshot->sceneGeneration, currentSources, referenceOptions);
-            referenceIndex.QueryUnion(frusta, reference, referenceDiagnostics, QueryMode::LINEAR);
+            RenderMeshFrustumQuery(referenceIndex).QueryUnion(frusta, reference, referenceDiagnostics, QueryMode::LINEAR);
             batch.validated = true;
             batch.validationMismatch = reference != batch.ordinals;
             if (batch.validationMismatch) {

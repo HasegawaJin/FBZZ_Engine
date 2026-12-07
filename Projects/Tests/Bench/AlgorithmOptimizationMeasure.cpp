@@ -22,6 +22,7 @@
 #include <Core/Profiler/Profiler.hpp>
 #include <optional>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
 #include <Engine/Asset/Registry/AssetSession.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -61,6 +62,7 @@
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Engine/src/Scene/Systems/UI/CanvasGeometryGuard.hpp"
 #include "../../Engine/src/Rendering/Extraction/Terrain/TerrainPatchIndices.hpp"
+#include "../../Graphics/src/Renderer/Visibility/RenderMeshFrustumQuery.hpp"
 #include "../../Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp"
 #include "../../Graphics/src/Renderer/Platform/DX12/Commands/DX12StateTracker.hpp"
 #include <algorithm>
@@ -380,8 +382,8 @@ Result BvhCase(const std::string& name, int count, int warmup, int samples)
     RenderMeshSpatialIndex index; const auto initial = index.Refresh(1, sources, options);
     result.retainedBytes = initial.retainedBytes;
     QueryDiagnostics diagnostics; std::vector<uint32_t> expected, actual;
-    index.QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
-    index.QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
+    RenderMeshFrustumQuery(index).QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
+    RenderMeshFrustumQuery(index).QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
     result.valid = expected == actual;
     result.cold = ReadMemory();
     for (int iteration = 0; iteration < warmup + samples; ++iteration) {
@@ -392,13 +394,13 @@ Result BvhCase(const std::string& name, int count, int warmup, int samples)
             (void)index.Refresh(1, sources, options);
         }
         const auto updated = Clock::now();
-        index.QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
+        RenderMeshFrustumQuery(index).QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
         const auto end = Clock::now();
         Append(result, iteration, warmup, Us(begin, end), Us(begin, updated), Us(updated, end));
         result.candidates = actual.size(); result.visitedNodes = diagnostics.visitedNodes; result.testedLeaves = diagnostics.testedLeaves;
         result.checksum += actual.size();
     }
-    index.QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
+    RenderMeshFrustumQuery(index).QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
     result.valid = result.valid && expected == actual;
     result.warm = ReadMemory(); index = {}; result.retired = ReadMemory(); return result;
 }
@@ -956,7 +958,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             ctx.occlusionCullingEnabled = true;
             occlusionCuller.Reset(camera);
         }
-        const std::vector<renderer::RenderGraph::ResourceAccess> accesses;
+        const std::vector<renderer::RenderResourceAccess> accesses;
         renderer::PassResources passResources(ctx.resourceRegistry, accesses, terrainPass.Name());
         const auto begin = Clock::now();
         switch (pass) {
@@ -1233,4 +1235,8 @@ int Measure(int argc, char** argv)
     return valid && moduleValid && output.good() ? 0 : 1;
 }
 }
-int main(int argc, char** argv) { return fbzz::bench::Measure(argc, argv); }
+int main(int argc, char** argv)
+{
+    fbzz::scene::RegisterRayTracingRenderExtensions();
+    return fbzz::bench::Measure(argc, argv);
+}

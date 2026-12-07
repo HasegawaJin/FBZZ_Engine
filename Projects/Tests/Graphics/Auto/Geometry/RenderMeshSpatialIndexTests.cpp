@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-23
 #include <TestKit/TestKit.hpp>
+#include "../../../../Graphics/src/Renderer/Visibility/RenderMeshFrustumQuery.hpp"
 #include "../../../../Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp"
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
@@ -46,8 +47,8 @@ protected:
     {
         QueryDiagnostics linearStats, treeStats;
         std::vector<uint32_t> linear, tree;
-        index.QueryUnion(frusta, linear, linearStats, QueryMode::LINEAR);
-        index.QueryUnion(frusta, tree, treeStats, QueryMode::BVH);
+        RenderMeshFrustumQuery(index).QueryUnion(frusta, linear, linearStats, QueryMode::LINEAR);
+        RenderMeshFrustumQuery(index).QueryUnion(frusta, tree, treeStats, QueryMode::BVH);
         EXPECT_EQ(tree, linear);
         EXPECT_TRUE(std::is_sorted(tree.begin(), tree.end()));
         EXPECT_EQ(std::adjacent_find(tree.begin(), tree.end()), tree.end());
@@ -75,8 +76,8 @@ TEST_F(RenderMeshSpatialIndexTest, CameraShadowAndReflectionVolumesHaveIndepende
     ExpectParity(index, reflectionViews);
     QueryDiagnostics stats;
     std::vector<uint32_t> cameraCandidates, shadowCandidates;
-    index.QueryUnion(cameraViews, cameraCandidates, stats);
-    index.QueryUnion(shadowViews, shadowCandidates, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(cameraViews, cameraCandidates, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(shadowViews, shadowCandidates, stats);
     EXPECT_NE(cameraCandidates, shadowCandidates);
 }
 
@@ -100,13 +101,13 @@ TEST_F(RenderMeshSpatialIndexTest, SurvivingVolumesRestoreSiblingMasksForBothPar
     ExpectParity(index, reordered);
     QueryDiagnostics stats;
     std::vector<uint32_t> first, second, oneVolume;
-    index.QueryUnion(views, first, stats);
-    index.QueryUnion(reordered, second, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, first, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(reordered, second, stats);
     EXPECT_EQ(first.size(), sources.size());
     EXPECT_EQ(first, second);
     for (const auto* volume : {&left, &right}) {
         const std::array<const math::Frustum*, 1> single{volume};
-        index.QueryUnion(single, oneVolume, stats);
+        RenderMeshFrustumQuery(index).QueryUnion(single, oneVolume, stats);
         EXPECT_EQ(oneVolume.size(), sources.size() / 2);
     }
 }
@@ -125,7 +126,7 @@ TEST_F(RenderMeshSpatialIndexTest, SurvivingVolumesUseCurrentBoundsAfterJournalA
     const std::array<const math::Frustum*, 2> views{&left, &right};
     QueryDiagnostics stats;
     std::vector<uint32_t> retained;
-    index.QueryUnion(views, retained, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, retained, stats);
     const auto saved = retained;
     sources[7].center = {0, 0, 30};
     sources[14].center = {600, 0, 30};
@@ -177,7 +178,7 @@ TEST_F(RenderMeshSpatialIndexTest, SurvivingVolumesRetainBoundaryCancellationAnd
         ExpectParity(index, views);
         QueryDiagnostics stats;
         std::vector<uint32_t> candidates;
-        index.QueryUnion(views, candidates, stats);
+        RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats);
         for (uint32_t ordinal : {0u, 2u, 3u, 4u})
             EXPECT_NE(std::find(candidates.begin(), candidates.end(), ordinal), candidates.end());
     }
@@ -197,7 +198,7 @@ TEST_F(RenderMeshSpatialIndexTest, VolumeMaskBoundariesAndOversizedUnionsKeepThe
         ExpectParity(index, views);
         QueryDiagnostics stats;
         std::vector<uint32_t> candidates;
-        index.QueryUnion(views, candidates, stats);
+        RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats);
         EXPECT_EQ(candidates.size(), sources.size());
         EXPECT_FALSE(stats.linear);
         EXPECT_FALSE(stats.numericFallback);
@@ -216,7 +217,7 @@ TEST_F(RenderMeshSpatialIndexTest, LateUnboundedAndUnsafeVolumesKeepFallbackVisi
     views.back() = nullptr;
     QueryDiagnostics stats;
     std::vector<uint32_t> candidates;
-    index.QueryUnion(views, candidates, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats);
     EXPECT_EQ(candidates.size(), sources.size());
     EXPECT_EQ(stats.visitedNodes, 0u);
     EXPECT_EQ(stats.testedLeaves, 0u);
@@ -229,7 +230,7 @@ TEST_F(RenderMeshSpatialIndexTest, LateUnboundedAndUnsafeVolumesKeepFallbackVisi
         views.resize(64);
         views.back() = unsafe;
         ExpectParity(index, views);
-        index.QueryUnion(views, candidates, stats);
+        RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats);
         EXPECT_EQ(candidates.size(), sources.size());
         EXPECT_TRUE(stats.numericFallback);
         EXPECT_EQ(stats.visitedNodes, 0u);
@@ -306,7 +307,7 @@ TEST_F(RenderMeshSpatialIndexTest, DenseMovementSupportsRefitRebuildAndLinearPol
     ExpectParity(index, views);
     QueryDiagnostics query;
     std::vector<uint32_t> output;
-    index.QueryUnion(views, output, query);
+    RenderMeshFrustumQuery(index).QueryUnion(views, output, query);
     EXPECT_TRUE(query.linear);
     update = index.Refresh(13, sources, options);
     EXPECT_EQ(update.rebuiltTrees, 1u);
@@ -330,13 +331,13 @@ TEST_F(RenderMeshSpatialIndexTest, UnknownBoundsRemainCandidatesAndZeroConsumers
     ExpectParity(index, views);
     QueryDiagnostics stats;
     std::vector<uint32_t> output;
-    index.QueryUnion(views, output, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, output, stats);
     for (uint32_t ordinal = 0; ordinal < 5; ++ordinal)
         EXPECT_NE(std::find(output.begin(), output.end(), ordinal), output.end());
-    index.QueryUnion({}, output, stats);
+    RenderMeshFrustumQuery(index).QueryUnion({}, output, stats);
     EXPECT_TRUE(output.empty());
     const std::array<const math::Frustum*, 1> unbounded{nullptr};
-    index.QueryUnion(unbounded, output, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(unbounded, output, stats);
     EXPECT_EQ(output.size(), sources.size());
 }
 
@@ -372,7 +373,7 @@ TEST_F(RenderMeshSpatialIndexTest, SceneLifetimeResetCannotChangePreviouslyRetur
     const std::array<const math::Frustum*, 1> views{&view};
     QueryDiagnostics stats;
     std::vector<uint32_t> previous;
-    index.QueryUnion(views, previous, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, previous, stats);
     const auto saved = previous;
     sources.resize(3);
     for (auto& source : sources) { ++source.identity.generation; source.center = {10000, 0, 0}; }
@@ -397,7 +398,7 @@ TEST_F(RenderMeshSpatialIndexTest, GiantSphereCancellationRetainsCurrentFloatLea
     ExpectParity(index, views);
     QueryDiagnostics stats;
     std::vector<uint32_t> output;
-    index.QueryUnion(views, output, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, output, stats);
     EXPECT_NE(std::find(output.begin(), output.end(), 0u), output.end());
 }
 
@@ -413,7 +414,7 @@ TEST_F(RenderMeshSpatialIndexTest, DegenerateFiniteProjectionFallsBackToAllCurre
     (void)index.Refresh(20, sources, options);
     QueryDiagnostics stats;
     std::vector<uint32_t> output;
-    index.QueryUnion(views, output, stats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, output, stats);
     EXPECT_TRUE(stats.numericFallback);
     EXPECT_EQ(output.size(), sources.size());
     ExpectParity(index, views);
@@ -430,8 +431,8 @@ TEST_F(RenderMeshSpatialIndexTest, OffscreenSubtreesSkipLeafPredicates)
     const std::array<const math::Frustum*, 1> views{&view};
     QueryDiagnostics linearStats, treeStats;
     std::vector<uint32_t> linear, tree;
-    index.QueryUnion(views, linear, linearStats, QueryMode::LINEAR);
-    index.QueryUnion(views, tree, treeStats, QueryMode::BVH);
+    RenderMeshFrustumQuery(index).QueryUnion(views, linear, linearStats, QueryMode::LINEAR);
+    RenderMeshFrustumQuery(index).QueryUnion(views, tree, treeStats, QueryMode::BVH);
     EXPECT_EQ(tree, linear);
     EXPECT_TRUE(tree.empty());
     EXPECT_EQ(linearStats.testedLeaves, sources.size());
@@ -586,7 +587,7 @@ TEST_F(RenderMeshSpatialIndexTest, JournalRejectsInvalidLineageAndTopologyBefore
     const std::array<const math::Frustum*, 1> views{&view};
     QueryDiagnostics query;
     std::vector<uint32_t> previous, current;
-    index.QueryUnion(views, previous, query);
+    RenderMeshFrustumQuery(index).QueryUnion(views, previous, query);
     const std::array<uint32_t, 1> changed{7}, invalid{64};
     UpdateDiagnostics update;
     sources[7].center = {10000, 0, 0};
@@ -599,7 +600,7 @@ TEST_F(RenderMeshSpatialIndexTest, JournalRejectsInvalidLineageAndTopologyBefore
     sources[7].dynamic = false;
     EXPECT_FALSE(index.ApplyChanges(27, sources, changed, options, update));
 
-    index.QueryUnion(views, current, query);
+    RenderMeshFrustumQuery(index).QueryUnion(views, current, query);
     EXPECT_EQ(current, previous);
     (void)index.Refresh(27, sources, options);
     ExpectParity(index, views);
@@ -669,8 +670,8 @@ TEST_F(RenderMeshSpatialIndexTest, DisabledDebugDoesNotCaptureOrChangeProduction
     QueryDiagnostics referenceStats, capturedStats;
     std::vector<uint32_t> reference, captured;
 
-    index.QueryUnion(views, reference, referenceStats);
-    index.QueryUnion(views, captured, capturedStats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, reference, referenceStats);
+    RenderMeshFrustumQuery(index).QueryUnion(views, captured, capturedStats, QueryMode::BVH, &request, &capture);
 
     EXPECT_EQ(captured, reference);
     EXPECT_EQ(capturedStats.visitedNodes, referenceStats.visitedNodes);
@@ -697,7 +698,7 @@ TEST_F(RenderMeshSpatialIndexTest, DebugCaptureHonorsDepthAndNodeBudgetFromActua
     QueryDiagnostics stats;
     std::vector<uint32_t> candidates;
 
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
 
     EXPECT_EQ(capture.availability, renderer::RenderBvhDebugAvailability::READY);
     EXPECT_EQ(capture.totalNodes, update.nodes);
@@ -716,14 +717,14 @@ TEST_F(RenderMeshSpatialIndexTest, DebugCaptureHonorsDepthAndNodeBudgetFromActua
         EXPECT_LE(node.low.z, node.high.z);
     }
     request.maxNodes = 0;
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_TRUE(capture.nodes.empty());
     EXPECT_TRUE(capture.truncated);
     EXPECT_EQ(capture.examinedNodes, 0u);
     EXPECT_EQ(capture.selectionSourcesExamined, 0u);
     request.minDepth = 9;
     request.maxDepth = 2;
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_TRUE(capture.nodes.empty());
     EXPECT_FALSE(capture.truncated);
 }
@@ -745,7 +746,7 @@ TEST_F(RenderMeshSpatialIndexTest, RejectedSubtreeDescendantsRemainUnobserved)
     QueryDiagnostics stats;
     std::vector<uint32_t> candidates;
 
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
 
     EXPECT_TRUE(candidates.empty());
     EXPECT_EQ(stats.visitedNodes, 2u);
@@ -774,7 +775,7 @@ TEST_F(RenderMeshSpatialIndexTest, SelectedEntityPathKeepsGenerationAndPartition
     QueryDiagnostics stats;
     std::vector<uint32_t> candidates;
 
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
 
     EXPECT_TRUE(capture.selectedFound);
     ASSERT_FALSE(capture.nodes.empty());
@@ -791,7 +792,7 @@ TEST_F(RenderMeshSpatialIndexTest, SelectedEntityPathKeepsGenerationAndPartition
         if (position != 0) EXPECT_EQ(node.parentIndex, capture.nodes[position - 1].nodeIndex);
     }
     ++request.sourceGeneration;
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_FALSE(capture.selectedFound);
     EXPECT_TRUE(capture.nodes.empty());
 }
@@ -812,7 +813,7 @@ TEST_F(RenderMeshSpatialIndexTest, CandidateLeafStatesMatchTheActualUnionAndFall
     QueryDiagnostics stats;
     std::vector<uint32_t> candidates, observedCandidates;
 
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
 
     for (const auto& node : capture.nodes)
         if (node.state == renderer::RenderBvhDebugState::CANDIDATE) {
@@ -822,13 +823,13 @@ TEST_F(RenderMeshSpatialIndexTest, CandidateLeafStatesMatchTheActualUnionAndFall
     std::sort(observedCandidates.begin(), observedCandidates.end());
     EXPECT_EQ(observedCandidates, candidates);
     const std::array<const math::Frustum*, 1> unbounded{nullptr};
-    index.QueryUnion(unbounded, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(unbounded, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_EQ(capture.availability, renderer::RenderBvhDebugAvailability::NUMERIC_FALLBACK);
     for (const auto& node : capture.nodes) EXPECT_EQ(node.state, renderer::RenderBvhDebugState::UNOBSERVED);
     EXPECT_EQ(capture.visitedNodes, 0u);
     options.mode = QueryMode::LINEAR;
     (void)index.Refresh(35, sources, options);
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_EQ(capture.availability, renderer::RenderBvhDebugAvailability::NO_CURRENT_TREE);
     EXPECT_TRUE(capture.nodes.empty());
     EXPECT_EQ(capture.totalNodes, 0u);
@@ -852,7 +853,7 @@ TEST_F(RenderMeshSpatialIndexTest, DebugWorkBudgetBoundsFilteredHierarchyAndAbse
     QueryDiagnostics stats;
     std::vector<uint32_t> candidates;
 
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
 
     EXPECT_TRUE(capture.nodes.empty());
     EXPECT_EQ(capture.examinedNodes, 0u);
@@ -860,7 +861,7 @@ TEST_F(RenderMeshSpatialIndexTest, DebugWorkBudgetBoundsFilteredHierarchyAndAbse
     EXPECT_TRUE(capture.selectedLookupTruncated);
     request.maxNodes = 17;
     request.minDepth = request.maxDepth = 64;
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_TRUE(capture.nodes.empty());
     EXPECT_EQ(capture.examinedNodes, 17u);
     EXPECT_EQ(capture.selectionSourcesExamined, renderer::RENDER_BVH_DEBUG_MAX_SELECTION_SOURCES);
@@ -868,14 +869,14 @@ TEST_F(RenderMeshSpatialIndexTest, DebugWorkBudgetBoundsFilteredHierarchyAndAbse
     EXPECT_FALSE(capture.selectedFound);
     EXPECT_TRUE(capture.selectedLookupTruncated);
     request.sourceIndex = std::numeric_limits<uint32_t>::max();
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_EQ(capture.selectionSourcesExamined, 0u);
     request.selectedOnly = true;
     request.sourceIndex = sources.back().identity.index;
     request.sourceGeneration = sources.back().identity.generation;
     request.minDepth = 0;
     request.maxDepth = 32;
-    index.QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
+    RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);
     EXPECT_TRUE(capture.nodes.empty());
     EXPECT_EQ(capture.examinedNodes, 0u);
     EXPECT_EQ(capture.selectionSourcesExamined, renderer::RENDER_BVH_DEBUG_MAX_SELECTION_SOURCES);

@@ -31,7 +31,7 @@ Graphics内部の差分集約には[DeferredDirtySet.hpp](../../Projects/Graphic
 - `TakePending(ownerGeneration, output)`はvectorをswapしてcallerへbatch所有権を渡す。処理中の追加Markは次batchへ残る。callerは前batchを使い終えてから次をtakeする。
 - 重複Markはgrow前に判定し、通常drain/resetはepoch更新でhash slotのhigh-water全走査を避ける。保持capacityとhash衝突の費用は残り、epoch wrap時だけstamp全消去を行う。
 
-Graphics内部の[RenderMeshSpatialIndex.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp)は`Refresh(sceneGeneration, sources, options)`と`QueryUnion(frusta, output, diagnostics, mode)`を持つ。`MeshIdentity`はsource entity index/generation、renderer種別と任意lifetime値を扱う。adapterが持たないComponent寿命tokenを捏造しない。現在boundsが同じ置換は空間結果を変えない。
+Graphics内部の[RenderMeshSpatialIndex.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshSpatialIndex.hpp)は`Refresh(sceneGeneration, sources, options)`と`ApplyChanges`による構築・更新と木の保持だけを持つ。視錐台の和集合の問い合わせ`QueryUnion(frusta, output, diagnostics, mode)`は[RenderMeshFrustumQuery.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshFrustumQuery.hpp)、BVH診断の取り出しは[RenderMeshBvhDebugCapture.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshBvhDebugCapture.hpp)、球・箱・視錐台の判定は[RenderMeshSpatialBounds.hpp](../../Projects/Graphics/src/Renderer/Visibility/RenderMeshSpatialBounds.hpp)に分かれ、問い合わせ側は索引への const 参照だけを持つ。`MeshIdentity`はsource entity index/generation、renderer種別と任意lifetime値を扱う。adapterが持たないComponent寿命tokenを捏造しない。現在boundsが同じ置換は空間結果を変えない。
 
 `Refresh`は現在snapshotの全sphere witnessを比較する。boundsが変わったordinalを`DeferredDirtySet`へ集約し、leafと重複ancestorのrefitへ渡す。既定のlegacy更新では、scene世代・membership・並び・renderer種別等の変更でtopologyを再構築し、変更K件のtree更新でも全R件のprojection/witness照合はO(R)で残る。任意のstable/journal経路は、後述するproducerの完全な変更一覧を`ApplyChanges`へ渡して、この重複した全件投影・照合を省く。認証がない場合や適用条件を満たさない場合は全件`Refresh`へ戻す。
 
@@ -135,7 +135,7 @@ tiledは波紋の局所支持で評価数を減らし得るが、全面支持で
 | `RenderSceneExtractor::Materials` | 需要判定、reuse、parameter準備、同期・copy・texture、ray入力等。後段binding復元を含む全material費とも限らない |
 | `RenderMeshSpatial::SourceProjection` | legacy/full fallbackは全N Objects、適用可能な認証journalは変更k ordinalのMeshSource投影 |
 | `RenderMeshSpatial::WitnessAndUpdate` | legacy/full fallbackは全N照合、認証journalは変更k ordinal照合。rebuild/refit/fallback・容量算出を含む |
-| `RenderMeshSpatial::{Rebuild,Refit,QueryUnion}` | tree更新とunion query。後段のexact leaf/payload/submitは別 |
+| `RenderMeshSpatial::{Rebuild,Refit}` (RenderMeshSpatialIndex) / `QueryUnion` (RenderMeshFrustumQuery) | tree更新とunion query。後段のexact leaf/payload/submitは別 |
 | `RenderMeshSpatial::{ShadowCandidates,ValidateUnion}` | 候補処理全体と現在snapshotの独立全件投影・線形検証。validate費をBVH通常計時へ混ぜない |
 | `WaterRipple::{Bake,Upload}` | CPU焼き込みとCPU側upload呼出し。UploadはGPU copy timestampではない |
 
@@ -150,7 +150,7 @@ spatial traceは最大4096 query行のprefixを保持し、正常Graphics teardo
 repository rootで、正規の`Tools/AgentBuild.ps1`を用いて対象source/testを確認する。build ownerを一本にし、raw cmake/msbuildや別presetへの逃避をしない。新規テスト登録と同じbinary世代の統合を確認してから実行する。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 test -Filter 'DeferredDirtySetTest|RenderMeshSpatialIndexTest|RenderSceneSpatialQueriesTest|WaterRenderResourceTest|DX12UploadArenaSizingTest'
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 test -Filter 'DeferredDirtySetTest|RenderMeshSpatialIndexTest|RenderMeshFrustumQueryTest|RenderMeshBvhDebugCaptureTest|RenderMeshSpatialBoundsTest|RenderSceneSpatialQueriesTest|WaterRenderResourceTest|DX12UploadArenaSizingTest'
 ```
 
 次はReleaseの既存render harnessを、一条件だけ独立processで起動する例。exeの実在と今回source/DLL世代を先に確認する。envはchildだけへ渡し、親Editorや他runへ残さない。
