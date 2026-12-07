@@ -7,6 +7,7 @@
 
 #include <Engine/Scene/References/EntityRef.hpp>
 #include <Engine/Scene/References/ScriptAssetRef.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
@@ -75,7 +76,7 @@ public:
     FBZZ_ENGINE_API bool SetTexture(MaterialPropertyId property, const TextureRef& texture) const;
     /// @note 検証済みの一時テクスチャを割り当てる。呼び出し側が GPU 資源の寿命を管理し、スロットはハンドルを保存しない。
     FBZZ_ENGINE_API bool SetRuntimeTexture(MaterialPropertyId property, renderer::ResourceHandle<renderer::TextureTag> texture,
-        uint64_t resourceOwner, uint64_t resetVersion) const;
+        renderer::ResourceEpoch resourceEpoch) const;
 
     FBZZ_ENGINE_API bool TryGetFloat(MaterialPropertyId property, float& value) const;
     FBZZ_ENGINE_API bool TryGetInt(MaterialPropertyId property, int& value) const;

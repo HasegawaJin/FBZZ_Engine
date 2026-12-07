@@ -97,7 +97,7 @@ struct PendingPublication {
     uint64_t animatorLifetime = 0; ///< animator の AnimatorComponent の寿命番号。
     uint64_t sceneGeneration = 0; ///< 受理時点の Scene の描画世代。
     uint64_t resourceOwner = 0; ///< 受理時点の資源管理者の識別子。
-    uint64_t resourceEpoch = 0; ///< 受理時点の資源のリセット版。
+    renderer::ResourceEpoch resourceEpoch; ///< 受理時点の資源の世代。
     uint64_t resourceFrame = 0; ///< 受理時点の資源管理者のフレーム番号。
     uint64_t frame = 0; ///< 受理時点のアプリケーションのフレーム番号。
     uint64_t vertices = 0; ///< この Renderer が要求した頂点の合計数。
@@ -175,7 +175,7 @@ struct RendererStep {
     uint64_t readSceneGeneration = 0; ///< 読み取り開始時の Scene の描画世代。
     uint64_t readComponentLifetime = 0; ///< 読み取り開始時の SkinnedMeshRenderer の寿命番号。
     uint64_t readResourceOwner = 0; ///< 読み取り開始時の資源管理者の識別子。
-    uint64_t readResourceEpoch = 0; ///< 読み取り開始時の資源のリセット版。
+    renderer::ResourceEpoch readResourceEpoch; ///< 読み取り開始時の資源の世代。
     uint64_t readResourceFrame = 0; ///< 読み取り開始時の資源管理者のフレーム番号。
     const asset::Model* readModel = nullptr; ///< 読み取り開始時のモデル。
     size_t readSlotCount = 0; ///< 読み取り開始時のローカルスロット数。

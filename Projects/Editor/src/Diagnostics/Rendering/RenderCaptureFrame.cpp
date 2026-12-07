@@ -13,7 +13,6 @@ bool CanReadCaptureFrame(const EditorContext& context, const RenderCaptureFrame&
     return capture.frame != 0 && capture.frame >= minFrame && capture.target == expectedTarget
         && context.activeScene && capture.sceneGeneration == context.activeScene->GetRenderSceneGeneration()
         && capture.revision == context.captureRevision && context.resources
-        && capture.resourceOwner == context.resources->GetInstanceId()
-        && capture.resourceEpoch == context.resources->GetResetVersion();
+        && capture.resourceEpoch.IsCurrent(*context.resources);
 }
 } // namespace fbzz::editor

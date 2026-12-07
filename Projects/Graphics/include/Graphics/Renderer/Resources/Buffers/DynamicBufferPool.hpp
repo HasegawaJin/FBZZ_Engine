@@ -92,13 +92,12 @@ public:
         }
 
         // 別 Manager へ移る場合は旧所有者へ返す。Reset 済みの世代は既に破棄されている。
-        // 世代の比較は、まだ持ち主のフックへ移っていない呼び出し側のために残している。持ち主は自分の
-        // ReleaseResources から ReleaseAll(resources) を呼べば、この比較に頼らない (Reset の前に返される)。
-        // 全員の移行後にこの世代の比較を削除する。
-        if (m_owner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()) {
+        // 世代の照合は、まだ持ち主のフックから ReleaseAll(resources) を呼んでいない使い手のために残している。
+        // 持ち主は自分の ReleaseResources から ReleaseAll(resources) を呼べば、この照合に頼らない (Reset の前に返される)。
+        // 全員の移行後にこの照合を削除する。
+        if (!m_epoch.IsCurrent(resources)) {
             ReleaseAll();
-            m_owner = resources.GetInstanceId();
-            m_resetVersion = resources.GetResetVersion();
+            m_epoch = resources.CurrentEpoch();
             m_buckets.clear();
         }
         // フレーム単位で巻き戻すのは、エディタが 1 フレームで Scene View と Game View を
@@ -132,8 +131,8 @@ public:
     /// @brief 抱えているバッファをすべて返す。プールごと畳むとき (シャットダウン) に呼ぶ。
     void ReleaseAll()
     {
-        if (auto* resources = ResourceManager::FindOwner(m_owner);
-            resources && m_resetVersion == resources->GetResetVersion()) {
+        if (auto* resources = ResourceManager::FindOwner(m_epoch.GetInstanceId());
+            resources && m_epoch.IsCurrent(*resources)) {
             for (Bucket& bucket : m_buckets) {
                 for (auto& lane : bucket.lanes) {
                     for (ResourceHandle<Tag> handle : lane) {
@@ -146,8 +145,7 @@ public:
         }
         m_buckets.clear();
         m_frame = UINT64_MAX;
-        m_owner = 0;
-        m_resetVersion = 0;
+        m_epoch = {};
     }
 
     /// @note 呼び手の現在の Manager ではなく、記録済みの作成元へ返す。
@@ -178,8 +176,7 @@ private:
         std::swap(m_minCapacity, other.m_minCapacity);
         std::swap(m_frame, other.m_frame);
         std::swap(m_lane, other.m_lane);
-        std::swap(m_resetVersion, other.m_resetVersion);
-        std::swap(m_owner, other.m_owner);
+        std::swap(m_epoch, other.m_epoch);
     }
 
     /// @brief 同じ «容量 × stride» のバッファを並べた列。next はこのフレームで何本貸したか。
@@ -206,8 +203,7 @@ private:
     std::size_t         m_minCapacity  = Factory::kMinCapacity;
     std::uint64_t       m_frame        = UINT64_MAX;
     std::size_t         m_lane         = 0;
-    std::uint64_t       m_resetVersion = 0;
-    std::uint64_t       m_owner = 0;
+    ResourceEpoch       m_epoch; ///< バッファを借りた Manager と世代。照合に外れたら旧世代として捨てる。
 };
 
 using DynamicVertexBufferPool     = DynamicBufferPool<BufferTag>;

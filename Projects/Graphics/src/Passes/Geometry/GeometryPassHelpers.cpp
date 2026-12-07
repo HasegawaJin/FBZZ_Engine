@@ -200,11 +200,11 @@ void RasterMeshOccluder(RenderPassContext& ctx, const RenderObject& object, cons
     }
 
     // 資源の解決中に別ビューが同じ遮蔽器を初期化した場合、そこへ書き込まない。
-    const uint64_t resetVersion = culler->GetResetVersion();
+    const uint64_t depthResetCount = culler->GetDepthResetCount();
     if (!ctx.resources.Get(shader) || !ReadOccluderMesh(ctx.resources, item, scratch)) {
         return;
     }
-    if (ctx.occlusionCuller != culler || culler->GetResetVersion() != resetVersion) {
+    if (ctx.occlusionCuller != culler || culler->GetDepthResetCount() != depthResetCount) {
         return;
     }
 
@@ -233,7 +233,7 @@ bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
 
     // 初期化し直した遮蔽判定器や別のスナップショットの深度を再利用できないようにする。
     const bool sameCuller = ctx.occlusionPreparedCuller == ctx.occlusionCuller
-        && ctx.occlusionPreparedCullerVersion == ctx.occlusionCuller->GetResetVersion();
+        && ctx.occlusionPreparedCullerVersion == ctx.occlusionCuller->GetDepthResetCount();
     if (!sameCuller) {
         return false;
     }
@@ -248,7 +248,7 @@ bool IsViewOcclusionCurrent(const RenderPassContext& ctx)
     if (!sameSnapshotVersion) {
         return false;
     }
-    const bool sameResourceFrame = ctx.resources.GetResetVersion() == ctx.occlusionPreparedResourceEpoch
+    const bool sameResourceFrame = ctx.occlusionPreparedResourceEpoch.IsCurrent(ctx.resources)
         && ctx.resources.FrameStamp() == ctx.occlusionPreparedResourceFrame;
     if (!sameResourceFrame || CaptureOcclusionView(ctx) != ctx.occlusionPreparedView) {
         return false;
@@ -539,10 +539,10 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Prepare");
     culler->Reset(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    const uint64_t cullerVersion = culler->GetResetVersion();
+    const uint64_t cullerVersion = culler->GetDepthResetCount();
     // Native reads may pump callbacks; a matching version on another culler does not prove this view.
     const auto sameCuller = [&] {
-        return ctx.occlusionCuller == culler && culler->GetResetVersion() == cullerVersion;
+        return ctx.occlusionCuller == culler && culler->GetDepthResetCount() == cullerVersion;
     };
     ctx.occlusionPreparedCullerVersion = cullerVersion;
     const auto input = ctx.renderInputs;
@@ -555,7 +555,7 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
     ctx.occlusionPreparedFrame = input->frameStamp;
     ctx.occlusionPreparedView = CaptureOcclusionView(ctx);
     ctx.occlusionPreparedPassOverrides = ctx.settings.passOverrides;
-    ctx.occlusionPreparedResourceEpoch = ctx.resources.GetResetVersion();
+    ctx.occlusionPreparedResourceEpoch = ctx.resources.CurrentEpoch();
     ctx.occlusionPreparedResourceFrame = ctx.resources.FrameStamp();
     auto& shared = ctx.resources.Rendering().Shared();
     if (!sameCuller()) {

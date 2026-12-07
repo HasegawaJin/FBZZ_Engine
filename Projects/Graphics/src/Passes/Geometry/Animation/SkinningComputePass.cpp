@@ -242,7 +242,8 @@ namespace {
 struct OwnedSkinningCache {
     /// @note The caller keeps this facade alive until ReleaseSkinningRequestCaches returns, including its serial worker release operation.
     IRenderer* facade = nullptr;
-    uint64_t owner = 0, epoch = 0;
+    uint64_t owner = 0;
+    ResourceEpoch epoch; ///< キャッシュを作った時点の ResourceManager の世代。
     bool transient = false;
     DynamicStructuredBufferPool palettePool;
     DynamicBufferPool<StructuredBufferTag, SkinningRowBufferFactory> rowPool;
@@ -257,10 +258,10 @@ std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderer& facade,
     bool differentFacade = false;
     for (auto& entry : s_ownedCacheRegistry) {
         if (entry && entry->owner == resources.GetInstanceId()) {
-            if (entry->epoch == resources.GetResetVersion() && entry->facade == &facade) {
+            if (entry->epoch.IsCurrent(resources) && entry->facade == &facade) {
                 return entry;
             }
-            if (entry->epoch != resources.GetResetVersion()) {
+            if (!entry->epoch.IsCurrent(resources)) {
                 entry.reset();
             }
             else {
@@ -274,7 +275,7 @@ std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderer& facade,
     auto cache = std::make_shared<OwnedSkinningCache>();
     cache->facade = &facade;
     cache->owner = resources.GetInstanceId();
-    cache->epoch = resources.GetResetVersion();
+    cache->epoch = resources.CurrentEpoch();
     cache->transient = differentFacade || empty == nullptr;
     if (!cache->transient) {
         *empty = cache;
@@ -294,12 +295,12 @@ void ReleaseOwnedSkinningCache(ResourceManager& resources)
             }
         }
     }
-    if (!cache || cache->epoch != resources.GetResetVersion()) {
+    if (!cache || !cache->epoch.IsCurrent(resources)) {
         return;
     }
     // Never hold the registry mutex across a pump; release executes after every preceding owned task on the same facade.
     cache->facade->ExecuteResourceOperation([cache, &resources] {
-        if (cache->owner != resources.GetInstanceId() || cache->epoch != resources.GetResetVersion()) {
+        if (cache->owner != resources.GetInstanceId() || !cache->epoch.IsCurrent(resources)) {
             return;
         }
         cache->palettePool.ReleaseAll(resources);
@@ -374,7 +375,7 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderer& 
 
 void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderer& facade, ResourceManager& resources)
 {
-    if (work.receipt.resourceInstance != resources.GetInstanceId() || work.receipt.resourceEpoch != resources.GetResetVersion()
+    if (work.receipt.resourceInstance != resources.GetInstanceId() || !work.receipt.resourceEpoch.IsCurrent(resources)
         || work.receipt.resourceFrame != resources.FrameStamp() || !resources.Get(work.computeShader) || !resources.Get(work.constants)) {
         return;
     }
@@ -383,7 +384,7 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderer& facade, ResourceMa
         OwnedSkinningWork& work; ResourceManager& resources;
         ~TransientPoolScope()
         {
-            if (!work.cache->transient || work.cache->epoch != resources.GetResetVersion()) {
+            if (!work.cache->transient || !work.cache->epoch.IsCurrent(resources)) {
                 return;
             }
             work.cache->palettePool.ReleaseAll(resources); work.cache->rowPool.ReleaseAll(resources);
@@ -515,7 +516,7 @@ void ExecuteSkinningRequests(RenderPassContext& ctx)
     ctx.skinningBatchReceipt = {};
     ctx.skinningBatchReceipt.ownedPath = true;
     ctx.skinningBatchReceipt.resourceInstance = ctx.resources.GetInstanceId();
-    ctx.skinningBatchReceipt.resourceEpoch = ctx.resources.GetResetVersion();
+    ctx.skinningBatchReceipt.resourceEpoch = ctx.resources.CurrentEpoch();
     ctx.skinningBatchReceipt.resourceFrame = ctx.resources.FrameStamp();
     if (!ctx.resources.Get(ctx.handles.skinningComputeCS) || !ctx.resources.Get(ctx.handles.skinningCB) || ctx.skinningRequests.empty()) {
         return;
@@ -530,7 +531,7 @@ void ExecuteSkinningRequests(RenderPassContext& ctx)
     work->traceEnabled = s_skinningWorkTrace != nullptr;
     // AssetPathService/load callbacks stay on the producer; the worker receives only resolved typed handles.
     work->batchShader = ResolveSkinningBatchShader(ctx);
-    if (work->receipt.resourceInstance != ctx.resources.GetInstanceId() || work->receipt.resourceEpoch != ctx.resources.GetResetVersion()) {
+    if (work->receipt.resourceInstance != ctx.resources.GetInstanceId() || !work->receipt.resourceEpoch.IsCurrent(ctx.resources)) {
         return;
     }
     work->cache = AcquireOwnedSkinningCache(ctx.renderer, ctx.resources);

@@ -2639,8 +2639,7 @@ RenderCaptureFrame BeginCaptureFrame(const EditorContext& ctx, scene::Scene& sce
     capture.target = target;
     capture.frame = Time::frameCount;
     capture.revision = ctx.captureRevision;
-    capture.resourceOwner = ctx.resources->GetInstanceId();
-    capture.resourceEpoch = ctx.resources->GetResetVersion();
+    capture.resourceEpoch = ctx.resources->CurrentEpoch();
     capture.sceneGeneration = scene.GetRenderSceneGeneration();
     capture.sceneName = runtimeSceneName;
     if (runtimeSceneName.empty())
@@ -2665,7 +2664,7 @@ void PublishCaptureFrame(EditorContext& ctx, RenderCaptureFrame capture)
     const auto& source = snapshot.gpuCurrentView;
     auto& destination = ctx.viewportCaptureFrames[capture.gameView ? 1 : 0];
     if (source.applicationFrameSerial != ctx.resources->FrameStamp() ||
-        source.sceneGeneration != capture.sceneGeneration || source.resourceEpoch != capture.resourceEpoch ||
+        source.sceneGeneration != capture.sceneGeneration || source.resourceEpoch != capture.resourceEpoch.GetGeneration() ||
         source.outputId != capture.target.id || source.outputGeneration != capture.target.gen) {
         destination = {};
         return;

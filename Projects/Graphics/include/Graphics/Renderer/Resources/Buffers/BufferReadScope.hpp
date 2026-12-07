@@ -32,7 +32,10 @@ private:
     ResourceManager& m_resources;
     IRenderer& m_facade;
     BufferStateReadScope* m_previous = nullptr;
-    uint64_t m_instance = 0, m_epoch = 0, m_frame = 0, m_submission = 0, m_revision = 0;
+    ResourceEpoch m_epoch; ///< 読み取りの境界を取った時点の Manager と世代。
+    uint64_t m_frame = 0; ///< 境界を取った時点のフレーム印。
+    uint64_t m_submission = 0; ///< 境界を取った時点の投入番号。
+    uint64_t m_revision = 0; ///< 境界を取った時点の改訂番号。
     bool m_armed = false;
 };
 } // namespace fbzz::renderer::buffer_state_detail

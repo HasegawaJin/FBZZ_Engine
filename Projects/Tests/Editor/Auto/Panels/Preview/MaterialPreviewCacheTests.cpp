@@ -146,8 +146,7 @@ TEST_F(MaterialPreviewCacheTest, StableNanBitsDoNotForceUnchangedMaterialToRebui
 TEST_F(MaterialPreviewCacheTest, ResourceResetReplacementShaderReloadAndProjectSwitchInvalidateGpuKey)
 {
     mp::PreviewGpuKey source;
-    source.resources.instanceId = 1;
-    source.resources.resetVersion = 1;
+    source.resources.epoch = renderer::ResourceEpoch(1, 1);
     source.resources.shaderVersion = 1;
     source.resources.projectRoot = "C:/ProjectA";
     editor::RevisionCache<mp::PreviewGpuKey> cache;
@@ -155,10 +154,10 @@ TEST_F(MaterialPreviewCacheTest, ResourceResetReplacementShaderReloadAndProjectS
     ASSERT_TRUE(cache.IsCurrent(source));
 
     auto changed = source;
-    ++changed.resources.resetVersion;
+    changed.resources.epoch = renderer::ResourceEpoch(1, 2);
     EXPECT_FALSE(cache.IsCurrent(changed));
     changed = source;
-    ++changed.resources.instanceId;
+    changed.resources.epoch = renderer::ResourceEpoch(2, 1);
     EXPECT_FALSE(cache.IsCurrent(changed));
     changed = source;
     ++changed.resources.shaderVersion;
@@ -280,7 +279,7 @@ TEST_F(MaterialPreviewCacheTest, SkinnedShapeDoesNotReuseAnotherManagersNumericH
     ASSERT_NE(initial, nullptr);
     const auto previousVertex = initial->vertexBuffer;
     renderer::ResourceManager second(renderer);
-    ASSERT_EQ(first.GetResetVersion(), second.GetResetVersion());
+    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
 
     const auto* rebuilt = mp::ShapeMesh(second, mp::Shape::Cube, mp::Flavor::Skinned);
 
@@ -318,7 +317,7 @@ TEST_F(MaterialPreviewCacheTest, SurfaceShapeDoesNotReuseAnotherManagersNumericH
     ASSERT_NE(initial, nullptr);
     const auto previousVertex = initial->vertexBuffer;
     renderer::ResourceManager second(renderer);
-    ASSERT_EQ(first.GetResetVersion(), second.GetResetVersion());
+    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
 
     const auto* rebuilt = mp::ShapeMesh(second, mp::Shape::Cube, mp::Flavor::Surface);
 
@@ -359,7 +358,7 @@ TEST_F(MaterialPreviewCacheTest, TerrainAndWaterMeshCachesKeepEachManagersResour
     PreviewLifetimeRenderer renderer;
     renderer::ResourceManager first(renderer);
     renderer::ResourceManager second(renderer);
-    ASSERT_EQ(first.GetResetVersion(), second.GetResetVersion());
+    ASSERT_EQ(first.CurrentEpoch().GetGeneration(), second.CurrentEpoch().GetGeneration());
     EXPECT_NE(mp::PreviewResourceLifetime::Read(first), mp::PreviewResourceLifetime::Read(second));
     const std::array<mp::Flavor, 2> flavors{mp::Flavor::Terrain, mp::Flavor::Water};
     for (const auto flavor : flavors) {

@@ -98,7 +98,7 @@ RenderSkinningWriteReceipt* FindDeformedWrite(RenderPassContext& ctx, ResourceHa
     constexpr size_t MAX_MEMOIZED_OUTPUTS = 2;
     if (!receipt.ownedPath || receipt.writes.size() > MAX_MEMOIZED_OUTPUTS
         || receipt.resourceInstance != ctx.resources.GetInstanceId()
-        || receipt.resourceEpoch != ctx.resources.GetResetVersion()
+        || !receipt.resourceEpoch.IsCurrent(ctx.resources)
         || receipt.resourceFrame != ctx.resources.FrameStamp()) {
         return nullptr;
     }

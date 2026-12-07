@@ -555,7 +555,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             renderer::GpuProfilerViewMetadata view;
             view.applicationFrameSerial = resources.FrameStamp();
             view.sceneGeneration = 3;
-            view.resourceEpoch = resources.GetResetVersion();
+            view.resourceEpoch = resources.CurrentEpoch().GetGeneration();
             view.outputId = output.id;
             view.outputGeneration = output.gen;
             view.width = 16;

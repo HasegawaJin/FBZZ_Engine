@@ -179,7 +179,7 @@ bool HasCurrentParticleDraws(const RenderPassContext& ctx)
     const auto& draws = ctx.particleDraws;
     return ctx.renderInputs && draws.snapshot.lock() == ctx.renderInputs
         && draws.frame == ctx.resources.FrameStamp()
-        && draws.resourceResetVersion == ctx.resources.GetResetVersion();
+        && draws.resourceEpoch.IsCurrent(ctx.resources);
 }
 
 void ReplayParticleReactiveDraws(RenderPassContext& context,
@@ -810,7 +810,7 @@ void ExecuteParticlePass(RenderPassContext& context)
     const auto snapshot = context.renderInputs;
     draws.snapshot = snapshot;
     draws.frame = context.resources.FrameStamp();
-    draws.resourceResetVersion = context.resources.GetResetVersion();
+    draws.resourceEpoch = context.resources.CurrentEpoch();
     if (!snapshot || !context.handles.particleShader.IsValid() || !context.handles.particleIB.IsValid()) {
         return;
     }
@@ -902,7 +902,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
     }
 
     // 計数 RT とシェーダーは診断を有効にしたときだけ作る。
-    // resetVersion を見て、デバイスロストや再初期化のあとで作り直す。
+    // デバイスロストや再初期化のあとの作り直しは SizedRenderTarget が世代の印で判断する。
     // 計数先はビューが持つ (理由は `VfxPassHandles::particleOverdrawRT` のコメント参照)。
     if (!h.particleOverdrawRT) {
         return;

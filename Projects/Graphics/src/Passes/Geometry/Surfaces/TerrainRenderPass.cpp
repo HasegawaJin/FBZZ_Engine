@@ -739,7 +739,11 @@ bool BuildHeightFieldProof(RenderPassContext& ctx, HeightFieldProof& proof)
     bool sameOwners = true;
     // The filtered terrain inputs and all LOD geometry define this proof; view-only choices must not rebuild it.
     key.clear();
-    key.push_back(ctx.resources.GetInstanceId()); key.push_back(ctx.resources.GetResetVersion());
+    {
+        const ResourceEpoch epoch = ctx.resources.CurrentEpoch();
+        key.push_back(epoch.GetInstanceId());
+        key.push_back(epoch.GetGeneration());
+    }
     for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
             continue;
@@ -1833,7 +1837,7 @@ void SubmitTerrainShadowCastersImpl(
             if (!batch) {
                 gpuShader = TerrainGpuShader(resources, 2u);
                 gpu = resources.Get(gpuShader) && PrepareTerrainGpu(ctx, input, lightFrustum, gpuDispatch);
-            } else if (batch->scene == scene && batch->resourceEpoch == resources.GetResetVersion()
+            } else if (batch->scene == scene && batch->resourceEpoch.IsCurrent(resources)
                 && batch->resourceFrame == resources.FrameStamp()) {
                 const size_t entry = viewIndex * scene->View().terrains.size() + index;
                 if (entry < batch->sets.size()) {
@@ -1953,7 +1957,7 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,
 {
     PreparedTerrainShadowBatch batch;
     batch.scene = ctx.renderInputs;
-    batch.resourceEpoch = ctx.resources.GetResetVersion();
+    batch.resourceEpoch = ctx.resources.CurrentEpoch();
     batch.resourceFrame = ctx.resources.FrameStamp();
     if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuShadowTerrain(ctx)
         || UsesTerrainMeshlets(ctx)

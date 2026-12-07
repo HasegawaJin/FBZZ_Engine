@@ -8,6 +8,7 @@
 /// @see Docs/design/asset-streaming.md
 #pragma once
 #include <Engine/Api.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/Textures/UploadStatus.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <cstddef>
@@ -171,7 +172,7 @@ public:
     /// @name メインスレッド: GPU 転送と公開
     /// @{
     /// @brief GPU 成果物の世代。変わったら転送中の候補は捨てて CPU 成果物から作り直す。
-    [[nodiscard]] virtual std::uint64_t DeviceEpoch() const { return 0; }
+    [[nodiscard]] virtual renderer::ResourceEpoch DeviceEpoch() const { return {}; }
     /// @brief 候補を作って転送を投入する。CPU だけの型はここで完成物を作り token 0 を返す。
     /// @return 失敗なら nullptr と理由。
     [[nodiscard]] virtual std::unique_ptr<IAssetCandidate> BeginUpload(

@@ -188,8 +188,8 @@ OcclusionCuller::OcclusionCuller()
 
 void OcclusionCuller::Reset(const Camera& cam, float jitterX, float jitterY)
 {
-    if (++m_resetVersion == 0) {
-        ++m_resetVersion;
+    if (++m_depthResetCount == 0) {
+        ++m_depthResetCount;
     }
     m_hasDepth = false;
     m_view = cam.GetViewMatrix();

@@ -1172,14 +1172,14 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
     const SkinningBatchEnvironment environment("1");
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
-    const auto epoch = m_resources->GetResetVersion();
+    const auto epoch = m_resources->CurrentEpoch();
     m_probe.beforeOperation = [&] { m_resources->Reset(); };
     renderer::ExecuteSkinningRequests(context);
-    EXPECT_NE(m_resources->GetResetVersion(), epoch);
+    EXPECT_FALSE(epoch.IsCurrent(*m_resources));
     EXPECT_EQ(m_probe.attempts, 0u); EXPECT_EQ(m_probe.begin, 0u); EXPECT_EQ(m_probe.end, 0u);
     EXPECT_EQ(context.statsSkinningDispatchCount, 0u); EXPECT_EQ(context.statsSkinningVertexCount, 0u);
     EXPECT_TRUE(context.skinningBatchReceipt.ownedPath);
-    EXPECT_EQ(context.skinningBatchReceipt.resourceEpoch, epoch);
+    EXPECT_TRUE(context.skinningBatchReceipt.resourceEpoch == epoch);
     EXPECT_TRUE(context.skinningBatchReceipt.writes.empty());
 }
 

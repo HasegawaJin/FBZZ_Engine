@@ -145,7 +145,7 @@ public:
         return result;
     }
 
-    [[nodiscard]] std::uint64_t DeviceEpoch() const override { return m_resources.GetResetVersion(); }
+    [[nodiscard]] renderer::ResourceEpoch DeviceEpoch() const override { return m_resources.CurrentEpoch(); }
 
     [[nodiscard]] std::unique_ptr<IAssetCandidate> BeginUpload(
         IDecodedAsset& decoded, std::uint64_t& outToken, std::string& outError) override

@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/RayTracing/Scene/RayScene.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <array>
 #include <functional>
 #include <vector>
@@ -62,7 +63,7 @@ private:
     [[nodiscard]] FBZZ_GRAPHICS_API bool WorldBounds(const GeometryEntry& geometry, const math::Matrix4& world, Bounds& bounds) const;
     std::vector<GeometryEntry> m_geometry; ///< 内容版が一致する場合に再利用するローカル形状検証結果。
     const ResourceManager* m_resources = nullptr; ///< キャッシュの有効期間を照合する資源管理器の非所有参照。
-    uint64_t m_resetVersion = 0; ///< 資源管理器がリセットされる前後を区別する版。
+    ResourceEpoch m_epoch; ///< キャッシュを結び付けた時点の資源管理器の世代。
     uint64_t m_sceneGeneration = 0; ///< 検証結果を作ったシーンの世代。
 };
 

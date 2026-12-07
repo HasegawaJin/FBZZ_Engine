@@ -28,7 +28,7 @@ struct AtlasState {
     ~AtlasState()
     {
         auto* owner = renderer::ResourceManager::FindOwner(ownerInstanceId);
-        if (!owner || owner->GetResetVersion() != resetVersion) {
+        if (!owner || !epoch.IsCurrent(*owner)) {
             return;
         }
         owner->Release(texture);
@@ -37,7 +37,7 @@ struct AtlasState {
         }
     }
     uint64_t ownerInstanceId = 0;
-    uint64_t resetVersion = 0;
+    renderer::ResourceEpoch epoch; ///< 作成時の ResourceManager の世代。
     /// @brief 常駐表。キーは «その場の実体»。AssetStore のスロットは読み込み中は動かないので、
     /// @brief ポインタで引ける。プロジェクトを切り替えたら Reset() で丸ごと捨てる。
     std::unordered_map<const fluid::VectorFieldAsset*, int> tiles;
@@ -69,7 +69,7 @@ AtlasState& State(renderer::ResourceManager& resources)
     auto& states = States();
     std::erase_if(states, [](const auto& state) {
         auto* owner = renderer::ResourceManager::FindOwner(state->ownerInstanceId);
-        return !owner || owner->GetResetVersion() != state->resetVersion;
+        return !owner || !state->epoch.IsCurrent(*owner);
     });
     for (auto& state : states)
         if (state->ownerInstanceId == resources.GetInstanceId()) {
@@ -77,7 +77,7 @@ AtlasState& State(renderer::ResourceManager& resources)
         }
     auto state = std::make_unique<AtlasState>();
     state->ownerInstanceId = resources.GetInstanceId();
-    state->resetVersion = resources.GetResetVersion();
+    state->epoch = resources.CurrentEpoch();
     states.push_back(std::move(state));
     return *states.back();
 }

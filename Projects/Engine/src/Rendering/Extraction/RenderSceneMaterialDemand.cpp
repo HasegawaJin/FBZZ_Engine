@@ -77,7 +77,7 @@ struct PendingBindings {
     std::shared_ptr<const renderer::RenderInputs> snapshot;
     std::vector<uint32_t> items;
     uint64_t resourceOwner = 0;
-    uint64_t resourceEpoch = 0;
+    renderer::ResourceEpoch resourceEpoch;
     uint64_t resourceFrame = 0;
     int assetGeneration = 0;
     std::optional<BindingDemandWitness> noDemandWitness;
@@ -126,7 +126,7 @@ void RetainPendingBindings(const RenderPassContext& context, std::shared_ptr<con
     pending->snapshot = std::move(snapshot);
     pending->items = std::move(omittedItemIndices);
     pending->resourceOwner = context.resources.GetInstanceId();
-    pending->resourceEpoch = context.resources.GetResetVersion();
+    pending->resourceEpoch = context.resources.CurrentEpoch();
     pending->resourceFrame = context.resources.FrameStamp();
     pending->assetGeneration = asset::AssetManager::GetAssetGeneration();
     s_bindingDemandScope->m_pending = std::move(pending);
@@ -236,13 +236,13 @@ bool CurrentRayMaterialInputs(const RenderPassContext& context)
 }
 
 void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
-    std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, uint64_t resourceResetVersion,
+    std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, renderer::ResourceEpoch resourceEpoch,
     MaterialDemandTraceScope& trace)
 {
     FailOpenChangedLeafWindBounds(context.scene, snapshot);
     if (!omittedItemIndices.empty()) {
         const auto finalView = CurrentMaterialDemandView(context, CurrentRayMaterialInputs(context));
-        const bool viewInputsChanged = resourceResetVersion != context.resources.GetResetVersion()
+        const bool viewInputsChanged = !resourceEpoch.IsCurrent(context.resources)
             || snapshot.sceneGeneration != context.scene.GetRenderSceneGeneration() || resourceFrame != context.resources.FrameStamp();
         if (viewInputsChanged || NeedsMaterialBindings(finalView, snapshot, omittedItemIndices, context.scene)) {
             FBZZ_PROFILE_SCOPE("RenderSceneExtractor::RestoreMaterialBindings");
@@ -270,7 +270,7 @@ void CompleteBindings(RenderPassContext& context)
     }
     const auto view = CurrentMaterialDemandView(context, CurrentRayMaterialInputs(context), true);
     const bool changed = pending.resourceOwner != context.resources.GetInstanceId()
-        || pending.resourceEpoch != context.resources.GetResetVersion() || pending.resourceFrame != context.resources.FrameStamp()
+        || !pending.resourceEpoch.IsCurrent(context.resources) || pending.resourceFrame != context.resources.FrameStamp()
         || pending.snapshot->sceneGeneration != context.scene.GetRenderSceneGeneration()
         || pending.assetGeneration != asset::AssetManager::GetAssetGeneration()
         || std::any_of(pending.items.begin(), pending.items.end(), [&](uint32_t index) {

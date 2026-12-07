@@ -43,7 +43,8 @@ struct OutputLease {
 /// @note Native 入力の完全一致世代だけを所有する。出力や GPU 成功状態は保持しない。
 struct SourceSnapshot {
     ResourceHandle<BufferTag> source;
-    uint64_t resourceInstance = 0, resourceEpoch = 0, contentVersion = 0;
+    uint64_t resourceInstance = 0, contentVersion = 0;
+    ResourceEpoch resourceEpoch;
     uint32_t vertexCount = 0, largestBone = 0;
     std::vector<uint8_t> bytes;
 };
@@ -433,7 +434,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             SourceSnapshot* captured = nullptr;
             for (auto& snapshot : slot.sourceSnapshots) {
                 if (snapshot.source == request.sourceVertices && snapshot.resourceInstance == resources.GetInstanceId()
-                    && snapshot.resourceEpoch == resources.GetResetVersion() && snapshot.contentVersion == request.sourceVersion
+                    && snapshot.resourceEpoch.IsCurrent(resources) && snapshot.contentVersion == request.sourceVersion
                     && snapshot.vertexCount == request.vertexCount) { captured = &snapshot; break; }
             }
             if (!captured) {
@@ -467,7 +468,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
                     }
                 }
                 captured->resourceInstance = resources.GetInstanceId();
-                captured->resourceEpoch = resources.GetResetVersion();
+                captured->resourceEpoch = resources.CurrentEpoch();
                 captured->contentVersion = request.sourceVersion;
                 captured->vertexCount = request.vertexCount;
                 captured->largestBone = largestBone;
@@ -576,7 +577,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
     }
     work->writes = slot.writes;
     work->instance = resources.GetInstanceId();
-    work->epoch = resources.GetResetVersion();
+    work->epoch = resources.CurrentEpoch();
     work->frame = resources.FrameStamp();
     return work;
 }

@@ -570,13 +570,13 @@ bool MaterialInstance::SetTexture(MaterialPropertyId property, const TextureRef&
 
 
 bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::ResourceHandle<renderer::TextureTag> texture,
-    uint64_t resourceOwner, uint64_t resetVersion) const
+    renderer::ResourceEpoch resourceEpoch) const
 {
     auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
     auto* context = m_script ? m_script->m_scene : nullptr;
     auto* resources = context ? context->GetResourceManager() : nullptr;
     const auto available = [&] { return resources && resources == context->GetResourceManager()
-        && resources->GetInstanceId() == resourceOwner && resources->GetResetVersion() == resetVersion && resources->Get(texture); };
+        && resourceEpoch.IsCurrent(*resources) && resources->Get(texture); };
     if (!material || !property.IsValid() || !texture.IsValid() || !available()) {
         return false;
     }
@@ -613,7 +613,7 @@ bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::
     if (!material || material->ReadAuthoring() != ownerSnapshot || !available()) {
         return false;
     }
-    material->runtimeTextureOverrides[key] = {texture, resourceOwner, resetVersion, std::move(reflectedName)};
+    material->runtimeTextureOverrides[key] = {texture, resourceEpoch, std::move(reflectedName)};
     return true;
 }
 

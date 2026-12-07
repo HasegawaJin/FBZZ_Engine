@@ -694,7 +694,7 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
                 return;
             }
             replaced = true;
-            EXPECT_EQ(original->GetResetVersion(), replacement->GetResetVersion());
+            EXPECT_EQ(original->GetDepthResetCount(), replacement->GetDepthResetCount());
             context.occlusionCuller = replacement.get();
         };
 
@@ -873,7 +873,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     view.includeCulledPatches = true;
     renderer::SurfacePatchSelectionCacheOwner owner;
     renderer::SurfacePatchSelectionCacheOwner::ViewKey key{
-        resources.GetInstanceId(), resources.GetResetVersion(), scene->sceneGeneration, 1, hdr.id, hdr.gen};
+        resources.GetInstanceId(), resources.CurrentEpoch(), scene->sceneGeneration, 1, hdr.id, hdr.gen};
     std::weak_ptr<const renderer::SurfacePatchSelection> nearPlan;
     {
         const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
@@ -940,7 +940,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
         EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
     colorCopy.Release(resources); depthCopy.Release(resources);
-    resources.Reset(); key.resourceEpoch = resources.GetResetVersion();
+    resources.Reset(); key.resourceEpoch = resources.CurrentEpoch();
     {
         const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
         EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);

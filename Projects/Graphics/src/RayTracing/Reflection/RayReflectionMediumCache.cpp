@@ -68,10 +68,10 @@ bool SameMedium(const SurfaceMaterialData& left, const SurfaceMaterialData& righ
 
 void RayReflectionMediumCache::BindResources(ResourceManager& resources)
 {
-    if (m_resources != &resources || m_resetVersion != resources.GetResetVersion()) {
+    if (m_resources != &resources || !m_epoch.IsCurrent(resources)) {
         Reset();
         m_resources = &resources;
-        m_resetVersion = resources.GetResetVersion();
+        m_epoch = resources.CurrentEpoch();
     }
 }
 
@@ -110,7 +110,8 @@ void RayReflectionMediumCache::Reset()
 {
     m_geometry.clear();
     m_resources = nullptr;
-    m_resetVersion = m_sceneGeneration = 0;
+    m_epoch = {};
+    m_sceneGeneration = 0;
 }
 
 const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeometry(

@@ -25,13 +25,13 @@ struct MeshResolutionCache {
         int meshIndex = 0; ///< モデル内のメッシュ添字。
     };
     uint64_t resourceOwner = 0; ///< このキャッシュを作成した資源管理者の識別子。
-    uint64_t resourceEpoch = 0; ///< 資源をリセットした世代。
+    renderer::ResourceEpoch resourceEpoch; ///< このキャッシュを作成した時点の資源の世代。
     uint64_t indexRevision = 0; ///< パスの解決に使ったアセット索引の版。
     int assetGeneration = -1; ///< アセットストアの世代。負値は未初期化。
     std::unordered_map<std::string, Entry> entries; ///< 参照文字列ごとの解決結果。失敗は格納しない。
     bool Matches(const renderer::ResourceManager& resources) const
     {
-        return resourceOwner == resources.GetInstanceId() && resourceEpoch == resources.GetResetVersion()
+        return resourceOwner == resources.GetInstanceId() && resourceEpoch.IsCurrent(resources)
             && assetGeneration == asset::AssetManager::GetAssetGeneration()
             && indexRevision == asset::AssetDatabase::Revision();
     }
@@ -42,7 +42,7 @@ struct MeshResolutionCache {
         }
         entries.clear();
         resourceOwner = resources.GetInstanceId();
-        resourceEpoch = resources.GetResetVersion();
+        resourceEpoch = resources.CurrentEpoch();
         assetGeneration = asset::AssetManager::GetAssetGeneration();
         indexRevision = asset::AssetDatabase::Revision();
     }

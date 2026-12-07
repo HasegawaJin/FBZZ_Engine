@@ -71,8 +71,7 @@ protected:
         frame.frame = 1;
         frame.sceneGeneration = scene.GetRenderSceneGeneration();
         frame.revision = Context().captureRevision;
-        frame.resourceOwner = m_resources.GetInstanceId();
-        frame.resourceEpoch = m_resources.GetResetVersion();
+        frame.resourceEpoch = m_resources.CurrentEpoch();
         frame.hasSemantic = true;
         frame.objects.push_back({"center", "Center", {}, frame.camera.m_position + frame.camera.GetForward() * 5.0f});
     }

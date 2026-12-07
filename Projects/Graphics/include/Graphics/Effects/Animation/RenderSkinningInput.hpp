@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <vector>
@@ -25,7 +26,8 @@ struct RenderSkinningWriteReceipt {
 };
 /// @note 資源管理インスタンス、資源の世代、呼び出し元の現在のシーン所有者が一致した場合だけ、所有経路の結果を使う。
 struct RenderSkinningBatchReceipt {
-    uint64_t resourceInstance = 0, resourceEpoch = 0, resourceFrame = 0;
+    uint64_t resourceInstance = 0, resourceFrame = 0;
+    ResourceEpoch resourceEpoch; ///< 結果を作った時点の ResourceManager の世代。
     bool ownedPath = false;
     std::vector<RenderSkinningWriteReceipt> writes;
 };

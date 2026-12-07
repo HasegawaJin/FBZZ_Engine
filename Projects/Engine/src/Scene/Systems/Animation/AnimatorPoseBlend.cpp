@@ -238,7 +238,7 @@ void SnapshotPreviousBonePalette(AnimatorComponent& animator,
     bake.previous = bake.previousPoseValid
         ? BoneBakePoseState{bake.source, bake.target, bake.frame, bake.targetFrame, bake.blendWeight} : BoneBakePoseState{};
     bake.gpuPalette = {}; bake.gpuPreviousPalette = {}; bake.gpuFrame = UINT64_MAX;
-    bake.gpuReady &= bake.gpuOwner == resources.GetInstanceId() && bake.gpuEpoch == resources.GetResetVersion();
+    bake.gpuReady &= bake.gpuOwner == resources.GetInstanceId() && bake.gpuEpoch.IsCurrent(resources);
     bake.previousCpuDeferred = bake.cpuDeferred;
     if (bake.cpuDeferred) { animator.prevBoneMatricesValid = bake.previousPoseValid; return; }
     if (animator.boneMatrices.empty() || !animator.prevSkinningBuffer.IsValid()) {

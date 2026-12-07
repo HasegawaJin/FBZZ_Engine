@@ -52,7 +52,7 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
     }
     if ((!gpuDemand || gpuDemand->cancelled) && smr->preparedSkinning) {
         const bool recorded = smr->preparedSkinning->ResourceInstance() == resources.GetInstanceId()
-            && smr->preparedSkinning->ResourceEpoch() == resources.GetResetVersion()
+            && smr->preparedSkinning->GetResourceEpoch().IsCurrent(resources)
             && renderer::SubmitPreparedSkinning(smr->preparedSkinning);
         smr->gpuSkinnedThisFrame = recorded;
         smr->gpuSkinningFrame = recorded ? frameStamp : (std::numeric_limits<uint64_t>::max)();
@@ -69,7 +69,7 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
         || directSignature == DirectSignatureResult::EQUAL_UNREADY;
     if (canAccessPreparedWrite && sameSkinningInputs
         && smr->preparedSkinning->ResourceInstance() == resources.GetInstanceId()
-        && smr->preparedSkinning->ResourceEpoch() == resources.GetResetVersion()) {
+        && smr->preparedSkinning->GetResourceEpoch().IsCurrent(resources)) {
         auto ticket = smr->preparedSkinning;
         smr->preparedSkinningFrame = frameStamp;
         uint64_t vertices = 0;
@@ -154,7 +154,7 @@ void SubmitDemandCapturedTicket(SkinningPassState& pass)
                 current = current && component && inputs.scene.GetRenderSceneGeneration() == publication.sceneGeneration
                     && inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner) == publication.componentLifetime
                     && component->model == publication.model && resources.GetInstanceId() == publication.resourceOwner
-                    && resources.GetResetVersion() == publication.resourceEpoch && resources.FrameStamp() == publication.resourceFrame;
+                    && publication.resourceEpoch.IsCurrent(resources) && resources.FrameStamp() == publication.resourceFrame;
             }
             if (current) {
                 inputs.statsDemandPrepared += captured.size();
@@ -212,7 +212,7 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
         // 同期パス中もシーンと資源管理者は呼び出し側が所有する。Win32 メッセージによる再入後にコンポーネントを解決し直す。
         for (const auto& publication : pendingPublications) {
             if (publication.sceneGeneration != inputs.scene.GetRenderSceneGeneration() || publication.frame != inputs.frameCount
-                || publication.resourceOwner != resources.GetInstanceId() || publication.resourceEpoch != resources.GetResetVersion()
+                || publication.resourceOwner != resources.GetInstanceId() || !publication.resourceEpoch.IsCurrent(resources)
                 || publication.resourceFrame != resources.FrameStamp()) {
                 continue;
             }

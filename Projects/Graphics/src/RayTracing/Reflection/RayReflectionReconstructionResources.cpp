@@ -18,6 +18,12 @@ void AppendVersion(std::vector<uint32_t>& key, uint64_t value)
     key.push_back(static_cast<uint32_t>(value));
     key.push_back(static_cast<uint32_t>(value >> 32));
 }
+/// @brief 世代の印をキーへ足す。Manager と世代のどちらが変わってもキーが変わる。
+void AppendEpoch(std::vector<uint32_t>& key, ResourceEpoch epoch)
+{
+    AppendVersion(key, epoch.GetInstanceId());
+    AppendVersion(key, epoch.GetGeneration());
+}
 void AppendFloat(std::vector<uint32_t>& key, float value) { key.push_back(std::bit_cast<uint32_t>(value)); }
 void AppendTexture(std::vector<uint32_t>& key, ResourceHandle<TextureTag> handle,
     ResourceManager& resources, bool& knownContent, const RenderTexturePublication* publication = nullptr)
@@ -29,7 +35,7 @@ void AppendTexture(std::vector<uint32_t>& key, ResourceHandle<TextureTag> handle
     if (handle.IsValid() && !texture) {
         knownContent = false;
     }
-    if (texture && !version && (!publication || !publication->Matches(handle, &resources, resources.GetResetVersion()))) {
+    if (texture && !version && (!publication || !publication->Matches(handle, &resources))) {
         knownContent = false;
     }
 }
@@ -142,7 +148,7 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     AppendVersion(key, view.rayReflection.scene.sceneGeneration);
     AppendVersion(key, view.rayReflection.pathScene.contentRevision);
     AppendVersion(key, resources.GetShaderVersion());
-    AppendVersion(key, resources.GetResetVersion());
+    AppendEpoch(key, resources.CurrentEpoch());
     key.push_back(context.width); key.push_back(context.height); key.push_back(context.cullingMask);
     const auto& camera = context.camera;
     for (float value : {camera.m_fovY, camera.m_aspect, camera.m_near, camera.m_far, camera.m_orthoHeight}) {

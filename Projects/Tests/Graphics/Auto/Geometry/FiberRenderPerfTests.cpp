@@ -507,7 +507,7 @@ protected:
             if (measured) { if (firstFrame == 0) firstFrame = m_resources->FrameStamp(); lastFrame = m_resources->FrameStamp(); }
             r::GpuProfilerViewMetadata metadata;
             metadata.applicationFrameSerial = m_resources->FrameStamp(); metadata.viewId = viewId;
-            metadata.sceneGeneration = 1; metadata.planGeneration = 1; metadata.resourceEpoch = m_resources->GetResetVersion();
+            metadata.sceneGeneration = 1; metadata.planGeneration = 1; metadata.resourceEpoch = m_resources->CurrentEpoch().GetGeneration();
             metadata.width = WIDTH; metadata.height = HEIGHT; metadata.outputId = m_color.id; metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
             r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};

@@ -810,7 +810,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     const size_t bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
     const uint32_t bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << bakedCascadeIndex) : 0u;
     const auto shadowScene = ctx.renderInputs;
-    const auto shadowResourceEpoch = resources.GetResetVersion();
+    const auto shadowResourceEpoch = resources.CurrentEpoch();
     const auto shadowResourceFrame = resources.FrameStamp();
     auto& cache = ctx.staticShadowCache;
     const auto cacheAtlas = cache.atlas.IsValid() ? ctx.Res().Target(resname::STATIC_SHADOW_MAP) : ResourceHandle<RenderTargetTag>{};
@@ -928,7 +928,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
     };
     const auto depthCurrent = [&] {
         return ctx.occlusionCullingEnabled && ctx.renderInputs == shadowScene
-            && resources.GetResetVersion() == shadowResourceEpoch && resources.FrameStamp() == shadowResourceFrame;
+            && shadowResourceEpoch.IsCurrent(resources) && resources.FrameStamp() == shadowResourceFrame;
     };
     const uint32_t hiZViewMask = depthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
     const uint32_t directionalHiZMask = hiZViewMask & ((1u << directionalViewCount) - 1u);

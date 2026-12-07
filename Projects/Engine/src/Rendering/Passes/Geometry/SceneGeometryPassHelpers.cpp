@@ -245,7 +245,8 @@ struct EffectiveMaterialTemplate {
     MaterialSlot::AuthoringSnapshotPtr slot;
     asset::MaterialAsset::AuthoringSnapshotPtr asset;
     asset::AssetHandle<asset::MaterialAsset> assetHandle;
-    uint64_t resourceOwner = 0, resetVersion = 0, shaderVersion = 0;
+    uint64_t resourceOwner = 0, shaderVersion = 0;
+    renderer::ResourceEpoch resourceEpoch; ///< 作成時の ResourceManager の世代。
     renderer::ResourceHandle<renderer::ShaderTag> shader;
     std::shared_ptr<const renderer::ShaderDescriptor> descriptor;
     std::vector<uint8_t> bytes;
@@ -316,7 +317,7 @@ bool EffectiveMaterialWitnessMatches(const material_detail::EffectiveMaterialTem
     renderer::ResourceHandle<renderer::ShaderTag> shader, const renderer::ShaderDescriptor& descriptor, bool skinned)
 {
     return value.slot == slot && value.asset == material && value.assetHandle == handle
-        && value.resourceOwner == resources.GetInstanceId() && value.resetVersion == resources.GetResetVersion()
+        && value.resourceOwner == resources.GetInstanceId() && value.resourceEpoch.IsCurrent(resources)
         && value.shaderVersion == resources.GetShaderVersion() && value.shader == shader && value.skinned == skinned
         && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, descriptor);
 }
@@ -328,7 +329,7 @@ bool EffectiveMaterialInputsCurrent(const MaterialComponent& component, size_t s
     const auto current = currentSlot.ReadAuthoring();
     // 同じ所有者が編集されても今回のスナップショットは変わらず、公開時にだけ現在の版との一致を求める。
     return current && current->OwnerToken() == value.slot->OwnerToken()
-        && resources.GetInstanceId() == value.resourceOwner && resources.GetResetVersion() == value.resetVersion
+        && resources.GetInstanceId() == value.resourceOwner && value.resourceEpoch.IsCurrent(resources)
         && resources.GetShaderVersion() == value.shaderVersion && resources.GetShaderCapabilities(value.shader).vertex == value.vertex;
 }
 
@@ -337,7 +338,7 @@ bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemp
 {
     const auto* shader = resources.Get(value.shader);
     const bool matches = shader && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, shader->GetDescriptor());
-    return matches && resources.GetInstanceId() == value.resourceOwner && resources.GetResetVersion() == value.resetVersion
+    return matches && resources.GetInstanceId() == value.resourceOwner && value.resourceEpoch.IsCurrent(resources)
         && resources.GetShaderVersion() == value.shaderVersion;
 }
 
@@ -389,9 +390,11 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             LogSkinnedSurfaceFallbackWarningOnce(assetData.shaderPath); return resources.GetErrorMaterial(true);
         }
 
-        const uint64_t owner = resources.GetInstanceId(), reset = resources.GetResetVersion(), shaderVersion = resources.GetShaderVersion();
+        const uint64_t owner = resources.GetInstanceId();
+        const renderer::ResourceEpoch epoch = resources.CurrentEpoch();
+        const uint64_t shaderVersion = resources.GetShaderVersion();
         const bool preparationCandidate = prepared && prepared->source == assetSnapshot
-            && prepared->resourceOwner == owner && prepared->resetVersion == reset && prepared->shaderVersion == shaderVersion
+            && prepared->resourceOwner == owner && prepared->resourceEpoch == epoch && prepared->shaderVersion == shaderVersion
             && prepared->shaderPath == assetData.shaderPath && prepared->shader.IsValid() && prepared->descriptor;
         const auto preparedVertex = preparationCandidate ? resources.GetShaderCapabilities(prepared->shader).vertex
             : renderer::ShaderVertexContract{};
@@ -416,7 +419,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (!descriptor) {
             descriptor = std::make_shared<const renderer::ShaderDescriptor>(shader->GetDescriptor());
         }
-        if (resources.GetInstanceId() != owner || resources.GetResetVersion() != reset || resources.GetShaderVersion() != shaderVersion
+        if (resources.GetInstanceId() != owner || !epoch.IsCurrent(resources) || resources.GetShaderVersion() != shaderVersion
             || component.SlotAt(slotIndex).ReadAuthoring() != slotSnapshot || component.SlotAt(slotIndex).GetMaterialAsset() != handle
             || asset::ReadMaterialAuthoring(handle) != assetSnapshot) {
             continue;
@@ -433,7 +436,9 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         else {
             material_detail::EffectiveMaterialTemplate derived;
             derived.slot = slotSnapshot; derived.asset = assetSnapshot; derived.assetHandle = handle;
-            derived.resourceOwner = owner; derived.resetVersion = reset; derived.shaderVersion = shaderVersion;
+            derived.resourceOwner = owner;
+            derived.resourceEpoch = epoch;
+            derived.shaderVersion = shaderVersion;
             derived.shader = shaderHandle; derived.descriptor = std::move(descriptor); derived.skinned = preferSkinnedFallback; derived.vertex = vertex;
             if (preparationMatches && MaterialShaderLayoutEqual(*prepared->descriptor, *derived.descriptor)
                 && prepared->bytes.size() == derived.descriptor->cbufferSize) {
@@ -502,7 +507,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
                 continue;
             }
             const auto& binding = found->second;
-            if (binding.resourceOwner == resources.GetInstanceId() && binding.resetVersion == resources.GetResetVersion()
+            if (binding.resourceEpoch.IsCurrent(resources)
                 && resources.Get(binding.texture)) {
                 viewTextures[i] = binding.texture;
             }

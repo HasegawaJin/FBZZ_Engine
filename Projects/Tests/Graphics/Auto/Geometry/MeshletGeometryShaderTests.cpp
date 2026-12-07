@@ -663,7 +663,7 @@ protected:
             r::GpuProfilerViewMetadata metadata;
             metadata.applicationFrameSerial = m_resources->FrameStamp();
             metadata.viewId = runId; metadata.sceneGeneration = 1; metadata.planGeneration = 1;
-            metadata.resourceEpoch = m_resources->GetResetVersion();
+            metadata.resourceEpoch = m_resources->CurrentEpoch().GetGeneration();
             metadata.outputId = target.id; metadata.outputGeneration = target.gen;
             metadata.width = metadata.height = extent;
             if (!m_bundle.renderer->GpuProfBeginView(metadata)) {

@@ -51,7 +51,7 @@ bool BufferStateReadScope::HasCurrentReadBoundary() const
     if (m_resources.m_rendererDetached || &m_resources.m_renderer != &m_facade) {
         return false;
     }
-    if (m_resources.GetInstanceId() != m_instance || m_resources.GetResetVersion() != m_epoch
+    if (!m_epoch.IsCurrent(m_resources)
         || m_resources.FrameStamp() != m_frame) {
         return false;
     }
@@ -115,8 +115,7 @@ void BufferStateReadScope::CaptureReadBoundary()
     if (!m_previous && s_bufferReadScope == this && !m_resources.m_rendererDetached
         && &m_resources.m_renderer == &m_facade
         && TryObserveIdleReadBoundary(m_facade, m_submission, m_revision)) {
-        m_instance = m_resources.GetInstanceId();
-        m_epoch = m_resources.GetResetVersion();
+        m_epoch = m_resources.CurrentEpoch();
         m_frame = m_resources.FrameStamp();
         m_armed = true;
     }

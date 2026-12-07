@@ -25,7 +25,7 @@ namespace fbzz::scene::managed_detail {
 namespace {
 struct TextureRecord {
     uint64_t owner = 0, generation = 0, instance = 0, scene = 0;
-    uint64_t resourceOwner = 0, reset = 0;
+    renderer::ResourceEpoch resourceEpoch; ///< 作成時の ResourceManager と世代。
     EntityID entity = EntityID::INVALID;
     renderer::ResourceHandle<renderer::TextureTag> texture;
     uint32_t width = 0, height = 0, pixelBytes = 0;
@@ -47,9 +47,8 @@ bool OwnedTexture(const TextureRecord& record, Scene& scene, Script& caller, con
 }
 renderer::ResourceManager* TextureResources(const TextureRecord& record)
 {
-    auto* resources = renderer::ResourceManager::FindOwner(record.resourceOwner);
-    return resources
-        && resources->GetResetVersion() == record.reset ? resources : nullptr;
+    auto* resources = renderer::ResourceManager::FindOwner(record.resourceEpoch.GetInstanceId());
+    return resources && record.resourceEpoch.IsCurrent(*resources) ? resources : nullptr;
 }
 bool TextureAvailable(const TextureRecord& record)
 {
@@ -126,7 +125,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         if (texture.IsValid()) {
             const int64_t token = nextTexture++;
             textures.emplace(token, TextureRecord{request.ownerId, request.generation, request.instanceId,
-                scene.GetRenderSceneGeneration(), resources->GetInstanceId(), resources->GetResetVersion(), target.GetID(), texture,
+                scene.GetRenderSceneGeneration(), resources->CurrentEpoch(), target.GetID(), texture,
                 static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]), values[2] == 0 ? 1u : 4u});
             output.integer = token;
         }
@@ -208,7 +207,7 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         if (TextureAvailable(record)) {
             TextureProxy view; view.Bind(scene, target);
             output.integer = ScriptProxyFor<ScriptMaterialProxy>(view).Instance(static_cast<uint32_t>(integer)).SetRuntimeTexture(
-                MaterialPropertyId(text[0]), record.texture, record.resourceOwner, record.reset) ? 1 : 0;
+                MaterialPropertyId(text[0]), record.texture, record.resourceEpoch) ? 1 : 0;
         }
     } else if (request.index == SelectorNumber(AssetsSelector::BEGIN_TEXTURE_UPLOAD)) {
         if (!values.empty() || text.size() != 5) {

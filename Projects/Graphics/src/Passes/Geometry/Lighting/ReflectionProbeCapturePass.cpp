@@ -612,7 +612,7 @@ bool ReflectionProbeResources::Update(RenderPassContext& context, RenderReflecti
     runtimePrefilter.Reset(result.prefilter);
     runtimePrefilterMipCount = result.prefilterMipCount;
     runtimePublicationOwner = &context.resources;
-    runtimePublicationEpoch = context.resources.GetResetVersion();
+    runtimePublicationEpoch = context.resources.CurrentEpoch();
     runtimePublishedIrradiance = result.irradiance;
     runtimePublishedPrefilter = result.prefilter;
     runtimeImmutablePublished = result.immutablePublished;

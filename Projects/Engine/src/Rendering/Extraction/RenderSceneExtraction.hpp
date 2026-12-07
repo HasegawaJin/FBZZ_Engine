@@ -53,7 +53,7 @@ FBZZ_ENGINE_API void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene&
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette, const GeometryBuildOptions& options,
     uint64_t* staticGeometryRevision = nullptr, SkinnedObjectRange* skinnedObjects = nullptr);
 [[nodiscard]] FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
-    bool rayTracingInputs, uint64_t resourceResetVersion);
+    bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumScale,
     const renderer::Mesh& mesh);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(GameObject& owner, const renderer::Mesh& mesh);

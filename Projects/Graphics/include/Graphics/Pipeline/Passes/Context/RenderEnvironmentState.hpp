@@ -7,6 +7,7 @@
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/Pipeline/Resources/Constants/FroxelFogConstantsCB.hpp>
 #include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <cstdint>
@@ -22,10 +23,10 @@ namespace fbzz::renderer {
 struct RenderTexturePublication {
     ResourceHandle<TextureTag> texture;
     const ResourceManager* owner = nullptr; ///< 公開テクスチャを所有する ResourceManager への借用ポインター。
-    uint64_t resourceEpoch = 0; ///< 公開時の ResourceManager のリセット世代。
-    [[nodiscard]] bool Matches(ResourceHandle<TextureTag> handle, const ResourceManager* resources, uint64_t epoch) const
+    ResourceEpoch resourceEpoch; ///< 公開時の ResourceManager の世代。
+    [[nodiscard]] bool Matches(ResourceHandle<TextureTag> handle, const ResourceManager* resources) const
     {
-        return texture.IsValid() && texture == handle && owner == resources && resourceEpoch == epoch;
+        return texture.IsValid() && texture == handle && resources && owner == resources && resourceEpoch.IsCurrent(*resources);
     }
 };
 

@@ -4,6 +4,7 @@
 /// @date    2026-10-01
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <array>
@@ -75,7 +76,7 @@ private:
     };
     std::vector<Entry> m_entries; ///< 環境キューブの公開版ごとに作った CPU スナップショットのキャッシュ。
     const ResourceManager* m_owner = nullptr; ///< GPU ハンドルの所属を照合する資源管理器の非所有参照。
-    uint64_t m_resetVersion = 0; ///< 資源管理器がリセットされる前後を区別する版。
+    ResourceEpoch m_epoch; ///< キャッシュを結び付けた時点の資源管理器の世代。
     uint64_t m_revision = 0; ///< CPU 放射輝度スナップショットに採番する内容版。
 };
 } // namespace fbzz::renderer

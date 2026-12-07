@@ -6,6 +6,7 @@
 
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -15,21 +16,19 @@ namespace fbzz::renderer { class ITexture; }
 
 namespace fbzz::editor::matpreview {
 
-/// @note GPU ハンドルを再利用できる所有者と reset 世代。Shader・asset・project の変更とは別に判定する。
+/// @note GPU ハンドルを再利用できる所有者と reset 世代の印。Shader・asset・project の変更とは別に判定する。
 struct PreviewResourceLifetime {
-    std::uint64_t instanceId = 0;
-    std::uint64_t resetVersion = 0;
+    renderer::ResourceEpoch epoch; ///< 読み取り時点の ResourceManager と世代。
     [[nodiscard]] static PreviewResourceLifetime Read(const renderer::ResourceManager& resources);
     bool operator==(const PreviewResourceLifetime&) const = default;
 };
 
 struct PreviewResourceKey {
-    std::uint64_t instanceId = 0;
-    std::uint64_t resetVersion = 0;
+    renderer::ResourceEpoch epoch; ///< 読み取り時点の ResourceManager と世代。
     std::uint64_t shaderVersion = 0;
     int assetGeneration = 0;
     std::string projectRoot;
-    [[nodiscard]] PreviewResourceLifetime Lifetime() const { return {instanceId, resetVersion}; }
+    [[nodiscard]] PreviewResourceLifetime Lifetime() const { return {epoch}; }
     bool operator==(const PreviewResourceKey&) const = default;
 };
 

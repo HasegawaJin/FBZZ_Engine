@@ -1392,11 +1392,11 @@ std::unique_ptr<ICommand> BuildMaterialOverrideCommand([[maybe_unused]] editor::
             return nullptr;
         }
         const uint64_t resourceInstance = resources->GetInstanceId();
-        const uint64_t resourceReset = resources->GetResetVersion();
+        const renderer::ResourceEpoch resourceEpoch = resources->CurrentEpoch();
         const auto resolveSource = [&]() -> scene::MaterialComponent* {
             if (ctx.activeScene != scene || scene->GetRenderSceneGeneration() != sourceGeneration
                 || ctx.resources != resources || resources->GetInstanceId() != resourceInstance
-                || resources->GetResetVersion() != resourceReset) {
+                || !resourceEpoch.IsCurrent(*resources)) {
                 return nullptr;
             }
             auto* owner = scene->FindByGuid(id);

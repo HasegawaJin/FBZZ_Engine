@@ -7,6 +7,7 @@
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 #include <Graphics/Effects/Particles/ParticleDrawTypes.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
@@ -111,7 +112,7 @@ struct ParticleRuntimeGpuState {
     bool     gpuInitialized  = false; ///< GPU シミュレーション用バッファの初期化が済んでいる。
     uint32_t gpuCapacity = 0; ///< gpuParticleBuffer に確保した粒子スロットの数。
     bool     gpuClearPending = false; ///< 次の GPU シミュレーションで既存粒子を消去する必要がある。
-    uint64_t gpuResetVersion = 0; ///< 最後に確認した ResourceManager::GetResetVersion()
+    renderer::ResourceEpoch gpuEpoch; ///< GPU 資源を作った時点の ResourceManager の世代。
     uint64_t lastGpuSimulationFrame = UINT64_MAX; ///< GPU シミュレーションを最後に登録したリソースフレームの番号。未処理は UINT64_MAX。
 };
 

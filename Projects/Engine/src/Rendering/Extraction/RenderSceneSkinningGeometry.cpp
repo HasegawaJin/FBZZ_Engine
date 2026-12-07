@@ -120,7 +120,7 @@ void ExtractSkinnedPose(GameObject& owner, const SkinnedMeshRenderer& skin,
     if (animator) {
         const auto& bake = animator->boneBake;
         if (resources && bake.active && bake.gpuFrame == resources->FrameStamp()
-            && bake.gpuOwner == resources->GetInstanceId() && bake.gpuEpoch == resources->GetResetVersion()) {
+            && bake.gpuOwner == resources->GetInstanceId() && bake.gpuEpoch.IsCurrent(*resources)) {
             object.gpuBones = {bake.gpuPalette, bake.gpuPreviousPalette, bake.gpuOffset, bake.gpuPreviousOffset};
         }
         // リソースのコールバックで退役した入力では、保留中の CPU 姿勢を描画に渡さない。

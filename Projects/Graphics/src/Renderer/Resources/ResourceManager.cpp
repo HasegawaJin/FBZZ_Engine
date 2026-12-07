@@ -318,6 +318,11 @@ bool ResourceManager::ReloadAllShaders()
     return true;
 }
 
+bool ResourceEpoch::IsCurrent(const ResourceManager& resources) const
+{
+    return *this == resources.CurrentEpoch();
+}
+
 void ResourceManager::Reset()
 {
     prepared_skinning_detail::InvalidateResourceOwner(m_instanceId);
@@ -801,9 +806,10 @@ void ResourceManager::ReadBufferStates(std::span<const ResourceHandle<BufferTag>
 void ResourceManager::ReadNativeBufferStates(std::span<const ResourceHandle<BufferTag>> handles,
                                              std::span<BufferResourceState> out)
 {
-    const uint64_t instanceId = GetInstanceId(), resetVersion = GetResetVersion(), frame = FrameStamp();
+    const ResourceEpoch epoch = CurrentEpoch();
+    const uint64_t frame = FrameStamp();
     const auto resolveCurrentBuffer = [&](ResourceHandle<BufferTag> handle) -> const IBuffer* {
-        if (GetInstanceId() != instanceId || GetResetVersion() != resetVersion || FrameStamp() != frame) {
+        if (!epoch.IsCurrent(*this) || FrameStamp() != frame) {
             return nullptr;
         }
         return m_buffers.Get(handle);
@@ -1366,14 +1372,13 @@ bool SizedRenderTarget::Ensure(ResourceManager& resources,
                                uint32_t width, uint32_t height, const RenderTargetDesc& desc,
                                Where where)
 {
-    const uint64_t resetVersion = resources.GetResetVersion();
-    // 世代の比較は、まだ持ち主のフックへ移っていない呼び出し側のために残している。持ち主は自分の
-    // ReleaseResources から Release(resources) を呼べば、この比較に頼らない。全員の移行後に削除する。
-    if (m_resetVersion != resetVersion) {
+    // 世代の照合は、まだ持ち主のフックから Release(resources) を呼んでいない使い手のために残している。
+    // 持ち主は自分の ReleaseResources から Release(resources) を呼べば、この照合に頼らない。全員の移行後に削除する。
+    if (!m_epoch.IsCurrent(resources)) {
         // 返さず捨てる理由: リセットではマネージャーが実体ごと畳んでおり、こちらの
         // ハンドルは無効で返しても意味が無い (最悪、同じスロットへ入ってきた別の実体を
         // 巻き添えにする)。控えだけ捨てて作り直す。
-        m_resetVersion = resetVersion;
+        m_epoch        = resources.CurrentEpoch();
         m_handle       = {};
         m_width = m_height = 0;
     }
@@ -1396,7 +1401,7 @@ bool SizedRenderTarget::Ensure(ResourceManager& resources,
 
 void SizedRenderTarget::Release(ResourceManager& resources)
 {
-    if (m_handle.IsValid() && m_resetVersion == resources.GetResetVersion()) {
+    if (m_handle.IsValid() && m_epoch.IsCurrent(resources)) {
         resources.Release(m_handle);
     }
     m_handle = {};

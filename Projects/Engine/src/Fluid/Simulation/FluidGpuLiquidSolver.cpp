@@ -438,12 +438,12 @@ struct FluidGpuLiquidSolver::Impl {
     int dispatchesThisTick = 0;
     bool needsClear = true;
     bool ready = false;
-    std::uint64_t resetVersion = 0;
+    renderer::ResourceEpoch epoch; ///< 資源を作成した時点の ResourceManager の世代。
     std::uint64_t resourceOwner = 0;
 
     [[nodiscard]] bool Owned(const renderer::ResourceManager& resources) const
     {
-        return resourceOwner == resources.GetInstanceId() && resetVersion == resources.GetResetVersion();
+        return resourceOwner == resources.GetInstanceId() && epoch.IsCurrent(resources);
     }
 
     /// @note 各所有資源を作成元へ返し、借用カーネルも次の初期化で解決し直す。
@@ -679,7 +679,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     s.ready = false;
     if (!s.Owned(resources)) {
         s.ReleaseOwnedHandles();
-        s.resetVersion = resources.GetResetVersion();
+        s.epoch = resources.CurrentEpoch();
         s.resourceOwner = resources.GetInstanceId();
     }
 

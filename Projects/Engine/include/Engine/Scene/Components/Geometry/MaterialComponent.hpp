@@ -7,6 +7,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Visibility/RenderLayer.hpp>
 #include <Graphics/Renderer/State/RenderState.hpp>
 #include <Engine/Reflection/Reflection.hpp>
@@ -68,8 +69,7 @@ class EffectiveMaterialCache;
 /// @note 一時バインディングは設定スナップショットやシーンの複製に含めない。資源 ID でリセットとハンドル再利用を識別する。
 struct RuntimeMaterialTexture {
     renderer::ResourceHandle<renderer::TextureTag> texture;
-    uint64_t resourceOwner = 0;
-    uint64_t resetVersion = 0;
+    renderer::ResourceEpoch resourceEpoch; ///< 割り当て時の ResourceManager と世代。
     std::string propertyName;
 };
 

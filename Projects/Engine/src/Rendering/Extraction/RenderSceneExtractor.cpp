@@ -178,12 +178,12 @@ void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCach
     MaterialDemandTraceScope materialDemandTrace(context);
     const RenderSelectionLookup selection(context.settings.selectedObjects);
 
-    const uint64_t resourceResetVersion = context.resources.GetResetVersion();
+    const renderer::ResourceEpoch resourceEpoch = context.resources.CurrentEpoch();
     const bool rayTracingInputs = CurrentRayMaterialInputs(context);
     PrepareSurfaceCaptureMaterials(context);
     // 同一フレームの姿勢はビュー間で共有できる。ビュー固有の材質・選択・変形入力は別に持つ。
     auto [snapshot, skinnedObjects] =
-        GetOrBuildViewMeshInputs(context, frameGeometry, rayTracingInputs, resourceResetVersion);
+        GetOrBuildViewMeshInputs(context, frameGeometry, rayTracingInputs, resourceEpoch);
 
     // 各ビューの可視性とストリーミング要求を評価しつつ、同じ材質入力の解決を再利用する。
     if (frameGeometry && !frameGeometry->materialResolver) {
@@ -205,7 +205,7 @@ void PrepareViewRenderInputs(RenderPassContext& context, RenderFrameGeometryCach
     CollectViewLightingInputs(context, view);
     // 材質・環境の callback 後に、資源の状態が変わって省略した材質が必要になっていないか再確認する。
     RepairViewMaterialBindings(context, *snapshot, omittedItemIndices,
-        resourceFrame, resourceResetVersion, materialDemandTrace);
+        resourceFrame, resourceEpoch, materialDemandTrace);
     ApplyRecordedSkinningWrites(*snapshot, preparedItemIndices);
     CollectDirectLightmapInputs(context, *snapshot, view);
 

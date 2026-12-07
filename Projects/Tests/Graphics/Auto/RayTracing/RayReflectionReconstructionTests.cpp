@@ -1401,7 +1401,7 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     context.experimentalRayTracingEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
-    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->GetResetVersion()};
+    context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->CurrentEpoch()};
     auto& state = view.rayReflection.reconstruction;
     const auto next = [&]() {
         state.historyValid = true;

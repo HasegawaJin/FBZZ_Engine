@@ -4,6 +4,7 @@
 /// @date    2026-10-12
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstddef>
@@ -46,7 +47,8 @@ struct BoneReplayGpuAsset {
     FBZZ_GRAPHICS_API ~BoneReplayGpuAsset();
     ResourceHandle<StructuredBufferTag> samples, nodes, bindings;
     uint32_t sampleCount = 0, nodeCount = 0, boneCount = 0;
-    uint64_t owner = 0, epoch = 0, residentBytes = 0;
+    uint64_t owner = 0, residentBytes = 0;
+    ResourceEpoch epoch; ///< アップロード時の ResourceManager の世代。
     math::Matrix4 rootInverse = math::Matrix4::Identity();
 };
 

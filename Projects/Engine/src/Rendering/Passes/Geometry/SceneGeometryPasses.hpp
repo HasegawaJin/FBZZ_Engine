@@ -88,7 +88,7 @@ struct PreparedMaterialParams {
     renderer::ResourceHandle<renderer::ShaderTag> shader;
     std::string shaderPath;
     uint64_t resourceOwner = 0;
-    uint64_t resetVersion = 0;
+    renderer::ResourceEpoch resourceEpoch; ///< 準備時の ResourceManager の世代。
     uint64_t shaderVersion = 0;
     bool standardDescriptorVerified = false;
     std::vector<uint8_t> bytes;

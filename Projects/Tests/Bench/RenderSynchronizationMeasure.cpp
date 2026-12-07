@@ -69,7 +69,7 @@ int Measure(int argc, char** argv)
                 metadata.viewId = view + 1; metadata.width = metadata.height = 32;
                 metadata.applicationFrameSerial = resources.FrameStamp();
                 metadata.sceneGeneration = 1; metadata.planGeneration = 1;
-                metadata.resourceEpoch = resources.GetResetVersion();
+                metadata.resourceEpoch = resources.CurrentEpoch().GetGeneration();
                 metadata.outputId = output.id; metadata.outputGeneration = output.gen;
                 const bool opened = queued ? r.GpuProfRecordView(metadata) : r.GpuProfBeginView(metadata);
                 for (int pass = 0; pass < 16; ++pass) {

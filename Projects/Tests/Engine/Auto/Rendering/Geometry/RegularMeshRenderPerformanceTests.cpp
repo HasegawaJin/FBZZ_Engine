@@ -1005,7 +1005,7 @@ protected:
                     || pass.metadata.applicationFrameSerial < m_firstMeasured
                     || pass.metadata.applicationFrameSerial > m_lastMeasured
                     || pass.metadata.sceneGeneration != m_scene.GetRenderSceneGeneration()
-                    || pass.metadata.resourceEpoch != resources.GetResetVersion() || pass.metadata.planGeneration == 0
+                    || pass.metadata.resourceEpoch != resources.CurrentEpoch().GetGeneration() || pass.metadata.planGeneration == 0
                     || pass.metadata.viewId != currentView.viewId || pass.metadata.planGeneration != currentView.planGeneration
                     || pass.metadata.outputId != m_target.id || pass.metadata.outputGeneration != m_target.gen
                     || pass.metadata.width != kWidth || pass.metadata.height != kHeight;

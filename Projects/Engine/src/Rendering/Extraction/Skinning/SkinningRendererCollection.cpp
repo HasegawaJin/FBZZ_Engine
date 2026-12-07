@@ -80,9 +80,9 @@ void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resour
         std::copy_n(refPose.begin(), (std::min)(refPose.size(), std::size(palette.bones)), palette.bones);
 
         const auto assetGeneration = asset::AssetManager::GetAssetGeneration();
-        const auto resourceVersion = resources.GetResetVersion();
+        const auto resourceEpoch = resources.CurrentEpoch();
         const auto buffer = resources.CreateConstantBuffer(sizeof(palette));
-        if (!buffer.IsValid() || resources.GetResetVersion() != resourceVersion) {
+        if (!buffer.IsValid() || !resourceEpoch.IsCurrent(resources)) {
             continue;
         }
 
@@ -266,7 +266,7 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     readSceneGeneration = inputs.scene.GetRenderSceneGeneration();
     readComponentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(entity);
     readResourceOwner = resources.GetInstanceId();
-    readResourceEpoch = resources.GetResetVersion();
+    readResourceEpoch = resources.CurrentEpoch();
     readResourceFrame = resources.FrameStamp();
     readModel = smr->model;
     readSlotCount = smr->SubmeshCount();
@@ -324,7 +324,7 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
 
     // 同じコンポーネントでも、資源管理元・世代・フレームが変われば待機前の読み取り結果を使わない。
     const bool sameResourceFrame = resources.GetInstanceId() == readResourceOwner
-        && resources.GetResetVersion() == readResourceEpoch && resources.FrameStamp() == readResourceFrame;
+        && readResourceEpoch.IsCurrent(resources) && resources.FrameStamp() == readResourceFrame;
     if (!sameResourceFrame) {
         return StageResult::DONE;
     }

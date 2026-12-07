@@ -6,6 +6,7 @@
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -121,7 +122,8 @@ struct RenderOcclusionState {
     std::array<uint32_t, 96> occlusionPreparedView{}; ///< 遮蔽準備時のビュー入力を比較用に保存した語列。
     std::vector<RenderPassOverride> occlusionPreparedPassOverrides; ///< 遮蔽準備時に適用されていたパスの上書き設定。
     uint64_t occlusionPreparedSerial = 0, occlusionPreparedSceneGeneration = 0, occlusionPreparedFrame = 0;
-    uint64_t occlusionPreparedResourceEpoch = 0, occlusionPreparedResourceFrame = 0;
+    ResourceEpoch occlusionPreparedResourceEpoch; ///< 遮蔽準備時の ResourceManager の世代。
+    uint64_t occlusionPreparedResourceFrame = 0;
 };
 
 }

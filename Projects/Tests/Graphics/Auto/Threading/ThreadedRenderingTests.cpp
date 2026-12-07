@@ -272,7 +272,7 @@ TEST_F(ThreadedRenderingTest, RecordedProfilerViewsKeepPixelsAndRejectedViewOutO
         metadata.applicationFrameSerial = frame;
         metadata.sceneGeneration = 9;
         metadata.planGeneration = 3;
-        metadata.resourceEpoch = m_resources->GetResetVersion();
+        metadata.resourceEpoch = m_resources->CurrentEpoch().GetGeneration();
         metadata.outputId = m_output.id; metadata.outputGeneration = m_output.gen;
         metadata.viewId = 101; metadata.width = metadata.height = 16;
 

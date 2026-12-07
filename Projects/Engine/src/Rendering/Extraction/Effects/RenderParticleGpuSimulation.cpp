@@ -60,7 +60,7 @@ void AcquireGpuForceBuffer(ParticleEmitter& emitter,
 void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, renderer::ResourceManager& resources)
 {
     const bool invalidResources = emitter.runtime.gpuInitialized
-        && (emitter.runtime.gpuResetVersion != resources.GetResetVersion()
+        && (!emitter.runtime.gpuEpoch.IsCurrent(resources)
             || !resources.Get(emitter.runtime.gpuParticleBuffer) || !resources.Get(emitter.runtime.gpuEmitterCB));
     if (emitter.runtime.gpuClearPending || invalidResources
         || (emitter.runtime.gpuInitialized && emitter.runtime.gpuCapacity != static_cast<uint32_t>(particleCapacity))) {
@@ -86,7 +86,7 @@ void PrepareGpuParticleStorage(ParticleEmitter& emitter, int particleCapacity, r
         emitter.runtime.gpuEmitterCB = resources.CreateConstantBuffer(sizeof(renderer::GpuParticleEmitterCB));
         emitter.runtime.gpuWriteHead     = 0;
         emitter.runtime.gpuSpawnCount    = 0;
-        emitter.runtime.gpuResetVersion  = resources.GetResetVersion();
+        emitter.runtime.gpuEpoch         = resources.CurrentEpoch();
         emitter.runtime.gpuCapacity      = static_cast<uint32_t>(particleCapacity);
         emitter.runtime.gpuInitialized   = true;
     }

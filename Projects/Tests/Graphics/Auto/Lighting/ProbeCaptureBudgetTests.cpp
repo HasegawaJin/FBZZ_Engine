@@ -14,7 +14,7 @@ protected:
     /// @brief 窓を更新してから判定する。フレームまたは資源世代が変われば試行回数は 0 に戻る。
     bool CanAttempt(uint64_t frameSerial, uint64_t resourceEpoch, uint32_t limit)
     {
-        m_budget.BeginFrame(frameSerial, resourceEpoch);
+        m_budget.BeginFrame(frameSerial, renderer::ResourceEpoch(1, resourceEpoch));
         return m_budget.CanAttempt(limit);
     }
 };

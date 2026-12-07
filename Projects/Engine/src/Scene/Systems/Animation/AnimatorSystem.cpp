@@ -241,7 +241,7 @@ static animation_phase_detail::Key PhaseKey(Scene& scene,EntityID id)
 static animation_phase_detail::Source PhaseSource(Scene& scene,renderer::ResourceManager& resources,
                                                 const AnimatorComponent& animator,const SkinnedMeshRenderer& renderer,EntityID rendererID,std::uint64_t frameCount)
 {
-    animation_phase_detail::Source source{resources.FrameStamp(),frameCount,scene.GetRenderSceneGeneration(),resources.GetInstanceId(),resources.GetResetVersion()};
+    animation_phase_detail::Source source{resources.FrameStamp(),frameCount,scene.GetRenderSceneGeneration(),resources.GetInstanceId(),resources.CurrentEpoch().GetGeneration()};
     source.assetGeneration=static_cast<uint64_t>(asset::AssetManager::GetAssetGeneration());
     source.rendererLifetime=scene.GetComponentLifetime<SkinnedMeshRenderer>(rendererID);
     source.rendererIndex=rendererID.index;source.rendererGeneration=rendererID.generation;
@@ -701,8 +701,8 @@ void AnimatorSystem::Update(SystemContext& ctx)
     // Actor 一覧を固定 → 前回姿勢を保存 → 今回の姿勢を評価 → 副作用と境界を更新 → 描画用パレットを送る。
     const bool phaseEnabled = ctx.simulating
         && BeginAnimationPhaseDistribution(resources.FrameStamp(), ctx.frameCount, scene.GetRenderSceneGeneration());
-    AnimationActorFrame actorFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId(),ctx.frameCount,ctx.deltaTime,ctx.unscaledDeltaTime);
-    AnimationWorkFrame workFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion());
+    AnimationActorFrame actorFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId(),ctx.frameCount,ctx.deltaTime,ctx.unscaledDeltaTime);
+    AnimationWorkFrame workFrame(ctx.simulating,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration());
     // 互換バッチの送信後に最終的な入力情報を読み、新しい時計や所有権は追加しない。
     struct ObservationSourceEnd {
         AnimationWorkFrame& frame;
@@ -713,10 +713,10 @@ void AnimatorSystem::Update(SystemContext& ctx)
         ~ObservationSourceEnd()
         {
             if (active) {
-                frame.FinalizeSource(resources.FrameStamp(), scene.GetRenderSceneGeneration(), resources.GetResetVersion());
+                frame.FinalizeSource(resources.FrameStamp(), scene.GetRenderSceneGeneration(), resources.CurrentEpoch().GetGeneration());
             }
             if (actors.Active()) {
-                actors.FinalizeSource(scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
+                actors.FinalizeSource(scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId());
             }
         }
     } observationSourceEnd{workFrame, actorFrame, resources, scene, CurrentAnimationWorkRow() != nullptr};
@@ -796,7 +796,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         const auto* batchRenderer = automaticBatch ? LivePhaseRenderer(go, batchRendererId) : nullptr;
         const bool preparedActor = automaticBatch && animator->skinningBuffer.IsValid() && animator->prevSkinningBuffer.IsValid()
             && animator->boneBake.gpuReady && animator->boneBake.gpuOwner == resources.GetInstanceId()
-            && animator->boneBake.gpuEpoch == resources.GetResetVersion()
+            && animator->boneBake.gpuEpoch.IsCurrent(resources)
             && scene.GetEntities<IKSolverComponent>().empty() && scene.GetEntities<SpringBoneComponent>().empty()
             && scene.GetEntities<RagdollComponent>().empty()
             && scene.GetEntities<MotionWarpComponent>().empty() && batchRenderer && batchRenderer->model
@@ -879,7 +879,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             }
             AdvanceWithoutSkeleton(scene, go, *animator, smr, resources, previousTime, dt, ctx.frameCount);
             if(actorObservation) {
-                actorFrame.FinishActor(actorObservation,scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
+                actorFrame.FinishActor(actorObservation,scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId());
             }
             continue;
         }
@@ -975,14 +975,15 @@ void AnimatorSystem::Update(SystemContext& ctx)
             const auto lifetime = scene.GetComponentLifetime<AnimatorComponent>(id);
             const auto generation = scene.GetRenderSceneGeneration();
             const auto assetGeneration = asset::AssetManager::GetAssetGeneration();
-            const auto owner = resources.GetInstanceId(), epoch = resources.GetResetVersion();
+            const auto owner = resources.GetInstanceId();
+            const auto epoch = resources.CurrentEpoch();
             BoneCbBatch::BeforeBoneHierarchy(resources);
             MaterializeBoneBakeCpu(*animator, resources, false);
             // ネイティブ更新中に編集が走り得るため、以前のコンポーネントやスケルトンを通して姿勢を反映しない。
             if (scene.GetRenderSceneGeneration() != generation || scene.GetGameObject(id) != &go
                 || scene.GetComponent<AnimatorComponent>(id) != animator || scene.GetComponentLifetime<AnimatorComponent>(id) != lifetime
                 || asset::AssetManager::GetAssetGeneration() != assetGeneration || resources.GetInstanceId() != owner
-                || resources.GetResetVersion() != epoch) {
+                || !epoch.IsCurrent(resources)) {
                 continue;
             }
         }
@@ -1014,7 +1015,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             }
         }
         if(actorObservation) {
-            actorFrame.FinishActor(actorObservation,scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.GetResetVersion(),resources.GetInstanceId());
+            actorFrame.FinishActor(actorObservation,scene,resources.FrameStamp(),scene.GetRenderSceneGeneration(),resources.CurrentEpoch().GetGeneration(),resources.GetInstanceId());
         }
 
         if(phaseRun) {

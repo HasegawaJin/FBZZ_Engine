@@ -1196,7 +1196,7 @@ TEST_F(InstancedMeshTest, DISABLED_MeasureTenThousandInstancesWithNativeProfiler
                 lastMeasuredSerial = m_resources->FrameStamp();
             }
             r::GpuProfilerViewMetadata metadata; metadata.applicationFrameSerial=m_resources->FrameStamp(); metadata.viewId=viewId;
-            metadata.sceneGeneration=1; metadata.planGeneration=1; metadata.resourceEpoch=m_resources->GetResetVersion(); metadata.width=m_width; metadata.height=m_height;
+            metadata.sceneGeneration=1; metadata.planGeneration=1; metadata.resourceEpoch=m_resources->CurrentEpoch().GetGeneration(); metadata.width=m_width; metadata.height=m_height;
             ASSERT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
             const auto start=std::chrono::steady_clock::now(); m_bundle.renderer->GpuProfBeginPass("InstanceFrame");
             Draw(scene,mode); const uint32_t draws=m_draws; const uint64_t uploads=m_uploadBytes;

@@ -36,10 +36,11 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
     }
     int64_t setSnapshotNs = 0, meshAndBoundsNs = 0, materialNs = 0;
     int64_t definitionNs = 0, snapshotNs = 0, ownerNs = 0;
-    static uint64_t instanceResourceOwner=0, instanceResourceResetVersion=UINT64_MAX;
+    static renderer::ResourceEpoch instanceResourceEpoch;
     static std::unordered_map<std::string,MaterialComponent> instanceMaterials;
-    if (instanceResourceOwner!=context.resources.GetInstanceId() || instanceResourceResetVersion!=context.resources.GetResetVersion()) {
-        instanceMaterials.clear(); instanceResourceOwner=context.resources.GetInstanceId(); instanceResourceResetVersion=context.resources.GetResetVersion();
+    if (!instanceResourceEpoch.IsCurrent(context.resources)) {
+        instanceMaterials.clear();
+        instanceResourceEpoch = context.resources.CurrentEpoch();
     }
     struct InstanceSourceView {
         const asset::InstanceSetAsset* definition;

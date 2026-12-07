@@ -1048,7 +1048,7 @@ bool VolumeFlipbookBaker::ReadbackPreview(renderer::IRenderer& renderer, rendere
                                           std::uint32_t& outHeight)
 {
     // 作成時と異なるリソース世代のターゲットは使えない。
-    if (m_resourceOwner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()) {
+    if (m_resourceOwner != resources.GetInstanceId() || !m_epoch.IsCurrent(resources)) {
         return false;
     }
     if (IsBusy() || m_previewPending) {
@@ -1611,7 +1611,7 @@ bool VolumeFlipbookBaker::TakeBakedFlipbook(BakedVolumeFlipbook& out)
 
 void VolumeFlipbookBaker::Tick(renderer::IRenderer& renderer, renderer::ResourceManager& resources)
 {
-    if (IsBusy() && (m_resourceOwner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion())) {
+    if (IsBusy() && (m_resourceOwner != resources.GetInstanceId() || !m_epoch.IsCurrent(resources))) {
         Fail("GPU の所有者または Reset 世代が変わったため、ベイクを開始し直してください");
         return;
     }
@@ -1775,12 +1775,12 @@ void VolumeFlipbookBaker::Cancel()
 
 void VolumeFlipbookBaker::BindGpuOwner(renderer::ResourceManager& resources)
 {
-    if (m_resourceOwner == resources.GetInstanceId() && m_resetVersion == resources.GetResetVersion()) {
+    if (m_resourceOwner == resources.GetInstanceId() && m_epoch.IsCurrent(resources)) {
         return;
     }
     Release(resources);
     m_resourceOwner = resources.GetInstanceId();
-    m_resetVersion = resources.GetResetVersion();
+    m_epoch = resources.CurrentEpoch();
 }
 
 void VolumeFlipbookBaker::Release(renderer::ResourceManager& resources)

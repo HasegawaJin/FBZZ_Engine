@@ -56,7 +56,8 @@ void PrepareBoneBakeAnimators(SkinningPreparationInputs& inputs, bool replayAvai
         }
         // 画面外の個体は CPU パレットを省き、再生に失敗した直後に可視になった個体は描画前に復旧する。
         animator->boneBake.gpuReady = replayAvailable;
-        animator->boneBake.gpuOwner = resources.GetInstanceId(); animator->boneBake.gpuEpoch = resources.GetResetVersion();
+        animator->boneBake.gpuOwner = resources.GetInstanceId();
+        animator->boneBake.gpuEpoch = resources.CurrentEpoch();
         if (!replayAvailable && animator->boneBake.cpuDeferred) {
             restoreCpuActors.push_back(id);
         }
@@ -83,7 +84,7 @@ void DispatchSkinningRequests(SkinningPassState& pass)
         renderer::GpuProfilerViewMetadata skinView;
         skinView.applicationFrameSerial = resources.FrameStamp();
         skinView.sceneGeneration = inputs.scene.GetRenderSceneGeneration();
-        skinView.resourceEpoch = resources.GetResetVersion();
+        skinView.resourceEpoch = resources.CurrentEpoch().GetGeneration(); // 診断表示用の値。照合には使わない。
         skinView.width = inputs.renderer.GetWidth(); skinView.height = inputs.renderer.GetHeight();
         const uint64_t profilerSyncStart = skinCpu.Mark();
         const bool skinProfile = inputs.renderer.GpuProfRecordView(skinView);
@@ -175,7 +176,7 @@ void PrepareRenderer(SkinningPassState& pass, RendererStep& step)
 void ExecuteSkinningComputePass(RenderPassContext& ctx)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::SkinningCompute");
-    AnimationSkinningCpuFrame skinCpu(ctx.resources.FrameStamp(),ctx.scene.GetRenderSceneGeneration(),ctx.resources.GetResetVersion(),ctx.resources.GetInstanceId());
+    AnimationSkinningCpuFrame skinCpu(ctx.resources.FrameStamp(),ctx.scene.GetRenderSceneGeneration(),ctx.resources.CurrentEpoch().GetGeneration(),ctx.resources.GetInstanceId());
     auto* trace=skinCpu.TraceRow();
     skinning_demand_detail::SceneDemandSnapshot demand;
     if(trace) {

@@ -18,14 +18,14 @@ public:
 
     void CreateResources(renderer::ResourceManager& resources) override
     {
-        m_log.push_back("create:" + m_name + ":" + std::to_string(resources.GetResetVersion()));
+        m_log.push_back("create:" + m_name + ":" + std::to_string(resources.CurrentEpoch().GetGeneration()));
         m_buffer = resources.CreateConstantBuffer(16);
         ++m_createCount;
     }
 
     void ReleaseResources(renderer::ResourceManager& resources) override
     {
-        m_log.push_back("release:" + m_name + ":" + std::to_string(resources.GetResetVersion()));
+        m_log.push_back("release:" + m_name + ":" + std::to_string(resources.CurrentEpoch().GetGeneration()));
         resources.Release(m_buffer);
         m_buffer = {};
         ++m_releaseCount;
@@ -88,12 +88,12 @@ TEST_F(ResourceOwnerLifetimeTest, ResetReleasesInReverseOrderThenCreatesInRegist
     RecordingOwner second("b", m_log);
     resources.RegisterResourceOwner(first);
     resources.RegisterResourceOwner(second);
-    const uint64_t before = resources.GetResetVersion();
+    const uint64_t before = resources.CurrentEpoch().GetGeneration();
     m_log.clear();
 
     resources.Reset();
 
-    const uint64_t after = resources.GetResetVersion();
+    const uint64_t after = resources.CurrentEpoch().GetGeneration();
     ASSERT_EQ(after, before + 1);
     const std::vector<std::string> expected{
         "release:b:" + std::to_string(before), "release:a:" + std::to_string(before),

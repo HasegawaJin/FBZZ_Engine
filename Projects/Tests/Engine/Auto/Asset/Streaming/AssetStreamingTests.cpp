@@ -118,7 +118,7 @@ public:
         return result;
     }
 
-    [[nodiscard]] std::uint64_t DeviceEpoch() const override { return deviceEpoch; }
+    [[nodiscard]] renderer::ResourceEpoch DeviceEpoch() const override { return renderer::ResourceEpoch(1, deviceEpoch); }
 
     [[nodiscard]] std::unique_ptr<asset::IAssetCandidate> BeginUpload(
         asset::IDecodedAsset& decoded, std::uint64_t& outToken, std::string&) override

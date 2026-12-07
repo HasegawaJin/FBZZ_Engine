@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -131,7 +132,7 @@ public:
     SurfacePatchSelectionCacheOwner& operator=(const SurfacePatchSelectionCacheOwner&) = delete;
     struct ViewKey {
         uint64_t resourceOwner = 0; ///< ビュー資源の所有元を照合する ResourceManager の識別番号。
-        uint64_t resourceEpoch = 0; ///< 資源のリセット前後を区別する世代。
+        ResourceEpoch resourceEpoch; ///< 資源のリセット前後を区別する世代の印。
         uint64_t sceneGeneration = 0; ///< シーン切り替え前後を区別する世代。
         uint32_t view = 0; ///< 同じ資源管理元で独立したビューを区別する番号。
         uint32_t outputId = 0; ///< ビューの出力ターゲットのスロット添字。

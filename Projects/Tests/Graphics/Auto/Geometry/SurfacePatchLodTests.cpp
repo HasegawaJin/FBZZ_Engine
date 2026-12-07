@@ -568,7 +568,7 @@ TEST_F(SurfacePatchLodTest, ViewOwnerRetainsSceneAndGameKeysAcrossInvocationsAnd
     auto gameView = view; gameView.cameraPosition.x += 100.0f;
     renderer::SurfacePatchSelectionCacheOwner owner;
     renderer::SurfacePatchSelectionCache execution;
-    renderer::SurfacePatchSelectionCacheOwner::ViewKey sceneKey{1, 1, 10, 1, 20, 1};
+    renderer::SurfacePatchSelectionCacheOwner::ViewKey sceneKey{1, renderer::ResourceEpoch(1, 1), 10, 1, 20, 1};
     auto gameKey = sceneKey; gameKey.view = 2; gameKey.outputId = 21; gameKey.sceneGeneration = 11;
     std::shared_ptr<const renderer::SurfacePatchSelection> scenePlan, gamePlan;
     {
@@ -600,12 +600,12 @@ TEST_F(SurfacePatchLodTest, ViewOwnerRetainsSceneAndGameKeysAcrossInvocationsAnd
         const auto lease = owner.Borrow(gameKey, execution);
         EXPECT_EQ(execution.FindOwned(surface, settings, gameView), gamePlan);
     }
-    ++sceneKey.resourceEpoch;
+    sceneKey.resourceEpoch = renderer::ResourceEpoch(sceneKey.resourceOwner, sceneKey.resourceEpoch.GetGeneration() + 1);
     {
         const auto lease = owner.Borrow(sceneKey, execution);
         EXPECT_EQ(execution.FindOwned(surface, settings, view), nullptr);
     }
-    ++gameKey.resourceEpoch;
+    gameKey.resourceEpoch = renderer::ResourceEpoch(gameKey.resourceOwner, gameKey.resourceEpoch.GetGeneration() + 1);
     {
         const auto lease = owner.Borrow(gameKey, execution);
         EXPECT_EQ(execution.FindOwned(surface, settings, gameView), nullptr);
@@ -621,7 +621,7 @@ TEST_F(SurfacePatchLodTest, ActiveViewLeasesSurviveNestedCallsClearAndOwnerEvict
     const auto view = LocalView();
     renderer::SurfacePatchSelectionCacheOwner owner;
     renderer::SurfacePatchSelectionCache execution, nested;
-    renderer::SurfacePatchSelectionCacheOwner::ViewKey key{1, 1, 10, 1, 20, 1};
+    renderer::SurfacePatchSelectionCacheOwner::ViewKey key{1, renderer::ResourceEpoch(1, 1), 10, 1, 20, 1};
     std::shared_ptr<const renderer::SurfacePatchSelection> pinned;
     {
         const auto lease = owner.Borrow(key, execution);

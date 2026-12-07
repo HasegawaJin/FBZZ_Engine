@@ -4,6 +4,7 @@
 /// @date    2026-11-17
 #pragma once
 #include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <string>
@@ -24,8 +25,7 @@ struct RenderCaptureFrame {
     std::uint64_t frame = 0;
     std::uint64_t sceneGeneration = 0;
     std::uint64_t revision = 0;
-    std::uint64_t resourceOwner = 0;
-    std::uint64_t resourceEpoch = 0;
+    renderer::ResourceEpoch resourceEpoch; ///< 撮影時の ResourceManager と世代。
     std::string scenePath;
     std::string sceneName;
     renderer::Camera camera;

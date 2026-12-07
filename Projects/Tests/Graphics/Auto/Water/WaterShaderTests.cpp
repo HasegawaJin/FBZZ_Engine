@@ -662,7 +662,7 @@ protected:
                 metadata.applicationFrameSerial = resources.FrameStamp();
                 metadata.viewId = 1;
                 metadata.sceneGeneration = metadata.planGeneration = 1;
-                metadata.resourceEpoch = resources.GetResetVersion();
+                metadata.resourceEpoch = resources.CurrentEpoch().GetGeneration();
                 metadata.outputId = m_selectionTarget.id;
                 metadata.outputGeneration = m_selectionTarget.gen;
                 metadata.width = metadata.height = EXTENT;

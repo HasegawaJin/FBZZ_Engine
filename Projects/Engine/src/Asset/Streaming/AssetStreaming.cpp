@@ -88,7 +88,7 @@ struct AssetStreamer::Impl {
 
         std::unique_ptr<IAssetCandidate> candidate;
         std::uint64_t  uploadToken = 0;
-        std::uint64_t  candidateDeviceEpoch = 0;
+        renderer::ResourceEpoch candidateDeviceEpoch;
         std::uint32_t  candidateRevision = 0;
         AssetQuality   candidateQuality = 0;
 

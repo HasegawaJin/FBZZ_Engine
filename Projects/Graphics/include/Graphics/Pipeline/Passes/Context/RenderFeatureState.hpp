@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
@@ -101,7 +102,7 @@ struct ParticleViewDraws {
     std::vector<Gpu> gpu; ///< 色パスで描画した GPU 粒子エミッターの記録列。
     std::weak_ptr<const RenderInputs> snapshot; ///< 色パスで用いたシーンの同一性を確認する弱参照。
     uint64_t frame = 0; ///< 描画の記録元の資源フレーム番号。
-    uint64_t resourceResetVersion = 0; ///< 記録元の資源管理器のリセット世代。
+    ResourceEpoch resourceEpoch; ///< 記録元の資源管理器の世代。
 };
 
 /// @brief 色パスの粒子描画を後続パスへ引き継ぐ記録。

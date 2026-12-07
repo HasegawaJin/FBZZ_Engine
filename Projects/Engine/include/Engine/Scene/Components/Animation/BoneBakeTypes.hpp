@@ -5,6 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Animation/Clips/BakedBoneAnimation.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <memory>
@@ -33,7 +34,7 @@ struct BoneBakeRuntime {
     uint32_t gpuOffset = 0; ///< 現在のパレットが始まる GPU バッファ内の要素オフセット。
     uint32_t gpuPreviousOffset = 0; ///< 前回のパレットが始まる GPU バッファ内の要素オフセット。
     uint64_t gpuOwner = 0; ///< パレットの所有元を照合する識別値。
-    uint64_t gpuEpoch = 0; ///< 再確保された GPU パレットを区別する世代識別値。
+    renderer::ResourceEpoch gpuEpoch; ///< GPU パレットを割り当てた時点の ResourceManager の世代。
     uint64_t gpuFrame = UINT64_MAX; ///< GPU パレットを割り当てたフレーム番号。未割り当てなら UINT64_MAX。
     bool previousPoseValid = false; ///< 速度などの計算に使える前回の姿勢を保持しているかどうか。
     bool gpuReady = false; ///< 現在の描画で GPU パレットを使えるかどうか。

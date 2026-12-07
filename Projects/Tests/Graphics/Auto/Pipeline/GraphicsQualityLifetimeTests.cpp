@@ -298,7 +298,7 @@ TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRe
     ASSERT_NE(source, nullptr);
     scene::PreparedMaterialParams prepared;
     prepared.source = source->ReadAuthoring(); prepared.shaderPath = prepared.source->Data().shaderPath;
-    prepared.resourceOwner = m_resources->GetInstanceId(); prepared.resetVersion = m_resources->GetResetVersion();
+    prepared.resourceOwner = m_resources->GetInstanceId(); prepared.resourceEpoch = m_resources->CurrentEpoch();
     prepared.shader = m_resources->LoadShader(source->Authoring().shaderPath);
     prepared.shaderVersion = m_resources->GetShaderVersion();
     prepared.standardDescriptorVerified = true;

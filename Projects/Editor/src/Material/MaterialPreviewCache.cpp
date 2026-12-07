@@ -12,7 +12,7 @@ namespace fbzz::editor::matpreview {
 
 PreviewResourceLifetime PreviewResourceLifetime::Read(const renderer::ResourceManager& resources)
 {
-    return {resources.GetInstanceId(), resources.GetResetVersion()};
+    return {resources.CurrentEpoch()};
 }
 
 namespace {

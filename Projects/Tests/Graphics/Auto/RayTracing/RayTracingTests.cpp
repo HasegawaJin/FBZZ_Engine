@@ -566,9 +566,9 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     EXPECT_EQ(otherView.hitRecords, viewB.hitRecords);
     EXPECT_EQ(otherView.surfaceMaterials, viewB.surfaceMaterials);
     EndFrame();
-    const auto resetVersion = resources.GetResetVersion();
+    const auto resetVersion = resources.CurrentEpoch().GetGeneration();
     resources.Reset();
-    EXPECT_GT(resources.GetResetVersion(), resetVersion);
+    EXPECT_GT(resources.CurrentEpoch().GetGeneration(), resetVersion);
     const auto replacement = resources.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(replacement);
     BeginFrame();

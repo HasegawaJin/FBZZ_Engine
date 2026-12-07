@@ -192,10 +192,10 @@ bool BuildRayEnvironmentDistribution(const RayEnvironmentInput& input, RayEnviro
 std::shared_ptr<const RayEnvironmentPixels> RayEnvironmentCache::Load(const std::string& sourcePath,
     ResourceHandle<TextureTag> texture, uint64_t publishedRevision, ResourceManager& resources)
 {
-    if (m_owner != &resources || m_resetVersion != resources.GetResetVersion()) {
+    if (m_owner != &resources || !m_epoch.IsCurrent(resources)) {
         Reset();
         m_owner = &resources;
-        m_resetVersion = resources.GetResetVersion();
+        m_epoch = resources.CurrentEpoch();
     }
     const auto* gpu = resources.Get(texture);
     if (!publishedRevision || !gpu || !gpu->IsRayEnvironmentTexture()) {

@@ -25,7 +25,7 @@ public:
     /// @note jitter は描画と同じ NDC オフセット。Reset ごとに過去の深度を破棄する。
     FBZZ_GRAPHICS_API void Reset(const Camera& cam, float jitterX = 0, float jitterY = 0);
     /// @note 同じインスタンスが別ビューで初期化された場合、準備済み CPU/GPU 遮蔽を失効させる。
-    [[nodiscard]] uint64_t GetResetVersion() const { return m_resetVersion; }
+    [[nodiscard]] uint64_t GetDepthResetCount() const { return m_depthResetCount; }
     /// @param[in] opaqueInteriorRadius 同じ中心の実形状内部に収まる球 [m]。不透明被覆が確定した呼び出しだけ正値を渡す。
     /// @note 外接球は検査だけに使い、遮蔽者は内接球の投影でセル全体を覆う領域だけ登録する。
     /// @return 不明・near 交差・数値不正は true。false は外接球全体が既存の不透明面に隠れる場合だけ。
@@ -59,7 +59,7 @@ private:
     bool m_orthographic = false; ///< 正射影の深度として判定するか。
     bool m_valid = false; ///< 現在のビューで遮蔽判定を行えるか。
     bool m_hasDepth = false; ///< 深度画像に遮蔽側の形状が既に書き込まれているか。
-    uint64_t m_resetVersion = 0; ///< 深度のリセットを GPU 側のコピーに伝える世代番号。
+    uint64_t m_depthResetCount = 0; ///< 深度のリセットを GPU 側のコピーに伝える世代番号。
 };
 
 } // namespace fbzz::renderer

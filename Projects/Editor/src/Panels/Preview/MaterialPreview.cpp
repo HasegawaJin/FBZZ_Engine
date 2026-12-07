@@ -69,8 +69,7 @@ mp::PreviewResourceKey ReadPreviewResourceKey(const EditorContext& ctx)
     mp::PreviewResourceKey key;
     if (ctx.resources) {
         const auto lifetime = mp::PreviewResourceLifetime::Read(*ctx.resources);
-        key.instanceId = lifetime.instanceId;
-        key.resetVersion = lifetime.resetVersion;
+        key.epoch = lifetime.epoch;
         key.shaderVersion = ctx.resources->GetShaderVersion();
     }
     key.assetGeneration = asset::AssetManager::GetAssetGeneration();

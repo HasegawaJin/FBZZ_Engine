@@ -11,6 +11,7 @@
 #include <Graphics/Renderer/Resources/Format.hpp>
 #include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RayTracing/AccelerationStructure.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCapabilities.hpp>
 #include <Graphics/Renderer/Resources/ResourcePool.hpp>
@@ -133,9 +134,9 @@ public:
     /// @note 登録済みの持ち主へ ReleaseResources (逆順) → 全資源の破棄と世代の更新 → CreateResources (登録順) の順で通知する。
     /// @note 新しいデバイスで資源を作れる状態で呼ぶ。描画フレームの外から呼ぶ。
     FBZZ_GRAPHICS_API void Reset();
-    /// @note 持ち主は版を比べて作り直さず IGpuResourceOwner のフックで寿命を持つ。この値は
-    /// @note まだフックへ移っていない呼び出し側 (Engine) の互換のために残している。
-    [[nodiscard]] uint64_t GetResetVersion() const { return m_resetVersion; }
+    /// @brief 今の GPU 資源の世代を表す印を返す。結果やチケットへ添え、後で IsCurrent で照合する。
+    /// @note 作り直しには使わない。持ち主は IGpuResourceOwner のフックで寿命を持つ。
+    [[nodiscard]] ResourceEpoch CurrentEpoch() const { return ResourceEpoch(m_instanceId, m_resetVersion); }
 
     /// @brief 持ち主を登録し、すぐ CreateResources を呼ぶ。以後の Reset で通知される。
     /// @param[in] owner 登録する持ち主。登録解除まで、または Manager の破棄まで生存させる。非所有。
@@ -518,8 +519,8 @@ private:
     uint32_t m_width      = 0;
     uint32_t m_height     = 0;
     RenderTargetDesc m_desc{};
-    /// @note ResourceManager の初期値は 1。0 から始めることで初回は必ず «リセット後» として通る。
-    uint64_t m_resetVersion = 0;
+    /// @note 既定の印はどの Manager にも一致しないので、初回は必ず «リセット後» として通る。
+    ResourceEpoch m_epoch; ///< RT を作った Manager と世代。照合に外れたら旧世代として捨てる。
 };
 
 } // namespace fbzz::renderer

@@ -238,7 +238,7 @@ void CaptureWithinBudget(RenderPassContext& context, std::vector<CaptureCandidat
     const auto quality = renderer::IsHybridQualityValid(settings) ? settings : renderer::HybridQualitySettings{};
     auto& budget = context.environmentResources->probeCaptureBudget;
     const uint64_t frame = context.resources.FrameStamp();
-    const uint64_t epoch = context.resources.GetResetVersion();
+    const renderer::ResourceEpoch epoch = context.resources.CurrentEpoch();
     budget.BeginFrame(frame, epoch);
     if (!budget.CanAttempt(quality.maxProbeCapturesPerFrame)) {
         return;
@@ -342,7 +342,7 @@ void PrepareSurfaceCaptureMaterials(RenderPassContext& context)
         const auto texture = resources.GetColorTexture(probe->surfaceTarget.Get());
         if (texture.IsValid()) {
             material->SlotAt(0).runtimeTextureOverrides["albedo"] = {
-                texture, resources.GetInstanceId(), resources.GetResetVersion(), "texAlbedo"};
+                texture, resources.CurrentEpoch(), "texAlbedo"};
         }
     }
 }

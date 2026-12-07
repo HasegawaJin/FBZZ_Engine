@@ -29,7 +29,7 @@ std::shared_ptr<ResourceOwner> AcquireResourceOwner(const ResourceManager& resou
     std::weak_ptr<ResourceOwner>* empty = nullptr;
     for (auto& entry : registry.entries) {
         auto owner = entry.lock();
-        if (owner && owner->instance == resources.GetInstanceId() && owner->epoch == resources.GetResetVersion()
+        if (owner && owner->instance == resources.GetInstanceId() && owner->epoch.IsCurrent(resources)
             && owner->alive.load(std::memory_order_acquire)) {
             return owner;
         }
@@ -41,7 +41,8 @@ std::shared_ptr<ResourceOwner> AcquireResourceOwner(const ResourceManager& resou
         return {};
     }
     auto owner = std::make_shared<ResourceOwner>();
-    owner->instance = resources.GetInstanceId(); owner->epoch = resources.GetResetVersion();
+    owner->instance = resources.GetInstanceId();
+    owner->epoch = resources.CurrentEpoch();
     *empty = owner;
     return owner;
 }
@@ -124,7 +125,7 @@ bool SubmitPreparedSkinning(const std::shared_ptr<PreparedSkinningTicket>& ticke
 std::span<const PreparedSkinningWrite> PreparedSkinningTicket::Writes() const noexcept { return m_native->writes; }
 bool PreparedSkinningTicket::IsWriteCurrent(uint32_t row) const noexcept { return m_native && m_native->OutputResource(row) != nullptr; }
 uint64_t PreparedSkinningTicket::ResourceInstance() const noexcept { return m_native->instance; }
-uint64_t PreparedSkinningTicket::ResourceEpoch() const noexcept { return m_native->epoch; }
+ResourceEpoch PreparedSkinningTicket::GetResourceEpoch() const noexcept { return m_native->epoch; }
 uint64_t PreparedSkinningTicket::ResourceFrame() const noexcept { return m_native->frame; }
 
 bool GpuSkinningDemandEnabled() noexcept

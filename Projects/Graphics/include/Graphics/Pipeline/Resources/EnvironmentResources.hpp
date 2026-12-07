@@ -12,6 +12,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/View/Lighting/ProbeCaptureBudget.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
@@ -63,7 +64,7 @@ public:
     const renderer::ResourceManager* immutableIblOwner = nullptr; ///< 公開テクスチャの所有元。参照先の管理器を特定する。
     renderer::ResourceHandle<renderer::TextureTag> immutableIrradiance; ///< 最後に公開した拡散照明のキューブマップ。
     renderer::ResourceHandle<renderer::TextureTag> immutablePrefilter; ///< 最後に公開した鏡面照明用のフィルター済みキューブマップ。
-    uint64_t immutableIblEpoch = 0; ///< 公開時の資源世代。管理器のリセットを検出する。
+    ResourceEpoch immutableIblEpoch; ///< 公開時の資源世代。管理器のリセットを検出する。
     std::shared_ptr<SkyLightingBakeResult> pendingSkyLighting; ///< 描画スレッドの記録完了を待つ拡散光と反射の組。
     ResourceHandle<TextureTag> retiredSkyIrradiance; ///< 次の空の畳み込みより前に退役させる拡散光。
     ResourceHandle<TextureTag> retiredSkyPrefilter; ///< 次の空の畳み込みより前に退役させる鏡面反射。

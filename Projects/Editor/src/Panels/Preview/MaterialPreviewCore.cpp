@@ -348,7 +348,7 @@ public:
     }
 
 private:
-    PreviewResourceLifetime m_lifetime{0, UINT64_MAX};
+    PreviewResourceLifetime m_lifetime; ///< 既定の印は現在の Manager と一致しない。
     std::map<int, std::unique_ptr<renderer::Mesh>> m_meshes;
 };
 
@@ -677,7 +677,7 @@ renderer::ResourceHandle<renderer::TextureTag> DefaultTextureForSlot(Flavor flav
 bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
 {
     // 資源管理インスタンスの交代やデバイス資源の再作成後は、同じ数値でも別のハンドルとして扱う。
-    static PreviewResourceLifetime lifetime{0, UINT64_MAX};
+    static PreviewResourceLifetime lifetime;
     const auto current = PreviewResourceLifetime::Read(resources);
     if (lifetime != current) {
         g_shared = {};

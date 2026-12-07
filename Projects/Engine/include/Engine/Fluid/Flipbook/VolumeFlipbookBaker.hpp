@@ -19,6 +19,7 @@
 #include <Engine/Fluid/Flipbook/VolumeFlipbookAnalytic.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookFluid.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
@@ -443,7 +444,7 @@ private:
     renderer::OwnedResource<renderer::RenderTargetTag> m_target; ///< 色や補助チャンネルをタイル描画するための所有レンダーターゲット。
     std::uint32_t m_volumeResolution = 0; ///< 現在確保しているボリュームの一辺のセル数。
     std::uint32_t m_tileSize = 0; ///< 現在確保している撮影ターゲットでのコマの一辺 [px]。
-    std::uint64_t m_resetVersion = 0; ///< 確保済み GPU 資源を作成したときのデバイスリセット世代。
+    renderer::ResourceEpoch m_epoch; ///< 確保済み GPU 資源を作成したときの ResourceManager の世代。
     std::uint64_t m_resourceOwner = 0; ///< 確保済み GPU 資源を作成した ResourceManager の識別子。
 
     VolumeFlipbookBakeState m_state = VolumeFlipbookBakeState::Idle; ///< ベイク処理の進行段階。

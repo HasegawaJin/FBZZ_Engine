@@ -4,6 +4,7 @@
 /// @date    2026-11-28
 #pragma once
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 
 namespace fbzz::renderer {
 class ResourceManager;
@@ -19,7 +20,7 @@ struct ReflectionProbeResources {
     const ResourceManager* runtimePublicationOwner = nullptr; ///< 公開時の資源管理器。所有しない。
     ResourceHandle<TextureTag> runtimePublishedIrradiance; ///< 不変として公開した拡散反射マップの識別子。
     ResourceHandle<TextureTag> runtimePublishedPrefilter; ///< 不変として公開した鏡面反射マップの識別子。
-    uint64_t runtimePublicationEpoch = 0; ///< 公開時の資源管理器のリセット世代。
+    ResourceEpoch runtimePublicationEpoch; ///< 公開時の資源管理器の世代。
     bool runtimeImmutablePublished = false; ///< 両テクスチャを不変として公開済みか。
 
     /// @brief キューブ面の捕捉と畳み込みに成功した時だけ公開資源を差し替える。

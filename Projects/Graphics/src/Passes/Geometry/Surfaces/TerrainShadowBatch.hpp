@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Visibility/GpuGeometrySelection.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <array>
@@ -34,7 +35,7 @@ struct PreparedTerrainShadowSet {
 
 struct PreparedTerrainShadowBatch {
     std::shared_ptr<const RenderInputs> scene;
-    uint64_t resourceEpoch = 0;
+    ResourceEpoch resourceEpoch; ///< 準備時の ResourceManager の世代。
     uint64_t resourceFrame = 0;
     std::vector<PreparedTerrainShadowSet> sets;
 };

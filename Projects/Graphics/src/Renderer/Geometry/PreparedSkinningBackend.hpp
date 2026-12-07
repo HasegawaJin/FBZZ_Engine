@@ -12,7 +12,8 @@ namespace fbzz::renderer::prepared_skinning_detail {
 
 struct BufferWriteVersion { std::atomic<uint64_t> value{0}; };
 struct ResourceOwner {
-    uint64_t instance = 0, epoch = 0;
+    uint64_t instance = 0;
+    ResourceEpoch epoch; ///< 持ち主を作った時点の世代。
     std::atomic<bool> alive{true};
 };
 FBZZ_GRAPHICS_API std::shared_ptr<ResourceOwner> AcquireResourceOwner(const ResourceManager& resources);
@@ -27,7 +28,8 @@ public:
     virtual uint32_t OutputBytes(size_t row) const noexcept = 0;
     virtual uint32_t OutputSrv(size_t row) const noexcept = 0;
     virtual const void* DeviceIdentity() const noexcept = 0;
-    uint64_t instance = 0, epoch = 0, frame = 0;
+    uint64_t instance = 0, frame = 0;
+    ResourceEpoch epoch; ///< 作業を記録した時点の世代。
     std::vector<PreparedSkinningWrite> writes;
 };
 

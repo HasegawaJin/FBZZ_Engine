@@ -111,7 +111,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
     publication.owner = go.GetID();
     publication.componentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner);
     publication.sceneGeneration = inputs.scene.GetRenderSceneGeneration();
-    publication.resourceOwner = resources.GetInstanceId(); publication.resourceEpoch = resources.GetResetVersion();
+    publication.resourceOwner = resources.GetInstanceId();
+    publication.resourceEpoch = resources.CurrentEpoch();
     publication.resourceFrame = resources.FrameStamp();
     publication.frame = frameStamp; publication.model = smr->model;
     publication.demandCandidate = gpuDemand && !gpuDemand->cancelled && !ownedBatchRequested && packed
@@ -291,7 +292,7 @@ void PublishComputedOutputs(SkinningPassState& pass)
             || component->model != publication.model) {
             continue;
         }
-        allWritten &= publication.resourceOwner == resources.GetInstanceId() && publication.resourceEpoch == resources.GetResetVersion()
+        allWritten &= publication.resourceOwner == resources.GetInstanceId() && publication.resourceEpoch.IsCurrent(resources)
             && publication.resourceFrame == resources.FrameStamp() && publication.frame == inputs.frameCount;
         if (!allWritten) {
             InvalidatePublication(*component);

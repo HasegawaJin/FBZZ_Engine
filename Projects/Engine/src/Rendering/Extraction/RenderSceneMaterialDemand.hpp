@@ -5,6 +5,7 @@
 #pragma once
 
 #include "MaterialDemandTrace.hpp"
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <optional>
 
 namespace fbzz::scene::material_demand_detail {
@@ -55,7 +56,7 @@ private:
 [[nodiscard]] material_demand_detail::View CurrentMaterialDemandView(const RenderPassContext& context,
     bool rayTracingInputs, bool completing = false);
 void RepairViewMaterialBindings(RenderPassContext& context, renderer::RenderInputs& snapshot,
-    std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, uint64_t resourceResetVersion,
+    std::vector<uint32_t>& omittedItemIndices, uint64_t resourceFrame, renderer::ResourceEpoch resourceEpoch,
     MaterialDemandTraceScope& trace);
 
 }

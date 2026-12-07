@@ -539,7 +539,7 @@ void RenderSharedResources::Initialize(ResourceManager& resources)
         sEnvironmentResources.skyIrradiance = {};
         sEnvironmentResources.skyPrefilter  = {};
         sEnvironmentResources.immutableIblOwner = nullptr;
-        sEnvironmentResources.immutableIblEpoch = 0;
+        sEnvironmentResources.immutableIblEpoch = {};
         sEnvironmentResources.immutableIrradiance = {};
         sEnvironmentResources.immutablePrefilter = {};
         sEnvironmentResources.pendingSkyLighting.reset();

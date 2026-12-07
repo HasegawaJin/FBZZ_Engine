@@ -675,6 +675,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/RayTracing/RaySceneBuilderTests.cpp
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
+        Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
         Graphics/Auto/Resources/SharedPartsLifetimeTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp

@@ -4,6 +4,7 @@
 /// @date    2026-10-16
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <cstdint>
@@ -55,7 +56,7 @@ public:
     /// @note 成功した row の現在内容版と native lease だけを照合する。未投入・外部版変更・旧 device は false。
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsWriteCurrent(uint32_t row) const noexcept;
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t ResourceInstance() const noexcept;
-    [[nodiscard]] FBZZ_GRAPHICS_API uint64_t ResourceEpoch() const noexcept;
+    [[nodiscard]] FBZZ_GRAPHICS_API ResourceEpoch GetResourceEpoch() const noexcept;
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t ResourceFrame() const noexcept;
 private:
     friend struct prepared_skinning_detail::TicketFactory;

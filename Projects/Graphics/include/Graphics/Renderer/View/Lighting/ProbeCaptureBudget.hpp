@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #pragma once
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <cstdint>
 
 namespace fbzz::renderer {
@@ -13,9 +14,9 @@ class ProbeCaptureBudget {
 public:
     /// @brief 試行回数の窓を更新する。フレームまたは資源世代が変わっていたら試行回数を 0 に戻す。
     /// @param[in] frameSerial   物理フレームの通し番号。
-    /// @param[in] resourceEpoch 資源管理器のリセット世代。
+    /// @param[in] resourceEpoch 資源管理器の世代の印。
     /// @note CanAttempt の前に、フレームごと (同じ値なら何度呼んでもよい) に呼ぶ。
-    void BeginFrame(uint64_t frameSerial, uint64_t resourceEpoch)
+    void BeginFrame(uint64_t frameSerial, ResourceEpoch resourceEpoch)
     {
         if (!m_hasFrame || frameSerial != m_frameSerial || resourceEpoch != m_resourceEpoch) {
             m_hasFrame = true;
@@ -48,7 +49,9 @@ public:
     }
 
 private:
-    uint64_t m_frameSerial = 0, m_resourceEpoch = 0, m_sceneGeneration = 0;
+    ResourceEpoch m_resourceEpoch; ///< 窓を開いた時点の資源管理器の世代の印。
+    uint64_t m_frameSerial = 0; ///< 窓を開いた物理フレームの通し番号。
+    uint64_t m_sceneGeneration = 0; ///< カーソルを置いたシーンの描画世代。
     uint32_t m_attempts = 0, m_ownerIndex = 0, m_ownerGeneration = 0;
     bool m_hasFrame = false, m_hasCursor = false;
 };

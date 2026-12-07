@@ -250,7 +250,7 @@ FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, 
 }
 
 void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderPassContext& context,
-    const std::shared_ptr<renderer::RenderInputs>& snapshot, bool rayTracingInputs, uint64_t resourceResetVersion,
+    const std::shared_ptr<renderer::RenderInputs>& snapshot, bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch,
     uint64_t staticGeometryRevision, const std::optional<SkinnedObjectRange>& skinnedObjects)
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::GeometryCachePublish");
@@ -258,7 +258,7 @@ void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderP
     cache.scene = &context.scene;
     cache.resources = &context.resources;
     cache.frameStamp = context.frameCount;
-    cache.resetVersion = resourceResetVersion;
+    cache.resourceEpoch = resourceEpoch;
     cache.staticGeometryRevision = staticGeometryRevision;
     cache.rayTracingInputs = rayTracingInputs;
     cache.identityPalette = context.handles.bindPoseSkinningCB;
@@ -379,7 +379,7 @@ void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInp
 }
 
 FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFrameGeometryCache* frameCache,
-    bool rayTracingInputs, uint64_t resourceResetVersion)
+    bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch)
 {
     const bool fusedScans = UseFusedExtractionScans();
     const auto* staticGeometry = FindStaticGeometry(context.scene, false);
@@ -391,7 +391,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFra
             && frameCache->geometry->sceneGeneration == context.scene.GetRenderSceneGeneration();
         const bool matchesFrame = matchesScene && frameCache->resources == &context.resources
             && frameCache->frameStamp == context.frameCount
-            && frameCache->resetVersion == resourceResetVersion;
+            && frameCache->resourceEpoch == resourceEpoch;
 
         // 手軽に照合できる入力を先に確認し、候補の走査は再利用できそうな場合だけ行う。
         const bool matchesGeometryInputs = matchesFrame
@@ -425,7 +425,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(RenderPassContext& context, RenderFra
     BuildSceneMeshInputs(*snapshot, context.scene, context.frameCount, context.handles.bindPoseSkinningCB,
         options, &builtStaticRevision, skinnedObjects ? &*skinnedObjects : nullptr);
     if (frameCache) {
-        CacheMeshInputsForLaterViews(*frameCache, context, snapshot, rayTracingInputs, resourceResetVersion,
+        CacheMeshInputsForLaterViews(*frameCache, context, snapshot, rayTracingInputs, resourceEpoch,
             builtStaticRevision, skinnedObjects);
     }
     return { std::move(snapshot), skinnedObjects };

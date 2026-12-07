@@ -419,7 +419,7 @@ bool GpuOutputDemandState::Complete()
             continue;
         }
         bool written = publication.submitted && publication.ticket->ResourceInstance() == context.resources.GetInstanceId()
-            && publication.ticket->ResourceEpoch() == context.resources.GetResetVersion();
+            && publication.ticket->GetResourceEpoch().IsCurrent(context.resources);
         const auto writes = publication.ticket->Writes();
         for (size_t slot = 0; slot < component->SubmeshCount(); ++slot) {
             const uint32_t submesh = component->SubmeshAt(slot);

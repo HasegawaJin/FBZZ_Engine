@@ -184,7 +184,9 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     struct RuntimeWitness { EntityID entity; uint64_t lifetime; BoneBakePoseState pose; };
     std::map<BoneBakeRuntime*, RuntimeWitness> witnesses;
     const auto sceneGeneration = context.scene.GetRenderSceneGeneration();
-    const auto owner = context.resources.GetInstanceId(), epoch = context.resources.GetResetVersion(), frame = context.resources.FrameStamp();
+    const auto owner = context.resources.GetInstanceId();
+    const auto epoch = context.resources.CurrentEpoch();
+    const auto frame = context.resources.FrameStamp();
     const auto sameFrame = [](const auto& a, const auto& b) {
         return a.first == b.first && a.second == b.second && std::bit_cast<uint32_t>(a.alpha) == std::bit_cast<uint32_t>(b.alpha);
     };
@@ -192,7 +194,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     const auto resolve = [&](BoneBakeRuntime* identity) -> BoneBakeRuntime* {
         const auto found = witnesses.find(identity);
         if (found == witnesses.end() || context.scene.GetRenderSceneGeneration() != sceneGeneration
-            || context.resources.GetInstanceId() != owner || context.resources.GetResetVersion() != epoch || context.resources.FrameStamp() != frame
+            || context.resources.GetInstanceId() != owner || !epoch.IsCurrent(context.resources) || context.resources.FrameStamp() != frame
             || asset::AssetManager::GetAssetGeneration() != generation) {
             return nullptr;
         }
@@ -235,7 +237,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     }
     for (const auto& [runtime, compatible] : eligible) {
         runtime->gpuPalette = {}; runtime->gpuPreviousPalette = {};
-        runtime->gpuOwner = context.resources.GetInstanceId(); runtime->gpuEpoch = context.resources.GetResetVersion();
+        runtime->gpuOwner = context.resources.GetInstanceId();
+        runtime->gpuEpoch = context.resources.CurrentEpoch();
         runtime->gpuFrame = context.resources.FrameStamp();
         if (!compatible) {
             runtime->fallback = BoneBakeFallback::INCOMPATIBLE_LOD;

@@ -72,7 +72,8 @@ private:
 
     struct SynchronizedMaterial {
         renderer::RenderMaterial material;
-        uint64_t shaderVersion = 0, resetVersion = 0;
+        uint64_t shaderVersion = 0;
+        renderer::ResourceEpoch resourceEpoch; ///< 同期時の ResourceManager の世代。
         uint32_t textureRequest = 0;
         bool skinned = false;
     };
@@ -94,7 +95,9 @@ private:
         std::vector<SynchronizedMaterial> synchronized;
     };
     renderer::ResourceManager* m_resources = nullptr; ///< 描画に使う資源の管理先。形状単独抽出では未設定。
-    uint64_t m_resourceOwner = 0, m_resetVersion = 0, m_shaderVersion = 0;
+    uint64_t m_resourceOwner = 0; ///< 解決器を作った（更新した）時点の ResourceManager のインスタンス ID。
+    renderer::ResourceEpoch m_epoch; ///< 解決器を作った（更新した）時点の ResourceManager の世代。
+    uint64_t m_shaderVersion = 0; ///< 解決器を作った（更新した）時点のシェーダー再読み込みの版。
     int m_assetGeneration = -1;
     std::unordered_map<std::string, bool> m_shaderCapabilities;
     std::unordered_map<asset::MaterialAsset::AuthoringSnapshotPtr, CachedMaterial> m_prepared; ///< 同一ハンドルへの差し替えを区別し、コールバックの間も既定値を所有する。

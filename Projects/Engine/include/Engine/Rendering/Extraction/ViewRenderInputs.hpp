@@ -5,6 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Renderer/Resources/ResourceEpoch.hpp>
 #include <cstddef>
 #include <memory>
 
@@ -22,7 +23,7 @@ struct RenderFrameGeometryCache {
     const Scene* scene = nullptr; ///< キャッシュが対象とする Scene の非所有参照。
     const renderer::ResourceManager* resources = nullptr; ///< ハンドルの所有元を照合する資源管理器の非所有参照。
     uint64_t frameStamp = 0; ///< 同一フレームのビューに限定して再利用するための描画フレーム番号。
-    uint64_t resetVersion = 0; ///< 資源管理器のリセット後に古いハンドルを再利用しないための世代番号。
+    renderer::ResourceEpoch resourceEpoch; ///< 資源管理器のリセット後に古いハンドルを再利用しないための世代の印。
     bool rayTracingInputs = false; ///< レイ描画専用のメッシュ入力を含めて抽出したか。
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette; ///< 骨変換を持たない場合に使う単位行列パレットの資源ハンドル。
     std::shared_ptr<const renderer::RenderInputs> geometry; ///< ビュー間で共有する不変のジオメトリスナップショット。

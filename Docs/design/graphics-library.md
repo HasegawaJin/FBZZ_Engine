@@ -249,7 +249,7 @@ Graphics の ResourceManager は GPU 作成・ハンドル解決・アップロ�
 
 ### 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 
-GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/Renderer/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が `GetResetVersion()` を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
+GPU 資源の持ち主は `IGpuResourceOwner`（`Graphics/Renderer/Resources/GpuResourceOwner.hpp`）の `CreateResources(ResourceManager&)` / `ReleaseResources(ResourceManager&)` で寿命を持つ。`IRenderPass` はこれを継承し、既定は何もしない。使う側が世代の値を前回値と比べて作り直したり、関数内 static にキャッシュを置いたり、`Execute` の中で初めて資源を作ったりしない。
 
 ResourceManager は持ち主の登録簿を持ち、次の順で通知する。どれも資源管理スレッド（描画フレームの外）で呼び、`Execute` 中には呼ばない。実体の確保・解放は ResourceManager の API が描画スレッドへ同期するので、フック内で `CreateConstantBuffer` / `Release` を直接呼んでよい。
 
@@ -261,7 +261,18 @@ ResourceManager は持ち主の登録簿を持ち、次の順で通知する。�
 
 `ReleaseResources` は何度呼んでも安全にする。パスは毎フレーム `AddPass` で作り直されるため、フレームをまたぐ資源はパスのメンバーではなく `ResourceManager::AcquireOwnedSystem<T>()` で得る持ち主 `T` に置き、パスは `T` を使うだけにする。`T` は Manager ごとに 1 つで、初回の取得時に作られて登録され、Reset をまたいで同じ実体を返す。複数 Manager があっても持ち主は別々になる。
 
-PSO のキャッシュはこの仕組みの対象外で、要求を集めてまとめて作る別の仕組みに従う。`GetResetVersion()` は、まだ持ち主へ移っていない呼び出し側のために残している。
+PSO のキャッシュはこの仕組みの対象外で、要求を集めてまとめて作る別の仕組みに従う。
+
+**使い分け: 作り直しは持ち主、照合は `ResourceEpoch`。**
+
+| 目的 | 使うもの |
+|---|---|
+| Reset で GPU 資源を作り直す（返す・作る） | 持ち主の `CreateResources` / `ReleaseResources`。世代の値を比べて作り直さない |
+| 「この結果（チケット・publication・読み戻し・レシート・履歴キーなど）は今の Manager の今の世代で作られたか」の確認 | `ResourceEpoch`（`Graphics/Renderer/Resources/ResourceEpoch.hpp`） |
+
+`ResourceEpoch` は ResourceManager のインスタンス ID と世代の組の値型で、結果を作った時点で `ResourceManager::CurrentEpoch()` を取って結果に添え、使う時点で `epoch.IsCurrent(resources)` で確かめる。等価比較もできる（同じ Manager の同じ世代でだけ等しい。Reset を挟むか別の Manager なら等しくない）。既定値は無印で、どの Manager にも一致しない。`ResourceManager::GetResetVersion()` は廃止した。診断の表示用に世代の数値が要るときだけ `GetGeneration()` を使い、照合には使わない。
+
+共通部品の `DynamicBufferPool` と `SizedRenderTarget` は、持ち主の `ReleaseResources` から `ReleaseAll(resources)` / `Release(resources)` を呼べば世代に頼らない。まだ持ち主へ移っていない使い手のために、内部に `ResourceEpoch` の照合を残している（全員の移行後に削除する）。
 
 ### 6.1.2 PSO の流れ（準備で要求し、切れ目でまとめて作り、Execute では探すだけ）
 

@@ -20,7 +20,7 @@ namespace fbzz::scene::render_extraction_detail {
 
 RenderMaterialResolver::RenderMaterialResolver(renderer::ResourceManager* resources)
     : m_resources(resources), m_resourceOwner(resources ? resources->GetInstanceId() : 0),
-      m_resetVersion(resources ? resources->GetResetVersion() : 0),
+      m_epoch(resources ? resources->CurrentEpoch() : renderer::ResourceEpoch{}),
       m_shaderVersion(resources ? resources->GetShaderVersion() : 0),
       m_assetGeneration(asset::AssetManager::GetAssetGeneration()) {}
 
@@ -97,13 +97,15 @@ renderer::GeometryMaterialInput RenderMaterialResolver::ExtractCapabilities(cons
 void RenderMaterialResolver::RefreshCapabilitiesEpoch()
 {
     const auto owner = m_resources ? m_resources->GetInstanceId() : 0;
-    const auto reset = m_resources ? m_resources->GetResetVersion() : 0;
+    const auto epoch = m_resources ? m_resources->CurrentEpoch() : renderer::ResourceEpoch{};
     const auto shader = m_resources ? m_resources->GetShaderVersion() : 0;
     const auto assets = asset::AssetManager::GetAssetGeneration();
-    if (m_resourceOwner == owner && m_resetVersion == reset && m_shaderVersion == shader && m_assetGeneration == assets) {
+    if (m_resourceOwner == owner && m_epoch == epoch && m_shaderVersion == shader && m_assetGeneration == assets) {
         return;
     }
-    m_resourceOwner = owner; m_resetVersion = reset; m_shaderVersion = shader;
+    m_resourceOwner = owner;
+    m_epoch = epoch;
+    m_shaderVersion = shader;
     m_assetGeneration = assets;
     m_shaderCapabilities.clear();
 }
@@ -127,11 +129,11 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
     auto [found, inserted] = m_prepared.try_emplace(snapshot);
     auto& cached = found->second;
     const auto resourceOwner = resources.GetInstanceId();
-    const auto resetVersion = resources.GetResetVersion();
+    const auto epoch = resources.CurrentEpoch();
     const auto shaderVersion = resources.GetShaderVersion();
     const auto current = [&](const std::shared_ptr<const MaterialDefaults>& defaults) {
         return defaults && defaults->prepared.source == snapshot && defaults->prepared.resourceOwner == resourceOwner
-            && defaults->prepared.resetVersion == resetVersion && defaults->prepared.shaderVersion == shaderVersion;
+            && defaults->prepared.resourceEpoch == epoch && defaults->prepared.shaderVersion == shaderVersion;
     };
     if (!inserted && current(cached.defaults)) {
         return &cached.defaults->prepared;
@@ -152,7 +154,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
         prepared.source = snapshot;
         prepared.shaderPath = values.shaderPath;
         prepared.resourceOwner = resourceOwner;
-        prepared.resetVersion = resetVersion;
+        prepared.resourceEpoch = epoch;
         prepared.shaderVersion = shaderVersion;
         prepared.shader = resources.LoadShader(values.shaderPath);
         const auto* shader = resources.Get(prepared.shader);
@@ -179,7 +181,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
             [](const auto& entry) { return !entry.second.empty(); });
 
         // シェーダーロード中の再入編集で古くなったレイアウトは公開しない。
-        if (resourceOwner != resources.GetInstanceId() || resetVersion != resources.GetResetVersion()
+        if (resourceOwner != resources.GetInstanceId() || !epoch.IsCurrent(resources)
             || shaderVersion != resources.GetShaderVersion() || asset::ReadMaterialAuthoring(handle) != snapshot
             || component.SlotAt(slotIndex).ReadAuthoring() != slotSnapshot || component.SlotAt(slotIndex).GetMaterialAsset() != handle) {
             return nullptr;
@@ -212,7 +214,7 @@ bool RenderMaterialResolver::CopySynchronized(const MaterialSlot& slot, renderer
     for (const auto& entry : found->second.synchronized) {
         if (entry.skinned == skinned && entry.textureRequest == textureRequest
             && entry.shaderVersion == resources.GetShaderVersion()
-            && entry.resetVersion == resources.GetResetVersion()) {
+            && entry.resourceEpoch.IsCurrent(resources)) {
             output = entry.material;
             return true;
         }
@@ -238,7 +240,7 @@ void RenderMaterialResolver::RememberSynchronized(const MaterialSlot& slot, rend
     if (cached.synchronized.size() >= MAXIMUM_SYNCHRONIZED_VARIANTS) {
         return;
     }
-    cached.synchronized.push_back({material, resources.GetShaderVersion(), resources.GetResetVersion(),
+    cached.synchronized.push_back({material, resources.GetShaderVersion(), resources.CurrentEpoch(),
         cached.defaults->hasTextureRequests ? std::bit_cast<uint32_t>(screenPixels) : 0, skinned});
 }
 
@@ -271,7 +273,7 @@ bool RenderMaterialResolver::CopyPacked(const MaterialSlot& slot, const renderer
         return false;
     }
     const bool currentShaderLayout = prepared.resourceOwner == resources.GetInstanceId()
-        && prepared.resetVersion == resources.GetResetVersion() && prepared.shaderVersion == shaderVersion;
+        && prepared.resourceEpoch.IsCurrent(resources) && prepared.shaderVersion == shaderVersion;
     if (currentShaderLayout && (vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
         || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED)) {
         // ポインターはこの抽出のキャッシュを参照し、コールバックを挟まないレイアウト照合にだけ使う。

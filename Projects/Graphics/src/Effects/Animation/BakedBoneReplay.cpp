@@ -20,7 +20,8 @@ std::recursive_mutex s_boneReplayMutex;
 DynamicRWStructuredBufferPool s_boneReplayPalettePool;
 DynamicStructuredBufferPool s_boneReplayRowPool;
 struct ReplayProgram {
-    uint64_t owner = 0, epoch = 0;
+    uint64_t owner = 0;
+    ResourceEpoch epoch; ///< プログラムを作った時点の世代。
     ResourceHandle<ShaderTag> shader;
     ResourceHandle<ConstantBufferTag> constants;
 };
@@ -44,7 +45,7 @@ bool BoneReplayValidOffset(uint32_t offset, uint32_t nodes, uint32_t samples)
 BoneReplayGpuAsset::~BoneReplayGpuAsset()
 {
     auto* resources = ResourceManager::FindOwner(owner);
-    if (!resources || resources->GetInstanceId() != owner || resources->GetResetVersion() != epoch) {
+    if (!resources || !epoch.IsCurrent(*resources)) {
         return;
     }
     if (samples.IsValid()) {
@@ -79,14 +80,15 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
 
     // 三つの表を受け渡す所有元と世代を記録し、すべてのアップロード後に照合する。
     auto asset = std::make_unique<BoneReplayGpuAsset>();
-    asset->owner = resources.GetInstanceId(); asset->epoch = resources.GetResetVersion();
+    asset->owner = resources.GetInstanceId();
+    asset->epoch = resources.CurrentEpoch();
     asset->nodeCount = source.nodeCount; asset->boneCount = source.boneCount;
     asset->sampleCount = static_cast<uint32_t>(sampleCount); asset->rootInverse = source.rootInverse;
     asset->samples = resources.CreateGpuLocalStructuredBuffer(source.samples.data(), asset->sampleCount, 48);
     asset->nodes = resources.CreateGpuLocalStructuredBuffer(source.nodes.data(), asset->nodeCount, 16);
     asset->bindings = resources.CreateGpuLocalStructuredBuffer(source.bindings.data(), asset->boneCount, 80);
     const auto matchesResourceEpoch = [&] {
-        return asset->owner == resources.GetInstanceId() && asset->epoch == resources.GetResetVersion();
+        return asset->owner == resources.GetInstanceId() && asset->epoch.IsCurrent(resources);
     };
     const bool readyInSameEpoch = matchesResourceEpoch()
         && BoneReplayValidBuffer(resources, asset->samples, asset->sampleCount, 48)
@@ -112,7 +114,7 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
         return result;
     }
     result.status = BoneReplayStatus::INVALID_SOURCE;
-    if (asset.owner != ctx.resources.GetInstanceId() || asset.epoch != ctx.resources.GetResetVersion()) {
+    if (asset.owner != ctx.resources.GetInstanceId() || !asset.epoch.IsCurrent(ctx.resources)) {
         return result;
     }
     if (!asset.nodeCount || asset.nodeCount > 1024 || !asset.boneCount || asset.boneCount > 128) {
@@ -196,7 +198,7 @@ void ReleaseBakedBoneReplayCaches(ResourceManager& resources)
     }
     // Resource retirement can synchronously enter the render executor. Never hold its replay mutex across that wait.
     palettes.ReleaseAll(resources); rows.ReleaseAll(resources);
-    if (program.owner == resources.GetInstanceId() && program.epoch == resources.GetResetVersion()) {
+    if (program.owner == resources.GetInstanceId() && program.epoch.IsCurrent(resources)) {
         if (program.shader.IsValid()) {
             resources.Release(program.shader);
         }
